@@ -314,9 +314,12 @@ export class Conditions {
     if (!open.length) return;
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'retired'
                WHERE repository_id = ? AND outcome = 'open'`, now, repository);
+    const blocked = new Set<string>();
     for (const o of open) {
       logEvent(this.c.store, now, 'condition', 'baton', { ticket: o.ticket_id, condition: o.id, type: o.type, closed: 'retired' }, o.ticket_id, o.claim_id, repository);
+      if (o.ticket_id && (o.type === NO_PROGRESS || o.type === DEPENDENCY)) blocked.add(o.ticket_id);
     }
+    for (const ticket of blocked) this.c.conditionBlocks?.(ticket);
   }
 
   /** R-BTN-10: one notification for an end whose evidence is still missing. */

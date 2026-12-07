@@ -1,7 +1,7 @@
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
 import homeCreatePr from '../../.baton/courses/create-pr/course.json';
-import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed, keyCall, putRunnerGrant, SSH_KEYS } from '../helpers';
+import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed, keyCall, putRunnerGrant, SSH_KEYS, tick } from '../helpers';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
 import { validateCourse } from '../../src/core/course';
@@ -226,6 +226,28 @@ it.each(['end station', 'source closure'])('S-BTN-394: the target reaching %s li
   if (kind === 'end station') git.place('B-167', placed('shipped', [['build', 'shipped']], []));
   else git.close('B-167', 'done');
   expect(await git.post()).toMatchObject({ status: 200 });
+  expect(await rows("SELECT outcome, closed_how FROM conditions WHERE ticket_id = 'docs:B-166' AND type = 'baton.dependency'"))
+    .toEqual([{ outcome: 'closed', closed_how: 'cause-ended' }]);
+  expect(await start()).toMatchObject({ legs: ['build'] });
+});
+
+it('S-BTN-394: a target reaching an end by person-leg expiry unblocks its dependent without a sync', async () => {
+  const at = Date.parse('2026-12-01T00:00:00Z');
+  await setClock(at);
+  const graph = { start: 'planned', start_leg: 'build', end: ['shipped'], stations: { planned: {}, built: {}, shipped: {} },
+    legs: {
+      build: { from: ['planned'], to: ['built'], suspend_output: { name: 'missing-input', schema: 'std:ticket-dependency@1' } },
+      decide: { from: ['built'], to: ['shipped'], kind: 'person', asks: 'owner', expires: { after_s: 60, reached: 'shipped' } },
+    } };
+  const { git, start, verdict, claim } = await startDependencyCheck(graph, 'missing-input');
+  git.place('B-167', placed('built', [['build', 'built']], [['decide', 'ready']]));
+  expect(await git.post()).toMatchObject({ status: 200 });
+  expect(await verdict((await start()).claim_id)).toMatchObject({ status: 200 });
+  expect(await git.post()).toMatchObject({ status: 200 });
+  expect((await claim()).json.rule_code).toBe('blocked');
+  await setClock(at + 60_000);
+  await tick();
+  expect(await rows("SELECT station FROM ticket_stations WHERE ticket_id = 'docs:B-167'")).toEqual([{ station: 'shipped' }]);
   expect(await rows("SELECT outcome, closed_how FROM conditions WHERE ticket_id = 'docs:B-166' AND type = 'baton.dependency'"))
     .toEqual([{ outcome: 'closed', closed_how: 'cause-ended' }]);
   expect(await start()).toMatchObject({ legs: ['build'] });

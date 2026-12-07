@@ -656,7 +656,7 @@ export class Claims {
       get ranByKey() { return w ? core.ranByKey(item, w.credential_id) : []; },
       blocks: this.rows<{ kind: string; leg: string }>(
         `SELECT b.kind, b.leg FROM ticket_blocks b WHERE b.ticket_id = ? AND b.kind IN ('ticket', 'decision', 'need', 'condition')
-           AND (? = 'claim' OR (b.kind <> 'ticket' OR instr(b.ref, '@') > 0) AND (b.kind <> 'condition' OR NOT EXISTS (SELECT 1 FROM conditions d WHERE CAST(d.id AS TEXT) = b.ref AND d.type = ?)))`, item.id, phase, NO_PROGRESS),
+           AND (? = 'claim' OR b.kind <> 'ticket' OR instr(b.ref, '@') > 0)`, item.id, phase),
       // R-BTN-178: rule 11's fact — the seats claims other than the asking one hold (a claim's
       // own seat never counts against it, so an advance excludes the advancing claim here).
       get seats() { return core.seatFacts(item, leg, opts.except ?? null); },

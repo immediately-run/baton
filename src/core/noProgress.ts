@@ -50,8 +50,8 @@ export class NoProgress {
         AND (outcome = 'open' OR restart IS NOT NULL) ORDER BY id`, ticket, NO_PROGRESS),
       read('SELECT leg, history_id FROM run_restarts WHERE ticket_id = ? ORDER BY leg', ticket),
     ];
-    // Empty new facts compare equal to a suspension sampled before the migration.
-    while (facts.length > 10 && Array.isArray(facts.at(-1)) && (facts.at(-1) as unknown[]).length === 0) facts.pop();
+    // Omit empty condition/restart facts, but retain all 12 slots in a pre-migration sample.
+    while (facts.length > 12 && Array.isArray(facts.at(-1)) && (facts.at(-1) as unknown[]).length === 0) facts.pop();
     return JSON.stringify(facts);
   }
 

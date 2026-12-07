@@ -75,6 +75,19 @@ describe('S-BTN-371 no progress', () => {
     expect(await rows("SELECT leg, cause FROM run_restarts WHERE ticket_id = 'docs:A'")).toEqual([{ leg: 'review', cause: 'grant' }]);
   });
 
+  it('S-BTN-394: a condition on an exhausted leg also blocks a holder starting a different leg', async () => {
+    const c = await claim();
+    expect(c.status).toBe(200);
+    const path: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed'],
+      ['review', 'reviewed'], ['fix', 'fixed'], ['review', 'reviewed'], ['fix', 'fixed']];
+    git.place('A', placed('fixed', path, [['review', 'ready']]));
+    await snapshot();
+    expect(await ask()).toHaveLength(1);
+    const refused = await w.call(`/v1/runner/claims/${c.json.claim_id}/advance`, { leg: 'implement' });
+    expect(refused.json).toMatchObject({ rule_code: 'blocked' });
+    expect(await rows('SELECT seq FROM claim_legs WHERE claim_id = ?', c.json.claim_id)).toEqual([]);
+  });
+
   it('asks after two unchanged suspensions and asks again after the one retry', async () => {
     const first = await suspend();
     expect(await ask()).toEqual([]);
