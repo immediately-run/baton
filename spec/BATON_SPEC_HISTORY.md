@@ -19,7 +19,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-07 — The 0.1 blockers of the 2026-12-07 spec review: run counts restart, an `attention` asks the person, core's owner decisions are conditions, an end may name the next leg.**
-  Rules changed: R-BTN-12, R-BTN-63, R-BTN-69, R-BTN-70, R-BTN-71, R-BTN-75, R-BTN-76, R-BTN-83, R-BTN-88, R-BTN-116, R-BTN-120, R-BTN-163, R-BTN-182, R-BTN-199, R-BTN-368,
+  Rules changed: R-BTN-12, R-BTN-63, R-BTN-69, R-BTN-70, R-BTN-71, R-BTN-75, R-BTN-76, R-BTN-83, R-BTN-116, R-BTN-120, R-BTN-163, R-BTN-182, R-BTN-199, R-BTN-368,
   R-BTN-195, R-BTN-205, R-BTN-369; §4.4's syncs, §8's result shape, §9.1's finishing body, §9.4's end body and
   `released:cannot-finish:spec`, §13's `run_restarts`, `runs_from`, `ready_tickets` and `ticket_questions`; scenarios
   S-BTN-20, S-BTN-231, S-BTN-371, S-BTN-389, S-BTN-390, S-BTN-391; added S-BTN-394, S-BTN-395.
@@ -48,8 +48,8 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   selection want queues the person's leg too; a person's leg bounds a cycle only with `answer_source: person` and no
   `expires`; the no-progress comparison reads restarts, not run counts, which every run changes; provider exhaustion waits
   the course's first backoff without counting an attempt (R-BTN-76); the soak counts runs past `max_runs` from the newest
-  restart (R-BTN-368); `baton.dependency` closes when its target reaches an end; `run_restarts` is exported (R-BTN-88)
-  and its causes are `route`, `adopt` and `grant`; the `condition` block kind joins R-BTN-75's lists and R-BTN-12;
+  restart (R-BTN-368); `baton.dependency` closes when its target reaches an end; `run_restarts`' causes are `route`, `adopt` and `grant`, and
+  B-521, which adds the table, adds it to R-BTN-88's default export sections with the code (S-BTN-50 holds the two equal); the `condition` block kind joins R-BTN-75's lists and R-BTN-12;
   S-BTN-231, S-BTN-371 and S-BTN-389 are restated; B-527's migration moves only core's two kinds, the others leaving
   `ticket_decisions` by B-56 and B-524.
   Round 2 (one fresh reviewer): 10 findings, all verified and fixed. `create-pr`'s rounds count from `review`'s newest
