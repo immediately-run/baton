@@ -3738,7 +3738,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(fact.checks).toEqual(['failure']);
   });
 
-  it('falls back after one GraphQL 405 and reads the large board within the higher quota, but not the Actions budget (S-BTN-396)', async () => {
+  it.each([405, 501])('falls back after one GraphQL %i and reads the large board within the higher quota, but not the Actions budget (S-BTN-396)', async (status) => {
     // docs' board as measured on 2026-10-18 (B-35): list pages per repository, and the owned PRs.
     const pages = [8, 5, 4, 4, 3, 3, 3, 2, 2, 2, ...Array(25).fill(1)]; // 35 repositories, 61 pages
     const ownedIn = [10, 6, 5, 4, 3, 3, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1]; // 49 owned PRs in 16 repositories
@@ -3763,7 +3763,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     const refuseGraphql = (fake: ReturnType<typeof githubFake>) => async (url: string, init?: { body?: string }) => {
       if (url.endsWith('/graphql')) {
         calls.push('graphql refused');
-        return new Response(null, { status: 405 });
+        return new Response(null, { status });
       }
       return fake(url, init);
     };
@@ -3813,7 +3813,8 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   it.each([
     [403, { 'x-ratelimit-remaining': '0' }],
     [429, {}],
-  ] as const)('does not fall back on a GraphQL rate limit (%i, S-BTN-396)', async (status, headers) => {
+    [502, {}],
+  ] as const)('does not fall back on a GraphQL rate limit or outage (%i, S-BTN-396)', async (status, headers) => {
     vi.stubGlobal('fetch', async (url: string) => {
       calls.push(url);
       if (url.endsWith('/graphql')) return new Response(null, { status, headers });

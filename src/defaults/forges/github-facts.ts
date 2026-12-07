@@ -114,7 +114,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       checked(res, `${conn.graphql} ${query.name} (${String(variables.owner)}/${String(variables.name)})`);
     } catch (e) {
       const { status, limited } = e as { status: number; limited: boolean };
-      if (status < 400 || status >= 500 || status === 429 || limited) throw e;
+      const refused = (status >= 400 && status < 500 && status !== 429) || status === 501;
+      if (!refused || limited) throw e;
       restOnly.add(conn.host);
       log(`baton: ${conn.host}: its /graphql refused the sync (${status}) — PR detail is read over REST (R-BTN-96)`);
       throw new GraphqlRefused((e as Error).message);

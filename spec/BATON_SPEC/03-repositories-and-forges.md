@@ -339,10 +339,11 @@ route, with the events and fields the table lists for it, is
   - On GitHub the adapter lists PRs over REST and reads owned PRs' detail with only the fixed
     `BatonPrDetail` and `BatonPrComments` GraphQL documents in `src/shared/githubSyncQueries.mjs`,
     with variables checked against that module's bounds. It uses REST for reads the documents
-    do not cover. On any GraphQL HTTP 4xx refusal other than a rate limit (429, or an answer with
-    exhausted-quota or retry headers), it reads the refused detail and the host's remaining
-    PRs over REST. Outages, transport failures and GraphQL errors still fail the sync, subject to
-    the check-suite rule below. Both readers produce the same facts.
+    do not cover. A GraphQL HTTP 4xx or 501 (Not Implemented) is a refusal unless it signals a
+    rate limit (429, or an answer with exhausted-quota or retry headers). On refusal, the adapter
+    reads the refused detail and the host's remaining PRs over REST. Outages, transport failures
+    and GraphQL errors still fail the sync, subject to the check-suite rule below. Both readers
+    produce the same facts.
   - All GitHub requests, including refused GraphQL requests and their REST fallback, share the
     per-sync budget: at most 500 per host that reports a primary quota of at least 5,000 requests
     an hour, and at most 200 per host that reports less or none. A board that needs more fails the
