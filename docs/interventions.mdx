@@ -4605,3 +4605,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #693's hand-merge suite (vitest 4439 passed) failed its post-vitest check:api: "table specified but not built: run_restarts". Reproduced on main b9a6eac7: the owner's #732 specified the table for B-521, which has not landed, so every run-tests leg is red (B-521's run 4, B-492's run 8)
 - **Resolution:** #738 adds run_restarts → B-521 to check-api-exceptions.json tables.specifiedOnly (an open ticket that builds it, as the file allows); all post-vitest checks pass on main + #738. Put to the owner to approve the hand-built merge
 - **Autonomous handling:** -
+
+## 2026-12-07 13:17 — #738 retargeted at B-527
+
+- **Host:** bering
+- **Tickets:** B-527, B-540, B-531
+- **Why it was needed:** B-527's run-tests passed check:api: its migration 0178_owner_conditions.sql builds run_restarts, so B-527, not B-521, is the ticket that owes the table. The forge's PR-order error ("forge answered an invalid PR update order") released B-540 and B-531's implements transient, the third time today
+- **Resolution:** #738 now names B-527; check:api passes. Waits for the owner's yes and CI. The PR-order error is noted for the owner: listPrsUpdatedSince throws when GitHub reorders PRs updated mid-pagination
+- **Autonomous handling:** -
