@@ -1,7 +1,7 @@
 # Baton's core as a formal model (R3-1243)
 
 A [Quint](https://quint-lang.org) model of Baton's core state machine, written against
-[`BATON_SPEC`](../spec/BATON_SPEC.md) and being brought up to the spec's
+[`BATON_SPEC`](../spec/BATON_SPEC/00-front.md) and being brought up to the spec's
 §2g–§2m by R3-1254 — so far R-BTN-98's one-transaction claim, R-BTN-83's queued leg, and a leg's
 prerequisites with their blocks, retries and blocked ends (R-BTN-75, -77, -78, -120, -122, -126).
 In sync with the spec's 2026-11-02 restructure, part 4 (B-167): rule 4 matches capabilities by
