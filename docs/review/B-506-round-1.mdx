@@ -1,0 +1,17 @@
+---
+title: B-506 review round 1
+description: Findings and fixes for the remaining output witness path and its plumbing.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/717#pullrequestreview-6213253033)
+reviewed `32386fd7060765797e5e9d11e066ae97a834bde0`. Verdict: changes.
+
+- [Blocking: output-only PR comments](https://github.com/immediately-run/baton/pull/717#discussion_r4818883678).
+  Fixed: only the commenting legs post, with no output marker in their comments. A rejecting
+  fake covers the ordinary PR close with outputs. The ticket-close commit marker stays intact.
+- [Should-fix: home bundle drift](https://github.com/immediately-run/baton/pull/717#discussion_r4818883684).
+  Fixed: regenerated the standard bundles and copied the create-pr scripts to the home course,
+  preserving its three instruction overrides.
+- [Should-fix: unused forge output options](https://github.com/immediately-run/baton/pull/717#discussion_r4818883686).
+  Fixed: removed the unused options and the test that only checked their array stayed empty.
+  Plain-git sync still reads output markers from ticket-close commits.
