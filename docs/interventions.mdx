@@ -4677,3 +4677,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-07: "you may merge #693"; its merge leg declined it for CLAUDE.md, AGENTS.md and agent skills. Green suites at 15:06, 15:55 and 16:47 were each overtaken by main (#741, #743, the owner's #742)
 - **Resolution:** Suite with the gate's report path green on ab053f3e (main 4bf09687), merged under guard 0 as bcd33bee at 17:26. #744 archives B-413 with review rounds 1 and 4, merged
 - **Autonomous handling:** -
+
+## 2026-12-07 17:56 — Runner exited; bering ready to reboot
+
+- **Host:** bering
+- **Tickets:** B-534
+- **Why it was needed:** The drain begun at 16:16 for the owner's /tmp-to-SSD reboot
+- **Resolution:** B-534's implement released leg-timeout at 180 minutes (filed; it retries after the restart); the runner exited 0 at 17:56 with no claim and no leg in flight. No sandbox legs left (hugepages free). syncwatch.sh still runs until the reboot. Restart at concurrency 4 on the owner's word
+- **Autonomous handling:** -
