@@ -1,0 +1,52 @@
+---
+id: B-530
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-530 — A queued person's leg is a wait for a person, not runner work
+depends_on: [B-522]
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: A fact arrival unqueues a queued person's leg and closes its question; person legs leave the unclaimable, no-runner and runner-starved counts; run-tests' deliberate CI wait ends with a wait on ci.
+order: 12
+---
+
+**Spec:** [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3), [§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) [R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2), [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3), [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) [R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)'s fact arrivals; `docs/standard-courses.mdx`'s `run-tests` and `reviewed-by-hand` / `fixed-by-hand`.
+
+**Depends on:** B-522.
+
+## Why
+
+The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s rows 12, 17 and 18 (0.1 risks):
+
+- **Row 12.** `run-tests`' deliberate wait on sibling CI ends with no next leg. Under B-522 that queues "what next?", which stays queued until the station changes.
+- **Row 17.** A fact arrival at the same station while `decide` is queued reads two ways: either it clears `decide`, so a hand approval skips the owner, or it doesn't, so `accept` admits the pusher's head. It meets B-140 and B-404.
+- **Row 18.** A `decide` that waits days counts as queued work, so `baton.unclaimable`, `baton.no-runner` and `baton.runner-starved` fire and bury the real question.
+
+## What to build
+
+1. **Fact arrivals.** Amend R-BTN-83: a fact arrival unqueues a queued person's leg and closes its question (`superseded`), and the arrival's own selection follows.
+2. **Counts.** Leave person legs out of the queued work that raises `baton.unclaimable`, `baton.no-runner` and `baton.runner-starved`.
+3. **CI wait.** `run-tests`' sibling-CI wait returns a `wait` on `ci` (R-BTN-89) instead of an end with no next leg; land it before or with B-522.
+
+### Exit criteria
+
+- [ ] A scenario: a `reviewed-by-hand` arrival while `decide` is queued closes the question.
+- [ ] A scenario: a ticket with only `decide` queued for 48 hours raises none of the three runner conditions.
+- [ ] A scenario: `run-tests` waiting on sibling CI leaves a `ci` wait, not a "what next?" question.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+A fact arrival comes only from the sync's attested facts or a person's answer (R-BTN-116, R-BTN-194); nothing new is accepted from a runner.
+
+### Invariants
+
+- R-BTN-83: one queued leg per ticket, its source recorded.
+- Runner conditions count only work a runner can claim.
+
+## Status
+
+_filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
