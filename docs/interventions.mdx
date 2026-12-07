@@ -4429,3 +4429,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-506's merge leg declined #717 (approved head 413531ef): it changes .baton/ course launchers, which need a human merge; Baton held it non-retryable:blocked. B-504's fix leg released leg-timeout after about three hours with no push (back to ready at reviewed)
 - **Resolution:** #717 joins the hand-merge list after the running queue (same hand rule: approved head, full suite on current main, guard 0). B-504 needs nothing: Baton requeues its fix
 - **Autonomous handling:** -
+
+## 2026-12-07 01:00 — #697 (B-421) landed by hand; #694 carries Baton's legs along
+
+- **Host:** bering
+- **Tickets:** B-421, B-497
+- **Why it was needed:** The owner's "please merge these PRs" (2026-12-06). #694 (B-497) changes stub-runtime, so it regenerates the standard create-pr legs but not Baton's own copies; landing it as is would leave main's legs unlike the standard ones
+- **Resolution:** #697 suite green on b25528c5 (one worker), merged under guard 0 as 510cf548 (00:59). land.sh now copies every standard-create-pr leg file but adjudicate.md, merge.md and review.md into Baton's create-pr course in the merge commit, so the suite tests the synced tree (what B-526 automates). Queue resumed: #694, #696, #680, #662, #666 (skipped while claimed), #717 (B-506), then #677
+- **Autonomous handling:** -
