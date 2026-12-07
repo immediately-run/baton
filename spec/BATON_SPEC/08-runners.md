@@ -322,9 +322,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       each pass's model by its ordinal (B-433); Baton names no model or harness for a pass.
       A claimed session's `course` is the id of the loaded course, and its `scope` is the list
       of forge paths from the claim answer, unchanged. For a claimed leg, `trusted` and
-      `reads_only` are booleans from the loaded course's leg declaration (R-BTN-182, R-BTN-183),
-      and `check` is the claim answer's boolean for whether the owners' `checks` map names
-      that course (R-BTN-114). A session without a claim carries only the home's forge path
+      `reads_only` are booleans from the loaded course's leg declaration (R-BTN-182, R-BTN-183).
+      A session without a claim carries only the home's forge path
       in `scope` (an empty list if the home has no forge path). For offline orders, the runner
       keeps the last heartbeat's registered home identity, including an explicit plain-git home,
       across sessions on the same checkout and uses it only for the same Baton instance and

@@ -37,12 +37,16 @@ describe('S-BTN-6 poisoned item', () => {
 
     expect(await rows(`SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:R3-9001'`)).toEqual([{ hold: 1, hold_reason: 'attempts-exhausted' }]);
     expect(await rows(`SELECT kind FROM events WHERE kind IN ('attempts-exhausted', 'held')`)).toEqual([{ kind: 'attempts-exhausted' }, { kind: 'held' }]);
+    expect(await rows("SELECT type, disposition, default_restart FROM conditions WHERE ticket_id = 'docs:R3-9001' AND outcome = 'open' AND type = 'baton.retries'"))
+      .toEqual([{ type: 'baton.retries', disposition: 'suspend', default_restart: null }]);
     const state = (await stateView()) as { needs_you: { held_items: { ticket_id: string; hold_reason: string; attempts: { id: number }[] }[] } };
     expect(state.needs_you.held_items).toEqual([expect.objectContaining({ ticket_id: 'docs:R3-9001', hold_reason: 'attempts-exhausted' })]);
     expect(state.needs_you.held_items[0].attempts.map((x) => x.id)).toEqual([c1.claim_id, c2.claim_id, c3.claim_id]);
 
     // The owner lifts it: the count starts again, so one more failure backs off, not holds.
     await owner('/v1/ui/overrides/docs:R3-9001', { hold: false });
+    expect(await rows("SELECT closed_how FROM conditions WHERE ticket_id = 'docs:R3-9001' AND type = 'baton.retries'"))
+      .toEqual([{ closed_how: 'cause-ended' }]);
     await refresh(); // §6.7: a reading after the end
     const c4 = await claimItem('vm-b', b.secret, { ticket_id: 'docs:R3-9001' });
     expect(c4.status).toBe(200);

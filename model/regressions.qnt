@@ -372,9 +372,9 @@ module regressions {
       .then(tick).then(tick).then(retryElapse("t1", "implement"))
       .expect(not(st.blocked.get("t1")) and st.lastEvent.get("t1") == "unblocked" and ticketClaimable("t1"))
       .then(claim("w2", "t1")).then(endClaim("w2", "fail", false))
-      .expect(st.held.get("t1") and st.attempts.get("t1").get("implement") == 2)
+      .expect(st.held.get("t1") and st.retryCondition.get("t1") and not(st.blocked.get("t1")) and st.attempts.get("t1").get("implement") == 2)
       .then(setHold("t1", false))
-      .expect(st.attempts.get("t1").get("implement") == 0)
+      .expect(not(st.retryCondition.get("t1")) and st.attempts.get("t1").get("implement") == 0)
   // ... and not before its time: one tick into a two-tick backoff, the row may not clear.
   run backoffWaitsForRetryAfterTest =
     start.then(claim("w1", "t1")).then(endClaim("w1", "fail", false))
