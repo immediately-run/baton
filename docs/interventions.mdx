@@ -4637,3 +4637,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Reading the reboot drain's tickets for the owner: B-521 (expedited) had been unconfirmed since its fix leg's push at 12:20, so no runner could claim its run-tests; the half-hourly checks did not read its state
 - **Resolution:** Dispatched baton-sync (success); B-521 ready at fixed, next run-tests. The checks now read the drain tickets' states each time
 - **Autonomous handling:** -
+
+## 2026-12-07 15:02 — B-400 and B-371 expedited
+
+- **Host:** bering
+- **Tickets:** B-400, B-371
+- **Why it was needed:** The owner, 2026-12-07: "Expedite B-400 and B-371 after B-521, so they get the next free slots" (the reboot drain waits for them)
+- **Resolution:** #741: both tagged EXPEDITE, orders 2 and 3; tickets and wiki checks green; merged under guard 0
+- **Autonomous handling:** -
