@@ -1,6 +1,6 @@
 ---
 id: B-533
-status: available
+status: done
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/740]
@@ -11,15 +11,16 @@ project: baton
 repos: [baton]
 description: Applying cooperative no longer clears human_identity; an uncertain webhook-secret update ends within a bound; the webhook secret is listed as authenticating R-BTN-194.
 order: 15
+updated: 2026-12-07
 ---
 
-**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) (*Applying a preset*), [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) [R-BTN-194](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4), [§2.2](../spec/BATON_SPEC/02-deployments.md#sec-2-2) [R-BTN-136](../spec/BATON_SPEC/02-deployments.md#sec-2-2) (webhook secret rotation), [S-BTN-197](../spec/BATON_SPEC/15-verification.md#scenarios).
+**Spec:** [BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8) [R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8) (*Applying a preset*), [§4.4](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) [R-BTN-194](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4), [§2.2](../../spec/BATON_SPEC/02-deployments.md#sec-2-2) [R-BTN-136](../../spec/BATON_SPEC/02-deployments.md#sec-2-2) (webhook secret rotation), [S-BTN-197](../../spec/BATON_SPEC/15-verification.md#scenarios).
 
 **Depends on:** none.
 
 ## Why
 
-The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s rows 27 and 28 (0.1 risks):
+The [2026-12-07 spec review](../../docs/review/2026-12-07-spec-review.mdx)'s rows 27 and 28 (0.1 risks):
 
 - **Row 27 (regression).** "Applying a preset writes every knob the preset has a value for": B-267's commit `29dc128b` dropped "which `floors` and `human_identity` never are", and `cooperative` has `null` for it. Applying `cooperative` now clears `human_identity`, which silently turns R-BTN-194's `human` false and disarms `paths.control: human`. S-BTN-197 still says "preserving the floors, identity …".
 - **Row 28.** "An uncertain update leaves both verifiers in force until the operator retries": the old webhook secret can stay valid indefinitely, and that secret alone authenticates the push deliveries that decide `human`.
@@ -49,3 +50,5 @@ Spec and code change only. Nothing here rotates or reads a live secret; the oper
 _filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
 
 _2026-12-07: available, https://github.com/immediately-run/baton/pull/740._
+
+_2026-12-07: done, https://github.com/immediately-run/baton/pull/740._
