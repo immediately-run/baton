@@ -302,10 +302,13 @@ Not built either, each a design its rule below still states:
   - **Recipient.** Resolve the ticket's assignee through verified linked identities (R-BTN-206),
     only to a person on the repository's roster (R-BTN-66) or a person holding one of its owner
     keys. Labels govern answers (R-BTN-204), not recipients. An assignee that cannot be resolved
-    to one of the repository's people gets no personal notification. An entry with no destination is
-    shown on Needs you rather than sent.
+    to one of the repository's people gets no personal notification. A queued labelled person leg
+    on an unassigned ticket appears in Needs you (R-BTN-163) and yields no due event delivery:
+    neither a personal notification nor a shared-channel send. Other Needs-you entries with no
+    destination are shown rather than sent.
   - **Teams.** A team pulls from Needs you or receives one notification on a shared channel;
-    Baton never fans an entry out by team membership. This rule specifies no escalation.
+    a leg's label does not select a shared channel. Baton never fans an entry out by team
+    membership. This rule specifies no escalation.
   - **Notifier.** A deployment process, not a runner, signs with its own SSH key (R-BTN-13).
     It sends no heartbeat and its host runs no legs. Provider credentials stay on its host.
     A delivery never answers a leg or closes the entry it notified (R-BTN-116).

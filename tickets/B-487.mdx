@@ -18,11 +18,13 @@ repos: [baton]
 
 ### What to build
 
-Build the external notifier, cursorless due read and std:notified@1, including verification sends, rotation and the separate test queue and acknowledgement. An acknowledged send does not resolve a condition or answer a person leg. Apply the owner-selected unassigned-label rule before enabling that route.
+Build the external notifier, cursorless due read and std:notified@1, including verification sends, rotation and the separate test queue and acknowledgement. An acknowledged send does not resolve a condition or answer a person leg. A labelled person leg on an unassigned ticket is visible in Needs you only; its label does not supply a notification destination.
 
 ### Verification
 
 S-BTN-276 and S-BTN-310 extensions: notices resolve only verified eligible recipients, notifier-only reads and writes, quiet hours, unreachable backoff and silent notifier condition. Verify tamper, wrong recipient, version rollback, rewrap and webhook refusal without provider calls; verify protected links never reach an unverified destination.
+
+S-BTN-276 extension: queue a labelled person leg on a ticket with no assignee in an arena served by a notifier, with a matching member who has a verified channel and opted in to person-leg notices. The entry appears in Needs you, but even outside quiet hours the notifier's due read returns no work for it, personal or shared-channel. Answer eligibility still follows [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) and [R-BTN-204](../spec/BATON_SPEC/11-people.md#sec-11-2).
 
 Close an assigned live ticket with no Needs-you entry. Only the opted-in, eligible assignee gets due work, even after the live row is gone. Repeated snapshots and reads after `told` do not send again; reopening and closing again creates a fresh event. A replacement channel revision gets neither a notice nor a queued test before confirmation, and no older send is redirected to it.
 
@@ -50,3 +52,5 @@ Queue two tests for one verified binding. Fail the first send and check that its
 ## Status
 
 _filed 2026-12-04._
+
+_2026-12-07: rules re-read: R-BTN-116._
