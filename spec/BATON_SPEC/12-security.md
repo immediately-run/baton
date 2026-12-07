@@ -325,9 +325,8 @@ told about everything else and verifies none of it:
 - where runners and their credentials live, and how their CLI is installed; whether a grant that
   names a trusted leg's capability belongs to a runner that can perform the action under R-BTN-182,
   and whether its deployment gate admits only that runner and enforces the allowed push shapes;
-- whether a forge gate in front of a pulled sync admits, of `/graphql`, only the documents of
-  `src/shared/githubSyncQueries.mjs`, by the SHA-256 ids that module lists, with their variables
-  in its bounds (B-517);
+- whether a forge gate in front of a pulled sync admits, of `/graphql`, only R-BTN-96's
+  documents by their shared module's SHA-256 ids and within its variable bounds;
 - custody of a human-only key, of a break-glass line and of the human identity's forge
   credential: an agent session that can use one is, to Baton and to the forge, the human;
 - custody of the dashboard's sign-in — the Cloudflare Access configuration, a browser holding a
