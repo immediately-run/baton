@@ -99,6 +99,11 @@ function contentHeads(commits, markers, preparations) {
 // src/defaults/review-question.ts
 import { createHash } from "node:crypto";
 
+// src/core/decisionTypes.ts
+var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
+var OWNER_QUESTION_SCHEMA = "std:owner-question@1";
+var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
+
 // src/core/http.ts
 var BatonError = class extends Error {
   /** `extra` rides in the error body beside `code` and `message` — `not-eligible` names its `rule` (§11). */
@@ -155,9 +160,6 @@ var RESOURCES = [
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
 
-// src/core/decisionTypes.ts
-var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
-
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;
@@ -199,7 +201,6 @@ var DETAIL_SCHEMAS = {
   "decision-packet": { ...COMMON, item: TEXT },
   other: { ...COMMON }
 };
-var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
 var DEPENDENCY_EVIDENCE = displayLine(200);
 var DECISION_OPTION_LABEL = displayLine(100);
@@ -269,6 +270,19 @@ function fixQuestionDecision(round, blockers, url, spent) {
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
 var DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
+var DECIDE_INPUT = { answer: { from: "decide.answer", required: false } };
+var DECIDE_REVIEW_INPUT = { ...DECIDE_INPUT, "review-question": { from: "review.review-question", required: false } };
+var DECIDE_LEG = {
+  kind: "person",
+  asks: "owner",
+  answer_source: "person",
+  from: ["pr-open", "reviewed", "fixed", "adjudicated"],
+  to: ["reviewed", "fixed", "adjudicated"],
+  max_runs: 30,
+  options: [{ id: "fix", reached: "reviewed", grants: ["review"] }, { id: "retest", reached: "fixed", grants: ["review"] }, { id: "accept", reached: "adjudicated" }],
+  question_from: [{ output: "review-question", option: "fix" }, { output: "merge-question" }, { output: "gate-question" }],
+  label: "The owner decides"
+};
 var CREATE_PR_COURSE = {
   start: "filed",
   start_leg: "implement",
@@ -293,17 +307,18 @@ var CREATE_PR_COURSE = {
   },
   legs: {
     implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA } },
-    "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
+    "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: { "gate-question": { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, label: "Run the deterministic tests" },
     // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
     // findings goes through fix and the gate first; the answer itself grants its one review.
     // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
     // make sense now that legs are sandboxed and isolated); a deployment with one runner could
     // review nothing. The review instructions still ask for a different model when one is offered.
-    review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
+    review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, outputs: { "review-question": { schema: REVIEW_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
     "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
-    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
+    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
     adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
-    merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
+    merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: { "merge-question": { schema: OWNER_QUESTION_SCHEMA, required: false }, "gate-question": { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
+    decide: DECIDE_LEG,
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
     confirm: { from: ["delivered"], to: ["confirmed", "filed"], kind: "person", asks: "owner", answer_source: "person", max_runs: 3, label: "A person confirms it was already delivered" },
@@ -1388,7 +1403,7 @@ var CREATE_PR = {
     // there rather than spend a fix the owner has not asked for (round 1, finding 6).
     review: { ask: { ...VERDICT2, values: [...VERDICT2.values, "owner"] }, positions: {
       approve: { reached: "reviewed", next: "merge" },
-      owner: { reached: "reviewed", next: "fix", suspend: true },
+      owner: { reached: "reviewed", next: "decide", suspend: true },
       changes: { reached: "reviewed", next: "fix", atRun: {
         min: "review-limit",
         position: { reached: "reviewed", next: "adjudicate", suspend: true }

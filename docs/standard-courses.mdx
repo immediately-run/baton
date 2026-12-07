@@ -167,10 +167,10 @@ change, and when the test gate cannot choose between PRs. No runner is offered i
 answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, above); a `fix` that
 pushes nothing on a green head names it at `fixed` (B-449, above), rather than ending with no
 next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
-runs before the question exists. A claim that ends after any other arrival at `pr-open`,
-`reviewed`, `fixed` or `adjudicated` with no next leg queued and no verdict queues `decide` as well, asking "what next?"
+runs before the question exists. B-522 adds the fallback: a claim that ends after any other arrival at `pr-open`,
+`reviewed`, `fixed` or `adjudicated` with no next leg queued and no verdict queues `decide`, asking "what next?"
 ([R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3)), so the ticket never reads as closed
-there. `fix` declares `"needs_person": "decide"`: a fix that needs the owner's answer and cannot
+there. B-523 adds `"needs_person": "decide"` to `fix`: a fix that needs the owner's answer and cannot
 get it in its session ends with `error.needs-person`, the question as the error's message, rather
 than noting the question in the PR body and proceeding; Baton queues `decide` with that question
 ([R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1)). B-231's no-push check still blocks a fix that had ordinary
@@ -182,7 +182,7 @@ options (B-456).
 ```json
 "decide": { "kind": "person", "asks": "owner", "answer_source": "person",
             "from": ["pr-open", "reviewed", "fixed", "adjudicated"],
-            "to": ["reviewed", "fixed", "adjudicated"],
+            "to": ["reviewed", "fixed", "adjudicated"], "max_runs": 30,
             "options": [ { "id": "fix", "reached": "reviewed", "grants": ["review"] },
                          { "id": "retest", "reached": "fixed", "grants": ["review"] },
                          { "id": "accept", "reached": "adjudicated" } ],
@@ -194,9 +194,9 @@ options (B-456).
 When the review that placed the ticket returned a `review-question` output, its two to four
 options replace `fix` in the question, as `fix-1` to `fix-4`. Each reaches `reviewed`, and `fix`
 runs next with the chosen option's text. `retest` reaches `fixed`, where `run-tests` and then a
-`review` run without a fix. `accept` reaches `adjudicated`, where `merge` runs with the findings
-answered as they stand, at the head the question was asked about: the head of the last run
-Baton recorded before the answer (that run's `head_sha`), which a later push voids, asking again (B-456, B-465). With no such output, as after a fix that changed nothing, the question
+`review` run without a fix. `accept` reaches `adjudicated` and queues `merge`. Binding that answer
+to the head it was asked about and asking again after a later push are follow-ups (B-456, B-465).
+With no such output, as after a fix that changed nothing, the question
 offers `fix`, `retest` and `accept` as they are. Only the owner answers, directly
 (`baton decision answer` or Needs you). An answer in git, or a comment on the PR, is not an
 answer. `decide` declares no expiry: an unanswered question waits under Needs you until the

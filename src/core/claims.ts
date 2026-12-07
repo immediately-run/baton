@@ -67,6 +67,7 @@ export interface Ctx {
   random: Random;
   /** Where each ticket is, and its course's graph (R-BTN-70). */
   stations: Stations;
+  questions?: Pick<import('./questions').Questions, 'fromRun'>;
   outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queue' | 'pending' | 'restore' | 'refreshRetry' | 'retryAfterArrival'>;
   /** The owners' bars and settings (R-BTN-66, R-BTN-67). */
   admin: Admin;
@@ -2007,6 +2008,16 @@ export class Claims {
     const offGraph = (why: string) => new BatonError('not-eligible', `off-graph: ${why}`, { rule: 1, rule_code: 'off-graph' });
     const station = resolveStation(g, c.station);
     if (!station) throw offGraph(`the claim's station ${c.station} is no longer in the course file`);
+    const queued = item.station?.next_leg;
+    if (queued && g.legs.get(resolveLeg(g, queued) ?? queued)?.person && b.leg != null) {
+      throw new BatonError('not-eligible', `not-selected: ${queued} is waiting for a person`, { rule: 1, rule_code: 'not-selected' });
+    }
+    if (b.next != null) {
+      const next = resolveLeg(g, b.next);
+      if (b.leg != null || !next || !g.legs.get(next)?.person) throw offGraph(`${b.next} is not a person continuation on a finishing advance`);
+      return this.advanceToPerson(c, g, station, next, b);
+    }
+    if (b.leg == null) throw offGraph('no starting leg');
     const leg = resolveLeg(g, b.leg);
     if (!leg) throw offGraph(`${b.leg} is not a leg of the course file`);
     const run = this.runningLeg(claimId);
@@ -2283,6 +2294,37 @@ export class Claims {
     this.finish(c.id, c.ticket_id, e.status, e.end_reason, `runner:${runnerId}`, { ended_at_sha: e.ended_at_sha, detail: e.detail, error: e.error, reached, finished, evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: e.next, localOrder });
     if (e.unsupported) this.c.conditions.unsupported(c.ticket_id, c.id, endingRun, e.unsupported);
     return { ok: true, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
+  }
+
+  /** R-BTN-116: an arrival that queues a person has no corresponding starting run. */
+  private advanceToPerson(c: HeldClaim, g: Graph, station: string, next: string, b: ReturnType<typeof checkAdvance>): AdvanceAnswer {
+    const run = this.runningLeg(c.id);
+    const running = run && resolveLeg(g, run.leg);
+    const reached = b.reached && resolveStation(g, b.reached);
+    if (!run || !running || !reached || !g.legs.get(running)?.to.includes(reached) || !leaves(g, next, reached)) {
+      throw new BatonError('not-eligible', `off-graph: cannot finish at ${b.reached} and queue ${next}`, { rule: 1, rule_code: 'off-graph' });
+    }
+    this.checkPosition(c.ticket_id, g, running, station, reached, next);
+    this.checkEntry(repositoryOf(c.ticket_id), g, reached, b.outputs);
+    this.recordOutputs(c.ticket_id, c.id, run, this.contract(c.id, g).graph, b.outputs);
+    const runner = this.runner(c.runner_id);
+    const dropped = b.session_url != null ? sessionLinkWhy(b.session_url, this.sessionHosts()) : null;
+    if (dropped) this.event('discrepancy', `runner:${c.runner_id}`, { sub: 'session-url', why: dropped }, c.ticket_id, c.id);
+    const path = modelsOutsideWork(g) ? undefined : this.completedPath(c.id, c.start_path);
+    this.exec('UPDATE claim_legs SET to_station = ?, finished_at = ?, evidence = ? WHERE claim_id = ? AND seq = ?', reached, this.c.now(), b.evidence, c.id, run.seq);
+    if (b.session_url != null && !dropped) this.exec('UPDATE claim_legs SET session_url = ?, session_incarnation = ? WHERE claim_id = ? AND seq = ?', b.session_url, runner.incarnation, c.id, run.seq);
+    this.exec('UPDATE claims SET station = ?, leg = NULL, deadline_at = NULL WHERE id = ?', reached, c.id);
+    this.c.runnerFaults.outcome(runner.credential_id);
+    this.finishExhaustedRetry(c.ticket_id, c.course_id, run.leg);
+    if (run.run_id != null) this.c.conditions.runEnded(c.id, run.run_id);
+    const f = this.legFacts(c.id, run.leg, run.run_id);
+    this.c.history.record(f.ticket, { kind: 'leg-finished', ...f.row, reached, next_leg: next,
+      ...(b.evidence ? { detail: { evidence: b.evidence } } : {}) });
+    this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg: running, reached }, next, path);
+    this.c.questions?.fromRun(c.ticket_id, next, g.legs.get(next)!, run.run_id);
+    this.c.scope.exceeded(c.id, b.scope_exceeded);
+    if (b.scope_exceeded?.dropped) this.event('scope-invalid', `runner:${c.runner_id}`, { dropped: b.scope_exceeded.dropped, claim: c.id }, c.ticket_id, c.id);
+    return { ok: true, station: reached, ...(dropped ? { session_url_dropped: dropped } : {}) };
   }
 
   private checkPosition(id: string, g: Graph, leg: string, from: string, reached: string, next: string | null) {
@@ -2882,7 +2924,7 @@ export class Claims {
 
   /** B-110 (§6.8): an answer's grant — `runs` more of `leg` for this ticket, beside every other
    *  leg's grant (each leg its own key: granting one never resets another). */
-  private grantRuns(item: string, actor: string, leg: string, runs: number): void {
+  grantRuns(item: string, actor: string, leg: string, runs: number, spentOnly = false): void {
     const ticket = this.item(item);
     const graph = ticket?.course ? this.stations.graph(repositoryOf(item), ticket.course) : null;
     const max = graph?.legs.get(leg)?.maxRuns;
@@ -2890,6 +2932,7 @@ export class Claims {
     // A corrected or imported history may already exceed the limit. The answer still buys
     // one new run without discarding any of that history.
     const grants = this.grants(item);
+    if (spentOnly && (max == null || used < max + (grants[leg] ?? 0))) return;
     const all = { ...grants, [leg]: Math.max(grants[leg] ?? 0, used - (max ?? 0)) + runs };
     this.upsertOverride(item, actor, {});
     this.exec('UPDATE ticket_overrides SET runs_json = ? WHERE ticket_id = ?', JSON.stringify(all), item);

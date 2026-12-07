@@ -7155,6 +7155,8 @@ var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600
 
 // src/defaults/course-pr.ts
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
+var DECIDE_INPUT = { answer: { from: "decide.answer", required: false } };
+var DECIDE_REVIEW_INPUT = { ...DECIDE_INPUT, "review-question": { from: "review.review-question", required: false } };
 
 // src/shared/mask.mjs
 var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
