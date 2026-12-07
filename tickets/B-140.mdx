@@ -71,7 +71,7 @@ branch).
      `H` that finished at another of its outcomes (a run abandoned, released or reaped voids
      nothing); `std:review@1` supersedes per run id (B-146); no runner, key or domain is
      compared between writers and reviewers;
-   - `merge.checks: required`: a `std:checks@1` at `H`, or check runs whose workflow file is on the
+   - `merge.checks: required`: check runs whose workflow file is on the
      protected default branch with the same blob as at merge time, concluded `success` at `H`
      (never `neutral` or `skipped`, R-BTN-183);
    - ~~`authorship: signed`: every commit in every attested range signed by its leg's key;~~
@@ -195,3 +195,5 @@ _(2026-11-24: rules re-read: R-BTN-180, R-BTN-182, R-BTN-183, R-BTN-188, R-BTN-1
 _2026-12-01: `order` 1163 to 139: B-266 to B-268 wait on it for stage 2 (the owner, 2026-12-01, in a Claude Code session on bering: "Your recommendations for all 3", to the questions on [#470](https://github.com/immediately-run/baton/pull/470)). Re-read its **Waits on** line before building: R3-1266 is still `available` in its file._
 
 _(2026-12-06: rules re-read: R-BTN-131)_
+
+_(2026-12-07: rules re-read: R-BTN-183, R-BTN-182 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: a `std:checks@1` never satisfies `merge.checks` (no writer is specified, as the security proposal says), and the trusted runner's REST reads carry R-BTN-369's token file to the gate while its writes use the push URL.)_

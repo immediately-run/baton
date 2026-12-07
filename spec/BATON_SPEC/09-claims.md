@@ -48,8 +48,9 @@ is `active` until it ends `completed`, `released` or `reaped`.
   starts with another naming it (R-BTN-63): Baton checks the edge and the gates in one
   transaction and moves the claim on (event `advanced`, a new `claim_legs` row with its run
   number, `run_id`, `started_at` and `head_sha`) or refuses.
-  - A finishing body carries `reached`, `evidence`, `outputs`, `scope_exceeded` (§12.9),
-    `session_url` (R-BTN-113) and `local_order` (R-BTN-202). A
+  - A finishing body carries `reached`, `evidence`, `outputs`, `next` (a person's leg, R-BTN-63),
+    `not_before` (R-BTN-89), `scope_exceeded` (§12.9), `session_url` (R-BTN-113) and
+    `local_order` (R-BTN-202). A
     starting body carries `leg`, and after an arrival `verdict` (with its `answers` and
     `ctx_digest`, R-BTN-205); for the run it starts, `bars` (the tags the holder bars from it),
     `head_sha` and `run_inputs` (R-BTN-84). Either carries `course`, at most 4 KB, which Baton
@@ -137,8 +138,10 @@ is `active` until it ends `completed`, `released` or `reaped`.
 A claim ends with `POST /v1/runner/claims/{id}/end`. Its body, stated here once: `end_reason`,
 `reached`, `verdict?`, and as applicable `spawned` (R-BTN-86), `outputs` (an `end: done`
 finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-BTN-8; a completed end's only),
-`finished_self_loop`, `prerequisite` (R-BTN-126), `scope_exceeded` (§12.9), `session_url`
-(R-BTN-113) and `local_order` (R-BTN-202).
+`finished_self_loop`, `next` (below), `error` (an `interrupt`'s `{type, message}`, R-BTN-160),
+`unsupported` (below), `prerequisite` (R-BTN-126), `scope_exceeded` (§12.9), `session_url`
+(R-BTN-113) and `local_order` (R-BTN-202). An end whose `error` is a routed `error.needs-person`
+carries its `message` as `detail`, cut to 200 characters (R-BTN-195).
 
 - **`finished_self_loop`** may only be `true`, on a suspension carrying `ended_at_sha` at the
   claim's current station. It reports a completed run when the running leg has that station as
@@ -148,6 +151,14 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
   different station. If a course change removes the running leg or its station before this end,
   Baton refuses the report as `off-graph` and the runner retries as a `released:course-changed`
   end under R-BTN-64, without the flag or completion evidence. Other reports of a loop are refused.
+  A finished self-loop leaves its next leg to the end's `next` (below), else to a selection want
+  (R-BTN-205): its holder had no `ctx` to select with, so R-BTN-83's arrival left with nothing
+  queued does not apply to it.
+- **`next` on a completed end** — a finished self-loop or a suspension at an outcome — names a
+  leg leaving the station the claim rests at, which Baton queues in the end's transaction,
+  `next_source: holder` (R-BTN-83); one that names no such leg is ignored and logged. This is
+  the interim until the standard courses' selectors ship (B-356), which retires it: a selector
+  then chooses the next leg, as `create-pr`'s does after a red conflict marker (R-BTN-131).
 - **An end records no arrival that needs a selection** (R-BTN-83). A suspension or release
   rests at the running leg's departure station (R-BTN-71), or at the station the claim's last finishing `advance`
   reached; an `end: done` finishes the running leg at an end station, follows a finishing
@@ -199,7 +210,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 | `released:cannot-finish:transient` | `released` | the environment failed; also an untyped exception, a retryable course `interrupt` type, a `close` that failed three times (R-BTN-72), a session that could not be reattached, an invalid blocked end (R-BTN-126) | yes |
 | `released:cannot-finish:contract-output` | `released` | a leg's output failed its schema, its station's entry (R-BTN-82, R-BTN-109), or its course's output contract; held at once | yes |
 | `released:cannot-finish:capability` | `released` | the ticket needs what no eligible runner holds; the ticket is held at once, `non-retryable:capability` | yes |
-| `released:cannot-finish:spec` | `released` | the ticket or its course contradicts itself; also a non-retryable course `interrupt` type; R-BTN-122 holds it `non-retryable:spec` | as R-BTN-122 counts |
+| `released:cannot-finish:spec` | `released` | the ticket or its course contradicts itself; also a non-retryable course `interrupt` type; R-BTN-122 holds it `non-retryable:spec`, or R-BTN-195 routes a routed `error.needs-person`, holding nothing | as R-BTN-122 counts |
 | `released:cannot-finish:blocked` | `released` | the leg reports a refusal it cannot remedy by retrying; held at once (R-BTN-122) | yes |
 | `released:cannot-finish:contract-input` | `released` | an input failed its schema; held at once, raises `baton.contract` (R-BTN-82) | no |
 | `released:lease-lost` | `released` | the holder's lease lapsed (R-BTN-6) | yes, once per distinct runner per ticket and leg |

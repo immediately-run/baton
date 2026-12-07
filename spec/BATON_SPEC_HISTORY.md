@@ -18,6 +18,31 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-07 — The 0.1 blockers of the 2026-12-07 spec review: run counts restart, an `attention` asks the person, core's owner decisions are conditions, an end may name the next leg.**
+  Rules changed: R-BTN-63, R-BTN-69, R-BTN-70, R-BTN-71, R-BTN-75, R-BTN-83, R-BTN-116, R-BTN-120, R-BTN-163, R-BTN-182,
+  R-BTN-195, R-BTN-205, R-BTN-369; §4.4's syncs, §8's result shape, §9.1's finishing body, §9.4's end body and
+  `released:cannot-finish:spec`, §13's `run_restarts`, `runs_from`, `ready_tickets` and `ticket_questions`; scenarios
+  S-BTN-20, S-BTN-389, S-BTN-390, S-BTN-391; added S-BTN-394, S-BTN-395.
+  A leg's run count restarts at a route, an adopt, a person's answer for the legs its option `grants`, and an owner's
+  `grant` (§13's `run_restarts`), and every reader of the count counts from the newest restart; before, a grant was stored
+  nowhere and "one more run" had no record. A cycle through a `kind: person` leg is bounded (R-BTN-69), so `create-pr`'s
+  `decide` loops validate; built `<option>-<i>` options inherit their option's `grants`. An `attention` verdict answering an
+  arrival queues the station's person's leg (R-BTN-83, R-BTN-205), raising `baton.selection-attention` only in a course
+  with none; before, it left the ticket with nothing queued and no one asked. Core's own owner decisions, `baton:no-progress`
+  and `implement-dependency-<n>`, become the `suspend` conditions `baton.no-progress` and `baton.dependency` with a
+  `condition` block (R-BTN-120) and the `ticket resolve` route (B-527); before, the spec gave them no table, route, block or
+  Needs-you entry. A completed end may carry `next`, queued `next_source: holder`, as an interim until `create-pr`'s selector
+  chooses `fix` after a red conflict marker (B-356); before, only a person's leg could name `next`, and §4.4's standard
+  conflict path had no rule. A routed `error.needs-person` carries its message as the end's `detail` (200 characters),
+  which is the question (R-BTN-195); before, no field held it. Provider exhaustion ends `released:provider-exhausted`
+  with no failed attempt, as the server does (`src/core/attempts.ts`), replacing B-291's "a failed attempt". R-BTN-182's
+  trusted runner sends no forge credential to the push URL; its REST reads go to R-BTN-369's base URL with the token
+  file, its writes to the push URL. A sync raises no condition (§4.4); a dependency suspension finishes no run (R-BTN-71).
+  The owner's rulings, 2026-12-07, on the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx):
+  "Restart the leg's count (Recommended)", "Ask "what next?" (Recommended)", "Make them conditions (Recommended)",
+  "Selector, interim holder next (Recommended)". Extending the first to `baton.no-progress`'s `grant` (a restart, not one
+  more run) and following the code on provider exhaustion are this PR's choices, for the owner's review.
+
 - **2026-12-07 — R-BTN-181: a human-only key writes as `human` only on a repository it owns; two open questions closed.**
   Rules changed: R-BTN-181 (§12.1's human-only row, *Writers*, *A person's answer*), §14's attestations row; open questions.
   A `human_only` key's attestation, a person's answer included, counts as writer `human` only on a repository the key is an

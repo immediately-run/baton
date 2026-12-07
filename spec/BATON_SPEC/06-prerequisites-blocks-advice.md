@@ -30,6 +30,7 @@ Not built, each a design its rule below still states:
   | `capability` | the leg's `requires.capabilities`; the ticket's posted `requires` clause (every leg) | the runner declares each and is granted it (rule 4, R-BTN-174) | the capability | `no-live-runner`; with `runner=me`, `not-declared` or `not-granted`; `full`, with the claims holding the seats where the asker may see them (R-BTN-178) |
   | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>` |
   | time | `not_before` (R-BTN-89) | Baton's clock passes it | no block: a stored `waiting` state | `time`, with `not_before`, under `other` |
+  | `condition` | core, raising `baton.no-progress` or `baton.dependency` on the whole ticket (R-BTN-163) | an owner resolved it, or its cause ended | the condition's id | the condition's type, with its restarts |
 
   ```json
   "deploy": { "from": ["approved"], "to": "deployed",
@@ -254,7 +255,8 @@ Not built, each a design its rule below still states:
     kinds from one instrument or all, logged.
   - **Advice only.** Baton stores readings and serves them (R-BTN-99) for a course's `rank.mjs`.
     A reading neither blocks a leg nor leaves it out of Baton's recommendations. Syncs do not
-    post resource `needs`. A leg whose account runs out ends as a failed attempt (R-BTN-122);
+    post resource `needs`. A leg whose account runs out ends `released:provider-exhausted`, no
+    failed attempt (§9.4);
     the runner posts any reading separately through the readings endpoint, not on the end.
 
 ### 6.4 People
@@ -288,12 +290,13 @@ Not built, each a design its rule below still states:
     `std:review-question@1` for an entry with an `option` and `std:owner-question@1` for one
     without. The output's `finding` and `question` are the question's text. An entry with an
     `option` replaces that option with one option per entry of the output's `options`,
-    `<option>-<i>` (from 1), each reaching the named option's outcome and shown with the entry's
+    `<option>-<i>` (from 1), each reaching the named option's outcome, granting what it `grants`
+    (R-BTN-63), and shown with the entry's
     text, the output's `recommended` entry marked; one without leaves the leg's own options. The
     leg's text never adds an option or chooses an outcome: the course does. When that run
     returned none of the named outputs inline in its schema, Baton builds no question from it.
   - **Which question.** A queued person's leg has at most one question, the first that applies:
-    the `message` of the `error.needs-person` that queued the leg (R-BTN-195); the one Baton
+    the `detail` of the end whose `error.needs-person` queued the leg (R-BTN-195); the one Baton
     builds from an output (above); "what next?" for an arrival left with nothing queued
     (R-BTN-83); else the one the ticket source posts. Baton's own has the id `<leg>-<n>`, `n` counting the
     times the leg has been queued on the ticket (§12.3's decision-id rule), no `url`, and the

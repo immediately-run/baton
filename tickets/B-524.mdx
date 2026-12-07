@@ -15,7 +15,7 @@ order: 4
 
 **Brief:** the owner, 2026-12-06 (in the owner-question routing session), deciding D6 of [the proposal](../spec/proposals/owner-question-routing.md): "Migrate open questions (Recommended)".
 
-**Spec:** [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (no `stations[].decisions`), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (*Core's own decisions are the only owner decisions*), `create-pr` in [the standard courses](../docs/standard-courses.mdx), and the migration under *Migrations the implementation still carries* in [the history](../spec/BATON_SPEC_HISTORY.md).
+**Spec:** [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (no `stations[].decisions`), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (core asks an owner only through `baton.no-progress` and `baton.dependency`, B-527), `create-pr` in [the standard courses](../docs/standard-courses.mdx), and the migration under *Migrations the implementation still carries* in [the history](../spec/BATON_SPEC_HISTORY.md).
 
 **Depends on:** Baton's sync pin moving to a CLI that posts no `decisions` (the owner's change, item 2); B-521, B-522, B-523 and B-456 (each changes `src/defaults/course-pr.ts`), B-465 (which reads `review-rounds` answers until this cut-over), B-56 (it changes `cli/decisions.mjs` and `src/core/blocks.ts` too: land it first and build on it).
 
@@ -50,3 +50,5 @@ No new input; one input goes away. A sync can no longer open an owner decision.
 _filed 2026-12-06 from the owner-question routing handoff. The id is the next free number by the scan, starting at B-521 to leave room for tickets another session filed the same day._
 
 _2026-12-07: expedited on the owner's word ("Please expedite B-521 - B-524", in the bering supervising session): tag `EXPEDITE`, order 4._
+
+_(2026-12-07: rules re-read: R-BTN-163 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: the spec citation rewritten; nothing in the plan changes.)_

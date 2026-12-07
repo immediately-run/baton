@@ -233,7 +233,9 @@ green verdict resumes the merge path without a new review; red routes to `fix`. 
 `adjudicated` adds a step there, after the owner's answer. Before starting the merge agent, the
 stub also tests the live home candidate unless Baton recorded the owner's waiver (below). A conflict
 at this preflight or in a retest at `reviewed` or `adjudicated` records a red conflict marker and
-queues `fix` without starting the merge agent or holding the ticket. The resolution is a merge on
+sends the ticket to `fix` without starting the merge agent or holding the ticket: `create-pr`'s
+selector chooses `fix` after a red conflict marker (B-356), and until it ships the leg's end names
+`fix` as its `next` ([BATON_SPEC §9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4)). The resolution is a merge on
 the PR branch, and the fix records the prior review head and resolution commit. The new head goes through testing
 and review; the previous round still counts. If the ordinary review budget is spent, the verified
 conflict earns a separate `review-resolution` run; ordinary red test results do not. An approval

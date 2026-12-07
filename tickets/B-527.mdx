@@ -1,0 +1,52 @@
+---
+id: B-527
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-527 — Core's owner decisions become conditions, answered with ticket resolve
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: baton:no-progress and implement-dependency-<n> become the suspend conditions baton.no-progress and baton.dependency, with restarts, a condition block, a Needs-you entry and the ticket resolve route; ticket_decisions goes.
+order: 5
+---
+
+**Brief:** the owner, 2026-12-07, answering the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s row 9: "Make them conditions (Recommended)".
+
+**Spec:** [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (`baton.no-progress` and `baton.dependency`), [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3) (dependency suspensions), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1)'s `condition` block kind, [R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3) (`grant` restarts the leg's count, [§13](../spec/BATON_SPEC/13-data-model.md#sec-13)'s `run_restarts`).
+
+**Depends on:** none. B-521 adds `run_restarts`; whichever lands second reads it.
+
+## Why
+
+The spec named two owner decisions with no table, route, command, block kind or Needs-you entry, so a ticket blocked on `baton:no-progress` appeared nowhere and nothing specified answered it (the review's row 9). The code keeps them in `ticket_decisions` and answers `{decision, answer}` on the resolve route, outside the spec. Conditions already have all of it.
+
+## What to build
+
+1. **Raise conditions, not decisions.** `src/core` raises `baton.no-progress` (both causes, R-BTN-163's table) and `baton.dependency` (R-BTN-71) as `suspend` conditions on the whole ticket, no default, with the restarts the table lists, in the transaction that finds the cause, and writes a `condition` row in `ticket_blocks` (R-BTN-75) that refuses every claim until the condition closes.
+2. **Resolve them as conditions.** `baton ticket resolve <ticket> <restart>` and `POST /v1/owner/{repository}/tickets/{ticket}/resolve` apply `grant` (a `run_restarts` row for the leg, cause `grant`), `retry`, `park` (an owner hold), `depend`, `go-on` as today's decision answers do. Closing lifts only its own block; a change to the compared state closes `baton.no-progress` as today.
+3. **Migrate.** A migration moves each open `ticket_decisions` row to an open condition of the matching type with its restarts and block, then drops the table; the `{decision, answer}` resolve body is refused `invalid-params` once no client sends it (CLI pin).
+4. **Show them.** Needs you, `baton decision list` and the dashboard's Conditions screen list them as conditions; nothing else changes there.
+
+### Exit criteria
+
+- [ ] S-BTN-394 passes, in `test/integration/`.
+- [ ] A migration test: an open `implement-dependency-<n>` and an open no-progress decision become open conditions with the same restarts, and the ticket stays blocked.
+- [ ] `grep -rn "ticket_decisions\|baton:no-progress\|implement-dependency" src/ cli/` finds only the migration.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The only new input is a restart name on the existing resolve route, from an owner's key or an owner's or administrator's session (R-BTN-163 *Resolving*), never a delegated key; it is validated against the condition's stored `restarts` before any write. No sync post, course or leg can raise or answer either condition.
+
+### Invariants
+
+- R-BTN-163: only Baton raises `baton.*` conditions, and only Baton's authenticated surfaces resolve them.
+- R-BTN-63: `max_runs` counts from the newest restart; a `grant` is a restart, never an erased run.
+- R-BTN-75: a block is stored, written in the transaction that causes it, and lifted only by its own cause.
+
+## Status
+
+_filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
