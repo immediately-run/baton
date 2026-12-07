@@ -4509,3 +4509,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #696 (B-496) conflicts with main in src/core/claims.ts: B-56 (merged overnight) moved retry questions from ticket_decisions to conditions, and B-496 changed the same query. Retrying B-496 so its fix leg resolves it failed: owner resolve ... baton:retries retry now answers invalid-params "decision: must name a legacy decision". Main's CLI retries with `baton ticket resolve TICKET RESTART --condition ID`; the released 0.1.4, the only CLI the owner key may run, has no such command
 - **Resolution:** #696 left out of the queue; the queue resumed at #680 (#680, #662, #666 skipped while claimed, #717, #677). Asked the owner: release a CLI, or allow main's CLI for the owner key's retries
 - **Autonomous handling:** -
+
+## 2026-12-07 06:22 — The overnight merges left five queued PRs with real conflicts
+
+- **Host:** bering
+- **Tickets:** B-506, B-477, B-452, B-496, B-492, B-394
+- **Why it was needed:** After B-56, B-502, #694 and #728 landed: #680 (B-477) conflicts in src/defaults/stub-runtime.ts and every generated bundle; #662 (B-452) in src/core/baton.ts, routes/owner.ts, sync.ts, migrations and a schema test; #677 (B-492) in src/core/baton.ts, DEVELOPMENT.md, a scenario row and S-BTN-295's test; #696 (B-496) in src/core/claims.ts; #634 (B-394) in the migrations index and the generated bundles. #717 (B-506) only in the spec index
+- **Resolution:** land.sh 717 started (full suite at one worker). The other five need judged merges; asked the owner whether to resolve them by hand or send them back through Baton's fix legs (which now needs a CLI that can resolve conditions)
+- **Autonomous handling:** -
