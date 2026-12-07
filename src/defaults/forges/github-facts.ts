@@ -232,10 +232,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
   };
   return async (target: ForgeRepo, read: FactRead, token: string, rest: string): Promise<PrFact[]> => {
     const conn = { rest, graphql: graphqlEndpoint(rest), host: new URL(target.webBase).host, token };
-    // B-269: REST does not prove who edited a comment. Do not attest output witnesses
-    // from timestamps, even when an unedited comment supplies a verdict or marker.
-    if (read.ticketOutputs?.length) log(`baton: ${target.path}: GitHub REST cannot verify comment editors; commit output witnesses do not count (R-BTN-139)`);
-    const out = read.readPrs === false ? [] : await repoFacts(conn, target.path, read.tickets, read.entry);
+    const out = await repoFacts(conn, target.path, read.tickets, read.entry);
     log(`baton: read ${out.length} PRs of ${target.path} (${[...requests].map(([host, n]) => `${n} requests of ${host}`).join(', ')})`);
     return out;
   };
