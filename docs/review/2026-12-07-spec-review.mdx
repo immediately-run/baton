@@ -1,0 +1,209 @@
+---
+title: "Review — the Baton spec against 0.1, 2026-12-07"
+description: An adversarial review of BATON_SPEC whole, weighted to the week's changes (2026-11-30 to 2026-12-07, owner-question routing above all), for contradictions, security holes and workflows that strand a ticket, each finding rated against the 0.1 release criterion.
+tags: [review]
+---
+
+<Lede>Asked by the owner on 2026-12-07: "a thorough adversarial review of the specs, especially
+focusing on the spec changes committed during the last week, to spot contradictions, security
+holes, or complicated user workflows in the spec before it is fully implemented", against
+[the 0.1 plan](../plans/baton-0-1.mdx). Eight fresh reviewers each read one span of
+`spec/BATON_SPEC/` at `main` (`96f01a0`) with the week's diff (since `7607062c`, 297 commits,
+about 350 KB of spec diff). One of them followed owner-question routing (#711) end to end.
+Rows marked ✓ were checked against the files by hand. The rest are a reviewer's claim, quoted
+with line numbers but not re-read.</Lede>
+
+## Verdict
+
+The spec is not yet ready to build 0.1 from without decisions. `npm run check:spec` passes, with
+180 rules, no patch notes and every id defined, so the faults are not in the references. They
+lie in the seams that this week's changes opened and left half-closed.
+
+- **Owner-question routing.** It is right in shape: one way to ask a person, and agent text can
+  never choose an outcome. But as written it cannot run:
+  - `create-pr`'s `decide` fails course validation;
+  - the review run an answer `grants` is stored nowhere and seen by nothing that decides
+    whether a review runs;
+  - the `next` and `error` fields it travels on are missing from the request bodies that §9.1
+    now says to ignore when unknown;
+  - the two commonest `decide` routes have no question at all.
+
+  Built as specified, a stuck ticket asks the owner again and again or loops. Under the 0.1
+  criterion, a loop needs an intervention.
+- **Stage 2.** It has two contradictions that the 0.1 tickets B-266 and B-269 will meet head-on:
+  - the trusted runner "holds no forge credential", yet R-BTN-369 routes only credentialed
+    requests to the gate;
+  - R-BTN-96's "REST alone" sits beside B-517's new GraphQL reads.
+- **Security.** The sharpest holes:
+  - the `gate-question` waiver can be produced by any leg's output and is bound to no head;
+  - `accept` admits an unreviewed head without telling the owner;
+  - `human: true`, which every CLAUDE.md treats as the owner's word, covers agent-written lines
+    in any PR a human merges.
+- **Process.** Eight tickets changed the spec this week with no history entry (row 35).
+
+Eleven of the 46 findings are 0.1 blockers. One spec PR and two owner answers close them. The
+rest are listed with their smallest fix.
+
+## Findings
+
+Lines are in `spec/BATON_SPEC/<file>` unless another path is named. *Week* means this week's
+diff introduced or sharpened the finding. Tags: **B** is a 0.1 blocker (it would cause an
+intervention, an order inversion, a course deviation or idle capacity, or leaves a stage-2 hole);
+**R** is a 0.1 risk; **P** is post-0.1.
+
+### Owner-question routing and the course
+
+| # | Kind | 0.1 | Where | What | Smallest fix |
+|---|---|---|---|---|---|
+| 1 ✓ | contradiction | B | 05:141 "every cycle contains a leg with `max_runs`"; `docs/standard-courses.mdx:183-188` `decide` from `reviewed`, `fixed`, `adjudicated` to the same, no `max_runs`; `src/core/course.ts` reports `unbounded-cycle` | `decide`'s three self-loops fail validation, so a `create-pr` carrying it is refused and the old course stays in force. Week. | Exempt cycles through a `kind: person` leg in 05:141: a person paces every run of one. |
+| 2 ✓ | gap | B | 05:355-357 an option's `grants` "adds one run"; 05:332-333 the advance gate ("fewer than its `max_runs`"); 05:227 the default selector; 05:234 `ctx.position`; 13:140 `ticket_questions.options` `[{id, reached}]`; 06:290-292 the built options inherit only `reached` | A grant is kept nowhere. No gate, selector or `ctx` counts it, and a `fix-1`…`fix-4` answer carries none, though `docs/standard-courses.mdx:150` says it does. At the round limit this loops: `decide` → `fix` → `run-tests` → `decide`. B-356 cannot be built without a decision. Week. | Store grants per (ticket, leg). Count them at all three points and in `ctx.position` as runs left. Say each built option inherits the replaced option's `grants`. |
+| 3 ✓ | contradiction | B | 09:51-52 (finishing body) and 09:136-141 (end body, "stated here once") against 05:325-328 `advance {reached, outputs?, next?}`, 06:342 `not_before` "on the finishing `advance`", 07:81 `error: {type, message}`, 09:168 `unsupported`; 09:56-57 "Advance and end ignore unknown body fields"; §14:105-106 | A server built from §9 and §14 silently drops `next`, `not_before`, `error` and `unsupported`. Without `next`, a named `decide` becomes "what next?". Without `error`, a routed `error.needs-person` becomes a `non-retryable:spec` hold. Week. | Add the fields to both body lists and to the §14 rows. |
+| 4 ✓ | gap | B | 06:296-302: the question is "the `message` of the `error.needs-person`", served "from the record … and stores no copy (R-BTN-33)"; 13:153 `claims` has `error_type` and `end_detail` (200 characters) and no message column; 01:66-67 allows only two kinds of stored text | An `error.needs-person` question has nowhere to come from. Week. | Carry the message as the end's `detail`, or add a bounded column and name it in R-BTN-33. |
+| 5 ✓ | gap | R | 06:295-298, *Which question*: the needs-person message, then a question built from an output, then "what next?", then a posted one; `docs/standard-courses.mdx:120-122, 154-156` | A round-limit review, a green `run-tests` with no round left and a no-push fix all name `decide` with no output and with something queued. None of the four sources applies, so the question has no id and no text, and `ticket_questions.source` has no value for it. These are the commonest routes. Week. | Have those legs return a `std:owner-question@1` and list it in `question_from`. Give any other result-named person's leg Baton's own question with the leg's `label`. |
+| 6 ✓ | contradiction | R | 05:179-184 (R-BTN-83: "a failed selection included", Baton queues the person's leg and "the arrival needs no selection") against 05:275-276 (R-BTN-205: "a failed selection raises `baton.selection-failed` and is asked again on the course's retry backoff") | A holder's end that carries a failed selection both queues `decide` and is re-asked on every backoff. The condition never closes, because the person's leg stays queued "whatever a later verdict says" (05:205-206). Week. | In R-BTN-205's *Core acts on it*, defer to R-BTN-83 for a holder's end. |
+| 7 | contradiction | R | 05:184 "Its question is 'what next?'" against 06:295-298, where a question built from an output comes first | When the arriving run returned a `review-question` or `gate-question` and the holder named nothing, the two rules give different questions. One of them is a waiver (row 13). Week. | Make R-BTN-83 say "its question is R-BTN-116's". |
+| 8 ✓ | gap | B | 05:224-231: the default selector skips legs whose runs are used, "With none, its verdict is `attention`"; 05:162 "an `attention` leaves none until a person acts"; 07:199-200 `grant` only for "A ready queued runner leg"; 05:207 the owner's route is not built | With every leg out of runs, a ticket rests at a station it cannot leave. Nothing is queued, so there is nothing to `grant`, and R-BTN-83 fires only on no verdict. The way out is a course edit, which is an intervention. Older, sharpened this week. | Treat `attention` as no verdict under R-BTN-83, or open `baton:no-progress` with `grant` for it. |
+| 9 ✓ | gap | B | 07:195-202 "Core's own decisions are the only owner decisions": `baton:no-progress` and `implement-dependency-<n>`; 05:383-384; §14:149-150 (resolve takes `{restart, condition_id?}`, and the batch takes `baton.retries` only); 11:270 (`decision answer` is for person legs); 13 (no decisions table); 07:169-172 (Needs you lists conditions and person legs only); 06:22-23 (no `decision` block kind) | The only two owner decisions have no table, no route, no CLI command, no caller rule, no block kind and no Needs-you entry. A ticket at `baton:no-progress` appears nowhere. The code answers `{decision, answer}` on the resolve route; the spec does not. Older, sharpened by R-BTN-163 this week. | In R-BTN-163, give them a route, an action, an approver class, a §13 table, a block kind and a Needs-you entry. |
+| 10 ✓ | contradiction | B | 06:257 "A leg whose account runs out ends as a failed attempt (R-BTN-122)" (B-291) against 07:280 "A provider at capacity is a blocked prerequisite (R-BTN-126), never a retry", 09:212 `released:provider-exhausted` failed attempt **no**, and 91:92 | Built as 06:257 says, three quota exhaustions in a 72-hour soak at full capacity hold tickets `attempts-exhausted`. Week. | Make 06:257 read "ends `released:provider-exhausted`, no failed attempt (§9.4)". |
+| 11 ✓ | contradiction | B | `src/defaults/stub-runtime.ts:475`, the built conflict route `{suspend: true, finished_self_loop: true, next: 'fix'}`, against 08:203-208 (a result's `next` is "at most a person's leg … any other `next` … is ignored", and `next` is not in the `suspend` shape) and 09:143-151 (a finished self-loop's next leg unstated) | Nothing specified routes a conflicting PR to `fix` once B-521 and B-356 land, yet B-364 (0.1) rests on it. Week. | State what a finished self-loop queues, and specify conflict → `fix` in R-BTN-131 or R-BTN-205 now. |
+| 12 | gap | R | `docs/standard-courses.mdx:83-85, 252-253`; R-BTN-83 (05:179-186, 205-206) | `run-tests`' deliberate wait on sibling CI ends with no next leg. Under B-522 that queues "what next?", which then stays queued until the station changes. Week. | That end returns a `wait` on `ci` before B-522 ships. |
+| 13 ✓ | security | R | 06:286-288: the question is built from "the first entry whose output the run … returned inline", by name and schema only; 05:413 "A contract is optional"; `docs/standard-courses.mdx:256-262` | Any leg's agent, a `fix` among them, can return an inline `gate-question` and name `decide`. The owner's `retest` then waives the test gate and the merge preflight's live candidate. The waiver is bound to no head and lasts to merge. The documented path, "close the extra ones and answer `retest`", waives tests on a PR that could now be tested. The option says `retest` but means "waive". Week. | Name the producing leg in each `question_from` entry. Give the waiver its own option id, bound to the heads the question named. Let it apply only while several home PRs are open. |
+| 14 ✓ | security | R | `docs/standard-courses.mdx:121-122, 197-199`; `tickets/B-465.mdx:32`; 09:55 (`head_sha` comes on the starting advance); §14:139 (Needs-you serves no head) | `accept` admits "the head of the last run Baton recorded". At `fixed` with no round left that is the fix's push, which no review read, and the owner is not shown that. The head is also taken at the run's start, before `run-tests` and `fix` push, so `accept` often admits a stale head and asks twice. Week. | `accept` admits only a head that a recorded review read, and anything else asks again. Needs-you shows the admitted head and whether it was reviewed. Record the head at the run's end. |
+| 15 | security | R | 06:291-292 (agent labels and `recommended` are shown); §14:139; 11:270 `decision answer <ticket> <option>` | An agent can label `fix-1` "Accept as is (recommended)". `decision answer` takes no question id, so an answer can land on a re-queued question with new texts, which defeats R-BTN-116's id check. Week. | Draw each option's course id and outcome beside any agent-written label. Give `decision answer` the question id. |
+| 16 | gap | R | B-524 migration (HISTORY *Migrations*); 05:173, 05:370; 06:295 "at most one question"; S-BTN-392 (15:96) | The D6 migration says nothing for a ticket that already has `decide` queued, one with a running claim (whose arrival clears the migrated leg), or one with two open decisions. S-BTN-392 tests two of the four kinds. Week. | Defer on a claimed ticket, close what collides with an existing `decide` and log it, name which one wins, and test all four kinds. |
+| 17 | gap | R | 05:173, 05:205-206, 01:108; `reviewed-by-hand` and `fixed-by-hand` fact legs | A fact arrival at the same station while `decide` is queued reads two ways. Either it clears `decide`, so a hand approval skips the owner, or it doesn't, so `accept` admits the pusher's head. Meets B-140 and B-404. Week. | Say a fact arrival unqueues a queued person's leg and closes its question. |
+| 18 | gap | R | 05:395-397, 06:127-134, 08:165 | A `decide` that waits days counts as queued work, so `baton.unclaimable`, `baton.no-runner` and `baton.runner-starved` fire and bury the real question. Week. | Leave person legs out of all three counts. |
+
+### Stage 2, forges and the trusted runner
+
+| # | Kind | 0.1 | Where | What | Smallest fix |
+|---|---|---|---|---|---|
+| 19 ✓ | contradiction | B | 12:635-636 "the trusted runner holds no forge credential … Its REST reads go where R-BTN-369's settings send them"; 03:356-359 only requests "with a credential" go to the base URL, while "A request … with no credential keeps the forge's origin"; 12:637 "All trusted Git writes … use the configured URL" against 03:379-380 "every git URL the CLI builds … is under" the git base | The trusted runner either holds the token file, or its reads go uncredentialed to the forge itself, around the gate. Which URL a trusted push uses is undefined. B-266 is 0.1 work. Week. | Say the trusted runner holds only R-BTN-369's read token, and that R-BTN-182's push URL wins for trusted writes. |
+| 20 ✓ | security | R | 12:631-633 (a push URL "from the runner's host environment or startup flags", unnamed); 08:542-546 (R-BTN-144 strips only R-BTN-369's three variables, "The runner inherits host variables"); §12.8 duty (12:299-306) | The gate admits by reach alone, since the runner sends it no credential, and the duty forbids legs only a credential, not reach. The setting has no name, so nothing removes it from a leg's environment. Week. | Name the setting, add it to R-BTN-144's removal list, and add "no leg can reach a trusted runner's push URL" to §12.8. |
+| 21 ✓ | contradiction | R | 03:339 "On GitHub the adapter reads over REST alone" against 03:362-364 (B-517: "the fixed GraphQL documents … over REST where that endpoint answers 403 or 404"); 12:328-330; R-BTN-37 (02:42-45) lacks `githubSyncQueries.mjs`; no history entry, no scenario | The 0.1 plan's B-269 says "REST, never GraphQL", which the forge gate refuses. A gate refusing with any status other than 403 or 404 fails the sync, and the REST fallback sits near the 500-request cap (491 measured). Week. | Move the GraphQL rule into R-BTN-96 with its budget, fall back on any refusal, add the module to R-BTN-37, and write the history entry and a scenario. Make FLDH-122 a stated 0.1 dependency. |
+| 22 ✓ | gap | R | 08:542-545 (the runner strips the routing variables; "an executor may set a session's own"); 08:421-431 (`builtin` sets nothing) | Under any executor that sets nothing, a leg's stub loses the host's forge routing and falls back to an inherited `GH_TOKEN` or to nothing. No rule says what a stage-2 executor must set. Week. | State what an executor must set in a session, and have `builtin` pass the three variables through. |
+| 23 | contradiction | B | 12:412 `merge.checks` `required` under `protected`, "enforcement waits on B-140"; 12:493; `spec/proposals/security.md:245-246` (no attestation or commit status satisfies it); `tickets/B-140.mdx:74` (a `std:checks@1` does); 12:417 (no writer for `std:checks@1`) | The merge runner's check rule is stated three ways, and the policy reads `required` while nothing enforces it. B-140 is 0.1 work. Week. | Put one answer in R-BTN-183, workflow runs only, and mark the knob unenforced in the policy read until B-140. |
+| 24 | gap | B | 92:11, 92:19 | Two open questions that B-140 and B-268 need answered: `bypass_actors` read access, and a human's wrong-head merge. 92:8 cites a rule that no longer mentions resets. | Put both to the owner before B-140 is claimed, and repoint 92:8 at the proposal. |
+| 25 | gap | R | 12:640-642; `spec/proposals/security.md:346-348` | A refused archive push is retried with no bound and no exception for a policy refusal. Behind the landing gate (B-268), a permanent refusal burns the leg's deadline over and over after the code has merged. Week. | Retry only a failed compare-and-swap, a bounded number of times. |
+
+### Authority and keys
+
+| # | Kind | 0.1 | Where | What | Smallest fix |
+|---|---|---|---|---|---|
+| 26 ✓ | security | R | 04:488-499 (R-BTN-194): `human` "says a human landed the file's last change, by a push or by merging a pull request that carried it. A reader … takes the quote as the owner's only where `human` is `true`" | Agent-written lines in any PR a human merges get `human: true`, `**Brief:** the owner …` included, as does an older runner-written line once a human pushes any later edit to the file. Every CLAUDE.md in the fleet relies on this flag. Older. | Say `human` attests the last change's pusher, never any line, and that a quote counts only in a commit the human pushed directly. Or move briefs to an owner-signed record (B-127). |
+| 27 ✓ | regression | R | 12:423 "Applying a preset writes every knob the preset has a value for" (B-267's `29dc128b` dropped "which `floors` and `human_identity` never are"); 12:406 `cooperative` = `null`; 15:305 S-BTN-197 "preserving the floors, identity …" | Applying `cooperative` now clears `human_identity`, which silently turns R-BTN-194's `human` false and disarms `paths.control: human`. Week. | Restore the clause, or make `cooperative`'s cell "no value". |
+| 28 ✓ | security | R | 02:139-142: "An uncertain update leaves both verifiers in force until the operator retries"; R-BTN-194 | The old webhook secret can stay valid indefinitely, and that secret alone authenticates the push deliveries that decide `human`. Week. | Bound the dual-verifier state, and list the webhook secret as authenticating R-BTN-194. |
+| 29 | gap | R | 08:134-140 (a registration-token re-key "under the same token"; `grant_ttl` unbounded) | Nothing says a re-key keeps the owner's narrowed grant and its expiry. The reviewer reports that the code rebuilds both from the token. Week (R-BTN-117 built). | A re-key carries the current grant and expiry, with `grant_ttl` capped. |
+| 30 | contradiction | R | 08:393-394 "A probe runs no repository code" against 08:400-402 "A source execution probe reads through the source at the arena's latest posted snapshot" | A source probe runs the ticket source, which is repository code, with no claim and in an unstated environment. Week (B-365, B-426). | Scope the first sentence to placement and start probes, and give source probes R-BTN-144's leg environment. |
+| 31 | gap | R | 09:13-20; 08:16-17; `docs/security-model.mdx:352` | `max_claims` bounds a runner, and every new `session_name` makes a new runner, so one key can hold N × `max_claims` leases. Older. | Count across the key's live runners, or correct the security model. |
+| 32 | gap | P | 06:58-64; §14:210 `needs/met` `{index}`, caller "owner key" | Under `protected`, an owner's agent can tick a person need, and the index-only body lets a reorder land the tick on another need. Week. | Send the entry's text and refuse a mismatch with `conflict`; admit the writers `std:decision@1` admits. |
+| 33 | gap | P | 04:226-235 (R-BTN-203 drops arrivals and evidence from machine-key boards); 12:417 (`cooperative` admits `sync` for `std:decision@1`); 08:122 | Under `cooperative`, a runner's machine-key board can answer person legs that lack `answer_source: person`. Not under `protected`. Week (R3-1270). | Drop `std:decision@1` from machine-key boards too. |
+| 34 | question | P | 12:587-589, 12:37 against 11:122 "owning one repository confers nothing on another" | A `human_only` key's answers are not scoped to a repository. One reviewer reads this as tenant-wide by design (R-BTN-185), the other as a hole. | An owner ruling: scope it, or state the exception in 11:122. |
+
+### Stale text and small seams
+
+| # | Kind | 0.1 | Where | What | Smallest fix |
+|---|---|---|---|---|---|
+| 35 ✓ | process | R | `spec/BATON_SPEC_HISTORY.md` | No changelog entry for B-517, B-369, B-391, B-466, B-318, B-502, B-421 or B-426, all of which changed spec text this week. The next review has no record of them. | Write the entries. Have `check:spec` warn when a merged diff to `spec/BATON_SPEC/` adds no history line. |
+| 36 ✓ | stale-reference | P | 01:66, 06:302 "§10.4" | §10 has no subsections; the rendering rule is §12.3. | Cite §12.3. |
+| 37 ✓ | stale-reference | R | 09:202 `released:cannot-finish:spec` "R-BTN-122 holds it" | The changelog says §9.4's rows cite R-BTN-195 now. They do not. | Add "or R-BTN-195 routes it, holding nothing". |
+| 38 | stale-reference | R | 04:457-458 | The refusal of `stations[].decisions` is stated as in force, but it ships only after the sync pin moves (B-524). Built as written, it stops Baton's own sync. | Tag it with B-524's status and the pin condition. |
+| 39 | stale-reference | P | 15:325 S-BTN-68, 15:455-456 G-BTN-93 and G-BTN-103, 12:27 check-runner principal, 11:281 `--delivers …forge-check…`, 04:104-105, 06:335, 91:33, 91:117, 91:139, 91:178 | Retired checks (B-502, B-503) are still cited as live. | Move them to *Pending retirement* or delete them, and retire the check-runner principal. |
+| 40 | stale-reference | R | 15:117 S-BTN-230 | Still tests the retired `skip` waiver. | Restate it as a `retest` to a `gate-question`. |
+| 41 | contradiction | R | 15:398 G-BTN-111 "Only the runner's ranking uses readings" against 06:215, 05:239 (`ctx.readings`) | The selector (B-352) reads readings too. Week. | "the runner's ranking and the course's selector". |
+| 42 | contradiction | P | 16:16-18 (a seed entry "starts in shadow") against R-BTN-47 (03:76-78, "each entry is a registration's body") and the API's cut-over default | The same body yields two states. A new seed entry refuses every claim `not-cut-over`. Week (B-491). | Seed entries default to cut over. |
+| 43 | gap | P | 02:142-148 `BATON_OWNER_SEED`; R-BTN-55; R-BTN-47; R-BTN-127 table (11:203-210) | The new start input and commands (`owner grant --replace`, `owner owners --seed-file`, `admin keys rotate`, `admin webhook-secret rotate`, `secrets list`) have no home in R-BTN-55, R-BTN-47 or the command table, and replacement has no route or approver class. Week (B-369). | Add the rows and route, and give the seed one home in R-BTN-47. |
+| 44 | gap | P | 13:138, 13:145, 13:25-28, 04:617-622; 01:101 `implied_station`; 03:251-258 the backstop's stamp | The data model lags the rules: no `need` kind in `ready_tickets` or `pending_owner_state`, `person_needs_met` never deleted, the export names undefined tables, `implied_station` is unserved, and the dispatch stamp and `webhook_dispatch` table are unnamed. Mixed. | Reconcile §13 and §14 with the rules. |
+| 45 | gap | P | 01:54, 01:65-68, 13:31; 06:289; 06:58 | R-BTN-33's stored-text exceptions omit a question's text (300 characters from an output) and person-need text (128 characters), both stored and served. Week. | Add both, with their bounds. |
+| 46 | stale-reference | P | `docs/context/human-intent.mdx:36, 179` against 12:726-727 | The page says every session counts as human today; R-BTN-185 says that is not built. | Correct the page. |
+
+## The owner's rulings
+
+The owner, 2026-12-07, on the three questions this review put to them:
+
+- **Row 34, a human-only key's scope:** "Scope to owned repos (Recommended)". R-BTN-181, §12.1 and §14 now admit a
+  `human_only` key as writer `human` only on a repository it is an owner of, or as a break-glass line.
+- **Row 24, a human's wrong-head merge:** "Pin the merge, flag misses (Recommended)". `human-merge` shows a merge pinned
+  to `H`; a merge of another head raises `baton.unreviewed-merge`; nothing reverts it. Recorded in the security proposal
+  and B-140, and removed from the open questions.
+- **Row 24, `bypass_actors` read access:** "Close it: your own credential (Recommended)". Recorded in the security
+  proposal and B-140, and removed from the open questions.
+
+## Simpler shapes the rules already allow
+
+The routing reviewer counted the owner's taps per stuck ticket. One tap for a review that answers
+`owner` before the limit. At the limit, at least two bare taps that can loop (rows 2 and 5). For
+a needs-person fix, taps without end: an answer carries no text, so the next `fix` still lacks
+the owner's choice and asks again. Under D3, a shape the rules already allow cuts every case to
+one tap with text:
+
+- **Every leg that asks names `decide` itself and returns an inline output.** A
+  `std:review-question@1` with options for anything a fix needs answered, which reaches the next
+  `fix` as `fix-<i>`. A `std:owner-question@1` for spent rounds and the gate. "What next?" and
+  `needs_person` then become fallbacks only.
+- **The waiver gets its own option id** rather than riding on `retest` (row 13).
+- **Needs you shows the head an `accept` would admit, and whether a review read it** (row 14).
+
+## Checked and found sound
+
+- An output-built question cannot add an option or choose an outcome: each built option keeps the
+  course's `reached` (06:290-293).
+- A runner or forge comment cannot answer `decide`. `answer_source: person`, the attestation
+  route's callers and R-BTN-139 together close it.
+- Only the holder can queue a person's leg; any other `next` is refused `off-graph`. §6.6 rule 1
+  stops every advance while one is queued, and no deadlock follows (short waits bound it).
+- The `decide` → `fix` → `review` → `decide` loop needs an owner tap each time, so it cannot run
+  away on its own. Course authors' `grants` add nothing they could not already add with
+  `max_runs`.
+- Question ids `<leg>-<n>` with the id check stop a stale answer applying to a re-queued
+  question, though the CLI does not send one (row 15).
+- B-392's bearer transport and the `https` origin rule; R-BTN-369's token file failing closed.
+- B-380's lease recovery against the sidecar's fence.
+- A runner cannot act on another key's claim.
+- A re-grant keeping omitted fields does not widen silently.
+- R-BTN-194 reads the webhook's `sender.id`, never the commit author.
+- B-291's resource blocks leave no trace except the event kind `reading-refused`.
+- Adoption rows stay marked legacy.
+- The new scenario rows S-BTN-386 to 388, 390, 391 and 393 match their rules.
+- D2 ("No expiry") agrees with the spec: a person's leg may declare an expiry, and `decide` does
+  not.
+
+## Counts
+
+This is the first whole-spec review in this series (the previous dated reviews in `docs/review/`
+were scoped differently), so there is no trend yet.
+
+| Kind | Count | 0.1 blockers |
+|---|---|---|
+| contradiction | 12 | 6 |
+| gap | 19 | 5 |
+| security | 6 | 0 (all six are 0.1 risks under stage 2) |
+| stale-reference | 6 | 0 |
+| regression | 1 | 0 |
+| process | 1 | 0 |
+| question | 1 | 0 |
+| **total** | **46** | **11** |
+
+The eleven 0.1 blockers are rows 1 to 4, 8 to 11, 19, 23 and 24 (the last two block B-140).
+They are closed by one spec PR amending R-BTN-63, R-BTN-69's validation, §9.1, §9.4, §14,
+R-BTN-116, R-BTN-83, R-BTN-163, R-BTN-76, R-BTN-182, R-BTN-183 and R-BTN-131, plus the owner's answers to
+the two open questions in row 24.
+
+## Where each finding went
+
+| Rows | Where |
+|---|---|
+| 1-4, 6-11, 19, 23, 37 | This review's spec PR, on the owner's rulings above; row 9's build is [B-527](../../tickets/B-527.mdx) |
+| 24, 34 | The owner's rulings above, in the R-BTN-181 changelog entry |
+| 5, 14, 15 | [B-528](../../tickets/B-528.mdx) |
+| 13 | [B-529](../../tickets/B-529.mdx) |
+| 12, 17, 18 | [B-530](../../tickets/B-530.mdx) |
+| 16 | [B-524](../../tickets/B-524.mdx), item 5 |
+| 20, 22, 25 | [B-531](../../tickets/B-531.mdx) |
+| 21 | [B-532](../../tickets/B-532.mdx) |
+| 27, 28 | [B-533](../../tickets/archive/B-533.mdx) |
+| 26 | [B-534](../../tickets/B-534.mdx), an owner ruling first |
+| 29, 30, 31 | [B-535](../../tickets/B-535.mdx) |
+| 32, 33 | [B-536](../../tickets/B-536.mdx) |
+| 35, 36, 38-41, 45, 46 | [B-537](../../tickets/B-537.mdx) |
+| 42, 43, 44 | [B-538](../../tickets/B-538.mdx) |

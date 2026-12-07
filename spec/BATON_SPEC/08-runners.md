@@ -135,9 +135,12 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     creation and takes its repository and capabilities from the token; it never
     includes `human-operator`. A name already held by a live credential is a conflict. A
     holder authenticating with the current key can re-key its own name under the same token
-    without using another registration.
-  - The registered key expires after its `grant_ttl` (default: the token TTL), seven days
-    without an authenticated call, or revocation of the token, whichever comes first.
+    without using another registration. The replacement carries the current grant on the token's
+    repository, including any owner's narrowing, and the original absolute expiry. A revoked
+    grant cannot be restored by re-keying.
+  - The registered key expires after its `grant_ttl` measured from initial registration (default:
+    the token TTL, at most 90 days), seven days without an authenticated call, or revocation of
+    the token, whichever comes first.
     Retirement exhausts the repository's tokens without revoking the keys they registered
     (R-BTN-47).
   - Each registration is an `admin` event. The eleventh registration for a token within a
@@ -201,11 +204,12 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `advance`; a first `advance` into any other leg is refused `not-eligible`, `rule_code`
     `not-selected` (R-BTN-63).
   - **The result** always carries where the leg rests: `{reached, not_before?, outputs?,
-    session?, bars?, next?}`, `{suspend: true, reached, detail?}`, `{end: 'done', reached, detail?}` or
+    session?, bars?, next?}`, `{suspend: true, reached, detail?, next?}`, `{end: 'done', reached, detail?}` or
     `{release: <reason>, reached}`. `reached` is an outcome station of the leg, or its `from`
     when given up; the script names any `bars` it chose (R-BTN-63) and, as its next leg, at most a
     person's leg leaving `reached` (R-BTN-116), which it sends on the finishing `advance`
-    (R-BTN-63): any other `next` a result carries is ignored and logged. A `reached` that is not an outcome of the leg is a
+    (R-BTN-63); a suspension's `next` is §9.4's interim; any other `next` a result carries is
+    ignored and logged. A `reached` that is not an outcome of the leg is a
     script bug: the runner suspends at the leg's `from`.
   - **Selecting.** After each arrival whose `advance` queued no person's leg (R-BTN-63), the runner runs the course's selector — its `select.mjs`,
     or the default selector (R-BTN-205) — through the wrapper over the `ctx` the finishing
@@ -390,8 +394,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     failures before placement. For other API 2 host-side lifecycle failures, including placement
     failures without the hook, the runner starts a probe session of the failed kind to `ready`
     and stops it. API 1 placement recovery still requires a start and stop for each refused kind,
-    in addition to the capacity check when supplied. A probe runs no repository code and passes
-    no leg environment, channel or forge proof.
+    in addition to the capacity check when supplied. Placement and start probes run no repository
+    code and pass no leg environment, channel or forge proof.
     Each capacity, start and stop wait has a 30-second bound and ends immediately when the runner
     drains or stops, including on a signal. If a probe start returns a handle after the runner has
     stopped waiting for it, the runner calls `stop` on that handle. Other held claims are not stopped.
@@ -399,7 +403,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     (source execution, wrapper startup, executor start or executor authentication) pause claims
     using the placement backoff and heartbeat above. The pause clears only after the failed
     check passes without a claim. A source execution probe reads through the source at the
-    arena's latest posted snapshot; claim-time verification stays pinned under R-BTN-74. A
+    arena's latest posted snapshot in the same R-BTN-144 environment as the claim-time source
+    session, without a claim or channel. Claim-time verification stays pinned under R-BTN-74. A
     start probe carries the failed kind's snapshot and fresh scratch paths, and a wrapper probe
     loads only the runner wrapper. Probe starts use only the home's scope, with no claim proof
     or leg channel. A failed probe stop is retried on the same handle before another allocation

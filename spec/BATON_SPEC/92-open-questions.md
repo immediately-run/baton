@@ -8,16 +8,11 @@ description: "BATON_SPEC — Open questions."
   - **Foreign-commit resets race honest work** (R-BTN-183): a reset can discard an honest leg's
     unreported pushes, and any runner can trigger one through the shared forge identity until
     each claim has its own push credential (B-131).
-  - **A human's wrong-head merge is caught after it lands** (R-BTN-184): the forge cannot refuse a
-    human's merge of another head; whether trusted runners should revert it, or the human's merge
-    should itself go through a pinned expected head, is open.
   - **Multi-repository tickets** (R-BTN-140) under `tickets-approved`: one chain and one approval per
     repository, or one per ticket.
   - **Deleted paths in `std:approval@1`**, which have no blob; **sync imports** reached transitively
     outside `imports`; **release assets**, which a forge `write` role can still replace, unless
     releases are made immutable.
-  - **`bypass_actors` read access** (R-BTN-180): whether a narrower permission than write access to
-    the ruleset suffices on GitHub (B-140).
   - Whether `human_only` keys registered while every approver was `owner` must be re-registered
     when one becomes `human`.
 

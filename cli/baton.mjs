@@ -1139,7 +1139,7 @@ async function decisionAnswer(argv) {
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const p = answerPlan(need(positional[0], 'the ticket, <repository>:<id>'), need(positional[1], 'the option the person chose'), flags.ref, homes.inForce?.home.repository ?? null);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
-  const keyFile = need(flags.identity, '-i KEY (an owner key of the repository, or a human-only key)');
+  const keyFile = need(flags.identity, '-i KEY (an owner key of the repository, or a break-glass key; policy may require human-only proof)');
   const { status, json } = await send(url, p, keyFile);
   if (!(status >= 200 && status < 300)) throw new Error(`${json?.code ?? status}: ${json?.message ?? 'refused'}`);
   process.stdout.write(`${json.ticket ?? positional[0]}: ${p.body.value.option} → ${json.reached}${json.deferred ? ' (a claim holds the ticket; applied when it ends)' : ''}\n`);

@@ -1045,6 +1045,12 @@ export function grantRunnerConcurrency(runner: number, maxClaims: number, reposi
   }));
 }
 
+/** Prepare a stored enrolment grant whose fields differ from the issuing token's defaults. */
+export function seedNarrowedEnrollmentGrant(credential: string, repository: string, capabilities: string[]) {
+  return rows(`UPDATE runner_grants SET capabilities = ?, max_claims = 2, deliver_interactions = 1
+    WHERE credential_id = ? AND repository_id = ?`, JSON.stringify(capabilities), credential, repository);
+}
+
 /** R-BTN-10: the post fields of a sync that found the evidence an unconfirmed end named — its
  *  `std:git.evidence@1` for that claim, `ticket` a local id. Spread into `Git.refresh`/`post`. */
 export function evidenceFound(claim: number, evidence: string, ticket = 'T-1', found = true) {
