@@ -7381,7 +7381,7 @@ var ADAPTERS = {
     head: (p) => pullHead(p),
     openQuery: "state=open",
     cli: true,
-    attest: { commit: (path, sha3) => `/repos/${path}/commits/${sha3}`, evidence: githubEvidence, witness: (path, sha3) => `/repos/${path}/commits/${sha3}/comments` },
+    attest: { commit: (path, sha3) => `/repos/${path}/commits/${sha3}`, evidence: githubEvidence },
     protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
   },
   gitlab: {
@@ -7876,6 +7876,15 @@ var STD = Object.freeze({
   "std:ticket-dependency@1": {
     ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ["ticket", "evidence"]),
     "x-baton-view": { title: "Missing prerequisite {/ticket}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
+  },
+  "std:host-flaky@1": {
+    ...closed({ host: str(), files: {
+      type: "array",
+      minItems: 1,
+      maxItems: 5,
+      items: closed({ file: str(), seconds: { type: "number", minimum: 0, maximum: 18e3 } }, ["file", "seconds"])
+    } }, ["host", "files"]),
+    "x-baton-view": { title: "Passed on isolated reruns", summary: "on {/host}", fields: [{ label: "first file", pointer: "/files/0/file", as: "text" }] }
   },
   // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
   // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only

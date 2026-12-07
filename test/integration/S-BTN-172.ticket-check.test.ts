@@ -41,7 +41,7 @@ function repo(files: Record<string, string>, settings: Record<string, unknown> =
   return dir;
 }
 
-const ticket = (fm: string): string => `---\ntitle: A ticket\n${fm}\n---\n\nProse.\n`;
+const ticket = (fm: string, prose = 'Prose.'): string => `---\ntitle: A ticket\n${fm}\n---\n\n${prose}\n`;
 
 afterAll(() => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
@@ -53,6 +53,35 @@ describe('S-BTN-172 the ticket check', () => {
     const r = check(dir);
     expect(r).toMatchObject({ status: 0, stderr: '' });
     expect(r.lines).toEqual(['baton tickets check: 2 ticket(s), ✓ no findings']);
+  });
+
+  it('advises on undeclared open prerequisites, not ordinary mentions, without failing', () => {
+    const dir = repo({
+      'tickets/A-1.md': ticket('id: A-1\ndepends_on: [A-4]\ndescription: This needs A-7', [
+        'Start after', '[A-2](A-2.md) and', '  `A-3` land.',
+        'The plan also requires [[A-6.mdx]].',
+        'This needs A-4, A-5, A-1 and other:A-7.',
+        'It needs storage; A-7 is a related ticket.',
+        'See [earlier work](A-7.md).',
+        '```md', 'The example requires A-7.', '```',
+        'This needs', '', '[A-7](A-7.md) is in a separate paragraph.',
+        'This requires', '~~~text', 'example', '~~~', '[A-7](A-7.md) is after the fence.',
+        '## What follows after', '[A-7](A-7.md) starts the section.',
+        '- Check what this needs', '- [A-7](A-7.md) is a new item.',
+      ].join('\n')),
+      'tickets/A-2.md': ticket('id: A-2'),
+      'tickets/A-3.md': ticket('id: A-3'),
+      'tickets/A-4.md': ticket('id: A-4'),
+      'tickets/A-5.md': ticket('id: A-5\nstatus: done'),
+      'tickets/A-6.mdx': ticket('id: A-6', 'See A-7 for context.'),
+      'tickets/A-7.md': ticket('id: A-7'),
+    });
+    const r = check(dir);
+    expect(r).toMatchObject({ status: 0, stderr: '' });
+    expect(r.lines).toEqual([
+      ...['A-2', 'A-3', 'A-6'].map((id) => `tickets/A-1.md: possible prerequisite ${id} is not in depends_on (advice, not a finding)`),
+      'baton tickets check: 6 ticket(s), ✓ no findings',
+    ]);
   });
 
   it('a cycle: exit 1, the loop named once at its first ticket’s file, then the count', () => {

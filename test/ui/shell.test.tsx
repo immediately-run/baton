@@ -170,9 +170,10 @@ describe('the frame (B-206 item 1)', () => {
     expect(text(/^Runners/)).toBe('Runners3/4');
     expect(text(/^Conditions/)).toBe('Conditions2');
     expect(text(/^Sync ?6/)).toBe('Sync6');
-    for (const label of ['Goals', 'Courses', 'Grants', 'Owners', 'Tokens', 'MCP keys', 'Sync keys', 'Check-runners', 'Policy', 'Settings', 'Bars', 'Consents', 'Attestations']) {
+    for (const label of ['Goals', 'Courses', 'Grants', 'Owners', 'Tokens', 'MCP keys', 'Sync keys', 'Policy', 'Settings', 'Bars', 'Consents', 'Attestations']) {
       expect(within(nav).getByRole('link', { name: label })).toBeDefined();
     }
+    expect(within(nav).queryByRole('link', { name: 'Check-runners' })).toBeNull();
     expect(within(nav).getByRole('link', { name: 'Goals' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByText(/Live · updated/)).toBeDefined();
     expect(screen.getByText('Polls every 10 s')).toBeDefined();

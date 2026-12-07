@@ -124,10 +124,10 @@ describe('S-BTN-299 the tenant read (B-202)', () => {
     const { status, json } = await read('/v1/admin/settings');
     expect(status).toBe(200);
     expect(json).toEqual(state.instance);
-    expect(Object.keys(json).sort()).toEqual(['check_app_id', 'link_hosts', 'recommended_client', 'session_hosts']);
-    expect((await keyCall(admin, '/v1/admin/settings', { link_hosts: ['ci.example.org'], check_app_id: '12345' }, 'PUT')).status).toBe(200);
+    expect(Object.keys(json).sort()).toEqual(['link_hosts', 'recommended_client', 'session_hosts']);
+    expect((await keyCall(admin, '/v1/admin/settings', { link_hosts: ['ci.example.org'] }, 'PUT')).status).toBe(200);
     const res = await sessionCall(cookie, '/v1/admin/settings');
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ link_hosts: ['ci.example.org'], check_app_id: '12345', session_hosts: json.session_hosts });
+    expect(await res.json()).toMatchObject({ link_hosts: ['ci.example.org'], session_hosts: json.session_hosts });
   });
 });
