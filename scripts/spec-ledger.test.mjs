@@ -171,8 +171,10 @@ describe('spec ledger (R-BTN-30)', () => {
       writeFileSync(join(dir, 'S-BTN-907.json'), 'null');
       writeFileSync(join(dir, 'S-BTN-908.json'), '"B-338"');
       expect(readPending(root)).toEqual(new Map([['S-BTN-907', null], ['S-BTN-908', 'B-338']]));
-      writeFileSync(join(dir, 'S-BTN-908.json'), '{}');
-      expect(() => readPending(root)).toThrow('S-BTN-908.json: expected null or a JSON ticket id string');
+      for (const value of ['{}', '""', '"B-future"']) {
+        writeFileSync(join(dir, 'S-BTN-908.json'), value);
+        expect(() => readPending(root)).toThrow('S-BTN-908.json: expected null or a JSON ticket id string');
+      }
       writeFileSync(join(dir, 'S-BTN-908.json'), '"B-338"');
       mkdirSync(join(dir, 'S-BTN-909.json'));
       expect(() => readPending(root)).toThrow('S-BTN-909.json: expected a regular');

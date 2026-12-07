@@ -12,6 +12,7 @@ const LABEL = /^- \*\*([^*\n]+)\*\* \((R-BTN-\d+)\)(.*)$/;
 const TOKEN = /^`status: (built|partly|specified|retiring)((?: (?:R3|B)-\d+)*)`$/;
 const SCENARIO_ID = /^S-BTN-\d+$/;
 const PENDING_FILE = /^(S-BTN-\d+)\.json$/;
+const PENDING_TICKET_ID = /^B-\d+$/;
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const isScenarioTest = (path) => path.startsWith('test/') && TEST_FILE.test(path);
 const SOURCE = /^(src|cli|scripts)\/.*\.(?:[cm]?[jt]sx?|sql)$/;
@@ -266,7 +267,9 @@ export function readPending(root) {
     let ticket;
     try { ticket = JSON.parse(readFileSync(join(root, path), 'utf8')); }
     catch (e) { throw new Error(`${path}: ${e.message}`); }
-    if (ticket !== null && typeof ticket !== 'string') throw new Error(`${path}: expected null or a JSON ticket id string`);
+    if (ticket !== null && (typeof ticket !== 'string' || !PENDING_TICKET_ID.test(ticket))) {
+      throw new Error(`${path}: expected null or a JSON ticket id string (B-<n>)`);
+    }
     pending.set(match[1], ticket);
   }
   return pending;
