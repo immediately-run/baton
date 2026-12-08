@@ -160,21 +160,21 @@ noticed (R-BTN-46), and the next claimant re-reads git before it writes (R-BTN-2
 
 ## 5. Grant acceptance (R-BTN-146, proposed)
 
-Built: a grant is active from its creation, and `GET /v1/owner/{repository}/grants` lists a
+Built: a grant is active from its creation, and `GET /v1/owner/{arena}/grants` lists a
 repository's grants.
 
 - R-BTN-146 (proposed): a grant takes effect when the key's holder accepts it.
   - Every grant of an SSH key by fingerprint is **pending** and gives nothing until the holder
-    runs `baton runner accept-grant <repository>` (key alone, no runner secret; action
+    runs `baton runner accept-grant <arena>` (key alone, no runner secret; action
     `runner.grant.accept`). The heartbeat response carries `pending_grants`, and
     `baton runner start` prints the accept command for each. Registering with a repository's
     token (R-BTN-117) is acceptance; a grant to an API-key credential is active at creation.
-  - `baton runner decline-grant <repository>` (`runner.grant.decline`) revokes a pending grant
+  - `baton runner decline-grant <arena>` (`runner.grant.decline`) revokes a pending grant
     or returns an active one to pending, and raises `baton.grant-declined` on that repository.
   - A hostname binds at the key's first acceptance; a first grant declined or never accepted
     releases it. `accepted_at` is set at first activation and cleared by a re-grant after a
     revoke; revoking other grants never activates a pending one.
-  - `GET /v1/owner/{repository}/grants` lists each key's hostname and other repositories
+  - `GET /v1/owner/{arena}/grants` lists each key's hostname and other repositories
     (pending marked).
 
 Registration tokens are in [R-BTN-117](../BATON_SPEC/08-runners.md#sec-8-2). Showing a runner's
@@ -232,7 +232,7 @@ leg's script is an `.mjs` file. The whole rule as designed:
     directory (`ctx.course.dir`) is the script's module root.
   - **Layout.** The runner writes `{"private": true}` to `<git dir>/baton/package.json` (and
     refuses to start if it cannot). A tree lives at `<git dir>/baton/trees/<provider>/<namespace>/
-    <repository>/<commit>-<first 12 hex of SHA-256(path)>` with stamp `<path>.ready`; the runner
+    <arena>/<commit>-<first 12 hex of SHA-256(path)>` with stamp `<path>.ready`; the runner
     holding the lock on the arena's checkout (R-BTN-131) is its single writer. Trees are reused at the same
     key; the last 3 per repository are kept and the rest removed when a claim ends (restore write
     bits, `git worktree remove --force`, `git worktree prune`). Every runner git command passes
@@ -355,7 +355,7 @@ Built: the column `claim_legs.leg_log_dir`, and the masking of a leg's output (R
     same credentials, so it can write into its own directory: a leg log is a diagnostic, not
     evidence.
   - **`baton leg log <ticket> [<leg>] [--run n] [-f] [--transcripts] [--json]`** reads
-    `GET /v1/repositories/{r}/tickets/{t}/legs/{leg}/runs` (per run: claim, runner, the
+    `GET /v1/arenas/{r}/tickets/{t}/legs/{leg}/runs` (per run: claim, runner, the
     executor digest, environment and instance, start, end, session link, `log_dir`, transcript pointers), then reads `log_dir` itself with the
     user's own credentials, found as the runner finds its own. It prints chunks in order from
     `000000` and stops at the first missing one. With `-f` on a run without `end.json` it then

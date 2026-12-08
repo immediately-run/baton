@@ -108,8 +108,8 @@ BATON_SPEC's sections are named with a rule or as `§11.3`, `§12.2`.
     a session claim's arrival is the holder's ([ticket ownership](ticket-ownership.md#session-claims)).
     The policy matches writers and proofs, never the driver.
   - **Minting a delegated key.** An approver on the repository's `approvers` list (R-BTN-188)
-    mints one: `baton owner mcp-key create <repository> --name <name> [--actions read | <id>,…]
-    [--ttl <days>]` (`POST /v1/owner/{repository}/mcp-keys`), driver `agent`, transport
+    mints one: `baton owner mcp-key create <arena> --name <name> [--actions read | <id>,…]
+    [--ttl <days>]` (`POST /v1/owner/{arena}/mcp-keys`), driver `agent`, transport
     `bearer`. A hold or bar it sets records `mcp:<id>` in its `set_by` (§13) beside `hold_reason:
     mcp:<name>`, and the `own` test below is on the id, so a later key of the same name undoes
     nothing of a revoked one's.
@@ -125,9 +125,9 @@ BATON_SPEC's sections are named with a rule or as `§11.3`, `§12.2`.
       credential that minted it is removed or revoked, or when its repository is retired
       (R-BTN-47). It is refused while the repository has
       `api_keys: false` (R-BTN-159), and works again when the setting returns, unless expired.
-      It is revoked with `owner.mcp-key.revoke` (`POST /v1/owner/{repository}/mcp-keys/{name}/revoke`),
+      It is revoked with `owner.mcp-key.revoke` (`POST /v1/owner/{arena}/mcp-keys/{name}/revoke`),
       and listed with the repository's credentials, with its minter (`GET
-      /v1/owner/{repository}/grants`' `mcp_keys`, `baton owner grant list`).
+      /v1/owner/{arena}/grants`' `mcp_keys`, `baton owner grant list`).
   - **Authorization.** `authorize` treats a delegated key as `owner` on its one repository,
     narrowed to its stored ids and their `delegated` values, and a person's credential as §5's
     table gives its session's role, narrowed to its stored ids; an id it may no longer call is
@@ -291,7 +291,7 @@ authentication; and the confirmed acts R-BTN-155 names.
     transcript; leg runs link their `session_url` (R-BTN-113) and show their log directory
     (R-BTN-128) and their executor digest, environment and instance (R-BTN-107) as text.
   - **`/access`** (B-569) — who may act on the repository, drawn from its one read (`GET
-    /v1/owner/{repository}/grants`): owners, members, runner grants with their keys' spans
+    /v1/owner/{arena}/grants`): owners, members, runner grants with their keys' spans
     (R-BTN-146), registration tokens, MCP credentials and sync keys, each kind a section of the
     one screen, a kind not built drawn only once built.
   - **`/rules`** (B-569) — the rules it acts under: the policy with its version log and computed

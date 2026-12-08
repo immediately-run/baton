@@ -40,7 +40,7 @@ branch and tags, §12.8); what Baton's state depends on lands as `paths.control`
 and `paths.tickets` say; status, claims and course history live in Baton.
 
 **Spec:** [R-BTN-180](../spec/BATON_SPEC/12-security.md#sec-12-8) (what lands on the default branch, proposals and the proposal merge), [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8)
-(the deployment's duty; `baton repo protect` as a person's tool), [R-BTN-182](../spec/BATON_SPEC/12-security.md#sec-12-8) (trusted runners:
+(the deployment's duty; `baton arena protect` as a person's tool), [R-BTN-182](../spec/BATON_SPEC/12-security.md#sec-12-8) (trusted runners:
 routing by capability, no repository code, the refusal-only
 override), [R-BTN-183](../spec/BATON_SPEC/12-security.md#sec-12-8) (what the merge runner merges), [R-BTN-184](../spec/BATON_SPEC/12-security.md#sec-12-8) (protected paths), [R-BTN-187](../spec/BATON_SPEC/12-security.md#sec-12-8) (what a
 trusted leg reads), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) (`merge.*`, `paths.*`),
@@ -108,7 +108,7 @@ branch).
    (R-BTN-182).
 5. **Policy and attestations** (R-BTN-182, R-BTN-189): the trusted runner uses Baton's record
    as served. It keeps no pins and verifies no signature on a policy read or attestation (B-160).
-6. **`baton repo protect`** (§12.8; [the security proposal](../spec/proposals/security.md),
+6. **`baton arena protect`** (§12.8; [the security proposal](../spec/proposals/security.md),
    part 2), a tool a person runs with their own credential, whose result Baton never stores or
    reads: `--print <forge>` prints the forge setting §12.8's duty and the policy's `paths.control`
    need:
@@ -117,7 +117,7 @@ branch).
      restricted;
    - GitLab protected branches and tags (a deploy key on GitLab Free); Gitea and Forgejo protected
      branches with a whitelist; plain git a `pre-receive` hook on a server that knows the pusher
-     (`baton repo hook pre-receive`), keeping a pusher log, and refusing default-branch updates
+     (`baton arena hook pre-receive`), keeping a pusher log, and refusing default-branch updates
      that add such a segment, and admitting `baton-legs/*` to every runner and the human
      (R-BTN-190);
    - ~~the protection checker mode also reads the default branch's tree for such a segment and reports
@@ -173,7 +173,7 @@ protection checker).)_
 - 2026-11-01: immediately-run/baton#150 adds the **fact reader** to the merge runner (R-BTN-192):
   under a policy admitting no `sync` arrival, it reads the closed set of forge facts the
   standard courses' fact legs name (`pr-merged`, `pr-verdict`, `pr-opened`, `pr-pushed`)
-  through the CLI's fact adapters, for the tickets `GET /v1/repositories/{repository}/fact-legs`
+  through the CLI's fact adapters, for the tickets `GET /v1/arenas/{arena}/fact-legs`
   lists, each minute and on a `facts` ring, and attests each as `std:arrival@1` under its
   `service:` key, which the owner names in the policy. Build it with the merge runner; B-120
   depends on it.
@@ -188,7 +188,7 @@ _2026-11-09: the owner retired R-BTN-182's sandbox requirement for the override 
 
 _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: trusted runners, what the merge runner merges and protected paths are parts 7, 8 and 9 of [the security proposal](../spec/proposals/security.md), and the fact reader is part 6. S-BTN-183, S-BTN-184, S-BTN-182, S-BTN-180 and S-BTN-191 are no longer rows of the verification section: they are in [the proposals' scenarios](../spec/proposals/scenarios.md), under "The repository policy's enforcement". Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
 
-_(2026-11-24: rewritten in place for B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24), on the owner's rulings of 2026-11-09 and 2026-11-24 that runners are trusted and legs are not. The merge runner is routed by a capability its grant admits, not a trusted-runner role, with rule `trusted` re-defined over exact capabilities and built here (item 1; B-147, superseded, is no longer a dependency); `merge.reviews` counts reviews of the exact head, each its own `reads_only` run, comparing no domain, key or model family (item 2, the struck `authorship: signed` retired earlier); `paths.control`'s `trusted-runner` value is `approval`; the `refs.*` knobs, the protection checker mode, its heartbeat `protection` and `baton.unprotected` are retired — `baton repo protect` is a tool a person runs and Baton reads nothing from it (items 6, 8, the tests and the exit criteria); "a trust domain of its own" is a host holding the merge credential (item 7). Leg state's landed check is the sync's reading alone (B-148).)_
+_(2026-11-24: rewritten in place for B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24), on the owner's rulings of 2026-11-09 and 2026-11-24 that runners are trusted and legs are not. The merge runner is routed by a capability its grant admits, not a trusted-runner role, with rule `trusted` re-defined over exact capabilities and built here (item 1; B-147, superseded, is no longer a dependency); `merge.reviews` counts reviews of the exact head, each its own `reads_only` run, comparing no domain, key or model family (item 2, the struck `authorship: signed` retired earlier); `paths.control`'s `trusted-runner` value is `approval`; the `refs.*` knobs, the protection checker mode, its heartbeat `protection` and `baton.unprotected` are retired — `baton arena protect` is a tool a person runs and Baton reads nothing from it (items 6, 8, the tests and the exit criteria); "a trust domain of its own" is a host holding the merge credential (item 7). Leg state's landed check is the sync's reading alone (B-148).)_
 
 _(2026-11-24: rules re-read: R-BTN-180, R-BTN-182, R-BTN-183, R-BTN-188, R-BTN-189)_
 

@@ -72,7 +72,7 @@ Tier: critical — the load test is a cutover precondition.
      not post is dropped with discrepancy `spawned-unposted` (R-BTN-85, `src/core/history.ts`).
      **No provisional block** is written: an open child blocks its parent only through a call
      (B-62, G-BTN-76).
-   - `GET /v1/repositories/{repository}/tickets/{ticket}/children` (open and closed children,
+   - `GET /v1/arenas/{arena}/tickets/{ticket}/children` (open and closed children,
      station and blocked state); the `spawned` history row when a child first appears; the
      dashboard's tree (parent and children on the **Courses** ticket view).
 3. **Capacity** (R-BTN-87, §2.3): the dashboard's **Capacity** figures (current counts, rates

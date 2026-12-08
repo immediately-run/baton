@@ -33,7 +33,7 @@ depends_on: []
      - Its rules re-read refusal (a rule a history entry names after the ticket answered for it) moves to that same read-only check.
      - The status write becomes `dibber claim`.
    - Remove the PR-filing and `--direct` push code (`newTicket`, `baton-ticket/<id>` branches, the `**Used by:**` reverse lines) and its tests. The reverse-mention lines go with it, unless Dibber takes them over.
-2. **`baton repo init` writes the coordinator.** It writes a `.dibber/config.json` beside `.baton/baton.json`: the store's folder from `items`, the prefix from `ticket_prefix`, and the coordinator command from `baton tickets next`. Where a `.dibber/config.json` exists it adds the coordinator, never overwrites the rest, and says what it changed.
+2. **~~`baton repo init`~~ `baton arena init` writes the coordinator.** It writes a `.dibber/config.json` beside `.baton/baton.json`: the store's folder from `items`, the prefix from `ticket_prefix`, and the coordinator command from `baton tickets next`. Where a `.dibber/config.json` exists it adds the coordinator, never overwrites the rest, and says what it changed.
 3. **The course legs.**
    - The `bug-report` course's `file` leg (`src/defaults/courses/bug-report/file.md`) files through `dibber new` with Baton's id, then commits and pushes the filing on its `baton-ticket/<id>` branch itself.
    - `create-spec`'s `converse` and `address` markers (`closeTicket`, `src/defaults/ticket-state.ts`) are written with `dibber set --field`. The git plumbing that commits them to the default branch stays Baton's, because the sync must find them there.
@@ -43,7 +43,7 @@ depends_on: []
 
 ### Trust
 
-The coordinator command in `.dibber/config.json` is repository data that `dibber` executes. `baton repo init` writes it from a fixed template. A leg runs only the `dibber` its stub pins, never a command a ticket or a branch names.
+The coordinator command in `.dibber/config.json` is repository data that `dibber` executes. ~~`baton repo init`~~ `baton arena init` writes it from a fixed template. A leg runs only the `dibber` its stub pins, never a command a ticket or a branch names.
 
 ### Invariants
 
@@ -67,6 +67,8 @@ The coordinator command in `.dibber/config.json` is repository data that `dibber
 **Requires:** none.
 
 ## Status
+
+_(2026-12-08: B-358's one cut renames the CLI's `baton repo` to `baton arena` (R-BTN-127); the clauses naming it are struck in place.)_
 
 _filed 2026-11-24._
 

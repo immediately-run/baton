@@ -20,7 +20,7 @@ updated: 2026-12-06
 
 **Depends on:** none.
 
-**Related:** B-516, B-139 (`baton repo init --check` compares the standard source trees with what the checkout builds).
+**Related:** B-516, B-139 (`baton arena init --check` compares the standard source trees with what the checkout builds).
 
 ### Why
 
@@ -39,7 +39,7 @@ One of those landings threw away a green 30-minute suite run.
    files from `standard-create-pr`: every file the standard tree has, except the instruction files
    the own course keeps as its own (`adjudicate.md`, `merge.md`, `review.md`). Name that list in one
    place, beside the code that writes it.
-2. A check in `npm test` (in `baton repo init --check` or beside S-BTN-105's course-source tests)
+2. A check in `npm test` (in `baton arena init --check` or beside S-BTN-105's course-source tests)
    fails when Baton's create-pr legs differ from `standard-create-pr` outside that list, naming each
    file. A PR that bumps Dibber then fails its own suite instead of leaving main to drift.
 3. Run it once on main: the check passes on the tree #721 left.
@@ -60,7 +60,7 @@ No new input: both trees are committed files in this repository, and the regener
 - [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1): a course is what its source names. Baton's own
   create-pr course stays an own course with its own `course.json`; only its copied leg files follow the
   standard ones, and its three own instruction files are never overwritten.
-- The standard source trees stay exactly what `baton repo init --check` expects (B-139): this change adds a
+- The standard source trees stay exactly what `baton arena init --check` expects (B-139): this change adds a
   second write target, it does not change the first.
 
 ## Status

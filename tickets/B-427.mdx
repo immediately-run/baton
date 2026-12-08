@@ -38,7 +38,7 @@ Between 2026-10-26 and 2026-11-29, `run-tests` ran 188 times on the 58 tickets t
 3. **`merge` needs a green gate on its head.** The merge leg checks for a green `run-tests` record on the exact head it merges (Baton's record of that claim's run, as the gate's marker counts today). It refuses with no green gate on that head, or a newer push since. A merge done by hand outside Baton is not gated by this. The forge's own checks still are.
 4. **The fix leg runs what it touched.** `legs/fix.md` asks the agent to run the tests covering the code it changed before it pushes, with the full suite left to CI and the gate. This is guidance, not a gate.
 5. **The rest stays.** The gate's red route to `fix`, its 30-run budget beside the review rounds' 3, its "no verdict" environment failures (B-230), B-231's must-push rule after a red gate, and the CI routes for PRs in other repositories are all unchanged.
-6. **The graph and its words.** Update `course.json` (`run-tests` from `pr-open`, `reviewed` and `adjudicated`; `review` from `fixed` without a gate; `merge` reached from the gate), the standard course's source in `src/defaults/course-pr.ts`, the leg instructions (`run-tests.md`, `fix.md`, `merge.md`, `review.md` where they name the gate), the reconcile table and `docs/standard-courses.mdx` (*the gate before every review round* becomes *the gate before the first review and before merge*), and R-BTN-131. Regenerate the stubs (`baton repo init --check` clean). Record the revision of B-110's decision in BATON_SPEC's Decisions section with the 2026-11-30 brief.
+6. **The graph and its words.** Update `course.json` (`run-tests` from `pr-open`, `reviewed` and `adjudicated`; `review` from `fixed` without a gate; `merge` reached from the gate), the standard course's source in `src/defaults/course-pr.ts`, the leg instructions (`run-tests.md`, `fix.md`, `merge.md`, `review.md` where they name the gate), the reconcile table and `docs/standard-courses.mdx` (*the gate before every review round* becomes *the gate before the first review and before merge*), and R-BTN-131. Regenerate the stubs (`baton arena init --check` clean). Record the revision of B-110's decision in BATON_SPEC's Decisions section with the 2026-11-30 brief.
 
 ### What not to do
 
@@ -49,7 +49,7 @@ Between 2026-10-26 and 2026-11-29, `run-tests` ran 188 times on the 58 tickets t
 
 - Course graph tests: `implement` → `run-tests` → `review`; `fix` → `review` with no `run-tests`; `review` `approve` → `run-tests` → `merge`; owner `accept` at `adjudicated` → `run-tests` → `merge`; a red gate before merge → `fix` → `review`.
 - A test: `merge` refuses on a head with no green gate record, and on a head pushed after the green run.
-- `baton repo init --check --course create-pr` reports no drift; `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green; each behaviour change names its scenario.
+- `baton arena init --check --course create-pr` reports no drift; `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green; each behaviour change names its scenario.
 
 ### Trust
 

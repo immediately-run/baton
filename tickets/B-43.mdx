@@ -79,7 +79,7 @@ cannot tell, so `repo sync` and `repo init` fail from the npm package.
    - Course directories from sources, overrides from the arena's tree.
    - A course still in B-33's form gets no `version` declaration, plus a one-time log line.
    - The merged `version`, read at startup and after each fetch of the arena's checkout.
-6. **`baton repo init`:**
+6. **`baton arena init`:**
    - Flags `--course`, `--source`, `--at`, `--override` and `--instructions`.
    - Reads sources as data only, never through a symlink, and writes no course file.
    - Writes `Baton-Source` trailers, and a workflow with `npx --yes

@@ -108,7 +108,7 @@ posting credential; an outstanding number records its credential; and
 ## 4. A founded head, a lagging fetch and missing tickets (R-BTN-147, proposed)
 
 
-- **The sync proves its head is founded.** After its full fetch, `baton repo sync` checks
+- **The sync proves its head is founded.** After its full fetch, `baton arena sync` checks
   Baton's head against `new = origin/<default branch>` (after one fetch of the head's sha by
   name before declaring it absent). The head is **founded** when it is reachable from `new`, or
   `new` from it; **unfounded** when it is absent or the two have diverged. An unfounded head
@@ -142,10 +142,10 @@ forced Resync.
   commit it never saw; Baton's head stands, and the sync never posts one (R-BTN-147). An
   administrator accepts the new history with a forced **Resync** naming its head: `POST
   /v1/ui/resync {repository, force: true, sha}` (confirmed per R-BTN-155, the `sha` in the
-  confirmation) or `baton admin repo resync <repository> --force [<sha>]` (R-BTN-127), which reads
+  confirmation) or `baton admin arena resync <arena> --force [<sha>]` (R-BTN-127), which reads
   `origin/<default branch>` when none is given, shows it, and calls `POST
-  /v1/admin/repositories/{repository}/resync {force: true, sha, confirm: true}`
-  (`admin.repo.resync`, destructive, §12.2) with the administrator's key. In one transaction
+  /v1/admin/arenas/{arena}/resync {force: true, sha, confirm: true}`
+  (`admin.arena.resync`, destructive, §12.2) with the administrator's key. In one transaction
   Baton logs an `admin` event `head-reset` naming the old head and the new, replaces the head
   with `sha` and marks the board **unmaterialized** (`board_head.reset_at`; the observation
   counter runs on, so nothing older is accepted), and records a sync want (R-BTN-94). The sync
@@ -180,25 +180,25 @@ it holds) is deleted once runners poll, in that order (B-559), the mirror's once
   end, a fact arrival, a person's answer held in
   Baton, an owner bar set or lifted, an unblocked ticket, a forge notification, a forced Resync
   (R-BTN-11, §5 above), the dashboard's **Resync**, `POST /v1/sync/want` (sync credential) or
-  `POST /v1/owner/{repository}/sync-want`. How a post clears it and how it is read are
+  `POST /v1/owner/{arena}/sync-want`. How a post clears it and how it is read are
   R-BTN-94's.
-  - **Who answers a want**, any of: runners (below); a cron loop (`baton repo sync
+  - **Who answers a want**, any of: runners (below); a cron loop (`baton arena sync
     --if-wanted`); a CI schedule. On a `git` forge, a server `post-receive` hook may stand in for
-    the webhook: it only touches a spool file (`baton repo spool <repository>`), which the sync
+    the webhook: it only touches a spool file (`baton arena spool <arena>`), which the sync
     account's loop turns into `POST /v1/sync/want` and a run. The hook never reads the sync key
     and never waits for a sync.
   - Raises: `baton.sync-late` (a want older than 30 minutes); `baton.forge-secret-missing` (a
     configured webhook with no secret).
   - **The mirror's want** (legacy, §16) goes with the mirror (B-566).
 - **Runners sync (R-BTN-105).** A runner that pushes the default branch syncs after its push. A
-  runner that offers to sync a repository polls `GET /v1/sync/wanted?repository=<id>` and
+  runner that offers to sync a repository polls `GET /v1/sync/wanted?arena=<id>` and
   `git ls-remote <remote>`, each at most once a minute while live, and runs the sync when
   `wanted` is true or the remote head differs from `head_sha`, posting with its machine key as
   R-BTN-72's *Sync wants* says (the machine-key board, R-BTN-203). Observation numbers and
   `sync-busy` (R-BTN-62) keep several runners from posting at once.
 - **The per-repository notification route (R-BTN-73 / R-BTN-95).**
-  `POST /v1/forges/{repository}/notify` serves a GitLab or Gitea repository, and a GitHub one
+  `POST /v1/forges/{arena}/notify` serves a GitLab or Gitea repository, and a GitHub one
   without the App, with the verifier, events and fields §3's adapter table lists. It is verified
   in the Worker before anything is read and answers `204`. A delivery to it records a want for
-  `{repository}` only, and only when its project is `{repository}` or one of its `code_repos`.
+  `{arena}` only, and only when its project is `{arena}` or one of its `code_repos`.
   Today the route answers `not-found` after the size cap.

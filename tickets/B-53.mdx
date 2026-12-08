@@ -30,7 +30,7 @@ depends_on:
 
 ### What to build
 
-1. **The sync validates pointers.** For an output given by `uri`, the sync (`baton repo sync`) fetches it from git or the forge as the station function already reads git, validates it with `src/shared/schema.mjs`, and posts each output's verdict with the ticket. Baton never fetches.
+1. **The sync validates pointers.** For an output given by `uri`, the sync (`baton arena sync`) fetches it from git or the forge as the station function already reads git, validates it with `src/shared/schema.mjs`, and posts each output's verdict with the ticket. Baton never fetches.
 2. **An invalid one** is logged as a discrepancy, sub `output-invalid` (R-BTN-85), is never resolved as an input, so its consumer waits on `input-missing`, and raises `baton.output-invalid` (R-BTN-163). Landing before B-57, it lists the ticket under **Needs you** through today's `needsYou()` path, which B-57 converts.
 3. **A sync-posted arrival** — a path through a leg no claim reported, a person's leg among them — is checked when the snapshot is accepted: an unmet requirement or an invalid inline value is logged `output-invalid`, the station's outputs are not resolved as inputs, and the ticket raises `baton.output-invalid` as in 2.
 

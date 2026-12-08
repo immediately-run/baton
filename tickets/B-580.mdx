@@ -45,7 +45,7 @@ per key that the owner sets once.
    first binds a seed key (`src/core/admin.ts`, the `created_by = 'seed'` takeover) writes its ceiling as 1
    unless the grant names `--max-claims`. The refusal names the key's ceiling and its claims across arenas, not "max_claims
    on `<arena>`". A ceiling write moves the scheduling version (R-BTN-196).
-3. **Setting it.** `POST /v1/owner/{repository}/keys/{fingerprint}/ceiling` and `POST
+3. **Setting it.** `POST /v1/owner/{arena}/keys/{fingerprint}/ceiling` and `POST
    /v1/admin/keys/{fingerprint}/ceiling`, `{max_claims}`, and the CLI's `baton owner key ceiling <repository>
    <fingerprint> <n>` and `baton admin key ceiling <fingerprint> <n>`, all through `src/core/admin.ts` (one
    management path). R-BTN-58's checks in one transaction: the key holds an unrevoked grant on the route's arena,

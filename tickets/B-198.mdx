@@ -27,7 +27,7 @@ work in order, done count, and what blocks it." Goals are B-122's (the owner, 20
 [§3.1](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) ([R-BTN-61](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1):
 the order, which B-122 extends), [§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)
 ([R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2): blocks),
-[§14](../spec/BATON_SPEC/14-api.md#sec-14) (`GET /v1/repositories/{repository}/goals`, the row
+[§14](../spec/BATON_SPEC/14-api.md#sec-14) (`GET /v1/arenas/{arena}/goals`, the row
 B-122 adds with the fields its item 6 lists). B-122's spec amendment is the one home of what a
 goal is and what its read answers; this ticket cites it and adds nothing to it.
 
@@ -50,8 +50,8 @@ blocks and the condition id where a block is an open condition; met when every n
    open condition links `/conditions/{condition}`, a missing capability names it as a chip,
    another ticket links it. No control: a goal is a file in git (B-122), changed by a commit;
    the card names no command because none exists for it.
-2. **`exclusive_goal` in `repo.list`.** B-204 defined the field as null; this ticket fills it
-   in `repo.list`'s query from the goals table when a goal is `exclusive` and active, so B-208's
+2. **`exclusive_goal` in `arena.list`.** B-204 defined the field as null; this ticket fills it
+   in `arena.list`'s query from the goals table when a goal is `exclusive` and active, so B-208's
    strip shows it. One line in core, one scenario.
 3. **Phone.** Cards stack at 375 px; the table collapses to one line per ticket.
 

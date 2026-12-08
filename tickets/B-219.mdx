@@ -58,7 +58,7 @@ dialogs).
    R-BTN-186), and where not `answerable` the line and who can answer — an owner, a member
    holding the leg's `asks` label (R-BTN-204) or a human-only key; the question's `url` as a link
    when `links.mjs` passes it on the client with the repository's `web_base` and `link_hosts`
-   from `repo.list`. An **interaction request** (`interact`, R-BTN-195) is a row of its own:
+   from `arena.list`. An **interaction request** (`interact`, R-BTN-195) is a row of its own:
    the ticket and leg, and its `url` — the leg's session link Baton holds
    (`claim_legs.session_url`, R-BTN-113), never one the runner sent — as an **Open session**
    link, host shown; it has no restarts and no answer, and it leaves the list when it closes
@@ -80,7 +80,7 @@ dialogs).
   not yet made a condition (B-203's ledger) is not drawn here.
 - No permission logic: options only when `answerable`, restarts only when `allowed`; the app
   posts nothing to find out.
-- No count of its own: the sidebar's and the strip's counts are `repo.list`'s (B-208).
+- No count of its own: the sidebar's and the strip's counts are `arena.list`'s (B-208).
 
 ### Trust
 

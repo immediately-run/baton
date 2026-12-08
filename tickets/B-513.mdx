@@ -27,7 +27,7 @@ was not, so its fix-leg change missed bering's legs until a hand resync. Each le
 every runtime change drifts all nine copies, and `course.json` already differs from the standard one by about 120 lines.
 
 **Spec:** [BATON_SPEC §5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) ([R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1): a
-source, leg instructions and leg overrides in the arena, `baton repo init` `--prune` and `--check`);
+source, leg instructions and leg overrides in the arena, `baton arena init` `--prune` and `--check`);
 [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8): the standard
 courses and `run` overrides).
 
@@ -40,9 +40,9 @@ courses and `run` overrides).
    `legs/<leg>.md` replaces the source's instructions for that leg. If any part is unbuilt, say which and stop: that
    part belongs to B-43 or B-353, and this ticket then depends on it.
 2. **Convert.** Give `create-pr` in `.baton/baton.json` a `source` naming Baton's standard create-pr bundle at a commit
-   on `main` (`baton repo init --course create-pr` at that CLI, or by hand to the same result). Remove every file under
+   on `main` (`baton arena init --course create-pr` at that CLI, or by hand to the same result). Remove every file under
    `.baton/courses/create-pr/` that is not a leg instruction Baton changes: keep `adjudicate.md`, `merge.md` and
-   `review.md`; `baton repo init --prune` and `--check` should then report nothing.
+   `review.md`; `baton arena init --prune` and `--check` should then report nothing.
 3. **How a fix reaches the legs.** Write in `AGENTS.md` (*The supervising agent*) that a change to the standard legs
    reaches Baton's runners by a PR moving that pin, and retire the hand rule's `cmp` of the arena's legs.
 

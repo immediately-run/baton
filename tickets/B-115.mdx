@@ -55,7 +55,7 @@ deterministic part is a script, whose checks pass or fail, and the hosting part 
    - `claude -p` answers a one-line probe within 2 minutes;
    - `gh auth status` succeeds, and `git push --dry-run` to a scratch ref of the arena's config repository
      succeeds;
-   - the arena's checkout (`--home`) is a clean clone of the registered repository.
+   - the arena's checkout (~~`--home`~~ `--checkout`) is a clean clone of the registered repository.
 
    Then it starts `baton run --harness claude-code --hostname "$BATON_HOSTNAME" --session
    "$CLAUDE_CODE_SESSION_ID" --capabilities <list>` **detached** (`setsid nohup`), writing its
@@ -101,6 +101,8 @@ deterministic part is a script, whose checks pass or fail, and the hosting part 
 - [ ] merged under the review gate
 
 ## Status
+
+_(2026-12-08: B-358's one cut renames the CLI's `--home` to `--checkout` (R-BTN-127); the clauses naming it are struck in place.)_
 
 _(filed 2026-10-26)_
 

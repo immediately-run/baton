@@ -83,7 +83,7 @@ the list of what nothing else handles.
      `override|condition|timer|outbox` as §13.6 says. Otherwise R3-1258 creates it with those
      kinds.
 4. **Resolve.**
-   - `POST /v1/owner/{repository}/tickets/{ticket}/resolve {restart, condition_id?}` replaces
+   - `POST /v1/owner/{arena}/tickets/{ticket}/resolve {restart, condition_id?}` replaces
      `{decision, answer, leg?}` (`src/core/baton.ts`, `Claims.resolveDecision`).
      - `condition_id` is required when the ticket has more than one open condition taking a
        restart.
@@ -115,7 +115,7 @@ the list of what nothing else handles.
    - ~~any `suspend` condition whose handler ticket has had no leg run for 24 hours (none can exist
      before B-58).~~
 8. **Reading the floor.**
-   - `GET /v1/repositories/{repository}/conditions?open=1&person=1` returns the floor's
+   - `GET /v1/arenas/{arena}/conditions?open=1&person=1` returns the floor's
      conditions and queued person legs with their links.
    - `cli/decisions.mjs` (`baton decision list`, `--all`, `--watch` once a minute) reads it in
      place of `GET /v1/courier/decisions`. The courier route stays for B-563 to delete.

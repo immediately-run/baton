@@ -49,14 +49,14 @@ The §12.1 and §14 rows first, then the code.
 1. **The front resolves a session on any admitted GET** (`src/core/front.ts`): a request carrying
    the `__Host-baton_session` cookie to a route whose registry entry lists `session` is the
    session's, with R-BTN-16's `Origin`/`Sec-Fetch-Site` checks as on `/v1/ui/*` today; this
-   covers `/v1/repositories/*` and the `/v1/owner/{repository}/grants` and `…/policy/log` reads,
+   covers `/v1/arenas/*` and the `/v1/owner/{arena}/grants` and `…/policy/log` reads,
    which today demand a signature. A request that carries a signature or a bearer is that key's
    and its cookie is ignored. The list of admitted routes is the registry's (B-422), read by the
    front; no second list.
 2. **Session callers** — `{principal: "session", roles: ["administrator", "owner"], scope:
-   "repository"}` — on `GET /v1/repositories/{repository}/board`, `…/tickets/{ticket}/blocks`,
+   "repository"}` — on `GET /v1/arenas/{arena}/board`, `…/tickets/{ticket}/blocks`,
    `…/history`, `…/legs/{leg}/runs` (its callers are owner and admin: a session of either
-   role), `blocked`, `conditions`, `stats`, `policy`, and `GET /v1/owner/{repository}/grants`,
+   role), `blocked`, `conditions`, `stats`, `policy`, and `GET /v1/owner/{arena}/grants`,
    `…/policy/log`; `…/prerequisites` already lists a session in §14 and the code follows.
    `authorize` answers an owner's session on the repositories its key still owns, an
    administrator's everywhere.

@@ -34,21 +34,21 @@ the `ui` renderer draws a value by its schema's view), [§12.3](../spec/BATON_SP
 
 **Depends on:** B-192 (sessions on the repository reads; the registry).
 
-**Used by:** B-206 (`View` resolves schemas through `repo.schemas`), B-210, B-212, B-223.
+**Used by:** B-206 (`View` resolves schemas through `arena.schemas`), B-210, B-212, B-223.
 
 ### What to build
 
 The §14 rows first (`schemas` is new; `children` and `courses` exist as rows), then the code.
 
-1. **`GET /v1/repositories/{repository}/tickets/{ticket}/children`** (`ticket.children`, read;
+1. **`GET /v1/arenas/{arena}/tickets/{ticket}/children`** (`ticket.children`, read;
    the repository reads' principals and a session): `{children: [{ticket_id, station, blocked,
    closed?}]}` as §14 states it, from the tickets whose `parent` is the ticket (R-BTN-86) joined
    with `stations.ts` and `blocks.ts`; `not-found` for a ticket not in the repository.
-2. **`GET /v1/repositories/{repository}/courses`** (`repo.courses`, read; same callers): each
+2. **`GET /v1/arenas/{arena}/courses`** (`arena.courses`, read; same callers): each
    course `{id, version, file, capability_types, roles, refused: {version, reason} | null}` — the
    file as last accepted, an opaque blob (§12.3); types and roles as R-BTN-121 attaches them;
    the refused newer version where one was (R-BTN-69). From `courses.ts`.
-3. **`GET /v1/repositories/{repository}/schemas`** (`repo.schemas`, read; same callers):
+3. **`GET /v1/arenas/{arena}/schemas`** (`arena.schemas`, read; same callers):
    `?ids=<schema id>,…` (at most 50), answering `{schemas: {<id>: <schema>}}` from the shared
    registry R-BTN-108 defines — the `std:` library and the repository's posted course schemas —
    each as the validator holds it, with its `x-baton-view` where one is declared; an unknown id
@@ -76,8 +76,8 @@ The §14 rows first (`schemas` is new; `children` and `courses` exist as rows), 
 ### Tests
 
 Scenarios numbered at merge, on both hosts: `ticket.children` lists a fixture parent's children
-with station and blocked; `repo.courses` returns the accepted file with its types and roles and
-the refused newer version; `repo.schemas` returns `std:decision@1` and a posted course schema
+with station and blocked; `arena.courses` returns the accepted file with its types and roles and
+the refused newer version; `arena.schemas` returns `std:decision@1` and a posted course schema
 with its view, omits an unknown id, caps `ids` at 50, and answers an owner's session.
 
 ### Exit criteria

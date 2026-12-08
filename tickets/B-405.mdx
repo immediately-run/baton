@@ -21,7 +21,7 @@ repos: [baton]
 
 ### What to build
 
-1. **The sync reads the ticket store only.** `baton repo sync` posts the ticket source's tickets and closures; it no longer runs the fact adapter, reads PRs, reviews or `baton:` markers, or posts `std:arrival@1` or `std:evidence@1`. The station function's forge reads go with it (its placement is B-120's to remove).
+1. **The sync reads the ticket store only.** `baton arena sync` posts the ticket source's tickets and closures; it no longer runs the fact adapter, reads PRs, reviews or `baton:` markers, or posts `std:arrival@1` or `std:evidence@1`. The station function's forge reads go with it (its placement is B-120's to remove).
 2. **Baton stops asking for forge syncs.** R-BTN-94's dispatches for forge reasons and the forge notifications that triggered them (R-BTN-73) are removed, with their routes, settings and tests. A ticket-store change still triggers a sync.
 3. **This repository's sync workflow** shrinks to the ticket store: no forge read token, no schedule beyond what the ticket store needs. Editing `.github/workflows/baton-sync.yml` is the owner's act: the PR carries the new file as a proposal under `docs/` and says so.
 4. **The fact adapter's code** moves to B-403's reader or is deleted; nothing in the sync imports it.

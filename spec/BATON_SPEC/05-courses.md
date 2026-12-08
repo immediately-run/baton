@@ -35,7 +35,7 @@ Designs for this section that are not built are on the proposal page
     default branch, so the course is whatever anyone who can push to that branch puts there. It
     is for development, and a protected arena (R-BTN-188) accepts one too: the warning is the
     safeguard, not a refusal, because course development is iterative everywhere and a forced pin
-    per change invites workarounds that leave Baton out. Every reader of one — `baton repo init`, `baton course show`, the sync
+    per change invites workarounds that leave Baton out. Every reader of one — `baton arena init`, `baton course show`, the sync
     and a runner's claim — prints `baton: warning: course <id> follows branch <branch> of
     <owner>/<name> (resolved to <sha10>): unpinned, no trust check — for development only; pin a
     commit for production` (`init`, which reads no commit, omits the commit), and the sync
@@ -58,7 +58,7 @@ Designs for this section that are not built are on the proposal page
     re-verification at the commit it verifies (R-BTN-5), so all three use the same bytes.
     Station functions and ticket sources run through the wrapper (R-BTN-133) in a read-only
     worktree of that commit, never in `ctx.checkout`.
-  - **`baton repo init`** (R-BTN-127) writes a standard course's `courses[]` entry with the source
+  - **`baton arena init`** (R-BTN-127) writes a standard course's `courses[]` entry with the source
     at the CLI's own commit, and the sync workflow, which pins the CLI by version.
     `--course <id> --source-branch <branch>` instead follows that branch without changing the
     workflow pin. Re-run with
@@ -727,7 +727,7 @@ Designs for this section that are not built are on the proposal page
 
   It warns where the owners' bounds cut a course's retry policy (R-BTN-122), and prints the
   signature (R-BTN-111) and the capability types and roles (R-BTN-121).
-- **A course can see how it performs.** `GET /v1/repositories/{repository}/stats`, readable by
+- **A course can see how it performs.** `GET /v1/arenas/{arena}/stats`, readable by
   any key granted on the arena (R-BTN-58), returns over a window: per station and leg, how
   long tickets waited and legs ran; claims by end and detail; suspensions by station and what
   they waited on; `off-graph` transitions; each course's signature and queue depths against
@@ -738,7 +738,7 @@ Designs for this section that are not built are on the proposal page
 - **R-BTN-131 (the standard courses).** `status: partly B-28 B-356 B-464 B-521` A standard course is one the baton repository ships
   with the CLI, under `src/defaults/`: `create-pr` (the default), `review-pr`, `bug-report`,
   `draft-ticket`, `decision`, `build-app`, `create-spec` and `spec-to-tickets`. An arena
-  scaffolds one with `baton repo init --course <id>` and needs no course code of its own.
+  scaffolds one with `baton arena init --course <id>` and needs no course code of its own.
   "Standard" names where they live, not a privilege: core imports nothing from them
   (R-BTN-50), and the CLI reads them as any course. They assume no particular deployment and
   run under every preset.

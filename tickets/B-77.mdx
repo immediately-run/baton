@@ -74,7 +74,7 @@ deletes a returning ticket's `closed_tickets` row with nothing kept.
    - A post is `stale-observation` unless its number was issued to the posting credential, as
      well as greater than the last accepted one's.
    - `{release: <number>, behind?: <sha>}` voids the holder's own number; every no-post exit of
-     `baton repo sync` (nothing to post, a failed trust read, a failing ticket source, any error)
+     `baton arena sync` (nothing to post, a failed trust read, a failing ticket source, any error)
      releases.
    - A number **lapses** only when it is voided for idleness or age, never posted or released;
      an immediate void by the sync key or CI identity is not a lapse. Only lapses count toward

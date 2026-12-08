@@ -48,7 +48,7 @@ The §14 row first, then the code, in `src/core/courseView.ts`, reading `courses
 `stations.ts`, `queues.ts`, `blocks.ts`, `history.ts`, `attempts.ts` and `stats.ts` — aggregates
 and ids only.
 
-1. **`GET /v1/repositories/{repository}/courses/{course}`** (`course.show`, read; the repository
+1. **`GET /v1/arenas/{arena}/courses/{course}`** (`course.show`, read; the repository
    reads' principals and a session), `?since=` (24 hours default, 7 days most) and `?cursor=`
    for the tickets:
    - `course: {id, version, file}` — the file as last accepted, an opaque blob (stations, legs

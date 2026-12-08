@@ -54,7 +54,7 @@ depends_on: []
   - `POST /v1/runner/claims/{id}/advance`: the reply is `{ok, station, next, run_id, seq,
     session_url_dropped?}` (`src/core/claims.ts:1493`); §14 lists `flags[]` and `inputs[]`,
     which nothing returns (inputs are B-39's), and omits `seq`.
-  - `GET /v1/repositories/{repository}/policy`: the reply also carries `tenant`,
+  - `GET /v1/arenas/{arena}/policy`: the reply also carries `tenant`,
     `guarantees_hash`, `floors_hash`, `valid_until`, `kid` and `signature`
     (`src/core/baton.ts:869-893`); §14 lists none of them and §12.8 says Baton signs no
     policy read. B-160 item 3 removes the signature and the hashes; until it does the row is
@@ -62,7 +62,7 @@ depends_on: []
 - **Routes answered and absent from §14**: `/v1/courier/*`, `GET /v1/sync/head`, `POST
   /v1/sync/dependencies`, `POST /v1/sync/foreign-claim`, `GET /v1/ui/session`, `POST
   /v1/ui/board/accept`, `POST /v1/ui/claims/{id}/resolve`, and under
-  `/v1/owner/{repository}/`: `GET signing-keys`, `POST dependency-consents`, the `couriers`
+  `/v1/owner/{arena}/`: `GET signing-keys`, `POST dependency-consents`, the `couriers`
   routes, `POST policy/floors`; and `GET /v1/admin/capacities` (§14 has the `PUT` only).
 
 The spec simplification found the gap and did not close it

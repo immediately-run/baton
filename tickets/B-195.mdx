@@ -48,7 +48,7 @@ response conventions), B-55 (the `conditions` row and `GET …/conditions`), B-5
 
 The §14 rows first, then the code.
 
-1. **`GET /v1/repositories/{repository}/conditions/{condition}`** (`condition.show`, read; the
+1. **`GET /v1/arenas/{arena}/conditions/{condition}`** (`condition.show`, read; the
    repository reads' principals and a session): the condition as the list returns it
    (`condition_id`, `ticket`, `leg`, `type`, `disposition`, ~~`handler`,~~ `restarts` each with the
    station it resumes at, `default`, `severity`, `url` where it passed §12.3's link rule on
@@ -70,7 +70,7 @@ The §14 rows first, then the code.
    `/repositories/{r}/conditions/{id}`; otherwise the shell is served, which shows sign-in or
    `not-found` (B-191, R-BTN-163). The lookup runs within the session's repositories only.
 4. **A session writes an owner's or member's attestation.** `POST
-   /v1/repositories/{repository}/attestations` accepts a dashboard session — the front resolves
+   /v1/arenas/{arena}/attestations` accepts a dashboard session — the front resolves
    the cookie and the tab's `Baton-Session` on it under R-BTN-16's checks, as B-192 does for
    GETs — with the writers recorded as ~~`human` and~~ its key's role, `owner` or `member`, and
    `human` only where the session acts as `human`, which B-340 item 5 decides; until B-340
@@ -132,7 +132,7 @@ front; B-56 added as the owner of the session's resolve route._
 
 _2026-11-09 — revised after the second review: the screens split out to B-219; the session's
 path onto `POST …/attestations` built here (nothing built it); the sidebar count item dropped
-(B-208's `repo.list` is the one source)._
+(B-208's `arena.list` is the one source)._
 
 _2026-11-16 — the list route exists: B-234 (done 2026-11-14) built the `conditions` table
 (migration 0048), the raise path and `GET …/conditions` with `?type=interact`; this ticket

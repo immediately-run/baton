@@ -58,7 +58,7 @@ Not built, each a design its rule below still states:
   - **Outside needs.** A ticket posts at most 32 ordered entries, each with `kind` and at most
     128 characters of nonempty plain `text`. For a `release` the text is an exact npm package
     and version, and the sync posts the boolean `met`. A `person` entry cannot post `met`.
-    `baton owner need met <repository> <ticket> <index> [--] <text>` acknowledges a current `person`
+    `baton owner need met <arena> <ticket> <index> [--] <text>` acknowledges a current `person`
     entry by its one-based index and exact text. Use `--` before the single text argument to
     pass flag-shaped text literally. If that index no longer names a person need
     with that text, Baton refuses `conflict`. The command uses the policy's writer admission for
@@ -80,7 +80,7 @@ Not built, each a design its rule below still states:
     failed selection. Baton stores a verdict's label prefixed `course:` and reserves `time`, `not-before-invalid`, `input-missing`, `input-version`,
     `course-changed`, and `policy` for an unmet required bar (R-BTN-67).
   - **Why a leg cannot start.** `GET
-    /v1/repositories/{repository}/tickets/{ticket}/prerequisites[?leg=<leg>][&runner=me]`
+    /v1/arenas/{arena}/tickets/{ticket}/prerequisites[?leg=<leg>][&runner=me]`
     (default the queued leg) and `baton leg why <ticket> [<leg>]` return `{leg, ready,
     prerequisites: [{kind, ref, met, why, since?, until?, url?, found?}]}`, every prerequisite
     met or not, with `why` as the table gives it and what R-BTN-75 lists as `other`. It reads the
@@ -197,10 +197,10 @@ Not built, each a design its rule below still states:
     station, in colour and a text label (§11).
 
 - **Asking about blocks** (R-BTN-75).
-  - `GET /v1/repositories/{repository}/tickets/{ticket}/blocks[?runner=me]` → `{blocked,
+  - `GET /v1/arenas/{arena}/tickets/{ticket}/blocks[?runner=me]` → `{blocked,
     blocks: [{kind, leg?, ref, since, until?, found}], other}`; `runner=me` makes `capability`
     blocks the asking runner's.
-  - `GET /v1/repositories/{repository}/blocked?on=<kind>:<ref>[&transitive=1]`, `kind` one of
+  - `GET /v1/arenas/{arena}/blocked?on=<kind>:<ref>[&transitive=1]`, `kind` one of
     `ticket`, `capability`, `condition` → the tickets blocked on it with their blocks; with no
     `on`, every blocked ticket grouped by kind and `ref`, 100 per page with a cursor.
     `transitive=1` follows `ticket` blocks up to 5 levels.
@@ -435,7 +435,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   true`.
 
 - **R-BTN-373 (the operator work a person could take now).** `status: specified B-330`
-  `GET /v1/repositories/{repository}/operator-work` (`operator-work.list`) answers an owner or
+  `GET /v1/arenas/{arena}/operator-work` (`operator-work.list`) answers an owner or
   member of the arena, by its key, a dashboard session or a person's MCP credential carrying it, and
   an administrator. It lists the arena's queued operator legs (R-BTN-121) that a session claim by
   the person would pass every gate for, judged by `isEligible` (R-BTN-37) with the person as the
@@ -454,7 +454,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   runner secret). Each answers with an `ETag`, so an unchanged poll costs a `304`. The tag
   uses the view versions, the key's grant set and UTC hour, and changes at relevant lapses,
   backoff deadlines and bar starts or ends.
-  - **`GET /v1/runner/fleet?repository=<id>`** (key granted there): every active claim (ticket,
+  - **`GET /v1/runner/fleet?arena=<id>`** (key granted there): every active claim (ticket,
     station, leg, the leg's opaque course fields, the latest `advance`'s `course` data,
     `claimed_at`; the runner's hostname, tags, opaque profile and the capabilities its grant here
     admits, R-BTN-174); each claim's reports, and those of claims ended within the last 6 hours;
@@ -502,7 +502,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     `mcp:<name>`, `parked` (R-BTN-163), `attempts-exhausted` or `non-retryable:<class>`
     (R-BTN-122). The dashboard's **Cancel** sets a hold and
     sends the holder a `release` with reason `owner-cancel`.
-  - Owners set and clear both with `POST /v1/owner/{repository}/overrides/{ticket}` or `baton
+  - Owners set and clear both with `POST /v1/owner/{arena}/overrides/{ticket}` or `baton
     ticket hold | unhold | expedite | cancel` (R-BTN-127), as does the dashboard; a delegated key
     sets a hold and lifts only its own (R-BTN-186). Lifting a hold resets the leg's attempt
     count (R-BTN-122).

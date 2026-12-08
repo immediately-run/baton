@@ -55,7 +55,7 @@ row's `std:checks@1`), [§13](../spec/BATON_SPEC/13-data-model.md#sec-13), [§14
    is the "merge what remains of the role into the runner's" half of the review's item 3, and it
    is the owner's to confirm before the code step.
 3. **Server.** Remove `checksSetting`, `checkMap`, `CONCLUSIONS` and the `checks` field of
-   `PUT /v1/owner/{repository}/settings`; `checkVerdict` and `exit_status` from the advance and
+   `PUT /v1/owner/{arena}/settings`; `checkVerdict` and `exit_status` from the advance and
    end validators (an `exit_status` sent by an older runner is refused as any unknown field is,
    or dropped, as R-BTN-197's client-version rule decides in step 1); `outbox['forge-check']`
    from `PolicyDocument`, `KNOBS`, the presets and `policyForPreset`; `check_app_id` from

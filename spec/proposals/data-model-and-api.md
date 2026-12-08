@@ -28,7 +28,7 @@ and §14's table equal.
   row admits one wherever the action's `delegated` value is `true` or `own`.
 - An actor column also holds `mcp:<id>`, an MCP credential's immutable id, never its reusable name.
   `ticket_overrides.hold_reason` also holds `mcp:<name>`.
-- `GET /v1/owner/{repository}/grants` also answers
+- `GET /v1/owner/{arena}/grants` also answers
   `mcp_keys: [{name, driver, transport, minted_by, actions, expires_at, last_used_at, client_host?,
   client_addr?}]`.
 - `too-large` also covers R-BTN-130's oversize item.
@@ -40,7 +40,7 @@ The tables `mcp_keys` and `mcp_tokens` are [BATON_MCP_OAUTH_SPEC](../BATON_MCP_O
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
-| `POST /v1/owner/{repository}/mcp-keys`, `…/mcp-keys/{name}/revoke` | owner | `{name, actions, ttl}`; revoke `{confirm: true}` | the key once; `{ok: true}`; `invalid-params` for an id R-BTN-186 does not admit | R-BTN-130 |
+| `POST /v1/owner/{arena}/mcp-keys`, `…/mcp-keys/{name}/revoke` | owner | `{name, actions, ttl}`; revoke `{confirm: true}` | the key once; `{ok: true}`; `invalid-params` for an id R-BTN-186 does not admit | R-BTN-130 |
 | `POST /v1/mcp` | an MCP credential's token | JSON-RPC `initialize`, `ping`, `tools/list`, `tools/call`; the tools are the credential's ids (R-BTN-130) | streamable HTTP, JSON only; `GET` answers `405` | R-BTN-130, R-BTN-186 |
 
 ## Sign-in by code, owners' sessions and confirmed actions
@@ -87,7 +87,7 @@ Design: BATON_SPEC §7's proposal page (B-55), and the `cancel` leg
 - Cancellation (R-BTN-168, proposed): `claims.superseded_at`; `ticket_overrides.cancelling_at`
   (set by a cancellation, cleared at the close, never in `kept_json`); a ticket marked
   `cancelling` keeps its board rows until Baton closes it, and is counted in a queue;
-  `POST /v1/ui/overrides/{ticket}` and `POST /v1/owner/{repository}/overrides/{ticket}` also
+  `POST /v1/ui/overrides/{ticket}` and `POST /v1/owner/{arena}/overrides/{ticket}` also
   take `{cancel: true, confirm: true}`.
 
 ## Timers
@@ -119,7 +119,7 @@ Runners drain the outbox through the two routes below, never through a claim.
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
 | `POST /v1/runner/outbox/claim` | machine, SSH-signed, on an accepted grant (a source entry only where the policy's `outbox.source` admits `runner`) | `{limit?}` (≤ 50) | `{entries: [{repository, id, kind, ticket, fields}]}` of the classes it declared, each leased 10 minutes; a ticket's entries of one class together, in `id` order | R-BTN-171 |
-| `POST /v1/runner/outbox/{repository}/{id}` | the entry's claimer | `{state: "delivered", ref}` (recorded as its `std:effect@1` attestation, R-BTN-191) or `{state: "failed", reason: "transient" \| "refused"}` | `{ok: true}`; `forbidden` for another runner's entry | R-BTN-171 |
+| `POST /v1/runner/outbox/{arena}/{id}` | the entry's claimer | `{state: "delivered", ref}` (recorded as its `std:effect@1` attestation, R-BTN-191) or `{state: "failed", reason: "transient" \| "refused"}` | `{ok: true}`; `forbidden` for another runner's entry | R-BTN-171 |
 
 ## The executor's run record and leg logs
 
@@ -130,7 +130,7 @@ Design: [the declaration and the run's record](checks-and-executors.md#26-the-de
   characters of printable ASCII.
 - `POST /v1/runner/claims/{id}/advance` also takes `executor_digest?`, `environment?` and
   `instance?` on the advance that starts a run, and answers `leg_log?: {dir}`.
-- `GET /v1/repositories/{repository}/tickets/{ticket}/legs/{leg}/runs` rows carry
+- `GET /v1/arenas/{arena}/tickets/{ticket}/legs/{leg}/runs` rows carry
   `executor_digest?`, `environment?` and `instance?`.
 
 ## Attestations, roles and fact legs
@@ -146,8 +146,8 @@ Design: BATON_SPEC §12.8's unbuilt parts (B-136, B-146, B-147).
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
-| `DELETE /v1/repositories/{repository}/attestations/{id}` | its writer; for a `human` type, a `human_only` key | `{confirm: true}` | `{ok: true}` | R-BTN-181, R-BTN-185 |
-| `GET /v1/repositories/{repository}/fact-legs` | a runner whose grant carries the fact-reader duty ([security](security.md) §6) | — | `{tickets: [{ticket, station, path_len, leg, fact, waiting_since}]}` | R-BTN-192 |
+| `DELETE /v1/arenas/{arena}/attestations/{id}` | its writer; for a `human` type, a `human_only` key | `{confirm: true}` | `{ok: true}` | R-BTN-181, R-BTN-185 |
+| `GET /v1/arenas/{arena}/fact-legs` | a runner whose grant carries the fact-reader duty ([security](security.md) §6) | — | `{tickets: [{ticket, station, path_len, leg, fact, waiting_since}]}` | R-BTN-192 |
 
 ## The doorbell
 
@@ -163,11 +163,11 @@ Design: R-BTN-146 (proposed). The heartbeat response carries `pending_grants[]`.
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
-| `POST /v1/runner/grants/{repository}/accept`, `…/decline` | machine alone | — | `{ok}` | R-BTN-146 |
+| `POST /v1/runner/grants/{arena}/accept`, `…/decline` | machine alone | — | `{ok}` | R-BTN-146 |
 
 ## Code-repository consents
 
-Design: R-BTN-140's consent (proposed). `POST /v1/admin/repositories` also takes
+Design: R-BTN-140's consent (proposed). `POST /v1/admin/arenas` also takes
 `code_repo_consents_add?`.
 
 | Table | Key | Columns | Purpose |
@@ -176,7 +176,7 @@ Design: R-BTN-140's consent (proposed). `POST /v1/admin/repositories` also takes
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
-| `POST /v1/owner/{repository}/code-repo-consents` | owner | `{repository: <arena listing it>, confirm: true}` or `{repository, withdraw: true}` | `{ok: true}` | R-BTN-140 |
+| `POST /v1/owner/{arena}/code-repo-consents` | owner | `{repository: <arena listing it>, confirm: true}` or `{repository, withdraw: true}` | `{ok: true}` | R-BTN-140 |
 
 ## Session claims, operator work and join requests
 
@@ -200,13 +200,13 @@ The tables and routes of R-BTN-372 (B-328, B-331), R-BTN-373 (B-330) and R-BTN-3
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
-| `POST /v1/repositories/{repository}/session-claims` | owner, member, or a person's MCP credential carrying one | `{request_id, ticket_id, leg?, lease_timeout_s?}` | §9.1's claim response with `holder: "session"`, `branch` and the brief; refused as §6.6 refuses a session claim | R-BTN-372 |
-| `POST /v1/repositories/{repository}/session-claims/{id}/renew` | the claim's person | `{}` | `{claim, messages[], lease_ends_at}` | R-BTN-372 |
-| `POST /v1/repositories/{repository}/session-claims/{id}/advance`, `…/end`, `…/handoff`, `…/conditions` | the claim's person | as the runner routes' bodies | as the runner routes'; each renews the lease and carries `{claim, messages[]}` | R-BTN-372 |
-| `GET/HEAD /v1/repositories/{repository}/operator-work` | owner, member, administrator, or a session or person's MCP credential carrying one | `?blocked=1` | `{legs: [{ticket_id, title, leg, station, ready_since, expedite, open_to: ["session" \| "request"], assignee?, join_request: {id, state} \| null}], blocked?: [... + {rule, rule_code}], mine: {session_claims: [{claim_id, ticket_id, leg}], join_requests: [{id, ticket_id, leg, state}]}}` | R-BTN-373 |
-| `POST /v1/ui/repositories/{repository}/tickets/{ticket}/legs/{leg}/join-request` | session (administrator, owner), acting as `human` | `{}` | `{id, url}`; refused with the gate's refusal, `invalid-params` for a leg not queued or not an operator leg, `conflict` naming a live request | R-BTN-374 |
+| `POST /v1/arenas/{arena}/session-claims` | owner, member, or a person's MCP credential carrying one | `{request_id, ticket_id, leg?, lease_timeout_s?}` | §9.1's claim response with `holder: "session"`, `branch` and the brief; refused as §6.6 refuses a session claim | R-BTN-372 |
+| `POST /v1/arenas/{arena}/session-claims/{id}/renew` | the claim's person | `{}` | `{claim, messages[], lease_ends_at}` | R-BTN-372 |
+| `POST /v1/arenas/{arena}/session-claims/{id}/advance`, `…/end`, `…/handoff`, `…/conditions` | the claim's person | as the runner routes' bodies | as the runner routes'; each renews the lease and carries `{claim, messages[]}` | R-BTN-372 |
+| `GET/HEAD /v1/arenas/{arena}/operator-work` | owner, member, administrator, or a session or person's MCP credential carrying one | `?blocked=1` | `{legs: [{ticket_id, title, leg, station, ready_since, expedite, open_to: ["session" \| "request"], assignee?, join_request: {id, state} \| null}], blocked?: [... + {rule, rule_code}], mine: {session_claims: [{claim_id, ticket_id, leg}], join_requests: [{id, ticket_id, leg, state}]}}` | R-BTN-373 |
+| `POST /v1/ui/arenas/{arena}/tickets/{ticket}/legs/{leg}/join-request` | session (administrator, owner), acting as `human` | `{}` | `{id, url}`; refused with the gate's refusal, `invalid-params` for a leg not queued or not an operator leg, `conflict` naming a live request | R-BTN-374 |
 | `POST /v1/ui/join-requests/{id}/withdraw` | session: the requester's, or an owner's | `{}` | `{ok: true}` | R-BTN-374 |
-| `GET/HEAD /v1/repositories/{repository}/join-requests/{id}` | reader | — | `{id, ticket_id, leg, person, state, claim: {claim_id, runner_id, hostname, session_link, session_join} \| null}`; `session_url` only as R-BTN-113 discloses it | R-BTN-374, R-BTN-113 |
+| `GET/HEAD /v1/arenas/{arena}/join-requests/{id}` | reader | — | `{id, ticket_id, leg, person, state, claim: {claim_id, runner_id, hostname, session_link, session_join} \| null}`; `session_url` only as R-BTN-113 discloses it | R-BTN-374, R-BTN-113 |
 
 ## Sync wants, sync keys and Resync
 
@@ -230,7 +230,7 @@ and R-BTN-105's wants.
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
-| `POST /v1/owner/{repository}/sync-keys`, `…/sync-keys/{fingerprint}/revoke` | owner | `{public_key, role: "sync" \| "mirror"}`; revoke `{confirm: true}` | `{ok: true}`; `conflict` | R-BTN-93 |
+| `POST /v1/owner/{arena}/sync-keys`, `…/sync-keys/{fingerprint}/revoke` | owner | `{public_key, role: "sync" \| "mirror"}`; revoke `{confirm: true}` | `{ok: true}`; `conflict` | R-BTN-93 |
 
 ## Admission limits
 
@@ -264,10 +264,10 @@ surfaces of actions the dashboard or the heartbeat serves today.
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
-| `POST /v1/owner/{repository}/tickets/{ticket}/route` | owner | `{leg}` or `{clear: true}` | `{ok: true}` | R-BTN-83 |
-| `POST /v1/owner/{repository}/tickets/{ticket}/adopt` | owner, as R-BTN-186 and R-BTN-188 require | `{at?, next?, ran?: [<leg>], confirm: true}` | `{ok: true, before, after}`; `nothing-implied`, `off-graph` | R-BTN-39 |
-| `POST /v1/owner/{repository}/tickets/{ticket}/release` | owner | `{reason: "requested", confirm: true}` | `{ok: true}` | R-BTN-119 |
-| `POST /v1/owner/{repository}/bars/follow` | owner | `{course}` | `{ok: true}` | R-BTN-142 |
+| `POST /v1/owner/{arena}/tickets/{ticket}/route` | owner | `{leg}` or `{clear: true}` | `{ok: true}` | R-BTN-83 |
+| `POST /v1/owner/{arena}/tickets/{ticket}/adopt` | owner, as R-BTN-186 and R-BTN-188 require | `{at?, next?, ran?: [<leg>], confirm: true}` | `{ok: true, before, after}`; `nothing-implied`, `off-graph` | R-BTN-39 |
+| `POST /v1/owner/{arena}/tickets/{ticket}/release` | owner | `{reason: "requested", confirm: true}` | `{ok: true}` | R-BTN-119 |
+| `POST /v1/owner/{arena}/bars/follow` | owner | `{course}` | `{ok: true}` | R-BTN-142 |
 
 ## Riders on §3: retirement's further steps and code-repository consent (R-BTN-47, R-BTN-140, proposed)
 

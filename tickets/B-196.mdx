@@ -47,7 +47,7 @@ window parameter).
 The two §14 rows first, then the code, reusing `workerApi.ts`'s `workersView` and
 `claims.ts`'s `running` and `timeline` queries.
 
-1. **`GET /v1/repositories/{repository}/runners`** (`repo.runners`, read; the repository reads'
+1. **`GET /v1/arenas/{arena}/runners`** (`arena.runners`, read; the repository reads'
    principals and a session): every runner row Baton holds whose grant on the repository is
    accepted (R-BTN-146) — Baton prunes no runner row, so a dead one stays until its key is
    revoked — each `{runner_id, hostname, session_name, alive, last_seen_at, last_activity_at,
@@ -69,7 +69,7 @@ The two §14 rows first, then the code, reusing `workerApi.ts`'s `workersView` a
    repository, with no detail. Ordered by hostname then session name (R-BTN-3: the dashboard
    groups runners by hostname). The
    `profile` blob is not in the list (it is on `runner.show`).
-2. **`GET /v1/repositories/{repository}/runners/{runner}`** (`runner.show`, read; same callers):
+2. **`GET /v1/arenas/{arena}/runners/{runner}`** (`runner.show`, read; same callers):
    the row above plus `profile` (the opaque blob, §12.3), `attempts` (earlier attempts on its
    live ticket's current leg: run, started, ended, end reason, detail), and `window: {since,
    claims: [{claim_id, ticket_id, leg, started_at, ended_at, end: released | silent | reaped |
@@ -113,18 +113,18 @@ The two §14 rows first, then the code, reusing `workerApi.ts`'s `workersView` a
 Scenarios numbered at merge, on both hosts, with two granted runners (one holding a claim with
 two activities, one dead after a reap), one granted elsewhere and one busy elsewhere:
 
-- `repo.runners` lists the two granted with `alive`, `granted`, the claim's lease and activity,
+- `arena.runners` lists the two granted with `alive`, `granted`, the claim's lease and activity,
   the dead one's `reaped_at`; the third is absent; the busy one is `busy_elsewhere` with no
   claim;
 - each runner's `executor` and each claim's `executor_digest`, `environment` and `instance`
   are served as stored, null where absent;
-- the statement count of `repo.runners` is the same with 10 and 300 runner rows;
+- the statement count of `arena.runners` is the same with 10 and 300 runner rows;
 - `runner.show` returns the window's claims with nested activities, `profile` and `attempts`;
   `?since=` over 7 days is `invalid-params`; a runner not granted here is `not-found`.
 
 ### Exit criteria
 
-- [ ] `repo.runners` and `runner.show` in §14 and the registry, with tests.
+- [ ] `arena.runners` and `runner.show` in §14 and the registry, with tests.
 - [ ] The scenarios pass; `npm test`, `npm run typecheck`, `npm run check:wiki` and
       `npm run check:tickets` are green.
 

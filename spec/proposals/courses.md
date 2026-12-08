@@ -18,7 +18,7 @@ files live in the arena's `.baton/courses/<course>/`, and the sync holds its cou
 source's. The design below reads a course from a course directory in any repository.
 
 - R-BTN-134 (proposed; a course is what its source names). Every reader — the sync, the runner, the
-  test kit, `baton repo init` — reads a course from one course directory at one commit. The CLI
+  test kit, `baton arena init` — reads a course from one course directory at one commit. The CLI
   holds the machinery that reads any course and holds no course.
   - **The course directory** holds `course.json` (R-BTN-69), `sync.mjs` (its station function,
     R-BTN-74; required), `legs/<leg>.<ext>` (R-BTN-133), `legs/<leg>.md` (each leg's
@@ -42,7 +42,7 @@ source's. The design below reads a course from a course directory in any reposit
     `https://github.com/<namespace>/<repository>.git`, names compared without case) is the only
     provider. The short `id` is the name tickets, rows, rule 9 and branch patterns use. A course
     with no `source` is the repository's own. The CLI configuration's
-    `sources: {"github/<ns>/<repo>": "<url>"}` (`--config` of `baton runner start`, `baton repo sync`,
+    `sources: {"github/<ns>/<repo>": "<url>"}` (`--config` of `baton runner start`, `baton arena sync`,
     `baton course test`) may map a source repository to a mirror, trusted exactly as its
     upstream; every reader of a deployment maps it the same way.
   - **Fetching, the same for every reader:** one cache clone per source repository;
@@ -51,7 +51,7 @@ source's. The design below reads a course from a course directory in any reposit
     R-BTN-133's sparse, read-only, verified tree with its install root installed, ancestry and
     cleanliness re-checked on every reuse. A runner's clones live under the git directory of the arena's checkout;
     the sync's and the kit's in their own run's cache. A private source in another repository is
-    read with the CI secret `BATON_SOURCE_TOKEN`, which `baton repo init` wires in with a CI cache
+    read with the CI secret `BATON_SOURCE_TOKEN`, which `baton arena init` wires in with a CI cache
     keyed by the sources' commits and lockfile digests (never skipping the ancestry check). An
     unfetchable source fails the sync (posting nothing) or ends the claim
     `released:cannot-finish:transient`; a commit off the default branch, or a directory without
@@ -73,7 +73,7 @@ source's. The design below reads a course from a course directory in any reposit
     it posts (R-BTN-105), the runner at the claim's `snapshot_sha` after R-BTN-143's check,
     re-verification at the commit it verifies — so Baton, runner and
     runner use the same bytes.
-  - **`baton repo init`** `--course <id>` writes the source
+  - **`baton arena init`** `--course <id>` writes the source
     `github/immediately-run/baton/<commit>/src/defaults/courses/<id>` at that repository's
     default-branch head; `--source <provider>/<ns>/<repo>/<ref>/<path>` names any other, `<ref>`
     resolved to a commit and checked reachable first. It reads a source as data only (never a
@@ -88,7 +88,7 @@ source's. The design below reads a course from a course directory in any reposit
     sync`, written by init). A CLI release changes no course; a course commit needs no CLI
     release.
   - **`--defaults-only`** (R-BTN-97) loads only the CLI's markdown ticket source and station
-    functions of `course_sources` (`baton repo sync --config`, default
+    functions of `course_sources` (`baton arena sync --config`, default
     `~/.config/baton/sync.json`, outside the checkout, no default list; by repository, any
     commit reachable from its default branch); it installs nothing of `.baton/`, refuses an arena's
     `tickets.mjs`, fails a ticket on any other course, and refuses to start when the CLI or any
@@ -365,7 +365,7 @@ R-BTN-142 (proposed).
   raised — when, for any owner bar in force or scheduled, it removes or
   renames a leg the bar names, renames a leg named in `except`, or gives a name in `except` to
   a leg that carries `renamed_from` or is new. An owner releases the hold with `baton owner
-  bar follow <repository> <course>` (R-BTN-127), which rewrites the stored names to the file's, or by changing the
+  bar follow <arena> <course>` (R-BTN-127), which rewrites the stored names to the file's, or by changing the
   bars.
 - An `except` name the file simply drops (no rename) passes; Baton deletes it from the stored
   list and logs an `admin` event.
@@ -470,7 +470,7 @@ Under either value:
   ids of the repository's existing tickets among their subdirectory names, never paths or other
   text. The sync's reading, posted with the board as `legs_landed: {count, tickets}`, raises
   and closes it, and the condition is advisory, since any holder of the sync key can post. The check reads the
-  tree, not history. On plain git, `baton repo protect --print` adds a `pre-receive` rule refusing
+  tree, not history. On plain git, `baton arena protect --print` adds a `pre-receive` rule refusing
   default-branch updates that add such a segment.
 
 ## 9. Smaller items

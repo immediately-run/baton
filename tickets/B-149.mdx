@@ -59,7 +59,7 @@ The five marker courses cannot run on an arena whose default branch is protected
   criterion "the standard courses file tickets by PR; no course commits to a default branch".
   B-130 was superseded on 2026-10-31 without it. This ticket takes item 4 back.
 - **Who it hits.** Under the `protected` and `protected-signed` presets every marker leg fails at
-  its close once the rulesets `baton repo protect` prints are applied. FLDH-42 applies them to
+  its close once the rulesets `baton arena protect` prints are applied. FLDH-42 applies them to
   `fieldhouse`, `docs` and `baton`; docs runs `bug-report`, `draft-ticket` and `decision`.
 
 ### What the owner has decided
@@ -138,7 +138,7 @@ The five marker courses cannot run on an arena whose default branch is protected
       `min_runner_version` (R-BTN-64).
    4. **Records already on the default branch** stay, and each ticket's next leg opens its
       branch.
-8. **Registration and metadata.** `baton repo init --course build-app` also scaffolds and lists
+8. **Registration and metadata.** `baton arena init --course build-app` also scaffolds and lists
    `draft-doc` in `.baton/baton.json`. The migration adds it where `build-app` is listed. The
    shipped item schema (`tickets/item.schema.json` and the scaffold) gains `document:` (a path)
    and `duplicate_of:` (a ticket id).

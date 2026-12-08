@@ -48,7 +48,7 @@ The §14 row first, then the code in `src/core/tickets.ts` (new; the state funct
 exported, since B-218 reuses it), reading the rows `readyRows`, `claims.running`, `blocks.view`,
 `claims.needsYou`, `attempts.ts`, `stations.ts` and `questions.ts` already produce.
 
-1. **`GET /v1/repositories/{repository}/tickets`** (`repo.tickets`, read; the repository reads'
+1. **`GET /v1/arenas/{arena}/tickets`** (`arena.tickets`, read; the repository reads'
    principals and a session). Each live ticket: `ticket_id`, `title`, `course`, ~~`tier`,~~
    `requires`, `tags`, `order`, `parent`, `position: {station, path_len, next_leg}` (R-BTN-83),
    `state` and `reasons` — `unconfirmed` > `running` > `waiting-person` > `held` > `blocked` >
@@ -104,7 +104,7 @@ can take has an empty list with the gate's rule word.
 
 ### Exit criteria
 
-- [ ] `repo.tickets` in §14 and the registry, built in `src/core/tickets.ts` with an exported
+- [ ] `arena.tickets` in §14 and the registry, built in `src/core/tickets.ts` with an exported
       state function.
 - [ ] The scenario passes; `npm test`, `npm run typecheck`, `npm run check:wiki` and
       `npm run check:tickets` are green.

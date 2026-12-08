@@ -34,7 +34,7 @@ course's entry and its overrides, `legs/<leg>.run.<ext>` and `legs/<leg>.md`; "a
 file there beside a `source` fails the sync".
 
 **What the code does:**
-- `baton repo init` copies `course.json`, every `legs/<leg>.mjs` and every `legs/<leg>.md` into the
+- `baton arena init` copies `course.json`, every `legs/<leg>.mjs` and every `legs/<leg>.md` into the
   arena (`src/defaults/cli.ts`, `scaffold`);
 - the runner executes the arena's copies from the snapshot (`src/runner/home.ts`, `loadCourse`);
 - the sync compares only `course.json` with the CLI's built-in copy (`src/defaults/cli.ts:368`);
@@ -52,12 +52,12 @@ at the next leg, and nothing reports it. The pin to a reviewed Baton commit prot
 
 1. **Refer, don't copy.** A sourced course's arena holds its `courses[]` entry and nothing else
    unless it overrides a leg: `legs/<leg>.run.<ext>` (a run override) or `legs/<leg>.md` (its
-   instructions). `baton repo init` writes no `course.json`, no leg script and no instructions for a
+   instructions). `baton arena init` writes no `course.json`, no leg script and no instructions for a
    sourced course; `--override <leg>` and a new `--instructions <leg>` write the one file asked for.
    `baton course show <course> [<leg>]` prints the source's graph, scripts and instructions, so a
    reader can still see what runs.
 2. **The sync refuses copies**, as R-BTN-134 says: any file under `.baton/courses/<course>/` beside a
-   `source`, other than an override, fails the sync naming the file. To migrate, `baton repo init
+   `source`, other than an override, fails the sync naming the file. To migrate, `baton arena init
    --prune` deletes the copies that are byte-identical to the source's and lists any that differ,
    which the owners turn into overrides or drop.
 3. **Runners load a sourced course from its source, never from the arena**:
@@ -82,7 +82,7 @@ at the next leg, and nothing reports it. The pin to a reviewed Baton commit prot
   the source's script, not the arena's; an arena with only its entry runs the standard course; an
   override and an instructions file still apply; ~~a source at a commit the runner cannot verify ends
   the claim `cannot-finish:capability`.~~
-- `baton repo init` on a fresh repository writes no file under `.baton/courses/<sourced course>/`;
+- `baton arena init` on a fresh repository writes no file under `.baton/courses/<sourced course>/`;
   `--prune` on an arena with byte-identical copies deletes them all.
 
 ### Exit criteria

@@ -16,8 +16,9 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 - Times are integer UTC epoch milliseconds (`*_at`, `since`, `until`, `not_before`, `due_at`).
 - Columns marked JSON hold JSON text; flags are integers 0/1. Free text is validated on write
   (§12); opaque course blobs are size-capped and never read by core.
-- `ticket_id` is always the qualified id `<repository>:<local id>`; `repository_id` is
-  `repositories.id`; `credential_id` and `fingerprint` are a key's fingerprint (`SHA256:…` for an
+- `ticket_id` is always the qualified id `<arena>:<local id>`; `repository_id` is
+  `arenas.id`, a column name kept from before the arena tables were renamed (migration 0183):
+  a read projects it as `arena_id` (R-BTN-371), and an export carries it as stored (R-BTN-88); `credential_id` and `fingerprint` are a key's fingerprint (`SHA256:…` for an
   SSH key, `bak_<id>` for an API key); `runner_id` and `claim_id` are integers.
 - An actor column (`set_by`, `added_by`, `granted_by`, `created_by`, `actor`) holds
   `admin:<fp>`, `owner:<fp>`, `member:<fp>`, `runner:<id>`, `runner:<fp>` (a runner key with no runner session
@@ -36,7 +37,7 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
-| `repositories` | `id`. Unique among live rows: `(forge, forge_host, forge_repo_id)`, and the forge path | `github` (the forge path, case-insensitive; `~retired/<id>` on a retired row), `forge`, `remote`, `web_base`, `forge_host`, `forge_repo_id`, `forge_owner_id` (decimal strings), `forge_ids_seen` JSON (`{mismatch}`), `former_paths` JSON, `ci_identity` JSON, `dispatch` JSON (until B-559), `default_branch`, `sync_workflow`, `sync_wanted_at`, `sync_wanted_after`, `weight`, `retired_at`, and the owner settings below | An arena (R-BTN-47, R-BTN-92, R-BTN-93, R-BTN-94, R-BTN-138) |
+| `arenas` | `id`. Unique among live rows: `(forge, forge_host, forge_repo_id)`, and the forge path | `github` (the forge path, case-insensitive; `~retired/<id>` on a retired row), `forge`, `remote`, `web_base`, `forge_host`, `forge_repo_id`, `forge_owner_id` (decimal strings), `forge_ids_seen` JSON (`{mismatch}`), `former_paths` JSON, `ci_identity` JSON, `dispatch` JSON (until B-559), `default_branch`, `sync_workflow`, `sync_wanted_at`, `sync_wanted_after`, `weight`, `retired_at`, and the owner settings below | An arena (R-BTN-47, R-BTN-92, R-BTN-93, R-BTN-94, R-BTN-138) |
 | `courses` | `(repository_id, id)` | `version`, `skill`, `course_json` (the validated course file), `leg_capabilities_json` (each leg id → the capabilities its `requires` names, roles expanded; written in the statement that writes the file), `executor_types` JSON (the capability types it takes `from: executor`), `step_kinds` JSON, `min_runner_version`, `branch_pattern`, `previous_branch_pattern` | Each course as the last accepted snapshot posted it (R-BTN-48, R-BTN-69, R-BTN-121, R-BTN-134); `course_legs` and `course_leg_capabilities` are derived from it |
 | `course_legs` | `(repository_id, course_id, leg)` | `person` (0/1) | Each course's legs, derived from `courses` in the statement that writes it; what matching reads (§6.6, R-BTN-116) |
 | `course_leg_capabilities` | `(repository_id, course_id, leg, capability)` | — | Each leg's required capabilities, derived the same way (§6.6 rule 4, R-BTN-120) |
@@ -44,7 +45,7 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 | `baton_settings` | `key` | `value`. Keys: `instances_version` (tenant view counter, R-BTN-99), `tenant_id` (R-BTN-135), `frozen_at`, `sealed_at` (R-BTN-88), `retention_runners` (R-BTN-149) | Tenant state |
 | `instance_settings` | one row | `link_hosts` JSON, `session_hosts` JSON, `recommended_client` (NULL for the code's default) | Administrator settings (R-BTN-112, R-BTN-113, R-BTN-197) |
 
-**Owner settings** — columns of `repositories`, written by `PUT /v1/owner/{repository}/settings`
+**Owner settings** — columns of `arenas`, written by `PUT /v1/owner/{arena}/settings`
 (R-BTN-66); the administrator sets `weight` at registration. A row marked *moves* is built
 here and is a policy knob (R-BTN-188), moved there by B-560.
 
@@ -67,7 +68,7 @@ here and is a policy knob (R-BTN-188), moved there by B-560.
 ### 13.2 Credentials and sign-in
 
 Administrator keys are the host's `BATON_ADMIN_KEYS` value, never a row (R-BTN-57). One role per
-key holds across `credentials`, `repository_owners`, `repository_members`, `sync_keys` and the
+key holds across `credentials`, `arena_owners`, `arena_members`, `sync_keys` and the
 administrator set,
 checked in the transaction that adds or first accepts a key (§12.1).
 
@@ -76,12 +77,12 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `credentials` | `id` (fingerprint) | `kind` (`runner` — a machine key; `probe` — a probe key), `public_key` (an SSH public key or an API key's public line; unique), `label`, `hostname` (machine keys; unique among live ones), `max_claims` (a runner key's ceiling, R-BTN-4, R-BTN-58, unread for a key no grant binds; not built, B-580), `registration_token_id`, `expires_at`, `last_used_at`, `created_by`, `revoked_at` | Every key but owners', members', sync keys and administrators' (R-BTN-13, R-BTN-102, R-BTN-117, R-BTN-159) |
 | `registration_tokens` | `id` | `repository_id`, `secret_hash`, `capabilities`, `max_claims` (the ceiling of the keys it registers; not built, B-580), `uses_left`, `grant_ttl_s`, `expires_at`, `created_by`, `created_at`, `revoked_at` | Runner enrollment (R-BTN-117) |
 | `token_registrations` | — | `token_id`, `at` | Recent registrations, for burst detection (R-BTN-117) |
-| `repository_owners` | `(repository_id, fingerprint)` | `public_key`, `human_only`, `fido_attestation`, `added_by`, `added_at`, `removed_at` | Owner keys (R-BTN-58, R-BTN-185) |
-| `repository_members` | `(repository_id, fingerprint)` | `public_key`, `answers` JSON (the `asks` labels it answers), `added_by`, `added_at`, `changed_by`, `changed_at`, `removed_at` | Member keys (R-BTN-204); not built (B-338) |
+| `arena_owners` | `(repository_id, fingerprint)` | `public_key`, `human_only`, `fido_attestation`, `added_by`, `added_at`, `removed_at` | Owner keys (R-BTN-58, R-BTN-185) |
+| `arena_members` | `(repository_id, fingerprint)` | `public_key`, `answers` JSON (the `asks` labels it answers), `added_by`, `added_at`, `changed_by`, `changed_at`, `removed_at` | Member keys (R-BTN-204); not built (B-338) |
 | `runner_grants` | `(credential_id, repository_id)` | `capabilities` JSON (expanded), `max_claims` (retiring with B-580, whose migration sets each key's `credentials.max_claims` to the largest of its unrevoked grants' (pending ones included), or 1 when it has none, sets each registration token's `max_claims` to 1, and drops this column; an import of an export made before it maps the column the same way, R-BTN-88), `granted_by`, `granted_at`, `accepted_at` (NULL while pending), `revoked_at` | What a machine key may do where (R-BTN-4, R-BTN-58, R-BTN-146) |
 | `grant_capabilities` | `(credential_id, repository_id, capability_pattern)` | — | A grant's capabilities as rows, derived from `runner_grants.capabilities` in the statement that writes it (§6.6 rule 4) |
 | `sync_keys` | `fingerprint` | `repository_id`, `role`, `public_key` (unique), `added_by`, `added_at`, `revoked_at` | Sync keys, one arena each (R-BTN-93) |
-| `repository_policies` | `(repository_id, version)` | `policy_json` (its `floors` list a field), `hash`, `previous_hash`, `changed_by`, `approver`, `preset`, `at` | Each policy version, append-only (R-BTN-188, R-BTN-189) |
+| `arena_policies` | `(repository_id, version)` | `policy_json` (its `floors` list a field), `hash`, `previous_hash`, `changed_by`, `approver`, `preset`, `at` | Each policy version, append-only (R-BTN-188, R-BTN-189) |
 | `policy_floors` | `(repository_id, name)` | `guarantees` JSON, `remove_by` (`human`\|`owner`), `added_by`, `added_at` | Legacy backing rows for policy floors (R-BTN-189) |
 | `human_keys` | `fingerprint` | `public_key`, `added_by`, `added_at`, `revoked_at` | Tenant-wide human-only key register (R-BTN-185) |
 | `couriers` | `(credential_id, repository_id, asks)` | — | Personal couriers' arena and `asks` assignments; retiring, removed by B-563 |
@@ -230,7 +231,7 @@ The outbox is not built: its table is in
 column above that holds it.
 
 **Legacy, removed with its code (R-BTN-193).** The mirror and the cutover (§16) add: to
-`repositories`, `mirror_workflow`, `mirror_acked_seq` and `cutover_at`; the
+`arenas`, `mirror_workflow`, `mirror_acked_seq` and `cutover_at`; the
 `credentials` row and kind `legacy` (its `public_key` NULL); the `sync_keys.role` `mirror`; the
 `runners.kind` `legacy`, whose rows are outside the `(hostname, session_name)` uniqueness;
 `claims.reap_after`, the only instant a legacy runner's claim ends at; the table

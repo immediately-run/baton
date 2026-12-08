@@ -33,7 +33,7 @@ the resume record), [§4.6](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6
 ([R-BTN-92](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1): `web_base`),
 [§14](../spec/BATON_SPEC/14-api.md#sec-14).
 
-**Depends on:** B-194 (`repo.tickets` and its state function).
+**Depends on:** B-194 (`arena.tickets` and its state function).
 
 **Used by:** B-210, B-222.
 
@@ -48,9 +48,9 @@ administrators, and `baton ticket show` prints its provenance first. This ticket
 read** — the same route and action, every field it serves today kept with its meaning (the CLI
 reads them) — and amends its §14 row; it does not add a second handler.
 
-1. **`GET /v1/repositories/{repository}/tickets/{ticket}`** (`ticket.show`, read; the repository
+1. **`GET /v1/arenas/{arena}/tickets/{ticket}`** (`ticket.show`, read; the repository
    reads' principals and, new here, a session): today's answer, including `last_written_by` ~~and
-   the brief's `signed`/`unsigned` mark~~ (R-BTN-194), plus the ticket's `repo.tickets` row and
+   the brief's `signed`/`unsigned` mark~~ (R-BTN-194), plus the ticket's `arena.tickets` row and
    - `claim`: null, or `{claim_id, runner_id, hostname, session_name, leg, run_id, claimed_at,
      lease_ends_at, deadline_at, attempt, max_runs, next_backoff_until, session_url, log_dir}`
      (`session_url` only where R-BTN-113 passed it; `log_dir` text, R-BTN-128);

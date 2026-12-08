@@ -43,7 +43,7 @@ the reads through B-192), B-452 (R-BTN-181's attestation store and routes — to
 
 The §14 row first, then the code.
 
-1. **`GET /v1/repositories/{repository}/attestations`** (`attestation.list`, read; the repository
+1. **`GET /v1/arenas/{arena}/attestations`** (`attestation.list`, read; the repository
    reads' principals and a session — every attestation of a repository is readable by its
    readers, there is no narrower class): `attestations`, each `id`, `type`, `subject`, `value`,
    `writer` (`credential`, and `class` as R-BTN-181 names writers: `human`, `owner`, `baton`,

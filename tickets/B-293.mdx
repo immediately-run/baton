@@ -90,7 +90,7 @@ code that day.
    `guaranteesFor` and the unsatisfiable-list and could-not-work refusals to the ruled table.
    Rename the preset; `baton owner policy apply` accepts `protected-hardware` and refuses
    `protected-signed` with one line naming the new word. Update `cli/baton.mjs`'s `KNOBS`.
-4. **Stored versions.** `repository_policies` is an append-only log of documents with their
+4. **Stored versions.** `arena_policies` is an append-only log of documents with their
    hashes. A new migration (number from `node cli/baton.mjs tickets next migration --for
    B-293`) does not rewrite a stored version. Project only the current legacy version as in
    R-BTN-188, dropping `courier` rather than changing it to `runner`. The next policy write stores the
@@ -136,7 +136,7 @@ floor or approver list on any live repository.
   (`listSatisfiable`), under the repository's `human_key` ([R-BTN-185](../spec/BATON_SPEC/12-security.md#sec-12-8)).
 - ~~BATON_SPEC [R-BTN-180](../spec/BATON_SPEC/12-security.md#sec-12-8): a grant's role, domain and mark keep their meaning; removing the
   `grants.*` knobs changes no stored grant.~~
-- Migrations are append-only; `repository_policies` stays append-only too.
+- Migrations are append-only; `arena_policies` stays append-only too.
 
 ## Status
 

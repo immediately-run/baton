@@ -83,7 +83,7 @@ today and an interface change or a broken promise later.
    - `keys.json` maps each origin to its roles.
    - There is no default origin: the CLI, the runner and the sidecar exit 2 without one,
      replacing today's `https://baton.immediately.run` default (`cli/baton.mjs`,
-     `src/runner/main.ts`, `docs/runbooks/register-baton.mdx`, `README.md`). `baton repo *` in
+     `src/runner/main.ts`, `docs/runbooks/register-baton.mdx`, `README.md`). `baton arena *` in
      a checkout takes `.baton/baton.json`'s `baton_url`.
    - The `baton_url` refusal applies to the checkout of the ticket's arena only.
 6. **The secret sink** (R-BTN-136) — moved to [B-369](archive/B-369.mdx) (the owner, 2026-12-05, answering B-369's dependency stop: B-369 builds it). `baton admin github-app create`, `baton admin keys set
@@ -100,7 +100,7 @@ today and an interface change or a broken promise later.
      older rows). The course kit's seeds carry them.
    - Registration requires the ids for a forge repository. `repo add` reads them from the
      forge API, or from `--forge-ids`.
-   - `baton admin repo identify`:
+   - `baton admin arena identify`:
      - it resolves ids by path and shows the forge's full name and creation date;
      - Baton stores them if they equal the latest seen ids, or if none were seen;
      - otherwise Baton refuses with `conflict`, naming the seen ids, which the command
@@ -126,7 +126,7 @@ today and an interface change or a broken promise later.
        only on a retired row, and the migration rewrites rows already retired;
      - renames, path changes and identifies are `admin` events with `detail.action` (actor
        `sync` for a verified rename).
-   - `baton repo *` reads `baton_url` at the synced commit, and a runner's sync is skipped
+   - `baton arena *` reads `baton_url` at the synced commit, and a runner's sync is skipped
      when it differs from the runner's origin.
    - A repository without ids is raised for its owners (history Migrations, as above).
    - Every registered repository having its ids is a cutover precondition.

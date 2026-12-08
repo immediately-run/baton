@@ -59,7 +59,7 @@ The review leg asks the agent to start two blind reviewers "if you can start ind
   - run 2 starts one pass and no merge;
   - a pass that fails, or writes no output, fails the run.
 - A course file with `passes.count` outside 2..4 or an unknown `on` is refused by the sync.
-- `baton repo init --check` reports the standard source trees matching; `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green; each behaviour change names its scenario.
+- ~~`baton repo init --check`~~ `baton arena init --check` reports the standard source trees matching; `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green; each behaviour change names its scenario.
 
 ### Trust
 
@@ -73,6 +73,8 @@ The passes run inside the run's one sandbox, under its one claim. What model a p
 - Baton names no model or harness for a pass: the host resolves each pass's ordinal (FIELDHOUSE_SPEC R-FH-14).
 
 ## Status
+
+_(2026-12-08: B-358's one cut renames the CLI's `baton repo` to `baton arena` (R-BTN-127); the clauses naming it are struck in place.)_
 
 _filed 2026-11-30. The id is the next free number by the scan: this session has no key for `tickets next`._
 

@@ -88,7 +88,7 @@ Settled 2026-11-26; not reopened by a review.
 
 `baton secret set <name> --purpose <purpose>` reads the value from stdin — never from the command
 line, where a shell keeps it, and without echo when stdin is a terminal — and for each arena the
-person is on (or the one `--repo` names):
+person is on (or the one `--arena` names):
 
 1. **Builds the bundle**, canonical JSON: `{v: 1, baton, person, arena, name, purpose, version,
    value, signed_at}`, `baton` the instance's origin. `version` is one more than the highest

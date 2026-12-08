@@ -33,7 +33,7 @@ stating them as built, the way §6 and §7 now open with a "Not built" list.
 
 | # | Rule | The spec says | The code does | Builder |
 |---|---|---|---|---|
-| 1 | R-BTN-93; §12.2's `owner.sync-key.revoke`; R-BTN-127's `owner sync-key add`, `revoke` | owners add and revoke a sync key: `POST /v1/owner/{repository}/sync-keys`, `…/sync-keys/{fingerprint}/revoke` | no such route: `sync-keys` occurs in `src/core/` only as a screen's path (`screens.ts:36`). A sync key is added or removed by an administrator alone, at registration or with `sync_keys_add` and `sync_keys_remove` on the repository change (`src/core/admin.ts:374`, `:398-411`; `baton admin repo … --add-sync-key`, `--remove-sync-key`, `cli/baton.mjs:23`, `:374`) | none (B-199 draws the screen and assumes the commands) |
+| 1 | R-BTN-93; §12.2's `owner.sync-key.revoke`; R-BTN-127's `owner sync-key add`, `revoke` | owners add and revoke a sync key: `POST /v1/owner/{arena}/sync-keys`, `…/sync-keys/{fingerprint}/revoke` | no such route: `sync-keys` occurs in `src/core/` only as a screen's path (`screens.ts:36`). A sync key is added or removed by an administrator alone, at registration or with `sync_keys_add` and `sync_keys_remove` on the repository change (`src/core/admin.ts:374`, `:398-411`; `baton admin arena … --add-sync-key`, `--remove-sync-key`, `cli/baton.mjs:23`, `:374`) | none (B-199 draws the screen and assumes the commands) |
 | 2 | R-BTN-94, *Coalescing* | dispatches of one workflow coalesce into one per repository and workflow per 30 seconds, with a trailing dispatch | the window (`DISPATCH_WINDOW_MS`, `src/core/webhook.ts:24`) and its `webhook_syncs` row, keyed by repository alone, are the webhook path's. A dispatch a claim, an advance, an end or a bar asks for is de-duplicated only within its own transaction (`pendingDispatch`, `src/core/baton.ts:123`, `:160`) and sent after it | none |
 | 3 | R-BTN-94, first paragraph | Baton dispatches a sync for a claim, an advance, an end, an answer, a bar and a notification | all but the webhook's own and the unblocked trigger are sent only for a repository after its cutover (`flushDispatch`, `src/core/baton.ts:278-285`: `own(wf) or cutoverAt(wf.repository) != null`) | B-288 removes `cutover.ts` and must decide what the filter becomes (added to its plan) |
 | 4 | R-BTN-93, R-BTN-102 ~~, the policy's `inputs.board: machine`~~ | a machine key granted on the repository may sync | `verifySync` admits a sync key or a CI identity token and refuses every other key `forbidden` (`src/core/baton.ts:326-352`) | R3-1270 builds it ~~; B-137 and B-189 item 7 would retire it~~ |
@@ -89,7 +89,7 @@ owner key of that repository and verified as every owner request is (SSH signatu
 needs the same approver class as a grant; a break-glass line must not reach it without being
 the repository's `human_key` (B-294's finding applies to this route from its first commit).
 Nothing in this ticket reads a sync key's private half, changes a CI workflow or touches a
-deployment's secrets; `baton repo init`'s CI configuration is unchanged.
+deployment's secrets; `baton arena init`'s CI configuration is unchanged.
 
 ### Invariants
 

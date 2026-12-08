@@ -45,7 +45,7 @@ the first sign of either: on 2026-12-08 the runner's log named the numbers, but 
    `concurrency <n>; key ceiling <m>, key holds <k>` at start (after the first answer), at each change of its
    concurrency (B-581's line) and when the key's ceiling changes; the socket's answer adds the key's ceiling and
    claims.
-4. **The runners read and screen.** `GET /v1/repositories/{repository}/runners` (`src/core/reads/runners.ts`)
+4. **The runners read and screen.** `GET /v1/arenas/{arena}/runners` (`src/core/reads/runners.ts`)
    serves each runner's declared `concurrency` and `key: {max_claims, held_here, held_elsewhere}`,
    `held_elsewhere` to the arena's owners and administrators only (null to every other reader), and never an
    arena's name. Keep the read's statement count constant (S-BTN-286). The runner screens

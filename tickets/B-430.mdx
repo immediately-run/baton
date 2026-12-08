@@ -25,14 +25,14 @@ depends_on: [B-524]
 
 ### What is wrong today
 
-- `repo.needs-you` (`src/core/reads/conditions.ts`) returns the open conditions, the queued person legs, `baton:retries` as a batch and the listings. It returns no posted decision, so `review-rounds-<n>` is shown nowhere on Needs you.
+- `arena.needs-you` (`src/core/reads/conditions.ts`) returns the open conditions, the queued person legs, `baton:retries` as a batch and the listings. It returns no posted decision, so `review-rounds-<n>` is shown nowhere on Needs you.
 - The ticket page shows `Decision open: review-rounds-8` (`src/dashboard/screens/tickets/parts.tsx`), with no question, option or control.
 - A posted decision is answered only with an owner key and the CLI (`baton owner resolve`); no session route answers one. A person leg prints its `baton decision answer` line and says the page cannot answer it.
 - The words name what Baton stores, not what happens to the ticket. `round` is the costly case: it does nothing to the findings.
 
 ### What to build
 
-1. **The read.** `repo.needs-you`'s queued person legs ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)), `create-pr`'s `decide` among them, each carry the ticket, title, station, question, `url`, age, and options; a sync opens no posted decision to list ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)). Each option carries a one-sentence `effect` in plain words. A course may give an option its own `effect` text, up to 200 characters, stored with the options; `create-pr` gives them for `decide`'s `fix`, `retest` and `accept`. `retest`'s text says what it runs, and follows B-419.
+1. **The read.** `arena.needs-you`'s queued person legs ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)), `create-pr`'s `decide` among them, each carry the ticket, title, station, question, `url`, age, and options; a sync opens no posted decision to list ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)). Each option carries a one-sentence `effect` in plain words. A course may give an option its own `effect` text, up to 200 characters, stored with the options; `create-pr` gives them for `decide`'s `fix`, `retest` and `accept`. `retest`'s text says what it runs, and follows B-419.
 2. **The answer.** The Needs-you entry answers a person's leg as `baton decision answer` does (R-BTN-116, R-BTN-127): a `std:decision@1` from a person R-BTN-181 admits, for an administrator's session, and for an owner's when B-76 lands. An option whose answer merges asks for one confirmation naming the effect.
 3. **The screen.** One row per decision: the ticket and its title; a sentence on why it stopped ("Eight review rounds asked for changes; the last left 3 findings open", with a link to the PR); then each option as a button with its effect beneath. The CLI line may stand below, never instead of a button. A session that cannot answer says who can.
 4. **The ticket page** shows the same row.
@@ -40,7 +40,7 @@ depends_on: [B-524]
 
 ### Exit criteria
 
-- [ ] A scenario: a ticket waiting on `decide` at the course's round limit appears in `repo.needs-you` with its question and each option's effect; answering it there equals `baton decision answer`'s answer; a question answered elsewhere leaves the list.
+- [ ] A scenario: a ticket waiting on `decide` at the course's round limit appears in `arena.needs-you` with its question and each option's effect; answering it there equals `baton decision answer`'s answer; a question answered elsewhere leaves the list.
 - [ ] A dashboard test: each option is a button with its effect text, and a session that cannot answer is shown who can.
 - [ ] `docs/context/ux.mdx`'s gap list and `docs/standard-courses.mdx` amended; `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green.
 

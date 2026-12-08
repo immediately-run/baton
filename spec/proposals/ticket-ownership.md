@@ -246,7 +246,7 @@ the PR carrying it". Under this proposal:
 ## Starting a course
 
 **`course.start`** is a registry action (R-BTN-129): `POST
-/v1/repositories/{repository}/courses/{course}/start` with `{key, title, description?,
+/v1/arenas/{arena}/courses/{course}/start` with `{key, title, description?,
 fields?, claim?}`.
 
 - **The body.** `key`, the caller's idempotency key, the one every request that creates a

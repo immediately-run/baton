@@ -27,7 +27,7 @@ depends_on: []
 
 ### What is wrong today
 
-The number of review rounds before the owner adjudicates is written twice by `baton repo init --course create-pr`:
+The number of review rounds before the owner adjudicates is written twice by `baton arena init --course create-pr`:
 - `course.json`'s `review.max_runs`, from `CREATE_PR_COURSE` in `src/defaults/course-pr.ts`;
 - `.baton/courses/create-pr/review-defaults.json`'s `rounds`, from `DEFAULT_CREATE_PR_REVIEW_ROUNDS` in `src/defaults/init.ts`.
 
@@ -37,7 +37,7 @@ The sync (`src/defaults/sync.ts`) and the review stub (`src/defaults/stub-runtim
 
 1. **`course.json` is the one place.** The sync and the review stub read `review.max_runs` from the course in force, as they do first today, and nothing else. A `create-pr` course file with no `review.max_runs` is a course error the sync reports by path, not a silent default.
 2. **Retire `review-defaults.json`.** `init` stops writing it. Remove `REVIEW_DEFAULTS_PATH`, `readReviewDefault` and the fallback branches. Keep `DEFAULT_CREATE_PR_REVIEW_ROUNDS` only as the value `CREATE_PR_COURSE` ships. Regenerate the repository's stubs and run `npm run vendor`.
-3. **Moving existing arenas.** `baton repo init --check --course create-pr` reports an arena that still has `review-defaults.json`: when `course.json` has `review.max_runs`, it says the file can be deleted; when it does not, it says to copy `rounds` into `course.json` first. It never deletes or edits the file itself.
+3. **Moving existing arenas.** `baton arena init --check --course create-pr` reports an arena that still has `review-defaults.json`: when `course.json` has `review.max_runs`, it says the file can be deleted; when it does not, it says to copy `rounds` into `course.json` first. It never deletes or edits the file itself.
 4. **The docs say where the number lives.** `docs/standard-courses.mdx` names `review.max_runs` in `course.json` as the setting, and leg instructions refer to it rather than restating a number.
 
 ### Exit criteria
@@ -45,7 +45,7 @@ The sync (`src/defaults/sync.ts`) and the review stub (`src/defaults/stub-runtim
 - A test: a `create-pr` course file with `review.max_runs: 8` makes round 3's `changes` verdict queue `fix` and round 8's queue `decide`, with no `review-defaults.json` present.
 - A test: a course file with no `review.max_runs` fails the sync with the course file's path in the message.
 - A test: `init` writes no `review-defaults.json`; `--check` reports one left behind, in both cases above.
-- `grep -r review-defaults src .baton` finds nothing; `baton repo init --check` is clean here; `npm test`, `npm run typecheck` and `npm run check:wiki` green; each behaviour change names its scenario.
+- `grep -r review-defaults src .baton` finds nothing; `baton arena init --check` is clean here; `npm test`, `npm run typecheck` and `npm run check:wiki` green; each behaviour change names its scenario.
 
 ### Trust
 

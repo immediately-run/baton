@@ -24,7 +24,7 @@ depends_on:
 ---
 
 **Brief:** the Baton project; filed by R3-1253 (docs#217).
-**Spec:** [BATON_SPEC §3.3](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) [R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) (runners, the spool), R-BTN-97 (a sync off a CI sandbox: retired 2026-11-19, the operator's duty and no rule); [§3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) [R-BTN-96](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (fact adapters, the `branch` course), [R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (trusted facts); [§5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1) (course directories and sources, `facts`, `baton repo init`, `--defaults-only`); [§4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2); [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) [R-BTN-46](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (markers carrying the claim's nonce, `foreign-write`); [§15](../spec/BATON_SPEC/15-verification.md#sec-15) [S-BTN-54](../spec/BATON_SPEC/15-verification.md#scenarios) and [S-BTN-56](../spec/BATON_SPEC/15-verification.md#scenarios)'s `--defaults-only` cases
+**Spec:** [BATON_SPEC §3.3](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) [R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) (runners, the spool), R-BTN-97 (a sync off a CI sandbox: retired 2026-11-19, the operator's duty and no rule); [§3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) [R-BTN-96](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (fact adapters, the `branch` course), [R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (trusted facts); [§5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1) (course directories and sources, `facts`, `baton arena init`, `--defaults-only`); [§4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2); [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) [R-BTN-46](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (markers carrying the claim's nonce, `foreign-write`); [§15](../spec/BATON_SPEC/15-verification.md#sec-15) [S-BTN-54](../spec/BATON_SPEC/15-verification.md#scenarios) and [S-BTN-56](../spec/BATON_SPEC/15-verification.md#scenarios)'s `--defaults-only` cases
 **Depends on:** R3-1263, R3-1249, B-43 (course directories: `branch` is one), B-78 (markers posted by the sync, `markers_seen` and `foreign-write`)
 
 ### Requires
@@ -38,10 +38,10 @@ Gitea need the PR facts `create-pr` and `review-pr` read. Tier: judgement — th
 
 ### What to build
 
-1. `baton repo sync --if-wanted` and `baton repo mirror --if-wanted` (one signed request when nothing is
-   wanted), `baton repo spool <repository>` for `post-receive` hooks and the sync account's loop
+1. `baton arena sync --if-wanted` and `baton arena mirror --if-wanted` (one signed request when nothing is
+   wanted), `baton arena spool <repository>` for `post-receive` hooks and the sync account's loop
    that records the want and runs the sync.
-2. `baton repo sync --defaults-only`: no repository code; refuses to start when the resolved CLI or
+2. `baton arena sync --defaults-only`: no repository code; refuses to start when the resolved CLI or
    a module it loads lies inside the checkout.
 3. **Fact adapters** (R-BTN-96) for GitLab merge requests and approvals and Gitea pull requests
    and reviews, chosen by the repository's `forge`, mapped to the facts the GitHub adapter
@@ -51,7 +51,7 @@ Gitea need the PR facts `create-pr` and `review-pr` read. Tier: judgement — th
 4. **The `branch` course** as a course directory `src/defaults/courses/branch/` in the baton
    repository (R-BTN-134: `course.json`, `entry.json` with `facts: ["branches"]`, `sync.mjs`,
    `legs/<leg>.mjs` and `legs/<leg>.md`), read from its source like any other course;
-   `baton repo init --course branch` writes only the source
+   `baton arena init --course branch` writes only the source
    `github/immediately-run/baton/<commit>/src/defaults/courses/branch` and the entry. Its
    station function: stations `filed` → `pushed` → `reviewed` → `merged` with `fixed` between
    `reviewed` and the next review; merged first by a `Baton-Ticket` trailer on the default
@@ -63,7 +63,7 @@ Gitea need the PR facts `create-pr` and `review-pr` read. Tier: judgement — th
    claim_nonce: <trailer or null>}`) in the board post's `markers`, so a verdict no `review`
    claim wrote is noticed as `foreign-write` and still counted (R-BTN-96, adv-1 m9); legs `implement`, `review` (`max_runs` 4), `fix`
    (`max_runs` 3) and `merge`, whose leg script writes `git merge --no-ff` with the trailer.
-5. `baton repo init` writes CI configuration whose sync key only default-branch runs can read.
+5. `baton arena init` writes CI configuration whose sync key only default-branch runs can read.
 
 ### Architecture — the decisions, named
 
@@ -86,7 +86,7 @@ Gitea need the PR facts `create-pr` and `review-pr` read. Tier: judgement — th
 
 - [ ] S-BTN-54 passes on both hosts, the unclaimed verdict's `foreign-write` included
 - [ ] the `branch` station function's and the adapters' unit tests pass
-- [ ] `src/defaults/courses/branch/` passes `baton course test`, and `baton repo init --course branch` writes a source, never a course file
+- [ ] `src/defaults/courses/branch/` passes `baton course test`, and `baton arena init --course branch` writes a source, never a course file
 - [ ] `npm run typecheck` green
 
 ## Status

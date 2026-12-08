@@ -12,8 +12,8 @@ code, in one change once docs has cut over.
 ### 16.1 Cutover
 
 - **R-BTN-28 (cutover is one-way server state).** `status: retiring B-289` Legacy, removed with its code (R-BTN-193).
-  Cutover is per arena: `repositories.cutover_at`, set once; no call clears it.
-  New registrations, by `POST /v1/admin/repositories` or the deployment seed (R-BTN-47),
+  Cutover is per arena: `arenas.cutover_at`, set once; no call clears it.
+  New registrations, by `POST /v1/admin/arenas` or the deployment seed (R-BTN-47),
   start cut over by default. `cut_over: false` opts into legacy shadow mode; the CLI sends no
   `cut_over` field. The seed does not change an existing registration's mode.
   - **Before cutover** Baton shadows git. Runner claim calls return `not-cut-over`; a git claim
@@ -21,7 +21,7 @@ code, in one change once docs has cut over.
     ticket_id, status, nonce, at}`). Baton records and decides nothing; a report its
     constraints refuse is logged `shadow-conflict`.
   - **The act.** An administrator sends `POST /v1/ui/cutover {repository, confirm: true}`,
-    confirmed per R-BTN-155. `GET /v1/runner/mode?repository=` answers `{mode, cutover_at?}`,
+    confirmed per R-BTN-155. `GET /v1/runner/mode?arena=` answers `{mode, cutover_at?}`,
     and the heartbeat carries the legacy mode map (§8.1). Baton runners neither call the mode
     or shadow-report routes nor require the mode map to claim and finish a leg (S-BTN-41).
   - **Legacy import**, in the cutover's transaction. Each ticket git shows claimed with no
@@ -48,7 +48,7 @@ sync key, R-BTN-93), kept outside Baton, that writes Baton's claim events into g
 
 - It reads its own arena's events from `GET /v1/sync/events?after=`. Each read's `after`
   acknowledges everything up to it, never past the last event; the acknowledgement is
-  `repositories.mirror_acked_seq`, which a seal waits for (R-BTN-88). The mirror is wanted
+  `arenas.mirror_acked_seq`, which a seal waits for (R-BTN-88). The mirror is wanted
   while an event of a kind it writes has a seq above it (R-BTN-94). An ended claim's events
   carry its activities and transcript pointers; nothing in the feed names a holder (R-BTN-36).
 - **R-BTN-17 (preconditions, or skip).** `status: retiring B-289` Legacy, removed with its code (R-BTN-193). The mirror

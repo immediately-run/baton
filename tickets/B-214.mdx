@@ -35,7 +35,7 @@ repositories and instrument keys shown read-only), [§3.1](../spec/BATON_SPEC/03
 [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3):
 `admin repo add|set|retire|resync`, `admin probe add`, `admin resource add`, `admin instance
 add`, `admin reading set`, `admin capacity set`), [§14](../spec/BATON_SPEC/14-api.md#sec-14)
-(`GET /v1/admin/repositories`, B-202's reads).
+(`GET /v1/admin/arenas`, B-202's reads).
 
 **Depends on:** B-202 (the reads), B-208 (the shell; the router hides `role: administrator`
 screens from an owner).
@@ -45,11 +45,11 @@ screens from an owner).
 ### What to build
 
 1. **`/repositories`** (`src/dashboard/screens/tenant/Registry.tsx`): from `GET
-   /v1/admin/repositories?retired=1` as B-202 extends it — a `<table>` with id, forge path
+   /v1/admin/arenas?retired=1` as B-202 extends it — a `<table>` with id, forge path
    (linking the forge by `web_base`), forge, default branch, weight, ~~`tiers`,~~ head (sha, age),
    mode, courses, `sync_keys` and `ci_identity`, retired rows marked by `retired_at`,
    `seed_owners` marked and explained (R-BTN-58); what the root `/` does not show (the full row,
-   retired repositories). The commands `baton admin repo add
+   retired repositories). The commands `baton admin arena add
    <forge path> --owner-key <pub> […]`, `… repo set <id> […]`, `… repo retire <id>` and `… repo
    resync <repository> --force [<sha>]` as text; no control (Decision 1a; the session's forced
    resync lives on each repository's Sync screen, B-201).
@@ -98,6 +98,6 @@ extended); every command line matches R-BTN-127's tree; a hostile instance name 
 
 _filed 2026-11-09, split from B-202 after review._
 
-_2026-11-09 — revised after the second review: the registry's columns come from B-202's extended `admin.repo.list`._
+_2026-11-09 — revised after the second review: the registry's columns come from B-202's extended `admin.arena.list`._
 
 _2026-11-23 — tiers retired (spec/retire-tiers: [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) gate 5, [R-BTN-66](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)): the struck tier clauses are gone from the spec — no ticket tier, runner ceiling, grant `max_tier`, ladder, `ready_by_tier` or `?tier=`. Build the rest without them._

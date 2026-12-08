@@ -24,7 +24,7 @@ depends_on:
 **Brief:** [SELF-HOSTING](https://immediately.run/present/github/immediately-run/baton/main/bundle/docs/plans/self-hosting.mdx). The owner, 2026-10-16: "I want baton to be
 completely self-sufficient as an open source project, no access to the docs repo should be
 required to understand how it works or what is being developed."
-**Spec:** [BATON_SPEC §3.1](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) [R-BTN-47](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) (registration), [§4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (the markdown source), [§5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1) (`baton repo init`, course sources; `--course pr` refused), [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (`create-pr`), [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) [R-BTN-18](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [§2.1](../spec/BATON_SPEC/02-deployments.md#sec-2-1) (append-only migrations), [§16.1](../spec/BATON_SPEC/16-adoption.md#sec-16-1) [R-BTN-28](../spec/BATON_SPEC/16-adoption.md#sec-16-1) (`cut_over: true`).
+**Spec:** [BATON_SPEC §3.1](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) [R-BTN-47](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) (registration), [§4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (the markdown source), [§5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1) (`baton arena init`, course sources; `--course pr` refused), [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (`create-pr`), [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) [R-BTN-18](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [§2.1](../spec/BATON_SPEC/02-deployments.md#sec-2-1) (append-only migrations), [§16.1](../spec/BATON_SPEC/16-adoption.md#sec-16-1) [R-BTN-28](../spec/BATON_SPEC/16-adoption.md#sec-16-1) (`cut_over: true`).
 
 ### Why
 
@@ -35,7 +35,7 @@ repository can be one of them once it has a ticket source (R3-1249).
 ### What to build
 
 1. **Join.**
-   - Run `baton repo init --course create-pr` in immediately-run/baton. It writes
+   - Run `baton arena init --course create-pr` in immediately-run/baton. It writes
      `.baton/baton.json` with the course entry naming the source
      `github/immediately-run/baton/<commit>/src/defaults/courses/create-pr` (R-BTN-134; no course
      file is copied, and `--course pr` is refused naming `create-pr`), the tickets README and
@@ -44,7 +44,7 @@ repository can be one of them once it has a ticket source (R3-1249).
      the sync reads them through a `.baton/tickets.mjs` source over that folder, or R3-1249's
      default source taught `.mdx` and the folder's name.
 2. **Register cut over.**
-   - Run `baton admin repo add --id baton --github immediately-run/baton --cut-over` (R-BTN-127;
+   - Run `baton admin arena add --id baton --github immediately-run/baton --cut-over` (R-BTN-127;
      it reads the forge ids, R-BTN-138) against production (the one instance, B-224).
    - Add the entry to `BATON_REPOSITORIES` in `wrangler.toml`, so a fresh deployment seeds it.
    - A new repository has no git-claim history to reconcile, so it skips the shadow week.
@@ -73,7 +73,7 @@ repository can be one of them once it has a ticket source (R3-1249).
 
 ### Tests
 
-- `baton repo sync` in CI posts the baton board, and `/v1/sync/head` for `baton` answers its
+- `baton arena sync` in CI posts the baton board, and `/v1/sync/head` for `baton` answers its
   commit.
 - The deploy workflow fails without deploying production when the test job fails; a smoke check that fails after the deploy is a condition for a person, not a rollback the workflow performs.
 
@@ -90,6 +90,6 @@ _(filed 2026-10-16)_
 
 _(2026-10-20: rescoped to the current-state spec, PR #71 — `create-pr` read from its source instead of the `pr` course (R-BTN-134), and the acceptance ticket is the next free B-n, since B-1 exists.)_
 
-_(2026-11-02: the spec restructure's part 3 (B-166, the PR `spec-restructure-handoff`, [#163](https://github.com/immediately-run/baton/pull/163)): `baton board` and `baton tickets …` are `baton repo board` and `baton ticket …` (R-BTN-127); the built names rename under B-157.)_
+_(2026-11-02: the spec restructure's part 3 (B-166, the PR `spec-restructure-handoff`, [#163](https://github.com/immediately-run/baton/pull/163)): `baton board` and `baton tickets …` are `baton arena board` and `baton ticket …` (R-BTN-127); the built names rename under B-157.)_
 
 _(2026-11-09: the staging deployment is retired — B-224, the owner: a home repository binds to one Baton, and every registered one binds to production, so staging held nothing and tested nothing. Registration, the smoke checks and the deploy gate name production and the test job; nothing names staging.)_

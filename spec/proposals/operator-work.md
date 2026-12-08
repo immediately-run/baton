@@ -149,7 +149,7 @@ statement" becomes "each is the claimant's own statement": an owner decision
 
 ### 5. Operator work: what a person could take now
 
-`GET /v1/repositories/{repository}/operator-work` (registry action `operator-work.list`, R-BTN-129)
+`GET /v1/arenas/{arena}/operator-work` (registry action `operator-work.list`, R-BTN-129)
 lists the queued operator legs a session claim by the caller would pass every gate for, computed by
 `isEligible` (§6.6) with the caller as the claimant, in the default order. Each entry names the
 ticket, its title, the leg, the station, `ready_since`, whether it is expedited, and whether a
@@ -182,7 +182,7 @@ session is outside work (R-BTN-372, as placed after review).
 **B. In a sandbox a runner starts: a join request.** The person asks for a leg to run with them
 in it, and a runner already running serves it:
 
-- **The request.** `POST /v1/repositories/{repository}/tickets/{ticket}/legs/{leg}/join-request`
+- **The request.** `POST /v1/arenas/{arena}/tickets/{ticket}/legs/{leg}/join-request`
   (registry action `leg.request`; CLI `baton leg request <ticket> [<leg>]`, not to be confused
   with B-98's `baton request`, which files a ticket; an MCP tool; a dashboard control) records who asked, for which queued operator leg, and when. It is refused
   where §5's read would not list the leg for a runner claim (a block, a hold, a claim already on

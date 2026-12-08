@@ -20,7 +20,7 @@ config repository has none of them.
 | `forge_repo_id`, `forge_owner_id` | repository `id`, owner `id` | project `id`, namespace `id` | repository `id`, owner `id` |
 | the CLI's token for reading ids and facts | `GITHUB_TOKEN` | `GITLAB_TOKEN` | `GITEA_TOKEN` |
 | CI identity token (R-BTN-15) and its ids | Actions OIDC: `repository_id`, `repository_owner_id` | CI `id_tokens`: `project_id`, `namespace_id` | none |
-| notification route and verifier (R-BTN-73) | the App's `POST /v1/github/webhook`, `X-Hub-Signature-256` under `BATON_GITHUB_WEBHOOK_SECRET`; without the App, a repository webhook at `POST /v1/forges/{repository}/notify` with `X-Hub-Signature-256` under the arena's own secret | `…/notify`, `X-Gitlab-Token` equal to the arena's `webhook` secret | `…/notify`, `X-Gitea-Signature` (hex HMAC-SHA256) |
+| notification route and verifier (R-BTN-73) | the App's `POST /v1/github/webhook`, `X-Hub-Signature-256` under `BATON_GITHUB_WEBHOOK_SECRET`; without the App, a repository webhook at `POST /v1/forges/{arena}/notify` with `X-Hub-Signature-256` under the arena's own secret | `…/notify`, `X-Gitlab-Token` equal to the arena's `webhook` secret | `…/notify`, `X-Gitea-Signature` (hex HMAC-SHA256) |
 | events accepted | `push`, `pull_request`, `pull_request_review`, `issue_comment`, `workflow_run` | `Push Hook`, `Merge Request Hook`, `Note Hook` | `push`, `pull_request`, `pull_request_approved`, `pull_request_rejected`, `pull_request_comment`, `issue_comment` |
 | fields read, and no others | `X-GitHub-Event`, `X-GitHub-Delivery`, `repository.full_name`, `repository.id`, `workflow_run.path`; push: `pusher.name`, `head_commit.author.email`, `sender.id` (on the per-arena route, not built, B-560) and, on the App route alone, the push record's fields (R-BTN-73); `pull_request.merged` | `X-Gitlab-Event`, `X-Gitlab-Event-UUID`, `project.path_with_namespace`, `project.id`; push: `user_username`, `user_id` (not built, B-560), `after`, and `commits[].id` and `author.email` for the head | `X-Gitea-Event`, `X-Gitea-Delivery`, `repository.full_name`, `repository.id`; push: `pusher.login`, `pusher.id` (not built, B-560), `head_commit.author.email` |
 | dispatch target and its credential, which B-559 deletes (R-BTN-94) | `{kind: 'github-app'}`: `workflow_dispatch` with an installation token minted from the App's key (§12.7) | `{kind: 'gitlab-trigger', project_id, ref}`: the trigger token | `{kind: 'gitea', workflow, ref}`: the token of a bot user with write access to that one repository |
@@ -35,7 +35,7 @@ Enterprise hosts.
 ### 3.1 The registry
 
 - **R-BTN-47 (arenas).** `status: built` Baton keeps a registry of arenas
-  (`repositories`, §13). Each has:
+  (`arenas`, §13). Each has:
   - an id, `^[a-z][a-z0-9-]{0,39}$`, unique in its tenant (R-BTN-135);
   - its config repository's forge, forge path, `remote` and `web_base` (R-BTN-92) and the
     forge's ids (R-BTN-138);
@@ -46,10 +46,10 @@ Enterprise hosts.
     its owner settings (R-BTN-66).
 
   Only an administrator registers, changes or retires an arena, with its first owner keys
-  (`POST /v1/admin/repositories`, R-BTN-57). A change never alters `forge`; it changes the
+  (`POST /v1/admin/arenas`, R-BTN-57). A change never alters `forge`; it changes the
   forge path only by R-BTN-138's rules.
 
-  - **Retirement** (`admin.repo.retire`, destructive, §12.2) is final. In the transaction that
+  - **Retirement** (`admin.arena.retire`, destructive, §12.2) is final. In the transaction that
     sets `retired_at`, Baton:
     1. revokes its sync keys and its runner grants (R-BTN-93, R-BTN-58);
     2. reaps each active claim on its tickets as an administrator's force-reap does, so a claim
@@ -65,7 +65,7 @@ Enterprise hosts.
     Afterwards every rule reads live arenas only: a retired one has no dispatch,
     credential, owner, policy or count. A call looking it up uses the same refusal as for one
     never registered: `invalid-params` for runner mode, `forbidden` for registered reads and
-    `repo.resync`, and `not-found` for ordinary arena lookups. Its rows stay, read-only,
+    `arena.resync`, and `not-found` for ordinary arena lookups. Its rows stay, read-only,
     for administrators' reads. Two things stay live while one of its claims is fence-pending: the fence itself —
     cleared as R-BTN-19 specifies, and the seal waits for it (R-BTN-88),
     and the old holder's heartbeat, whose retired course is dropped rather than refused
@@ -100,31 +100,28 @@ Enterprise hosts.
       wherever the dependent's board is seen, and no other field of the target. It is accepted
       when every owner key and runner grant that sees the dependent's board sees the target's
       too. Otherwise it needs the target arena's owners' consent: one row on the target naming
-      the dependent, given by `POST /v1/owner/{repository}/dependency-consents {repository:
+      the dependent, given by `POST /v1/owner/{arena}/dependency-consents {repository:
       <dependent>, confirm: true}` (`withdraw: true` takes it back), judged by id at every use
       and never written by the dependent's own settings. Without it the post is refused
       `invalid-params` and the sync's dependencies read `forbidden`, both naming the consent.
   - **Repositories a ticket changes** (`repos:`) are filter fields its course reports. They
     need no registration; what they reach is R-BTN-140's.
 
-- **R-BTN-371 (an arena's API names).** `status: built`
-  - **Both prefixes, one route.** Every route under `/v1/repositories[/…]` (§14) is also served
-    as `/v1/arenas[/…]`, the rest of the path the same. Both hosts' front and core route a
-    request by its `/v1/repositories` form, so the two names reach one handler and one
-    authorization, and answer the same status, body and `ETag`. The request is not rewritten:
-    its signature covers the path it was sent to (R-BTN-13).
-  - **Both field names.** A JSON response's object that carries `repository` also carries
-    `arena`, the same value, unless it already names one. A JSON Schema's `properties` map (an
-    action's `input`, §11.3) is not such an object: it names the inputs a route takes.
-  - **The old prefix is recorded.** A request served by its `/v1/repositories` path records a
-    `deprecated_fields` sighting (`route.repositories`) once a day per arena, actor
-    `api:<arena>` (`api:registry` for `/v1/repositories` itself): bookkeeping that moves no
-    version (R-BTN-196), so a read stays a read and keeps its `ETag`. A refused request records
-    nothing.
-  - **Until B-358's cut.** The old prefix and field stay served and written until B-358's one
-    cut, gated by the client-version floor (R-BTN-197), retires them; no alias is kept past it.
-    The CLI's flags and environment variables, the dashboard and the stored names move in that
-    same cut.
+- **R-BTN-371 (an arena's API names).** `status: specified B-358`
+  - **One name on the wire.** Every name Baton serves or reads for an arena says `arena`: its
+    routes are under `/v1/arenas`, `/v1/admin/arenas` and `/v1/ui/arenas` (§14); a path
+    parameter naming one is `{arena}`; a query key, body field or response field holding an
+    arena's id is `arena`, or `arena_id` in a row whose other ids end in `_id`; a list of them is
+    `arenas`; its actions' ids are `arena.*` and `admin.arena.*`, and their scope is `arena`
+    (R-BTN-127). A git repository keeps its own names: the forge path (`github`), `repos:`,
+    `code_repos` and the runner's `?repo=`.
+  - **The old names are not served.** A request under `/v1/repositories`,
+    `/v1/admin/repositories` or `/v1/ui/repositories` answers `not-found`, as any unmatched
+    route does (§14), and records nothing. Baton reads no `repository` field or query key as an
+    arena's id.
+  - **The client floor carries the change.** The release that drops the old names raises `min`
+    (R-BTN-197) to its own version, so a CLI or runner that still sends them is refused
+    `client-too-old` before its route is matched.
 
 - **R-BTN-92 (a config repository is a forge, a forge path, a remote and a web base).** `status: built`
   - **`forge`**: `github`, `gitlab`, `gitea` or `git` (none), fixed for the arena's life.
@@ -153,7 +150,7 @@ Enterprise hosts.
   by someone else after a rename, transfer or deletion; ids cannot.
   - **Registration records the ids** (the adapter table) as decimal strings
     `^[1-9][0-9]{0,19}$` in `forge_repo_id` and `forge_owner_id`, with `forge_host`. A forge
-    repository without ids is refused `invalid-params`. `baton admin repo add` reads them from
+    repository without ids is refused `invalid-params`. `baton admin arena add` reads them from
     the forge's API; `--forge-ids <repo>,<owner>` supplies them offline. Ids are unique among a
     tenant's live arenas on one forge host (`conflict`). A webhook's numeric id is
     converted only when `Number.isSafeInteger` holds, else the delivery is ignored and logged.
@@ -208,12 +205,12 @@ Enterprise hosts.
   or sync key and rely on runner grants instead.
   - **A sync key** is an SSH key of R-BTN-13's types in one `sync_keys` row: exactly one
     arena and one role. Owners add and revoke it
-    (`POST /v1/owner/{repository}/sync-keys`, `…/sync-keys/{fingerprint}/revoke`); an
+    (`POST /v1/owner/{arena}/sync-keys`, `…/sync-keys/{fingerprint}/revoke`); an
     administrator at registration or by R-BTN-57's revoke. A key already serving an arena,
     or holding another role, is `conflict`; any other key is `forbidden` at `/v1/sync/*`.
     Requests are signed as R-BTN-13 says (namespace `baton-request`, same nonce cache).
     Revocation takes effect at the next request.
-  - A sync key is bound to no branch: whoever holds it is the sync. `baton repo init` writes a CI
+  - A sync key is bound to no branch: whoever holds it is the sync. `baton arena init` writes a CI
     configuration in which only default-branch runs can read it.
   - **`verifySync(req) → {repository, role}`** is the only check. It refuses `unauthenticated`
     (no credential, bad signature, unknown or revoked key, a token that fails) or `forbidden`
@@ -237,7 +234,7 @@ Enterprise hosts.
     `gitlab_issuer` in `BATON_FORGE_SECRETS` (keys at `<issuer>/oauth/discovery/keys`, never
     fetched from a token's own `iss`); `ref_type: branch`, `ref` the default branch;
     `ref_protected: "true"`; `pipeline_source` in `push`, `schedule`, `web`, `api`, `trigger`;
-    audience `<BATON_ORIGIN>#sync`. `repo init --forge gitlab` writes a sync job that reads no
+    audience `<BATON_ORIGIN>#sync`. `arena init --forge gitlab` writes a sync job that reads no
     pipeline variables, and refuses a sync key unless the default branch is the only protected
     ref.
   - The mirror's token (§16) names the `mirror_workflow` on GitHub and the audience
@@ -335,7 +332,7 @@ Enterprise hosts.
     and sourced courses read from their source (R-BTN-134).
   - **Runners that sync** are not built (R-BTN-94, B-559).
   - **A plain config repository** is a bare repository reachable over SSH. No hook, spool, sync account
-    or sync key is required. `baton repo init --forge git` prints the server settings it relies
+    or sync key is required. `baton arena init --forge git` prints the server settings it relies
     on: no non-fast-forward pushes, no deletes, and a restricted login shell for runner keys.
     The git server's `authorized_keys` and Baton are separate authorities; revoking a key needs
     both.

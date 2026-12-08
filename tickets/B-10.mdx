@@ -54,7 +54,7 @@ ticket builds both.
    withdrawn ticket leaves unmet keeps its block and raises `baton.prerequisite-unmet`; a cycle
    in an accepted snapshot keeps every block and raises `baton.prerequisite-cycle` naming the
    tickets (through today's listing if B-57 has not landed).
-5. **Why not.** `GET /v1/repositories/{repository}/tickets/{ticket}/prerequisites[?leg=][&runner=me]`
+5. **Why not.** `GET /v1/arenas/{arena}/tickets/{ticket}/prerequisites[?leg=][&runner=me]`
    and `baton leg why` from the blocks index alone, every prerequisite met or not, with R-BTN-120's
    `why` table. ~~The `condition` and `call` rows are B-59's and B-62's, and show here when they land.~~ The `call` row is B-62's, and shows here when it
    lands. So do two rows the 2026-10-22 spec adds: a derived capability's `not-derived` (with

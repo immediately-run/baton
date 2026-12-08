@@ -16,7 +16,7 @@ updated: 2026-12-08
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
 
-**Spec:** [the security proposal §2](../spec/proposals/security.md#2-checking-the-forges-protection-128-proposed) (`--print-gate`), [R-BTN-180](../spec/BATON_SPEC/12-security.md#sec-12-8) (`baton repo protect`), [R-BTN-184](../spec/BATON_SPEC/12-security.md#sec-12-8) (`paths.protected`), [R-BTN-141](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (branch patterns), [R-BTN-140](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) and [R-BTN-138](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) (code repositories, by id), [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (ticket paths), [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3); FIELDHOUSE_SPEC R-FH-93 and R-FH-95 (the gate's configuration and the audit).
+**Spec:** [the security proposal §2](../spec/proposals/security.md#2-checking-the-forges-protection-128-proposed) (`--print-gate`), [R-BTN-180](../spec/BATON_SPEC/12-security.md#sec-12-8) (`baton arena protect`), [R-BTN-184](../spec/BATON_SPEC/12-security.md#sec-12-8) (`paths.protected`), [R-BTN-141](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (branch patterns), [R-BTN-140](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) and [R-BTN-138](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) (code repositories, by id), [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (ticket paths), [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3); FIELDHOUSE_SPEC R-FH-93 and R-FH-95 (the gate's configuration and the audit).
 
 **Review:** G1 (Baton's side).
 
@@ -24,11 +24,11 @@ updated: 2026-12-08
 
 ### What happens now
 
-Served repositories, branch patterns, ticket paths and protected paths are copied by a person into the host repository and compared by an audit run "at least weekly". They have drifted: Fieldhouse's own `branch_pattern` is `claude/{ticket}-*`, which the gate refuses at start. `baton repo protect --print` is already proposed for forge rulesets.
+Served repositories, branch patterns, ticket paths and protected paths are copied by a person into the host repository and compared by an audit run "at least weekly". They have drifted: Fieldhouse's own `branch_pattern` is `claude/{ticket}-*`, which the gate refuses at start. `baton arena protect --print` is already proposed for forge rulesets.
 
 ### Plan
 
-1. **`--print-gate`.** `baton repo protect <arena> --print-gate` writes the fragment the security proposal §2 states to stdout, beside `--print`, which prints the forge ruleset.
+1. **`--print-gate`.** `baton arena protect <arena> --print-gate` writes the fragment the security proposal §2 states to stdout, beside `--print`, which prints the forge ruleset.
 2. **Read-only:** it reads with the caller's own key and writes nothing.
 3. **The shape is pinned:** a fixture in `test/` holds the fragment's schema, shared with FLDH-139's check.
 

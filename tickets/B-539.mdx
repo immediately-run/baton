@@ -25,7 +25,7 @@ order: 6
 
 ## What to build
 
-1. On `POST /v1/repositories/{repository}/attestations`, a key counts as `human` only when it is a break-glass line, or a registered human-only key that `owns` the repository. A registered human-only key that does not own it is refused `forbidden`, naming R-BTN-181.
+1. On `POST /v1/arenas/{arena}/attestations`, a key counts as `human` only when it is a break-glass line, or a registered human-only key that `owns` the repository. A registered human-only key that does not own it is refused `forbidden`, naming R-BTN-181.
 2. The same rule wherever else a person's answer is admitted (`baton decision answer`, the dashboard's Needs-you answer, MCP): one helper, used by each.
 3. A scenario for it in §15 (next free `S-BTN-n` from `node cli/baton.mjs tickets next scenario`), with its test.
 
@@ -37,7 +37,7 @@ order: 6
 
 ### Trust
 
-No new input. The change narrows who counts as `human`: a key's ownership is read from Baton's own `repository_owners`, never from the request.
+No new input. The change narrows who counts as `human`: a key's ownership is read from Baton's own `arena_owners`, never from the request.
 
 ### Invariants
 

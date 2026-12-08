@@ -9,7 +9,7 @@ description: "An owner's command that sets a ticket's position, so legs done out
 It moves into BATON_SPEC §1 (R-BTN-39) when built.
 
 R-BTN-39 (proposed). `baton ticket adopt <ticket> [--at <station>] [--next <leg>] [--ran <leg>,…]`
-(R-BTN-127; `POST /v1/owner/{repository}/tickets/{ticket}/adopt`) sets the ticket's position. It
+(R-BTN-127; `POST /v1/owner/{arena}/tickets/{ticket}/adopt`) sets the ticket's position. It
 is how legs done outside Baton (while Baton was unreachable, in an owner's session, or in a
 clean-up) enter its history: a deliberate act of a key holder, never a side effect of a push.
 

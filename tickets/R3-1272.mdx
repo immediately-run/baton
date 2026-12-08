@@ -43,12 +43,12 @@ the runner, the sidecar's claim path and the sync runner.
 1. `loadRanking(repo, course)` in the CLI: fetch the remote default branch, extract that commit's tree (`git archive <sha> | tar -x`) into a fresh temporary directory, import `.baton/courses/<course>/rank.mjs` from it; absent → `null`.
 2. `baton runner start`, before each claim: read `recommendations?all=1`, the fleet view of each candidate's repository and the instance view; call each course's `rank` with R-BTN-98's `view`; order groups by Baton's merge and within a group by `order`; claim with `prefer: [{ticket_id, leg?, bills?}]` (R-BTN-100 as amended 2026-10-22 — a ranked entry may name its leg and its bills); keep the chosen candidate's `advice` for the leg scripts.
 3. `baton launch-plan`: the same with `runner: null` over `launch-candidates`, printing `launch` for each course.
-4. `baton repo sync` extracts the commit it posts and reads every input from there; a runner configured to sync a repository polls `wanted` and `git ls-remote` at most once a minute and runs the sync when `wanted` or the head differs from `head_sha`.
+4. `baton arena sync` extracts the commit it posts and reads every input from there; a runner configured to sync a repository polls `wanted` and `git ls-remote` at most once a minute and runs the sync when `wanted` or the head differs from `head_sha`.
 5. `baton owner sync-want <repository>`.
 
 ### Architecture — the decisions, named
 
-- **One extractor** `extractCommit(repo, sha) → dir` serves both `loadRanking` and `baton repo sync`; it never reads the working tree and deletes its directory when the caller is done.
+- **One extractor** `extractCommit(repo, sha) → dir` serves both `loadRanking` and `baton arena sync`; it never reads the working tree and deletes its directory when the caller is done.
 - **`rank` gets everything in its argument**: the CLI makes the Baton requests; `rank` makes none. A `rank` that throws, or returns an entry for a candidate it was not given, falls back to Baton's order for that course, with a warning on stderr.
 - **The poller is a function of the sidecar's loop** (one timer), not a second daemon, and is off unless the runner's configuration names the repository.
 - **Do not**: import `rank.mjs` from the working tree; send `rationale` larger than 4 KB (truncate and say so); poll more than once a minute; sync with a sync key when the machine key is granted.

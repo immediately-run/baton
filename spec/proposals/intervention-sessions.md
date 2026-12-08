@@ -99,7 +99,7 @@ Settled 2026-11-21; not reopened by a review.
 - **Needs you** is [R-BTN-163](../BATON_SPEC/07-conditions.md#sec-7-3)'s: the open conditions
   and the queued person legs. Built: `condition.list`; `condition.show`
   (`GET …/conditions/{condition}`), whose `allowed` names the caller's actions on it; and
-  `repo.needs-you` (`GET …/needs-you`), which adds the queued person legs and the state read's
+  `arena.needs-you` (`GET …/needs-you`), which adds the queued person legs and the state read's
   Needs-you `listings` (§14; S-BTN-275, S-BTN-276). Besides conditions, Needs you lists a leg's
   scope findings ([§12.9](../BATON_SPEC/12-security.md#sec-12-9)). The dashboard's controls on
   the Conditions screen are proposed (people and dashboard [§4](people-and-dashboard.md#4-the-screens);
@@ -279,7 +279,7 @@ kind of its own: what sets it apart is its scope.
   | ticket | the ticket and what it references: history, blocks, attempts, conditions, claims, leg runs without their session links, attestations | hold it (`ticket.hold`), lift a hold it set (`ticket.unhold`, `own`), stop its running leg (`leg.stop`) |
   | runner | the runner's heartbeats, declared capabilities, reports, messages, claims and leg runs on this repository only | stop a leg it runs on this repository (`leg.stop`) |
   | batch | each listed ticket as the ticket row reads it, and no other ticket | the ticket row's, on each listed ticket only |
-  | repository | the repository's reads: board, blocks, conditions, tickets' histories, the runners granted there, bars, the policy as `repo.policy` serves it | nothing: requests only |
+  | repository | the repository's reads: board, blocks, conditions, tickets' histories, the runners granted there, bars, the policy as `arena.policy` serves it | nothing: requests only |
 
   Every key also calls `intervention.context` (the entry, the subject, the powers and the warning,
   as data), `intervention.request` and `intervention.report`. It never reads a session link
@@ -502,10 +502,10 @@ Concrete enough to build from; the open items are marked.
 
   | Id | Callers | Route | Effect |
   |---|---|---|---|
-  | `intervention.start` | an approver; session, confirmed; an administrator's session under `emergency` | `POST /v1/owner/{repository}/interventions`; `POST /v1/ui/interventions` | write |
-  | `intervention.list`, `intervention.get` | the repository's readers | `GET /v1/repositories/{repository}/interventions[/{id}]` | read |
+  | `intervention.start` | an approver; session, confirmed; an administrator's session under `emergency` | `POST /v1/owner/{arena}/interventions`; `POST /v1/ui/interventions` | write |
+  | `intervention.list`, `intervention.get` | the repository's readers | `GET /v1/arenas/{arena}/interventions[/{id}]` | read |
   | `intervention.context`, `intervention.request`, `intervention.report` | the intervention's key, `own` | MCP tools; an HTTP route is open | read; write; write |
-  | `intervention.end` | any owner, session or administrator | `POST /v1/ui/interventions/{id}/end`; `POST /v1/owner/{repository}/interventions/{id}/end` | write |
+  | `intervention.end` | any owner, session or administrator | `POST /v1/ui/interventions/{id}/end`; `POST /v1/owner/{arena}/interventions/{id}/end` | write |
   | `intervention.extend` | the starter, confirmed | `POST /v1/ui/interventions/{id}/extend`; `baton owner intervention extend` | write |
 
 ## Security

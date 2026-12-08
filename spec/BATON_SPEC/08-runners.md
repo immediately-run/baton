@@ -118,7 +118,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   (credential kind `runner`, SSH) may, on each arena where it holds a grant (R-BTN-146),
   with ordinary signed requests:
   - **work** (R-BTN-58);
-  - **sync** — `/v1/sync/*` with `?repository=<id>` in the signed query, role `sync` only, no
+  - **sync** — `/v1/sync/*` with `?arena=<id>` in the signed query, role `sync` only, no
     runner secret;
   - **report readings** (R-BTN-101).
 
@@ -127,7 +127,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   an owner or administrator key. API-key runners (R-BTN-159) work and report readings but
   never sync.
 - **R-BTN-146 (an arena's grants).** `status: built` A grant is in force from its creation until it
-  is revoked. `GET /v1/owner/{repository}/grants` lists the grants in force on the arena. The
+  is revoked. `GET /v1/owner/{arena}/grants` lists the grants in force on the arena. The
   holder's acceptance of a grant is not built
   ([proposal](../proposals/checks-and-executors.md)).
 - **R-BTN-117 (registration tokens).** `status: partly B-580` An approver on `approvers` (R-BTN-188) mints an
@@ -579,7 +579,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   [the proposal page](../proposals/checks-and-executors.md).
 - **R-BTN-202 (a runner's local queue; local orders while Baton is unreachable).** `status: built B-248` A runner keeps a
   local work queue for its config repository checkout, on its host and outside every leg session,
-  so no leg can write it. It holds the **orders** the host's user gives with `baton queue add <repository>:<id>[@leg]` (`baton queue list`,
+  so no leg can write it. It holds the **orders** the host's user gives with `baton queue add <arena>:<id>[@leg]` (`baton queue list`,
   `baton queue remove`). Baton is **unreachable** when a call does not reach it or it answers 5xx.
   - **While Baton answers, an order is a claim attempt.** The runner claims its oldest order
      by name before an unnamed claim (R-BTN-72), through every gate. A refusal of the ticket
@@ -643,7 +643,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 - **R-BTN-143 (a runner runs only code the default branch holds).** `status: partly B-299 B-46 B-57` Before reading any file at
   the recorded `snapshot_sha`, `baton leg replay` checks `git merge-base --is-ancestor <snapshot_sha>
-  refs/baton/<repository>/default`, its own ref of the **registered** default branch Baton
+  refs/baton/<arena>/default`, its own ref of the **registered** default branch Baton
   names, not a branch selected by the checkout. On failure it makes one bounded fetch
   into that ref and checks again. A second failure refuses replay. `--against <sha>` may select
   another commit to run; the check is on the recorded sha.

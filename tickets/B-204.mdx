@@ -34,7 +34,7 @@ strip and the screen-id grammar as B-191 amends them), [§12.1](../spec/BATON_SP
 ([R-BTN-47](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1): the registry row),
 [§16.1](../spec/BATON_SPEC/16-adoption.md#sec-16-1) ([R-BTN-28](../spec/BATON_SPEC/16-adoption.md#sec-16-1):
 mode), [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3):
-what needs a person), [§14](../spec/BATON_SPEC/14-api.md#sec-14) (`GET /v1/admin/repositories`).
+what needs a person), [§14](../spec/BATON_SPEC/14-api.md#sec-14) (`GET /v1/admin/arenas`).
 
 **Depends on:** B-191 (the grammar and the screens), B-193 (`src/core/screens.ts`), B-422 (the
 registry the entries and `GET /v1/actions` live in), B-55 (the conditions table `needs_you`
@@ -48,7 +48,7 @@ The §14 rows first, then the code.
 
 1. **`src/core/screens.ts`** is B-193's table; `check:actions` imports it here for `ui.view`'s
    allowed names, so the front, the router (B-221) and the check read one list.
-2. **`GET /v1/repositories`** (`repo.list`, read): callers an administrator key, an owner key,
+2. **`GET /v1/arenas`** (`arena.list`, read): callers an administrator key, an owner key,
    and `{principal: "session", roles: ["administrator", "owner"], scope: "instance"}`. Rows: the
    registry row's `id`, `github`, `forge`, `web_base`, `default_branch`, `weight`, ~~`tiers`,~~
    `courses` (ids and versions), `head: {sha, received_at, observation}`, `mode` (`shadow` or
@@ -61,7 +61,7 @@ The §14 rows first, then the code.
    sidebar and the code dialog need; null for a key), `link_hosts` and `session_hosts` for the
    client's link rule (§12.3). The sidebar's and the strip's counts come from this row and from
    nothing else (B-208). An administrator's answer also carries
-   `seed_owners` as `GET /v1/admin/repositories` does (R-BTN-58). From `adminView`, `readyRows`,
+   `seed_owners` as `GET /v1/admin/arenas` does (R-BTN-58). From `adminView`, `readyRows`,
    `claims.running` and the conditions count; an owner's answer is its repositories only.
 3. **`GET /v1/actions` for a session** (`actions.list`): the caller's entries as the registry
    holds them — `id`, `summary`, `callers` (the matching one), `effect`, `input`, `http`, `ui` —
@@ -79,7 +79,7 @@ The §14 rows first, then the code.
    `repository/runners/{runner}`; cut over and the adoption confirm on `repository/sync`;
    `attestation.add` on `repository/conditions/{condition}` and `repository/attestations`. The
    rest are placed by their builders: `ticket.resolve` by B-56, `claim.fence-clear` by B-171,
-   `claim.confirm` and `claim.release` by B-222, `repo.resync` and `repo.accept-post` by B-201,
+   `claim.confirm` and `claim.release` by B-222, `arena.resync` and `arena.accept-post` by B-201,
    `ui.logout` by B-206 — each on the screens B-191 names. Route, adopt and every administrator
    key action get none (Decisions 1a, 2a).
    `check:actions` fails a `view` naming no screen in `screens.ts` or set on an entry whose
@@ -95,7 +95,7 @@ The §14 rows first, then the code.
 
 ### Trust
 
-- **`repo.list`** — Baton's record, answered to the caller's role; `seed_owners`, `link_hosts`
+- **`arena.list`** — Baton's record, answered to the caller's role; `seed_owners`, `link_hosts`
   and `session_hosts` are administrator configuration, read-only here.
 - **`actions.list`** — the registry, filtered by `authorize`'s rule; a drawing instruction for
   the shell, never authority: every call is authorized again on arrival.
@@ -105,7 +105,7 @@ The §14 rows first, then the code.
 
 - **One check** (R-BTN-129); **a caller is never shown an action it cannot take**.
 - **An owner's session, its repositories** (R-BTN-155); an administrator's, every repository.
-- **Readable with a key** (R-BTN-179): `repo.list` answers an owner key and an administrator key
+- **Readable with a key** (R-BTN-179): `arena.list` answers an owner key and an administrator key
   the same rows.
 - **Filter fields only** (R-BTN-33): counts and ids, no body.
 
@@ -113,7 +113,7 @@ The §14 rows first, then the code.
 
 Scenarios numbered at merge, on both hosts:
 
-- `repo.list` as an owner's session lists its repositories with `running`, `ready`,
+- `arena.list` as an owner's session lists its repositories with `running`, `ready`,
   `needs_you`, `runners_alive`, `runners_total` and `discrepancies_7d` equal to the board's live
   claims, its ready rows, the open conditions, the granted runners and the history's rows, and
   `session.role` `owner`; as an administrator's, every repository, `seed_owners` and
@@ -127,7 +127,7 @@ Scenarios numbered at merge, on both hosts:
 
 ### Exit criteria
 
-- [ ] `repo.list` and the session's `actions.list` exist with their §14 rows; every
+- [ ] `arena.list` and the session's `actions.list` exist with their §14 rows; every
       session-callable entry whose route exists carries `ui.view`; `check:actions` enforces both
       rules against B-193's `screens.ts`.
 - [ ] The scenarios pass; `npm test`, `npm run typecheck`, `npm run check:actions`,

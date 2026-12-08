@@ -28,7 +28,7 @@ updated: 2026-12-08
 
 ### Plan
 
-1. **Stage 1.** Each duplicated action is served once under its entity (`/v1/repositories/{r}/tickets/{t}/…` and the like, as §14 names it); its authorization is the caller's principal and scope (R-BTN-129). The dashboard and the CLI move to it; the CLI has one command per action and the `--admin` flag goes.
+1. **Stage 1.** Each duplicated action is served once under its entity (`/v1/arenas/{r}/tickets/{t}/…` and the like, as §14 names it); its authorization is the caller's principal and scope (R-BTN-129). The dashboard and the CLI move to it; the CLI has one command per action and the `--admin` flag goes.
 2. **Stage 2.** The copies are removed in the release that is R-BTN-197's `min` for stage 1.
 
 ### Exit criteria

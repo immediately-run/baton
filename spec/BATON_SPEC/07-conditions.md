@@ -229,7 +229,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   - **Resolving.** A `baton.*` condition is answered only through Baton's own authenticated
     surfaces: `baton ticket resolve <ticket> <restart>` (R-BTN-127), or an owner's or
     administrator's dashboard session on the condition's resolve page,
-    `/repositories/{repository}/conditions/{condition}` (§11.4), the registry action
+    `/arenas/{arena}/conditions/{condition}` (§11.4), the registry action
     `ticket.resolve` (R-BTN-155); never a delegated key (R-BTN-130). `GET
     /conditions/{condition}` is answered by the front with `302` to the resolve page when the core
     finds the id among the session's arenas; otherwise it serves the shell, which shows
@@ -247,7 +247,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     runner-declared capabilities never authorize delivery. An arena with no delivery
     runner has the dashboard and the CLI. The proposed notifier takes delivery over
     ([personal secrets](../proposals/personal-secrets.md#delivering)).
-  - **Reading the list.** `GET /v1/repositories/{repository}/conditions` lists the arena's
+  - **Reading the list.** `GET /v1/arenas/{arena}/conditions` lists the arena's
     conditions, filtered by `open=1`, a `type` prefix and `ticket`, 100 per page with a cursor.
     Any key granted on the arena, an owner of it or an administrator may read it. The
     registry action is `condition.list`. `baton decision list` (R-BTN-127) prints what waits on a

@@ -163,7 +163,7 @@ process for development and CI. Nothing crosses a tenant.
     R-BTN-102) and name uniqueness hold within a tenant, and every trust statement speaks only
     for its tenant.
   - **A runner's origin is its own configuration.** `runner.json` carries `origin`; `--url` and
-    `BATON_URL` override it. There is no default origin. `baton repo *` takes `baton_url` from
+    `BATON_URL` override it. There is no default origin. `baton arena *` takes `baton_url` from
     `.baton/baton.json` at the commit it syncs (`spool`: the working tree's; `init` writes it), and a sync run by a runner
     whose origin differs is skipped and logged; `--url` overrides. Every other command takes
     `--url`, `BATON_URL`, `runner.json`'s `origin` or the single origin in `keys.json`, and with
@@ -249,7 +249,7 @@ process for development and CI. Nothing crosses a tenant.
     later. The alarm deletes at most 1,000 rows a tick, oldest first, each prune through an
     index.
 - **Admission.** The Worker turns away what the object need not see.
-  - A signed route (`/v1/runner/*`, `/v1/repositories/*`, `/v1/probe/*`, `/v1/owner/*`,
+  - A signed route (`/v1/runner/*`, `/v1/arenas/*`, `/v1/probe/*`, `/v1/owner/*`,
     `/v1/admin/*`) with no or a malformed signature, a stale `created` or a foreign `@authority`
     is refused before the object; key and nonce checks run inside it. Every other route is
     checked in the Worker for its own credential first: `/v1/sync/*` a CI identity token or a

@@ -38,7 +38,7 @@ the envelope, rates as 5-minute means; Admission: the per-credential rate limit,
 a tenant number), [§4.8](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8)
 ([R-BTN-88](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8): frozen, sealed),
 [§12.7](../spec/BATON_SPEC/12-security.md#sec-12-7) (the check app id), [§14](../spec/BATON_SPEC/14-api.md#sec-14)
-(`PUT /v1/admin/settings`, `PUT /v1/admin/capacities`, `GET /v1/admin/repositories`).
+(`PUT /v1/admin/settings`, `PUT /v1/admin/capacities`, `GET /v1/admin/arenas`).
 
 **Depends on:** B-192 (the front resolves sessions on admitted GETs), B-205 (ETag).
 
@@ -76,7 +76,7 @@ The §14 rows first, then the code. Every read's callers: `admin` (a key) and `{
 6. **`GET /v1/admin/sessions`** (`admin.session.list`): the live dashboard sessions — `{id, role,
    key_fingerprint, repositories, bound_at, last_seen_at, client_addr, current}` (`current` the
    caller's own); ended sessions are not listed (they live at most 4 hours, R-BTN-155).
-7. **`GET /v1/admin/repositories`** (`admin.repo.list`) gains, per row, ~~`tiers`,~~ `sync_keys:
+7. **`GET /v1/admin/arenas`** (`admin.arena.list`) gains, per row, ~~`tiers`,~~ `sync_keys:
    [{fingerprint, role}]`, `ci_identity`, `retired_at`, and `?retired=1` to include retired
    repositories — the registry screen's columns (B-214); its §14 row follows. `GET
    /v1/admin/state` is untouched (B-216 settles it).
@@ -110,7 +110,7 @@ and a probe (one stale), one capacity half held, two sessions: each read answers
 administrator's key and session and refuses the owner's session; `admin.tenant`'s live counts
 equal the rows and its rate reflects a burst of verified requests under the fake clock;
 `admin.session.list` marks the caller's own and lists no ended session; `admin.resource.list`
-lists the probe key; `admin.repo.list` carries ~~`tiers`,~~ `sync_keys`, `ci_identity` and, with
+lists the probe key; `admin.arena.list` carries ~~`tiers`,~~ `sync_keys`, `ci_identity` and, with
 `?retired=1`, a retired row.
 
 ### Exit criteria

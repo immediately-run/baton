@@ -22,15 +22,10 @@ in [`spec/BATON_SPEC_HISTORY.md`](../BATON_SPEC_HISTORY.md).
 > everything Baton owns about its tickets — is an **arena** in the
 > [vocabulary](../../docs/context/vocabulary.mdx), and the one a CLI command acts on is "the arena
 > in force". The git repository an arena's `.baton/` lives in is its **config repository**; a code
-> repository is named as one, and "repository" alone means a git repository. The API serves an
-> arena's routes and fields under both names (R-BTN-371). The CLI, the runner, the dashboard and
-> the stored names still write an arena as a `repository` or a `home` — `--repo`, the
-> `repository/…` screens, `repository_owners`, the `home` executor and `ctx.ticket.home`, the runner
-> scripts' `baton-home` and `HOME_CO`, the forge gate's `home` field — and the CLI names the arena
-> in force with `--home` and `BATON_HOME`, keeping its saved entries in
-> `~/.config/baton/homes.json`. Those names change in one cut across Baton and Fieldhouse, gated
-> by the client-version floor; the same cut retires the API's old names, and no old name is kept
-> as an alias past it (B-358).
+> repository is named as one, and "repository" alone means a git repository. The API, the CLI,
+> the runner, the dashboard and the stored names visible outside core all say `arena`
+> (R-BTN-371, R-BTN-127, R-BTN-88); the CLI names a working copy `--checkout` and a saved entry
+> a profile. Internal SQL names no one outside core sees keep `repository` (§13).
 
 ## Contents
 

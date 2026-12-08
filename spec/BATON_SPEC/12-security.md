@@ -26,34 +26,34 @@ stated once, in the rule it cites.
 | Owner's agent | the owner's routes | an owner key not registered `human_only`, without a session | an owner's actions, as `owner`; never a `human` attestation or a human gate (R-BTN-185) |
 | Check-runner (retiring with the checks, B-290) | `/v1/runner/*`; `POST …/attestations` as a `service:` key the policy names | SSH-signed, plus the runner secret | heartbeat as its name; claim, advance and end check tickets; report activities and transcripts, write leg logs; where the policy's `attestations` names its key for `std:checks@1`, post that attestation (R-BTN-115); nothing else (R-BTN-114) |
 | Board sync, mirror | `/v1/sync/*` | the arena's sync or mirror key, or a CI identity token (R-BTN-93, R-BTN-156) | sync: observation numbers and board posts; mirror: read events; both: sync wants (R-BTN-94) |
-| Forge notification | `POST /v1/forges/{repository}/notify` | the forge's verifier under `BATON_FORGE_SECRETS` (R-BTN-95) | record a sync want for its own arena (R-BTN-156) |
+| Forge notification | `POST /v1/forges/{arena}/notify` | the forge's verifier under `BATON_FORGE_SECRETS` (R-BTN-95) | record a sync want for its own arena (R-BTN-156) |
 | GitHub App webhook | `POST /v1/github/webhook` | `X-Hub-Signature-256` by the App's webhook secret (R-BTN-73) | record a sync want (R-BTN-94; its dispatch retires, B-559); Baton reads only R-BTN-73's fields |
 | Probe key | `/v1/probe/*` | SSH-signed | post readings of any registered instance (R-BTN-101) |
 | Registration token | `POST /v1/register` | `Authorization: Baton-Token <token>` | register credentials within its scope (R-BTN-117) |
 | Administrator | `/v1/admin/*`; any claim's leg runs | a `BATON_ADMIN_KEYS` line, SSH-signed or API key | R-BTN-57 |
 | Dashboard session | `/v1/ui/*`, and the key routes of the actions its role may call (R-BTN-155) | the session cookie with the tab's `Baton-Session`, and no key (R-BTN-155) | as `session` carrying its key's role (R-BTN-129): an administrator's, an owner's or a member's, each every action §14 lists a session of its role on, on its key's scope, but R-BTN-186's key-only acts; an authority-changing act waits for its key's confirmation (R-BTN-155); and as a human where it acts as `human` (R-BTN-185). Owners' and members' sessions are not built (B-76, B-338); confirmation codes are proposed ([people and dashboard, §3](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions)) |
 | Arena member | the arena's reads; `POST …/attestations` as writer `member`; a session claim, `branch-holder` and `operator-work.list` (R-BTN-372, R-BTN-373) | a member key, SSH-signed or API key | R-BTN-204 |
-| Arena owner | `/v1/owner/{repository}/*`; the arena's reads and leg runs; a session claim, `branch-holder` and `operator-work.list` (R-BTN-372, R-BTN-373) | an owner key, SSH-signed or API key | R-BTN-58 |
+| Arena owner | `/v1/owner/{arena}/*`; the arena's reads and leg runs; a session claim, `branch-holder` and `operator-work.list` (R-BTN-372, R-BTN-373) | an owner key, SSH-signed or API key | R-BTN-58 |
 | Human-only key | `POST /v1/human-keys`; `POST`, `DELETE …/attestations` as writer `human` on an arena it is an owner of, or as a break-glass line (R-BTN-181); as an owner, the owner's routes; as a break-glass line, the routes R-BTN-188 admits | an SSH key registered `human_only` (R-BTN-185), on an owner key or a key of no other role | open human gates (R-BTN-185), `human-key.add` and `human-key.revoke` among them; as an owner, R-BTN-58; its session is a human, as one a `human_only` key opens always is (R-BTN-185) |
 | MCP credential (proposed, [people and dashboard, §2](../proposals/people-and-dashboard.md#2-mcp)) | `POST /v1/mcp` only | a `bmcp_…` token | within the ids listed when it is made (R-BTN-130): a delegated key (driver `agent`) as `owner` on one arena, R-BTN-186; a person's, as the session that approved it |
 | Public | `POST /v1/login`, the dashboard shell's three assets — its page, its one script, its one stylesheet | none, or on `POST /v1/login` a verified Cloudflare Access assertion (R-BTN-155) | start a sign-in |
 
-The arena reads (`GET /v1/repositories/{repository}/…`) are open to any key granted on the
+The arena reads (`GET /v1/arenas/{arena}/…`) are open to any key granted on the
 arena, its owners, its members and administrators, except where a route's rule narrows them.
 
 - **R-BTN-179 (the state is readable with a key).** `status: built` What the dashboard's state answers is
   answered to a signed key too, by the same queries with the session-link projection of R-BTN-113:
-  `GET /v1/admin/repositories` (administrators: the registry as `/v1/admin/state`'s
-  `repositories`, plus `seed_owners` — the unretired arenas whose live owner keys are all the
-  deploy seed's, or that have no live owner, R-BTN-58); `GET /v1/owner/{repository}/grants` (its owners: that arena's `owners`,
+  `GET /v1/admin/arenas` (administrators: the registry as `/v1/admin/state`'s
+  `arenas`, plus `seed_owners` — the unretired arenas whose live owner keys are all the
+  deploy seed's, or that have no live owner, R-BTN-58); `GET /v1/owner/{arena}/grants` (its owners: that arena's `owners`,
   `grants`, `mcp_keys` and `settings`, and the bars in force or scheduled, R-BTN-146, each grant also naming
-  the `other_repositories` its key holds); and
-  `GET /v1/repositories/{repository}/board` (the arena reads' principals: the arena,
+  the `other_arenas` its key holds); and
+  `GET /v1/arenas/{arena}/board` (the arena reads' principals: the arena,
   its `ready` tickets, `granted_capabilities`, the arena's live claims
   as `holders` — each with its holder and when its lease ends (null for a legacy claim) — and `server_time`). A key outside the route's role is refused as this
   section says — `forbidden`, or `unauthenticated` for a key Baton does not know. The CLI's
-  `baton admin repo list`, `baton owner grant list <repository>` and `baton repo board
-  <repository>` are those requests (R-BTN-127). The board's `granted_capabilities` names the capabilities the key's grant holds on
+  `baton admin arenas`, `baton owner grants <arena>` and `baton board
+  <arena>` are those requests (R-BTN-127). The board's `granted_capabilities` names the capabilities the key's grant holds on
   that arena — the same grant the heartbeat's answer names for a runner that declared it —
   and is null for a key no grant binds there, an owner's or an administrator's included.
 
@@ -83,10 +83,10 @@ CLI offers the action it asks or takes `--yes`; where the dashboard offers it it
 the confirmation. Confirmation does not grant authority to perform the action.
 
 - `leg.stop`, `claim.force-reap`, `claim.fence-clear`, `claim.confirm`, `claim.release`;
-- `repo.cutover`, `adoption.confirm` (legacy, R-BTN-28);
+- `arena.cutover`, `adoption.confirm` (legacy, R-BTN-28);
 - `owner.owner.remove`, `owner.grant.revoke`, `human-key.revoke`;
 - removal of a policy floor (R-BTN-189);
-- `admin.key.revoke`, `admin.repo.retire`.
+- `admin.key.revoke`, `admin.arena.retire`.
 
 Not built: `ticket.cancel` (R-BTN-12), `owner.sync-key.revoke` (B-301), `owner.member.remove`
 (B-338), and an administrator's change of an arena's config repository path (R-BTN-138, B-45). Each takes the same confirmation when built.
@@ -94,7 +94,7 @@ Not built: `ticket.cancel` (R-BTN-12), `owner.sync-key.revoke` (B-301), `owner.m
 Proposed, each with the design that brings its action: a `code_repos` consent (R-BTN-140;
 [data model and API](../proposals/data-model-and-api.md)), `owner.token.revoke`
 ([checks and executors](../proposals/checks-and-executors.md)),
-`attestation.revoke` ([security](../proposals/security.md)), `admin.repo.resync`
+`attestation.revoke` ([security](../proposals/security.md)), `admin.arena.resync`
 ([tickets and sources](../proposals/tickets-and-sources.md)), `owner.mcp-key.revoke` and
 `confirm` over MCP as a schema check only ([people and dashboard, §2](../proposals/people-and-dashboard.md#2-mcp)),
 `owner.sessions.revoke`, `admin.sessions.revoke` and the confirmation code a dashboard
@@ -314,7 +314,7 @@ which Baton cannot observe and checks nothing of (R-BTN-107):
 Under the `builtin` executor (R-BTN-107), and any other that runs a leg in the runner's trust
 boundary (an arena's own executor, one that hands legs to the session hosting the runner), the
 first three are not kept, and Baton makes no security promise: a guarantee is then a statement about the policy's values, not a protection. The forge's
-setup is the deployment owner's; `baton repo protect --print | --check` is a tool a person runs to
+setup is the deployment owner's; `baton arena protect --print | --check` is a tool a person runs to
 check it ([proposed](../proposals/security.md)), and nothing in Baton reads its result.
 
 **Not observed by Baton.** Baton rules on a fact only when Baton, the forge's protection of the
@@ -351,10 +351,10 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   arena's policy. A rule none of the three can enforce is not policy: it is the
   deployment's (§12.8).
   - **One versioned document.** The policy is a JSON document with one current version per
-    arena. Each change is a new version in an append-only log (`repository_policies`):
+    arena. Each change is a new version in an append-only log (`arena_policies`):
     the document, its SHA-256 over RFC 8785 canonical JSON, the previous version's hash, the
     credential that made it, the approver class it met, the preset it applied if any, and the
-    time. `PUT /v1/owner/{repository}/policy {base_version, policy | preset}` (`baton owner policy
+    time. `PUT /v1/owner/{arena}/policy {base_version, policy | preset}` (`baton owner policy
     set <file> | apply <preset>`) is a compare-and-set on `base_version` (`conflict` when stale);
     `baton owner policy show | diff | log` read it. Each change is logged `admin` with the
     versions and the knobs it changed, and is checked against the floors (R-BTN-189) and the
@@ -551,7 +551,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     own or naming its config repository in a `repos:` entry with reach (rule `floor`,
     `floor-broken`), and sends every running claim on such a ticket a `release` with reason `floor`,
     which ends it `released:floor`. Baton enforces this itself, never by asking runners.
-  - **The read.** `GET /v1/repositories/{repository}/policy` answers owners, administrators and
+  - **The read.** `GET /v1/arenas/{arena}/policy` answers owners, administrators and
     keys granted on the arena with `{repository, version, hash, policy, guarantees: {<name>:
     held | broken}, floors, at, valid_until}`. The response is unsigned; `valid_until` equals `at` for CLI 0.1.3 and
     0.1.4 compatibility, not as a validity guarantee. A trusted runner and a deployment's
@@ -597,7 +597,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     it (R-BTN-13, R-BTN-159; the sync's by its board post's authentication, R-BTN-191) and
     carries no signature of its own. It counts only while its writer's key, and for a `baton`
     attestation the attested runner key, is unrevoked.
-  - **A person's answer.** `POST /v1/repositories/{repository}/attestations` (`baton decision
+  - **A person's answer.** `POST /v1/arenas/{arena}/attestations` (`baton decision
     answer`, the dashboard; R-BTN-127) takes a `std:decision@1` (R-BTN-116) from an owner of the
     arena, a member whose `answers` hold the leg's `asks` label (R-BTN-204) or a human-only
     key that is an owner of the arena or a break-glass line (R-BTN-188), each by its key or, for an owner or a member, its session (R-BTN-155, R-BTN-185); where the policy admits none of the writers it carries — under

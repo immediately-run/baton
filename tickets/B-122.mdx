@@ -72,7 +72,7 @@ written: once, in a pull request the owner reviews. Everything after that is a g
    `exclusive: true` makes it hard: Baton offers no ticket outside the goal's open work in
    that arena while the goal is active. Logged as a goal setting, not a hold per ticket.
    (`exclusive` accepted by the owner, 2026-10-27.)
-6. **Progress and blocks.** `GET /v1/repositories/{repository}/goals` and the dashboard: per
+6. **Progress and blocks.** `GET /v1/arenas/{arena}/goals` and the dashboard: per
    goal, its open work and done count, the ready tickets in order, and the blocked ones with
    their blocks (R-BTN-75), so Needs you shows when a goal waits on a person rather than on
    runners. A goal whose `needs` are all done is shown as met; the file's `status: met` is

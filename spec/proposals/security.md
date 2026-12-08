@@ -26,10 +26,10 @@ to `repos.unlisted`, the live tickets whose `repos:` entries lose reach (`stops.
 
 A tool a person runs, with their own credential, when they choose: the forge's setup is the
 deployment owner's (§12.8), Baton stores no result, and no rule reads one.
-`baton repo protect --print <forge>` prints the forge setting §12.8's duty and the policy's
+`baton arena protect --print <forge>` prints the forge setting §12.8's duty and the policy's
 `paths.control` need — the default branch and the tags admitting only the merge credential and
 the human identity — and `--check` reads it back and says where it differs.
-`baton repo protect <arena> --print-gate` prints, from the policy and the registry alone, the forge
+`baton arena protect <arena> --print-gate` prints, from the policy and the registry alone, the forge
 gate's fragment for the arena (FIELDHOUSE_SPEC R-FH-93): the served repositories by forge path and
 immutable id, the branch patterns, the ticket paths and the protected paths, in the gate's
 configuration shape, sorted so that a diff means a change (B-571).
@@ -80,7 +80,7 @@ Under `tickets.created: proposed`:
     trusted leg it comes from values Baton holds (the claim's ticket, the head the sync read),
     never from a runner's output;
   - **a resource instance** (R-BTN-76). An attestation about an instance is a **reading**.
-- **Any surface.** `POST /v1/repositories/{repository}/attestations` (`baton attestation add`,
+- **Any surface.** `POST /v1/arenas/{arena}/attestations` (`baton attestation add`,
   `baton decision answer`, the dashboard; R-BTN-127) takes an attestation about work, and
   R-BTN-76's routes take readings; whether one is accepted depends on the credential alone
   (R-BTN-186). A delegated key writes none (R-BTN-130), and is never `human`.
@@ -184,7 +184,7 @@ reads the forge through the CLI's own fact adapters (R-BTN-96) and runs no repos
   forge user the policy's `forge_identities` entry of class `human` names (R-BTN-188, R-BTN-185), since runners push their
   own branches.
 
-- **What it reads.** Baton tells it which tickets wait: `GET /v1/repositories/{repository}/
+- **What it reads.** Baton tells it which tickets wait: `GET /v1/arenas/{arena}/
   fact-legs`, every live ticket with a leg leaving its station that declares `arrives`, with the
   station, `path_len`, the leg, its kind and the instant the leg began waiting. It reads only
   those, and only the kinds they name.
@@ -192,7 +192,7 @@ reads the forge through the CLI's own fact adapters (R-BTN-96) and runs no repos
   (R-BTN-91) that Baton sends when a ticket joins the list or a forge notification arrives for
   a repository with one (R-BTN-73).
 - **What it writes.** An `std:arrival@1` per fact found, its `ref` as the table says, through
-  `POST /v1/repositories/{repository}/attestations` (R-BTN-181); R-BTN-39 applies it. It counts
+  `POST /v1/arenas/{arena}/attestations` (R-BTN-181); R-BTN-39 applies it. It counts
   only where the policy admits `duty:fact-reader` for `std:arrival@1`.
 - **None admitted.** A repository whose policy admits neither `sync` nor `duty:fact-reader` for
   `std:arrival@1`, or whose grants give no key that duty, while its registry lists a course with

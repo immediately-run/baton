@@ -132,10 +132,10 @@ Split into reviewed PRs along four parts. Each is independent.
    - **Consents in their own table** (R-BTN-140, adv-4 M2).
      - `code_repo_consents` `(home_id, repo_id)` with `consented_by` and `consented_at`, judged by
        id at every use.
-     - It is written only by `POST /v1/owner/{repository}/code-repo-consents {repository,
+     - It is written only by `POST /v1/owner/{arena}/code-repo-consents {repository,
        confirm: true}` or `{repository, withdraw: true}`, signed by the consenting repository's
        owner (a registry action and a `baton owner` command), or by an administrator's
-       `code_repo_consents_add` on `POST /v1/admin/repositories`.
+       `code_repo_consents_add` on `POST /v1/admin/arenas`.
      - The owners' `code_repos` write takes `path` only. Baton resolves `repo_id` at addition and
        keeps `former_paths` itself; a `repo_id` or `consented_at` in the write is not kept, and a
        re-written list keeps the ids and consents of the paths it keeps.

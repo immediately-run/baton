@@ -37,7 +37,7 @@ A course that leaves its PRs unmergeable needs a person to rebase or merge them:
 1. **`fix` starts from the default branch.** Before its agent runs, the `fix` stub merges the default branch into the PR's branch (never a rebase). On a conflict, the agent's instructions say to resolve it first, regenerating lock and generated files with the repository's own tooling. A merge with no conflict is committed and pushed before the agent's own changes.
 2. **`run-tests` tests what would land.** The stub tests the PR's head merged with the current default branch, in a scratch tree. When that merge conflicts, the leg ends at the outcome that sends the ticket to `fix` (its "failed" outcome), with "conflicts with the default branch" as the reason. When the tested tree's lockfile differs from the arena's checkout's, the stub runs the repository's install (`npm ci` here) in the tested tree instead of linking the arena's `node_modules`. This last part waits on decision D4 in the plan; if the owner declines it, leave it out and say so in the PR.
 3. **A merged PR is not tested again.** `run-tests` and `fix` first ask the forge whether every PR of the ticket has merged. If they have, they end at the outcome the merge would have reached, with the forge's answer as evidence, instead of testing or fixing.
-4. **Regenerate this repository's stubs** in the same PR (`baton repo init --check` clean afterwards).
+4. **Regenerate this repository's stubs** in the same PR (`baton arena init --check` clean afterwards).
 
 ### Exit criteria
 

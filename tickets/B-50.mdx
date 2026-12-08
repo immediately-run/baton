@@ -27,14 +27,14 @@ recurring jobs ("one child ticket per run", `writeSuccessor`, the `series` cours
 **Depends on:** R3-1259 (the series) and B-60 (the interrupting `start` timer).
 **Brief:** the owner, 2026-10-20: "3 hours is absurdly long. We can run that maybe once a week not
 for every pr", then "Please create the recurring 'Weekly model check' as a baton ticket within
-the baton repo. It should be run on any baton runner connected to the baton repo."
+the baton arena. It should be run on any baton runner connected to the baton arena."
 
 ### Requires
 
 R3-1259: `not_before`, `nextFire`, `writeSuccessor` and the default `series` course. Until it
 lands, Baton cannot run a recurring job, and the weekly check is run by hand on the owner's
 machine (`npm run model:full` on `main`). Baton must also be syncing this repository (`.baton/`
-from `baton repo init`, the sync workflow, the registration); that is the `create-pr` gap run's
+from `baton arena init`, the sync workflow, the registration); that is the `create-pr` gap run's
 work, not a ticket.
 
 ### Why

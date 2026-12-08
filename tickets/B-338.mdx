@@ -32,7 +32,7 @@ asked who a regular user is, chose a repository member: "a person an owner adds 
 [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8): `approvers` and the `attestations` default;
 [R-BTN-186](../spec/BATON_SPEC/12-security.md#sec-12-8)),
 [§6.4](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)),
-[§13](../spec/BATON_SPEC/13-data-model.md#sec-13) (`repository_members`), [§14](../spec/BATON_SPEC/14-api.md#sec-14).
+[§13](../spec/BATON_SPEC/13-data-model.md#sec-13) (`arena_members`), [§14](../spec/BATON_SPEC/14-api.md#sec-14).
 
 **Depends on:** B-76 (sessions carry any person role; build the member's on it), B-195 (a
 session's path onto `POST …/attestations`).
@@ -42,16 +42,16 @@ session's path onto `POST …/attestations`).
 Everything below is R-BTN-204 and the rules it cites; where this list and a rule differ, the
 rule wins.
 
-1. **The role and the table.** `repository_members` (one append-only migration); `member` in the
-   one-role-per-key check across `credentials`, `repository_owners`, `repository_members`,
+1. **The role and the table.** `arena_members` (one append-only migration); `member` in the
+   one-role-per-key check across `credentials`, `arena_owners`, `arena_members`,
    `sync_keys` and the administrator set (§12.1), refused `conflict` without naming the role.
-2. **Owner routes and commands.** `POST /v1/owner/{repository}/members` — add `{public_key,
+2. **Owner routes and commands.** `POST /v1/owner/{arena}/members` — add `{public_key,
    answers[]}`, change `{fingerprint, answers[]}`, remove `{fingerprint, remove: true, confirm:
    true}` — each an `approvers` action (R-BTN-188); `answers` labels validated against
    R-BTN-116's `asks` pattern. `baton owner member add|answers|remove` (R-BTN-127).
-   `GET /v1/owner/{repository}/grants` lists `members`.
+   `GET /v1/owner/{arena}/grants` lists `members`.
 3. **Reads.** A member key is a *reader* of its repositories (§14), and reads the board and a
-   leg's runs, which §14 lists for a member; `GET /v1/repositories` lists its own. Not the owners'
+   leg's runs, which §14 lists for a member; `GET /v1/arenas` lists its own. Not the owners'
    grants or policy log, which list the repository's credentials and the policy's history
    (R-BTN-204; the owner's brief said "reads everything", and the owner accepted this narrowing
    on 2026-11-23). Nothing else: every owner, administrator and runner

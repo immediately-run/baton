@@ -18,6 +18,43 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — B-358's one cut: every name says arena, the CLI's three words, and `min` raised without notice before 1.0.**
+  Rules changed: R-BTN-371, R-BTN-127, R-BTN-197, R-BTN-88, §11.3's scopes and command table, §11.4's screen paths, §13's
+  arena tables and `repository_id` note, §14's arena paragraph, paths and fields, the front matter's terminology note,
+  S-BTN-225, S-BTN-412; added S-BTN-426, pending (B-358), and the vocabulary's *Checkout, profile*.
+  - **The owner**, 2026-12-08, asked to start the one cut the 2026-12-07 ruling (G7) chose, and answered four
+    questions on it.
+    - On R-BTN-197's 14 days of notice before `min` rises: "this makes sense after baton 1.0 Right now, baton is
+      in active development and I am the only user. Raise min whenever necessary for the time being." R-BTN-197's
+      notice now applies from 1.0.0; before it, a change raises `min` when it needs to, to a version no higher
+      than its own. This cut raises `min` to its release.
+    - On the CLI's checkout path: a new variable, `BATON_CHECKOUT`, the environment's form of `--checkout`,
+      "BATON_CHECKOUT (Recommended)"; `BATON_ARENA` is only ever an arena id. Rejected: `BATON_ARENA` taking a
+      path as `BATON_HOME` did, which gives one word two meanings.
+    - On the wire's scope: "Every wire name (Recommended)". Paths, path parameters, query keys, request and
+      response fields, runner protocol messages, action ids (`repo.*` → `arena.*`, `admin.repo.list` →
+      `admin.arena.list`) and the scope `repository` → `arena` all say arena, and the old names answer
+      `not-found` (R-BTN-371). A field holding an arena's id is `arena`, `arena_id` in a row whose other ids
+      end in `_id`. Git repositories keep their names: the forge path, `repos:`, `code_repos`, the runner's
+      `?repo=`, a branch pattern's `{repository}` token and a course source's `<repository>` segment.
+    - On an existing `homes.json`: "Refuse, naming the move (Recommended)". A `homes.json` beside no
+      `profiles.json` exits 2 any command that reads the saved entries, naming `profile import-homes`.
+  - **The CLI (R-BTN-127).** `--arena`, `--checkout` and `--profile`, one meaning each; the arena in force is
+    the first of `--arena`, `--profile`'s, `--checkout`'s, `BATON_ARENA`, `BATON_CHECKOUT`'s and the default
+    profile's. The old flags, `BATON_HOME` and the nouns `home`, `repo` and `repos` are refused before any
+    request, naming their replacements; no alias (G7). `--repository` on `blocked` and `runner status`, and
+    `--repositories` on `admin instance add`, become `--arena` and `--arenas` in the same cut, and `owner token
+    create --repo`, `owner sign --repo` and `tickets check --repo` become `--arena`, `--checkout` and
+    `--checkout`.
+  - **Stored names (R-BTN-88, §13).** Migration 0183 renames `repositories`, `repository_owners` and
+    `repository_policies` to `arenas`, `arena_owners` and `arena_policies`, the names the export's sections
+    show; `repository_members` (proposed, B-338) is specified as `arena_members`. The `repository_id` columns
+    stay: they are SQL names in some forty tables that no reader outside core sees except as an export's
+    restore data, and a read projects them as `arena_id`. An export taken at schema 182 still imports, its old
+    section names read as the new.
+  - **Not changed.** The forge path column `github`, `ticket_repositories` (a ticket's git repositories) and
+    `resource_instances.repositories` (a stored column; its wire field is `arenas`).
+
 - **2026-12-08 — One claim ceiling per key, a runner's concurrency changed live, and both shown (B-580, B-581, B-582).**
   Rules changed: R-BTN-4, R-BTN-57, R-BTN-58, R-BTN-72, R-BTN-75, R-BTN-107, R-BTN-117, R-BTN-188, R-BTN-196, §8.1's heartbeat,
   §11.3's command table, §12.1's runner row, §12.8's *Not observed by Baton*, §13.2's `credentials`,

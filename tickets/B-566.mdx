@@ -28,7 +28,7 @@ The owner ruled on 2026-11-19 that docs has cut over; FLDH-70 says docs still ru
 
 ### Plan
 
-1. **Check first:** the owner reports the registry (`baton admin repos`) showing every registered arena cut over, and the PR quotes it. If one is not, stop.
+1. **Check first:** the owner reports the registry (`baton admin arenas`) showing every registered arena cut over, and the PR quotes it. If one is not, stop.
 2. **Delete in one change, spec and code together:** the mirror and `baton.mirror-late`, cutover and the per-repository modes (the heartbeat answer's `mode` map included), named floors and their route, owner-signed control and its table and route, `OWNER_EMAILS`, `owner resolve`, and the next-free scan (`--offline` and the no-answer fallback of `tickets next`). New numbered migrations drop the tables.
 3. **Words:** the migration text in R-BTN-188 and R-BTN-189 moves to the history; `docs/standard-courses.mdx` drops `markers.jsonl`.
 

@@ -324,7 +324,7 @@ its work. `jobs` makes Baton-created children from triggers.
 
 ### 5.3 The trigger request
 
-`POST /v1/repositories/{repository}/parents/{parent}/triggers` carries
+`POST /v1/arenas/{arena}/parents/{parent}/triggers` carries
 `{key, source, first_seen_at, fields?, input?: <std:content@1>}`.
 
 - **`key`.** It is required, and scoped to `(parent, source)`:

@@ -188,7 +188,7 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
     - A ticket's entries of one class are claimed together, in `id` order, and none while an
       earlier entry of that ticket and class is `claimed` or `delivered`. Entries of different
       tickets or classes are unordered.
-    - `POST /v1/runner/outbox/{repository}/{id}` marks one: `delivered` with its `ref`, or
+    - `POST /v1/runner/outbox/{arena}/{id}` marks one: `delivered` with its `ref`, or
       `failed` with `transient` or `refused`. `failed` is a report, not a state: the entry returns to
       `queued`, after a backoff for `transient` and, for a git entry, with its
       ticket held for `refused`, as for a source `withdraw`; a `source-show` or `source-note` marked

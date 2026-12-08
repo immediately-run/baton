@@ -160,7 +160,7 @@ the queue's depth and the dropped count.
 
 ### 5.1 Reporting occurrences
 
-`POST /v1/repositories/{repository}/occurrences` takes up to 100 reports, each
+`POST /v1/arenas/{arena}/occurrences` takes up to 100 reports, each
 `{id, fields, host, at, queued?, ticket?, run?, record_path}`, all filter fields. A runner key
 granted on the repository may report; Baton reports `core` occurrences in the transaction that
 finds them. A report is idempotent by `id`. Every field goes through `src/core/validate.ts`.
@@ -450,7 +450,7 @@ to Baton as data, as it posts course files, so core reads no git:
 ```
 
 Fields match exactly unless named `_prefix`. The first matching entry wins, else `default`.
-`baton repo init` writes this binding and the four standard alert courses (§7.3); core names no
+`baton arena init` writes this binding and the four standard alert courses (§7.3); core names no
 course. An issue registered before any binding is known is `unbound`: it is counted, listed, and
 routed to the fallback target. `baton alerts show` prints, for each kind of issue, the course it
 resolves to and the line that says so.
@@ -495,7 +495,7 @@ validated with it and evaluated by Baton on each occurrence:
 
 ### 7.3 The standard alert courses
 
-`baton repo init` writes four courses that share their legs and differ only in their `alert`
+`baton arena init` writes four courses that share their legs and differ only in their `alert`
 blocks:
 
 | Course | For | Surface | Notify | Escalate | Resolve |
@@ -656,7 +656,7 @@ page shows every outcome. This is the first property the tests check (§12.1).
 - Each bound alert course that notifies, in each repository, has a **canary parent**: a parent the
   arena's `.baton/baton.json` declares (the Baton-created tickets proposal,
   `spec/proposals/baton-born-tickets.md`, §5.1) whose selector gives its fire times, so Baton
-  computes no schedule. `baton repo init` declares one for each standard course that notifies (all
+  computes no schedule. `baton arena init` declares one for each standard course that notifies (all
   but `report`), named `canary-<course>`, with `"expect_every": "2h"`. A binding that names a notifying course with no canary
   parent keeps the last valid binding in force and opens a source-`alert` issue, as an invalid
   grouping file does (§6.1). A course that never notifies has no canary: it sends nothing to prove.

@@ -177,7 +177,7 @@ exchanged for tokens (§8). The exchange creates the credential (§7).
       `api_keys: false`; `conflict` on a name in use; `quota` past §10's cap;
     - records the approval on the request row and issues the authorization code (§8). It makes
       no credential (§7), so an approval that is never redeemed leaves nothing behind;
-    - answers `{redirect, repository, actions}`; the page shows "approved for `<repository>`:
+    - answers `{redirect, repository, actions}`; the page shows "approved for `<arena>`:
       `<actions>`" and navigates to `redirect`.
     - From a key's session it is R-BTN-155's confirmed action: it answers `202 {confirm_code}`,
       the person confirms the code with the key that minted the session, and the page polls
