@@ -24,8 +24,10 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   in a response is also written `arena`. The front and the core route a request by its old form
   through one function, so an alias reaches the same handler and the same authorization — never a
   check of its own — while the request itself is left as sent, its signature over the path the
-  client signed. The old prefix logs `deprecated-field` once a day per arena, and only for a
-  served request, so a stranger's guesses write no rows. Both names stay until the owner retires
+  client signed. The old prefix is recorded as a `deprecated_fields` sighting once a day per
+  arena, not as an event: an event moves the state version, so a read by the old name would have
+  written state and expired every ETag. Only a served request records one, so a stranger's
+  guesses write no rows. Both names stay until the owner retires
   the old ones; the CLI, the dashboard and the stored names follow in stages 3 and 4. MCP is not
   built (R-BTN-130), so its `arena` parameters wait for B-423.
 

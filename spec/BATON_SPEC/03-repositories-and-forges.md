@@ -115,10 +115,11 @@ Enterprise hosts.
     its signature covers the path it was sent to (R-BTN-13).
   - **Both field names.** A JSON response's object that carries `repository` also carries
     `arena`, the same value, unless it already names one.
-  - **The old prefix is logged.** A request served by its `/v1/repositories` path logs
-    `deprecated-field` (`route.repositories`) once a day per arena, actor `api:<arena>`
-    (`api:tenant` for `/v1/repositories` itself), on that arena's events. A refused request
-    logs nothing.
+  - **The old prefix is recorded.** A request served by its `/v1/repositories` path records a
+    `deprecated_fields` sighting (`route.repositories`) once a day per arena, actor
+    `api:<arena>` (`api:tenant` for `/v1/repositories` itself): bookkeeping that moves no
+    version (R-BTN-196), so a read stays a read and keeps its `ETag`. A refused request records
+    nothing.
   - **Until the owner retires them.** The old prefix and field stay served and written until
     the owner's ruling retires them (B-358); the CLI, the dashboard and the stored names move
     in their own stages.

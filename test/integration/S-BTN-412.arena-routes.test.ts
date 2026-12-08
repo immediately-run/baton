@@ -3,8 +3,9 @@
 // under `/v1/arenas[/…]`, answers the same status, body and ETag — for an owner, a stranger, an
 // administrator, an administrator's session and no key; a signed write sent to the `/v1/arenas`
 // path verifies over that path and is served, and refused alike to a stranger; every response
-// object with `repository` also names `arena`; a served old-prefix request logs one
-// `deprecated-field` for its arena that day, a new-prefix one none. Runs on both hosts.
+// object with `repository` also names `arena`; a served old-prefix request records one
+// `deprecated_fields` sighting for its arena that day — no event, so its ETag stands — and a
+// new-prefix or refused one records none. Runs on both hosts.
 import { describe, it, expect, beforeEach, inject } from 'vitest';
 import { call as hostCall } from '#host';
 import { adminSession, call, cutover, keyCall, ORIGIN, payload, rows, sessionCall, setAdminKeys, setClock, syncCall, withCore } from '../helpers';
@@ -127,20 +128,32 @@ describe('S-BTN-412 an arena\'s API names', () => {
       .toEqual({ repository: 'a', arena: 'b', xs: [{ repository: 'c', arena: 'c' }] });
   });
 
-  it('logs the old prefix once a day per arena, for a served request only', async () => {
-    const logged = () => rows<{ actor: string; repository_id: string | null }>(
-      "SELECT actor, repository_id FROM events WHERE kind = 'deprecated-field' AND json_extract(detail_json, '$.field') = 'route.repositories' ORDER BY at, rowid");
+  it('records the old prefix once a day per arena, for a served request only, and logs no event', async () => {
+    const seen = () => rows<{ actor: string; day: number }>(
+      "SELECT actor, day FROM deprecated_fields WHERE field = 'route.repositories' ORDER BY day, actor");
+    const events = () => rows("SELECT 1 FROM events WHERE kind = 'deprecated-field'");
+    const day = Math.floor(T0 / 86_400_000);
     expect((await keyCall(owner, '/v1/arenas/docs/board')).status).toBe(200);
-    expect(await logged()).toEqual([]);
+    expect(await seen()).toEqual([]);
     expect((await keyCall(stranger, '/v1/repositories/docs/board')).status).toBe(403);
-    expect(await logged()).toEqual([]);
+    expect(await seen()).toEqual([]);
     expect((await keyCall(owner, '/v1/repositories/docs/board')).status).toBe(200);
     expect((await keyCall(owner, '/v1/repositories/docs/stats')).status).toBe(200);
-    expect(await logged()).toEqual([{ actor: 'api:docs', repository_id: 'docs' }]);
+    expect(await seen()).toEqual([{ actor: 'api:docs', day }]);
     expect((await keyCall(admin, '/v1/repositories')).status).toBe(200);
-    expect((await logged()).map((e) => e.actor)).toEqual(['api:docs', 'api:tenant']);
+    expect(await seen()).toEqual([{ actor: 'api:docs', day }, { actor: 'api:tenant', day }]);
     await setClock(T0 + 86_400_000);
     expect((await keyCall(owner, '/v1/repositories/docs/board')).status).toBe(200);
-    expect((await logged()).map((e) => e.actor)).toEqual(['api:docs', 'api:tenant', 'api:docs']);
+    expect(await seen()).toEqual([{ actor: 'api:docs', day }, { actor: 'api:tenant', day }, { actor: 'api:docs', day: day + 1 }]);
+    expect(await events()).toEqual([]);
+  });
+
+  it('keeps a read by the old prefix a read: its ETag stands across the sighting', async () => {
+    const created = Math.floor((await withCore((c) => c.now())) / 1000);
+    const first = await hostCall(await signedRequest(owner, `${ORIGIN}/v1/repositories/docs/board`, { created }));
+    expect(first.status).toBe(200);
+    const etag = first.headers.get('ETag')!;
+    const again = await hostCall(await signedRequest(owner, `${ORIGIN}/v1/repositories/docs/board`, { created, headers: { 'If-None-Match': etag } }));
+    expect(again.status).toBe(304);
   });
 });

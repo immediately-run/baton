@@ -660,13 +660,13 @@ export class BatonCore {
     this.pollUsage = { requests: 0, rows: 0 };
   }
 
-  /** §14 *Arena routes* (B-358): a served request by the old `/v1/repositories` prefix logs
-   *  `deprecated-field` once a day per arena (`api:<arena>`), on that arena's events. Only a
-   *  request that was served — so authorized, its arena readable — writes a row. */
+  /** R-BTN-371 (B-358): a served request by the old `/v1/repositories` prefix records a
+   *  `deprecated_fields` sighting once a day per arena (`api:<arena>`) — bookkeeping that moves
+   *  no version. Only a request that was served — so authorized, its arena readable — writes. */
   private noteRepositoryPrefix(pathname: string): void {
     const arena = /^\/v1\/repositories\/([^/]+)/.exec(pathname)?.[1];
     const id = arena !== undefined && REPOSITORY_ID.test(arena) ? arena : null;
-    this.store.transaction(() => this.deprecated.note(this.now(), `api:${id ?? 'tenant'}`, 'route.repositories', 'request', id));
+    this.deprecated.sighting(this.now(), `api:${id ?? 'tenant'}`, 'route.repositories');
   }
 
   private recordUsage(polling: boolean): void {
