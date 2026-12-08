@@ -52,6 +52,11 @@
       "suspend_output": {
         "name": "implement-dependency",
         "schema": "std:ticket-dependency@1"
+      },
+      "requires": {
+        "capabilities": [
+          "runner:std:ticket-dependency.1"
+        ]
       }
     },
     "run-tests": {
@@ -70,7 +75,15 @@
       ],
       "max_runs": 30,
       "autonomous": true,
-      "label": "Run the deterministic tests"
+      "label": "Run the deterministic tests",
+      "requires": {
+        "capabilities": [
+          "runner:result:finished-self-loop.1",
+          "runner:ctx:deadline-at.1",
+          "runner:ctx:runner-host.1",
+          "runner:std:host-flaky.1"
+        ]
+      }
     },
     "review": {
       "from": [
@@ -81,10 +94,17 @@
       "to": "reviewed",
       "max_runs": 8,
       "autonomous": true,
-      "label": "Review round"
+      "label": "Review round",
+      "requires": {
+        "capabilities": [
+          "runner:std:review-question.1"
+        ]
+      }
     },
     "review-resolution": {
-      "from": ["fixed"],
+      "from": [
+        "fixed"
+      ],
       "to": "reviewed",
       "max_runs": 30,
       "autonomous": true,
@@ -97,10 +117,18 @@
         "fixed",
         "adjudicated"
       ],
-      "to": ["fixed", "merged"],
+      "to": [
+        "fixed",
+        "merged"
+      ],
       "max_runs": 30,
       "max_duration": 10800,
-      "label": "Fix or answer the findings"
+      "label": "Fix or answer the findings",
+      "requires": {
+        "capabilities": [
+          "runner:ctx:claim-offered-leg.1"
+        ]
+      }
     },
     "adjudicate": {
       "from": [
@@ -116,10 +144,19 @@
         "reviewed",
         "adjudicated"
       ],
-      "to": ["reviewed", "adjudicated", "merged"],
+      "to": [
+        "reviewed",
+        "adjudicated",
+        "merged"
+      ],
       "max_runs": 30,
       "autonomous": true,
-      "label": "Merge and close the ticket"
+      "label": "Merge and close the ticket",
+      "requires": {
+        "capabilities": [
+          "runner:result:finished-self-loop.1"
+        ]
+      }
     },
     "confirm": {
       "from": [
@@ -136,13 +173,25 @@
       "label": "A person confirms it was already delivered"
     },
     "archive": {
-      "from": ["confirmed"],
+      "from": [
+        "confirmed"
+      ],
       "to": "archived",
-      "requires": { "capabilities": ["runner:claim-evidence"] },
+      "requires": {
+        "capabilities": [
+          "runner:claim-evidence"
+        ]
+      },
       "label": "Archive the confirmed ticket"
     },
     "reconcile": {
-      "from": ["filed", "pr-open", "fixed", "reviewed", "adjudicated"],
+      "from": [
+        "filed",
+        "pr-open",
+        "fixed",
+        "reviewed",
+        "adjudicated"
+      ],
       "max_runs": 3,
       "reconciles": {
         "to": {

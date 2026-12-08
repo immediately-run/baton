@@ -78,6 +78,10 @@ need qualifies. What the keys, tools and models a runner holds amount to — whi
 is the runner's own statement, resolved on its host; the course chooses the needs and the order
 of legs, in its course file, ranking code and instructions (§6.10).
 
+**Protocol manifest, entry, stamp.** The leg/runner messages a runner build knows are its
+**protocol manifest**; a message version is an **entry**, and a script lists the entries it
+needs in its **stamp** so the runner can check them before launch (R-BTN-133).
+
 **Capability need.** A capability named for what a leg needs, never for what serves it: a model
 class (`inference:codegen-plan`, `inference:review`), not a model, a provider or a key; memory
 (`memory:16g`), not a machine; access to a repository (`repo:immediately-run/fieldhouse`), not a

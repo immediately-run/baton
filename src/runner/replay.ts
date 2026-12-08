@@ -29,6 +29,7 @@
 // The pure half (`parseReplayArgs`, `pickRun`, `replayEnvironment`, `compareRead`, `slugOf`) is
 // unit-tested in test/unit/runner-replay.test.ts; the whole is exercised end-to-end by S-BTN-48
 // against the local host, over a real repository.
+import { unsupportedScript } from './protocolStamp.mjs';
 import { git, gitBuffer } from '../defaults/git.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -330,6 +331,11 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
     dropCourse(course.scratch);
     return refuse(`the snapshot's course has no legs/${pinnedLeg}.mjs`);
   }
+  const unsupported = unsupportedScript(script, 'replay');
+  if (unsupported != null) {
+    dropCourse(course.scratch);
+    return refuse(`${pinnedLeg} requires unsupported protocol entry ${JSON.stringify(unsupported)}`);
+  }
   if (course.graph.legs.get(pinnedLeg)?.readsOnly) {
     dropCourse(course.scratch);
     return refuse(`${pinnedLeg} is reads_only: replay does not record a pinned review input (R-BTN-183)`);
@@ -412,6 +418,11 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
         if (againstScript == null) {
           dropCourse(againstCourse.scratch);
           return refuse(`the scripts at ${a.against.slice(0, 10)} have no legs/${againstLeg}.mjs (--against)`, secrets);
+        }
+        const unsupported = unsupportedScript(againstScript, 'replay');
+        if (unsupported != null) {
+          dropCourse(againstCourse.scratch);
+          return refuse(`${againstLeg} at --against requires unsupported protocol entry ${JSON.stringify(unsupported)}`, secrets);
         }
         const againstWorktree = join(mkdtempSync(join(tmpdir(), 'baton-replay-')), 'checkout');
         git(a.home, ['worktree', 'add', '--detach', '--quiet', againstWorktree, checkoutSha]);

@@ -8,6 +8,8 @@ import { remoteSlug } from './remote-slug';
 import { DEFAULT_BRANCH_PATTERN } from './course-pr';
 import { gitText } from './git.mjs';
 import { verificationCause } from './verification-cause';
+import { withProtocolNeeds } from './protocol-needs';
+import type { Resolve } from '../shared/schema.mjs';
 
 /** The baton package's root: the nearest directory above this module whose package.json is
  * `@immediately-run/baton`. Found by walking up, because this module runs both as source
@@ -116,7 +118,8 @@ export function courseEntry(b: BuiltIn): Required<Omit<CourseEntry, 'previous_br
 }
 
 /** A standard course's file as init writes it, and as the sync holds a sourced course to. */
-export const courseFileText = (b: BuiltIn): string => `${JSON.stringify(b.course, null, 2)}\n`;
+export const courseFileText = (b: BuiltIn, resolve?: Resolve): string =>
+  `${JSON.stringify(withProtocolNeeds(b.id, b.course as { legs: Record<string, unknown> }, resolve), null, 2)}\n`;
 
 /** This CLI's repository and commit, or null outside a git checkout with a GitHub origin and
  * outside a package that names its build's commit. */

@@ -112,8 +112,11 @@ it('S-BTN-64: the shipped course leaves models to the executor, and its agent le
   expect(CREATE_PR_COURSE.capability_types.inference).toMatchObject({ values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' });
   const needs = legNeedsOf(CREATE_PR_COURSE);
   expect(Object.fromEntries(Object.entries(needs).filter(([, n]) => n.length))).toEqual({
-    implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement'],
-    review: ['inference:review'], 'review-resolution': ['inference:review'], archive: ['runner:claim-evidence'],
+    implement: ['inference:codegen-implement', 'runner:std:ticket-dependency.1'],
+    fix: ['inference:codegen-implement', 'runner:ctx:claim-offered-leg.1'],
+    merge: ['inference:codegen-implement', 'runner:result:finished-self-loop.1'],
+    'run-tests': ['runner:result:finished-self-loop.1', 'runner:ctx:deadline-at.1', 'runner:ctx:runner-host.1', 'runner:std:host-flaky.1'],
+    review: ['inference:review', 'runner:std:review-question.1'], 'review-resolution': ['inference:review'], archive: ['runner:claim-evidence'],
   });
 });
 

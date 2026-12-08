@@ -14,6 +14,7 @@
 // reasons — `release` or a course change — fired on the AbortSignal `ctx.signal`
 // carries. The outcome is stdout's LAST line: `{"ok": true, "result": …}` or `{"ok": false,
 // "error": …, "aborted": …}`, written synchronously before the process exits.
+import { unsupportedScript } from './protocolStamp.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, writeSync } from 'node:fs';
@@ -163,6 +164,10 @@ try {
       return next(name, context);
     }`;
     register(`data:text/javascript,${encodeURIComponent(hook)}`);
+  }
+  if (['select', 'rank', 'stations'].includes(call)) {
+    const unsupported = unsupportedScript(script);
+    if (unsupported != null) throw new Error(`${call} requires unsupported protocol entry ${JSON.stringify(unsupported)}`);
   }
   const mod = await import(pathToFileURL(script).href);
   const holder = mod.default != null && typeof mod.default === 'object' ? mod.default : null;

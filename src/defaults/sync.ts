@@ -1,4 +1,5 @@
 // `baton repo sync` (R-BTN-74, R-BTN-93): read, then post one repository observation.
+import { unsupportedScript } from '../runner/protocolStamp.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -399,6 +400,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
         }
       };
     } else if (!src && existsSync(syncMjs)) {
+      const unsupported = unsupportedScript(syncMjs);
+      if (unsupported != null) throw new Error(`${label} requires unsupported protocol entry ${JSON.stringify(unsupported)}`);
       const mod = (await import(`${pathToFileURL(syncMjs).href}?at=${at}`)) as { default?: { stations?: StationFn } };
       if (typeof mod.default?.stations !== 'function') throw new Error(`.baton/courses/${c.id}/sync.mjs default-exports no stations(ctx)`);
       fn = mod.default.stations;

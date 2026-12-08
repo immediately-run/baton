@@ -1,0 +1,12 @@
+---
+title: B-477 review round 4
+description: Finding on the channel output pointer grammar.
+---
+
+[Round 4](https://github.com/immediately-run/baton/pull/680#pullrequestreview-6207319060)
+reviewed `3a3fff3333af15f334526381ecd4d78c025fad3e`.
+The [verdict](https://github.com/immediately-run/baton/pull/680#issuecomment-7448818608) was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the output schema accepted malformed Git and unversioned S3 pointers](https://github.com/immediately-run/baton/pull/680#discussion_r4814335602) | Fixed. The wire schema and runtime use the same pointer grammar, and the request type requires the Git and S3 delimiters. S-BTN-383 checks valid forms and rejects malformed URIs in both the schema and the runner handler. |

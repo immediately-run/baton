@@ -1093,6 +1093,7 @@ async function testCourse(argv) {
   // output (each end station's) and the conditions its legs may raise, each course its legs'
   // spawns name printed beside it; `baton course test` prints it.
   for (const line of kit.signatureLines(input)) process.stdout.write(`${line}\n`);
+  for (const warning of kit.protocolWarnings(input)) process.stdout.write(`warning: protocol unchecked: ${warning}\n`);
   for (const v of violations) process.stdout.write(`✗ ${v.rule}: ${v.message}\n`);
   process.stdout.write(violations.length ? `${violations.length} violation(s)\n` : '✓ no violations\n');
   return violations.length ? 1 : 0;

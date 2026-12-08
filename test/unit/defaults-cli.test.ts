@@ -17,7 +17,7 @@ import { BatonApi, type Transport } from '../../src/runner/api';
 import { Runner } from '../../src/runner/runner';
 import { treeCpuMs } from '../../src/runner/log';
 import { call as hostCall } from '#host';
-import { advance, claimItem, claimRow, cutover, endClaim, keyCall, ORIGIN, register, rows, setAdminKeys, setClock, syncToken, TOKENS } from '../helpers';
+import { advance, claimItem, claimRow, cutover, endClaim, INFERS, keyCall, ORIGIN, register, rows, setAdminKeys, setClock, syncToken, TOKENS } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, selectHarness } from '../../src/runner/harness';
 import { validateCourse } from '../../src/core/course';
@@ -112,7 +112,7 @@ it('S-BTN-232: an owner returns a delivery, then confirms the next one; the runn
     }), logs.join('\n')).toBe(0);
     await sync();
     await cutover();
-    const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-pr', version: 4 }] });
+    const w = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 4 }] });
     const delivered = async (sha: string) => {
       const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:B-1' });
       expect(c).toMatchObject({ station: 'filed', legs: ['implement'] });
