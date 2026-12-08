@@ -104,15 +104,16 @@ R-BTN-69 (proposed). Each of these is refused as an unknown field today.
 
 **Leg kinds.** A leg's `kind` is `runner` (the default), `person`, `fact`, `reconcile`, `call` or
 `cancel`, and the fields only one kind has sit in one sub-object named for it. One rule replaces
-each kind's own exclusions: runners claim runner, reconcile and cancel legs, and fact and call
-legs are never offered. A selector's `run`, a course file's or an end's `next`, `exhausted` and
-`start_leg` name a runner leg; a finishing `advance`'s `next` may name a person leg (R-BTN-63,
+each kind's own exclusions: runners claim runner, reconcile and cancel legs, and person, fact and
+call legs are never offered to a runner. A selector's `run`, a station's, a course file's or an
+end's `next`, and `exhausted` name a runner leg; a finishing `advance`'s `next` may name a person leg (R-BTN-63,
 R-BTN-116) until R-BTN-205's selector is built ([owner-question routing](owner-question-routing.md), D3); Baton queues reconcile and cancel legs itself. Every leg has `from` and a `to` list. Moving the built kinds' fields (`asks`, `options`
 and the rest; `arrives`; `reconciles`) into their sub-objects is B-554.
 
 | Field | On | Meaning | Rule |
 |---|---|---|---|
   | `kind: call`, `call` | leg | a call leg: no claim runs it. It waits, at the station it leaves, on the children filed by the run that reached that station (`spawns`, R-BTN-111), and arrives at the first entry of `call.settles`, `{<station>: <completion>, …}` in order, that holds; its `to` lists exactly those stations | R-BTN-165 |
+  | `next` | station | the runner leg that follows when nothing else is selected; the default selector reads only it, file order stops mattering, and `start_leg`, `arrives.next` and the values of `reconciles.to` go (B-554) | R-BTN-205 |
   | `kind: cancel` | leg | the leg that undoes the course's work when a ticket is cancelled (§3); at most one per course; with none, a cancelled ticket closes at once | R-BTN-168 |
   | `rank_advice`, `rank_launch` | course | schema ids (R-BTN-108) that `rank.mjs`'s `advice` and `launch` must meet; absent, they are dropped | R-BTN-152 |
   | `display_status` | station | the status a ticket source's writer shows people for a ticket at this station (`show`, R-BTN-74): a string of 1–64 characters naming a status the source's reader posts as live | R-BTN-74, R-BTN-200 |
@@ -129,8 +130,8 @@ The validation these fields would add, with the field names an earlier schema us
   least one; no leg's `from` names an end; every `from`, `to` and completion-table key names
   a station; every station is reachable from `start` through any outcome, and an end is
   reachable from every station, the `cancel` leg not counted; every cycle contains a leg with
-  `max_runs`; every leg with `on_ticket_changed: "restart"` has `max_runs` (R-BTN-198); `start_leg` names a leg whose `from` includes `start`; every `inputs.from` names
-  a leg and one of its outputs; a sub-object sits only on the leg of its kind; `start_leg`, every
+  `max_runs`; every leg with `on_ticket_changed: "restart"` has `max_runs` (R-BTN-198); every `inputs.from` names
+  a leg and one of its outputs; a sub-object sits only on the leg of its kind; every
   `next` the file holds and `exhausted` name a runner leg; a `kind: cancel` leg's `to` is one end station; a
   `call.settles` ends with `{"of": "all", "closed": true}` (R-BTN-165); every `requires.tickets` entry selects `parent` or `posted` (R-BTN-120);
   `expires` sits only on a `kind: person` leg and names one of its outcomes, and `max_duration`
@@ -375,7 +376,7 @@ R-BTN-121: account-instance reporting and confirmation of a blocked end remain p
 
 - **The runner declares what it has** in its configuration (`baton runner start --config`,
   default `~/.config/baton/runner.json`): `{origin, capabilities: [{name, check?: [<argv>…],
-  every_s?, lock?: <path>, instance?: <instance>}]}`. Capabilities are self-reported
+  every_s?, instance?: <instance>}]}`. Capabilities are self-reported
   (R-BTN-66). A capability may stand for what several things the runner holds amount to —
   `capability:code-generation-llm` for a provider key and an installed harness — and the runner
   declares it when a check that tests them passes; Baton derives nothing (R-BTN-174).
@@ -403,11 +404,12 @@ R-BTN-121: account-instance reporting and confirmation of a blocked end remain p
     writer as R-BTN-181 records it), the runner posts `{available: true}`, at most once an hour
     for each runner whose reading it counters.
   - **Example.** A leg requires `capability:code-generation-llm`. The runner declares it with
-    a check that passes while either provider it holds is usable, and declares `key:zai` with
-    `instance: zai-coding-plan` and a check that tests only that account's quota. When both
-    providers are spent, the leg's request names the capability it requires and that check
-    confirms it; the `key:zai` check, at its next run, posts the account's reading for every
-    runner.
+    a check that passes while either provider it holds is usable; which account serves the need
+    is the host's model resolution table (need, model, account; fieldhouse FLDH-133), not a
+    capability of its own. The check that tests only one account's quota names
+    `instance: zai-coding-plan`. When both providers are spent, the leg's request names the
+    capability it requires and that check confirms it; the account's check, at its next run,
+    posts the account's reading for every runner.
 
 ## 8. The leg-state branch
 

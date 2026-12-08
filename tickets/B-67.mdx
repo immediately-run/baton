@@ -1,5 +1,5 @@
 ---
-title: "B-67 — Notices for people removed: the conditions window's phases 3 and 4"
+title: "B-67 — Notices for people removed: the conditions window's phase 4"
 id: B-67
 project: baton
 status: available
@@ -11,7 +11,7 @@ tags:
   - roadmap-item
 order: 210
 tier: critical
-description: "Close the conditions migration (history, Migrations: R-BTN-80, R-BTN-103, R-BTN-164, R-BTN-170): phase 3 raises a condition for each repository still on an old form; phase 4, last, deletes the `decision` and `queue-over` notice kinds, personal channels (`asks`, severities, `remind_after_s`), worker couriers (heartbeat `couriers`, `refused_couriers`, `worker_couriers`, the `pool` credential, the grant's and token's `courier` flag and role) and `GET /v1/courier/decisions`, revokes `--asks` courier keys, leaves only `forge-check` notices, ~~refuses `max_duration`,~~ and deletes the retired S-BTN-46 and S-BTN-60 tests. G-BTN-154; S-BTN-68, S-BTN-131, S-BTN-126's courier case. Requires: none."
+description: "Close the conditions migration (history, Migrations: R-BTN-80, R-BTN-103, R-BTN-164, R-BTN-170): after B-563 has removed the courier (phase 3 and phase 4's courier half), delete the notices it delivered — `src/core/notices.ts`, the `decision`, `queue-over` and `forge-check` notices, the `pool` credential, reminders and `remind_after_s` — and drop the `notices`, `couriers` and `runner_couriers` tables, and delete the retired S-BTN-46 test. G-BTN-154; S-BTN-131. Requires: none."
 topics:
   - baton
 owns: {}
@@ -20,6 +20,7 @@ depends_on:
   - B-56
   - B-57
   - B-60
+  - B-563
 ---
 
 **Brief:** the ticket plan for the current-state spec (PR #71, 2026-10-20), §2's B-67. The
@@ -36,79 +37,56 @@ role; API keys are runner, owner and administrator credentials); [§5.2](../spec
 **Depends on:** B-56 (the debugger, `hitl.decision` and `baton decision list` on the conditions
 route), B-57 (`baton.queue-over` and the other listings as conditions), ~~B-66 (people keep a
 channel: `ask`, `deliver`, `announce`),~~ B-60 ~~(`max_duration` read as a `start` timer, which this
-ticket stops reading)~~. Phase 4 is the last step of the conditions migration.
+ticket stops reading)~~, [B-563](B-563.mdx) (the courier removed: phase 3 and phase 4's courier
+half, which moved there). Phase 4 is the last step of the conditions migration.
 
 ### Requires
 
-- A docs checkout: docs' callers of `baton decision list` and its courier setup move in a docs
-  PR before phase 4 merges.
+- A docs checkout: docs' callers of `baton decision list` move in a docs PR before this merges.
 
 ### Why
 
 Two channels to a person for one question is the overlap the owner retired: a notice and a
-handler ticket for the same decision, reminders on one and retries on the other. Until this
-lands the code carries R-BTN-80 and R-BTN-103 citations check-spec warns about (B-72).
+Needs-you entry for the same decision, reminders on one and retries on the other. Once B-563 has
+removed the courier, nothing claims a notice, and the code still queues them.
 
 ### What to build
 
-1. **Phase 3 (its own PR).** For each repository whose courses or bindings still lean on the old
-   forms — a personal courier with `asks` registered, a runner heartbeat carrying `couriers`~~, a
-   course file still carrying `max_duration`~~ — raise one repository-level `notify` core
-   condition for its owners, closed when the last old form goes. The spec names no sub for it:
-   add `baton.old-form` (detail: the form and its count, identifiers only) to §7.3's list in the
-   same PR. Being conditions, they show in **Needs you** and `GET …/conditions`, which is how
-   phase 4's precondition is read.
-2. **Phase 4 (its own PR, after phase 3 shows none, and after docs' PR).**
-   - **Notices.** `src/core/notices.ts` loses decision and queue-over queuing and reminders,
-     `src/core/queues.ts` stops queuing the queue-over notice (B-57's `baton.queue-over` stays),
-     and a new numbered migration deletes the `decision` and `queue-over` rows and drops
-     `repositories.remind_after_s`. The `notices` table itself is B-64's: it folds the remaining
-     `forge-check` rows into the outbox and drops the table (R-BTN-171). If B-64 has landed first,
-     this phase has no `notices` columns or routes left to change.
-   - **Personal channels.** `POST /v1/owner/{repository}/couriers` accepts only `delivers:
-     "git" | "forge-check"` (R-BTN-171) and refuses `asks` (`src/core/admin.ts`); the `couriers`
-     table loses `asks` and takes §13.2's shape. Courier keys registered with `asks` are revoked;
-     a key with no other registration is deleted.
-   - **Worker couriers.** The heartbeat's `couriers` is refused (`src/core/validate.ts`); the
-     response's `refused_couriers`, the `worker_couriers` table, the reserved `pool` credential
-     and the `couriers` callback in `src/core/workerApi.ts` go, as do the grant's `courier` flag
-     and the token role `courier` (`src/core/registry.ts`, `src/core/auth.ts`).
-   - **Routes and CLI.** `GET /v1/courier/decisions` is removed (`src/core/http.ts`,
-     `src/core/front.ts`); `cli/decisions.mjs` already reads the conditions route (B-56) and
-     loses any fallback; `src/ui/app.js` loses the courier and notice views except forge
-     couriers.
-   - ~~**Validator.** `src/core/course.ts` refuses `max_duration`, naming the leg and field, the
-     previous file kept and `baton.course-refused` raised.~~
-   - **Tests and citations.** Delete `test/integration/S-BTN-46.decision-reaches-owner.test.ts`,
-     `test/integration/S-BTN-60.worker-couriers.test.ts` and `test/unit/notices.test.ts`'s
-     decision and pool cases, drop their entries from B-71's retired-scenario allowlist and
-     `test/integration/trace-scope.json`, and remove every R-BTN-80 and R-BTN-103 citation from
+1. **Phase 4's notices half (one PR, after B-563).**
+   - **Notices.** `src/core/notices.ts` goes, with its callers in `src/core/queues.ts` and
+     `src/core/baton.ts` (B-57's `baton.queue-over` stays), its reminders and the reserved `pool`
+     credential. A new numbered migration drops `notices`, `couriers` and `runner_couriers` and
+     `repositories.remind_after_s`.
+   - **CLI and dashboard.** `cli/decisions.mjs` already reads the conditions route (B-56) and loses
+     any fallback; the dashboard loses its notice views.
+   - **Tests and citations.** Delete `test/integration/S-BTN-46.decision-reaches-owner.test.ts` and
+     `test/unit/notices.test.ts`, drop their entries from B-71's retired-scenario allowlist and
+     `test/integration/trace-scope.json`, remove the tables' entries from
+     `scripts/check-api-exceptions.json`, and remove every R-BTN-80 and R-BTN-103 citation left in
      `src/` (bar migrations), `cli/`, `ui/` and `test/`.
-3. **docs** (a docs PR before phase 4): docs' callers of `baton decision list` read the
-   conditions route, and docs' runner and courier setup drops `couriers` and `--asks`.
+2. **docs** (a docs PR before this merges): docs' callers of `baton decision list` read the
+   conditions route.
+
+The courier itself — the routes, the heartbeat's `couriers`, the courier flag and roles, courier
+keys, phase 3's warning and docs' courier setup — is B-563's.
 
 ### Do not
 
-- Remove `forge-check` delivery, the courier credential kind `courier` or
-  `owner.courier.revoke`: they are R-BTN-115's and R-BTN-171's (B-64).
 - Edit `0017_notices.sql` or any old migration: the change is a new numbered file.
-- Merge phase 4 while phase 3 still raises for any registered repository.
-- Keep a compatibility read of the heartbeat's `couriers` after phase 4: it is refused.
+- Merge before B-563 has landed.
+- Keep a compatibility queue of notices beside the conditions.
 
 ### Tests
 
-- **G-BTN-154**: S-BTN-131 asserts no notice to anyone; S-BTN-68's forge-check case stays green
-  where B-5 has built it.
-- S-BTN-126's courier case: a courier-role API key or token is refused.
-- Unit: the migration on a database holding decision, queue-over and pool rows; the heartbeat
-  refusing `couriers`; the validator refusing `max_duration`.
+- **G-BTN-154**: S-BTN-131 asserts no notice to anyone.
+- Unit: the migration on a database holding decision, queue-over, `forge-check` and pool rows.
 - `node scripts/check-spec.mjs` reports no R-BTN-80 or R-BTN-103 warning outside
   `src/migrations/` and `model/`.
 
 ### Exit criteria
 
-- [ ] phase 3 merged; phase 4 merged after it showed no repository
-- [ ] docs' PR merged first
+- [ ] B-563 landed first; docs' PR merged first
+- [ ] `rg -n "notices" src cli` finds only migrations
 - [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:wiki` green
 - [ ] merged under the review gate
 
@@ -127,3 +105,5 @@ _(2026-12-06: rules re-read: R-BTN-163)_
 _(2026-12-08: the [complexity review](../docs/review/2026-12-08-complexity-review.mdx): a leg's deadline is `max_duration`, as every course ships (finding D4; R-BTN-167), so this ticket no longer refuses it: the phase-3 form, the phase-4 validator bullet, the description's clause and the note of 2026-11-20 are struck. Ruling 1 (A3) supersedes B-66 (B-564), so it leaves `depends_on`: a person learns of a Needs-you entry from a delivery runner's duty (R-BTN-163) and, proposed, the one notifier. B-563 removes the courier, the forge courier included: read phase 4 and the Do-not line on `forge-check` delivery and the `courier` credential kind against B-563 before claiming.)_
 
 _(2026-12-08: rules re-read: R-BTN-163, R-BTN-167, R-BTN-115, R-BTN-171)_
+
+_(2026-12-08: review round 3: B-67's courier half moves to [B-563](B-563.mdx) — phase 3's warning, the heartbeat's `couriers` and `refused_couriers`, `GET /v1/courier/decisions`, `POST …/couriers`, the courier flag and roles, courier keys, docs' courier setup, S-BTN-60 and S-BTN-126's courier case. This ticket keeps the notices, `src/core/notices.ts`, the `pool` credential and the tables, and runs after B-563, so the two delete different things. The Do-not line on `forge-check` delivery goes: B-563 removes the forge courier, and R-BTN-115 retires with B-290.)_

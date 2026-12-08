@@ -253,10 +253,10 @@ the forge, or from the checkout's own git on a plain git repository. A PR in ano
 every check the forge reports on its head green (`success`, `neutral` or `skipped`) passes, any
 concluded otherwise routes to `fix`, and
 while checks run (or none has reported yet) the round waits on `ci` — never on the owner. A
-ticket with PRs both in the arena and elsewhere passes only when the arena's marker and the other PRs'
-CI are both green. With no PR branch in the arena and a `repos:` naming another repository, the stub
+ticket with PRs both in the arena's config repository and elsewhere passes only when the gate's marker and the other PRs'
+CI are both green. With no PR branch in the arena's config repository and a `repos:` naming another repository, the stub
 runs nothing and leaves no marker: it suspends with `review` next, and the sync places the ticket
-from that CI. Only a ticket with several PRs in the arena, which the gate cannot choose between,
+from that CI. Only a ticket with several PRs in the arena's config repository, which the gate cannot choose between,
 waits on the owner: `run-tests` returns a `gate-question` output (`std:owner-question@1`) naming
 the PRs, reaches its station and names `decide`, at `pr-open` as at the later stations. A `retest`
 answer to the question built from a `gate-question` is the owner's waiver, recorded with that
@@ -267,7 +267,7 @@ none, so `merge` merges nothing and asks again; with several PRs open, the owner
 extra ones and answers `retest`, or answers `fix`.
 
 **Review may run under the credential that wrote the change.** `review` names nothing in
-`no_chain_from` ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3); the field goes, B-552): each leg runs in its own
+`no_chain_from` ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3)): each leg runs in its own
 sandbox, isolated from the others, so a different credential adds no independence, and a
 deployment with one runner must still be able to review (the owner, 2026-11-25; B-30 had set
 `implement` and `fix` there). The review instructions require a different model when the runner

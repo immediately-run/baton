@@ -82,7 +82,7 @@ itself.
 | **canary episode** | A second kind of episode: a job of a canary parent, from its fire time to its sends, on its course's `alert.canary` issue (§10.1). |
 | **canary parent** | A parent the arena's `.baton/baton.json` declares, with no ticket (the Baton-created tickets proposal, §5.1), that fires a course's canary (§10.1). |
 | **alert course** | A course whose tickets are issue tickets, with an `alert` block of policy (§7). |
-| **channel** | A way to reach a person (ntfy, email, a webhook): a leg script on the notifier's host (§8). |
+| **channel** | A way to reach a person (ntfy, email, a webhook): a leg script on an alert runner (§8). |
 | **destination** | What a channel sends to: a topic, an address, a URL. Budgets are kept per destination (§9.2). |
 | **canary** | The hourly proof that a notifying alert course's real path delivers: its canary parent and the canary episodes it fires (§10.1). |
 | **fallback target** | The one destination Baton sends to itself, with no runner, when the alert path cannot be trusted (§10.2). |
@@ -540,8 +540,8 @@ narrowing when it gives the episode:
 
 - a `course` with no `alert` block, or one that notifies later or on fewer channels;
 - a `requires`, `depends_on` or `needs` that no runner or fact meets, including `tags` that post
-  as a requirement (`OP` → `human-operator`, R-BTN-74's markdown source) no runner on the
-  notifier's host declares;
+  as a requirement (`OP` → `human-operator`, R-BTN-74's markdown source) no alert runner
+  declares (§8);
 - a later `not_before`;
 - a withdrawal (`withdrawn`, `superseded`, `deferred`, or the store's word for one).
 
@@ -571,10 +571,13 @@ itself.
 - **A channel is a leg script** with the capability `channel:<name>` (R-BTN-121). The standard
   ones are `ntfy`, `email` (with `credential:SMTP_URL`) and `webhook`; a repository adds one as it
   adds any leg.
-- **Channel legs and destinations are the notifier's.** Channel legs run on the notifier's host
-  ([personal secrets](personal-secrets.md#the-parts)), beside the team's channel credentials, under
-  a grant declaring only the alert courses, so alert legs never wait behind agent work for a slot
-  (R-BTN-4) and channel credentials sit on a host that runs no agent. Its configuration holds, per
+- **Channel legs and destinations are the alert runner's.** Channel legs run on an **alert
+  runner**: a runner key whose grant declares only the alert courses, so alert legs never wait
+  behind agent work for a slot (R-BTN-4), on a host that runs no agent and holds no notifier key,
+  beside the team's channel credentials. The notifier sends Needs-you messages itself and runs no
+  leg ([personal secrets](personal-secrets.md#the-parts)). Two delivery paths remain, the alert
+  runner's channel legs and the notifier's messages; whether they become one is the owner's to
+  decide. The alert runner's configuration holds, per
   channel, the real destination and a **test destination** on the same server and credential (it
   refuses to start when they differ in host). Credentials never reach Baton (R-BTN-144).
 - **Retries.** Each channel leg declares `retry: {max_attempts: 3, backoff_s: 60, exhausted:
@@ -669,7 +672,7 @@ page shows every outcome. This is the first property the tests check (§12.1).
   `quiet_under` apart over the span; for `new_variant`, a new variant; for `regressed`, a resolved
   previous episode. It touches no atom, bucket, budget or storm. The course's own terms are
   evaluated over it, so the binding, the stage evaluation, a selector if the course has one, the
-  channel leg, the notifier's host and the channel's server are all exercised.
+  channel leg, the alert runner and the channel's server are all exercised.
 - It crosses `surface` and `notify` at once and sends `notify` on **each** of the course's channels,
   to each channel's test destination (§8), which shares the real destination's server and
   credential: one send outcome per channel (§9.5). It ends once every channel has one. It never
@@ -690,8 +693,8 @@ page shows every outcome. This is the first property the tests check (§12.1).
 - The deployment configures one fallback target (an ntfy URL or a webhook) as a secret. Baton's
   host shell sends to it after the alarm's transaction commits, through one `Outbound` interface on
   both hosts (§13, decision 2). No runner, course, git or channel leg is involved.
-- It is sent to only for: alert-path health `failing` (§10.1); no runner live on the notifier's
-  host for 30 minutes in a repository with an alert binding; B-547's queue-health entry or `baton.fleet-faulting`
+- It is sent to only for: alert-path health `failing` (§10.1); no alert runner live for 30
+  minutes in a repository with an alert binding; B-547's queue-health entry or `baton.fleet-faulting`
   open for 30 minutes; any source-`alert` issue (§7.6); a storm (§9.3); an unbound issue (§7.1);
   and an `alert-factory` episode at the end of its reminders.
 - **Every send's result is health.** A failed send makes the fallback `failing` at once. It also
@@ -817,7 +820,7 @@ It must be obvious, and it may be done by an agent.
 
 1. **See it.** `baton alerts show` (and the Alerts screen) prints the effective policy: for each
    kind of issue, its course, each stage's terms, the channels in order, their destinations as the
-   notifier reports them, the budgets, and the file and line that set each.
+   alert runner reports them, the budgets, and the file and line that set each.
 2. **Change it.** The policy is the `alert` block (§7.2). For example, to be emailed after 3 forge
    failures in an hour: add `{"key_prefix": "forge", "course": "alert-forge"}` to the binding, and
    copy `alert` to `alert-forge` with `"channels": ["email"]` and `"notify": {"any": [{"in": "1h",
@@ -833,7 +836,7 @@ It must be obvious, and it may be done by an agent.
 **Or ask for it in a sentence:** `baton ticket request "email me after 3 forge failures in an
 hour" --course create-pr`. The agent does steps 2 to 5, and review reads the before-and-after.
 
-A new channel is a leg script and two lines of the notifier's configuration (its real and
+A new channel is a leg script and two lines of the alert runner's configuration (its real and
 test destinations); the runbook shows the `ntfy` channel as the worked example.
 
 ### 12.4 Attention and drills
@@ -842,7 +845,7 @@ test destinations); the runbook shows the `ntfy` channel as the worked example.
   asking a person to acknowledge it on the dashboard (§7.4). Baton can prove acceptance, not
   attention: an unacknowledged week shows a standing warning, and two go to the fallback target.
 - **Drills.** `baton alerts drill <kind>`, an owner's act under a human key, injects a marked failure
-  in a live factory: a channel refusing, the notifier stopped, a records volume full, the
+  in a live factory: a channel refusing, the alert runner stopped, a records volume full, the
   fallback target unreachable. It expects the response of its §11 row within its time and reports
   pass or fail; every message it causes is marked as a drill. The runbook schedules one a month,
   rotating the kinds; each result is an entry in `docs/lessons.mdx`.

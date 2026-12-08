@@ -301,7 +301,7 @@ helper's attestations by its duty class, `duty:<duty>`, never by its key, so a n
 the duty again and the policy does not change.
 
 **Notifier, sealed secret** ([proposed, not built](../../spec/proposals/personal-secrets.md)). The
-**notifier** is the one deliverer that tells a person, a runner key with the notifier duty: it
-reads Needs you, sends, and attests that it told. A **sealed secret** is a person's
+**notifier** tells a person of a Needs-you entry: a runner key with the notifier duty, on a host
+that runs no legs, that reads Needs you, sends, and attests that it told. A **sealed secret** is a person's
 secret signed with their SSH key and encrypted with age to an arena's notifier keys, which Baton
 stores and the person who set it may overwrite, never read.

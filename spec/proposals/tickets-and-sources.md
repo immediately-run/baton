@@ -173,8 +173,8 @@ What is built is R-BTN-94's want, with its pull routes and its diagnostics, and 
 commit, and R-BTN-73's App route. The pulled want is the only sync trigger (the owner,
 2026-12-08): a webhook or a Baton transaction records a want, and a runner, a cron job or a CI
 schedule answers it. Dispatch (R-BTN-94's targets, coalescing and backstop, and the credentials
-it holds) is deleted once runners poll, in that order (B-559); Baton then holds no acting
-credential.
+it holds) is deleted once runners poll, in that order (B-559), the mirror's once the mirror goes
+(B-566); Baton then holds no acting credential.
 
 - **A want.** Baton records one in the transaction that causes it: a claim, an `advance`, an
   end, a fact arrival, a person's answer held in
@@ -192,8 +192,9 @@ credential.
   - **The mirror's want** (legacy, §16) goes with the mirror (B-566).
 - **Runners sync (R-BTN-105).** A runner that pushes the default branch syncs after its push. A
   runner that offers to sync a repository polls `GET /v1/sync/wanted?repository=<id>` and
-  `git ls-remote <remote>`, each at most once a minute while live, and runs `baton repo sync`
-  when `wanted` is true or the remote head differs from `head_sha`. Observation numbers and
+  `git ls-remote <remote>`, each at most once a minute while live, and runs the sync when
+  `wanted` is true or the remote head differs from `head_sha`, posting with its machine key as
+  R-BTN-72's *Sync wants* says (the machine-key board, R-BTN-203). Observation numbers and
   `sync-busy` (R-BTN-62) keep several runners from posting at once.
 - **The per-repository notification route (R-BTN-73 / R-BTN-95).**
   `POST /v1/forges/{repository}/notify` serves a GitLab or Gitea repository, and a GitHub one

@@ -78,7 +78,7 @@ Settled 2026-11-26; not reopened by a review.
 | Part | What it is | Where it lives |
 |---|---|---|
 | **Person** | someone Baton knows, with SSH keys and linked identities ([people](people-and-dashboard.md#5-people-identities-and-the-roster)) | Baton |
-| **Notifier** | the one deliverer of a notification: it reads Needs you, sends, and attests that it told. It is a runner key whose grant carries the **notifier duty** ([security](security.md) §6, *A duty, not a key*), which R-BTN-163's grant flag `deliver_interactions` becomes; the courier is removed (B-563). A grant with the notifier duty claims no leg, so no leg can read its key, whose private half never leaves its host. | the deployment, beside the team's channel credentials |
+| **Notifier** | the deliverer of a Needs-you notification (an alert course's channel legs are the other path, [issues](issues.md) §8): it reads Needs you, sends, and attests that it told. It is a runner key whose grant carries the **notifier duty** ([security](security.md) §6, *A duty, not a key*), which R-BTN-163's grant flag `deliver_interactions` becomes; the courier is removed (B-563). A notifier's host runs no legs, so no leg can read its key, whose private half never leaves that host (the owner, 2026-11-26). | the deployment, beside the team's channel credentials |
 | **Notifier keys** | each arena's runner keys whose grant carries the notifier duty, granted by its approvers | Baton |
 | **Sealed secret** | a person's secret for one arena: its name, purpose, version, recipients and inner hash in the clear, its value in age ciphertext | Baton, ciphertext only |
 | **Channels** | the ways a person is reached, each verified, and preferences over them | Baton: identifiers and preferences only |

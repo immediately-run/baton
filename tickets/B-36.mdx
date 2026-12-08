@@ -8,7 +8,7 @@ repos:
   - baton
 tags:
   - roadmap-item
-description: "An `assignee` ticket field, a typed identity (`github:user:<login>`, a forge team `github:group:<team>`, or `baton:group:<name>` recorded in `.baton/baton.json`), unset meaning anyone with access; the sync resolves groups and posts their members; the assignee and its members ride in a handler's `std:condition@1` input so the delivery courses reach them; an assigned ticket's interactive legs run only as the assignee (a group's first taker holds the rest); children inherit it (amends BATON_SPEC R-BTN-86, R-BTN-116, R-BTN-161, R-BTN-169). Requires: none."
+description: "An `assignee` ticket field, a typed identity (`github:user:<login>`, a forge team `github:group:<team>`, or `baton:group:<name>` recorded in `.baton/baton.json`), unset meaning anyone with access; the sync resolves groups and posts their members; an assigned ticket's interactive legs run only as the assignee (a group's first taker holds the rest); children inherit it (amends BATON_SPEC R-BTN-86, R-BTN-116). Requires: none."
 topics:
   - baton
 owns: {}
@@ -18,7 +18,7 @@ depends_on:
 ---
 
 **Brief:** the owner, 2026-10-18 (this session): "a whole ticket should be assigned to a user so that they can carry out all the human-in-the-loop requests and interactive legs because they are working on the particular ticket"; "the default should be anybody with access to the given repository"; "it should be assignable to a person or a group"; and channel-specific courier configuration (personal couriers are since retired, R-BTN-164).
-**Spec:** [BATON_SPEC §6.4](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) R-BTN-78 (posted decisions), [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (person legs); [§4.6](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) [R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) (children); [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (the ticket's posted fields); [§7.2](../spec/BATON_SPEC/07-conditions.md#sec-7-2) [R-BTN-161](../spec/BATON_SPEC/07-conditions.md#sec-7-2) (the handler ticket and `std:condition@1`); [§7.9](../spec/BATON_SPEC/07-conditions.md#sec-7-9) (`ask`, `deliver`, `announce`: R-BTN-169 is retired from the section files, its text kept in [the conditions proposal](../spec/proposals/conditions.md), part 9); [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (the debugger and the floor); [§3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) [R-BTN-96](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (the sync reads the forge). This ticket amends them; the amendment is its first deliverable.
+**Spec:** [BATON_SPEC §6.4](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) R-BTN-78 (posted decisions), [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (person legs); [§4.6](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) [R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) (children); [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (the ticket's posted fields); [§7.2](../spec/BATON_SPEC/07-conditions.md#sec-7-2) (the two ways a leg asks a person) and [R-BTN-161](../spec/BATON_SPEC/07-conditions.md#sec-7-2) (no handler course: a condition is listed under Needs you); R-BTN-169 (`ask`, `deliver`, `announce`) is retired; [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (the debugger and the floor); [§3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) [R-BTN-96](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (the sync reads the forge). This ticket amends them; the amendment is its first deliverable.
 **Depends on:** B-7 (person legs and `asks`). ~~B-58 (bindings and handler tickets, whose `std:condition@1` input this ticket extends). The delivery half (`ask`, `deliver` and `announce` addressing the assignee) is wired by whichever of this ticket and B-66 lands second.~~
 
 ### Requires
@@ -36,7 +36,7 @@ A course's person legs, posted decisions, `hitl` conditions and B-34's interacti
    - `github:group:wiki-editors`: a forge team, in the organization that owns the ticket's arena's config repository, or `github:group:<org>/<team>` to name another;
    - `baton:group:product`: a group recorded in git (2 below).
 
-   Unset is the default and changes nothing: anyone with access to the repository may answer, and handlers deliver by the question's `asks` label as before.
+   Unset is the default and changes nothing: anyone with access to the repository may answer, and a question reaches people by its `asks` label as before.
 2. **Groups, two kinds, both first-class.**
    - **In git:** `.baton/baton.json` `groups: {"<name>": ["github:user:<login>", …]}`, versioned and reviewed like the repository's other settings. A group's members are users, never other groups in v1. An unknown group or a malformed member fails the sync, naming the ticket.
    - **Forge-native teams:** the sync resolves a `github:group:…` assignee's members through the forge, as it reads PRs (R-BTN-96), and posts them with the ticket, so Baton itself still calls no forge.
@@ -87,3 +87,5 @@ _(2026-12-06: rules re-read: R-BTN-116, R-BTN-163)_
 _(2026-12-08: superseded in part by the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3, "Drop them"): no condition has a handler course or a handler ticket (R-BTN-161), `hitl` retires (B-564), and the `ask`, `deliver` and `announce` courses go (B-58 and B-66 superseded). So item 3, the handler halves of items 5 and 6, the open item's handler input and the handler tests are struck, and B-58 leaves `depends_on`. A person's question is a person's leg listed under Needs you (R-BTN-116, R-BTN-163; one entry, B-544), and how a person learns of it is a delivery runner's duty (R-BTN-163). Still open, for the claim to settle: how the assignee reaches a delivery runner (the Needs-you entry carrying it is the natural place).)_
 
 _(2026-12-08: rules re-read: R-BTN-116, R-BTN-161, R-BTN-163)_
+
+_(2026-12-08: review round 3: the description and spec line cite §7.2 and R-BTN-161 as they now read (no handler course) and drop the retired R-BTN-169 and §7.9's old subject.)_

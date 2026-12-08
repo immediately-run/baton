@@ -2,7 +2,7 @@
 title: "Proposal: tables and routes of designs not built"
 description: "The tables, columns, routes and wire fields that BATON_SPEC §13 and §14 named for designs Baton does not build yet, grouped by design."
 ---
-**Status:** scheduled — [B-8](../../tickets/B-8.mdx), [B-25](../../tickets/B-25.mdx), [B-38](../../tickets/B-38.mdx), [B-61](../../tickets/B-61.mdx), [B-64](../../tickets/B-64.mdx), [B-73](../../tickets/B-73.mdx), [B-120](../../tickets/B-120.mdx), [B-206](../../tickets/B-206.mdx)
+**Status:** scheduled — [B-8](../../tickets/B-8.mdx), [B-25](../../tickets/B-25.mdx), [B-38](../../tickets/B-38.mdx), [B-61](../../tickets/B-61.mdx), [B-65](../../tickets/B-65.mdx), [B-73](../../tickets/B-73.mdx), [B-120](../../tickets/B-120.mdx), [B-206](../../tickets/B-206.mdx)
 
 Its rows move into BATON_SPEC §13 and §14 when built.
 
@@ -100,7 +100,7 @@ Design: timers on a leg (B-61).
 
 ## The outbox
 
-Design: the outbox and its deliverers (R-BTN-171, proposed; B-64), and the store's display
+Design: the outbox and its deliverers (R-BTN-171, proposed; B-65), and the store's display
 ([tickets and sources](tickets-and-sources.md), §2).
 Runners drain the outbox through the two routes below, never through a claim.
 

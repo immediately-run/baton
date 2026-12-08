@@ -399,7 +399,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 ### 7.8 The outbox
 
-- **R-BTN-171 (the outbox).** `status: specified B-64 B-152` Not built: Baton queues no outbox entry and no runner delivers one.
+- **R-BTN-171 (the outbox).** `status: specified B-65 B-152` Not built: Baton queues no outbox entry and no runner delivers one.
   The repository policy's `outbox` section is checked and stored (R-BTN-188). The design is in
   the [conditions proposal](../proposals/conditions.md).
 

@@ -382,7 +382,7 @@ its work. `jobs` makes Baton-created children from triggers.
   grant carries the duty `receiver:<parent>` for each parent. It holds the broker's or the webhook's
   credential and the content store's write credential; Baton holds neither.
 - **What it runs.** It declares no course and runs no leg. It runs on a host that runs no agent leg,
-  as the notifier's host does (the issues proposal, §8). It heartbeats like a runner (R-BTN-3), and writes
+  as a notifier's host does ([personal secrets](personal-secrets.md#the-parts)). It heartbeats like a runner (R-BTN-3), and writes
   and reports its own failures as the issues proposal's §4.1 says (source `receiver`).
 - **HTTP.** It listens on the address the host's configuration gives. For each request, in order:
   1. it refuses a body over the parent's `max_payload`, by Content-Length, before reading it;

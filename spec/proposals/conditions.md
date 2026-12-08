@@ -21,7 +21,8 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
   session, and Baton waits on nothing. No condition a leg raises waits on a person, and none is
   delivered through a ticket: `hitl`, a leg's own `suspend` types and `suspend_output` retire for
   these two (B-564).
-- **Telling a person is the notifier's alone** ([personal secrets](personal-secrets.md#the-parts)).
+- **Telling a person** of a Needs-you entry is the notifier's ([personal secrets](personal-secrets.md#the-parts));
+  an alert course's channel legs, on an alert runner, are the other path ([issues](issues.md), §8).
 - A `LegError` naming a `prerequisite` ends the claim `released:blocked` (R-BTN-126).
 
 ## 2. Timers: what joins R-BTN-167
@@ -133,7 +134,7 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
 
 - R-BTN-171 (proposed): every git write and ticket-store write Baton intends goes through one outbox, which runners deliver.
   Baton holds no credential that writes git or a ticket store, and starts no workflow: a sync is a
-  want that runners answer (R-BTN-105, B-559). Each git write or ticket-store write Baton intends
+  want that a runner, a cron job or a CI schedule answers (R-BTN-94, B-559). Each git write or ticket-store write Baton intends
   is an **outbox entry**. A
   **deliverer** — a runner (R-BTN-3) whose host holds the credential the effect needs, on a grant
   that declares the class, admitted by R-BTN-188's `outbox.source` for a source entry — claims the entry under a lease,

@@ -2,7 +2,7 @@
 title: "Proposal — scenarios and gates for designs that are not built"
 description: "The scenarios and gates of BATON_SPEC §15 whose subject is a design that is not built and that have no test: each returns to §15's tables, under its id, with the change that builds it."
 ---
-**Status:** scheduled — [B-10](../../tickets/B-10.mdx), [B-11](../../tickets/B-11.mdx), [B-12](../../tickets/B-12.mdx), [B-13](../../tickets/B-13.mdx), [B-21](../../tickets/B-21.mdx), [B-25](../../tickets/B-25.mdx), [B-41](../../tickets/B-41.mdx), [B-45](../../tickets/B-45.mdx), [B-46](../../tickets/B-46.mdx), [B-61](../../tickets/B-61.mdx), [B-62](../../tickets/B-62.mdx), [B-64](../../tickets/B-64.mdx), [B-65](../../tickets/B-65.mdx), [B-77](../../tickets/B-77.mdx), [B-120](../../tickets/B-120.mdx), [B-137](../../tickets/B-137.mdx), [B-140](../../tickets/B-140.mdx), [B-146](../../tickets/B-146.mdx), [B-147](../../tickets/B-147.mdx), [B-148](../../tickets/B-148.mdx), [B-149](../../tickets/B-149.mdx), [B-260](../../tickets/B-260.mdx), [B-264](../../tickets/B-264.mdx), [B-422](../../tickets/B-422.mdx), [B-423](../../tickets/B-423.mdx), [R3-1235](../../tickets/R3-1235.mdx), [R3-1260](../../tickets/R3-1260.mdx), [R3-1265](../../tickets/R3-1265.mdx), [R3-1269](../../tickets/archive/R3-1269.mdx)
+**Status:** scheduled — [B-10](../../tickets/B-10.mdx), [B-11](../../tickets/B-11.mdx), [B-12](../../tickets/B-12.mdx), [B-13](../../tickets/B-13.mdx), [B-21](../../tickets/B-21.mdx), [B-25](../../tickets/B-25.mdx), [B-41](../../tickets/B-41.mdx), [B-45](../../tickets/B-45.mdx), [B-46](../../tickets/B-46.mdx), [B-61](../../tickets/B-61.mdx), [B-62](../../tickets/B-62.mdx), [B-65](../../tickets/B-65.mdx), [B-77](../../tickets/B-77.mdx), [B-120](../../tickets/B-120.mdx), [B-137](../../tickets/B-137.mdx), [B-140](../../tickets/B-140.mdx), [B-146](../../tickets/B-146.mdx), [B-147](../../tickets/B-147.mdx), [B-148](../../tickets/B-148.mdx), [B-149](../../tickets/B-149.mdx), [B-260](../../tickets/B-260.mdx), [B-264](../../tickets/B-264.mdx), [B-422](../../tickets/B-422.mdx), [B-423](../../tickets/B-423.mdx), [R3-1235](../../tickets/R3-1235.mdx), [R3-1260](../../tickets/R3-1260.mdx), [R3-1265](../../tickets/R3-1265.mdx), [R3-1269](../../tickets/archive/R3-1269.mdx)
 
 Its rows move into BATON_SPEC §15 when built.
 
@@ -126,7 +126,7 @@ The design: [conditions](conditions.md). Tickets: B-62, B-65.
 
 ## The outbox
 
-The design: [conditions](conditions.md). Tickets: B-64.
+The design: [conditions](conditions.md). Tickets: B-65.
 
 | Scenario | Sets up | Expects |
 |---|---|---|

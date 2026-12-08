@@ -10,17 +10,17 @@ order: 1338
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: "The pulled sync want becomes the only sync trigger: a webhook records the want; a runner, a cron job or a CI schedule answers it. Staged: build the runner poll, then delete workflow dispatch (targets, coalescing, the backstop, `unblocked_trigger`, trigger tokens and the App key's use for it), after which Baton holds no acting credential."
+description: "The pulled sync want becomes the only sync trigger: a webhook records the want; a runner (with its machine key, accepting the machine-key board), a cron job or a CI schedule (with the sync key) answers it. Staged: build the runner poll, then delete workflow dispatch (targets, coalescing, the backstop, `unblocked_trigger`; the mirror's dispatch, trigger tokens and the App key's use once B-566 deletes the mirror), after which Baton holds no acting credential."
 updated: 2026-12-08
 ---
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets", and on E7 chose "Pull only".
 
-**Spec:** [R-BTN-93](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) (sync keys), [R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) (the sync want; dispatch), [R-BTN-77](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (`unblocked_trigger`), [S-BTN-309](../spec/BATON_SPEC/15-verification.md#scenarios) (a machine-key board), [R-BTN-73](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) (notifications are only triggers), [R-BTN-15](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) (CI identity tokens), [§12.7](../spec/BATON_SPEC/12-security.md#sec-12-7) (Baton's GitHub App), [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat answer), [§13](../spec/BATON_SPEC/13-data-model.md#sec-13) and [§14](../spec/BATON_SPEC/14-api.md#sec-14) (the dispatch rows and routes).
+**Spec:** [R-BTN-93](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) (sync keys), [R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) (the sync want; dispatch), [R-BTN-77](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (`unblocked_trigger`), [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3) (*Sync wants*), [R-BTN-102](../spec/BATON_SPEC/08-runners.md#sec-8-2) (the machine key), [R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) and [S-BTN-309](../spec/BATON_SPEC/15-verification.md#scenarios) (the machine-key board), [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the executor), [R-BTN-73](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) (notifications are only triggers), [R-BTN-15](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) (CI identity tokens), [§12.7](../spec/BATON_SPEC/12-security.md#sec-12-7) (Baton's GitHub App), [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat answer), [§13](../spec/BATON_SPEC/13-data-model.md#sec-13) and [§14](../spec/BATON_SPEC/14-api.md#sec-14) (the dispatch rows and routes).
 
 **Review:** E7.
 
-**Depends on:** none.
+**Depends on:** none for stage 1. Stage 2's removal of the mirror's dispatch, and with it the App key and trigger tokens, waits for [B-566](B-566.mdx), which deletes the mirror; until then the mirror keeps its dispatch.
 
 ### What happens now
 
@@ -28,24 +28,29 @@ Sync triggering is specified twice: Baton dispatches a workflow (targets per for
 
 ### Plan
 
-1. **Stage 1: the runner poll.** A runner granted on an arena learns of its open sync want from its heartbeat answer, runs the sync and posts it with a sync key on its host (R-BTN-93), never its machine key: a machine-key board drops `std:decision@1` and outside-work attestations (S-BTN-309). A webhook only records the want (R-BTN-73). An arena with no runner answers it with a cron job or a CI schedule, whose generated workflow the CLI writes.
-2. **Stage 2: delete dispatch.** Dispatch targets, coalescing, the backstop, `unblocked_trigger`, trigger tokens and the App key's use for dispatching go, with their tables (a new numbered migration), routes, settings and scenarios. Baton then holds no credential that acts on a forge. Sub-minute latency on a CI-only arena is the accepted cost.
+1. **Stage 1: the runner poll.** A runner granted on an arena learns of its open sync want from its heartbeat answer (R-BTN-9) and answers it as [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3)'s *Sync wants* says, with its machine key ([R-BTN-102](../spec/BATON_SPEC/08-runners.md#sec-8-2)):
+   - The sync's repository code (`sync.mjs`, the ticket source) runs through the executor like every other call into repository code (R-BTN-107, §12.8). The post is signed outside the executor, with the runner's machine key, and Baton takes it only for the arena that key's grant names.
+   - The runner accepts the machine-key board: Baton drops its `std:decision@1` and outside-work attestations (R-BTN-203, S-BTN-309).
+   - An arena that needs those read from git keeps a CI or cron sync holding the sync key (R-BTN-93), never on a runner host (`docs/security-model.mdx`, reach 7). Such an arena may also have its runners answer the want with their machine keys while the CI or cron schedule posts the full board: the two posts are verified alike (R-BTN-93) and the schedule's board carries what the runners' boards drop.
+   - A webhook only records the want (R-BTN-73). An arena with no runner answers it with a cron job or a CI schedule, whose generated workflow the CLI writes.
+2. **Stage 2: delete dispatch.** Sync dispatch targets, coalescing, the backstop, `unblocked_trigger`, and their tables (a new numbered migration), routes, settings and scenarios go. Once B-566 has deleted the mirror, the mirror's dispatch, trigger tokens and the App key's use for dispatching go too, and Baton then holds no credential that acts on a forge. Sub-minute latency on a CI-only arena is the accepted cost.
 
 Live acts that are not this ticket's: removing the App key from a deployment's secrets, and changing an arena's `.github/` workflow. The PR lists them for the owner.
 
 ### Exit criteria
 
-- [ ] Stage 1: scenarios (S-BTN-n): a push's webhook records a want and a granted runner posts the board within one heartbeat interval; with no runner, a scheduled CI run answers it.
-- [ ] Stage 2: `rg -n "dispatch" src/core` finds no sync dispatch; Baton starts with no App key configured.
+- [ ] Stage 1: scenarios (S-BTN-n): a push's webhook records a want and a granted runner posts the board, signed with its machine key, within one heartbeat interval; that board's `std:decision@1` and outside-work attestations are dropped; a post from a machine key for an arena its grant does not name is refused; the sync's repository code runs through the executor; with no runner, a scheduled CI run answers the want with the sync key and its full board is taken; with both, each post is verified as R-BTN-93 says.
+- [ ] Stage 2: `rg -n "dispatch" src/core` finds no sync dispatch; once B-566 has landed, it finds no dispatch at all and Baton starts with no App key configured.
 - [ ] `npm test` and `npm run typecheck` green at each stage; merged under the review gate.
 
 ### Trust
 
-No new input carries authority. A runner's post is a sync post signed with its sync key and verified as any (R-BTN-93); the want is Baton's own record, and a webhook can only add one (R-BTN-73). Removing dispatch removes Baton's one acting forge credential.
+New input: a runner's board post, signed with its machine key. That is a downgrade from the sync key: any leg that can read the machine key (under `builtin`, R-BTN-102) can post a board for the arena its grant names, so Baton accepts it only as the machine-key board (R-BTN-203), dropping `std:decision@1` and outside-work attestations, which only a sync key or CI identity carries; an arena that needs them keeps the sync key on a CI or cron host, never on a runner host (reach 7). The sync's repository code runs inside the executor, so it never touches the machine key, which signs outside it, and Baton binds the post to the one arena the key's grant names. The want is Baton's own record, and a webhook can only add one (R-BTN-73). Removing dispatch, after B-566 the mirror's too, removes Baton's one acting forge credential.
 
 ### Invariants
 
 - R-BTN-93: one verifier for every board post.
+- R-BTN-203: a machine-key board carries no `std:decision@1` and no outside-work attestation.
 - R-BTN-73: a forge notification is only a trigger, never a fact.
 - R-BTN-105: a sync reads the commit it syncs.
 
@@ -54,3 +59,5 @@ No new input carries authority. A runner's post is a sync post signed with its s
 _filed 2026-12-08 by the complexity-review session._
 
 _(2026-12-08: review round 2: a runner answers the want with a sync key on its host, never its machine key; `unblocked_trigger` goes with dispatch.)_
+
+_(2026-12-08: review round 3: a runner answers the want with its machine key and accepts the machine-key board; an arena needing `std:decision@1` or outside-work attestations from git keeps a CI or cron sync with the sync key, and may run both; the sync's repository code runs through the executor and the post is signed outside it; the mirror's dispatch stays until B-566.)_
