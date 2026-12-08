@@ -164,8 +164,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   With room for another claim — fewer claims than R-BTN-4's bound, and the host's own judgement
   that it can start one — it attempts an unnamed claim when a heartbeat carries `unblocked`, else
   at its own interval (R-BTN-77). When its host raises its concurrency (R-BTN-375) it attempts
-  at once, one claim after another, until it holds the new number or an attempt is refused or
-  finds nothing. Each attempt is one claim request and reads no
+  as soon as the heartbeat declaring the new value is answered, one claim after another, until it
+  holds the new number or an attempt is refused or finds nothing. Each attempt is one claim request and reads no
   recommendations, which are for a caller choosing work (§6.6). Before each unnamed claim
   attempt, and when a heartbeat answer's `selection_wants` count is above zero, it asks `POST
   /v1/runner/selections` for a selection want (R-BTN-205) and answers one before it claims. A claim that waits (R-BTN-40, R-BTN-195) holds only
@@ -173,8 +173,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - **Starved runner.** A live runner whose claims receive only refusals for 15 minutes while
     granted arenas have queued legs raises `baton.runner-starved` (R-BTN-163), visible
     in the affected arenas. Its `detail.codes` lists the refusal codes and counts; a `max-claims`
-    entry also counts its refusals by the ceiling each was past and carries the latest one's
-    numbers, as the refusal names them (§14; not built, B-582).
+    entry also counts its refusals by the ceiling each was past (§14's `limits`) and carries the
+    latest one's `held`, `concurrency` and `max_claims`, never the key's claims in other arenas
+    (not built, B-582).
     A successful claim, loss of liveness or the end of the work in scope clears the streak and
     closes the condition. This does not gate claims.
   - **Restart requested.** With `--restart-when-behind`, at a claim boundary with no claims
@@ -607,7 +608,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - **The channel is a local socket.** The runner serves a Unix socket beside its state file
     (§8.1), `~/.cache/immediately-run/baton/<session>.sock`, mode `0600`, and only while that
     directory is owned by the runner's OS user and neither group- nor world-accessible, and no
-    directory above it is writable by another user. When that does not hold, or the path is
+    directory above it is writable by a user other than that one or root. Who can use it is
+    §12.8's. When that does not hold, or the path is
     longer than the platform allows, the runner serves no socket, logs why once and runs on.
   - **One request, one answer.** The socket serves one connection at a time. A connection
     carries one JSON line of at most 1 KB, `{"v": 1, "get": "concurrency"}` or `{"v": 1,
@@ -620,15 +622,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `--session`, which may be omitted while one socket in the directory answers. It exits 0
     with the answer; 1, changing nothing, when several answer (listing their sessions) or none
     does; and 2 for a malformed value.
-  - **It adds no authority.** Whoever can act as the runner's OS user can use the socket and
-    could restart the runner with another `--concurrency` anyway; under `builtin` that includes
-    the runner's legs (R-BTN-107). A key's ceiling (R-BTN-4), which no runner sets, bounds the
-    key's claims whatever its runners declare.
   - **Baton learns it from the heartbeat.** On a change the runner heartbeats at once with the
     new value (§8.1), at most once in 10 seconds, a later change riding the next beat, and
-    R-BTN-4 applies to it as to any declared concurrency. Raised, the runner claims as R-BTN-72
-    says. Lowered, its claims run on to their ends, and it claims nothing new until it holds
-    fewer than the new number.
+    R-BTN-4 applies to it as to any declared concurrency, a lowered one included. Raised, the
+    runner claims as R-BTN-72 says.
   - **A pause keeps the set value.** While the runner declares zero for a placement or host
     check pause (R-BTN-107), a change sets the value it declares when the pause clears, and the
     answer says the runner is paused.

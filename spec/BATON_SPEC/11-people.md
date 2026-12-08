@@ -92,8 +92,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     each owned by the rule its row cites. It reads everything, any claim's leg runs included
     (R-BTN-128), and the whole state in one request, `GET /v1/admin/state`, built of the
     functions the entity reads use (R-BTN-179), with no session. Each act is an `admin` event.
-  - **Grants and owners.** Making or changing a grant, setting a runner key's ceiling (in each
-    arena the key is granted, R-BTN-58), changing a key's hostname and adding an owner are
+  - **Grants and owners.** Making or changing a grant, setting a runner key's ceiling (R-BTN-58),
+    changing a key's hostname and adding an owner are
     `approvers` actions (R-BTN-188). An administrator sets the ceiling of any key a grant binds,
     `admin key ceiling <fingerprint> <n>` or `--max-claims` on `admin grant`, whichever arenas
     grant it, under the same lists as an owner's request (R-BTN-58). An administrator key's request is
@@ -140,14 +140,14 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     `--max-claims <n>` on a grant there (the API-key form of a grant included). A key without
     such a grant, an unknown key and a key no grant binds are answered alike, `not-found`. The
     request is allowed only when the owner key making it (a session's, its key's, R-BTN-155)
-    owns every other arena where the key holds an accepted grant; otherwise it is `forbidden`,
+    owns every other arena where the key holds a grant in force (R-BTN-146); otherwise it is `forbidden`,
     naming no arena the grants read does not already name (R-BTN-179), and an administrator sets
     it (R-BTN-57). It is an `approvers` action (R-BTN-188) of `<repository>` and of each of
     those arenas, and must satisfy every one of their lists; where no one request can, the
     ceiling changes only after the key's grant in an arena whose list it cannot satisfy is
     revoked. Each change is an `admin` event in each of those arenas, carrying the number before
-    and after. An owner whose grant the key accepts later takes the ceiling as it is: the
-    grant's reply and the grants read show it.
+    and after. An owner granting a key whose ceiling is set takes it as it is: the grant's
+    reply and the grants read show it.
   - **Re-grants change only what they name.** Updating a live grant keeps its capabilities,
     `deliver_interactions`, the key's `label` and the key's ceiling when omitted. `--capabilities`
     replaces the list (an empty list clears it); `--add-capabilities` and `--remove-capabilities`

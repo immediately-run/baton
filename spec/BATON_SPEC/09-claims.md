@@ -25,13 +25,14 @@ is `active` until it ends `completed`, `released` or `reaped`.
     number per key, kept on its credential (§13.2) and set as R-BTN-58 says: 1 to 32, default 32
     (a key a registration token registers starts at the token's, R-BTN-117). A grant says only
     what the key may do in its arena and holds no ceiling of its own. A key no grant binds (a
-    bearer or seed key) has 1, which no command changes.
+    bearer or seed key) has 1, which no command changes; a seed key an administrator's grant
+    first binds (R-BTN-58) keeps 1 until its ceiling is set.
 
   A claim past that bound is refused `not-eligible`, rule `max-claims`, checked in the claim's
   own transaction; the refusal names each ceiling it is past and the numbers of each (§14). Lowering a
   ceiling does not end existing claims; new claims wait for room under both ceilings. The
-  heartbeat answer (§8.1) and the arena's runner read (§14) show both ceilings and what they
-  count. Baton counts claims, never a host's resources. Each claim keeps
+  heartbeat answer (§8.1) and the arena's runner read (§14) show both ceilings and the claims
+  they count, as each serves them. Baton counts claims, never a host's resources. Each claim keeps
   its own nonce, legs, stop (R-BTN-119), end, reap and fence, and one claim's release or
   failure touches no other; the lease that keeps them all is the runner's (R-BTN-9).
 - **Claiming** (unnumbered). `POST /v1/runner/claim` with a client-generated `request_id` and
