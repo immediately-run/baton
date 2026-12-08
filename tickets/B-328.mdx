@@ -1,107 +1,110 @@
 ---
-title: "B-328 — Operators: owners name a person on a repository, the person gets a runner key by token or by their own key, every runner and claim of it names them, and they sign in to the dashboard as an operator"
+title: "B-328 — Session claims from the CLI: baton session claim holds a person's claim with claim.renew, fences the person's checkout, and serves the leg's channel"
 id: B-328
 project: operator-work
 status: available
-updated: 2026-11-24
+updated: 2026-12-08
 repos:
   - baton
 tags:
   - roadmap-item
-description: "Build the operator principal of B-327's amendment. It covers: repository_operators and baton owner operator add/remove; the operator grant mark with human-operator and max_claims 1 by default; operator registration tokens and baton operator login; operated_by on runners and claims; and the operator session role through the code flow or Cloudflare Access. Requires: none."
+description: "Build ticket ownership's session claim in its CLI form: a claim made with a person's own key on a leg that admits sessions, admitted by the roster or an owner's or member's key instead of rule 7's grant; claim.renew; branch-holder answering 'yours' for the person's own session claims; baton session claim, which holds the lease with a small process, installs the pre-push fence in the checkout, serves the leg's channel so baton leg done/suspend/release work, and prints the brief; a lapsed claim reaped and requeued without a failed attempt. Requires: none."
 topics:
   - baton
 owns: {}
 prs: []
 depends_on:
   - B-327
-  - B-76
 ---
 
-**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "It should be possible for
-a user to sign in to Baton (via CLI, web UI or MCP) for interactive operator work."
+**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "taking an -otherwise
+unblocked- operator ticket and completing it in their agent session". The owner, 2026-11-25 and
+2026-11-26 (ticket ownership, decision 8): a person's own session may hold a real claim, from
+their CLI or over MCP.
 
-**Spec:** [the operator-work proposal §1–§2](../spec/proposals/operator-work.md#1-operators-a-persons-own-runner-key),
-as B-327 places it (beside [R-BTN-58](../spec/BATON_SPEC/11-people.md#sec-11-2) and
-[R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4)); R-BTN-117 (registration tokens),
-[R-BTN-102](../spec/BATON_SPEC/08-runners.md#sec-8-2) (machine keys), R-BTN-129 (principals).
+**Spec:** [ticket ownership, *Session claims*](../spec/proposals/ticket-ownership.md#session-claims),
+as B-327 places it; [the operator-work proposal §6.A](../spec/proposals/operator-work.md#6-two-ways-to-work-one);
+[R-BTN-26](../spec/BATON_SPEC/09-claims.md#sec-9-2) (the lease, the fence, `branch-holder`),
+[R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the leg's channel),
+[R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) (a reaped session claim is no failed
+attempt), [R-BTN-204](../spec/BATON_SPEC/11-people.md#sec-11-2) (members),
+[§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the gates).
 
-**Depends on:** B-327 (the rules), B-76 (owners' code sign-in, whose flow the operator session
-reuses with the role `operator`).
+**Depends on:** B-327 (the rules).
 
-**Used by:** B-330, B-333.
+**Related:** B-331 (the MCP form of the same claim), B-129 (a pickup asks Baton first).
+
+_Rewritten 2026-12-08: this ticket was "operators, operator keys and the operator's session",
+withdrawn with the first design; it now builds the CLI session claim, which no ticket built._
 
 ### Requires
 
-None. Cloudflare Access runs with the test key set already used by S-BTN-308.
+None. The tests run against the test bindings; no real key or forge is used.
 
 ### What to build
 
-1. **Owners name operators.**
-   - `baton owner operator add <repository> <name> (--key <pubkey|fingerprint> | --token) [--email
-     <addr>] [--capabilities …] [--max-claims n]`, and `remove` and `list`.
-   - Through `src/core/admin.ts`'s one validated path (R-BTN-58), behind the registry actions
-     `owner.operator.add`, `owner.operator.remove` and `owner.operator.list`.
-   - A new migration adds `repository_operators`: the repository, the name, the key fingerprint,
-     the email's SHA-256, and when and by whom it was added.
-2. **The operator key.** Adding an operator by key registers the key as a runner credential, if it
-   is not one, under the hostname `op-<name>`. It writes a grant carrying `operator: <name>`,
-   `human-operator` plus the listed capabilities, and `max_claims` (default 1). `remove` revokes
-   the grant.
-3. **Tokens.** Build the slice of R-BTN-117's registration tokens the operator needs:
-   - `baton owner token create <repository> --operator <name>` mints a token;
-   - `baton operator login --token brt_…` generates an Ed25519 key in `~/.config/baton/operator/`
-     (mode 0600) and registers it inside the token's scope;
-   - one use by default.
+1. **The claim.** A claim route for a person's key (owner, member, or a forge sign-in's, as B-327
+   places it), recorded as a session claim: `holder: session`, the person, no runner. It passes
+   §6.6's gates as B-327 states them for a session: rule 1 and rule 3 as any claim, rule 4 as
+   amended (B-329 adds `human-operator`), rule 7 replaced by roster or key admission, rule 9 not
+   applied, `chain` counting the person as one credential. It is refused on a leg whose course
+   does not say `"sessions": "allow"`, or that is `trusted`, with the reason.
+2. **`claim.renew {claim_id}`**, a registry action (R-BTN-129): renews a session claim's lease,
+   15 minutes by default within R-BTN-9's bounds, and answers the claim's state and pending
+   messages (a release, a stop) as a heartbeat's answer does. Every other call on the claim
+   renews it too.
+3. **The holder query.** `branch-holder` asked with a person's key answers *yours* for that
+   person's own session claims and *another's* for every other claim.
+4. **`baton session claim <ticket> [--leg <leg>]`** in a checkout of the ticket's repository:
+   - asks `tickets check <id> --claimable` first (B-129) and refuses where Baton's station says
+     the ticket is past its course's start under someone else;
+   - claims, checks out the claim's branch, and installs the `pre-push` hook R-BTN-26 describes,
+     asking `branch-holder` with the person's key;
+   - starts a small holder process (detached, its pid and state in `.git/baton-session/`) that
+     calls `claim.renew` and serves the leg's channel (R-BTN-106) in the checkout, so `baton leg
+     done`, `suspend` and `release` work as in a runner's leg: it checks each move as a runner
+     does and forwards it as `advance` or `end`;
+   - prints the brief: the ticket, its leg's instructions, the hand-off and the outputs the leg
+     must return;
+   - `baton session status` and `baton session release` show and end it.
 
-   `baton operator login --key <path>` checks an owner-added key against Baton. Both write
-   `~/.config/baton/operator.json`.
-4. **`operated_by`.** Runner rows and claims made by a key with an operator grant record the
-   name. The runners read (B-196), the ticket's history and Board show it.
-5. **The operator session.**
-   - `baton operator open` runs B-76's code flow with the role `operator`, confirmed with the
-     operator key.
-   - Cloudflare Access signs in an email whose hash an operator entry holds, as R-BTN-155's Access
-     sign-in does for an administrator.
-   - The session's role is `operator`: it reads what a key granted on the repository reads, and
-     takes only the operator actions the registry lists for it.
+   It is no runner: it runs no queued leg, and nothing it runs reaches the person's key but the
+   holder process.
+5. **The lapse.** A session claim whose lease lapses is reaped and its leg requeued as any claim,
+   and the reap is not a failed attempt (R-BTN-122). The holder process stops and says so; the
+   `pre-push` hook then refuses the person's pushes to the branch.
+6. **Scenarios** from B-327: a person's session claim passes the gates on a leg with `sessions:
+   allow` and is refused on one without; `branch-holder` answers *yours* to its owner; a lapsed
+   claim is requeued with no attempt counted; a second person's claim on the ticket is refused
+   `claimed`.
+
+### Do not
+
+- Give the person's key a runner role, or record the claim as a runner's.
+- Let the holder process run anything but the renewal and the channel.
+- Build the MCP form here (B-331), or `human-operator` (B-329).
 
 ### Trust
 
-- **Who writes an operator entry:** an owner's key or an owner's session (`approvers.members`,
-  R-BTN-188). No push, and no operator.
-- **What a token can make:** a key whose grant lies inside the token's scope (R-BTN-117), never
-  wider.
-- **The operator key is a runner credential.** It is never `human_only` (R-BTN-185) and never
-  `trusted-runner` (R-BTN-182), so it satisfies no human gate wherever an agent can read it.
-- **The email** is matched only against a verified Access assertion, and stored only as its hash.
+- **The person's key** signs every call; the claim is human-driven (human intent §1).
+- **The leg's channel** is local to the checkout, served to the person's own processes; the
+  holder checks every move before forwarding it, as a runner does.
+- **The roster** is read from the forge by the sync (decision 11); Baton keeps no list.
 
 ### Invariants
 
-- **R-BTN-102:** a machine key is never an owner or administrator key.
-- **R-BTN-155:** a session ends when its key loses the role; an operator session ends when the
-  operator entry or its grant goes.
-- **R-BTN-33:** no email is stored in the clear.
-- **Migrations are append-only.**
-
-### Tests
-
-The sign-in scenario B-327 numbers:
-
-- an operator added by token;
-- login generating the key;
-- a second use refused;
-- `operated_by` on the runner and its claim;
-- `remove` ending the operator's session and revoking the grant;
-- an Access sign-in for a listed email, and `not-bound` for any other;
-- an operator session refused every owner action.
+- **Rule 3:** one holder per ticket, a session claim included.
+- **R-BTN-26:** a lapsed claim's pushes are refused by the fence where the fence runs.
+- **R-BTN-32:** the core reads time only through `this.now`.
+- **R-BTN-33:** filter fields only; the brief is read from git, never stored.
 
 ### Exit criteria
 
-- [ ] The scenario passes on both hosts.
-- [ ] `npm test`, `npm run typecheck` and `npm run check:actions` are green.
+- [ ] `npm test` green with the scenarios above, each named.
+- [ ] `npm run typecheck` and `npm run check:wiki` green.
+- [ ] A test claims, pushes through the fence, lets the lease lapse, and sees the push refused.
 - [ ] Merged under the review gate.
 
 ## Status
 
-_filed 2026-11-24._
+_filed 2026-11-24; rewritten 2026-12-08._

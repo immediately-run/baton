@@ -1,40 +1,42 @@
 ---
-title: "B-333 — The dashboard's Operator and Order screens: the operator work with Work in my session and Start a sandboxed session, and the order's page that shows the session link the moment it exists"
+title: "B-333 — The dashboard's operator-work screen: the operator legs a person could take, Take into my session and Start and join, and the join request's page that offers Open leg page the moment it can"
 id: B-333
 project: operator-work
 status: available
-updated: 2026-11-24
+updated: 2026-12-08
 repos:
   - baton
 tags:
   - roadmap-item
-description: "Two screens. repository/operator draws GET …/operator-work, with a copyable take command and MCP line per row and the operator.order control where the entry is orderable. repository/orders/{order} draws order.show as the order moves: Open session once joinable, Cancel for the requester and owners, polled with the ETag. Both are drawn for an operator's session, and for owners' and administrators'. Requires: none."
+description: "Add repository/operator-work to src/core/screens.ts for owners, members and administrators: B-330's read with Take into my session (a copyable baton session claim command and MCP hint) and Start and join (B-332's leg.request control), the blocked toggle, the person's open requests and session claims; and repository/operator-work/requests/{request}, the request's page, which polls the request and shows Open leg page through leg.join once the run reports its link, saying when the leg page is tailnet-only. Requires: none."
 topics:
   - baton
 owns: {}
 prs: []
 depends_on:
-  - B-328
+  - B-330
   - B-332
+  - B-76
   - B-206
   - B-207
 ---
 
-**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "sign in to Baton (via …
-web UI …) … triggering a sandboxed opencode leg which they immediately get a link to".
+**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): a person signs in to the
+web UI for interactive operator work, and gets the sandboxed leg's link immediately.
 
 **Spec:** [the operator-work proposal §7](../spec/proposals/operator-work.md#7-what-the-dashboard-draws),
 as B-327 places it; [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4) (screens),
-[R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3) (`ui.view`);
-`docs/context/ux.mdx` and `docs/context/design-brief.mdx`.
+[R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3) (Open leg page and the join),
+[R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3) (controls from the registry).
 
-**Depends on:**
+**Depends on:** B-330 (the read), B-332 (the request routes), B-76 (owners and members sign in to
+the dashboard), B-206 and B-207 (baton-ui-v2's shell, its controls and dialogs).
 
-- B-328 (the operator session);
-- B-332 (the order routes);
-- B-206 and B-207 (baton-ui-v2's shell, its controls and dialogs).
+**Related:** B-331 (the MCP hint the screen shows).
 
-**Used by:** none.
+_Rewritten 2026-12-08: the Operator and Order screens and the operator role are gone; one screen
+for any person admitted for session claims, and the request's page in place of the order's, which
+opens the leg through R-BTN-113's join rather than showing a session link._
 
 ### Requires
 
@@ -42,54 +44,57 @@ None. The UI tests run in `test/ui/`.
 
 ### What to build
 
-1. **Operator** (`repository/operator`, `/repositories/{repository}/operator`), added to
-   `src/core/screens.ts` for the roles `operator`, `owner` and `administrator`. It draws
-   `operator.work`.
-   - **Each row:** the ticket, its title, the leg, how long it has waited, and its deadline.
-   - **Work in my session:** shows `baton operator take <repository>:<ticket>` and the line to give
-     an agent running `baton mcp operator`, each copyable.
-   - **Start a sandboxed session:** the `operator.order` control, which B-207 builds from the
-     registry entry, drawn only where the entry is `orderable`. On success it navigates to the
-     order's page.
-   - **A toggle** for `?blocked=1`, which shows each blocked row's blocks.
-2. **Order** (`repository/orders/{order}`). It draws `order.show`: the state as it moves (waiting
-   for a launcher, starting on runner `<host>`, joinable, closed with its outcome), the requester
-   and the ticket.
-   - **Once joinable:** **Open session** links to `session_url` in a new tab, with the attach hint
-     beside it.
-   - **Cancel:** the `order.cancel` control, for the requester and owners.
-   - **Polling:** with the read's ETag (B-205) while the order is open.
-3. **Navigation.** The repository's nav lists Operator for an operator's session. An operator
-   session opens on it.
+1. **Operator work** (`repository/operator-work`, `/repositories/{repository}/operator-work`),
+   added to `src/core/screens.ts` for a person admitted for session claims (owner, member,
+   administrator). It draws `operator-work.list`.
+   - **Each row:** the ticket, its title, the leg, how long it has waited, expedited or not, and
+     an open request's state.
+   - **Take into my session:** the `baton session claim <repository>:<ticket>` command and the line
+     to give an agent with an interactive grant (B-331), each copyable. A browser holds no
+     checkout, so the screen claims nothing itself.
+   - **Start and join:** the `leg.request` control, which B-207 builds from the registry entry,
+     drawn only where the session may make it. On success it navigates to the request's page.
+   - **A toggle** for `?blocked=1`, which shows each blocked row's refusal.
+   - **Mine:** the person's open requests and session claims, with their state.
+2. **The request's page** (`repository/operator-work/requests/{request}`): the request's state as
+   it moves (waiting for a runner, claimed by runner `<host>`, joinable, ended with its outcome),
+   the requester and the ticket.
+   - **Once joinable:** **Open leg page**, exactly as R-BTN-113 draws it elsewhere: a join minted
+     on the click, the link opened with `rel="noreferrer"`. Where the link's host is not a public
+     one (a Fieldhouse leg page on a tailnet), a line says it opens from a tailnet device only.
+   - **Withdraw:** the `leg.request.withdraw` control, for the requester and owners.
+   - **Polling** with the read's ETag (B-205) while the request is open.
+3. **Navigation.** The repository's nav lists Operator work for a person admitted for session
+   claims; the Board marks operator legs and open requests.
 
 ### Trust
 
 - **What it draws is read text.** Every value is a text node, never markup (§12.3).
-- **The session link is drawn only when `order.show` answers it.** The screen never builds one,
-  and never puts it in the URL or a log.
+- **The leg page is opened only through R-BTN-113's join**, minted for the session on a click. The
+  screen never builds a link, and never puts one in the URL, the history or a log.
 
 ### Invariants
 
-- **R-BTN-129:** the controls come from the registry's `ui.view`, and no screen carries a rule of
-  its own.
+- **R-BTN-129:** the controls come from the registry's `ui.view`; no screen carries a rule of its
+  own.
 - **§12.3:** text, never markup.
-- **`docs/context/ux.mdx`'s rules:** a person sees what they can take, and the link the moment it
-  exists, in a few clicks.
+- **`docs/context/ux.mdx`'s rules:** a person sees what they can take, and the leg the moment it
+  can be opened, in a few clicks.
 
 ### Tests
 
-- **Operator, for an operator's session:** the rows, the take command, and the order control only
-  on an orderable row.
-- **Order:** it moves from waiting to joinable and shows Open session; the link is absent for
-  another operator's session; cancel is drawn for the requester only.
+- A UI test draws the screen from a fixture read, filters blocked rows, and navigates to a
+  request's page after `leg.request`.
+- A UI test shows Open leg page only once the read carries `session_join`, mints a join on the
+  click, and shows the tailnet line for a non-public host.
 
 ### Exit criteria
 
-- [ ] The UI tests pass.
+- [ ] `npm test` and the UI tests green.
+- [ ] `npm run typecheck` and `npm run check:wiki` green.
 - [ ] Screenshots of both screens, light and dark, are in the PR.
-- [ ] `npm test` and `npm run typecheck` are green.
 - [ ] Merged under the review gate.
 
 ## Status
 
-_filed 2026-11-24._
+_filed 2026-11-24; rewritten 2026-12-08._

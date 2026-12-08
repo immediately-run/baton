@@ -1,18 +1,20 @@
 ---
-title: OPERATOR-WORK — a person signs in, takes an operator leg, and works it in their own session or a sandboxed one
+title: OPERATOR-WORK — a person takes an operator leg into their own session, or asks a runner to start it for them to join
 id: operator-work
 status: active
 tags:
   - project
-description: Operator tickets get a workflow. Owners name operators, each with their own runner key. A person signs in from the CLI, the dashboard or a local MCP server, sees the operator work that is otherwise unblocked, and takes one leg into their own agent session, or orders a sandboxed opencode session whose link they get at once. OP applies only to a course's operator legs.
+description: Operator tickets get a workflow built on what Baton already designs for people. OP binds only at a course's operator legs, which admit session claims. A person signed in from the CLI, the dashboard or MCP sees the operator legs nothing but their presence holds back, and either takes one into their own agent session as a session claim, or makes a join request, which a running runner serves in its sandbox while the person gets the request's page at once and Open leg page as soon as the run reports it.
+page: project
 kind: project
 nav: Project
 order: 7
 ---
 
-_Project entity, filed 2026-11-24 from the owner's request below. The design is
-[`spec/proposals/operator-work.md`](../../spec/proposals/operator-work.md); B-327 amends the spec
-from it, and the rest build it._
+_Project entity, filed 2026-11-24 from the owner's request below; rewritten 2026-12-08 onto the
+designs that landed since (human intent, session claims, people and the roster, `leg.join`). The
+design is [`spec/proposals/operator-work.md`](../../spec/proposals/operator-work.md); B-327 amends
+the spec from it, and the rest build it._
 
 **Brief:** the owner, 2026-11-24: "Baton is also missing a good workflow for operator tickets. It
 should be possible for a user to sign in to Baton (via CLI, web UI or MCP) for interactive operator
@@ -21,60 +23,78 @@ work, taking an -otherwise unblocked- operator ticket and completing it in their
 attach to the session and resolve the operator leg interactively."
 
 **Spec:** [the operator-work proposal](../../spec/proposals/operator-work.md);
+[ticket ownership, *Session claims*](../../spec/proposals/ticket-ownership.md#session-claims);
+[human intent](../../docs/context/human-intent.mdx);
 [BATON_SPEC §5.6](../../spec/BATON_SPEC/05-courses.md#sec-5-6) ([R-BTN-121](../../spec/BATON_SPEC/05-courses.md#sec-5-6), `human-operator`),
-[§6.1](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) ([R-BTN-120](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1)),
+[§6.6](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the gates),
 [§7.1](../../spec/BATON_SPEC/07-conditions.md#sec-7-1) ([R-BTN-195](../../spec/BATON_SPEC/07-conditions.md#sec-7-1), `interact`),
-[§8.3](../../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-201](../../spec/BATON_SPEC/08-runners.md#sec-8-3), the launcher),
-[§11](../../spec/BATON_SPEC/11-people.md) (keys, grants, sessions).
+[§8.3](../../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-113](../../spec/BATON_SPEC/08-runners.md#sec-8-3), the leg page and `leg.join`),
+[§11](../../spec/BATON_SPEC/11-people.md) (people, the registry, MCP).
 
 **Status:** `active`. The tickets are filed and none is built.
 
+## What changed on 2026-12-08
+
+The first version gave each operator a runner key of their own, served MCP from a local runner,
+and had a launcher start sandboxed sessions from orders. Each foundation was overtaken: a runner
+is always agent-driven and a person acts with their own credential (human intent); a person's own
+session may hold a session claim (ticket ownership, owner decision 8); the roster, not an owners'
+list, says who may (decision 11); a local `baton mcp` was rejected for the remote endpoint
+(2026-10-17); R-BTN-113 now carries a leg's page to the people who may join it; R-BTN-202 took the
+word "order"; and Fieldhouse has no launcher. The tickets keep their ids and are rewritten in
+place; none had started.
+
 ## What a person gets
 
-1. **Signing in.** An owner names them an operator, once. `baton operator login` gives them a key;
-   `baton operator open` or Cloudflare Access gives them the dashboard; `baton mcp operator` gives
-   their agent the same key.
-2. **The work.** One read lists the operator legs they could take now: unblocked except for
-   needing a person. The CLI, MCP and the dashboard all show it.
-3. **In their own session.** `operator_take` (MCP) or `baton operator take` (CLI) claims the
-   ticket by name and prints the leg's brief. They work the leg with their agent and finish with
-   `leg_done`; the runner checks the move. The next, non-operator leg goes back to agents.
-4. **In a sandbox.** **Start a sandboxed session** (or `baton operator order`) places an order. The
-   reply links at once to the order's page, which shows the opencode session's link as soon as a
-   launcher's runner starts it. They attach and work the leg there.
+1. **Signing in**, with what each surface already designs: the CLI with the person's own owner or
+   member key, the dashboard with a session (B-76), an agent over MCP with an interactive grant
+   (B-423, B-73). Nobody has to be named an operator.
+2. **The work.** One read lists the operator legs the person could take now, with `?blocked=1`
+   for the rest and why. The CLI (`baton session work`), MCP and the dashboard show it.
+3. **In their own session.** `baton session claim <ticket>`, or the `claim` tool over MCP, takes
+   the leg as a session claim and gives the brief; the person works it with their agent and ends
+   it with `baton leg done`, or the `end` tool. The next leg goes back to runners.
+4. **In a sandbox.** **Start and join** (or `baton leg request`) makes a join request; the reply is
+   the request's page at once. A running runner takes the leg first, starts it in its sandbox and
+   raises `interact`; the page then shows **Open leg page**, which opens the session.
 
 ## The tickets
 
-Each ticket names its dependencies in its frontmatter. The order of work:
-
 | Ticket | What | After |
 |---|---|---|
-| B-327 | the spec amendment: the proposal's parts moved into §5, §6, §8, §11, §13 and §14, each rule numbered, with its scenarios | — |
-| B-328 | operators: owners name them, operator keys and tokens, `operated_by`, `baton operator login`; the operator's dashboard session | B-327 |
-| B-329 | `OP` applies only to a course's `operator_legs`: leg-scoped ticket requirements | B-327 |
-| B-330 | the operator-work read and `baton operator list/take`, on the `attached` executor and the `baton leg done/suspend/release` verbs | B-328, B-329 |
-| B-331 | `baton mcp operator`: the local MCP server that is the runner, and the `baton-operator` skill | B-330 |
-| B-332 | operator orders: the route, the order's page and link, `launch-candidates`' orders, the claim's `order`, the ordered runner, and a reference launcher | B-330 |
-| B-333 | the dashboard's Operator and Order screens | B-328, B-332, and baton-ui-v2's shell (B-206, B-207) |
+| B-327 | the spec amendment: the proposal moved into §5, §6, §7, §8, §11 and §13, numbered, its open decisions settled, the scenarios filed | — |
+| B-328 | session claims from the CLI: `baton session claim`, `claim.renew`, the person's `pre-push` fence, the fresh-branch requeue | B-327 |
+| B-329 | operator legs: `operator_legs` and `sessions` in the course file, OP scoped to them, `human-operator` met by a person | B-327 |
+| B-330 | the operator-work read and the brief, and `baton session work` | B-328, B-329 |
+| B-331 | session claims over MCP with an interactive grant, and the `operator-work` skill | B-330, B-423, B-73 |
+| B-332 | join requests: the route, the order's place, the runner's claim and `interact`, the request's page | B-329, B-330 |
+| B-333 | the dashboard's operator-work screen | B-330, B-332, B-76, B-206, B-207 |
 
-## Outside this repository
+Session claims were designed in ticket ownership but had no ticket; B-328 and B-331 build them, so
+this project carries that work.
 
-Fieldhouse's launcher serving orders, and its leg page (R-FH-80) as an order's link, are
-Fieldhouse's work (the proposal's open decision 3). Baton's reference launcher (B-332) covers
-deployments without one.
+## Fieldhouse
+
+Nothing in Fieldhouse has to change. Its host runners serve a join request like any claim: every
+non-autonomous opencode leg in their sandboxes is joinable (R-FH-79, R-FH-80) and `interact`
+reaches the owner by ntfy (R-FH-81). Three facts the screens and the brief state:
+
+- its leg pages are tailnet-only, so **Open leg page** works from a tailnet device only;
+- its pass-through Claude Code runner claims only autonomous legs, so it never takes an operator
+  leg; FLDH-83 (Spotter for joinable legs) widens which runners can serve one;
+- a session claim is no runner, so R-FH-3's rule against `local` runners on covered homes is
+  untouched, and its changelog's operator entries take their facts from the claim's record.
 
 ## Related tickets
 
 - **B-34** (interactive legs launched for the assignee) and **B-117** (the spike on launched
-  sessions): the order is the launch path these name, started by a person rather than by the
-  runner. B-34's `confirmed_by` and assignee routing remain its own.
-- **B-116** (person legs worked in a person's own session): a person leg has no lease. This
-  project's operator legs are runner legs that a person works.
-- **B-47**: B-330 builds the slice of its `attached` executor and ending verbs that operator work
-  needs. B-47 keeps the rest.
-- **B-312** (session links carry a capability): B-332 widens who may read a link to an order's
-  requester.
+  sessions): a join request is a person starting a joinable run without a launcher. B-34's
+  assignee routing remains its own.
+- **B-116** (person legs worked in a person's own session): a person's leg is answered, never
+  claimed. Operator legs are runner legs a person works.
+- **B-47**: the channel verbs `baton leg done/suspend/release` that a session claim ends with.
+- **B-340**: a dashboard session proves a human; a join request needs it.
 
 ## Status
 
-_filed 2026-11-24._
+_filed 2026-11-24; rewritten 2026-12-08._

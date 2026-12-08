@@ -1,134 +1,116 @@
 ---
-title: "B-332 — Operator orders: a person asks for a sandboxed session on one operator leg, gets the order's link at once and the session's link when a launcher's runner starts it"
+title: "B-332 — Join requests: a person asks for an operator leg to be started for them to join, gets the request's page at once, and Open leg page as soon as the run reports its link"
 id: B-332
 project: operator-work
 status: available
-updated: 2026-11-24
+updated: 2026-12-08
 repos:
   - baton
 tags:
   - roadmap-item
-description: "Build the parts of an operator order. The routes are POST, GET and DELETE …/orders. The order is stored in operator_orders with its states and its 15-minute expiry. launch-candidates lists open orders first, and a claim's order hint records the claim. The ordered runner claims only its ticket and runs one leg under a joinable executor. It reports its link at once and raises interact for the leg. The requester reads the link (B-312 widened). Also: baton operator order --wait and a reference launcher (baton launcher --orders --start). Requires: none."
+description: "POST …/tickets/{ticket}/legs/{leg}/join-request (registry action leg.request, CLI baton leg request, an MCP tool) records an open request on a queued operator leg from a caller who may mint its join, one per ticket, expiring unclaimed. While open, the default order puts the leg first after expedited tickets and launch-candidates marks it. A runner's claim naming the request meets human-operator for that claim, and the runner raises interact once the run's link is reported. The request's page shows the request, the claim, and Open leg page through leg.join. Requires: none."
 topics:
   - baton
 owns: {}
 prs: []
 depends_on:
+  - B-329
   - B-330
 ---
 
-**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "…or triggering a
-sandboxed opencode leg which they immediately get a link to so they can attach to the session and
-resolve the operator leg interactively."
+**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "triggering a sandboxed
+opencode leg which they immediately get a link to so they can attach to the session and resolve
+the operator leg interactively".
 
-**Spec:** [the operator-work proposal §6](../spec/proposals/operator-work.md#6-taking-one-into-a-sandboxed-session-orders),
-as B-327 places it; [R-BTN-201](../spec/BATON_SPEC/08-runners.md#sec-8-3) and
-[checks and executors §7](../spec/proposals/checks-and-executors.md#7-the-launcher-r-btn-201-proposed)
-(the launcher), [R-BTN-99](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7)
-(`launch-candidates`), [R-BTN-100](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7),
-[R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3) (session links),
-[R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1) (`interact`); B-312.
+**Spec:** [the operator-work proposal §6.B](../spec/proposals/operator-work.md#6-two-ways-to-work-one)
+and [Fieldhouse](../spec/proposals/operator-work.md#fieldhouse), as B-327 places them;
+[R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the leg page, `leg.join`, who may read a
+link), [R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1) (`interact`),
+[R-BTN-201](../spec/BATON_SPEC/08-runners.md#sec-8-3) (`launch-candidates`),
+[R-BTN-12](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-8) (expedite, the advice this
+mirrors), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the default order);
+[leg sessions, decision 7](../spec/proposals/leg-sessions-acp.md#what-the-owner-settled-2026-11-28).
 
-**Depends on:** B-330 (the operator principal's reads and the take). B-312 should land first, or
-alongside: this ticket widens its rule rather than inventing a second one.
+**Depends on:** B-329 (operator legs, and the gate's join-request parameter), B-330 (the read
+that shows open requests).
 
-**Used by:** B-333.
+**Related:** B-333 (the screen and the request's page), B-340 (a dashboard session proves a
+human), B-34 and B-117 (sessions launched for a person), FLDH-83 (Spotter for joinable legs, in
+the fieldhouse repository).
+
+_Rewritten 2026-12-08: this ticket was operator orders served by a launcher, with a reference
+launcher. "Order" is R-BTN-202's word (B-248), Fieldhouse has no launcher, and R-BTN-113 already
+carries the leg's page to those who may join it; a request a running runner serves replaces it._
 
 ### Requires
 
-None. A fixture launcher and a fixture executor whose handle names a link stand in for the sandbox.
-No exit criterion needs Fieldhouse.
+None. The tests use the test bindings, a fake runner and a test signing key for `leg.join`.
 
 ### What to build
 
-1. **The routes, in `src/core/` with the registry entries:**
-   - `POST /v1/repositories/{repository}/orders {ticket, leg?}` (`operator.order`), with the
-     proposal's refusals;
-   - `GET …/orders/{order}` (`order.show`), with its ETag;
-   - `DELETE …/orders/{order}` (`order.cancel`).
+1. **The request.** `POST /v1/repositories/{repository}/tickets/{ticket}/legs/{leg}/join-request`,
+   registry action `leg.request`, and `leg.request.withdraw`:
+   - allowed to a caller who may mint the leg's join (R-BTN-113: an owner's or administrator's
+     dashboard session today, as B-327 settles open decision 3), human-driven by B-340's proof;
+     anyone else is `forbidden`, with the dashboard form named;
+   - refused where the leg is not a queued operator leg, or a runner claim could not pass its
+     gates (a block, a hold, a claim already on the ticket), with the refusal;
+   - one open request per ticket (`conflict` naming it);
+   - a migration adds `join_requests`: id, repository, ticket, leg, the person, state (`open`,
+     `claimed`, `served`, `withdrawn`, `expired`, `ended`), the claim, and times. Filter fields
+     only (R-BTN-33);
+   - it expires after the settled time (recommended one hour) unclaimed, and ends with its run.
+2. **The order and the candidates.** While a request is open, the default order puts its leg first
+   in its group after expedited tickets: advice, never a gate. `GET /v1/runner/launch-candidates`
+   marks the entry `join_request: true`. Both mirrors of the order agree (G-BTN-40).
+3. **The runner's claim.** A recommendation and a claim answer name the open request. A claim of
+   that leg by a runner records the request as `claimed` and passes B-329's gate parameter, so
+   `human-operator` is met for that claim alone. The reference runner (`scripts/baton-run.mjs`)
+   raises `interact` as soon as its run reports a session link (R-BTN-195), and the request turns
+   `served`; a runner that cannot serve a joinable session should not claim it (Fieldhouse's
+   pass-through runner already claims only autonomous legs).
+4. **The request's page.** `GET …/join-requests/{id}` answers the request and its claim's state,
+   and to its requester's dashboard session the claim's `session_link` and `session_join` as
+   R-BTN-113 discloses them to that session; its other readers see the state only. The request's
+   answer is the page's address, at once.
+5. **The CLI and MCP.** `baton leg request <ticket> [<leg>] [--wait]` prints the page's address;
+   `--wait` waits until the run reports its link, then prints the dashboard link that opens it. It
+   never prints a session link. An MCP tool `leg_request` does the same for an interactive grant,
+   refused as the route is.
+6. **Scenarios** from B-327: a request puts its leg first after expedited tickets; a runner
+   without `human-operator` claims it, raises `interact`, and the requester's page offers the
+   join; an agent-driven request is refused; a request on a held ticket is refused; an unclaimed
+   request expires and the order returns.
 
-   The CLI is `baton operator order <ticket> [--wait]`, `baton operator orders` and
-   `baton operator cancel <order>`.
-2. **Storage.** A new migration adds `operator_orders`: id `ord_` plus a ULID, the repository, the
-   ticket, the leg, `requested_by`, `created_at`, `expires_at`, `claim_id`, `state` and `outcome`;
-   at most one open order per ticket and five per operator. It also adds `claims.order_id`.
-   - **The alarm** expires `waiting` orders.
-   - **The claim's own transactions** move an order: a claim naming it makes it `starting`; the
-     first stored `session_url` of its leg makes it `joinable`; the claim's end closes it with the
-     end's outcome.
-   - **Another claim** of the ticket closes it `taken`.
-3. **`launch-candidates`** (`src/core/runnerViews.ts`) lists open orders' legs first, each with
-   `order: {id, requested_by}`.
-4. **A claim's `order`** (`POST /v1/runner/claim`): stored when it names an open order of the
-   claimed ticket; otherwise dropped and logged `order-ignored`. It never refuses the claim.
-5. **The ordered runner.** `baton runner start --order <id>` (or `BATON_ORDER`) is the runner a
-   launcher starts. It:
-   - claims only the order's ticket;
-   - runs only its leg, under the host's executor;
-   - heartbeats at once when the executor's handle names the link;
-   - raises `interact` for the leg;
-   - ends its claim at the leg's end, and exits.
-6. **The link to the requester.** `order.show` answers `session_url` to the order's requester (key
-   or session) and to owners' and administrators' sessions; to every other reader it answers
-   `null` with `session_link: true`. This is B-312's rule with one more reader.
-7. **Cancel.** A waiting order closes `cancelled`. A claimed one also queues a `release` message to
-   its claim.
-8. **A reference launcher.** `baton launcher --orders --start '<command>'` polls
-   `launch-candidates` with its ETag and runs the command once per open order, with
-   `BATON_ORDER`, `BATON_TICKET` and `BATON_LEG` set. It keeps R-BTN-201's own record of the
-   starts it made, and holds no credential beyond its own key.
-9. **`baton operator order --wait`** prints the order's URL at once. It polls until `joinable`,
-   then prints the link and the attach hint: the executor's link as given; for a link to a bare
-   `opencode serve`, `opencode attach <url>`.
+### Do not
 
-### Not in this repository
-
-Fieldhouse's launcher serving orders, and its joinable opencode leg page (R-FH-80) as the
-executor's link, are Fieldhouse's work (the proposal's open decision 3). Say in the PR which FLDH
-ticket carries it, or that none is filed yet.
+- Start anything from Baton, or reserve the leg for a launch (R-BTN-201).
+- Widen who may read a session link or mint a join (R-BTN-113).
+- Call the record an order.
 
 ### Trust
 
-- **An order is written by an operator principal.** It is bounded (one per ticket, five per
-  operator), it expires, and it reserves nothing (R-BTN-201).
-- **A claim's `order` is a runner's hint.** It is stored and gates nothing. A wrong one is
-  dropped.
-- **The session link carries a capability** (B-312). It goes to the requester and owners' and
-  administrators' sessions only, and is never logged or exported.
-- **Baton starts nothing and holds no sandbox credential** (R-BTN-201, R-BTN-53). The reference
-  launcher runs the deployment's command with its own key.
+- **The requester** is a human-driven dashboard session that may mint the join; an agent-driven
+  credential can never unlock an OP leg for a runner with no person.
+- **A request relaxes `human-operator` for one claim only**, and is recorded with who asked.
+- **The runner** is agent-driven, as every runner is; the person it invites joins its session.
+- **Leg sessions' decision 7** (only a runner's credential owner should prompt its legs) is
+  deferred; until it is built, the people who may request are those the instance has made owners
+  or administrators.
 
 ### Invariants
 
-- **R-BTN-201:** Baton reserves nothing and records no launch. An order is the person's request,
-  not a launch record.
-- **Values 12:** `human-operator` is declared by the ordered runner and never checked.
-- **R-BTN-4:** one live claim per ticket. An order never holds the lease.
-- **Migrations are append-only.**
-
-### Tests
-
-The scenarios B-327 numbers:
-
-- **An order gets its link:** the reply's `order_url`; `starting`, then `joinable`;
-  `session_url` for the requester and `null` for another operator; an `interact` condition with
-  the same link.
-- **Taken and expired:** an order closes `taken` when another runner claims the ticket; an order
-  with no launcher expires at 15 minutes (the clock set).
-- **Cancelled:** a claimed order cancelled sends a `release` message, and the claim ends
-  `released:requested` with a hand-off.
-- **Refusals:** an order on a leg with no `deadline_s` is refused `not-joinable`; a second order
-  on the same ticket is `conflict`.
+- **R-BTN-113:** links and joins go only to the readers it names.
+- **R-BTN-45:** the request's place in the order is advice; acting against it is recorded.
+- **R-BTN-33:** filter fields only.
+- **R-BTN-32:** expiry reads time only through `this.now`.
 
 ### Exit criteria
 
-- [ ] The scenarios pass on both hosts.
-- [ ] One order is served end to end by the reference launcher, starting a local
-      `opencode serve` through a fixture executor, and attached with `opencode attach`. The steps
-      are recorded in the PR.
-- [ ] `npm test`, `npm run typecheck` and `npm run check:actions` are green.
+- [ ] `npm test` green with the scenarios above, each named.
+- [ ] `npm run typecheck` and `npm run check:wiki` green.
 - [ ] Merged under the review gate.
 
 ## Status
 
-_filed 2026-11-24._
+_filed 2026-11-24; rewritten 2026-12-08._
