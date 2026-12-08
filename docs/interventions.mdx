@@ -4773,3 +4773,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The Spotter trial's gap: implement and fix legs (joinable) archived no journal. The owner, 2026-12-08: "For joinable legs, it should be spotter's responsibility to collect and ship logs of the session back to the runner outside the sandbox" and "Shipping out live is much better, because that means leg failure does not risk losing debugging information in logs."
 - **Resolution:** vltava2-1207 opened fieldhouse#108 at the owner's word, a ticket-only amendment to FLDH-83: new step 5, The record (a joinable leg under Spotter is journalled like FLDH-82's autonomous ones; the host follows it live as spotter-reader, checks the chain, archives it masked, and keeps it up to the last checked record when the leg dies; opencode's logs become debugging aids only); a gate run whose sandbox is killed mid-turn; a new invariant; R-FH-82 in the spec step and exit criteria. Merging is the owner's
 - **Autonomous handling:** -
+
+## 2026-12-08 06:26 — B-515's fix leg lost its sandbox on vltava2 (reported by vltava2-1207)
+
+- **Host:** vltava2
+- **Tickets:** B-515, B-430
+- **Why it was needed:** B-515's fix leg ran 95 minutes and ended released:host-check at fixed (05:24Z): sandbox ilt23mmuxtppnko1b6j5z stopped answering (health probe timed out) and the archive pull hit its deadline, so nothing was archived. The gateway saw no model request from it after 04:14Z while firecracker ran at about 300% CPU: probably the 40-minute suite on vltava2's 2 cores. No OOM; swap 1.4 GiB. A fix leg is joinable, so it had no Spotter journal: the case fieldhouse#108 covers
+- **Resolution:** No retry needed: B-515 is not held but awaiting-sync at fixed (next fix) with no counted attempt, so it returns to ready after a sync and a runner reclaims it. vltava2's runner continues (claimed B-430's implement)
+- **Autonomous handling:** -
