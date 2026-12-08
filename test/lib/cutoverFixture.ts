@@ -69,7 +69,7 @@ export async function cutoverFixture(): Promise<CutoverFixture> {
   const forced = (await f.git.post({ force: true })) as Json;
   expect([forced.status, forced.code]).toEqual([409, 'snapshot-rejected']);
 
-  const repositories = ((await readAs(f.admin, '/v1/arenas')).json.repositories as { id: string }[]).map((r) => r.id);
+  const repositories = ((await readAs(f.admin, '/v1/arenas')).json.arenas as { id: string }[]).map((r) => r.id);
   return { ...f, repositories, opsGit, k, run, condition, now };
 }
 

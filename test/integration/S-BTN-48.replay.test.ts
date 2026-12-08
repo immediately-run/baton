@@ -79,7 +79,7 @@ class ReplayCheckout extends GitRepo {
     this.store = join(this.root, 'store.json');
   }
 
-  /** `baton repo init`, the fixture source and the runnable leg: everything after the tree. */
+  /** `baton arena init`, the fixture source and the runnable leg: everything after the tree. */
   async setup(o: { unsafe?: boolean } = {}): Promise<ReplayCheckout> {
     expect(await initMain(['--own'], { root: this.dir, log: () => {} })).toBe(0);
     if (this.tracker) {
@@ -182,7 +182,7 @@ async function replay(args: string[], env: Record<string, string> = {}, leg = 'i
   const report = join(mkdtempSync(join(tmpdir(), 'baton-s48-report-')), 'report.json');
   work.push(report);
   const lines: string[] = [];
-  const code = await replayMain(['docs:T-1', leg, '-i', keyFile, '--home', repo.dir, '--report', report, ...args], {
+  const code = await replayMain(['docs:T-1', leg, '-i', keyFile, '--checkout', repo.dir, '--report', report, ...args], {
     transport: (req) => hostCall(req),
     env: { ...process.env, MY_PROVIDER_TOKEN: 'tok-secret-value-0123456789', SSH_AUTH_SOCK: '/agent.sock', ...env },
     log: (l) => lines.push(l),

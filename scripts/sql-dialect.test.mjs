@@ -10,6 +10,12 @@ import { dialectUses, excess, inventory, sourceUses } from './lib/sql-dialect.mj
 const root = resolve(import.meta.dirname, '..');
 const path = 'scripts/sql-dialect-allowlist.json';
 
+/** Migration 0183's renames (B-358), as the SQL that names the tables reads them. */
+const arenaTables = (text) => [['repository_owners', 'arena_owners'], ['repository_policies', 'arena_policies'], ['repositories', 'arenas']]
+  .reduce((t, [from, to]) => t
+    .replace(new RegExp(`\\b(FROM|JOIN|INTO|UPDATE|TABLE|EXISTS|REFERENCES)(\\s+)${from}\\b`, 'g'), `$1$2${to}`)
+    .replace(new RegExp(`(?<=[ ,(])${from}\\.(id|mirror_acked_seq|retired_at|cutover_at)\\b`, 'g'), `${to}.$1`), text);
+
 function baseAllowlist(cwd, env, file = path, allowed = {}) {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 }).trim();
   const hasCommit = (ref) => {
@@ -35,6 +41,18 @@ function baseAllowlist(cwd, env, file = path, allowed = {}) {
       const counts = {};
       for (const { key } of sourceUses(source, git('show', `${base}:${source}`))) counts[key] = (counts[key] ?? 0) + 1;
       for (const key of increases) if (counts[key] !== undefined) baseline[key] = counts[key];
+    }
+  }
+  // B-358's one-time transition: migration 0183 renamed three tables, and a statement that names
+  // one is the base's statement renamed, not new debt. Only while the base lacks 0183, and only a
+  // key the base's own source yields once its SQL names the new tables.
+  const renamed = excess(allowed, baseline);
+  if (renamed.length && !git('ls-tree', base, '--', 'src/migrations/0183_arena_tables.sql')) {
+    for (const source of new Set(renamed.map((key) => key.split(' | ')[0]))) {
+      if (!git('ls-tree', base, '--', source)) continue;
+      const counts = {};
+      for (const { key } of sourceUses(source, arenaTables(git('show', `${base}:${source}`)))) counts[key] = (counts[key] ?? 0) + 1;
+      for (const key of renamed) if (counts[key] !== undefined) baseline[key] = Math.max(baseline[key] ?? 0, counts[key]);
     }
   }
   return baseline;

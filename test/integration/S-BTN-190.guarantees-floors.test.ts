@@ -67,7 +67,7 @@ async function checkerBeatAs(session: string, secret: string, repository: string
   // report carries it (round 1, finding 15).
   const res = await hostCall(await signedRequest(checkerKey, ORIGIN + '/v1/runner/heartbeat', {
     created, ...(checkerSessions.has(session) ? { headers: { 'X-Runner-Secret': secret } } : {}),
-    body: JSON.stringify({ hostname: 'checker-host', session_name: session, harness: 'opencode', kind: 'vm', billing: {}, capabilities: [], lease_timeout_s: 900, ...(checkerSessions.has(session) ? {} : { secret_hash: await sha256Of(secret) }), courses: [], protection: [{ repository, matched, reading_hash: readingHash, legs: { count: 2, tickets: 5 } }] }),
+    body: JSON.stringify({ hostname: 'checker-host', session_name: session, harness: 'opencode', kind: 'vm', billing: {}, capabilities: [], lease_timeout_s: 900, ...(checkerSessions.has(session) ? {} : { secret_hash: await sha256Of(secret) }), courses: [], protection: [{ arena: repository, matched, reading_hash: readingHash, legs: { count: 2, tickets: 5 } }] }),
   }));
   if (res.status === 200) checkerSessions.add(session);
   expect(res.status).toBe(200);
@@ -288,7 +288,7 @@ describe('S-BTN-190 guarantees and floors', () => {
     expect(read.status).toBe(200);
     expect(await as(runnerKey, path)).toEqual(read);
     expect(Object.keys(read.json).sort()).toEqual([
-      'arena', 'at', 'floors', 'guarantees', 'hash', 'policy', 'repository', 'valid_until', 'version',
+      'arena', 'at', 'floors', 'guarantees', 'hash', 'policy', 'valid_until', 'version',
     ]);
     // Published CLI 0.1.3/0.1.4 call this unconditionally after printing the JSON.
     expect(new Date(read.json.valid_until).toISOString()).toBe(new Date(T0).toISOString());

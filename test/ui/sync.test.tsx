@@ -109,11 +109,11 @@ describe('the Sync screen (B-220)', () => {
       'POST /v1/ui/cutover': { ok: true }, 'POST /v1/ui/adoptions/docs%3AR3-9001/confirm': { ok: true },
     });
     expect(await screen.findByText('SHADOW')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Cut a repository over…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cut an arena over…' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('docs');
     expect(posts(calls)).toEqual([]);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cut a repository over' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cut an arena over' }));
     await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/cutover', { arena: 'docs', confirm: true }]]));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // The adoption names the requesting runner as the read shows it, in the row and the dialog.

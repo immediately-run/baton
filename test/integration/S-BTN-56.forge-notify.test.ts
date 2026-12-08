@@ -22,7 +22,7 @@ describe(`S-BTN-56 repository notifications (${HOST})`, () => {
     const change = (fields: object) => keyCall(admin, adminPath, { id: repository, ...fields });
     expect(await change({ forge_repo_id: '42', mirror_pusher: 'mirror-bot' })).toMatchObject({ status: 200 });
     expect(await change({ mirror_pusher: 'not a login' })).toMatchObject({ status: 400 });
-    expect((await keyCall(admin, adminPath)).json.repositories).toEqual(expect.arrayContaining([
+    expect((await keyCall(admin, adminPath)).json.arenas).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: repository, mirror_pusher: 'mirror-bot', forge_repo_id: '42' }),
     ]));
 

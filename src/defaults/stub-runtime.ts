@@ -345,7 +345,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // B-83: the snapshot's settings stay authoritative; BATON_AGENT_COMMAND — the harness command
   // `baton run --harness` chose — fills their absence, never overrides their choice.
   const settingsCommand = typeof settings.agent_command === 'string' && settings.agent_command !== '' ? settings.agent_command : process.env.BATON_AGENT_COMMAND ?? '';
-  if (settingsCommand === '') throw new LegError('error.spec', '.baton/baton.json names no agent_command — run `baton repo init --agent opencode` (or --agent claude-code, or --agent-command <cmd>); baton run --harness <harness> runs its command when the settings name none');
+  if (settingsCommand === '') throw new LegError('error.spec', '.baton/baton.json names no agent_command — run `baton arena init --agent opencode` (or --agent claude-code, or --agent-command <cmd>); baton run --harness <harness> runs its command when the settings name none');
   // R-BTN-131 (B-429): `agent_command` names the harness and its arguments, run exactly as
   // written; a leg's model is its course's inference need, which the runner's executor resolves
   // (R-BTN-107). A `--model` here is a fallback, used only under an executor that resolves no

@@ -107,7 +107,7 @@ export function cliPin(): string {
 }
 
 
-/** The `courses` entry `baton repo init` writes: every R-BTN-51 field, so a repository edits
+/** The `courses` entry `baton arena init` writes: every R-BTN-51 field, so a repository edits
  * them where the spec says rather than discovering them. Never `min_worker_version`: init
  * writes the new name only; the window is on the read (above). */
 export function courseEntry(b: BuiltIn): Required<Omit<CourseEntry, 'previous_branch_pattern' | 'source' | 'min_worker_version' | 'test_rerun'>> {

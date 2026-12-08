@@ -69,14 +69,14 @@ describe('S-BTN-241 dependencies on another repository\'s tickets', () => {
     expect(refused).toMatchObject({ message: expect.stringContaining(ask) });
     expect(await rows(`SELECT count(*) AS n FROM tickets WHERE repository_id = 'fieldhouse'`)).toEqual([{ n: 0 }]);
     // The consent is the target's owners' to give: the dependent's cannot (R-BTN-140's shape).
-    expect((await consent(fhOwner, { repository: 'fieldhouse', confirm: true })).status).toBe(403);
-    expect((await consent(opsOwner, { repository: 'fieldhouse', confirm: true })).status).toBe(200);
+    expect((await consent(fhOwner, { arena: 'fieldhouse', confirm: true })).status).toBe(403);
+    expect((await consent(opsOwner, { arena: 'fieldhouse', confirm: true })).status).toBe(200);
     expect(await rows(`SELECT granted_by FROM dependency_consents WHERE repository_id = 'ops' AND dependent_id = 'fieldhouse'`)).toEqual([{ granted_by: `owner:${opsOwner.fingerprint}` }]);
     const accepted = await fh.post();
     expect(accepted.status).toBe(200);
     expect(await rows<{ depends_on: string }>(`SELECT depends_on FROM tickets WHERE id = 'fieldhouse:F-1'`)).toEqual([{ depends_on: '["ops:B-1"]' }]);
     // Withdrawn, the next post that keeps the dependency is refused again.
-    expect((await consent(opsOwner, { repository: 'fieldhouse', withdraw: true })).status).toBe(200);
+    expect((await consent(opsOwner, { arena: 'fieldhouse', withdraw: true })).status).toBe(200);
     fh.add('F-2', { depends_on: ['ops:B-1'] });
     const again = await fh.post();
     expect(again).toMatchObject({ status: 400, code: 'invalid-params', message: expect.stringContaining(ask) });
@@ -87,9 +87,9 @@ describe('S-BTN-241 dependencies on another repository\'s tickets', () => {
     ]);
     // The route's own shape: a repository consents to another's dependencies, never its own, and
     // confirm and withdraw are one of the two.
-    expect((await consent(opsOwner, { repository: 'ops', confirm: true })).status).toBe(400);
-    expect((await consent(opsOwner, { repository: 'fieldhouse' })).status).toBe(400);
-    expect((await consent(opsOwner, { repository: 'ghost', confirm: true })).status).toBe(404);
+    expect((await consent(opsOwner, { arena: 'ops', confirm: true })).status).toBe(400);
+    expect((await consent(opsOwner, { arena: 'fieldhouse' })).status).toBe(400);
+    expect((await consent(opsOwner, { arena: 'ghost', confirm: true })).status).toBe(404);
   });
 
   it('accepts equally visible repositories with no consent, and refuses a cycle through two boards naming its qualified path', async () => {
@@ -149,7 +149,7 @@ describe('S-BTN-241 dependencies on another repository\'s tickets', () => {
     const unconsented = await fhCall('/v1/sync/dependencies', { ids: ['ops:B-1'] });
     expect(unconsented.status).toBe(403);
     expect(((await unconsented.json()) as { message: string }).message).toContain('POST /v1/owner/ops/dependency-consents');
-    expect((await consent(opsOwner, { repository: 'fieldhouse', confirm: true })).status).toBe(200);
+    expect((await consent(opsOwner, { arena: 'fieldhouse', confirm: true })).status).toBe(200);
     const answered = await fhCall('/v1/sync/dependencies', { ids: ['ops:B-1'] });
     expect(answered.status).toBe(200);
     expect(await answered.json()).toEqual({

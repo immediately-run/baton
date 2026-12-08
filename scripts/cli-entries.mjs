@@ -4,7 +4,7 @@ export const CLI_ENTRIES = {
     { entry: 'src/defaults/cli.ts', exports: ['initMain', 'showCourseMain', 'parseSyncArgs', 'syncMain', 'migrateMarkersMain', 'prebuildDefaults', 'writeStandardSources', 'remoteSlug', 'verifyConfigMain'] },
     { entry: 'src/defaults/tickets.ts', exports: ['ticketsMain'] },
     { entry: 'src/defaults/request.ts', exports: ['requestMain'] },
-    { entry: 'src/defaults/homes.ts', exports: ['homeMain', 'resolveHomes'] },
+    { entry: 'src/defaults/profiles.ts', exports: ['profileMain', 'resolveArena', 'checkoutInForce'] },
   ],
   'baton-leg.mjs': [{ entry: 'src/runner/leg.ts', exports: ['legMain', 'raiseMain'] }],
   'baton-run.mjs': [

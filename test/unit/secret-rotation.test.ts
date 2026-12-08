@@ -25,7 +25,7 @@ const adminRead = { method: 'GET', path: '/v1/admin/arenas' };
 it('S-BTN-339 rotates local administrator, runner, webhook and seeded owner keys without logging values', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'baton-rotation-'));
   const sinkDir = join(dir, 'secrets');
-  const env = { ...process.env, BATON_SECRET_DIR: sinkDir, BATON_HOME: '', HOME: dir, GITHUB_TOKEN: 'synthetic-sync-token' };
+  const env = { ...process.env, BATON_SECRET_DIR: sinkDir, BATON_CHECKOUT: '', HOME: dir, GITHUB_TOKEN: 'synthetic-sync-token' };
   const sink = secretSink(env);
   const paths = Object.fromEntries(['admin', 'nextAdmin', 'owner', 'nextOwner', 'runner', 'nextRunner', 'sync'].map((name) => [name, join(dir, name)]));
   const run = async (...args: string[]) => (await exec(process.execPath, ['cli/baton.mjs', ...args], { env, timeout: 15_000 })).stdout;

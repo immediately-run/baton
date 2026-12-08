@@ -69,7 +69,7 @@ copyFileSync(join(ROOT, 'src', 'defaults', 'baton-transport', 'ssh'), join(OUT, 
 copyFileSync(join(ROOT, 'src/runner/legClient.mjs'), join(OUT, 'legClient.mjs'));
 copyFileSync(join(ROOT, 'src/runner/legClient.d.mts'), join(OUT, 'legClient.d.mts'));
 
-// What `baton repo init` writes, prebuilt (a package has no src/ and no esbuild), and the commit
+// What `baton arena init` writes, prebuilt (a package has no src/ and no esbuild), and the commit
 // it was built from, which the package names as its courses' source and its workflow's pin
 // (src/defaults/repo-source.ts cliPin). A modified tree is recorded as such, and that package pins nothing.
 const git = (...args) => gitText(ROOT, ...args);

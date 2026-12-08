@@ -230,7 +230,7 @@ describe('S-BTN-234 Baton hands out the identifiers (B-176)', () => {
 });
 
 /** A checkout whose origin is a bare repository — a `git` forge — with `.baton/` as
- *  `baton repo init` writes it, its `repos` map naming the bare path as `ops`, committed. */
+ *  `baton arena init` writes it, its `repos` map naming the bare path as `ops`, committed. */
 class SequenceTickets extends GitRepo {
 
   constructor() {

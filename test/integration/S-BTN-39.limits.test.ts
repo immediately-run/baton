@@ -250,6 +250,6 @@ describe('S-BTN-39 limits agents cannot change', () => {
     const k = await makeKey('ssh-ed25519', 'k');
     await own('/grants', { public_key: k.publicKey, hostname: 'k-host', capabilities: ['agent-venue'] });
     const hb = await runnerAs(k, '/v1/runner/heartbeat', hbBody('vm-a', { hostname: 'k-host', session_name: 'k', secret_hash: await sha256('s') }));
-    expect(hb.json.bars).toEqual([expect.objectContaining({ repository: 'docs', tag: 'account:y' })]);
+    expect(hb.json.bars).toEqual([expect.objectContaining({ arena: 'docs', tag: 'account:y' })]);
   });
 });

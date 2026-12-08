@@ -100,7 +100,7 @@ describe('S-BTN-251 the key’s or the session’s, and same-origin (B-192)', ()
     }
     expect((await sessionCall(cookie, '/v1/ui/session')).status).toBe(200);
     for (const site of ['none', 'cross-site']) {
-      expect((await sessionCall(cookie, '/repositories/docs/board', { headers: { 'Sec-Fetch-Site': site } })).status).toBe(200);
+      expect((await sessionCall(cookie, '/arenas/docs/board', { headers: { 'Sec-Fetch-Site': site } })).status).toBe(200);
     }
   });
 });

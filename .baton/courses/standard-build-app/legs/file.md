@@ -32,7 +32,7 @@ setting in `.baton/baton.json`, `tickets/` by default):
   `verify` waits for the build.
 - **course** `create-pr`, or the course the plan names for it, written out even when it is the
   repository's `default_course`, and never `build-app`. If `.baton/baton.json` lists no such
-  course, stop with an error naming `baton repo init --course <course>`.
+  course, stop with an error naming `baton arena init --course <course>`.
 - **tags** `[OP]` for a ticket the plan marks a person's, so no agent claims it.
 - **depends_on** the ids of the plan's "Depends on".
 - **order** the plan's number, so the board takes them in the plan's order.

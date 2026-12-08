@@ -5638,7 +5638,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
     if (merged) return merged;
   }
   const settingsCommand = typeof settings.agent_command === "string" && settings.agent_command !== "" ? settings.agent_command : process.env.BATON_AGENT_COMMAND ?? "";
-  if (settingsCommand === "") throw new LegError("error.spec", ".baton/baton.json names no agent_command \u2014 run `baton repo init --agent opencode` (or --agent claude-code, or --agent-command <cmd>); baton run --harness <harness> runs its command when the settings name none");
+  if (settingsCommand === "") throw new LegError("error.spec", ".baton/baton.json names no agent_command \u2014 run `baton arena init --agent opencode` (or --agent claude-code, or --agent-command <cmd>); baton run --harness <harness> runs its command when the settings name none");
   const agentWords = splitWords(settingsCommand);
   const agentCommand = agentWords.join(" ");
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(" ");

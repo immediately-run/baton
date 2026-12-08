@@ -2,7 +2,7 @@
 // R-BTN-99, §14): `GET /v1/admin/instances` (`admin.instance.list`) and `GET /v1/admin/resources`
 // (`admin.resource.list`) answer an administrator's key and session. Must hold:
 //   1. each instance is the row `GET /v1/admin/state` lists under `resources.instances` — name,
-//      repositories, what it serves, its state and `until` — with every reading in force by
+//      arenas, what it serves, its state and `until` — with every reading in force by
 //      instrument, newest first: `{source, writer, kind, available, until, observed_at,
 //      lapses_at, detail, stale}`, the detail the validated object;
 //   2. a reading whose `lapses_at` has passed is `stale` until the alarm drops it — never
@@ -59,7 +59,7 @@ describe('S-BTN-298 the instance and resource reads (B-202)', () => {
     expect(json.server_time).toBe(T0 + MIN);
     expect((json.instances as Row[]).map(({ readings: _r, ...row }) => row)).toEqual(state.resources.instances);
     const one = (json.instances as Row[]).find((i) => i.name === 'acct:one')!;
-    expect([one.state, one.until, one.serves, one.repositories]).toEqual(['unavailable', T0 + 30 * MIN, ['llm:cap'], ['docs']]);
+    expect([one.state, one.until, one.serves, one.arenas]).toEqual(['unavailable', T0 + 30 * MIN, ['llm:cap'], ['docs']]);
     expect(one.readings).toEqual([
       { source: `probe:${probe.fingerprint}`, writer: 'instrument', kind: 'state', available: false, until: T0 + 30 * MIN, observed_at: T0 + MIN, lapses_at: T0 + 30 * MIN, detail: { used: 9 }, stale: false },
       { source: `admin:${admin.fingerprint}`, writer: 'admin', kind: 'state', available: true, until: null, observed_at: T0, lapses_at: T0 + 60 * MIN, detail: { used: 3 }, stale: false },

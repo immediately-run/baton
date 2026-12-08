@@ -10,7 +10,7 @@ import { SCREENS } from '../../src/core/screens';
 /** One screen path with its parameters filled by id-shaped segments, as a browser would link
  *  it. The front checks shape, never existence — that is the screen's own reads' refusal. */
 const filled = (path: string): string => path
-  .replace('{repository}', 'docs')
+  .replace('{arena}', 'docs')
   .replace('{ticket}', 'B-1')
   .replace('{course}', 'roadmap-pr')
   .replace('{condition}', 'baton.stalled')

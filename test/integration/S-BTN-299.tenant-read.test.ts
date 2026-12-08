@@ -50,7 +50,7 @@ describe('S-BTN-299 the tenant read (B-202)', () => {
     expect(status).toBe(200);
     expect(etag).toBeNull();
     expect(Object.keys(json).sort()).toEqual(['day', 'envelope', 'figures', 'frozen_at', 'live_claims', 'needs_you', 'not_built', 'sealed_at', 'server_time']);
-    expect(json.envelope).toEqual({ live_runners: 50, repositories: 20, live_tickets: 5000, history_rows: 1000000, requests_per_second: 20, burst_in_5s: 100 });
+    expect(json.envelope).toEqual({ live_runners: 50, arenas: 20, live_tickets: 5000, history_rows: 1000000, requests_per_second: 20, burst_in_5s: 100 });
     const count = async (q: string) => (await rows<{ n: number }>(q))[0].n;
     expect(figure(json, 'live_runners').value).toBe(await count(`SELECT COUNT(*) AS n FROM runners WHERE reaped_at IS NULL AND kind != 'legacy'`));
     expect(figure(json, 'arenas').value).toBe(await count('SELECT COUNT(*) AS n FROM arenas WHERE retired_at IS NULL'));
@@ -72,7 +72,7 @@ describe('S-BTN-299 the tenant read (B-202)', () => {
     for (const name of ['live_runners', 'arenas', 'live_tickets', 'history_rows']) expect(figure(json, name)).toEqual((state.capacity.figures as Row[]).find((f) => f.figure === name));
     // B-203: with the instance-wide listings the state read lists beside them (S-BTN-305).
     expect(json.needs_you).toEqual({ keys: state.needs_you.keys, capacity: state.needs_you.capacity,
-      stale_clients: state.needs_you.stale_clients, stale_skills_no_course: state.needs_you.stale_skills.filter((r: { repository_id: string | null }) => r.repository_id == null) });
+      stale_clients: state.needs_you.stale_clients, stale_skills_no_course: state.needs_you.stale_skills.filter((r: { arena_id: string | null }) => r.arena_id == null) });
 
     // The session's answer, at the same instant: the same counts.
     const res = await sessionCall(cookie, '/v1/admin/tenant');

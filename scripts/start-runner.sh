@@ -5,7 +5,7 @@
 # `opencode run`), pushing branches and opening PRs until you stop it or --for elapses.
 # The runbook is docs/runbooks/register-baton.mdx: the key (step 1), the grant (step 5).
 #
-# Usage: scripts/start-runner.sh [--home <checkout>] [--for 45m|2h|90s] [--session <name>]
+# Usage: scripts/start-runner.sh [--checkout <path>] [--for 45m|2h|90s] [--session <name>]
 #                                [--harness opencode|claude-code] [--capabilities a,b]
 #                                (capabilities default to the runbook's grant:
 #                                 create-pr,llm-call,agent-venue plus the key: labels this
@@ -14,7 +14,7 @@
 #                                [--url <https://…>] [--check] [--log <file>]
 #                                [--cli <dist/baton.mjs>] [--cli-version <version>]
 #
-#   --home        the checkout the runner works in (default: this repository). One runner per
+#   --checkout    the checkout the runner works in (default: this repository). One runner per
 #                 checkout — a second runner needs its own clone (the script refuses a held one).
 #   --for         stop gracefully after a duration (s, m or h; default: until Ctrl-C). Stopping
 #                 is safe at any point: the runner releases its claim with a hand-off.
@@ -37,7 +37,7 @@
 # Environment: BATON_KEY_FILE (or BATON_KEY / BATON_TOKEN) must name the worker key the owner
 # granted — the hostname must match the grant, and the grant is what the runner declares unless
 # --capabilities narrows it (runbook step 5). BATON_HOSTNAME
-# overrides the reported hostname; BATON_URL, BATON_REPOSITORY have defaults. BATON_CLI,
+# overrides the reported hostname; BATON_URL, BATON_ARENA have defaults. BATON_CLI,
 # BATON_CLI_VERSION name --cli/--cli-version; BATON_CLI_HOME moves the default install
 # (default: ~/.local/share/immediately-run/baton/cli — outside every checkout; every start
 # re-verifies the install's version and the hash recorded at install).
@@ -67,7 +67,7 @@ note() { echo "start-runner: $*"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --home) HOME_DIR="${2:?--home needs a path}"; shift 2 ;;
+    --checkout) HOME_DIR="${2:?--checkout needs a path}"; shift 2 ;;
     --for) FOR="${2:?--for needs a duration}"; shift 2 ;;
     --session) SESSION="${2:?--session needs a name}"; shift 2 ;;
     --harness) HARNESS="${2:?--harness needs a name}"; shift 2 ;;
@@ -200,19 +200,19 @@ AGENT_COMMAND="$(node -e 'const s = JSON.parse(require("fs").readFileSync(proces
 AGENT_BIN="$(printf '%s' "$AGENT_COMMAND" | awk '{print $1}')"
 command -v "$AGENT_BIN" >/dev/null 2>&1 || note "WARNING: '$AGENT_BIN' (the agent_command) is not on PATH — every leg would fail until it is (and authenticated)"
 
-# One runner per home checkout (R-BTN-131): refuse a held one.
+# One runner per checkout (R-BTN-131): refuse a held one.
 LOCK="$GIT_DIR/baton-runner.lock"
 if [ -f "$LOCK" ]; then
   HOLDER="$(tr -d '[:space:]' <"$LOCK")"
   if [ -n "$HOLDER" ] && kill -0 "$HOLDER" 2>/dev/null; then
-    die "$HOME_DIR is held by another runner (pid $HOLDER): each runner needs its own clone — pass --home <another clone>; if no runner is running there, remove $LOCK"
+    die "$HOME_DIR is held by another runner (pid $HOLDER): each runner needs its own clone — pass --checkout <another clone>; if no runner is running there, remove $LOCK"
   fi
   note "a stale lock (pid ${HOLDER:-?}) is present; the runner takes it over"
 fi
 
 # The hostname must match the grant (runbook step 5) — BATON_HOSTNAME overrides.
 HOSTNAME_REPORTED="${BATON_HOSTNAME:-$(hostname)}"
-REPOSITORY="${BATON_REPOSITORY:-baton}"
+ARENA="${BATON_ARENA:-baton}"
 
 # Legs run in the working tree: uncommitted changes are the leg's to trip over.
 if [ -n "$(git -C "$HOME_DIR" status --porcelain 2>/dev/null | head -1)" ]; then
@@ -232,7 +232,7 @@ if [ -n "$FOR" ]; then
 fi
 
 # ---- start -----------------------------------------------------------------
-RUN_ARGS=(run --harness "$HARNESS" --home "$HOME_DIR" --session "$SESSION")
+RUN_ARGS=(run --harness "$HARNESS" --checkout "$HOME_DIR" --session "$SESSION")
 [ -n "${VERBOSE:-}" ] && RUN_ARGS+=(--verbose)
 [ -n "$URL" ] && RUN_ARGS+=(--url "$URL")
 [ -n "$CAPABILITIES" ] && RUN_ARGS+=(--capabilities "$CAPABILITIES")
@@ -254,8 +254,8 @@ esac
 
 note "credential:   $CRED"
 note "url:          ${URL:-default (https://baton.immediately.run)}"
-note "repository:   $REPOSITORY (course: what .baton/baton.json declares)"
-note "home:         $HOME_DIR"
+note "arena:        $ARENA (course: what .baton/baton.json declares)"
+note "checkout:     $HOME_DIR"
 note "cli:          $CLI  ($CLI_WHERE — B-138: never a checkout's cli)"
 note "hostname:     $HOSTNAME_REPORTED  (must match the grant; BATON_HOSTNAME overrides)"
 note "capabilities: $CAPABILITIES  (must be granted to the key, or every leg refuses rule 4; --capabilities overrides)"
@@ -280,7 +280,7 @@ cd "$HOME_DIR"
 env -u BATON_COURSE -u BATON_LEG -u BATON_INSTRUCTIONS -u BATON_TICKET_FILE \
     -u BATON_ANSWER -u BATON_VERDICT -u BATON_AGENT_COMMAND -u BATON_TAKEN \
     -u BATON_ADVICE -u BATON_STATE \
-    ${URL:+BATON_URL="$URL"} BATON_REPOSITORY="$REPOSITORY" \
+    ${URL:+BATON_URL="$URL"} BATON_ARENA="$ARENA" \
     BATON_HOSTNAME="$HOSTNAME_REPORTED" BATON_SESSION="$SESSION" \
     node "$CLI" "${RUN_ARGS[@]}" >"$LOG" 2>&1 &
 RUNNER=$!

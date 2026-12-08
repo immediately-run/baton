@@ -3,7 +3,7 @@
 // the rule states it:
 //
 //   baton leg replay <ticket> <leg> [--run <n> | --run-id <id>] [--against <sha>] [--accept-moved]
-//                    [--home <dir>] [--url <url>] [-i KEY] [--env NAME]… [--report <file>]
+//                    [--checkout <dir>] [--url <url>] [-i KEY] [--env NAME]… [--report <file>]
 //                    [--executor <source>] [--timeout-s <s>]
 //
 // — reads the run from Baton (`GET …/legs/{leg}/runs`, an owner's or an administrator's key):
@@ -53,17 +53,17 @@ import { LEG_MASK_ENV, maskLegOutput, maskStderrLine, readMaskEnv, runnerConfigP
 /** A replay's bound: no lease fences it, so the call itself is bounded — an hour by default,
  *  `--timeout-s` to change (a real agent leg's replay is the operator's own judgement). */
 export const REPLAY_TIMEOUT_S = 3600;
-/** A ticket argument: `<repository>:<id>`, as the ticket commands take it. */
+/** A ticket argument: `<arena>:<id>`, as the ticket commands take it. */
 const QUALIFIED = /^([A-Za-z0-9][A-Za-z0-9._-]{0,63}):([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
 /** A course id, as the spec's grammar takes it (§12.3). */
 const LEG_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
-export const REPLAY_USAGE = `baton leg replay <repository>:<ticket> <leg> [--run <n> | --run-id <id>] [--against <sha>]
-                [--accept-moved] [--home <dir>] [--url <url>] [-i KEY] [--env NAME]…
+export const REPLAY_USAGE = `baton leg replay <arena>:<ticket> <leg> [--run <n> | --run-id <id>] [--against <sha>]
+                [--accept-moved] [--checkout <dir>] [--url <url>] [-i KEY] [--env NAME]…
                 [--report <file>] [--executor <source>] [--timeout-s <seconds>]
   re-run one recorded leg run without a claim; nothing is written to Baton (R-BTN-84). -i KEY is
-  an owner's or an administrator's key, with which the run is read; --home is the home checkout
-  whose git holds the course's scripts and the ticket's code (default: $BATON_HOME, else .);
+  an owner's or an administrator's key, with which the run is read; --checkout is the checkout
+  whose git holds the course's scripts and the ticket's code (default: $BATON_CHECKOUT, else .);
   --env names one more variable the replay environment keeps (a model provider's key), beside
   PATH, LANG, TZ, TERM and an isolated HOME — nothing else of the runner's own reaches the leg.`;
 
@@ -95,7 +95,7 @@ export interface ReplayArgs {
 export function parseReplayArgs(argv: string[], env: NodeJS.ProcessEnv = process.env): ReplayArgs {
   const out: Omit<ReplayArgs, 'repository' | 'ticket' | 'leg' | 'key'> & { key?: string } = {
     acceptMoved: false,
-    home: env.BATON_HOME ?? process.cwd(),
+    home: env.BATON_CHECKOUT ?? process.cwd(),
     url: env.BATON_URL ?? DEFAULT_URL,
     envNames: [],
     executor: env.BATON_EXECUTOR ?? 'builtin',
@@ -119,7 +119,7 @@ export function parseReplayArgs(argv: string[], env: NodeJS.ProcessEnv = process
       out.runId = value();
     } else if (a === '--against') out.against = value();
     else if (a === '--accept-moved') out.acceptMoved = true;
-    else if (a === '--home') out.home = value();
+    else if (a === '--checkout') out.home = value();
     else if (a === '--url') out.url = value();
     else if (a === '-i' || a === '--identity') out.key = value();
     else if (a === '--env') out.envNames.push(value());
@@ -135,8 +135,8 @@ export function parseReplayArgs(argv: string[], env: NodeJS.ProcessEnv = process
   }
   if (out.run != null && out.runId != null) throw new Error('--run and --run-id name one run; give one');
   const q = QUALIFIED.exec(positional[0] ?? '');
-  if (!q) throw new Error('the ticket is <repository>:<id>');
-  if (positional.length !== 2) throw new Error('baton leg replay takes <repository>:<ticket> <leg>');
+  if (!q) throw new Error('the ticket is <arena>:<id>');
+  if (positional.length !== 2) throw new Error('baton leg replay takes <arena>:<ticket> <leg>');
   if (!LEG_ID.test(positional[1])) throw new Error('the leg is a leg id of the ticket\'s course');
   if (out.key == null) throw new Error('-i KEY (an owner\'s or an administrator\'s key the run is read with)');
   return { repository: q[1], ticket: q[2], leg: positional[1], key: out.key, ...out, envNames: [...new Set(out.envNames)] };

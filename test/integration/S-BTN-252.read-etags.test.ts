@@ -14,6 +14,7 @@
 // Runs on both hosts (the rows_read case on Cloudflare only).
 import { describe, it, expect, beforeEach } from 'vitest';
 import { CLOCK_BUCKET_MS } from '../../src/core/stateVersion';
+import { arenaNames } from '../../src/core/http';
 import {
   HOST, adminSession, cutover, Git, keyCall, ORIGIN, rows, sessionCall, setAdminKeys, setClock, withCore,
   removeRepositoryOwner,
@@ -130,9 +131,10 @@ describe('S-BTN-252 the reads’ ETags (B-205)', () => {
     expect(board.status).toBe(200);
     expect(board.headers.get('ETag')).toMatch(/^"[0-9a-f]{64}"$/);
     const body = (await board.json()) as Record<string, unknown>;
-    expect(Object.keys(body).sort()).toEqual(['arena', 'granted_capabilities', 'holders', 'ready', 'repository', 'server_time']);
+    expect(Object.keys(body).sort()).toEqual(['arena', 'granted_capabilities', 'holders', 'ready', 'server_time']);
     expect(body.server_time).toBe(T0);
-    const direct = await withCore((c) => JSON.stringify(c.boardView('docs', null)));
+    // The core's own view, as every JSON answer serves it: its keys in arena's names (R-BTN-371).
+    const direct = await withCore((c) => JSON.stringify(arenaNames(c.boardView('docs', null))));
     expect(JSON.stringify(body)).toBe(direct);
     // `history` keeps `?before=&limit=` (the CLI reads `next_before`).
     const history = (await (await signed(owner, '/v1/arenas/docs/tickets/T-1/history?limit=1')).json()) as { rows: { id: number }[]; next_before?: number };

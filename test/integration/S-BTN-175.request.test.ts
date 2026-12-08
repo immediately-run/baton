@@ -1,5 +1,5 @@
 // S-BTN-175 the request (BATON_SPEC §15 S-BTN-175, R-BTN-131, R-BTN-74, §6.1; B-98; B-174): a
-// fresh repository runs `baton repo init --course create-spec`, and its request is filed the way
+// fresh repository runs `baton arena init --course create-spec`, and its request is filed the way
 // an operator files one — `baton request "<one sentence>" --course create-spec`, through the CLI's
 // own entry, which commits the ticket and pushes it to the default branch. Must hold: the ticket
 // lands as one commit on the bare origin's main, the sentence as its title and description,
@@ -53,7 +53,7 @@ class RequestCheckout extends GitRepo {
   /** The CLI's entry under an environment of the caller's choosing — a `git` shim first on
    *  PATH (B-174: the forge's refusal, spoken into git's stderr) or a credential, or none. */
   spawn(extraEnv: Record<string, string>, argv: string[]): { status: number | null; stdout: string; stderr: string } {
-    const out = spawnSync(process.execPath, [CLI, 'request', ...argv], { cwd: this.dir, encoding: 'utf8', env: { ...process.env, BATON_HOME: this.dir, ...extraEnv } });
+    const out = spawnSync(process.execPath, [CLI, 'request', ...argv], { cwd: this.dir, encoding: 'utf8', env: { ...process.env, BATON_CHECKOUT: this.dir, ...extraEnv } });
     return { status: out.status, stdout: out.stdout, stderr: out.stderr };
   }
   /** The sync as the workflow runs it: a checkout of the default branch (what the request pushed),

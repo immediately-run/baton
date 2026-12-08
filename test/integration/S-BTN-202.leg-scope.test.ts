@@ -52,7 +52,7 @@ const findings = async () => {
   const res = await keyCall(admin, '/v1/admin/state');
   const body = res.json as Record<string, any>;
   if (body.needs_you == null) throw new Error(`/v1/admin/state ${res.status}: ${JSON.stringify(body).slice(0, 300)}`);
-  return (body.needs_you as { scope: { id: number; repository_id: string; ticket_id: string | null; kind: string; target: string }[] }).scope;
+  return (body.needs_you as { scope: { id: number; arena_id: string; ticket_id: string | null; kind: string; target: string }[] }).scope;
 };
 
 /** The ticket's override row, for the hold. */
@@ -108,9 +108,9 @@ describe('S-BTN-202 a leg\'s scope', () => {
     expect(claim.json.scope).toEqual(['immediately-run/fieldhouse']);
     expect((await pushToDocs(pusher, 'scope-policy-denied')).status).toBe(204);
     expect((await push(outside, pusher, 'scope-namespace-denied')).status).toBe(204);
-    expect((await findings()).map(({ repository_id, kind, target }) => ({ repository_id, kind, target })).sort((a, b) => a.repository_id.localeCompare(b.repository_id))).toEqual([
-      { repository_id: 'docs', kind: 'unclaimed-write', target: SYNC_REPO_PATH },
-      { repository_id: 'outside', kind: 'unclaimed-write', target: outside },
+    expect((await findings()).map(({ arena_id, kind, target }) => ({ arena_id, kind, target })).sort((a, b) => a.arena_id.localeCompare(b.arena_id))).toEqual([
+      { arena_id: 'docs', kind: 'unclaimed-write', target: SYNC_REPO_PATH },
+      { arena_id: 'outside', kind: 'unclaimed-write', target: outside },
     ]);
   });
 
@@ -136,7 +136,7 @@ describe('S-BTN-202 a leg\'s scope', () => {
                        FROM events WHERE kind = 'scope-exceeded'`)).toEqual([
       { ticket_id: 'fieldhouse:F-1', claim_id: c.claim_id, target: 'immediately-run/docs', ref: 'refs/heads/claude/F-1-x' }]);
     expect(await findings()).toEqual([expect.objectContaining({
-      repository_id: 'fieldhouse', ticket_id: 'fieldhouse:F-1', kind: 'scope-exceeded', target: 'immediately-run/docs',
+      arena_id: 'fieldhouse', ticket_id: 'fieldhouse:F-1', kind: 'scope-exceeded', target: 'immediately-run/docs',
     })]);
     // The default policy is `report`: the finding is listed, the ticket is not held.
     expect(await overrideOf('fieldhouse:F-1')).toEqual({ hold: 0, hold_reason: null });
@@ -177,7 +177,7 @@ describe('S-BTN-202 a leg\'s scope', () => {
     expect((await pushToDocs('immediately-run-worker', 'scope-unclaimed-1')).status).toBe(204);
     expect(await rows(`SELECT repository_id, ticket_id, json_extract(detail_json, '$.pusher') AS pusher FROM events WHERE kind = 'unclaimed-write'`)).toEqual([
       { repository_id: 'docs', ticket_id: null, pusher: 'immediately-run-worker' }]);
-    expect(await findings()).toEqual([expect.objectContaining({ repository_id: 'docs', kind: 'unclaimed-write', target: 'immediately-run/docs' })]);
+    expect(await findings()).toEqual([expect.objectContaining({ arena_id: 'docs', kind: 'unclaimed-write', target: 'immediately-run/docs' })]);
     // A login the owners did not name is a human's push, not the fleet's.
     expect((await pushToDocs('some-human', 'scope-human-2')).status).toBe(204);
     expect(await rows('SELECT count(*) AS n FROM events WHERE kind = \'unclaimed-write\'')).toEqual([{ n: 1 }]);

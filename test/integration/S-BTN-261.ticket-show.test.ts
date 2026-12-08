@@ -12,6 +12,7 @@
 // Owner sessions do not exist yet (B-76): the approver's branch of `allowed` is written and not
 // reachable here. Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
+import { arenaNames } from '../../src/core/http';
 import {
   adminSession, claimItem, cutover, Git, keyCall, ORIGIN, register, rows, sessionCall, setAdminKeys, setClock,
   withCore, setTicketRetry, seedClaimLeg, seedCondition, seedScopeFinding,
@@ -21,7 +22,7 @@ import { call as hostCall } from '#host';
 
 const T0 = Date.parse('2026-11-20T12:00:00Z');
 const HOUR = 3_600_000;
-const LEGACY = ['ticket_id', 'repository', 'course_id', 'title', 'path', 'requires', 'operator_only', 'expedite', 'rank', 'snapshot_sha', 'parent', 'children', 'station'];
+const LEGACY = ['ticket_id', 'arena', 'course_id', 'title', 'path', 'requires', 'operator_only', 'expedite', 'rank', 'snapshot_sha', 'parent', 'children', 'station'];
 
 type Row = Record<string, any>;
 let admin: TestKey;
@@ -55,7 +56,7 @@ beforeEach(async () => {
 
 describe('S-BTN-261 the ticket’s read (B-218)', () => {
   it('keeps what it served and adds the ticket’s row, with nothing held', async () => {
-    const before = await withCore((c) => c.claims.ticketView('docs:T-1'));
+    const before = arenaNames(await withCore((c) => c.claims.ticketView('docs:T-1')));
     const { status, json } = await show('T-1');
     expect(status).toBe(200);
     for (const k of LEGACY) expect([k, json[k]]).toEqual([k, (before as Row)[k]]);

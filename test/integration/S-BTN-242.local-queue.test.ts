@@ -158,7 +158,7 @@ describe('S-BTN-242 a runner\'s local queue', () => {
           expect(new URL(req.url).pathname).toBe('/v1/runner/heartbeat');
           // A separate CLI writer acknowledges an order while the first heartbeat is in flight.
           if (i === 0) {
-            expect(queueMain(['add', target, '--home', home.dir], scratch, (h) => h, (line) => acknowledged.push(line))).toBe(0);
+            expect(queueMain(['add', target, '--checkout', home.dir], scratch, (line) => acknowledged.push(line))).toBe(0);
             orderFile = snapshot();
           }
           return Response.json({ runner_id: i + 1, incarnation: 1, claims: [], messages: [], bars: [],
@@ -335,12 +335,12 @@ describe('S-BTN-242 the queue command and the provenance\'s shape', () => {
   it('baton queue add, list and remove work on the home\'s queue file, refusing an unqualified id', () => {
     const out: string[] = [];
     const say = (l: string) => out.push(l);
-    expect(queueMain(['add', 'docs:T-1@build', '--home', home.dir], scratch, (h) => h, say)).toBe(0);
+    expect(queueMain(['add', 'docs:T-1@build', '--checkout', home.dir], scratch, say)).toBe(0);
     expect(queue.read().orders).toMatchObject([{ ticket_id: 'docs:T-1', leg: 'build' }]);
-    expect(queueMain(['list', '--home', home.dir], scratch, (h) => h, say)).toBe(0);
+    expect(queueMain(['list', '--checkout', home.dir], scratch, say)).toBe(0);
     expect(out.some((l) => /^order\s+docs:T-1@build {2}by \S+@\S+ at /.test(l))).toBe(true);
-    expect(queueMain(['add', 'T-1', '--home', home.dir], scratch, (h) => h, say)).toBe(1);
-    expect(queueMain(['remove', 'docs:T-1', '--home', home.dir], scratch, (h) => h, say)).toBe(0);
+    expect(queueMain(['add', 'T-1', '--checkout', home.dir], scratch, say)).toBe(1);
+    expect(queueMain(['remove', 'docs:T-1', '--checkout', home.dir], scratch, say)).toBe(0);
     expect(queue.read().orders).toEqual([]);
   });
 

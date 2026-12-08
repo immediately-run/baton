@@ -75,7 +75,7 @@ function run(w: ReturnType<typeof world>, args: string[], env: Record<string, st
     if (value === undefined) delete base[name];
     else base[name] = value;
   }
-  return spawnSync('bash', [SCRIPT, '--home', w.checkout, ...args], { encoding: 'utf8', env: base, timeout: timeoutMs });
+  return spawnSync('bash', [SCRIPT, '--checkout', w.checkout, ...args], { encoding: 'utf8', env: base, timeout: timeoutMs });
 }
 
 describe('the cloud runner script (B-115)', () => {
@@ -122,8 +122,8 @@ describe('the cloud runner script (B-115)', () => {
       { name: 'claude -p answers nothing', make: () => world({ claude: 'true' }), env: {}, names: /claude: the probe answered nothing/ },
       { name: 'claude -p never answers (the probe is bounded)', make: () => world({ claude: 'sleep 300' }), env: { CLOUD_RUNNER_CLAUDE_TIMEOUT_S: '2' }, names: /no answer to the probe within 2s/ },
       { name: 'gh auth status fails', make: () => world({ gh: 'exit 3' }), env: {}, names: /gh: 'gh auth status' failed \(exit 3\)/ },
-      { name: 'the home is not a git checkout', make: () => world(), env: {}, args: ['--check', '--home', 'W_BIN'], names: /is not a git checkout/ },
-      { name: 'BATON_REPOSITORY names another repository', make: () => world(), env: { BATON_REPOSITORY: 'baton' }, names: /BATON_REPOSITORY names baton/ },
+      { name: 'the checkout is not a git checkout', make: () => world(), env: {}, args: ['--check', '--checkout', 'W_BIN'], names: /is not a git checkout/ },
+      { name: 'BATON_ARENA names another arena', make: () => world(), env: { BATON_ARENA: 'baton' }, names: /BATON_ARENA names baton/ },
     ];
     for (const c of cases) {
       const w = c.make();
@@ -145,7 +145,7 @@ describe('the cloud runner script (B-115)', () => {
       writeFileSync(join(dirty.checkout, 'scratch.txt'), 'uncommitted\n');
       const dirtyOut = run(dirty, ['--check']);
       expect(dirtyOut.status).not.toBe(0);
-      expect(dirtyOut.stderr).toMatch(/home: .* has uncommitted changes/);
+      expect(dirtyOut.stderr).toMatch(/checkout: .* has uncommitted changes/);
 
       execFileSync('git', ['-C', noPush.checkout, 'remote', 'set-url', 'origin', join(noPush.dir, 'gone.git')], { stdio: 'ignore' });
       const pushOut = run(noPush, ['--check']);
@@ -190,7 +190,7 @@ exec sleep 600`,
       expect(argv).toContain('run');
       expect(argv).toContain('--harness');
       expect(argv).toContain('claude-code');
-      expect(argv).toContain('--home');
+      expect(argv).toContain('--checkout');
       expect(argv).toContain(w.checkout);
       expect(argv).toContain('--hostname');
       expect(argv).toContain('cloud-one');

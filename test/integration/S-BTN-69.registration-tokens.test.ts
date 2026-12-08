@@ -43,7 +43,7 @@ describe('S-BTN-69 registration and API keys', () => {
     expect(stored.secret_hash).toBe(await sha256(token));
     const ssh = await makeKey('ssh-ed25519', 'registered');
     expect((await register(token, { name: 'ssh', public_key: ssh.publicKey })).json.grant)
-      .toMatchObject({ repository_id: 'ops', accepted_at: T0, capabilities: ['authentication', 'create-pr', 'drivable-browser', 'llm-call'] });
+      .toMatchObject({ arena_id: 'ops', accepted_at: T0, capabilities: ['authentication', 'create-pr', 'drivable-browser', 'llm-call'] });
     expect((await register(token, { name: 'api', api_key: true, capabilities: ['human-operator'] })).status).toBe(400);
     const api = await register(token, { name: 'api', api_key: true });
     expect(api.status).toBe(200);
@@ -95,7 +95,7 @@ describe('S-BTN-69 registration and API keys', () => {
     await setClock(T0 + 1_800_000);
     const rotated = await register(token, { name: 'api', api_key: true }, initial.json.api_key);
     expect(rotated.status).toBe(200);
-    expect(rotated.json.grant).toEqual({ repository_id: 'ops', capabilities: ['llm-call'], accepted_at: T0, expires_at: T0 + 3_600_000 });
+    expect(rotated.json.grant).toEqual({ arena_id: 'ops', capabilities: ['llm-call'], accepted_at: T0, expires_at: T0 + 3_600_000 });
     expect(await withCore((c) => c.store.exec(`SELECT capabilities, max_claims, deliver_interactions, revoked_at FROM runner_grants
       WHERE credential_id = ? AND repository_id = 'ops'`, rotated.json.credential_id).toArray()))
       .toEqual([{ capabilities: '["llm-call"]', max_claims: 2, deliver_interactions: 1, revoked_at: null }]);

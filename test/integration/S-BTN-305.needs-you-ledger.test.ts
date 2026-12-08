@@ -30,7 +30,7 @@ const at = (answer: Json, path: string): unknown => path.split('.').reduce<unkno
 const parsed = (text: unknown): Json => JSON.parse(String(text)) as Json;
 
 /** The state's rows of `key` that are `repository`'s, in the shape the repository's read serves
- *  them: by the row's ticket or its `repository_id`, a stored JSON column parsed. Written from
+ *  them: by the row's ticket or its `arena_id`, a stored JSON column parsed. Written from
  *  each module's own list, not from the read — the oracle is the state. */
 function narrowed(key: string, repository: string): Json[] {
   const mine = ofRepository(repository);
@@ -41,7 +41,7 @@ function narrowed(key: string, repository: string): Json[] {
     case 'bars_mismatch':
       return list.filter((e) => mine(e.ticket_id)).map(({ detail_json, ...e }) => ({ ...e, detail: parsed(detail_json) }));
     case 'stale_skills': case 'pool_unclaimed': case 'no_owner_channel': case 'courses_refused': case 'scope': case 'unsigned_control': case 'sync_late': case 'mirror_late': case 'forge_secret_missing': case 'sync_lapses': case 'sync_control_changes':
-      return list.filter((x) => x.repository_id === repository);
+      return list.filter((x) => x.arena_id === repository);
     default:
       return list.filter((x) => mine(x.ticket_id));
   }
@@ -86,8 +86,8 @@ describe('S-BTN-305 every Needs-you listing has a home (B-203)', () => {
     const tenant = await read(f, '/v1/admin/tenant');
     const answers = new Map<string, Json>();
     for (const r of f.repositories) {
-      answers.set(`repo.needs-you ${r}`, await read(f, `/v1/arenas/${r}/needs-you`));
-      answers.set(`repo.sync ${r}`, await read(f, `/v1/arenas/${r}/sync`));
+      answers.set(`arena.needs-you ${r}`, await read(f, `/v1/arenas/${r}/needs-you`));
+      answers.set(`arena.sync ${r}`, await read(f, `/v1/arenas/${r}/sync`));
     }
     const fieldOf = (home: Home, r: string) => at(answers.get(`${home.action} ${r}`)!, home.field);
     for (const [key, homes] of Object.entries(LEDGER)) {
@@ -95,7 +95,7 @@ describe('S-BTN-305 every Needs-you listing has a home (B-203)', () => {
         if (home.action === 'admin.tenant') {
           const served = at(tenant, home.field);
           if (home.holds === 'instance') expect([key, served]).toEqual([key, needs[key]]);
-          else expect([key, served]).toEqual([key, (needs[key] as Json[]).filter((x) => x.repository_id == null)]);
+          else expect([key, served]).toEqual([key, (needs[key] as Json[]).filter((x) => x.arena_id == null)]);
           continue;
         }
         for (const r of f.repositories) {

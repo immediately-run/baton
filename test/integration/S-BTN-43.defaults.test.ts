@@ -1,10 +1,10 @@
 // S-BTN-43 a repository with no course code (BATON_SPEC §15 S-BTN-43, §4.2 R-BTN-74; R3-1249):
 // a fresh repository with a `tickets/` wiki of five items (one `depends_on` another, one
-// `done`, one with an unknown frontmatter field, one file without `id`) runs `baton repo init` and
+// `done`, one with an unknown frontmatter field, one file without `id`) runs `baton arena init` and
 // its sync with no `.baton/tickets.mjs` or `sync.mjs`; a PR opens for one ticket, the run-tests
 // gate stands green before each review round (B-110), checks pass, a review requests changes, a
 // fix is pushed, a review approves, the PR merges and the item is marked `done`; then
-// `baton repo init --eject tickets` and an edit to the copy. Must hold: four
+// `baton arena init --eject tickets` and an edit to the copy. Must hold: four
 // tickets on the `create-pr` course (the file without `id` is none, the `done` one closed); the
 // dependent ticket is not ready until its dependency is done; the ticket moves
 // filed → pr-open (run-tests ready, then review waiting on ci, then ready) → reviewed (fix
@@ -451,7 +451,7 @@ describe('S-BTN-43 the sync refuses, posting nothing', () => {
 
   it('a course with no sync.mjs that is not a standard course, a ticket on an unlisted course, a bad stations return, no baton.json', async () => {
     mkdirSync(join(repo.dir, '.baton')); // the harness keeps its recorded facts there
-    await expect(repo.sync()).rejects.toThrow('has no .baton/baton.json — run `baton repo init` first');
+    await expect(repo.sync()).rejects.toThrow('has no .baton/baton.json — run `baton arena init` first');
     await init(repo.dir, '--own');
     keepLegacyPrPlacement(repo.dir);
     const settingsFile = join(repo.dir, '.baton', 'baton.json');

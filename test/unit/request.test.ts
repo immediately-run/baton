@@ -42,7 +42,7 @@ const commitAll = (dir: string, message = 'fixture'): void => {
   git(dir, 'commit', '-qm', message, '--allow-empty');
 };
 
-/** A course file as `baton repo init` writes it, over one of the standard graphs. */
+/** A course file as `baton arena init` writes it, over one of the standard graphs. */
 const GRAPH: Record<string, Record<string, unknown>> = {
   'create-spec': CREATE_SPEC_COURSE as unknown as Record<string, unknown>,
   'build-app': BUILD_APP_COURSE as unknown as Record<string, unknown>,
@@ -124,7 +124,7 @@ const SENTENCE = 'Decide the export format, so two implementations agree';
 describe('baton request: the ticket it files (B-98)', () => {
   it('the file is the markdown source’s ticket: id, course, the sentence, available, tags [request], and it reads at the course’s start', async () => {
     const dir = repo();
-    const r = await request(dir, ['--course', 'create-spec', SENTENCE, '--repo', dir]);
+    const r = await request(dir, ['--course', 'create-spec', SENTENCE, '--checkout', dir]);
     expect(r.threw).toBeUndefined();
     expect(r.code).toBe(0);
     const text = atOrigin(dir, 'tickets/B-1.mdx')!;
@@ -206,7 +206,7 @@ describe('baton request: what it refuses (B-98)', () => {
   it('a course .baton/baton.json does not list', async () => {
     const dir = repo({ courses: { 'create-spec': CREATE_SPEC_COURSE }, listed: ['create-pr'] });
     const r = await request(dir, ['--course', 'create-spec', SENTENCE]);
-    expect(r.threw).toBe('origin/main: course create-spec is not one .baton/baton.json lists (create-pr) — add it to `courses` with `baton repo init --course create-spec`');
+    expect(r.threw).toBe('origin/main: course create-spec is not one .baton/baton.json lists (create-pr) — add it to `courses` with `baton arena init --course create-spec`');
   });
 
   it('an empty sentence, no --course, and no .baton/baton.json', async () => {
@@ -380,7 +380,7 @@ describe('baton request: the id, the branch and the push (B-98)', () => {
 
   it('a repository with no remote is the CLI’s one line and exit 2, not a stack trace', async () => {
     const dir = repo({ remote: false });
-    const out = spawnSync(process.execPath, [CLI, 'request', '--course', 'create-spec', SENTENCE], { cwd: dir, encoding: 'utf8', env: { ...process.env, BATON_HOME: dir } });
+    const out = spawnSync(process.execPath, [CLI, 'request', '--course', 'create-spec', SENTENCE], { cwd: dir, encoding: 'utf8', env: { ...process.env, BATON_CHECKOUT: dir } });
     expect(out.status).toBe(2);
     // B-176's fallback note precedes the refusal (the id Baton did not give, then git's own words).
     expect(out.stderr.split('\n').find((l) => l.startsWith('baton:'))).toMatch(/^baton: git in .*: fatal: 'origin' does not appear to be a git repository; fatal: Could not read from remote repository\.$/);
@@ -404,7 +404,7 @@ describe('baton request: afterwards, the repository still checks (B-98)', () => 
     git(dir, 'reset', '-q', '--hard', 'origin/main');
     expect(await checkTickets(dir)).toEqual({ findings: [], counts: { tickets: 1, closed: 1 } });
     // Through the CLI too, on the checkout: exit 0, no findings.
-    const out = spawnSync(process.execPath, [CLI, 'tickets', 'check', '--repo', dir], { encoding: 'utf8', cwd: ROOT });
+    const out = spawnSync(process.execPath, [CLI, 'tickets', 'check', '--checkout', dir], { encoding: 'utf8', cwd: ROOT });
     expect(out.status).toBe(0);
     expect(out.stdout).toBe('baton tickets check: 1 ticket(s), ✓ no findings\n');
   }, 60_000);

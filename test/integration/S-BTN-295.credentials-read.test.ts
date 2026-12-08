@@ -13,6 +13,7 @@
 //      owner, a runner's key and an administrator's key are `forbidden`.
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
+import { arenaNames } from '../../src/core/http';
 import {
   adminSession, cutover, Git, keyCall, makeApiKey, ORIGIN, rows, sessionCall, setAdminKeys, setClock, withCore,
   setOwnerHumanOnly,
@@ -71,23 +72,24 @@ beforeEach(async () => {
 
 describe('S-BTN-295 the grants read, extended (B-199)', () => {
   it('keeps every field it answered and adds the credential screens’ fields', async () => {
-    const before = await withCore((c) => c.grantsView('docs'));
+    // As served: the core's view with its keys in arena's names (R-BTN-371).
+    const before = arenaNames(await withCore((c) => c.grantsView('docs'))) as Record<string, unknown>;
     const { status, json } = await read(docsOwner, '/v1/owner/docs/grants');
     expect(status).toBe(200);
     // 1. Additions only: every key `grantsView` answers is there, each old row a subset of the new.
     for (const k of Object.keys(before)) expect([k, k in json]).toEqual([k, true]);
     expect(json.settings).toEqual(JSON.parse(JSON.stringify(before.settings)));
-    expect(json.repository).toBe('docs');
+    expect(json.arena).toBe('docs');
     (before.grants as Row[]).forEach((g, i) => expect(json.grants[i]).toMatchObject(JSON.parse(JSON.stringify(g))));
     (before.owners as Row[]).forEach((o) => expect((json.owners as Row[]).find((x) => x.fingerprint === o.fingerprint)).toMatchObject(JSON.parse(JSON.stringify(o))));
     (before.bars as Row[]).forEach((b, i) => expect(json.bars[i]).toMatchObject(JSON.parse(JSON.stringify(b))));
-    expect(Object.keys(json).sort()).toEqual(['arena', 'bars', 'dependency_consents', 'grants', 'not_built', 'owners', 'repository', 'server_time', 'settings', 'sync_keys']);
+    expect(Object.keys(json).sort()).toEqual(['arena', 'bars', 'dependency_consents', 'grants', 'not_built', 'owners', 'server_time', 'settings', 'sync_keys']);
 
     // 2. The new fields.
     const owners = json.owners as Row[];
     expect(owners.map((o) => [o.fingerprint, o.kind, o.human_only]).sort()).toEqual([
       [docsOwner.fingerprint, 'ssh', false], [api.key.slice(0, 20), 'api', false]].sort());
-    for (const o of owners) expect(Object.keys(o).sort()).toEqual(['added_at', 'added_by', 'fingerprint', 'human_only', 'kind', 'repository_id']);
+    for (const o of owners) expect(Object.keys(o).sort()).toEqual(['added_at', 'added_by', 'arena_id', 'fingerprint', 'human_only', 'kind']);
     await setOwnerHumanOnly(docsOwner.fingerprint);
     await rows(`UPDATE runner_grants SET role = 'trusted-runner', trust_domain = 'lab.example', trust_set_by = ? WHERE credential_id = ?`, `owner:${docsOwner.fingerprint}`, granted.fingerprint);
     const again = (await read(docsOwner, '/v1/owner/docs/grants')).json;

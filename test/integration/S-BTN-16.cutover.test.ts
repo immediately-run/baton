@@ -84,8 +84,8 @@ describe('S-BTN-16 cutover (server)', () => {
     const mine = await register('vm-a'); // session s-vm-a
     const other = await register('vm-b');
     await syncCall('/v1/sync/board', boardB('s-vm-a'));
-    expect(await post('cutover', { repository: 'docs' })).toBe(428);
-    expect(await post('cutover', { repository: 'docs', confirm: true })).toBe(200);
+    expect(await post('cutover', { arena: 'docs' })).toBe(428);
+    expect(await post('cutover', { arena: 'docs', confirm: true })).toBe(200);
     expect(await rows(`SELECT session_name FROM runners WHERE kind = 'legacy'`)).toEqual([{ session_name: 's-vm-a' }]);
     const legacy = (await rows<{ id: number; nonce: string }>(`SELECT id, nonce FROM claims`))[0];
 

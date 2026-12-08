@@ -71,14 +71,14 @@ export function RootScreen({ repos, role }: ScreenProps) {
             Owned only by the seeded owner keys: {seeded.map((id, i) => <span key={id}>{i ? ', ' : ''}<Text mono value={id} /></span>)}.
             Give each an owner of its own:
           </p>
-          <p><CliLine>baton admin repo set &lt;arena&gt; --add-owner-key &lt;public key&gt;</CliLine></p>
+          <p><CliLine>baton admin arena set &lt;arena&gt; --add-owner-key &lt;public key&gt;</CliLine></p>
         </Band>
       ) : null}
       {rows.length === 0 ? (
         role === 'owner' ? (
           <Empty>Your key owns no arena. An owner of one adds your key: <CliLine>baton owner owners &lt;arena&gt; --add &lt;public key&gt;</CliLine></Empty>
         ) : (
-          <Empty>No arena is registered. Register one: <CliLine>baton admin repo add &lt;forge path&gt; --owner-key &lt;public key&gt;</CliLine></Empty>
+          <Empty>No arena is registered. Register one: <CliLine>baton admin arena add &lt;forge path&gt; --owner-key &lt;public key&gt;</CliLine></Empty>
         )
       ) : (
         <Cards>{rows.map((row) => <ArenaCard key={row.id} row={row} />)}</Cards>

@@ -71,35 +71,35 @@ export function handoff(ctx) { return ctx.ticket; }
   if (!/baton admin … \| baton owner …/.test(api.stderr)) fail(`the installed \`baton\` did not print its usage:\n${api.stdout}${api.stderr}`);
 
   // The prebuilt stand-ins (build-cli.mjs PREBUILT) carry every name the entry imports from the
-  // on-demand bundlers: `baton home list` reaches homeMain and BATON_HOME on an API command
-  // reaches resolveHomes — each was `… is not a function` in the package while a checkout worked.
-  const home = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['home', 'list'], { cwd: app, env, encoding: 'utf8', maxBuffer: 64 << 20 });
-  if (home.status !== 0 || !/no homes configured/.test(home.stdout)) fail(`the installed \`baton home list\` did not run:\n${home.stdout}${home.stderr}`);
-  const homed = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['board', 'none'], { cwd: app, env: { ...env, BATON_HOME: 'none' }, encoding: 'utf8', maxBuffer: 64 << 20 });
+  // on-demand bundlers: `baton profile list` reaches profileMain and BATON_CHECKOUT on an API
+  // command reaches resolveArena — each was `… is not a function` in the package while a checkout worked.
+  const profiles = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['profile', 'list'], { cwd: app, env, encoding: 'utf8', maxBuffer: 64 << 20 });
+  if (profiles.status !== 0 || !/no profiles configured/.test(profiles.stdout)) fail(`the installed \`baton profile list\` did not run:\n${profiles.stdout}${profiles.stderr}`);
+  const homed = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['board', 'none'], { cwd: app, env: { ...env, BATON_CHECKOUT: 'none' }, encoding: 'utf8', maxBuffer: 64 << 20 });
   if (/is not a function/.test(homed.stderr)) fail(`the installed \`baton\` misses a prebuilt export:\n${homed.stdout}${homed.stderr}`);
-  // `baton repo init` (G1 of the 2026-10-19 gap run): the installed package scaffolds create-pr
+  // `baton arena init` (G1 of the 2026-10-19 gap run): the installed package scaffolds create-pr
   // with no checkout and no esbuild, naming the commit it was built from as the course's source.
   const buildFile = join(app, 'node_modules', '@immediately-run', 'baton', 'dist', 'build.json');
   const build = JSON.parse(readFileSync(buildFile, 'utf8'));
   if (build.dirty && process.env.CI) fail(`the package was built from a modified tree (${build.commit}); CI builds a clean one`);
   const repo = join(dir, 'repo');
   git(null, ['init', '-q', '-b', 'main', repo]);
-  const init = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['repo', 'init'], { cwd: repo, env, encoding: 'utf8', maxBuffer: 64 << 20 });
+  const init = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['arena', 'init'], { cwd: repo, env, encoding: 'utf8', maxBuffer: 64 << 20 });
   if (build.dirty) {
-    if (!/built from a modified tree/.test(init.stderr)) fail(`a modified-tree package's \`baton repo init\` did not refuse to pin itself:\n${init.stdout}${init.stderr}`);
+    if (!/built from a modified tree/.test(init.stderr)) fail(`a modified-tree package's \`baton arena init\` did not refuse to pin itself:\n${init.stdout}${init.stderr}`);
   } else {
-    if (init.status !== 0) fail(`the installed \`baton repo init\` failed:\n${init.stdout}${init.stderr}`);
+    if (init.status !== 0) fail(`the installed \`baton arena init\` failed:\n${init.stdout}${init.stderr}`);
     const settings = JSON.parse(readFileSync(join(repo, '.baton', 'baton.json'), 'utf8'));
     const want = `github/${build.repository}/${build.commit}/standard-create-pr`;
     if (settings.courses?.[0]?.source !== want) fail(`init named the source ${settings.courses?.[0]?.source}, not ${want}`);
     for (const f of ['.github/workflows/baton-sync.yml', '.baton/leg-wrapper.example']) {
-      if (!existsSync(join(repo, f))) fail(`the installed \`baton repo init\` wrote no ${f}`);
+      if (!existsSync(join(repo, f))) fail(`the installed \`baton arena init\` wrote no ${f}`);
     }
     if (!readFileSync(join(repo, '.github', 'workflows', 'baton-sync.yml'), 'utf8').includes(`ref: ${build.commit}`)) fail('the sync workflow does not pin the commit the package was built from');
     if (existsSync(join(repo, '.baton/courses/create-pr'))) fail('the installed init copied a sourced course into the home');
     // B-281's `--check`, re-scoped to B-139 (the owner, 2026-11-26): the installed CLI, at the
     // home's pin, finds no home copy beside an entry-only course, and reports one read-only.
-    const check = () => spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['repo', 'init', '--check'], { cwd: repo, env, encoding: 'utf8', maxBuffer: 64 << 20 });
+    const check = () => spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['arena', 'init', '--check'], { cwd: repo, env, encoding: 'utf8', maxBuffer: 64 << 20 });
     const clean = check();
     if (clean.status !== 0 || !/1 sourced course holds no home copies/.test(clean.stdout)) fail(`the installed CLI did not check its sourced course:\n${clean.stdout}${clean.stderr}`);
     const copy = join(repo, '.baton', 'courses', 'create-pr', 'legs', 'implement.mjs');
@@ -129,7 +129,7 @@ export function handoff(ctx) { return ctx.ticket; }
     const baton = (args, extraEnv = {}) => execFileSync(join(app, 'node_modules', '.bin', 'baton'), args, { cwd: repo, env: { ...env, ...extraEnv }, encoding: 'utf8', maxBuffer: 64 << 20 });
     // Only the producer's build identity changes; the fixture tree is byte-identical.
     writeFileSync(buildFile, JSON.stringify({ ...build, commit: pin }));
-    baton(['repo', 'init', '--course', 'review-pr']);
+    baton(['arena', 'init', '--course', 'review-pr']);
     execFileSync('git', ['-C', repo, 'add', '.baton']);
     execFileSync('git', ['-C', repo, '-c', 'user.name=Package check', '-c', 'user.email=package@example.test', 'commit', '-qm', 'review-pr entry']);
     const bundled = baton(['course', 'show', 'review-pr']);

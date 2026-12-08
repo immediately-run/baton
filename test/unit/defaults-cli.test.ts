@@ -1,5 +1,5 @@
 import { syncAttestationBatch } from '../../src/defaults/output-evidence';
-// defaults-cli.test.ts — `baton repo sync`'s argument parser, `baton repo init`'s scaffolding
+// defaults-cli.test.ts — `baton arena sync`'s argument parser, `baton arena init`'s scaffolding
 // and `close` (BATON_SPEC §2f R-BTN-74, R-BTN-83; R3-1249): the flags; the scaffold's every
 // file, run through the BUILT CLI (the esbuild bundle production runs, not the source); the leg
 // stubs imported from a scratch copy, as the runner loads them, and run; the spawn contract
@@ -48,7 +48,7 @@ mkdirSync(join(ROOT, '.local'), { recursive: true });
 const BUNDLE = join(mkdtempSync(join(ROOT, '.local', 'baton-cli-bundle-')), 'baton-cli.mjs');
 // `course show` prints every leg's bundled stub: past Node's 1 MiB default once the stubs carry
 // the forge clients (B-273), so the buffer is the control walks' 16 MiB.
-const baton = (cwd: string, ...args: string[]) => execFileSync('node', [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, BATON_HOME: cwd }, maxBuffer: 16 * 1024 * 1024 });
+const baton = (cwd: string, ...args: string[]) => execFileSync('node', [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, BATON_CHECKOUT: cwd }, maxBuffer: 16 * 1024 * 1024 });
 const gitInit = (dir: string) => {
   execFileSync('git', ['init', '-q', '-b', 'main', dir], { stdio: 'ignore' });
   execFileSync('git', ['-C', dir, 'config', 'user.email', 't@t'], { stdio: 'ignore' });
@@ -320,10 +320,10 @@ console.log('approve');
 
 describe('parseSyncArgs', () => {
   it('defaults from the environment, takes its flags, refuses the unknown', () => {
-    expect(parseSyncArgs([], { BATON_HOME: '/h', BATON_URL: 'https://b' })).toMatchObject({ root: '/h', url: 'https://b' });
-    expect(parseSyncArgs([], { BATON_HOME: '/h' }).url).toBeUndefined(); // then baton.json's baton_url
+    expect(parseSyncArgs([], { BATON_CHECKOUT: '/h', BATON_URL: 'https://b' })).toMatchObject({ root: '/h', url: 'https://b' });
+    expect(parseSyncArgs([], { BATON_CHECKOUT: '/h' }).url).toBeUndefined(); // then baton.json's baton_url
     expect(parseSyncArgs(['--root', '/x', '--url', 'https://u', '--facts', '/f.json', '--token', 't1'], {})).toMatchObject({ root: '/x', url: 'https://u', factsFile: '/f.json', token: 't1' });
-    expect(() => parseSyncArgs(['--nope'], {})).toThrow('not a flag of baton repo sync');
+    expect(() => parseSyncArgs(['--nope'], {})).toThrow('not a flag of baton arena sync');
     expect(() => parseSyncArgs(['--root'], {})).toThrow('needs a value');
   });
   it('takes --sync-key, and BATON_SYNC_KEY as its environment form (B-88)', () => {
@@ -337,7 +337,7 @@ describe('parseSyncArgs', () => {
 });
 
 describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
-  /** A repository `baton repo init` scaffolded, with one ticket and no course code of its own. */
+  /** A repository `baton arena init` scaffolded, with one ticket and no course code of its own. */
   const scaffold = async (): Promise<string> => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-b88-'));
     gitInit(dir);
@@ -442,7 +442,7 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
       expect(req.headers.get('Content-Digest')).toMatch(/^sha-256=:[A-Za-z0-9+/]+={0,2}:$/);
       expect(req.headers.get('Authorization')).toBeNull();
     }
-    // The key's fingerprint is the one the repository registers (`baton admin repo add --sync-key`).
+    // The key's fingerprint is the one the repository registers (`baton admin arena add --sync-key`).
     const fingerprint = execFileSync('ssh-keygen', ['-l', '-E', 'sha256', '-f', keyFile], { encoding: 'utf8' }).split(' ')[1];
     for (const req of seen) expect(req.headers.get('Signature-Input')).toContain(`keyid="${fingerprint}"`);
   });
@@ -893,12 +893,12 @@ describe('splitWords — agent_command splits as sh would, quotes and no substit
   });
 });
 
-describe('baton repo init, through the built CLI', () => {
+describe('baton arena init, through the built CLI', () => {
   let root: string;
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'baton-init-'));
     gitInit(root);
-    baton(root, 'repo', 'init', '--own', '--pin', PIN);
+    baton(root, 'arena', 'init', '--own', '--pin', PIN);
     commitAll(root);
   }, 120_000);
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -909,11 +909,11 @@ describe('baton repo init, through the built CLI', () => {
   it('checks sourced homes read-only: overrides pass, a home copy is reported as differing or identical (S-BTN-105)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-stubs-'));
     try {
-      baton(dir, 'repo', 'init', '--override', 'implement');
-      baton(dir, 'repo', 'init', '--course', 'decision');
+      baton(dir, 'arena', 'init', '--override', 'implement');
+      baton(dir, 'arena', 'init', '--course', 'decision');
       const legs = join(dir, '.baton/courses/create-pr/legs');
       writeFileSync(join(legs, 'implement.run.mjs'), 'throw new Error("check must not load overrides");\n');
-      expect(baton(dir, 'repo', 'init', '--check')).toContain('2 sourced courses hold no home copies (1 override, yours, not compared)');
+      expect(baton(dir, 'arena', 'init', '--check')).toContain('2 sourced courses hold no home copies (1 override, yours, not compared)');
       const changed = 'throw new Error("check must not load stubs");\n';
       writeFileSync(join(legs, 'implement.mjs'), changed);
       copyFileSync(join(ROOT, '.baton/courses/standard-create-pr/legs/run-tests.mjs'), join(legs, 'run-tests.mjs'));
@@ -926,19 +926,19 @@ describe('baton repo init, through the built CLI', () => {
       expect(await initMain(['--check'], { root: dir, log: (line) => log.push(line) })).toBe(1);
       expect(log).toEqual([
         `baton: .baton/courses/create-pr/legs/implement.mjs differs from ${sourceOf('create-pr')}`,
-        `baton: .baton/courses/create-pr/legs/run-tests.mjs is an identical copy of ${sourceOf('create-pr')} — the sync refuses it; \`baton repo init --prune\` removes it`,
+        `baton: .baton/courses/create-pr/legs/run-tests.mjs is an identical copy of ${sourceOf('create-pr')} — the sync refuses it; \`baton arena init --prune\` removes it`,
       ]);
       expect(readFileSync(join(legs, 'implement.mjs'), 'utf8')).toBe(changed);
       expect(readFileSync(workflow)).toEqual(workflowBefore);
       expect(readFileSync(settings)).toEqual(settingsBefore);
-      expect(baton(dir, 'repo', 'init', '--check', '--course', 'decision')).toContain('1 sourced course holds no home copies');
+      expect(baton(dir, 'arena', 'init', '--check', '--course', 'decision')).toContain('1 sourced course holds no home copies');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
 
   it('checks the committed standard-<id> source trees against what this checkout builds (S-BTN-105)', async () => {
-    expect(baton(ROOT, 'repo', 'init', '--check')).toContain(`${readdirSync(join(ROOT, '.baton/courses')).filter((d) => d.startsWith('standard-')).length} standard course source trees match this checkout's build`);
+    expect(baton(ROOT, 'arena', 'init', '--check')).toContain(`${readdirSync(join(ROOT, '.baton/courses')).filter((d) => d.startsWith('standard-')).length} standard course source trees match this checkout's build`);
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-trees-'));
     try {
       const tree = join(dir, '.baton/courses/standard-decision');
@@ -998,8 +998,8 @@ describe('baton repo init, through the built CLI', () => {
       execFileSync('git', ['-C', ROOT, 'worktree', 'add', '-q', '--detach', tree, 'HEAD']);
       try {
         symlinkSync(join(ROOT, 'node_modules'), join(tree, 'node_modules'), 'dir');
-        const out = execFileSync(process.execPath, [join(tree, 'cli', 'baton.mjs'), 'repo', 'init', '--check', '--course', 'create-pr'], {
-          cwd: tree, encoding: 'utf8', env: { ...process.env, BATON_HOME: tree },
+        const out = execFileSync(process.execPath, [join(tree, 'cli', 'baton.mjs'), 'arena', 'init', '--check', '--course', 'create-pr'], {
+          cwd: tree, encoding: 'utf8', env: { ...process.env, BATON_CHECKOUT: tree },
         });
         expect(out).toContain("1 standard course source tree matches this checkout's build");
       } finally {
@@ -1035,8 +1035,8 @@ describe('baton repo init, through the built CLI', () => {
       execFileSync('git', ['-C', checkout, 'remote', 'set-url', 'origin', `https://github.com/${SELF.slug}.git`]);
       symlinkSync(join(ROOT, 'node_modules'), join(checkout, 'node_modules'), 'dir');
       mkdirSync(home);
-      const run = (...args: string[]) => spawnSync('node', [join(checkout, 'cli/baton.mjs'), 'repo', 'init', ...args], {
-        cwd: home, encoding: 'utf8', env: { ...process.env, BATON_HOME: home },
+      const run = (...args: string[]) => spawnSync('node', [join(checkout, 'cli/baton.mjs'), 'arena', 'init', ...args], {
+        cwd: home, encoding: 'utf8', env: { ...process.env, BATON_CHECKOUT: home },
       });
       expect(run('--course', 'decision').status).toBe(0);
       expect(run('--check').stdout).toContain('1 sourced course holds no home copies');
@@ -1067,7 +1067,7 @@ describe('baton repo init, through the built CLI', () => {
   it('reports nested names and links in a sourced home even when their target bytes match (S-BTN-105)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-paths-'));
     try {
-      baton(dir, 'repo', 'init', '--course', 'decision');
+      baton(dir, 'arena', 'init', '--course', 'decision');
       const source = sourceOf('decision');
       const legs = join(dir, '.baton/courses/decision/legs');
       const nested = join(legs, 'z/nested');
@@ -1126,7 +1126,7 @@ describe('baton repo init, through the built CLI', () => {
     // §7.1: the newest main read after the number, one run at a time, off until registered,
     // and a 15-minute backstop; B-89: a busy run retries once after its wait, and its outcome is
     // annotated either way.
-    expect(workflow).toContain('node .baton-cli/cli/baton.mjs repo sync --latest main 2>&1 | tee sync.log');
+    expect(workflow).toContain('node .baton-cli/cli/baton.mjs arena sync --latest main 2>&1 | tee sync.log');
     expect(workflow).toContain('set -o pipefail');
     // The wait plus an `unavailable` backoff is minutes: the step's own bound says so, rather
     // than the job's six hours (B-89 round two, finding 13).
@@ -1151,7 +1151,7 @@ describe('baton repo init, through the built CLI', () => {
   it('without --pin, pins the CLI checkout it runs from to its commit; a pin that is not owner/name@commit is refused', () => {
     const other = mkdtempSync(join(tmpdir(), 'baton-init-'));
     try {
-      baton(other, 'repo', 'init');
+      baton(other, 'arena', 'init');
       const sha = execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
       expect(readFileSync(join(other, '.github', 'workflows', 'baton-sync.yml'), 'utf8')).toContain(`ref: ${sha}\n`);
       expect(() => syncWorkflow('latest')).toThrow('owner/name@<commit sha>');
@@ -1167,7 +1167,7 @@ describe('baton repo init, through the built CLI', () => {
     const scaffold = (...flags: string[]): { dir: string; command: string; said: string } => {
       const dir = mkdtempSync(join(tmpdir(), 'baton-agent-'));
       gitInit(dir);
-      const said = baton(dir, 'repo', 'init', '--own', '--pin', PIN, ...flags);
+      const said = baton(dir, 'arena', 'init', '--own', '--pin', PIN, ...flags);
       const command = (JSON.parse(readFileSync(join(dir, '.baton', 'baton.json'), 'utf8')) as { agent_command: string }).agent_command;
       return { dir, command, said };
     };
@@ -1211,15 +1211,15 @@ describe('baton repo init, through the built CLI', () => {
     const old = scaffold('--agent-command', 'echo');
     try {
       const command = (): string => (JSON.parse(readFileSync(join(old.dir, '.baton', 'baton.json'), 'utf8')) as { agent_command: string }).agent_command;
-      const replaced = baton(old.dir, 'repo', 'init', '--own', '--pin', PIN);
+      const replaced = baton(old.dir, 'arena', 'init', '--own', '--pin', PIN);
       expect(command()).toBe(selectHarness('opencode')?.agentCommand);
       expect(replaced).toContain('no-op stub');
       expect(replaced).toContain(selectHarness('opencode')?.agentCommand);
-      baton(old.dir, 'repo', 'init', '--own', '--pin', PIN, '--agent', 'claude-code');
+      baton(old.dir, 'arena', 'init', '--own', '--pin', PIN, '--agent', 'claude-code');
       expect(command()).toBe(selectHarness('claude-code')?.agentCommand);
-      baton(old.dir, 'repo', 'init', '--own', '--pin', PIN, '--agent-command', 'mine');
+      baton(old.dir, 'arena', 'init', '--own', '--pin', PIN, '--agent-command', 'mine');
       expect(command()).toBe('mine');
-      const kept = baton(old.dir, 'repo', 'init', '--own', '--pin', PIN);
+      const kept = baton(old.dir, 'arena', 'init', '--own', '--pin', PIN);
       expect(command()).toBe('mine');
       expect(kept).toContain('kept .baton/baton.json');
     } finally {
@@ -2273,7 +2273,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const bearer = join(scratch, 'replay.key');
       writeFileSync(bearer, `bak_${'0'.repeat(16)}_${'0'.repeat(64)}`);
       const report = join(scratch, 'report.json');
-      const code = await replayMain(['test:A-1', 'review', '-i', bearer, '--home', dir, '--report', report, '--against', updated], {
+      const code = await replayMain(['test:A-1', 'review', '-i', bearer, '--checkout', dir, '--report', report, '--against', updated], {
         transport: async () => Response.json({ default_branch: 'main', runs: [{ run: 3, claim: 1, started_at: 1, snapshot_sha: original, course: 'create-pr', inputs: [] }] }),
         log: () => {},
       });
@@ -2326,7 +2326,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       writeFileSync(settingsFile, JSON.stringify(noCommand));
       const none = { sha: commitAll(root) };
       await expect((await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: none })).rejects.toThrow('names no agent_command');
-      await expect((await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: none })).rejects.toThrow('baton repo init --agent opencode');
+      await expect((await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: none })).rejects.toThrow('baton arena init --agent opencode');
     } finally {
       writeFileSync(settingsFile, before);
       rmSync(args, { force: true });
@@ -3179,27 +3179,27 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       writeFileSync(stub, `${stubText}\n// edited by hand\n`);
       const workflowFile = join(root, '.github', 'workflows', 'baton-sync.yml');
       writeFileSync(workflowFile, 'an older pin\n');
-      expect(baton(root, 'repo', 'init')).toContain('kept .baton/baton.json');
+      expect(baton(root, 'arena', 'init')).toContain('kept .baton/baton.json');
       expect(readFileSync(settingsFile, 'utf8')).toContain('"docs": "o/docs"');
       expect(readFileSync(stub, 'utf8')).toContain('// edited by hand');
       expect(readFileSync(workflowFile, 'utf8')).toContain(`ref: ${SELF.sha}`);
       // --force rewrites the course's files and its own entry; the repository's settings stay.
       const edited = JSON.parse(readFileSync(settingsFile, 'utf8'));
       writeFileSync(settingsFile, JSON.stringify({ ...edited, agent_command: 'my-agent', courses: [{ ...edited.courses[0], version: 9 }, { id: 'bug-report', version: 1 }] }));
-      baton(root, 'repo', 'init', '--own', '--pin', PIN, '--force');
+      baton(root, 'arena', 'init', '--own', '--pin', PIN, '--force');
       const forced = JSON.parse(readFileSync(settingsFile, 'utf8'));
       expect(forced).toMatchObject({ repos: { docs: 'o/docs' }, agent_command: 'my-agent', default_course: 'create-pr' });
       expect(forced.courses.map((c: { id: string; version: number }) => [c.id, c.version])).toEqual([['create-pr', 6], ['bug-report', 1]]);
       expect(readFileSync(stub, 'utf8')).not.toContain('// edited by hand');
     } finally {
       writeFileSync(settingsFile, settings);
-      baton(root, 'repo', 'init', '--own', '--pin', PIN, '--force');
+      baton(root, 'arena', 'init', '--own', '--pin', PIN, '--force');
       commitAll(root);
     }
   }, 120_000);
 
   it('--eject tickets writes a standalone source that answers what the default answers, and edits take', async () => {
-    baton(root, 'repo', 'init', '--eject', 'tickets');
+    baton(root, 'arena', 'init', '--eject', 'tickets');
     writeFileSync(join(root, 'tickets', 'a.md'), '---\nid: A-1\ntitle: A\norder: 2\n---\n');
     execFileSync('mkdir', ['-p', join(root, 'tickets', 'archive')]);
     // A done ticket archived in a subdirectory still closes its dependents' dependency.
@@ -3219,8 +3219,8 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     expect(ejected.default.versions).toBe('pinned');
     expect(await ejected.default.read('A-1', { version: 'f'.repeat(40), checkout: root })).toEqual({ version: 'f'.repeat(40), ticket: null });
     // A second eject would overwrite edits: refused without --force.
-    expect(() => baton(root, 'repo', 'init', '--eject', 'tickets')).toThrow();
-    baton(root, 'repo', 'init', '--eject', 'tickets', '--force');
+    expect(() => baton(root, 'arena', 'init', '--eject', 'tickets')).toThrow();
+    baton(root, 'arena', 'init', '--eject', 'tickets', '--force');
     const text = readFileSync(join(root, '.baton', 'tickets.mjs'), 'utf8');
     expect([...text.matchAll(/^import .* from ["']([^"']+)["']/gm)].every((m) => m[1].startsWith('node:'))).toBe(true);
   }, 120_000);
@@ -3230,7 +3230,7 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     // A sourced course is placed by its source's function: ejecting it is refused (B-33).
     const settings = JSON.parse(readFileSync(settingsFile, 'utf8'));
     writeFileSync(settingsFile, JSON.stringify({ ...settings, courses: settings.courses.map(({ source: _source, ...c }: { source?: string }) => c) }, null, 2));
-    baton(root, 'repo', 'init', '--eject', 'stations');
+    baton(root, 'arena', 'init', '--eject', 'stations');
     const tickets = ticketsMarkdown([{ path: 'a.md', text: '---\nid: A-1\n---\n' }]).tickets;
     const facts: PrFact[] = [{ number: 1, head: 'claude/A-1-x', state: 'open', pushedAt: 1, checks: [], reviews: [] }];
     const ctx = { tickets, facts, closed: new Set<string>(), done: new Set<string>(), branchPatterns: ['claude/{ticket}-*'] };
@@ -3238,7 +3238,7 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     const out = await ejected.default.stations(ctx);
     expect(out).toEqual(stationsPr(ctx));
     expect(out.stations['A-1']).toMatchObject({ station: 'pr-open', next_leg: 'review' });
-    expect(() => baton(root, 'repo', 'init', '--eject', 'nope')).toThrow();
+    expect(() => baton(root, 'arena', 'init', '--eject', 'nope')).toThrow();
   }, 120_000);
 });
 
@@ -3964,13 +3964,13 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
 // joining the first in baton.json; the leg stubs hand the agent the leg's instructions read at the
 // snapshot; the marker courses' stubs return their positions; `pr` is no longer scaffolded, and a
 // repository still on it keeps its files when init only moves the pin.
-describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
+describe('baton arena init --course, the standard courses (R-BTN-131)', () => {
   let root: string;
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'baton-courses-'));
     gitInit(root);
-    baton(root, 'repo', 'init', '--own', '--pin', PIN);
-    for (const c of ['bug-report', 'decision', 'review-pr', 'draft-ticket', 'spec-to-tickets', 'create-spec']) baton(root, 'repo', 'init', '--own', '--course', c, '--pin', PIN);
+    baton(root, 'arena', 'init', '--own', '--pin', PIN);
+    for (const c of ['bug-report', 'decision', 'review-pr', 'draft-ticket', 'spec-to-tickets', 'create-spec']) baton(root, 'arena', 'init', '--own', '--course', c, '--pin', PIN);
     commitAll(root);
   }, 240_000);
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -4053,8 +4053,8 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
   }, 240_000);
 
   it('--course pr is refused, naming create-pr; an unknown course names the choices', () => {
-    expect(() => baton(root, 'repo', 'init', '--course', 'pr', '--pin', PIN)).toThrow(/renamed create-pr/);
-    expect(() => baton(root, 'repo', 'init', '--course', 'chore', '--pin', PIN)).toThrow(/scaffolds create-pr, review-pr, bug-report, draft-ticket, decision, build-app, create-spec, spec-to-tickets/);
+    expect(() => baton(root, 'arena', 'init', '--course', 'pr', '--pin', PIN)).toThrow(/renamed create-pr/);
+    expect(() => baton(root, 'arena', 'init', '--course', 'chore', '--pin', PIN)).toThrow(/scaffolds create-pr, review-pr, bug-report, draft-ticket, decision, build-app, create-spec, spec-to-tickets/);
   });
 
   it('a repository still on pr: init with no --course moves the pin and keeps every file', () => {
@@ -4065,7 +4065,7 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
       const settings = { default_course: 'pr', courses: [{ id: 'pr', version: 1 }] };
       writeFileSync(join(legacy, '.baton', 'baton.json'), JSON.stringify(settings));
       writeFileSync(join(legacy, '.baton', 'courses', 'pr', 'course.json'), '{"kept":true}');
-      const out = baton(legacy, 'repo', 'init', '--pin', OTHER_PIN);
+      const out = baton(legacy, 'arena', 'init', '--pin', OTHER_PIN);
       expect(out).toMatch(/course pr is now create-pr — its files are kept/);
       expect(JSON.parse(readFileSync(join(legacy, '.baton', 'baton.json'), 'utf8'))).toEqual(settings);
       expect(readFileSync(join(legacy, '.baton', 'courses', 'pr', 'course.json'), 'utf8')).toBe('{"kept":true}');
@@ -4082,7 +4082,7 @@ describe('a repository still on pr beside a sourced course (B-33)', () => {
     const legacy = mkdtempSync(join(tmpdir(), 'baton-legacy-'));
     try {
       gitInit(legacy);
-      baton(legacy, 'repo', 'init', '--course', 'create-pr');
+      baton(legacy, 'arena', 'init', '--course', 'create-pr');
       const settingsFile = join(legacy, '.baton', 'baton.json');
       const settings = JSON.parse(readFileSync(settingsFile, 'utf8'));
       const old = `github/${SELF.slug}/${'3'.repeat(40)}/create-pr`;
@@ -4090,13 +4090,13 @@ describe('a repository still on pr beside a sourced course (B-33)', () => {
       writeFileSync(settingsFile, JSON.stringify({ ...settings, default_course: 'pr', courses: [{ id: 'pr', version: 1 }, { ...settings.courses[0], source: old }] }, null, 2));
       const before = readFileSync(settingsFile, 'utf8');
       const workflow = readFileSync(join(legacy, '.github', 'workflows', 'baton-sync.yml'), 'utf8');
-      expect(() => baton(legacy, 'repo', 'init', '--pin', OTHER_PIN)).toThrow(`--pin names immediately-run/baton@${'ab'.repeat(5)}`);
+      expect(() => baton(legacy, 'arena', 'init', '--pin', OTHER_PIN)).toThrow(`--pin names immediately-run/baton@${'ab'.repeat(5)}`);
       expect(readFileSync(settingsFile, 'utf8')).toBe(before);
       expect(readFileSync(join(legacy, '.github', 'workflows', 'baton-sync.yml'), 'utf8')).toBe(workflow);
       const script = join(legacy, '.baton', 'courses', 'create-pr', 'legs', 'review.mjs');
       mkdirSync(join(legacy, '.baton', 'courses', 'create-pr', 'legs'), { recursive: true });
       writeFileSync(script, '// an older release\n');
-      expect(baton(legacy, 'repo', 'init')).toContain(`create-pr now from ${SELF.sha.slice(0, 10)}`);
+      expect(baton(legacy, 'arena', 'init')).toContain(`create-pr now from ${SELF.sha.slice(0, 10)}`);
       const moved = JSON.parse(readFileSync(settingsFile, 'utf8'));
       expect(moved).toMatchObject({ default_course: 'pr', courses: [{ id: 'pr' }, { id: 'create-pr', source: sourceOf('create-pr') }] });
       expect(readFileSync(script, 'utf8')).toBe('// an older release\n');
@@ -4114,7 +4114,7 @@ describe('course sources and leg overrides (B-33)', () => {
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'baton-override-'));
     gitInit(root);
-    baton(root, 'repo', 'init', '--own', '--pin', PIN, '--override', 'review');
+    baton(root, 'arena', 'init', '--own', '--pin', PIN, '--override', 'review');
     commitAll(root);
   }, 120_000);
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -4123,7 +4123,7 @@ describe('course sources and leg overrides (B-33)', () => {
     const seeded = readFileSync(join(legs(), 'review.run.mjs'), 'utf8');
     expect(seeded).toContain('export async function run(ctx, standard) {\n  return standard(ctx);\n}');
     expect(seeded).toContain('where `answer` is the verdict: approve or changes');
-    expect(() => baton(root, 'repo', 'init', '--pin', PIN, '--override', 'deploy')).toThrow(/--override deploy: create-pr has no such leg — its legs are implement, run-tests, review, review-resolution, fix, adjudicate, merge/);
+    expect(() => baton(root, 'arena', 'init', '--pin', PIN, '--override', 'deploy')).toThrow(/--override deploy: create-pr has no such leg — its legs are implement, run-tests, review, review-resolution, fix, adjudicate, merge/);
     expect(existsSync(join(legs(), 'deploy.run.mjs'))).toBe(false);
   });
 
@@ -4136,7 +4136,7 @@ describe('course sources and leg overrides (B-33)', () => {
       writeFileSync(stub, `${before[0]}\n// edited\n`);
       writeFileSync(md, `${before[1]}\n<!-- ours -->\n`);
       writeFileSync(override, `${before[2]}\n// ours\n`);
-      baton(root, 'repo', 'init', '--pin', PIN, '--course', 'create-pr', '--own', '--force', '--override', 'review');
+      baton(root, 'arena', 'init', '--pin', PIN, '--course', 'create-pr', '--own', '--force', '--override', 'review');
       expect(readFileSync(stub, 'utf8')).not.toContain('// edited');
       expect(readFileSync(md, 'utf8')).toContain('<!-- ours -->');
       expect(readFileSync(override, 'utf8')).toContain('// ours');
@@ -4170,7 +4170,7 @@ describe('course sources and leg overrides (B-33)', () => {
     const local = () => [stub, graph, override, ...instructions].map((file) => readFileSync(file, 'utf8'));
     const untouched = local();
     try {
-      expect(baton(root, 'repo', 'init', '--pin', PIN)).toContain(`create-pr now from ${SELF.sha.slice(0, 10)}`);
+      expect(baton(root, 'arena', 'init', '--pin', PIN)).toContain(`create-pr now from ${SELF.sha.slice(0, 10)}`);
       const moved = JSON.parse(readFileSync(settingsFile, 'utf8'));
       expect(moved).toMatchObject({ agent_command: 'mine', courses: [{ id: 'create-pr', version: 6, source: sourceOf('create-pr') }] });
       expect(local()).toEqual(untouched);
@@ -4195,7 +4195,7 @@ describe('course sources and leg overrides (B-33)', () => {
       const fresh = mkdtempSync(join(tmpdir(), 'baton-create-pr-v2-'));
       try {
         gitInit(fresh);
-        baton(fresh, 'repo', 'init', '--course', 'create-pr');
+        baton(fresh, 'arena', 'init', '--course', 'create-pr');
         const defaults = JSON.parse(readFileSync(join(fresh, '.baton', 'baton.json'), 'utf8'));
         moved.courses[0].version = defaults.courses[0].version;
         moved.agent_command += ` ${defaults.agent_command.slice(defaults.agent_command.indexOf(' "You are a Baton leg agent.'))}`;
@@ -4206,7 +4206,7 @@ describe('course sources and leg overrides (B-33)', () => {
           writeFileSync(file, readFileSync(file, 'utf8') + standard);
         }
         const carried = local();
-        baton(root, 'repo', 'init', '--pin', PIN);
+        baton(root, 'arena', 'init', '--pin', PIN);
         expect(JSON.parse(readFileSync(settingsFile, 'utf8'))).toMatchObject({
           agent_command: expect.stringMatching(/^mine .*harness's question tool/),
           courses: [{ version: defaults.courses[0].version, source: sourceOf('create-pr') }],
@@ -4279,24 +4279,24 @@ export async function close() { throw new Error('override close must not run'); 
     const parsedSettings = JSON.parse(ownSettings);
     const settings = JSON.stringify({ ...parsedSettings, courses: parsedSettings.courses.map((c: { id: string }) => ({ ...c, source: sourceOf(c.id) })) });
     writeFileSync(settingsFile, settings);
-    expect(() => baton(root, 'repo', 'init', '--pin', OTHER_PIN)).toThrow(`--pin names immediately-run/baton@${'ab'.repeat(5)}, but this CLI is ${SELF.slug}@${SELF.sha.slice(0, 10)}, which the courses' sources name`);
+    expect(() => baton(root, 'arena', 'init', '--pin', OTHER_PIN)).toThrow(`--pin names immediately-run/baton@${'ab'.repeat(5)}, but this CLI is ${SELF.slug}@${SELF.sha.slice(0, 10)}, which the courses' sources name`);
     // A refused init reports no change it did not make.
     let said = '';
     try {
-      baton(root, 'repo', 'init', '--course', 'bug-report', '--pin', OTHER_PIN);
+      baton(root, 'arena', 'init', '--course', 'bug-report', '--pin', OTHER_PIN);
     } catch (e) {
       said = String((e as { stdout?: unknown }).stdout);
     }
     expect(said).not.toContain('lists course bug-report');
     // Another repository at this very commit — a fork's pin — is refused just the same.
-    expect(() => baton(root, 'repo', 'init', '--pin', `Fork-Owner/baton@${SELF.sha}`)).toThrow(`--pin names Fork-Owner/baton@${SELF.sha.slice(0, 10)}`);
+    expect(() => baton(root, 'arena', 'init', '--pin', `Fork-Owner/baton@${SELF.sha}`)).toThrow(`--pin names Fork-Owner/baton@${SELF.sha.slice(0, 10)}`);
     expect(readFileSync(workflowFile, 'utf8')).toBe(workflow);
     expect(readFileSync(settingsFile, 'utf8')).toBe(settings);
     try {
       // A repository whose courses name no source: its sync checks none, so its pin moves freely.
       const parsed = JSON.parse(settings);
       writeFileSync(settingsFile, JSON.stringify({ ...parsed, courses: parsed.courses.map(({ source: _s, ...c }: { source?: string }) => c) }, null, 2));
-      baton(root, 'repo', 'init', '--pin', OTHER_PIN);
+      baton(root, 'arena', 'init', '--pin', OTHER_PIN);
       expect(readFileSync(workflowFile, 'utf8')).toContain(`ref: ${'ab'.repeat(20)}`);
     } finally {
       writeFileSync(settingsFile, ownSettings);
@@ -4313,7 +4313,7 @@ export async function close() { throw new Error('override close must not run'); 
       const parsed = JSON.parse(settings);
       writeFileSync(settingsFile, JSON.stringify({ ...parsed, courses: parsed.courses.map(({ source: _s, ...c }: { source?: string }) => c) }, null, 2));
       writeFileSync(script, 'export async function run() { return null; } // a leg script from before overrides\n');
-      baton(root, 'repo', 'init', '--pin', PIN, '--override', 'review');
+      baton(root, 'arena', 'init', '--pin', PIN, '--override', 'review');
       expect(readFileSync(script, 'utf8')).toContain('.baton/courses/create-pr/legs/review.run.mjs');
     } finally {
       writeFileSync(settingsFile, settings);
@@ -4326,7 +4326,7 @@ export async function close() { throw new Error('override close must not run'); 
     const settingsFile = join(root, '.baton', 'baton.json');
     const before = readFileSync(settingsFile, 'utf8');
     try {
-      baton(root, 'repo', 'init', '--pin', PIN, '--course', 'bug-report');
+      baton(root, 'arena', 'init', '--pin', PIN, '--course', 'bug-report');
       const two = JSON.parse(readFileSync(settingsFile, 'utf8'));
       const old = (c: string) => `github/${SELF.slug}/${'2'.repeat(40)}/${c}`;
       // A third entry whose source names another course than its id: the sync refuses it; init leaves it.
@@ -4335,7 +4335,7 @@ export async function close() { throw new Error('override close must not run'); 
       const trace = join(root, '.baton', 'courses', 'bug-report', 'legs', 'trace.mjs');
       mkdirSync(join(root, '.baton', 'courses', 'bug-report', 'legs'), { recursive: true });
       writeFileSync(trace, '// an older release\n');
-      expect(baton(root, 'repo', 'init', '--pin', PIN, '--course', 'create-pr')).toContain(`create-pr, bug-report now from ${SELF.sha.slice(0, 10)}`);
+      expect(baton(root, 'arena', 'init', '--pin', PIN, '--course', 'create-pr')).toContain(`create-pr, bug-report now from ${SELF.sha.slice(0, 10)}`);
       expect(JSON.parse(readFileSync(settingsFile, 'utf8')).courses.map((c: { source: string }) => c.source)).toEqual([sourceOf('create-pr'), sourceOf('bug-report'), old('create-pr')]);
       expect(readFileSync(trace, 'utf8')).toBe('// an older release\n');
     } finally {

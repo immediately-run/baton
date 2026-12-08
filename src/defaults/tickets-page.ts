@@ -1,4 +1,4 @@
-// tickets-page.ts — the "How tickets work" page `baton repo init` writes into a repository's items
+// tickets-page.ts — the "How tickets work" page `baton arena init` writes into a repository's items
 // folder (B-112, BATON_SPEC §2f R-BTN-74): the same text in every repository — the frontmatter keys
 // and statuses; the id prefix and the accepted legacy patterns, read from that repository's
 // `.baton/baton.json`; the tags Baton reads; the body's header lines; projects; and the commands.
@@ -24,11 +24,11 @@ export function ticketsPage(settings: TicketSettings): string {
     '',
     // Plain prose, not an HTML comment: a `render: safe` bundle's parser rejects `<!--`, and the
     // page then renders blank (R3-1340). The note is meant to be read anyway.
-    '_Written by `baton repo init`; do not edit it here. `baton tickets check` reports a page',
-    "that differs from this release's text, and `baton repo init --force` writes it again._",
+    '_Written by `baton arena init`; do not edit it here. `baton tickets check` reports a page',
+    "that differs from this release's text, and `baton arena init --force` writes it again._",
     '',
     `A ticket is one \`.mdx\` file in \`${items}/\`, named after its id, whose frontmatter carries`,
-    'an `id`. `baton repo sync` reads every file under that folder at any depth — done tickets sit',
+    'an `id`. `baton arena sync` reads every file under that folder at any depth — done tickets sit',
     'in `archive/` — and posts the tickets to Baton; the body is for people, and Baton never stores it.',
     '',
     '## Frontmatter',

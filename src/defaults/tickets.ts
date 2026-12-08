@@ -327,16 +327,16 @@ export function courseStart(root: string, id: string): string | null {
  * ---------------------------------------------------------------------------------------- */
 
 /** The page's divergence from this release's text, or null when the page is absent (a repository
- *  that has not run `baton repo init` since) or agrees. */
+ *  that has not run `baton arena init` since) or agrees. */
 export function pageFinding(root: string, settings: TicketSettings): { path: string; message: string } | null {
   const rel = `${(settings.items ?? 'tickets').replace(/\/$/, '')}/${PAGE_NAME}`;
   if (!existsSync(join(root, rel))) return null;
   return readFileSync(join(root, rel), 'utf8') === ticketsPage(settings)
     ? null
-    : { path: rel, message: 'differs from the "How tickets work" page this release generates — `baton repo init --force` writes it again' };
+    : { path: rel, message: 'differs from the "How tickets work" page this release generates — `baton arena init --force` writes it again' };
 }
 
-/** `baton tickets check [--repo DIR] [--pr BASE [--claimed-status-only] [--forge FILE]]
+/** `baton tickets check [--checkout DIR] [--pr BASE [--claimed-status-only] [--forge FILE]]
  *  [--quiet]` (B-111, B-112, B-133): B-111's findings, then the generated page's when it has
  *  drifted, then — with `--pr` — the machine-computed view of what this checkout changes in the
  *  tickets against `BASE` (the merge-base): which tickets change, which frontmatter fields
@@ -352,7 +352,7 @@ export function pageFinding(root: string, settings: TicketSettings): { path: str
  *  `--quiet` keeps stdout for the exit code alone. */
 export async function ticketsCheckMain(argv: string[], io: TicketsIo = {}): Promise<number> {
   const log = io.log ?? ((l: string) => process.stdout.write(`${l}\n`));
-  let root = io.root ?? process.env.BATON_HOME ?? process.cwd();
+  let root = io.root ?? process.env.BATON_CHECKOUT ?? process.cwd();
   let quiet = false;
   let prBase: string | null = null;
   let claimedStatusOnly = false;
@@ -367,7 +367,7 @@ export async function ticketsCheckMain(argv: string[], io: TicketsIo = {}): Prom
       if (v === undefined) throw new Error(`${a} needs a value`);
       return v;
     };
-    if (a === '--repo') root = resolve(value());
+    if (a === '--checkout') root = resolve(value());
     else if (a === '--quiet') quiet = true;
     else if (a === '--pr') prBase = value();
     else if (a === '--claimed-status-only') claimedStatusOnly = true;
@@ -382,7 +382,7 @@ export async function ticketsCheckMain(argv: string[], io: TicketsIo = {}): Prom
   const lines: string[] = [];
   const target = quiet || offline ? null : batonTarget(root, { identity, url });
   const { keyFile, repository, url: boardUrl } = target ?? {};
-  const code = await checkTicketsMain(['--repo', root], {
+  const code = await checkTicketsMain(['--checkout', root], {
     log: (l) => lines.push(l),
     ...(keyFile && repository && boardUrl ? { boardDone: () => readDoneTickets({ url: boardUrl, keyFile, repository, fetchImpl: io.fetchImpl }) } : {}),
   });
@@ -500,7 +500,7 @@ export function ticketsHelp(): string[] {
     'baton tickets order [REPO] [-i KEY] [--runner-state FILE]    show rank and ready position',
     'baton tickets order --ready -i KEY --runner-state FILE      show this runner’s offers and sort keys',
     'baton tickets filing-order [PARENT]    print an order for dibber new in this checkout',
-    'baton tickets check [--repo DIR] [--quiet]    check the tickets without posting them',
+    'baton tickets check [--checkout DIR] [--quiet]    check the tickets without posting them',
     '  With -i KEY or BATON_KEY_FILE, report live files for board-done tickets; --offline skips this read.',
     '                   --pr BASE [--claimed-status-only] [--forge FILE]',
     '                                                  also print the computed ticket-PR view',
@@ -515,7 +515,7 @@ export function ticketsHelp(): string[] {
     '                   claim to make (dibber claim <id>), 1 and why not',
     '',
     'Ticket files are Dibber\'s to write (B-326): file a ticket with `dibber new` — its number',
-    'comes from Baton through .dibber/config.json\'s coordinator, which `baton repo init` writes —',
+    'comes from Baton through .dibber/config.json\'s coordinator, which `baton arena init` writes —',
     'and write a status with `dibber claim | set | done`. `baton tickets new | claim | set | done`',
     'are refused, each naming its dibber command.',
     '',
@@ -575,7 +575,7 @@ export async function ticketsMain(argv: string[], io: TicketsIo = {}): Promise<n
   throw new Error(`${command}: baton tickets next|check|order|filing-order (baton tickets --help)`);
 }
 
-/** `check <id> --claimable`'s own flags: `-i KEY`, `--url`, `--offline`, `--repo`, `--branch`,
+/** `check <id> --claimable`'s own flags: `-i KEY`, `--url`, `--offline`, `--checkout`, `--branch`,
  *  `--remote`. */
 async function claimableArgs(argv: string[], io: TicketsIo): Promise<number> {
   const positional: string[] = [];
@@ -590,13 +590,13 @@ async function claimableArgs(argv: string[], io: TicketsIo): Promise<number> {
     if (a === '-i') at.identity = value();
     else if (a === '--url') at.url = value();
     else if (a === '--offline') at.offline = true;
-    else if (a === '--repo') at.root = resolve(value());
+    else if (a === '--checkout') at.root = resolve(value());
     else if (a === '--branch') at.branch = value();
     else if (a === '--remote') at.remote = value();
     else if (a.startsWith('-')) throw new Error(`${a}: not a flag of baton tickets check --claimable`);
     else positional.push(a);
   }
   if (positional.length !== 1) throw new Error('baton tickets check <id> --claimable [-i KEY] [--url URL] [--offline]');
-  const root = resolve(at.root ?? process.env.BATON_HOME ?? process.cwd());
+  const root = resolve(at.root ?? process.env.BATON_CHECKOUT ?? process.cwd());
   return claimableMain(root, positional[0], at);
 }

@@ -14,7 +14,7 @@
   "ed25519-get": {
     "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID9I4fFTqgx//oubaZuPsLdyoG8fnXNgtMYRJ80T+sNA fixture-ed25519",
     "method": "GET",
-    "url": "https://baton.immediately.run/v1/runner/mode?arena=docs",
+    "url": "https://baton.immediately.run/v1/runner/mode?repository=docs",
     "body": "",
     "headers": {
       "Content-Digest": "sha-256=:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:",
@@ -26,7 +26,7 @@
   "ed25519-git": {
     "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID9I4fFTqgx//oubaZuPsLdyoG8fnXNgtMYRJ80T+sNA fixture-ed25519",
     "method": "GET",
-    "url": "https://baton.immediately.run/v1/runner/mode?arena=docs",
+    "url": "https://baton.immediately.run/v1/runner/mode?repository=docs",
     "body": "",
     "headers": {
       "Content-Digest": "sha-256=:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:",
@@ -50,7 +50,7 @@
   "ecdsa-get": {
     "publicKey": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBDogEnukIxldRDBEFjZF8cJoRHaKfzMeKabEnBOaddlW+JlnuQPvlHMv0EVS3wRLWwfeNzF2kmx02b3jzMdgNE8= fixture-ecdsa",
     "method": "GET",
-    "url": "https://baton.immediately.run/v1/runner/mode?arena=docs",
+    "url": "https://baton.immediately.run/v1/runner/mode?repository=docs",
     "body": "",
     "headers": {
       "Content-Digest": "sha-256=:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:",
@@ -62,7 +62,7 @@
   "ecdsa-git": {
     "publicKey": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBDogEnukIxldRDBEFjZF8cJoRHaKfzMeKabEnBOaddlW+JlnuQPvlHMv0EVS3wRLWwfeNzF2kmx02b3jzMdgNE8= fixture-ecdsa",
     "method": "GET",
-    "url": "https://baton.immediately.run/v1/runner/mode?arena=docs",
+    "url": "https://baton.immediately.run/v1/runner/mode?repository=docs",
     "body": "",
     "headers": {
       "Content-Digest": "sha-256=:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:",

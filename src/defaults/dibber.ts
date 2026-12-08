@@ -10,7 +10,7 @@
 //   The host's `BATON_DIBBER` (a command, split as `agent_command` is) wins, as
 //   `BATON_AGENT_WRAPPER` does: the runner host's choice, for a host with its own install and for
 //   a test's stand-in.
-// - **The settings `baton repo init` writes.** `.dibber/config.json` beside `.baton/baton.json`:
+// - **The settings `baton arena init` writes.** `.dibber/config.json` beside `.baton/baton.json`:
 //   `store` from `items`, `prefix` from `ticket_prefix`, and the coordinator from a fixed
 //   template. Over an existing file it adds what is missing and never overwrites a value.
 import { splitWords } from './agent-words';
@@ -32,7 +32,7 @@ function olderThan(a: string, b: string): boolean {
   return false;
 }
 
-/** What `baton repo init` says when `.baton/baton.json`'s `dibber` pins a Dibber that refuses
+/** What `baton arena init` says when `.baton/baton.json`'s `dibber` pins a Dibber that refuses
  *  the coordinator's whole id (B-512): null when it pins none, or one that takes it. A value
  *  that is not a release version is `dibberVersion`'s to refuse, not this note's. */
 export function dibberPinNote(settings: { dibber?: unknown }): string | null {
@@ -67,14 +67,14 @@ export function dibberWords(settings: { dibber?: unknown }, env: Record<string, 
   return ['npx', '--yes', `${DIBBER_PACKAGE}@${dibberVersion(settings)}`];
 }
 
-/** The coordinator `baton repo init` writes (R-BTN-199): Baton's `next` for the store's prefix,
+/** The coordinator `baton arena init` writes (R-BTN-199): Baton's `next` for the store's prefix,
  *  the whole id alone or a refusal. Dibber replaces `<prefix>` with the store's. */
 export function coordinatorNext(batonVersion: string): string[] {
   const pkg = VERSION.test(batonVersion) ? `${BATON_PACKAGE}@${batonVersion}` : BATON_PACKAGE;
   return ['npx', '--yes', pkg, 'tickets', 'next', 'ticket-<prefix>', '--coordinator'];
 }
 
-/** `.dibber/config.json` as `baton repo init` leaves it: `existing` (null when there is none)
+/** `.dibber/config.json` as `baton arena init` leaves it: `existing` (null when there is none)
  *  with what is missing added — `store`, `prefix`, `coordinator` — never a value it holds
  *  overwritten. `changed` names each key added; empty when the file already says it all. A
  *  value that disagrees with Baton's settings is kept and named in `disagrees`, for init to

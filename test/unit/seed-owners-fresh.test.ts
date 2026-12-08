@@ -2,7 +2,7 @@
 // instance registers `baton` from BATON_REPOSITORIES with no owner, and the owner CLI fails
 // against it until someone re-adds them by hand. These run a fresh local instance (Node host, an
 // in-memory store, an empty database), as test-course's kit does: with this repository's own
-// wrangler.toml entry the key it names owns `baton` from the first start, and `admin repos` names
+// wrangler.toml entry the key it names owns `baton` from the first start, and `admin arenas` names
 // `baton` in `seed_owners` — as it names every registration whose owners are all the seed's; with
 // an instance seeded as before, nothing owns it and `seed_owners` names it. A unit test,
 // not a scenario — the local project's setup is the one that reads wrangler.toml
@@ -19,7 +19,7 @@ import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 const ROOT = resolve(import.meta.dirname, '../..');
 const ORIGIN = 'http://127.0.0.1';
 
-/** This repository's entry in wrangler.toml, production's [vars]: every flag `admin repo add`
+/** This repository's entry in wrangler.toml, production's [vars]: every flag `admin arena add`
  *  takes, with the `owner_keys` B-91 adds. */
 function batonEntry(): Record<string, unknown> {
   const toml = readFileSync(resolve(ROOT, 'wrangler.toml'), 'utf8');
@@ -45,7 +45,7 @@ async function fresh(seed: Record<string, unknown>[], admin: TestKey, store = op
 }
 
 const ownerOf = (entry: Record<string, unknown>) => (entry.owner_keys as string[])[0];
-/** `GET /v1/admin/arenas` as B-90's `baton admin repos` asks it, signed by `key`. */
+/** `GET /v1/admin/arenas` as B-90's `baton admin arenas` asks it, signed by `key`. */
 const registry = async (host: LocalHost, key: TestKey) => host.handle(await signedRequest(key, `${ORIGIN}/v1/admin/arenas`, {}));
 
 describe('B-91: a rebuilt instance serves the owner CLI without a manual re-add', () => {
@@ -55,13 +55,13 @@ describe('B-91: a rebuilt instance serves the owner CLI without a manual re-add'
     const host = await fresh([entry], admin);
     const owners = host.core.store.exec<{ public_key: string; added_by: string }>('SELECT public_key, added_by FROM arena_owners').toArray();
     expect(owners).toEqual([{ public_key: ownerOf(entry), added_by: 'admin:seed' }]);
-    // `baton admin repos` (B-90): the registry, one JSON answer, the repository already owned —
+    // `baton admin arenas` (B-90): the registry, one JSON answer, the repository already owned —
     // and named in `seed_owners`, since the only owner it has is the seed's.
     const res = await registry(host, admin);
     expect(res.status).toBe(200);
-    const repos = (await res.json()) as { repositories: { id: string; github: string }[]; seed_owners?: string[] };
-    expect(repos.repositories.map((r) => r.id)).toEqual(['baton']);
-    expect(repos.repositories[0]).toMatchObject({ github: 'immediately-run/baton' });
+    const repos = (await res.json()) as { arenas: { id: string; github: string }[]; seed_owners?: string[] };
+    expect(repos.arenas.map((r) => r.id)).toEqual(['baton']);
+    expect(repos.arenas[0]).toMatchObject({ github: 'immediately-run/baton' });
     expect(repos.seed_owners).toEqual(['baton']);
   });
 
@@ -95,7 +95,7 @@ describe('B-91: a rebuilt instance serves the owner CLI without a manual re-add'
       .toEqual([{ credential_id: runner.fingerprint, granted_by: `owner:${owner.fingerprint}` }]);
   });
 
-  it('an instance seeded as before names baton in admin repos — the gap is visible before it bites', async () => {
+  it('an instance seeded as before names baton in admin arenas — the gap is visible before it bites', async () => {
     const admin = await makeKey('ssh-ed25519', 'before-admin');
     const { owner_keys: _o, ...withoutOwners } = batonEntry();
     const host = await fresh([withoutOwners], admin);

@@ -171,8 +171,14 @@ function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
   });
 }
 
+/** R-BTN-371 (B-358): the arena paths' old names — `/v1/repositories`, `/v1/admin/repositories`,
+ *  `/v1/ui/repositories` and everything under them — are not served: not-found for every caller,
+ *  before a key is read, so a signed or keyless call alike meets no route and records nothing. */
+const OLD_ARENA_PATH = /^\/v1\/(?:admin\/|ui\/)?repositories(?:\/|$)/;
+
 async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Promise<boolean>): Promise<Answer> {
   const pathname = new URL(req.url).pathname;
+  if (OLD_ARENA_PATH.test(pathname)) throw new BatonError('not-found', `no route ${req.method} ${pathname}`);
   if (pathname.startsWith('/v1/sync/')) {
     return under('private', async () => {
       // R-BTN-93: a sync key's signature is pre-checked here like every signed request, and its

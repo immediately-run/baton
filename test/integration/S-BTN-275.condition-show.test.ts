@@ -32,16 +32,16 @@ describe('S-BTN-275 one condition (B-195)', () => {
     const session = await readSession(f.cookie, path);
     expect(session.status).toBe(200);
     expect(session.json).toMatchObject({
-      condition_id: id, repository: 'docs', ticket_id: 'docs:A', leg: 'implement', run_id: run.runId, claim_id: run.claimId,
+      condition_id: id, arena: 'docs', ticket_id: 'docs:A', leg: 'implement', run_id: run.runId, claim_id: run.claimId,
       type: 'ask.owner', disposition: 'suspend', severity: 'critical', url: null,
       restarts: { retry: 'run it again', park: 'hold it' }, default: 'retry',
-      outcome: 'open', closed_at: null, resolve_url: `/repositories/docs/conditions/${id}`,
+      outcome: 'open', closed_at: null, resolve_url: `/arenas/docs/conditions/${id}`,
       allowed: ['ticket.resolve'], not_built: { detail: 'B-55', handler: 'R-BTN-161' },
     });
     expect(session.json.ticket).toMatchObject({ ticket_id: 'docs:A', course_id: 'roadmap-pr', station: 'filed' });
     // R-BTN-33: no body, note or leg text — the fields above are all there is.
     expect(Object.keys(session.json).sort()).toEqual(['allowed', 'arena', 'claim_id', 'closed_at', 'closed_how', 'condition_id', 'default', 'disposition', 'leg', 'not_built',
-      'outcome', 'raised_at', 'repository', 'resolve_url', 'restarts', 'run_id', 'severity', 'ticket', 'ticket_id', 'type', 'unblocks', 'url']);
+      'outcome', 'raised_at', 'resolve_url', 'restarts', 'run_id', 'severity', 'ticket', 'ticket_id', 'type', 'unblocks', 'url']);
     // The tickets blocked on its ticket, from `ticket_blocks`.
     const blocked = (await rows<{ ticket_id: string }>(`SELECT ticket_id FROM ticket_blocks WHERE kind = 'ticket'`)).map((r) => r.ticket_id);
     expect(session.json.unblocks).toEqual(blocked);
@@ -74,7 +74,7 @@ describe('S-BTN-275 one condition (B-195)', () => {
     const ask = await raise(run, { type: 'ask.owner', severity: 'high' });
     const before = await readAs(f.reader, '/v1/arenas/docs/conditions?open=1');
     expect(before.json.conditions.map((c: { condition_id: number }) => c.condition_id)).toEqual([interact, ask]);
-    expect(before.json.conditions[0]).toMatchObject({ type: 'interact', outcome: 'open', closed_at: null, resolve_url: `/repositories/docs/conditions/${interact}` });
+    expect(before.json.conditions[0]).toMatchObject({ type: 'interact', outcome: 'open', closed_at: null, resolve_url: `/arenas/docs/conditions/${interact}` });
     expect(before.json.cursor).toBeNull();
     // The run ends: its open `interact` closes with it (R-BTN-195); the `suspend` stays.
     expect((await endClaim(run.cred, run.secret, run.claimId, { end_reason: 'released:leg-timeout', reached: 'filed', next: 'implement' })).status).toBe(200);

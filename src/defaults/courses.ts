@@ -1,5 +1,5 @@
 // courses.ts — the registry of Baton's standard courses (BATON_SPEC R-BTN-131): each built-in
-// course the CLI can scaffold (`baton repo init --course <id>`) and place without a `sync.mjs` —
+// course the CLI can scaffold (`baton arena init --course <id>`) and place without a `sync.mjs` —
 // its course file, the facts its station function reads, how each leg's stub turns the agent's
 // answer into a position, and the Markdown instructions shipped for each leg. One table, so a
 // course is added in one place. Course code in the CLI, never core (§2b).
@@ -31,7 +31,7 @@ export interface BuiltIn {
   id: string;
   /** The version a fresh or forced init writes to the course entry; defaults to 1. */
   version?: number;
-  /** One line for `baton repo init --help` and the docs. */
+  /** One line for `baton arena init --help` and the docs. */
   summary: string;
   /** The course file `init` writes (R-BTN-69). */
   course: Record<string, any>;
@@ -377,7 +377,7 @@ export const BUILT_INS: BuiltIn[] = [
 
 /** The course a built-in replaced, still placed for a repository scaffolded before: `pr`, whose
  * own course file (review 4, fix 3, no adjudicate) the `create-pr` station function reads. It is
- * no longer scaffolded: `baton repo init --course pr` names `create-pr`. */
+ * no longer scaffolded: `baton arena init --course pr` names `create-pr`. */
 const REPLACED: Record<string, string> = { pr: 'create-pr' };
 
 /** The built-in a course id names, a replaced name included; undefined for any other id. */
@@ -388,7 +388,7 @@ export function builtIn(id: string): BuiltIn | undefined {
 
 /** The id `init` scaffolds for `--course <id>`, or a refusal naming the choices. */
 export function scaffoldable(id: string): BuiltIn {
-  if (REPLACED[id]) throw new Error(`--course ${id}: renamed ${REPLACED[id]} — run \`baton repo init --course ${REPLACED[id]}\``);
+  if (REPLACED[id]) throw new Error(`--course ${id}: renamed ${REPLACED[id]} — run \`baton arena init --course ${REPLACED[id]}\``);
   const b = BUILT_INS.find((x) => x.id === id);
   if (!b) throw new Error(`--course ${id}: the CLI scaffolds ${BUILT_INS.map((x) => x.id).join(', ')}; write .baton/courses/${id}/ yourself`);
   return b;

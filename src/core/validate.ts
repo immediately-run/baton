@@ -1611,7 +1611,7 @@ export const CLAIM_MAX = 50;
 /** A courier's label for how it delivered (§10.4: text, short). */
 const CHANNEL = /^[A-Za-z0-9][A-Za-z0-9 ._:@/-]{0,63}$/;
 
-/** A heartbeat's `couriers` (R-BTN-103): `[{repository, asks: [<label>]}]`, absent for none. As
+/** A heartbeat's `couriers` (R-BTN-103): `[{arena, asks: [<label>]}]`, absent for none. As
  *  with `transcripts`, a list that is not one, or is over its bound, refuses the heartbeat; an entry that
  *  fails its own check — a repository id, a label, a repeat — is returned refused and reported,
  *  never refusing the heartbeat, which would stop `last_seen_at` and get a live runner reaped. */

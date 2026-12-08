@@ -1,4 +1,4 @@
-// sign.test.ts — the SSHSIG signer `baton admin`, the runner and now `baton repo sync` share
+// sign.test.ts — the SSHSIG signer `baton admin`, the runner and now `baton arena sync` share
 // (cli/sign.mjs, B-88): the key at a file is read into its fingerprint with `-l` — alone, for a
 // `.pub` whose private half an agent holds signs as the spec's owner machines do — and each
 // request's signature is made by ssh-keygen `-Y sign` into ssh-agent or the key file (R-BTN-13,

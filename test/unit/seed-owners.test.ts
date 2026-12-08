@@ -2,7 +2,7 @@
 // §5 R-BTN-58): BATON_REPOSITORIES' `owner_keys` are the repository's first owners, `added_by:
 // admin:seed`, written at the start beside the sync keys, so a rebuilt instance serves the owner
 // CLI with no manual re-add; a registration that leans on the seed alone is named in
-// `baton admin repos`. This repository's own entry in wrangler.toml carries them.
+// `baton admin arenas`. This repository's own entry in wrangler.toml carries them.
 import { describe, it, expect, beforeEach, inject } from 'vitest';
 import { checkRegistration } from '../../src/core/registry';
 import { parseSshKey } from '../../src/core/auth';
@@ -83,7 +83,7 @@ describe('the seed’s owner keys (R-BTN-47, R-BTN-58)', () => {
     const another = await makeKey('ssh-ed25519', 'owned-already');
     await setAdminKeys(admin);
     await withCore(async (c) => {
-      // `baton` in production: registered by hand, its owner from `admin repo add`. The seed's
+      // `baton` in production: registered by hand, its owner from `admin arena add`. The seed's
       // entry is checked all the same — one `wrangler.toml` starts on no instance and stops on
       // another (round two, 1).
       c.registry.register(OPS);
@@ -182,7 +182,7 @@ describe('the seed’s owner keys (R-BTN-47, R-BTN-58)', () => {
 });
 
 describe('a seed-only registration is named in a read (B-90, B-91)', () => {
-  it('baton admin repos lists every repository, and names those whose owner keys only the seed gave', async () => {
+  it('baton admin arenas lists every repository, and names those whose owner keys only the seed gave', async () => {
     const admin = await makeKey('ssh-ed25519', 'repos-admin');
     const instanceOwner = await makeKey('ssh-ed25519', 'repos-owner');
     await setAdminKeys(admin);
@@ -198,8 +198,8 @@ describe('a seed-only registration is named in a read (B-90, B-91)', () => {
     });
     const res = await keyCall(admin, '/v1/admin/arenas');
     expect(res.status).toBe(200);
-    expect(res.json.repositories.map((r: { id: string }) => r.id)).toEqual(['baton', 'docs', 'ops', 'plain']);
-    expect(res.json.repositories.find((r: { id: string }) => r.id === 'ops')).toMatchObject({ github: 'immediately-run/ops', default_branch: 'trunk' });
+    expect(res.json.arenas.map((r: { id: string }) => r.id)).toEqual(['baton', 'docs', 'ops', 'plain']);
+    expect(res.json.arenas.find((r: { id: string }) => r.id === 'ops')).toMatchObject({ github: 'immediately-run/ops', default_branch: 'trunk' });
     // A seeded owner, and a registration with no owner at all: both fail as an owner CLI does.
     expect(res.json.seed_owners).toEqual(['baton', 'ops', 'plain']);
   });
@@ -247,7 +247,7 @@ describe('a seed-only registration is named in a read (B-90, B-91)', () => {
     const after = await keyCall(admin, '/v1/admin/arenas');
     // baton and docs, seeded with none in the test bindings, still lean on the deploy.
     expect(after.json.seed_owners).toEqual(['baton', 'docs']);
-    expect(after.json.repositories.map((r: { id: string }) => r.id)).toContain('ops');
+    expect(after.json.arenas.map((r: { id: string }) => r.id)).toContain('ops');
   });
 });
 
@@ -260,7 +260,7 @@ describe('this repository’s seed (wrangler.toml)', () => {
     for (const list of lists) {
       for (const entry of list) {
         expect(() => checkRegistration(entry, 'BATON_REPOSITORIES[0]')).not.toThrow();
-        // A request's body is the same entry: `admin repo add` refuses no unknown field (B-91).
+        // A request's body is the same entry: `admin arena add` refuses no unknown field (B-91).
         const { owner_keys: _ownerKeys, ...body } = entry;
         expect(() => checkRegistration(body, 'body')).not.toThrow();
       }
@@ -268,7 +268,7 @@ describe('this repository’s seed (wrangler.toml)', () => {
       expect(baton).toMatchObject({ default_branch: 'main' });
       // Every entry's owner keys read as the start reads them (`Admin.readSeedOwners`).
       await withCore((c) => c.admin.readSeedOwners(seeded(list)));
-      // The owner `admin repo add --owner-key` wrote: one key, an OpenSSH line whose base64 is a key.
+      // The owner `admin arena add --owner-key` wrote: one key, an OpenSSH line whose base64 is a key.
       const keys = baton.owner_keys as string[];
       expect(keys).toHaveLength(1);
       const key = await parseSshKey(keys[0]);

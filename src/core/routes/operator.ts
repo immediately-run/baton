@@ -113,7 +113,7 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
     const { repository } = checkResync(await readJson(req));
     tx((repo) => {
       if (repo !== undefined && repo !== repository) throw new BatonError('forbidden', 'resync must target the repository in the route');
-      const target = liveRepoParam(core.registry, repository, () => ['forbidden', 'this repository is not yours or does not exist']);
+      const target = liveRepoParam(core.registry, repository, () => ['forbidden', 'this arena is not yours or does not exist']);
       if (!target.sync_workflow) throw new BatonError('conflict', `no sync workflow registered for ${repository}`);
       const now = core.now();
       // The request is an `admin` event (`act: resync`), as an administrator's other acts are:

@@ -128,7 +128,7 @@ export async function repositoryRead(core: BatonCore, req: Request, url: URL, re
       ? [...new Set(core.runners.grantedCapabilities(cred, repo))].filter((x) => x !== 'none').sort()
       : null;
   }
-  if (boardRead) return json({ ...boardView(core, repo, granted, sessionLink, runnerId, offerView === 'repository'), ...(offerView ? { offer_view: offerView } : {}) });
+  if (boardRead) return json({ ...boardView(core, repo, granted, sessionLink, runnerId, offerView === 'arena'), ...(offerView ? { offer_view: offerView } : {}) });
   if (policy) return policyRead(core, repo);
   if (show) {
     const id = ticketOf(repo, show[2]);

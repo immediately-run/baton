@@ -53,9 +53,9 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
     // `baton` is the instance's own registration (wrangler.toml), with no board: the empty case.
     expect(f.repositories).toEqual(['baton', 'docs', 'ops']);
     expect(state.server_time).toBe(f.now);
-    expect(Object.keys(state).sort()).toEqual(['blocked', 'capacity', 'discrepancies', 'held', 'instance', 'limits', 'needs_you', 'ready', 'repositories',
+    expect(Object.keys(state).sort()).toEqual(['arenas', 'blocked', 'capacity', 'discrepancies', 'held', 'instance', 'limits', 'needs_you', 'ready',
       'resources', 'runners', 'running', 'server_time', 'timeline']);
-    for (const section of ['repositories', 'ready', 'running', 'runners', 'held', 'blocked']) expect([section, (state[section] as unknown[]).length > 0]).toEqual([section, true]);
+    for (const section of ['arenas', 'ready', 'running', 'runners', 'held', 'blocked']) expect([section, (state[section] as unknown[]).length > 0]).toEqual([section, true]);
     expect(state.timeline.lanes.length).toBeGreaterThan(0);
     expect(state.discrepancies.rows.length).toBe(2);
     expect(state.resources.instances.length).toBe(1);
@@ -64,10 +64,10 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
   });
 
   it('repositories: repo.list’s row on the fields both carry, admin.arena.list’s as a superset, repo.board’s exactly', async () => {
-    const list = (await read(f, '/v1/arenas')).repositories as Json[];
-    const registry = (await read(f, '/v1/admin/arenas')).repositories as Json[];
-    expect(list.map((r) => r.id)).toEqual((state.repositories as Json[]).map((r) => r.id));
-    for (const row of state.repositories as Json[]) {
+    const list = (await read(f, '/v1/arenas')).arenas as Json[];
+    const registry = (await read(f, '/v1/admin/arenas')).arenas as Json[];
+    expect(list.map((r) => r.id)).toEqual((state.arenas as Json[]).map((r) => r.id));
+    for (const row of state.arenas as Json[]) {
       const mine = list.find((r) => r.id === row.id)!;
       // repo.list serves the shell's row: the registry fields, the head without its parent and
       // count, the mode as its word, the courses by id and version — and counts of the sections.
@@ -79,18 +79,18 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
       // repo.list counts the Tickets list's `ready` rows — the state's ready rows less those a
       // claim, a hold, a block or a back-off outranks — so the strip links to a list of its length.
       expect(mine.ready).toBe((await read(f, `/v1/arenas/${row.id}/tickets?state=ready`)).matched);
-      expect(mine.ready).toBeLessThanOrEqual((state.ready as Json[]).filter((t) => t.repository_id === row.id).length);
+      expect(mine.ready).toBeLessThanOrEqual((state.ready as Json[]).filter((t) => t.arena_id === row.id).length);
       expect(mine.running).toBe((state.running as Json[]).filter((c) => ofRepository(row.id)(c.ticket_id)).length);
       expect(mine.discrepancies_7d).toBe((state.discrepancies.rows as Json[]).filter((d) => ofRepository(row.id)(d.ticket_id)).length);
       // admin.arena.list carries the state's row whole, with the registry's own fields beside it.
       expect(registry.find((r) => r.id === row.id)).toMatchObject(row);
-      expect((await read(f, `/v1/arenas/${row.id}/board`)).repository).toEqual(row);
+      expect((await read(f, `/v1/arenas/${row.id}/board`)).arena).toEqual(row);
     }
   });
 
   it('ready: the board’s, exactly; the tickets list’s `ready` is the rows nothing outranks', async () => {
     for (const r of f.repositories) {
-      const sync = (state.ready as Json[]).filter((t) => t.repository_id === r);
+      const sync = (state.ready as Json[]).filter((t) => t.arena_id === r);
       const board = await read(f, `/v1/arenas/${r}/board`);
       expect(board.ready).toEqual(sync);
       // repo.tickets gives each ticket ONE state word by precedence: a ticket the sync posts
@@ -155,7 +155,7 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
         expect(pick(w, shared)).toEqual(pick(s, shared));
         expect(w.capabilities).toEqual((s.capabilities as Json[]).map((c) => pick(c, ['capability', 'declared'])));
         // The state lists every repository's courses and claims; the read, this repository's.
-        expect(w.courses).toEqual((s.courses as Json[]).filter((c) => c.repository === r).map((c) => pick(c, ['course', 'version', 'min_runner_version'])));
+        expect(w.courses).toEqual((s.courses as Json[]).filter((c) => c.arena === r).map((c) => pick(c, ['course', 'version', 'min_runner_version'])));
         expect((w.claims as Json[]).map((c) => pick(c, ['claim_id', 'ticket_id', 'claimed_at'])))
           .toEqual((s.claims as Json[]).filter((c) => ofRepository(r)(c.ticket_id)).map((c) => ({ claim_id: c.id, ticket_id: c.ticket_id, claimed_at: c.claimed_at })));
       }
@@ -210,10 +210,10 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
       for (const [kind, n] of Object.entries(sync.discrepancies.by_kind as Record<string, number>)) counted[kind] = (counted[kind] ?? 0) + n;
       // The read lists the accepted posts too; the section, the ones still held.
       expect((sync.held as Json[]).filter((h) => h.accepted_at == null).map(({ accepted_at: _a, ...h }) => h))
-        .toEqual((state.held as Json[]).filter((h) => h.repository_id === r).map(({ repository_id: _r, ...h }) => h));
+        .toEqual((state.held as Json[]).filter((h) => h.arena_id === r).map(({ arena_id: _r, ...h }) => h));
     }
     expect(counted).toEqual(state.discrepancies.by_kind);
-    expect((state.held as Json[]).map((h) => h.repository_id)).toEqual(['docs']);
+    expect((state.held as Json[]).map((h) => h.arena_id)).toEqual(['docs']);
   });
 
   it('limits: owner.grant.list’s owners, grants, settings and bars; admin.resource.list’s probes', async () => {
@@ -223,7 +223,7 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
       const answered = await readSession(f.cookie, `/v1/owner/${r}/grants`);
       expect([r, answered.status]).toEqual([r, 200]);
       const grants = answered.json;
-      const of = (rows_: Json[]) => rows_.filter((x) => x.repository_id === r);
+      const of = (rows_: Json[]) => rows_.filter((x) => x.arena_id === r);
       // B-199 widened each list's rows (an owner's `kind`, a grant's `role`, a bar's `set_by`):
       // the read's row carries the section's row whole.
       const owners = of(state.limits.owners);
@@ -231,14 +231,14 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
       owners.forEach((o, i) => expect(grants.owners[i]).toMatchObject(o));
       const granted = of(state.limits.grants);
       expect((grants.grants as Json[]).length).toBe(granted.length);
-      const fields = ['credential_id', 'hostname', 'label', 'repository_id', 'capabilities', 'max_claims', 'granted_by', 'granted_at'];
+      const fields = ['credential_id', 'hostname', 'label', 'arena_id', 'capabilities', 'max_claims', 'granted_by', 'granted_at'];
       granted.forEach((g, i) => expect(pick(grants.grants[i], fields)).toEqual(pick(g, fields)));
-      expect(grants.settings).toEqual((state.limits.settings as Json[]).find((s) => s.repository_id === r) ?? null);
+      expect(grants.settings).toEqual((state.limits.settings as Json[]).find((s) => s.arena_id === r) ?? null);
       const bars = of(state.limits.bars);
       expect((grants.bars as Json[]).length).toBe(bars.length);
       bars.forEach((b, i) => expect(grants.bars[i]).toMatchObject(b));
     }
-    expect((state.limits.grants as Json[]).map((g) => g.repository_id).sort()).toEqual(['docs', 'ops']);
+    expect((state.limits.grants as Json[]).map((g) => g.arena_id).sort()).toEqual(['docs', 'ops']);
     // The probe keys are the tenant's: admin.resource.list names them by the same fingerprint
     // and label, with the instances parsed and who added them.
     const probes = (await read(f, '/v1/admin/resources')).probes as Json[];
@@ -251,7 +251,7 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
     const shape = (t: Json) => ({ ticket_id: t.ticket_id, since: t.since, blocks: (t.blocks as Json[]).map((b) => `${b.kind}:${b.ref}`).sort() });
     for (const r of f.repositories) {
       const tickets = await everyPage(f, `/v1/arenas/${r}/blocked`, 'tickets');
-      expect(tickets.map(shape).sort(byTicket)).toEqual((state.blocked as Json[]).filter((t) => t.repository_id === r).map(shape).sort(byTicket));
+      expect(tickets.map(shape).sort(byTicket)).toEqual((state.blocked as Json[]).filter((t) => t.arena_id === r).map(shape).sort(byTicket));
     }
   });
 

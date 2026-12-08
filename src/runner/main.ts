@@ -20,7 +20,7 @@ import { cliBehind, cliPinLines, cliProfile, readCliPin } from './cliPin';
 import { Runner, stampLine, withTimestamps, type RunnerOptions } from './runner';
 import { LEG_PROCESS as LEG_WRAPPER, loadExecutor } from './executor';
 import { readMaskEnv, runnerConfigPath, underBatonDirectory } from './mask';
-import { runnerHome } from '../defaults/homes';
+import { checkoutInForce, resolveArena } from '../defaults/profiles';
 import { RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS, runTestsBound } from '../defaults/ticket-state';
 import { LocalQueue, queueMain, queuePath } from './queue';
 import { fileURLToPath } from 'node:url';
@@ -31,10 +31,13 @@ import { capabilityChecks } from './capabilityChecks';
 export interface RunArgs {
   config?: string;
   harness: HarnessAdapter;
+  /** The checkout in force (R-BTN-127): `--checkout`, else `--profile`'s checkout, else
+   *  `BATON_CHECKOUT`, else the working directory. */
   home: string;
   url: string;
   session: string;
-  repository: string;
+  /** The arena in force: `--arena`, else `--profile`'s arena, else `BATON_ARENA`, else docs. */
+  arena: string;
   hostname: string;
   /** B-86: `--capabilities`, which narrows. Null when the flag is absent — the runner then
    *  declares what the grant allows (`grant.capabilities` on its first answer). */
@@ -66,19 +69,22 @@ export interface RunArgs {
   restartWhenBehind: boolean;
 }
 
-/** `baton run [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]
- * [--repository <id>] [--hostname <name>] [--capabilities a,b] [--beat-every <ms>]
+/** `baton run [--harness opencode|claude-code] [--checkout <path> | --profile <name>] [--url <url>] [--session <id>]
+ * [--arena <id>] [--hostname <name>] [--capabilities a,b] [--beat-every <ms>]
  * [--course <id>] [--lock <capability>=<path>]… [--test-harness] [--verbose]`.
  * Unknown flags are refused, never dropped. `--capabilities` narrows the grant: without it the
- * runner declares what the grant allows (B-86). `--home` keeps R-BTN-131's meaning for a
- * checkout path; a name resolves to its home's `checkout` (B-121). `--help` prints this,
- * before any credential. */
+ * runner declares what the grant allows (B-86). `--checkout` is the checkout the runner works
+ * (R-BTN-131); `--profile` names a saved entry whose checkout it works (R-BTN-127). `--help`
+ * prints this, before any credential. */
 export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.env, adapters = HARNESS_ADAPTERS): RunArgs {
   let harness = 'opencode';
-  const out: Omit<RunArgs, 'harness'> = {
-    home: env.BATON_HOME ?? process.cwd(), url: env.BATON_URL ?? DEFAULT_URL,
+  let checkout: string | undefined;
+  let profile: string | undefined;
+  let arena: string | undefined;
+  const out: Omit<RunArgs, 'harness' | 'home' | 'arena'> = {
+    url: env.BATON_URL ?? DEFAULT_URL,
     session: env.BATON_SESSION ?? `run-${Math.random().toString(16).slice(2, 10)}`,
-    repository: env.BATON_REPOSITORY ?? 'docs', hostname: env.BATON_HOSTNAME ?? hostname(),
+    hostname: env.BATON_HOSTNAME ?? hostname(),
     capabilities: null, beatEvery: 2 * 60_000, testHarness: false, verbose: false, locks: {},
     executor: env.BATON_EXECUTOR ?? 'builtin', concurrency: 1, restartWhenBehind: false,
   };
@@ -93,11 +99,12 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     else if (a === '--test-harness') out.testHarness = true;
     else if (a === '--verbose') out.verbose = true;
     else if (a === '--restart-when-behind') out.restartWhenBehind = true;
-    else if (a === '--home') out.home = value();
+    else if (a === '--checkout') checkout = value();
+    else if (a === '--profile') profile = value();
     else if (a === '--config') out.config = value();
     else if (a === '--url') out.url = value();
     else if (a === '--session') out.session = value();
-    else if (a === '--repository') out.repository = value();
+    else if (a === '--arena') arena = value();
     else if (a === '--hostname') out.hostname = value();
     else if (a === '--course') out.course = value();
     else if (a === '--executor') out.executor = value();
@@ -139,7 +146,10 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
   }
   const adapter = selectHarness(harness, adapters);
   if (!adapter) throw new Error(`--harness: ${adapters.map((entry) => entry.name).join(' or ')}`);
-  return { ...out, harness: adapter };
+  if (checkout !== undefined && profile !== undefined) throw new Error('--checkout and --profile both name a checkout — name one (R-BTN-127)');
+  const home = checkoutInForce({ checkout, profile, env });
+  const inForce = profile !== undefined || arena !== undefined ? resolveArena({ arena, profile, env, explicitUrl: null }).inForce : null;
+  return { ...out, home, arena: inForce?.arena ?? env.BATON_ARENA ?? 'docs', harness: adapter };
 }
 
 /** B-86: `baton run --help` (and `-h`) — the usage `parseRunArgs` reads, and what the ticket's
@@ -148,14 +158,15 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
  * the courses served, and absent it the runner serves every course its home declares (B-103).
  * Printed before any credential or network work, and the exit is 0. */
 export const RUN_USAGE = [
-  'usage: baton runner start (or baton run) [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]',
-  '                 [--repository <id>] [--hostname <name>] [--capabilities a,b]',
+  'usage: baton runner start (or baton run) [--harness opencode|claude-code] [--checkout <path> | --profile <name>] [--url <url>] [--session <id>]',
+  '                 [--arena <id>] [--hostname <name>] [--capabilities a,b]',
   '                 [--beat-every <ms>] [--course <id>] [--executor <source>] [--concurrency <k>]',
   '                 [--config FILE] [--test-harness] [--verbose] [--restart-when-behind]',
   '',
   'Runs this machine\'s runner: it heartbeats, claims a ticket of a course its home checkout',
-  'declares and runs each claim\'s legs one at a time. --home names a checkout, or a home of',
-  '~/.config/baton/homes.json, whose checkout it works (B-121).',
+  'declares and runs each claim\'s legs one at a time. It works the checkout in force: --checkout,',
+  'else --profile\'s checkout (~/.config/baton/profiles.json), else BATON_CHECKOUT, else the',
+  'working directory (R-BTN-127).',
   '',
   '  --capabilities a,b  narrows what the grant allows; it never enables what the grant does not.',
   '                      Absent, the runner declares what the grant allows — no flag is needed to',
@@ -508,7 +519,7 @@ function cacheDir(): string {
 
 /** `baton queue …` (R-BTN-202, B-248): the host user's orders for the runners on one home. */
 export function queueCommand(argv: string[]): number {
-  return queueMain(argv, cacheDir(), runnerHome);
+  return queueMain(argv, cacheDir());
 }
 
 /** R-BTN-34's bounded fetch: one `git fetch origin main` in the home checkout, its failure
@@ -612,10 +623,9 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     return 0;
   }
   const a = parseRunArgs(argv, process.env, io.harnesses);
-  // B-121: `--home`/`BATON_HOME` may name a home of ~/.config/baton/homes.json rather than a
-  // checkout path — a name resolves to its checkout, refused naming the home when the home has
-  // none. A path (a value with `/` or naming an existing directory) keeps R-BTN-131's meaning.
-  const home = runnerHome(a.home);
+  // R-BTN-127: parseRunArgs resolved the checkout in force — `--checkout`, `--profile`'s,
+  // `BATON_CHECKOUT` or the working directory.
+  const home = a.home;
   const configPath = a.config ?? runnerConfigPath();
   const checks = a.config || existsSync(configPath) ? (() => {
     const file = realpathSync(configPath);
@@ -638,7 +648,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   // harness, which declares itself on its heartbeat, may run the stub), naming the fix.
   const named = namedAgentCommand(home);
   if (named === 'echo' && !a.testHarness) {
-    process.stderr.write(`baton: .baton/baton.json names agent_command "echo" — a no-op agent: every leg takes its exit 0 and returns its position, so the claim "succeeds" while nothing happens. Run \`baton repo init --agent opencode\` (or --agent claude-code, or --agent-command <cmd>), or pass --test-harness for the test stub\n`);
+    process.stderr.write(`baton: .baton/baton.json names agent_command "echo" — a no-op agent: every leg takes its exit 0 and returns its position, so the claim "succeeds" while nothing happens. Run \`baton arena init --agent opencode\` (or --agent claude-code, or --agent-command <cmd>), or pass --test-harness for the test stub\n`);
     return 1;
   }
   // B-83: `--harness` drives — the home's settings name no agent_command, so the legs run the
@@ -668,7 +678,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   });
   // Every course the home declares, or the one `--course` narrows to (B-103): refused at startup,
   // loudly, when the flag names one the home does not declare — not per claim.
-  const readCourses = courseReader(home, a.repository, a.course);
+  const readCourses = courseReader(home, a.arena, a.course);
   const courses = readCourses();
   // R-BTN-144 class 7 (B-170): the names this host's `runner.json` `mask_env` lists are masked
   // with the ones that say a secret by their ending. A repository's own settings file is never
@@ -763,7 +773,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     api: new BatonApi({ url: a.url, transport, auth }, say),
     // B-229: the earlier sessions' claims are ended through an API of their own runner's.
     apiFor: (secret: string) => { const other = new BatonApi({ url: a.url, transport, auth }, say); other.setSecret(secret); return other; },
-    home, repository: a.repository, hostname: a.hostname, harness: a.harness.name, session: a.session,
+    home, repository: a.arena, hostname: a.hostname, harness: a.harness.name, session: a.session,
     activityPaths: (checkout) => harnessActivityPaths(checkout, io.harnesses),
     ...(runtimeAdapter ? { agentActivity: (checkout: string) => ({
       command: adapter.agentCommand,

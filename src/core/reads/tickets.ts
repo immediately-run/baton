@@ -37,7 +37,7 @@ function ticketsAnswer(cx: ReadCtx, call: ReadCall): TicketsAnswer {
   const all = ticketRows(cx, repo, call.sessionLink);
   const runner = call.runnerId;
   if (runner != null) {
-    const offered = cx.core.claims.offerOrder(runner, call.offerView === 'repository' ? repo : undefined);
+    const offered = cx.core.claims.offerOrder(runner, call.offerView === 'arena' ? repo : undefined);
     for (const row of all) if (row.state === 'ready') {
       const order = offered.get(row.ticket_id);
       row.ready_position = order?.position ?? null;

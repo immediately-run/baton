@@ -6,7 +6,7 @@
 // the page renders nothing (R3-1341). check-wiki.mjs compiles pages with @mdx-js, the other grammar,
 // so it cannot see this; this test runs the renderer's own parser over every page of such a bundle
 // — `.md` as well as `.mdx`, Grove's entry rule (`/\.mdx?$/`) — and over the "How tickets work" page
-// `baton repo init` writes into every repository's items folder (an HTML comment there was rejected
+// `baton arena init` writes into every repository's items folder (an HTML comment there was rejected
 // too). Node only: it reads the working tree.
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
@@ -72,7 +72,7 @@ describe('render: safe bundles parse under the safe renderer (R3-1340)', () => {
     expect(safe.flatMap(pages).map((f) => relative(ROOT, f))).toContain(join('tickets', 'HOW-TICKETS-WORK.md'));
   });
 
-  it('the "How tickets work" page baton repo init writes parses, for any repository', async () => {
+  it('the "How tickets work" page baton arena init writes parses, for any repository', async () => {
     const page = ticketsPage({ items: 'tickets', ticket_prefix: 'B', legacy_ids: [], prefixes: { 'B-': '\\d+' }, tags: ['roadmap-item'], projects: 'projects' });
     expect(await rejection(page)).toBeNull();
   });

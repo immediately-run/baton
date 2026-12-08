@@ -66,7 +66,7 @@ describe('readCliPin (B-253)', () => {
     const clean = release({ repository: 'immediately-run/baton', commit: 'a'.repeat(40) });
     expect(readCliPin(clean)).toEqual({ commit: 'a'.repeat(40), ref: '0.1.3', pinned: true, kind: 'release' });
     // A dirty build pins nothing: no commit holds the package's files (the same judgement
-    // `baton repo init` makes of its `--pin`).
+    // `baton arena init` makes of its `--pin`).
     const dirty = release({ repository: 'immediately-run/baton', commit: 'b'.repeat(40), dirty: true });
     expect(readCliPin(dirty)).toEqual({ commit: 'b'.repeat(40), ref: '0.1.3', pinned: false, kind: 'release' });
     // A copy that names no commit says none — never a guess.

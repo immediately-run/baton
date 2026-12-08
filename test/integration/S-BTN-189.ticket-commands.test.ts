@@ -3,7 +3,7 @@
 // Must hold: ticket files are Dibber's to write — `new`, `claim`, `set` and `done` are refused,
 // each naming its `dibber` command, and nothing lands; `check <id> --claimable` writes nothing and
 // refuses a ticket citing a rule amended since it answered for it until a rules re-read note —
-// the line `dibber set <id> --note "rules re-read: …"` writes — names it; and `baton repo init`
+// the line `dibber set <id> --note "rules re-read: …"` writes — names it; and `baton arena init`
 // writes the generated "How tickets work" page and `.dibber/config.json`, Baton its coordinator.
 // The exhaustive cases are test/unit/tickets-commands.test.ts's. Node only: it writes a real
 // repository and runs git and the CLI.
@@ -51,8 +51,8 @@ class TicketCommands extends GitRepo {
    *  harness's own Baton variables are scrubbed — a test's command reads the stand-in Baton its
    *  test names, or none, never the instance this suite happens to run under. */
   tickets(...argv: string[]): { status: number | null; stdout: string; stderr: string } {
-    const { BATON_KEY_FILE: _k, BATON_URL: _u, BATON_HOME: _h, ...env } = process.env;
-    const out = spawnSync(process.execPath, [CLI, 'tickets', ...argv], { cwd: this.dir, encoding: 'utf8', env: { ...env, BATON_HOME: this.dir } });
+    const { BATON_KEY_FILE: _k, BATON_URL: _u, BATON_CHECKOUT: _h, ...env } = process.env;
+    const out = spawnSync(process.execPath, [CLI, 'tickets', ...argv], { cwd: this.dir, encoding: 'utf8', env: { ...env, BATON_CHECKOUT: this.dir } });
     return out;
   }
   at(file: string): string | null {
@@ -88,20 +88,20 @@ describe('S-BTN-189 the ticket commands', () => {
     const want = readFileSync(page, 'utf8');
     expect(want).toContain('# How tickets work');
     // The check passes on the repository as init left it, and on this repository's own tickets.
-    expect(repo.tickets('check', '--repo', repo.dir).status).toBe(0);
+    expect(repo.tickets('check', '--checkout', repo.dir).status).toBe(0);
     // An edited copy is one finding, exit 1.
     writeFileSync(page, want.replace('dibber claim <id>', 'claim by hand'));
-    const edited = repo.tickets('check', '--repo', repo.dir);
+    const edited = repo.tickets('check', '--checkout', repo.dir);
     expect(edited.status).toBe(1);
     expect(edited.stdout).toContain('tickets/HOW-TICKETS-WORK.md: differs from the "How tickets work" page this release generates');
     // `init --force` writes it again, and the check passes.
     await initMain(['--course', 'create-pr', '--force'], { root: repo.dir, log: () => {} });
     expect(readFileSync(page, 'utf8')).toBe(want);
-    expect(repo.tickets('check', '--repo', repo.dir).status).toBe(0);
+    expect(repo.tickets('check', '--checkout', repo.dir).status).toBe(0);
   }, 120_000);
 
   it('this repository’s tickets pass the check, its page among them', () => {
-    const out = spawnSync(process.execPath, [CLI, 'tickets', 'check', '--repo', ROOT], { encoding: 'utf8', cwd: ROOT });
+    const out = spawnSync(process.execPath, [CLI, 'tickets', 'check', '--checkout', ROOT], { encoding: 'utf8', cwd: ROOT });
     expect(out.stderr).toBe('');
     expect(out.status).toBe(0);
     // The stale-rule report may precede the count; it is never a finding (S-BTN-172).

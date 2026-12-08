@@ -80,7 +80,7 @@ export const hasConsent = (sql: Sql, target: string, dependent: string): boolean
 
 /** The consent a post or a read asks for, as the refusal names it. */
 export const consentAsk = (target: string, dependent: string): string =>
-  `${target} is less visible than ${dependent}, and its owners have not consented — they consent with POST /v1/owner/${target}/dependency-consents {repository: "${dependent}", confirm: true} (B-113)`;
+  `${target} is less visible than ${dependent}, and its owners have not consented — they consent with POST /v1/owner/${target}/dependency-consents {arena: "${dependent}", confirm: true} (B-113)`;
 
 /** Check a post's cross-repository `depends_on` (B-113): every qualified id its live tickets
  *  name resolves to a live-registered repository and a ticket live or closed there, and the

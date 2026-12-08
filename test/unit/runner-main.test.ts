@@ -37,21 +37,21 @@ function home(): string {
 
 describe('parseRunArgs', () => {
   it('defaults from the environment', () => {
-    const a = parseRunArgs([], { BATON_HOME: '/h', BATON_URL: 'https://b', BATON_SESSION: 's', BATON_REPOSITORY: 'docs', BATON_HOSTNAME: 'vm-x' });
+    const a = parseRunArgs([], { BATON_CHECKOUT: '/h', BATON_URL: 'https://b', BATON_SESSION: 's', BATON_ARENA: 'docs', BATON_HOSTNAME: 'vm-x' });
     // B-97: the transition's spellings are gone — an IR_ session or hostname is not read.
     const legacy = parseRunArgs([], { IR_BATON_SESSION: 'old', IR_BATON_NAME: 'vm-old' });
     expect(legacy.session).not.toBe('old');
     expect(legacy.hostname).not.toBe('vm-old');
     // B-86: no --capabilities is null, never a default: the grant's capabilities are declared.
-    expect(a).toMatchObject({ harness: { name: 'opencode' }, home: '/h', url: 'https://b', session: 's', repository: 'docs', hostname: 'vm-x', capabilities: null, testHarness: false, verbose: false });
+    expect(a).toMatchObject({ harness: { name: 'opencode' }, home: '/h', url: 'https://b', session: 's', arena: 'docs', hostname: 'vm-x', capabilities: null, testHarness: false, verbose: false });
   });
   it('takes its flags, refusing the unknown and the malformed', () => {
-    const a = parseRunArgs(['--harness', 'claude-code', '--home', '/x', '--url', 'https://u', '--session', 's2', '--repository', 'ops', '--capabilities', 'a,b', '--beat-every', '5000'], {});
-    expect(a).toMatchObject({ harness: { name: 'claude-code' }, home: '/x', url: 'https://u', session: 's2', repository: 'ops', capabilities: ['a', 'b'], beatEvery: 5000 });
+    const a = parseRunArgs(['--harness', 'claude-code', '--checkout', '/x', '--url', 'https://u', '--session', 's2', '--arena', 'ops', '--capabilities', 'a,b', '--beat-every', '5000'], {});
+    expect(a).toMatchObject({ harness: { name: 'claude-code' }, home: '/x', url: 'https://u', session: 's2', arena: 'ops', capabilities: ['a', 'b'], beatEvery: 5000 });
     expect(() => parseRunArgs(['--nope'], {})).toThrow('not a flag of baton run');
     expect(() => parseRunArgs(['--harness', 'vim'], {})).toThrow('opencode or claude-code');
     expect(() => parseRunArgs(['--beat-every', '10'], {})).toThrow('at least 50 ms');
-    expect(() => parseRunArgs(['--home'], {})).toThrow('needs a value');
+    expect(() => parseRunArgs(['--checkout'], {})).toThrow('needs a value');
     expect(parseRunArgs(['--course', 'bug-report'], {}).course).toBe('bug-report');
     // B-83: --test-harness permits the bare-echo stub, and says so on the heartbeat.
     expect(parseRunArgs(['--test-harness'], {}).testHarness).toBe(true);
@@ -105,14 +105,14 @@ describe('the agent_command a runner runs (B-83)', () => {
     const saved = clearLegEnv();
     const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
-      expect(await runMain(['--home', dir])).toBe(1);
+      expect(await runMain(['--checkout', dir])).toBe(1);
       const said = err.mock.calls.map((c) => String(c[0])).join('');
       expect(said).toContain('names agent_command "echo"');
-      expect(said).toContain('baton repo init --agent opencode');
+      expect(said).toContain('baton arena init --agent opencode');
       expect(said).toContain('--test-harness');
       // The stub permitted: the run proceeds past the refusal, stopping where every runner
       // without a credential stops — never at the echo.
-      await expect(runMain(['--home', dir, '--test-harness'])).rejects.toThrow(/no credential/);
+      await expect(runMain(['--checkout', dir, '--test-harness'])).rejects.toThrow(/no credential/);
     } finally {
       err.mockRestore();
       restoreLegEnv(saved);
@@ -138,8 +138,8 @@ describe('the agent_command a runner runs (B-83)', () => {
       expect(await runMain(['-h'], { log: (l) => lines.push(l) })).toBe(0);
       expect(lines.join('\n')).toBe(said);
       // Nothing else ran: a help run with no credential would otherwise throw past the usage.
-      expect(asksHelp(['--home', '/x', '--help'])).toBe(true);
-      expect(asksHelp(['--home', '/x'])).toBe(false);
+      expect(asksHelp(['--checkout', '/x', '--help'])).toBe(true);
+      expect(asksHelp(['--checkout', '/x'])).toBe(false);
     } finally {
       restoreLegEnv(saved);
     }
@@ -213,7 +213,7 @@ describe('the agent_command a runner runs (B-83)', () => {
     const callback = vi.fn(() => ['/runner/store']);
     const transport = vi.fn();
     try {
-      await expect(runMain(['--home', home, '--harness', 'third-agent', '--executor', 'pinned:/host/executor'], {
+      await expect(runMain(['--checkout', home, '--harness', 'third-agent', '--executor', 'pinned:/host/executor'], {
         transport,
         harnesses: [{ name: 'third-agent', agentCommand: 'node agent.mjs', activityPaths: callback,
           usage: () => ({ records: [], children: [] }) }],
@@ -232,12 +232,12 @@ describe('the agent_command a runner runs (B-83)', () => {
     const lines: string[] = [];
     const saved = clearLegEnv();
     try {
-      await expect(runMain(['--home', none, '--harness', 'claude-code'], { log: (l) => lines.push(l) })).rejects.toThrow(/no credential/);
+      await expect(runMain(['--checkout', none, '--harness', 'claude-code'], { log: (l) => lines.push(l) })).rejects.toThrow(/no credential/);
       expect(lines.join('\n')).toContain('names no agent_command');
       expect(lines.join('\n')).toContain('claude-code');
       expect(selectHarness('claude-code')?.agentCommand).toContain('--permission-mode bypassPermissions');
       lines.length = 0;
-      await expect(runMain(['--home', named], { log: (l) => lines.push(l) })).rejects.toThrow(/no credential/);
+      await expect(runMain(['--checkout', named], { log: (l) => lines.push(l) })).rejects.toThrow(/no credential/);
       expect(lines.join('\n')).not.toContain('names no agent_command');
     } finally {
       restoreLegEnv(saved);
@@ -258,7 +258,7 @@ describe('one runner per home checkout (R-BTN-131)', () => {
       // Another live process holds it: this test's parent stands in for a second runner's view.
       // The lock's path is printed resolved (holdHome realpaths it), and on macOS the temp dir
       // is a symlink (/var → /private/var): expect the resolved spelling.
-      expect(() => holdHome(dir, process.ppid)).toThrow(`held by another runner (pid ${process.pid}): each runner needs its own clone — pass --home <another clone>; if no runner is running there, remove ${realpathSync(lock)}`);
+      expect(() => holdHome(dir, process.ppid)).toThrow(`held by another runner (pid ${process.pid}): each runner needs its own clone — pass --checkout <another clone>; if no runner is running there, remove ${realpathSync(lock)}`);
       release();
       expect(existsSync(lock)).toBe(false);
       // A stale lock — its pid is no process — is taken over.
@@ -462,13 +462,13 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
   const probe = async (dir: string, argv: string[] = [], signal: NodeJS.Signals = 'SIGTERM', env: NodeJS.ProcessEnv = {}) => {
     const seen = { heartbeats: [] as Record<string, unknown>[] };
     const lines: string[] = [];
-    // BATON_REPOSITORY too: parseRunArgs defaults the repository from it, and the enclosing
+    // BATON_ARENA too: parseRunArgs defaults the arena from it, and the enclosing
     // runner (this test itself run by a Baton leg) exports it — the probe asserts 'docs'.
-    const saved = ['BATON_PARENT', 'BATON_TOKEN', 'BATON_KEY', 'BATON_KEY_FILE', 'BATON_REPOSITORY'].map((n) => [n, process.env[n]] as const);
+    const saved = ['BATON_PARENT', 'BATON_TOKEN', 'BATON_KEY', 'BATON_KEY_FILE', 'BATON_ARENA'].map((n) => [n, process.env[n]] as const);
     for (const [n] of saved) delete process.env[n];
     process.env.BATON_TOKEN = 'tok-vm-a'; // a credential, so the run gets as far as its beats
     try {
-      const running = runMain(['--home', dir, '--test-harness', '--beat-every', '50', '--session', 'courses-probe', ...argv], {
+      const running = runMain(['--checkout', dir, '--test-harness', '--beat-every', '50', '--session', 'courses-probe', ...argv], {
         log: (l) => lines.push(l),
         fetch: () => {}, // the home's snapshot is never needed: no ticket is claimable
         env, // B-170: the host configuration this run reads, pinned by the test
@@ -1366,8 +1366,8 @@ describe('advanceHome — legs start from the claim\'s snapshot (B-228, R-BTN-34
 // naming the home, when the home has none); a path keeps R-BTN-131's meaning. The proof a name
 // reached its checkout is the checkout's own settings: the named home declares the no-op `echo`
 // agent_command, which the runner refuses only when it reads that file.
-describe('baton run --home: a name resolves to its checkout (B-121)', () => {
-  const ENV = ['BATON_PARENT', 'BATON_TOKEN', 'BATON_KEY', 'BATON_KEY_FILE', 'XDG_CONFIG_HOME'];
+describe('baton run --profile: the checkout in force (R-BTN-127)', () => {
+  const ENV = ['BATON_PARENT', 'BATON_TOKEN', 'BATON_KEY', 'BATON_KEY_FILE', 'BATON_CHECKOUT', 'BATON_ARENA', 'XDG_CONFIG_HOME'];
   const clear = (): Record<string, string | undefined> => {
     const saved: Record<string, string | undefined> = {};
     for (const n of ENV) {
@@ -1383,31 +1383,32 @@ describe('baton run --home: a name resolves to its checkout (B-121)', () => {
     }
   };
 
-  it('a name works its home\'s checkout as a path does; a home with no checkout refuses naming it', async () => {
+  it('--profile works its profile\'s checkout as --checkout does; a profile with no checkout refuses naming it', async () => {
     const dir = home();
     writeFileSync(join(dir, '.baton', 'baton.json'), JSON.stringify({ agent_command: 'echo', courses: [{ id: 'relay', version: 1 }] }));
-    const config = mkdtempSync(join(tmpdir(), 'baton-run-homes-'));
+    const config = mkdtempSync(join(tmpdir(), 'baton-run-profiles-'));
     mkdirSync(join(config, 'baton'), { recursive: true });
-    writeFileSync(join(config, 'baton', 'homes.json'), JSON.stringify({
-      homes: {
-        relay: { origin: 'https://baton.example', repository: 'docs', checkout: dir },
-        bare: { origin: 'https://baton.example', repository: 'docs' },
+    writeFileSync(join(config, 'baton', 'profiles.json'), JSON.stringify({
+      profiles: {
+        relay: { origin: 'https://baton.example', arena: 'docs', checkout: dir },
+        bare: { origin: 'https://baton.example', arena: 'docs' },
       },
     }));
     const saved = clear();
     process.env.XDG_CONFIG_HOME = config;
     const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
-      // The name reaches the checkout the path names: both refuse its no-op agent_command (B-83).
-      expect(await runMain(['--home', 'relay'])).toBe(1);
+      // The profile reaches the checkout it names: both refuse its no-op agent_command (B-83).
+      expect(await runMain(['--profile', 'relay'])).toBe(1);
       expect(err.mock.calls.map((c) => String(c[0])).join('')).toContain('names agent_command "echo"');
       err.mockClear();
-      expect(await runMain(['--home', dir])).toBe(1);
+      expect(await runMain(['--checkout', dir])).toBe(1);
       expect(err.mock.calls.map((c) => String(c[0])).join('')).toContain('names agent_command "echo"');
-      // A home with no checkout refuses naming the home, before any credential; an unknown name
-      // lists the homes.
-      await expect(runMain(['--home', 'bare'])).rejects.toThrow('the home bare names no checkout — baton run works a checkout');
-      await expect(runMain(['--home', 'nope'])).rejects.toThrow('--home names no home nope — homes: relay, bare (baton home list, B-121)');
+      // A profile with no checkout refuses naming the profile, before any credential; an unknown
+      // name lists the profiles; both flags at once refuse.
+      await expect(runMain(['--profile', 'bare'])).rejects.toThrow('the profile bare names no checkout');
+      await expect(runMain(['--profile', 'nope'])).rejects.toThrow('--profile names no profile nope — profiles: relay, bare (baton profile list)');
+      await expect(runMain(['--profile', 'relay', '--checkout', dir])).rejects.toThrow('--checkout and --profile both name a checkout');
     } finally {
       err.mockRestore();
       restore(saved);

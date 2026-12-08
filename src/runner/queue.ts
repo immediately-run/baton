@@ -16,6 +16,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { hostname, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { batonNow } from '../shared/baton.mjs';
+import { checkoutInForce } from '../defaults/profiles';
 
 /** An order the host's user gave: a ticket, and the leg to run when Baton cannot be asked. */
 export interface LocalOrder {
@@ -166,31 +167,41 @@ export class LocalQueue {
   }
 }
 
-export const QUEUE_USAGE = `baton queue add <repository>:<id>[@leg] [--home DIR]
-baton queue list [--home DIR]
-baton queue remove <repository>:<id> [--home DIR]
-  — this host's local work queue for the runners on one home checkout (R-BTN-202, B-248). An
+export const QUEUE_USAGE = `baton queue add <arena>:<id>[@leg] [--checkout DIR | --profile NAME]
+baton queue list [--checkout DIR | --profile NAME]
+baton queue remove <arena>:<id> [--checkout DIR | --profile NAME]
+  — this host's local work queue for the runners on one checkout (R-BTN-202, B-248). An
   order goes first while Baton answers, through the ordinary claim and every gate; while Baton is
-  unreachable the runner starts its @leg without a claim and reports the result when Baton answers again. --home defaults to
-  BATON_HOME, else the current directory.`;
+  unreachable the runner starts its @leg without a claim and reports the result when Baton answers again. The
+  checkout is the one in force: --checkout, else --profile's, else BATON_CHECKOUT, else the
+  current directory (R-BTN-127).`;
 
 /** \`baton queue …\` — the host user's command; it never reaches Baton. */
-export function queueMain(argv: string[], cacheDir: string, resolveHome: (h: string) => string, out: (line: string) => void = (l) => process.stdout.write(`${l}\n`)): number {
-  let home = process.env.BATON_HOME ?? process.cwd();
+export function queueMain(argv: string[], cacheDir: string, out: (line: string) => void = (l) => process.stdout.write(`${l}\n`), env: NodeJS.ProcessEnv = process.env): number {
+  let checkout: string | undefined;
+  let profile: string | undefined;
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--home') home = argv[++i] ?? '';
+    if (argv[i] === '--checkout') checkout = argv[++i] ?? '';
+    else if (argv[i] === '--profile') profile = argv[++i] ?? '';
     else if (argv[i] === '--help' || argv[i] === '-h') { out(QUEUE_USAGE); return 0; }
     else rest.push(argv[i]);
   }
-  const q = new LocalQueue(queuePath(cacheDir, resolveHome(home)));
   const [cmd, target] = rest;
+  let home: string;
+  try {
+    home = checkoutInForce({ checkout, profile, env });
+  } catch (e) {
+    process.stderr.write(`baton: ${e instanceof Error ? e.message : String(e)}\n`);
+    return 1;
+  }
+  const q = new LocalQueue(queuePath(cacheDir, home));
   try {
     if (cmd === 'add' && target && rest.length === 2) {
       const at = target.lastIndexOf('@');
       const [ticket, leg] = at > 0 ? [target.slice(0, at), target.slice(at + 1)] : [target, null];
       const o = q.add(ticket, leg, orderGiver(), batonNow());
-      out(`queued ${o.ticket_id}${o.leg ? `@${o.leg}` : ''} for the runners on ${resolve(resolveHome(home))} (by ${o.by})`);
+      out(`queued ${o.ticket_id}${o.leg ? `@${o.leg}` : ''} for the runners on ${resolve(home)} (by ${o.by})`);
       return 0;
     }
     if (cmd === 'remove' && target && rest.length === 2) {

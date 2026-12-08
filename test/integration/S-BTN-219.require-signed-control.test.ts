@@ -39,7 +39,7 @@ let ownerHttp: TestKey;   // an owner's key for the routes (WebCrypto, as keyCal
 let clock = T0;
 const tick = () => setClock(clock += 60_000);
 
-/** A checkout as `baton repo init` writes it, plus our ticket and the agent the settings name. */
+/** A checkout as `baton arena init` writes it, plus our ticket and the agent the settings name. */
 function home(): void {
   const g = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: 'ignore' });
   g('init', '-q', '-b', 'main');
@@ -64,7 +64,7 @@ const write = (path: string, text: string): void => {
   execFileSync('git', ['-C', dir, 'add', path], { stdio: 'ignore' });
 };
 
-/** `baton repo sync` over the real checkout, its exit code and log. */
+/** `baton arena sync` over the real checkout, its exit code and log. */
 async function sync(): Promise<{ code: number; lines: string[] }> {
   const lines: string[] = [];
   const args: Omit<SyncArgs, 'log'> = parseSyncArgs(['--root', dir, '--url', ORIGIN, '--token', token, '--facts', join(dir, '.baton', 'facts.json')], {});

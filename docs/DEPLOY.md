@@ -61,8 +61,8 @@ login link through Access if enabled. A machine API redirect to a login page usu
 Access rule covers too much. A DNS failure or unexpected origin response points to the proxied
 DNS record, Worker route, or wrong account.
 
-Register the arena and its owners with `baton admin repo add` if it was not seeded.
-Configure `baton repo sync` to post from that arena's config repository using its registered
+Register the arena and its owners with `baton admin arena add` if it was not seeded.
+Configure `baton arena sync` to post from that arena's config repository using its registered
 workflow's GitHub Actions OIDC token (the audience must equal `BATON_ORIGIN`), or register an SSH
 sync key and use `--sync-key FILE`. Check that the board's head matches the config repository's default branch.
 On releases that still have shadow mode, registration and sync leave a new arena in shadow.

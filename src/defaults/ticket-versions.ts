@@ -3,8 +3,8 @@
 // commit the sync posts — a blob id, not the commit's sha, so an unrelated commit changes no
 // ticket's version and stales no claim — and the source's `read` is the blob itself, exactly
 // what the runner reads today (`git show <snapshot>:<path>`, whose blob id is that version).
-// Shared by the CLI's default source (`baton repo sync` with no `.baton/tickets.mjs`) and the
-// wrapper `baton repo init --eject tickets` writes, so an ejected copy posts and reads versions
+// Shared by the CLI's default source (`baton arena sync` with no `.baton/tickets.mjs`) and the
+// wrapper `baton arena init --eject tickets` writes, so an ejected copy posts and reads versions
 // the same way; the runner also falls back to it for a repository with no source of its own.
 import { createHash } from 'node:crypto';
 import { git } from './git.mjs';

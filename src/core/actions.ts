@@ -119,7 +119,7 @@ const RUNNER_ID: InputProperty = { type: 'integer', description: 'The runner the
 export const ACTIONS: Action[] = [
   // ── the shell's own reads (B-204) ──
   {
-    id: 'arena.list', summary: 'The caller’s repositories, each with its head, mode and the counts the sidebar and the strip draw.',
+    id: 'arena.list', summary: 'The caller’s arenas, each with its head, mode and the counts the sidebar and the strip draw.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas' },
     callers: [ADMIN, { principal: 'owner', scope: 'instance' }, SESSION_ANY], input: NONE,
   },
@@ -131,14 +131,14 @@ export const ACTIONS: Action[] = [
 
   // ── the repository reads a session shares with the keys (B-192, B-217) ──
   {
-    id: 'arena.board', summary: 'One repository as the dashboard lists it: its ready tickets and the live claims’ holders.',
+    id: 'arena.board', summary: 'One arena as the dashboard lists it: its ready tickets and the live claims’ holders.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/board' },
     callers: REPOSITORY_READERS, input: { type: 'object', properties: {
       offer_runner: { type: 'string', description: 'Dashboard session only: a live runner visible here, for its fleet positions (administrators) or repository positions (scoped sessions).' },
     } },
   },
   {
-    id: 'arena.blocked', summary: 'The repository’s blocked tickets with their blocks, or the tickets blocked on one thing.',
+    id: 'arena.blocked', summary: 'The arena’s blocked tickets with their blocks, or the tickets blocked on one thing.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/blocked' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
@@ -148,7 +148,7 @@ export const ACTIONS: Action[] = [
     } },
   },
   {
-    id: 'arena.stats', summary: 'A course’s record on the repository: aggregates and ids over a time window.',
+    id: 'arena.stats', summary: 'A course’s record on the arena: aggregates and ids over a time window.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/stats' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time not in the future; the default window otherwise.' } } },
@@ -164,12 +164,12 @@ export const ACTIONS: Action[] = [
     } },
   },
   {
-    id: 'arena.policy', summary: 'The repository’s policy, its guarantees and floors.',
+    id: 'arena.policy', summary: 'The arena’s policy, its guarantees and floors.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/policy' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'condition.list', summary: 'The repository’s raised conditions, open ones first.',
+    id: 'condition.list', summary: 'The arena’s raised conditions, open ones first.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/conditions' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
@@ -181,12 +181,12 @@ export const ACTIONS: Action[] = [
     } },
   },
   {
-    id: 'arena.courses', summary: 'The repository’s courses as last accepted: id, version, file, capability types, roles, and a refused newer version.',
+    id: 'arena.courses', summary: 'The arena’s courses as last accepted: id, version, file, capability types, roles, and a refused newer version.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/courses' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'arena.schemas', summary: 'Schemas of the repository’s registry by id — the standard library’s and the courses’ — each with its view.',
+    id: 'arena.schemas', summary: 'Schemas of the arena’s registry by id — the standard library’s and the courses’ — each with its view.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/schemas' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { ids: { type: 'string', description: 'Schema ids, comma-separated, at most 50.' } }, required: ['ids'] },
@@ -228,12 +228,12 @@ export const ACTIONS: Action[] = [
     callers: OWNER_READERS, input: NONE,
   },
   {
-    id: 'owner.grant.list', summary: 'The repository’s owner keys, the grants on it, its settings and the bars in force.',
+    id: 'owner.grant.list', summary: 'The arena’s owner keys, the grants on it, its settings and the bars in force.',
     effect: 'read', http: { method: 'GET', path: '/v1/owner/{arena}/grants' },
     callers: [OWNER, SESSION_REPO], input: NONE,
   },
   {
-    id: 'owner.policy.log', summary: 'The versions of the repository’s policy, oldest first.',
+    id: 'owner.policy.log', summary: 'The versions of the arena’s policy, oldest first.',
     effect: 'read', http: { method: 'GET', path: '/v1/owner/{arena}/policy/log' },
     callers: [OWNER, SESSION_REPO],
     input: { type: 'object', properties: { after: { type: 'string', description: 'A version number: the versions after it.' } } },
@@ -371,7 +371,7 @@ export const ACTIONS: Action[] = [
     ui: { route: { method: 'POST', path: '/v1/ui/scope/{finding}/resolve' }, view: ['arena/tickets/{ticket}'] },
   },
   {
-    id: 'arena.cutover', summary: 'Cut a repository over: Baton allocates its work from now on.',
+    id: 'arena.cutover', summary: 'Cut an arena over: Baton allocates its work from now on.',
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/cutover' },
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['arena', 'confirm'], properties: { arena: { type: 'string', description: 'The arena’s id.' }, confirm: CONFIRM } },
@@ -397,7 +397,7 @@ export const ACTIONS: Action[] = [
   // tickets: the tickets list and the ticket page's reads
   {
     // B-194. `ticket.show` (B-218) is the entry above, its read extended in reads/tickets.ts.
-    id: 'arena.tickets', summary: 'The repository’s tickets, each under its one state word with the state’s detail, in Baton’s order, with counts per state.',
+    id: 'arena.tickets', summary: 'The arena’s tickets, each under its one state word with the state’s detail, in Baton’s order, with counts per state.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/tickets' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
@@ -414,30 +414,30 @@ export const ACTIONS: Action[] = [
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'arena.needs-you', summary: 'What waits on a person in the repository: its open conditions by severity then age, its queued person legs with whether the caller may answer, and the listings that are not conditions yet.',
+    id: 'arena.needs-you', summary: 'What waits on a person in the arena: its open conditions by severity then age, its queued person legs with whether the caller may answer, and the listings that are not conditions yet.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/needs-you' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'condition.locate', summary: 'The repository a condition id belongs to, among the session’s own.',
+    id: 'condition.locate', summary: 'The arena a condition id belongs to, among the session’s own.',
     effect: 'read', http: { method: 'GET', path: '/v1/conditions/{condition}' },
     callers: [SESSION_ANY], input: NONE,
   },
   // runners: the repository's runners and one runner
   {
-    id: 'arena.runners', summary: 'The runners granted on the repository: alive or not, what each declares and is granted, the claim it holds here and its current activity.',
+    id: 'arena.runners', summary: 'The runners granted on the arena: alive or not, what each declares and is granted, the claim it holds here and its current activity.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/runners' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'runner.show', summary: 'One runner granted on the repository: its row and profile, the earlier attempts on its live ticket’s leg, and a window of its claims here with their activities.',
+    id: 'runner.show', summary: 'One runner granted on the arena: its row and profile, the earlier attempts on its live ticket’s leg, and a window of its claims here with their activities.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/runners/{runner}' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'The window’s start: an ISO time not in the future, or a span such as 24h or 7d; 24 hours unless given, 7 days at most.' } } },
   },
   // courses: one course and its tickets
   {
-    id: 'course.show', summary: 'One course of the repository: its file, each leg’s queue and state, each station’s resting tickets, its tickets a page at a time, and the window’s runs and stats.',
+    id: 'course.show', summary: 'One course of the arena: its file, each leg’s queue and state, each station’s resting tickets, its tickets a page at a time, and the window’s runs and stats.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/courses/{course}' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
@@ -448,7 +448,7 @@ export const ACTIONS: Action[] = [
   },
   // sync: the discrepancies, arena.resync
   {
-    id: 'arena.sync', summary: 'The mirror’s view of the repository: its head and source, the observation counter, the last post, dispatches, held posts, mode, pending adoptions and the discrepancies of a window.',
+    id: 'arena.sync', summary: 'The mirror’s view of the arena: its head and source, the observation counter, the last post, dispatches, held posts, mode, pending adoptions and the discrepancies of a window.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/sync' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time at most 30 days back: the discrepancies after it. The last 7 days otherwise.' } } },
@@ -457,7 +457,7 @@ export const ACTIONS: Action[] = [
     // B-201 (R-BTN-73): a sync dispatch, as a webhook delivery sends one — not a confirmed
     // action. An administrator's session until B-76 builds the owner's, which reaches its own
     // repositories. A forced resync onto a rewritten head (R-BTN-11) is not built and no entry.
-    id: 'arena.resync', summary: 'Resync: ask the repository’s sync workflow to run now.',
+    id: 'arena.resync', summary: 'Resync: ask the arena’s sync workflow to run now.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/resync' },
     ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/resync' },
     callers: [ADMIN, OWNER, SESSION_REPO],
@@ -466,7 +466,7 @@ export const ACTIONS: Action[] = [
   },
   // tenant: the tenant screens' reads
   {
-    id: 'admin.arena.list', summary: 'The registry: every registered repository’s row, its sync keys and CI identity, and the retired ones on request.',
+    id: 'admin.arena.list', summary: 'The registry: every registered arena’s row, its sync keys and CI identity, and the retired ones on request.',
     effect: 'read', http: { method: 'GET', path: '/v1/admin/arenas' }, callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', properties: { retired: { type: 'string', const: '1', description: 'List the retired repositories too.' } } },
   },
@@ -499,7 +499,7 @@ export const ACTIONS: Action[] = [
   {
     // B-213. The write (`attestation.add`, `POST …/attestations`) is a signed key's alone and
     // has no entry here: no session calls it (R-BTN-57; the owner's session is B-76's).
-    id: 'attestation.list', summary: 'The repository’s attestations — today a person leg’s answers — newest first, with their writers, and the types the caller may write.',
+    id: 'attestation.list', summary: 'The arena’s attestations — today a person leg’s answers — newest first, with their writers, and the types the caller may write.',
     effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/attestations' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {

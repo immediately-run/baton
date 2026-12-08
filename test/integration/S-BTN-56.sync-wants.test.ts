@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { armedAt, captureDispatches, claimItem, clearRepositoryDispatch, clearSyncWant, cutover, endClaim, register, restorePrePostedHeadBackfillIn, restorePreSyncBackstopIn, seedWebhookSync, Git, HOST, keyCall, mirrorCall, payload, placed, rows, setAdminKeys, setClock, syncCall, tick, webhookCall, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
+import { rewindArenaTables } from '../lib/migrationRewind';
 import type { Ports } from '../../src/core/ports';
 import { logEvent } from '../../src/core/db';
 import { SYNC_STALE_MS } from '../../src/core/webhook';
@@ -99,6 +100,8 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     expect((await syncCall('/v1/sync/observation', { release: await observe(), failure: 'read-failed' })).status).toBe(200);
     await withCore((c) => {
       restorePreSyncBackstopIn(c.store);
+      // 0166 names `repositories`: before 0183, so 0183's names go back for the replay.
+      rewindArenaTables(c.store);
       c.migrate();
     });
     expect(await backstop()).toBe(failedAt + SYNC_STALE_MS);

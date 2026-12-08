@@ -173,8 +173,8 @@ export async function takeNumber(o: {
 
 /** Where the ticket commands' Baton reads go (B-129): the URL — `--url`, else `BATON_URL`, else
  *  the repository's own `baton_url`, else the default — the key (`-i`, else `BATON_KEY_FILE`),
- *  and this checkout's Baton repository: the `repos` short name whose forge path is the
- *  checkout's origin, else the origin path's last segment, `admin repo add`'s own default id. */
+ *  and this checkout's Baton arena: the `repos` short name whose forge path is the
+ *  checkout's origin, else the origin path's last segment, `admin arena add`'s own default id. */
 export function batonTarget(root: string, io: { url?: string; identity?: string }): { url: string; keyFile: string | null; repository: string | null; forgePath: string | null } {
   const json = readSettingsJson(root);
   const forgePath = remoteSlug(root);
@@ -211,7 +211,7 @@ export const fallbackNote = (why: string): string => `id by the next-free scan �
 export async function nextMain(argv: string[], io: { root?: string; log?: (line: string) => void; warn?: (line: string) => void; identity?: string; url?: string; offline?: boolean; remote?: string; fetchImpl?: typeof fetch } = {}): Promise<number> {
   const log = io.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   const warn = io.warn ?? ((l: string) => process.stderr.write(`${l}\n`));
-  let root = io.root ?? process.env.BATON_HOME ?? process.cwd();
+  let root = io.root ?? process.env.BATON_CHECKOUT ?? process.cwd();
   let kind = '';
   let forTicket: string | null = null;
   let coordinator = false;
@@ -222,7 +222,7 @@ export async function nextMain(argv: string[], io: { root?: string; log?: (line:
       if (v === undefined) throw new Error(`${a} needs a value`);
       return v;
     };
-    if (a === '--repo') root = resolve(value());
+    if (a === '--checkout') root = resolve(value());
     else if (a === '-i') io.identity = value();
     else if (a === '--url') io.url = value();
     else if (a === '--offline') io.offline = true;

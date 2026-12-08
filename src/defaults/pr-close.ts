@@ -27,7 +27,7 @@
 //   `Baton-Tests`/`Baton-Tested`/`Baton-Claim` trailers and a red marker's failure tail — which
 //   the sync counts only as the evidence Baton recorded for the claim. No comment anywhere: the
 //   marker is git's, so a plain-git repository reads the same gate with no forge at all.
-// `baton repo init` bundles this into each leg stub, so a stub imports nothing at run time.
+// `baton arena init` bundles this into each leg stub, so a stub imports nothing at run time.
 import { LegError } from '../runner/legClient.mjs';
 import { PR_URL, parsePrUrl } from '../core/forges';
 import { forgeClient } from './forges';

@@ -173,7 +173,7 @@ export function staticViolations(k: KitInput): KitViolation[] {
     if (!Object.hasOwn(asRecord(asRecord(k.proposed).legs), o.name)) out.push({ rule: 'legs-scripts', message: `${file} overrides no leg of the course` });
     else if (o.error) out.push({ rule: 'legs-scripts', message: `${file} does not load: ${o.error}` });
     else if (!o.exports.includes('run')) out.push({ rule: 'legs-scripts', message: `${file} exports no run(ctx, standard)` });
-    else if (o.loaded === false) out.push({ rule: 'legs-scripts', message: `legs/${o.name}.mjs does not load ${file}, so the override never runs — \`baton repo init --course ${k.course} --override ${o.name}\` rewrites it` });
+    else if (o.loaded === false) out.push({ rule: 'legs-scripts', message: `legs/${o.name}.mjs does not load ${file}, so the override never runs — \`baton arena init --course ${k.course} --override ${o.name}\` rewrites it` });
   }
   if (k.base) {
     const r = removed(k.base, k.proposed);
@@ -470,7 +470,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     if (!route.length) return [{ rule: 'generic-run', message: `no route from ${proposed.start} to an end` }];
 
     // One generic run (S-BTN-17 in the course's terms): claim, run the route, end done, confirmed.
-    core.store.transaction(() => core.cutover.cutover('test-course', { repository: REPO, confirm: true }));
+    core.store.transaction(() => core.cutover.cutover('test-course', { arena: REPO, confirm: true }));
     const secret = 'test-course-secret';
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))].map((b) => b.toString(16).padStart(2, '0')).join('');
     const tx = <T>(f: () => T) => core.store.transaction(f);

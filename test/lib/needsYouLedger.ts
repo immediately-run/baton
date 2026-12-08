@@ -16,12 +16,12 @@ export type Home = {
   field: string;
   /** The id of the screen that draws it (src/core/screens.ts). */
   screen: string;
-  /** What the home holds of the key's rows: all of them narrowed to the repository
-   *  (`repository`), every row (`instance`), or a named part where the key is split in two. */
-  holds: 'repository' | 'instance' | 'declaring-a-course' | 'declaring-no-course';
+  /** What the home holds of the key's rows: all of them narrowed to the arena
+   *  (`arena`), every row (`instance`), or a named part where the key is split in two. */
+  holds: 'arena' | 'instance' | 'declaring-a-course' | 'declaring-no-course';
 };
 
-const listing = (key: string): Home => ({ action: 'arena.needs-you', field: `listings.${key}`, screen: 'repository/conditions', holds: 'repository' });
+const listing = (key: string): Home => ({ action: 'arena.needs-you', field: `listings.${key}`, screen: 'arena/conditions', holds: 'arena' });
 const tenant = (key: string): Home => ({ action: 'admin.tenant', field: `needs_you.${key}`, screen: 'tenant/state', holds: 'instance' });
 
 /** New listings, not part of the V1 state whose rows the served ledger compares. */
@@ -50,15 +50,15 @@ export const LEDGER: Record<string, Home[]> = {
   course_changed: [listing('course_changed')],
   // An adoption is an administrator's to confirm, on Sync, where its control is (R-BTN-28);
   // Conditions lists it too and points there.
-  adoptions: [{ action: 'arena.sync', field: 'adoptions', screen: 'repository/sync', holds: 'repository' }, listing('adoptions')],
+  adoptions: [{ action: 'arena.sync', field: 'adoptions', screen: 'arena/sync', holds: 'arena' }, listing('adoptions')],
   courses_refused: [listing('courses_refused')],
   keys: [tenant('keys')],
   capacity: [tenant('capacity')],
   stale_clients: [tenant('stale_clients')],
   // A scope finding is listed on Conditions and, with its control, on its ticket's page.
   scope: [listing('scope')],
-  questions: [{ action: 'arena.needs-you', field: 'questions', screen: 'repository/conditions', holds: 'repository' }],
-  conditions: [{ action: 'arena.needs-you', field: 'conditions', screen: 'repository/conditions', holds: 'repository' }],
+  questions: [{ action: 'arena.needs-you', field: 'questions', screen: 'arena/conditions', holds: 'arena' }],
+  conditions: [{ action: 'arena.needs-you', field: 'conditions', screen: 'arena/conditions', holds: 'arena' }],
   unsigned_control: [listing('unsigned_control')],
   sync_late: [listing('sync_late')],
   mirror_late: [listing('mirror_late')],

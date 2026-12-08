@@ -35,7 +35,7 @@ export type ReadCall = {
   action: Action;
   sessionLink: SessionLinkView;
   runnerId?: number;
-  offerView?: 'fleet' | 'repository' | 'unavailable';
+  offerView?: 'fleet' | 'arena' | 'unavailable';
   /** A dashboard session or the authorized R-BTN-195 delivery poll. */
   showInteractionLinks: boolean;
   principal: ReadPrincipal;
@@ -87,7 +87,7 @@ export function authorizeAction(principal: ReadPrincipal, action: Action): Calle
 
 /** The one refusal (B-191, B-192): a repository the caller cannot read — unowned, ungranted,
  *  unregistered or retired — answers this, the same for each, so no read is an existence oracle. */
-export const notYours = (): BatonError => new BatonError('forbidden', 'this repository is not yours or does not exist');
+export const notYours = (): BatonError => new BatonError('forbidden', 'this arena is not yours or does not exist');
 
 /** May `principal` read `repository`? An administrator — a key or a session — every live one;
  *  an owner key the ones it owns; an owner's session the ones its key still owns (written for

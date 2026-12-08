@@ -110,8 +110,8 @@ function repo(opts: { settings?: Record<string, unknown>; existing?: Record<stri
  *  stand-in Baton its test names — or none — never the instance this suite happens to run under,
  *  and no test's commit grows trailers the harness left in the environment. */
 const childEnv = (dir: string): NodeJS.ProcessEnv => {
-  const { BATON_KEY_FILE: _k, BATON_URL: _u, BATON_HOME: _h, TICKET_TRAILERS: _t, TICKET_REQUIRE_TRAILERS: _r, ...rest } = process.env;
-  return { ...rest, BATON_HOME: dir };
+  const { BATON_KEY_FILE: _k, BATON_URL: _u, BATON_CHECKOUT: _h, TICKET_TRAILERS: _t, TICKET_REQUIRE_TRAILERS: _r, ...rest } = process.env;
+  return { ...rest, BATON_CHECKOUT: dir };
 };
 
 /** `baton tickets …` through the CLI's own entry, as an operator runs it: exit code, stdout, stderr. */
@@ -303,7 +303,7 @@ describe('baton tickets: the settings and the page (B-112)', () => {
     expect(readTicketSettings(bare)).toMatchObject({ ticket_prefix: undefined, legacy_ids: [], tags: ['roadmap-item'], prefixes: { 'B-': '\\d+' }, projects: 'projects' });
     // No settings at all names the fix.
     const none = tmp('baton-b112-cfg3-');
-    expect(() => readTicketSettings(none)).toThrow(/has no \.baton\/baton\.json — .*run `baton repo init` there first/);
+    expect(() => readTicketSettings(none)).toThrow(/has no \.baton\/baton\.json — .*run `baton arena init` there first/);
   }, 60_000);
 
   it('the page is the same text in every repository, and differs only where the settings do', () => {
@@ -325,7 +325,7 @@ describe('baton tickets: the settings and the page (B-112)', () => {
 
 });
 
-describe('baton repo init and baton tickets check: the generated page (B-112)', () => {
+describe('baton arena init and baton tickets check: the generated page (B-112)', () => {
   it('init writes the page; an edited copy is the check’s finding; init --force writes it again', async () => {
     const dir = tmp('baton-b112-init-');
     execFileSync('git', ['init', '-q', '-b', 'main', dir], { stdio: 'ignore' });
@@ -349,23 +349,23 @@ describe('baton repo init and baton tickets check: the generated page (B-112)', 
     expect((await checkTickets(dir)).findings).toEqual([]);
     // An edited copy is a finding, one line and the count, exit 1.
     writeFileSync(page, `${want.replace('dibber claim <id>', 'claim it by hand')}\n`);
-    const r = run(dir, 'check', '--repo', dir);
+    const r = run(dir, 'check', '--checkout', dir);
     expect(r.code).toBe(1);
     expect(r.out.split('\n').filter(Boolean)).toEqual([
-      `tickets/${PAGE_NAME}: differs from the "How tickets work" page this release generates — \`baton repo init --force\` writes it again`,
+      `tickets/${PAGE_NAME}: differs from the "How tickets work" page this release generates — \`baton arena init --force\` writes it again`,
       'baton tickets check: 0 ticket(s), 1 finding(s)',
     ]);
     // --quiet keeps stdout for the exit code.
-    expect(run(dir, 'check', '--repo', dir, '--quiet')).toMatchObject({ code: 1, out: '' });
+    expect(run(dir, 'check', '--checkout', dir, '--quiet')).toMatchObject({ code: 1, out: '' });
     // init --force writes it again, and the check passes.
     await initMain(['--course', 'create-pr', '--force'], { root: dir, log: () => {} });
     expect(readFileSync(page, 'utf8')).toBe(want);
-    expect(run(dir, 'check', '--repo', dir).code).toBe(0);
+    expect(run(dir, 'check', '--checkout', dir).code).toBe(0);
     expect(existsSync(join(dir, 'tickets', 'README.md'))).toBe(true);
   }, 60_000);
 });
 
-describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordinator (B-326, S-BTN-189)', () => {
+describe('baton arena init writes .dibber/config.json: Baton is Dibber\'s coordinator (B-326, S-BTN-189)', () => {
   const initRepo = (settings: Record<string, unknown> = {}): string => {
     const dir = tmp('baton-b326-init-');
     execFileSync('git', ['init', '-q', '-b', 'main', dir], { stdio: 'ignore' });

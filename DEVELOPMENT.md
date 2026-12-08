@@ -26,7 +26,7 @@ files from bare dotted identifiers such as `ui.view`.
 npx --yes @immediately-run/baton@0.1.4 run   # a runner (§6.13), with BATON_KEY_FILE set
 ```
 
-From the package, `baton run`, `baton repo init`, `baton decision list` and the
+From the package, `baton run`, `baton arena init`, `baton decision list` and the
 `baton admin|owner …` API client work. Init names the commit the package was built from
 (dist/build.json in the built package) as its courses' source and its workflow's pin, and copies the leg stubs and
 instructions `build:cli` prebuilt into the package's dist/defaults/, so it needs no checkout and no esbuild.
@@ -185,7 +185,7 @@ stores. The reader test uses vendored fixtures from Dibber's conformance suite.
 - `npm run check:wiki` — every page in `tickets/`, `docs/` and `spec/` compiles as MDX, uses only known
   components and links only to files that exist; every ticket matches `tickets/item.schema.json`.
 - `npm run check:tickets` (or `node cli/baton.mjs tickets check [--repo DIR]`) — check this
-  repository's ticket source without posting it, as `baton repo sync` reads it: the board post's
+  repository's ticket source without posting it, as `baton arena sync` reads it: the board post's
   validation, every `depends_on` target and dependency cycle, and — with
   `check.depends_line` in `.baton/baton.json` — each ticket's `**Depends on:**` line against its
   `depends_on` (B-111); with `check.sections_since`, a ticket filed on or after that day (the
@@ -342,9 +342,9 @@ the repository's `sync_workflow`/`mirror_workflow`, or a GitLab CI `id_tokens` J
 is `<origin>#sync` or `<origin>#mirror`, from an issuer `BATON_FORGE_SECRETS` lists
 (`{"<repository>": {"forge": "gitlab", "gitlab_issuer": "https://gitlab.example.com"}}`). A key
 holds one role: a sync key is never a runner's, nor the reverse. Register one with
-`baton admin repo add … --sync-key <the key's .pub>` (or `repo set <id> --add-sync-key`), beside
+`baton admin arena add … --sync-key <the key's .pub>` (or `repo set <id> --add-sync-key`), beside
 the CI identity when the repository has one, and post its board without CI by
-`baton repo sync --sync-key FILE` — or `BATON_SYNC_KEY=FILE`, which is the same flag from the
+`baton arena sync --sync-key FILE` — or `BATON_SYNC_KEY=FILE`, which is the same flag from the
 environment (B-88). The flag signs the sync's observation, head and board calls as a runner signs;
 it is the path for a repository without Actions, or for bootstrapping a first board.
 

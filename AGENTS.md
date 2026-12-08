@@ -25,7 +25,7 @@ section files directly without generation.
 ## Run the course with Baton
 
 On a host already configured for the repository, start
-`baton run --home . --course create-pr`. Use `baton run` until the spec's `baton runner start`
+`baton run --checkout . --course create-pr`. Use `baton run` until the spec's `baton runner start`
 spelling ships. For a local drill, use an isolated Baton and scratch repository/remote with a disposable ticket;
 for a production drill, have the operator designate the ticket and grant the runner first.
 Use the configured Baton URL and runner credential, not an owner or administrator key.

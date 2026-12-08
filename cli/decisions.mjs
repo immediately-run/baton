@@ -46,7 +46,7 @@ function refused(what, res) {
  * decision was answered meanwhile is answered `closed` — already done, not an error. Returns how
  * many it wrote.
  */
-/** @typedef {{ticket: string, title: string, repository?: string, unblocks?: string[], notice_state?: string | null,
+/** @typedef {{ticket: string, title: string, arena?: string, unblocks?: string[], notice_state?: string | null,
  * decision: {id: string, asks: string, question?: string, url?: string, options?: {id: string, label?: string, recommended?: boolean, action?: string}[]}}} Decision
  */
 /** @typedef {(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>) => Promise<{

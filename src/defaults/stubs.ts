@@ -124,7 +124,7 @@ export function overrideSource(b: BuiltIn, leg: string): string {
   const spec = b.legs[leg];
   const { ask, tests } = spec;
   return `// The \`${leg}\` leg of the \`${b.id}\` course as this repository implements it (BATON_SPEC R-BTN-131).
-// \`baton repo init --override ${leg}\` wrote it; it is yours, and init never rewrites it. The standard
+// \`baton arena init --override ${leg}\` wrote it; it is yours, and init never rewrites it. The standard
 // leg script beside it (${leg}.mjs) loads this file from the claim's snapshot and calls its \`run\` in
 // place of its own, keeping its own \`close\`, so the closing marker the course reads is always the
 // standard one.
@@ -189,7 +189,7 @@ export async function writeWrapper(kind: 'tickets' | 'stations', course: string,
 
 /** A standard course's source tree as this CLI builds it (B-139): the files
  *  `.baton/courses/standard-<id>/` commits, by path, from source in a checkout, else from
- *  build:cli's copies. `baton repo init --check` compares against the same bytes. */
+ *  build:cli's copies. `baton arena init --check` compares against the same bytes. */
 export async function standardSourceFiles(b: BuiltIn): Promise<Map<string, Buffer>> {
   const files = new Map<string, Buffer>([
     ['course.json', Buffer.from(courseFileText(b))],

@@ -17,7 +17,7 @@ import { compareRead, parseReplayArgs, pickRun, replayEnvironment, replayMain, s
 import { checkAdvance, checkRunInputs } from '../../src/core/validate';
 import { graphOf } from '../../src/core/graph';
 
-const ENV = { BATON_HOME: '/home/leg/docs', BATON_URL: 'https://baton.test', PATH: '/usr/bin', LANG: 'C', TERM: 'xterm' };
+const ENV = { BATON_CHECKOUT: '/home/leg/docs', BATON_URL: 'https://baton.test', PATH: '/usr/bin', LANG: 'C', TERM: 'xterm' };
 
 vi.mock(import('node:child_process'), async (original) => ({ ...await original(), spawn: vi.fn() }));
 
@@ -43,7 +43,7 @@ it('S-BTN-48: replay receives the final wrapper output even when exit precedes p
 describe('parseReplayArgs: the flags, unknown ones refused', () => {
   const key = ['/home/leg/owner.key'];
   const base = ['docs:T-1', 'implement', '-i', ...key];
-  it('takes the ticket, the leg and the key; --home and --url default to the environment', () => {
+  it('takes the ticket, the leg and the key; --checkout and --url default to the environment', () => {
     expect(parseReplayArgs(base, ENV)).toMatchObject({ repository: 'docs', ticket: 'T-1', leg: 'implement', home: '/home/leg/docs', url: 'https://baton.test', acceptMoved: false, executor: 'builtin' });
   });
   it('names the run by number or id, one of the two', () => {
@@ -59,14 +59,14 @@ describe('parseReplayArgs: the flags, unknown ones refused', () => {
   });
   it('refuses an unknown flag, a bare ticket, a missing key and a bad leg', () => {
     expect(() => parseReplayArgs([...base, '--wibble'], ENV)).toThrow(/not a flag/);
-    expect(() => parseReplayArgs(['T-1', 'implement', '-i', ...key], ENV)).toThrow(/<repository>:<id>/);
+    expect(() => parseReplayArgs(['T-1', 'implement', '-i', ...key], ENV)).toThrow(/<arena>:<id>/);
     expect(() => parseReplayArgs(['docs:T-1', 'implement'], ENV)).toThrow(/-i KEY/);
     expect(() => parseReplayArgs(['docs:T-1', 'Implement', '-i', ...key], ENV)).toThrow(/leg id/);
   });
   it('--help answers the usage before any credential or network work', async () => {
     const lines: string[] = [];
     expect(await replayMain(['--help'], { log: (l) => lines.push(l), env: ENV })).toBe(0);
-    expect(lines[0]).toMatch(/^baton leg replay <repository>:<ticket> <leg>/);
+    expect(lines[0]).toMatch(/^baton leg replay <arena>:<ticket> <leg>/);
   });
 });
 

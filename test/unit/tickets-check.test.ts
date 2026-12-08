@@ -1,5 +1,5 @@
 // tickets-check.test.ts — `baton tickets check` and its parts (B-111, BATON_SPEC R-BTN-74,
-// §4.4): a repository's ticket source read as `baton repo sync` reads it, and what a sync would
+// §4.4): a repository's ticket source read as `baton arena sync` reads it, and what a sync would
 // refuse found before it posts — the source's own throw (a duplicate id, an unknown `repos` name,
 // an `order` that is not a number), the board post's validation (the core's `checkPayload`, a
 // dependency cycle among them), a `depends_on` naming nothing here, and, for the markdown source

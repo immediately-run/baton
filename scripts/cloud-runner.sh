@@ -11,9 +11,9 @@
 # the skill that runs this script: skills/baton-cloud-runner/SKILL.md, linked into a consuming
 # repository's .claude/skills/ from node_modules/@immediately-run/baton/skills/.
 #
-# Usage: scripts/cloud-runner.sh [--home <checkout>] [--check]
+# Usage: scripts/cloud-runner.sh [--checkout <path>] [--check]
 #
-#   --home   the checkout the runner works in (default: the working directory). One runner per
+#   --checkout  the checkout the runner works in (default: the working directory). One runner per
 #            checkout — `baton run` takes the checkout's lock (R-BTN-131) and refuses a second.
 #   --check  run the preflight and print what would start; nothing runs, nothing is written.
 #
@@ -45,7 +45,7 @@ note() { echo "cloud-runner: $*"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --home) HOME_DIR="${2:?--home needs a path}"; shift 2 ;;
+    --checkout) HOME_DIR="${2:?--checkout needs a path}"; shift 2 ;;
     --check) CHECK_ONLY=1; shift ;;
     *) die "unknown flag: $1 (see the header of this script)" ;;
   esac
@@ -83,16 +83,16 @@ else die "neither $ROOT/cli/baton.mjs (a checkout) nor $ROOT/dist/baton.mjs (the
 fi
 node "$CLI" run --help >/dev/null 2>&1 || die "node cannot run $CLI (its 'run --help' failed) — the runner needs node >= 22.13 (package.json engines)"
 
-# The home checkout: a clean clone of the registered repository — legs run in its working tree
+# The checkout: a clean clone of the registered repository — legs run in its working tree
 # (R-BTN-131), so uncommitted changes are the next leg's to trip over.
-[ -d "$HOME_DIR/.git" ] || [ -f "$HOME_DIR/.git" ] || die "home: $HOME_DIR is not a git checkout"
-STATUS="$(git -C "$HOME_DIR" status --porcelain 2>&1)" || die "home: git cannot read $HOME_DIR ($STATUS)"
-[ -z "$STATUS" ] || die "home: $HOME_DIR has uncommitted changes — legs run in this working tree; commit or stash first"
-ORIGIN="$(git -C "$HOME_DIR" remote get-url origin 2>/dev/null)" || die "home: $HOME_DIR has no origin remote — a cloud runner works a clone of the registered repository"
-REPOSITORY="${ORIGIN%.git}"; REPOSITORY="${REPOSITORY##*/}"
-[ -n "$REPOSITORY" ] || die "home: origin's url ($ORIGIN) names no repository"
-if [ -n "${BATON_REPOSITORY:-}" ] && [ "$BATON_REPOSITORY" != "$REPOSITORY" ]; then
-  die "home: origin ($ORIGIN) is a clone of $REPOSITORY, but BATON_REPOSITORY names $BATON_REPOSITORY — the checkout and the registered repository differ"
+[ -d "$HOME_DIR/.git" ] || [ -f "$HOME_DIR/.git" ] || die "checkout: $HOME_DIR is not a git checkout"
+STATUS="$(git -C "$HOME_DIR" status --porcelain 2>&1)" || die "checkout: git cannot read $HOME_DIR ($STATUS)"
+[ -z "$STATUS" ] || die "checkout: $HOME_DIR has uncommitted changes — legs run in this working tree; commit or stash first"
+ORIGIN="$(git -C "$HOME_DIR" remote get-url origin 2>/dev/null)" || die "checkout: $HOME_DIR has no origin remote — a cloud runner works a clone of the registered repository"
+ARENA="${ORIGIN%.git}"; ARENA="${ARENA##*/}"
+[ -n "$ARENA" ] || die "checkout: origin's url ($ORIGIN) names no arena"
+if [ -n "${BATON_ARENA:-}" ] && [ "$BATON_ARENA" != "$ARENA" ]; then
+  die "checkout: origin ($ORIGIN) is a clone of $ARENA, but BATON_ARENA names $BATON_ARENA — the checkout and the arena differ"
 fi
 
 # The `claude -p` probe (llm-call): the session's own model login must answer a one-line probe
@@ -137,18 +137,18 @@ if [ -f "$PIDFILE" ]; then
   note "replacing a stale pid file (pid ${OLD_PID:-?} is not running)"
 fi
 
-note "home:         $HOME_DIR (a clean clone of $ORIGIN)"
+note "checkout:     $HOME_DIR (a clean clone of $ORIGIN)"
 CRED="BATON_KEY (the cloud environment's secret)"
 [ -z "${BATON_KEY_FILE:-}" ] || CRED="BATON_KEY_FILE ($BATON_KEY_FILE)"
 note "credential:   $CRED"
 note "hostname:     $BATON_HOSTNAME (must match the grant; every container of this environment shares it)"
 note "session:      $SESSION (CLAUDE_CODE_SESSION_ID — the runner's session_name, R-BTN-3)"
-note "repository:   $REPOSITORY"
+note "arena:        $ARENA"
 note "capabilities: $CAPS (only what the preflight checked — never the grant's default)"
 note "pid and log:  $PIDFILE / $LOG"
 
 if [ "$CHECK_ONLY" = 1 ]; then
-  note "--check: preflight passed; would run: node $CLI run --harness claude-code --home $HOME_DIR --repository $REPOSITORY --hostname $BATON_HOSTNAME --session $SESSION --capabilities $CAPS"
+  note "--check: preflight passed; would run: node $CLI run --harness claude-code --checkout $HOME_DIR --arena $ARENA --hostname $BATON_HOSTNAME --session $SESSION --capabilities $CAPS"
   exit 0
 fi
 
@@ -162,7 +162,7 @@ cd "$HOME_DIR"
 setsid nohup env -u BATON_COURSE -u BATON_LEG -u BATON_INSTRUCTIONS -u BATON_TICKET_FILE \
     -u BATON_ANSWER -u BATON_VERDICT -u BATON_AGENT_COMMAND -u BATON_TAKEN \
     -u BATON_ADVICE -u BATON_STATE \
-    node "$CLI" run --harness claude-code --home "$HOME_DIR" --repository "$REPOSITORY" \
+    node "$CLI" run --harness claude-code --checkout "$HOME_DIR" --arena "$ARENA" \
     --hostname "$BATON_HOSTNAME" --session "$SESSION" --capabilities "$CAPS" \
     >"$LOG" 2>&1 </dev/null &
 RUNNER=$!

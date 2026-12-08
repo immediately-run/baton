@@ -211,31 +211,31 @@ describe('R-BTN-80: registration', () => {
 describe('R-BTN-103: the pool', () => {
   it('a heartbeat’s couriers are kept for granted repositories only, refreshed at most hourly', async () => {
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
-    const hb = await w.beat({ couriers: [{ repository: 'docs', asks: ['owner'] }, { repository: 'ops', asks: ['owner'] }] });
+    const hb = await w.beat({ couriers: [{ arena: 'docs', asks: ['owner'] }, { arena: 'ops', asks: ['owner'] }] });
     expect(hb.status).toBe(200);
     expect(hb.json.refused_couriers).toEqual([{ arena: 'ops', code: 'forbidden' }]);
     expect(await rows('SELECT repository_id, asks, seen_at FROM runner_couriers')).toEqual([{ repository_id: 'docs', asks: 'owner', seen_at: T0 }]);
     await setClock(T0 + 30 * MIN);
-    await w.beat({ couriers: [{ repository: 'docs', asks: ['owner'] }] });
+    await w.beat({ couriers: [{ arena: 'docs', asks: ['owner'] }] });
     expect(await rows('SELECT seen_at FROM runner_couriers')).toEqual([{ seen_at: T0 }]);
     await setClock(T0 + H);
-    await w.beat({ couriers: [{ repository: 'docs', asks: ['owner'] }] });
+    await w.beat({ couriers: [{ arena: 'docs', asks: ['owner'] }] });
     expect(await rows('SELECT seen_at FROM runner_couriers')).toEqual([{ seen_at: T0 + H }]);
     // A heartbeat that stops declaring them drops them; a malformed list refuses the heartbeat.
     await w.beat({ couriers: [] });
     expect(await rows('SELECT 1 FROM runner_couriers')).toEqual([]);
     // A malformed entry is refused and reported, never the heartbeat; an over-long list is.
-    const mixed = await w.beat({ couriers: [{ repository: 'docs', asks: [] }, { repository: 'docs', asks: ['owner'] }, { repository: 'docs', asks: ['legal'] }] });
+    const mixed = await w.beat({ couriers: [{ arena: 'docs', asks: [] }, { arena: 'docs', asks: ['owner'] }, { arena: 'docs', asks: ['legal'] }] });
     expect(mixed.status).toBe(200);
     expect(mixed.json.refused_couriers).toEqual([{ arena: 'docs', code: 'invalid-params' }, { arena: 'docs', code: 'invalid-params' }]);
     expect(await rows('SELECT asks FROM runner_couriers')).toEqual([{ asks: 'owner' }]);
-    expect((await w.beat({ couriers: Array.from({ length: 17 }, (_, i) => ({ repository: `r${i}`, asks: ['owner'] })) })).json.code).toBe('invalid-params');
+    expect((await w.beat({ couriers: Array.from({ length: 17 }, (_, i) => ({ arena: `r${i}`, asks: ['owner'] })) })).json.code).toBe('invalid-params');
   });
 
   it('a pool copy goes to the first claimer; another runner’s mark is forbidden; a lapse returns it', async () => {
     const w1 = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
     const w2 = await grantedRunner(owner, 'docs', 'w2', ['agent-venue']);
-    for (const w of [w1, w2]) await w.beat({ couriers: [{ repository: 'docs', asks: ['owner'] }] });
+    for (const w of [w1, w2]) await w.beat({ couriers: [{ arena: 'docs', asks: ['owner'] }] });
     git.add('H', {}, decided('H-1'));
     expect((await git.post()).status).toBe(200);
     expect((await notices()).filter((n) => n.credential_id === POOL).map((n) => n.ref)).toEqual(['H-1']);
@@ -262,11 +262,11 @@ describe('R-BTN-103: the pool', () => {
 describe('the checks before any write (§10.4)', () => {
   it('couriers, asks, a mark and a claim', () => {
     expect(checkCouriers(undefined)).toEqual({ entries: [], refused: [] });
-    expect(checkCouriers([{ repository: 'docs', asks: ['owner', 'owner', 'legal'] }])).toEqual({ entries: [{ repository: 'docs', asks: ['legal', 'owner'] }], refused: [] });
+    expect(checkCouriers([{ arena: 'docs', asks: ['owner', 'owner', 'legal'] }])).toEqual({ entries: [{ repository: 'docs', asks: ['legal', 'owner'] }], refused: [] });
     // The list's own shape and bound refuse; each entry's check refuses only that entry.
-    for (const bad of [{}, 'docs', Array.from({ length: 17 }, (_, i) => ({ repository: `r${i}`, asks: ['owner'] }))]) expect(() => checkCouriers(bad)).toThrow();
-    expect(checkCouriers([{ repository: 'docs' }, { repository: 'docs', asks: ['owner'] }, { repository: 'docs', asks: ['x'] }, { repository: 'Docs!', asks: ['owner'] },
-      { repository: 'ops', asks: ['owner'], extra: 1 }, 7, { repository: 'x'.repeat(200), asks: ['Owner'] }])).toEqual({
+    for (const bad of [{}, 'docs', Array.from({ length: 17 }, (_, i) => ({ arena: `r${i}`, asks: ['owner'] }))]) expect(() => checkCouriers(bad)).toThrow();
+    expect(checkCouriers([{ arena: 'docs' }, { arena: 'docs', asks: ['owner'] }, { arena: 'docs', asks: ['x'] }, { arena: 'Docs!', asks: ['owner'] },
+      { arena: 'ops', asks: ['owner'], extra: 1 }, 7, { arena: 'x'.repeat(200), asks: ['Owner'] }])).toEqual({
       entries: [{ repository: 'docs', asks: ['owner'] }],
       refused: [{ repository: 'docs', code: 'invalid-params' }, { repository: 'docs', code: 'invalid-params' }, { repository: 'Docs!', code: 'invalid-params' },
         { repository: 'ops', code: 'invalid-params' }, { repository: '', code: 'invalid-params' }, { repository: 'x'.repeat(100), code: 'invalid-params' }],

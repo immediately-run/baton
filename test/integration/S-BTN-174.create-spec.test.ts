@@ -1,5 +1,5 @@
 // S-BTN-174 the create-spec course (BATON_SPEC §15 S-BTN-174, R-BTN-131, R-BTN-72, R-BTN-74; B-96):
-// a fresh repository runs `baton repo init --course create-spec`, with one request. Must hold: the
+// a fresh repository runs `baton arena init --course create-spec`, with one request. Must hold: the
 // ticket starts at `requested` with `converse` queued and ready (a claim runs it: the owner's
 // session); the claim suspends (`{ suspend: true, reached: 'requested', next: 'converse' }`) and
 // the leg's `close` commits and pushes its machine state into the ticket's own frontmatter, so the next sync

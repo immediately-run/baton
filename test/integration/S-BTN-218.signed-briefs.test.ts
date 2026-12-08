@@ -139,8 +139,8 @@ describe(`S-BTN-218 owner-signed briefs and the signed-control record`, () => {
     // events table proved nothing about the view).
     const stateRes = await keyCall(admin, '/v1/admin/state');
     expect(stateRes.status).toBe(200);
-    const state = stateRes.json as { needs_you: { unsigned_control: { repository_id: string; changes: { path: string; commits: string[] }[] }[] } };
-    expect(state.needs_you.unsigned_control.map((u) => [u.repository_id, u.changes])).toEqual([['docs', [{ path: '.baton/baton.json', commits: [OTHER_SHA] }]]]);
+    const state = stateRes.json as { needs_you: { unsigned_control: { arena_id: string; changes: { path: string; commits: string[] }[] }[] } };
+    expect(state.needs_you.unsigned_control.map((u) => [u.arena_id, u.changes])).toEqual([['docs', [{ path: '.baton/baton.json', commits: [OTHER_SHA] }]]]);
     // Round 1 (re-firing): a later head move that changes nothing about the standing unsigned
     // change raises nothing new; the same path under a NEW unsigned commit does.
     expect((await git.post({ control: control() })).status).toBe(200);

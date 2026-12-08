@@ -232,7 +232,7 @@ export function readRequestPlan(root: string, course: string, sentence: string, 
   // committed in (B-98's review round 1: the course must be listed and opted in on the branch
   // the ticket LANDS on, never only on a branch the caller happens to be standing on).
   const settingsPath = join(at, '.baton', 'baton.json');
-  if (!existsSync(settingsPath)) throw new Error(`${site} has no .baton/baton.json — \`baton request\` files a ticket into a repository the sync reads; run \`baton repo init\` there first`);
+  if (!existsSync(settingsPath)) throw new Error(`${site} has no .baton/baton.json — \`baton request\` files a ticket into a repository the sync reads; run \`baton arena init\` there first`);
   let settings: BatonJson;
   try {
     settings = JSON.parse(readFileSync(settingsPath, 'utf8')) as BatonJson;
@@ -241,10 +241,10 @@ export function readRequestPlan(root: string, course: string, sentence: string, 
   }
   const listed = (settings.courses ?? []).map((c) => c.id);
   if (!listed.includes(course)) {
-    throw new Error(`${site}: course ${course} is not one .baton/baton.json lists (${listed.length ? listed.join(', ') : 'none'}) — add it to \`courses\` with \`baton repo init --course ${course}\``);
+    throw new Error(`${site}: course ${course} is not one .baton/baton.json lists (${listed.length ? listed.join(', ') : 'none'}) — add it to \`courses\` with \`baton arena init --course ${course}\``);
   }
   const courseFile = join(at, '.baton', 'courses', course, 'course.json');
-  if (sourceGraph === undefined && !existsSync(courseFile)) throw new Error(`${site}: .baton/courses/${course}/course.json is missing — run \`baton repo init --course ${course}\``);
+  if (sourceGraph === undefined && !existsSync(courseFile)) throw new Error(`${site}: .baton/courses/${course}/course.json is missing — run \`baton arena init --course ${course}\``);
   let graph: { starts_from?: unknown; start?: unknown; start_leg?: unknown };
   try {
     graph = JSON.parse(sourceGraph ?? readFileSync(courseFile, 'utf8')) as typeof graph;
@@ -254,7 +254,7 @@ export function readRequestPlan(root: string, course: string, sentence: string, 
   // R-BTN-131 (B-98): the course opts in. An ordinary course keeps its hand-filed tickets — its
   // start leg is written by whoever knows the work, not by one sentence.
   if (graph.starts_from !== REQUEST_ENTRY) {
-    throw new Error(`${site}: course ${course} does not start from a request — its course.json carries no starts_from: request. An ordinary course keeps its hand-filed tickets; a course that has gained one (create-spec, build-app) refreshes it with \`baton repo init --course ${course} --force\``);
+    throw new Error(`${site}: course ${course} does not start from a request — its course.json carries no starts_from: request. An ordinary course keeps its hand-filed tickets; a course that has gained one (create-spec, build-app) refreshes it with \`baton arena init --course ${course} --force\``);
   }
   if (typeof graph.start !== 'string' || typeof graph.start_leg !== 'string') {
     throw new Error(`.baton/courses/${course}/course.json names no start and start_leg`);
@@ -463,7 +463,7 @@ async function fileOnRequestBranch(
 }
 
 /**
- * `baton request "<one sentence>" --course <course> [--repo DIR] [--branch B]
+ * `baton request "<one sentence>" --course <course> [--checkout DIR] [--branch B]
  * [--remote R] [--forge github|gitlab|gitea|git] [-i KEY] [--url URL] [--offline]` (B-98, B-174,
  * B-176): files ONE request ticket on a course that opts in, as one commit pushed straight to the
  * repository's default branch — the push triggers the sync, the board places the ticket, the next
@@ -485,7 +485,7 @@ export async function requestMain(
 ): Promise<number> {
   const log = io.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   const warn = io.warn ?? ((l: string) => process.stderr.write(`${l}\n`));
-  let root = io.root ?? process.env.BATON_HOME ?? process.cwd();
+  let root = io.root ?? process.env.BATON_CHECKOUT ?? process.cwd();
   let course: string | undefined;
   let branch: string | undefined;
   let remote: string | undefined;
@@ -505,7 +505,7 @@ export async function requestMain(
       break;
     }
     if (a === '--help' || a === '-h') {
-      log('baton request "<one sentence>" --course <id> [--repo DIR] [--branch B] [--remote R] [--forge github|gitlab|gitea|git] [-i KEY] [--url URL] [--offline]');
+      log('baton request "<one sentence>" --course <id> [--checkout DIR] [--branch B] [--remote R] [--forge github|gitlab|gitea|git] [-i KEY] [--url URL] [--offline]');
       log('  files one request ticket on a course whose course.json says starts_from: request, commits');
       log('  it to the default branch and pushes it: the push starts the sync, the board places the');
       log('  ticket, the next claim starts the course. -- ends the flags: a sentence may start with -.');
@@ -519,7 +519,7 @@ export async function requestMain(
       return 0;
     }
     if (a === '--course') course = value();
-    else if (a === '--repo') root = value();
+    else if (a === '--checkout') root = value();
     else if (a === '--branch') branch = value();
     else if (a === '--remote') remote = value();
     else if (a === '--forge') forge = value();
@@ -536,7 +536,7 @@ export async function requestMain(
   }
   const said = sentence.join(' ').replace(/\s+/g, ' ').trim();
   if (!said) throw new Error('the request is one sentence, in quotes: baton request "<what to do>" --course <id>');
-  if (!existsSync(root)) throw new Error(`--repo ${root}: no such directory`);
+  if (!existsSync(root)) throw new Error(`--checkout ${root}: no such directory`);
   let top: string;
   try { top = gitText(root, 'rev-parse', '--show-toplevel'); }
   catch (e) { throw new Error(`cannot read the git checkout at ${resolve(root)}: ${verificationCause(e)}`); }

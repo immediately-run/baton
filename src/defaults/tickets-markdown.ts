@@ -5,7 +5,7 @@ import { checkOutsideNeed, OUTSIDE_NEEDS_MAX } from '../core/validate';
 // `*.md`/`*.mdx` file under the `items` setting whose frontmatter carries an `id`, no `page` and no other page kind is a ticket.
 // Pure over injected file texts, so the sync command reads the tree and this decides; the same
 // function serves an ejected `.baton/tickets.mjs` through its default export (one interface
-// for override and default, so `baton repo init --eject tickets` copies a working file).
+// for override and default, so `baton arena init --eject tickets` copies a working file).
 import type { PostedTicket } from '../core/board';
 
 export interface MarkdownSettings {

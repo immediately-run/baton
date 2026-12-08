@@ -15,7 +15,7 @@ import type { RunnerName, TicketRow, TicketsAnswer } from './types';
 export function offerViewLabel(view: TicketsAnswer['offer_view']): string | undefined {
   if (view === 'unavailable') return 'Selected runner unavailable; showing the arena queue.';
   if (view === 'fleet') return 'Positions in the selected runner’s full offer order (first 500 offers).';
-  if (view === 'repository') return 'Positions in the selected runner’s offers within this arena (up to 500).';
+  if (view === 'arena') return 'Positions in the selected runner’s offers within this arena (up to 500).';
 }
 
 export function OfferRunnerPicker({ base, value, onChange }: { base: string; value: string; onChange: (value: string) => void }) {

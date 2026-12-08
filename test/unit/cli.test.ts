@@ -20,7 +20,7 @@ const key = (p: string) => p;
 
 it.each(['owner', 'admin'])('%s grant sends only named changes', (role) => {
   const command = ['grant', 'docs', '--key', PUB];
-  const scope = role === 'admin' ? { repository: 'docs' } : {};
+  const scope = role === 'admin' ? { arena: 'docs' } : {};
   expect(plan(role, command, key).body).toEqual({ ...scope, public_key: PUB });
   expect(plan(role, [...command, '--label', ''], key).body).toEqual({ ...scope, public_key: PUB, label: '' });
   expect(plan(role, [...command, '--add-capabilities', 'inference:*', '--remove-capabilities', 'human-operator', '--no-deliver-interactions'], key).body)
@@ -113,16 +113,16 @@ describe('plan: one request per command', () => {
         `claim.${['force-reap', 'fence-clear', 'confirm', 'release'][i]}`, 'admin', 'claim', verb, '1', '--yes',
       ]),
       ['adoption.confirm', 'admin', 'adoption', 'confirm', 'docs:A', '--yes'],
-      ['arena.cutover', 'admin', 'repo', 'cutover', 'docs', '--yes'],
+      ['arena.cutover', 'admin', 'arena', 'cutover', 'docs', '--yes'],
       ['scope.resolve', 'admin', 'scope', 'resolve', '1'],
       ['scope.resolve', 'owner', 'scope', 'resolve', 'docs', '1'],
-      ['arena.accept-post', 'admin', 'repo', 'accept-post', 'docs', 'a'.repeat(40)],
-      ['arena.resync', 'admin', 'repo', 'resync', 'docs'],
-      ['arena.resync', 'owner', 'repo', 'resync', 'docs'],
+      ['arena.accept-post', 'admin', 'arena', 'accept-post', 'docs', 'a'.repeat(40)],
+      ['arena.resync', 'admin', 'arena', 'resync', 'docs'],
+      ['arena.resync', 'owner', 'arena', 'resync', 'docs'],
       ['ticket.resolve', 'ticket', 'resolve', 'docs:R3-1', 'retry'],
       ['owner.resolve-all', 'owner', 'resolve', 'docs', '--decision', 'baton.retries', '--all', 'retry'],
       ['runner.status-request', 'runner', 'status', '7'],
-      ['runner.wind-down', 'runner', 'wind-down', '7', '--repository', 'docs'],
+      ['runner.wind-down', 'runner', 'wind-down', '7'],
       ['leg.stop', 'leg', 'stop', 'docs:A', '--yes'],
       ['ticket.hold', 'ticket', 'hold', 'docs:A'],
       ['ticket.unhold', 'ticket', 'unhold', 'docs:A', '--admin'],
@@ -130,33 +130,36 @@ describe('plan: one request per command', () => {
     ];
     const ids = ACTIONS.filter((a) => listsSession(a) && a.effect !== 'read' && !a.sessionOnly).map((a) => a.id);
     expect([...new Set(commands.map(([id]) => id))].sort()).toEqual(ids.sort());
+    // `--arena docs` rides beside a command as a connection option (R-BTN-127): main strips it
+    // and hands plan the arena in force; the runner's wind-down then takes the owner route.
+    const named = { arena: 'docs', names: [], source: '--arena' };
     for (const [id, role, ...args] of commands) {
-      const p = plan(role, [...args, '--json']);
+      const p = plan(role, [...args, '--json'], undefined, undefined, id === 'runner.wind-down' ? named : undefined);
       const hit = matchAction(p.method, p.path, p.body);
       expect(hit?.action.id).toBe(id);
       if (hit?.action.effect === 'destructive') expect(p).toMatchObject({ body: { confirm: true }, confirm: { yes: true } });
     }
     expect(plan('leg', ['stop', 'docs:A'])).toMatchObject({ stopLookup: '/v1/arenas/docs/tickets/A', confirm: { yes: false } });
-    expect(() => plan('admin', ['repo', 'resync', 'docs', '--force'])).toThrow('not a flag');
+    expect(() => plan('admin', ['arena', 'resync', 'docs', '--force'])).toThrow('not a flag');
     expect(() => plan('runner', ['status', 'NaN'])).toThrow('positive integer');
     expect(() => plan('owner', ['scope', 'resolve', 'docs'])).toThrow('positive integer');
   });
 
   it('admin commands', () => {
-    const add = ['repo', 'add', 'immediately-run/ops', '--id', 'ops', '--owner-key', PUB, '--weight', '2'];
+    const add = ['arena', 'add', 'immediately-run/ops', '--id', 'ops', '--owner-key', PUB, '--weight', '2'];
     expect(plan('admin', add, key)).toEqual({
       method: 'POST', path: '/v1/admin/arenas',
       body: { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', weight: 2, owner_keys: [PUB] },
     });
     expect(() => plan('admin', [...add, '--cut-over'], key)).toThrow('not a flag');
     // §12.2: retire is destructive — the plan carries the ask, and --yes answers it beforehand.
-    expect(plan('admin', ['repo', 'retire', 'ops'], key)).toEqual({
+    expect(plan('admin', ['arena', 'retire', 'ops'], key)).toEqual({
       method: 'POST', path: '/v1/admin/arenas', body: { id: 'ops', retire: true, confirm: true },
       confirm: { question: 'retire ops? everything scoped to it ends — sessions, keys, grants, claims — and its id is never registered again', yes: false },
     });
-    expect(plan('admin', ['repo', 'retire', 'ops', '--yes'], key).confirm?.yes).toBe(true);
+    expect(plan('admin', ['arena', 'retire', 'ops', '--yes'], key).confirm?.yes).toBe(true);
     expect(plan('admin', ['grant', 'docs', '--key', PUB, '--hostname', 'h', '--capabilities', 'human-operator'], key).body)
-      .toEqual({ repository: 'docs', public_key: PUB, hostname: 'h', capabilities: ['human-operator'] });
+      .toEqual({ arena: 'docs', public_key: PUB, hostname: 'h', capabilities: ['human-operator'] });
     expect(plan('admin', ['revoke', 'SHA256:a/b'], key).path).toBe('/v1/admin/keys/SHA256%3Aa%2Fb/revoke');
     expect(plan('admin', ['open'], key)).toEqual({ method: 'POST', path: '/v1/admin/login-links', body: {} });
     // B-118: the dashboard's state is one signed GET, and takes nothing more.
@@ -181,7 +184,7 @@ describe('plan: one request per command', () => {
     expect(() => plan('admin', ['capacity', 'set', 'capability:rdp-lab'], key)).toThrow('the capacity (1-64), or --clear');
     expect(() => plan('admin', ['capacity', 'set', 'capability:rdp-lab', '65'], key)).toThrow('an integer 1 to 64');
     expect(() => plan('admin', ['capacity', 'set', 'capability:rdp-lab', '2', '--clear'], key)).toThrow('--clear');
-    expect(() => plan('admin', ['capacity', 'raise', 'capability:rdp-lab', '2'], key)).toThrow('baton admin repos');
+    expect(() => plan('admin', ['capacity', 'raise', 'capability:rdp-lab', '2'], key)).toThrow('baton admin arenas');
     // B-4 (R-BTN-113, §13.1): the instance settings — each flag replaces its own whole, `none`
     // clears one to what stands without it.
     expect(plan('admin', ['settings', 'set', '--session-hosts', 'claude.ai,sessions.example', '--link-hosts', 'links.example'], key)).toEqual({
@@ -195,8 +198,8 @@ describe('plan: one request per command', () => {
     expect(() => plan('admin', ['settings', 'set'], key)).toThrow('at least one setting');
     expect(() => plan('admin', ['settings', 'set', '--sessions-hosts', 'a'], key)).toThrow('not a flag');
     expect(() => plan('admin', ['state', 'docs'], key)).toThrow('takes no further argument');
-    expect(() => plan('admin', ['state', '--repository', 'docs'], key)).toThrow('not a flag');
-    expect(() => plan('admin', ['repo', 'add', 'x/y'], key)).toThrow('--owner-key is required');
+    expect(() => plan('admin', ['state', '--arena', 'docs'], key)).toThrow('not a flag');
+    expect(() => plan('admin', ['arena', 'add', 'x/y'], key)).toThrow('--owner-key is required');
   });
 
   it('capacity set\'s confirm (R-BTN-178): the courses print, and the prompt decides', async () => {
@@ -237,7 +240,7 @@ describe('plan: one request per command', () => {
   });
 
   it('S-BTN-311: destructive credential commands plan a prompt or accept --yes', () => {
-    const home = { repository: 'docs', names: [] };
+    const home = { arena: 'docs', names: [] };
     for (const [role, args] of [
       ['admin', ['revoke', 'SHA256:x']],
       ['owner', ['revoke', 'SHA256:x']],
@@ -347,10 +350,10 @@ describe('plan: one request per command', () => {
     expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries', 'retry', 'extra'], key)).toThrow('no further argument');
     expect(plan('ticket', ['history', 'docs:R3-1'], key)).toEqual({ method: 'GET', path: '/v1/arenas/docs/tickets/R3-1/history' });
     expect(plan('ticket', ['history', 'docs:R3-1', '--before', '40', '--limit', '20'], key).path).toBe('/v1/arenas/docs/tickets/R3-1/history?before=40&limit=20');
-    expect(() => plan('ticket', ['history', 'R3-1'], key)).toThrow('<repository>:<id>');
+    expect(() => plan('ticket', ['history', 'R3-1'], key)).toThrow('<arena>:<id>');
     // B-126 (R-BTN-194): the ticket itself, provenance first.
     expect(plan('ticket', ['show', 'docs:R3-1'], key)).toEqual({ method: 'GET', path: '/v1/arenas/docs/tickets/R3-1' });
-    expect(() => plan('ticket', ['show', 'R3-1'], key)).toThrow('<repository>:<id>');
+    expect(() => plan('ticket', ['show', 'R3-1'], key)).toThrow('<arena>:<id>');
     expect(() => plan('ticket', ['show', 'docs:R3-1', 'extra'], key)).toThrow('no further argument');
   });
 
@@ -370,34 +373,34 @@ describe('plan: one request per command', () => {
   });
 
   it('repo add and set take §11’s whole forms; an unknown or misspelled flag is refused (round 3)', () => {
-    expect(plan('admin', ['repo', 'add', 'immediately-run/Docs', '--owner-key', `${PUB},${PUB}2`], key).body).toMatchObject({ id: 'docs', github: 'immediately-run/Docs', owner_keys: [PUB, `${PUB}2`] });
-    expect(plan('admin', ['repo', 'add', 'group/sub/proj', '--forge', 'gitlab', '--web-base', 'https://gitlab.example.com/group/sub/proj', '--remote', 'https://gitlab.example.com/group/sub/proj.git',
+    expect(plan('admin', ['arena', 'add', 'immediately-run/Docs', '--owner-key', `${PUB},${PUB}2`], key).body).toMatchObject({ id: 'docs', github: 'immediately-run/Docs', owner_keys: [PUB, `${PUB}2`] });
+    expect(plan('admin', ['arena', 'add', 'group/sub/proj', '--forge', 'gitlab', '--web-base', 'https://gitlab.example.com/group/sub/proj', '--remote', 'https://gitlab.example.com/group/sub/proj.git',
       '--ci-identity', 'gitlab:https://gitlab.example.com', '--mirror-key', PUB, '--owner-key', PUB], key).body).toEqual({
       id: 'proj', github: 'group/sub/proj', default_branch: 'main', forge: 'gitlab', remote: 'https://gitlab.example.com/group/sub/proj.git', web_base: 'https://gitlab.example.com/group/sub/proj',
       ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.example.com', mirror: false }, sync_keys: [{ public_key: PUB, role: 'mirror' }], owner_keys: [PUB],
     });
-    expect(plan('admin', ['repo', 'add', 'o/r', '--sync-key', PUB, '--owner-key', PUB], key).body?.sync_keys).toEqual([{ public_key: PUB, role: 'sync' }]);
-    expect(plan('admin', ['repo', 'set', 'docs', '--remote', 'git@github.com:o/r.git', '--sync-workflow', 'none', '--ci-identity', 'none', '--add-owner-key', PUB,
+    expect(plan('admin', ['arena', 'add', 'o/r', '--sync-key', PUB, '--owner-key', PUB], key).body?.sync_keys).toEqual([{ public_key: PUB, role: 'sync' }]);
+    expect(plan('admin', ['arena', 'set', 'docs', '--remote', 'git@github.com:o/r.git', '--sync-workflow', 'none', '--ci-identity', 'none', '--add-owner-key', PUB,
       '--add-sync-key', PUB, '--remove-sync-key', 'SHA256:x'], key).body).toEqual({
       id: 'docs', remote: 'git@github.com:o/r.git', sync_workflow: null, ci_identity: null, owner_keys_add: [PUB], sync_keys_add: [{ public_key: PUB, role: 'sync' }], sync_keys_remove: ['SHA256:x'],
     });
-    expect(() => plan('admin', ['repo', 'set', 'docs'], key)).toThrow('at least one change');
-    expect(() => plan('admin', ['repo', 'set', 'docs', '--remot', 'x'], key)).toThrow('--remot: not a flag');
+    expect(() => plan('admin', ['arena', 'set', 'docs'], key)).toThrow('at least one change');
+    expect(() => plan('admin', ['arena', 'set', 'docs', '--remot', 'x'], key)).toThrow('--remot: not a flag');
     expect(() => plan('owner', ['grant', 'docs', '--key', PUB, '--capabilites', 'agent-venue'], key)).toThrow('--capabilites: not a flag');
     expect(() => plan('admin', ['open', '--force', 'yes'], key)).toThrow('not a flag');
     // Adjudicated: one dash, a typographic dash and a stray positional are refused too.
     expect(() => plan('admin', ['grant', 'docs', '--key', PUB, '-capabilities', 'a,b'], key)).toThrow('-capabilities: not a flag');
-    expect(() => plan('admin', ['repo', 'set', 'docs', '--weight', '2', '\u2014tiers', 'a,b'], key)).toThrow('not a flag');
-    expect(() => plan('admin', ['repo', 'add', 'o/Docs', '--owner-key', PUB, '-cut-over'], key)).toThrow('not a flag');
+    expect(() => plan('admin', ['arena', 'set', 'docs', '--weight', '2', '\u2014tiers', 'a,b'], key)).toThrow('not a flag');
+    expect(() => plan('admin', ['arena', 'add', 'o/Docs', '--owner-key', PUB, '-cut-over'], key)).toThrow('not a flag');
     expect(() => plan('owner', ['grant', 'docs', 'extra', '--key', PUB], key)).toThrow('extra: this command takes no further argument');
-    expect(() => plan('admin', ['repo', 'set', 'docs', 'stray', '--weight', '2'], key)).toThrow('stray: this command takes no further argument');
-    expect(() => plan('admin', ['repo', 'add', 'o/r', '--owner-key', PUB, '--ci-identity', 'circle'], key)).toThrow('--ci-identity');
+    expect(() => plan('admin', ['arena', 'set', 'docs', 'stray', '--weight', '2'], key)).toThrow('stray: this command takes no further argument');
+    expect(() => plan('admin', ['arena', 'add', 'o/r', '--owner-key', PUB, '--ci-identity', 'circle'], key)).toThrow('--ci-identity');
   });
 
   it('resources, instances, a reading by hand, and the blocks queries (R3-1251)', () => {
     expect(plan('admin', ['resource', 'add', 'llm:x', '--scope', 'account', '--schema', 'schema.json'], key, () => '{"type":"object"}')).toEqual({
       method: 'POST', path: '/v1/admin/resources', body: { name: 'llm:x', scope: 'account', detail_schema: { type: 'object' } } });
-    expect(plan('admin', ['instance', 'add', 'opencode-go:go_plus', '--serves', 'llm:x,llm:y', '--repositories', 'docs'], key)).toEqual({
+    expect(plan('admin', ['instance', 'add', 'opencode-go:go_plus', '--serves', 'llm:x,llm:y', '--arenas', 'docs'], key)).toEqual({
       method: 'POST', path: '/v1/admin/instances', body: { name: 'opencode-go:go_plus', serves: ['llm:x', 'llm:y'], arenas: ['docs'] } });
     expect(plan('admin', ['resource', 'set', 'opencode-go:go_plus', '--unavailable', '--until', '2026-10-17T12:00:00Z', '--valid-for', '2h', '--detail', '{"used":3}'], key)).toEqual({
       method: 'POST', path: '/v1/admin/readings',
@@ -405,22 +408,22 @@ describe('plan: one request per command', () => {
     expect(() => plan('admin', ['resource', 'set', 'i', '--available', '--unavailable'], key)).toThrow(/one of --available or --unavailable/);
     expect(() => plan('admin', ['resource', 'set', 'i', '--available', '--until', '2026-10-17T12:00:00Z'], key)).toThrow(/--unavailable/);
     expect(plan('blocked', ['docs:R3-1205'])).toEqual({ method: 'GET', path: '/v1/arenas/docs/tickets/R3-1205/blocks' });
-    expect(plan('blocked', ['--repository', 'docs', '--on', 'decision:*'])).toEqual({ method: 'GET', path: '/v1/arenas/docs/blocked?on=decision%3A*' });
-    expect(() => plan('blocked', ['R3-1205'])).toThrow(/<repository>:<id>/);
-    expect(() => plan('blocked', ['--on', 'ticket:x'])).toThrow(/--repository/);
+    expect(plan('blocked', ['--on', 'decision:*'], undefined, undefined, { arena: 'docs', names: [], source: '--arena' })).toEqual({ method: 'GET', path: '/v1/arenas/docs/blocked?on=decision%3A*' });
+    expect(() => plan('blocked', ['R3-1205'])).toThrow(/<arena>:<id>/);
+    expect(() => plan('blocked', ['--on', 'ticket:x'])).toThrow(/--arena/);
   });
 
   it('the reads (B-90): the registry, a repository’s grants, its board — one GET each', () => {
-    expect(plan('admin', ['repos'])).toEqual({ method: 'GET', path: '/v1/admin/arenas' });
+    expect(plan('admin', ['arenas'])).toEqual({ method: 'GET', path: '/v1/admin/arenas' });
     expect(plan('owner', ['grants', 'docs'])).toEqual({ method: 'GET', path: '/v1/owner/docs/grants' });
     expect(plan('board', ['docs'])).toEqual({ method: 'GET', path: '/v1/arenas/docs/board' });
     // A read takes no body and no flags it does not name; a missing repository is named.
-    expect(() => plan('admin', ['repos', 'extra'])).toThrow('no further argument');
-    expect(() => plan('owner', ['grants'])).toThrow('the repository id is required');
-    expect(() => plan('board', [])).toThrow('the repository id is required');
+    expect(() => plan('admin', ['arenas', 'extra'])).toThrow('no further argument');
+    expect(() => plan('owner', ['grants'])).toThrow('the arena id is required');
+    expect(() => plan('board', [])).toThrow('the arena id is required');
     expect(() => plan('board', ['docs', '--watch'])).toThrow('not a flag of this command');
     // The writes it sits beside keep their routes.
-    expect(plan('admin', ['repo', 'retire', 'ops']).method).toBe('POST');
+    expect(plan('admin', ['arena', 'retire', 'ops']).method).toBe('POST');
     expect(plan('owner', ['grant', 'docs', '--key', PUB, '--capabilities', 'create-pr'], key).method).toBe('POST');
   });
 
@@ -506,7 +509,7 @@ describe('send: signed with a key file, verified by Baton', () => {
     const ok = await send(ORIGIN, plan('admin', ['open']), file, fetchImpl);
     expect(ok.status).toBe(200);
     // The owner-key flag reads the public line from its file, as it reads an SSH public key.
-    expect(plan('admin', ['repo', 'add', 'o/r', '--owner-key', `${file}.pub`]).body?.owner_keys).toEqual([line]);
+    expect(plan('admin', ['arena', 'add', 'o/r', '--owner-key', `${file}.pub`]).body?.owner_keys).toEqual([line]);
   });
 });
 
@@ -717,7 +720,7 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     try {
       await expect(main(['owner', ...args, '--dev'])).rejects.toThrow(/working tree/);
       expect(sent).not.toHaveBeenCalled();
-      for (const text of ['--json', '--approve release  ', '--url', '--home', '-i', '--dev', '--']) {
+      for (const text of ['--json', '--approve release  ', '--url', '--checkout', '-i', '--dev', '--']) {
         await expect(main(['owner', '--dev', ...args, text])).resolves.toBe(0);
         expect(sent).toHaveBeenLastCalledWith(`${ORIGIN}/v1/owner/docs/tickets/B-1/needs/met`, expect.objectContaining({
           method: 'POST', body: JSON.stringify({ index: 2, text }),
@@ -762,7 +765,7 @@ describe('baton test-course: the command (R3-1248)', () => {
 });
 
 describe('baton decision list: the CLI courier (R-BTN-80)', () => {
-  const notice = (id: string, title: string, url?: string) => ({ notice_id: id, kind: 'decision', repository: 'docs', ticket: `docs:${id}`, title,
+  const notice = (id: string, title: string, url?: string) => ({ notice_id: id, kind: 'decision', arena: 'docs', ticket: `docs:${id}`, title,
     decision: { id: `${id}-1`, asks: 'owner', ...(url ? { url } : {}) }, unblocks: [`docs:${id}`], created_at: 1 });
 
   it('prints control characters as U+FFFD, never as terminal instructions', () => {
@@ -814,7 +817,7 @@ describe('baton decision list: the CLI courier (R-BTN-80)', () => {
     // What the answer DOES — computed by Baton — is printed for each option, so the owner reads
     // the action and the exact answer command, never only the agent’s summary.
     expect(formatDecision({
-      ticket: 'docs:E', title: 'Three failed rounds', repository: 'docs',
+      ticket: 'docs:E', title: 'Three failed rounds', arena: 'docs',
       decision: { id: 'review-rounds-3', asks: 'owner', question: 'Merge after three failed rounds?', options: [
         { id: 'merge', action: 'records this answer, closes the decision and its notices, and unblocks the ticket' },
         { id: 'round', action: 'records this answer, closes the decision and its notices, and unblocks the ticket, granting the leg ‘review’ 1 more run beyond the course’s max_runs' },
@@ -905,7 +908,7 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       // (the compare-and-set builds on the version the operator read), and `baton owner -i KEY
       // policy show REPO` — the documented form — reaches the policy commands.
       await expect(run(['set', 'ops', policyFile])).rejects.toThrow(/--base/);
-      for (const flag of ['--base', '-i', '--identity', '--url', '--home']) {
+      for (const flag of ['--base', '-i', '--identity', '--url', '--checkout']) {
         await expect(run(['apply', 'ops', 'protected', flag, '--dry-run', '--base', '5'])).rejects.toThrow(`${flag} needs a value`);
       }
       await expect(main(['owner', '-i', file, 'policy', 'show', 'ops', '--dev', '--url', ORIGIN])).resolves.toBe(0);
@@ -934,19 +937,19 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
     expect(outs.join('')).toContain('human_key');
   });
 
-  it('B-121 round 1: with a home in force, the five shapes that take a second positional read the home — and the origin it names', async () => {
+  it('B-121 round 1: with an arena in force, the five shapes that take a second positional read it — and the origin it names', async () => {
     // Round 1's finding: diff|set|apply|floor add|floor remove misindexed when the repository
     // was omitted (`policy diff f.json` planned GET /v1/owner/f.json/policy, the filename as
     // the repository). One home, ops, at the ORIGIN every request here calls — the default in
     // force, so the omitted --url is the home's origin too.
     const cfg = mkdtempSync(join(tmpdir(), 'baton-cli-policy-cfg-'));
     mkdirSync(join(cfg, 'baton'), { recursive: true });
-    writeFileSync(join(cfg, 'baton', 'homes.json'), JSON.stringify({ default: 'ops', homes: { ops: { origin: ORIGIN, repository: 'ops' } } }));
+    writeFileSync(join(cfg, 'baton', 'profiles.json'), JSON.stringify({ default: 'ops', profiles: { ops: { origin: ORIGIN, arena: 'ops' } } }));
     const savedXdg = process.env.XDG_CONFIG_HOME;
-    const savedHome = process.env.BATON_HOME;
+    const savedHome = process.env.BATON_CHECKOUT;
     const savedUrl = process.env.BATON_URL;
     process.env.XDG_CONFIG_HOME = cfg;
-    delete process.env.BATON_HOME;
+    delete process.env.BATON_CHECKOUT;
     delete process.env.BATON_URL;
     const file = join(dir, 'owner.key');
     createApiKey(file);
@@ -976,7 +979,7 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
     } finally {
       globalThis.fetch = was;
       process.stdout.write = outWrite;
-      for (const [n, v] of [['XDG_CONFIG_HOME', savedXdg], ['BATON_HOME', savedHome], ['BATON_URL', savedUrl]] as const) {
+      for (const [n, v] of [['XDG_CONFIG_HOME', savedXdg], ['BATON_CHECKOUT', savedHome], ['BATON_URL', savedUrl]] as const) {
         if (v === undefined) delete process.env[n];
         else process.env[n] = v;
       }
@@ -1039,7 +1042,7 @@ describe('baton owner sign / verify-config (B-127 item 6, round 1: the command s
     // The ceremony's shape: the state changes, and the owner signs that change.
     writeFileSync(join(dir, '.baton', 'baton.json'), '{"agent_command":"node ./agent.mjs"}\n');
     add('.baton/baton.json');
-    await expect(run(['sign', '-m', 'the agent the fleet runs', '--repo', dir, '--', '.baton/baton.json'])).resolves.toBe(0);
+    await expect(run(['sign', '-m', 'the agent the fleet runs', '--checkout', dir, '--', '.baton/baton.json'])).resolves.toBe(0);
     const signed = head();
     expect(signed).not.toBe(sha);
     // The commit the command made is exactly what require_signed_control counts (the unit
@@ -1051,15 +1054,15 @@ describe('baton owner sign / verify-config (B-127 item 6, round 1: the command s
       .toMatchObject({ read: signed, key: ownerFp });
   }, 60_000);
 
-  it('refuses: no path, an unknown flag, a missing value, and a flag-shaped -m/--repo value', async () => {
-    await expect(run(['sign', '-m', 'x', '--repo', dir])).rejects.toThrow(/names no path/);
-    await expect(run(['sign', '--nope', '--repo', dir, '--', '.baton/baton.json'])).rejects.toThrow(/not a flag of `baton owner sign`/);
-    await expect(run(['sign', '-m', '--repo', dir, '--', '.baton/baton.json'])).rejects.toThrow(/-m needs a plain value/);
+  it('refuses: no path, an unknown flag, a missing value, and a flag-shaped -m/--checkout value', async () => {
+    await expect(run(['sign', '-m', 'x', '--checkout', dir])).rejects.toThrow(/names no path/);
+    await expect(run(['sign', '--nope', '--checkout', dir, '--', '.baton/baton.json'])).rejects.toThrow(/not a flag of `baton owner sign`/);
+    await expect(run(['sign', '-m', '--checkout', dir, '--', '.baton/baton.json'])).rejects.toThrow(/-m needs a plain value/);
     // Round 1's token filter: `-m --url` used to lose the value token to the `-i`/`--url`
     // filter and misparse into a confusing refusal; the flag-shaped value is now refused
     // by name, before the filter runs.
-    await expect(run(['sign', '-m', '--url', '--repo', dir, '--', '.baton/baton.json'])).rejects.toThrow(/-m needs a plain value/);
-    await expect(run(['sign', '-m', 'x', '--repo', '-i', '--', '.baton/baton.json'])).rejects.toThrow(/--repo needs a plain value/);
+    await expect(run(['sign', '-m', '--url', '--checkout', dir, '--', '.baton/baton.json'])).rejects.toThrow(/-m needs a plain value/);
+    await expect(run(['sign', '-m', 'x', '--checkout', '-i', '--', '.baton/baton.json'])).rejects.toThrow(/--checkout needs a plain value/);
   });
 
   it('verify-config reads the keys with the owner key and walks the checkout it names — and the checkout it stands in', async () => {
@@ -1091,16 +1094,16 @@ describe('baton owner sign / verify-config (B-127 item 6, round 1: the command s
     }
   }, 60_000);
 
-  it('B-121 round 1: --home rides between owner and the word, and verify-config\'s REPOSITORY is optional in the home in force', async () => {
+  it('B-121 round 1: --profile rides between owner and the word, and verify-config\'s ARENA is optional in the arena in force', async () => {
     // Round 1: the clean/flagsOf strip knew only -i/--url, so `owner --home X verify-config …`
     // never dispatched (the flag's value sat where the subcommand is looked for), and the
     // REPOSITORY position never became optional. One home, docs, at ORIGIN — the default.
     const cfg = mkdtempSync(join(tmpdir(), 'baton-owner-sign-cfg-'));
     mkdirSync(join(cfg, 'baton'), { recursive: true });
-    writeFileSync(join(cfg, 'baton', 'homes.json'), JSON.stringify({ default: 'docs', homes: { docs: { origin: ORIGIN, repository: 'docs' }, fieldhouse: { origin: ORIGIN, repository: 'fieldhouse' } } }));
-    const saved: Record<string, string | undefined> = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, BATON_HOME: process.env.BATON_HOME, BATON_URL: process.env.BATON_URL };
+    writeFileSync(join(cfg, 'baton', 'profiles.json'), JSON.stringify({ default: 'docs', profiles: { docs: { origin: ORIGIN, arena: 'docs' }, fieldhouse: { origin: ORIGIN, arena: 'fieldhouse' } } }));
+    const saved: Record<string, string | undefined> = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, BATON_CHECKOUT: process.env.BATON_CHECKOUT, BATON_URL: process.env.BATON_URL };
     process.env.XDG_CONFIG_HOME = cfg;
-    delete process.env.BATON_HOME;
+    delete process.env.BATON_CHECKOUT;
     delete process.env.BATON_URL;
     mkdirSync(join(dir, '.claude'), { recursive: true });
     writeFileSync(join(dir, '.claude', 'settings.json'), '{"hooks":{}}\n');
@@ -1114,17 +1117,24 @@ describe('baton owner sign / verify-config (B-127 item 6, round 1: the command s
       return new Response(JSON.stringify({ keys: [{ public_key: ownerPub, fingerprint: ownerFp }] }), { status: 200 });
     }) as typeof fetch;
     try {
-      // --home riding, the repository still named: the named REPOSITORY wins over the home,
-      // and the origin called is the home in force's (no --url given).
-      await expect(run(['--home', 'fieldhouse', 'verify-config', 'docs', '--checkout', dir])).resolves.toBe(1);
+      // --profile riding, the arena still named: the named arena wins over the profile's,
+      // and the origin called is the profile's (no --url given).
+      await expect(run(['--profile', 'fieldhouse', 'verify-config', 'docs', '--checkout', dir])).resolves.toBe(1);
       expect(calls).toEqual([`${ORIGIN}/v1/owner/docs/signing-keys`]);
-      // The REPOSITORY omitted: the home in force's repository, its origin called.
+      // The arena omitted: the default profile's arena, its origin called; the walk is the
+      // directory it stands in (a --checkout would name the arena itself, R-BTN-127).
       calls.length = 0;
-      await expect(run(['verify-config', '--checkout', dir])).resolves.toBe(1);
+      const cwd = process.cwd();
+      process.chdir(dir);
+      try {
+        await expect(run(['verify-config'])).resolves.toBe(1);
+      } finally {
+        process.chdir(cwd);
+      }
       expect(calls).toEqual([`${ORIGIN}/v1/owner/docs/signing-keys`]);
-      // --home riding before sign dispatches it (a local git command; the home names nothing
+      // --profile riding before sign dispatches it (a local git command; the profile names nothing
       // to it) — round 1 left this on the generic owner usage error.
-      await expect(run(['--home', 'fieldhouse', 'sign', '-m', 'x', '--repo', dir])).rejects.toThrow(/names no path/);
+      await expect(run(['--profile', 'fieldhouse', 'sign', '-m', 'x', '--checkout', dir])).rejects.toThrow(/names no path/);
     } finally {
       globalThis.fetch = was;
       for (const [n, v] of Object.entries(saved)) {
@@ -1149,8 +1159,8 @@ describe('baton decision answer (R-BTN-116, R-BTN-127)', () => {
     expect(answerPlan('docs:B-7', 'hold', 'f'.padEnd(40, '1')).body.value).toEqual({ option: 'hold', ref: 'f'.padEnd(40, '1') });
   });
 
-  it('refuses a ticket that is not <repository>:<id>', () => {
-    expect(() => answerPlan('B-7', 'ship')).toThrow('the ticket is <repository>:<id>');
+  it('refuses a ticket that is not <arena>:<id>', () => {
+    expect(() => answerPlan('B-7', 'ship')).toThrow('the ticket is <arena>:<id>');
   });
 });
 

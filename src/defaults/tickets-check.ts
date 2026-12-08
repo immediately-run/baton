@@ -1,6 +1,6 @@
 // tickets-check.ts — `baton tickets check` (BATON_SPEC R-BTN-74, §4.4; B-111): runs a
 // repository's ticket source — an ejected `.baton/tickets.mjs`, else the CLI's markdown default —
-// exactly as `baton repo sync` reads it, and checks what it would post, without posting: the
+// exactly as `baton arena sync` reads it, and checks what it would post, without posting: the
 // source's own refusals, the board post's validation (the core's `checkPayload`, so a pull
 // request fails on what the sync would refuse), every `depends_on` naming a live or closed
 // ticket, and the dependencies forming no cycle. For the markdown source, behind
@@ -148,7 +148,7 @@ export interface CheckSettings {
 export async function checkTickets(root: string, settings: MarkdownSettings = {}, check: CheckSettings = {}, opts: { today?: string; boardDone?: () => Promise<ReadonlySet<string>> } = {}): Promise<TicketsCheckResult> {
   const findings: TicketFinding[] = [];
   const settingsPath = join(root, '.baton', 'baton.json');
-  if (!existsSync(settingsPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
+  if (!existsSync(settingsPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton arena init\` first`);
   let batonJson: { items?: string; default_course?: string; repos?: Record<string, string> };
   try {
     batonJson = JSON.parse(readFileSync(settingsPath, 'utf8')) as typeof batonJson;
@@ -355,7 +355,7 @@ export function staleLines(stale: NonNullable<TicketsCheckResult['stale']>): str
   ];
 }
 
-/** The root's commit, the cachebuster `baton repo sync` imports a ticket source at (cli.ts
+/** The root's commit, the cachebuster `baton arena sync` imports a ticket source at (cli.ts
  *  readBoard's `?at=`): the clock alone where the directory is no git checkout. */
 function headOf(root: string): string {
   try {
@@ -365,13 +365,13 @@ function headOf(root: string): string {
   }
 }
 
-/** `baton tickets check [--repo DIR] [--quiet]` (B-111): one `path: message` line per finding on
+/** `baton tickets check [--checkout DIR] [--quiet]` (B-111): one `path: message` line per finding on
  *  stdout, then a count, so a CI log holds both; exit 1 with findings, 0 without. `--quiet` keeps
  *  stdout for the exit code alone. An unreadable root or a `.baton/baton.json` that is not JSON
  *  throws, which the CLI prints as `baton: …` and exits 2 on. */
 export async function checkTicketsMain(argv: string[], io: { log?: (l: string) => void; boardDone?: () => Promise<ReadonlySet<string>> } = {}): Promise<number> {
   const log = io.log ?? ((l: string) => process.stdout.write(`${l}\n`));
-  let root = process.env.BATON_HOME ?? process.cwd();
+  let root = process.env.BATON_CHECKOUT ?? process.cwd();
   let quiet = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -380,11 +380,11 @@ export async function checkTicketsMain(argv: string[], io: { log?: (l: string) =
       if (v === undefined) throw new Error(`${a} needs a value`);
       return v;
     };
-    if (a === '--repo') root = value();
+    if (a === '--checkout') root = value();
     else if (a === '--quiet') quiet = true;
     else throw new Error(`${a}: not a flag of baton tickets check`);
   }
-  if (!existsSync(root)) throw new Error(`--repo ${root}: no such directory`);
+  if (!existsSync(root)) throw new Error(`--checkout ${root}: no such directory`);
   const settingsPath = join(root, '.baton', 'baton.json');
   let check: CheckSettings = {};
   if (existsSync(settingsPath)) {

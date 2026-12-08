@@ -53,7 +53,7 @@ it('S-BTN-336 installs the runner-fault schema on a database already migrated th
     expect(new Set(ids).size).toBe(ids.length);
     rewindRunnerFaultMigration(c.store, 157);
     expect(c.sql('SELECT id FROM _baton_migrations WHERE id IN (146, 155) ORDER BY id')).toEqual([{ id: 146 }, { id: 155 }]);
-    expect(c.sql("SELECT name FROM pragma_table_info('arenas') WHERE name = 'exhausted_retry_s'")).toEqual([{ name: 'exhausted_retry_s' }]);
+    expect(c.sql("SELECT name FROM pragma_table_info('repositories') WHERE name = 'exhausted_retry_s'")).toEqual([{ name: 'exhausted_retry_s' }]);
 
     c.migrate();
     expect(c.sql('SELECT id FROM _baton_migrations WHERE id IN (146, 155, 157) ORDER BY id')).toEqual([{ id: 146 }, { id: 155 }, { id: 157 }]);

@@ -44,4 +44,4 @@ What you will see of it:
   leg without a marker; a timeout or output past the bound is red, named.
 
 A repository that runs its tests differently replaces this leg's run, never its close:
-`npx baton repo init --course create-pr --override run-tests`.
+`npx baton arena init --course create-pr --override run-tests`.

@@ -92,7 +92,7 @@ const CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
 /** The `create-pr` course's graph (R-BTN-131), the docs workflow's: filed → pr-open → reviewed,
  * at most three review rounds with a fix between them, then merged — or, when the third round
  * still asks for changes, adjudicated first (a fresh reader reproduces each open blocking finding)
- * and merged or handed to the owner. The course file `baton repo init` writes into git (R-BTN-69).
+ * and merged or handed to the owner. The course file `baton arena init` writes into git (R-BTN-69).
  *
  * B-110 (the owner, 2026-10-24) revises it twice. `run-tests` — a deterministic gate the stub
  * itself runs (`npm run <test_script>`, no agent) — stands before every review round: a

@@ -59,7 +59,7 @@ export default {
 };
 `;
 
-/** One scaffolded repository, as S-BTN-43's: git, an origin, `baton repo init`, no course code of
+/** One scaffolded repository, as S-BTN-43's: git, an origin, `baton arena init`, no course code of
  *  its own — plus (when `tracker` is set) the fixture source and its store file outside git. */
 class VersionedTickets extends GitRepo {
   readonly store: string;
@@ -77,7 +77,7 @@ class VersionedTickets extends GitRepo {
     }
   }
 
-  /** `baton repo init`, the fixture source and the runnable leg: everything after the tree. */
+  /** `baton arena init`, the fixture source and the runnable leg: everything after the tree. */
   async setup(): Promise<VersionedTickets> {
     expect(await initMain(['--own'], { root: this.dir, log: () => {} })).toBe(0);
     if (this.tracker) writeFileSync(join(this.dir, '.baton', 'tickets.mjs'), trackerSource(this.store));

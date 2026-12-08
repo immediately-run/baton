@@ -37,7 +37,7 @@ beforeEach(async () => {
   git = new Git().add('T-1');
   await git.post();
   await cutover();
-  expect(await code(adm('/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] }))).toBe(200);
+  expect(await code(adm('/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] }))).toBe(200);
 });
 
 describe('principals: who may call what', () => {
@@ -47,7 +47,7 @@ describe('principals: who may call what', () => {
     expect(await code(keyCall(stranger, '/v1/owner/docs/bars', {}))).toBe('unauthenticated');
     expect(await code(keyCall(owner, '/v1/admin/probes', {}))).toBe('forbidden');
     const opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
-    expect(await code(adm('/repositories', { ...REGISTER, owner_keys: [opsOwner.publicKey] }))).toBe(200);
+    expect(await code(adm('/arenas', { ...REGISTER, owner_keys: [opsOwner.publicKey] }))).toBe(200);
     expect(await code(keyCall(opsOwner, '/v1/owner/docs/bars', { course: '*', tag: 'a:b', applies: 'claim', reason: 'x' }))).toBe('forbidden');
     // An administrator's key is no owner's (§11: an owner route takes that repository's owner keys).
     expect(await code(keyCall(admin, '/v1/owner/docs/bars', { course: '*', tag: 'a:b', applies: 'claim', reason: 'x' }))).toBe('forbidden');
@@ -61,20 +61,20 @@ describe('principals: who may call what', () => {
 
 describe('R-BTN-57: administrators', () => {
   it('S-BTN-26: a new repository starts cut over without a cut_over field', async () => {
-    expect(await code(adm('/repositories', { ...REGISTER, owner_keys: [owner.publicKey] }))).toBe(200);
+    expect(await code(adm('/arenas', { ...REGISTER, owner_keys: [owner.publicKey] }))).toBe(200);
     expect(await rows('SELECT cutover_at FROM arenas WHERE id = ?', 'ops')).toEqual([{ cutover_at: T0 }]);
   });
 
   it('registering refuses no owner key, an administrator key as owner, and unknown fields', async () => {
-    expect(await code(adm('/repositories', { ...REGISTER, owner_keys: [] }))).toBe('invalid-params');
-    expect(await code(adm('/repositories', { ...REGISTER, owner_keys: [admin.publicKey] }))).toBe('conflict');
-    expect(await code(adm('/repositories', { ...REGISTER, owner_keys: [owner.publicKey, owner.publicKey] }))).toBe('invalid-params');
-    expect(await code(adm('/repositories', { id: 'docs', github: 'someone/else' }))).toBe('invalid-params');
-    expect(await code(adm('/repositories', { id: 'nope', retire: true }))).toBe('not-found');
+    expect(await code(adm('/arenas', { ...REGISTER, owner_keys: [] }))).toBe('invalid-params');
+    expect(await code(adm('/arenas', { ...REGISTER, owner_keys: [admin.publicKey] }))).toBe('conflict');
+    expect(await code(adm('/arenas', { ...REGISTER, owner_keys: [owner.publicKey, owner.publicKey] }))).toBe('invalid-params');
+    expect(await code(adm('/arenas', { id: 'docs', github: 'someone/else' }))).toBe('invalid-params');
+    expect(await code(adm('/arenas', { id: 'nope', retire: true }))).toBe('not-found');
   });
 
   it('a change refuses bad weights', async () => {
-    expect(await code(adm('/repositories', { id: 'docs', weight: -1 }))).toBe('invalid-params');
+    expect(await code(adm('/arenas', { id: 'docs', weight: -1 }))).toBe('invalid-params');
   });
 
   it('a probe key is one role: an owner or runner key is refused', async () => {
@@ -110,7 +110,7 @@ describe('R-BTN-58: owners', () => {
     const twin = await makeKey('ssh-ed25519', 'twin');
     expect(await code(own('/grants', { public_key: twin.publicKey, hostname: 'w-host', capabilities: [] }))).toBe('conflict');
     // An administrator may rename it.
-    expect(await code(adm('/grants', { repository: 'docs', public_key: runner.publicKey, hostname: 'w-other', capabilities: ['human-operator'] }))).toBe(200);
+    expect(await code(adm('/grants', { arena: 'docs', public_key: runner.publicKey, hostname: 'w-other', capabilities: ['human-operator'] }))).toBe(200);
     // B-104: human-operator is granted like any capability, so an owner's re-grant replaces
     // the set as any re-grant does — and grants it back the same way.
     expect(await code(own('/grants', { public_key: runner.publicKey, capabilities: ['llm-call'] }))).toBe(200);
@@ -132,8 +132,8 @@ describe('R-BTN-58: owners', () => {
   it('a grant on a retired repository is not-found; a key whose only repository it was owns none (B-173)', async () => {
     expect(await code(own(`/grants/${encodeURIComponent(runner.fingerprint)}/revoke`, { confirm: true }))).toBe('not-found');
     const opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
-    await adm('/repositories', { ...REGISTER, owner_keys: [opsOwner.publicKey] });
-    await adm('/repositories', { id: 'ops', retire: true, confirm: true });
+    await adm('/arenas', { ...REGISTER, owner_keys: [opsOwner.publicKey] });
+    await adm('/arenas', { id: 'ops', retire: true, confirm: true });
     // R-BTN-47 with R-BTN-155: an authenticated principal naming it is told not-found; a key
     // whose only repositories are retired owns nothing, so it is no principal at all.
     expect(await code(keyCall(admin, '/v1/owner/ops/grants', { public_key: runner.publicKey, hostname: 'w-host', capabilities: [] }))).toBe('not-found');
@@ -231,10 +231,10 @@ describe('requiredBarCovers and the reason rule', () => {
 describe('round 1: one role per key, revocations that stay, bars that name what exists', () => {
   it('a key named both as owner and as sync key is refused, and nothing is registered (1-A-1)', async () => {
     const k = await makeKey('ssh-ed25519', 'both');
-    expect(await code(adm('/repositories', { ...REGISTER, owner_keys: [k.publicKey], sync_keys: [{ public_key: k.publicKey, role: 'sync' }] }))).toBe('conflict');
+    expect(await code(adm('/arenas', { ...REGISTER, owner_keys: [k.publicKey], sync_keys: [{ public_key: k.publicKey, role: 'sync' }] }))).toBe('conflict');
     expect(await rows(`SELECT id FROM arenas WHERE id = 'ops'`)).toEqual([]);
     // A change likewise refuses before it writes a sync key.
-    expect(await code(adm('/repositories', { id: 'docs', owner_keys_add: [k.publicKey], sync_keys_add: [{ public_key: k.publicKey, role: 'sync' }] }))).toBe('conflict');
+    expect(await code(adm('/arenas', { id: 'docs', owner_keys_add: [k.publicKey], sync_keys_add: [{ public_key: k.publicKey, role: 'sync' }] }))).toBe('conflict');
     expect(await rows('SELECT 1 FROM sync_keys WHERE fingerprint = ?', k.fingerprint)).toEqual([]);
   });
 
@@ -262,7 +262,7 @@ describe('round 1: one role per key, revocations that stay, bars that name what 
     });
     expect(await code(own('/grants', { public_key: runner.publicKey, capabilities: [] }))).toBe('conflict');
     expect(await rows('SELECT created_by FROM credentials WHERE id = ?', runner.fingerprint)).toEqual([{ created_by: 'seed' }]);
-    expect(await code(adm('/grants', { repository: 'docs', public_key: runner.publicKey, capabilities: [] }))).toBe(200);
+    expect(await code(adm('/grants', { arena: 'docs', public_key: runner.publicKey, capabilities: [] }))).toBe(200);
     expect(await rows('SELECT created_by FROM credentials WHERE id = ?', runner.fingerprint)).toEqual([{ created_by: `admin:${admin.fingerprint}` }]);
   });
 
@@ -318,15 +318,15 @@ describe('round 2', () => {
     expect(await code(adm(`/keys/${encodeURIComponent(junk)}/revoke`, { confirm: true }))).toBe('invalid-params');
     expect(await code(own(`/grants/${encodeURIComponent(junk)}/revoke`, { confirm: true }))).toBe('invalid-params');
     expect(await code(own('/owners', { fingerprint: junk, remove: true, confirm: true }))).toBe('invalid-params');
-    expect(await code(adm('/repositories', { id: 'docs', sync_keys_remove: [junk] }))).toBe('invalid-params');
+    expect(await code(adm('/arenas', { id: 'docs', sync_keys_remove: [junk] }))).toBe('invalid-params');
     expect(await rows(`SELECT count(*) AS n FROM events WHERE detail_json LIKE '%<b>%'`)).toEqual([{ n: 0 }]);
   });
 
   it('the change form sets §11’s remote, web_base, ci_identity and workflows, checked as a registration (2-A-4)', async () => {
-    expect(await code(adm('/repositories', { id: 'docs', remote: 'https://user:pw@github.com/immediately-run/docs.git' }))).toBe('invalid-params');
-    expect(await code(adm('/repositories', { id: 'docs', forge: 'gitlab' }))).toBe('invalid-params');
-    expect(await code(adm('/repositories', { id: 'docs', ci_identity: null }))).toBe('invalid-params'); // no sync key: no credential left
-    expect(await code(adm('/repositories', { id: 'docs', remote: 'git@github.com:immediately-run/docs.git', sync_workflow: '.github/workflows/sync2.yml' }))).toBe(200);
+    expect(await code(adm('/arenas', { id: 'docs', remote: 'https://user:pw@github.com/immediately-run/docs.git' }))).toBe('invalid-params');
+    expect(await code(adm('/arenas', { id: 'docs', forge: 'gitlab' }))).toBe('invalid-params');
+    expect(await code(adm('/arenas', { id: 'docs', ci_identity: null }))).toBe('invalid-params'); // no sync key: no credential left
+    expect(await code(adm('/arenas', { id: 'docs', remote: 'git@github.com:immediately-run/docs.git', sync_workflow: '.github/workflows/sync2.yml' }))).toBe(200);
     expect(await rows(`SELECT remote, sync_workflow FROM arenas WHERE id = 'docs'`)).toEqual([{ remote: 'git@github.com:immediately-run/docs.git', sync_workflow: '.github/workflows/sync2.yml' }]);
   });
 
@@ -349,7 +349,7 @@ describe('round 3', () => {
   });
 
   it('a repository change names something to change (3-A-1)', async () => {
-    expect(await code(adm('/repositories', { id: 'docs' }))).toBe('invalid-params');
+    expect(await code(adm('/arenas', { id: 'docs' }))).toBe('invalid-params');
   });
 
   it('the dashboard lists the probe keys (3-A-3)', async () => {

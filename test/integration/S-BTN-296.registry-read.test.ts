@@ -10,6 +10,7 @@
 //   5. NO SECRET leaves: no key line, no `remote` (a URL may carry a credential).
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
+import { arenaNames } from '../../src/core/http';
 import { adminSession, cutover, Git, keyCall, ORIGIN, rows, sessionCall, setAdminKeys, setClock, withCore } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
@@ -28,7 +29,7 @@ async function read(key: TestKey, path: string) {
   const res = await hostCall(await signedRequest(key, ORIGIN + path, { created }));
   return { status: res.status, json: (await res.json()) as Row };
 }
-const rowOf = (answer: Row, id: string): Row => (answer.repositories as Row[]).find((r) => r.id === id)!;
+const rowOf = (answer: Row, id: string): Row => (answer.arenas as Row[]).find((r) => r.id === id)!;
 
 beforeEach(async () => {
   await setClock(T0);
@@ -52,14 +53,14 @@ beforeEach(async () => {
 
 describe('S-BTN-296 the registry read (B-202)', () => {
   it('answers the key with registry fields, not the retired tier ladder', async () => {
-    const view = JSON.parse(JSON.stringify(await withCore((c) => c.adminView()))) as Row;
+    const view = JSON.parse(JSON.stringify(arenaNames(await withCore((c) => c.adminView())))) as Row;
     const state = (await read(admin, '/v1/admin/state')).json;
     const { status, json } = await read(admin, '/v1/admin/arenas');
     expect(status).toBe(200);
-    expect(Object.keys(json).sort()).toEqual(['repositories', 'seed_owners']);
+    expect(Object.keys(json).sort()).toEqual(['arenas', 'seed_owners']);
     expect(json.seed_owners).toEqual(await withCore((c) => c.admin.seedOwnedRepositories()));
-    expect((json.repositories as Row[]).map((r) => r.id)).toEqual(['baton', 'docs', 'ops']);
-    for (const old of view.repositories as Row[]) {
+    expect((json.arenas as Row[]).map((r) => r.id)).toEqual(['baton', 'docs', 'ops']);
+    for (const old of view.arenas as Row[]) {
       const row = rowOf(json, old.id);
       expect(row).not.toHaveProperty('tiers');
       expect(row).toMatchObject(old);
@@ -94,9 +95,9 @@ describe('S-BTN-296 the registry read (B-202)', () => {
   it('lists a retired repository only with ?retired=1, marked', async () => {
     expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', retire: true, confirm: true })).status).toBe(200);
     const live = (await read(admin, '/v1/admin/arenas')).json;
-    expect((live.repositories as Row[]).map((r) => r.id)).toEqual(['baton', 'docs']);
+    expect((live.arenas as Row[]).map((r) => r.id)).toEqual(['baton', 'docs']);
     const all = (await read(admin, '/v1/admin/arenas?retired=1')).json;
-    expect((all.repositories as Row[]).map((r) => r.id)).toEqual(['baton', 'docs', 'ops']);
+    expect((all.arenas as Row[]).map((r) => r.id)).toEqual(['baton', 'docs', 'ops']);
     const ops = rowOf(all, 'ops');
     expect(ops.retired_at).toBe(T0);
     expect([ops.head, ops.courses, ops.sync_keys]).toEqual([null, [], []]);

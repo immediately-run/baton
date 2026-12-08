@@ -40,7 +40,7 @@ async function list(): Promise<Row> {
   expect(res.status).toBe(200);
   return (await res.json()) as Row;
 }
-const rowOf = (answer: Row, id: string): Row => (answer.repositories as Row[]).find((r) => r.id === id)!;
+const rowOf = (answer: Row, id: string): Row => (answer.arenas as Row[]).find((r) => r.id === id)!;
 
 beforeEach(async () => {
   await setClock(T0);
@@ -62,9 +62,9 @@ beforeEach(async () => {
 describe('S-BTN-254 the root read (B-204)', () => {
   it('an administrator’s session and key list every repository; the row is the registry’s', async () => {
     const answer = await list();
-    expect(Object.keys(answer).sort()).toEqual(['link_hosts', 'repositories', 'seed_owners', 'server_time', 'session', 'session_hosts']);
+    expect(Object.keys(answer).sort()).toEqual(['arenas', 'link_hosts', 'seed_owners', 'server_time', 'session', 'session_hosts']);
     expect(answer.session).toEqual({ role: 'administrator' });
-    expect((answer.repositories as Row[]).map((r) => r.id)).toEqual(['baton', 'docs', 'ops']);
+    expect((answer.arenas as Row[]).map((r) => r.id)).toEqual(['baton', 'docs', 'ops']);
     // `baton` is registered by the deploy's seed with no owner key of its own: it leans on it.
     const registry = await read(admin, '/v1/admin/arenas');
     expect(answer.seed_owners).toEqual(registry.json.seed_owners);
@@ -77,7 +77,7 @@ describe('S-BTN-254 the root read (B-204)', () => {
     const docs = rowOf(answer, 'docs');
     expect(Object.keys(docs).sort()).toEqual(['courses', 'default_branch', 'discrepancies_7d', 'exclusive_goal', 'forge', 'github', 'head', 'id', 'mode',
       'needs_you', 'ready', 'runners_alive', 'runners_total', 'running', 'web_base', 'weight']);
-    const reg = (registry.json.repositories as Row[]).find((r) => r.id === 'docs')!;
+    const reg = (registry.json.arenas as Row[]).find((r) => r.id === 'docs')!;
     for (const k of ['id', 'github', 'forge', 'web_base', 'default_branch', 'weight']) expect([k, docs[k]]).toEqual([k, reg[k]]);
     expect(docs.courses).toEqual((reg.courses as Row[]).map((c) => ({ id: c.id, version: c.version })));
     expect(docs.head).toEqual({ sha: reg.head.sha, received_at: reg.head.received_at, observation: expect.any(Number) });
@@ -90,19 +90,19 @@ describe('S-BTN-254 the root read (B-204)', () => {
     const keyed = await read(admin, '/v1/arenas');
     expect(keyed.status).toBe(200);
     expect(keyed.json.session).toBeNull();
-    expect(keyed.json.repositories).toEqual(answer.repositories);
+    expect(keyed.json.arenas).toEqual(answer.arenas);
     expect(keyed.json.seed_owners).toEqual(answer.seed_owners);
   });
 
   it('an owner key lists its own repositories; a runner key is forbidden, a stranger unauthenticated', async () => {
     const mine = await read(docsOwner, '/v1/arenas');
     expect(mine.status).toBe(200);
-    expect((mine.json.repositories as Row[]).map((r) => r.id)).toEqual(['docs']);
+    expect((mine.json.arenas as Row[]).map((r) => r.id)).toEqual(['docs']);
     expect(mine.json.session).toBeNull();
     expect('seed_owners' in mine.json).toBe(false);
     // Readable with a key (R-BTN-179): the owner's row is the administrator's.
     expect(rowOf(mine.json, 'docs')).toEqual(rowOf(await list(), 'docs'));
-    expect((await read(opsOwner, '/v1/arenas')).json.repositories.map((r: Row) => r.id)).toEqual(['ops']);
+    expect((await read(opsOwner, '/v1/arenas')).json.arenas.map((r: Row) => r.id)).toEqual(['ops']);
 
     expect((await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: granted.publicKey, hostname: 'granted-host', capabilities: ['agent-venue'] })).status).toBe(200);
     const runner = await read(granted, '/v1/arenas');
@@ -115,7 +115,7 @@ describe('S-BTN-254 the root read (B-204)', () => {
 
     // A retired repository is no one's to list.
     await retireRepository('ops', T0);
-    expect((await list()).repositories.map((r: Row) => r.id)).toEqual(['baton', 'docs']);
+    expect((await list()).arenas.map((r: Row) => r.id)).toEqual(['baton', 'docs']);
     // …and its owner's key, owning nothing live, is no key Baton knows.
     expect((await read(opsOwner, '/v1/arenas')).status).toBe(401);
   });

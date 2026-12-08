@@ -191,6 +191,11 @@ it('S-BTN-50: a pre-outside-needs schema refuses an export containing a person-n
     const sql = state.storage.sql;
     rewindOutsideNeeds(sql);
     clearImportTarget(sql);
+    // The current reader names 0183's arena tables; on the rewound schema views of the old
+    // tables stand in, so isEmpty reads what is there.
+    for (const [now, then] of [['arenas', 'repositories'], ['arena_owners', 'repository_owners'], ['arena_policies', 'repository_policies']]) {
+      sql.exec(`CREATE VIEW ${now} AS SELECT * FROM ${then}`);
+    }
   });
   await runInDurableObject(target, async (o: Baton, state: DurableObjectState) => {
     // R-BTN-88: the importer's version guard must refuse this before inspecting sections.

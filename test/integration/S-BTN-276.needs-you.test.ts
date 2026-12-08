@@ -41,10 +41,10 @@ describe('S-BTN-276 what waits on a person (B-195, B-219)', () => {
     const res = await readSession(f.cookie, '/v1/arenas/docs/needs-you');
     expect(res.status).toBe(200);
     expect(res.json.conditions.map((c: Json) => c.condition_id)).toEqual([critical, high, high2, normal]);
-    expect(res.json.conditions[2]).toMatchObject({ type: 'interact', ticket_id: 'docs:A', leg: 'implement', resolve_url: `/repositories/docs/conditions/${high2}`, allowed: [], outcome: 'open' });
+    expect(res.json.conditions[2]).toMatchObject({ type: 'interact', ticket_id: 'docs:A', leg: 'implement', resolve_url: `/arenas/docs/conditions/${high2}`, allowed: [], outcome: 'open' });
     expect(res.json.conditions[2].url).toMatch(/^https:\/\/claude\.ai\//);
     expect(res.json.conditions[0].restarts).toEqual({ retry: 'again' });
-    expect(res.json).toMatchObject({ repository: 'docs', server_time: T0 + 3 * MIN, questions: [], held_posts: 0 });
+    expect(res.json).toMatchObject({ arena: 'docs', server_time: T0 + 3 * MIN, questions: [], held_posts: 0 });
     expect(res.json.not_built).toMatchObject({ listings_as_conditions: 'B-57', session_answer: 'B-76' });
     // Another repository holds none of them.
     expect((await readSession(f.cookie, '/v1/arenas/ops/needs-you')).json.conditions).toEqual([]);

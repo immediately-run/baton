@@ -142,7 +142,7 @@ export function selectOfferRunner(cx: ReadCtx, call: ReadCall): void {
   }
   call.runnerId = id;
   // A gap in a fleet-wide ordinal reveals work in other repositories.
-  call.offerView = call.principal.role === 'administrator' ? 'fleet' : 'repository';
+  call.offerView = call.principal.role === 'administrator' ? 'fleet' : 'arena';
 }
 
 /** The rows as the reads serve them. */

@@ -1,4 +1,4 @@
-// S-BTN-166 the CLI's reads (B-90; BATON_SPEC §11): `baton board`, `baton admin repos` and
+// S-BTN-166 the CLI's reads (B-90; BATON_SPEC §11): `baton board`, `baton admin arenas` and
 // `baton owner grants` each make one request and get one JSON answer — the dashboard's own
 // queries behind the signed principal, so an operator or an agent with a key can see the
 // instance's state without a browser session. Must hold: each route answers for the seeded
@@ -69,8 +69,8 @@ describe('S-BTN-166 the CLI’s reads (B-90)', () => {
   it('an administrator reads the registry: both repositories, one JSON answer', async () => {
     const res = await read(admin, '/v1/admin/arenas');
     expect(res.status).toBe(200);
-    expect((res.json.repositories as { id: string }[]).map((r) => r.id)).toEqual(['baton', 'docs', 'ops']);
-    const docs = (res.json.repositories as { id: string; head: { sha: string } | null; courses: { id: string }[] }[]).find((r) => r.id === 'docs')!;
+    expect((res.json.arenas as { id: string }[]).map((r) => r.id)).toEqual(['baton', 'docs', 'ops']);
+    const docs = (res.json.arenas as { id: string; head: { sha: string } | null; courses: { id: string }[] }[]).find((r) => r.id === 'docs')!;
     expect(docs.head?.sha).toBe(board.shas.A);
     expect(docs.courses.map((c) => c.id)).toContain('roadmap-pr');
     // The state's own answer, not a second one (no new core query): the same key reads
@@ -78,9 +78,9 @@ describe('S-BTN-166 the CLI’s reads (B-90)', () => {
     const whole = await read(admin, '/v1/admin/state');
     expect(whole.status).toBe(200);
     // B-202: the registry read carries the registry's own fields beside each such row (S-BTN-296).
-    const stateRows = (whole.json as { repositories: Record<string, unknown>[] }).repositories;
-    expect((res.json.repositories as unknown[]).length).toBe(stateRows.length);
-    stateRows.forEach((row, i) => expect(res.json.repositories[i]).toMatchObject(row));
+    const stateRows = (whole.json as { arenas: Record<string, unknown>[] }).arenas;
+    expect((res.json.arenas as unknown[]).length).toBe(stateRows.length);
+    stateRows.forEach((row, i) => expect(res.json.arenas[i]).toMatchObject(row));
     // Writes keep their route: the read is a GET, and a GET of a write is not a silent success.
     expect((await read(docsOwner, '/v1/admin/arenas')).json.code).toBe('forbidden');
   });
@@ -88,23 +88,23 @@ describe('S-BTN-166 the CLI’s reads (B-90)', () => {
   it('an owner reads its grants and settings; another repository and an administrator’s key are refused', async () => {
     const res = await read(docsOwner, '/v1/owner/docs/grants');
     expect(res.status).toBe(200);
-    expect(res.json.repository).toBe('docs');
+    expect(res.json.arena).toBe('docs');
     expect((res.json.owners as { fingerprint: string }[]).map((o) => o.fingerprint)).toContain(docsOwner.fingerprint);
     expect(res.json.grants).toEqual([{
-      credential_id: granted.fingerprint, hostname: 'granted-host', label: null, repository_id: 'docs',
+      credential_id: granted.fingerprint, hostname: 'granted-host', label: null, arena_id: 'docs',
       capabilities: JSON.stringify(['authentication', 'create-pr', 'drivable-browser', 'llm-call']),
       max_claims: 1, deliver_interactions: false, granted_by: `owner:${docsOwner.fingerprint}`, granted_at: T0,
       // R-BTN-58: the other repositories this key is granted on — none yet.
-      other_repositories: [],
+      other_arenas: [],
       // B-199 (S-BTN-295): the grant's role, domain and who set them — none set.
       role: null, domain: null, set_by: null,
     }]);
-    expect((res.json.settings as Record<string, unknown>).repository_id).toBe('docs');
+    expect((res.json.settings as Record<string, unknown>).arena_id).toBe('docs');
     expect(res.json.bars).toEqual([]);
     // The same key granted on another repository too: its holder's one decision, named here.
     expect((await keyCall(opsOwner, '/v1/owner/ops/grants', { public_key: granted.publicKey, hostname: 'granted-host', capabilities: ['agent-venue'] })).status).toBe(200);
-    expect(((await read(docsOwner, '/v1/owner/docs/grants')).json.grants as { other_repositories: string[] }[])[0].other_repositories).toEqual(['ops']);
-    expect(((await read(opsOwner, '/v1/owner/ops/grants')).json.grants as { other_repositories: string[] }[])[0].other_repositories).toEqual(['docs']);
+    expect(((await read(docsOwner, '/v1/owner/docs/grants')).json.grants as { other_arenas: string[] }[])[0].other_arenas).toEqual(['ops']);
+    expect(((await read(opsOwner, '/v1/owner/ops/grants')).json.grants as { other_arenas: string[] }[])[0].other_arenas).toEqual(['docs']);
     // Owning one repository confers nothing on another (R-BTN-58); an administrator's key is no owner's (R-BTN-57).
     expect((await read(docsOwner, '/v1/owner/ops/grants')).json).toMatchObject({ code: 'forbidden' });
     expect((await read(admin, '/v1/owner/docs/grants')).json.code).toBe('forbidden');
@@ -115,21 +115,21 @@ describe('S-BTN-166 the CLI’s reads (B-90)', () => {
     for (const key of [docsOwner, granted]) {
       const res = await read(key, '/v1/arenas/docs/board');
       expect(res.status).toBe(200);
-      expect(res.json.repository).toMatchObject({ id: 'docs', head: { sha: board.shas.A }, mode: { mode: 'shadow' } });
-      const ready = res.json.ready as { repository_id: string; id: string; leg: string }[];
+      expect(res.json.arena).toMatchObject({ id: 'docs', head: { sha: board.shas.A }, mode: { mode: 'shadow' } });
+      const ready = res.json.ready as { arena_id: string; id: string; leg: string }[];
       expect(ready.length).toBeGreaterThan(0);
-      expect(ready.every((r) => r.repository_id === 'docs')).toBe(true);
+      expect(ready.every((r) => r.arena_id === 'docs')).toBe(true);
       // One fact, one answer: the board's two sections are the state's own for this repository —
       // the administrator's key reads `GET /v1/admin/state` (`uiRepo` and `readyRows`).
       const whole = await read(admin, '/v1/admin/state');
       expect(whole.status).toBe(200);
       const state = whole.json as Record<string, any>;
-      expect(res.json.repository).toEqual(state.repositories.find((r: { id: string }) => r.id === 'docs'));
-      expect(res.json.ready).toEqual((state.ready as { repository_id: string }[]).filter((r) => r.repository_id === 'docs'));
+      expect(res.json.arena).toEqual(state.arenas.find((r: { id: string }) => r.id === 'docs'));
+      expect(res.json.ready).toEqual((state.ready as { arena_id: string }[]).filter((r) => r.arena_id === 'docs'));
       // A section the dashboard never serves is not invented here: the board is these two, the
       // repository, the key's grant — and, since B-129, the repository's live claims (`holders`),
       // the lock a session claiming through git reads with the same request.
-      expect(Object.keys(res.json).sort()).toEqual(['arena', 'granted_capabilities', 'holders', 'ready', 'repository', 'server_time']);
+      expect(Object.keys(res.json).sort()).toEqual(['arena', 'granted_capabilities', 'holders', 'ready', 'server_time']);
       expect(res.json.holders).toEqual([]);
     }
     // A key Baton does not know cannot heartbeat at all — the board read above is its only answer.

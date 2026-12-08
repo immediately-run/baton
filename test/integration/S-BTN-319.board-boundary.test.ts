@@ -89,7 +89,7 @@ describe('S-BTN-319 board boundary', () => {
       expect((await observe()).status).toBe(200);
     }
     expect((await keyCall(admin, '/v1/arenas/docs/needs-you')).json.listings.sync_lapses)
-      .toEqual([{ repository_id: 'docs', issuer: 'ci:docs', lapses: 2, at: T0 + 20 * 60_000 }]);
+      .toEqual([{ arena_id: 'docs', issuer: 'ci:docs', lapses: 2, at: T0 + 20 * 60_000 }]);
   });
 
   it('uses only the matching issuer’s observation on a rate-limited post', async () => {

@@ -95,7 +95,7 @@ describe('S-BTN-262 the completion’s confirm and release (B-222)', () => {
     const actions = ((await res.json()) as { actions: Row[] }).actions;
     const entry = (id: string) => actions.find((a) => a.id === id)!;
     for (const [id, path] of [['claim.confirm', '/v1/ui/claims/{claim}/confirm'], ['claim.release', '/v1/ui/claims/{claim}/release'], ['claim.fence-clear', '/v1/ui/claims/{claim}/fence-clear']]) {
-      const views = id === 'claim.fence-clear' ? ['repository/tickets/{ticket}'] : ['repository/tickets/{ticket}', 'repository/tickets'];
+      const views = id === 'claim.fence-clear' ? ['arena/tickets/{ticket}'] : ['arena/tickets/{ticket}', 'arena/tickets'];
       expect([id, entry(id).ui.route, entry(id).effect, entry(id).ui.view]).toEqual([id, { method: 'POST', path }, 'destructive', views]);
       expect(entry(id).callers).toEqual([{ principal: 'session', roles: ['administrator'], scope: 'instance' }]);
     }

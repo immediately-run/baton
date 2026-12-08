@@ -111,7 +111,7 @@ Two things in `create-pr` run without an agent (2026-10-24):
   review findings may answer them without a push. The gate may run 30 times (and `fix` 30 with it)
   while the review rounds stay at 3: the gate is deterministic and cheap, and spending retries there
   harms nothing the way a wasted review round does. An arena whose suite runs longer than the
-  gate's bound raises it in its own copy of the leg script (`baton repo init --course create-pr
+  gate's bound raises it in its own copy of the leg script (`baton arena init --course create-pr
   --override run-tests`).
 - **The spent rounds are the owner's.** Each review that Baton recorded with a verdict since
   `review`'s count last restarted ([R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3)) spends
@@ -444,8 +444,8 @@ own words and opens nothing.
 ## Adopting one
 
 ```
-npx baton repo init                       # create-pr, the settings (agent_command among them) and the sync workflow
-npx baton repo init --course bug-report   # a second course beside the first
+npx baton arena init                       # create-pr, the settings (agent_command among them) and the sync workflow
+npx baton arena init --course bug-report   # a second course beside the first
 npx baton tickets check                   # check the tickets as the sync reads them; exit 1 naming every finding (B-111)
 npx baton request "<one sentence>" --course create-spec   # start a course whose product is a spec or a ticket (B-98)
 ```
@@ -463,8 +463,8 @@ limit is one leg at a time (at least for now): a runner's legs work in its check
 so a second runner on the same checkout is still refused:
 
 ```
-npx baton run                    --home ~/src/repo   # every course .baton/baton.json declares
-npx baton run --course create-pr --home ~/src/repo   # narrowed to create-pr
+npx baton run                    --checkout ~/src/repo   # every course .baton/baton.json declares
+npx baton run --course create-pr --checkout ~/src/repo   # narrowed to create-pr
 ```
 
 ## The agent that runs the legs
@@ -476,13 +476,13 @@ briefing in the environment (`BATON_COURSE`, `BATON_LEG`, `BATON_TICKET_FILE`,
 `BATON_INSTRUCTIONS`, and `BATON_ANSWER` on a leg whose last line is read). `BATON_TICKET_FILE`
 is the ticket's path in the checkout, or — for a ticket with no path, posted by a ticket source
 whose `read` returns the ticket as markdown — the runner's copy of that text (`ctx.ticket.file`,
-R-BTN-74). `baton repo init`
+R-BTN-74). `baton arena init`
 names it for the harness you run, and prints the command for the unfamiliar:
 
 ```
-npx baton repo init --agent opencode      # the default
-npx baton repo init --agent claude-code
-npx baton repo init --agent-command '<your own command>'
+npx baton arena init --agent opencode      # the default
+npx baton arena init --agent claude-code
+npx baton arena init --agent-command '<your own command>'
 ```
 
 The two shipped commands. The shape is the one this repository runs in production (opencode —
@@ -604,7 +604,7 @@ newer CLI moves the workflow and pinned standard sources without overwriting ins
 overrides.
 
 During development a source may name a branch instead of a commit:
-`baton repo init --course create-pr --source-branch main` writes
+`baton arena init --course create-pr --source-branch main` writes
 `github/immediately-run/baton/main/standard-create-pr`, and a hand-written entry may name a branch
 of any repository. Each sync uses the committed selection to resolve the branch anew and loads
 `.baton/courses/<course>/` at that exact commit; the Sync read shows the branch and commit used.
@@ -626,14 +626,14 @@ source needs separate Git read access configured outside the checkout. The sync'
 and the CLI checkout's local credentials are not reused. Pin a commit for production, and always
 for a protected arena.
 
-Run `baton repo init --check` to find what the sync would refuse before it does. A sourced
+Run `baton arena init --check` to find what the sync would refuse before it does. A sourced
 course's directory in the config repository holds only your overrides — `legs/<leg>.md` and
 `legs/<leg>.run.mjs`, which are yours and are not compared — so the check reports any other file
 there: a copy that differs from the course's source, an identical copy
-(`baton repo init --prune` removes those), a file that is no part of the source, and a link or
+(`baton arena init --prune` removes those), a file that is no part of the source, and a link or
 non-regular file. Run it with the CLI built from the recorded source commit
 (or a source checkout with unmodified build inputs); a pin this CLI cannot check is reported, and
-upgrading the course with `baton repo init` moves the pin. In a checkout that commits standard
+upgrading the course with `baton arena init` moves the pin. In a checkout that commits standard
 course sources (`.baton/courses/standard-<id>/`, as Baton's own repository does), it also compares
 each source tree with what the checkout builds, reporting changed, missing and extra files. It does
 not rewrite or execute anything. Add `--course <id>` to check one course rather than all of them.
@@ -645,7 +645,7 @@ When your arena does a leg differently in code, not just in prose, replace that 
 and keep everything else:
 
 ```
-npx baton repo init --course create-pr --override review
+npx baton arena init --course create-pr --override review
 ```
 
 This writes `.baton/courses/create-pr/legs/review.run.mjs`, yours from then on:
@@ -673,7 +673,7 @@ the runner host's: a leg's course requires an inference need (`inference:review`
 the runner's executor resolves it to a model (R-BTN-107). The stub runs `agent_command` exactly as
 written (R-BTN-131); a `--model` in it is a fallback, used under an executor that resolves no
 needs, as `builtin`. A leg that should pick its model at run time, from the machine's configuration
-or the instance views, replaces its run with a leg override (`baton repo init --override <leg>`)
+or the instance views, replaces its run with a leg override (`baton arena init --override <leg>`)
 that decides it there. Each leg's stub runs the command `.baton/baton.json`
 names in `agent_command` — [the two shipped ones are above](#the-agent-that-runs-the-legs) —
 with the ticket, the leg and the checkout as its arguments. It hands
@@ -692,7 +692,7 @@ is, whose words run in front of the agent's:
 
 The stub runs `[.baton/leg-wrapper, opencode, run, …, <ticket>, <leg>, <checkout>]`: the wrapper
 receives the whole leg command as `"$@"` and owns its stdio, timing and log. Baton builds nothing
-around it — no capture, upload, retention or redaction is built in. `npx baton repo init` writes
+around it — no capture, upload, retention or redaction is built in. `npx baton arena init` writes
 `.baton/leg-wrapper.example`, a `tee` to `.baton/logs/<ticket>-<leg>.log`; copy it to
 `.baton/leg-wrapper`, make it executable, and name it. The arena's setting applies wherever
 the leg runs; `BATON_AGENT_WRAPPER` in the runner's own environment overrides it, so one host can
@@ -704,7 +704,7 @@ or buffers it holds the agent's stdin open, the hang B-84 closed — and its std
 stub reads the answer from, so it must pass the agent's stdout through byte for byte and keep
 stderr off it. A wrapper that loses or mangles the last line fails the leg: it owns that failure.
 
-To change how a course places tickets, `npx baton repo init --course <course> --eject stations`
+To change how a course places tickets, `npx baton arena init --course <course> --eject stations`
 copies its station function into `.baton/courses/<course>/sync.mjs`, where you can edit it. The
 course is then yours, not the source's: remove its `source` from `.baton/baton.json` first.
 
@@ -722,8 +722,8 @@ courses with a human approval, as ticket-creating courses already land tickets.
 which its tickets run on:
 
 ```
-npx baton repo init                       # create-pr
-npx baton repo init --course build-app
+npx baton arena init                       # create-pr
+npx baton arena init --course build-app
 ```
 
 A request is one ticket, `course: build-app`, saying what to build, often in a sentence —
@@ -761,7 +761,7 @@ the owner (2026-10-24) — and so are its two conversations, which Baton neither
 inside a claim for.
 
 ```
-npx baton repo init --course create-spec
+npx baton arena init --course create-spec
 ```
 
 A request is one ticket, `course: create-spec`. It starts at `requested` with `converse` queued:

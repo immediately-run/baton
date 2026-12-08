@@ -1,4 +1,4 @@
-// `baton repo init` (R-BTN-74, R-BTN-131): scaffold standard courses and check their stubs.
+// `baton arena init` (R-BTN-74, R-BTN-131): scaffold standard courses and check their stubs.
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -46,7 +46,7 @@ function treeFiles(dir: string, rel = ''): Map<string, Buffer | null> {
   return out;
 }
 
-/** `baton repo init --check` (B-281, re-scoped to B-139 by the owner, 2026-11-26): read-only,
+/** `baton arena init --check` (B-281, re-scoped to B-139 by the owner, 2026-11-26): read-only,
  * it loads, writes and runs nothing. (a) Each committed `.baton/courses/standard-<id>/` source
  * tree must be what this checkout builds. (b) Each sourced standard course's home directory may
  * hold only overrides (R-BTN-134): any other file is a home copy the sync refuses, reported as
@@ -107,7 +107,7 @@ async function checkStubs(root: string, settings: BatonJson | null, named: strin
       if (bytes === null) report(`${rel}/${path} is not a regular file — not an override of ${c.source}`);
       else if (!expected) report(`${rel}/${path} is not an override of ${c.source}, nor part of it`);
       else if (!bytes.equals(expected)) report(`${rel}/${path} differs from ${c.source}`);
-      else report(`${rel}/${path} is an identical copy of ${c.source} — the sync refuses it; \`baton repo init --prune\` removes it`);
+      else report(`${rel}/${path} is an identical copy of ${c.source} — the sync refuses it; \`baton arena init --prune\` removes it`);
     }
   }
   if (!failed) {
@@ -117,7 +117,7 @@ async function checkStubs(root: string, settings: BatonJson | null, named: strin
   return failed ? 1 : 0;
 }
 
-/** `baton repo init [--course <standard course>] [--agent opencode|claude-code]
+/** `baton arena init [--course <standard course>] [--agent opencode|claude-code]
  * [--agent-command <cmd>] [--override <leg>]… [--eject tickets|stations] [--pin owner/name@commit]
  * [--force]` (R-BTN-74, R-BTN-131). Run again with another `--course`, it adds that course beside the first:
  * its files, and its entry in `.baton/baton.json`'s `courses`. With no `--course` it takes the
@@ -181,13 +181,13 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       const v = value();
       if (v !== 'tickets' && v !== 'stations') throw new Error('--eject: tickets or stations');
       eject = v;
-    } else throw new Error(`${a}: not a flag of baton repo init`);
+    } else throw new Error(`${a}: not a flag of baton arena init`);
   }
-  const root = io.root ?? process.env.BATON_HOME ?? process.cwd();
+  const root = io.root ?? process.env.BATON_CHECKOUT ?? process.cwd();
   const settingsPath = join(root, '.baton', 'baton.json');
   const existing = existsSync(settingsPath) ? (JSON.parse(readFileSync(settingsPath, 'utf8')) as BatonJson) : null;
   if (prune) {
-    if (!existing || argv.some((a) => a !== '--prune' && a !== '--course' && a !== named)) throw new Error('usage: baton repo init --prune [--course <id>] (on an existing home)');
+    if (!existing || argv.some((a) => a !== '--prune' && a !== '--course' && a !== named)) throw new Error('usage: baton arena init --prune [--course <id>] (on an existing home)');
     return pruneCourses(root, (existing.courses ?? []).filter((c) => !named || c.id === named), log);
   }
   if (check) {
@@ -278,11 +278,11 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
    * name a source; a repository with none moves its pin freely. */
   const refusePin = (courses: CourseEntry[]): void => {
     if (own && pinned && !(sameRepo(pinned, own) && pinned.sha === own.sha) && courses.some((c) => c.source)) {
-      throw new Error(`--pin names ${pinned.namespace}/${pinned.repository}@${pinned.sha.slice(0, 10)}, but this CLI is ${own.namespace}/${own.repository}@${own.sha.slice(0, 10)}, which the courses' sources name — run \`baton repo init\` with the CLI checked out at the pin, or without --pin`);
+      throw new Error(`--pin names ${pinned.namespace}/${pinned.repository}@${pinned.sha.slice(0, 10)}, but this CLI is ${own.namespace}/${own.repository}@${own.sha.slice(0, 10)}, which the courses' sources name — run \`baton arena init\` with the CLI checked out at the pin, or without --pin`);
     }
   };
   if (named == null && standard && standard.id !== course) {
-    if (overrides.length || instructions.length) throw new Error(`course ${course} is now ${standard.id} — \`baton repo init --course ${standard.id}\` scaffolds it first`);
+    if (overrides.length || instructions.length) throw new Error(`course ${course} is now ${standard.id} — \`baton arena init --course ${standard.id}\` scaffolds it first`);
     // A repository still on `pr` may list sourced courses beside it: the pin and their sources
     // move together here too, as on every init.
     const courses = existing?.courses ?? [];
@@ -294,7 +294,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       log(`baton: ${movedHere.join(', ')} now from ${self!.sha.slice(0, 10)}`);
     }
     writeWorkflow();
-    log(`baton: the workflow's pin moved; course ${course} is now ${standard.id} — its files are kept, and \`baton repo init --course ${standard.id}\` scaffolds the new one`);
+    log(`baton: the workflow's pin moved; course ${course} is now ${standard.id} — its files are kept, and \`baton arena init --course ${standard.id}\` scaffolds the new one`);
     return 0;
   }
   const b = scaffoldable(course);
@@ -346,7 +346,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     // explicitly, never by default.
     const chosen = agentCommand ?? agent.agentCommand;
     if (chosen === 'echo' && agentCommand !== 'echo') {
-      throw new Error('baton repo init refuses to write the no-op agent_command "echo" — pass --agent opencode or --agent claude-code for a real command, or --agent-command echo to name the stub explicitly');
+      throw new Error('baton arena init refuses to write the no-op agent_command "echo" — pass --agent opencode or --agent claude-code for a real command, or --agent-command echo to name the stub explicitly');
     }
     settings = { baton_url: process.env.BATON_URL ?? DEFAULT_URL, items: 'tickets', default_course: b.id, repos: {}, agent_command: chosen, courses: [entry] };
   }
@@ -374,7 +374,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     log(`baton: .baton/courses/${b.id}/legs/${leg}${OVERRIDE_SUFFIX} — this repository's run of ${leg}; edit it, and the leg script runs it in place of its own`);
   }
   writeWorkflow();
-  await put('tickets/README.md', (abs) => writeFileSync(abs, '# Tickets\n\nOne `*.md` file per ticket; `baton repo init` wrote this directory.\n'));
+  await put('tickets/README.md', (abs) => writeFileSync(abs, '# Tickets\n\nOne `*.md` file per ticket; `baton arena init` wrote this directory.\n'));
   // B-112: the conventions page, the same text in every repository — written again whenever it
   // has drifted, like the course files, since it is Baton's (its settings are read where it lands).
   const pagePath = join(root, (settings.items ?? 'tickets').replace(/\/$/, ''), PAGE_NAME);
@@ -393,7 +393,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not a JSON object');
       dibberExisting = parsed as Record<string, unknown>;
     } catch (e) {
-      throw new Error(`.dibber/config.json is not a settings object (${(e as Error).message}) — fix or remove it, then run baton repo init again`);
+      throw new Error(`.dibber/config.json is not a settings object (${(e as Error).message}) — fix or remove it, then run baton arena init again`);
     }
   }
   const dibber = dibberConfig(dibberExisting, readTicketSettings(root, root), cliVersion());
@@ -454,7 +454,7 @@ async function pruneCourses(root: string, courses: CourseEntry[], log: (line: st
   }
 }
 
-export async function showCourseMain(argv: string[], root = process.env.BATON_HOME ?? process.cwd(), log = console.log): Promise<number> {
+export async function showCourseMain(argv: string[], root = process.env.BATON_CHECKOUT ?? process.cwd(), log = console.log): Promise<number> {
   const [id, leg] = argv;
   if (!id || argv.length > 2) throw new Error('usage: baton course show <course> [<leg>]');
   const at = gitText(root, 'rev-parse', 'HEAD');
@@ -490,7 +490,7 @@ export async function showCourseMain(argv: string[], root = process.env.BATON_HO
 }
 
 
-/** The sync workflow `baton repo init` writes: pinned to the CLI's version — the baton
+/** The sync workflow `baton arena init` writes: pinned to the CLI's version — the baton
  * repository at one commit, `owner/name@commit` — so a release changes no repository's tickets
  * until that repository bumps the pin (R-BTN-74). The CLI is not published to a registry, so
  * the workflow checks the pinned commit out and installs it (its esbuild bundles the defaults).
@@ -544,7 +544,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set -o pipefail
-          node .baton-cli/cli/baton.mjs repo sync --latest main 2>&1 | tee sync.log
+          node .baton-cli/cli/baton.mjs arena sync --latest main 2>&1 | tee sync.log
         env:
           GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
       - name: Annotate unpinned course sources

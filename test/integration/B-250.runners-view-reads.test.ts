@@ -102,7 +102,7 @@ async function oldRunnersView(now: number) {
       profile: w.profile_json == null ? null : JSON.parse(w.profile_json),
       alive,
       capabilities: await rows('SELECT capability, declared FROM runner_capabilities WHERE runner_id = ? ORDER BY capability', id),
-      courses: await rows(`SELECT f.repository_id AS repository, f.course_id AS course, f.version, c.min_runner_version
+      courses: await rows(`SELECT f.repository_id AS arena, f.course_id AS course, f.version, c.min_runner_version
         FROM runner_courses f LEFT JOIN courses c ON c.repository_id = f.repository_id AND c.id = f.course_id
         WHERE f.runner_id = ? ORDER BY f.repository_id, f.course_id`, id),
       claims,
@@ -116,7 +116,7 @@ async function oldRunnersView(now: number) {
   return out;
 }
 
-/** As the API serves it: JSON, with `arena` beside every `repository` (R-BTN-371). */
+/** As the API serves it: JSON (the rows above already name `arena`, R-BTN-371). */
 const served = (x: unknown) => JSON.parse(JSON.stringify(x));
 
 async function sameAsBefore(session: string, now: number) {

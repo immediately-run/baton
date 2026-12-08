@@ -27,7 +27,7 @@ const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).ver
 
 /** One hermetic preflight world: a HOME (outside every checkout) the script may install under,
  *  a bin of stubs on PATH (npm, and opencode — the settings' agent_command), and a real clean
- *  git checkout as the runner's --home. `stale` lays the transition's IR_BATON_* credential
+ *  git checkout as the runner's --checkout. `stale` lays the transition's IR_BATON_* credential
  *  spelling — a release that predates the interface this script speaks (0.1.2's shape). */
 function world(stale = false) {
   // macOS exposes /var through the canonical /private/var path. The script intentionally uses
@@ -35,7 +35,7 @@ function world(stale = false) {
   // temporary directory is already canonical, so this is a no-op there.
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'baton-start-')));
   const home = join(dir, 'home');          // the operator's HOME: the install lives under it
-  const checkout = join(dir, 'checkout');  // the runner's working checkout (--home)
+  const checkout = join(dir, 'checkout');  // the runner's working checkout (--checkout)
   const bin = join(dir, 'bin');
   const npmLog = join(dir, 'npm.log');
   mkdirSync(home);
@@ -91,7 +91,7 @@ function run(w: ReturnType<typeof world>, args: string[], env: Record<string, st
     if (value === undefined) delete base[name];
     else base[name] = value;
   }
-  return spawnSync('bash', [SCRIPT, '--home', w.checkout, ...args], { encoding: 'utf8', env: base, timeout: timeoutMs });
+  return spawnSync('bash', [SCRIPT, '--checkout', w.checkout, ...args], { encoding: 'utf8', env: base, timeout: timeoutMs });
 }
 
 /** Where the pinned release's CLI lands for `w`'s HOME. */

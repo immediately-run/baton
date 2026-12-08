@@ -1,4 +1,4 @@
-// S-BTN-157 a busy sync is not a success (B-89, BATON_SPEC R-BTN-62, R-BTN-74): `baton repo sync`
+// S-BTN-157 a busy sync is not a success (B-89, BATON_SPEC R-BTN-62, R-BTN-74): `baton arena sync`
 // run while another run's observation is outstanding — the run that follows a failed one, within
 // R-BTN-62's ten minutes — used to answer `busy`, post nothing and exit 0: a green check for a
 // held board. Must hold: the run waits `--busy-retry` and takes a fresh number once, and the
@@ -22,7 +22,7 @@ const later = () => setClock(T0 + (minutes += 1) * 60_000);
 /** The repository the checkout's origin names: `docs`, the local host's. */
 const SLUG = 'immediately-run/docs';
 
-/** A checkout with a tickets/ wiki as `baton repo init` writes it, committed. */
+/** A checkout with a tickets/ wiki as `baton arena init` writes it, committed. */
 function repoWithTickets(): string {
   const dir = mkdtempSync(join(tmpdir(), 'baton-s157-'));
   const g = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: 'ignore' });

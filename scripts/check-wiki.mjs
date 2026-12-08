@@ -4,7 +4,7 @@
 // the specification, B-180), each opened on immediately.run through its own immediately.run.json.
 // A page is a `.mdx` file, or a `.md` one, as Grove's entry rule has it (`spec/`'s pages are `.md`)
 // — except in an items folder (a bundle with an item.schema.json): there the `.md` files are the
-// folder's own notes, which `baton repo init` writes as `.md` so that the wiki's nav leaves them out
+// folder's own notes, which `baton arena init` writes as `.md` so that the wiki's nav leaves them out
 // (`README.md`, `HOW-TICKETS-WORK.md`, src/defaults/tickets-page.ts), and only `.mdx` files are pages.
 //
 //   npm run check:wiki                 check every bundle; exit 1 on any error

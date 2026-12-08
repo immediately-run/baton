@@ -18,14 +18,14 @@ describe('the action table', () => {
   });
 
   it('check:actions fails a view naming no screen, and a view on an entry no session can call', () => {
-    const nowhere: Action = { ...byId('ticket.hold'), id: 'fixture.nowhere', ui: { ...byId('ticket.hold').ui, view: ['repository/nowhere'] } };
-    const keyed: Action = { ...byId('ticket.hold'), id: 'fixture.keyed', callers: [{ principal: 'owner', scope: 'arena' }], ui: { view: ['repository/board'] } };
-    expect(checkActions([nowhere], SCREEN_IDS).errors).toEqual(['fixture.nowhere: ui.view names no screen: repository/nowhere']);
+    const nowhere: Action = { ...byId('ticket.hold'), id: 'fixture.nowhere', ui: { ...byId('ticket.hold').ui, view: ['arena/nowhere'] } };
+    const keyed: Action = { ...byId('ticket.hold'), id: 'fixture.keyed', callers: [{ principal: 'owner', scope: 'arena' }], ui: { view: ['arena/board'] } };
+    expect(checkActions([nowhere], SCREEN_IDS).errors).toEqual(['fixture.nowhere: ui.view names no screen: arena/nowhere']);
     expect(checkActions([keyed], SCREEN_IDS).errors).toEqual(['fixture.keyed: ui.view is set on an entry whose callers list no session']);
     // …and an id outside the grammar, or listed twice.
     expect(checkActions([{ ...byId('ticket.hold'), id: 'Ticket_hold' }], SCREEN_IDS).errors[0]).toMatch(/breaks the grammar/);
     expect(checkActions([byId('ticket.hold'), byId('ticket.hold')], SCREEN_IDS).errors).toEqual(['ticket.hold: the id is listed twice']);
-    expect(checkActions([byId('ticket.hold')], SCREEN_IDS)).toEqual({ errors: [], uncontrolled: SCREEN_IDS.filter((s) => s !== 'repository/tickets/{ticket}') });
+    expect(checkActions([byId('ticket.hold')], SCREEN_IDS)).toEqual({ errors: [], uncontrolled: SCREEN_IDS.filter((s) => s !== 'arena/tickets/{ticket}') });
   });
 
   it('every entry a route shares is told apart by match, and no two entries are one request', () => {
@@ -35,10 +35,10 @@ describe('the action table', () => {
       if (entries.length > 1) expect([route, entries.every((e) => e.http.match)]).toEqual([route, true]);
     }
     // B-204 item 4's placements.
-    expect(byId('ticket.hold').ui!.view).toEqual(['repository/tickets/{ticket}']);
-    expect(byId('leg.stop').ui!.view).toEqual(['repository/tickets/{ticket}', 'repository/runners/{runner}']);
-    expect(byId('runner.wind-down').ui!.view).toEqual(['repository/runners/{runner}']);
-    expect(byId('adoption.confirm').ui!.view).toEqual(['repository/sync']);
+    expect(byId('ticket.hold').ui!.view).toEqual(['arena/tickets/{ticket}']);
+    expect(byId('leg.stop').ui!.view).toEqual(['arena/tickets/{ticket}', 'arena/runners/{runner}']);
+    expect(byId('runner.wind-down').ui!.view).toEqual(['arena/runners/{runner}']);
+    expect(byId('adoption.confirm').ui!.view).toEqual(['arena/sync']);
     for (const a of ACTIONS) if (a.ui) expect([a.id, listsSession(a)]).toEqual([a.id, true]);
   });
 });
@@ -46,14 +46,14 @@ describe('the action table', () => {
 describe('matching a request', () => {
   it('a path pattern takes one segment per parameter', () => {
     expect(matchAction('GET', '/v1/arenas')?.action.id).toBe('arena.list');
-    expect(matchAction('GET', '/v1/arenas/docs/board')).toMatchObject({ action: { id: 'arena.board' }, params: { repository: 'docs' } });
-    expect(matchAction('GET', '/v1/arenas/docs/tickets/T-1')).toMatchObject({ action: { id: 'ticket.show' }, params: { repository: 'docs', ticket: 'T-1' } });
-    expect(matchAction('GET', '/v1/arenas/docs/tickets/T-1/legs/implement/runs')?.params).toEqual({ repository: 'docs', ticket: 'T-1', leg: 'implement' });
+    expect(matchAction('GET', '/v1/arenas/docs/board')).toMatchObject({ action: { id: 'arena.board' }, params: { arena: 'docs' } });
+    expect(matchAction('GET', '/v1/arenas/docs/tickets/T-1')).toMatchObject({ action: { id: 'ticket.show' }, params: { arena: 'docs', ticket: 'T-1' } });
+    expect(matchAction('GET', '/v1/arenas/docs/tickets/T-1/legs/implement/runs')?.params).toEqual({ arena: 'docs', ticket: 'T-1', leg: 'implement' });
     expect(matchAction('HEAD', '/v1/arenas/docs/board')?.action.id).toBe('arena.board');
     expect(matchAction('GET', '/v1/arenas/docs/board/extra')).toBeNull();
     expect(matchAction('GET', '/v1/arenas/docs')).toBeNull();
     expect(matchAction('POST', '/v1/arenas/docs/board')).toBeNull();
-    expect(matchAction('GET', '/v1/arenas/a%2Fb/board')?.params.repository).toBe('a%2Fb');
+    expect(matchAction('GET', '/v1/arenas/a%2Fb/board')?.params.arena).toBe('a%2Fb');
   });
 
   it('a route several entries share is told apart by its body; none or several is no match', () => {

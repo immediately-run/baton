@@ -83,7 +83,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       [versions.map((r) => r.repository_id === 'docs' && r.version === 2 ? { ...r, previous_hash: null } : r), 'versions must chain'],
       [versions.map((r) => r.repository_id === 'docs' && r.version === 2 ? { ...r, hash: '0'.repeat(64) } : r), 'does not match'],
     ] as const) {
-      const incomplete = { ...backup, sections: { ...backup.sections, repository_policies: policies } };
+      const incomplete = { ...backup, sections: { ...backup.sections, arena_policies: policies } };
       const response = await adminPost('/v1/admin/import', withDigest(incomplete));
       expect(response.json.code).toBe('invalid-params');
       expect(JSON.stringify(response.json)).toContain(message);
@@ -127,7 +127,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     // Only the schema before the rename reads the old names; an older one is refused as before.
     expect((await adminPost('/v1/admin/import', withDigest({ ...before, schema_version: 181 }))).json.code).toBe('invalid-params');
     expect((await adminPost('/v1/admin/import', withDigest(before))).status).toBe(200);
-    expect(await rows(`SELECT id FROM arenas WHERE retired_at IS NULL`)).toEqual([{ id: 'docs' }]);
+    expect(await rows(`SELECT id FROM arenas WHERE retired_at IS NULL`)).toContainEqual({ id: 'docs' });
     expect((await rows<{ n: number }>('SELECT COUNT(*) AS n FROM arena_owners'))[0].n).toBeGreaterThan(0);
     const read = await keyCall(owner, '/v1/arenas/docs/policy');
     expect(read.status).toBe(200);

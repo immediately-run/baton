@@ -96,9 +96,9 @@ describe('S-BTN-323 session writes have key equivalents', () => {
 
   it.each(['ui', 'admin', 'owner'])('dispatches a sync and shares its throttle via %s', async (surface) => {
     const dispatched = await captureDispatches();
-    expect((await send(surface, 'resync', { repository: 'docs', force: true })).json.code).toBe('invalid-params');
-    expect((await send(surface, 'resync', { repository: 'docs' })).status).toBe(200);
-    expect((await send(surface === 'ui' ? 'admin' : 'ui', 'resync', { repository: 'docs' })).json.code).toBe('conflict');
+    expect((await send(surface, 'resync', { arena: 'docs', force: true })).json.code).toBe('invalid-params');
+    expect((await send(surface, 'resync', { arena: 'docs' })).status).toBe(200);
+    expect((await send(surface === 'ui' ? 'admin' : 'ui', 'resync', { arena: 'docs' })).json.code).toBe('conflict');
     expect((await keyCall(f.owner, '/v1/owner/docs/resync', { arena: 'ops' })).json.code).toBe('forbidden');
     expect(dispatched).toEqual(['docs:sync']);
   });

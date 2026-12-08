@@ -68,7 +68,7 @@ describe('S-BTN-38 a course measures itself', () => {
     const r = await readAs(docsKey, '/v1/arenas/docs/stats');
     expect(r.status).toBe(200);
     expect(r.json).toMatchObject({
-      ok: true, repository: 'docs',
+      ok: true, arena: 'docs',
       courses: { 'roadmap-pr': {
         // implement: T-1's first claim came at once, its leg ready since the first post (a first
         // wait, round 2, 2-r2-2); review waited five minutes — ready at +25, claimed at +30 — though

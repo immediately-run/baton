@@ -240,7 +240,7 @@ describe('S-BTN-41 the runner', () => {
     const handlers = new Set(process.listeners('SIGTERM'));
     let finished = false;
     const running = runMain([
-      '--harness', third.name, '--home', home.dir, '--hostname', 'vm-a', '--session', 'third-harness',
+      '--harness', third.name, '--checkout', home.dir, '--hostname', 'vm-a', '--session', 'third-harness',
       '--url', ORIGIN, '--repository', 'docs', '--executor', executor, '--beat-every', '50',
     ], { harnesses: [...HARNESS_ADAPTERS, third], transport: hostCall, fetch: () => {}, log: () => {} })
       .then((code) => ({ code }), (error: unknown) => ({ error }))

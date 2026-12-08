@@ -64,7 +64,7 @@ describe('the root screen (B-208 item 1)', () => {
     renderApp('/');
     const note = (await screen.findByText(/Owned only by the seeded owner keys/)).closest('.band') as HTMLElement;
     expect(note.textContent).toContain('ops');
-    expect(within(note).getByText(/baton admin repo set <arena> --add-owner-key/)).toBeDefined();
+    expect(within(note).getByText(/baton admin arena set <arena> --add-owner-key/)).toBeDefined();
   });
 
   it('an owner’s session with one arena is sent to its board; with several it lists them', async () => {
@@ -84,7 +84,7 @@ describe('the root screen (B-208 item 1)', () => {
     serve(repoList([], 'administrator'));
     const admin = renderApp('/');
     expect(await screen.findByText(/No arena is registered/)).toBeDefined();
-    expect(screen.getByText(/^baton admin repo add/)).toBeDefined();
+    expect(screen.getByText(/^baton admin arena add/)).toBeDefined();
     admin.unmount();
     resetShell();
     serve(repoList([], 'owner'));

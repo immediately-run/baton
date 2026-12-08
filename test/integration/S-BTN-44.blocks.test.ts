@@ -75,7 +75,7 @@ describe('S-BTN-44 blocks and decisions', { timeout: 30_000 }, () => {
     const held = await w4.call('/v1/runner/claim', { request_id: 'idle-fixture-b', ticket_id: 'docs:B' });
     expect(held.status).toBe(200);
     const report = await w2.call('/v1/runner/next', undefined, 'GET');
-    expect(report.json.detail?.repositories[0]?.gates).toEqual(expect.arrayContaining([
+    expect(report.json.detail?.arenas[0]?.gates).toEqual(expect.arrayContaining([
       { gate: 'blocked', count: 2, tickets: ['docs:A', 'docs:E'] },
       { gate: 'missing-capability', count: 1, tickets: ['docs:C'], capabilities: ['real-iphone'] },
     ]));

@@ -16,7 +16,7 @@ import { POOL } from '../../src/core/notices';
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const MIN = 60_000;
 const H = 60 * MIN;
-const COURIERS = [{ repository: 'docs', asks: ['owner'] }];
+const COURIERS = [{ arena: 'docs', asks: ['owner'] }];
 
 let admin: TestKey;
 let owner: TestKey;
@@ -80,14 +80,14 @@ describe('S-BTN-60 runner couriers', () => {
     // A pool copy unclaimed for an hour is listed.
     await setClock(T0 + H);
     await tick();
-    expect((await needsYou()).pool_unclaimed).toEqual([{ repository_id: 'docs', ticket_id: 'docs:D', decision: 'D-1', since: T0 }]);
+    expect((await needsYou()).pool_unclaimed).toEqual([{ arena_id: 'docs', ticket_id: 'docs:D', decision: 'D-1', since: T0 }]);
 
     // `ops` posts an owner decision, with no courier of either kind.
     const ops = new Git(await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' }));
     ops.add('O', {}, decision('O-1'));
     expect((await ops.post()).status).toBe(200);
     expect(await copies('O-1')).toEqual([]);
-    expect((await needsYou()).no_owner_channel).toEqual([{ repository_id: 'ops', decisions: 1 }]);
+    expect((await needsYou()).no_owner_channel).toEqual([{ arena_id: 'ops', decisions: 1 }]);
 
     // Both runners go silent; a day after their last heartbeat, a new decision gets no pool copy.
     await setClock(T0 + 24 * H + MIN);

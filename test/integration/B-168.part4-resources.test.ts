@@ -52,7 +52,7 @@ describe('B-168 the resources: two scopes, no runner uses, one reading per instr
     for (const name of ['llm:cap', 'llm:other']) await keyCall(admin, '/v1/admin/resources', { name, scope: 'account', detail_schema: SCHEMA });
     const usable = () => rows('SELECT resource, repository_id, instance FROM usable_instances ORDER BY resource, repository_id, instance');
     const put = async (serves: string[], repositories: string[]) =>
-      expect((await keyCall(admin, '/v1/admin/instances', { name: 'acct:cap', serves, repositories })).status).toBe(200);
+      expect((await keyCall(admin, '/v1/admin/instances', { name: 'acct:cap', serves, arenas: repositories })).status).toBe(200);
     await put(['llm:cap'], ['docs']);
     expect(await usable()).toEqual([{ resource: 'llm:cap', repository_id: 'docs', instance: 'acct:cap' }]);
     await put(['llm:cap', 'llm:other'], ['docs', 'baton']);
@@ -165,10 +165,10 @@ describe('B-168 the settings: the unblocked trigger is a loosening, and the dash
 
   it('the dashboard\'s limits list every setting the route writes, and none that is gone', async () => {
     const state = (await keyCall(admin, '/v1/admin/state')).json as { limits: { settings: Record<string, unknown>[] } };
-    const settings = state.limits.settings.find((s) => s.repository_id === 'docs')!;
+    const settings = state.limits.settings.find((s) => s.arena_id === 'docs')!;
     // B-182's forge, web_base, code_repos and pushers and B-127's require_signed_control beside
     // them; required_independence is not among them.
-    expect(Object.keys(settings).sort()).toEqual(['api_keys', 'code_repos', 'exhausted_retry_s', 'forge', 'pushers', 'remind_after', 'repository_id', 'require_signed_control', 'required_bars', 'retry', 'runner_faults', 'runner_pushers', 'scope_policy',
+    expect(Object.keys(settings).sort()).toEqual(['api_keys', 'arena_id', 'code_repos', 'exhausted_retry_s', 'forge', 'pushers', 'remind_after', 'require_signed_control', 'required_bars', 'retry', 'runner_faults', 'runner_pushers', 'scope_policy',
       'transcript_repos', 'unblocked_trigger', 'web_base']);
     expect(settings.exhausted_retry_s).toBe(86400);
     const path = '/v1/owner/docs/settings';

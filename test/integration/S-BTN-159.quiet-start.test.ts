@@ -4,7 +4,7 @@
 // succeeded. Must hold: the registration attempt's refusal is not logged (a registered
 // runner's still is), and an origin-less checkout is null with empty stderr — in this process
 // and, as an operator's console reads it, through the CLI's own esbuild bundle (what
-// scripts/baton-cli.mjs loads for `baton repo sync`). Node only: it writes a real git checkout
+// scripts/baton-cli.mjs loads for `baton arena sync`). Node only: it writes a real git checkout
 // and builds that bundle.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
@@ -67,7 +67,7 @@ afterAll(() => {
 });
 
 // The Runners project's filesystem is a memfs with no child processes; this scenario is Node's,
-// as `baton repo sync`'s bundle is.
+// as `baton arena sync`'s bundle is.
 const nodeOnly = !(globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent?.includes('Cloudflare');
 describe.skipIf(!nodeOnly)('S-BTN-159 a quiet start', () => {
   it('the registration beat’s refusal is not logged: a quiet start says nothing', async () => {

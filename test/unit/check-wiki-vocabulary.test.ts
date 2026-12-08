@@ -154,7 +154,7 @@ describe('check-wiki: a spec-shaped bundle — `.md` pages, no item.schema.json 
       'immediately.run.json': OPEN_WIKI,
       'item.schema.json': JSON.stringify(schema),
       'home.mdx': page('Tickets', '# Tickets\n'),
-      'README.md': '# Tickets\n\n<!-- written by baton repo init -->\n',
+      'README.md': '# Tickets\n\n<!-- written by baton arena init -->\n',
     });
     expect(r.code, r.out).toBe(0);
     expect(r.out).toMatch(/: 1 page\(s\)/);

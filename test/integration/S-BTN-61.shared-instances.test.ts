@@ -45,7 +45,7 @@ it('S-BTN-61: keeps both readings, scopes fleet claims and redacts foreign seat 
   const own = await docs.call('/v1/runner/claim', { request_id: requestId(), ticket_id: 'docs:OWN', rationale: 'do not serve this' });
   expect(own.status).toBe(200);
   expect((await baton.call('/v1/runner/claim', { request_id: requestId(), ticket_id: 'baton:FOREIGN' })).status).toBe(200);
-  expect((await docs.beat({ profile: { shape: 3 }, reports: [{ claim_id: own.json.claim_id, payload: { spent: 1 } }, { repository: 'docs', key: 'peer', payload: 2 }, { repository: 'baton', payload: 3 }] })).json.reports_refused).toEqual([2]);
+  expect((await docs.beat({ profile: { shape: 3 }, reports: [{ claim_id: own.json.claim_id, payload: { spent: 1 } }, { arena: 'docs', key: 'peer', payload: 2 }, { arena: 'baton', payload: 3 }] })).json.reports_refused).toEqual([2]);
   const fleet = await read(docs.key, FLEET);
   expect(fleet.status).toBe(200);
   const fleetBody = await fleet.text();
@@ -75,24 +75,24 @@ it('S-BTN-61: keeps both readings, scopes fleet claims and redacts foreign seat 
   }
   const launch = await read(docs.key, '/v1/runner/launch-candidates');
   expect(launch.status).toBe(200);
-  expect(await launch.json()).toEqual({ repositories: [{ arena: 'docs', candidates: [] }] });
+  expect(await launch.json()).toEqual({ arenas: [{ arena: 'docs', candidates: [] }] });
   const tag = launch.headers.get('ETag')!;
   expect((await read(docs.key, '/v1/runner/launch-candidates', tag)).status).toBe(304);
   expect((await keyCall(admin, '/v1/admin/capacities', { capability: CAP, capacity: 3 }, 'PUT')).status).toBe(200);
   const opened = await read(docs.key, '/v1/runner/launch-candidates', tag);
   expect(opened.status).toBe(200);
-  expect(await opened.json()).toMatchObject({ repositories: [{ repository: 'docs', candidates: [{ ticket_id: 'docs:OTHER' }] }] });
+  expect(await opened.json()).toMatchObject({ arenas: [{ arena: 'docs', candidates: [{ ticket_id: 'docs:OTHER' }] }] });
   const launchPath = '/v1/runner/launch-candidates';
   expect((await keyCall(admin, '/v1/admin/freeze', {})).status).toBe(200);
   const frozen = await read(docs.key, launchPath, opened.headers.get('ETag')!);
   expect(frozen.status).toBe(200);
-  expect(await frozen.json()).toEqual({ repositories: [{ arena: 'docs', candidates: [] }] });
+  expect(await frozen.json()).toEqual({ arenas: [{ arena: 'docs', candidates: [] }] });
   const frozenTag = frozen.headers.get('ETag')!;
   expect((await read(docs.key, launchPath, frozenTag)).status).toBe(304);
   expect((await keyCall(admin, '/v1/admin/unfreeze', {})).status).toBe(200);
   const thawed = await read(docs.key, launchPath, frozenTag);
   expect(thawed.status).toBe(200);
-  expect(await thawed.json()).toMatchObject({ repositories: [{ repository: 'docs', candidates: [{ ticket_id: 'docs:OTHER' }] }] });
+  expect(await thawed.json()).toMatchObject({ arenas: [{ arena: 'docs', candidates: [{ ticket_id: 'docs:OTHER' }] }] });
 });
 
 it('S-BTN-57: keeps claim reports through a long claim and invalidates a pre-expiry poll after cleanup', async () => {
@@ -105,7 +105,7 @@ it('S-BTN-57: keeps claim reports through a long claim and invalidates a pre-exp
   const own = await runner.call('/v1/runner/claim', { request_id: requestId(), ticket_id: 'docs:LONG' });
   expect(own.status).toBe(200);
   const claim = own.json.claim_id;
-  expect(await runner.beat({ lease_timeout_s: 43_200, reports: [{ claim_id: claim, payload: 'claim' }, { repository: 'docs', payload: 'repo' }] })).toMatchObject({ status: 200 });
+  expect(await runner.beat({ lease_timeout_s: 43_200, reports: [{ claim_id: claim, payload: 'claim' }, { arena: 'docs', payload: 'repo' }] })).toMatchObject({ status: 200 });
   const repoExpiry = T0 + STEP + 6 * HOUR;
   await setClock(repoExpiry);
   await tick();

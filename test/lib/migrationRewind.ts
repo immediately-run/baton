@@ -69,7 +69,7 @@ export function clearImportTarget(sql: SqlStorage): void {
 /** An imported acknowledgement still waiting for the first ticket sync. */
 export function seedPendingPersonNeed(sql: SqlStorage, text: string) {
   const row = { ticket_id: 'needs:A', idx: 1, text };
-  sql.exec(`INSERT INTO repositories (id, github, default_branch, sync_workflow) VALUES ('needs', 'o/needs', 'main', 'sync.yml')`);
+  sql.exec(`INSERT INTO arenas (id, github, default_branch, sync_workflow) VALUES ('needs', 'o/needs', 'main', 'sync.yml')`);
   sql.exec(`INSERT INTO pending_owner_state (repository_id, ticket_id, kind, key, row_json) VALUES ('needs', ?, 'need', '1', ?)`, row.ticket_id, JSON.stringify(row));
   return row;
 }
@@ -106,11 +106,23 @@ import type { Store } from '../../src/core/ports';
 
 export const RUNNER_FAULT_TABLES = ['runner_fault_backoff', 'runner_fault_episodes', 'runner_fault_samples'] as const;
 
-/** Rewind only the additive runner-fault migration, retaining the installed main schema. */
+/** Rewind only the additive runner-fault migration, retaining the installed main schema — save
+ *  0183's arena table names, which go back too (0157 names `repositories`). */
 export function rewindRunnerFaultMigration(store: Store, migration: number) {
   for (const table of RUNNER_FAULT_TABLES) store.exec(`DROP TABLE ${table}`);
+  rewindArenaTables(store);
   store.exec('ALTER TABLE repositories DROP COLUMN runner_faults');
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
+}
+
+/** Undo 0183 on the installed schema: the arena tables take their old names back and 0183 is
+ *  pending again. A test that re-runs an older migration naming `repositories` calls this first,
+ *  so the next migrate runs that migration and then 0183. */
+export function rewindArenaTables(store: Pick<Store, 'exec'>) {
+  store.exec('ALTER TABLE arenas RENAME TO repositories');
+  store.exec('ALTER TABLE arena_owners RENAME TO repository_owners');
+  store.exec('ALTER TABLE arena_policies RENAME TO repository_policies');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 183');
 }
 
 /** Represent a pre-0167 board with a flagged live claim and each old source. */

@@ -426,7 +426,7 @@ async function makeChecker(repository: string) {
 async function checkerBeat(repository: string, matched: boolean, readingHash: string) {
   const created = Math.floor((await withCore((c) => c.now())) / 1000);
   const res = await hostCall(await signedRequest(checkerKey, ORIGIN + '/v1/runner/heartbeat', {
-    created, body: JSON.stringify({ hostname: 'checker-host', session_name: 'checker', harness: 'opencode', kind: 'vm', billing: {}, capabilities: [], lease_timeout_s: 900, secret_hash: await sha256Of('checker-secret'), courses: [], protection: [{ repository, matched, reading_hash: readingHash }] }),
+    created, body: JSON.stringify({ hostname: 'checker-host', session_name: 'checker', harness: 'opencode', kind: 'vm', billing: {}, capabilities: [], lease_timeout_s: 900, secret_hash: await sha256Of('checker-secret'), courses: [], protection: [{ arena: repository, matched, reading_hash: readingHash }] }),
   }));
   expect(res.status).toBe(200);
   return (await res.json()) as Record<string, any>;

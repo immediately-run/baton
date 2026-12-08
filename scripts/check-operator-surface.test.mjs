@@ -14,7 +14,7 @@ describe('S-BTN-97 operator CLI release surface', () => {
   });
 
   it('detects an admin command rename, not a non-operator flag change', () => {
-    expect(() => assertOperatorSurface({ ...baseline, source: source.replace("cmd === 'repos'", "cmd === 'arenas'") }, baseline)).toThrow(/admin \/ cmd === "arenas"/);
+    expect(() => assertOperatorSurface({ ...baseline, source: source.replace("cmd === 'arenas'", "cmd === 'fields'") }, baseline)).toThrow(/admin \/ cmd === "fields"/);
     expect(() => assertOperatorSurface({ ...baseline, source: source.replace("['before', 'limit']", "['before', 'limit', 'non-operator']") }, baseline)).not.toThrow();
   });
 
@@ -23,10 +23,10 @@ describe('S-BTN-97 operator CLI release surface', () => {
   });
 
   it('keeps strict option extraction under an equivalent parenthesized sign dispatch', () => {
-    const membership = source.replace("args[i] === '--repo') {", "['--repo'].includes(args[i])) {");
+    const membership = source.replace("args[i] === '-m' || args[i] === '--message') {", "['-m', '--message'].includes(args[i])) {");
     const parenthesized = membership.replace(signGuard, `((${signGuard}))`);
     expect(() => assertOperatorSurface({ ...baseline, source: parenthesized }, { ...baseline, source: membership })).not.toThrow();
-    const changed = parenthesized.replace("['--repo'].includes(args[i])", "['--repo', '--directory'].includes(args[i])");
+    const changed = parenthesized.replace("['-m', '--message'].includes(args[i])", "['-m', '--message', '--directory'].includes(args[i])");
     expect(() => assertOperatorSurface({ ...baseline, source: changed }, { ...baseline, source: parenthesized })).toThrow(/entry selector .*: --directory/);
   });
 
@@ -36,7 +36,7 @@ describe('S-BTN-97 operator CLI release surface', () => {
   });
 
   it('fails closed on an owner sign selector it cannot read', () => {
-    const changed = source.replace("} else if (args[i] === '--repo')", "} else if (isDirectoryFlag(args[i])) {\n          repo = args[++i];\n        } else if (args[i] === '--repo')");
+    const changed = source.replace("} else if (args[i] === '--')", "} else if (isDirectoryFlag(args[i])) {\n          message = args[++i];\n        } else if (args[i] === '--')");
     expect(() => assertOperatorSurface({ ...baseline, source: changed }, baseline)).toThrow(/unsupported owner sign selector/);
   });
 });

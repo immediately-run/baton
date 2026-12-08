@@ -1,5 +1,5 @@
 // S-BTN-156 a board posted by a sync key (B-88, BATON_SPEC §7.1, §11; R-BTN-93): a repository
-// whose sync key is registered posts its board from a laptop — `baton repo sync --sync-key FILE`.
+// whose sync key is registered posts its board from a laptop — `baton arena sync --sync-key FILE`.
 // Must hold: with no CI token and no BATON_SYNC_TOKEN — the laptop's run — `syncMain` signs with
 // the flag's key, which is an ed25519 key ssh-keygen made on disk (not one of the harness's
 // WebCrypto keys), and the local host reads that key as its sync credential and the board lands;
@@ -40,12 +40,12 @@ function keyPair(dir: string, name: string): { file: string; publicKey: string; 
 }
 
 /** Register a sync key for `repository` in `role`: the registry's own route, the fingerprint made
- *  as production makes it (`baton admin repo add --sync-key`, R-BTN-93). */
+ *  as production makes it (`baton admin arena add --sync-key`, R-BTN-93). */
 async function addSyncKey(publicKey: string, repository: string, role: 'sync' | 'mirror' = 'sync'): Promise<string> {
   return withCore((c) => c.registry.addSyncKey(repository, publicKey, role, 'admin:test', []));
 }
 
-/** A checkout with a tickets/ wiki and `.baton/` as `baton repo init` writes it, committed. */
+/** A checkout with a tickets/ wiki and `.baton/` as `baton arena init` writes it, committed. */
 function repoWithTickets(): string {
   const dir = mkdtempSync(join(tmpdir(), 'baton-s108-'));
   const g = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: 'ignore' });

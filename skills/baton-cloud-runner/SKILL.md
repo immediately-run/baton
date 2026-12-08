@@ -12,7 +12,7 @@ starting it, keeping watch under the harness's 2-hour background-task cap, and s
 deterministic half (the preflight and the detached start) is the package's script:
 
 ```sh
-bash node_modules/@immediately-run/baton/scripts/cloud-runner.sh --home <a clean checkout> [--check]
+bash node_modules/@immediately-run/baton/scripts/cloud-runner.sh --checkout <a clean checkout> [--check]
 ```
 
 An operator links this skill into the repository once:
