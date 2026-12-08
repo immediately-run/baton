@@ -2,15 +2,15 @@
 title: "B-59 — Suspend: a leg waits in its claim for a restart, then blocks on the condition and resumes (R-BTN-162)"
 id: B-59
 project: baton
-status: available
-updated: 2026-11-02
+status: superseded
+updated: 2026-12-08
 repos:
   - baton
 tags:
   - roadmap-item
 order: 1116
 tier: critical
-description: "Build BATON_SPEC §7.2 R-BTN-162 and the unhandled `suspend` of R-BTN-163: a `suspend` raise waits in the claim (`condition-wait`) for `wait_s` bounded by `max_wait_s`; a handler closing in the wait queues and rings a `handled` message, and `ctx.raise` returns the validated `std:restart@1`; past the wait the leg pushes, hands off and ends `released:blocked` on `{kind: condition}` with a provisional row, which counts toward `max_blocked` and is not a failed attempt; it resumes on `unblocked` with `resume` in the claim response and `ctx.resume`; a withdrawn handler resumes with the default; one suspend at a time; `baton leg raise --wait` and `baton leg await`. S-BTN-127, S-BTN-128 (with a fixture handler course), S-BTN-131's resolve case, G-BTN-147. Requires: none."
+description: "Build R-BTN-162 (retired) and the unhandled `suspend` of R-BTN-163: a `suspend` raise waits in the claim (`condition-wait`) for `wait_s` bounded by `max_wait_s`; a handler closing in the wait queues and rings a `handled` message, and `ctx.raise` returns the validated `std:restart@1`; past the wait the leg pushes, hands off and ends `released:blocked` on `{kind: condition}` with a provisional row, which counts toward `max_blocked` and is not a failed attempt; it resumes on `unblocked` with `resume` in the claim response and `ctx.resume`; a withdrawn handler resumes with the default; one suspend at a time; `baton leg raise --wait` and `baton leg await`. S-BTN-127, S-BTN-128 (with a fixture handler course), S-BTN-131's resolve case, G-BTN-147. Requires: none."
 topics:
   - baton
 owns: {}
@@ -24,7 +24,7 @@ depends_on:
 **Brief:** the owner, 2026-10-20: a leg that needs a person raises a condition and goes on with
 the handler's restart (`spec/BATON_SPEC_HISTORY.md`, "Decisions in full"). Filed from the ticket
 plan for the current-state spec (PR #71).
-**Spec:** [BATON_SPEC §7.2](../spec/BATON_SPEC/07-conditions.md#sec-7-2) [R-BTN-162](../spec/BATON_SPEC/07-conditions.md#sec-7-2); [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3), an unhandled `suspend` with the
+**Spec:** R-BTN-162 (retired, `spec/BATON_SPEC_HISTORY.md`); [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3), an unhandled `suspend` with the
 debugger as handler, resolving inline); [R-BTN-161](../spec/BATON_SPEC/07-conditions.md#sec-7-2) (`std:restart@1`); [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) ([§7.4](../spec/BATON_SPEC/07-conditions.md#sec-7-4), `max_wait_s`
 and `max_blocked`); [R-BTN-167](../spec/BATON_SPEC/07-conditions.md#sec-7-5) ([§7.5](../spec/BATON_SPEC/07-conditions.md#sec-7-5), the wait counts toward the `start` timer); [R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) and
 [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) ([§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2), [§6.1](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1), the blocked end and the prerequisite); [R-BTN-44](../spec/BATON_SPEC/09-claims.md#sec-9-3) ([§9.3](../spec/BATON_SPEC/09-claims.md#sec-9-3), the hand-off);
@@ -145,3 +145,12 @@ _(2026-11-20: rules re-read: R-BTN-162)_
 _(2026-12-06: rules re-read: R-BTN-163)_
 
 _(2026-12-06: rules re-read: R-BTN-122)_
+
+_(2026-12-08: superseded by B-564. The owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx) (finding A3), chose "Drop them" (ruling 1): the conditions proposal's `ask` handler chain and in-claim `suspend` wait are dropped in favour of the built `needs_person` and person legs; a leg asks a person by ending into a person's leg or by `interact` (R-BTN-116, R-BTN-195). R-BTN-161 now says no condition has a handler course; R-BTN-162 retires. Where each item went:_
+
+- _Item 1, lifting B-55's `suspend-unavailable`: nowhere: retired by ruling 1; B-564 retires a course's own `suspend` types and `hitl`, so such a course is refused at sync._
+- _Items 2 to 5, the wait in the claim, settling within it, the blocked end on `{kind: condition}` and resuming with `resume` and `ctx.resume`: nowhere: retired by ruling 1 (R-BTN-162 retired). A leg that needs a person ends with `needs_person` and the person's leg holds the question (R-BTN-116, R-BTN-195); B-564 turns the built dependency suspension into such a leg. `max_blocked` and `wait_s` were dropped before they were built (`spec/BATON_SPEC_HISTORY.md`, 2026-12-08)._
+- _Item 6, `baton leg raise --wait` and `baton leg await`: nowhere: retired by ruling 1._
+- _Item 7, the migration (`condition` block kind, `handled` messages, `condition-wait`): nowhere: retired by ruling 1._
+- _Item 8, the model's `condition` block: nowhere: retired by ruling 1._
+- _Tests and exit criteria (S-BTN-127, S-BTN-128, S-BTN-131's resolve case, G-BTN-147, the model report): nowhere: retired by ruling 1; S-BTN-131 is now "Needs you lists conditions", and an owner's `retry` or `park` on a core condition stays R-BTN-163's. The generic checks and the review gate are every PR's._)_

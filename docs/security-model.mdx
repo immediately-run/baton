@@ -18,7 +18,7 @@ mitigations, with what each costs.</Lede>
   "Pushers are legitimate"). Baton does not fortify git: people without push gain nothing,
   and people with push are trusted with everything git controls.
 - **What agents must not change lives in Baton, not in git** (R-BTN-66): keys, grants and
-  capabilities, owner bars and required bars, holds and cancels, `retry`,
+  capabilities, owner bars, holds and cancels, `retry`,
   `pushers`, `code_repos`, and weights. No push changes them.
 - **Fieldhouse adds trust levels** (*What Fieldhouse is*, Axioms 4 and 6). A sandbox VM is the
   least trusted level, the host above it, humans at the top, and a credential never crosses
@@ -57,7 +57,8 @@ further:
 
 - **A compromised Baton is recovered, not resisted.** Baton's server is trusted. Reach 0 below is
   described so its recovery (B-125, B-135) is understood, not defended by the spec: Baton holds the
-  GitHub App key and the forge trigger tokens and dispatches workflows itself, signs no outbox
+  GitHub App key and the forge trigger tokens and dispatches workflows itself (until runners poll
+  for sync wants and dispatch goes, B-559, the mirror's with B-566), signs no outbox
   entry or policy read, and its trusted runners act on its record without pins ([BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8)).
 
 ## The core guarantee
@@ -333,8 +334,10 @@ git holds: markers, ticket records, changelogs.
 Any runner's machine key can post its arena's board (R-BTN-102), and under the `builtin`
 executor any leg can read its runner's key file (R-BTN-14, R-BTN-107); where the deployment keeps
 [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8)'s duty, no leg reaches the key and this reach is a compromised runner's, which
-no guarantee covers (B-189). Machine-key sync is not yet built. A sync key or verified CI
-identity can post its arena's board too; keep those credentials out of runner sessions.
+no guarantee covers (B-189). Machine-key sync is not yet built (B-559); Baton
+drops a machine-key board's `std:decision@1` and outside-work attestations ([R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)). A sync key
+or verified CI identity can post its arena's board with them; keep those credentials off
+runner hosts.
 Baton never reads
 repository content itself, so what a board post says is what Baton believes. A compromised leg
 can post a board that marks its own verdicts and approvals trusted ([R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4)'s marking runs in
