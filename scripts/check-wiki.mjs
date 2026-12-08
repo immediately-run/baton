@@ -32,6 +32,7 @@ import { compile, createProcessor } from '@mdx-js/mdx';
 import { referenceProblems } from './lib/wiki-references.mjs';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
 import { exceptionProblems } from './lib/check-exceptions.mjs';
+import { SPEC_INDEX, writeIndex } from './spec-files.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -176,6 +177,9 @@ const declared = pkg['immediately.run']?.content;
 const roots = process.argv.length > 2 ? process.argv.slice(2) : [declared ?? []].flat().map((d) => join(REPO, d));
 if (!roots.length) { console.error('check-wiki: package.json declares no "immediately.run".content bundles'); process.exit(1); }
 
+// Materialize the index before traversing pages or checking cross-bundle links.
+if (process.argv.length === 2 || roots.some((root) => resolve(root) === join(REPO, 'spec'))) writeIndex(REPO);
+
 const summary = [];
 for (const root of roots) {
   const { pages: n, tickets: t } = await checkBundle(resolve(root));
@@ -185,7 +189,7 @@ if (process.argv.length === 2) {
   // These are paths in example checkouts, the runtime, or other repositories, not this tree.
   const nonRepo = JSON.parse(readFileSync(join(REPO, 'scripts/wiki-non-repo-paths.json'), 'utf8'));
   const seen = new Set();
-  for (const file of [join(REPO, 'README.md'), join(REPO, 'AGENTS.md'), ...pages(join(REPO, 'docs/context')), ...pages(join(REPO, 'spec/BATON_SPEC')), join(REPO, 'spec/BATON_SPEC.md')]) {
+  for (const file of [join(REPO, 'README.md'), join(REPO, 'AGENTS.md'), ...pages(join(REPO, 'docs/context')), ...pages(join(REPO, 'spec/BATON_SPEC')), join(REPO, SPEC_INDEX)]) {
     const text = readFileSync(file, 'utf8');
     const fm = frontmatterBlock(text);
     const body = '\n'.repeat(fm.split('\n').length - 1) + text.slice(fm.length);

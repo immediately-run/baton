@@ -179,6 +179,8 @@ export interface Ports {
   /** Without a host-configured archive, event retention never deletes. */
   archiveEvents?: EventArchive;
   config: Config;
+  /** Locally the managed webhook binding can change without restarting the host. */
+  webhookSecret?: () => string | undefined;
   dispatch: Dispatch;
   adminKeys: AdminKeys;
   accessIdentities?: AccessIdentities;
