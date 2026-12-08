@@ -11,6 +11,7 @@ import { CLIENT_VERSION_MAX, compareVersions, parseVersion } from '../shared/ver
 import { ROLES } from '../shared/vocabulary.mjs';
 import type { ForgeDispatch } from './ports';
 import { isDependencyAnswerId } from './decisionTypes';
+import { checkJoinTarget, type JoinTarget } from './legJoin';
 
 export const MAX_FAULT_WINDOW_S = 86_400;
 
@@ -278,6 +279,14 @@ export interface Heartbeat {
   /** R-BTN-113 (B-188): each claim's running leg's session link, by claim — a runner holding
    *  several claims names which. Malformed entries are skipped, never a refused beat. */
   session_urls: { claim_id: number; url: string }[];
+  /** R-BTN-113 (B-459): each claim's running leg's Spotter target — `mux`, the multiplexer's id,
+   *  and `aud`, its run's nonce — the join Baton signs names (`leg.join`). The lone claim's may
+   *  come bare, as `session_url` does. A malformed one is dropped and the answer says so; it
+   *  never refuses the beat. */
+  session_joins: { claim_id: number; mux: string; aud: string }[];
+  session_join?: JoinTarget;
+  /** Set when a `session_join` or `session_joins` entry was malformed and dropped. */
+  session_join_dropped?: string;
   /** §7.5 R-BTN-90: the `claim_legs.seq` of the run whose script just returned — the finishing
    *  half's word, sent out of cadence before validation, `close` or any wait. Shape-checked
    *  only as a positive integer; a heartbeat is never refused for it. */
@@ -387,6 +396,21 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     .filter((e): e is { claim_id: number; url: string } => isObj(e) && isInt((e as Record<string, unknown>).claim_id)
       && typeof (e as Record<string, unknown>).url === 'string' && ((e as Record<string, unknown>).url as string).length <= 4096)
     .map((e) => ({ claim_id: e.claim_id, url: e.url }));
+  // R-BTN-113 (B-459): the running legs' Spotter targets, each `{mux, aud}` exactly as Spotter's
+  // configuration has them (JOIN_MUX, JOIN_AUD); a malformed one is dropped, never stored, and
+  // the answer names that one was — a refused beat would get a live runner reaped.
+  let session_join_dropped: string | undefined;
+  const dropJoin = () => { session_join_dropped = 'a session_join must be {mux, aud}: mux at most 128 of [A-Za-z0-9._-], aud 64 lowercase hex'; };
+  let session_join: JoinTarget | undefined;
+  if (b.session_join !== undefined) session_join = checkJoinTarget(b.session_join) ?? (dropJoin(), undefined);
+  const session_joins: Heartbeat['session_joins'] = [];
+  if (b.session_joins !== undefined && !Array.isArray(b.session_joins)) dropJoin();
+  for (const e of Array.isArray(b.session_joins) ? (b.session_joins as unknown[]).slice(0, MAX_CLAIMS_CAP) : []) {
+    const r = isObj(e) ? e as Record<string, unknown> : null;
+    const target = r && isInt(r.claim_id) ? checkJoinTarget({ mux: r.mux, aud: r.aud }) : null;
+    if (r && target && Object.keys(r).every((k) => k === 'claim_id' || k === 'mux' || k === 'aud')) session_joins.push({ claim_id: r.claim_id as number, ...target });
+    else dropJoin();
+  }
   // B-253 (R-BTN-72): the profile is the runner's own statement, opaque — bounded only, so a
   // hostile megabyte stays out of the row it is stored in. The pinning it reports is never a
   // refusal: an unpinned runner is warned about, not stopped.
@@ -417,6 +441,9 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     protection: checkProtection(b.protection),
     session_url,
     session_urls,
+    session_joins,
+    ...(session_join ? { session_join } : {}),
+    ...(session_join_dropped ? { session_join_dropped } : {}),
     concurrency: clampConcurrency(b.concurrency),
     leg_finished,
     legs_finished: (Array.isArray(b.legs_finished) ? (b.legs_finished as unknown[]).slice(0, MAX_CLAIMS_CAP) : [])

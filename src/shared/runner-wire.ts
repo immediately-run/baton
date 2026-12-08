@@ -98,6 +98,8 @@ export interface BeatAnswer {
   courses_retired?: string[];
   protection_refused?: { repository: string; code: string }[];
   session_url_dropped?: string;
+  /** R-BTN-113 (B-459): a `session_join` the beat carried was malformed or named no claim. */
+  session_join_dropped?: string;
   transcripts_refused?: { index: number; code: string; message: string }[];
   transcripts_unlinked?: number[];
   refused_couriers?: { repository: string; code: string }[];

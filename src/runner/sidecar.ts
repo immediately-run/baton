@@ -49,6 +49,8 @@ interface HeartbeatClaim {
   readonly ended: boolean;
   readonly lost: boolean;
   readonly legSessionUrl: string | null;
+  /** B-459 (R-BTN-113): the running leg's Spotter target, reported beside its link. */
+  readonly legSessionJoin?: { mux: string; aud: string } | null;
   readonly sessionLinkSeq: number;
   readonly legFinishedSeq: number | null;
   readonly legLineAt: number | null;
@@ -247,6 +249,8 @@ export class Sidecar {
     // R-BTN-113, R-BTN-90 (B-188): each claim's running leg's link and finished run, by claim;
     // read at build time, so the answer below clears only what this beat carried.
     const links = live.filter((x) => x.claimId != null && x.legSessionUrl).map((x) => ({ slot: x, claim_id: x.claimId!, url: x.legSessionUrl!, seq: x.sessionLinkSeq }));
+    // B-459 (R-BTN-113): each claim's running leg's Spotter target, by claim, beside its link.
+    const joins = live.filter((x) => x.claimId != null && x.legSessionJoin).map((x) => ({ claim_id: x.claimId!, ...x.legSessionJoin! }));
     const finished = live.filter((x) => x.claimId != null && x.legFinishedSeq != null).map((x) => ({ slot: x, claim_id: x.claimId!, seq: x.legFinishedSeq! }));
     const ready = live.flatMap((x) => x.claimId != null && x.legReady ? [{ claim_id: x.claimId, ...x.legReady }] : []);
     const fences = [...new Set(this.fences)];
@@ -273,6 +277,10 @@ export class Sidecar {
       // (latest wins while each runs); Baton drops and logs one that fails the link rule.
       ...(links.length ? { session_urls: links.map((l) => ({ claim_id: l.claim_id, url: l.url })) } : {}),
       ...(one && links.length ? { session_url: links[0].url } : {}),
+      // B-459 (R-BTN-113): the running legs' Spotter targets, so Baton can mint a person a join;
+      // Baton drops and names one that fails Spotter's shapes (`session_join_dropped`).
+      ...(joins.length ? { session_joins: joins } : {}),
+      ...(one && joins.length ? { session_join: { mux: joins[0].mux, aud: joins[0].aud } } : {}),
       // §7.5 R-BTN-90 (B-234, B-188): the runs whose scripts returned — the finishing half's word.
       ...(finished.length ? { legs_finished: finished.map((f) => ({ claim_id: f.claim_id, seq: f.seq })) } : {}),
       ...(one && finished.length ? { leg_finished: finished[0].seq } : {}),

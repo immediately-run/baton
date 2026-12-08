@@ -124,6 +124,10 @@ export interface Handle {
   session_id: string;
   /** The session's link, reported as R-BTN-113 says. */
   link?: string | null;
+  /** B-459 (R-BTN-113): the session's Spotter target — the `mux` session name and the `aud` host
+   *  id a join must name to open it — reported beside `link`, so Baton can mint a person a join
+   *  to the session. Absent on a session no Spotter serves. */
+  join?: { mux: string; aud: string } | null;
   /** R-BTN-195 (B-234): the ending posted on the leg's channel, as a promise the runner hands
    *  the session — `end` resolves at it, so a session that does not exit when its agent is done
    *  (one a person can join) ends at its posted result, after which the runner calls `stop`.

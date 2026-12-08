@@ -8,7 +8,7 @@ import { configDefaults, defineConfig, type Plugin } from 'vitest/config';
 import { JUnitReporter, type Reporter } from 'vitest/node';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { exportJWK, generateKeyPair } from 'jose';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { makeKey } from './test/lib/sshKeys.ts';
@@ -130,6 +130,10 @@ const sshKeys = await Promise.all([
 ]);
 
 const keys = await testKeys();
+/** R-BTN-113 (B-459): a leg-join signing key made per run, in BATON_LEG_JOIN_KEYS's shape — the
+ *  binding a deployment's owner sets as a Worker secret. It exists only in these bindings;
+ *  wrangler.toml names no such key. */
+const legJoinKey = { ...generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }), kid: 'baton-test-join' };
 const bindings = {
   BATON_TEST_BINDINGS: 'true',
   // B-254 (R-BTN-197, S-BTN-227): under the test bindings this run's Baton plays one whose code
@@ -141,6 +145,7 @@ const bindings = {
   TEST_OIDC_JWKS: keys.jwks,
   TEST_ACCESS_JWKS: keys.jwks,
   TEST_SIGNING_JWK: keys.priv,
+  BATON_LEG_JOIN_KEYS: JSON.stringify([legJoinKey]),
   ACCESS_TEAM_DOMAIN: 'baton-test.cloudflareaccess.com',
   ACCESS_AUD: 'baton-test-aud',
   OWNER_EMAILS: 'owner@example.com',

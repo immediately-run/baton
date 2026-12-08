@@ -509,6 +509,17 @@ export const ACTIONS: Action[] = [
       cursor: { type: 'string', description: 'The next_cursor a page gave.' },
     } },
   },
+  // legs: a person's way into a running leg's session (B-459)
+  {
+    // R-BTN-113: open to the callers the session link is disclosed to — owner and administrator
+    // dashboard sessions — and to no key. The dashboard's Open leg page calls it (R-BTN-195).
+    id: 'leg.join', summary: 'Mint a join: a ten-minute token that opens the running leg’s Spotter session as the caller.',
+    effect: 'write', http: { method: 'POST', path: '/v1/ui/claims/{claim}/join' },
+    callers: [SESSION_ANY], input: NONE,
+    // No `ui.view`: it is no control. Open leg page calls it on a click, where the read's
+    // `session_join` says the running leg has a target (the Board, a ticket's page, a runner's card).
+    sessionOnly: 'A join names the person a dashboard session signed in as, and R-BTN-113 discloses a leg’s session link to sessions alone.',
+  },
   // session: ui.logout
   {
     // B-206. No `ui.view`: the shell's frame draws it in the sidebar's footer on every screen —
