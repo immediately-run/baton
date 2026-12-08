@@ -39,7 +39,7 @@ by an owner, expiring on its own, served with the work, covers that gap cheaply.
 
 **It is an instruction, not data.** The message reaches leg agents as guidance, so it is
 trusted text. That is why it is Baton state set by an owner key, never read from git: a push
-must not be able to speak to every agent of a home (`docs/security-model.mdx`, what a push can
+must not be able to speak to every agent of an arena (`docs/security-model.mdx`, what a push can
 reach, 3). It is advice to a model, not configuration: it changes behaviour only where the
 agent chooses for itself, so a leg whose `agent_command` pins the model keeps it.
 
@@ -63,7 +63,7 @@ agent chooses for itself, so a leg whose `agent_command` pins the model keeps it
    `motd: {repository: {text, until}}` for each repository in the answer that has one in force;
    so do R-BTN-99's fleet view and the heartbeat response, so a runner mid-leg sees a change at
    its next beat. The ETag covers it.
-4. **Passed to the leg**: the runner writes the message in force for the claim's home to the
+4. **Passed to the leg**: the runner writes the message in force for the claim's arena to the
    leg's environment as `BATON_MOTD` (and `BATON_MOTD_UNTIL`), and the standard courses' stub
    instructions say: "If `BATON_MOTD` is set, it is an instruction from this repository's
    owners for today; follow it where it applies to this leg." A message that changes during a

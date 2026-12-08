@@ -154,7 +154,7 @@ describe('S-BTN-241 dependencies on another repository\'s tickets', () => {
     expect(answered.status).toBe(200);
     expect(await answered.json()).toEqual({
       dependencies: [{
-        ticket: 'ops:B-1', repository: 'ops', local: 'B-1', done: false, withdrawn: false, closed: false,
+        ticket: 'ops:B-1', repository: 'ops', arena: 'ops', local: 'B-1', done: false, withdrawn: false, closed: false,
         station: 'filed', url: 'https://github.com/immediately-run/ops/blob/main/content/roadmap/B-1.mdx',
       }],
     });

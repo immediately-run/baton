@@ -2,8 +2,8 @@
 title: "B-58 — Bindings choose a handler course; the handler is a ticket file pushed before the raise returns (R-BTN-161)"
 id: B-58
 project: baton
-status: available
-updated: 2026-10-31
+status: superseded
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -174,3 +174,16 @@ _(2026-12-06: rules re-read: R-BTN-160)_
 _(2026-12-06: rules re-read: R-BTN-122)_
 
 _(2026-12-06: rules re-read: R-BTN-110)_
+
+_(2026-12-08: superseded by B-564. The owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx) (finding A3), chose "Drop them" (ruling 1): the conditions proposal's `ask` handler chain and in-claim `suspend` wait are dropped in favour of the built `needs_person` and person legs; a leg asks a person by ending into a person's leg or by `interact` (R-BTN-116, R-BTN-195). R-BTN-161 now says no condition has a handler course; R-BTN-162 retires. Where each item went:_
+
+- _Item 1, where bindings are written (`.baton/baton.json`'s `conditions`, a ticket's `conditions:`, `tickets[].conditions`): nowhere: retired by ruling 1 (R-BTN-161: Baton binds no condition to a course). Nothing of it is built._
+- _Item 2, resolution in the runner: nowhere: retired by ruling 1._
+- _Item 3, `baton leg why` and `baton course test --bindings` naming each type's course: nowhere: retired by ruling 1._
+- _Item 4, the source's `file(ticket)` export: nowhere: retired with the handler ticket; B-62 and B-64 no longer reuse it for a handler._
+- _Item 5, the handler ticket `<local>.c<n>`: nowhere: retired by ruling 1 (R-BTN-161: Baton files no handler ticket)._
+- _Item 6, `std:condition@1` and `std:restart@1`: nowhere: retired by ruling 1; a person's answer is the person leg's `std:decision@1` (R-BTN-116)._
+- _Item 7, bound dispositions: nowhere: retired by ruling 1; an open condition is listed under Needs you and answered there (R-BTN-163, B-544); a course's own `suspend` types retire with B-564._
+- _Item 8, delivery runners: the grant flag `deliver_interactions`, built (R-BTN-163's delivery bullet)._
+- _Item 9, the adversarial review's fixes (reserved ids, no foreign overwrite, `replaces: "retry"`): nowhere: retired by ruling 1; the retry policy alone routes an `error` (R-BTN-122)._
+- _Tests and exit criteria (S-BTN-130, G-BTN-146, G-BTN-148's handler part, item 9's unit cases): nowhere: retired by ruling 1. The generic checks and the review gate are every PR's._)_

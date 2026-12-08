@@ -1,0 +1,72 @@
+---
+id: B-575
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-575 — course.show: each leg's queue counts split by the station the ticket waits at (state.at)"
+depends_on: []
+project: baton-ui-v2
+repos: [baton]
+description: "course.show's legs[].state gains at: the ready, waiting, backing-off and blocked counts split by the station each ticket waits at, summing to state, so the course map can show a check's or rework's queue on each station it starts from. Spec §14 amended. Requires: none."
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session: the course graph was redesigned in Claude Design
+(`Baton Dashboard UI Design-project.zip`), and the owner asked for tickets to bring the dashboard's course graph in
+line with it. The design is the v3 page,
+[`docs/design/baton-dashboard-v3.dc.html`](../docs/design/baton-dashboard-v3.dc.html): its markup under
+`===== COURSE detail =====` and `===== COURSES list =====`, and its script from `// ---------- course map model`
+(`GRAPHS`, `linearGraph`, and the `rt.s === 'courses'` branches). Its `create-pr` positions are hand-placed from an
+older course file. The rules below are what to build, not those coordinates.
+
+
+The redesign shows a leg's queue at each station it starts from: a ↻ check's tag on `fixed` carries "○14", the same
+check's tag on `reviewed` carries "○3", and the leg's panel lists "Queued at". `course.show` gives each leg one
+`state` summed over all its `from` stations, so the dashboard cannot draw this. Counting from the loaded tickets
+would be wrong whenever the tickets run to a second page.
+
+**Spec:** [BATON_SPEC §14](../spec/BATON_SPEC/14-api.md#sec-14) (`GET /v1/repositories/{repository}/courses/{course}`),
+[§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)
+([R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)),
+[§5.4](../spec/BATON_SPEC/05-courses.md#sec-5-4) ([R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4)), R-BTN-33.
+
+**Depends on:** none.
+
+**Used by:** B-577, B-578.
+
+### Trust
+
+No new input. This is a read: the new counts come from the same rows `state` already counts, under the same reader
+role and the same `?summary=1`. It adds counts only: no ticket id beyond what `blocked[].tickets` already carries,
+and no body or note.
+
+### Invariants
+
+- **R-BTN-33 (filter fields only).** Nothing new is stored. `at` is computed at read time from the rows `state`
+  already reads.
+- **Consistency.** For every leg and every count, the sum over `at` equals `state`'s count. A test asserts it on a
+  course where one leg leaves three stations.
+- **One clock (R-BTN-32).** Any time the read uses comes from `this.now`.
+
+### Plan
+
+1. **Spec, §14's course row:** each `legs[]` entry's `state` gains `at: {<station>: {ready, waiting, backing_off,
+   blocked}}`. This is the same counts split by the station the ticket waits at: `blocked` as a number here, its
+   kinds staying in `state.blocked`. A station with no counts is absent. Running claims stay in `state.running`
+   only. Record the amendment in `spec/BATON_SPEC_HISTORY.md`.
+2. **The read** (the handler behind `course.show` in `src/core/`): compute `at` in the same pass that computes
+   `state`, grouped by the ticket's station. It is present under `?summary=1` too.
+3. **The dashboard's type** (`src/dashboard/screens/courses/types.ts`): `LegState.at?` as an optional field, read
+   defensively, because an older instance does not send it.
+
+### Exit criteria
+
+- [ ] Core tests: a leg leaving three stations gets per-station counts that sum to `state`; a station with nothing
+      queued is absent; `?summary=1` carries `at`
+- [ ] A scenario (R-BTN-31; number from `node cli/baton.mjs tickets next scenario`) names the behaviour
+- [ ] §14 amended; `npm test`, `npm run typecheck` and `npm run check:wiki` green
+
+## Status
+
+_filed 2026-12-08._
