@@ -76,7 +76,7 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.2 The course file
 
-- **R-BTN-69 (the course file).** `status: partly B-353 B-354 B-329` `course.json` in the course directory is the course's whole
+- **R-BTN-69 (the course file).** `status: partly B-353 B-354` `course.json` in the course directory is the course's whole
   state machine, in a schema core owns. The sync posts it with every board (§4); the runner
   loads the same file at each claim's snapshot.
 
@@ -612,7 +612,7 @@ Designs for this section that are not built are on the proposal page
     `renamed_from` naming a name the file still uses; a leg's `renamed_from` naming a station or
     a station's naming a leg; and a file that has no leg an owner's required bar names, under
     that name or as a `renamed_from`, until an owner changes or drops the bar.
-- **R-BTN-121 (capability types are declared in the course file).** `status: partly B-354 B-329` A capability is
+- **R-BTN-121 (capability types are declared in the course file).** `status: partly B-354` A capability is
   `<type>:<value>`, compared as a string, or the built-in bare `human-operator`.
   - **The course declares its types and roles:**
 
@@ -837,7 +837,7 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.9 Capabilities are the claimant's statement
 
-- **R-BTN-174 (capabilities are matched by name; what a runner has is its own statement).** `status: partly B-354 B-329` Core
+- **R-BTN-174 (capabilities are matched by name; what a runner has is its own statement).** `status: partly B-354` Core
   matches the capabilities a ticket and its leg require against what a runner declares, by name,
   or by value for an at-least type (R-BTN-121); a grant's `<type>:*` admits every value of the type. A runner's capabilities for
   an arena are its declared ones and its executor's `provides` (R-BTN-107) that its grant

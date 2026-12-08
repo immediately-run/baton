@@ -18,6 +18,15 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — Operator legs, and `human-operator` met by a person (B-329).**
+  No rule's text changed: B-327 wrote them. Built: R-BTN-69's `operator_legs` and the validator's
+  refusals, R-BTN-121's scope (a ticket's `human-operator` counts at rule 4 only at its course's
+  operator legs, its start leg by default where it qualifies), R-BTN-75's no-row clause, §13's
+  `ready_tickets.required_caps`, R-BTN-372's rule-4 set (`human-operator` beside the executor
+  types), and R-BTN-374's clause in the gate (a claim naming a join request for the leg), which no
+  claim exercises until B-332 stores requests. Statuses of R-BTN-69, R-BTN-75, R-BTN-121,
+  R-BTN-174 and R-BTN-372; S-BTN-413 and S-BTN-415 built. `create-pr` 7 names `implement` and
+  `fix`.
 - **2026-12-08 — Session claims from the CLI, for owner keys (B-328).**
   Rules changed: R-BTN-26 (a person's key is also answered `held_by_you`, which their session's
   `pre-push` fence requires), R-BTN-188's `attestations` row (a policy stored before writer

@@ -2,7 +2,7 @@
 title: "B-329 — Operator legs: OP binds only at a course's operator_legs, which admit session claims, and human-operator is met by a person"
 id: B-329
 project: operator-work
-status: available
+status: in-progress
 updated: 2026-12-08
 repos:
   - baton
@@ -101,11 +101,35 @@ None.
 
 ### Exit criteria
 
-- [ ] `npm test` green with the scenarios above, each named; the G-BTN-40 parity test covers a
+- [x] `npm test` green with the scenarios above, each named; the G-BTN-40 parity test covers a
       scoped and an unscoped ticket.
-- [ ] `npm run typecheck` and `npm run check:wiki` green.
+- [x] `npm run typecheck` and `npm run check:wiki` green.
 - [ ] Merged under the review gate.
 
 ## Status
 
 _filed 2026-11-24; rewritten 2026-12-08._
+
+_(2026-12-08: built on the B-328 branch, at the owner's "yes, then start on B-329". Set
+`in-progress` by hand: Dibber is not installed in this session, and `tickets check --claimable`
+answers that B-328 is not done yet, which is the branch beneath this one.
+**Course:** `operator_legs` in `src/core/course.ts`, its refusals worded from one check
+(`operatorLegFault`, `src/core/graph.ts`), the default start leg (`operatorLegsOf`), and the view
+`operator_legs_json` the registry writes beside the file (migration 0184).
+**Rule 4:** `gatesFor` leaves the ticket's `human-operator` out at a leg outside the course's
+operator legs (`humanOperatorCounts`); a session claim meets `human-operator` and the executor
+types; a runner's claim naming a join request for the leg (`joinRequestLeg`) meets it for that
+claim's run alone, where its grant admits it. The mirrors: `isEligible` (`ctx.operatorLegs`), the
+reference candidate query, and `ready_tickets.required_caps` (migration 0184's view, refreshed when
+the queued leg or the course's operator legs move). Capability rows leave it out on a course with
+operator legs; the prerequisites read and one runner's answer name it at the operator legs alone.
+**Standard course:** `create-pr` 7 names `implement` and `fix`, each `"sessions": "allow"`; the
+standard copies regenerated. **Words:** the `OP` line of the tag table and `HOW-TICKETS-WORK.md`.
+**Tests:** S-BTN-413 and S-BTN-415 (`test/integration/S-BTN-413.operator-legs.test.ts`, both
+hosts, the G-BTN-40 parity scoped and unscoped, fast query and reference), gate, course and
+`isEligible` units.
+**Left:** the projection's join-request clause (§13) waits for B-332, which stores requests; no
+claim names one before it. **For the owner:** this repository's own `.baton/courses/create-pr` is
+a customised copy and is unchanged — its start leg does not say `"sessions": "allow"`, so its `OP`
+tickets bind at every leg as before. Naming operator legs there is a control-file change for you
+to sign.)_

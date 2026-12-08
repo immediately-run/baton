@@ -274,6 +274,9 @@ var CREATE_PR_COURSE = {
   start: "filed",
   start_leg: "implement",
   end: ["merged", "archived"],
+  // B-329 (R-BTN-121): the legs a person works — where an `OP` ticket's `human-operator` counts,
+  // and where a person's session claim may take it. Its review and merge legs run on any runner.
+  operator_legs: ["implement", "fix"],
   short_waits: ["ci"],
   // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
   capability_types: {
@@ -293,7 +296,7 @@ var CREATE_PR_COURSE = {
     archived: { label: "Confirmed ticket archived" }
   },
   legs: {
-    implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
+    implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: "allow", requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
     "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
     // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
     // findings goes through fix and the gate first; the answer itself grants its one review.
@@ -302,7 +305,7 @@ var CREATE_PR_COURSE = {
     // review nothing. The review instructions still ask for a different model when one is offered.
     review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
     "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
-    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
+    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, sessions: "allow", requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
     adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
     merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
@@ -1167,8 +1170,9 @@ var ADJUDICATE = { ask: { name: "adjudication", values: ["merge", "owner"] }, po
 var CREATE_PR = {
   id: "create-pr",
   // 6: B-429's inference needs. A runner without `executor.provides` is refused rule 4 by them, so
-  // min_runner_version stays 3 (B-311's reconcile leg).
-  version: 6,
+  // min_runner_version stays 3 (B-311's reconcile leg). 7: B-329's operator legs, implement and
+  // fix, each admitting a person's session claim; a runner reads neither key, so it stays 3.
+  version: 7,
   summary: "implement a ticket in a PR, gate every review round behind its tests, review it in up to three blind rounds, fix, hand the third round's blockers to the owner, merge",
   course: CREATE_PR_COURSE,
   reads: "prs",

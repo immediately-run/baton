@@ -180,3 +180,49 @@ describe('advice is never a gate (R-BTN-45, S-BTN-24): every advice input is acc
       .toEqual(expect.arrayContaining([{ advice: 'expedite-bound', bound: 2 }]));
   });
 });
+
+// B-329 (R-BTN-121, R-BTN-372, R-BTN-374): rule 4's `human-operator` — scoped to a course's
+// operator legs, met by a person's session claim, and for one run by a claim naming a join request.
+describe('rule 4 and human-operator (S-BTN-413, S-BTN-415)', () => {
+  const op = ticket({ requires: ['human-operator'], operator_only: true });
+  const session = (executor: string[] = []) => ({ session: true as const, executorTypes: new Set(executor), arrivalAdmitted: true });
+
+  it('S-BTN-413: at a leg outside the course\'s operator legs the ticket\'s human-operator does not count; at one it does', () => {
+    const w = runner({ declared: [] });
+    expect(gatesFor(w, op, leg({ name: 'review', humanOperatorCounts: false }), 'claim', facts())).toEqual({ ok: true });
+    expect(gatesFor(w, op, leg({ name: 'review', humanOperatorCounts: false }), 'advance', facts())).toEqual({ ok: true });
+    expect(gatesFor(w, op, leg({ name: 'implement', humanOperatorCounts: true }), 'claim', facts())).toEqual({ ok: false, rule: 4, code: 'missing-capability' });
+    // A course with no operator legs: it counts at every leg, as before.
+    expect(gatesFor(w, op, leg({ name: 'review' }), 'claim', facts())).toEqual({ ok: false, rule: 4, code: 'missing-capability' });
+    // The leg's own requires is the leg's, and counts wherever it stands.
+    expect(gatesFor(w, ticket({ requires: [] }), leg({ name: 'review', humanOperatorCounts: false, requires: ['human-operator'] }), 'claim', facts()))
+      .toEqual({ ok: false, rule: 4, code: 'missing-capability' });
+  });
+
+  it('S-BTN-415: a session claim meets human-operator and an executor type, and nothing else', () => {
+    const missing: string[][] = [];
+    const at = leg({ name: 'implement', sessions: true, humanOperatorCounts: true, requires: ['inference:codegen-implement'] });
+    expect(gatesFor(session(['inference']), op, at, 'claim', facts())).toEqual({ ok: true });
+    expect(gatesFor(session(['inference']), op, at, 'advance', facts())).toEqual({ ok: true });
+    const host = leg({ name: 'implement', sessions: true, requires: ['vpn:corp'] });
+    expect(gatesFor(session(['inference']), op, host, 'claim', facts({ missingCapabilities: (n) => missing.push(n) })))
+      .toEqual({ ok: false, rule: 4, code: 'missing-capability' });
+    expect(missing).toEqual([['vpn:corp']]);
+    // An executor type a course there does not declare is not the person's to meet.
+    expect(gatesFor(session([]), op, at, 'claim', facts())).toEqual({ ok: false, rule: 4, code: 'missing-capability' });
+  });
+
+  it('R-BTN-374: a claim naming a join request for the leg meets human-operator for that run, where its grant admits it', () => {
+    const at = leg({ name: 'implement', humanOperatorCounts: true });
+    const granted = { docs: { capabilities: ['human-operator'] } };
+    expect(gatesFor(runner({ declared: [], grants: granted, joinRequestLeg: 'implement' }), op, at, 'claim', facts())).toEqual({ ok: true });
+    // Not where the grant does not admit it, not at an advance, not for another leg, not without one.
+    expect(gatesFor(runner({ declared: [], grants: { docs: { capabilities: [] } }, joinRequestLeg: 'implement' }), op, at, 'claim', facts()))
+      .toEqual({ ok: false, rule: 4, code: 'missing-capability' });
+    expect(gatesFor(runner({ declared: [], grants: granted, joinRequestLeg: 'implement' }), op, at, 'advance', facts()))
+      .toEqual({ ok: false, rule: 4, code: 'missing-capability' });
+    expect(gatesFor(runner({ declared: [], grants: granted, joinRequestLeg: 'fix' }), op, at, 'claim', facts()))
+      .toEqual({ ok: false, rule: 4, code: 'missing-capability' });
+    expect(gatesFor(runner({ declared: [], grants: granted }), op, at, 'claim', facts())).toEqual({ ok: false, rule: 4, code: 'missing-capability' });
+  });
+});

@@ -5,6 +5,10 @@
     "merged",
     "archived"
   ],
+  "operator_legs": [
+    "implement",
+    "fix"
+  ],
   "short_waits": [
     "ci"
   ],
@@ -55,6 +59,7 @@
         "delivered"
       ],
       "max_duration": 10800,
+      "sessions": "allow",
       "requires": {
         "capabilities": [
           "inference:codegen-implement"
@@ -131,6 +136,7 @@
       ],
       "max_runs": 30,
       "max_duration": 10800,
+      "sessions": "allow",
       "requires": {
         "capabilities": [
           "inference:codegen-implement"

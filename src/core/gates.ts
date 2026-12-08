@@ -5,6 +5,9 @@
 // refuses (`advice-overridden`). No rule reads what a leg, a station or a tag means.
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
 
+/** R-BTN-121: the built-in a person meets, compared as a string. */
+const HUMAN_OPERATOR = 'human-operator';
+
 /** Who asks: the runner as its heartbeat declared it (§5, R-BTN-60). */
 export interface GateRunner {
   declared?: string[];
@@ -18,11 +21,15 @@ export interface GateRunner {
   grants: Record<string, { capabilities: string[] }> | null;
   /** R-BTN-107: the isolation its heartbeat declared; `process` when none. */
   isolation?: 'attached' | 'process' | 'session';
+  /** R-BTN-374 (B-329): the leg an open join request its claim names asks for. For that claim's
+   *  run of that leg alone the request stands for the runner's declaration of `human-operator`,
+   *  which its grant must still admit; never at an advance. Until B-332 no claim names one. */
+  joinRequestLeg?: string | null;
 }
 
 /** R-BTN-372: a person's session claim asks instead of a runner. Rule 7 is its admission, which
- *  the caller checked; rules 9 and 11 do not bind it; rule 4's set is every capability of a type
- *  the arena's courses declare `"from": "executor"` (B-329 adds `human-operator`); `isolation`
+ *  the caller checked; rules 9 and 11 do not bind it; rule 4's set is `human-operator` and every
+ *  capability of a type the arena's courses declare `"from": "executor"` (B-329); `isolation`
  *  reads it as `attached`; and rule `sessions` asks that the leg admit sessions and the arena's
  *  policy admit writer `session` for `std:arrival@1`. */
 export interface GateSession {
@@ -68,6 +75,10 @@ export interface GateLeg {
   person?: boolean;
   /** R-BTN-372: the course file's `"sessions": "allow"` — a person's session may claim it. */
   sessions?: boolean;
+  /** R-BTN-121 (B-329): false at a leg of a course with operator legs that is not one of them,
+   *  where the ticket's `human-operator` (from `OP` or its `requires`) does not count at rule 4.
+   *  Absent or true, it counts. The leg's own `requires` is the leg's, and always counts. */
+  humanOperatorCounts?: boolean;
 }
 
 export interface GateContext {
@@ -162,14 +173,19 @@ export function gatesFor(asker: GateRunner | GateSession | null, ticket: GateTic
   }
   if (facts.override?.hold) return refuse(3, 'held');
 
-  const needs = new Set([...capabilitiesOf(ticket.requires), ...(leg.requires ?? [])]);
+  // R-BTN-121 (B-329): the ticket's `human-operator` counts only at its course's operator legs,
+  // on a course that has any.
+  const ticketNeeds = capabilitiesOf(ticket.requires);
+  if (leg.humanOperatorCounts === false) ticketNeeds.delete(HUMAN_OPERATOR);
+  const needs = new Set([...ticketNeeds, ...(leg.requires ?? [])]);
   if (session) {
     // R-BTN-372: rule `sessions` — the leg admits a person's session, and the arena's policy
     // counts the arrival its move carries (writer `session`, R-BTN-188).
     if (!leg.sessions || !session.arrivalAdmitted) return refuse('sessions');
-    // Rule 4 (R-BTN-372, R-BTN-121): a person meets every capability of a type the courses
-    // declare `"from": "executor"` — their own session's model — and nothing else.
-    const missing = [...needs].filter((need) => !session.executorTypes.has(need.split(':')[0]));
+    // Rule 4 (R-BTN-372, R-BTN-121): a person meets `human-operator` — they are the person — and
+    // every capability of a type the courses declare `"from": "executor"` — their own session's
+    // model — and nothing else.
+    const missing = [...needs].filter((need) => need !== HUMAN_OPERATOR && !session.executorTypes.has(need.split(':')[0]));
     if (missing.length) {
       facts.missingCapabilities?.(missing);
       return refuse(4);
@@ -193,7 +209,11 @@ export function gatesFor(asker: GateRunner | GateSession | null, ticket: GateTic
     // only (§12.5), `human-operator` included as the literal R-BTN-121 compares — rule 6 is
     // retired, so it is met by declaring it and granted like any capability (R-BTN-121 as
     // amended).
-    const held = runner.holdings ?? capabilitiesOf(runner.declared);
+    const declaredHeld = runner.holdings ?? capabilitiesOf(runner.declared);
+    // R-BTN-374 (B-329): a claim naming an open join request for this leg declares
+    // `human-operator` for this run alone; the grant below must still admit it.
+    const held = phase === 'claim' && runner.joinRequestLeg != null && runner.joinRequestLeg === leg.name
+      ? new Set([...declaredHeld, HUMAN_OPERATOR]) : declaredHeld;
     const granted = grant ? new Set(grant.capabilities) : null;
     // R-BTN-58: a grant entry `<type>:*` admits every holding of that type.
     const admits = (capability: string) => granted ? granted.has(capability) || granted.has(`${capability.split(':')[0]}:*`) : true;

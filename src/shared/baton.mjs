@@ -202,11 +202,12 @@ export function claimBlocks(claim) {
  *   `{prefix: accountId}`, `courses` the `{repository, course, version}` its checkouts run,
  *   `derived` (B-104, R-BTN-174) what the item's repository's ontology derives from the
  *   runner's granted holdings — D(H), from a current set.
- * - `item`: `{id, repository, course, tier, tags, requires, expedite}` — `requires` the
- *   clause's names, `null` when it has none; `expedite` true for the expedite lane or an
- *   expedite override.
+ * - `item`: `{id, repository, course, leg, tier, tags, requires, expedite}` — `leg` the queued
+ *   leg, `requires` the clause's names, `null` when it has none; `expedite` true for the expedite
+ *   lane or an expedite override.
  * - `ctx`: `{now, claims, override, suspensions, minRunnerVersion, expediteActive,
- *   expediteBound, lastEndReason, authorFamilies, catalog, matrix, tiers}` — `tiers` the item's
+ *   expediteBound, lastEndReason, authorFamilies, catalog, matrix, tiers, operatorLegs}` —
+ *   `operatorLegs` the item's course's operator legs (R-BTN-121; empty or absent for none), `tiers` the item's
  *   repository's ladder (R-BTN-66), `minRunnerVersion` the
  *   item's course's (R-BTN-65), `claims` the item's
  *   claim rows, `override` its `ticket_overrides` row or `null`, `expediteActive` the active
@@ -226,7 +227,11 @@ export function isEligible(runner, item, ctx) {
   // the grant never names; a grant bounds holdings only.
   const held = capabilitiesOf(runner.declared);
   const derived = new Set(runner.derived ?? []);
-  for (const need of capabilitiesOf(item.requires)) if (!held.has(need) && !derived.has(need)) return refuse(4);
+  // R-BTN-121 (B-329): the ticket's `human-operator` counts only at its course's operator legs
+  // (`ctx.operatorLegs`), on a course that has any; `item.leg` is the queued leg.
+  const needs = capabilitiesOf(item.requires);
+  if ((ctx.operatorLegs ?? []).length && !ctx.operatorLegs.includes(item.leg)) needs.delete('human-operator');
+  for (const need of needs) if (!held.has(need) && !derived.has(need)) return refuse(4);
 
   // Rule 5 in the item's repository's ladder (R-BTN-66); the caller resolves the runner's
   // ceiling for that repository. No ladder given: docs' three tiers.

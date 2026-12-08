@@ -90,7 +90,7 @@ Not built, each a design its rule below still states:
 
 ### 6.2 Blocks
 
-- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352 B-329 B-582` A block is one unmet prerequisite, a row of
+- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352 B-582` A block is one unmet prerequisite, a row of
   `ticket_blocks` (arena, ticket, leg or `''` for the whole ticket, `kind`, `ref`, `since`,
   `until`, `found`, `provisional`, `binds`) written in the transaction that causes it, so asking
   reads one arena-scoped index. The kinds and their `ref` are R-BTN-120's table.

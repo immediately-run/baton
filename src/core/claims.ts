@@ -23,7 +23,7 @@ import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
 import { forgeCoordinates, homeForgePath, repositoryOf, transcriptReposOf } from './registry';
 import { GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type GateRunner, type GateSession, type GateTicket, type GateVerdict, type Phase } from './gates';
-import { extendsPath, graphOf, leaves, modelsOutsideWork, resolveLeg, resolveStation, type Graph, type Step } from './graph';
+import { extendsPath, graphOf, humanOperatorCounts, leaves, modelsOutsideWork, resolveLeg, resolveStation, type Graph, type Step } from './graph';
 import type { OutsideWork } from './outsideWork';
 import { baseChain, PATTERN_STEPS_MAX, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
 import type { Seen, Stations } from './stations';
@@ -629,7 +629,10 @@ export class Claims {
     const noChainFrom = [...new Set((def?.noChainFrom ?? []).map((l) => (g ? resolveLeg(g, l) ?? l : l)))];
     // R-BTN-120: the file's own `requires.capabilities`, which rule 4 reads beside the clause.
     // R-BTN-116: whether the leg is a person's, which rule `person` refuses at a claim or an advance.
-    return { name: leg, state, bars: [...new Set([...posted, ...(withRunner ? this.ownerBarTags(item, leg, phase) : [])])], noChainFrom, isolation: def?.isolation ?? null, requires: def?.requires ?? [], person: def?.person || !!def?.arrives, sessions: def?.sessions ?? false };
+    // R-BTN-121 (B-329): whether the ticket's `human-operator` counts here — at every leg of a
+    // course with no operator legs, else at those alone.
+    return { name: leg, state, bars: [...new Set([...posted, ...(withRunner ? this.ownerBarTags(item, leg, phase) : [])])], noChainFrom, isolation: def?.isolation ?? null, requires: def?.requires ?? [], person: def?.person || !!def?.arrives, sessions: def?.sessions ?? false,
+      humanOperatorCounts: humanOperatorCounts(g, leg) };
   }
 
   /** R-BTN-106: the legs `credential` has run on the ticket, in this claim or an earlier one —
@@ -707,8 +710,11 @@ export class Claims {
    *  the leg's own (§6.6), expanded as `graphOf` expanded the file. Seats are written from this
    *  set as it stands when the leg starts; a later snapshot never changes a held seat. */
   private rule4Set(item: GateTicket, leg: string): Set<string> {
-    const def = this.stations.graph(item.repository, item.course)?.legs.get(leg);
-    return new Set([...capabilitiesOf(item.requires), ...(def?.requires ?? [])]);
+    const g = this.stations.graph(item.repository, item.course);
+    const def = g?.legs.get(leg);
+    const ticketNeeds = capabilitiesOf(item.requires);
+    if (!humanOperatorCounts(g, leg)) ticketNeeds.delete('human-operator');
+    return new Set([...ticketNeeds, ...(def?.requires ?? [])]);
   }
 
   /** Rule 11's fact (R-BTN-178, §6.11): each capability with a capacity in rule 4's set for this
@@ -796,6 +802,19 @@ export class Claims {
     return out;
   }
 
+  /** R-BTN-121 (B-329): by `<repository>/<course>`, the legs of each course with operator legs
+   *  that are not one of them — where a ticket's `human-operator` does not count at rule 4. A
+   *  course with none is absent: there it counts at every leg. */
+  private legsOutsideOperatorLegs(): Record<string, string[]> {
+    const out: Record<string, string[]> = {};
+    for (const l of this.rows<{ r: string; c: string; leg: string }>(
+      `SELECT l.repository_id AS r, l.course_id AS c, l.leg FROM course_legs l JOIN courses k ON k.repository_id = l.repository_id AND k.id = l.course_id
+       WHERE json_array_length(k.operator_legs_json) > 0 AND l.leg NOT IN (SELECT value FROM json_each(k.operator_legs_json))`)) {
+      (out[`${l.r}/${l.c}`] ??= []).push(l.leg);
+    }
+    return out;
+  }
+
   private referenceCandidates(w: RunnerFacts, page = 0, rule9 = true, only?: readonly string[], repository?: string): Candidate[] {
     const rows = this.named<Candidate>(
       `SELECT id, repository_id, course_id, weight, expedite, to_end, rank, ready_since, n FROM (
@@ -827,6 +846,8 @@ export class Claims {
                         AND g.repository_id = w.repository_id AND g.revoked_at IS NULL)                       -- rule 7
                 OR NOT EXISTS (SELECT 1 FROM runner_grants g2 WHERE g2.credential_id = :credential))          -- an interim credential reaches every repository (B-104, A1)
            AND NOT EXISTS (SELECT 1 FROM ticket_requires r WHERE r.ticket_id = w.id
+                           AND NOT (r.name = 'human-operator' AND a.leg IN (SELECT o.value FROM json_each(COALESCE(json_extract(:operator_free, -- R-BTN-121 (B-329): the ticket's
+                               '$."' || w.repository_id || '/' || w.course_id || '"'), '[]')) o))                -- human-operator counts at its course's operator legs alone
                            AND r.name NOT IN (SELECT h.capability FROM (
                                 SELECT c.capability FROM runner_capabilities c                                 -- rule 4 (R-BTN-174): the runner's declared holdings,
                                  WHERE c.runner_id = :runner                                                    -- matched by name — its grant there admits them
@@ -868,6 +889,7 @@ export class Claims {
       { runner: w.id, now: this.c.now(), page, repository: repository ?? null,
         heads: JSON.stringify(Object.fromEntries(this.rows<{ r: string; n: number }>('SELECT repository_id AS r, observation AS n FROM board_head').map((h) => [h.r, h.n]))),
         person: JSON.stringify(this.unofferedLegs(only)),
+        operator_free: JSON.stringify(this.legsOutsideOperatorLegs()),
         uncounted: JSON.stringify(Object.fromEntries(this.rows<{ id: string }>('SELECT id FROM repositories').map((r) => [r.id, [...this.uncounted(w, r.id)]]))),
         // A leg's `requires` is compared as `graphOf` expanded it: the registry writes that view to
         // `leg_capabilities_json` from `legNeedsOf` when it accepts a file (§12.5), so the query reads

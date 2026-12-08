@@ -35,11 +35,11 @@ const NUMBER = '\\d+';
 
 /** The tags Baton reads on a ticket, and what each does — the markdown source's reading
  *  (tickets-markdown.ts) and `baton tickets --help`'s table: `EXPEDITE` is R-BTN-12's, `OP` is
- *  `human-operator` in the ticket's `requires`. A tag not here is the repository's own ranking
+ *  `human-operator` in the ticket's `requires`, counted at the course's operator legs (R-BTN-121). A tag not here is the repository's own ranking
  *  word, unread by Baton. */
 export const TAGS: { tag: string; means: string }[] = [
   { tag: 'EXPEDITE', means: 'expedited: first in every claim’s order (BATON_SPEC §6, R-BTN-12)' },
-  { tag: 'OP', means: '`human-operator` in the ticket’s `requires`, so a runner must hold that capability to be offered it' },
+  { tag: 'OP', means: '`human-operator` in the ticket’s `requires`: at the course’s operator legs (every leg, on a course with none) a runner must hold that capability, or a person take it in a session claim' },
 ];
 
 /** The `**Label:**` clause a description may end with, naming the capabilities its ticket needs

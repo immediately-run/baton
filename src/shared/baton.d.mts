@@ -14,7 +14,7 @@ interface Runner {
   billing?: Record<string, string> | null;
   courses?: readonly { repository: string; course: string; version: number }[];
 }
-interface Item { id: string; repository: string; course: string; tier?: string | null; requires?: readonly string[] | null; expedite?: boolean }
+interface Item { id: string; repository: string; course: string; leg?: string | null; tier?: string | null; requires?: readonly string[] | null; expedite?: boolean }
 type ReviewMatrix = Matrix & { agents: Record<string, Agent> };
 type ReviewContext =
   | { lastEndReason?: null; matrix?: ReviewMatrix }
@@ -31,6 +31,8 @@ type Context = ReviewContext & {
   authorFamilies?: readonly (string | null)[];
   catalog?: Record<string, Agent>;
   tiers?: readonly string[];
+  /** R-BTN-121 (B-329): the item's course's operator legs; empty or absent for none. */
+  operatorLegs?: readonly string[];
 };
 export const RULE_CODES: Readonly<Record<2 | 3 | 4 | 5 | 7 | 8 | 9 | 10, string>>;
 type Refusal = { rule: keyof typeof RULE_CODES; code: string };

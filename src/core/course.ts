@@ -13,7 +13,8 @@ export type CourseRule =
   | 'unbounded-cycle' | 'input' | 'bound' | 'renamed-from' | 'required-bar' | 'no-chain-from' | 'entry' | 'schema' | 'role-in-roles' | 'starts-from'
   | 'policy' // §12.8 (B-145, R-BTN-181): the repository policy the snapshot is judged against
   | 'conditions' | 'autonomous' // R-BTN-160 (B-234): declared condition types, and a leg's `autonomous`
-  | 'spawns'; // R-BTN-111 (B-52): a leg's declaration of the children it files
+  | 'spawns' // R-BTN-111 (B-52): a leg's declaration of the children it files
+  | 'operator-legs'; // R-BTN-121 (B-329): the legs a person works
 
 export interface CourseViolation {
   rule: CourseRule;
@@ -29,6 +30,7 @@ import { requirementKeys, requirementOf } from './ticketRequirement';
 import { ROLES } from '../shared/vocabulary.mjs';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, RESTARTS_MAX, barredFromAutonomous, declaredConditions, dispositionOf, type ConditionDeclaration, type Disposition } from './conditionTypes';
 import { TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
+import { operatorLegFault } from './graph';
 
 /** R-BTN-121, R-BTN-157: the names a vocabulary expansion already means — a vocabulary role, the
  *  built-in literal `human-operator`, and `none`, which every runner holds. Review round 7,
@@ -59,7 +61,7 @@ const COURSE_LIST_MAX = 64;
  *  hostile file's thousand faults cost no more memory than a hundred. */
 const COURSE_VIOLATIONS_MAX = 100;
 const TOP_KEYS = new Set(['start', 'start_leg', 'end', 'short_waits', 'stations', 'legs', 'capability_roles', 'capability_types', 'starts_from', 'test_script',
-  'conditions']);
+  'conditions', 'operator_legs']);
 /** R-BTN-131 (B-98): the one way a course is entered that is not a hand-filed ticket —
  *  `starts_from: request`, which `baton request` reads before it files the ticket that starts the
  *  course. A closed set: anything else is a file Baton would record and never act on. */
@@ -580,6 +582,20 @@ export function validateCourse(json: unknown): CourseViolation[] {
     if (leg === null && nullable && ends?.includes(station)) continue;
     if (typeof leg !== 'string' || special.has(leg) || !edges.get(leg)?.from.includes(station)) {
       add('shape', path, `next must name an ordinary leg leaving ${station}${nullable ? ', or null at an end' : ''}`);
+    }
+  }
+  // R-BTN-121 (B-329): the runner legs a person works, where a ticket's `human-operator` counts.
+  // Each is a leg `operatorLegFault` passes; `[]` names none. Absent, the start leg is the
+  // course's operator leg when it qualifies, which needs no check here.
+  if ('operator_legs' in json) {
+    const named = json.operator_legs;
+    if (!Array.isArray(named) || named.length > COURSE_LIST_MAX || !named.every((x) => typeof x === 'string')) {
+      add('shape', 'operator_legs', `operator_legs is a list of at most ${COURSE_LIST_MAX} leg names`);
+    } else {
+      for (const [i, leg] of (named as string[]).entries()) {
+        const fault = operatorLegFault(json, leg);
+        if (fault) add('operator-legs', `operator_legs.${i}`, `"${leg}" ${fault}: an operator leg is a runner leg a person works (R-BTN-121)`);
+      }
     }
   }
   // R-BTN-131 (B-98): how the course is entered — `request`, filed by `baton request`, which

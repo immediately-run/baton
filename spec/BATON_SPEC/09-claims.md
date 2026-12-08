@@ -77,7 +77,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
   through a session's context, so any session can run any leg whose input is in place. What git
   does not carry goes in the hand-off document (R-BTN-44).
 
-- **R-BTN-372 (a person's own session may hold a claim).** `status: partly B-329 B-331 B-338` A
+- **R-BTN-372 (a person's own session may hold a claim).** `status: partly B-331 B-338` A
   **session claim** is a claim a person holds from their own session instead of a runner. It is
   human-driven: its acts are the person's.
   - **Who may hold one.** A person holding an owner's or member's key of the ticket's arena

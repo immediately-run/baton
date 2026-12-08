@@ -82,6 +82,7 @@ import retireResourceBlocks from './0170_retire_resource_blocks.sql';
 import retryConditions from './0175_retry_conditions.sql';
 import sessionJoin from './0182_session_join.sql';
 import sessionClaims from './0183_session_claims.sql';
+import operatorLegs from './0184_operator_legs.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -347,4 +348,5 @@ export const MIGRATIONS: Migration[] = [
   { id: 183, sql: sessionClaims, backfill: (store, _random, now) => {
     store.exec(`INSERT INTO baton_settings (key, value) VALUES ('session_writer_at', ?) ON CONFLICT (key) DO NOTHING`, String(now()));
   } },
+  { id: 184, sql: operatorLegs },
 ];
