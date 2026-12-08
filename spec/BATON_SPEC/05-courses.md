@@ -64,12 +64,12 @@ Designs for this section that are not built are on the proposal page
     workflow pin. Re-run with
     a newer CLI it moves the pin and each pinned source together, never a branch source, and rewrites none of a sourced
     course's files in the config repository: the newer course arrives through its source. It
-    writes an arena override only when requested (`--override` or `--instructions`), never overwriting one. `--prune` compares
-    existing files against the current pins, removes identical copies and reports differing
+    writes an arena override only when requested (`--override` or `--instructions`), never
+    overwriting one. `--prune` compares existing files against the current pins, removes identical copies and reports differing
     files without changing the pins. `--check` writes and runs nothing: it reports each file in a
     sourced standard course's directory in the config repository that is not a leg override —
-    against the pinned source, with the CLI at that pin — and each committed `.baton/courses/standard-<id>/` source
-    tree that differs from what the checkout builds, and exits nonzero on any finding or a pin
+    against the pinned source, with the CLI at that pin — and each committed
+    `.baton/courses/standard-<id>/` source tree that differs from what the checkout builds, and exits nonzero on any finding or a pin
     it cannot check. With no `--course` it takes `default_course`, else `create-pr`.
   - **Trust.** Naming a source adopts its code with the rights of where it runs: the station
     function in the sync job's environment, leg scripts on runners (R-BTN-133).
@@ -653,7 +653,8 @@ Designs for this section that are not built are on the proposal page
     or after a bounded fetch of the default branch with no claim held. The next heartbeat
     declares the refreshed list (`courses`, §14), omitting courses the arena no longer declares.
     An ahead, diverged or edited config repository is left alone; the runner logs why and keeps
-    its last good list. A runner declaring a ticket's course below `min_runner_version` gets no new claim on it (`stale-skills`).
+    its last good list. A runner declaring a ticket's course below `min_runner_version` gets no
+    new claim on it (`stale-skills`).
     Rule 9 is checked at a claim, never at an `advance`, so a
     held claim finishes under its protocol. It gates a course's protocol, never runner features,
     which are `runner:` capabilities (R-BTN-133).
