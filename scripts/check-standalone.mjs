@@ -8,7 +8,7 @@ import { createProcessor } from '@mdx-js/mdx';
 
 // Scan tracked text by default. These are ledgers, captured artifacts or immutable SQL,
 // not setup or agent instructions. Ticket bodies describe work across repositories.
-const records = /^(?:tickets\/|(?:docs|spec)\/review\/|src\/migrations\/|docs\/(?:lessons\.mdx|interventions\.mdx|design\/baton-dashboard-v2\.html)$|spec\/BATON_SPEC_HISTORY\.md$)/;
+const records = /^(?:tickets\/|(?:docs|spec)\/review\/|src\/migrations\/|docs\/(?:lessons\.mdx|interventions\.mdx|design\/baton-dashboard-v(?:2\.html|3\.dc\.html))$|spec\/BATON_SPEC_HISTORY\.md$)/;
 // Pin individual legacy fixture lines, not entire test files. New or changed code is scanned.
 const fixtureLines = JSON.parse(readFileSync(new URL('./standalone-fixture-lines.json', import.meta.url), 'utf8'));
 
