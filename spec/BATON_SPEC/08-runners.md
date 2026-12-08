@@ -55,7 +55,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `legs_finished` | `[{claim_id, seq}]` (R-BTN-90) |
   | `fenced` | `[{claim_id, terminated: true}]`, one entry per fenced claim (R-BTN-19) |
   | `transcripts` | at most 50 transcript paths (R-BTN-20) |
-  | `couriers` | the repositories and `asks` it delivers notices for |
+  | `couriers` | the arenas and `asks` it delivers notices for |
   | `test_harness` | R-BTN-32 |
 
   - A runner holding one claim may send `session_url`, `session_join`, `leg_finished` and one
@@ -68,7 +68,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - **The answer** carries `runner_id`, `incarnation`, `lease_timeout_s` (as clamped),
     `grant: {capabilities}` (R-BTN-72), `claims`, `messages`, `bars` (the owner bars in force,
     R-BTN-67), `stale_courses` (R-BTN-22), `selection_wants` (how many open selection wants it may take, R-BTN-205) and `server_time`.
-    - The server still emits the legacy `mode` map (per repository `shadow` or `cut-over`);
+    - The server still emits the legacy `mode` map (per arena `shadow` or `cut-over`);
       the runner ignores it (R-BTN-28).
     - `claims` lists the runner's active claims, empty when it holds none — each with its id,
       ticket, station, leg, nonce, `deadline_at`, Baton's position (`station`, `path`,
@@ -113,7 +113,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 ### 8.2 Keys and grants
 
 - **R-BTN-102 (a machine key is trusted with everything a machine does).** `status: built` A machine key
-  (credential kind `runner`, SSH) may, on each repository where it holds a grant (R-BTN-146),
+  (credential kind `runner`, SSH) may, on each arena where it holds a grant (R-BTN-146),
   with ordinary signed requests:
   - **work** (R-BTN-58);
   - **sync** — `/v1/sync/*` with `?repository=<id>` in the signed query, role `sync` only, no
@@ -124,25 +124,25 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   the posting credential (`posted_by`); acceptance events include it. A machine key is never
   an owner or administrator key. API-key runners (R-BTN-159) work and report readings but
   never sync.
-- **R-BTN-146 (a repository's grants).** `status: built` A grant is in force from its creation until it is
-  revoked. `GET /v1/owner/{repository}/grants` lists the grants in force on the repository. The
+- **R-BTN-146 (an arena's grants).** `status: built` A grant is in force from its creation until it
+  is revoked. `GET /v1/owner/{repository}/grants` lists the grants in force on the arena. The
   holder's acceptance of a grant is not built
   ([proposal](../proposals/checks-and-executors.md)).
 - **R-BTN-117 (registration tokens).** `status: built` An owner on `approvers.members` (R-BTN-188) mints a
-  repository-scoped token in their tenant. Its only role is `runner`. It has at most 100 uses
+  arena-scoped token in their tenant. Its only role is `runner`. It has at most 100 uses
   (default 1), and a lifetime of at most 30 days (default 7). It is returned once as
   `brt_<id>_<secret>` with a 256-bit secret; Baton keeps only its SHA-256 and scope.
   - A registration creates an SSH or API-key runner (R-BTN-159). Its grant is accepted on
-    creation and takes its repository and capabilities from the token; it never
+    creation and takes its arena and capabilities from the token; it never
     includes `human-operator`. A name already held by a live credential is a conflict. A
     holder authenticating with the current key can re-key its own name under the same token
     without using another registration. The replacement carries the current grant on the token's
-    repository, including any owner's narrowing, and the original absolute expiry. A revoked
+    arena, including any owner's narrowing, and the original absolute expiry. A revoked
     grant cannot be restored by re-keying.
   - The registered key expires after its `grant_ttl` measured from initial registration (default:
     the token TTL, at most 90 days), seven days without an authenticated call, or revocation of
     the token, whichever comes first.
-    Retirement exhausts the repository's tokens without revoking the keys they registered
+    Retirement exhausts the arena's tokens without revoking the keys they registered
     (R-BTN-47).
   - Each registration is an `admin` event. The eleventh registration for a token within a
     day records `baton.token-burst`.
@@ -153,11 +153,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   sidecar, heartbeats, claims up to R-BTN-4's bound, and runs each
   claim's legs one at a time, claims side by side, each leg by **the script for that leg**; then
   it advances, suspends or ends as the script's result, the course file, R-BTN-40 and the end
-  table (§9.4) say. It knows no course: it serves every course its home checkout declares. It
-  alone starts its legs, through its executor (R-BTN-107), stops them and notices they are stuck;
-  while a leg runs, each beat logs the leg's duration and the age of its newest activity signal.
-  When a refused advance is settled as a suspension, the suspension log line names the refusal's
-  rule code (or the refusal code if absent) and message, masked under R-BTN-144.
+  table (§9.4) say. It knows no course: it serves every course its config repository checkout
+  declares. It alone starts its legs, through its executor (R-BTN-107), stops them and notices they
+  are stuck; while a leg runs, each beat logs the leg's duration and the age of its newest activity
+  signal. When a refused advance is settled as a suspension, the suspension log line names the
+  refusal's rule code (or the refusal code if absent) and message, masked under R-BTN-144.
   With room for another claim — fewer held than R-BTN-4's bound, and the host's own judgement
   that it can start one — it attempts an unnamed claim when a heartbeat carries `unblocked`, else
   at its own interval (R-BTN-77). Each attempt is one claim request and reads no
@@ -166,8 +166,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   /v1/runner/selections` for a selection want (R-BTN-205) and answers one before it claims. A claim that waits (R-BTN-40, R-BTN-195) holds only
   its own place, never the runner's other claims.
   - **Starved runner.** A live runner whose claims receive only refusals for 15 minutes while
-    granted repositories have queued legs raises `baton.runner-starved` (R-BTN-163), visible
-    in the affected repositories. Its `detail.codes` lists the refusal codes and counts.
+    granted arenas have queued legs raises `baton.runner-starved` (R-BTN-163), visible
+    in the affected arenas. Its `detail.codes` lists the refusal codes and counts.
     A successful claim, loss of liveness or the end of the work in scope clears the streak and
     closes the condition. This does not gate claims.
   - **Restart requested.** With `--restart-when-behind`, at a claim boundary with no claims
@@ -193,7 +193,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     marker (R-BTN-83) from the validated result and returns its `ref` — by name or on the
     default export. The test kit fails a course whose file names a leg with no script, whose
     `legs/` holds a script for no leg, or whose script lacks one of the three.
-  - **`ctx`** carries: the ticket (id, path, home repository, and a pathless ticket's `file`,
+  - **`ctx`** carries: the ticket (id, path, arena, and a pathless ticket's `file`,
     R-BTN-74); the claim (id, nonce, the station the leg leaves); the leg and its run number;
     `replay` (R-BTN-84); the newest hand-off document and the resume record (R-BTN-24); advice;
     Baton's position and the ticket's latest selection verdict (R-BTN-205); `checkout` (working directory); the
@@ -233,7 +233,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `released:cannot-finish:transient`. A lost lease aborts the leg and writes no hand-off.
   - **The declaration defaults to the grant.** `--capabilities` narrows, never enables. Without
     it the runner declares the heartbeat answer's `grant.capabilities`: the capabilities the
-    key's grants give it on the repositories its declared courses are in (§5.6), `none` left
+    key's grants give it on the arenas its declared courses are in (§5.6), `none` left
     out, and for a bearer or seed key, which no grant binds, its credential's allow-list. Its
     first heartbeat declares nothing, and it follows the grant as it moves, without a restart.
     A runner whose declaration lacks a capability a leg of its course requires, or whose grant
@@ -296,10 +296,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `close`, `handoff` where it suspends or releases, and `advance` or `end`. A blocked release
     on a capability or resource is a request the runner confirms with its own check (R-BTN-126).
   - **The leg-end scope audit** (§12.9): at each leg's end, after its `close` and `handoff` have
-    run, the runner reads from its own git of the home checkout the remote refs the leg's window
-    moved, and names a push only where the window's reflog says `update by push`. Each is mapped
-    to the repository its remote points at (the whole forge path), and the pushes outside the
-    claim answer's `scope` are reported with the `advance` or `end` that finishes the leg. Baton
+    run, the runner reads from its own git of the config repository checkout the remote refs the
+    leg's window moved, and names a push only where the window's reflog says `update by push`. Each
+    is mapped to the repository its remote points at (the whole forge path), and the pushes outside
+    the claim answer's `scope` are reported with the `advance` or `end` that finishes the leg. Baton
     judges them against the scope, never the runner.
   - **`no_chain_from: [<leg>…]`** on a leg (course file): Baton refuses a claim or `advance` into
     it, `not-eligible`, rule `chain`, by a **credential** that has run any named leg on this
@@ -328,11 +328,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       A claimed session's `course` is the id of the loaded course, and its `scope` is the list
       of forge paths from the claim answer, unchanged. For a claimed leg, `trusted` and
       `reads_only` are booleans from the loaded course's leg declaration (R-BTN-182, R-BTN-183).
-      A session without a claim carries only the home's forge path
-      in `scope` (an empty list if the home has no forge path). For offline orders, the runner
-      keeps the last heartbeat's registered home identity, including an explicit plain-git home,
-      across sessions on the same checkout and uses it only for the same Baton instance and
-      repository. No field is derived from the
+      A session without a claim carries only the config repository's forge path
+      in `scope` (an empty list if the config repository has no forge path). For offline orders, the
+      runner keeps the last heartbeat's registered arena identity, including an explicit plain-git
+      arena, across sessions on the same checkout and uses it only for the same Baton instance and
+      arena. No field is derived from the
       checkout's ticket file. These additions are optional in API 1: older runners may omit them.
       `builtin` and `home` ignore them; a `pinned` executor may read them but supplies none of
       them back to the runner. The claim id, runner secret and Baton credentials are not brief fields;
@@ -408,11 +408,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     arena's latest posted snapshot in the same R-BTN-144 environment as the claim-time source
     session, without a claim or channel. Claim-time verification stays pinned under R-BTN-74. A
     start probe carries the failed kind's snapshot and fresh scratch paths, and a wrapper probe
-    loads only the runner wrapper. Probe starts use only the home's scope, with no claim proof
-    or leg channel. A failed probe stop is retried on the same handle before another allocation
-    or any resumption. Authentication status is diagnostic; 401 and 403 do not split the streak
-    for the same check. A claim-time read that reports the ticket absent or at another version
-    is still staleness.
+    loads only the runner wrapper. Probe starts use only the config repository's scope, with no
+    claim proof or leg channel. A failed probe stop is retried on the same handle before another
+    allocation or any resumption. Authentication status is diagnostic; 401 and 403 do not split the
+    streak for the same check. A claim-time read that reports the ticket absent or at another
+    version is still staleness.
   - **What an executor provides.** An executor states `provides`, the capability names it can
     honour; the heartbeat carries them as `executor: {provides}`, at most 64, and Baton stores them
     and matches them by name as it does declared capabilities (R-BTN-174). A name beginning
@@ -514,8 +514,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   for, are not built; the design is in
   [the proposal page](../proposals/checks-and-executors.md).
 - **R-BTN-202 (a runner's local queue; local orders while Baton is unreachable).** `status: built B-248` A runner keeps a
-  local work queue for its home checkout, on its host and outside every leg session, so no leg can
-  write it. It holds the **orders** the host's user gives with `baton queue add <repository>:<id>[@leg]` (`baton queue list`,
+  local work queue for its config repository checkout, on its host and outside every leg session,
+  so no leg can write it. It holds the **orders** the host's user gives with `baton queue add <repository>:<id>[@leg]` (`baton queue list`,
   `baton queue remove`). Baton is **unreachable** when a call does not reach it or it answers 5xx.
   - **While Baton answers, an order is a claim attempt.** The runner claims its oldest order
      by name before an unnamed claim (R-BTN-72), through every gate. A refusal of the ticket
@@ -524,9 +524,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - **While Baton is unreachable, an order's leg starts without a claim.** The leg is the
     order's `@leg` and the station the leg's only `from`; an order naming no leg, or a leg leaving
     several stations, waits for Baton. Such a leg runs only at one claim (R-BTN-4's
-    bound 1), on a runner serving one course, at the home checkout's head. Its `ctx.claim` names
-    only the station it leaves. The runner logs that nothing guarantees another runner is not
-    running the same leg, and keeps asking Baton. No git write stands in for the lease
+    bound 1), on a runner serving one course, at the config repository checkout's head. Its
+    `ctx.claim` names only the station it leaves. The runner logs that nothing guarantees another
+    runner is not running the same leg, and keeps asking Baton. No git write stands in for the lease
     (R-BTN-193). A leg that finishes is closed — its evidence in git (R-BTN-83) — and its result
     kept in the queue; a leg that fails drops the order and reports nothing.
   - **The result is reported through a claim, and gated as usual.** When Baton answers again the
@@ -548,7 +548,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - The runner checks no second ancestry: Baton's record of the head is trusted (§12.8).
   - **Not built ([B-299](../../tickets/B-299.mdx)).** Before reading any file at a claim's
     snapshot, `baton runner start` must make the same check against the registered default
-    branch from the home's remote. On a second failure it reads nothing there and ends
+    branch from the config repository's remote. On a second failure it reads nothing there and ends
     `released:off-branch` (§9.4).
   - **Not built:** the `baton.off-branch` condition ([B-46](../../tickets/B-46.mdx)) and the
     off-branch sync want ([B-57](../../tickets/B-57.mdx), R-BTN-94).

@@ -1,0 +1,110 @@
+---
+title: "B-328 — Session claims from the CLI: baton session claim holds a person's claim with claim.renew, fences the person's checkout, and serves the leg's channel"
+id: B-328
+project: operator-work
+status: available
+updated: 2026-12-08
+repos:
+  - baton
+tags:
+  - roadmap-item
+description: "Build ticket ownership's session claim in its CLI form: a claim made with a person's own key on a leg that admits sessions, admitted by the roster or an owner's or member's key instead of rule 7's grant; claim.renew; branch-holder answering 'yours' for the person's own session claims; baton session claim, which holds the lease with a small process, installs the pre-push fence in the checkout, serves the leg's channel so baton leg done/suspend/release work, and prints the brief; a lapsed claim reaped and requeued without a failed attempt. Requires: none."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-327
+---
+
+**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "taking an -otherwise
+unblocked- operator ticket and completing it in their agent session". The owner, 2026-11-25 and
+2026-11-26 (ticket ownership, decision 8): a person's own session may hold a real claim, from
+their CLI or over MCP.
+
+**Spec:** [ticket ownership, *Session claims*](../spec/proposals/ticket-ownership.md#session-claims),
+as B-327 places it; [the operator-work proposal §6.A](../spec/proposals/operator-work.md#6-two-ways-to-work-one);
+[R-BTN-26](../spec/BATON_SPEC/09-claims.md#sec-9-2) (the lease, the fence, `branch-holder`),
+[R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the leg's channel),
+[R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) (a reaped session claim is no failed
+attempt), [R-BTN-204](../spec/BATON_SPEC/11-people.md#sec-11-2) (members),
+[§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the gates).
+
+**Depends on:** B-327 (the rules).
+
+**Related:** B-331 (the MCP form of the same claim), B-129 (a pickup asks Baton first).
+
+_Rewritten 2026-12-08: this ticket was "operators, operator keys and the operator's session",
+withdrawn with the first design; it now builds the CLI session claim, which no ticket built._
+
+### Requires
+
+None. The tests run against the test bindings; no real key or forge is used.
+
+### What to build
+
+1. **The claim.** A claim route for a person's key (owner, member, or a forge sign-in's, as B-327
+   places it), recorded as a session claim: `holder: session`, the person, no runner. It passes
+   §6.6's gates as B-327 states them for a session: rule 1 and rule 3 as any claim, rule 4 as
+   amended (B-329 adds `human-operator`), rule 7 replaced by roster or key admission, rule 9 not
+   applied, `chain` counting the person as one credential. It is refused on a leg whose course
+   does not say `"sessions": "allow"`, or that is `trusted`, with the reason.
+2. **`claim.renew {claim_id}`**, a registry action (R-BTN-129): renews a session claim's lease,
+   15 minutes by default within R-BTN-9's bounds, and answers the claim's state and pending
+   messages (a release, a stop) as a heartbeat's answer does. Every other call on the claim
+   renews it too.
+3. **The holder query.** `branch-holder` asked with a person's key answers *yours* for that
+   person's own session claims and *another's* for every other claim.
+4. **`baton session claim <ticket> [--leg <leg>]`** in a checkout of the ticket's repository:
+   - asks `tickets check <id> --claimable` first (B-129) and refuses where Baton's station says
+     the ticket is past its course's start under someone else;
+   - claims, checks out the claim's branch, and installs the `pre-push` hook R-BTN-26 describes,
+     asking `branch-holder` with the person's key;
+   - starts a small holder process (detached, its pid and state in `.git/baton-session/`) that
+     calls `claim.renew` and serves the leg's channel (R-BTN-106) in the checkout, so `baton leg
+     done`, `suspend` and `release` work as in a runner's leg: it checks each move as a runner
+     does and forwards it as `advance` or `end`;
+   - prints the brief: the ticket, its leg's instructions, the hand-off and the outputs the leg
+     must return;
+   - `baton session status` and `baton session release` show and end it.
+
+   It is no runner: it runs no queued leg, and nothing it runs reaches the person's key but the
+   holder process.
+5. **The lapse.** A session claim whose lease lapses is reaped and its leg requeued as any claim,
+   and the reap is not a failed attempt (R-BTN-122). The holder process stops and says so; the
+   `pre-push` hook then refuses the person's pushes to the branch.
+6. **Scenarios** from B-327: a person's session claim passes the gates on a leg with `sessions:
+   allow` and is refused on one without; `branch-holder` answers *yours* to its owner; a lapsed
+   claim is requeued with no attempt counted; a second person's claim on the ticket is refused
+   `claimed`.
+
+### Do not
+
+- Give the person's key a runner role, or record the claim as a runner's.
+- Let the holder process run anything but the renewal and the channel.
+- Build the MCP form here (B-331), or `human-operator` (B-329).
+
+### Trust
+
+- **The person's key** signs every call; the claim is human-driven (human intent §1).
+- **The leg's channel** is local to the checkout, served to the person's own processes; the
+  holder checks every move before forwarding it, as a runner does.
+- **The roster** is read from the forge by the sync (decision 11); Baton keeps no list.
+
+### Invariants
+
+- **Rule 3:** one holder per ticket, a session claim included.
+- **R-BTN-26:** a lapsed claim's pushes are refused by the fence where the fence runs.
+- **R-BTN-32:** the core reads time only through `this.now`.
+- **R-BTN-33:** filter fields only; the brief is read from git, never stored.
+
+### Exit criteria
+
+- [ ] `npm test` green with the scenarios above, each named.
+- [ ] `npm run typecheck` and `npm run check:wiki` green.
+- [ ] A test claims, pushes through the fence, lets the lease lapse, and sees the push refused.
+- [ ] Merged under the review gate.
+
+## Status
+
+_filed 2026-11-24; rewritten 2026-12-08._
