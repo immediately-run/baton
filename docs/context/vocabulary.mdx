@@ -107,6 +107,12 @@ its leg starts, for each such capability rule 4 matched for that leg (the ticket
 the leg's), and a claim past capacity is refused (R-BTN-178). Not the tenant's capacity envelope
 (R-BTN-87), which no claim is refused by.
 
+**Concurrency, key ceiling.** Two bounds on how many claims runners hold at once. A runner's
+**concurrency** is its own statement of what its host can run, which the host may change while
+the runner runs (R-BTN-375); a runner key's **ceiling** is one number its owners or an
+administrator set for it, counting its claims in every arena that grants it (R-BTN-4). Neither
+is a seat.
+
 **Claim.** A runner's lease on one ticket. It runs one or more legs and ends **done**,
 **suspended** at a station, or **released**.
 

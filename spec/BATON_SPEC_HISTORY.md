@@ -18,6 +18,58 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — One claim ceiling per key, a runner's concurrency changed live, and both shown (B-580, B-581, B-582).**
+  Rules changed: R-BTN-4, R-BTN-57, R-BTN-58, R-BTN-72, R-BTN-75, R-BTN-107, R-BTN-117, R-BTN-188, R-BTN-196, §8.1's heartbeat,
+  §11.3's command table, §12.1's runner row, §12.8's *Not observed by Baton*, §13.2's `credentials`,
+  `registration_tokens` and `runner_grants`, §14's `not-eligible` detail, grants, tokens and runners reads and the
+  ceiling routes, S-BTN-229, S-BTN-334; added R-BTN-375 and S-BTN-420 to S-BTN-425, pending (B-580 to B-582), two Decisions
+  entries and the vocabulary's *Concurrency, key ceiling*. From [the handoff of
+  2026-12-08](../docs/plans/handoff-2026-12-08-runner-claim-ceiling.mdx).
+  - **What happened.** The owner set up `leg-lab`, a test arena, with its own runner on bering at concurrency 1,
+    under bering's existing runner key, whose `baton` grant had `max_claims` 4. The new grant got the default
+    `max_claims` 1, which counted the key's 3 claims in `baton` (R-BTN-4 after B-535, #745), so no probe was ever
+    claimed; `baton.unclaimable` and `baton.runner-starved` said only `max-claims`, and the dashboard said nothing.
+  - **The owner**, 2026-12-08: "I feel the max-claims mechanism is deeply unintuitive. Can we simplify this?
+    Ideally, the runner declares how many parallel claims it can handle and queries the baton server until it
+    gets the necessary number of pending legs to execute (or runs out of work). The baton CLI should be able to
+    dynamically change the parallelism level for a local runner without the runner restarting. Is there any
+    reason we can't securely do it this way?" On the supervising session's plan: "I like this
+    plan. Please start a new PR with this plan in a handoff doc for a new claude code cloud session to build into
+    a reviewed spec (and generate tickets for implementation in the pr)."
+  - **Why an owner's ceiling stays.** A runner's `concurrency` is its own statement and bounds nothing against a
+    stolen or misbehaving key; every new `session_name` is a new runner, so only a count over the key bounds it
+    (B-535). Runners are trusted (§12.8), so the ceiling bounds how much one key hoards — claims, sandboxes,
+    model spend — and is not a security boundary of its own.
+  - **One ceiling per key (R-BTN-4, R-BTN-58).** It was set on each arena's grant but counted the key's claims in
+    every arena, so a grant's number said nothing about its arena, and a new grant's default of 1 shut out a key
+    already busy elsewhere. The ceiling moves to the credential, default 32 (R-BTN-4's maximum), and a grant keeps
+    only what the key may do in its arena. **Who sets it**, the question the plan left open: an owner key that owns
+    every arena granting the key, under each of those arenas' `approvers`, or an administrator — as only an
+    administrator changes a hostname, or a label shared across arenas, today. Rejected: the lowest of each arena's
+    owners' settings, which keeps a number on every grant and lets one arena's owners stop a key's work in
+    arenas they do not own; and administrators alone, which sends an owner of every arena a key serves to an
+    administrator for their own key. A registration token gains `max_claims` for the keys it registers, so a
+    leaked token's keys are bounded by a number the owner chose (§12.8); a re-key and a replacement carry it.
+    **Migration:** a key's ceiling is the largest of its unrevoked grants' `max_claims`, keeping every key's
+    present bound where it does most of its work (leg-lab shows the smallest would be wrong); the grant column is
+    kept unread for one release, so a reverted deploy still finds it, and dropped after.
+  - **Live concurrency (R-BTN-375).** `baton runner concurrency <n>` changes a running CLI runner's concurrency
+    through a Unix socket beside its state file, `0600` in a directory only its OS user reaches. Whoever can use it
+    could restart the runner with another `--concurrency`, so it adds no authority; under `builtin` a leg can use
+    it, as it can already read the runner's key (R-BTN-107), and the key's ceiling still bounds the result. The
+    runner heartbeats at once with the new value, so raising it claims at once and lowering it lets running legs
+    finish (R-BTN-4's "Lowering a ceiling does not end existing claims"). **Decided:** the change lasts until the
+    runner exits and writes no file the next start reads, so the start command stays the one place a host's
+    standing value is written; a second file would silently override the flag its operator reads. A placement
+    pause still declares zero and returns to the value last set.
+  - **Visibility.** The heartbeat answer carries the key's ceiling and claims, which the runner logs at start and
+    at each change; a `max-claims` refusal names which ceiling refused it, `limits`; `baton.unclaimable` and
+    `baton.runner-starved` count their `max-claims` refusals by ceiling; the arena's runner read shows each
+    runner's concurrency and its key's claims there and, as one count, elsewhere, never naming another arena, as
+    `busy_elsewhere` already does.
+  - **Tickets kept in step.** B-550's plan kept `max_claims` on the grant, defaulting to what the runner
+    declares; its item 2, exit criterion and invariant are rewritten onto the key's ceiling.
+
 - **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
   Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,
   R-BTN-201, R-BTN-130, R-BTN-127, R-BTN-155, R-BTN-75, R-BTN-204, R-BTN-188, R-BTN-4, R-BTN-19, R-BTN-178, R-BTN-181, R-BTN-160, §9.1's claim;

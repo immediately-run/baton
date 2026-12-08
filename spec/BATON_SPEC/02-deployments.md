@@ -204,9 +204,10 @@ process for development and CI. Nothing crosses a tenant.
     caps do. `npm run test:load` proves it (§15).
   - Beyond the envelope the answer is another Baton: arenas partition across Batons
     (R-BTN-56).
-- **R-BTN-196 (an idle runner's beat reads about nothing).** `status: built B-287` Every write to a tenant's state
+- **R-BTN-196 (an idle runner's beat reads about nothing).** `status: partly B-580` Every write to a tenant's state
   moves the **state version** in the write's own commit, and a rollback takes the move back.
-  A write to an input of eligibility or advice — what a runner declares, a grant, a position,
+  A write to an input of eligibility or advice — what a runner declares, a grant, a key's
+  ceiling (R-BTN-4), a position,
   a claim, a block, an instance's availability — also moves the **scheduling version**, as
   does any write Baton cannot classify. Activity, event, message and transcript writes do not
   move the scheduling version. Handing out or consuming an observation number does not;

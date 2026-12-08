@@ -73,6 +73,8 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 
 - Chose child tickets as the only parallelism over several positions in one ticket (R-BTN-4, R-BTN-86, R-BTN-165).
 - Chose one active claim per ticket and several per runner, each in a clone of its own under the runner's one lease, over one claim per runner and over lanes (R-BTN-4, R-BTN-58, R-BTN-72).
+- Chose one claim ceiling per key, default 32, set by an owner of every arena granting the key or by an administrator, over a ceiling on each grant and over the lowest of each arena's owners' settings (R-BTN-4, R-BTN-58).
+- Chose a runner's concurrency changed live through a socket on its host, lasting until it exits, over a restart, a call to Baton and a file the next start reads (R-BTN-375).
 - Chose a runner-declared lease timeout over a per-claim duration (R-BTN-9).
 - Chose sidecar heartbeats with fencing over heartbeats from the agent thread (R-BTN-6, R-BTN-7, R-BTN-19).
 - Chose reaping (the alarm for a silent runner, a force-reap for a hung one) over a release message to a dead runner (R-BTN-19).
