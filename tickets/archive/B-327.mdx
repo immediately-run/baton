@@ -2,7 +2,7 @@
 title: "B-327 — Operator work in the spec: operator legs, human-operator met by a person, the operator-work read, session claims on operator legs and join requests, numbered and placed"
 id: B-327
 project: operator-work
-status: in-review
+status: done
 updated: 2026-12-08
 repos:
   - baton
@@ -21,11 +21,11 @@ depends_on: []
 the CLI, the dashboard or MCP, takes an otherwise-unblocked operator ticket, and either works it in
 their own agent session or has a sandboxed opencode leg started, whose link they get at once.
 
-**Spec:** [the operator-work proposal](../spec/proposals/operator-work.md), all of it, and every
-rule its [Amends](../spec/proposals/operator-work.md#amends) lists;
-[ticket ownership, *Session claims*](../spec/proposals/ticket-ownership.md#session-claims) and its
-decisions 8 and 11; [human intent](../docs/context/human-intent.mdx);
-[values 12](../docs/context/values.mdx).
+**Spec:** [the operator-work proposal](../../spec/proposals/operator-work.md), all of it, and every
+rule its [Amends](../../spec/proposals/operator-work.md#amends) lists;
+[ticket ownership, *Session claims*](../../spec/proposals/ticket-ownership.md#session-claims) and its
+decisions 8 and 11; [human intent](../../docs/context/human-intent.mdx);
+[values 12](../../docs/context/values.mdx).
 
 **Depends on:** none.
 
@@ -42,7 +42,7 @@ None. The work is spec text, context pages and the spec checks.
 ### What to do
 
 1. **Settle the open decisions first.** The proposal's
-   [Open decisions](../spec/proposals/operator-work.md#open-decisions) are the owner's:
+   [Open decisions](../../spec/proposals/operator-work.md#open-decisions) are the owner's:
    `human-operator` and `from: executor` capabilities for a session claim (with values 12's
    wording), the default operator leg, who may make a join request and how long it lives, and
    assignment. Put them to the owner as one decision packet, recommendation first, and write the
@@ -53,18 +53,18 @@ None. The work is spec text, context pages and the spec checks.
    operator-work parts that build on it. Leave the rest of ticket ownership where it is.
 3. **Place each part in the section that owns it** (`docs/context/spec-writing.mdx`, one home per
    statement):
-   - `operator_legs` and `sessions` in [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2) and
-     the standard courses ([§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8): create-pr names `implement` and `fix`);
-   - OP's scope in [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6);
-   - `human-operator` met by a person in [R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9),
-     and rule 4 and the default order in [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6);
-   - the requested run's `interact` in [R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1),
-     the request's page and its join in [R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3), and
-     `launch-candidates` in [R-BTN-201](../spec/BATON_SPEC/08-runners.md#sec-8-3);
-   - the actions and CLI rows in [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3), the MCP
-     tools in [R-BTN-130](../spec/BATON_SPEC/11-people.md#sec-11-3)'s allowlist for an
+   - `operator_legs` and `sessions` in [R-BTN-69](../../spec/BATON_SPEC/05-courses.md#sec-5-2) and
+     the standard courses ([§5.8](../../spec/BATON_SPEC/05-courses.md#sec-5-8): create-pr names `implement` and `fix`);
+   - OP's scope in [R-BTN-121](../../spec/BATON_SPEC/05-courses.md#sec-5-6);
+   - `human-operator` met by a person in [R-BTN-174](../../spec/BATON_SPEC/05-courses.md#sec-5-9),
+     and rule 4 and the default order in [§6.6](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6);
+   - the requested run's `interact` in [R-BTN-195](../../spec/BATON_SPEC/07-conditions.md#sec-7-1),
+     the request's page and its join in [R-BTN-113](../../spec/BATON_SPEC/08-runners.md#sec-8-3), and
+     `launch-candidates` in [R-BTN-201](../../spec/BATON_SPEC/08-runners.md#sec-8-3);
+   - the actions and CLI rows in [R-BTN-129](../../spec/BATON_SPEC/11-people.md#sec-11-3), the MCP
+     tools in [R-BTN-130](../../spec/BATON_SPEC/11-people.md#sec-11-3)'s allowlist for an
      person's MCP credential only;
-   - the screen in [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4);
+   - the screen in [R-BTN-155](../../spec/BATON_SPEC/11-people.md#sec-11-4);
    - `join_requests` in §13.
 
    Parts not built at merge stay in the proposal, marked `(proposed)` as the other proposal pages
@@ -79,8 +79,8 @@ None. The work is spec text, context pages and the spec checks.
    change its `human-operator` and *Session claim* entries to match. Change values 12's wording
    only as the owner answers decision 1, in its own commit. Add one line per decision to
    `spec/BATON_SPEC/91-decisions.md`, with the rejected alternatives from the proposal's
-   [Decisions taken here](../spec/proposals/operator-work.md#decisions-taken-here) and its
-   [Why it was rewritten](../spec/proposals/operator-work.md#why-it-was-rewritten-2026-12-08).
+   [Decisions taken here](../../spec/proposals/operator-work.md#decisions-taken-here) and its
+   [Why it was rewritten](../../spec/proposals/operator-work.md#why-it-was-rewritten-2026-12-08).
 7. ~~**The ticket guide.** Change the `OP` line of `HOW-TICKETS-WORK.md` where `baton repo init`
    writes it (`src/defaults/tickets-config.ts`), so `OP` names the course's operator legs.~~
    Moved to B-329, item 5: the page says what Baton does, so it changes with the behaviour.
@@ -133,3 +133,5 @@ _filed 2026-11-24; rewritten 2026-12-08._
 _(2026-12-08: rules re-read: R-BTN-33, R-BTN-69, R-BTN-113, R-BTN-121, R-BTN-155, R-BTN-195.)_
 
 _(2026-12-08: the owner answered the four open decisions: "yes, go with your recommendations".)_
+
+_(2026-12-08: done — placed in BATON_SPEC by baton#776 (R-BTN-372, R-BTN-373, R-BTN-374, R-BTN-121), after three review rounds and a merge with the complexity review (#775), whose finding A5 the owner's ruling left unapplied; B-328 to B-333 build it.)_

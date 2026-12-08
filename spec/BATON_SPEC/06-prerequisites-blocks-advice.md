@@ -90,7 +90,7 @@ Not built, each a design its rule below still states:
 
 ### 6.2 Blocks
 
-- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352 B-329` A block is one unmet prerequisite, a row of
+- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352 B-329 B-582` A block is one unmet prerequisite, a row of
   `ticket_blocks` (arena, ticket, leg or `''` for the whole ticket, `kind`, `ref`, `since`,
   `until`, `found`, `provisional`, `binds`) written in the transaction that causes it, so asking
   reads one arena-scoped index. The kinds and their `ref` are R-BTN-120's table.
@@ -134,7 +134,8 @@ Not built, each a design its rule below still states:
     `baton.unclaimable` if at least one live runner granted on the arena has asked and all
     asking runners were refused it. For each untargeted claim, Baton counts the exclusion code
     for each queued leg in scope. The condition's `detail.codes` lists codes and counts, most
-    frequent first. A claim, a departure from the queue, or an ask that passes for the leg clears
+    frequent first; a `max-claims` entry also counts its refusals by ceiling (the refusal's
+    `limits`, §14; not built, B-582). A claim, a departure from the queue, or an ask that passes for the leg clears
     that evidence and closes the condition. Queued work with no live granted runner for 15 minutes
     raises arena condition `baton.no-runner`; it closes when the queue empties or a granted
     runner is live. Both are reports (R-BTN-163), not prerequisites.

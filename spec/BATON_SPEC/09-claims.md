@@ -10,23 +10,29 @@ is `active` until it ends `completed`, `released` or `reaped`.
 
 ### 9.1 The lock and claiming
 
-- **R-BTN-4 (the lock).** `status: partly B-352 B-328` At most one `active` claim per ticket, enforced by a partial unique
+- **R-BTN-4 (the lock).** `status: partly B-352 B-328 B-580 B-582` At most one `active` claim per ticket, enforced by a partial unique
   index. A claim holds one ticket through a run of its legs. A new runner's claim must fit both
   ceilings, each counting active claims across every arena (a session claim fits R-BTN-372's
   instead):
   - the runner's **`concurrency`**, counting only claims held by that runner. Its heartbeat
     declares it (§8.1): an integer from 0 to 32, default
-    1, the runner's own statement of what its host can run. Zero takes no new claims;
-  - the claiming arena's grant's **`max_claims`**, counting active claims held by all runners
-    of the claiming key. A claim still counts after its runner's lease times out until the claim
-    ends or is reaped (§9.5): an unreaped session can still renew its lease, so elapsed time alone
-    does not free room. This is the owner's ceiling, set with the grant
-    itself (`owner grant add` and `admin grant add`, `--max-claims`, R-BTN-58): 1 to 32, default
-    1 for a new grant. A key no grant binds (a bearer or seed key) has 1.
+    1, the runner's own statement of what its host can run, which its host may change while it
+    runs (R-BTN-375). Zero takes no new claims;
+  - the claiming key's **ceiling**, `max_claims`, counting active claims held by all runners
+    of the key in every arena. A claim still counts after its runner's lease times out until the
+    claim ends or is reaped (§9.5): an unreaped session can still renew its lease, so elapsed time
+    alone does not free room. This is the owners' bound on what one key holds. It is one
+    number per key, kept on its credential (§13.2) and set as R-BTN-58 says: 1 to 32, default 32
+    (a key a registration token registers starts at the token's, R-BTN-117). A grant says only
+    what the key may do in its arena and holds no ceiling of its own. A key no grant binds (a
+    bearer or seed key) has 1, which no command changes; a seed key an administrator's grant
+    first binds (R-BTN-58) keeps 1 until its ceiling is set.
 
   A claim past that bound is refused `not-eligible`, rule `max-claims`, checked in the claim's
-  own transaction. Lowering a ceiling does not end existing claims; new claims wait for room
-  under both ceilings. Baton counts claims, never a host's resources. Each claim keeps
+  own transaction; the refusal names each ceiling it is past and the numbers of each (§14). Lowering a
+  ceiling does not end existing claims; new claims wait for room under both ceilings. The
+  heartbeat answer (§8.1) and the arena's runner read (§14) show both ceilings and the claims
+  they count, as each serves them. Baton counts claims, never a host's resources. Each claim keeps
   its own nonce, legs, stop (R-BTN-119), end, reap and fence, and one claim's release or
   failure touches no other; the lease that keeps them all is the runner's (R-BTN-9).
 - **Claiming** (unnumbered). `POST /v1/runner/claim` with a client-generated `request_id` and
