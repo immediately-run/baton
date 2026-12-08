@@ -5775,7 +5775,7 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
         oid: merged,
         start: head,
         conflict: resolution,
-        mayWait: !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && !lastRed && !failedGate && !preparation,
+        mayWait: !!oid2 && !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && !lastRed && !failedGate && !preparation,
         mustPush: !!pushes && (unchangedSinceRed || !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate)
       };
       if (lastRed && now && now !== lastRed.tree) {

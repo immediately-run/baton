@@ -455,7 +455,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const now = lastRed ? gitAt(ctx.checkout, ['rev-parse', `${merged}^{tree}`]).trim() : undefined;
       const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = { branch, oid: merged, start: head, conflict: resolution,
-        mayWait: !resolution && outcome === 'clean' && (ctx.claim?.station === 'reviewed' || !!ownerFix)
+        mayWait: !!oid && !resolution && outcome === 'clean' && (ctx.claim?.station === 'reviewed' || !!ownerFix)
           && !lastRed && !failedGate && !preparation,
         mustPush: !!pushes && (unchangedSinceRed
           || (!!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate)) };
