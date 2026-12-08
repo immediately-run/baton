@@ -213,7 +213,7 @@ describe('R-BTN-103: the pool', () => {
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
     const hb = await w.beat({ couriers: [{ repository: 'docs', asks: ['owner'] }, { repository: 'ops', asks: ['owner'] }] });
     expect(hb.status).toBe(200);
-    expect(hb.json.refused_couriers).toEqual([{ repository: 'ops', code: 'forbidden' }]);
+    expect(hb.json.refused_couriers).toEqual([{ repository: 'ops', arena: 'ops', code: 'forbidden' }]);
     expect(await rows('SELECT repository_id, asks, seen_at FROM runner_couriers')).toEqual([{ repository_id: 'docs', asks: 'owner', seen_at: T0 }]);
     await setClock(T0 + 30 * MIN);
     await w.beat({ couriers: [{ repository: 'docs', asks: ['owner'] }] });
