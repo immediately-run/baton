@@ -167,7 +167,7 @@ export interface ResolvedDep {
 
 /** Read the board from the checkout as it stands: the tickets and stations from the
  *  repository's own code or the CLI's defaults, the registry from `baton.json`'s courses.
- *  `resolveDeps` (B-113) resolves the qualified `depends_on` entries of other repositories the
+ *  `resolveDeps` (B-113) resolves the qualified dependencies of other repositories the
  *  live tickets name against their boards — the read a sync makes after its number, as every
  *  input it posts is (§4.3); its doneness joins `done`, so each course's station function gates
  *  on a cross-repository dependency as on a local one (R-BTN-120). */
@@ -223,7 +223,9 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   // repository, an unknown ticket, a less visible target without its owners' consent — fails the
   // run here, before the forge is read, with the same words the post would be refused with.
   const ownRepoId = ownRepositoryId(root, batonJson.repos ?? {});
-  const qualified = [...new Set(result.tickets.filter((t) => !closedIds.has(t.id)).flatMap((t) => t.depends_on.filter((d) => d.includes(':'))))];
+  const qualified = [...new Set(result.tickets.filter((t) => !closedIds.has(t.id)).flatMap((t) => [
+    ...t.depends_on, ...(sourceKind === 'markdown' ? (t.depends_at ?? []).map((d) => d.ticket) : []),
+  ].filter((d) => d.includes(':'))))];
   if (ownRepoId != null && qualified.some((d) => d.startsWith(`${ownRepoId}:`))) {
     for (const d of qualified) {
       if (d.startsWith(`${ownRepoId}:`) && doneIds.has(d.slice(ownRepoId.length + 1))) doneIds.add(d);
@@ -357,6 +359,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const markers: StationsResult['markers'] = [];
   const courseData: Record<string, unknown> = {};
   const registry: Record<string, unknown>[] = [];
+  const scopedDependencies = new Set<string>();
   const attestations: ReturnType<typeof outsideAttestations> = [];
   for (const c of courses) {
     const src = sources.get(c.id);
@@ -376,9 +379,13 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
     const start = course.start_leg;
-    if (sourceKind === 'markdown' && start) for (const t of tickets) {
-      t.depends_at = [...new Set(t.depends_on)].filter((id) => !doneIds.has(id))
-        .map((ticket) => ({ ticket, done: true, leg: start }));
+    if (sourceKind === 'markdown' && start) scopedDependencies.add(c.id);
+    if (sourceKind === 'markdown') for (const t of tickets) {
+      if (!start && !t.depends_at) continue;
+      t.depends_at = [
+        ...(start ? [...new Set(t.depends_on)].map((ticket) => ({ ticket, done: true as const, leg: start })) : []),
+        ...(t.depends_at ?? []),
+      ].filter((d) => !doneIds.has(d.ticket));
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];
     const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
@@ -470,7 +477,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       source: { kind: sourceKind, ...(sourceVersions ? { versions: sourceVersions } : {}), cli: cliVersion() },
       // R-BTN-139: station functions report observations, not forge authorship. None of
       // their raw markers may be promoted to a std:git.output attestation here.
-      registry, tickets: result.tickets.map((t) => sourceKind === 'markdown' && t.depends_at ? { ...t, depends_on: [] } : t),
+      registry, tickets: result.tickets.map((t) => scopedDependencies.has(t.course_id) ? { ...t, depends_on: [] } : t),
       closed: result.closed, stations, markers, course_data: courseData, ...controlField,
       ...(Object.keys(courseSources).length ? { course_sources: courseSources } : {}),
       ...(attestations.length ? { attestations } : {}),

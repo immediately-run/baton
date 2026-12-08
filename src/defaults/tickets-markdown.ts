@@ -210,6 +210,7 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
       throw new Error(`${f.path}: repos names ${unknown}, which the baton.json repos map does not resolve`);
     }
     const dep = strList(fm.depends_on);
+    const waits = [...new Set(strList(fm.waits_for))];
     const rawNeeds = fm.needs ?? [];
     if (!Array.isArray(rawNeeds) || rawNeeds.length > OUTSIDE_NEEDS_MAX) {
       throw new Error(`${f.path}: needs must be a list of at most ${OUTSIDE_NEEDS_MAX}`);
@@ -233,6 +234,7 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
       operator_only: tags.includes('OP'),
       expedite: tags.includes('EXPEDITE'),
       depends_on: dep,
+      ...(waits.length ? { depends_at: waits.map((ticket) => ({ ticket, done: true as const })) } : {}),
       ...(needs.length ? { outside_needs: needs } : {}),
       blocked_by: [],
       repos: resolved as string[],

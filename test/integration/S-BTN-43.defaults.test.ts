@@ -289,6 +289,21 @@ describe('S-BTN-43 a repository with no course code', () => {
     await repo.sync();
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'fixed', next_leg: 'run-tests' });
     expect((await nextOf('T-1'))[0]).toMatchObject({ leg: 'run-tests', state: 'ready' });
+    // S-BTN-72: the new wait is not read from an uncommitted edit, and it gates a later leg.
+    expect(await recommendable('T-1')).toHaveLength(1);
+    repo.write('tickets/first.md', '---\nid: T-1\ntitle: First\nwaits_for: [T-3]\n---\n');
+    await repo.sync();
+    expect(await recommendable('T-1')).toHaveLength(1);
+    repo.commit();
+    await repo.sync();
+    expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'fixed', next_leg: 'run-tests' });
+    expect(await rows("SELECT leg, ref FROM ticket_blocks WHERE ticket_id = ? AND kind = 'ticket'", 'docs:T-1'))
+      .toEqual([{ leg: '', ref: 'docs:T-3@done' }]);
+    expect(await recommendable('T-1')).toHaveLength(0);
+    repo.write('tickets/third.md', '---\nid: T-3\nstatus: done\n---\n');
+    repo.commit();
+    await repo.sync();
+    expect(await recommendable('T-1')).toHaveLength(1);
     const second = gate(40);
     await recorded(second);
     repo.facts = [fact(7, 'open', ['success'], changes, T0 - 50, [first, second], [T0 - 200, T0 - 50])];

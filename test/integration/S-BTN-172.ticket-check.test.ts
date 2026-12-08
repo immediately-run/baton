@@ -48,6 +48,17 @@ afterAll(() => {
 });
 
 describe('S-BTN-172 the ticket check', () => {
+  it('refuses an unknown waits_for id and a mixed dependency cycle', () => {
+    const dir = repo({
+      'tickets/A-1.md': ticket('id: A-1\ndepends_on: [A-2]'),
+      'tickets/A-2.md': ticket('id: A-2\nwaits_for: [A-1, A-99]'),
+    });
+    const r = check(dir);
+    expect(r.status).toBe(1);
+    expect(r.lines).toContain('tickets/A-1.md: a dependency cycle: A-1 → A-2 → A-1');
+    expect(r.lines).toContain('tickets/A-2.md: waits_for names A-99, which is neither live nor closed');
+  });
+
   it('a clean repository: exit 0 and the count', () => {
     const dir = repo({ 'tickets/A-1.md': ticket('id: A-1'), 'tickets/A-2.md': ticket('id: A-2\ndepends_on: [A-1]') });
     const r = check(dir);

@@ -207,7 +207,12 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   for (const c of result.closed) liveIds.delete(c.id);
   const live = result.tickets.filter((t) => liveIds.has(t.id));
   const fileOf = new Map(result.tickets.map((t) => [t.id, t.path]));
-  const loops = dependsCycles(live.map((t) => ({ id: t.id, depends_on: (t.depends_on ?? []).map(selfAsLocal) })));
+  const dependencyFields = (t: (typeof live)[number]) => ({
+    depends_on: t.depends_on ?? [],
+    waits_for: markdown ? (t.depends_at ?? []).map((d) => d.ticket) : [],
+  });
+  const declaredIds = (t: (typeof live)[number]) => Object.values(dependencyFields(t)).flat().map(selfAsLocal);
+  const loops = dependsCycles(live.map((t) => ({ id: t.id, depends_on: declaredIds(t) })));
   const cycles = loops.map((loop) => `a dependency cycle: ${loop.join(' → ')}`);
   // Each cycle is checked first so that its finding takes a file, and the board's own answer for
   // it — the same sentence, after `tickets.depends_on:` — is then not printed a second time (the
@@ -241,9 +246,9 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // repository's own id spelled qualified is the local id's own (§3.1), checked as one.
   for (const t of live) {
     const at = t.path ?? (used.items ?? 'tickets');
-    for (const dep of t.depends_on ?? []) {
-      const local = dep.includes(':') ? (ownId != null && dep.startsWith(`${ownId}:`) ? dep.slice(ownId.length + 1) : null) : dep;
-      if (local != null && !known.has(local)) add({ path: at, message: `depends_on names ${dep}, which is neither live nor closed` });
+    for (const [field, ids] of Object.entries(dependencyFields(t))) for (const dep of ids) {
+      const local = selfAsLocal(dep);
+      if (!local.includes(':') && !known.has(local)) add({ path: at, message: `${field} names ${dep}, which is neither live nor closed` });
     }
   }
 
@@ -296,7 +301,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
     // checks are over files, so it is not judged by them.
     if (t.path == null || !/\.mdx?$/i.test(t.path) || !existsSync(join(root, t.path))) continue;
     const text = readFileSync(join(root, t.path), 'utf8');
-    const declared = new Set((t.depends_on ?? []).map(selfAsLocal));
+    const declared = new Set(declaredIds(t));
     const cited = new Set([...prosePrerequisites(text)].map(selfAsLocal));
     for (const id of cited) {
       if (id !== t.id && liveIds.has(id) && !declared.has(id)) {
