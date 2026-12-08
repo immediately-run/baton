@@ -124,8 +124,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   the posting credential (`posted_by`); acceptance events include it. A machine key is never
   an owner or administrator key. API-key runners (R-BTN-159) work and report readings but
   never sync.
-- **R-BTN-146 (an arena's grants).** `status: built` A grant is in force from its creation until it is
-  revoked. `GET /v1/owner/{repository}/grants` lists the grants in force on the arena. The
+- **R-BTN-146 (an arena's grants).** `status: built` A grant is in force from its creation until it
+  is revoked. `GET /v1/owner/{repository}/grants` lists the grants in force on the arena. The
   holder's acceptance of a grant is not built
   ([proposal](../proposals/checks-and-executors.md)).
 - **R-BTN-117 (registration tokens).** `status: built` An owner on `approvers.members` (R-BTN-188) mints a
@@ -153,11 +153,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   sidecar, heartbeats, claims up to R-BTN-4's bound, and runs each
   claim's legs one at a time, claims side by side, each leg by **the script for that leg**; then
   it advances, suspends or ends as the script's result, the course file, R-BTN-40 and the end
-  table (§9.4) say. It knows no course: it serves every course its config repository checkout declares. It
-  alone starts its legs, through its executor (R-BTN-107), stops them and notices they are stuck;
-  while a leg runs, each beat logs the leg's duration and the age of its newest activity signal.
-  When a refused advance is settled as a suspension, the suspension log line names the refusal's
-  rule code (or the refusal code if absent) and message, masked under R-BTN-144.
+  table (§9.4) say. It knows no course: it serves every course its config repository checkout
+  declares. It alone starts its legs, through its executor (R-BTN-107), stops them and notices they
+  are stuck; while a leg runs, each beat logs the leg's duration and the age of its newest activity
+  signal. When a refused advance is settled as a suspension, the suspension log line names the
+  refusal's rule code (or the refusal code if absent) and message, masked under R-BTN-144.
   With room for another claim — fewer held than R-BTN-4's bound, and the host's own judgement
   that it can start one — it attempts an unnamed claim when a heartbeat carries `unblocked`, else
   at its own interval (R-BTN-77). Each attempt is one claim request and reads no
@@ -296,10 +296,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `close`, `handoff` where it suspends or releases, and `advance` or `end`. A blocked release
     on a capability or resource is a request the runner confirms with its own check (R-BTN-126).
   - **The leg-end scope audit** (§12.9): at each leg's end, after its `close` and `handoff` have
-    run, the runner reads from its own git of the config repository checkout the remote refs the leg's window
-    moved, and names a push only where the window's reflog says `update by push`. Each is mapped
-    to the repository its remote points at (the whole forge path), and the pushes outside the
-    claim answer's `scope` are reported with the `advance` or `end` that finishes the leg. Baton
+    run, the runner reads from its own git of the config repository checkout the remote refs the
+    leg's window moved, and names a push only where the window's reflog says `update by push`. Each
+    is mapped to the repository its remote points at (the whole forge path), and the pushes outside
+    the claim answer's `scope` are reported with the `advance` or `end` that finishes the leg. Baton
     judges them against the scope, never the runner.
   - **`no_chain_from: [<leg>…]`** on a leg (course file): Baton refuses a claim or `advance` into
     it, `not-eligible`, rule `chain`, by a **credential** that has run any named leg on this
@@ -329,9 +329,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       of forge paths from the claim answer, unchanged. For a claimed leg, `trusted` and
       `reads_only` are booleans from the loaded course's leg declaration (R-BTN-182, R-BTN-183).
       A session without a claim carries only the config repository's forge path
-      in `scope` (an empty list if the config repository has no forge path). For offline orders, the runner
-      keeps the last heartbeat's registered arena identity, including an explicit plain-git arena,
-      across sessions on the same checkout and uses it only for the same Baton instance and
+      in `scope` (an empty list if the config repository has no forge path). For offline orders, the
+      runner keeps the last heartbeat's registered arena identity, including an explicit plain-git
+      arena, across sessions on the same checkout and uses it only for the same Baton instance and
       arena. No field is derived from the
       checkout's ticket file. These additions are optional in API 1: older runners may omit them.
       `builtin` and `home` ignore them; a `pinned` executor may read them but supplies none of
@@ -408,11 +408,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     arena's latest posted snapshot in the same R-BTN-144 environment as the claim-time source
     session, without a claim or channel. Claim-time verification stays pinned under R-BTN-74. A
     start probe carries the failed kind's snapshot and fresh scratch paths, and a wrapper probe
-    loads only the runner wrapper. Probe starts use only the config repository's scope, with no claim proof
-    or leg channel. A failed probe stop is retried on the same handle before another allocation
-    or any resumption. Authentication status is diagnostic; 401 and 403 do not split the streak
-    for the same check. A claim-time read that reports the ticket absent or at another version
-    is still staleness.
+    loads only the runner wrapper. Probe starts use only the config repository's scope, with no
+    claim proof or leg channel. A failed probe stop is retried on the same handle before another
+    allocation or any resumption. Authentication status is diagnostic; 401 and 403 do not split the
+    streak for the same check. A claim-time read that reports the ticket absent or at another
+    version is still staleness.
   - **What an executor provides.** An executor states `provides`, the capability names it can
     honour; the heartbeat carries them as `executor: {provides}`, at most 64, and Baton stores them
     and matches them by name as it does declared capabilities (R-BTN-174). A name beginning
@@ -514,8 +514,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   for, are not built; the design is in
   [the proposal page](../proposals/checks-and-executors.md).
 - **R-BTN-202 (a runner's local queue; local orders while Baton is unreachable).** `status: built B-248` A runner keeps a
-  local work queue for its config repository checkout, on its host and outside every leg session, so no leg can
-  write it. It holds the **orders** the host's user gives with `baton queue add <repository>:<id>[@leg]` (`baton queue list`,
+  local work queue for its config repository checkout, on its host and outside every leg session,
+  so no leg can write it. It holds the **orders** the host's user gives with `baton queue add <repository>:<id>[@leg]` (`baton queue list`,
   `baton queue remove`). Baton is **unreachable** when a call does not reach it or it answers 5xx.
   - **While Baton answers, an order is a claim attempt.** The runner claims its oldest order
      by name before an unnamed claim (R-BTN-72), through every gate. A refusal of the ticket
@@ -524,9 +524,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - **While Baton is unreachable, an order's leg starts without a claim.** The leg is the
     order's `@leg` and the station the leg's only `from`; an order naming no leg, or a leg leaving
     several stations, waits for Baton. Such a leg runs only at one claim (R-BTN-4's
-    bound 1), on a runner serving one course, at the config repository checkout's head. Its `ctx.claim` names
-    only the station it leaves. The runner logs that nothing guarantees another runner is not
-    running the same leg, and keeps asking Baton. No git write stands in for the lease
+    bound 1), on a runner serving one course, at the config repository checkout's head. Its
+    `ctx.claim` names only the station it leaves. The runner logs that nothing guarantees another
+    runner is not running the same leg, and keeps asking Baton. No git write stands in for the lease
     (R-BTN-193). A leg that finishes is closed — its evidence in git (R-BTN-83) — and its result
     kept in the queue; a leg that fails drops the order and reports nothing.
   - **The result is reported through a claim, and gated as usual.** When Baton answers again the
