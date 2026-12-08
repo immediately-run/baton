@@ -1896,7 +1896,7 @@ export class Claims {
       ...(decisionAnswers.length ? { decision_answers: decisionAnswers } : {}),
       // R-BTN-372: after a session claim's lapse, the head its last move reported — the next
       // claimant raises `error.needs-person` rather than build on a branch moved since.
-      ...((h) => (h ? { lapsed_head: h } : {}))(this.lapsedHead(c.ticket_id, id)),
+      ...((h) => (h ? { lapsed_head: h } : {}))(this.lapsedHead(previous[0])),
       previous_attempts: previous.map((p) => ({
         claim_id: p.id, status: p.status, end_reason: p.end_reason, detail: p.end_detail, ended_at: p.ended_at,
         ...(p.ended_at_sha ? { ended_at_sha: p.ended_at_sha } : {}),
@@ -3282,10 +3282,9 @@ export class Claims {
   }
 
   /** R-BTN-372: the head the lapsed session claim's last move reported, for its next claimant —
-   *  when the ticket's last ended claim is one. */
-  private lapsedHead(ticketId: string, before: number): string | null {
-    const last = this.rows<{ id: number; end_reason: string | null }>(
-      `SELECT id, end_reason FROM claims WHERE ticket_id = ? AND id < ? AND status != 'active' ORDER BY id DESC LIMIT 1`, ticketId, before)[0];
+   *  when the ticket's last ended claim (`last`, the claim answer's newest previous attempt, so
+   *  a runner's claim reads nothing more) is one. */
+  private lapsedHead(last: { id: number; end_reason: string | null } | undefined): string | null {
     if (last?.end_reason !== 'reaped:session') return null;
     return this.rows<{ head_sha: string | null }>(
       'SELECT head_sha FROM claim_legs WHERE claim_id = ? AND head_sha IS NOT NULL ORDER BY seq DESC LIMIT 1', last.id)[0]?.head_sha ?? null;
