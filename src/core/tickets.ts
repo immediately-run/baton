@@ -157,6 +157,10 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
     else requires.set(r.ticket_id, [r.name]);
   }
   const held = new Set(cx.sql<{ capability: string }>('SELECT capability FROM fleet_capabilities WHERE repository_id = ? AND runners > 0', repo).map((r) => r.capability));
+  // B-459 (R-BTN-113): the active claims whose running leg reported a Spotter target.
+  const joins = new Set(sessionLink ? cx.sql<{ claim_id: number }>(
+    `SELECT l.claim_id FROM claim_legs l JOIN claims c ON c.id = l.claim_id
+     WHERE c.status = 'active' AND c.ticket_id >= ? AND c.ticket_id < ? AND l.session_mux IS NOT NULL AND l.finished_at IS NULL AND l.abandoned_at IS NULL`, lo, hi).map((r) => r.claim_id) : []);
   const claims = new Map<string, { active?: Held; unconfirmed?: Held }>();
   for (const c of cx.sql<Held>(
     `SELECT c.id, c.ticket_id, c.runner_id, c.status, c.claimed_at, c.ended_at, w.hostname, w.session_name, w.kind, w.last_seen_at, w.last_activity_at, w.lease_timeout_ms, c.api_lease_cap_at,
@@ -197,7 +201,7 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
     const alive = isClaimLeaseLive(c, now);
     return {
       claim_id: c.id, runner_id: c.runner_id, hostname: c.hostname, session_name: c.session_name, leg: c.leg, since: c.claimed_at,
-      ...sessionLink?.(c.session_url, c.runner_id, c.session_incarnation),
+      ...sessionLink?.(c.session_url, c.runner_id, c.session_incarnation, joins.has(c.id)),
       lease_ends_at: c.lease_ends_at,
       last_activity_at: c.last_activity_at, alive,
       // §11.4: alive, and no activity for 2 hours (the claim's own age where none was reported).
@@ -316,8 +320,8 @@ export function ticketDetail(cx: TicketsCtx, repo: string, id: string, path: str
     `SELECT c.id, c.runner_id, c.claimed_at, c.deadline_at, c.offered_leg, w.hostname, w.session_name, w.kind, w.last_seen_at, w.last_activity_at, w.lease_timeout_ms, c.api_lease_cap_at,
             CASE WHEN w.kind != 'legacy' THEN ${CLAIM_LEASE_END_SQL} END AS lease_ends_at
      FROM claims c JOIN runners w ON w.id = c.runner_id WHERE c.ticket_id = ? AND c.status = 'active'`, id)[0] ?? null;
-  const leg = live ? cx.sql<{ leg: string; run_id: string | null; session_url: string | null; session_incarnation: number | null; leg_log_dir: string | null; started_at: number }>(
-    `SELECT leg, run_id, session_url, session_incarnation, leg_log_dir, started_at FROM claim_legs WHERE claim_id = ? AND finished_at IS NULL AND abandoned_at IS NULL ORDER BY seq DESC LIMIT 1`, live.id)[0] ?? null : null;
+  const leg = live ? cx.sql<{ leg: string; run_id: string | null; session_url: string | null; session_incarnation: number | null; session_mux: string | null; leg_log_dir: string | null; started_at: number }>(
+    `SELECT leg, run_id, session_url, session_incarnation, session_mux, leg_log_dir, started_at FROM claim_legs WHERE claim_id = ? AND finished_at IS NULL AND abandoned_at IS NULL ORDER BY seq DESC LIMIT 1`, live.id)[0] ?? null : null;
   const alive = !!live && isClaimLeaseLive(live, now);
   const claim = live ? {
     claim_id: live.id, runner_id: live.runner_id, hostname: live.hostname, session_name: live.session_name,
@@ -327,7 +331,7 @@ export function ticketDetail(cx: TicketsCtx, repo: string, id: string, path: str
     // §7.4: the attempt this claim is, against the failed attempts that hold the ticket.
     attempt: failed.length + 1, max_runs: retryMax, next_backoff_until: override?.retry_after ?? null,
     // R-BTN-113: stored only where the session-host rule passed it; R-BTN-128: a directory, as text.
-    ...sessionLink(leg?.session_url ?? null, live.runner_id, leg?.session_incarnation ?? null), log_dir: leg?.leg_log_dir ?? null,
+    ...sessionLink(leg?.session_url ?? null, live.runner_id, leg?.session_incarnation ?? null, leg?.session_mux != null), log_dir: leg?.leg_log_dir ?? null,
     last_activity_at: live.last_activity_at, alive, stalled: alive && now - (live.last_activity_at ?? live.claimed_at) > STALLED_MS,
   } : null;
   const attempts = cx.sql<{ id: number; runner_id: number; hostname: string; claimed_at: number; ended_at: number | null; end_reason: string | null; end_detail: string | null }>(

@@ -82,6 +82,7 @@ import retireResourceBlocks from './0170_retire_resource_blocks.sql';
 import attestationBlocks from './0172_attestation_blocks.sql';
 import pendingWorkWrites from './0173_pending_work_writes.sql';
 import retryConditions from './0175_retry_conditions.sql';
+import sessionJoin from './0182_session_join.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -340,6 +341,7 @@ export const MIGRATIONS: Migration[] = [
   } },
   { id: 174, sql: retireCheckSettings },
   { id: 181, sql: forgeNotifications },
+  { id: 182, sql: sessionJoin },
   // B-452 extends the condition-aware ticket_blocks installed by 0178.
   { id: 172, sql: attestationBlocks },
   { id: 173, sql: pendingWorkWrites },

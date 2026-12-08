@@ -10,6 +10,8 @@ import { logEvent } from '../db';
 import { acceptsUnattestedHumanKey, type HumanKeyMinimum } from '../policy';
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite, liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
+import { ACTIONS, admitsSession } from '../actions';
+import { mintLegJoin } from '../legJoin';
 import { authenticated, verifySigned, type PersonPrincipal } from './principal';
 
 type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState'>;
@@ -119,8 +121,33 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   return null;
 }
 
-export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin'>, req: Request, url: URL, _principal: string): Promise<Response | null> {
+export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin' | 'store' | 'now' | 'random' | 'stations' | 'registry' | 'config'>, req: Request, url: URL, principal: string): Promise<Response | null> {
   if (req.method === 'GET' && url.pathname === '/v1/ui/session') return json({ ok: true });
+  // B-459 (`leg.join`, R-BTN-113, R-BTN-195): a join to a running leg's Spotter session, for the
+  // session's own person. Only a dashboard session reaches here (the `/v1/ui/*` branch); today
+  // every session is an administrator's (R-BTN-155), which reads every live repository.
+  const join = /^\/v1\/ui\/claims\/([^/]+)\/join$/.exec(url.pathname);
+  if (req.method === 'POST' && join) {
+    const action = ACTIONS.find((a) => a.id === 'leg.join')!;
+    if (!admitsSession(action, 'administrator')) throw new BatonError('forbidden', 'leg.join is not this caller\'s to call');
+    await readJson(req); // R-BTN-16's JSON body, read whole; it names nothing
+    const raw = pathSegment(join[1]);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new BatonError('not-found', 'no such claim');
+    return json(await mintLegJoin({
+      rows: <T,>(q: string, ...p: unknown[]) => core.store.exec<T>(q, ...p).toArray(),
+      transaction: (fn) => core.store.transaction(fn),
+      now: () => core.now(),
+      random: (n) => core.random(n),
+      autonomous: (repo, course, leg) => {
+        const l = course ? core.stations.graph(repo, course)?.legs.get(leg) : undefined;
+        return l ? l.autonomous : null;
+      },
+      readable: (repo) => { const r = core.registry.get(repo); return r != null && r.retired_at == null; },
+      record: (r) => core.store.exec(`INSERT INTO leg_joins (repository_id, ticket_id, claim_id, seq, run_id, leg, person, mode, minted_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.repository, r.ticket, r.claim, r.seq, r.run_id, r.leg, r.person, r.mode, r.at).toArray(),
+      keys: core.config.BATON_LEG_JOIN_KEYS,
+    }, Number(raw), `admin:${principal}`));
+  }
   // B-206 (R-BTN-155, `ui.logout`): a session's own end — its row is revoked and the
   // cookie cleared, with the attributes it was set with (R-BTN-16). The caller is the
   // principal just resolved; nothing but its own session is named or ended.
