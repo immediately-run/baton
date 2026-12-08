@@ -32,6 +32,7 @@ export const SECRET_BINDINGS = {
   BATON_GITHUB_APP_ID: 'GitHub App',
   BATON_GITHUB_APP_KEY: 'GitHub App',
   BATON_GITHUB_WEBHOOK_SECRET: 'GitHub App webhook',
+  BATON_LEG_JOIN_KEYS: 'leg joins (R-BTN-113)',
   BATON_REPOSITORIES: 'repository seed',
   BATON_OWNER_SEED: 'repository owner seed',
   BATON_KEYS: 'legacy runner authentication',
