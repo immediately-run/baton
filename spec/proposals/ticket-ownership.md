@@ -391,14 +391,14 @@ issue kept (decision 3).
   - §6.6 (rules 4, 7 and 9, and `chain`, for a session claim) and R-BTN-106 (moves made over
     MCP);
   - §9: §9.1 (`unknown-ticket` and unwritten tickets), R-BTN-4, R-BTN-9, R-BTN-19, R-BTN-26, §9.5
-    and §9.7 (session claims: the lease, reaping onto a fresh branch, not a failed attempt),
+    and §9.7 (session claims: the lease, reaping, not a failed attempt),
     R-BTN-10 (confirmation by end station), R-BTN-122;
   - §12: [R-BTN-189](../BATON_SPEC/12-security.md#sec-12-8) (`tickets-approved`: an approval of a
     hash; the pinned-source condition), R-BTN-187 (the agent-driven start limit), R-BTN-186 and R-BTN-188 (per
     [human intent](../../docs/context/human-intent.mdx));
   - §7 and §11: R-BTN-129 and R-BTN-130 (`course.start`, `claim.renew`, the interactive grant),
     R-BTN-163 and R-BTN-160's table (`baton.ticket-missing`, `baton.ticket-unwritten`);
-  - §9 and §12: R-BTN-26's `branch-holder` asked with a person's key; R-BTN-181's writer `person`;
+  - §9 and §12: R-BTN-26's `branch-holder` asked with a person's key; the writers of a session claim's arrival;
   - §13: the `unwritten` flag, the start text, `started_by`, `request_id` records, a claim's branch;
   - §14: the claim answer's `start` and approval hash, `course.start`'s route, `claim.renew`,
     `ticket.withdraw` for an unwritten ticket.

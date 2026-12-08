@@ -25,7 +25,7 @@ depends_on:
 web UI for interactive operator work, and gets the sandboxed leg's link immediately.
 
 **Spec:** [the operator-work proposal §7](../spec/proposals/operator-work.md#7-what-the-dashboard-draws),
-as B-327 places it; [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4) (screens),
+as B-327 places it; [R-BTN-373](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) and [R-BTN-374](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the read and the request); [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4) (screens),
 [R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3) (Open leg page and the join),
 [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3) (controls from the registry).
 
@@ -45,11 +45,12 @@ None. The UI tests run in `test/ui/`.
 ### What to build
 
 1. **Operator work** (`repository/operator-work`, `/repositories/{repository}/operator-work`),
-   added to `src/core/screens.ts` for a person admitted for session claims (owner, member,
-   administrator). It draws `operator-work.list`.
+   added to `src/core/screens.ts` for owners, members and administrators. It draws
+   `operator-work.list`.
    - **Each row:** the ticket, its title, the leg, how long it has waited, expedited or not, and
      an open request's state.
-   - **Take into my session:** the `baton session claim <arena>:<ticket>` command and the line
+   - **Take into my session**, for owners and members only (an administrator holds no session
+     claim): the `baton session claim <arena>:<ticket>` command and the line
      to give an agent with an interactive grant (B-331), each copyable. A browser holds no
      checkout, so the screen claims nothing itself.
    - **Start and join:** the `leg.request` control, which B-207 builds from the registry entry,

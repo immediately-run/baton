@@ -91,7 +91,7 @@ Not built, each a design its rule below still states:
 
 ### 6.2 Blocks
 
-- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352` A block is one unmet prerequisite, a row of
+- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352 B-329` A block is one unmet prerequisite, a row of
   `ticket_blocks` (arena, ticket, leg or `''` for the whole ticket, `kind`, `ref`, `since`,
   `until`, `found`, `provisional`, `binds`) written in the transaction that causes it, so asking
   reads one arena-scoped index. The kinds and their `ref` are R-BTN-120's table.
@@ -124,7 +124,9 @@ Not built, each a design its rule below still states:
     `baton.stalled` (R-BTN-163) write no row: a hold or the verdict's wait already keeps the ticket.
   - **Capability rows follow a count.** `fleet_capabilities` counts, per (arena,
     capability), the live runners that declare and are granted it (R-BTN-174); a `runner:`
-    capability needs the declaration only (R-BTN-133). Rows are rewritten only when a count
+    capability needs the declaration only (R-BTN-133). `human-operator` has no row: it binds only
+    at operator legs, where a session claim or a join request may meet it (R-BTN-121,
+    R-BTN-372, R-BTN-374), so no count of runners blocks it. Rows are rewritten only when a count
     crosses zero, for the tickets requiring the capability; a snapshot writing a ticket's
     `ticket_requires` writes its rows in the same transaction. A ticket blocked 24 hours on a
     capability no live runner has raises `baton.capability-missing`. One runner's answer is
@@ -389,6 +391,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | 11 | Every capability with a capacity in rule 4's set for the leg has a seat no other claim holds (R-BTN-178) | claim, advance | `capacity-full`, naming the holders where the caller may see them |
   | 13 | No repository of the ticket (its arena's config repository, or a `repos:` entry with reach, R-BTN-140) has a held rename (R-BTN-138) | claim | `rename-held` |
   | `person` | The leg is not a person's (R-BTN-116) | claim, advance | `person` |
+  | `sessions` | A session claim's leg says `"sessions": "allow"` (R-BTN-372) | claim, advance | `sessions` |
   | `floor` | Every guarantee a floor names holds on every repository the ticket reaches: its arena's config repository and each `repos:` entry with reach (R-BTN-140, R-BTN-189) | claim, advance | `floor-broken` |
   - **Ready list.** The read names the refusal of the runner that reached furthest in the
     claim gates, including rule 1's final `awaiting-sync` check. The list of eligible runners
@@ -438,11 +441,13 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   `GET /v1/repositories/{repository}/operator-work` (`operator-work.list`) answers a person whom
   R-BTN-372 admits on the arena with the queued operator legs (R-BTN-121) of its tickets that a
   session claim by that person would pass every gate for, judged by `isEligible` (R-BTN-37) with
-  the person as the claimant, in the default order above. Each entry names the ticket, its title,
-  the leg, the station, `ready_since`, whether it is expedited, and its open join request
-  (R-BTN-374) or null. `?blocked=1` adds the operator legs that fail another gate, each with
-  `rule` and `rule_code` as the ready list names them. Any other caller is `forbidden`. The read
-  claims nothing.
+  the person as the claimant, and an administrator with those a join request could name
+  (R-BTN-374); both in the default order above. Each entry names the ticket, its title, the leg,
+  the station, `ready_since`, whether it is expedited, the ticket's assignee where its store
+  posts one (proposed: [ticket ownership](../proposals/ticket-ownership.md)), shown and never a
+  filter, and its live join request or null. `?blocked=1` adds the operator legs that fail
+  another gate, each with `rule` and `rule_code` as the ready list names them. Any other caller
+  is `forbidden`. The read claims nothing.
 
 ### 6.7 What a runner ranks from
 

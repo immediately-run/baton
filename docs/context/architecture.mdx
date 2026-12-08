@@ -58,7 +58,7 @@ doorbell. Today Baton's only outbound act is a workflow dispatch, and runners wr
 ## Who decides what
 
 - **Baton holds the lock; it does not police the work.** A refusal keeps cooperating runners
-  from colliding; a capability, `human-operator` included, is a runner's own statement; Baton's
+  from colliding; a capability, `human-operator` included, is its claimant's own statement; Baton's
   permissions cover only its own state — who takes an arena's leases, who changes its
   settings (values 12). A threat that needs a runner stopped belongs to the deployment, the
   forge or the credential proxy, not here.

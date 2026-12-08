@@ -45,12 +45,13 @@ The channel says nothing about it:
   access token, its refresh capped and ended by idleness, so a grant left in an agent's
   configuration does not outlive the work it was made for. No long-lived bearer key is
   human-driven. A person who owns no key signs in with the forge to get a session.
-- **A person's own CLI holds a claim without becoming a runner.** `baton session claim` keeps a
-  claim's lease and installs the `pre-push` fence for the person's own interactive session, and
-  runs no queued legs ([ticket ownership](../../spec/proposals/ticket-ownership.md#session-claims)).
+- **A person's own session holds a claim without becoming a runner.** A session claim is held
+  from the person's CLI, which keeps its lease and installs the `pre-push` fence, or over MCP;
+  it is human-driven and takes only legs whose course allows sessions (BATON_SPEC
+  [R-BTN-372](../../spec/BATON_SPEC/09-claims.md#sec-9-1)).
 - **A runner is always agent-driven.** A runner key carries a runner. `human-operator` is a
-  runner's own statement, matched to route legs that want a person at the runner's terminal; it
-  never makes the runner human-driven. But today a runner's legs can use its host's `ssh-agent`
+  runner's own statement when a runner claims, matched at the legs that want a person at the
+  runner's terminal; it never makes the runner human-driven. But today a runner's legs can use its host's `ssh-agent`
   (R-BTN-107): on a machine that also holds a person's keys, a leg can sign with the person's key,
   and by this rule its acts are then human-driven — creating and claiming at once, and whatever
   governance acts that key admits. That is an accepted risk; keeping legs from a person's keys is in
@@ -157,11 +158,12 @@ team is a pull from Needs you, or one push to a channel the team already shares.
 
 - **Built:** runner keys and their grants; owner and administrator keys; dashboard sessions for
   administrators (owners' and members' are specified, not built: R-BTN-155, R-BTN-204); the `human-operator` capability; `human_only` keys and the policy's human-only lists;
-  `human_identity`.
+  `human_identity`. Session claims and join requests are specified, not built (R-BTN-372,
+  R-BTN-374).
 - **Proposed:** MCP ([people and dashboard](../../spec/proposals/people-and-dashboard.md)), with interactive grants
   and agent-driven keys; people, their linked identities and the roster
-  ([§5](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster)); session
-  claims, and creating then claiming a ticket at once
+  ([§5](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster)); creating
+  then claiming a ticket at once
   ([ticket ownership](../../spec/proposals/ticket-ownership.md)); interventions split by driver
   ([intervention sessions](../../spec/proposals/intervention-sessions.md)); sealed personal secrets
   and notification ([personal secrets](../../spec/proposals/personal-secrets.md)).

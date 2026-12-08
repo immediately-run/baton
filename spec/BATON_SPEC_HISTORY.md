@@ -20,8 +20,9 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 - **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
   Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,
-  R-BTN-201, R-BTN-130, R-BTN-127, R-BTN-155; §4.2's tag mapping, §6.6's rules 4, 7 and 9 and the default order, §9.4's end table,
-  §9.5's reaping, §11.4's screens; added R-BTN-372, R-BTN-373, R-BTN-374 and S-BTN-413 to S-BTN-419, pending
+  R-BTN-201, R-BTN-130, R-BTN-127, R-BTN-155, R-BTN-75, R-BTN-204, R-BTN-188; §4.2's tag mapping, §6.6's rules 4, 7
+  and 9, its new `sessions` gate and the default order, §9.4's end table, §9.5's reaping, §11.4's screens, §12.1's
+  member and owner rows, §13's `ready_tickets.required_caps`, §14's `branch-holder` callers, §5.9's title; added R-BTN-372, R-BTN-373, R-BTN-374 and S-BTN-413 to S-BTN-419, pending
   (B-328 to B-332). From [the operator-work proposal](proposals/operator-work.md), rewritten the same day onto
   the designs that landed after its first version of 2026-11-24, and [ticket ownership's *Session
   claims*](proposals/ticket-ownership.md#session-claims) (the owner's decisions 8 and 11, 2026-11-25 and
@@ -52,6 +53,19 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
     runs no launcher, and a running runner serves a request).
   - The routes and the `join_requests` table are in [the data model and API
     proposal](proposals/data-model-and-api.md#session-claims-operator-work-and-join-requests) until built.
+  - **Review, round 1** (two fresh reviewers, 26 findings between them, overlapping; every one fixed): the
+    arrival's writer `person` did not exist (now its key's, `owner` or `member`, admitted by R-BTN-188's
+    default); any runner claim met a join request's `human-operator`, for every leg it advanced into (now only a
+    claim naming the request, for the requested leg's run); the fresh-branch requeue and the `end` head check
+    contradicted R-BTN-25 and split a ticket's PR (now the next claimant continues the branch and a late push is
+    outside work, R-BTN-203); `human-operator` capability rows still blocked every leg of an `OP` ticket (now
+    none, R-BTN-75); members could hold no claim (R-BTN-204, §12.1); the fence's holder query saw no tickets for
+    a person's key; no ceiling bound an owner's agent (now 2 claims a person); messages reached only runners
+    (now addressed to the claim); unnamed refusals, lease length, run deadline, rules 1's `host`, 11 and
+    `isolation`, the join request's eligible gates, life and live-request bound; the MCP allowlist without the
+    claim itself; administrators and the assignee in the operator-work read; an operator leg that could not
+    raise `interact`; stale context pages (architecture, product, human intent, values 12) and §5.9's title;
+    one-home drift and the tickets' citations.
 
 - **2026-12-08 — Terminology: the spec writes "arena" (B-358 stage 1; no rule changed).**
   Rules changed: none.

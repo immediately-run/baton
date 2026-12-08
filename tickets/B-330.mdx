@@ -22,7 +22,7 @@ depends_on:
 unblocked- operator ticket and completing it in their agent session".
 
 **Spec:** [the operator-work proposal §5 and §6.A](../spec/proposals/operator-work.md#5-operator-work-what-a-person-could-take-now),
-as B-327 places them; [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (gates
+as B-327 places them in [R-BTN-373](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6); [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (gates
 and the default order), [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3) (the registry),
 [R-BTN-24](../spec/BATON_SPEC/09-claims.md#sec-9-8) (the hand-off),
 [R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (no ticket body stored).
@@ -43,17 +43,19 @@ None.
 ### What to build
 
 1. **The read.** `GET /v1/repositories/{repository}/operator-work`, registry action
-   `operator-work.list` (R-BTN-129), for a person's credential (key, dashboard session, or
-   interactive grant):
+   `operator-work.list` (R-BTN-129, R-BTN-373), for an owner's or member's credential (key,
+   dashboard session, or interactive grant), and for an administrator:
    - the queued operator legs of the arena's tickets that a session claim by the caller
      would pass every gate for, evaluated by `isEligible` with the caller as the claimant
-     (B-328's session gates, B-329's rule 4), never a separate rule set;
+     (B-328's session gates, B-329's rule 4), never a separate rule set; for an administrator,
+     the legs a join request could name (B-332's gates);
    - in the default order (§6.6); each entry: ticket, title, leg, station, `ready_since`,
-     `expedite`, the store's assignee where posted (open decision 4), and `join_request` (the open
-     request's id and state, or null; null until B-332 lands);
+     `expedite`, the store's assignee where it posts one, shown and never a filter (the owner's
+     ruling on open decision 4), and `join_request` (the live request's id and state, or null;
+     null until B-332 lands);
    - `?blocked=1` adds the operator legs that fail another gate, each with `rule` and
      `rule_code` as the ready list names them;
-   - a person not admitted for session claims gets `forbidden`.
+   - any other caller gets `forbidden`.
 
    It claims nothing; a leg it lists may be claimed a moment later, and the claim says so.
 2. **The brief.** A session claim's answer carries the brief: the ticket's path and title, the

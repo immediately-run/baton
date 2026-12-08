@@ -8,7 +8,7 @@ repos:
   - baton
 tags:
   - roadmap-item
-description: "Build ticket ownership's session claim in its CLI form: a claim made with a person's own key on a leg that admits sessions, admitted by the roster or an owner's or member's key instead of rule 7's grant; claim.renew; branch-holder answering 'yours' for the person's own session claims; baton session claim, which holds the lease with a small process, installs the pre-push fence in the checkout, serves the leg's channel so baton leg done/suspend/release work, and prints the brief; a lapsed claim reaped and requeued without a failed attempt. Requires: none."
+description: "Build ticket ownership's session claim in its CLI form: a claim made with a person's own key on a leg that admits sessions, admitted by an owner's or member's key (the roster once built) instead of rule 7's grant, at most 2 per person; claim.renew with the lease the claim names; messages addressed to the claim; the arrival written as owner or member; branch-holder answering 'yours' for the person's own session claims, over the arenas the key owns or belongs to; baton session claim, which holds the lease with a small process, installs the pre-push fence in the checkout, serves the leg's channel so baton leg done/suspend/release work, and prints the brief; a lapsed claim reaped and requeued without a failed attempt. Requires: none."
 topics:
   - baton
 owns: {}
@@ -22,8 +22,7 @@ unblocked- operator ticket and completing it in their agent session". The owner,
 2026-11-26 (ticket ownership, decision 8): a person's own session may hold a real claim, from
 their CLI or over MCP.
 
-**Spec:** [ticket ownership, *Session claims*](../spec/proposals/ticket-ownership.md#session-claims),
-as B-327 places it; [the operator-work proposal §6.A](../spec/proposals/operator-work.md#6-two-ways-to-work-one);
+**Spec:** [R-BTN-372](../spec/BATON_SPEC/09-claims.md#sec-9-1) (the session claim); [the operator-work proposal §6.A](../spec/proposals/operator-work.md#6-two-ways-to-work-one);
 [R-BTN-26](../spec/BATON_SPEC/09-claims.md#sec-9-2) (the lease, the fence, `branch-holder`),
 [R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the leg's channel),
 [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) (a reaped session claim is no failed
@@ -43,18 +42,26 @@ None. The tests run against the test bindings; no real key or forge is used.
 
 ### What to build
 
-1. **The claim.** A claim route for a person's key (owner, member, or a forge sign-in's, as B-327
-   places it), recorded as a session claim: `holder: session`, the person, no runner. It passes
-   §6.6's gates as B-327 states them for a session: rule 1 and rule 3 as any claim, rule 4 as
-   amended (B-329 adds `human-operator`), rule 7 replaced by roster or key admission, rule 9 not
-   applied, `chain` counting the person as one credential. It is refused on a leg whose course
-   does not say `"sessions": "allow"`, or that is `trusted`, with the reason.
+1. **The claim.** A claim route for an owner's or member's key (a forge sign-in's once the roster
+   is built), recorded as a session claim: `holder: session`, the person (the key's fingerprint
+   until the roster is built), no runner. A runner key, a delegated key or a dashboard session is
+   `forbidden`, and a person holds at most 2 at once (`not-eligible`, rule `max-claims`). It
+   passes §6.6's gates as R-BTN-372 states them: rule 3 as any claim, rule 1 without `host`, rule
+   4 as amended (B-329 adds `human-operator`), rule 7 replaced by the key's admission, rules 9
+   and 11 not applied, `isolation` reading the claim as `attached`, `chain` counting the person
+   once. A leg whose course does not say `"sessions": "allow"` is refused `not-eligible`, rule
+   `sessions`, at the claim and at every advance. The claim's `std:arrival@1` carries its key's
+   writer, `owner` or `member`, which the policy's default `attestations` admits (R-BTN-188);
+   members gain the claim in R-BTN-204's and §12.1's lists.
 2. **`claim.renew {claim_id}`**, a registry action (R-BTN-129): renews a session claim's lease,
-   15 minutes by default within R-BTN-9's bounds, and answers the claim's state and pending
-   messages (a release, a stop) as a heartbeat's answer does. Every other call on the claim
-   renews it too.
-3. **The holder query.** `branch-holder` asked with a person's key answers *yours* for that
-   person's own session claims and *another's* for every other claim.
+   the `lease_timeout_s` the claim named, clamped as R-BTN-9 clamps (900 by default), and answers
+   the claim's state and pending messages (a release, a stop) as a heartbeat's answer does.
+   Every other call on the claim renews it too. `messages` gains `to_claim_id`, so a release or
+   stop reaches a session claim; its next call acknowledges it. The leg's run deadline binds it
+   as R-BTN-90 says.
+3. **The holder query.** `branch-holder` takes an owner's or member's key, over the arenas it
+   owns or belongs to, and answers *yours* for that person's own session claims and *another's*
+   for every other claim.
 4. **`baton session claim <ticket> [--leg <leg>]`** in a checkout of the ticket's repository:
    - asks `tickets check <id> --claimable` first (B-129) and refuses where Baton's station says
      the ticket is past its course's start under someone else;
@@ -66,10 +73,10 @@ None. The tests run against the test bindings; no real key or forge is used.
      does and forwards it as `advance` or `end`;
    - prints the brief: the ticket, its leg's instructions, the hand-off and the outputs the leg
      must return;
-   - `baton session status` and `baton session release` show and end it.
+   - `baton session status` and `baton session release` show and end it, the release as
+     `released:requested`.
 
-   It is no runner: it runs no queued leg, and nothing it runs reaches the person's key but the
-   holder process.
+   It is no runner: nothing it runs reaches the person's key but the holder process.
 5. **The lapse.** A session claim whose lease lapses is reaped and its leg requeued as any claim,
    and the reap is not a failed attempt (R-BTN-122). The holder process stops and says so; the
    `pre-push` hook then refuses the person's pushes to the branch.

@@ -202,3 +202,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose to bind `OP` only at a course's operator legs, its start leg by default, over every leg of the ticket (R-BTN-121).
 - Chose a join request a running runner serves, advised first after expedite and opened through `leg.join`, over orders a launcher fills, and made it an owner's or administrator's human dashboard session's alone, open for an hour (R-BTN-374).
 - Chose to show a ticket's assignee beside the operator work rather than filter it by assignee (R-BTN-373).
+- Chose to have a lapsed session claim's next claimant continue the ticket's branch (R-BTN-25), and to find a late push from the lapsed session as outside work (R-BTN-203), over requeueing onto a fresh branch, which split a ticket's PR (R-BTN-372).
+- Chose a join request a runner serves by naming it in its claim, meeting `human-operator` only for the requested leg's run, over any claim of the leg meeting it (R-BTN-374).
+- Chose a fixed ceiling of 2 session claims a person, since R-BTN-4's limits bind runners only, over none (R-BTN-372).
+- Chose no capability row for `human-operator`, which binds only at operator legs where a person may meet it, over counting runners that declare it (R-BTN-75).

@@ -70,44 +70,51 @@ is `active` until it ends `completed`, `released` or `reaped`.
 
 - **R-BTN-372 (a person's own session may hold a claim).** `status: specified B-328 B-331` A
   **session claim** is a claim a person holds from their own session instead of a runner. It is
-  human-driven: its acts are the person's, and it runs no queued leg but the one it holds.
+  human-driven: its acts are the person's.
   - **Who may hold one.** A person holding an owner's or member's key of the ticket's arena
-    (R-BTN-58, R-BTN-204), signing with it or through a dashboard session or an interactive
-    grant that carries it; and, once the roster is built, a person on the arena's forge roster
-    (proposed: [people §5](../proposals/people-and-dashboard.md#5-people-identities-and-the-roster)).
-    This admission takes rule 7's place (§6.6). No runner key and no delegated key (R-BTN-186)
-    holds a session claim.
-  - **Which legs.** Only a runner leg whose course says `"sessions": "allow"` (R-BTN-69), and
-    never a `trusted` one, which Baton refuses in the file.
-  - **The gates.** §6.6's gates bind as for a runner's claim, with three differences: rule 7 is
-    the admission above, rule 9 does not apply, and rule 4 matches against the session's
-    capabilities, which are `human-operator` and every capability of a type declared
-    `"from": "executor"` (R-BTN-121), and no other. `chain` (R-BTN-106) counts the person as one
-    credential, whichever form the claim takes.
+    (R-BTN-58, R-BTN-204), signing with it or through an interactive grant that carries it;
+    and, once the roster is built, a person on the arena's forge roster (proposed:
+    [people §5](../proposals/people-and-dashboard.md#5-people-identities-and-the-roster)). Until
+    then the person is the key: the claim's person, `chain` (R-BTN-106) and the ceiling below
+    read its fingerprint. This admission takes rule 7's place (§6.6). A runner key, a delegated
+    key (R-BTN-186) and a dashboard session are `forbidden`: a dashboard holds no checkout to
+    work the leg in, the mechanical reason R-BTN-186 asks for. An owner's agent (R-BTN-185)
+    signing with the owner's key holds one as the owner, as it does every owner act. A person
+    holds at most 2 session claims at once, whatever R-BTN-4's limits (`not-eligible`, rule
+    `max-claims`).
+  - **Which legs.** A leg whose course says `"sessions": "allow"` (R-BTN-69), else
+    `not-eligible` with rule `sessions` (§6.6), at the claim and at every advance.
+  - **The gates.** §6.6's gates bind as for a runner's claim, with the differences its rows for
+    rules 4, 7 and 9 name; rule 4's set is `human-operator` and every capability of a type
+    declared `"from": "executor"` (R-BTN-121), and no other. Rule 1's `host` (R-BTN-174) and
+    rule 11 do not apply: a person's capabilities take no seat. Rule `isolation` (R-BTN-107)
+    reads the claim as `attached`. `chain` counts the person once, whichever form the claim
+    takes.
   - **Its moves** are a runner's: `advance`, `end` and `handoff`, checked as a runner's are (the
     edge, the run limit, the gates, the outputs and entry requirements, R-BTN-108, R-BTN-109).
-    Its report of where its leg reached is an `std:arrival@1` written as `person`. Its answer to
-    the claim carries the brief: the ticket's path and title, the leg's instructions, the
-    hand-off (R-BTN-24), the outputs the leg returns with their schemas, and its branch, read at
-    the call and stored nowhere (R-BTN-33).
-  - **Its lease** is renewed by every call on the claim and by `claim.renew {claim_id}`, whose
-    answer, like every answer on the claim, carries the claim's state and its pending messages (a
-    release, a stop) as a heartbeat's does. Its length is within R-BTN-9's bounds, 15 minutes by
-    default.
+    Its report of where its leg reached is an `std:arrival@1` with its key's writer, `owner` or
+    `member` (R-BTN-181), which the arena policy admits for a session claim's holder (R-BTN-188).
+    `baton session release` ends it `released:requested`. Its answer to the claim carries the
+    brief: the ticket's path and title, the leg's instructions, the hand-off (R-BTN-24), the
+    outputs the leg returns with their schemas, and its branch (R-BTN-25), read at the call and
+    stored nowhere (R-BTN-33).
+  - **Its lease** is renewed by every call on the claim and by `claim.renew {claim_id}`. The
+    claim names its length, `lease_timeout_s`, clamped as R-BTN-9 clamps a runner's. Every answer on
+    the claim carries the claim's state and its pending messages (a release, a stop, R-BTN-119),
+    which are addressed to the claim rather than a runner and acknowledged by its next call.
+    The leg's run deadline binds it as it binds a runner's (R-BTN-90).
   - **From the person's CLI**, `baton session claim` (R-BTN-127) signs with the person's own key,
     holds the lease with a small process that calls `claim.renew` and serves the leg's channel
     (R-BTN-106) in the checkout, checking each move as a runner does before it forwards it, and
-    installs R-BTN-26's `pre-push` fence there. The process is no runner, and nothing it runs
-    reaches the person's key.
-  - **Over MCP**, with an interactive grant (proposed: people §5), the moves are tools
-    (R-BTN-130).
+    installs R-BTN-26's `pre-push` fence there, whose holder query answers the person's key.
+    The process is no runner, and nothing it runs reaches the person's key.
+  - **Over MCP**, with an interactive grant (proposed: people §5), taking the claim and its moves
+    are tools (R-BTN-130).
   - **A lapse.** A session claim whose lease lapses is reaped (§9.5) with actor `alarm:session`,
-    never a failed attempt (§9.4), and its leg is requeued. One made over MCP, which runs no
-    fence, is requeued onto a fresh branch: the next claim's answer names it, `-<n>` after the
-    course's branch name (§4.2's pattern admits it), and Baton records which branch is whose. A
-    push to another branch of the ticket is outside work (R-BTN-203). The holder's `end` is
-    refused when the branch head on its forge is not the head its last `advance` or `end`
-    reported.
+    never a failed attempt (§9.4), and its leg is requeued; the next claimant continues the
+    ticket's branch (R-BTN-25). A claim over MCP runs no fence, so a push its session makes
+    after the lapse is not refused: the sync finds it as outside work (R-BTN-203), and the
+    ticket is placed by it.
   - **The checks a runner's stub makes move to the next reader** for a claim over MCP: the
     ticket's schema to the sync, the leg-end scope check (§12.9) to the sync's facts about the
     session's pushes.
@@ -154,7 +161,8 @@ is `active` until it ends `completed`, `released` or `reaped`.
   are its holder's (R-BTN-372). Baton maps a branch to tickets through every
   course's current or previous `branch_pattern`, among tickets whose arena's config repository or
   `repos:` entries reach that repository (R-BTN-140), naming only tickets of arenas granted to the
-  key and following former paths (R-BTN-141). A branch that maps to tickets of two arenas
+  key, or for an owner's or member's key the arenas it owns or belongs to, and following former
+  paths (R-BTN-141). A branch that maps to tickets of two arenas
   sharing a local id is refused if either is held; a course whose ids may collide puts
   `{repository}` in its pattern.
 - **R-BTN-7 (status writes are fenced against holders).** `status: built` A tool that writes a ticket's status
@@ -273,7 +281,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 | `released:lease-lost` | `released` | the holder's lease lapsed (R-BTN-6) | yes, once per distinct runner per ticket and leg |
 | `released:blocked` | `released` | a prerequisite failed during the leg (R-BTN-126) | no; counts toward `max_blocked` (R-BTN-126) |
 | `released:leg-timeout` | `released` | the running leg's deadline passed (R-BTN-167, R-BTN-90) | yes |
-| `released:requested` | `released` | an owner's release message, Stop leg, the runner's own stop signal (R-BTN-119, R-BTN-72) | no |
+| `released:requested` | `released` | an owner's release message, Stop leg, the runner's own stop signal (R-BTN-119, R-BTN-72), a session claim's `session release` (R-BTN-372) | no |
 | `released:owner-cancel` | `released` | Cancel: hold plus release (§6) | no |
 | `released:floor` | `released` | a guarantee a floor names broke on an arena the ticket reaches, and Baton released the claim (R-BTN-189) | no |
 | `released:provider-suspended` | `released` | a release message reports that the leg's provider account was suspended | no |

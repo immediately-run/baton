@@ -152,7 +152,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     symlink after Baton confirms the replacement. The idle runner uses the new local key at its
     next heartbeat; the private half never leaves the host.
 
-- **R-BTN-204 (arena members).** `status: specified B-338`
+- **R-BTN-204 (arena members).** `status: specified B-338 B-328`
   - **Members read and answer for one arena.** An arena's members
     (`repository_members`) are keys its owners add with `baton owner member add <repository>
     <pub> --answers <label,…>` (`POST /v1/owner/{repository}/members`), change with `owner member
@@ -163,7 +163,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **What a member may do.** A member calls the reads §14 lists for a *reader* of its arena
     and for a member (the board and a leg's runs among them; not the owners' grants and policy
     log, which list the arena's credentials and the policy's history), and answers a person leg whose `asks` label (R-BTN-116) is one of its `answers`,
-    as writer `member` (R-BTN-181). It holds no other action: no grant, owner, hold, bar,
+    as writer `member` (R-BTN-181). It may hold a session claim (R-BTN-372) and read the
+    operator work (R-BTN-373). It holds no other action: no grant, owner, hold, bar,
     override, resolve, route, sync, setting, policy or credential.
   - **The label is the course's.** A leg's `asks` label is written in its course file, so which
     member's answer counts is as strong as that file: where courses are a control path that lands
@@ -379,7 +380,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   [the proposal, §2](../proposals/people-and-dashboard.md#2-mcp); OAuth for MCP clients that
   cannot send a bearer is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) (B-73). A person's
   interactive grant (proposed: [people §5](../proposals/people-and-dashboard.md#5-people-identities-and-the-roster))
-  reaches a session claim's moves and `claim.renew` (R-BTN-372) and `operator-work.list`
+  reaches taking a session claim, its moves and `claim.renew` (R-BTN-372) and `operator-work.list`
   (R-BTN-373) as tools; no delegated key reaches them (B-331).
 
 ### 11.4 The dashboard

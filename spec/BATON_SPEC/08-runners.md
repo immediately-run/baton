@@ -509,23 +509,29 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   A **join request** asks that a runner run a ticket's queued operator leg (R-BTN-121) with the
   person who asked joining its session.
   - **Who asks.** `leg.request` is an owner's or administrator's dashboard session's that acts as
-    `human` (R-BTN-185), and no other caller's: only a dashboard session may open the join the
-    request leads to (R-BTN-113), the mechanical reason the registry names for the CLI and MCP
-    (R-BTN-186). `leg.request.withdraw` is the requester's or an owner's.
-  - **What it may name.** The ticket's queued leg, an operator leg, whose claim by a runner would
-    pass every gate but rule 4's `human-operator` (§6.6); else it is refused with that gate's
-    refusal. A ticket holds at most one open request (`conflict`, naming it).
-  - **Its life.** A request is `open` until a runner claims the leg (`claimed`), the run reports
+    `human` (R-BTN-185), and no other caller's: the request leads only to a join, which is a
+    dashboard session's alone, as `leg.join` is (R-BTN-113), the mechanical reason R-BTN-186
+    asks for. `leg.request.withdraw` is the requester's or an owner's.
+  - **What it may name.** The ticket's queued leg, when it is an operator leg (else
+    `invalid-params`) and passes every gate that does not depend on which runner claims: all of
+    §6.6's but rules 4, 7, 9 and 11 and rule 1's `host`; else it is refused with that gate's
+    refusal. A ticket has at most one live request, `open`, `claimed` or `served` (`conflict`,
+    naming it).
+  - **Its life.** A request is `open` until a runner's claim names it (`claimed`), the run reports
     its session link (`served`), the requester or an owner withdraws it (`withdrawn`), or an hour
-    passes with no claim (`expired`), read from Baton's clock (R-BTN-32); a claimed or served
-    request is `ended` with its run. Only filter fields are kept (R-BTN-33).
-  - **Advice while it is open.** The default order (§6.6) and the merge (R-BTN-61) place the leg
-    after expedited tickets and before every other, `launch-candidates` marks it (R-BTN-201), and
-    a recommendation and a claim answer name the request. None of this is a gate (R-BTN-45).
-  - **The claim that serves it.** A runner's claim of the leg while the request is open serves
-    it: for that claim alone, the request meets `human-operator` (R-BTN-121). The runner raises
-    `interact` (R-BTN-195) as soon as its run reports a session link, and a runner that cannot run
-    a session a person can join leaves the leg.
+    passes with no claim (`expired`), read from Baton's clock (R-BTN-32). It is `ended` when its
+    claim ends, and, while open, when its ticket closes, is held by a claim that does not name
+    it, or its queued leg changes or stops being an operator leg. Only filter fields are kept
+    (R-BTN-33).
+  - **Advice while it is open.** The leg takes the join-request place in §6.6's default order and
+    in R-BTN-61's merge, `launch-candidates` marks it (R-BTN-201), and a recommendation and a
+    claim answer name it in `join_request`. None of this is a gate (R-BTN-45).
+  - **The claim that serves it.** A runner serves the request by naming it in its claim
+    (`join_request`), which it does only when it can run a session a person can join. For that
+    claim's run of the requested leg alone the request meets `human-operator` (R-BTN-121); an
+    advance into any other leg meets rule 4 without it. The runner raises `interact`
+    (R-BTN-195) as soon as its run reports a session link. A run that ends without reporting one
+    ends the request with it, and its end counts as any end does (R-BTN-122).
   - **The request's page.** `leg.request` answers the request's id and the address of its page
     at once. Its read gives the request's state and its claim's, and to the requester's dashboard
     session the claim's `session_link` and `session_join` as R-BTN-113 discloses them to that

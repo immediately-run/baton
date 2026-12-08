@@ -127,7 +127,7 @@ Designs for this section that are not built are on the proposal page
   | `deadline_s` | leg | how long one run may take before Baton takes the claim back | R-BTN-167, R-BTN-90 |
   | `conditions` | leg | narrows the condition types it may raise (`[]`: none) | R-BTN-160 |
   | `autonomous` | leg | `true`: the leg never asks for a person | R-BTN-195 |
-  | `sessions` | runner leg | `allow`: a person's session may claim it | R-BTN-372 |
+  | `sessions` | runner leg | `allow`: a person's session may claim it; refused on a `trusted` leg | R-BTN-372 |
   | `needs_person` | runner leg | a person's leg of the course that its `error.needs-person` queues | R-BTN-195 |
   | `reads_only` | runner leg | Boolean; `true` starts the agent in a read-only review workspace | R-BTN-183 |
   | `trusted` | runner leg | Boolean; carried to the executor as a declaration | R-BTN-107, R-BTN-182 |
@@ -631,8 +631,9 @@ Designs for this section that are not built are on the proposal page
   - **Operator legs.** A course may name the runner legs a person works,
     `"operator_legs": [<leg>, …]`. With none named, its start leg is its operator leg when that
     leg qualifies, and it has none otherwise. Baton accepts the file only if each named leg is a
-    runner leg of the course, not `autonomous`, not `trusted`, with a run deadline (R-BTN-167)
-    and `"sessions": "allow"` (R-BTN-372). A ticket's `human-operator`, whether its tags carried
+    runner leg of the course, not `autonomous`, not `trusted`, with a run deadline (R-BTN-167),
+    `"sessions": "allow"` (R-BTN-372) and, where it narrows its `conditions` (R-BTN-160), one
+    admitting `interact` (R-BTN-195). `"operator_legs": []` names none. A ticket's `human-operator`, whether its tags carried
     `OP` (§4.2) or its `requires` names it, counts at rule 4 (§6.6) only at its course's
     operator legs; on a course with none it counts at every leg. The scope is the course's:
     nothing of it is posted or stored with the ticket. For the proposed `credential:<NAME>` environment scoping,
@@ -823,7 +824,7 @@ Designs for this section that are not built are on the proposal page
 - **R-BTN-124 (the planning course, `epic`).** `status: specified B-13` Not built: `epic` is on the proposal page
   [courses](../proposals/courses.md).
 
-### 5.9 Capabilities are the runner's statement
+### 5.9 Capabilities are the claimant's statement
 
 - **R-BTN-174 (capabilities are matched by name; what a runner has is its own statement).** `status: partly B-354 B-329` Core
   matches the capabilities a ticket and its leg require against what a runner declares, by name

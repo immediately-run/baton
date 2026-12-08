@@ -284,10 +284,10 @@ person (the writer `person`).
 
 **Session claim** (specified, not built: R-BTN-372). A claim held by a person's own session
 rather than a runner: over MCP with an interactive grant, or from the person's CLI (`baton
-session claim`), which holds the lease and the `pre-push` fence and runs no queued legs. One
-claim like any other, leased; fenced where the CLI holds it; a lapsed MCP one is requeued onto a
-fresh branch. It meets `human-operator`, so a person may work an operator leg in their own
-session.
+session claim`), which holds the lease and the `pre-push` fence and is no runner. One claim like
+any other, leased, on legs whose course allows sessions; fenced where the CLI holds it; a lapsed
+one is requeued, and a late push from an MCP session is outside work. It meets `human-operator`,
+so a person may work an operator leg in their own session.
 
 **Unwritten ticket** ([proposed, not built](../../spec/proposals/ticket-ownership.md)). A ticket
 Baton started (`course.start`) that its ticket source does not hold yet. Baton keeps its start
