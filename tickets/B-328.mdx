@@ -15,6 +15,7 @@ owns: {}
 prs: []
 depends_on:
   - B-327
+  - B-338
 ---
 
 **Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "taking an -otherwise
@@ -50,21 +51,23 @@ None. The tests run against the test bindings; no real key or forge is used.
    4 as amended (B-329 adds `human-operator`), rule 7 replaced by the key's admission, rules 9
    and 11 not applied, `isolation` reading the claim as `attached`, `chain` counting the person
    once. A leg whose course does not say `"sessions": "allow"` is refused `not-eligible`, rule
-   `sessions`, at the claim and at every advance. The claim's `std:arrival@1` carries its key's
-   writer, `owner` or `member`, which the policy's default `attestations` admits (R-BTN-188);
-   members gain the claim in R-BTN-204's and §12.1's lists.
+   `sessions`, at the claim and at every advance. The claim's arrival is the holder's, carried by its
+   `advance` or `end` and admitted by the policy's holder entry whichever holder carries it
+   (R-BTN-39, R-BTN-188); members gain the claim in R-BTN-204's and §12.1's lists. R-BTN-4's
+   runner ceilings do not count it, and it holds no capacity seat (R-BTN-178).
 2. **`claim.renew {claim_id}`**, a registry action (R-BTN-129): renews a session claim's lease,
    the `lease_timeout_s` the claim named, clamped as R-BTN-9 clamps (900 by default), and answers
    the claim's state and pending messages (a release, a stop) as a heartbeat's answer does.
    Every other call on the claim renews it too. `messages` gains `to_claim_id`, so a release or
-   stop reaches a session claim; its next call acknowledges it. The leg's run deadline binds it
-   as R-BTN-90 says.
+   stop reaches a session claim; the call that delivers it ends the claim `released:requested`.
+   The leg's run deadline binds it as R-BTN-90 says, and no reap of it is fence-pending
+   (R-BTN-19).
 3. **The holder query.** `branch-holder` takes an owner's or member's key, over the arenas it
    owns or belongs to, and answers *yours* for that person's own session claims and *another's*
    for every other claim.
 4. **`baton session claim <ticket> [--leg <leg>]`** in a checkout of the ticket's repository:
-   - asks `tickets check <id> --claimable` first (B-129) and refuses where Baton's station says
-     the ticket is past its course's start under someone else;
+   - makes no `tickets check --claimable` first: that check refuses an `in-review` ticket, whose
+     `fix` leg is an operator leg; the claim itself is refused `claimed` where another holds it;
    - claims, checks out the claim's branch, and installs the `pre-push` hook R-BTN-26 describes,
      asking `branch-holder` with the person's key;
    - starts a small holder process (detached, its pid and state in `.git/baton-session/`) that

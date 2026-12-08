@@ -127,7 +127,7 @@ Designs for this section that are not built are on the proposal page
   | `deadline_s` | leg | how long one run may take before Baton takes the claim back | R-BTN-167, R-BTN-90 |
   | `conditions` | leg | narrows the condition types it may raise (`[]`: none) | R-BTN-160 |
   | `autonomous` | leg | `true`: the leg never asks for a person | R-BTN-195 |
-  | `sessions` | runner leg | `allow`: a person's session may claim it; refused on a `trusted` leg | R-BTN-372 |
+  | `sessions` | runner leg | `allow`: a person's session may claim it; refused on a `trusted` leg or one with `"isolation": "session"` | R-BTN-372 |
   | `needs_person` | runner leg | a person's leg of the course that its `error.needs-person` queues | R-BTN-195 |
   | `reads_only` | runner leg | Boolean; `true` starts the agent in a read-only review workspace | R-BTN-183 |
   | `trusted` | runner leg | Boolean; carried to the executor as a declaration | R-BTN-107, R-BTN-182 |

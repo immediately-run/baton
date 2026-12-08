@@ -20,7 +20,8 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 - **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
   Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,
-  R-BTN-201, R-BTN-130, R-BTN-127, R-BTN-155, R-BTN-75, R-BTN-204, R-BTN-188; §4.2's tag mapping, §6.6's rules 4, 7
+  R-BTN-201, R-BTN-130, R-BTN-127, R-BTN-155, R-BTN-75, R-BTN-204, R-BTN-188, R-BTN-4, R-BTN-19, R-BTN-178;
+  §4.2's tag mapping, §6.6's rules 4, 7
   and 9, its new `sessions` gate and the default order, §9.4's end table, §9.5's reaping, §11.4's screens, §12.1's
   member and owner rows, §13's `ready_tickets.required_caps`, §14's `branch-holder` callers, §5.9's title; added R-BTN-372, R-BTN-373, R-BTN-374 and S-BTN-413 to S-BTN-419, pending
   (B-328 to B-332). From [the operator-work proposal](proposals/operator-work.md), rewritten the same day onto
@@ -66,6 +67,20 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
     claim itself; administrators and the assignee in the operator-work read; an operator leg that could not
     raise `interact`; stale context pages (architecture, product, human intent, values 12) and §5.9's title;
     one-home drift and the tickets' citations.
+  - **Review, round 2** (one fresh reviewer, 11 findings; every one fixed): five restatements of the operator-leg
+    scope dropped R-BTN-121's "on a course with none it counts at every leg" (now each cites R-BTN-121, and
+    R-BTN-75 drops the row only on a course with operator legs); round 1's `owner` and `member` arrival writers
+    let a key move any ticket by an arrival posted outside a claim (now the arrival is the holder's, carried by
+    the move as a runner's, R-BTN-39); the brief had Baton read the leg's instructions from git (now pointers
+    at `snapshot_sha` the client reads, values 4); a join request was never recommended to the runner without
+    `human-operator` it is for (now recommendations count it met; a claim naming a request not open is
+    `not-open`); a session claim's reap could stay fence-pending forever (now never, R-BTN-19); the operator
+    work's callers and an owner's join-request set; R-BTN-4 and R-BTN-178 left unamended; a delivered release
+    with no end; the selector, the join request's claimant-dependent gates (`chain`, `isolation`), the scope
+    check over MCP, and `isolation: session` on a `sessions` leg; B-328's `--claimable` step, which refuses an
+    `in-review` ticket's `fix` leg, and B-328 and B-330's missing dependency on members (B-338); stale
+    product, architecture and human-intent lines. B-331 waits for a ticket building the interactive grant,
+    which none does yet.
 
 - **2026-12-08 — Terminology: the spec writes "arena" (B-358 stage 1; no rule changed).**
   Rules changed: none.

@@ -514,7 +514,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     asks for. `leg.request.withdraw` is the requester's or an owner's.
   - **What it may name.** The ticket's queued leg, when it is an operator leg (else
     `invalid-params`) and passes every gate that does not depend on which runner claims: all of
-    §6.6's but rules 4, 7, 9 and 11 and rule 1's `host`; else it is refused with that gate's
+    §6.6's but rules 4, 7, 9, 11, `chain` and `isolation` and rule 1's `host`; else it is refused with that gate's
     refusal. A ticket has at most one live request, `open`, `claimed` or `served` (`conflict`,
     naming it).
   - **Its life.** A request is `open` until a runner's claim names it (`claimed`), the run reports
@@ -527,7 +527,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     in R-BTN-61's merge, `launch-candidates` marks it (R-BTN-201), and a recommendation and a
     claim answer name it in `join_request`. None of this is a gate (R-BTN-45).
   - **The claim that serves it.** A runner serves the request by naming it in its claim
-    (`join_request`), which it does only when it can run a session a person can join. For that
+    (`join_request`), which it does only when it can run a session a person can join; a claim
+    naming a request that is not open, or is for another ticket or leg, is refused `not-open`. For that
     claim's run of the requested leg alone the request meets `human-operator` (R-BTN-121); an
     advance into any other leg meets rule 4 without it. The runner raises `interact`
     (R-BTN-195) as soon as its run reports a session link. A run that ends without reporting one

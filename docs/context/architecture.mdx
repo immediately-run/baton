@@ -96,7 +96,10 @@ doorbell. Today Baton's only outbound act is a workflow dispatch, and runners wr
 - **Verification at the boundary, not separation.** Any file in the checkout is writable
   by the agent, machine-named or not — so the machine checks what it reads: the ticket's
   schema after every leg, the PR's existence before `pr-open`, the answer line before
-  the verdict. Trust nothing the agent touched; check everything the machine reads.
+  the verdict. Trust nothing the agent touched; check everything the machine reads. A
+  person's session claim over MCP has no machine of Baton's on its side: there the next reader
+  checks, the sync the ticket's schema and the forge's push record the scope (BATON_SPEC
+  [R-BTN-372](../../spec/BATON_SPEC/09-claims.md#sec-9-1)).
 
 ## Parallel without conflict
 

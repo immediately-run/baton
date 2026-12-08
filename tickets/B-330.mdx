@@ -16,6 +16,7 @@ prs: []
 depends_on:
   - B-328
   - B-329
+  - B-338
 ---
 
 **Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "taking an -otherwise
@@ -44,11 +45,12 @@ None.
 
 1. **The read.** `GET /v1/repositories/{repository}/operator-work`, registry action
    `operator-work.list` (R-BTN-129, R-BTN-373), for an owner's or member's credential (key,
-   dashboard session, or interactive grant), and for an administrator:
+   dashboard session, or interactive grant carrying one), and for an administrator:
    - the queued operator legs of the arena's tickets that a session claim by the caller
      would pass every gate for, evaluated by `isEligible` with the caller as the claimant
-     (B-328's session gates, B-329's rule 4), never a separate rule set; for an administrator,
-     the legs a join request could name (B-332's gates);
+     (B-328's session gates, B-329's rule 4), never a separate rule set; for an owner or an
+     administrator also the legs a join request could name (B-332's gates); each entry's
+     `open_to` says which (`session`, `request`);
    - in the default order (§6.6); each entry: ticket, title, leg, station, `ready_since`,
      `expedite`, the store's assignee where it posts one, shown and never a filter (the owner's
      ruling on open decision 4), and `join_request` (the live request's id and state, or null;
@@ -59,12 +61,13 @@ None.
 
    It claims nothing; a leg it lists may be claimed a moment later, and the claim says so.
 2. **The brief.** A session claim's answer carries the brief: the ticket's path and title, the
-   leg's instructions as the course posts them, the hand-off (R-BTN-24), the outputs the leg must
-   return with their schemas, and the branch. Everything in it is read from git or the course at
-   the call; nothing new is stored.
+   leg, the hand-off (R-BTN-24), the names of the outputs the leg returns, the branch and the
+   scope, with the claim's `snapshot_sha` and the paths of the leg's instructions and output
+   schemas there. Baton reads no file for it (values 4); the person's client reads them from git
+   as a runner does (R-BTN-143). Nothing new is stored.
 3. **The CLI.** `baton session work [<arena>] [--blocked] [--json]` prints the read;
-   `baton session claim` (B-328) prints the brief, and `--json` gives it whole for an agent to
-   read.
+   `baton session claim` (B-328) prints the brief, reading the instructions and schemas from the
+   checkout at `snapshot_sha`, and `--json` gives it whole for an agent to read.
 4. **Scenarios** from B-327: the read lists an unblocked operator leg and leaves out a blocked
    one, which `?blocked=1` shows with its refusal; a non-operator leg never appears; a person off
    the roster with no key is `forbidden`.

@@ -30,7 +30,8 @@ default.
 [people §2](../spec/proposals/people-and-dashboard.md#2-mcp).
 
 **Depends on:** B-330 (the read and the brief), B-423 (the MCP endpoint and its keys), B-73
-(OAuth for MCP clients, which issues the interactive grant).
+(OAuth for MCP clients). The interactive grant itself is proposed (people §5) and no ticket
+builds it yet: this ticket waits for one, which the owner files.
 
 **Related:** B-328 (the CLI form), B-116 (a skill for person legs, the pattern this skill follows).
 
@@ -49,7 +50,7 @@ None. The tests run against the test bindings and B-423's test grants.
    `claim_renew`. Each calls the registry action a runner's route calls, under a session claim,
    and Baton applies the same checks: the edge, the run limit, the gates (B-328's for a session),
    the outputs and entry requirements (R-BTN-108, R-BTN-109). The holder's report of where its leg
-   reached is an `std:arrival@1` with its key's writer, `owner` or `member` (B-328).
+   reached is the holder's arrival, carried by its `advance` or `end` (B-328).
 2. **The lease.** Every call on the claim renews it, and so does `claim_renew`; every answer
    carries the claim's state and pending messages (a release, a stop), addressed to the claim
    (B-328). The claim names `lease_timeout_s`, clamped as R-BTN-9 clamps, 900 by default.

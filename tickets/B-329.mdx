@@ -56,10 +56,10 @@ None.
    `requires`; where the course has no operator legs at all, it binds at every leg as today. Both
    mirrors: `isEligible` in `src/shared/baton.mjs` and the claim and recommendation SQL in
    `src/core/claims.ts` and `src/core/runnerViews.ts` (`ready_tickets` filters candidates only;
-   G-BTN-40). `ready_tickets.required_caps` leaves `human-operator` out where the queued leg is not
-   an operator leg (§13). `human-operator` writes no capability row and no
-   `baton.capability-missing` (R-BTN-75): it binds only at operator legs, where a person may meet
-   it. The ready list's reasons name it only where it binds.
+   G-BTN-40). `ready_tickets.required_caps` leaves `human-operator` out where R-BTN-121 does not
+   count it at the queued leg (§13). On a course with operator legs, `human-operator` writes no
+   capability row and no `baton.capability-missing` (R-BTN-75); on a course with none it blocks
+   as any capability. The ready list's reasons name it only where it binds.
 3. **`human-operator` met by a person** (the owner's ruling of 2026-12-08 on open decision 1):
    - a session claim (B-328) meets `human-operator` and every capability whose type is declared
      `"from": "executor"`; every other capability still refuses it `missing-capability`;

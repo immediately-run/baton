@@ -10,9 +10,10 @@ is `active` until it ends `completed`, `released` or `reaped`.
 
 ### 9.1 The lock and claiming
 
-- **R-BTN-4 (the lock).** `status: partly B-352` At most one `active` claim per ticket, enforced by a partial unique
-  index. A claim holds one ticket through a run of its legs. A new claim must fit both ceilings,
-  each counting active claims across every arena:
+- **R-BTN-4 (the lock).** `status: partly B-352 B-328` At most one `active` claim per ticket, enforced by a partial unique
+  index. A claim holds one ticket through a run of its legs. A new runner's claim must fit both
+  ceilings, each counting active claims across every arena (a session claim fits R-BTN-372's
+  instead):
   - the runner's **`concurrency`**, counting only claims held by that runner. Its heartbeat
     declares it (§8.1): an integer from 0 to 32, default
     1, the runner's own statement of what its host can run. Zero takes no new claims;
@@ -84,25 +85,33 @@ is `active` until it ends `completed`, `released` or `reaped`.
     `max-claims`).
   - **Which legs.** A leg whose course says `"sessions": "allow"` (R-BTN-69), else
     `not-eligible` with rule `sessions` (§6.6), at the claim and at every advance.
-  - **The gates.** §6.6's gates bind as for a runner's claim, with the differences its rows for
-    rules 4, 7 and 9 name; rule 4's set is `human-operator` and every capability of a type
+  - **The gates.** §6.6's gates bind as for a runner's claim, with these differences, which its
+    rows for rules 4, 7 and 9 cite: rule 7 is the admission above, rule 9 does not apply, and rule
+    4's set is `human-operator` and every capability of a type
     declared `"from": "executor"` (R-BTN-121), and no other. Rule 1's `host` (R-BTN-174) and
     rule 11 do not apply: a person's capabilities take no seat. Rule `isolation` (R-BTN-107)
     reads the claim as `attached`. `chain` counts the person once, whichever form the claim
     takes.
   - **Its moves** are a runner's: `advance`, `end` and `handoff`, checked as a runner's are (the
     edge, the run limit, the gates, the outputs and entry requirements, R-BTN-108, R-BTN-109).
-    Its report of where its leg reached is an `std:arrival@1` with its key's writer, `owner` or
-    `member` (R-BTN-181), which the arena policy admits for a session claim's holder (R-BTN-188).
-    `baton session release` ends it `released:requested`. Its answer to the claim carries the
-    brief: the ticket's path and title, the leg's instructions, the hand-off (R-BTN-24), the
-    outputs the leg returns with their schemas, and its branch (R-BTN-25), read at the call and
-    stored nowhere (R-BTN-33).
+    Its report of where its leg reached is the holder's `std:arrival@1`, carried by its finishing
+    `advance` or `end` as a runner's is (R-BTN-39) and admitted by the policy's entry for the
+    holder's arrival (R-BTN-188), whichever holder carries it; an attestation the person's key
+    posts outside the claim is judged by the writer list as any other (R-BTN-191). A move that
+    carries no verdict leaves the next leg to a selection want (R-BTN-205). `baton session
+    release` ends it `released:requested`. Its answer to the claim carries the brief: the
+    ticket's path and title, the leg, the hand-off (R-BTN-24), the names of the outputs the leg
+    returns, its branch (R-BTN-25) and its scope (§12.9), with the claim's `snapshot_sha` and the
+    paths of the leg's instructions and output schemas there, which the person's client reads
+    from git as a runner does (R-BTN-143); Baton reads no file for it.
   - **Its lease** is renewed by every call on the claim and by `claim.renew {claim_id}`. The
     claim names its length, `lease_timeout_s`, clamped as R-BTN-9 clamps a runner's. Every answer on
     the claim carries the claim's state and its pending messages (a release, a stop, R-BTN-119),
-    which are addressed to the claim rather than a runner and acknowledged by its next call.
-    The leg's run deadline binds it as it binds a runner's (R-BTN-90).
+    which are addressed to the claim rather than a runner. The call that delivers a release or a
+    stop ends the claim `released:requested` in its transaction; the work stays on the branch.
+    The leg's run deadline binds it as it binds a runner's (R-BTN-90). No reap of a session claim
+    is fence-pending (R-BTN-19): no sidecar reports a fence, and the CLI's `pre-push` computes
+    the lease itself (R-BTN-26).
   - **From the person's CLI**, `baton session claim` (R-BTN-127) signs with the person's own key,
     holds the lease with a small process that calls `claim.renew` and serves the leg's channel
     (R-BTN-106) in the checkout, checking each move as a runner does before it forwards it, and
@@ -115,9 +124,10 @@ is `active` until it ends `completed`, `released` or `reaped`.
     ticket's branch (R-BTN-25). A claim over MCP runs no fence, so a push its session makes
     after the lapse is not refused: the sync finds it as outside work (R-BTN-203), and the
     ticket is placed by it.
-  - **The checks a runner's stub makes move to the next reader** for a claim over MCP: the
-    ticket's schema to the sync, the leg-end scope check (§12.9) to the sync's facts about the
-    session's pushes.
+  - **The checks a runner's stub makes.** The CLI's holder process makes the runner's leg-end
+    scope audit (§12.9). Over MCP none is made: the ticket's schema is checked by the sync, and
+    §12.9's cross-check covers the person's pushes only where the arena's owners name the
+    person's forge login in `runner_pushers`.
 
 ### 9.2 Holding: the lease and the fence
 
@@ -335,9 +345,9 @@ history row. R-BTN-122 governs a repeated host-side end.
   the dashboard (`POST /v1/ui/claims/{id}/reap`, confirmed per R-BTN-155), shown the runner's
   last-seen and last-activity times. The next claimant concludes from what git holds and the
   resume record.
-- **R-BTN-19 (fence before re-issue).** `status: partly B-79` A claim reaped while its runner was **alive** — a
+- **R-BTN-19 (fence before re-issue).** `status: partly B-79 B-328` A claim reaped while its runner was **alive** — a
   force-reap (a retirement's included, R-BTN-47), an unacknowledged-release reap, a `leg-timeout`
-  reap — is `fence_pending` with its `fence_incarnation`. Such a reap sets no `reaped_at`: the runner's next
+  reap — is `fence_pending` with its `fence_incarnation`; a session claim's never is (R-BTN-372). Such a reap sets no `reaped_at`: the runner's next
   heartbeat is answered without the claim, so it can report the fence. A silence reap is not
   fence-pending: every check of that runner already computes the lease as lost.
   - The ticket is not claimable until one of three things. That incarnation's sidecar, with its

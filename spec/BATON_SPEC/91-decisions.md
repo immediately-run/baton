@@ -205,4 +205,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose to have a lapsed session claim's next claimant continue the ticket's branch (R-BTN-25), and to find a late push from the lapsed session as outside work (R-BTN-203), over requeueing onto a fresh branch, which split a ticket's PR (R-BTN-372).
 - Chose a join request a runner serves by naming it in its claim, meeting `human-operator` only for the requested leg's run, over any claim of the leg meeting it (R-BTN-374).
 - Chose a fixed ceiling of 2 session claims a person, since R-BTN-4's limits bind runners only, over none (R-BTN-372).
-- Chose no capability row for `human-operator`, which binds only at operator legs where a person may meet it, over counting runners that declare it (R-BTN-75).
+- Chose no capability row for `human-operator` on a course with operator legs, where only a person may meet it, over counting runners that declare it (R-BTN-75).
+- Chose a session claim's arrival as the holder's, carried by its move, over admitting `owner` and `member` writers for `std:arrival@1`, which would let a key move a ticket outside any claim (R-BTN-372).
+- Chose a brief of pointers at the claim's `snapshot_sha`, which the person's client reads, over Baton reading the leg's instructions from git (R-BTN-372).
+- Chose to end a session claim in the call that delivers a release or a stop, over waiting for an acknowledgement no process sends (R-BTN-372).

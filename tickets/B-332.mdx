@@ -58,8 +58,8 @@ None. The tests use the test bindings, a fake runner and a test signing key for 
      2026-12-08 on open decision 3;
    - refused `invalid-params` where the leg is not the queued leg or not an operator leg, and
      with the gate's refusal where it fails a gate that does not depend on which runner claims
-     (all of §6.6's but rules 4, 7, 9 and 11 and rule 1's `host`: a block, a hold, a claim
-     already on the ticket);
+     (all of §6.6's but rules 4, 7, 9, 11, `chain` and `isolation` and rule 1's `host`: a block,
+     a hold, a claim already on the ticket);
    - at most one live request per ticket, `open`, `claimed` or `served` (`conflict` naming it);
    - a migration adds `join_requests`: id, arena, ticket, leg, the person, state (`open`,
      `claimed`, `served`, `withdrawn`, `expired`, `ended`), the claim, and times. Filter fields
@@ -74,7 +74,10 @@ None. The tests use the test bindings, a fake runner and a test signing key for 
    (`join_request: {id} | null`). A runner's claim that names it (`join_request` in the claim
    body) records the request as `claimed` and passes B-329's gate parameter, so `human-operator`
    is met for that claim's run of the requested leg alone; an advance into any other leg meets
-   rule 4 without it. A runner names the request only when it can run a session a person can
+   rule 4 without it; a claim naming a request not open for its leg is refused `not-open`.
+   Recommendations and `launch-candidates` count `human-operator` met at the requested leg while
+   the request is open, in both mirrors (`isEligible` and the SQL, G-BTN-40), so a runner without
+   it is offered the leg. A runner names the request only when it can run a session a person can
    join. The reference runner (`scripts/baton-run.mjs`) raises `interact` as soon as its run
    reports a session link (R-BTN-195), and the request turns `served`; a run that ends without
    reporting one ends the request with it (Fieldhouse's pass-through runner already claims only
