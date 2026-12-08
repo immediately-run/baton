@@ -19,8 +19,9 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-08 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you only through a stuck end (B-543).**
-  Rules changed: R-BTN-61, R-BTN-79, R-BTN-163, §6.6's default order and its Board and Tickets rank; added R-BTN-370
-  (§6.6); §13's `ready_tickets`; §14's ticket, conditions and Needs-you reads; added S-BTN-408, S-BTN-409. A ticket
+  Rules changed: R-BTN-61, R-BTN-79, R-BTN-163 (and its `baton.no-progress` `park`'s `hold_reason`), rule 2 of §6.6's
+  gates, §6.6's default order and its Board and Tickets rank; added R-BTN-370 (§6.6); §13's `ready_tickets` and new
+  `inherited_urgency`; §14's ticket, Tickets, Board, conditions and Needs-you reads; added S-BTN-408, S-BTN-409. A ticket
   blocked on a posted dependency waited with nothing to speed its target, and a target that needed a person told no
   one that others waited on it: B-531 waited on B-504, held after repeated fix timeouts, with no entry saying so.
   The owner chose, on 2026-12-08, "Both kinds; expedite+rank" and "Only when stuck", so a target takes the expedite
@@ -53,6 +54,14 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   marked on Board and Tickets; field shapes; independent scenario cases, depth, caps and a withdrawn target. Not
   taken: making an unmet `person` outside need a stuck end, since R-BTN-120's prerequisites read reports it and
   B-543's case was a held target.
+  Round 3, the last (one fresh reviewer): nothing blocking. Should-fix, all taken: inheritance kept in the projection
+  was lost whenever a claim, a release or a rebuild rewrote the row from its view (now `inherited_urgency`, a table
+  of its own the order joins); inherited expedite with no bound let one tagged ticket put any number of targets
+  ahead of every arena's work (now it shares rule 2's lane and bound, an own expedite first, which the new table
+  gives a count to); a ticket that starts waiting on a parked ticket after the park was never asked about (now it
+  reopens `baton.dependents-on-hold`, by its block's `since`); R-BTN-370 no longer restates R-BTN-79's intake; the
+  Tickets list and the Board carry `rank` and `inherited`. Nits taken: walks go breadth-first, ties by id; "the
+  tables below"; `baton.no-progress`'s `park` names `hold_reason: parked`, as built.
 
 - **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
   Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,
