@@ -118,7 +118,7 @@ function ClaimSection({ t, repository }: { t: TicketShow; repository: string }) 
             ['Lease', <LeaseBar from={c.claimed_at} to={c.lease_ends_at} />],
             ['Deadline', c.deadline_at != null ? <><UtcTime at={c.deadline_at} /> <span className="mut">(<RelTime at={c.deadline_at} />)</span></> : <span className="mut">none</span>],
             ['Attempt', <><Text value={c.attempt} /> of <Text value={c.max_runs} />{c.next_backoff_until != null ? <span className="mut"> · backing off until <UtcTime at={c.next_backoff_until} /></span> : null}</>],
-            ['Session', c.session_url ? <ExtLink href={c.session_url} kind="session" showHost /> : <span className="mut">none reported</span>],
+            ['Session', c.session_url ? <ExtLink href={c.session_url} kind="session" showHost join={c.session_join === true ? c.claim_id : null} /> : <span className="mut">none reported</span>],
             ['Log directory', c.log_dir ? <Text mono value={c.log_dir} /> : <span className="mut">none set</span>],
           ]} />
           {c.leg ? <p className="tp-cli"><CliLine>baton leg log {local} {c.leg}</CliLine></p> : null}
