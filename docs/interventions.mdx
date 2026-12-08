@@ -4805,3 +4805,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** land.sh 634 stopped: merging main into #634 conflicts in src/migrations/index.ts and test/integration/S-BTN-309.outside-work.test.ts, against B-527's #735 landed at 05:40. A code conflict is a fix leg's work, not a hand resolution
 - **Resolution:** Retried B-394 with main's CLI: the merge leg meets the conflict and routes the ticket back to fix; once a later review approves, the .baton/ change needs a hand landing again
 - **Autonomous handling:** -
+
+## 2026-12-08 07:28 — B-444's run-tests met a moved main (reported by vltava2-1207)
+
+- **Host:** vltava2
+- **Tickets:** B-444
+- **Why it was needed:** B-444's run-tests ran 38 minutes, then released cannot-finish:transient at pr-open (about 06:45Z): the default branch moved while testing
+- **Resolution:** No retry needed: B-444 is backing off (attempt 1 of 3), so Baton reoffers it on its own
+- **Autonomous handling:** -
