@@ -8,6 +8,17 @@ The settled design moved to [BATON_SPEC §7.3](../BATON_SPEC/07-conditions.md#se
 and [§12.10](../BATON_SPEC/12-security.md#sec-12-10). Deferred safeguards remain in
 [hardening](hardening.md).
 
+**Status:** superseded by BATON_SPEC §7.3 and §12.10.
+
+## The parts
+
+The notifier is the runner duty in [R-BTN-209](../BATON_SPEC/07-conditions.md#sec-7-3);
+its sealing keys are defined by [R-BTN-208](../BATON_SPEC/12-security.md#sec-12-10).
+
+## Delivering
+
+See [R-BTN-209](../BATON_SPEC/07-conditions.md#sec-7-3) for recipient selection and delivery.
+
 ## Deferred
 
 - **Escalation**: telling more people when no one answers. Left out: one push to a shared channel

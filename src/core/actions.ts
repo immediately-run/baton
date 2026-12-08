@@ -306,8 +306,9 @@ export const ACTIONS: Action[] = [
   {
     id: 'owner.need-met', summary: 'Mark one declared person need met (one-based index).',
     effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/tickets/{ticket}/needs/met' },
-    callers: [OWNER],
-    input: { type: 'object', required: ['index'], properties: { index: { type: 'integer' } } },
+    // Break-glass keys need not own the repository; the route checks policy and proof.
+    callers: [OWNER, { principal: 'human', scope: 'instance' }],
+    input: { type: 'object', required: ['index', 'text'], properties: { index: { type: 'integer' }, text: { type: 'string' } } },
   },
   {
     id: 'ticket.resolve', summary: 'Resolve one open condition with a restart it offers.',
@@ -507,6 +508,17 @@ export const ACTIONS: Action[] = [
       live: { type: 'string', enum: ['1'], description: 'Only those neither lapsed nor revoked.' },
       cursor: { type: 'string', description: 'The next_cursor a page gave.' },
     } },
+  },
+  // legs: a person's way into a running leg's session (B-459)
+  {
+    // R-BTN-113: open to the callers the session link is disclosed to — owner and administrator
+    // dashboard sessions — and to no key. The dashboard's Open leg page calls it (R-BTN-195).
+    id: 'leg.join', summary: 'Mint a join: a ten-minute token that opens the running leg’s Spotter session as the caller.',
+    effect: 'write', http: { method: 'POST', path: '/v1/ui/claims/{claim}/join' },
+    callers: [SESSION_ANY], input: NONE,
+    // No `ui.view`: it is no control. Open leg page calls it on a click, where the read's
+    // `session_join` says the running leg has a target (the Board, a ticket's page, a runner's card).
+    sessionOnly: 'A join names the person a dashboard session signed in as, and R-BTN-113 discloses a leg’s session link to sessions alone.',
   },
   // session: ui.logout
   {

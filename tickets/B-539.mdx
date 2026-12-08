@@ -3,7 +3,7 @@ id: B-539
 status: available
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/736]
 title: B-539 — A human-only key's answer counts as human only on a repository it owns
 depends_on: []
 tags: [roadmap-item]
@@ -47,3 +47,9 @@ No new input. The change narrows who counts as `human`: a key's ownership is rea
 ## Status
 
 _filed 2026-12-07 after [#732](https://github.com/immediately-run/baton/pull/732) merged, for amendments no ticket built. The id is the next free number by the scan (no Baton key in the session)._
+
+_2026-12-07: available, https://github.com/immediately-run/baton/pull/736._
+
+_(2026-12-08: B-544 (the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), findings A1, A2, B3, D3 and A6, under the owner's "Spec + tickets") makes every Needs-you item one entry answered by `resolve <entry> <option>`: `decision answer` and `decision list` go with no alias, `baton.missing-next`, `baton.selection-attention` and `baton.selection-failed` fold into one "what next?" entry, Baton's suspending conditions become one stop offering `go-on` and `park`, `park` is Hold (B-545), and the unbuilt `ticket route` is not built. Item 2's `baton decision answer` is B-544's `resolve` once that lands; the one helper serves it the same.)_
+
+_(2026-12-08: rules re-read: R-BTN-116, R-BTN-127)_

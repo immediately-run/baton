@@ -1,8 +1,10 @@
 ---
 title: "Proposal: the action registry, MCP and the dashboard"
-description: "The unbuilt parts of BATON_SPEC §11: one registry of actions behind every surface, the MCP endpoint and its delegated keys, sign-in by a confirmed code with owners' sessions and confirmation codes, and the dashboard's screens."
+description: "The unbuilt parts of BATON_SPEC §11: one registry of actions behind every surface, the MCP endpoint and its one credential record, sign-in by a confirmed code with owners' sessions and confirmation codes, and the dashboard's screens."
 ---
-**Status:** proposal — not built; moves into BATON_SPEC §11 when built (tickets B-25, B-124, B-192, B-204, B-206, B-207, B-208, B-221; OAuth for MCP clients is B-73, [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md))
+**Status:** scheduled — [B-25](../../tickets/B-25.mdx), [B-124](../../tickets/B-124.mdx), [B-192](../../tickets/B-192.mdx), [B-204](../../tickets/B-204.mdx), [B-206](../../tickets/B-206.mdx), [B-207](../../tickets/B-207.mdx), [B-208](../../tickets/B-208.mdx), [B-221](../../tickets/B-221.mdx), [B-423](../../tickets/B-423.mdx), [B-569](../../tickets/B-569.mdx), [B-73](../../tickets/B-73.mdx)
+
+Its parts move into BATON_SPEC §11 when built; OAuth for MCP clients (B-73) is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md).
 
 The rule ids stay defined, as built, in [BATON_SPEC §11](../BATON_SPEC/11-people.md#sec-11) and
 are written here as `R-BTN-n (proposed)`. What a delegated key may do is R-BTN-186's
@@ -22,15 +24,15 @@ BATON_SPEC's sections are named with a rule or as `§11.3`, `§12.2`.
       `runner.heartbeat`.
     - `callers` lists every principal that may call it (R-BTN-129's list), each with its scope,
       in the order the CLI tries them: an entry is `{principal, scope, roles?}`, `roles` only for
-      `session` (`{principal: "session", roles: ["owner"], scope: "repository"}`). A delegated
-      key is no principal of its own: it calls as `owner`, narrowed (§2).
+      `session` (`{principal: "session", roles: ["owner"], scope: "repository"}`). An MCP
+      credential is no principal of its own: it calls with its role, narrowed (§2).
     - `effect` is `read`, `write` or `destructive` (§12.2).
     - `input` and `output` are schemas in the shared validator's subset (R-BTN-108).
     - `http` is `{method, path, upgrade?: "websocket", match?}`. A WebSocket upgrade
       (`/v1/runner/push`) is an action,
       authorized at the upgrade. `match` tells apart the actions of one route by body field:
       `POST …/overrides/{ticket}` serves `ticket.expedite`, `ticket.hold` (`hold: true`),
-      `ticket.unhold` (`hold: false`: an approver on `approvers.policy`, a session of one, or the
+      `ticket.unhold` (`hold: false`: an approver on `approvers`, a session of one, or the
       delegated key that set the hold, R-BTN-186) and `ticket.cancel`, and a body matching none or
       several is `invalid-params`.
     - `ui` is `{view: [<screen id>…], route?}` — the screens of §11.4 that draw the action as a
@@ -60,45 +62,61 @@ BATON_SPEC's sections are named with a rule or as `§11.3`, `§12.2`.
     or MCP tool checks permissions itself.
     - Under `/v1`, a request matching no entry is `404 not-found`. The dashboard's static assets
       are not actions.
-    - A dashboard session authorizes as `session` with its minting key's role (§3); a
-      delegated key authorizes as `owner` on its one repository, narrowed to its listed ids and
-      their `delegated` values (§2).
+    - A dashboard session authorizes as `session` with its minting key's role (§3); an MCP
+      credential as §2 says.
   - **Generated surfaces.** The router comes from `http`, the CLI tree and every `help` from the
-    command table, and an MCP key's tool list from `delegated` and the key's ids; the API table
+    command table, and an MCP credential's tool list from its ids (§2); the API table
     (§14) documents the registry. `npm run check:actions` fails when a route, command or API row
     has no entry, an entry has neither a route nor a command, an id breaks the grammar, a
     `delegated` value disagrees with R-BTN-186, or a command's example does not parse against its
     arguments.
   - **What can I do.** `GET /v1/actions` answers the caller's own entries, each with its `input`
     schema — to a session, its entries as the registry holds them, minus `delegated`, with `ui`
-    (a delegated key is `unauthenticated` there, R-BTN-130). `baton help` with a key, the
+    (an MCP credential is `unauthenticated` there, R-BTN-130). `baton help` with a key, the
     dashboard and MCP's `tools/list` read it. A caller is never shown an
     action it cannot take.
 
 ## 2. MCP
 
-- R-BTN-130 (proposed) — Baton serves MCP; a delegated key reaches what R-BTN-186 admits.
-  - **Two kinds of MCP credential** (2026-11-26, §5). A person's own agent uses an **interactive
-    grant**: an OAuth grant the person approves for themselves, human-driven and short-lived. The
-    `bmcp_` key below is **agent-driven**: an owner mints it for a named purpose — an automation
-    that runs with no person steering it — never for their own interactive agent, which uses a
-    grant instead. An OAuth grant scoped to an intervention (the intervention-sessions proposal) is
-    agent-driven too. The rest of this section describes the `bmcp_` key.
-  - **The MCP key is a delegated key** (R-BTN-186): an owner of one repository, for the action
-    ids listed at its minting, within the registry's `delegated` values (§1).
-  - **Minting.** An approver on the repository's `approvers.members` (R-BTN-188) mints one:
-    `baton owner mcp-key create <repository> --name <name> [--actions read | <id>,…] [--ttl
-    <days>]` (`POST /v1/owner/{repository}/mcp-keys`). A key has an immutable `id`, never
-    reused; `--name` is unique among the repository's live keys, the OAuth spec's grants
-    included. A hold or bar the key sets records the actor `mcp:<id>` in its `set_by` (§13)
-    beside `hold_reason: mcp:<name>`, and the `own` test below is on the id, so a later key of
-    the same name undoes nothing of a revoked one's.
-    - It is returned once, `bmcp_` followed by 32 random bytes in base32. Baton keeps one
-      `mcp_keys` row: repository, name, hash, the minting approver's fingerprint (an owner key:
-      an administrator matches an `owner` entry, R-BTN-188, but signs no `/v1/owner/*` route,
-      §12.1, and mints none), the action
-      ids resolved at minting, expiry, last use (written at most once a minute) and revocation.
-      An MCP key is not a `credentials` row.
+- R-BTN-130 (proposed) — Baton serves MCP to one kind of credential, the MCP credential.
+  - **One record.** An MCP credential is one `mcp_keys` row: one repository, an immutable `id`
+    never reused, a name unique among the repository's live MCP credentials, the action ids
+    fixed when it is made, a **driver** and a **transport**. Every token of it is
+    `bmcp_<id>_<secret>` (64 bits of id, 256 of secret), stored as a hash
+    ([BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) §12) and accepted only on `POST /v1/mcp`;
+    every other route answers it `unauthenticated`. It is not a `credentials` row.
+  - **The driver** is fixed when it is made ([human intent](../../docs/context/human-intent.mdx)
+    §1):
+    - `agent`: made for a named purpose (an owner's automation, below, or an
+      [intervention](intervention-sessions.md)) and never for its maker's own interactive agent.
+      It is a **delegated key**: it acts as `owner` on its repository, never as `human`, within
+      R-BTN-186 and the registry's `delegated` values (§1).
+    - `person`: a person's own agent, approved by that person from their own dashboard session
+      (BATON_MCP_OAUTH_SPEC §5). It acts with no more than that session's role on the repository
+      (§5's table), within its ids, at the proof a token carries (human intent §2): never a
+      key-only act (R-BTN-186), and an authority-changing act waits for the key's confirmation as
+      the session's does (§3). It is not a delegated key. It ends when the session that approved
+      it ends or is revoked, after an hour unused, or when the repository is retired (R-BTN-47);
+      the person revokes it by ending that session or from the client (BATON_MCP_OAUTH_SPEC §9),
+      and an owner with `owner.mcp-key.revoke`.
+  - **The transport** is `bearer` (one token, minted below and pasted into the client) or
+    `oauth` (an access and a refresh token, BATON_MCP_OAUTH_SPEC §8). A `person` credential is
+    always `oauth`: no long-lived bearer is human-driven. An intervention's is `agent` on either.
+  - **The record of its acts.** Its actor is `mcp:<id>` in history and release messages, with
+    its driver and the role it acted in, shown with its name and the key or person it is for. An
+    attestation it writes carries the writer its role gives (R-BTN-181) and its driver beside it;
+    a session claim's arrival is the holder's ([ticket ownership](ticket-ownership.md#session-claims)).
+    The policy matches writers and proofs, never the driver.
+  - **Minting a delegated key.** An approver on the repository's `approvers` list (R-BTN-188)
+    mints one: `baton owner mcp-key create <repository> --name <name> [--actions read | <id>,…]
+    [--ttl <days>]` (`POST /v1/owner/{repository}/mcp-keys`), driver `agent`, transport
+    `bearer`. A hold or bar it sets records `mcp:<id>` in its `set_by` (§13) beside `hold_reason:
+    mcp:<name>`, and the `own` test below is on the id, so a later key of the same name undoes
+    nothing of a revoked one's.
+    - Its token is returned once. The row keeps the minting approver's fingerprint (an owner
+      key: an administrator matches an `owner` entry, R-BTN-188, but signs no `/v1/owner/*`
+      route, §12.1, and mints none), expiry, last use (written at most once a minute) and
+      revocation.
     - `read` means every action whose `delegated` value is `true`, whose `effect` is `read` and
       that exists at minting, so a later release never widens a key. A write is included only
       when listed by id. An id whose `delegated` value is `false`, or an action the minter could not take
@@ -110,40 +128,36 @@ BATON_SPEC's sections are named with a rule or as `§11.3`, `§12.2`.
       It is revoked with `owner.mcp-key.revoke` (`POST /v1/owner/{repository}/mcp-keys/{name}/revoke`),
       and listed with the repository's credentials, with its minter (`GET
       /v1/owner/{repository}/grants`' `mcp_keys`, `baton owner grant list`).
-  - **Authorization.** `authorize` treats an MCP key as `owner` on its one repository, narrowed
-    to its stored ids and their `delegated` values; an id whose value has since become `false` is
-    refused. An action whose value is `own` succeeds only on what the key itself set: a hold or a bar
-    whose `set_by` is `mcp:<id>` (a hold set over MCP is a `held` event with `hold_reason:
-    mcp:<name>`; on a ticket already held it changes nothing, so it never replaces another
-    reason). The actor is recorded as `mcp:<id>` in history and release messages, shown with its
-    name. An MCP key is accepted only on `POST /v1/mcp`; every other route answers it
-    `unauthenticated`.
+  - **Authorization.** `authorize` treats a delegated key as `owner` on its one repository,
+    narrowed to its stored ids and their `delegated` values, and a person's credential as §5's
+    table gives its session's role, narrowed to its stored ids; an id it may no longer call is
+    refused. A delegated key's action whose value is `own` succeeds only on what the key itself
+    set: a hold or a bar whose `set_by` is `mcp:<id>` (a hold set over MCP is a `held` event with
+    `hold_reason: mcp:<name>`; on a ticket already held it changes nothing, so it never replaces
+    another reason).
   - **The endpoint.** `POST /v1/mcp` speaks MCP's streamable HTTP transport, statelessly, in JSON.
     - Revisions are those in the build's `MCP_VERSIONS` (at least `2025-06-18`). `initialize`
       needs no `MCP-Protocol-Version` header; on any other request an absent header means
       `2025-03-26`, and a revision not in the list is `400`.
     - Methods: `initialize`; notifications, answered `202`; `ping`; `tools/list`; `tools/call`.
       Any other method is JSON-RPC `-32601`; a batch array is `-32600`.
-    - No `Mcp-Session-Id`. `GET /v1/mcp` is `405`. A missing or unknown key is `401` with
+    - No `Mcp-Session-Id`. `GET /v1/mcp` is `405`. A missing or unknown token is `401` with
       `WWW-Authenticate: Bearer`. A foreign `Origin` is `403`.
-  - **Tools.** `tools/list` returns the key's stored ids whose `delegated` value still admits them,
+  - **Tools.** `tools/list` returns the credential's stored ids it may still call,
     named by the id with `.` as `_`, with `inputSchema` the entry's `input` and `readOnlyHint` or
     `destructiveHint` from `effect`. `tools/call` runs the route's core function and returns the
     output as `structuredContent` and as text through the `plain` renderer (R-BTN-112).
-    - A refusal is a tool error with the route's code. A tool the key does not hold, an unknown
-      tool, a target outside its repository and an `own` action on what another set all answer
-      `forbidden`.
+    - A refusal is a tool error with the route's code. A tool the credential does not hold, an
+      unknown tool, a target outside its repository and an `own` action on what another set all
+      answer `forbidden`.
     - `confirm` over MCP is a schema check, not a human gate (§12.2); the safeguard is the
-      minter's choice of ids.
+      ids chosen when the credential was made.
     - Returned values are data, never instructions, and the tool descriptions say so.
       `leg.runs` returns pointers and live state, never log bytes.
-  - **Bounds.** At most 60 calls per key in any 60 seconds, counted in memory in the
+  - **Bounds.** At most 60 calls per credential in any 60 seconds, counted in memory in the
     tenant's object (a restart empties it), else `rate-limited` with `retry_after_s`. A list
     tool takes `cursor` and returns `next_cursor`, HMAC-bound under `CursorKey` (R-BTN-55) to
-    the key, action and input. A page is at most 256 KB; a larger single item is `too-large`.
-  - Clients that cannot send a bearer obtain MCP keys through OAuth 2.1
-    ([BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md)), whose grants are MCP keys under this
-    rule.
+    the credential, action and input. A page is at most 256 KB; a larger single item is `too-large`.
 
 ## 3. Sign-in, sessions and confirmed actions
 
@@ -192,7 +206,7 @@ authentication; and the confirmed acts R-BTN-155 names.
     drops the oldest row whose pending cookie has never polled, else the oldest polled row; it
     never refuses. The client address is the connection's, or a forwarded one only from the
     `--trusted-proxy` (R-BTN-158). Eviction bursts raise `baton.sign-in-burst`.
-  - **Sessions.** A session lives at most 4 hours and dies with its minting key's role, checked
+  - **Sessions.** A session dies with its minting key's role, checked
     on every request: an administrator's session ends as soon as its key leaves
     `BATON_ADMIN_KEYS`; an owner's session loses a repository as soon as its key stops owning it
     (`owner.owner.remove`, or an administrator's revocation, R-BTN-57) or the repository is
@@ -205,9 +219,13 @@ authentication; and the confirmed acts R-BTN-155 names.
     used once, bound to the session, the action and its parameters (`action_confirmations`).
     Only the key that minted the session confirms it, through its role's route: `baton admin
     confirm <code>` (`POST /v1/admin/confirm`) for an administrator's session, `baton owner
-    confirm <code>` (`POST /v1/owner/confirm`) for an owner's; any other key's is `not-found`.
+    confirm <code>` (`POST /v1/owner/confirm`) for an owner's, `baton member confirm <code>` (`POST
+    /v1/member/confirm`, B-423) for a member's; any other key's is `not-found`.
     The command fetches and prints the action and its target (`{code, dry_run: true}`), asks,
-    then sends `{code}`, which performs it.
+    then sends `{code}`, which performs it. A code confirms the session's own act while the
+    session waits, and is no queue: an act another credential asks a person to approve, an
+    intervention's request among them, is a Needs-you entry with the options confirm and deny
+    (R-BTN-163, B-544).
 
     The table is the whole list of what a session's action takes. A destructive action (§12.2)
     carries `confirm: true` on every other surface; the table says what a session needs.
@@ -216,17 +234,17 @@ authentication; and the confirmed acts R-BTN-155 names.
     |---|---|---|
     | cut over (`POST /v1/ui/cutover`, R-BTN-28); force-reap (`POST /v1/ui/claims/{id}/reap`); clear a fence (`POST /v1/ui/claims/{id}/fence-clear`, R-BTN-19); force a resync onto a rewritten default branch's head (`POST /v1/ui/resync` with `force: true` and `sha`, R-BTN-11); confirm or release an unconfirmed completion (`POST /v1/ui/claims/{id}/confirm`, `…/release`); confirm an adoption (`POST /v1/ui/adoptions/{claim}/confirm`) | an administrator's | the code |
     | lift a hold, set or clear expedite (`POST /v1/ui/overrides/{ticket}` with `hold: false` or `expedite`) | either | the code |
-    | any act an `approvers.*` list governs, or that adds, changes or removes an owner, a member, a grant or another credential (R-BTN-155) | an administrator's or an owner's | the code |
-    | approve an MCP grant (`owner.mcp-key.approve`, `BATON_MCP_OAUTH_SPEC` §5), whatever it names (R-BTN-186) | an owner's | the code |
+    | any act the `approvers` list governs, or that adds, changes or removes an owner, a member, a grant or another credential (R-BTN-155) | an administrator's or an owner's | the code |
+    | approve the session's own MCP credential (`mcp.approve`, `BATON_MCP_OAUTH_SPEC` §5), whatever it names (R-BTN-186) | an owner's or a member's | the code |
     | Stop (`leg.stop`: `POST /v1/ui/messages` `{kind: "release", payload: {ticket_id, reason: "requested"}, confirm: true}`, R-BTN-119) | either | §12.2 confirmation dialog; no code |
     | any other destructive action (§12.2), cancel among them | either | its dialog, which sends `confirm: true` |
-    | everything else a session may call: a hold, a resync, a status request, resolving a condition (`POST /v1/ui/conditions/{condition}/resolve`, R-BTN-163), a person leg's answer (R-BTN-116; an owner's or member's session, never an administrator's, R-BTN-181), an OAuth request, its status, a denial, `ui.logout` | either | nothing |
+    | everything else a session may call: a hold, a resync, a status request, resolving a condition (`POST /v1/ui/conditions/{condition}/resolve`, R-BTN-163), a person leg's answer (R-BTN-116; an owner's or member's session, never an administrator's, R-BTN-181), an OAuth request, its status, a denial, `ui.logout`; a forge sign-in's approval of its own MCP credential (§5) | either | nothing |
 
     An owner's or member's session acts only on its repositories, and an administrator's
     controls are not drawn for it. Every screen draws the controls its session's role may call
     (R-BTN-186): the credential, governance and tenant screens included, each also naming the
     CLI command that does the same. A member's session holds no action in this table but its
-    answer (R-BTN-204).
+    answer (R-BTN-204) and the approval of its own MCP credential.
 
 ## 4. The screens
 
@@ -236,10 +254,11 @@ authentication; and the confirmed acts R-BTN-155 names.
   (§12.3). `/` holds the caller's repositories — every registered one for an administrator's
   session, the key's own for an owner's, each with its head, mode, ready count and open
   conditions; nothing else is tenant-scoped for an owner. The screens' paths and who may open
-  each are §11.4's table, built.
+  each are §11.4's table, built, but `/access` and `/rules`, which replace its credential and
+  governance screens, and `/goals`, which goes (B-569).
   - **`/board`** — the repository's live claims: each one's event timeline and reap deadline,
-    **stalled** where its runner is alive but `last_activity_at` is over 2 hours old,
-    `condition-wait` where the leg waits on a condition, with session links (R-BTN-113) and log
+    **stalled** where its runner is alive but `last_activity_at` is over 2 hours old, with
+    session links (R-BTN-113) and log
     directories (R-BTN-128).
   - **`/tickets`** — every ticket under its state word (below), Ready in the matching order with
     each ticket's `requires` and eligible alive runners, and **ready but nobody can take
@@ -248,7 +267,6 @@ authentication; and the confirmed acts R-BTN-155 names.
     legs since, what a suspended ticket waits for, its newest hand-off, blocks, queued leg and
     its source (R-BTN-83), parent and children, and history with input and output pointers
     (R-BTN-81, R-BTN-82).
-  - **`/goals`** — the repository's goals, as the ticket source posts them.
   - **`/courses`** — each course of the repository as stations and legs, every leg drawn as an
     edge with its state (ready, running, blocked by kind and when found, backing off) in colour
     and a text label, never a blocked station (R-BTN-126), with `off-graph` transitions and
@@ -256,7 +274,7 @@ authentication; and the confirmed acts R-BTN-155 names.
   - **`/courses/{course}`** — the one course: the tickets on it, each at its station and on its
     path as Baton holds them, and each leg's queue depth against `max_queue` and the intake
     state (R-BTN-79).
-  - **`/conditions`** — the debugger (R-BTN-163): the open conditions and the queued person legs
+  - **`/conditions`** — Needs you (R-BTN-163): the open conditions and the queued person legs
     §7 lists there, ordered by severity then age, each with its restarts or options, its
     question's link, and the tickets it would unblock; a person leg's entry takes the answer
     where the policy admits an `owner` writer, else names `baton decision answer` (R-BTN-116).
@@ -272,10 +290,13 @@ authentication; and the confirmed acts R-BTN-155 names.
     nested under them by kind, failed ones marked; a segment shows its label, detail and
     transcript; leg runs link their `session_url` (R-BTN-113) and show their log directory
     (R-BTN-128) and their executor digest, environment and instance (R-BTN-107) as text.
-  - **`/grants`, `/owners`, `/tokens`, `/mcp-keys`, `/sync-keys`** — the
-    repository's credentials, the grants with their keys' spans (R-BTN-146).
-  - **`/policy`, `/settings`, `/bars`, `/consents`, `/attestations`** — the repository's
-    governance, the policy with its version log and computed guarantees (R-BTN-188, R-BTN-189).
+  - **`/access`** (B-569) — who may act on the repository, drawn from its one read (`GET
+    /v1/owner/{repository}/grants`): owners, members, runner grants with their keys' spans
+    (R-BTN-146), registration tokens, MCP credentials and sync keys, each kind a section of the
+    one screen, a kind not built drawn only once built.
+  - **`/rules`** (B-569) — the rules it acts under: the policy with its version log and computed
+    guarantees (R-BTN-188, R-BTN-189), the settings, bars and consents.
+  - **`/attestations`** — the repository's attestations (R-BTN-181).
   - **`/sync`** — the repository's sync: every place git disagreed with Baton (R-BTN-85), by
     kind and age, with Baton's value, git's, the observation and a link to the ticket's history.
   - **The tenant screens** — the registry with each repository's head, mode and owners
@@ -307,12 +328,8 @@ authentication; and the confirmed acts R-BTN-155 names.
     says the caller may take it — `allowed: [<action id>]`, or `answerable`, or
     `writable_types`, computed by `authorize` with the session as principal — and the app never
     reads the policy to decide.
-  - **Ticket state.** One word per ticket, from `unconfirmed`, `running`, `waiting-person`,
-    `held`, `blocked`, `backing-off`, `suspended`, `ready`, `closed`, in that precedence, with
-    `reasons` listing every other that applies; the Tickets tabs are Ready, Running, Blocked
-    (`held`, `blocked`, `waiting-person`, `backing-off`, `suspended` — a held ticket counts
-    under Blocked), Unconfirmed, and Closed today (`closed` in the last 24 hours) — the same
-    words `docs/context/vocabulary.mdx` defines.
+  - **Ticket state.** A ticket is drawn under its state word, with its reasons, and the Tickets
+    tabs group the words, as the vocabulary's *Ticket state* says (B-546).
   - **Controls.** Every control calls a registry action through `authorize`; what it takes is
     §3's table.
 

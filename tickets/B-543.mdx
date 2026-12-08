@@ -1,0 +1,63 @@
+---
+id: B-543
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-543 — A dependency question: the target inherits the wait's urgency, a held target names its dependents, and cycles and weak claims are refused"
+depends_on: [B-564]
+order: 1322
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "An implement agent that finds its ticket cannot be built yet asks a dependency question (R-BTN-71; a person leg with depend and go-on once B-564 lands, park being the Needs-you entry's action). A wait on a held target never ends, a wrong claim parks a ticket for long, and a cycle waits forever. Make the course rank, surface and refuse these, so the person's answer is one decision on the target and no supervising agent is needed."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in the bering supervising session, asked how a valid dependency request from an implement agent can be handled within the course "without requiring intervention by a supervisory human or agent", and said yes to filing this. On 2026-12-07 and 2026-12-08 three implement legs suspended on a dependency and waited on the owner: B-531 on B-504, B-540 on B-11, B-430 on B-524 (PR #751).
+
+**Spec:** [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3) (dependency questions; `depend`, `go-on`), [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (the person leg that holds the question; `park` is the Needs-you entry's), [R-BTN-205](../spec/BATON_SPEC/05-courses.md#sec-5-3) (the selector), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (the `ticket` prerequisite `depend` waits on).
+
+**Depends on:** B-564 (the dependency question becomes a person leg; this plan builds on it). B-524 retires the posted owner decisions the three stops above were raised as (`implement-dependency-1`); this ticket is about the dependency question an implement leg asks.
+
+**Related:** B-527 (dependency suspensions as conditions, landed 2026-12-08 as #735, replaced by B-564), B-442 (the dependency output), B-524, B-11.
+
+### What happens now
+
+- A runner leg that declares `suspend_output` with `std:ticket-dependency@1` names a target and evidence. Baton checks the target is another live ticket in the same arena and raises `baton.dependency`; the ticket gets no leg until the target ends or an owner answers.
+- Since B-527 that wait ends by itself when the target ends. Three cases still need a person:
+  1. **The target is stuck.** B-531 waits on B-504, which is held after repeated fix timeouts, so the wait has no end; nothing tells anyone that B-504 now blocks B-531 too.
+  2. **The claim is wrong.** An agent that misjudges parks its ticket until the target ends, possibly much later; only an owner's `go-on` undoes it. A cycle (A waits on B, B on A) waits forever.
+  3. **The dependency is not on record.** Neither the output nor an answer edits the ticket, so its `depends_on` and the board disagree until someone writes it.
+
+### Plan
+
+1. **Urgency passes to the target.** While a live ticket waits on a target, under an open dependency question or `depend`, the selector ranks the target at least as high as its highest-ranked dependent (expedite included), and the board shows the target's dependents. No ticket file changes.
+2. **A stuck target names its dependents.** When the target is held, blocked or parked, its Needs you entry lists the tickets waiting on it, and the dependents' entries point to it: one decision, on the target, instead of one per dependent.
+3. **Refuse a cycle and a weak claim.** Baton refuses a dependency question (the leg's `needs_person` end) that would close a cycle through other open dependency questions or synced `depends_on` (the leg retries, as a refused output does today). A claim whose evidence names no missing behaviour on the default branch is refused the same way; say in the spec what the evidence must carry.
+4. **No close of its own, no record by a leg.** The question stays open until the person answers it; Baton does not close it when the target ends. The dependency is on record because `depend` needs it: the person posts it in the ticket's `depends_on` (a Dibber edit) before answering, and Baton refuses `depend` while none is posted (R-BTN-71, B-564).
+5. **Scenarios** for each: a target outranked by its dependent is offered first; a held target's Needs you entry lists its dependents; a cycle is refused; the question stays open after its target ends until the person answers.
+
+### Exit criteria
+
+- [ ] The spec says each of steps 1–3 once, in the rule that owns it; step 4 is R-BTN-71 as it reads.
+- [ ] Scenarios for step 5, `npm test` green.
+- [ ] On baton, a dependency question whose target is held is listed on the target's Needs you entry, observed once.
+
+### Trust
+
+The asking leg's `detail` is untrusted (§9.4): it can only name a target in the same arena and evidence text, and steps 1–3 read Baton's own records. `depend` waits only on what the synced `depends_on` names, which the person posts; no leg's output picks a wait target, and Baton edits no ticket file.
+
+### Invariants
+
+- R-BTN-71: a dependency question finishes no run and offers no runner leg until the person answers it.
+- Raising urgency never lowers another ticket's expedite or reorders tickets that are not dependency targets.
+- The person leg's `depend` and `go-on` (B-564) and the entry's `park` (B-544) keep their meaning, answered by who may answer it (R-BTN-116).
+
+## Status
+
+_filed 2026-12-08 by the bering supervising session, on the owner's yes._
+
+_(2026-12-08: rules re-read: R-BTN-71, R-BTN-163, R-BTN-116 — the owner's ruling on the complexity review's A3 ("Drop them"): the dependency question becomes a person leg with options `depend`, `go-on` and `park` (B-564), and `baton.dependency` and its `condition` block go. The plan is re-read against it: steps 1 to 4 apply to the open question instead of the condition; the "What happens now" section describes the `suspend_output` path as built today.)_
+
+_(2026-12-08: review round 3: no self-settling close and no record PR: the question is the person's to answer; `depend` needs the person's own `depends_on` edit (R-BTN-71, B-564); `park` is the Needs-you entry's action. Steps 4 and 5 and the exit criterion are rewritten.)_

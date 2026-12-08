@@ -1,4 +1,4 @@
-import { goOnLabel, isImplementDependencyDecision, TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
+import { goOnLabel, isDependencyAnswerId, DEPENDENCY_OUTPUT, TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
 import { checkTicketDependency, TICKET_ID, type Output } from '../core/validate';
 import { LegError } from '../runner/legClient.mjs';
 import type { PostedDecisionAnswer } from '../shared/runner-wire';
@@ -13,16 +13,16 @@ export function implementDependencyOutput(line: string, answers: readonly Posted
     const [, ticket, evidence] = match;
     if (TICKET_ID.test(ticket)) throw new Error(`report qualified ticket ${ticket} in prose; the dependency verdict only accepts local ticket ids`);
     const value = checkTicketDependency({ ticket, evidence });
-    if (answers.some((a) => isImplementDependencyDecision(a.decision) && a.answer === 'go-on' && a.label === goOnLabel(ticket))) {
+    if (answers.some((a) => isDependencyAnswerId(a.decision) && a.answer === 'go-on' && a.label === goOnLabel(ticket))) {
       throw new Error(`the owner already answered go on without ${ticket}`);
     }
-    return { name: 'implement-dependency', schema: TICKET_DEPENDENCY_SCHEMA, value };
+    return { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA, value };
   } catch (e) {
     throw new LegError('error.contract-output', (e as Error).message);
   }
 }
 
 export function implementDependencyAnswers(answers: readonly PostedDecisionAnswer[]) {
-  return answers.filter((a) => isImplementDependencyDecision(a.decision) && a.answer === 'go-on')
+  return answers.filter((a) => isDependencyAnswerId(a.decision) && a.answer === 'go-on')
     .map(({ decision, label, answered_by }) => ({ decision, option: label, answered_by }));
 }

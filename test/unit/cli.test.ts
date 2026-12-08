@@ -96,10 +96,16 @@ const fakeIn = (line?: string) => {
 
 describe('plan: one request per command', () => {
   it('S-BTN-72: acknowledges a person need through the scoped owner route', () => {
-    const p = plan('owner', ['need', 'met', 'docs', 'B-1', '2']);
-    expect(p).toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/B-1/needs/met', body: { index: 2 } });
-    expect(matchAction(p.method, p.path, p.body)?.action.id).toBe('owner.need-met');
-    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '0'])).toThrow('positive integer');
+    const text = 'Approve the release';
+    const p = plan('owner', ['need', 'met', 'docs', 'B-1', '2', text]);
+    expect(p).toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/B-1/needs/met', body: { index: 2, text } });
+    expect(matchAction(p.method, p.path, p.body)?.action).toMatchObject({
+      id: 'owner.need-met', callers: [{ principal: 'owner', scope: 'repository' }, { principal: 'human', scope: 'instance' }],
+    });
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '0', text])).toThrow('positive integer');
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2'])).toThrow('exact need text');
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2', '--'])).toThrow('exact need text');
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2', '--', '--approve', 'release'])).toThrow('one exact need text');
   });
   it('S-BTN-323: every operator CLI write selects its key route and body', () => {
     const commands = [
@@ -332,8 +338,8 @@ describe('plan: one request per command', () => {
   it('owner resolve and ticket history (R-BTN-78, R-BTN-81)', () => {
     expect(plan('ticket', ['resolve', 'docs:R3-1', 'retry'], key))
       .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { restart: 'retry' } });
-    expect(plan('owner', ['resolve', 'docs', 'R3-1', 'baton:no-progress', 'grant'], key))
-      .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { decision: 'baton:no-progress', answer: 'grant' } });
+    expect(plan('ticket', ['resolve', 'docs:R3-1', 'grant'], key))
+      .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { restart: 'grant' } });
     expect(plan('owner', ['resolve', 'docs', '--decision', 'baton.retries', '--all', '--station', 'filed', '--since', '2026-11-27T00:00:00Z', '--dry-run', 'park'], key))
       .toEqual({ method: 'POST', path: '/v1/owner/docs/resolve', body: { decision: 'baton.retries', answer: 'park', station: 'filed', since: '2026-11-27T00:00:00Z', dry_run: true } });
     expect(plan('owner', ['resolve', 'docs', 'docs:R3-1', 'baton:stalled', 'park'], key).path).toBe('/v1/owner/docs/tickets/docs%3AR3-1/resolve');
@@ -699,6 +705,27 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     } finally {
       globalThis.fetch = was;
       process.stdout.write = outWrite;
+    }
+  });
+
+  it('S-BTN-72: sends literal need text unchanged through the owner CLI', async () => {
+    const file = join(dir, 'owner.key');
+    createApiKey(file);
+    const args = ['-i', file, '--url', ORIGIN, 'need', 'met', 'docs', 'B-1', '2', '--'];
+    const sent = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ok: true }));
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      await expect(main(['owner', ...args, '--dev'])).rejects.toThrow(/working tree/);
+      expect(sent).not.toHaveBeenCalled();
+      for (const text of ['--json', '--approve release  ', '--url', '--home', '-i', '--dev', '--']) {
+        await expect(main(['owner', '--dev', ...args, text])).resolves.toBe(0);
+        expect(sent).toHaveBeenLastCalledWith(`${ORIGIN}/v1/owner/docs/tickets/B-1/needs/met`, expect.objectContaining({
+          method: 'POST', body: JSON.stringify({ index: 2, text }),
+        }));
+      }
+    } finally {
+      sent.mockRestore();
+      out.mockRestore();
     }
   });
 });

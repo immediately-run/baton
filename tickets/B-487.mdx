@@ -18,7 +18,7 @@ repos: [baton]
 
 ### What to build
 
-Build the external notifier, cursorless due read and std:notified@1, including verification sends, rotation and the separate test queue and acknowledgement. An acknowledged send does not resolve a condition or answer a person leg. A labelled person leg on an unassigned ticket is visible in Needs you only; its label does not supply a notification destination.
+Build the external notifier as a runner duty replacing `deliver_interactions`, with no leg claims, and the cursorless due read and std:notified@1, including verification sends, rotation and the separate test queue and acknowledgement. An acknowledged send does not resolve a condition or answer a person leg. A labelled person leg on an unassigned ticket is visible in Needs you only; its label does not supply a notification destination.
 
 ### Verification
 
@@ -41,7 +41,7 @@ Queue two tests for one verified binding. Fail the first send and check that its
 ### Trust
 
 - An assignee from the ticket source is routing data, not identity proof (security model reaches 3 and 7). Resolve through verified links and current arena eligibility, and use only current verified destination bindings in the sending arena, apart from the verification codes themselves.
-- Authenticate due reads and delivery attestations against the arena's current notifier list, and check that each reported delivery refers to the relevant entry and recipient. Treat that report as evidence of delivery only, not a person's answer. Before using a decrypted secret, the notifier checks the person's signature, signed fields and version under R-BTN-208; apply R-BTN-207's destination restrictions before sending.
+- Authenticate due reads and delivery attestations against the arena's current notifier duty on the signing runner key, and check that each reported delivery refers to the relevant entry and recipient. Treat that report as evidence of delivery only, not a person's answer. Before using a decrypted secret, the notifier checks the person's signature, signed fields and version under R-BTN-208; apply R-BTN-207's destination restrictions before sending.
 - Only a person's SSH key can queue a test for their currently verified binding. Baton allocates its id; only a current notifier in the named arena may acknowledge it, and the consume operation looks up the id within that arena.
 
 ### Invariants

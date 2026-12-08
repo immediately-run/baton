@@ -1,16 +1,16 @@
 ---
-title: "B-73 — OAuth 2.1 for MCP clients: Baton issues personal interactive grants through the MCP authorization flow (R-BTN-172)"
+title: "B-73 — OAuth 2.1 for MCP clients: Baton issues personal MCP credentials through the MCP authorization flow (R-BTN-172)"
 id: B-73
 project: baton
 status: available
-updated: 2026-11-03
+updated: 2026-12-08
 repos:
   - baton
 tags:
   - roadmap-item
 order: 1129
 tier: critical
-description: "Build R-BTN-172: MCP authorization discovery, public clients, exact redirects, dashboard self-consent, person-bound interactive grant storage, action-time authorization, token lifecycle and bounded revocation. S-BTN-137 and G-BTN-157. B-485 builds person-held claim and attestation integration."
+description: "Build R-BTN-172: MCP authorization discovery, public clients, exact redirects, dashboard self-consent, the unified MCP credential record, action-time authorization, token lifecycle and bounded revocation. S-BTN-137 and G-BTN-157. B-485 builds person-held claim and attestation integration."
 topics:
   - baton
 owns: {}
@@ -46,19 +46,19 @@ check to a human, saying so in the Status note.
 ### Why
 
 Clients that cannot be handed a bearer use the standard MCP authorization flow. The requesting
-person approves only their own interactive grant in the browser that asked. The grant's consent
-and the approving session's live authority jointly bound what the client can do. The manually
-minted delegated `bmcp_` key remains a separate credential. B-485 builds claim continuation and
+person approves only their own MCP credential in the browser that asked. Fixed consent and the
+approving session's live authority jointly bound what the client can do. Delegated bearer keys
+and personal OAuth credentials share the same record shape. B-485 builds claim continuation and
 attestation writers with the credentials issued here, not a second OAuth flow.
 
 ### What to build
 
 1. **Fold the spec in.** Add the companion's rows to BATON_SPEC: [§13.2](../spec/BATON_SPEC/13-data-model.md#sec-13-2)'s
-   `interactive_grants`, `oauth_clients`, `oauth_requests` and `oauth_tokens`,
+   `mcp_keys`, `oauth_clients`, `oauth_requests` and `oauth_tokens`,
    [§13.1](../spec/BATON_SPEC/13-data-model.md#sec-13-1)'s `oauth_redirect_uris`; [§2.1](../spec/BATON_SPEC/02-deployments.md#sec-2-1)'s alarm instants and [§13.8](../spec/BATON_SPEC/13-data-model.md#sec-13-8)'s `oauth` event kind; [§14](../spec/BATON_SPEC/14-api.md#sec-14)'s
    routes; [§15](../spec/BATON_SPEC/15-verification.md#sec-15)'s S-BTN-137 and G-BTN-157; R-BTN-172 itself, in [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) beside [R-BTN-130](../spec/BATON_SPEC/11-people.md#sec-11-3);
    [R-BTN-130](../spec/BATON_SPEC/11-people.md#sec-11-3)'s new challenge; the four OAuth actions under [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3)'s `session` principal;
-   [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5)'s and [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1)'s new bearer prefixes (`bmo_`, `bmr_`, `bor_`); [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1)'s Public row
+   [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5)'s and [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1)'s token and handle formats (OAuth companion [§12](../spec/BATON_SPEC/12-security.md#sec-12)); [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1)'s Public row
    (`/oauth/authorize`, the OAuth machine routes). [§2.3](../spec/BATON_SPEC/02-deployments.md#sec-2-3)'s admission and [R-BTN-16](../spec/BATON_SPEC/12-security.md#sec-12-4)'s Access
    bypass already name the OAuth routes. Defining R-BTN-172 in `spec/BATON_SPEC.md` is what lets
    code cite it: `check-spec` reads only that file.
@@ -85,17 +85,16 @@ attestation writers with the credentials issued here, not a second OAuth flow.
    on the page, a 43-character challenge); the exact redirect URI match with the loopback
    exception; `oauth_redirect_uris` in `PUT /v1/admin/settings`; errors shown on the page until
    the client and redirect URI validate, redirected after.
-5. **Consent** (R-BTN-172 §5, §6): register request, status, approval and denial actions for
-   eligible owner-key, member-key or forge sessions. Bind the request and its handle to the
-   session, keep the same-origin guards, and render the consent page as specified in the
-   companion. Consent issues the code without opening-key confirmation; mark destructive
-   actions on the page but enforce confirmation on the later action, not the consent.
-6. **The grant** (R-BTN-172 §7): the first successful exchange writes a separate
-   `interactive_grants` row and the first tokens atomically, never an `mcp_keys` row. Authorize
-   an access token as an `interactive-grant` (R-BTN-129), intersecting fixed consent with live
-   session authority and token proof at every call. Enforce R-BTN-155 at action time: an action
-   requiring opening-key confirmation has no effect until that key confirms it. Never admit
-   key-only acts or an action that requires human proof.
+5. **Consent** (R-BTN-172 §5, §6): register `mcp.request`, `mcp.status`, `mcp.approve`
+   and `mcp.deny` for eligible owner-key, member-key or forge sessions. Bind the request and its
+   handle to the session, keep the same-origin guards, and render the consent page as specified
+   in the companion. Require consent-time key confirmation for key-opened sessions, not for
+   forge sessions approving roster actions alone.
+6. **The credential** (R-BTN-172 §7): the first successful exchange writes the unified
+   `mcp_keys` row and the first tokens atomically, reusing B-423's MCP principal. Intersect fixed
+   consent with live session authority and token proof at every call. Consent does not replace
+   any opening-key confirmation R-BTN-155 requires at action time. A token never takes key-only
+   acts or supplies human proof; the driver is recorded beside the writer, not as a new class.
 7. **Tokens** (R-BTN-172 §8): `POST /v1/oauth/token` parsing `application/x-www-form-urlencoded`;
    the code consumed only by success, three wrong verifiers killing it, reuse with the right
    verifier revoking; `S256` verification; refresh families with generations and up to three
@@ -192,4 +191,8 @@ _(2026-11-23: rules re-read: R-BTN-185, R-BTN-188)_
 
 _(2026-11-29: B-25 is split at the owner's word; this ticket depends on B-423 now, which holds the part it needs.)_
 
-_(2026-12-05, B-371: the plan now builds personal OAuth grants, not delegated-key issuance. The original owner-only and consent-time confirmation notes describe superseded designs. B-485 uses the resulting grants for session claims and attestations.)_
+_(2026-12-08: the complexity review's F4 (the owner chose "Spec + tickets" that day): an MCP credential is one record with a driver (person or agent) and a transport (key or OAuth), whatever issued it; the driver is recorded beside the role on an attestation rather than as a new writer class `person`. Item 6 is rewritten to say so; the people-and-dashboard proposal's "an interactive grant is not a delegated key" no longer stands, and the proposal and `spec/BATON_MCP_OAUTH_SPEC.md` are read as amended that day before this ticket is claimed.)_
+
+_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. Where this ticket's notes name `approvers.members` or `approvers.policy`, or `pushers` as an owner setting, read the one `approvers` list and the `forge_identities` knob once B-560 lands.)_
+
+_(2026-12-08: rules re-read: R-BTN-188, R-BTN-139)_
