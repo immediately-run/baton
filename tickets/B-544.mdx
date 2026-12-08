@@ -45,7 +45,7 @@ The authority split stays: answering a `baton.*` entry is an owner command (R-BT
 ### Exit criteria
 
 - [ ] Scenarios (S-BTN-n, numbered at build time): a person leg, a `baton.retries` stop, a scope finding and a "what next?" each appear once in the one read and are cleared by `resolve`; the strip's count equals the read's length; `park` on a person-leg entry holds the ticket; a member key without `asks` is refused on a person leg.
-- [ ] `rg -n "decision answer|decision list|'condition'" src cli` finds no live code path; the `condition` block kind is gone from `src/core/`.
+- [ ] `rg -n "decision (answer|list)" src cli` finds nothing; the `condition` block kind is gone from `src/core/`.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
 ### Trust
