@@ -4922,3 +4922,11 @@ session's commands since 00:00 with this log and with GitHub.
   - eno1: DHCPv4 has leased 192.168.0.127 since 2026-12-07 19:31, renewing about every 27 minutes. The static address and gateway stay as a fallback in netplan's 90-NM file. Set `ipv4.dhcp-timeout infinity` on `netplan-eno1`, so a DHCP outage at boot no longer fails IPv4 and the static address always holds. The previous file is backed up at `/root/90-NM-eno1.yaml.before-dhcp-timeout`. It applies at the next activation; the link was not bounced.
   - The `check:api` CI gap is already B-515's (#708, retried at 14:38): no separate `.github/` PR, which would collide with it.
 - **Autonomous handling:** -
+
+## 2026-12-08 16:30 — B-534: the owner's ruling (b) recorded, #767
+
+- **Host:** vltava2 (the claim), bering's supervisor (the PR)
+- **Tickets:** B-534
+- **Why it was needed:** B-534 was held `contract-output` (vltava2, claim 1599) pending the owner's decision on what R-BTN-194's `human` attests. The owner, 2026-12-08: "Ok, let's go with (b)": briefs move to an owner-signed record (B-127).
+- **Resolution:** #767 writes the ruling into tickets/B-534.mdx. The owner merges it, so the ruling is human-landed under today's R-BTN-194. B-534 is retried after it merges. The #742 ruleset is on hold: a required check would reject the merge legs' direct "Close B-n" pushes to main (36 in the last week), so it went back to the owner with options.
+- **Autonomous handling:** -
