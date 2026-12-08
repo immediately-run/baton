@@ -1,3 +1,4 @@
+import ownerConditions from './0178_owner_conditions.sql';
 import { DROP_TIERS_MIGRATION } from '../core/deprecated';
 import dropTiers from './0142_drop_tiers.sql';
 // The numbered schema migrations, applied in order before the object serves (BATON_SPEC §3).
@@ -328,6 +329,7 @@ export const MIGRATIONS: Migration[] = [
   } },
   { id: 171, sql: executorReady },
   { id: 175, sql: retryConditions },
+  { id: 178, sql: ownerConditions },
   { id: 86, sql: registrationTokens, backfill: (store, _random, now) => {
     const at = now();
     store.exec(`UPDATE credentials SET expires_at = ?, last_used_at = ?
