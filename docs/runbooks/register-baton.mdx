@@ -168,9 +168,9 @@ ten-minute backstop sends it again — the schedule adds only an attempt of its 
 visible as `workflow_dispatch` runs in the list beside the `schedule` ones; a day with no dispatch
 at all is the webhook path down, as a day with no scheduled run is GitHub's cron not firing.
 
-A config repository with no Actions — or a first board to post before any workflow exists — needs no
-CI identity: register a sync key and sign the sync by hand. The key holds one role, so it can be
-neither a worker's nor an administrator's.
+A config repository with no Actions — or a first board to post before any workflow exists —
+needs no CI identity: register a sync key and sign the sync by hand. The key holds one role, so
+it can be neither a worker's nor an administrator's.
 
 ```sh
 ssh-keygen -t ed25519 -f ~/.ssh/baton_sync -C "sync of baton"
@@ -192,8 +192,8 @@ the OIDC token is the credential, and no key secret is needed.
 ## 4a. The GitHub App's webhook (B-92)
 
 The App is the trigger that runs a sync on its own: a push, a review, a comment or a workflow's
-end in an arena's config repository or one its tickets name dispatches that arena's sync, windowed to one
-per 30 seconds plus one trailing (R-BTN-73). Configure it once, then check it with one delivery.
+end in an arena's config repository or one its tickets name dispatches that arena's sync,
+windowed to one per 30 seconds plus one trailing (R-BTN-73). Configure it once, then check it with one delivery.
 
 1. In the App's settings: **Webhook URL** `/v1/github/webhook` on this instance's origin.
    **Webhook secret**: a `openssl rand -hex 32` value, never a password. **SSL verification**

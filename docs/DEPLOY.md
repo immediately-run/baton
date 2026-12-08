@@ -62,9 +62,9 @@ Access rule covers too much. A DNS failure or unexpected origin response points 
 DNS record, Worker route, or wrong account.
 
 Register the arena and its owners with `baton admin repo add` if it was not seeded.
-Configure `baton repo sync` to post from that arena's config repository using its registered workflow's GitHub
-Actions OIDC token (the audience must equal `BATON_ORIGIN`), or register an SSH sync key and use
-`--sync-key FILE`. Check that the board's head matches the config repository's default branch.
+Configure `baton repo sync` to post from that arena's config repository using its registered
+workflow's GitHub Actions OIDC token (the audience must equal `BATON_ORIGIN`), or register an SSH
+sync key and use `--sync-key FILE`. Check that the board's head matches the config repository's default branch.
 On releases that still have shadow mode, registration and sync leave a new arena in shadow.
 With the arena owner's authorization, an instance administrator opens the arena's
 **Sync** screen and confirms **Cut over** while the board snapshot is less than 15 minutes old.
