@@ -1,0 +1,10 @@
+---
+title: B-514 review round 4
+description: A sibling-only fix must preserve merge-preflight evidence across journal rollover.
+---
+
+- Reviewed head: `823ca0e0075e1aff695911848bf506b58172fb58`.
+- Forge review: [PR #703, round 4](https://github.com/immediately-run/baton/pull/703#pullrequestreview-6233920327).
+- Verdict: changes requested. The blocker is fixed.
+
+1. [Journal rollover dropped the merge-preflight wait after a sibling-only fix](https://github.com/immediately-run/baton/pull/703#discussion_r4835602920). The fixed station's retained journal suffix now includes merge runs alongside the gate, review and fixes. S-BTN-385 fills the rolling journal with 2,000 newer runs on another ticket and verifies that the merge-preflight wait survives green sibling CI and releases only when the default head moves and reports green.

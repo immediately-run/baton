@@ -2796,8 +2796,8 @@ export class Claims {
          SELECT a.id FROM claims c JOIN claim_legs a ON a.claim_id = c.id
          WHERE c.ticket_id = t.id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station
          ORDER BY c.id DESC, a.seq DESC LIMIT 1)`, repo, REVIEW_QUESTION_SCHEMA);
-    // At fixed, the gate and review leading into this series of fixes are live placement
-    // evidence. Keep that suffix even if other tickets fill the repository journal.
+    // At fixed, the gate, review and any merge preflight leading into this series of fixes
+    // are live placement evidence. Keep that suffix even if other tickets fill the journal.
     const fixedWindow = `fixed AS (
       SELECT t.id, s.path, (SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
         WHERE c.ticket_id = t.id AND l.leg = 'fix' AND l.to_station = s.station
@@ -2836,7 +2836,7 @@ export class Claims {
          ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ${SYNC_RECORD_MAX}
        ), retained AS (
          SELECT l.id FROM anchors a JOIN claims c ON c.ticket_id = a.id JOIN claim_legs l ON l.claim_id = c.id
-         WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'fix')
+         WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'merge', 'fix')
            AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
        )
        SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,

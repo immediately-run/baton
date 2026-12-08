@@ -14,7 +14,7 @@ import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
 import { courseReader } from '../../src/runner/main';
-import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedRetryPolicy, setAdminKeys, setClock } from '../helpers';
+import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedClaim, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, withCore } from '../helpers';
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
@@ -1048,7 +1048,11 @@ if (failures.length) {
     expect(result).not.toHaveProperty('suspend');
   });
 
-  it.each([false, true])('shared home red keeps the sibling fix route (sibling push: %s)', async (push) => {
+  it.each([
+    { gateLeg: 'run-tests', push: false },
+    { gateLeg: 'run-tests', push: true },
+    { gateLeg: 'merge', push: true },
+  ])('$gateLeg shared red keeps the sibling fix route (sibling push: $push)', async ({ gateLeg, push }) => {
     await setup(true, 3, true);
     const siblingRemote = join(dir, 'sibling.git');
     const siblingCheckout = join(dir, 'sibling');
@@ -1059,17 +1063,24 @@ if (failures.length) {
     const originalSibling = siblingHead();
     Object.defineProperty(sibling!.pr.head, 'sha', { get: siblingHead });
     sibling!.routes[`/repos/${siblingRepo}/commits/${originalSibling}/check-runs`] = { check_runs: sibling!.checks };
-    await sync();
-    expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    const rest = gateLeg === 'merge' ? 'reviewed' : 'pr-open';
+    if (gateLeg === 'merge') {
+      pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Unrelated ticket\nstatus: available\n---\n' });
+      readPrHead();
+      await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
+    } else {
+      await sync();
+      expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    }
     const base = breakMain();
-    await sync();
-    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
+    if (gateLeg === 'run-tests') await sync();
+    expect(await station()).toEqual({ station: rest, next_leg: gateLeg });
     sibling!.checks[0].conclusion = 'failure';
-    expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    expect((await run(gateLeg)).outcome).toMatchObject({ end_reason: `suspended:${rest}` });
     expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Default-Red: yes');
     readPrHead();
     await sync();
-    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'fix' });
+    expect(await station()).toEqual({ station: rest, next_leg: 'fix' });
     vi.stubEnv(push ? 'TEST_FIX_SIBLING_CHECKOUT' : 'TEST_FIX_NOOP', push ? siblingCheckout : '1');
     const result = await run('fix');
     expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: push ? 'suspended:fixed' : refused });
@@ -1087,6 +1098,17 @@ if (failures.length) {
       const waiting = [{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }];
       await sync();
       expect(next()).toEqual(waiting);
+      if (gateLeg === 'merge') {
+        const [runner] = await rows<{ runner_id: number }>('SELECT runner_id FROM claims WHERE ticket_id = ? LIMIT 1', ticket);
+        const other = await seedClaim({ ticket_id: 'home:T-2', runner_id: runner.runner_id, request_id: 'journal-turnover',
+          nonce: 'unrelated', snapshot_sha: '', claimed_at: time, status: 'released', ended_at: time });
+        await seedSyncJournal('legs', other, 'home:T-2', time, 2000);
+        const recent = await withCore((core) => core.claims.syncRecord('home').legs.slice(0, 2000));
+        expect(recent).toHaveLength(2000);
+        expect(recent.every(({ ticket }) => ticket === 'T-2')).toBe(true);
+        await sync();
+        expect(next()).toEqual(waiting);
+      }
       defaultChecks(base, 'success');
       await sync();
       expect(next()).toEqual(waiting);
