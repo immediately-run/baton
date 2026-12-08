@@ -4821,3 +4821,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner asked why B-534's implement legs time out. All three did about 25 s of work, then the next model request got 200 OK from the ChatGPT backend (gateway log 00:01:52Z for the newest) and no further chunk, until the 180-minute leg limit. The gateway's LiteLLM config sets no timeout, and implement legs have no quiet detector, so nothing failed the stall back for a retry
 - **Resolution:** At the owner's yes, opened fieldhouse#109: router_settings stream_timeout 600 and timeout 600 (the HTTP client's read timeout, between chunks), with a test; 35 gateway tests pass; bering's LiteLLM 1.110.0 Router accepts both. Merging and reinstalling the gateway (root) are the owner's; a reinstall from main also brings FLDH-69/70's config, newer than bering's 2026-11-24 install
 - **Autonomous handling:** -
+
+## 2026-12-08 07:40 — Filed B-543: dependency suspensions settle themselves (#754)
+
+- **Host:** bering
+- **Tickets:** B-543, B-531, B-540, B-430, B-527, B-524
+- **Why it was needed:** The owner asked how an implement agent's valid dependency request can be handled within the course without a supervising person or agent. Since B-527 (deployed 2026-12-08) baton.dependency closes when the target ends; the three current stops predate it (posted decisions, which B-524 retires)
+- **Resolution:** At the owner's yes, opened #754 filing B-543: urgency passed to the target and a held target naming its dependents, cycle and weak-claim refusal, and depends_on recorded by PR. It merges after CI and the running landings, under the guard. The design work belongs to a separate session
+- **Autonomous handling:** -
