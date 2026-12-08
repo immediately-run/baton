@@ -47,7 +47,7 @@ beforeEach(async () => {
 });
 
 async function startCheck(version: number) {
-  const { secret } = await register('vm-a', { courses: [{ repository: 'ops', course: 'check', version }] });
+  const { secret } = await register('vm-a', { courses: [{ arena: 'ops', course: 'check', version }] });
   const claim = await claimItem('vm-a', secret, { ticket_id: 'ops:check.1' });
   expect(claim.status).toBe(200);
   const claimId = claim.json.claim_id as number;

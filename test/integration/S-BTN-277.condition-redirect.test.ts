@@ -53,7 +53,7 @@ describe('S-BTN-277 the address of a condition (B-195)', () => {
 
   it('condition.locate answers the session within its repositories, and no key', async () => {
     const found = await readSession(f.cookie, `/v1/conditions/${id}`);
-    expect([found.status, found.json]).toEqual([200, { condition_id: id, repository: 'docs', arena: 'docs', path: `/repositories/docs/conditions/${id}` }]);
+    expect([found.status, found.json]).toEqual([200, { condition_id: id, arena: 'docs', path: `/repositories/docs/conditions/${id}` }]);
     for (const missing of ['9999', 'nope']) {
       const res = await readSession(f.cookie, `/v1/conditions/${missing}`);
       expect([res.status, res.json.code]).toEqual([404, 'not-found']);

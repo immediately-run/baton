@@ -17,7 +17,7 @@ import { bodyOf, formOf, readForm, routeOf } from '../../src/dashboard/lib/schem
 import type { Action } from '../../src/dashboard/lib/types';
 import { mockFetch, refuse, renderWithShell, repoList, repoRow, resetShell, type Route } from './helpers';
 
-const TICKET = 'repository/tickets/{ticket}';
+const TICKET = 'arena/tickets/{ticket}';
 const SESSION: Action['callers'] = [{ principal: 'session', scope: 'instance', roles: ['administrator', 'owner'] }];
 const TARGET = { repository: 'docs', ticket: 'docs:R3-1', ticket_id: 'docs:R3-1', to_runner_id: 4, claim: 9, reason: 'requested' };
 
@@ -90,7 +90,7 @@ describe('controls from the registry (B-207 items 1, 3)', () => {
     const actions = [
       entry('a.destroy', { summary: 'Destroy the thing: gone for good.', effect: 'destructive', input: { type: 'object', properties: { confirm: { type: 'boolean', const: true } } } }),
       entry('a.write', { summary: 'Hold a ticket: nothing claims it.' }),
-      entry('a.elsewhere', { ui: { view: ['repository/sync'] } }),
+      entry('a.elsewhere', { ui: { view: ['arena/sync'] } }),
       entry('a.nowhere', { ui: undefined }),
       entry('a.read', { effect: 'read' }),
       entry('a.claim', { http: { method: 'POST', path: '/v1/ui/claims/{claim}/reap' } }),
@@ -294,7 +294,7 @@ describe('B-191’s scenario, the DOM half (B-207 item 6)', () => {
   });
 
   it('draws nothing where the session has no entry for the screen', () => {
-    const { container } = renderWithShell(<Controls view="repository/goals" target={TARGET} />, { actions: actionsFor('administrator', { ownsRepository: true }) as Action[] });
+    const { container } = renderWithShell(<Controls view="arena/goals" target={TARGET} />, { actions: actionsFor('administrator', { ownsRepository: true }) as Action[] });
     expect(container.textContent).toBe('');
   });
 

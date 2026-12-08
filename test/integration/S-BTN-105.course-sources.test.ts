@@ -69,7 +69,7 @@ describe('S-BTN-105 a course from its source, one leg overridden', () => {
     const at = async () => (await rows<{ station: string; next_leg: string | null }>('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', 'docs:T-1'))[0];
     expect(await at()).toMatchObject({ station: 'filed', next_leg: 'implement' });
     await cutover();
-    const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
+    const runner = await register('vm-a', { ...INFERS, courses: [{ arena: 'docs', course: 'create-pr', version: 3 }] });
     const held = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:T-1' });
     expect(held.status).toBe(200);
     const claim = held.json.claim_id;
@@ -84,7 +84,7 @@ describe('S-BTN-105 a course from its source, one leg overridden', () => {
     // (R-BTN-10) is S-BTN-63's, so it is taken as given here.
     await confirmClaimForScenario(claim, T0);
     expect(await at()).toMatchObject({ station: 'pr-open', next_leg: 'review' });
-    const reviewer = await register('vm-b', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
+    const reviewer = await register('vm-b', { ...INFERS, courses: [{ arena: 'docs', course: 'create-pr', version: 3 }] });
     const round = await claimItem('vm-b', reviewer.secret, { ticket_id: 'docs:T-1' });
     expect(round.status).toBe(200);
     const reviewClaim = round.json.claim_id;

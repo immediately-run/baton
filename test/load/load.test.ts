@@ -127,7 +127,7 @@ describe('npm run test:load — the envelope mix on the local host (G-BTN-77)', 
     for (let i = 0; i < RUNNERS; i++) {
       const secret = `load-secret-${i}`;
       const session = `load-${i}`;
-      const res = await heartbeat.run(async () => runnerCall('/v1/runner/heartbeat', { body: hbBody('vm-a', { session_name: session, secret_hash: await sha256(secret), courses: [{ repository: 'load-0', course: 'roadmap-pr', version: 3 }] }) }));
+      const res = await heartbeat.run(async () => runnerCall('/v1/runner/heartbeat', { body: hbBody('vm-a', { session_name: session, secret_hash: await sha256(secret), courses: [{ arena: 'load-0', course: 'roadmap-pr', version: 3 }] }) }));
       expect(res.status, `runner ${i} register`).toBe(200);
       runners.push({ secret, id: ((await res.json()) as { runner_id: number }).runner_id, session });
     }
@@ -141,7 +141,7 @@ describe('npm run test:load — the envelope mix on the local host (G-BTN-77)', 
       // A refresh of load-0's head, so its tickets stay claimable between rounds (R-BTN-62).
       await refreshBoard('load-0', 'immediately-run/load-0');
       for (const r of runners) {
-        const beat = await heartbeat.run(async () => runnerCall('/v1/runner/heartbeat', { secret: r.secret, body: hbBody('vm-a', { session_name: r.session, courses: [{ repository: 'load-0', course: 'roadmap-pr', version: 3 }] }) }));
+        const beat = await heartbeat.run(async () => runnerCall('/v1/runner/heartbeat', { secret: r.secret, body: hbBody('vm-a', { session_name: r.session, courses: [{ arena: 'load-0', course: 'roadmap-pr', version: 3 }] }) }));
         expect(beat.status, `runner ${r.id} heartbeat`).toBe(200);
       }
       const takes: { r: { secret: string; id: number; session: string }; res: Response }[] = [];

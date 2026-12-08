@@ -52,7 +52,7 @@ let claimId: number;
 
 /** The granted runner's heartbeat body: a checkout of ops' course. */
 const beatBody = (over: Record<string, unknown> = {}) => ({
-  hostname: 'ops-vm', session_name: 's-ops', harness: 'opencode', kind: 'vm', capabilities: ['agent-venue'], lease_timeout_s: 900, courses: [{ repository: 'ops', course: 'roadmap-pr', version: 3 }], ...over,
+  hostname: 'ops-vm', session_name: 's-ops', harness: 'opencode', kind: 'vm', capabilities: ['agent-venue'], lease_timeout_s: 900, courses: [{ arena: 'ops', course: 'roadmap-pr', version: 3 }], ...over,
 });
 const beat = (over: Record<string, unknown> = {}) => signed(runner, '/v1/runner/heartbeat', beatBody(over), { 'X-Runner-Secret': secret });
 
@@ -73,7 +73,7 @@ async function aLiveRepository(): Promise<void> {
   // An unblocked trigger, so retirement deletes one that exists (R-BTN-77).
   expect((await keyCall(opsOwner, '/v1/owner/ops/settings', { unblocked_trigger: { kind: 'github-app', workflow: '.github/workflows/unblock.yml' } }, 'PUT')).status).toBe(200);
   // A granted runner holding ops:T-1 (R-BTN-58).
-  expect((await keyCall(admin, '/v1/admin/grants', { repository: 'ops', public_key: runner.publicKey, hostname: 'ops-vm', capabilities: ['agent-venue'] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/grants', { arena: 'ops', public_key: runner.publicKey, hostname: 'ops-vm', capabilities: ['agent-venue'] })).status).toBe(200);
   secret = `secret-${Math.random().toString(16).slice(2)}`;
   const first = await beat({ secret_hash: await sha256(secret) });
   expect(first.status, JSON.stringify(await first.clone().json())).toBe(200);
@@ -276,10 +276,10 @@ describe('S-BTN-198 retirement', () => {
     const after = (await (await beat()).json()) as { bars: unknown[]; courses_retired: string[] };
     expect(after.bars).toEqual([]);
     expect(after.courses_retired).toEqual(['ops']);
-    // `?repository=` of /v1/runner/mode reads the live predicate: a retired id is as one never
+    // `?arena=` of /v1/runner/mode reads the live predicate: a retired id is as one never
     // registered.
     for (const repository of ['ops', 'unregistered']) {
-      expect(await code(await signed(runner, `/v1/runner/mode?repository=${repository}`, undefined, { 'X-Runner-Secret': secret }))).toBe('invalid-params');
+      expect(await code(await signed(runner, `/v1/runner/mode?arena=${repository}`, undefined, { 'X-Runner-Secret': secret }))).toBe('invalid-params');
     }
   });
 

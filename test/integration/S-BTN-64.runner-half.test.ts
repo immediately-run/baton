@@ -93,7 +93,7 @@ beforeEach(async () => {
 
 async function run(executor: Executor, home: string) {
   const key = await makeKey('ssh-ed25519', 'runner-key');
-  expect((await keyCall(admin, '/v1/admin/grants', { repository: 'docs', public_key: key.publicKey, hostname: 'h', capabilities: ['agent-venue', 'inference:*'] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/grants', { arena: 'docs', public_key: key.publicKey, hostname: 'h', capabilities: ['agent-venue', 'inference:*'] })).status).toBe(200);
   const beats: Record<string, unknown>[] = [];
   const r = new Runner({
     api: new BatonApi({

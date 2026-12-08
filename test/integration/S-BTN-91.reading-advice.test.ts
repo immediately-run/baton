@@ -14,7 +14,7 @@ it('serves an unavailable reading without suppressing a legacy sync’s offer or
   const resource = 'quota:model';
   const instance = 'acct:model';
   expect((await keyCall(admin, '/v1/admin/resources', { name: resource, scope: 'account', detail_schema: { type: 'object' } })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/instances', { name: instance, serves: [resource], repositories: ['docs'] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/instances', { name: instance, serves: [resource], arenas: ['docs'] })).status).toBe(200);
   const legacyNext = { leg: 'implement', state: 'ready' as const, waiting_on: null, needs: [resource] };
   const git = new Git().add('A', {}, { ...placed('filed', [], [['implement', 'ready']]), next: [legacyNext] });
   expect((await git.post()).status).toBe(200);

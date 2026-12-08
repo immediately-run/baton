@@ -158,7 +158,7 @@ describe('S-BTN-69 registration and API keys', () => {
       expect((await apiKeyCall(runner.key, `/v1/runner/tickets/${repo}:B-1/holder`)).status).toBe(status);
       expect((await apiKeyCall(runner.key, `/v1/arenas/${repo}/blocked`)).status).toBe(status);
       const beat = hbBody('vm-a', { hostname: 'shared-runner', secret_hash: await sha256('shared-secret'),
-        courses: [{ repository: repo, course: 'roadmap-pr', version: 3 }] });
+        courses: [{ arena: repo, course: 'roadmap-pr', version: 3 }] });
       expect((await apiKeyCall(runner.key, '/v1/runner/heartbeat', beat)).status).toBe(status);
     }
   });
@@ -198,7 +198,7 @@ describe('S-BTN-69 registration and API keys', () => {
       expect(result.json.fence_pending).toBe(true);
     }
     await setClock(T0 + 899_999);
-    const ack = { ...beat, courses: [{ repository: 'other', course: 'roadmap-pr', version: 3 }],
+    const ack = { ...beat, courses: [{ arena: 'other', course: 'roadmap-pr', version: 3 }],
       fenced: fenced ? [{ claim_id, terminated: true }] : [] };
     expect((await post('/v1/runner/heartbeat', ack)).status).toBe(200);
     if (!scenario.endsWith('re-enable')) await tick();

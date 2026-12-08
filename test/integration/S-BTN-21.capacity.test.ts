@@ -133,8 +133,8 @@ describe('S-BTN-21 capacity (R-BTN-178)', () => {
     expect(view.status).toBe(200);
     // Both repositories' courses require it on implement and review, with the type's definition.
     expect(view.json.requiring).toEqual([
-      { repository: 'docs', arena: 'docs', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
-      { repository: 'ops', arena: 'ops', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
+      { arena: 'docs', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
+      { arena: 'ops', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
     ]);
     // B-202 (S-BTN-297): each capacity also carries the seats held and their claims.
     expect(view.json.capacities).toEqual([expect.objectContaining({ capability: CAP, capacity: 1, set_by: `admin:${admin.fingerprint}`, set_at: T0 })]);
@@ -218,7 +218,7 @@ describe('S-BTN-21 capacity (R-BTN-178)', () => {
     expect((await claimAs(w2, W2.secret, { ticket_id: 'ops:RDP-OPS' })).status).toBe(409);
     // The sidecar reports the fence: the seat releases with it.
     const cleared = await runnerAs(w1, '/v1/runner/heartbeat', {
-      hostname: 'vm-12', session_name: 'w1', harness: 'opencode', kind: 'vm', billing: {}, capabilities: [CAP], lease_timeout_s: 900, courses: [{ repository: 'docs', course: 'rdp-course', version: 1 }],
+      hostname: 'vm-12', session_name: 'w1', harness: 'opencode', kind: 'vm', billing: {}, capabilities: [CAP], lease_timeout_s: 900, courses: [{ arena: 'docs', course: 'rdp-course', version: 1 }],
       fenced: { claim_id: c1.json.claim_id, terminated: true },
     }, W1.secret);
     expect(cleared.status).toBe(200);

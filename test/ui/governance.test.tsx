@@ -57,7 +57,7 @@ afterEach(() => {
 describe('the governance screens (B-200)', () => {
   it('/policy shows the version in force, marks each guarantee met and the floors, and lists the log newest first', async () => {
     mockFetch({ '/v1/arenas/docs/policy': policy, '/v1/owner/docs/policy/log': log });
-    const { container } = renderWithShell(<PolicyScreen {...at('repository/policy')} />, { repos });
+    const { container } = renderWithShell(<PolicyScreen {...at('arena/policy')} />, { repos });
     await screen.findByRole('table', { name: 'Policy versions' });
     const kv = Object.fromEntries([...container.querySelectorAll('.kv-row')].map((r) => [r.querySelector('dt')?.textContent, r.querySelector('dd')?.textContent]));
     expect([kv.version, kv['preset applied']]).toEqual(['2', 'protected']);
@@ -80,14 +80,14 @@ describe('the governance screens (B-200)', () => {
 
   it('/policy is drawn while its log is refused, and says which read failed', async () => {
     mockFetch({ '/v1/arenas/docs/policy': policy, '/v1/owner/docs/policy/log': () => refuse('invalid-params', 'no log today') });
-    const { container } = renderWithShell(<PolicyScreen {...at('repository/policy')} />, { repos });
+    const { container } = renderWithShell(<PolicyScreen {...at('arena/policy')} />, { repos });
     expect((await screen.findByRole('alert')).textContent).toContain('no log today');
     expect(container.querySelectorAll('.guarantees li')).toHaveLength(3);
   });
 
   it('/settings shows each owner setting with its meaning, and weight from repo.list', async () => {
     const { calls } = mockFetch({ [GRANTS]: grants });
-    const { container } = renderWithShell(<SettingsScreen {...at('repository/settings')} />, { repos });
+    const { container } = renderWithShell(<SettingsScreen {...at('arena/settings')} />, { repos });
     await screen.findByRole('table', { name: 'Owner settings' });
     const rows = tableText(container, 'Owner settings');
     const byKey = Object.fromEntries(rows.map((r) => [r[0], r]));
@@ -110,7 +110,7 @@ describe('the governance screens (B-200)', () => {
 
   it('/bars lists the owner bars in force and scheduled with who set each, and the required bars', async () => {
     mockFetch({ [GRANTS]: grants });
-    const { container } = renderWithShell(<BarsScreen {...at('repository/bars')} />, { repos });
+    const { container } = renderWithShell(<BarsScreen {...at('arena/bars')} />, { repos });
     await screen.findByRole('table', { name: 'Owner bars' });
     const bars = tableText(container, 'Owner bars');
     expect(bars.map((b) => [b[0], b[1], b[2], b[3], b[4], b[5]])).toEqual([
@@ -126,7 +126,7 @@ describe('the governance screens (B-200)', () => {
 
   it('/consents lists the dependency consents and the code repositories, and says what is not built', async () => {
     mockFetch({ [GRANTS]: grants });
-    const { container } = renderWithShell(<ConsentsScreen {...at('repository/consents')} />, { repos });
+    const { container } = renderWithShell(<ConsentsScreen {...at('arena/consents')} />, { repos });
     await screen.findByRole('table', { name: 'Dependency consents' });
     expect(tableText(container, 'Dependency consents').map((r) => [r[0], r[1]])).toEqual([['ops', '● consented']]);
     expect(tableText(container, 'Code repositories')).toEqual([['example-org/app', 'github', 'github.com']]);
@@ -141,7 +141,7 @@ describe('the governance screens (B-200)', () => {
 describe('the goals screen (B-198)', () => {
   it('says goals are not built, names the ticket, reads nothing and draws no goal', async () => {
     const { calls } = mockFetch({});
-    const { container } = renderWithShell(<GoalsScreen {...at('repository/goals')} />, { repos });
+    const { container } = renderWithShell(<GoalsScreen {...at('arena/goals')} />, { repos });
     expect(screen.getByRole('heading', { name: 'Goals' })).toBeDefined();
     expect(screen.getByText(/The goals read is not built yet/)).toBeDefined();
     expect(screen.getByText('B-122')).toBeDefined();

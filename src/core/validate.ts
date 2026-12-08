@@ -112,8 +112,8 @@ export const repositoryOf = (ticketId: string) => ticketId.slice(0, ticketId.ind
 export const localOf = (ticketId: string) => ticketId.slice(ticketId.indexOf(':') + 1);
 
 /** A repository named by a runner or the owner (`?repository=`, a cutover, a held accept). */
-export function checkRepositoryId(v: unknown, field = 'repository'): string {
-  if (typeof v !== 'string' || !REPOSITORY_ID.test(v)) throw new BatonError('invalid-params', `${field}: must be a repository id`);
+export function checkRepositoryId(v: unknown, field = 'arena'): string {
+  if (typeof v !== 'string' || !REPOSITORY_ID.test(v)) throw new BatonError('invalid-params', `${field}: must be an arena id`);
   return v;
 }
 const MODEL = /^[A-Za-z0-9._/:-]{1,200}$/;

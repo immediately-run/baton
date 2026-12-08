@@ -40,7 +40,7 @@ beforeEach(async () => {
   await setAdminKeys(admin);
   // A granted key on the seeded repository (R-BTN-58): the session claiming through git signs
   // the three reads with it. The grant registers the key, so it needs no heartbeat to read.
-  expect((await keyCall(admin, '/v1/admin/grants', { repository: 'docs', public_key: reader.publicKey, hostname: 'pickup-vm', capabilities: ['create-pr'] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/grants', { arena: 'docs', public_key: reader.publicKey, hostname: 'pickup-vm', capabilities: ['create-pr'] })).status).toBe(200);
 });
 
 /** A legacy runner's claim on `ticket` (§13 step 3's shape, as the cutover import makes it): a

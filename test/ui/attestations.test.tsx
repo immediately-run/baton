@@ -16,7 +16,7 @@ import { goTo, mockFetch, renderWithShell, repoList, repoRow, resetShell, type C
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 const NOW = Date.now();
-const SCREEN = SCREENS.find((s) => s.id === 'repository/attestations')!;
+const SCREEN = SCREENS.find((s) => s.id === 'arena/attestations')!;
 const repos = repoList([repoRow('docs')]);
 const props: ScreenProps = { screen: SCREEN, params: { repository: 'docs' }, repository: repoRow('docs'), repos, role: 'administrator' };
 const PATH = '/v1/arenas/docs/attestations';
@@ -62,7 +62,7 @@ describe('the Attestations screen (B-213)', () => {
   it('with the real registry no session is offered Add attestation; the CLI line is named instead', async () => {
     const { calls } = draw(list([row(1)], { writable_types: ['std:decision@1'], writable_why: null }));
     await screen.findByRole('heading', { name: 'Add attestation' });
-    expect(ACTIONS.some((a) => a.ui?.view.includes('repository/attestations'))).toBe(false);
+    expect(ACTIONS.some((a) => a.ui?.view.includes('arena/attestations'))).toBe(false);
     const add = screen.getByRole('heading', { name: 'Add attestation' }).closest('section') as HTMLElement;
     expect(within(add).queryByRole('button')).toBeNull();
     expect(add.querySelector('.cli')!.textContent).toBe('baton decision answer -i KEY docs:<ticket> <option>');
@@ -74,7 +74,7 @@ describe('the Attestations screen (B-213)', () => {
       id: 'attestation.add', summary: 'Add attestation: write a typed statement.', effect: 'write', http: { method: 'POST', path: '/v1/ui/attestations' },
       callers: [{ principal: 'session', scope: 'instance', roles: ['owner'] }],
       input: { type: 'object', required: ['repository', 'type', 'subject'], properties: { repository: { type: 'string' }, type: { type: 'string', enum: ['std:decision@1'] }, subject: { type: 'string' } } },
-      ui: { view: ['repository/attestations'] },
+      ui: { view: ['arena/attestations'] },
     };
     draw(list([row(1)]), [entry]);
     await screen.findByRole('heading', { name: 'Add attestation' });

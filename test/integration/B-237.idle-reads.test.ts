@@ -21,8 +21,8 @@ import {
 
 const T0 = Date.parse('2026-11-15T12:00:00Z');
 const M = 60_000;
-const ROADMAP = { repository: 'docs', course: 'roadmap-pr', version: 3 };
-const CHORE = { repository: 'docs', course: 'chore', version: 1 };
+const ROADMAP = { arena: 'docs', course: 'roadmap-pr', version: 3 };
+const CHORE = { arena: 'docs', course: 'chore', version: 1 };
 const AT_PR_OPEN = () => placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]);
 
 /** A deterministic sequence, so a scenario is the same board on both hosts and every run. */

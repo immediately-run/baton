@@ -6,7 +6,7 @@ import { beat, claimItem, claimRow, course, cutover, endClaim, ownerCall, payloa
 
 const board = inject('board');
 const sha = board.shas;
-const at = (version: number) => ({ courses: [{ repository: 'docs', course: 'roadmap-pr', version }] });
+const at = (version: number) => ({ courses: [{ arena: 'docs', course: 'roadmap-pr', version }] });
 
 beforeEach(async () => {
   await setClock(Date.parse('2026-10-13T12:00:00Z'));
@@ -21,7 +21,7 @@ describe('S-BTN-15 stale skills', () => {
     // A protocol change older runners would misbehave under: roadmap-pr 4, runners needed at 4.
     expect((await syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B, { registry: [course(4)] }))).status).toBe(200);
     const hb = await beat('vm-a', secret, at(3));
-    expect(hb.json.stale_courses).toEqual([{ repository: 'docs', arena: 'docs', course: 'roadmap-pr', version: 3, min_runner_version: 4 }]);
+    expect(hb.json.stale_courses).toEqual([{ arena: 'docs', course: 'roadmap-pr', version: 3, min_runner_version: 4 }]);
     expect(hb.json.claim?.id).toBe(c.claim_id); // still held: rule 9 is checked at a claim only
     const state = (await stateView()) as { needs_you: { stale_skills: { id: number; course_id: string }[] } };
     expect(state.needs_you.stale_skills.map((w) => [w.id, w.course_id])).toEqual([[id, 'roadmap-pr']]);

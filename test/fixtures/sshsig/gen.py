@@ -8,7 +8,7 @@ for name, t in [('ed25519', ['-t','ed25519']), ('ecdsa', ['-t','ecdsa','-b','256
     subprocess.run(['ssh-keygen', *t, '-N', '', '-C', f'fixture-{name}', '-f', name, '-q'], check=True)
     pub = open(name + '.pub').read().strip()
     fp = subprocess.run(['ssh-keygen','-lf',name+'.pub'],capture_output=True,text=True).stdout.split()[1]
-    for case, method, path, body, ns in [('post', 'POST', '/v1/runner/heartbeat', '{"a":1}', 'baton-request'), ('get', 'GET', '/v1/runner/mode?repository=docs', '', 'baton-request'), ('git', 'GET', '/v1/runner/mode?repository=docs', '', 'git')]:
+    for case, method, path, body, ns in [('post', 'POST', '/v1/runner/heartbeat', '{"a":1}', 'baton-request'), ('get', 'GET', '/v1/runner/mode?arena=docs', '', 'baton-request'), ('git', 'GET', '/v1/runner/mode?arena=docs', '', 'git')]:
         digest = 'sha-256=:' + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() + ':'
         nonce = base64.urlsafe_b64encode(os.urandom(16)).decode().rstrip('=')
         params = f'("@method" "@authority" "@path" "@query" "content-digest");created={created};nonce="{nonce}";keyid="{fp}";tag="baton-request"'

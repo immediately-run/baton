@@ -7,9 +7,9 @@ const names = (value: unknown): string[] => list(value).filter((v): v is string 
 
 /** Older cores send no detail. Treat absent or unfamiliar detail as the plain refusal. */
 export function idleReason(refusal: BatonRefusal): string {
-  const repos = list(record(refusal.detail).repositories);
+  const repos = list(record(refusal.detail).arenas);
   const groups = repos.flatMap((repo) => {
-    const { repository, gates } = record(repo);
+    const { arena: repository, gates } = record(repo);
     const reasons = list(gates).flatMap((entry) => {
       const { gate, count, tickets, capabilities, readings } = record(entry);
       if (typeof gate !== 'string' || typeof count !== 'number' || count <= 0 || !Number.isSafeInteger(count)) return [];

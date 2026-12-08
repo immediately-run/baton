@@ -64,7 +64,7 @@ describe('S-BTN-46 a decision reaches its owner', () => {
 
     // The push courier claims and dies before marking.
     const first = await signed(push, '/v1/courier/notices/claim', { body: {} });
-    expect(first.json.notices).toEqual([{ notice_id: expect.stringMatching(/^[0-9a-f]{32}$/), kind: 'decision', repository: 'docs', arena: 'docs', ticket: 'docs:E',
+    expect(first.json.notices).toEqual([{ notice_id: expect.stringMatching(/^[0-9a-f]{32}$/), kind: 'decision', arena: 'docs', ticket: 'docs:E',
       title: 'E — a fixture ticket', decision: { id: 'R3-E-1', asks: 'owner', url: URL7 }, unblocks: ['docs:E'], created_at: T0 }]);
     const pushNotice = first.json.notices[0].notice_id as string;
 

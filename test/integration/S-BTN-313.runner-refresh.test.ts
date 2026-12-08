@@ -99,7 +99,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
       writeFileSync(path(source, 'build'), built);
       const v2 = commit(source);
       await post(v2, v1, 2, ['T-1', 'T-2']);
-      const late = await register('vm-b', { courses: [{ repository: 'docs', course: 'relay', version: 1 }] });
+      const late = await register('vm-b', { courses: [{ arena: 'docs', course: 'relay', version: 1 }] });
       expect(await claimItem('vm-b', late.secret, { ticket_id: 'docs:T-2' })).toMatchObject({ status: 409, json: { code: 'stale-skills' } });
       await r.tick();
       expect(await rows('SELECT version FROM runner_courses WHERE course_id = ? ORDER BY version', 'relay')).toEqual([{ version: 1 }, { version: 1 }]);

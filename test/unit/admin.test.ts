@@ -180,7 +180,7 @@ describe('R-BTN-58: owners', () => {
 });
 
 describe('R-BTN-67: owner bars per course', () => {
-  const COURSES = [{ repository: 'docs', course: 'roadmap-pr', version: 3 }, { repository: 'docs', course: 'chore', version: 1 }];
+  const COURSES = [{ arena: 'docs', course: 'roadmap-pr', version: 3 }, { arena: 'docs', course: 'chore', version: 1 }];
   beforeEach(async () => {
     git.registry = [course(), course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] })];
     await git.add('C-1', { course_id: 'chore', rank: 1 }, placed('open', [], [['do', 'ready']])).post();
@@ -334,7 +334,7 @@ describe('round 2', () => {
     await own('/grants', { public_key: runner.publicKey, hostname: 'w-host', capabilities: ['agent-venue'] });
     const created = Math.floor((await withCore((c) => c.now())) / 1000);
     const body = hbBody('vm-a', { hostname: 'w-host', session_name: 'w', secret_hash: await sha256('s'),
-      courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }, { repository: 'ops', course: 'roadmap-pr', version: 3 }] });
+      courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }, { arena: 'ops', course: 'roadmap-pr', version: 3 }] });
     const res = await hostCall(await signedRequest(runner, `${ORIGIN}/v1/runner/heartbeat`, { created, body: JSON.stringify(body) }));
     expect(res.status).toBe(403);
   });

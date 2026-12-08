@@ -65,7 +65,7 @@ export class Cutover {
   }
 
   /**
-   * `POST /v1/ui/cutover {repository, confirm}` (R-BTN-28): records the repository's
+   * `POST /v1/ui/cutover {arena, confirm}` (R-BTN-28): records the repository's
    * `cutover_at` — the only write of it anywhere, and no call clears it — and imports each of its
    * in-progress tickets without a Baton claim as a claim of its own legacy runner, in the same
    * transaction. Refused unless its newest snapshot is under 15 minutes old. A repeat is a no-op
@@ -73,9 +73,9 @@ export class Cutover {
    */
   cutover(owner: string, body: unknown) {
     checkConfirm(body);
-    const repo = checkRepositoryId((body as { repository?: unknown }).repository);
+    const repo = checkRepositoryId((body as { arena?: unknown }).arena, 'arena');
     if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', repo).length) {
-      throw new BatonError('invalid-params', 'repository: must be a registered repository id');
+      throw new BatonError('invalid-params', 'arena: must be a registered arena id');
     }
     const already = this.cutoverAt(repo);
     if (already != null) return { ok: true, repository: repo, cutover_at: already, imported: [] as string[] };

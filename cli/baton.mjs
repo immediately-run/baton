@@ -384,9 +384,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
   if (cmd === 'repo' && (role === 'admin' && ['accept-post', 'cutover', 'resync'].includes(verb) || role === 'owner' && verb === 'resync')) {
     const { flags, positional } = parseArgs(targets, ['json', ...(verb === 'cutover' ? ['yes'] : [])], [], verb === 'accept-post' ? 2 : 1);
     const repository = repoOrHome(positional[0], home);
-    if (verb === 'accept-post') return { method: 'POST', path: `${admin}/board/accept`, body: { repository, sha: need(positional[1], 'the held post SHA') } };
-    if (verb === 'cutover') return { method: 'POST', path: `${admin}/cutover`, body: { repository, confirm: true }, confirm: ask(`cut over ${repository}?`, flags.yes) };
-    return { method: 'POST', path: `${role === 'owner' ? owner(repository) : admin}/resync`, body: { repository } };
+    if (verb === 'accept-post') return { method: 'POST', path: `${admin}/board/accept`, body: { arena: repository, sha: need(positional[1], 'the held post SHA') } };
+    if (verb === 'cutover') return { method: 'POST', path: `${admin}/cutover`, body: { arena: repository, confirm: true }, confirm: ask(`cut over ${repository}?`, flags.yes) };
+    return { method: 'POST', path: `${role === 'owner' ? owner(repository) : admin}/resync`, body: { arena: repository } };
   }
   if (role === 'leg' && cmd === 'why') {
     const { positional } = parseArgs(rest, [], [], 2);
@@ -498,7 +498,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     }
     if (cmd === 'grant') {
       const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, GRANT_FLAGS, 1);
-      return { method: 'POST', path: '/v1/admin/grants', body: grantBody(flags, readKey, { repository: repoOrHome(positional[0], home) }) };
+      return { method: 'POST', path: '/v1/admin/grants', body: grantBody(flags, readKey, { arena: repoOrHome(positional[0], home) }) };
     }
     if (cmd === 'probe' && rest[0] === 'add') {
       const { flags } = parseArgs(rest.slice(1), [], ['key', 'label', 'instances'], 0);
@@ -561,7 +561,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     }
     if (cmd === 'instance' && rest[0] === 'add') {
       const { flags, positional } = parseArgs(rest.slice(1), [], ['serves', 'repositories'], 1);
-      return { method: 'POST', path: '/v1/admin/instances', body: { name: need(positional[0], 'the instance name'), serves: need(list(flags.serves), '--serves'), repositories: list(flags.repositories) ?? [] } };
+      return { method: 'POST', path: '/v1/admin/instances', body: { name: need(positional[0], 'the instance name'), serves: need(list(flags.serves), '--serves'), arenas: list(flags.repositories) ?? [] } };
     }
     if (cmd === 'capacity' && rest[0] === 'set') {
       // R-BTN-178: an administrator's statement that the name denotes one thing across every
@@ -805,14 +805,14 @@ export async function confirmAsk(question, yes, out, input) {
 /** R-BTN-178's confirm (B-106): print every course whose legs require the capability, with the
  *  type's definition in each, then ask. `--yes` answers beforehand; without a TTY the command
  *  refuses rather than prompt a pipe. `out` and `in` are injected for the test. */
-/** @param {{ requiring?: readonly {repository: string, course: string, version: number, legs: string[], type?: {description?: string, values?: string} | null}[], capacities?: readonly {capability: string, capacity: number | null, set_at: number, set_by: string}[] } | null} answer
+/** @param {{ requiring?: readonly {arena: string, course: string, version: number, legs: string[], type?: {description?: string, values?: string} | null}[], capacities?: readonly {capability: string, capacity: number | null, set_at: number, set_by: string}[] } | null} answer
  * @param {string} question @param {boolean} yes @param {PromptOutput} out @param {PromptInput} input */
 export async function confirmCapacity(answer, question, yes, out, input) {
   const requiring = Array.isArray(answer?.requiring) ? answer.requiring : [];
   if (requiring.length) {
     for (const c of requiring) {
       const type = c.type ? ` — ${c.type.description} (values ${c.type.values})` : '';
-      out.write(`${c.repository}/${c.course} v${c.version}: its legs ${c.legs.join(', ')} require it${type}\n`);
+      out.write(`${c.arena}/${c.course} v${c.version}: its legs ${c.legs.join(', ')} require it${type}\n`);
     }
   } else {
     out.write(`no course of this Baton names the capability in a leg's requires — setting it is the administrator's own statement of the name\n`);
@@ -1630,7 +1630,7 @@ export function printSoak(report, json, write = (line) => process.stdout.write(`
   if (json) write(JSON.stringify(report));
   else {
     const time = (at) => new Date(at).toISOString();
-    write(`${report.repository}: ${time(report.from)} to ${time(report.to)}`);
+    write(`${report.arena}: ${time(report.from)} to ${time(report.to)}`);
     write(report.capacity_source);
     for (const [label, bucket] of [...report.days.map((day) => [day.date, day]), ['Total', report.total]]) {
       write(`${label}: ${bucket.interventions.length} intervention(s), ${bucket.order.inversions} inversion(s), ${bucket.course.deviations.length} deviation(s), ${bucket.course.stale.length} stale ticket(s)${bucket.course.stale_measured ? '' : ' (incomplete observations)'}`);

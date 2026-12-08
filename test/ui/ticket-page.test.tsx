@@ -183,7 +183,7 @@ describe('the ticket page’s sections (B-210)', () => {
 });
 
 describe('the ticket page’s controls (B-222)', () => {
-  const VIEW = ACTIONS.filter((a) => a.ui?.view.includes('repository/tickets/{ticket}')).map((a) => a.id);
+  const VIEW = ACTIONS.filter((a) => a.ui?.view.includes('arena/tickets/{ticket}')).map((a) => a.id);
 
   it('the registry places hold, unhold, expedite, Stop, force-reap, the fence clear, confirm, release and the acknowledgement here', () => {
     for (const id of ['ticket.hold', 'ticket.unhold', 'ticket.expedite', 'leg.stop', 'claim.force-reap', 'claim.fence-clear', 'claim.confirm', 'claim.release', 'scope.resolve']) expect(VIEW).toContain(id);

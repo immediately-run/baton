@@ -84,7 +84,7 @@ describe('G-BTN-5: identity — the secret, the hostname and the capability allo
     // the key — the role and a capability no role names, stored expanded as §4 keeps grants.
     const admin = await makeKey('ssh-ed25519', 'b86-admin');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/grants', { repository: 'docs', public_key: k.publicKey, hostname: 'k-host', capabilities: ['agent-venue', 'mcp-chrome'] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/grants', { arena: 'docs', public_key: k.publicKey, hostname: 'k-host', capabilities: ['agent-venue', 'mcp-chrome'] })).status).toBe(200);
     const secret = 'secret-b86';
     const signed = async (over: Record<string, unknown>) => {
       const created = Math.floor((await withCore((c) => c.now())) / 1000);
@@ -309,9 +309,9 @@ describe('messages (§9)', () => {
 describe('mode and shadow reports (R-BTN-28, §13 step 2)', () => {
   it('reports shadow until cutover, then cut-over', async () => {
     const { secret } = await register('vm-a');
-    expect(await (await runnerCall('/v1/runner/mode?repository=docs', { secret })).json()).toEqual({ mode: 'shadow' });
+    expect(await (await runnerCall('/v1/runner/mode?arena=docs', { secret })).json()).toEqual({ mode: 'shadow' });
     await rows(`UPDATE repositories SET cutover_at = 123 WHERE id = 'docs'`);
-    expect(await (await runnerCall('/v1/runner/mode?repository=docs', { secret })).json()).toEqual({ mode: 'cut-over', cutover_at: 123 });
+    expect(await (await runnerCall('/v1/runner/mode?arena=docs', { secret })).json()).toEqual({ mode: 'cut-over', cutover_at: 123 });
   });
 
   it('records git claims as claim rows; a second holder is a shadow-conflict, never a second claim', async () => {
@@ -451,15 +451,15 @@ describe('round-one review fixes (baton#4)', () => {
 });
 
 describe('R-BTN-48: the courses a heartbeat declares', () => {
-  const at = (n: number) => ({ repository: 'docs', course: 'roadmap-pr', version: n });
+  const at = (n: number) => ({ arena: 'docs', course: 'roadmap-pr', version: n });
   it.each([
-    ['65 courses', Array.from({ length: 65 }, (_, i) => ({ repository: 'docs', course: `c${i}`, version: 1 }))],
+    ['65 courses', Array.from({ length: 65 }, (_, i) => ({ arena: 'docs', course: `c${i}`, version: 1 }))],
     ['one course twice', [at(3), at(4)]],
     ['a negative version', [at(-1)]],
     ['a version past the ceiling', [at(1_000_000_001)]],
     ['an entry that is not an object', ['docs:roadmap-pr']],
-    ['a malformed repository', [{ repository: 'Docs', course: 'roadmap-pr', version: 1 }]],
-    ['a malformed course', [{ repository: 'docs', course: 'Roadmap PR', version: 1 }]],
+    ['a malformed repository', [{ arena: 'Docs', course: 'roadmap-pr', version: 1 }]],
+    ['a malformed course', [{ arena: 'docs', course: 'Roadmap PR', version: 1 }]],
     ['courses that are not a list', { docs: 3 }],
   ])('refuses %s', async (_what, courses) => {
     const res = await runnerCall('/v1/runner/heartbeat', { body: hbBody('vm-a', { secret_hash: await sha256('s'), courses }) });
@@ -468,7 +468,7 @@ describe('R-BTN-48: the courses a heartbeat declares', () => {
 
   it('a runner that declares no course is stale on every registered course, and Needs you lists it', async () => {
     const { id, first } = await register('vm-a', { courses: [] });
-    expect(first.stale_courses).toEqual([{ repository: 'docs', arena: 'docs', course: 'roadmap-pr', version: null, min_runner_version: 3 }]);
+    expect(first.stale_courses).toEqual([{ arena: 'docs', course: 'roadmap-pr', version: null, min_runner_version: 3 }]);
     const state = (await stateView()) as { needs_you: { stale_skills: { id: number; course_id: string | null }[] } };
     expect(state.needs_you.stale_skills).toEqual([expect.objectContaining({ id, course_id: null })]);
   });

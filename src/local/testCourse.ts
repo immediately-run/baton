@@ -476,7 +476,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     const tx = <T>(f: () => T) => core.store.transaction(f);
     const take = async (cred: string) => {
       const { runner_id } = await core.runners.heartbeat(cred, null, { hostname: cred, session_name: 'test-course', harness: 'claude-code', kind: 'vm', capabilities: ['agent-venue'], executor: { provides },
-        model_id: 'anthropic/kit', lease_timeout_s: 3600, secret_hash: hash, courses: [{ repository: REPO, course: k.course, version: version.version }] }) as { runner_id: number };
+        model_id: 'anthropic/kit', lease_timeout_s: 3600, secret_hash: hash, courses: [{ arena: REPO, course: k.course, version: version.version }] }) as { runner_id: number };
       const { claim_id } = tx(() => core.claims.claim(runner_id, { request_id: cred, ticket_id: `${REPO}:KIT-1` })) as { claim_id: number };
       return { runner_id, claim_id };
     };

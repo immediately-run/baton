@@ -142,8 +142,8 @@ describe('S-BTN-26 the runner half (B-103): one runner, one checkout, two course
     expect(first).not.toBeNull();
     // The first beat of the attempt carried both courses (rule 9, per course).
     expect(sent[0]).toEqual([
-      { repository: 'docs', course: 'roadmap-pr', version: 3 },
-      { repository: 'docs', course: 'chore', version: 3 }]);
+      { arena: 'docs', course: 'roadmap-pr', version: 3 },
+      { arena: 'docs', course: 'chore', version: 3 }]);
     // The claim named its ticket's course; the server stored exactly that on the claim.
     const [firstClaim] = await rows<{ ticket_id: string; course_id: string }>('SELECT ticket_id, course_id FROM claims ORDER BY id');
     expect(firstClaim.course_id).toBe(first!.ticket === 'docs:R3-9001' ? 'roadmap-pr' : 'chore');
@@ -208,7 +208,7 @@ describe('S-BTN-26 the runner half (B-103): one runner, one checkout, two course
     };
     const out = await runner.runOnce();
     expect(out).toMatchObject({ ticket: 'docs:C-1' });
-    expect(sent[0]).toEqual([{ repository: 'docs', course: 'chore', version: 3 }]);
+    expect(sent[0]).toEqual([{ arena: 'docs', course: 'chore', version: 3 }]);
     // A roadmap-pr ticket is not its to take (rule 9): it stays unclaimed, and a second attempt
     // has nothing left — the runner declares one course, and only that course's ticket was served.
     expect(await rows(`SELECT ticket_id FROM claims`)).toEqual([{ ticket_id: 'docs:C-1' }]);

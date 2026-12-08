@@ -17,7 +17,7 @@ import { goTo, mockFetch, refuse, renderWithShell, repoList, repoRow, resetShell
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 const NOW = Date.parse('2026-11-20T12:30:00Z');
-const SCREEN = SCREENS.find((s) => s.id === 'repository/sync')!;
+const SCREEN = SCREENS.find((s) => s.id === 'arena/sync')!;
 const SHA = 'cabec94c0123456789abcdef0123456789abcdef';
 const HELD = 'feedbeef0123456789abcdef0123456789abcdef';
 const row = repoRow('docs');
@@ -68,7 +68,7 @@ describe('the Sync screen (B-220)', () => {
   it('Resync is one click with no dialog, and refetches', async () => {
     const { calls } = draw(view(), { 'POST /v1/ui/resync': { ok: true } });
     fireEvent.click(await screen.findByRole('button', { name: 'Resync' }));
-    await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/resync', { repository: 'docs' }]]));
+    await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/resync', { arena: 'docs' }]]));
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === PATH).length).toBeGreaterThan(1));
   });
@@ -98,7 +98,7 @@ describe('the Sync screen (B-220)', () => {
     expect(rows.map((r) => r.querySelector('.needs-kind')!.textContent)).toEqual(['‖Held', '‖Accepted']);
     expect(within(rows[1]).queryByRole('button')).toBeNull();
     fireEvent.click(within(rows[0]).getByRole('button', { name: 'Accept a held board post' }));
-    await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/board/accept', { repository: 'docs', sha: HELD }]]));
+    await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/board/accept', { arena: 'docs', sha: HELD }]]));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('refused and held')).toBeDefined();
   });
@@ -114,7 +114,7 @@ describe('the Sync screen (B-220)', () => {
     expect(dialog.textContent).toContain('docs');
     expect(posts(calls)).toEqual([]);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cut a repository over' }));
-    await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/cutover', { repository: 'docs', confirm: true }]]));
+    await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/cutover', { arena: 'docs', confirm: true }]]));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // The adoption names the requesting runner as the read shows it, in the row and the dialog.
     const section = screen.getByRole('heading', { name: 'Adoptions' }).closest('section') as HTMLElement;
@@ -125,7 +125,7 @@ describe('the Sync screen (B-220)', () => {
     fireEvent.click(within(second).getByRole('button', { name: 'Confirm an adoption' }));
     await waitFor(() => expect(posts(calls).at(-1)).toEqual(['/v1/ui/adoptions/docs%3AR3-9001/confirm', { confirm: true }]));
     // No entry forces a resync, and the page says why.
-    expect(ACTIONS.filter((a) => a.ui?.view.includes('repository/sync')).map((a) => a.id).sort()).toEqual(['adoption.confirm', 'arena.accept-post', 'arena.cutover', 'arena.resync']);
+    expect(ACTIONS.filter((a) => a.ui?.view.includes('arena/sync')).map((a) => a.id).sort()).toEqual(['adoption.confirm', 'arena.accept-post', 'arena.cutover', 'arena.resync']);
     expect(screen.queryByRole('button', { name: /[Ff]orc/ })).toBeNull();
     expect(screen.getByText(/Forcing the head onto a rewritten history is not built/).textContent).toContain('R-BTN-11');
   });

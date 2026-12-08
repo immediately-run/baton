@@ -149,7 +149,7 @@ it('B-131: broker scope honors API-key repository policy and claim and credentia
     expect((await keyCall(owner, '/v1/owner/docs/settings', { api_keys: false }, 'PUT')).status).toBe(200);
     expect((await read()).status).toBe(404);
     await setClock(start + 60_000);
-    expect((await post('/v1/runner/heartbeat', { ...beat, courses: [{ repository: 'baton', course: 'roadmap-pr', version: 3 }] })).status).toBe(200);
+    expect((await post('/v1/runner/heartbeat', { ...beat, courses: [{ arena: 'baton', course: 'roadmap-pr', version: 3 }] })).status).toBe(200);
     expect((await keyCall(owner, '/v1/owner/docs/settings', { api_keys: true }, 'PUT')).status).toBe(200);
     expect(await read()).toMatchObject({ status: 200, json: { valid_until: cap } });
 

@@ -32,7 +32,7 @@ beforeEach(async () => {
 describe('S-BTN-281 a session’s resync and accept (B-201)', () => {
   it('a resync dispatches the sync once, is logged, and moves nothing of the board', async () => {
     const head = (await readSession(f.cookie, '/v1/arenas/ops/sync')).json.head;
-    const res = await postSession(f.cookie, '/v1/ui/resync', { repository: 'ops' });
+    const res = await postSession(f.cookie, '/v1/ui/resync', { arena: 'ops' });
     expect([res.status, res.json]).toEqual([200, { ok: true }]);
     await settle();
     expect(sent).toEqual(['ops:sync']);
@@ -41,11 +41,11 @@ describe('S-BTN-281 a session’s resync and accept (B-201)', () => {
     expect([after.head, after.dispatch.last_resync_request_at]).toEqual([head, T0]);
     // Within the window: refused, and nothing more is sent. Another repository has its own window.
     await setClock(T0 + 29_000);
-    const again = await postSession(f.cookie, '/v1/ui/resync', { repository: 'ops' });
+    const again = await postSession(f.cookie, '/v1/ui/resync', { arena: 'ops' });
     expect([again.status, again.json.code]).toEqual([409, 'conflict']);
-    expect((await postSession(f.cookie, '/v1/ui/resync', { repository: 'docs' })).status).toBe(200);
+    expect((await postSession(f.cookie, '/v1/ui/resync', { arena: 'docs' })).status).toBe(200);
     await setClock(T0 + 30_000);
-    expect((await postSession(f.cookie, '/v1/ui/resync', { repository: 'ops' })).status).toBe(200);
+    expect((await postSession(f.cookie, '/v1/ui/resync', { arena: 'ops' })).status).toBe(200);
     await settle();
     expect(sent).toEqual(['ops:sync', 'docs:sync', 'ops:sync']);
   });
@@ -64,7 +64,7 @@ describe('S-BTN-281 a session’s resync and accept (B-201)', () => {
       const res = await postSession(f.cookie, '/v1/ui/resync', body);
       expect([JSON.stringify(body), res.json.code]).toEqual([JSON.stringify(body), code]);
     }
-    const forced = await postSession(f.cookie, '/v1/ui/resync', { repository: 'ops', force: true, sha: 'a'.repeat(40) });
+    const forced = await postSession(f.cookie, '/v1/ui/resync', { arena: 'ops', force: true, sha: 'a'.repeat(40) });
     expect(forced.json.message).toMatch(/not built/);
     await settle();
     expect(sent).toEqual([]);
@@ -89,7 +89,7 @@ describe('S-BTN-281 a session’s resync and accept (B-201)', () => {
     const elsewhere = await call('/v1/ui/resync', { method: 'POST', headers: { ...json, Cookie: f.cookie, Origin: 'https://elsewhere.example' }, body });
     expect(elsewhere.status).toBe(403);
     // A signed key is no caller of a `/v1/ui/*` route.
-    expect([401, 403, 404]).toContain((await keyCall(f.admin, '/v1/ui/resync', { repository: 'ops' })).status);
+    expect([401, 403, 404]).toContain((await keyCall(f.admin, '/v1/ui/resync', { arena: 'ops' })).status);
     await settle();
     expect(sent).toEqual([]);
   });

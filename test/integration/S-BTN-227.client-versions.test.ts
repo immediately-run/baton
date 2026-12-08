@@ -118,7 +118,7 @@ describe(`S-BTN-227 the client versions Baton serves (${HOST})`, () => {
     const id = ((await first.json()) as { runner_id: number }).runner_id;
     expect(await rows('SELECT client_version FROM runners WHERE id = ?', id)).toEqual([{ client_version: '0.1.4' }]);
     // The last call's statement is the one recorded — a later call at another version moves it.
-    await runnerCall('/v1/runner/mode?repository=docs', { cred: 'vm-a', secret, method: 'GET', client: 'baton/0.1.4+dev' });
+    await runnerCall('/v1/runner/mode?arena=docs', { cred: 'vm-a', secret, method: 'GET', client: 'baton/0.1.4+dev' });
     expect(await rows('SELECT client_version FROM runners WHERE id = ?', id)).toEqual([{ client_version: '0.1.4+dev' }]);
     await runnerCall('/v1/runner/heartbeat', { cred: 'vm-a', secret, body: hbBody('vm-a'), client: 'baton/0.1.4' });
     expect(await rows('SELECT client_version FROM runners WHERE id = ?', id)).toEqual([{ client_version: '0.1.4' }]);

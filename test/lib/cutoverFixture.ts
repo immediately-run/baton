@@ -58,7 +58,7 @@ export async function cutoverFixture(): Promise<CutoverFixture> {
   }));
 
   expect((await keyCall(f.admin, '/v1/admin/resources', { name: 'llm:cap', scope: 'account', detail_schema: SCHEMA })).status).toBe(200);
-  expect((await keyCall(f.admin, '/v1/admin/instances', { name: 'acct:one', serves: ['llm:cap'], repositories: ['docs'] })).status).toBe(200);
+  expect((await keyCall(f.admin, '/v1/admin/instances', { name: 'acct:one', serves: ['llm:cap'], arenas: ['docs'] })).status).toBe(200);
   expect((await keyCall(f.admin, '/v1/admin/readings', { readings: [{ instance: 'acct:one', available: true, valid_for: 3600, detail: { used: 3 } }] })).json).toEqual({ ok: true, refused: [] });
   const probe = await makeKey('ssh-ed25519', 'probe');
   expect((await keyCall(f.admin, '/v1/admin/probes', { public_key: probe.publicKey, label: 'cap probe', instances: ['acct:one'] })).status).toBe(200);

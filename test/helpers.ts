@@ -182,7 +182,7 @@ export const INFERS = { executor: { provides: INFERENCE } };
 export function hbBody(cred: keyof typeof TOKENS, over: Record<string, unknown> = {}) {
   return {
     hostname: HOSTS[cred], session_name: `s-${cred}`, harness: 'opencode', kind: 'vm', model_id: 'zai-coding-plan/glm-5.3',
-    capabilities: ['agent-venue'], lease_timeout_s: 900, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }], ...over,
+    capabilities: ['agent-venue'], lease_timeout_s: 900, courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }], ...over,
   };
 }
 

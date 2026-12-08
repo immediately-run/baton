@@ -103,7 +103,7 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
         const beat = await api.heartbeat({
           hostname: 'vm-a', session_name: 'probe', harness: 'opencode', kind: 'vm',
           capabilities: [],
-          secret_hash: 'a'.repeat(64), courses: [{ repository: 'probe', course: 'roadmap-pr', version: 3 }],
+          secret_hash: 'a'.repeat(64), courses: [{ arena: 'probe', course: 'roadmap-pr', version: 3 }],
         });
         expect(beat.home_paths).toEqual({ probe: scope[0] ?? null });
         registeredPath = beat.home_paths?.probe;

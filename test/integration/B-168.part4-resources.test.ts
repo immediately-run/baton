@@ -40,8 +40,8 @@ describe('B-168 the resources: two scopes, no runner uses, one reading per instr
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'llm:cap', scope: 'account', detail_schema: SCHEMA, atoms_from: 'any' })).json).toMatchObject({ code: 'invalid-params' });
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'llm:cap', scope: 'account', detail_schema: SCHEMA })).status).toBe(200);
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'disk:fs-1', scope: 'service', detail_schema: SCHEMA })).status).toBe(200);
-    expect((await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], repositories: ['docs'] })).json).toMatchObject({ code: 'not-found' });
-    expect((await keyCall(admin, '/v1/admin/instances', { name: 'acct:cap', serves: ['llm:cap'], repositories: ['docs'] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], arenas: ['docs'] })).json).toMatchObject({ code: 'not-found' });
+    expect((await keyCall(admin, '/v1/admin/instances', { name: 'acct:cap', serves: ['llm:cap'], arenas: ['docs'] })).status).toBe(200);
     // A `service` resource is its own instance, and a runner reports on it (R-BTN-76: any account
     // instance listing its repository — a service instance is the repository's own).
     expect(await rows('SELECT name, repositories FROM resource_instances ORDER BY name')).toEqual([{ name: 'acct:cap', repositories: '["docs"]' }, { name: 'disk:fs-1', repositories: '[]' }]);
@@ -64,7 +64,7 @@ describe('B-168 the resources: two scopes, no runner uses, one reading per instr
 
   it('a runner\'s heartbeat `uses` and a claim\'s `bills` are read as absent, logged once a day, and refuse nothing', async () => {
     await keyCall(admin, '/v1/admin/resources', { name: R, scope: 'account', detail_schema: SCHEMA });
-    await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], repositories: ['docs'] });
+    await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], arenas: ['docs'] });
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue'], [GO, 'Not A Name']);
     // Nothing was stored for the uses, and the heartbeat answered no refused name.
     expect(w.id).toBeGreaterThan(0);
@@ -87,7 +87,7 @@ describe('B-168 the resources: two scopes, no runner uses, one reading per instr
 
   it('an administrator\'s reading is one more instrument\'s: the same limits, no precedence, no overridden answer, answerable by name', async () => {
     await keyCall(admin, '/v1/admin/resources', { name: R, scope: 'account', detail_schema: SCHEMA });
-    await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], repositories: ['docs'] });
+    await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], arenas: ['docs'] });
     // R-BTN-76's state bound is the administrator's too: `valid_for` is at most 24 hours.
     expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: GO, available: true, valid_for: 7 * 24 * 3600 }] })).json).toMatchObject({ code: 'invalid-params' });
     expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: GO, available: false, valid_for: 24 * 3600 }] })).json).toEqual({ ok: true, refused: [] });
@@ -113,7 +113,7 @@ describe('B-168 the resources: two scopes, no runner uses, one reading per instr
     const other = await makeKey('ssh-ed25519', 'other-admin');
     await setAdminKeys(admin, other);
     await keyCall(admin, '/v1/admin/resources', { name: R, scope: 'account', detail_schema: SCHEMA });
-    await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], repositories: ['docs'] });
+    await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], arenas: ['docs'] });
     const post = (key: TestKey, available: boolean) => keyCall(key, '/v1/admin/readings', {
       readings: [{ instance: GO, available, valid_for: 3600 }],
     });

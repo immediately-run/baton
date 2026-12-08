@@ -29,7 +29,7 @@ let w2: FleetRunner;
 const decision = (id: string) => placed('filed', [], [['implement', 'ready']], { decisions: [{ id, asks: 'owner' }] });
 const copies = (ref: string) => rows<{ credential_id: string; state: string; claimed_by: string | null }>(
   'SELECT credential_id, state, claimed_by FROM notices WHERE ref = ? ORDER BY credential_id', ref);
-const poolClaim = (w: FleetRunner) => signed(w.key, '/v1/courier/notices/claim?repository=docs', { body: {} });
+const poolClaim = (w: FleetRunner) => signed(w.key, '/v1/courier/notices/claim?arena=docs', { body: {} });
 const needsYou = async () => {
   const res = await keyCall(admin, '/v1/admin/state');
   return (res.json as { needs_you: { pool_unclaimed: unknown[]; no_owner_channel: unknown[] } }).needs_you;
@@ -63,13 +63,13 @@ describe('S-BTN-60 runner couriers', () => {
     expect((await poolClaim(w2)).json.notices).toEqual([]);
     const id = c1.json.notices[0].notice_id as string;
     // W1 fails it: back to the pool after the backoff, and W2 claims and sends it.
-    expect((await signed(w1.key, `/v1/courier/notices/${id}?repository=docs`, { body: { state: 'failed' } })).status).toBe(200);
+    expect((await signed(w1.key, `/v1/courier/notices/${id}?arena=docs`, { body: { state: 'failed' } })).status).toBe(200);
     await setClock(T0 + MIN);
     const c2 = await poolClaim(w2);
     expect(c2.json.notices.map((n: { notice_id: string }) => n.notice_id)).toEqual([id]);
-    expect((await signed(w2.key, `/v1/courier/notices/${id}?repository=docs`, { body: { state: 'sent', channel: 'chat' } })).status).toBe(200);
+    expect((await signed(w2.key, `/v1/courier/notices/${id}?arena=docs`, { body: { state: 'sent', channel: 'chat' } })).status).toBe(200);
     // W1, no longer its claimer, may not mark it.
-    expect((await signed(w1.key, `/v1/courier/notices/${id}?repository=docs`, { body: { state: 'sent' } })).json.code).toBe('forbidden');
+    expect((await signed(w1.key, `/v1/courier/notices/${id}?arena=docs`, { body: { state: 'sent' } })).json.code).toBe('forbidden');
     const pool = (await copies('D-1')).find((n) => n.credential_id === POOL);
     expect(pool).toEqual({ credential_id: POOL, state: 'sent', claimed_by: w2.key.fingerprint });
     // The CLI's own copy is unaffected.

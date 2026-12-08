@@ -204,7 +204,7 @@ describe('plan: one request per command', () => {
     const out = { write: (s: string) => lines.push(s) };
     const answer = {
       capacities: [{ capability: 'capability:rdp-lab', capacity: 1, set_by: 'admin:x', set_at: Date.parse('2026-11-03T12:00:00Z') }],
-      requiring: [{ repository: 'docs', course: 'rdp-course', version: 1, legs: ['implement'], type: { description: 'the lab', values: '^[-a-z0-9]{1,64}$' } }],
+      requiring: [{ arena: 'docs', course: 'rdp-course', version: 1, legs: ['implement'], type: { description: 'the lab', values: '^[-a-z0-9]{1,64}$' } }],
     };
     // --yes answers beforehand.
     expect(await confirmCapacity(answer, 'set capability:rdp-lab\'s capacity to 1?', true, out, fakeIn())).toBe(true);
@@ -398,7 +398,7 @@ describe('plan: one request per command', () => {
     expect(plan('admin', ['resource', 'add', 'llm:x', '--scope', 'account', '--schema', 'schema.json'], key, () => '{"type":"object"}')).toEqual({
       method: 'POST', path: '/v1/admin/resources', body: { name: 'llm:x', scope: 'account', detail_schema: { type: 'object' } } });
     expect(plan('admin', ['instance', 'add', 'opencode-go:go_plus', '--serves', 'llm:x,llm:y', '--repositories', 'docs'], key)).toEqual({
-      method: 'POST', path: '/v1/admin/instances', body: { name: 'opencode-go:go_plus', serves: ['llm:x', 'llm:y'], repositories: ['docs'] } });
+      method: 'POST', path: '/v1/admin/instances', body: { name: 'opencode-go:go_plus', serves: ['llm:x', 'llm:y'], arenas: ['docs'] } });
     expect(plan('admin', ['resource', 'set', 'opencode-go:go_plus', '--unavailable', '--until', '2026-10-17T12:00:00Z', '--valid-for', '2h', '--detail', '{"used":3}'], key)).toEqual({
       method: 'POST', path: '/v1/admin/readings',
       body: { readings: [{ instance: 'opencode-go:go_plus', available: false, until: Date.parse('2026-10-17T12:00:00Z'), valid_for: 7200, detail: { used: 3 } }] } });

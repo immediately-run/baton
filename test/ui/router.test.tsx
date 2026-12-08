@@ -38,8 +38,8 @@ describe('the router (B-221 item 1)', () => {
 
   it('resolves no unknown path, and no parameter that is not id-shaped', () => {
     for (const p of ['/nowhere', '/repositories/docs', '/repositories/docs/board/extra', '/repositories/docs/tickets/a b', '/repositories/..%2f/board', '/login', '/conditions/7']) expect(matchScreen(p)).toBeNull();
-    expect(pathOrNull('repository/tickets/{ticket}', { repository: 'docs', ticket: '../x' })).toBeNull();
-    expect(pathOrNull('repository/nowhere', {})).toBeNull();
+    expect(pathOrNull('arena/tickets/{ticket}', { repository: 'docs', ticket: '../x' })).toBeNull();
+    expect(pathOrNull('arena/nowhere', {})).toBeNull();
   });
 
   it('holds the sidebar’s table to screens.ts: every list-level screen has one entry, every entry a screen', () => {
@@ -55,7 +55,7 @@ describe('the router (B-221 item 1)', () => {
   });
 
   it('draws "not built yet" inside the frame for a screen with no component, naming its path', async () => {
-    const pending = SCREENS.find((s) => !SCREEN_COMPONENTS[s.id] && s.id.startsWith('repository/') && !s.id.includes('{', 'repository/'.length));
+    const pending = SCREENS.find((s) => !SCREEN_COMPONENTS[s.id] && s.id.startsWith('arena/') && !s.id.includes('{', 'arena/'.length));
     if (!pending) return; // every screen is built: nothing left to say
     shell();
     renderApp(pathOf(pending.id, PARAMS));

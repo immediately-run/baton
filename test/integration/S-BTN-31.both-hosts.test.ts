@@ -45,7 +45,7 @@ describe(`S-BTN-31 both hosts (${HOST})`, () => {
       const res = await call(path, { method, headers: { Authorization: `Bearer ${TOKENS['vm-a']}`, 'Content-Type': 'application/json' }, body: method === 'POST' ? '{}' : undefined });
       expect([path, res.status, ((await res.json()) as { code: string }).code]).toEqual([path, 404, 'not-found']);
     }
-    expect((await call('/v1/runner/mode?repository=docs', { headers: { Authorization: `Bearer ${TOKENS['vm-a']}` } })).status).not.toBe(404);
+    expect((await call('/v1/runner/mode?arena=docs', { headers: { Authorization: `Bearer ${TOKENS['vm-a']}` } })).status).not.toBe(404);
   });
 
   it.todo('a repository\'s hooks give the same results on both hosts, locally in workerd with no outbound network (R3-1236)');

@@ -9,14 +9,14 @@ const MIN = 60_000;
 
 /** The pages the fixtures stand behind, by screen id. */
 export const PAGES = {
-  'repository/tickets': '/repositories/docs/tickets',
-  'repository/tickets/{ticket}': '/repositories/docs/tickets/T-1',
-  'repository/runners': '/repositories/docs/runners',
-  'repository/runners/{runner}': '/repositories/docs/runners/3',
-  'repository/conditions': '/repositories/docs/conditions',
-  'repository/conditions/{condition}': '/repositories/docs/conditions/4',
-  'repository/attestations': '/repositories/docs/attestations',
-  'repository/sync': '/repositories/docs/sync',
+  'arena/tickets': '/repositories/docs/tickets',
+  'arena/tickets/{ticket}': '/repositories/docs/tickets/T-1',
+  'arena/runners': '/repositories/docs/runners',
+  'arena/runners/{runner}': '/repositories/docs/runners/3',
+  'arena/conditions': '/repositories/docs/conditions',
+  'arena/conditions/{condition}': '/repositories/docs/conditions/4',
+  'arena/attestations': '/repositories/docs/attestations',
+  'arena/sync': '/repositories/docs/sync',
   'tenant/instances': '/instances',
 } as const;
 

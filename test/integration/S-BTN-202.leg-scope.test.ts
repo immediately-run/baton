@@ -102,7 +102,7 @@ describe('S-BTN-202 a leg\'s scope', () => {
     expect((await syncCall('/v1/sync/board', payload(FIELDHOUSE_SHA, null,
       fieldhouseBoard(['F-3'], { 'F-3': ['docs', outside] })), await fieldhouseToken())).status).toBe(200);
     await cutover(1, 'fieldhouse');
-    const w = await register('vm-a', { courses: [{ repository: 'fieldhouse', course: 'roadmap-pr', version: 3 }] });
+    const w = await register('vm-a', { courses: [{ arena: 'fieldhouse', course: 'roadmap-pr', version: 3 }] });
     const claim = await claimItem('vm-a', w.secret, { ticket_id: 'fieldhouse:F-3' });
     expect(claim.status).toBe(200);
     expect(claim.json.scope).toEqual(['immediately-run/fieldhouse']);
@@ -117,7 +117,7 @@ describe('S-BTN-202 a leg\'s scope', () => {
   it('the claim answer carries the ticket\'s scope; a reported push outside it raises one finding and one event, an in-scope action none', async () => {
     expect((await syncCall('/v1/sync/board', payload(FIELDHOUSE_SHA, null, fieldhouseBoard(['F-1'], {})), await fieldhouseToken())).status).toBe(200);
     await cutover(1, 'fieldhouse');
-    const w = await register('vm-a', { courses: [{ repository: 'fieldhouse', course: 'roadmap-pr', version: 3 }] });
+    const w = await register('vm-a', { courses: [{ arena: 'fieldhouse', course: 'roadmap-pr', version: 3 }] });
     const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'fieldhouse:F-1' });
     // The scope is the ticket's home alone: F-1 names no other repository.
     expect(c.scope).toEqual(['immediately-run/fieldhouse']);
@@ -146,7 +146,7 @@ describe('S-BTN-202 a leg\'s scope', () => {
     expect((await keyCall(fieldOwner, '/v1/owner/fieldhouse/settings', { scope_policy: 'hold' }, 'PUT')).status).toBe(200);
     expect((await syncCall('/v1/sync/board', payload(FIELDHOUSE_SHA, null, fieldhouseBoard(['F-2'], {})), await fieldhouseToken())).status).toBe(200);
     await cutover(1, 'fieldhouse');
-    const w = await register('vm-a', { courses: [{ repository: 'fieldhouse', course: 'roadmap-pr', version: 3 }] });
+    const w = await register('vm-a', { courses: [{ arena: 'fieldhouse', course: 'roadmap-pr', version: 3 }] });
     const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'fieldhouse:F-2' });
     await advance('vm-a', w.secret, c.claim_id, { leg: 'implement' });
     expect((await endClaim('vm-a', w.secret, c.claim_id, {
@@ -185,7 +185,7 @@ describe('S-BTN-202 a leg\'s scope', () => {
     // owner — covers the push while it is open.
     expect((await syncCall('/v1/sync/board', payload(FIELDHOUSE_SHA, null, fieldhouseBoard(['F-3'], { 'F-3': ['docs'] })), await fieldhouseToken())).status).toBe(200);
     await cutover(1, 'fieldhouse');
-    const w = await register('vm-a', { courses: [{ repository: 'fieldhouse', course: 'roadmap-pr', version: 3 }] });
+    const w = await register('vm-a', { courses: [{ arena: 'fieldhouse', course: 'roadmap-pr', version: 3 }] });
     const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'fieldhouse:F-3' });
     expect(c.scope).toEqual(['immediately-run/docs', 'immediately-run/fieldhouse']);
     await advance('vm-a', w.secret, c.claim_id, { leg: 'implement' });
@@ -221,7 +221,7 @@ describe('S-BTN-202 a leg\'s scope', () => {
   it('a report of actions inside the scope records nothing, and entries that fail their shape are dropped and counted, never silent', async () => {
     expect((await syncCall('/v1/sync/board', payload(FIELDHOUSE_SHA, null, fieldhouseBoard(['F-1'], {})), await fieldhouseToken())).status).toBe(200);
     await cutover(1, 'fieldhouse');
-    const w = await register('vm-a', { courses: [{ repository: 'fieldhouse', course: 'roadmap-pr', version: 3 }] });
+    const w = await register('vm-a', { courses: [{ arena: 'fieldhouse', course: 'roadmap-pr', version: 3 }] });
     const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'fieldhouse:F-1' });
     await advance('vm-a', w.secret, c.claim_id, { leg: 'implement' });
     // The pushed target is fieldhouse (in scope) and a malformed entry follows, with two

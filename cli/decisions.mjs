@@ -29,7 +29,7 @@ export function formatDecision(d) {
     for (const o of d.decision.options) {
       lines.push(`  (${plain(o.id)}) ${o.label ? `${plain(o.label)}${o.recommended ? ' (recommended)' : ''} — ` : ''}${o.action ? plain(o.action) : ''}`.trimEnd());
     }
-    lines.push(`  answer: baton owner resolve ${plain(d.repository)} ${plain(d.ticket)} ${plain(d.decision.id)} ${d.decision.options.map((o) => plain(o.id)).join('|')}`);
+    lines.push(`  answer: baton owner resolve ${plain(d.arena)} ${plain(d.ticket)} ${plain(d.decision.id)} ${d.decision.options.map((o) => plain(o.id)).join('|')}`);
   }
   if (d.notice_state !== undefined) lines.push(`  notice: ${d.notice_state == null ? 'none' : plain(d.notice_state)}`);
   return lines.join('\n');

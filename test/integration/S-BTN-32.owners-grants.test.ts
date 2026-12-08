@@ -56,7 +56,7 @@ describe('S-BTN-32 owners and grants', () => {
     const replaced = await keyCall(docsOwner, path, { ...key, capabilities: ['human-operator', 'llm-call'] });
     const replacement = { ...original, capabilities: ['human-operator', 'llm-call'] };
     expect(replaced.json).toMatchObject({ ok: true, before: created.json.after, after: replacement });
-    const added = await keyCall(admin, '/v1/admin/grants', { repository: 'docs', ...key, add_capabilities: ['inference:*'] });
+    const added = await keyCall(admin, '/v1/admin/grants', { arena: 'docs', ...key, add_capabilities: ['inference:*'] });
     const addition = { ...replacement, capabilities: ['human-operator', 'inference:*', 'llm-call'] };
     expect(added.json).toMatchObject({ ok: true, before: replacement, after: addition });
     const ambiguous = await keyCall(docsOwner, path, { ...key, capabilities: [], remove_capabilities: ['human-operator'] });
@@ -76,9 +76,9 @@ describe('S-BTN-32 owners and grants', () => {
     const secret = 'secret-k';
     // A course of a repository no grant covers is refused (§10.1).
     expect((await runnerAs(k, '/v1/runner/heartbeat', hbBody('vm-a', { hostname: 'k-host', session_name: 'k', secret_hash: await sha256(secret),
-      courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }, { repository: 'ops', course: 'roadmap-pr', version: 3 }] }))).status).toBe(403);
+      courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }, { arena: 'ops', course: 'roadmap-pr', version: 3 }] }))).status).toBe(403);
     const hb = await runnerAs(k, '/v1/runner/heartbeat', hbBody('vm-a', { hostname: 'k-host', session_name: 'k', secret_hash: await sha256(secret),
-      courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] }));
+      courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }] }));
     expect(hb.status).toBe(200);
     // Recommended docs' tickets, never ops' (rule 7: no ops grant).
     const offered = await recommended(hb.json.runner_id as number);
@@ -95,7 +95,7 @@ describe('S-BTN-32 owners and grants', () => {
     const other = await makeKey('ssh-ed25519', 'other');
     expect((await keyCall(opsOwner, '/v1/owner/ops/grants', { public_key: other.publicKey, hostname: 'op-host', capabilities: ['human-operator'] })).status).toBe(200);
     // An administrator may grant it too.
-    expect((await keyCall(admin, '/v1/admin/grants', { repository: 'ops', public_key: other.publicKey, hostname: 'op-host', capabilities: ['human-operator'] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/grants', { arena: 'ops', public_key: other.publicKey, hostname: 'op-host', capabilities: ['human-operator'] })).status).toBe(200);
     // Removing docs' last owner is refused.
     expect((await keyCall(docsOwner, '/v1/owner/docs/owners', { fingerprint: docsOwner.fingerprint, remove: true, confirm: true })).json.code).toBe('conflict');
     // An administrator's key is never a runner's.
@@ -107,7 +107,7 @@ describe('S-BTN-32 owners and grants', () => {
     await keyCall(opsOwner, '/v1/owner/ops/grants', { public_key: k.publicKey, capabilities: ['agent-venue'] });
     const secret = 'secret-k';
     const hb = await runnerAs(k, '/v1/runner/heartbeat', hbBody('vm-a', { hostname: 'k-host', session_name: 'k', secret_hash: await sha256(secret), capabilities: ['agent-venue'],
-      courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }, { repository: 'ops', course: 'roadmap-pr', version: 3 }] }));
+      courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }, { arena: 'ops', course: 'roadmap-pr', version: 3 }] }));
     expect(hb.status).toBe(200);
     // R3-9002 requires agent-venue: granted on ops, not on docs.
     expect((await runnerAs(k, '/v1/runner/claim', { request_id: 'req-k-docs-2', ticket_id: 'docs:R3-9002' }, secret)).json).toMatchObject({ code: 'not-eligible', rule: 4 });

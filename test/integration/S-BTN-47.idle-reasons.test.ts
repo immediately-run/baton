@@ -14,7 +14,7 @@ it('reports the grant and retry gates, raises one idle dispatch, then claims aft
   expect(refused.status).toBe(404);
   // A client from before B-244 can still consume just the old fields and status.
   expect({ code, message }).toEqual({ code: 'no-eligible-ticket', message: 'no ready ticket fits this runner' });
-  expect(detail).toEqual({ repositories: [{ repository: 'docs', arena: 'docs', gates: [
+  expect(detail).toEqual({ repositories: [{ arena: 'docs', gates: [
     { gate: 'attempts-exhausted', count: 1, tickets: ['docs:RETRY'] },
     { gate: 'missing-capability', count: 1, tickets: ['docs:HIGH'], capabilities: ['human-operator'] },
   ] }] });
@@ -49,7 +49,7 @@ it('keeps the stale-skills refusal and queues the retries alert behind a full un
     unblocked_trigger: { kind: 'github-app', workflow: '.github/workflows/owner.yml' },
   }, 'PUT')).status).toBe(200);
   const w = await grantedRunner(owner, 'docs', 'mixed', ['agent-venue']);
-  const courses = [{ repository: 'docs', course: 'roadmap-pr', version: 3 }, { repository: 'docs', course: 'older', version: 1 }];
+  const courses = [{ arena: 'docs', course: 'roadmap-pr', version: 3 }, { arena: 'docs', course: 'older', version: 1 }];
   const take = (n: number) => w.call('/v1/runner/claim', { request_id: `mixed-idle-${n}` });
   const first = await take(1);
   expect(first.json.ticket_id).toBe('docs:RETRY');
@@ -171,6 +171,6 @@ it('counts only granted repositories and caps ticket samples independently of th
   const w = await grantedRunner(owner, 'docs', 'scoped', ['agent-venue']);
   expect((await w.beat()).status).toBe(200);
   const refusal = await w.call('/v1/runner/next', undefined, 'GET');
-  expect(refusal.json.detail).toEqual({ repositories: [{ repository: 'docs', arena: 'docs', gates: [{ gate: 'missing-capability',
+  expect(refusal.json.detail).toEqual({ repositories: [{ arena: 'docs', gates: [{ gate: 'missing-capability',
     count: 7, tickets: [1, 2, 3, 4, 5].map((n) => `docs:HIGH-${n}`), capabilities: ['human-operator'] }] }] });
 });

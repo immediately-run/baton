@@ -255,8 +255,8 @@ describe('B-250 the Runners view in one read per list', { timeout: 180_000 }, ()
       { capability: 'llm-call', declared: 'agent-venue' },
     ]);
     expect(s.runners[1].courses).toEqual([
-      { repository: 'docs', arena: 'docs', course: 'roadmap-pr', version: 3, min_runner_version: 3 },
-      { repository: 'docs', arena: 'docs', course: 'unregistered', version: 9, min_runner_version: null },
+      { arena: 'docs', course: 'roadmap-pr', version: 3, min_runner_version: 3 },
+      { arena: 'docs', course: 'unregistered', version: 9, min_runner_version: null },
     ]);
     expect(s.runners[1].claims.map((c: any) => c.ticket_id)).toEqual([tickets[1], tickets[2]]);
     expect(s.runners[1].activity.id).toBe('newer');

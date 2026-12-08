@@ -34,7 +34,7 @@ async function show(path: string) {
 beforeEach(async () => {
   f = await fleet(T0);
   a = await grantedRunner('runner-a', 'host-a', [{ repository: 'docs', owner: f.docsOwner }], { profile: PROFILE });
-  elsewhere = await grantedRunner('runner-c', 'host-c', [{ repository: 'ops', owner: f.opsOwner }], { courses: [{ repository: 'ops', course: 'roadmap-pr', version: 3 }] });
+  elsewhere = await grantedRunner('runner-c', 'host-c', [{ repository: 'ops', owner: f.opsOwner }], { courses: [{ arena: 'ops', course: 'roadmap-pr', version: 3 }] });
 });
 
 describe('S-BTN-287 one runner with its window (B-196)', () => {

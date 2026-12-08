@@ -168,7 +168,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     } else {
       expect((await target.post({ stations: {} })).status).toBe(200);
     }
-    const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 4 }] });
+    const runner = await register('vm-a', { courses: [{ arena: 'docs', course: 'roadmap-pr', version: 4 }] });
     if (when !== 'first post') {
       const unplaced = await claimItem('vm-a', runner.secret);
       expect(unplaced.json.code).toBe('no-eligible-ticket');
@@ -252,7 +252,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await keyCall(owner, '/v1/owner/docs/bars', { course: '*', tag: 'family:glm', legs: [], applies: 'claim', reason: 'glm-down' })).status).toBe(200);
     expect((await sessionCall(await adminSession(admin), '/v1/ui/overrides/docs:A', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hold: true }) })).status).toBe(200);
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'corp-vpn', scope: 'account', detail_schema: { type: 'object' } })).status).toBe(200);
-    const inst = await keyCall(admin, '/v1/admin/instances', { name: 'vpn-1', serves: ['corp-vpn'], repositories: ['docs'] });
+    const inst = await keyCall(admin, '/v1/admin/instances', { name: 'vpn-1', serves: ['corp-vpn'], arenas: ['docs'] });
     expect(inst.status).toBe(200);
     const reading = await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'vpn-1', kind: 'state', available: true, valid_for: 3600 }] });
     expect(reading.status).toBe(200);

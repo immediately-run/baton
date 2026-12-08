@@ -69,7 +69,7 @@ it('a queued person leg waits unheld: its question is stored and listed, a stray
   expect((await rows('SELECT * FROM ticket_questions WHERE ticket_id = ?', 'docs:A'))).toEqual([]);
   expect((await rows('SELECT 1 FROM events WHERE kind = ? AND ticket_id = ?', 'question-dropped', 'docs:A')).length).toBe(1);
   // A runner asks: refused, rule `person` (G-BTN-90's person clause).
-  const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const w = await register('vm-a', { courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }] });
   const asked = await claimItem('vm-a', w.secret, { ticket_id: 'docs:P' });
   expect(asked.status).toBe(409);
   expect(asked.json).toMatchObject({ code: 'not-eligible', rule: 'person', rule_code: 'person' });
@@ -94,10 +94,10 @@ it('drops an otherwise eligible git decision and outside-work evidence from a ma
   expect((await git.post()).status).toBe(200);
   const key = SSH_KEYS['vm-ed'];
   await putRunnerGrant({ credential_id: key.fingerprint, repository_id: 'docs', capabilities: [], granted_by: 'fixture', granted_at: T0 });
-  const observed = await keyCall(key, '/v1/sync/observation?repository=docs', {});
+  const observed = await keyCall(key, '/v1/sync/observation?arena=docs', {});
   expect(observed.status).toBe(200);
   const ref = 'f'.padEnd(40, '1');
-  const posted = await keyCall(key, '/v1/sync/board?repository=docs', git.body(ref, git.head, {
+  const posted = await keyCall(key, '/v1/sync/board?arena=docs', git.body(ref, git.head, {
     observation: observed.json.observation, attestations: [
       decision('G', 'ship', ref), { type: 'std:evidence@1', ticket: 'G', ref, value: { kind: 'mention' } },
     ],

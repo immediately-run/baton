@@ -97,7 +97,7 @@ beforeEach(async () => {
 describe('R-BTN-116: a person leg waits unheld', () => {
   it('is queued, never recommended, and refused to a runner at a claim (rule person)', async () => {
     expect(await station('Q')).toEqual([{ station: 'reviewed', path: JSON.stringify(REVIEWED.map(([leg, reached]) => ({ leg, reached }))), next_leg: 'decide', next_source: 'course', handoff_url: null, person_expires_at: null }]);
-    const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+    const w = await register('vm-a', { courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }] });
     // R stays recommended — the query skips the person leg alone, not the ticket's station.
     expect(await recommended(w.id)).toEqual(['docs:R']);
     const refused = await claimItem('vm-a', w.secret, { ticket_id: 'docs:Q' });
@@ -271,7 +271,7 @@ describe('R-BTN-39: the answer\'s aftermath', () => {
     expect((await answer(owner, { option: 'b' })).json).toMatchObject({ ok: true, reached: 'parked' });
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'parked', next_leg: 'merge', next_source: 'baton' })]);
     // A runner takes the next leg; its claim starts from Baton's own position.
-    const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+    const w = await register('vm-a', { courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }] });
     const claim = await claimItem('vm-a', w.secret, { ticket_id: 'docs:Q' });
     expect(claim.status).toBe(200);
     // A distinct snapshot still placing Q where it stood before the answer does not undo it.
@@ -345,7 +345,7 @@ describe('R-BTN-39: an answer that arrives while a claim holds the ticket', () =
     // counts while a runner's leg waits): fix is queued, decide waits beside it.
     git.place('Q', placed('reviewed', REVIEWED, [['fix', 'ready'], ['decide', 'waiting']]));
     expect((await git.post()).status).toBe(200);
-    const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+    const w = await register('vm-a', { courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }] });
     const claim = await claimItem('vm-a', w.secret, { ticket_id: 'docs:Q' });
     expect(claim.status).toBe(200);
     // The owner's answer is neither applied nor refused — invalid-params is R-BTN-116's four
@@ -439,7 +439,7 @@ describe('R-BTN-116: expiry', () => {
 
   it('a held ticket\'s due expiry defers without re-arming the alarm in its past (§3)', async () => {
     // A claim a person leg's queue cannot itself produce: seeded, as the hold is what matters.
-    const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 4 }] });
+    const w = await register('vm-a', { courses: [{ arena: 'docs', course: 'roadmap-pr', version: 4 }] });
     await seedClaim(w.id, 'docs:Q', T0);
     await setClock(T0 + 61_000);
     await withCore((core) => core.store.transaction(() => core.questions.expireDue(core.now())));

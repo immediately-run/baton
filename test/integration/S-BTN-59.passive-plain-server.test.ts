@@ -5,7 +5,7 @@ import { keyCall, payload, putRunnerGrant, revokeRunnerGrants, rows, setClock, S
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const repo = 'plain';
 const key = () => SSH_KEYS['vm-ed'];
-const sync = (route: string, body?: unknown, poster = key()) => keyCall(poster, `/v1/sync/${route}?repository=${repo}`, body);
+const sync = (route: string, body?: unknown, poster = key()) => keyCall(poster, `/v1/sync/${route}?arena=${repo}`, body);
 const a = 'a'.repeat(40);
 const b = 'b'.repeat(40);
 

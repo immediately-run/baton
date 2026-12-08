@@ -22,18 +22,18 @@ import { PAGES, screenRoutes, type PageId } from './screenFixtures';
 
 /** The screen a page's controls are placed on: the runners list draws each runner's own. */
 const VIEW: Record<PageId, string> = {
-  'repository/tickets': 'repository/tickets',
-  'repository/tickets/{ticket}': 'repository/tickets/{ticket}',
-  'repository/runners': 'repository/runners/{runner}',
-  'repository/runners/{runner}': 'repository/runners/{runner}',
-  'repository/conditions': 'repository/conditions',
-  'repository/conditions/{condition}': 'repository/conditions/{condition}',
-  'repository/attestations': 'repository/attestations',
-  'repository/sync': 'repository/sync',
+  'arena/tickets': 'arena/tickets',
+  'arena/tickets/{ticket}': 'arena/tickets/{ticket}',
+  'arena/runners': 'arena/runners/{runner}',
+  'arena/runners/{runner}': 'arena/runners/{runner}',
+  'arena/conditions': 'arena/conditions',
+  'arena/conditions/{condition}': 'arena/conditions/{condition}',
+  'arena/attestations': 'arena/attestations',
+  'arena/sync': 'arena/sync',
   'tenant/instances': 'tenant/instances',
 };
-const WITH_CONTROLS: PageId[] = ['repository/tickets', 'repository/tickets/{ticket}', 'repository/runners', 'repository/runners/{runner}', 'repository/sync', 'repository/conditions', 'repository/conditions/{condition}'];
-const WITHOUT: PageId[] = ['repository/attestations', 'tenant/instances'];
+const WITH_CONTROLS: PageId[] = ['arena/tickets', 'arena/tickets/{ticket}', 'arena/runners', 'arena/runners/{runner}', 'arena/sync', 'arena/conditions', 'arena/conditions/{condition}'];
+const WITHOUT: PageId[] = ['arena/attestations', 'tenant/instances'];
 
 const CALLERS: [string, 'administrator' | 'owner', ListedAction[]][] = [
   ['an administrator’s session', 'administrator', actionsFor('administrator')],
@@ -83,11 +83,11 @@ describe('S-BTN-307 a screen draws only its caller’s actions (B-191, B-216)', 
     const held = new Map(actions.map((a) => [a.id, a]));
     for (const page of WITH_CONTROLS) {
       const ids = await drawn(page, role, actions);
-      if (page === 'repository/tickets') {
+      if (page === 'arena/tickets') {
         expect(ids).toEqual(role === 'administrator' ? ['claim.confirm', 'claim.release'] : []);
-      } else if (page === 'repository/conditions/{condition}') {
+      } else if (page === 'arena/conditions/{condition}') {
         expect(ids).toEqual(role === 'administrator' ? ['ticket.resolve'] : []);
-      } else if (page === 'repository/conditions') {
+      } else if (page === 'arena/conditions') {
         expect(ids).toEqual(role === 'administrator' ? ['owner.resolve-all'] : []);
       } else {
         expect([page, ids.length > 0]).toEqual([page, role === 'administrator' || ids.length > 0]);
@@ -102,7 +102,7 @@ describe('S-BTN-307 a screen draws only its caller’s actions (B-191, B-216)', 
   });
 
   it('an administrator is drawn what an owner is not, and no session an entry it does not hold', async () => {
-    const page: PageId = 'repository/tickets/{ticket}';
+    const page: PageId = 'arena/tickets/{ticket}';
     const admin = await drawn(page, 'administrator', actionsFor('administrator'));
     cleanup();
     resetShell();

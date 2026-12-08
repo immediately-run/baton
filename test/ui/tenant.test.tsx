@@ -35,7 +35,7 @@ describe('the tenant screens, part one (B-214)', () => {
       ],
       seed_owners: ['ops'],
     } });
-    const { container } = renderWithShell(<RegistryScreen {...at('tenant/repositories')} />, { repos, now: T + MIN });
+    const { container } = renderWithShell(<RegistryScreen {...at('tenant/arenas')} />, { repos, now: T + MIN });
     await screen.findByRole('table', { name: 'The registry' });
     const rows = tableText(container, 'The registry');
     expect(rows.map((r) => r[0])).toEqual(['docs', 'opsSEED OWNERS', 'oldRETIRED 1 min ago']);

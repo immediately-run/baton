@@ -73,7 +73,7 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     expect(await rows('SELECT to_station, abandoned_at FROM claim_legs WHERE claim_id = ?', c.claim_id)).toEqual([
       { to_station: null, abandoned_at: T0 },
     ]);
-    if (removed) expect((await beat('vm-a', runner.secret, { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 5 }] })).status).toBe(200);
+    if (removed) expect((await beat('vm-a', runner.secret, { courses: [{ arena: 'docs', course: 'roadmap-pr', version: 5 }] })).status).toBe(200);
     expect(await claimItem('vm-a', runner.secret, { ticket_id: 'docs:T-3' })).toMatchObject({ status: 200 });
   });
 

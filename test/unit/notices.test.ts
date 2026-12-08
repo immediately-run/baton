@@ -213,7 +213,7 @@ describe('R-BTN-103: the pool', () => {
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
     const hb = await w.beat({ couriers: [{ repository: 'docs', asks: ['owner'] }, { repository: 'ops', asks: ['owner'] }] });
     expect(hb.status).toBe(200);
-    expect(hb.json.refused_couriers).toEqual([{ repository: 'ops', arena: 'ops', code: 'forbidden' }]);
+    expect(hb.json.refused_couriers).toEqual([{ arena: 'ops', code: 'forbidden' }]);
     expect(await rows('SELECT repository_id, asks, seen_at FROM runner_couriers')).toEqual([{ repository_id: 'docs', asks: 'owner', seen_at: T0 }]);
     await setClock(T0 + 30 * MIN);
     await w.beat({ couriers: [{ repository: 'docs', asks: ['owner'] }] });
@@ -227,7 +227,7 @@ describe('R-BTN-103: the pool', () => {
     // A malformed entry is refused and reported, never the heartbeat; an over-long list is.
     const mixed = await w.beat({ couriers: [{ repository: 'docs', asks: [] }, { repository: 'docs', asks: ['owner'] }, { repository: 'docs', asks: ['legal'] }] });
     expect(mixed.status).toBe(200);
-    expect(mixed.json.refused_couriers).toEqual([{ repository: 'docs', arena: 'docs', code: 'invalid-params' }, { repository: 'docs', arena: 'docs', code: 'invalid-params' }]);
+    expect(mixed.json.refused_couriers).toEqual([{ arena: 'docs', code: 'invalid-params' }, { arena: 'docs', code: 'invalid-params' }]);
     expect(await rows('SELECT asks FROM runner_couriers')).toEqual([{ asks: 'owner' }]);
     expect((await w.beat({ couriers: Array.from({ length: 17 }, (_, i) => ({ repository: `r${i}`, asks: ['owner'] })) })).json.code).toBe('invalid-params');
   });
@@ -239,22 +239,22 @@ describe('R-BTN-103: the pool', () => {
     git.add('H', {}, decided('H-1'));
     expect((await git.post()).status).toBe(200);
     expect((await notices()).filter((n) => n.credential_id === POOL).map((n) => n.ref)).toEqual(['H-1']);
-    const c1 = await signed(w1.key, '/v1/courier/notices/claim?repository=docs', { body: {} });
+    const c1 = await signed(w1.key, '/v1/courier/notices/claim?arena=docs', { body: {} });
     expect(c1.json.notices.map((n: { decision: { id: string } }) => n.decision.id)).toEqual(['H-1']);
-    expect((await signed(w2.key, '/v1/courier/notices/claim?repository=docs', { body: {} })).json.notices).toEqual([]);
+    expect((await signed(w2.key, '/v1/courier/notices/claim?arena=docs', { body: {} })).json.notices).toEqual([]);
     const id = c1.json.notices[0].notice_id;
-    expect((await signed(w2.key, `/v1/courier/notices/${id}?repository=docs`, { body: { state: 'sent' } })).json.code).toBe('forbidden');
+    expect((await signed(w2.key, `/v1/courier/notices/${id}?arena=docs`, { body: { state: 'sent' } })).json.code).toBe('forbidden');
     await at(T0 + LEASE_MS);
-    expect((await signed(w2.key, '/v1/courier/notices/claim?repository=docs', { body: {} })).json.notices).toHaveLength(1);
+    expect((await signed(w2.key, '/v1/courier/notices/claim?arena=docs', { body: {} })).json.notices).toHaveLength(1);
     // The pool's copy is not a personal channel's: the CLI never sees it.
     expect((await claim(cli)).json.notices.map((n: { decision: { id: string } }) => n.decision.id).sort()).toEqual(['H-1', 'R3-E-1']);
   });
 
   it('a machine key without couriers declared, or naming no repository, is refused', async () => {
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
-    expect((await signed(w.key, '/v1/courier/notices/claim?repository=docs', { body: {} })).json.code).toBe('forbidden');
+    expect((await signed(w.key, '/v1/courier/notices/claim?arena=docs', { body: {} })).json.code).toBe('forbidden');
     expect((await signed(w.key, '/v1/courier/notices/claim', { body: {} })).json.code).toBe('invalid-params');
-    expect((await signed(cli, '/v1/courier/notices/claim?repository=docs', { body: {} })).json.code).toBe('invalid-params');
+    expect((await signed(cli, '/v1/courier/notices/claim?arena=docs', { body: {} })).json.code).toBe('invalid-params');
     expect((await signed(owner, '/v1/courier/notices/claim', { body: {} })).json.code).toBe('unauthenticated');
   });
 });

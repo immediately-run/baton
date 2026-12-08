@@ -261,7 +261,7 @@ export const ACTIONS: Action[] = [
         reason: { type: 'string', enum: ['requested', 'owner-cancel', 'provider-suspended'] },
       } },
     } },
-    ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['repository/tickets/{ticket}', 'repository/runners/{runner}'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['arena/tickets/{ticket}', 'arena/runners/{runner}'] },
   },
   {
     id: 'runner.status-request', summary: 'Status: ask the runner what it is doing; its reply is a status report.',
@@ -269,7 +269,7 @@ export const ACTIONS: Action[] = [
     ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/messages' },
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['to_runner_id', 'kind'], properties: { to_runner_id: RUNNER_ID, kind: { type: 'string', const: 'status_request' } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['repository/runners/{runner}'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['arena/runners/{runner}'] },
   },
   {
     id: 'runner.wind-down', summary: 'Wind down: the runner completes its leg, then exits without claiming again.',
@@ -277,7 +277,7 @@ export const ACTIONS: Action[] = [
     ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/messages' },
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['to_runner_id', 'kind'], properties: { to_runner_id: RUNNER_ID, kind: { type: 'string', const: 'wind-down' } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['repository/runners/{runner}'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['arena/runners/{runner}'] },
   },
   {
     id: 'ticket.hold', summary: 'Hold a ticket: nothing claims it until the hold is lifted.',
@@ -285,7 +285,7 @@ export const ACTIONS: Action[] = [
     ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/overrides/{ticket}' },
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['hold'], properties: { hold: { type: 'boolean', const: true } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['repository/tickets/{ticket}'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['arena/tickets/{ticket}'] },
   },
   {
     id: 'ticket.unhold', summary: 'Lift a ticket’s hold.',
@@ -293,7 +293,7 @@ export const ACTIONS: Action[] = [
     ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/overrides/{ticket}' },
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['hold'], properties: { hold: { type: 'boolean', const: false } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['repository/tickets/{ticket}'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['arena/tickets/{ticket}'] },
   },
   {
     id: 'ticket.expedite', summary: 'Set or clear a ticket’s expedite: the expedite lane is offered first.',
@@ -301,7 +301,7 @@ export const ACTIONS: Action[] = [
     ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/overrides/{ticket}' },
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['expedite'], properties: { expedite: { type: 'boolean', description: 'true sets it, false clears it.' } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['repository/tickets/{ticket}'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['arena/tickets/{ticket}'] },
   },
   {
     id: 'owner.need-met', summary: 'Mark one declared person need met (one-based index).',
@@ -317,7 +317,7 @@ export const ACTIONS: Action[] = [
     input: { type: 'object', required: ['restart'], properties: {
       restart: { type: 'string' },
     } },
-    ui: { route: { method: 'POST', path: '/v1/ui/conditions/{condition}/resolve' }, view: ['repository/conditions/{condition}'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/conditions/{condition}/resolve' }, view: ['arena/conditions/{condition}'] },
   },
   {
     id: 'owner.resolve-all', summary: 'Answer retry decisions: retry or park the matching tickets together.',
@@ -330,14 +330,14 @@ export const ACTIONS: Action[] = [
       since: { type: 'string', description: 'Only decisions opened at or after this ISO 8601 UTC time.' },
       dry_run: { type: 'boolean', description: 'List matching tickets without answering.' }, confirm: CONFIRM,
     } },
-    ui: { route: { method: 'POST', path: '/v1/ui/arenas/{arena}/resolve' }, view: ['repository/conditions'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/arenas/{arena}/resolve' }, view: ['arena/conditions'] },
   },
   {
     id: 'claim.force-reap', summary: 'Force-reap a live claim: its lease ends now.',
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/claims/{claim}/reap' },
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
-    ui: { route: { method: 'POST', path: '/v1/ui/claims/{claim}/reap' }, view: ['repository/tickets/{ticket}'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/claims/{claim}/reap' }, view: ['arena/tickets/{ticket}'] },
   },
   {
     // B-222 places it on the ticket's page, drawn where the read names a pending fence.
@@ -345,7 +345,7 @@ export const ACTIONS: Action[] = [
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/claims/{claim}/fence-clear' },
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
-    ui: { route: { method: 'POST', path: '/v1/ui/claims/{claim}/fence-clear' }, view: ['repository/tickets/{ticket}'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/claims/{claim}/fence-clear' }, view: ['arena/tickets/{ticket}'] },
   },
   {
     // B-222: a route of its own over `claims.resolve`; V1's one route taking `{action,
@@ -354,43 +354,43 @@ export const ACTIONS: Action[] = [
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/claims/{claim}/confirm' },
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
-    ui: { route: { method: 'POST', path: '/v1/ui/claims/{claim}/confirm' }, view: ['repository/tickets/{ticket}', 'repository/tickets'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/claims/{claim}/confirm' }, view: ['arena/tickets/{ticket}', 'arena/tickets'] },
   },
   {
     id: 'claim.release', summary: 'Release an unconfirmed completion: the ticket is offered again.',
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/claims/{claim}/release' },
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
-    ui: { route: { method: 'POST', path: '/v1/ui/claims/{claim}/release' }, view: ['repository/tickets/{ticket}', 'repository/tickets'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/claims/{claim}/release' }, view: ['arena/tickets/{ticket}', 'arena/tickets'] },
   },
   {
     id: 'scope.resolve', summary: 'Resolve a scope finding: the acknowledgement that it was looked at.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/scope/{finding}/resolve' },
     ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/scope/{finding}/resolve' },
     callers: [ADMIN, OWNER, SESSION_ANY], input: NONE,
-    ui: { route: { method: 'POST', path: '/v1/ui/scope/{finding}/resolve' }, view: ['repository/tickets/{ticket}'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/scope/{finding}/resolve' }, view: ['arena/tickets/{ticket}'] },
   },
   {
     id: 'arena.cutover', summary: 'Cut a repository over: Baton allocates its work from now on.',
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/cutover' },
     callers: [ADMIN, SESSION_ADMIN],
-    input: { type: 'object', required: ['repository', 'confirm'], properties: { repository: { type: 'string', description: 'The repository’s id.' }, confirm: CONFIRM } },
-    ui: { route: { method: 'POST', path: '/v1/ui/cutover' }, view: ['repository/sync'] },
+    input: { type: 'object', required: ['arena', 'confirm'], properties: { arena: { type: 'string', description: 'The arena’s id.' }, confirm: CONFIRM } },
+    ui: { route: { method: 'POST', path: '/v1/ui/cutover' }, view: ['arena/sync'] },
   },
   {
     id: 'adoption.confirm', summary: 'Confirm an adoption: a legacy claim passes to the session that asked for it.',
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/adoptions/{ticket}/confirm' },
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['confirm'], properties: { confirm: CONFIRM } },
-    ui: { route: { method: 'POST', path: '/v1/ui/adoptions/{ticket}/confirm' }, view: ['repository/sync'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/adoptions/{ticket}/confirm' }, view: ['arena/sync'] },
   },
   {
     // B-201 (Decision 5a): the held post's Accept is the Sync screen's, one click (R-BTN-11).
     id: 'arena.accept-post', summary: 'Accept a held board post.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/board/accept' },
     callers: [ADMIN, SESSION_ADMIN],
-    input: { type: 'object', required: ['repository', 'sha'], properties: { repository: { type: 'string' }, sha: { type: 'string', description: 'The held post’s commit.' } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/board/accept' }, view: ['repository/sync'] },
+    input: { type: 'object', required: ['arena', 'sha'], properties: { arena: { type: 'string' }, sha: { type: 'string', description: 'The held post’s commit.' } } },
+    ui: { route: { method: 'POST', path: '/v1/ui/board/accept' }, view: ['arena/sync'] },
   },
 
   // ── entries the later tickets append, one block per domain (Edit tool, below its line) ──
@@ -461,8 +461,8 @@ export const ACTIONS: Action[] = [
     effect: 'write', http: { method: 'POST', path: '/v1/admin/resync' },
     ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/resync' },
     callers: [ADMIN, OWNER, SESSION_REPO],
-    input: { type: 'object', required: ['repository'], properties: { repository: { type: 'string', description: 'The repository’s id.' } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/resync' }, view: ['repository/sync'] },
+    input: { type: 'object', required: ['arena'], properties: { arena: { type: 'string', description: 'The arena’s id.' } } },
+    ui: { route: { method: 'POST', path: '/v1/ui/resync' }, view: ['arena/sync'] },
   },
   // tenant: the tenant screens' reads
   {

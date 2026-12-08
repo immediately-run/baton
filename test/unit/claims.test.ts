@@ -84,7 +84,7 @@ describe('the claim and end contracts (§11, §6.5, §11)', () => {
     }), token);
     expect(posted.status).toBe(200);
     await cutover(1, 'ops');
-    const { secret } = await register('vm-a', { courses: [{ repository: 'ops', course: 'runbook', version: 2 }] });
+    const { secret } = await register('vm-a', { courses: [{ arena: 'ops', course: 'runbook', version: 2 }] });
     const c = await claimItem('vm-a', secret);
     expect(c.status).toBe(200);
     expect(c.json).toMatchObject({ ticket_id: 'ops:R3-9001', course_id: 'runbook', course_version: 2, snapshot_sha: opsSha });
@@ -174,8 +174,8 @@ describe('the claim and end contracts (§11, §6.5, §11)', () => {
     await setAdminKeys(granted);
     const runnerKey = async (name: string, capabilities: string[]) => {
       const key = await makeKey('ssh-ed25519', name);
-      expect((await keyCall(granted, '/v1/admin/grants', { repository: 'docs', public_key: key.publicKey, hostname: name, capabilities })).status).toBe(200);
-      const body = hbBody('vm-a', { hostname: name, session_name: name, secret_hash: await sha256(name), capabilities, model_id: 'opencode-go/kimi-k3', courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+      expect((await keyCall(granted, '/v1/admin/grants', { arena: 'docs', public_key: key.publicKey, hostname: name, capabilities })).status).toBe(200);
+      const body = hbBody('vm-a', { hostname: name, session_name: name, secret_hash: await sha256(name), capabilities, model_id: 'opencode-go/kimi-k3', courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }] });
       const res = await hostCall(await signedRequest(key, `${ORIGIN}/v1/runner/heartbeat`, { created: Math.floor((await withCore((x) => x.now())) / 1000), body: JSON.stringify(body) }));
       expect([name, res.status]).toEqual([name, 200]);
       return { runner_id: (await res.json() as { runner_id: number }).runner_id, key, secret: name };
@@ -214,7 +214,7 @@ describe('the claim and end contracts (§11, §6.5, §11)', () => {
     const { secret } = await register('vm-a');
     // B-142: the model tables are gone; nothing of a provider is a core gate.
     expect((await claimItem('vm-a', secret)).status).toBe(200);
-    const late = await register('vm-b', { model_id: 'opencode-go/kimi-k3', courses: [{ repository: 'docs', course: 'roadmap-pr', version: 2 }] });
+    const late = await register('vm-b', { model_id: 'opencode-go/kimi-k3', courses: [{ arena: 'docs', course: 'roadmap-pr', version: 2 }] });
     expect(await claimItem('vm-b', late.secret)).toMatchObject({ status: 409, json: { code: 'stale-skills', rule: 9 } });
     expect(await claimItem('vm-b', late.secret, { ticket_id: 'docs:R3-9002' })).toMatchObject({ status: 409, json: { code: 'stale-skills', rule: 9 } });
     expect(await claimItem('vm-b', late.secret, { prefer: [{ ticket_id: 'docs:R3-9002' }] })).toMatchObject({ status: 404, json: {
@@ -277,9 +277,9 @@ describe('the claim and end contracts (§11, §6.5, §11)', () => {
     expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
     const runnerKey = async (name: string, capabilities: string[]) => {
       const key = await makeKey('ssh-ed25519', name);
-      expect((await keyCall(admin, '/v1/admin/grants', { repository: 'docs', public_key: key.publicKey, hostname: name, capabilities })).status).toBe(200);
+      expect((await keyCall(admin, '/v1/admin/grants', { arena: 'docs', public_key: key.publicKey, hostname: name, capabilities })).status).toBe(200);
       // A granted key declares the courses of the repositories it is granted on (§10.1).
-      const body = hbBody('vm-a', { hostname: name, session_name: name, secret_hash: await sha256(name), capabilities, model_id: 'opencode-go/kimi-k3', courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+      const body = hbBody('vm-a', { hostname: name, session_name: name, secret_hash: await sha256(name), capabilities, model_id: 'opencode-go/kimi-k3', courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }] });
       const res = await hostCall(await signedRequest(key, `${ORIGIN}/v1/runner/heartbeat`, { created: Math.floor((await withCore((x) => x.now())) / 1000), body: JSON.stringify(body) }));
       expect([name, res.status]).toEqual([name, 200]);
       return { runner_id: (await res.json() as { runner_id: number }).runner_id, key, secret: name };
@@ -539,7 +539,7 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
     { cred: 'vm-b' as const, session: 'bare', over: { capabilities: [] } },
     { cred: 'mac' as const, session: 'owner', over: { capabilities: ['human-operator', 'agent-venue'] } },
     // Rule 9 (R-BTN-65): below roadmap-pr's min_runner_version, and declaring no course at all.
-    { cred: 'vm-b' as const, session: 'stale', over: { capabilities: ['agent-venue'], courses: [{ repository: 'docs', course: 'roadmap-pr', version: 2 }] } },
+    { cred: 'vm-b' as const, session: 'stale', over: { capabilities: ['agent-venue'], courses: [{ arena: 'docs', course: 'roadmap-pr', version: 2 }] } },
     { cred: 'mac' as const, session: 'nocourse', over: { capabilities: ['agent-venue'], courses: [] } },
   ] as { cred: 'vm-a' | 'vm-b' | 'mac'; session: string; over: { capabilities: string[]; courses?: unknown[] } }[];
   const chain: Record<string, (keyof typeof sha)[]> = { A: ['A'], B: ['A', 'B'], C: ['A', 'B', 'C'], D: ['A', 'D'] };
@@ -551,7 +551,7 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
     for (const w of runners) {
       const { id } = await register(w.cred, { session_name: w.session, ...w.over });
       const decl = w.over.capabilities;
-      const facts = { declared: decl, tags: [], grants: null, courses: (w.over.courses ?? [{ repository: 'docs', course: 'roadmap-pr', version: 3 }]) as { repository: string; course: string; version: number }[] };
+      const facts = { declared: decl, tags: [], grants: null, courses: ((w.over.courses ?? [{ arena: 'docs', course: 'roadmap-pr', version: 3 }]) as { arena: string; course: string; version: number }[]).map(({ arena, ...c }) => ({ repository: arena, ...c })) };
       // The reference: gatesFor over the snapshot's own items, in its ready order — each at its
       // course's start, its start leg ready (the interim post's placement).
       const expected = snap.ready.filter((rid: string) => {
@@ -583,7 +583,7 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
     for (const [i, c] of cases.entries()) {
       const key = await makeKey('ssh-ed25519', c.name);
       for (const [repo, g] of Object.entries(c.grants) as [string, { capabilities: string[] }][]) {
-        const r = await keyCall(admin, '/v1/admin/grants', { repository: repo, public_key: key.publicKey, hostname: `g-${i}`, capabilities: g.capabilities });
+        const r = await keyCall(admin, '/v1/admin/grants', { arena: repo, public_key: key.publicKey, hostname: `g-${i}`, capabilities: g.capabilities });
         expect([c.name, r.status]).toEqual([c.name, 200]);
       }
       const created = Math.floor((await withCore((x) => x.now())) / 1000);
@@ -629,7 +629,7 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
       expect((await keyCall(admin, '/v1/admin/grants', { repository, public_key: key.publicKey, hostname: 'r7-two-repos', capabilities: [...capabilities] })).status).toBe(200);
     }
     const body = hbBody('vm-a', { hostname: 'r7-two-repos', session_name: 'r7-two-repos', secret_hash: await sha256('r7-two-repos'), capabilities: declared,
-      courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }, { repository: 'ops', course: 'roadmap-pr', version: 3 }] });
+      courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }, { arena: 'ops', course: 'roadmap-pr', version: 3 }] });
     const res = await hostCall(await signedRequest(key, `${ORIGIN}/v1/runner/heartbeat`, { created: Math.floor((await withCore((x) => x.now())) / 1000), body: JSON.stringify(body) }));
     expect(res.status).toBe(200);
     const { runner_id } = (await res.json()) as { runner_id: number };
@@ -713,7 +713,7 @@ describe('S-BTN-13 (R-BTN-11): a held history is accepted after 24 hours or on t
   it('the owner accepts it at once', async () => {
     await syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B));
     await syncCall('/v1/sync/board', payload(sha.D, sha.B, board.states.D, { force: true }));
-    expect((await owner('/v1/ui/board/accept', { repository: 'docs', sha: sha.D })).status).toBe(200);
+    expect((await owner('/v1/ui/board/accept', { arena: 'docs', sha: sha.D })).status).toBe(200);
     expect((await syncCall('/v1/sync/board', payload(sha.D, sha.B, board.states.D, { force: true }))).status).toBe(200);
   });
 });

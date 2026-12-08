@@ -44,7 +44,7 @@ afterEach(() => {
 describe('the credential screens (B-199)', () => {
   it('/grants lists each grant from the read, a hostile label as text, and names its commands', async () => {
     mockFetch({ [GRANTS]: answer });
-    const { container } = renderWithShell(<GrantsScreen {...at('repository/grants')} />, { repos });
+    const { container } = renderWithShell(<GrantsScreen {...at('arena/grants')} />, { repos });
     await screen.findByRole('table', { name: 'Grants in force' });
     const rows = tableText(container, 'Grants in force');
     expect(rows).toHaveLength(2);
@@ -67,7 +67,7 @@ describe('the credential screens (B-199)', () => {
 
   it('/owners lists kind and human-only, and the seed notice where repo.list flags the repository', async () => {
     mockFetch({ [GRANTS]: answer });
-    const plain = renderWithShell(<OwnersScreen {...at('repository/owners')} />, { repos });
+    const plain = renderWithShell(<OwnersScreen {...at('arena/owners')} />, { repos });
     await screen.findByRole('table', { name: 'Owner keys' });
     const rows = tableText(plain.container, 'Owner keys');
     expect(rows.map((r) => [r[1], r[2], r[3]])).toEqual([['ssh', '● human-only', 'admin: seed'], ['api', '○ no', `owner: ${FP.slice(0, 18)}…${FP}`]]);
@@ -78,14 +78,14 @@ describe('the credential screens (B-199)', () => {
     plain.unmount();
 
     const seeded = repoList([repoRow('docs')], 'administrator', { seed_owners: ['docs'] });
-    const flagged = renderWithShell(<OwnersScreen {...at('repository/owners', seeded)} />, { repos: seeded });
+    const flagged = renderWithShell(<OwnersScreen {...at('arena/owners', seeded)} />, { repos: seeded });
     const note = (await flagged.findByText(/owned only by the keys the deployment seeded/)).closest('.band') as HTMLElement;
     expect(within(note).getByText(COMMANDS.seedOwnerAdd.line)).toBeDefined();
   });
 
   it('/sync-keys lists each key with its role', async () => {
     mockFetch({ [GRANTS]: answer });
-    const { container } = renderWithShell(<SyncKeysScreen {...at('repository/sync-keys')} />, { repos });
+    const { container } = renderWithShell(<SyncKeysScreen {...at('arena/sync-keys')} />, { repos });
     await screen.findByRole('table', { name: 'Sync keys' });
     expect(tableText(container, 'Sync keys').map((r) => r[1])).toEqual(['sync', 'mirror']);
     expect(cliLines(container)).toEqual([COMMANDS.syncKeyAdd.line, COMMANDS.mirrorKeyAdd.line, COMMANDS.syncKeyRemove.line]);
@@ -95,8 +95,8 @@ describe('the credential screens (B-199)', () => {
   it('a kind Baton does not hold says so, names what builds it, and draws no row', async () => {
     mockFetch({ [GRANTS]: answer });
     for (const [Screen, id, lead, by] of [
-      [TokensScreen, 'repository/tokens', /Registration tokens are not built yet/, 'R-BTN-117'],
-      [McpKeysScreen, 'repository/mcp-keys', /MCP keys are not built yet/, 'B-124'],
+      [TokensScreen, 'arena/tokens', /Registration tokens are not built yet/, 'R-BTN-117'],
+      [McpKeysScreen, 'arena/mcp-keys', /MCP keys are not built yet/, 'B-124'],
     ] as const) {
       const { container, unmount } = renderWithShell(<Screen {...at(id)} />, { repos });
       const note = (await screen.findByText(lead)).closest('.band') as HTMLElement;
@@ -110,10 +110,10 @@ describe('the credential screens (B-199)', () => {
 
   it('an empty list says so in one sentence', async () => {
     mockFetch({ [GRANTS]: { ...answer, grants: [], owners: [], sync_keys: [] } });
-    const grants = renderWithShell(<GrantsScreen {...at('repository/grants')} />, { repos });
+    const grants = renderWithShell(<GrantsScreen {...at('arena/grants')} />, { repos });
     expect(await grants.findByText('No runner key is granted on this repository.')).toBeDefined();
     grants.unmount();
-    const keys = renderWithShell(<SyncKeysScreen {...at('repository/sync-keys')} />, { repos });
+    const keys = renderWithShell(<SyncKeysScreen {...at('arena/sync-keys')} />, { repos });
     expect(await keys.findByText(/This repository has no sync key/)).toBeDefined();
   });
 
@@ -128,7 +128,7 @@ describe('the credential screens (B-199)', () => {
     resetShell();
 
     mockFetch({ [GRANTS]: () => refuse('forbidden') });
-    renderWithShell(<OwnersScreen {...at('repository/owners')} />, { repos });
+    renderWithShell(<OwnersScreen {...at('arena/owners')} />, { repos });
     expect(await screen.findByRole('heading', { name: 'This repository is not yours or does not exist' })).toBeDefined();
   });
 });

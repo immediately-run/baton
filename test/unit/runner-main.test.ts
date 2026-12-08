@@ -504,15 +504,15 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
     // Rule 9, per course: the heartbeat carries both, at their declared versions.
     expect(seen.heartbeats.length).toBeGreaterThan(0);
     expect(seen.heartbeats[0].courses).toEqual([
-      { repository: 'docs', course: 'create-pr', version: 1 },
-      { repository: 'docs', course: 'create-spec', version: 2 }]);
+      { arena: 'docs', course: 'create-pr', version: 1 },
+      { arena: 'docs', course: 'create-spec', version: 2 }]);
     // The banner names them, so a log says what the runner serves.
     expect(lines.join('\n')).toContain('courses create-pr@1, create-spec@2');
   }, 30_000);
   it('runMain --course narrows the declaration to that course alone (B-103)', async () => {
     const dir = declaring({ skills_version: 3, courses: [{ id: 'create-pr', version: 1 }, { id: 'create-spec', version: 2 }], agent_command: 'true' });
     const { lines, seen } = await probe(dir, ['--course', 'create-spec']);
-    expect(seen.heartbeats[0].courses).toEqual([{ repository: 'docs', course: 'create-spec', version: 2 }]);
+    expect(seen.heartbeats[0].courses).toEqual([{ arena: 'docs', course: 'create-spec', version: 2 }]);
     // One course reads as one, in the banner's singular field as before.
     expect(lines.join('\n')).toContain('course create-spec@2, host');
   }, 30_000);
@@ -1444,7 +1444,7 @@ it('S-BTN-73: a runner heartbeat withdraws a failed check from the claim and adv
   const key = await makeKey('ssh-ed25519', 'checked-runner');
   await setAdminKeys(admin);
   const hostname = 'checked-host';
-  expect((await keyCall(admin, '/v1/admin/grants', { repository: 'docs', public_key: key.publicKey, hostname, capabilities: ['vpn:corp'] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/grants', { arena: 'docs', public_key: key.publicKey, hostname, capabilities: ['vpn:corp'] })).status).toBe(200);
   const base = course();
   const file = base.course;
   const git = new Git().add('B', { requires: ['vpn:corp'] }).add('C');

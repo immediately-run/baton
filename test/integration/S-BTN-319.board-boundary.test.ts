@@ -43,9 +43,9 @@ async function policy(patch: (doc: PolicyDocument) => void) {
 describe('S-BTN-319 board boundary', () => {
   it('rejects machine posts and a CI identity excluded by the board policy', async () => {
     const key = await addKey();
-    expect((await keyCall(SSH_KEYS['vm-ed'], `${BOARD}?repository=docs`, {})).status).toBe(403);
+    expect((await keyCall(SSH_KEYS['vm-ed'], `${BOARD}?arena=docs`, {})).status).toBe(403);
     await policy((doc) => { doc.inputs.board = ['sync-key']; });
-    expect((await keyCall(SSH_KEYS['vm-ed'], `${BOARD}?repository=docs`, {})).status).toBe(403);
+    expect((await keyCall(SSH_KEYS['vm-ed'], `${BOARD}?arena=docs`, {})).status).toBe(403);
     expect((await syncCall(BOARD, { observation: 1 })).status).toBe(403);
     expect((await keyCall(key, RESERVE, {})).status).toBe(200);
   });

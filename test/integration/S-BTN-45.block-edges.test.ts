@@ -31,7 +31,7 @@ beforeEach(async () => {
   expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey] })).status).toBe(200);
   for (const name of [DS, GLM]) expect((await keyCall(admin, '/v1/admin/resources', { name, scope: 'account', detail_schema: SCHEMA })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [DS, GLM], repositories: ['docs'] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [DS, GLM], arenas: ['docs'] })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/probes', { public_key: probe.publicKey, label: 'quota probe' })).status).toBe(200);
   git = new Git().add('D');
   expect((await git.post()).status).toBe(200);
@@ -42,7 +42,7 @@ describe('S-BTN-45 the edges of blocks', () => {
   it('refuses a schema outside the subset, and an instance serving resources of two schemas', async () => {
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'disk:fileserver-1', scope: 'service', detail_schema: { $ref: '#/x' } })).json).toMatchObject({ code: 'invalid-params' });
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'llm:other', scope: 'account', detail_schema: { type: 'object' } })).status).toBe(200);
-    expect((await keyCall(admin, '/v1/admin/instances', { name: 'acct:two', serves: [DS, 'llm:other'], repositories: ['docs'] })).json).toMatchObject({ code: 'invalid-params' });
+    expect((await keyCall(admin, '/v1/admin/instances', { name: 'acct:two', serves: [DS, 'llm:other'], arenas: ['docs'] })).json).toMatchObject({ code: 'invalid-params' });
     // A resource registered again with another scope is a conflict; the same one is idempotent.
     expect((await keyCall(admin, '/v1/admin/resources', { name: DS, scope: 'service', detail_schema: SCHEMA })).json).toMatchObject({ code: 'conflict' });
     expect((await keyCall(admin, '/v1/admin/resources', { name: DS, scope: 'account', detail_schema: SCHEMA })).status).toBe(200);

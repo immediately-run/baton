@@ -41,7 +41,7 @@ const serialized = (keys) => `${[...keys.values()].join('\n')}\n`;
 
 async function adminRead(url, key, request = send) {
   const { status, json } = await request(url, readAdmin, key).catch(() => { throw new Error('could not verify the administrator key with Baton'); });
-  if (status !== 200 || !Array.isArray(json?.repositories)) throw new Error(`Baton did not confirm administrator access (HTTP ${status})`);
+  if (status !== 200 || !Array.isArray(json?.arenas)) throw new Error(`Baton did not confirm administrator access (HTTP ${status})`);
 }
 
 export async function rotateAdmin(url, oldKey, newKey, keys, write, request = send) {

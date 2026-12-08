@@ -26,7 +26,7 @@ import { canRead, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal, type
 import type { Row } from '../ports';
 
 /** The tree path of a condition's Resolve page (B-191): what `resolve_url` carries. */
-export const resolvePath = (repository: string, id: number): string => `/repositories/${repository}/conditions/${id}`;
+export const resolvePath = (repository: string, id: number): string => `/arenas/${repository}/conditions/${id}`;
 
 /** What a condition row cannot carry yet, by the ticket or rule that builds it. */
 const CONDITION_NOT_BUILT = { detail: 'B-55', handler: 'R-BTN-161' } as const;

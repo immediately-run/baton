@@ -42,14 +42,14 @@ describe('since and holder on the board', () => {
     // The fixture's own factory-state output carries a real date.
     expect(await rows(`SELECT since FROM tickets WHERE id = 'docs:R3-9002'`)).toEqual([{ since: '2026-10-13' }]);
     // An unknown since makes the legacy claim count its 7 days from the cutover.
-    await owner('/v1/ui/cutover', { repository: 'docs', confirm: true });
+    await owner('/v1/ui/cutover', { arena: 'docs', confirm: true });
     expect(await rows(`SELECT claimed_at, reap_after FROM claims`)).toEqual([{ claimed_at: T0, reap_after: T0 + 7 * DAY }]);
   });
 });
 
 describe('the cutover’s refusals and the import’s names', () => {
   it('refuses with no board at all', async () => {
-    expect((await owner('/v1/ui/cutover', { repository: 'docs', confirm: true })).status).toBe(403);
+    expect((await owner('/v1/ui/cutover', { arena: 'docs', confirm: true })).status).toBe(403);
     // baton itself is seeded already cut over (R3-1266); docs is the one refusing.
     expect(await rows(`SELECT cutover_at FROM repositories`)).toEqual([{ cutover_at: null }, { cutover_at: expect.any(Number) }]);
   });
@@ -71,7 +71,7 @@ describe('the cutover’s refusals and the import’s names', () => {
     // A blocked ticket imported as a legacy claim is held, no longer blocked (R-BTN-75).
     await seedTicketBlock({ repository_id: 'docs', ticket_id: 'docs:R3-9001', kind: 'decision', ref: 'd1', since: 1 });
     await setTicketBlockedSince('docs:R3-9001', 1);
-    expect(await (await owner('/v1/ui/cutover', { repository: 'docs', confirm: true })).json()).toMatchObject({ imported: ['docs:R3-9001', 'docs:R3-9002'] });
+    expect(await (await owner('/v1/ui/cutover', { arena: 'docs', confirm: true })).json()).toMatchObject({ imported: ['docs:R3-9001', 'docs:R3-9002'] });
     expect(await rows(`SELECT blocked_since AS b FROM tickets WHERE id = 'docs:R3-9001'`)).toEqual([{ b: null }]);
     expect(await rows(`SELECT c.ticket_id, w.session_name FROM claims c JOIN runners w ON w.id = c.runner_id ORDER BY c.ticket_id`)).toEqual([
       { ticket_id: 'docs:R3-9001', session_name: 'shared-session' }, { ticket_id: 'docs:R3-9002', session_name: 'item-R3-9002' }]);
@@ -82,7 +82,7 @@ describe('adoption requests that went stale', () => {
   const setup = async () => {
     await syncCall('/v1/sync/board', payload(sha.A, null, board.states.A));
     await syncCall('/v1/sync/board', boardB(() => {}));
-    await owner('/v1/ui/cutover', { repository: 'docs', confirm: true });
+    await owner('/v1/ui/cutover', { arena: 'docs', confirm: true });
     const a = await register('vm-a');
     expect((await runnerCall('/v1/runner/adopt', { secret: a.secret, body: { ticket_id: 'docs:R3-9001' } })).status).toBe(200);
     return a;

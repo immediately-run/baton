@@ -38,8 +38,8 @@ beforeEach(async () => {
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/resources', { name: 'llm:cap', scope: 'account', detail_schema: SCHEMA })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/resources', { name: 'disk:fs-1', scope: 'service', detail_schema: { type: 'object' } })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/instances', { name: 'acct:one', serves: ['llm:cap'], repositories: ['docs'] })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/instances', { name: 'acct:two', serves: ['llm:cap'], repositories: ['docs'] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/instances', { name: 'acct:one', serves: ['llm:cap'], arenas: ['docs'] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/instances', { name: 'acct:two', serves: ['llm:cap'], arenas: ['docs'] })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/probes', { public_key: probe.publicKey, label: 'quota probe' })).status).toBe(200);
   // An administrator's reading on one instance; a probe's, a minute later, on both.
   expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'acct:one', available: true, valid_for: 3600, detail: { used: 3 } }] })).json).toEqual({ ok: true, refused: [] });

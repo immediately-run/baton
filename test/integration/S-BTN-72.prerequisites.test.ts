@@ -127,7 +127,7 @@ it('S-BTN-74: consent withdrawal clears the indexed answer and reinstates the ga
   expect(await new Git().add('B', { depends_at: [{ ticket: 'ops:P', at: ['filed'], leg: 'implement' }] }).post()).toMatchObject({ status: 200 });
   await cutover(now);
   const runner = await grantedRunner(owner, 'docs', 'runner', []);
-  const consent = (verb: string) => keyCall(target, '/v1/owner/ops/dependency-consents', { repository: 'docs', [verb]: true });
+  const consent = (verb: string) => keyCall(target, '/v1/owner/ops/dependency-consents', { arena: 'docs', [verb]: true });
   expect((await consent('confirm')).status).toBe(200);
   expect((await why('B')).json).toMatchObject({ ready: true, prerequisites: expect.arrayContaining([
     expect.objectContaining({ ref: 'ops:P@at:filed', met: true, station: 'filed' }),

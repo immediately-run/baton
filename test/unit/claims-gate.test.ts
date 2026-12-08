@@ -43,7 +43,7 @@ describe('§7.1: accepting a held history accepts the line', () => {
   it('a rewind to a once-accepted sha is held, never a backwards move', async () => {
     await syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B));
     await syncCall('/v1/sync/board', payload(sha.D, sha.B, board.states.D, { force: true }));
-    await owner('/v1/ui/board/accept', { repository: 'docs', sha: sha.D });
+    await owner('/v1/ui/board/accept', { arena: 'docs', sha: sha.D });
     expect((await syncCall('/v1/sync/board', payload(sha.D, sha.B, board.states.D, { force: true }))).status).toBe(200);
     await syncCall('/v1/sync/board', payload(fake('7'), sha.D, board.states.D));
     expect((await syncCall('/v1/sync/board', payload(sha.D, fake('7'), board.states.D, { force: true }))).status).toBe(409);
@@ -55,7 +55,7 @@ describe('§7.1: accepting a held history accepts the line', () => {
   const rewound = async () => {
     await syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B));
     await syncCall('/v1/sync/board', payload(sha.D, sha.B, board.states.D, { force: true }));
-    await owner('/v1/ui/board/accept', { repository: 'docs', sha: sha.D });
+    await owner('/v1/ui/board/accept', { arena: 'docs', sha: sha.D });
     await syncCall('/v1/sync/board', payload(sha.D, sha.B, board.states.D, { force: true }));
     await setClock(T0 + H);
     await syncCall('/v1/sync/board', payload(fake('7'), sha.D, board.states.D));
@@ -96,12 +96,12 @@ describe('§7.1: accepting a held history accepts the line', () => {
   it('an accepted line is consumed: a new rewrite against a head it was held against is held, never accepted', async () => {
     await syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B));
     await syncCall('/v1/sync/board', payload(sha.D, sha.B, board.states.D, { force: true }));
-    await owner('/v1/ui/board/accept', { repository: 'docs', sha: sha.D });
+    await owner('/v1/ui/board/accept', { arena: 'docs', sha: sha.D });
     expect((await syncCall('/v1/sync/board', payload(sha.D, sha.B, board.states.D, { force: true }))).status).toBe(200);
     expect(await rows(`SELECT sha FROM held_snapshots`)).toEqual([]);
     // Back to B by an accepted rewind; then a brand-new rewrite of B.
     await syncCall('/v1/sync/board', payload(sha.B, sha.D, board.states.B, { force: true }));
-    await owner('/v1/ui/board/accept', { repository: 'docs', sha: sha.B });
+    await owner('/v1/ui/board/accept', { arena: 'docs', sha: sha.B });
     expect((await syncCall('/v1/sync/board', payload(sha.B, sha.D, board.states.B, { force: true }))).status).toBe(200);
     expect((await syncCall('/v1/sync/board', payload(fake('9'), sha.B, board.states.D, { force: true }))).status).toBe(409);
     expect(((await (await syncCall('/v1/sync/head')).json()) as { sha: string }).sha).toBe(sha.B);
@@ -116,7 +116,7 @@ describe('§7.1: accepting a held history accepts the line', () => {
     await alarmAt(T0 + 24 * H);
     // Back to B through an accepted rewind; a brand-new rewrite of B is then held.
     expect((await syncCall('/v1/sync/board', payload(sha.B, fake('8'), board.states.B, { force: true }))).status).toBe(409);
-    await owner('/v1/ui/board/accept', { repository: 'docs', sha: sha.B });
+    await owner('/v1/ui/board/accept', { arena: 'docs', sha: sha.B });
     expect((await syncCall('/v1/sync/board', payload(sha.B, fake('8'), board.states.B, { force: true }))).status).toBe(200);
     expect((await syncCall('/v1/sync/board', payload(fake('9'), sha.B, board.states.D, { force: true }))).status).toBe(409);
     expect(((await (await syncCall('/v1/sync/head')).json()) as { sha: string }).sha).toBe(sha.B);
@@ -124,7 +124,7 @@ describe('§7.1: accepting a held history accepts the line', () => {
 
   it('the owner’s Accept makes the next force post of the rewind the head', async () => {
     await rewound();
-    expect((await owner('/v1/ui/board/accept', { repository: 'docs', sha: sha.D })).status).toBe(200);
+    expect((await owner('/v1/ui/board/accept', { arena: 'docs', sha: sha.D })).status).toBe(200);
     expect((await syncCall('/v1/sync/board', payload(sha.D, fake('7'), board.states.D, { force: true }))).status).toBe(200);
     expect(((await (await syncCall('/v1/sync/head')).json()) as { sha: string }).sha).toBe(sha.D);
     expect((await wholeState()).held).toEqual([]);

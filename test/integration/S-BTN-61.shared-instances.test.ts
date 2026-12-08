@@ -6,7 +6,7 @@ import { grantedRunner, SCHEMA } from '../lib/fleet';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-11-21T12:00:00Z');
-const FLEET = '/v1/runner/fleet?repository=docs';
+const FLEET = '/v1/runner/fleet?arena=docs';
 const INSTANCES = '/v1/runner/instances';
 const CAP = 'capability:rdp-lab';
 const ACCOUNT = 'account:shared';
@@ -53,7 +53,7 @@ it('S-BTN-61: keeps both readings, scopes fleet claims and redacts foreign seat 
   expect(JSON.parse(fleetBody)).toMatchObject({ claims: [{ ticket_id: 'docs:OWN', runner: { profile: { shape: 3 } }, reports: [{ payload: { spent: 1 } }] }], reports: [{ payload: 2 }], course_data: { 'roadmap-pr': { hello: true } } });
   expect((await read(baton.key, FLEET, fleet.headers.get('ETag')!)).status).toBe(403);
   expect((await keyCall(admin, '/v1/admin/resources', { name: 'llm:shared', scope: 'account', detail_schema: SCHEMA })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/instances', { name: ACCOUNT, serves: ['llm:shared'], repositories: ['docs', 'baton'] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/instances', { name: ACCOUNT, serves: ['llm:shared'], arenas: ['docs', 'baton'] })).status).toBe(200);
   const outside = await read(neither.key, INSTANCES);
   expect(outside.status).toBe(200);
   expect(await outside.json()).toMatchObject({ instances: [] });
@@ -75,7 +75,7 @@ it('S-BTN-61: keeps both readings, scopes fleet claims and redacts foreign seat 
   }
   const launch = await read(docs.key, '/v1/runner/launch-candidates');
   expect(launch.status).toBe(200);
-  expect(await launch.json()).toEqual({ repositories: [{ repository: 'docs', arena: 'docs', candidates: [] }] });
+  expect(await launch.json()).toEqual({ repositories: [{ arena: 'docs', candidates: [] }] });
   const tag = launch.headers.get('ETag')!;
   expect((await read(docs.key, '/v1/runner/launch-candidates', tag)).status).toBe(304);
   expect((await keyCall(admin, '/v1/admin/capacities', { capability: CAP, capacity: 3 }, 'PUT')).status).toBe(200);
@@ -86,7 +86,7 @@ it('S-BTN-61: keeps both readings, scopes fleet claims and redacts foreign seat 
   expect((await keyCall(admin, '/v1/admin/freeze', {})).status).toBe(200);
   const frozen = await read(docs.key, launchPath, opened.headers.get('ETag')!);
   expect(frozen.status).toBe(200);
-  expect(await frozen.json()).toEqual({ repositories: [{ repository: 'docs', arena: 'docs', candidates: [] }] });
+  expect(await frozen.json()).toEqual({ repositories: [{ arena: 'docs', candidates: [] }] });
   const frozenTag = frozen.headers.get('ETag')!;
   expect((await read(docs.key, launchPath, frozenTag)).status).toBe(304);
   expect((await keyCall(admin, '/v1/admin/unfreeze', {})).status).toBe(200);

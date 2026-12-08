@@ -51,7 +51,7 @@ describe('S-BTN-63 no review by its author’s key', () => {
     git.registry = [course(1, 1, { id: 'create-pr', course: CREATE_PR_COURSE })];
     git.add('T-1', { rank: 1, course_id: 'create-pr' });
     expect((await git.post()).status).toBe(200);
-    const a = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
+    const a = await register('vm-a', { ...INFERS, courses: [{ arena: 'docs', course: 'create-pr', version: 1 }] });
     const { json: c } = await claimItem('vm-a', a.secret, { ticket_id: 'docs:T-1' });
     expect((await advance('vm-a', a.secret, c.claim_id, { leg: 'implement' })).status).toBe(200);
     expect((await advance('vm-a', a.secret, c.claim_id, { reached: 'pr-open', leg: 'run-tests' })).status).toBe(200);
@@ -63,7 +63,7 @@ describe('S-BTN-63 no review by its author’s key', () => {
     git.registry = [course(1, 1, { id: 'create-pr', course: GATED_PR })];
     git.add('T-1', { rank: 1, course_id: 'create-pr' });
     expect((await git.post()).status).toBe(200);
-    const runner = { courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] };
+    const runner = { courses: [{ arena: 'docs', course: 'create-pr', version: 1 }] };
     const ticket = { ticket_id: 'docs:T-1' };
     const refused = { status: 409, json: { code: 'not-eligible', rule: 'chain' } };
     const sha = (n: number) => n.toString(16).padStart(40, '1');

@@ -14,7 +14,7 @@ const T0 = Date.parse('2026-10-13T12:00:00Z');
 const DAY = 24 * 3_600_000;
 const owner = (path: string, body: unknown) =>
   ownerCall(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
-const mode = async (secret: string) => (await (await runnerCall('/v1/runner/mode?repository=docs', { secret })).json()) as { mode: string; cutover_at?: number };
+const mode = async (secret: string) => (await (await runnerCall('/v1/runner/mode?arena=docs', { secret })).json()) as { mode: string; cutover_at?: number };
 /** Board B, where R3-9001 is in progress (claimed 2026-10-13), optionally naming its holder. */
 const boardB = (holder?: string) => {
   const items = structuredClone(board.states.B.state.items) as Record<string, unknown>[];
@@ -39,8 +39,8 @@ describe('S-BTN-16 cutover (server)', () => {
 
     expect((await owner('/v1/ui/cutover', {})).status).toBe(428); // names its confirmation
     expect((await owner('/v1/ui/cutover', { confirm: true })).status).toBe(400); // and its repository
-    const res = await owner('/v1/ui/cutover', { repository: 'docs', confirm: true });
-    expect(await res.json()).toEqual({ ok: true, repository: 'docs', arena: 'docs', cutover_at: T0, imported: ['docs:R3-9001'] });
+    const res = await owner('/v1/ui/cutover', { arena: 'docs', confirm: true });
+    expect(await res.json()).toEqual({ ok: true, arena: 'docs', cutover_at: T0, imported: ['docs:R3-9001'] });
     expect(await mode(secret)).toEqual({ mode: 'cut-over', cutover_at: T0 });
 
     // G-BTN-19: one legacy runner per item, its claim reaped at the note's date + 7 days.
@@ -57,11 +57,11 @@ describe('S-BTN-16 cutover (server)', () => {
 
   it('G-BTN-35 (server half): one-way — a repeat keeps the first cutover_at; no call clears it; shadow reports end', async () => {
     const { secret } = await register('vm-a');
-    await owner('/v1/ui/cutover', { repository: 'docs', confirm: true });
+    await owner('/v1/ui/cutover', { arena: 'docs', confirm: true });
     await setClock(T0 + 60_000);
     await syncCall('/v1/sync/board', boardB());
-    expect(await (await owner('/v1/ui/cutover', { repository: 'docs', confirm: true })).json()).toEqual({ ok: true, repository: 'docs', arena: 'docs', cutover_at: T0, imported: [] });
-    for (const body of [{ repository: 'docs', confirm: false }, { repository: 'docs', cutover: false }, { repository: 'docs', cutover_at: null }]) await owner('/v1/ui/cutover', body);
+    expect(await (await owner('/v1/ui/cutover', { arena: 'docs', confirm: true })).json()).toEqual({ ok: true, arena: 'docs', cutover_at: T0, imported: [] });
+    for (const body of [{ arena: 'docs', confirm: false }, { arena: 'docs', cutover: false }, { arena: 'docs', cutover_at: null }]) await owner('/v1/ui/cutover', body);
     expect(await mode(secret)).toEqual({ mode: 'cut-over', cutover_at: T0 });
     const shadow = await runnerCall('/v1/runner/shadow-report', { secret, body: { transition: 'claim', ticket_id: 'docs:R3-9002', status: 'in-progress', nonce: 'abcdef', at: T0 } });
     expect(shadow.status).toBe(403);
@@ -70,9 +70,9 @@ describe('S-BTN-16 cutover (server)', () => {
 
   it('refuses a board older than 15 minutes', async () => {
     await setClock(T0 + 15 * 60_000);
-    expect((await owner('/v1/ui/cutover', { repository: 'docs', confirm: true })).status).toBe(403);
+    expect((await owner('/v1/ui/cutover', { arena: 'docs', confirm: true })).status).toBe(403);
     await setClock(T0 + 15 * 60_000 - 1);
-    expect((await owner('/v1/ui/cutover', { repository: 'docs', confirm: true })).status).toBe(200);
+    expect((await owner('/v1/ui/cutover', { arena: 'docs', confirm: true })).status).toBe(200);
   });
 
   it.each(['ui', 'admin'])('G-BTN-19 / S-BTN-323: cut over and move the legacy claim by %s', async (surface) => {
@@ -109,7 +109,7 @@ describe('S-BTN-16 cutover (server)', () => {
   it('a note with no holder: any session may ask; the owner still decides; a session holding another item cannot adopt', async () => {
     const a = await register('vm-a');
     await syncCall('/v1/sync/board', boardB());
-    await owner('/v1/ui/cutover', { repository: 'docs', confirm: true });
+    await owner('/v1/ui/cutover', { arena: 'docs', confirm: true });
     await claimItem('vm-a', a.secret, { ticket_id: 'docs:R3-9002' });
     expect((await runnerCall('/v1/runner/adopt', { secret: a.secret, body: { ticket_id: 'docs:R3-9001' } })).status).toBe(200);
     expect(await (await owner('/v1/ui/adoptions/docs:R3-9001/confirm', { confirm: true })).json()).toMatchObject({ code: 'not-eligible', rule: 'one-claim-per-runner' });
@@ -118,7 +118,7 @@ describe('S-BTN-16 cutover (server)', () => {
 
   it('an unadopted legacy claim is reaped at its reap_after, not counted as a failed attempt', async () => {
     await syncCall('/v1/sync/board', boardB());
-    await owner('/v1/ui/cutover', { repository: 'docs', confirm: true });
+    await owner('/v1/ui/cutover', { arena: 'docs', confirm: true });
     const id = (await rows<{ id: number }>(`SELECT id FROM claims`))[0].id;
     await setClock(Date.parse('2026-10-13') + 7 * DAY - 1);
     await tick();

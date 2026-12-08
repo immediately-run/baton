@@ -22,8 +22,8 @@ import { goTo, mockFetch, refuse, renderApp, renderWithShell, repoList, repoRow,
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 const NOW = Date.parse('2026-11-20T12:00:00Z');
-const LIST = SCREENS.find((s) => s.id === 'repository/conditions')!;
-const ONE = SCREENS.find((s) => s.id === 'repository/conditions/{condition}')!;
+const LIST = SCREENS.find((s) => s.id === 'arena/conditions')!;
+const ONE = SCREENS.find((s) => s.id === 'arena/conditions/{condition}')!;
 const repos = repoList([repoRow('docs')]);
 const actions = actionsFor('administrator') as Action[];
 

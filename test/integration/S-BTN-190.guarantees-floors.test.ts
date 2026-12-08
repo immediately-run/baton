@@ -47,7 +47,7 @@ async function runnerBeatAs(session: string, secret: string, over: Record<string
   const known = runnerSessions.has(session);
   const res = await hostCall(await signedRequest(runnerKey, ORIGIN + '/v1/runner/heartbeat', {
     created, ...(known ? { headers: { 'X-Runner-Secret': secret } } : {}),
-    body: JSON.stringify({ hostname: 'runner-host', session_name: session, harness: 'opencode', kind: 'vm', billing: {}, capabilities: ['agent-venue'], lease_timeout_s: 900, ...(known ? {} : { secret_hash: await sha256Of(secret) }), courses: [{ repository: 'ops', course: 'roadmap-pr', version: 3 }], ...over }),
+    body: JSON.stringify({ hostname: 'runner-host', session_name: session, harness: 'opencode', kind: 'vm', billing: {}, capabilities: ['agent-venue'], lease_timeout_s: 900, ...(known ? {} : { secret_hash: await sha256Of(secret) }), courses: [{ arena: 'ops', course: 'roadmap-pr', version: 3 }], ...over }),
   }));
   if (res.status === 200) runnerSessions.add(session);
   return { status: res.status, json: (await res.json()) as Record<string, any> };

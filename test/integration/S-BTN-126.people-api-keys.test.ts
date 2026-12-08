@@ -43,11 +43,11 @@ describe('S-BTN-126 API keys beside SSH keys', () => {
     expect(grant.status).toBe(200);
     // The runner K still signs (R-BTN-13): its heartbeat on ops is accepted.
     const hb = await runnerAs(k, '/v1/runner/heartbeat', hbBody('vm-a', { hostname: 'k-host', session_name: 'k', secret_hash: await sha256('s'),
-      courses: [{ repository: 'ops', course: 'roadmap-pr', version: 3 }] }));
+      courses: [{ arena: 'ops', course: 'roadmap-pr', version: 3 }] }));
     expect(hb.status).toBe(200);
     // The owner key owns ops only, and is no administrator's.
     expect((await apiKeyCall(owner.key, '/v1/owner/docs/grants', { public_key: k.publicKey, capabilities: [] })).json.code).toBe('forbidden');
-    expect((await apiKeyCall(owner.key, '/v1/admin/grants', { repository: 'ops', public_key: k.publicKey, capabilities: [] })).json.code).toBe('forbidden');
+    expect((await apiKeyCall(owner.key, '/v1/admin/grants', { arena: 'ops', public_key: k.publicKey, capabilities: [] })).json.code).toBe('forbidden');
     // A login link minted with the administrator's API key opens a session.
     const link = await apiKeyCall(admin.key, '/v1/admin/login-links', {});
     const token = (link.json.url as string).split('#')[1];
@@ -69,7 +69,7 @@ describe('S-BTN-126 API keys beside SSH keys', () => {
     const w = await makeApiKey('w');
     expect((await apiKeyCall(owner.key, '/v1/owner/ops/grants', { public_key: w.line, hostname: 'w-host', capabilities: ['agent-venue'] })).status).toBe(200);
     const hb = await apiKeyCall(w.key, '/v1/runner/heartbeat', hbBody('vm-a', { hostname: 'w-host', session_name: 'w', secret_hash: await sha256('w-secret'),
-      courses: [{ repository: 'ops', course: 'roadmap-pr', version: 3 }] }));
+      courses: [{ arena: 'ops', course: 'roadmap-pr', version: 3 }] }));
     expect(hb.status).toBe(200);
     const asRunner = (path: string, body: unknown) => hostCall(new Request(ORIGIN + path, { method: 'POST',
       headers: { Authorization: `Bearer ${w.key}`, 'X-Runner-Secret': 'w-secret', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));

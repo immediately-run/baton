@@ -40,7 +40,7 @@ const opsBoard = {
   registry: [runbook()],
 };
 /** W2 (R-BTN-48): declares both repositories' courses; the default runner, W1, docs' alone. */
-const BOTH = { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }, { repository: 'ops', course: 'runbook', version: 1 }] };
+const BOTH = { courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }, { arena: 'ops', course: 'runbook', version: 1 }] };
 const OPS_SHA = 'f'.repeat(40);
 const owner = (path: string, body: unknown) =>
   ownerCall(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
@@ -87,10 +87,10 @@ describe('S-BTN-26 two repositories (registry half)', () => {
   it('cutover is per repository: claims reach only cut-over repositories, events only their own feed', async () => {
     const { secret } = await register('vm-a', BOTH);
     const sent = await captureDispatches();
-    expect((await owner('/v1/ui/cutover', { repository: 'ops', confirm: true })).status).toBe(200);
-    const modeOf = async (repository: string) => (await (await runnerCall(`/v1/runner/mode?repository=${repository}`, { secret })).json()) as { mode: string };
+    expect((await owner('/v1/ui/cutover', { arena: 'ops', confirm: true })).status).toBe(200);
+    const modeOf = async (repository: string) => (await (await runnerCall(`/v1/runner/mode?arena=${repository}`, { secret })).json()) as { mode: string };
     expect([(await modeOf('docs')).mode, (await modeOf('ops')).mode]).toEqual(['shadow', 'cut-over']);
-    expect((await runnerCall('/v1/runner/mode?repository=nope', { secret })).status).toBe(400); // not registered
+    expect((await runnerCall('/v1/runner/mode?arena=nope', { secret })).status).toBe(400); // not registered
     // A docs ticket by name is not-cut-over; an open claim gets ops' first.
     expect((await claimItem('vm-a', secret, { ticket_id: 'docs:R3-9001' })).json.code).toBe('not-cut-over');
     const c = await claimItem('vm-a', secret);
@@ -199,8 +199,8 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     expect(inProgress.status).toBe('in-progress');
     await syncCall('/v1/sync/board', payload(sha.B, sha.A, board.states.B));
     await opsCall('/v1/sync/board', payload('e'.repeat(40), OPS_SHA, { items: [inProgress], ready: [] }));
-    expect((await owner('/v1/ui/cutover', { repository: 'docs', confirm: true })).status).toBe(200);
-    expect((await owner('/v1/ui/cutover', { repository: 'ops', confirm: true })).status).toBe(200);
+    expect((await owner('/v1/ui/cutover', { arena: 'docs', confirm: true })).status).toBe(200);
+    expect((await owner('/v1/ui/cutover', { arena: 'ops', confirm: true })).status).toBe(200);
     const names = await rows<{ ticket_id: string; session_name: string }>(`SELECT c.ticket_id, w.session_name FROM claims c JOIN runners w ON w.id = c.runner_id ORDER BY c.ticket_id`);
     expect(names.map((n) => n.ticket_id)).toEqual(['docs:R3-9001', 'ops:R3-9001']);
     expect(names[1].session_name).toMatch(/^item-R3-9001-[0-9a-f]{6}$/);
@@ -225,7 +225,7 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     await rows(`UPDATE ticket_next_legs SET state = 'ready' WHERE ticket_id IN (SELECT id FROM tickets WHERE repository_id = 'docs' AND rank IS NOT NULL)`);
     // A runbook change older runners would misbehave under.
     await opsCall('/v1/sync/board', payload('e'.repeat(40), OPS_SHA, { ...opsBoard, registry: [runbook(2)] }));
-    expect((await beat('vm-a', w2.secret, BOTH)).json.stale_courses).toEqual([{ repository: 'ops', arena: 'ops', course: 'runbook', version: 1, min_runner_version: 2 }]);
+    expect((await beat('vm-a', w2.secret, BOTH)).json.stale_courses).toEqual([{ arena: 'ops', course: 'runbook', version: 1, min_runner_version: 2 }]);
     expect((await candidates(w2.id)).filter((t) => t.startsWith('ops:'))).toEqual([]);
     expect((await candidates(w2.id)).some((t) => t.startsWith('docs:'))).toBe(true);
     await beat('vm-a', w2.secret, { courses: [BOTH.courses[0], { ...BOTH.courses[1], version: 2 }] });

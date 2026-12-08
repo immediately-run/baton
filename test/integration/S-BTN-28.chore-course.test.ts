@@ -9,7 +9,7 @@ import chore from '../fixtures/courses/chore/course.json';
 import { advance, claimItem, claimRow, course, cutover, endClaim, Git, placed, recommended, register, rows, setClock } from '../helpers';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
-const CHORE = [{ repository: 'docs', course: 'roadmap-pr', version: 3 }, { repository: 'docs', course: 'chore', version: 1 }];
+const CHORE = [{ arena: 'docs', course: 'roadmap-pr', version: 3 }, { arena: 'docs', course: 'chore', version: 1 }];
 const DONE_ONCE: [string, string][] = [['do', 'done-once']];
 let git: Git;
 

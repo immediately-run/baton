@@ -42,7 +42,7 @@ beforeEach(async () => {
   const ops = { repository: 'ops', owner: f.opsOwner };
   a = await grantedRunner('runner-a', 'host-a', [docs]);
   b = await grantedRunner('runner-b', 'host-b', [docs]);
-  elsewhere = await grantedRunner('runner-c', 'host-c', [ops], { courses: [{ repository: 'ops', course: 'roadmap-pr', version: 3 }] });
+  elsewhere = await grantedRunner('runner-c', 'host-c', [ops], { courses: [{ arena: 'ops', course: 'roadmap-pr', version: 3 }] });
   busy = await grantedRunner('runner-d', 'host-d', [docs, ops]);
 });
 

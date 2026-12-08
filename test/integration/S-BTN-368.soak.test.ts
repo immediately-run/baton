@@ -129,7 +129,7 @@ it('S-BTN-368 counts floor edits, resyncs, and only key revocations that affect 
   const opsOwner = await ops();
   const both = await grantedRunner('both', 'both-host', [{ repository: 'docs', owner }, { repository: 'ops', owner: opsOwner }]);
   const other = await grantedRunner('other', 'other-host', [{ repository: 'ops', owner: opsOwner }],
-    { courses: [{ repository: 'ops', course: 'roadmap-pr', version: 3 }] });
+    { courses: [{ arena: 'ops', course: 'roadmap-pr', version: 3 }] });
   await setHumanKeys(owner);
   const human = await makeKey('ssh-ed25519', 'floor-approver');
   const signature = await sshsig(owner, new TextEncoder().encode(human.publicKey.trim()), 'baton-human-keys@1');
@@ -140,7 +140,7 @@ it('S-BTN-368 counts floor edits, resyncs, and only key revocations that affect 
   const floors = '/v1/owner/docs/policy/floors';
   expect((await keyCall(human, floors, { name: 'guard', guarantees: ['no-runner-lands'] })).status).toBe(200);
   expect((await keyCall(human, floors, { name: 'guard', remove: true, confirm: true })).status).toBe(200);
-  expect((await keyCall(opsOwner, '/v1/owner/ops/resync', { repository: 'ops' })).status).toBe(200);
+  expect((await keyCall(opsOwner, '/v1/owner/ops/resync', { arena: 'ops' })).status).toBe(200);
   for (const w of [both, other]) {
     expect((await keyCall(admin, `/v1/admin/keys/${encodeURIComponent(w.key.fingerprint)}/revoke`, { confirm: true })).status).toBe(200);
   }
@@ -159,7 +159,7 @@ it('S-BTN-368 counts explicit held-post acceptance only in its repository, not a
   await setClock(T0 + MIN);
   for (const board of [git, opsGit]) expect(await board.post({ force: true })).toMatchObject({ status: 409, code: 'snapshot-rejected' });
   const held = await rows<{ sha: string }>('SELECT sha FROM held_snapshots WHERE repository_id = ?', 'docs');
-  expect((await keyCall(admin, '/v1/admin/board/accept', { repository: 'docs', sha: held[0].sha })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/board/accept', { arena: 'docs', sha: held[0].sha })).status).toBe(200);
   await setClock(T0 + MIN + DAY);
   await tick();
   expect(await rows(`SELECT actor, repository_id FROM events WHERE kind = 'snapshot-accepted' ORDER BY seq`)).toEqual([

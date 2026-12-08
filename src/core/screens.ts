@@ -11,37 +11,37 @@
 export type ScreenRole = 'any' | 'administrator';
 
 /** One screen of §11.4. `id` follows §11.3's grammar — `root`, `tenant/<segment>` or
- *  `repository/<segment>[/{param}]` — and `path` is its URL pattern, each `{param}` one
+ *  `arena/<segment>[/{param}]` — and `path` is its URL pattern, each `{param}` one
  *  id-shaped segment. */
 export type Screen = { id: string; path: string; role: ScreenRole };
 
 export const SCREENS: Screen[] = [
   { id: 'root', path: '/', role: 'any' },
-  // The repository screens, under `/repositories/{repository}` — an owner's session reaches its
-  // own repositories, an administrator's every one (R-BTN-155).
-  { id: 'repository/board', path: '/repositories/{repository}/board', role: 'any' },
-  { id: 'repository/tickets', path: '/repositories/{repository}/tickets', role: 'any' },
-  { id: 'repository/tickets/{ticket}', path: '/repositories/{repository}/tickets/{ticket}', role: 'any' },
-  { id: 'repository/goals', path: '/repositories/{repository}/goals', role: 'any' },
-  { id: 'repository/courses', path: '/repositories/{repository}/courses', role: 'any' },
-  { id: 'repository/courses/{course}', path: '/repositories/{repository}/courses/{course}', role: 'any' },
-  { id: 'repository/conditions', path: '/repositories/{repository}/conditions', role: 'any' },
-  { id: 'repository/conditions/{condition}', path: '/repositories/{repository}/conditions/{condition}', role: 'any' },
-  { id: 'repository/runners', path: '/repositories/{repository}/runners', role: 'any' },
-  { id: 'repository/runners/{runner}', path: '/repositories/{repository}/runners/{runner}', role: 'any' },
-  { id: 'repository/grants', path: '/repositories/{repository}/grants', role: 'any' },
-  { id: 'repository/owners', path: '/repositories/{repository}/owners', role: 'any' },
-  { id: 'repository/tokens', path: '/repositories/{repository}/tokens', role: 'any' },
-  { id: 'repository/mcp-keys', path: '/repositories/{repository}/mcp-keys', role: 'any' },
-  { id: 'repository/sync-keys', path: '/repositories/{repository}/sync-keys', role: 'any' },
-  { id: 'repository/policy', path: '/repositories/{repository}/policy', role: 'any' },
-  { id: 'repository/settings', path: '/repositories/{repository}/settings', role: 'any' },
-  { id: 'repository/bars', path: '/repositories/{repository}/bars', role: 'any' },
-  { id: 'repository/consents', path: '/repositories/{repository}/consents', role: 'any' },
-  { id: 'repository/attestations', path: '/repositories/{repository}/attestations', role: 'any' },
-  { id: 'repository/sync', path: '/repositories/{repository}/sync', role: 'any' },
+  // The arena screens, under `/arenas/{arena}` — an owner's session reaches its
+  // own arenas, an administrator's every one (R-BTN-155).
+  { id: 'arena/board', path: '/arenas/{arena}/board', role: 'any' },
+  { id: 'arena/tickets', path: '/arenas/{arena}/tickets', role: 'any' },
+  { id: 'arena/tickets/{ticket}', path: '/arenas/{arena}/tickets/{ticket}', role: 'any' },
+  { id: 'arena/goals', path: '/arenas/{arena}/goals', role: 'any' },
+  { id: 'arena/courses', path: '/arenas/{arena}/courses', role: 'any' },
+  { id: 'arena/courses/{course}', path: '/arenas/{arena}/courses/{course}', role: 'any' },
+  { id: 'arena/conditions', path: '/arenas/{arena}/conditions', role: 'any' },
+  { id: 'arena/conditions/{condition}', path: '/arenas/{arena}/conditions/{condition}', role: 'any' },
+  { id: 'arena/runners', path: '/arenas/{arena}/runners', role: 'any' },
+  { id: 'arena/runners/{runner}', path: '/arenas/{arena}/runners/{runner}', role: 'any' },
+  { id: 'arena/grants', path: '/arenas/{arena}/grants', role: 'any' },
+  { id: 'arena/owners', path: '/arenas/{arena}/owners', role: 'any' },
+  { id: 'arena/tokens', path: '/arenas/{arena}/tokens', role: 'any' },
+  { id: 'arena/mcp-keys', path: '/arenas/{arena}/mcp-keys', role: 'any' },
+  { id: 'arena/sync-keys', path: '/arenas/{arena}/sync-keys', role: 'any' },
+  { id: 'arena/policy', path: '/arenas/{arena}/policy', role: 'any' },
+  { id: 'arena/settings', path: '/arenas/{arena}/settings', role: 'any' },
+  { id: 'arena/bars', path: '/arenas/{arena}/bars', role: 'any' },
+  { id: 'arena/consents', path: '/arenas/{arena}/consents', role: 'any' },
+  { id: 'arena/attestations', path: '/arenas/{arena}/attestations', role: 'any' },
+  { id: 'arena/sync', path: '/arenas/{arena}/sync', role: 'any' },
   // The tenant screens — an administrator's session only (§11.4).
-  { id: 'tenant/repositories', path: '/repositories', role: 'administrator' },
+  { id: 'tenant/arenas', path: '/arenas', role: 'administrator' },
   { id: 'tenant/instances', path: '/instances', role: 'administrator' },
   { id: 'tenant/resources', path: '/resources', role: 'administrator' },
   { id: 'tenant/capacities', path: '/capacities', role: 'administrator' },

@@ -56,16 +56,16 @@ function expectText(main: HTMLElement) {
 
 /** Where each of the ticket's named values is drawn: the element that holds it, by screen. */
 const NAMED: [PageId, string, string][] = [
-  ['repository/tickets/{ticket}', 'a ticket title', 'h1'],
-  ['repository/tickets', 'a ticket title', 'tr.tk-row'],
-  ['repository/tickets', 'a hold reason', 'table'],
-  ['repository/runners/{runner}', 'an activity label', 'table[aria-label="The window’s claims and activities"]'],
-  ['repository/runners', 'an activity label', '.runner-card'],
+  ['arena/tickets/{ticket}', 'a ticket title', 'h1'],
+  ['arena/tickets', 'a ticket title', 'tr.tk-row'],
+  ['arena/tickets', 'a hold reason', 'table'],
+  ['arena/runners/{runner}', 'an activity label', 'table[aria-label="The window’s claims and activities"]'],
+  ['arena/runners', 'an activity label', '.runner-card'],
   ['tenant/instances', 'a reading detail', 'table[aria-label="Instances"]'],
-  ['repository/conditions/{condition}', 'a condition’s free text', '.page-sub'],
-  ['repository/conditions', 'a hold reason', '.needs-list'],
-  ['repository/attestations', 'an attestation value', '.value-cell'],
-  ['repository/sync', 'a discrepancy’s kind', 'main'],
+  ['arena/conditions/{condition}', 'a condition’s free text', '.page-sub'],
+  ['arena/conditions', 'a hold reason', '.needs-list'],
+  ['arena/attestations', 'an attestation value', '.value-cell'],
+  ['arena/sync', 'a discrepancy’s kind', 'main'],
 ];
 
 describe('S-BTN-76 hostile values are text on every V2 screen (B-216)', () => {
@@ -99,7 +99,7 @@ describe('S-BTN-76 hostile values are text on every V2 screen (B-216)', () => {
   });
 
   it('a listed session host is a link; the neutral label never exposes the address', async () => {
-    for (const page of ['repository/tickets/{ticket}', 'repository/runners/{runner}', 'repository/conditions/{condition}'] as PageId[]) {
+    for (const page of ['arena/tickets/{ticket}', 'arena/runners/{runner}', 'arena/conditions/{condition}'] as PageId[]) {
       await draw(page, LISTED);
       const linked = [...document.querySelectorAll('a[href]')].filter((a) => a.getAttribute('href') === LISTED);
       expect([page, linked.length > 0]).toEqual([page, true]);

@@ -121,7 +121,7 @@ it('S-BTN-317 uses and records the current branch commit, warns on each sync, an
     writeFileSync(settings, branchConfig);
     // Advertise the scaffolded course version, as a runner loading this home would.
     const { version } = JSON.parse(branchConfig).courses[0] as { version: number };
-    const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version }] });
+    const runner = await register('vm-a', { ...INFERS, courses: [{ arena: 'docs', course: 'create-pr', version }] });
     const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:T-1' });
     expect(claim.json).toMatchObject({ snapshot_sha: homeSha, legs: ['implement'], course_source: { branch: 'main', sha: first } });
     expect(claim.status).toBe(200);
