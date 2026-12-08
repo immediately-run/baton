@@ -10,7 +10,7 @@ order: 1350
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: "Fieldhouse's forge gate holds a hand-kept copy of four facts Baton owns (served repositories, branch patterns, ticket paths, protected paths), reconciled by a weekly audit, and it has drifted. baton repo protect --print-gate prints the gate's per-arena fragment from Baton's record, so the gate's file is generated, not copied. Fieldhouse half: FLDH-123."
+description: "Fieldhouse's forge gate holds a hand-kept copy of four facts Baton owns (served repositories, branch patterns, ticket paths, protected paths), reconciled by a weekly audit, and it has drifted. baton repo protect --print-gate prints the gate's per-arena fragment from Baton's record, so the gate's file is generated, not copied. Fieldhouse half: FLDH-139."
 updated: 2026-12-08
 ---
 
@@ -20,7 +20,7 @@ updated: 2026-12-08
 
 **Review:** G1 (Baton's side).
 
-**Depends on:** none. **Fieldhouse half:** FLDH-123.
+**Depends on:** none. **Fieldhouse half:** FLDH-139.
 
 ### What happens now
 
@@ -30,7 +30,7 @@ Served repositories, branch patterns, ticket paths and protected paths are copie
 
 1. **`--print-gate`.** `baton repo protect <arena> --print-gate` writes the fragment the security proposal §2 states to stdout, beside `--print`, which prints the forge ruleset.
 2. **Read-only:** it reads with the caller's own key and writes nothing.
-3. **The shape is pinned:** a fixture in `test/` holds the fragment's schema, shared with FLDH-123's check.
+3. **The shape is pinned:** a fixture in `test/` holds the fragment's schema, shared with FLDH-139's check.
 
 The gate still reads only its own file; the human-only identity lands the generated file (R-FH-95), which is a live act and not this ticket's.
 
