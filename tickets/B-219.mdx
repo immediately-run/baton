@@ -42,8 +42,8 @@ dialogs).
 ### What to build
 
 1. **`/repositories/{r}/conditions`** (`src/dashboard/screens/conditions/`): R-BTN-163's
-   **Needs you** — every open condition with no handler ticket, every queued person's leg, and
-   the floor — in severity then age order. `?open=1&person=1` alone is not that list: it serves
+   **Needs you** — every open condition with no handler ticket but a `baton.dependency` whose
+   target is not stuck, every queued person's leg, and the floor — in severity then age order. `?open=1&person=1` alone is not that list: it serves
    the floor (`hitl`, `hitl.*`, `baton.retries`, `baton.contract`, `baton.stalled`) and the person
    legs, and leaves out unhandled `notify` conditions and interaction requests. Draw from the
    read B-195 serves for the screen (item 2 there), which returns the whole of R-BTN-163's list
@@ -129,3 +129,5 @@ line, because no session is answerable until B-76 and B-195's item 4 land.)_
 _(2026-11-23: rules re-read: R-BTN-116, R-BTN-155, R-BTN-186)_
 
 _(2026-12-06: rules re-read: R-BTN-116, R-BTN-195, R-BTN-163)_
+
+_(2026-12-08: rules re-read: R-BTN-163)_

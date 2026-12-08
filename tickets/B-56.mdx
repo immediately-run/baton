@@ -102,7 +102,8 @@ the list of what nothing else handles.
    person through a person's leg (R-BTN-116), which Needs you lists with its question. No
    condition is raised for a posted decision, which B-524 retires.
 6. **The debugger.** `GET /v1/ui/state`'s `needs_you` gains `conditions`:
-   - every open condition with no `handler`, plus the floor;
+   - every open condition with no `handler`, plus the floor, but a `baton.dependency` whose
+     target is not stuck (R-BTN-163);
    - ordered by severity, then age;
    - each shown with type, restarts, default, `detail`, `url` and the tickets it would unblock.
 
@@ -187,3 +188,5 @@ _(2026-12-06: rules re-read: R-BTN-160)_
 _(2026-12-06: rules re-read: R-BTN-122)_
 
 _(2026-12-07: rules re-read: R-BTN-163 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: core's own owner decisions become conditions (B-527); item 3's clause keeping them in `ticket_decisions` struck.)_
+
+_(2026-12-08: rules re-read: R-BTN-163)_
