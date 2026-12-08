@@ -4909,3 +4909,16 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** check:api was red on main (leg-join keys, see 10:47), blocking every run-tests gate and hand landing. Between 12:30 and 14:30 B-428 (#698), B-441 (#762) and B-417 (#763) also released cannot-finish:blocked at their fix legs, each reporting the same failure and pushing nothing
 - **Resolution:** On the owner's approval, #759 landed under the hand rule: the full suite was green on e751813b, which contained main 0ddc597a; then the guard ran and the PR merged at 14:34 (0629a101). At 14:38 the nine tickets held for it were retried; B-428, B-441 and B-417 were retried at 14:45. B-534 stays held for the owner's brief-authority ruling. #696's hand landing restarted at 14:38, with #747 and #653 to follow
 - **Autonomous handling:** -
+
+## 2026-12-08 16:10 — The owner's items: Fieldhouse merges, executor rollout, gateway reinstall, eno1's DHCP
+
+- **Host:** bering
+- **Tickets:** -
+- **Why it was needed:** The owner, 2026-12-08: merge fieldhouse#113, roll out its executor and restart the runner; merge the Dibber PRs (fieldhouse#114, hq#12, acp-spotter#28), #613 and fieldhouse#108; reinstall the gateway; fix eno1's DHCP/netplan in a temporary root shell (tmux 0:3) the owner opened
+- **Resolution:**
+  - Merged fieldhouse#113 (fdace8cd), #114 (14d89862), #108 (ee6bf5cd), hq#12 (5ba437d6) and acp-spotter#28 (c5cac743), each with green CI and `--match-head-commit`.
+  - Executor: checked out Fieldhouse fdace8c at `~/factory/fieldhouse-fdace8c` and ran `npm ci` in the executor. Its bundle digest is `sha256:3889fa35…`; the same method reproduces the old pin's `7fde2a58…`. Since ee7f5c9 the executor has only two changes: #113, and FLDH-82's Spotter mode, which is off unless E2B_LEG_SESSIONS=spotter. New start script: `~/factory/bin/start-runner-f7a69036-fhfdace8c-c4.sh`.
+  - Restart: SIGTERM to PID 53593 at about 16:05 (drain: running legs finish first). Then `host-setup.sh` from fdace8c runs in the root window (log `/root/gateway-reinstall-20261208.log`), then `db-check.sh`, then the runner starts on the new script if LiteLLM is healthy. Main's gateway config keeps fieldhouse#109's timeouts. It drops the retired glm-5.3 entry: the runner maps glm-5.3 to fieldhouse/gpt-6.2-sol before the gateway. It adds FLDH-70's minter, which the runner doesn't use until E2B_LEG_GATEWAY_MINTER or E2B_LEG_KEY_SOCKET is set.
+  - eno1: DHCPv4 has leased 192.168.0.127 since 2026-12-07 19:31, renewing about every 27 minutes. The static address and gateway stay as a fallback in netplan's 90-NM file. Set `ipv4.dhcp-timeout infinity` on `netplan-eno1`, so a DHCP outage at boot no longer fails IPv4 and the static address always holds. The previous file is backed up at `/root/90-NM-eno1.yaml.before-dhcp-timeout`. It applies at the next activation; the link was not bounced.
+  - The `check:api` CI gap is already B-515's (#708, retried at 14:38): no separate `.github/` PR, which would collide with it.
+- **Autonomous handling:** -
