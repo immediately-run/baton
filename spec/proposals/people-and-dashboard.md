@@ -272,7 +272,7 @@ authentication; and the confirmed acts R-BTN-155 names.
     nested under them by kind, failed ones marked; a segment shows its label, detail and
     transcript; leg runs link their `session_url` (R-BTN-113) and show their log directory
     (R-BTN-128) and their executor digest, environment and instance (R-BTN-107) as text.
-  - **`/grants`, `/owners`, `/tokens`, `/mcp-keys`, `/sync-keys`, `/check-runners`** — the
+  - **`/grants`, `/owners`, `/tokens`, `/mcp-keys`, `/sync-keys`** — the
     repository's credentials, the grants with their keys' spans (R-BTN-146).
   - **`/policy`, `/settings`, `/bars`, `/consents`, `/attestations`** — the repository's
     governance, the policy with its version log and computed guarantees (R-BTN-188, R-BTN-189).
@@ -282,7 +282,7 @@ authentication; and the confirmed acts R-BTN-155 names.
     (R-BTN-179); the instance view and the day's request and row-write counts (R-BTN-99); the
     registered resources, their instances and readings, and the instrument keys (R-BTN-76,
     R-BTN-101); each capability's seats held with the holding claims (R-BTN-178); the instance
-    settings — `link_hosts`, `session_hosts`, `check_app_id` (R-BTN-112, R-BTN-113, §12.7); the
+    settings — `link_hosts`, `session_hosts`, `recommended_client` (R-BTN-112, R-BTN-113, R-BTN-197); the
     tenant at one request — the live counts and the request rate against the envelope, and
     storage (R-BTN-87); the dashboard sessions (R-BTN-155).
 

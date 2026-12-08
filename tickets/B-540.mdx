@@ -1,0 +1,50 @@
+---
+id: B-540
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-540 — Provider exhaustion backs off, growing, and raises nothing
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: A released:provider-exhausted end writes the leg's retry row with the policy's backoff_s doubled per consecutive exhaustion up to exhausted_retry_s, counting no attempt and raising nothing; why shows provider-exhausted.
+order: 7
+---
+
+**Brief:** the owner, 2026-12-07, answering the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx): the review's row 10, and the PR's choice on it ("Provider exhaustion follows the code"), merged in #732.
+
+**Spec:** [BATON_SPEC §6.3](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3) [R-BTN-76](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3), [§7.4](../spec/BATON_SPEC/07-conditions.md#sec-7-4) [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4), [§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) [R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (the `retry` row), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) `released:provider-exhausted`, [S-BTN-20](../spec/BATON_SPEC/15-verification.md#scenarios).
+
+**Depends on:** none.
+
+## Why
+
+[#732](https://github.com/immediately-run/baton/pull/732) made a leg whose provider account runs out end `released:provider-exhausted` with no failed attempt, as the server does, and bounded repeats: the leg's `retry` prerequisite waits the policy's `backoff_s`, doubled for each consecutive such end of the leg on the ticket and capped at `exhausted_retry_s`, the count starting over at any other end of the leg; nothing is raised, so a provider window during the 0.1 soak needs no owner. Today the server writes no wait at all, so the ticket is offered again at once and a dry account loops.
+
+## What to build
+
+1. On a `released:provider-exhausted` end, write the leg's `retry` row (R-BTN-75) with `retry_after` = now + `backoff_s` × 2^(k−1), jittered as R-BTN-122's backoff is, capped at `exhausted_retry_s`, where `k` counts the consecutive such ends of that leg on the ticket. Count no attempt and raise no condition.
+2. Any other end of the leg resets `k`.
+3. `baton leg why` and the blocks read show `backing-off` with `provider-exhausted` (R-BTN-120's table), not `attempt: <n> of <max>`.
+4. Rewrite S-BTN-20's test to the scenario as it now reads.
+
+### Exit criteria
+
+- [ ] S-BTN-20 passes: one exhaustion waits `backoff_s`, a second consecutive one twice that, capped at `exhausted_retry_s`; another end resets it; no attempt counts and no condition is raised.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The end is the runner's own report (§9.4), as today; the change only makes Baton wait before offering the leg again, which bounds what a false report can cost. Nothing a leg writes sets the wait.
+
+### Invariants
+
+- R-BTN-122: only a failed attempt counts toward `max_attempts`.
+- R-BTN-75: the `retry` row is written in the end's transaction and lifted at `retry_after`.
+- R-BTN-32: the backoff reads time through `this.now` only.
+
+## Status
+
+_filed 2026-12-07 after [#732](https://github.com/immediately-run/baton/pull/732) merged, for amendments no ticket built. The id is the next free number by the scan (no Baton key in the session)._

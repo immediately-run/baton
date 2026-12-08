@@ -1,5 +1,5 @@
-// B-503 (S-BTN-17 advance, S-BTN-12 confirmation): a legacy conclusions map no longer
-// gates arrivals. These requests omit exit_status, independently of the wire compatibility tests.
+// B-503 (S-BTN-17 advance, S-BTN-12 confirmation): ordinary arrivals and confirmation
+// still work without exit_status, independently of the wire compatibility tests.
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   advance, claimItem, claimRow, cutover, endClaim, evidenceFound, Git, keyCall, placed,
@@ -44,9 +44,6 @@ beforeEach(async () => {
   git.add('check.1', { course_id: 'check' }, placed('filed', [], [['check', 'ready']]));
   expect((await git.post()).status).toBe(200);
   await cutover(1, 'ops');
-  expect((await keyCall(owner, '/v1/owner/ops/settings', {
-    checks: { check: { conclusions: { passed: 'success', failed: 'failure' } } },
-  }, 'PUT')).status).toBe(200);
 });
 
 async function startCheck(version: number) {
@@ -58,9 +55,9 @@ async function startCheck(version: number) {
   return { secret, claimId };
 }
 
-describe('B-503 arrivals ignore the legacy conclusions map', () => {
-  it('advances to a mapped station that is no longer terminal', async () => {
-    // The map was valid when written. A later course version adds a leg out of `passed`.
+describe('B-503 arrivals without exit_status', () => {
+  it('advances to a station that is no longer terminal', async () => {
+    // A later course version adds a leg out of `passed`.
     git.registry = registry(2, CONTINUES);
     expect((await git.post()).status).toBe(200);
     const { secret, claimId } = await startCheck(2);
@@ -68,7 +65,7 @@ describe('B-503 arrivals ignore the legacy conclusions map', () => {
     expect(arrived).toMatchObject({ status: 200, json: { station: 'passed' } });
   });
 
-  it.each(['while active', 'after a stale-board release'])('ends at a mapped station %s', async (path) => {
+  it.each(['while active', 'after a stale-board release'])('ends at a station %s', async (path) => {
     const { secret, claimId } = await startCheck(1);
     const endedAt = 'f'.repeat(40);
     if (path === 'after a stale-board release') {

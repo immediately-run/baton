@@ -211,7 +211,7 @@ const newRunner = (home: string, log: (l: string) => void, over: Record<string, 
 
 const said = (record: string) => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { type: string; code: number | null; err?: string; out?: string }) : []);
 const conditionRows = (ticket: string) => rows<{ type: string; disposition: string; outcome: string; url: string | null; closed_how: string | null }>(
-  'SELECT type, disposition, outcome, url, closed_how FROM conditions WHERE ticket_id = ? ORDER BY id', ticket);
+  'SELECT type, disposition, outcome, url, closed_how FROM conditions WHERE ticket_id = ? AND claim_id IS NOT NULL ORDER BY id', ticket);
 const cleanup = (home: string) => {
   rmSync(home, { recursive: true, force: true });
   rmSync(stateFile, { force: true });
@@ -615,14 +615,14 @@ esac
       expect(await r.runOnce()).toMatchObject({ ticket: 'docs:A-1', end_reason: 'released:cannot-finish:blocked' });
       expect(await rows("SELECT station, failed_attempt, end_detail FROM claims WHERE ticket_id = 'docs:A-1'"))
         .toEqual([{ station: 'reviewed', failed_attempt: 1, end_detail: reason }]);
-      expect(await rows("SELECT decision_id, question FROM ticket_decisions WHERE ticket_id = 'docs:A-1'"))
-        .toEqual([{ decision_id: 'baton:retries', question: reason }]);
+      expect(await rows("SELECT type, json_extract(detail_json, '$.reason') AS reason FROM conditions WHERE ticket_id = 'docs:A-1' AND type = 'baton.retries'"))
+        .toEqual([{ type: 'baton.retries', reason: 'non-retryable:blocked' }]);
       await setClock(T0 + 8 * 3_600_000);
       await postBoard([{ id: 'A-1' }], { 'A-1': placed('reviewed', [], [['merge', 'ready']]) });
       const b = await register('vm-b');
       const claim = () => claimItem('vm-b', b.secret, { ticket_id: 'docs:A-1' });
       expect((await claim()).json).toMatchObject({ code: 'not-eligible' });
-      expect((await keyCall(repoOwner, '/v1/owner/docs/tickets/docs%3AA-1/resolve', { decision: 'baton:retries', answer: 'retry' })).status).toBe(200);
+      expect((await keyCall(repoOwner, '/v1/owner/docs/tickets/docs%3AA-1/resolve', { restart: 'retry' })).status).toBe(200);
       expect((await claim()).json).toMatchObject({ ticket_id: 'docs:A-1', legs: ['merge'] });
     } finally {
       r.stop();

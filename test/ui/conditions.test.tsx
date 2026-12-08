@@ -9,7 +9,7 @@
 // `/conditions/{id}` finds the page in the tree. A hostile string stays text everywhere.
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { ACTIONS, actionsFor } from '../../src/core/actions';
+import { actionsFor } from '../../src/core/actions';
 import { SCREENS } from '../../src/core/screens';
 import { ConditionScreen } from '../../src/dashboard/screens/conditions/ConditionScreen';
 import { ConditionsScreen, LISTINGS } from '../../src/dashboard/screens/conditions/ConditionsScreen';
@@ -37,7 +37,7 @@ const question = (over: Partial<Question> = {}): Question => ({
   answerable: false, why: 'an administrator’s session answers no person leg', human_only: false, ...over,
 });
 const needs = (over: Partial<NeedsYou> = {}): NeedsYou => ({
-  repository: 'docs', conditions: [], questions: [], listings: {}, held_posts: 0, elsewhere: ['keys', 'capacity'], not_built: { resolve: 'B-56' }, server_time: NOW, ...over,
+  repository: 'docs', conditions: [], questions: [], listings: {}, held_posts: 0, elsewhere: ['keys', 'capacity'], server_time: NOW, ...over,
 });
 const props = (screen: typeof LIST, params: Record<string, string>): ScreenProps => ({ screen, params, repository: repoRow('docs'), repos, role: 'administrator' });
 const renderList = (answer: NeedsYou, extra: Record<string, object> = {}, acts: Action[] = actions) => {
@@ -72,24 +72,16 @@ describe('the Conditions list (B-219 item 1)', () => {
   });
 
   it('restarts are text where the read allows none, and a control only where it names one', async () => {
-    const resolve: Action = {
-      id: 'ticket.resolve', summary: 'Resolve: restart the ticket.', effect: 'write', http: { method: 'POST', path: '/v1/ui/conditions/{condition}/resolve' },
-      callers: [{ principal: 'session', scope: 'instance', roles: ['administrator'] }],
-      input: { type: 'object', required: ['restart'], properties: { restart: { type: 'string', enum: ['retry', 'park'] } } }, ui: { view: ['repository/conditions/{condition}'] },
-    };
-    const { calls } = renderList(needs({ conditions: [condition(1), condition(2, { allowed: ['ticket.resolve'] })] }), { 'POST /v1/ui/conditions/2/resolve': { ok: true } }, [...actions, resolve]);
+    const { calls } = renderList(needs({ conditions: [condition(1), condition(2, { allowed: ['ticket.resolve'], unblocks: ['docs:B'] })] }), { 'POST /v1/ui/conditions/2/resolve': { ok: true } });
     await screen.findByRole('heading', { name: 'Needs you' });
     const [denied, allowed] = rowsOf();
-    // Both rows name the restarts as text; the default is marked.
     expect(denied.querySelector('.needs-restarts')!.textContent).toBe('retry (default) — run it againpark — hold it');
     expect(within(denied).queryByRole('button')).toBeNull();
-    expect(screen.getByText(/Resolving a condition by one of its restarts is not built yet/).textContent).toContain('B-56');
-    // The registry places it, and the read allows it on this one alone.
-    fireEvent.click(within(allowed).getByRole('button', { name: 'Resolve' }));
+    expect(within(allowed).getByRole('link', { name: 'docs:B' }).getAttribute('href')).toBe('/repositories/docs/tickets/B');
+    fireEvent.click(within(allowed).getByRole('button', { name: 'Apply retry' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
-    expect(calls.find((c) => c.method === 'POST')).toMatchObject({ path: '/v1/ui/conditions/2/resolve', body: { restart: 'retry' } });
-    // The real registry has no such entry: nothing is drawn for a session today.
-    expect(ACTIONS.some((a) => a.ui?.view.includes('repository/conditions/{condition}'))).toBe(false);
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ restart: 'retry' });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('a person leg’s options are text with the CLI line and the read’s reason, never buttons', async () => {
@@ -185,12 +177,30 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(await screen.findByText('Nothing needs you right now.')).toBeDefined();
     expect(screen.getByText('Nothing else is waiting.')).toBeDefined();
   });
+
+  it('counts a retry condition once and leaves the batch controls outside the filtered list', async () => {
+    renderList(needs({
+      conditions: [condition(1, { type: 'baton.retries' })],
+      retry_decisions: [{ ticket_id: 'docs:A', station: 'filed', opened_at: NOW }],
+    }));
+    const section = await screen.findByRole('region', { name: 'Needs you' });
+    const badge = section.querySelector('.count')!;
+    expect(badge.textContent).toBe('1');
+    expect(badge.classList.contains('tone-warn')).toBe(true);
+    expect(within(section).getByText('1 open retry decisions')).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText('Ticket'), { target: { value: 'B' } });
+    await within(section).findByText('Nothing needs you right now.');
+    expect(badge.textContent).toBe('0');
+    expect(badge.classList.contains('tone-mut')).toBe(true);
+    expect(within(section).queryByText('1 open retry decisions')).toBeNull();
+  });
 });
 
 describe('the Resolve page (B-219 item 2)', () => {
   const shown = (over: Record<string, unknown> = {}) => ({
     ...condition(4, { severity: 'high' }), repository: 'docs', claim_id: 9,
-    ticket: { ticket_id: 'docs:A', title: 'A — a fixture', course_id: 'course-a', station: 'station-a', next_leg: 'leg-b' }, unblocks: ['docs:B'], not_built: { resolve: 'B-56' }, ...over,
+    ticket: { ticket_id: 'docs:A', title: 'A — a fixture', course_id: 'course-a', station: 'station-a', next_leg: 'leg-b' }, unblocks: ['docs:B'], ...over,
   });
   const renderOne = (answer: () => object) => {
     const fetched = mockFetch({ '/v1/repositories/docs/conditions/4': () => ({ body: answer() }) });
@@ -206,14 +216,14 @@ describe('the Resolve page (B-219 item 2)', () => {
     expect(document.querySelector('.kv')!.textContent).toContain('stands atstation-a · next leg leg-b');
     expect(document.querySelector('.resolve-restarts')!.textContent).toBe('retry (default) — run it againpark — hold it');
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText(/is not built yet/).textContent).toContain('B-56');
+    expect(screen.getByText('This session cannot resolve the condition.')).toBeDefined();
     const waiting = screen.getByRole('heading', { name: 'Waiting on its ticket' }).closest('section') as HTMLElement;
     expect(within(waiting).getByRole('link', { name: 'docs:B' }).getAttribute('href')).toBe('/repositories/docs/tickets/B');
     expect(screen.queryByText(/This condition is closed/)).toBeNull();
     closed = true;
     await act(() => store.refresh());
     expect((await screen.findByText(/This condition is closed/)).textContent).toContain('closed (resolved). Nothing waits on it.');
-    expect(screen.queryByText(/is not built yet/)).toBeNull();
+    expect(screen.queryByText('This session cannot resolve the condition.')).toBeNull();
   });
 
   it('an interaction request shows its session link and takes no restart; a hostile value is text', async () => {

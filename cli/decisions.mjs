@@ -78,14 +78,39 @@ export async function listOnce(request, write, { all = false } = {}) {
  * @param {(text: string) => void} write
  * @param {{signal?: AbortSignal, sleep?: (ms: number) => Promise<unknown>, warn?: (text: string) => void}} [options]
  */
-export async function watch(request, write, { signal, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), warn = (text) => write(text) } = {}) {
+export async function watch(request, write, { signal, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), warn = (text) => write(text), pass = () => listOnce(request, write) } = {}) {
   while (!signal?.aborted) {
     try {
-      await listOnce(request, write);
+      await pass();
     } catch (e) {
       warn(`baton decision list: ${e instanceof Error ? e.message : String(e)}; trying again in a minute`);
     }
     if (signal?.aborted) return;
     await sleep(WATCH_EVERY_MS);
   }
+}
+
+/** R-BTN-163: a read-only pass over the person floor, following condition pages. */
+export async function listFloor(request, write, repository) {
+  const path = `/v1/repositories/${encodeURIComponent(repository)}/conditions?open=1&person=1`;
+  let count = 0;
+  let cursor = null;
+  do {
+    const res = await request(cursor === null ? path : `${path}&cursor=${encodeURIComponent(cursor)}`);
+    if (res.status !== 200) throw refused(`GET ${path}`, res);
+    const { conditions, questions = [] } = res.json;
+    cursor = res.json.cursor;
+    for (const c of conditions) {
+      write([`${plain(c.ticket_id ?? repository)} — ${plain(c.type)}`, ...Object.entries(c.restarts ?? {}).map(([id, label]) => `  (${plain(id)}) ${plain(label)}`),
+        `  ${plain(c.url ?? c.resolve_url)}`].join('\n'));
+      count++;
+    }
+    for (const q of questions) {
+      write([`${plain(q.ticket_id)} — ${plain(q.title)}`, `  ${plain(q.question_id ?? q.leg)} (asks ${plain(q.asks ?? 'owner')})`,
+        ...q.options.map((o) => `  (${plain(o.id)}) ${plain(o.action)}`), ...(q.url ? [`  ${plain(q.url)}`] : [])].join('\n'));
+      count++;
+    }
+  } while (cursor != null);
+  if (!count) write('nothing waiting on a person');
+  return count;
 }

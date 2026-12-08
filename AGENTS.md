@@ -2,6 +2,9 @@
 
 Read the repository rules in [CLAUDE.md](CLAUDE.md) first. Baton tickets and their spec are
 in this checkout; no entry-point skill or second checkout is needed.
+To browse the spec index in a fresh checkout, use `npm ci --ignore-scripts && npm run spec:index`
+and open `spec/BATON_SPEC.md`. The index is local, not committed; citations open the tracked
+section files directly without generation.
 
 ## Work a ticket by hand
 

@@ -75,7 +75,10 @@ import syncBackstop from './0166_sync_backstop.sql';
 import retireRegression from './0167_retire_regression.sql';
 import queueCandidateFacts from './0168_queue_candidate_facts.sql';
 import snapshotPosters from './0169_snapshot_posters.sql';
+import executorReady from './0171_executor_ready.sql';
+import retireCheckSettings from './0174_retire_check_settings.sql';
 import retireResourceBlocks from './0170_retire_resource_blocks.sql';
+import retryConditions from './0175_retry_conditions.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
 import retention from './0053_retention.sql';
@@ -323,9 +326,12 @@ export const MIGRATIONS: Migration[] = [
       closed_how = CASE WHEN live.codes = '[]' THEN 'cause-ended' ELSE c.closed_how END
     FROM live WHERE c.id = live.id`, now());
   } },
+  { id: 171, sql: executorReady },
+  { id: 175, sql: retryConditions },
   { id: 86, sql: registrationTokens, backfill: (store, _random, now) => {
     const at = now();
     store.exec(`UPDATE credentials SET expires_at = ?, last_used_at = ?
       WHERE kind = 'runner' AND revoked_at IS NULL AND public_key GLOB 'bak_* sha256:*'`, at + 90 * DAY_MS, at);
   } },
+  { id: 174, sql: retireCheckSettings },
 ];

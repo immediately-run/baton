@@ -367,8 +367,8 @@ describe('R-BTN-39: an answer that arrives while a claim holds the ticket', () =
   });
 });
 
-describe('R-BTN-185, R-BTN-191: who may answer through the route', () => {
-  it('a human-only key registered with the tenant answers; where inputs.answers is attestation an owner key\'s does not count', async () => {
+describe('S-BTN-396, R-BTN-191: who may answer through the route', () => {
+  it('attestation-only answers require a human-only owner or break-glass line', async () => {
     // §12.8: `protected`'s `board-from-trusted` promise is that a person's answer counts from a
     // human key alone there — the knob is `inputs.answers: attestation`.
     await withCore((core) => {
@@ -384,10 +384,9 @@ describe('R-BTN-185, R-BTN-191: who may answer through the route', () => {
     const refused = await answer(owner, { option: 'a' });
     expect(refused.status).toBe(403);
     expect(refused.json).toMatchObject({ code: 'forbidden' });
-    expect(refused.json.message).toMatch(/human key alone/);
+    expect(refused.json.message).toMatch(/human-only key alone/);
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'reviewed', next_leg: 'decide' })]);
-    // A human-only key registered through the API (not a break-glass line) owns nothing, but
-    // authenticates and answers (R-BTN-185).
+    // Registering through the API authenticates the key but does not make it an owner.
     const breakGlass = await makeKey('ssh-ed25519', 'break-glass');
     const human = await makeKey('ssh-ed25519', 'human-only');
     await setHumanKeys(breakGlass);
@@ -397,6 +396,8 @@ describe('R-BTN-185, R-BTN-191: who may answer through the route', () => {
       created, method: 'POST', body: JSON.stringify({ public_key: human.publicKey, signature: btoa(String.fromCharCode(...blob)) }),
     }));
     expect(registered.status).toBe(200);
+    expect(await answer(human, { option: 'a' })).toMatchObject({ status: 403, json: { code: 'forbidden', message: expect.stringContaining('R-BTN-181') } });
+    expect((await keyCall(owner, '/v1/owner/docs/owners', { public_key: human.publicKey })).status).toBe(200);
     const res = await answer(human, { option: 'a' });
     expect(res.status).toBe(200);
     expect(res.json).toMatchObject({ ok: true, reached: 'adjudicated' });

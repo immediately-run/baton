@@ -32,8 +32,8 @@ const VIEW: Record<PageId, string> = {
   'repository/sync': 'repository/sync',
   'tenant/instances': 'tenant/instances',
 };
-const WITH_CONTROLS: PageId[] = ['repository/tickets', 'repository/tickets/{ticket}', 'repository/runners', 'repository/runners/{runner}', 'repository/sync', 'repository/conditions'];
-const WITHOUT: PageId[] = ['repository/conditions/{condition}', 'repository/attestations', 'tenant/instances'];
+const WITH_CONTROLS: PageId[] = ['repository/tickets', 'repository/tickets/{ticket}', 'repository/runners', 'repository/runners/{runner}', 'repository/sync', 'repository/conditions', 'repository/conditions/{condition}'];
+const WITHOUT: PageId[] = ['repository/attestations', 'tenant/instances'];
 
 const CALLERS: [string, 'administrator' | 'owner', ListedAction[]][] = [
   ['an administrator’s session', 'administrator', actionsFor('administrator')],
@@ -52,6 +52,9 @@ async function drawn(page: PageId, role: 'administrator' | 'owner', actions: Lis
   Object.assign(routes['/v1/repositories/docs/needs-you'] as object, {
     retry_decisions: [{ ticket_id: 'docs:HELD', station: 'station-a' }],
   });
+  Object.assign(routes['/v1/repositories/docs/conditions/4'] as object, {
+    type: 'baton.retries', disposition: 'suspend', restarts: { retry: 'Try again' }, allowed: ['ticket.resolve'],
+  });
   mockFetch(routes);
   renderApp(PAGES[page]);
   // A tenant screen is an administrator's: an owner's session is shown no such page, and so
@@ -69,11 +72,11 @@ async function drawn(page: PageId, role: 'administrator' | 'owner', actions: Lis
 }
 
 describe('S-BTN-307 a screen draws only its caller’s actions (B-191, B-216)', () => {
-  it('S-BTN-381: shows the retest count on the held ticket’s retry decision', async () => {
+  it('S-BTN-381: shows the retest count on the held ticket’s retry condition', async () => {
     const reason = '1 accepted no-push retest. Baton already retested this red tree.';
     const routes = screenRoutes('a value', 'https://claude.ai/code/session_1', actionsFor('owner', { ownsRepository: true }), 'owner');
     Object.assign(routes['/v1/repositories/docs/needs-you'] as object, {
-      retry_decisions: [{ ticket_id: 'docs:HELD', station: 'fixed', question: reason }],
+      conditions: [{ condition_id: 4, ticket_id: 'docs:HELD', type: 'baton.retries', disposition: 'suspend', detail: { message: reason } }],
     });
     mockFetch(routes);
     renderApp(PAGES['repository/conditions']);
@@ -93,6 +96,8 @@ describe('S-BTN-307 a screen draws only its caller’s actions (B-191, B-216)', 
       const ids = await drawn(page, role, actions);
       if (page === 'repository/tickets') {
         expect(ids).toEqual(role === 'administrator' ? ['claim.confirm', 'claim.release'] : []);
+      } else if (page === 'repository/conditions/{condition}') {
+        expect(ids).toEqual(role === 'administrator' ? ['ticket.resolve'] : []);
       } else if (page === 'repository/conditions') {
         expect(ids).toEqual(role === 'administrator' ? ['owner.resolve-all'] : []);
       } else {

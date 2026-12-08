@@ -20,8 +20,9 @@ export interface Condition {
   closed_how?: string | null;
   resolve_url?: string;
   allowed?: string[];
+  unblocks?: string[];
   runner_id?: number;
-  detail?: { unsupported?: string; client_version?: string | null; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
+  detail?: { unsupported?: string; client_version?: string | null; reason?: string; message?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
 }
 
 /** `condition.show`: the condition with its ticket's position and what waits on its ticket. */
@@ -57,7 +58,7 @@ export interface NeedsYou {
   repository: string;
   conditions: Condition[];
   questions: Question[];
-  retry_decisions?: { ticket_id: string; station: string | null; opened_at: number | null; question?: string | null }[];
+  retry_decisions?: { ticket_id: string; station: string | null; opened_at: number | null }[];
   listings: Record<string, ListingRow[]>;
   held_posts: number;
   elsewhere: string[];
