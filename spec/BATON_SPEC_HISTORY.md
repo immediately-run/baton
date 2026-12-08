@@ -19,8 +19,9 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-08 — A dependency wait settles without a person (B-543).**
-  Rules changed: R-BTN-69, R-BTN-71, R-BTN-120, R-BTN-131, R-BTN-163, R-BTN-205; added R-BTN-370 (§6.6); §13's
-  `ready_tickets`, §14's ticket, repository and Needs-you reads; the `create-pr` contract
+  Rules changed: R-BTN-61, R-BTN-69, R-BTN-71, R-BTN-120, R-BTN-131, R-BTN-163, R-BTN-205; added R-BTN-370 (§6.6);
+  §13's `ready_tickets`; §14's ticket, repository and Needs-you reads, and a new holder's dependency read;
+  G-BTN-149, S-BTN-254 and S-BTN-276 to R-BTN-163's Needs-you list; the `create-pr` contract
   ([the standard courses](../docs/standard-courses.mdx)); added S-BTN-408, S-BTN-409, S-BTN-410, S-BTN-411. Since
   B-527 a `baton.dependency` closed when its target ended, but every wait still sat under Needs you, a wait on a held
   target had no end and told no one, a wrong claim parked its ticket until an owner's `go-on`, a cycle waited forever,
@@ -44,6 +45,23 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   owner's and outside rule 2's lane; targets no entry makes stuck (the stalled-time listing); `waiting` and
   `stuck_on` computed when read; the fact-leg tables; §14's reads; stale wording in R-BTN-69 and R-BTN-131; the
   scenarios' missing cases.
+  Round 2 (one fresh reviewer on the revised diff): blocking — a refused suspension cannot finish at `filed`, since
+  Baton refuses it at the end, after the stub returned, as a failed attempt the retry repeats (now the holder's
+  dependency read asks first, writing nothing, so the stub settles a refusal as an outcome of its own); G-BTN-149,
+  S-BTN-254 and S-BTN-276 still stated the old Needs-you list (now amended). Should-fix, all taken but one: a last run
+  that suspends leaves no run to settle the wait (now it names `resume` instead, and `resume`'s check-again option
+  grants `confirm-dependency` 12 runs); R-BTN-71's cycle and R-BTN-120's disagreed (now both over R-BTN-370's waits);
+  inherited expedite stated twice, unbounded and missing from R-BTN-61's merge (now three tiers stated once in
+  R-BTN-370, the inherited lane one active claim wide, R-BTN-61 and §13 reading the tier); §13's refresh missed the
+  waiter's hold and changes down a chain; the stalled-time listing had no clock (now from the later of the raise and
+  the target's last station change, until the target moves) and two restatements of it disagreed; `done` against
+  `closed` was undefined (now an end station of the target's course, recorded at once, or a source closure as
+  `done`); §14's question rows lacked `waiting`; refutations and the target's text reached `implement` and the agent
+  as instructions (now data files). Not taken: a separate model by `no_chain_from`, since the owner ruled on
+  2026-11-25 that `review` asks for another model in its instructions and chains no credential, and
+  `confirm-dependency` follows that ruling. Nits taken: the `depend` bullet names the `ticket` block, not a selector
+  wait; R-BTN-131 cites the `create-pr` contract; S-BTN-408 states equal `to_end` and drops a case markdown
+  `depends_on` cannot make; the ticket's plan.
 
 - **2026-12-07 — Leg joins: Baton signs the token a person opens a leg's Spotter session with (B-459).**
   Rules changed: R-BTN-113, R-BTN-195, R-BTN-33; §2's bindings, §8.1's heartbeat, §8.3's handle, §13's `claim_legs`

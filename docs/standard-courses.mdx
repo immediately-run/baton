@@ -68,26 +68,31 @@ default selector choosing it at `dependency-claimed` (no other runner leg leaves
 first reads the ticket's dependency conditions in `ctx`, then does one of two things:
 
 - **No condition for this claim yet: an agent checks it.** A fresh session, in the ticket's
-  checkout at the default branch, gets `implement`'s claim as a data file, never as instructions,
-  and the target ticket's text, and is asked whether the target's missing work is what the
-  ticket's exit criteria need and is absent from the default branch. Its instructions ask for a
-  model other than `implement`'s when the runner offers one. Its last line is `confirmed` or
-  `refuted <one line of reason>`, and its stub checks, as `implement`'s does, that it left no
-  work.
+  checkout at the default branch, gets `implement`'s claim and the target ticket's text as data
+  files, never as instructions (R-BTN-152), and is asked whether the target's missing work is what
+  the ticket's exit criteria need and is absent from the default branch. Its instructions ask for
+  a model other than `implement`'s when the runner offers one, as `review`'s do (below). Its last
+  line is `confirmed` or `refuted <one line of reason>`, and its stub checks, as `implement`'s
+  does, that it left no work.
   - `refuted`: the leg finishes at `filed`, its output `dependency-check`
     (`create-pr:dependency-check@1`: `{ticket, verdict: "refuted", reason}`), and the selector's
-    start leg, `implement`, runs again with every refutation in the ticket's outputs in its
-    instructions.
-  - `confirmed`: the stub suspends with the dependency output it builds from `implement`'s
-    recorded claim, never from the agent's words, so the target is the one `implement` named.
-    Baton raises `baton.dependency`; the ticket waits at `dependency-claimed`, and no person is
-    asked unless its target is stuck ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)).
-  - Baton refuses the suspension (a cycle, or a target closed since `implement` ran): the stub
-    finishes at `filed` instead, its output a `dependency-check` with `verdict: "refused"` and
-    Baton's reason, counted as a refutation.
+    start leg, `implement`, runs again with every refutation in the ticket's outputs beside its
+    instructions as a data file.
+  - `confirmed`: the stub first asks Baton whether it would accept a suspension on
+    `implement`'s recorded target (the holder's dependency read,
+    [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)). Accepted, it suspends with the
+    dependency output it builds from that recorded claim, never from the agent's words, so the
+    target is the one `implement` named; Baton raises `baton.dependency`, the ticket waits at
+    `dependency-claimed`, and no person is asked unless its target is stuck
+    ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)). Refused (a cycle, or a target
+    closed or answered `go-on` since `implement` ran), it finishes at `filed`, its output a
+    `dependency-check` with `verdict: "refused"` and Baton's reason, counted as a refutation.
+  - On its last run, with no run of the leg left after it, the stub does not suspend: it finishes
+    at `dependency-claimed` naming `resume` next, so the owner is asked before the ticket waits
+    on a leg it cannot run again.
 - **The condition has closed: no agent runs**, but after a `park`. The stub finishes at `filed`
   with a `dependency-check` whose `verdict` says how it closed:
-  - `done`: the target closed `done`. The next `implement` adds the target to the ticket's
+  - `done`: the target closed `done` (R-BTN-71 says when). The next `implement` adds the target to the ticket's
     `depends_on` and its **Depends on:** line in the ticket's own home PR, as a record of the
     work's history; it gates nothing, since the ticket closes when that PR merges.
   - `closed`: the target closed otherwise (withdrawn, superseded). The next `implement` is told
@@ -95,21 +100,24 @@ first reads the ticket's dependency conditions in `ctx`, then does one of two th
   - `go-on`: the owner went on without the target. Nothing is recorded, and the target is settled
     for the ticket as above.
   - `depend`: the owner answered once the dependency was declared in the synced ticket; the
-    selector's wait on `depends_on` (R-BTN-120) holds `implement` until the target is done.
+    `ticket` block its `depends_on` posts (R-BTN-120, R-BTN-75) holds `implement` until the target
+    is done.
   - `park`: the owner parked the ticket. Once unparked, the run is the first kind again: an agent
     checks the claim afresh, since the target may have moved while the ticket was held.
 
 A ticket whose ticket source is not the markdown source (R-BTN-74), or whose PRs are only in
-`repos:` repositories, gets no `depends_on` record. When `confirm-dependency` has no runs left,
-the default selector's `attention` queues `resume`, a person's leg from `dependency-claimed` to
-`filed` (`asks: owner`, at most 3 runs) whose answer returns the ticket to `implement`
+`repos:` repositories, gets no `depends_on` record. `resume` is a person's leg from
+`dependency-claimed` (`asks: owner`, at most 3 runs) with two options: `filed`, back to
+`implement`, and `dependency-claimed`, check again, which `grants` `confirm-dependency` 12 runs
+([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)). Besides the last run
+above, the default selector's `attention` queues it whenever `confirm-dependency` has no runs left
 ([R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3)).
 
 The fact legs `opened-by-hand` and `merged-by-hand` and the `reconcile` leg leave
 `dependency-claimed` too (the tables below). A PR opened or merged by hand while
 `baton.dependency` is open is kept, and applies when the wait ends
-([R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)); a wait that long is listed under
-Needs you once its stalled time passes ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)). For a partially blocked plan, the hand-off
+([R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)); a wait whose target stops moving
+reaches Needs you as [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)'s *A wait that does not move* says. For a partially blocked plan, the hand-off
 says what can proceed and what cannot.
 
 Two things in `create-pr` run without an agent (2026-10-24):

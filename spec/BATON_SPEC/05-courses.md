@@ -398,15 +398,22 @@ Designs for this section that are not built are on the proposal page
     `suspend_output: {name, schema: "std:ticket-dependency@1"}` (R-BTN-110). This is separate from
     its completed-run outputs. The running leg may suspend at its current station with itself next,
     no end evidence, and only the declared output. Baton refuses the output `output-invalid` unless
-    the target is another live ticket of the suspending ticket's repository; when the target waits
-    (R-BTN-370) on the suspending ticket, the refusal names the cycle. It raises `baton.dependency` (R-BTN-163) without finishing the run,
+    the target is another live ticket of the suspending ticket's repository that has not closed and
+    does not wait (R-BTN-370) on the suspending ticket, and that the owner has not answered `go-on`
+    for; the refusal names its reason (`self`, `not-live`, `closed`, `cycle`, `go-on`). The holder
+    asks the same question first, writing nothing, with `GET
+    /v1/runner/tickets/{ticket}/dependency?target=<id>` (§14), so a leg settles a refusal as an
+    outcome of its own; a refusal at the end itself, the state having changed in between, is a
+    failed attempt (R-BTN-82), and the retry asks again. It raises `baton.dependency` (R-BTN-163) without finishing the run,
     and offers no leg until an owner resolves it, or the target reaches an end station or its source shows it closed (R-BTN-163). `depend` requires the dependency already
     declared in the synced ticket; `go-on` allows retry and prevents another dependency suspension
     for that target; `park` holds the ticket until unparked. Neither the output nor an answer edits
     the ticket source. The ticket's `ctx` (R-BTN-205) carries its `baton.dependency` conditions,
     open and closed, each with its target, its outcome, the restart that answered it and, for one
     whose cause ended, whether the target closed `done`, so a leg tells a target that ended from an
-    owner's answer without reading git.
+    owner's answer without reading git. A target closed `done` when it reached an end station of
+    its course, which Baton records at once, or when its source shows it closed `done`; closed any
+    other way, it did not.
 - **Disagreement, not movement.** A ticket moves only along edges. A snapshot whose facts
   disagree with Baton's position moves nothing: its arrival is recorded unapplied (R-BTN-39),
   and the selector sees the facts (R-BTN-205); the owner's adopt and route that would settle it
@@ -769,8 +776,8 @@ Designs for this section that are not built are on the proposal page
       cannot complete, because a forge or git read failed, ends the leg `error.transient` with the
       failed read and the error it returned; only a read that answered and disproves the leg's
       claim ends it `error.contract-output`. This holds for every check a standard stub makes
-      before it reports, a dependency claim's check that the leg left no work (R-BTN-71)
-      included (B-470).
+      before it reports, a dependency claim's check that the leg left no work (the `create-pr`
+      contract) included (B-470).
     - A standard stub retries a push rejected with a known forge server error twice, with waits,
       pushing the same commit each time. If those attempts fail with a server error, the leg
       ends `cannot-finish:transient` (§9.4). Policy, permission and unknown rejections are not
