@@ -4789,3 +4789,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner decided to keep vltava2's runner processing tickets
 - **Resolution:** vltava2 stays on the trial's configuration: CLI f7a69036, fieldhouse e505829b (executor sha256:04caa88b6516771622af6eefec85db1942a8f312bc88f9633d9a1a221f4b216d), E2B_LEG_SESSIONS=spotter, concurrency 1, BATON_RUN_TESTS_TIMEOUT_S=3600, session run-20261207-212250-r1. Trial result: 10 autonomous legs archived complete chain-checked journals, no Spotter failure in about 8 hours; joinable implement and fix legs have none until FLDH-83 (amended by fieldhouse#108). B-442's dependency output works on f7a69036: B-430 suspended on B-524 (PR #751); the dependency decision is the owner's. Bering moves onto Spotter only once Spotter legs are joinable from the dashboard (the owner, 2026-12-08)
 - **Autonomous handling:** -
+
+## 2026-12-08 06:39 — Two-hourly check: B-394 and B-496 merge legs decline .baton/; #634 hand-landing
+
+- **Host:** bering
+- **Tickets:** B-394, B-496, R3-1264, B-515
+- **Why it was needed:** R3-1264 merged. B-394's merge leg declined #634 (round 6 approved 220e5e32, CI green) and B-496's declined #696 (round 3 approved 8c789e54 with one open should-fix finding, CI green): both change generated course launchers under .baton/courses/, which a human lands. B-515 was reclaimed on bering for its fix
+- **Resolution:** Started land.sh 634. #696 left for the owner: its round 3 leaves a should-fix finding open (renumbering a held ticket drops its retest count from Needs you) for a follow-up ticket, and B-496 is green-fix-routing work
+- **Autonomous handling:** -
