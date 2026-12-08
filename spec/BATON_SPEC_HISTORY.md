@@ -63,6 +63,98 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   Tickets list and the Board carry `rank` and `inherited`. Nits taken: walks go breadth-first, ties by id; "the
   tables below"; `baton.no-progress`'s `park` names `hold_reason: parked`, as built.
 
+- **2026-12-08 — One claim ceiling per key, a runner's concurrency changed live, and both shown (B-580, B-581, B-582).**
+  Rules changed: R-BTN-4, R-BTN-57, R-BTN-58, R-BTN-72, R-BTN-75, R-BTN-107, R-BTN-117, R-BTN-188, R-BTN-196, §8.1's heartbeat,
+  §11.3's command table, §12.1's runner row, §12.8's *Not observed by Baton*, §13.2's `credentials`,
+  `registration_tokens` and `runner_grants`, §13's `runner_starvation` and `queue_refusals`, §14's `not-eligible` detail, grants, tokens and runners reads and the
+  ceiling routes, S-BTN-229, S-BTN-285, S-BTN-334; added R-BTN-375 and S-BTN-420 to S-BTN-425, pending (B-580 to B-582), two Decisions
+  entries and the vocabulary's *Concurrency, key ceiling*; `docs/security-model.mdx`'s claim ceiling. From [the handoff of
+  2026-12-08](../docs/plans/handoff-2026-12-08-runner-claim-ceiling.mdx).
+  - **What happened.** The owner set up `leg-lab`, a test arena, with its own runner on bering at concurrency 1,
+    under bering's existing runner key, whose `baton` grant had `max_claims` 4. The new grant got the default
+    `max_claims` 1, which counted the key's 3 claims in `baton` (R-BTN-4 after B-535, #745), so no probe was ever
+    claimed; `baton.unclaimable` and `baton.runner-starved` said only `max-claims`, and the dashboard said nothing.
+  - **The owner**, 2026-12-08: "I feel the max-claims mechanism is deeply unintuitive. Can we simplify this?
+    Ideally, the runner declares how many parallel claims it can handle and queries the baton server until it
+    gets the necessary number of pending legs to execute (or runs out of work). The baton CLI should be able to
+    dynamically change the parallelism level for a local runner without the runner restarting. Is there any
+    reason we can't securely do it this way?" On the supervising session's plan: "I like this
+    plan. Please start a new PR with this plan in a handoff doc for a new claude code cloud session to build into
+    a reviewed spec (and generate tickets for implementation in the pr)."
+  - **Why an owner's ceiling stays.** A runner's `concurrency` is its own statement and bounds nothing against a
+    stolen or misbehaving key; every new `session_name` is a new runner, so only a count over the key bounds it
+    (B-535). Runners are trusted (§12.8), so the ceiling bounds how much one key hoards — claims, sandboxes,
+    model spend — and is not a security boundary of its own.
+  - **One ceiling per key (R-BTN-4, R-BTN-58).** It was set on each arena's grant but counted the key's claims in
+    every arena, so a grant's number said nothing about its arena, and a new grant's default of 1 shut out a key
+    already busy elsewhere. The ceiling moves to the credential, default 32 (R-BTN-4's maximum), and a grant keeps
+    only what the key may do in its arena. **Who sets it**, the question the plan left open: an owner key that owns
+    every arena where the key holds a grant in force, under each of those arenas' `approvers`, or an
+    administrator — as only an administrator changes a hostname, or a label shared across arenas, today. An owner
+    of only some of those arenas no longer bounds the key there by a number of their own; they keep revoking its
+    grant, bars (R-BTN-67) and seats (R-BTN-178), or ask an administrator. The converse holds too: an owner who
+    grants a key in their arena makes every other arena's owner need them, or an administrator, to change its
+    ceiling; that is the cost of one number. The command is `owner key ceiling <repository> <fingerprint> <n>`, not
+    the plan's `<key.pub> <n>`: an owner's route is one arena's, and a granted key is named by its fingerprint, as
+    `owner revoke` names it. Its `forbidden` for a key granted in an arena the caller does not own tells the
+    caller no more than granting the key and reading `other_repositories` would (R-BTN-179). Rejected: the lowest of each arena's
+    owners' settings, which keeps a number on every grant and lets one arena's owners stop a key's work in
+    arenas they do not own; and administrators alone, which sends an owner of every arena a key serves to an
+    administrator for their own key. A registration token gains `max_claims` for the keys it registers,
+    **default 1**, not the plan's 32: anyone holding a token registers up to its uses in keys (at most 100), so a
+    leaked token's keys start at the least, as its grants did, and the minter names more (§12.8); a re-key and a
+    replacement carry the key's. **Migration:** a key's ceiling is the largest of its unrevoked grants'
+    `max_claims`, keeping every key's present bound where it does most of its work (leg-lab shows the smallest
+    would be wrong); a key with none gets 1, as a re-grant of a revoked one does today; the grant column is
+    dropped in the same migration, and an older export imports through the same mapping.
+  - **Live concurrency (R-BTN-375).** `baton runner concurrency <n>` changes a running CLI runner's concurrency
+    through a Unix socket beside its state file, `0600` in a directory only its OS user reaches. Whoever can use it
+    could restart the runner with another `--concurrency`, so it adds no authority; under `builtin` a leg can use
+    it, as it can already read the runner's key (R-BTN-107), and the key's ceiling still bounds the result. The
+    runner heartbeats at once with the new value, so raising it claims at once and lowering it lets running legs
+    finish (R-BTN-4's "Lowering a ceiling does not end existing claims"). **Decided:** the change lasts until the
+    runner exits and writes no file the next start reads, so the start command stays the one place a host's
+    standing value is written; a second file would silently override the flag its operator reads. Rejected too:
+    a call to Baton, which would make a host's own statement Baton's to change and needs a credential beside the
+    runner's. A placement pause still declares zero and returns to the value last set.
+  - **Visibility.** The heartbeat answer carries the key's ceiling and claims, which the runner logs at start and
+    at each change; a `max-claims` refusal names which ceiling refused it, `limits`; `baton.unclaimable` and
+    `baton.runner-starved` count their `max-claims` refusals by ceiling; the arena's runner read shows each
+    runner's concurrency and its key's claims there and, to owners and administrators only, one count elsewhere,
+    never naming another arena (`busy_elsewhere` already says whether there are any). The plan's "the key's claims
+    per arena" is served per arena by each arena's read, not as one breakdown: no read names a key's other arenas
+    to a reader of one.
+  - **Tickets kept in step.** B-550's plan kept `max_claims` on the grant, defaulting to what the runner
+    declares; its item 2, exit criterion and invariant are rewritten onto the key's ceiling.
+  - **Review, round 1** (two fresh reviewers, 27 findings between them; every one checked against the text). Fixed:
+    the ceiling route set a key no arena of the caller's grants, by an empty "owns every arena", and told unknown,
+    ungranted and foreign keys apart (now the key must be granted on the route's arena, else `not-found`); another
+    arena's pending grant could lock an arena's owner out (now accepted grants count); where no request satisfies
+    every arena's `approvers`, nothing said how the ceiling changes (now after a revocation); the token default
+    (above); the migration gave seed keys 32 and kept a grant column a reverted deploy would read wrongly (now 1,
+    unread, and the column dropped); R-BTN-375's request shape, idle connections, version, exit codes, a second
+    process of one session, parent directories and heartbeat coalescing; R-BTN-72's claim triggers, restated in
+    R-BTN-375 instead of amended; the count elsewhere served to every reader (now owners and administrators);
+    `runner_starvation` and `queue_refusals` with nowhere to keep counts by ceiling; status markers on R-BTN-57
+    and R-BTN-188; restated ranges, enums and read shapes (one home); unbuilt fields and flags left unmarked;
+    S-BTN-285, S-BTN-421 to S-BTN-425 against the rules; rationale in R-BTN-4's body. Not changed: the missing
+    tickets and B-550's rewrite, which this PR files after the review, as the session was asked.
+  - **Review, round 2** (one fresh reviewer, 14 findings, none blocking; every one fixed): `baton.runner-starved`,
+    open to any reader of an arena, carried the key's claims in every arena (now the runner's numbers and the
+    ceiling only); a raise claimed before Baton had the new value, refused by the old one (now once the beat
+    declaring it is answered); "accepted grant" named a state R-BTN-146 does not build (now a grant in force);
+    who sets the ceiling restated four ways (now each cites R-BTN-58); a seed key's ceiling at its first grant;
+    `docs/security-model.mdx`'s per-grant ceiling; rationale and a restated R-BTN-4 clause in R-BTN-375; how a
+    refusal past both ceilings counts; `root` above the socket's directory; unbuilt markers on the grants read;
+    S-BTN-422's citation; this entry's rules list; the command's spelling and the `forbidden`'s disclosure (above).
+  - **Review, round 3** (one fresh reviewer, of the round-2 fixes and the tickets; 11 findings, none blocking; every
+    one fixed): `baton.runner-starved`'s `held` still counted a runner's claims in every arena (now the two ceilings
+    only); S-BTN-420 asserted B-582's `limits` (moved to S-BTN-425); "accepted grant" left in S-BTN-421; B-535's
+    item 3 and B-550's item 1 noted but not rewritten; B-581 named one of the six places that read concurrency 1;
+    the tickets' marker lists, a seed key's first grant, the admin route for an unbound key, a refused grant's
+    atomicity, the re-key and import paths, and the sidecar's and the socket's clauses. Known and accepted: a
+    `key-ceiling` refusal and the public count here bound the key's claims elsewhere from below.
+
 - **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
   Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,
   R-BTN-201, R-BTN-130, R-BTN-127, R-BTN-155, R-BTN-75, R-BTN-204, R-BTN-188, R-BTN-4, R-BTN-19, R-BTN-178, R-BTN-181, R-BTN-160, §9.1's claim;
