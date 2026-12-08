@@ -1,6 +1,6 @@
 import { FORGE_SHAPES, hasPrs, PR_FORGES, type Forge, type PrForge } from '../../core/forges';
 import { isForgePath, isWebBase } from '../../core/links';
-import { githubFactReader } from './github-facts';
+import { githubFactReader, graphqlEndpoint } from './github-facts';
 import { forgeConnection, ForgeRouteError, publicHost, tokenOf } from './connection.mjs';
 export { forgeApi, publicHost, tokenOf } from './connection.mjs';
 import { draftPrefix, field, immutableId, isDraft, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
@@ -263,13 +263,23 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
           if (!head.draft) return;
           const id = field(raw, 'node_id');
           if (typeof id !== 'string' || !id) throw new Error('the forge answered no GitHub PR node id');
-          // GitHub has no REST readiness update. Use its GraphQL mutation at the configured
-          // base, never a second origin or the CLI's stored credential.
-          const graphql = connection.routed ? api : rest({ api: () => `${origin}/api`, token: connection.token }, repo.forge, opts.fetchImpl ?? fetch);
-          const result = await graphql.request('/graphql', {
-            query: 'mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { id isDraft } } }',
-            variables: { id },
-          });
+          // GitHub only offers this write over GraphQL. Use the same origin and endpoint
+          // convention as the sync, never gh or a credential intended for another origin.
+          const route = '/graphql';
+          const graphql = rest({ api: () => graphqlEndpoint(connection.api()).slice(0, -route.length), token: connection.token }, repo.forge, opts.fetchImpl ?? fetch);
+          let result: unknown;
+          try {
+            result = await graphql.request(route, {
+              query: 'mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { id isDraft } } }',
+              variables: { id },
+            });
+          } catch (e) {
+            const { status, limited } = e as { status?: number; limited?: boolean };
+            if (connection.routed && !limited && (status === 404 || status === 405 || status === 501)) {
+              throw new Error(`the configured GitHub route does not support GraphQL draft readiness (HTTP ${status}); the gate cannot promote the draft`);
+            }
+            throw e;
+          }
           const updated = field(result, 'data', 'markPullRequestReadyForReview', 'pullRequest');
           if (field(result, 'errors') !== undefined || field(updated, 'id') !== id || field(updated, 'isDraft') !== false) {
             throw new Error('GitHub did not confirm marking the draft ready');

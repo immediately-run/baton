@@ -110,6 +110,11 @@ describe('S-BTN-386: host-routed REST', () => {
       const reviewAt = '2026-10-03T00:00:00Z';
       for (const [after, changesWork] of [[merged, false], [fixed, true]] as const) {
         const fetchImpl: typeof fetch = async (input, init) => {
+          if (String(input) === 'https://gate.example/api/graphql') {
+            expect(init?.method).toBe('POST');
+            expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-reader');
+            return new Response(null, { status: 405 });
+          }
           expect(String(input)).toMatch(/^https:\/\/gate\.example\/api\/v3\//);
           expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-reader');
           switch (new URL(String(input)).pathname.slice('/api/v3/repos/o/r'.length)) {

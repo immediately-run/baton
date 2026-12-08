@@ -866,13 +866,13 @@ describe('merge preflight against a fake home forge', () => {
     expect((await station()).next_leg).toBe('review');
   });
 
-  it('S-BTN-377 marks a tested draft ready through the session route without gh', async () => {
+  it.each([true, false])('S-BTN-377 gates a tested draft through the session route without gh (GraphQL supported: %s)', async (supported) => {
     const head = forge!.pr.head.sha;
     const pull = { ...forge!.pr, draft: true, node_id: 'fixture-pr-node' };
     const tokenFile = join(dir, 'session-token');
     const gh = join(dir, 'gh');
     const ghCalls = join(dir, 'gh-calls');
-    writeFileSync(gh, `#!/bin/sh\necho called > '${ghCalls}'\nexit 1\n`);
+    writeFileSync(gh, `#!/bin/sh\necho called > '${ghCalls}'\nexit 1\n`, { mode: 0o755 });
     writeFileSync(tokenFile, 'fixture-session-token\n');
     const ctx = { checkout: home, leg: 'run-tests', ticket: { id: ticket, path: file }, claim: { station: 'pr-open', nonce: 'fixture-claim' },
       snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: 'main',
@@ -892,25 +892,31 @@ describe('merge preflight against a fake home forge', () => {
           writeFileSync(process.env.BATON_GITHUB_TOKEN_FILE, 'fixture-writer-token');
           return Response.json(pr);
         }
-        if (url.pathname === '/api/v3/graphql') {
+        if (url.pathname === '/api/graphql') {
           assert.equal(init.method, 'POST');
           const body = JSON.parse(init.body);
           assert.match(body.query, /markPullRequestReadyForReview/);
           assert.deepEqual(body.variables, { id: pr.node_id });
           promoted++;
+          if (!${supported}) return new Response(null, { status: 404 });
           return Response.json({ data: { markPullRequestReadyForReview: { pullRequest: { id: pr.node_id, isDraft: false } } } });
         }
         throw new Error('unexpected path: ' + url.pathname);
       };
-      const result = await run(ctx);
-      assert.equal(result.tested, ${JSON.stringify(head)});
-      assert.equal(result.tests, 'green');
-      assert.equal(result.next, 'review');
+      if (${supported}) {
+        const result = await run(ctx);
+        assert.equal(result.tested, ${JSON.stringify(head)});
+        assert.equal(result.tests, 'green');
+        assert.equal(result.next, 'review');
+        await close(ctx, result);
+      } else {
+        await assert.rejects(run(ctx), /the configured GitHub route does not support GraphQL draft readiness.*HTTP 404/);
+      }
       assert.equal(promoted, 1);
-      await close(ctx, result);
-    `], { cwd: home, env: { ...process.env, BATON_GITHUB_API_URL: 'https://gate.example/api/v3', BATON_GITHUB_TOKEN_FILE: tokenFile } });
+    `], { cwd: home, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, BATON_GITHUB_API_URL: 'https://gate.example/api/v3', BATON_GITHUB_TOKEN_FILE: tokenFile } });
     expect(() => readFileSync(ghCalls)).toThrow(/ENOENT/);
-    expect(gitText(remote, 'log', '-1', '--format=%s', branch)).toBe('baton: tests green for T-1');
+    if (supported) expect(gitText(remote, 'log', '-1', '--format=%s', branch)).toBe('baton: tests green for T-1');
+    else expect(gitText(remote, 'rev-parse', branch)).toBe(head);
   });
 
   async function openHomeForReview() {
