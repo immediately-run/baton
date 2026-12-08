@@ -6,10 +6,11 @@ owns: {}
 prs: []
 title: B-523 — A leg's needs_person routes error.needs-person to a person's leg
 depends_on: [B-521]
-tags: [roadmap-item]
+tags: [roadmap-item, EXPEDITE]
 project: baton
 repos: [baton]
 description: error.needs-person from a leg declaring needs_person, raised where that person leg leaves, holds nothing, spends no attempt and queues the person leg with the error's message as its question; create-pr's fix declares decide and stops proceeding on a guess. D5 of the owner-question routing proposal.
+order: 3
 ---
 
 **Brief:** the owner, 2026-12-06 (in the owner-question routing session), deciding D5 of [the proposal](../spec/proposals/owner-question-routing.md): "Build Part 4 now (Recommended)".
@@ -36,7 +37,7 @@ A leg that cannot go on without a person raises `error.needs-person`, which reco
 
 ### Trust
 
-The question is the error's `message`: a leg's text under §12.3's bound and the untrusted-text rule, served from the recorded end and drawn as text. It cannot choose an outcome: the options are the course's.
+The question is the end's `detail`, which carries the error's `message` cut to 200 characters (R-BTN-195; §9.4): a leg's text under §12.3's bound and the untrusted-text rule, served from the recorded end and drawn as text. It cannot choose an outcome: the options are the course's.
 
 ### Invariants
 
@@ -46,3 +47,7 @@ The question is the error's `message`: a leg's text under §12.3's bound and the
 ## Status
 
 _filed 2026-12-06 from the owner-question routing handoff. The id is the next free number by the scan, starting at B-521 to leave room for tickets another session filed the same day._
+
+_2026-12-07: expedited on the owner's word ("Please expedite B-521 - B-524", in the bering supervising session): tag `EXPEDITE`, order 3._
+
+_(2026-12-07: rules re-read: R-BTN-195, R-BTN-116 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: the runner sends the routed error's `message` as the end's `detail` (200 characters), which is the question; §9.4's end body now lists `error`. S-BTN-391 says so.)_

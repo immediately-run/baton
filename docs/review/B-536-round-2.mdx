@@ -1,0 +1,17 @@
+---
+title: B-536 review round 2
+description: Final approval after both round-one findings were closed.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/746#pullrequestreview-6230987584)
+reviewed `c038351d1d2dc36ae9dbb771b42e9307bafdbdc0`. Verdict:
+[approve](https://github.com/immediately-run/baton/pull/746#issuecomment-7498595213).
+
+- [Blocking: flag-shaped need text](https://github.com/immediately-run/baton/pull/746#discussion_r4832626975).
+  Closed: the `--` delimiter preserves literal text, and the signed-request test confirms that
+  a literal `--dev` does not bypass the working-tree guard.
+- [Should-fix: missing human caller metadata](https://github.com/immediately-run/baton/pull/746#discussion_r4832626993).
+  Closed: the registry lists the instance-level human caller without changing route authorization.
+
+No new findings. The [CI test job](https://github.com/immediately-run/baton/actions/runs/47937362899/job/147041466845)
+passed on the reviewed head before merge.

@@ -5,12 +5,12 @@
 // wrangler.toml has no BATON_TEST_BINDINGS, so the deployed Worker never trusts them, and a
 // local start refuses them (src/local/main.ts).
 import { configDefaults, defineConfig, type Plugin } from 'vitest/config';
+import { JUnitReporter, type Reporter } from 'vitest/node';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { exportJWK, generateKeyPair } from 'jose';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname, matchesGlob } from 'node:path';
-import type { Reporter } from 'vitest/reporters';
 import { GATE_FILES, GATE_REPORT } from './src/defaults/gate-failures.ts';
 import { makeKey } from './test/lib/sshKeys.ts';
 import type { Config } from './src/core/ports.ts';
@@ -161,13 +161,13 @@ const bindings = {
  *  assertion reads this: a hung test fails later, not never. */
 const testTimeout = 30_000;
 
-const gateReport = process.env[GATE_REPORT];
+const gateFailuresPath = process.env[GATE_REPORT];
 const gateFiles: string[] = JSON.parse(process.env[GATE_FILES] || '[]');
 const includeGateFiles = (patterns: string[]) => gateFiles.length
   ? gateFiles.filter((file) => patterns.some((pattern) => matchesGlob(file, pattern))) : patterns;
 const gateReporter: Reporter = {
   onTestRunEnd(modules, errors, reason) {
-    if (!gateReport || errors.length || reason !== 'failed' || modules.some((m) => m.errors().length)) return;
+    if (!gateFailuresPath || errors.length || reason !== 'failed' || modules.some((m) => m.errors().length)) return;
     const failures = modules.flatMap((m) => [...m.children.allTests('failed')].flatMap((t) => {
       const result = t.result();
       if (result.state !== 'failed') return [];
@@ -175,13 +175,31 @@ const gateReporter: Reporter = {
       return result.errors.map((e) => ({ file: m.relativeModuleId, name,
         fingerprint: sha(JSON.stringify([e.name, e.message?.replaceAll(import.meta.dirname, '<checkout>')])) }));
     }));
-    if (failures.length) writeFileSync(gateReport, JSON.stringify(failures), { flag: 'wx' });
+    if (failures.length) writeFileSync(gateFailuresPath, JSON.stringify(failures), { flag: 'wx' });
   },
 };
 
+const reportFile = process.env.BATON_TEST_REPORT;
+// Vitest's JUnit report only enumerates test cases. Do not offer a partial verdict on a
+// run with an unhandled error as well as a reported timeout.
+function gateReport(outputFile: string): Reporter {
+  const junit = new JUnitReporter({ outputFile, addFileAttribute: true, includeConsoleOutput: false });
+  let context: Parameters<JUnitReporter['onInit']>[0];
+  return {
+    async onTestRunEnd(modules, errors, reason) {
+      if (errors.length || reason === 'interrupted') return;
+      await junit.onInit(context);
+      await junit.onTestRunEnd(modules);
+    },
+    onInit(ctx) { context = ctx; },
+  };
+}
+
 export default defineConfig({
   test: {
-    ...(gateReport ? { reporters: ['default', gateReporter] } : {}),
+    ...(reportFile || gateFailuresPath ? { reporters: ['default',
+      ...(reportFile ? [gateReport(reportFile)] : []), ...(gateFailuresPath ? [gateReporter] : []),
+    ] } : {}),
     projects: [
       {
         // B-91: `testVars` — the same vars, no seeded owner keys, and the test Access audience

@@ -1,0 +1,11 @@
+---
+title: B-421 review round 3
+description: Approved; landed by hand because the merge leg declines .baton control paths.
+---
+
+**Reviewed head:** `5da419601258318671f5e81f0918e49d3cddb3cf`.
+**Verdict:** approved in [review round 3](https://github.com/immediately-run/baton/pull/697).
+
+- No findings remain. The scratch-remote regression verifies that a second proposal pushes after a squash merge.
+- Landed by hand on the owner's word (2026-12-06, "please merge these PRs"): the full `npm test` passed on
+  the merge with main `b41d2ff6` (`b25528c5`), and #697 merged as `510cf548` under the merge guard.

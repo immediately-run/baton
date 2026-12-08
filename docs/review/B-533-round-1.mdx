@@ -1,0 +1,16 @@
+---
+title: B-533 review round 1
+description: Findings and fixes for the webhook verifier cutoff and interrupted staging.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/740#pullrequestreview-6222411612)
+reviewed `7c7ab57a193fd31603da858c9d520a19f10bdcbb`. Verdict: changes.
+
+- [Blocking: cutoff on the verifier's clock](https://github.com/immediately-run/baton/pull/740#discussion_r4826257415).
+  Fixed: Baton issues the cutoff before staging, and the CLI uses verifier time for both
+  probe checks and the capped final overlap. S-BTN-339 exercises a CLI clock 30 seconds ahead
+  and confirms that a retry leaves the original cutoff in place.
+- [Should-fix: interruption before GitHub changes](https://github.com/immediately-run/baton/pull/740#discussion_r4826257434).
+  Fixed: the CLI and runbook warn that a stage may remain, and the runbook explains that a retry
+  can leave less than five minutes of overlap. S-BTN-339 interrupts the confirmation probe,
+  checks that GitHub has not changed, then retries with the same stage.

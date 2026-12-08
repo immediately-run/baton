@@ -365,11 +365,7 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   return { branch: pr.headRefName, oid: pr.headRefOid, headChecks: forge.headChecks, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
 
-/** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
- * involving sibling CI, so sync re-places the ticket from the marker and forge readings. */
-export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
-  verify: () => void; ready?: () => Promise<void>;
-}): Promise<boolean> {
+async function mappedSiblingPrs(ask: PrOpenAsk, run: PrExec, verifyIdentity = false) {
   const home = ask.forge_home?.path ?? originSlug(run, ask.checkout);
   const siblings = [...new Set((ask.repositories ?? []).map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
   const mapped = [];
@@ -377,10 +373,45 @@ export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
     const target = ask.forge_home ? targetOf(ask, repo) : legacySibling(repo);
     if (!target) continue; // Outside the effective forge repository registry.
     const forge = forgeClient(target, { run, checkout: ask.checkout });
+    const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
+    if (verifyIdentity && entry) await forge.verifyRepository(entry);
     for (const pr of await forge.listOpenPrs()) {
       if (owns(ask, home, repo, pr)) mapped.push({ forge, pr, repo });
     }
   }
+  return mapped;
+
+  function legacySibling(repo: string) {
+    let remote: string;
+    try { remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout); }
+    catch { return null; }
+    const target = fromRemote(remote, true);
+    return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
+  }
+}
+
+/** S-BTN-385: a sibling fix must move an already mapped PR, not open a different one. */
+export async function redSiblingPushCheck(ask: PrOpenAsk, run: PrExec): Promise<() => Promise<boolean>> {
+  const before = (await mappedSiblingPrs(ask, run, true)).filter(({ pr }) =>
+    pr.sameRepository === true && /^[0-9a-f]{40}$/.test(pr.headRefOid));
+  const red = (await Promise.all(before.map(async (mapped) =>
+    siblingCiOf([{ checks: await mapped.forge.headChecks(mapped.pr.headRefOid) }]) === 'red' ? mapped : null)))
+    .filter((mapped) => mapped !== null);
+  return async () => {
+    if (!red.length) return false;
+    const after = await mappedSiblingPrs(ask, run, true);
+    return red.some(({ repo, pr }) => after.some((next) => next.repo === repo && next.pr.number === pr.number
+      && next.pr.sameRepository === true && next.pr.headRefName === pr.headRefName
+      && /^[0-9a-f]{40}$/.test(next.pr.headRefOid) && next.pr.headRefOid !== pr.headRefOid));
+  };
+}
+
+/** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
+ * involving sibling CI, so sync re-places the ticket from the marker and forge readings. */
+export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
+  verify: () => void; ready?: () => Promise<void>;
+}): Promise<boolean> {
+  const mapped = await mappedSiblingPrs(ask, run);
   const drafts = mapped.filter(({ pr }) => pr.draft);
   if (!drafts.length && !homeGate?.ready) return false;
   // A sibling that is already ready still gates promotion of the remaining drafts.
@@ -397,14 +428,6 @@ export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
     catch (e) { throw new LegError('error.transient', `could not mark ${repo}#${pr.number} ready: ${verificationCause(e)}`); }
   }
   return mapped.length > 0;
-
-  function legacySibling(repo: string) {
-    let remote: string;
-    try { remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout); }
-    catch { return null; }
-    const target = fromRemote(remote, true);
-    return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
-  }
 }
 
 /** Verify what the merge leg is about to claim (R-BTN-131: a stub whose leg claims a PR verifies

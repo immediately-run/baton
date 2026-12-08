@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
+import { BUILT_INS } from '../../src/defaults/courses';
+import { writeStub } from '../../src/defaults/stubs';
 import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
@@ -27,6 +29,7 @@ const branch = 'claude/T-1-fixture';
 const siblingRepo = 'acme/sibling';
 const refused = 'released:cannot-finish:blocked';
 let dir: string, home: string, mirror: string, remote: string, syncKey: string, time: number;
+let admin: Awaited<ReturnType<typeof makeKey>>;
 let forge: Awaited<ReturnType<typeof createPrForge>> | undefined;
 let sibling: typeof forge;
 let board: { attestations?: unknown[]; closed?: unknown[] };
@@ -70,7 +73,7 @@ async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge', station = 
 }
 const gate = () => stub('run-tests');
 
-async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false) {
+async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean) {
   time = Date.now();
   await setClock(time);
   dir = mkdtempSync(join(tmpdir(), 'baton-create-pr-forge-'));
@@ -80,7 +83,7 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false) {
   syncKey = join(dir, 'sync-key');
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', syncKey]);
   const publicKey = execFileSync('ssh-keygen', ['-y', '-f', syncKey], { encoding: 'utf8' }).trim();
-  const admin = await makeKey('ssh-ed25519', 'admin');
+  admin = await makeKey('ssh-ed25519', 'admin');
   const owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   const repo = await keyCall(admin, '/v1/admin/repositories', {
@@ -103,6 +106,10 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false) {
   gitText(dir, 'clone', '-q', remote, home);
   identity(home);
   cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
+  if (timeoutReruns != null) {
+    const builtIn = BUILT_INS.find(({ id }) => id === 'create-pr')!;
+    for (const leg of ['run-tests', 'merge', 'review']) await writeStub(builtIn, leg, join(home, coursePath, `legs/${leg}.mjs`));
+  }
   // Baton's own course makes one review pass until the pinned executor can run two; the shipped
   // default makes two, and these tests cover that run (S-BTN-370).
   const courseFile = join(home, coursePath, 'course.json');
@@ -111,7 +118,9 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false) {
   if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
   writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
-    items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses,
+    items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
+      ...entry, test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
+    })),
     agent_command: `node '${join(fixture, 'agent.mjs')}'`, repos: { code: CODE_REPO },
   }));
   mkdirSync(join(home, 'tickets'));
@@ -721,6 +730,111 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
   });
 });
 
+describe('S-BTN-382: the host-flaky test gate', () => {
+  // Run under Baton's own run-tests gate, this suite inherits the gate's BATON_TEST_REPORT; the stub
+  // sets a child's report path only when it has one, so clear the outer one and let each test set its own.
+  beforeEach(() => { vi.stubEnv('BATON_TEST_REPORT', ''); });
+
+  const invocations = () => readFileSync(join(dir, 'suite-calls'), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
+
+  function suite(mode: string, ref = branch) {
+    const cases = Array.from({ length: mode === 'six' ? 6 : 2 }, (_, i) =>
+      `<testcase file="${mode === 'absolute' && i === 0 ? 'FULL_TREE/' : ''}case-${i}.test.js"><failure message="${mode === 'mixed' && i === 1 ? 'Assertion failed' : 'Test timed out in 30000ms'}"/></testcase>`);
+    const xml = `<testsuites failures="${cases.length}"><testsuite>${cases.join('')}</testsuite></testsuites>`;
+    const files = Object.fromEntries(cases.map((_, i) => [`case-${i}.test.js`, `${mode === 'mutate-full' && i === 0 || mode === 'mutate-rerun' && i === 1 ? 1 : 0}\n`]));
+    pushFiles(ref, {
+      ...files, 'stale.xml': xml,
+      'package.json': '{"scripts":{"test":"node suite.cjs"}}',
+      'suite.cjs': `
+        const { appendFileSync, readFileSync, writeFileSync, existsSync } = require('node:fs');
+        const args = process.argv.slice(2);
+        const path = process.env.BATON_TEST_REPORT;
+        appendFileSync(${JSON.stringify(join(dir, 'suite-calls'))}, JSON.stringify({ args, fresh: path ? !existsSync(path) : null }) + '\\n');
+        if (args.length) {
+          if (${mode === 'mutate-rerun'} && args[0] === './case-0.test.js') writeFileSync('case-1.test.js', '0');
+          process.exit(${mode === 'rerun-red' ? '1' : 'Number(readFileSync(args[0], "utf8"))'});
+        }
+        if (${mode === 'mutate-full'}) writeFileSync('case-0.test.js', '0');
+        const cwd = process.cwd().replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+        if (path && ${!['missing', 'stale'].includes(mode)}) writeFileSync(path, ${JSON.stringify(xml)}.replace('FULL_TREE/', () => cwd + '/'));
+        process.exit(1);
+      `,
+    });
+  }
+
+  it('records passing reruns for both absolute and relative report paths, then queues review', async () => {
+    await setup(true, 3, false, true);
+    suite('absolute');
+    readPrHead();
+    await sync();
+    expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    await sync();
+    const result = await run('run-tests');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: 'suspended:pr-open' });
+    const message = gitText(remote, 'show', '-s', '--format=%B', branch);
+    expect(message).toContain('Baton-Tests: green');
+    expect(message).toMatch(/Baton-Tests-Host-Flaky: case-0\.test\.js [\d.]+ case-1\.test\.js [\d.]+/);
+    const host = /^Baton-Tests-Host: (.+)$/m.exec(message)?.[1];
+    const [output] = await rows<{ value_json: string }>('SELECT value_json FROM leg_outputs WHERE ticket_id = ? AND name = ?', ticket, 'host-flaky');
+    expect(host).toBe('vm-a');
+    const value = JSON.parse(output.value_json);
+    expect(value).toEqual({ host, files: [
+      { file: 'case-0.test.js', seconds: expect.any(Number) }, { file: 'case-1.test.js', seconds: expect.any(Number) },
+    ] });
+    expect(invocations()).toEqual([{ args: [], fresh: true }, { args: ['./case-0.test.js'], fresh: null }, { args: ['./case-1.test.js'], fresh: null }]);
+    readPrHead();
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+    const read = await keyCall(admin, '/v1/repositories/home/board');
+    expect(read.status).toBe(200);
+    expect(read.json).toMatchObject({ host_flaky: {
+      recent: [{ ticket_id: ticket, value }], counts: [{ file: 'case-0.test.js', runs: 1 }, { file: 'case-1.test.js', runs: 1 }],
+    } });
+    const instructions = join(dir, 'review-instructions');
+    vi.stubEnv('TEST_REVIEW_INSTRUCTIONS', instructions);
+    await review('approve', async () => {});
+    expect(readFileSync(instructions, 'utf8')).toContain(`"marker":"${gitText(remote, 'rev-parse', branch)}","host":"vm-a","files_and_seconds":"case-0.test.js `);
+  });
+
+  it.each([
+    ['mixed', true, 1], ['rerun-red', true, 2], ['six', true, 1], ['missing', true, 1],
+    ['stale', true, 1], ['timeout', false, 1], ['deadline', true, 1],
+    ['mutate-full', true, 2], ['mutate-rerun', true, 3],
+  ] as const)('leaves %s red (opt-in %s)', async (mode, optIn, calls) => {
+    await setup(false, undefined, false, optIn);
+    if (mode === 'stale') {
+      const stale = join(dir, 'old.xml');
+      writeFileSync(stale, '<testsuite><testcase file="case-0.test.js"><failure message="Test timed out in 30000ms"/></testcase></testsuite>');
+      vi.stubEnv('BATON_TEST_REPORT', stale);
+    }
+    suite(mode);
+    const result = await stub('run-tests', 'pr-open', false, undefined, 'main',
+      mode === 'deadline' ? { deadline_at: Date.now() + 60_000 } : {});
+    expect(result).toMatchObject({ tests: 'red', next: 'fix' });
+    expect(result.outputs).toBeUndefined();
+    expect(invocations()).toHaveLength(calls);
+    expect(invocations()[0]).toEqual({ args: [], fresh: optIn ? true : null });
+  });
+
+  it('refuses to merge on matching timeouts without setting the report path or rerunning', async () => {
+    await setup(true, 3, false, true);
+    await review('approve', async () => {
+      await sync();
+      expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+      await sync();
+      expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+      readPrHead();
+      await sync();
+    });
+    suite('timeout', 'main');
+    const merge = await run('merge');
+    expect(merge.outcome, merge.log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(merge.log.join('\n')).toContain('refusing to merge: npm run test exited 1');
+    expect(forge!.merge.attempts).toBe(0);
+    expect(invocations()).toEqual([{ args: [], fresh: null }]);
+  });
+});
+
 describe('merge preflight against a fake home forge', () => {
   beforeEach(() => setup(true, 3));
 
@@ -934,8 +1048,17 @@ if (failures.length) {
     expect(result).not.toHaveProperty('suspend');
   });
 
-  it('queues fix for sibling CI red even when the home gate red is shared', async () => {
+  it.each([false, true])('shared home red keeps the sibling fix route (sibling push: %s)', async (push) => {
     await setup(true, 3, true);
+    const siblingRemote = join(dir, 'sibling.git');
+    const siblingCheckout = join(dir, 'sibling');
+    gitText(dir, 'clone', '-q', '--bare', remote, siblingRemote);
+    gitText(dir, 'clone', '-q', '-b', branch, siblingRemote, siblingCheckout);
+    identity(siblingCheckout);
+    const siblingHead = () => gitText(siblingRemote, 'rev-parse', branch);
+    const originalSibling = siblingHead();
+    Object.defineProperty(sibling!.pr.head, 'sha', { get: siblingHead });
+    sibling!.routes[`/repos/${siblingRepo}/commits/${originalSibling}/check-runs`] = { check_runs: sibling!.checks };
     await sync();
     expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
     breakMain();
@@ -947,9 +1070,16 @@ if (failures.length) {
     readPrHead();
     await sync();
     expect(await station()).toEqual({ station: 'pr-open', next_leg: 'fix' });
-    // A sibling-only correction need not make a code change in the home checkout.
-    vi.stubEnv('TEST_FIX_NOOP', '1');
-    expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
+    vi.stubEnv(push ? 'TEST_FIX_SIBLING_CHECKOUT' : 'TEST_FIX_NOOP', push ? siblingCheckout : '1');
+    const result = await run('fix');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: push ? 'suspended:fixed' : refused });
+    if (push) expect(siblingHead()).not.toBe(originalSibling);
+    else {
+      expect(siblingHead()).toBe(originalSibling);
+      expect((await end()).end_detail).toContain('did not move any mapped sibling PR head');
+    }
+    // The home branch receives only the stub's preparation merge, never an agent fix.
+    expect(gitText(remote, 'show', '-s', '--format=%s', branch)).toMatch(/^Merge /);
   });
 });
 

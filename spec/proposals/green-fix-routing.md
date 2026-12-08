@@ -11,7 +11,7 @@ the `create-pr` contract in [the standard courses](../../docs/standard-courses.m
 course's own files. One sentence goes to
 [BATON_SPEC §5.8](../BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8)).
 Core is not changed. Tickets: [B-495](../../tickets/archive/B-495.mdx) (part 3),
-[B-496](../../tickets/B-496.mdx) (part 2) and [B-497](../../tickets/B-497.mdx) (part 1).
+[B-496](../../tickets/B-496.mdx) (part 2) and [B-497](../../tickets/archive/B-497.mdx) (part 1).
 Written from [the 2026-12-04 handoff](../../docs/plans/handoff-2026-12-04-fix-routing.mdx).
 
 ## The case

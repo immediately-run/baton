@@ -5,9 +5,6 @@ import type { PostedAttestation } from '../core/board';
 const PREFIX = 'Baton-Output: ';
 const MAX = 256 * 1024;
 
-/** A forge comment vouches for the immutable commit it is attached to, not arbitrary Git authorship. */
-export const TICKET_OUTPUT_WITNESS = 'baton: ticket close outputs';
-
 export function syncAttestationBatch(confirmation: PostedAttestation[], outputs: PostedAttestation[], observation: number): PostedAttestation[] {
   const limit = 100;
   if (confirmation.length + outputs.length <= limit) return [...confirmation, ...outputs];
@@ -37,7 +34,7 @@ export function outputLine(ctx: OutputContext, raw: unknown): string | null {
   return PREFIX + encodeURIComponent(JSON.stringify({ ticket, leg: ctx.leg, run_id: ctx.run_id, claim_nonce: ctx.claim.nonce, outputs }));
 }
 
-/** Call only on default-branch commits of a plain-git home or pusher-verified forge text. */
+/** Call only on default-branch commits of a plain-git home. */
 export function outputAttestation(body: string, ref: string): PostedAttestation | null {
   const lines = body.split('\n').filter((line) => line.startsWith(PREFIX));
   if (lines.length !== 1 || lines[0].length > MAX) return null;

@@ -1,0 +1,52 @@
+---
+id: B-535
+status: available
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/745]
+title: B-535 — Runner keys, a re-key keeps the narrowed grant, source probes run as legs, max_claims counts per key
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: A re-key carries the current grant and expiry with grant_ttl capped; source probes get R-BTN-144's leg environment; max_claims is counted across a key's live runners.
+order: 30
+---
+
+**Spec:** [BATON_SPEC §8.2](../spec/BATON_SPEC/08-runners.md#sec-8-2) [R-BTN-117](../spec/BATON_SPEC/08-runners.md#sec-8-2), [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (probes), [§8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4), [§9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1) [R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1); `docs/security-model.mdx`.
+
+**Depends on:** none.
+
+## Why
+
+The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s rows 29, 30 and 31:
+
+- **Row 29.** Nothing says a registration-token re-key keeps the owner's narrowed grant and its expiry, and `grant_ttl` is unbounded; the reviewer reports the code rebuilds both from the token.
+- **Row 30.** "A probe runs no repository code" against "A source execution probe reads through the source at the arena's latest posted snapshot": a source probe runs the ticket source, which is repository code, with no claim and in an unstated environment.
+- **Row 31.** `max_claims` bounds a runner, and every new `session_name` makes a new runner, so one key can hold N × `max_claims` leases.
+
+## What to build
+
+1. R-BTN-117: a re-key carries the current grant and its expiry; cap `grant_ttl`.
+2. R-BTN-107: scope "runs no repository code" to placement and start probes; a source probe runs in R-BTN-144's leg environment.
+3. R-BTN-4: count `max_claims` across the key's live runners (or correct the security model to say per runner; choose in the PR).
+
+### Exit criteria
+
+- [ ] A test per item.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+A grant only narrows on a re-key; a probe gets no more than a leg; the claim bound is enforced by the server's allocator.
+
+### Invariants
+
+- R-BTN-117: an owner's narrowing survives a re-key.
+- The server is the only allocator of claims.
+
+## Status
+
+_filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
+
+_2026-12-07: available, https://github.com/immediately-run/baton/pull/745._

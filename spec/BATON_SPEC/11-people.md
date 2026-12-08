@@ -292,7 +292,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner bar add <repository> --course <c> --tag <t>`, `owner bar lift <repository> <id>`, `owner bar follow <repository> <course>` | the owner's bars | R-BTN-67, R-BTN-142 |
   | `owner settings show <repository>`, `owner settings set <repository>` | reads (`owner.grant.list`) or sets the owner settings | R-BTN-66, R-BTN-140 |
   | `owner resolve <repository> --decision baton.retries --all [--station S] [--since T] [--dry-run] retry or park` | previews or resolves the matching open retry conditions in one request (`owner.resolve-all`) | R-BTN-122 |
-  | `owner need met <repository> <ticket> <index>` | acknowledges a person need with the repository owner key (`owner.need-met`) | R-BTN-120 |
+  | `owner need met <repository> <ticket> <index> [--] <text>` | acknowledges a person need (`owner.need-met`) | R-BTN-120 |
   | `owner policy show <repository>`, `owner policy diff <repository> [<version>]`, `owner policy log <repository>`, `owner policy set <repository> <file>`, `owner policy apply <repository> <preset>` | reads (`repo.policy`, `owner.policy.log`) or sets the policy | R-BTN-188 |
   | `owner consent add <repository> <home>`, `owner consent withdraw <repository> <home>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
   | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint>` | sync and mirror keys | R-BTN-93 |
@@ -368,7 +368,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     (R-BTN-45); the requested repository's report counts skipped offers from other repositories
     without naming them. Skipped offers are inversions unless Baton recorded an advice override.
     The read never refuses a claim. Before recording began, order is unmeasured.
-  - **Course** lists hand moves, off-graph or reconcile arrivals, starts past `max_runs`, and
+  - **Course** lists hand moves, off-graph or reconcile arrivals, starts past `max_runs` counted from the newest restart (R-BTN-63), and
     repeated ends of the same leg with the same observed head. Staleness uses all recorded
     position observations in each UTC bucket, including one carried in from before its start
     if it still covers time in the bucket. Each observation applies until the next observation

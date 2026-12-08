@@ -18,10 +18,10 @@
 // span becomes the plain name `BATON_SPEC` when the citation right after it (nothing but spaces,
 // `:` or `(` between) is now a link. The span that opens a `**Spec:**` line names the spec its
 // citations are in, not the file: it becomes `BATON_SPEC` when anything after it in the paragraph
-// is now a link, and a link to the index (`[BATON_SPEC](…/spec/BATON_SPEC.md)`, no anchor) when
+// is now a link, and a link to the spec front when
 // nothing is (`the whole spec`). Any other span stays, since it may name the file itself.
 //
-// The file and the heading come from the generated index (spec/BATON_SPEC.md: each section's file,
+// The file and the heading come from the in-memory index (each section's file,
 // its subsections and the rules each defines, and the file of every scenario and gate); the anchor
 // is `headingId` of that heading as read from the section's file — the function Grove's heading
 // anchors use (@immediately-run/mdx-plugins). A scenario or gate links to its file's `Scenarios` or
@@ -36,7 +36,7 @@ import { createHash } from 'node:crypto';
 import { createProcessor } from '@mdx-js/mdx';
 import { headingId } from '@immediately-run/mdx-plugins';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
-import { SPEC_INDEX } from './spec-files.mjs';
+import { indexText, specParts, SPEC_FRONT, SPEC_INDEX } from './spec-files.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const processor = createProcessor();
@@ -60,12 +60,12 @@ const ID = /[RSG]-BTN-\d+/g;
  *  every rule, scenario and gate id (keyed `R-BTN-120`) → { file (repository-relative), id,
  *  heading }. The index names each section's file, its subsections and the rules defined in each,
  *  and each scenario's and gate's file; the heading and its anchor are read from that file. */
-export function specTargets(root = REPO, index = SPEC_INDEX) {
-  const text = readFileSync(join(root, index), 'utf8');
+export function specTargets(root = REPO) {
+  const text = indexText(specParts(root));
   const wanted = new Map(); // number → file
   const ruleAt = new Map(); // rule id → number
   const rowAt = new Map(); // scenario or gate id → file
-  const at = (link) => join(dirname(index), link).split(sep).join('/');
+  const at = (link) => join(dirname(SPEC_INDEX), link).split(sep).join('/');
   let file = null;
   let number = null;
   for (const line of text.split('\n')) {
@@ -279,7 +279,7 @@ export function rewrite(text, page, targets, gateFailures) {
     for (const o of opened) {
       const opensSpec = specAt != null && /^\s*$/.test(body.slice(specAt, o.start));
       if (o.named || (opensSpec && made > o.edits)) edits.push({ start: o.start, end: o.end, replacement: 'BATON_SPEC' });
-      else if (opensSpec) edits.push({ start: o.start, end: o.end, replacement: `[BATON_SPEC](${rel(SPEC_INDEX)})` });
+      else if (opensSpec) edits.push({ start: o.start, end: o.end, replacement: `[BATON_SPEC](${rel(SPEC_FRONT)})` });
     }
   }
 

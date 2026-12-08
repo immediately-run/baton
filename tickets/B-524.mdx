@@ -6,15 +6,16 @@ owns: {}
 prs: []
 title: B-524 — Retire posted owner decisions and migrate the open ones to decide
 depends_on: [B-521, B-522, B-523, B-456, B-465, B-56]
-tags: [roadmap-item]
+tags: [roadmap-item, EXPEDITE]
 project: baton
 repos: [baton]
 description: The sync stops posting review-question, fix-question, review-rounds and run-tests-unreachable; core refuses a post carrying stations[].decisions; a migration moves each open one to a queued decide. D6 of the owner-question routing proposal.
+order: 4
 ---
 
 **Brief:** the owner, 2026-12-06 (in the owner-question routing session), deciding D6 of [the proposal](../spec/proposals/owner-question-routing.md): "Migrate open questions (Recommended)".
 
-**Spec:** [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (no `stations[].decisions`), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (*Core's own decisions are the only owner decisions*), `create-pr` in [the standard courses](../docs/standard-courses.mdx), and the migration under *Migrations the implementation still carries* in [the history](../spec/BATON_SPEC_HISTORY.md).
+**Spec:** [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (no `stations[].decisions`), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (core asks an owner only through `baton.no-progress` and `baton.dependency`, B-527), `create-pr` in [the standard courses](../docs/standard-courses.mdx), and the migration under *Migrations the implementation still carries* in [the history](../spec/BATON_SPEC_HISTORY.md).
 
 **Depends on:** Baton's sync pin moving to a CLI that posts no `decisions` (the owner's change, item 2); B-521, B-522, B-523 and B-456 (each changes `src/defaults/course-pr.ts`), B-465 (which reads `review-rounds` answers until this cut-over), B-56 (it changes `cli/decisions.mjs` and `src/core/blocks.ts` too: land it first and build on it).
 
@@ -28,10 +29,11 @@ The sync still posts four owner questions as decisions in `stations[].decisions`
 2. **Core refuses a post carrying `stations[].decisions`** `invalid-params` (§4.4; the owner, 2026-12-06: "Refuse at once"), but only after every sync posting to this instance runs a CLI that posts none. Baton's own sync is pinned (`.github/workflows/baton-sync.yml`, `d8f10fc0`) to a CLI that still posts them, and that pin waits for the forge reader to fit its request budget (the proposal's *The sync pin*). The order: the sync change lands; the owner moves each sync's pin to a CLI that has it; then core's refusal and the migration ship. Moving a pin is the owner's `.github/` change, not this ticket's (the owner: "sequence it after the sync pins move, which delays B-524 until Baton's pin can move"). No owner decision opens. `ticket_decisions` then holds `baton:no-progress` and `implement-dependency-<n>` alone.
 3. **The migration** (a new numbered file in `src/migrations/`): each open posted decision on a live `create-pr` ticket moves to `decide` queued at the ticket's station, its question `decide-<n>` as the migration entry says, options mapped as the history entry says (`fix-<i>`, `retest`, `accept`; `run-tests-unreachable`'s `skip` to `retest` with the gate waived). `owner` and `park` have no counterpart and are left out. An answered decision moves nothing; a ticket an earlier `park` answer held stays held.
 4. **`run-tests-unreachable` at `pr-open`** moves like the rest, since `decide` leaves `pr-open` (B-521; the owner, 2026-12-06): its moved question carries the gate's waiver, as one built from a `gate-question` does.
+5. **Every ticket shape migrates** (the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s row 16): the migration defers a ticket with a running claim (its arrival would clear the migrated leg) to that claim's end, closes and logs a posted decision that collides with an already queued `decide`, and, for a ticket with two open decisions, moves the one R-BTN-116's order names and closes the other. Amend the history's *Migrations* entry to say so, and extend S-BTN-392 to all four kinds.
 
 ### Exit criteria
 
-- [ ] S-BTN-392 passes, in `test/integration/`.
+- [ ] S-BTN-392 passes, in `test/integration/`, covering a claimed ticket, an already queued `decide`, two open decisions and all four posted kinds.
 - [ ] B-437's and B-449's scenarios are rewritten onto `decide` or retired in §15 and the history, with the code that cites them.
 - [ ] `npm test` and `npm run typecheck` green.
 
@@ -47,3 +49,9 @@ No new input; one input goes away. A sync can no longer open an owner decision.
 ## Status
 
 _filed 2026-12-06 from the owner-question routing handoff. The id is the next free number by the scan, starting at B-521 to leave room for tickets another session filed the same day._
+
+_2026-12-07: expedited on the owner's word ("Please expedite B-521 - B-524", in the bering supervising session): tag `EXPEDITE`, order 4._
+
+_(2026-12-07: rules re-read: R-BTN-163 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: the spec citation rewritten; nothing in the plan changes.)_
+
+_(2026-12-07: the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s row 16 adds item 5: the migration's ticket shapes.)_

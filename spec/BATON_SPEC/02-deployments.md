@@ -40,7 +40,8 @@ process for development and CI. Nothing crosses a tenant.
   all are applied. There is no staging instance: a home repository binds to one Baton
   (R-BTN-56).
 - **R-BTN-37 (shared modules are vendored by hash).** `status: built` Baton maintains `baton.mjs`, `vocabulary.mjs`,
-  `sessionUsage.mjs`, `batonSync.mjs` and `ticketPr.mjs` as sources under `src/shared/`.
+  `sessionUsage.mjs`, `batonSync.mjs` and `ticketPr.mjs` as sources under `src/shared/`, alongside
+  `src/shared/githubSyncQueries.mjs`.
   Consumers use byte-identical copies pinned to a Baton commit and check their hashes, or
   consume the modules from a pinned Baton CLI release that exposes them. Baton builds and
   tests without a consumer checkout. Code with course meaning (`locate`, ranking, activity
@@ -138,8 +139,11 @@ process for development and CI. Nothing crosses a tenant.
   - **Rotation.** `baton admin keys rotate` stages both administrator keys from the operator's
     full key list and removes the old one only after a request with the replacement succeeds.
     `baton admin webhook-secret rotate` stages and probes a second verifier before updating GitHub,
-    then gives the old verifier five minutes of overlap. An uncertain update leaves both verifiers
-    in force until the operator retries. `baton owner owners --seed-file` pairs the signed database
+    then gives the old verifier up to five minutes of overlap. Staging sets a fixed 24-hour cutoff
+    before the forge update is attempted; a retry cannot extend it. At the cutoff, only the replacement
+    verifies. If the rotation is still staged, the alarm raises `baton.webhook-rotation-expired` on
+    each active GitHub repository until the operator repairs the binding. A legacy stage without a
+    cutoff is treated as expired. `baton owner owners --seed-file` pairs the signed database
     change with a platform write to `BATON_OWNER_SEED` using the committed public key list for that
     repository. Other entries come from the canonical seed document, which the command advances
     after publication. A source differing from the last recorded write is refused before the

@@ -75,7 +75,6 @@ it('matches the forge gate route manifest to the GitHub fact reader and standard
   expect(await client.openPr({ head: branch, base: 'main', title: 'A-1' })).toBe(pull.html_url);
   expect(await client.listOpenPrs(branch)).toMatchObject([{ headRefOid: oid, sameRepository: true }]);
   expect(await client.comment(7, comment.body)).toBe(comment.html_url);
-  expect(await client.witness(oid, 'output')).toBe(true);
   expect(await client.defaultBranch()).toBe('main');
   // Exercise the standalone entry points as a runner would. The fake gh records even a
   // command that it cannot answer, so a newly added route cannot silently pass this test.

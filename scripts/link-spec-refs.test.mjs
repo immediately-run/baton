@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { headingId } from '@immediately-run/mdx-plugins';
 import { rewrite, specTargets } from './link-spec-refs.mjs';
 import { sharedFailures } from '../src/defaults/gate-failures';
+import { indexText, specParts } from './spec-files.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const PAGE = 'tickets/B-10.mdx';
@@ -55,7 +56,7 @@ const B52 = [
 
 /** The index row (a section's or a subsection's) whose heading starts with `number`. */
 function indexRow(number) {
-  const index = readFileSync(join(ROOT, 'spec/BATON_SPEC.md'), 'utf8').split('\n');
+  const index = indexText(specParts(ROOT)).split('\n');
   return index.find((l) => l.startsWith(`| | ${number} `) || l.includes(`| **${number}. `));
 }
 
@@ -79,6 +80,11 @@ describe('link-spec-refs (B-180)', () => {
       expect(sharedFailures(candidate, base)).toBe(false);
       expect(sharedFailures(base, candidate)).toBe(true);
     }
+  });
+
+  it('links a whole-spec reference to the tracked front, not the local index', () => {
+    const { text } = rewrite('**Spec:** `spec/BATON_SPEC.md` whole.\n', PAGE, targets);
+    expect(text).toContain('[BATON_SPEC](../spec/BATON_SPEC/00-front.md)');
   });
 
   it("turns B-10's Spec line into links whose files exist and whose anchors are Grove's for the heading", () => {

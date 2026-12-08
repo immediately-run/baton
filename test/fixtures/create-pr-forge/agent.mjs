@@ -17,6 +17,7 @@ if (leg === 'implement') {
     console.log(pr);
   }
 } else if (leg === 'review' || leg === 'review-resolution') {
+  if (process.env.TEST_REVIEW_INSTRUCTIONS) writeFileSync(process.env.TEST_REVIEW_INSTRUCTIONS, readFileSync(process.env.BATON_INSTRUCTIONS));
   // B-433: record each start, then a blind pass writes its findings; the merge pass answers.
   const { BATON_PASS: pass, BATON_REVIEW_MODE: mode, BATON_PASS_OUTPUT: output, BATON_PASS_OUTPUTS: outputs } = process.env;
   if (process.env.TEST_PASS_LOG) appendFileSync(process.env.TEST_PASS_LOG, `${JSON.stringify({ pass: pass ?? null, mode: mode ?? null, outputs: outputs ? outputs.split(':').map((f) => JSON.parse(readFileSync(f, 'utf8'))) : null })}\n`);
@@ -30,6 +31,14 @@ if (leg === 'implement') {
   // B-495: a fix that should have retested without an agent fails if its agent starts.
   if (process.env.TEST_FIX_NOT_RUN) { console.error('the fix agent ran'); process.exit(3); }
   if (process.env.TEST_FIX_NOOP) process.exit(0);
+  if (process.env.TEST_FIX_SIBLING_CHECKOUT) {
+    const cwd = process.env.TEST_FIX_SIBLING_CHECKOUT;
+    writeFileSync(`${cwd}/fixed.txt`, 'Sibling correction\n');
+    execFileSync('git', ['add', 'fixed.txt'], { cwd });
+    execFileSync('git', ['commit', '-m', 'Fix sibling CI'], { cwd });
+    execFileSync('git', ['push', 'origin', 'HEAD'], { cwd });
+    process.exit(0);
+  }
   const branch = process.env.TEST_FIX_BRANCH ?? 'claude/T-1-fixture';
   if (git('branch', '--show-current').trim() !== branch) throw new Error('fix did not start on the PR branch');
   if (process.env.TEST_FIX_BASE) {
