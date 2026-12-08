@@ -24,7 +24,7 @@ Not built either, each a design its rule below still states:
 
 ### 7.1 Raising a condition
 
-- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523`
+- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523 B-328`
   - **Type.** A condition is a typed event that a running leg raises. Its type matches
     `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` and is at most 64 characters long. The dots form a
     hierarchy: `hitl.spec-contradiction` is a `hitl`, so a declaration for `hitl` covers it.

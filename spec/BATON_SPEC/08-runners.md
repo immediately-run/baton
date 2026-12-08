@@ -529,7 +529,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - **The claim that serves it.** A runner serves the request by naming it in its claim
     (`join_request`), which it does only when it can run a session a person can join; a claim
     naming a request that is not open, or is for another ticket or leg, is refused `not-open`. For that
-    claim's run of the requested leg alone the request meets `human-operator` (R-BTN-121); an
+    claim's run of the requested leg alone the request stands for the runner's declaration of
+    `human-operator` (R-BTN-121), which its grant must still admit (R-BTN-58); an
     advance into any other leg meets rule 4 without it. The runner raises `interact`
     (R-BTN-195) as soon as its run reports a session link. A run that ends without reporting one
     ends the request with it, and its end counts as any end does (R-BTN-122).

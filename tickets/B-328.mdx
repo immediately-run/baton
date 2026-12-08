@@ -8,7 +8,7 @@ repos:
   - baton
 tags:
   - roadmap-item
-description: "Build ticket ownership's session claim in its CLI form: a claim made with a person's own key on a leg that admits sessions, admitted by an owner's or member's key (the roster once built) instead of rule 7's grant, at most 2 per person; claim.renew with the lease the claim names; messages addressed to the claim; the arrival written as owner or member; branch-holder answering 'yours' for the person's own session claims, over the arenas the key owns or belongs to; baton session claim, which holds the lease with a small process, installs the pre-push fence in the checkout, serves the leg's channel so baton leg done/suspend/release work, and prints the brief; a lapsed claim reaped and requeued without a failed attempt. Requires: none."
+description: "Build ticket ownership's session claim in its CLI form: a claim made with a person's own key on a leg that admits sessions, admitted by an owner's or member's key (the roster once built) instead of rule 7's grant, at most 2 per person; claim.renew with the lease the claim names; messages addressed to the claim; the arrival carried by its move with writer session; a condition raised on the claim; the leg-timeout end; branch-holder answering 'yours' for the person's own session claims, over the arenas the key owns or belongs to; baton session claim, which holds the lease with a small process, installs the pre-push fence in the checkout, serves the leg's channel so baton leg done/suspend/release work, and prints the brief; a lapsed claim reaped and requeued without a failed attempt. Requires: none."
 topics:
   - baton
 owns: {}
@@ -52,16 +52,20 @@ None. The tests run against the test bindings; no real key or forge is used.
    and 11 not applied, `isolation` reading the claim as `attached`, `chain` counting the person
    once. A leg whose course does not say `"sessions": "allow"` is refused `not-eligible`, rule
    `sessions`, at the claim and at every advance. The claim's arrival is the holder's, carried by its
-   `advance` or `end` and admitted by the policy's holder entry whichever holder carries it
-   (R-BTN-39, R-BTN-188); members gain the claim in R-BTN-204's and §12.1's lists. R-BTN-4's
+   `advance` or `end` with the new writer `session` (R-BTN-181), which the `cooperative` default
+   admits for `std:arrival@1` and `protected` does not; a policy that does not admit it refuses
+   the claim `sessions` (R-BTN-188). Its moves include raising a condition (`…/conditions`,
+   R-BTN-160); members gain the claim in R-BTN-204's and §12.1's lists. R-BTN-4's
    runner ceilings do not count it, and it holds no capacity seat (R-BTN-178).
 2. **`claim.renew {claim_id}`**, a registry action (R-BTN-129): renews a session claim's lease,
    the `lease_timeout_s` the claim named, clamped as R-BTN-9 clamps (900 by default), and answers
    the claim's state and pending messages (a release, a stop) as a heartbeat's answer does.
    Every other call on the claim renews it too. `messages` gains `to_claim_id`, so a release or
    stop reaches a session claim; the call that delivers it ends the claim `released:requested`.
-   The leg's run deadline binds it as R-BTN-90 says, and no reap of it is fence-pending
-   (R-BTN-19).
+   At the leg's run deadline Baton ends it `released:leg-timeout`, a failed attempt (R-BTN-90).
+   No reap of it is fence-pending (R-BTN-19). A claim after a lapse answers the head the lapsed
+   claim's last move reported; the holder process suspends the leg for a person when the
+   branch's head is elsewhere.
 3. **The holder query.** `branch-holder` takes an owner's or member's key, over the arenas it
    owns or belongs to, and answers *yours* for that person's own session claims and *another's*
    for every other claim.

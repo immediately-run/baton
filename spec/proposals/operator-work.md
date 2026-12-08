@@ -108,8 +108,8 @@ Each surface uses the sign-in its own design already gives it; this proposal add
 | MCP | an interactive grant on `POST /v1/mcp` (B-423), its key from OAuth (B-73) | people §2 |
 
 Every one is human-driven ([human intent §1](../../docs/context/human-intent.mdx)), so what the
-person does is recorded as the person's, `std:arrival@1` written with the person's key's writer,
-`owner` or `member` (R-BTN-372).
+person does is recorded as the person's: the arrival is the holder's, carried by its move with writer
+`session` (R-BTN-372).
 
 ### 3. Operator legs: OP applies to the legs a person works
 

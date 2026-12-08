@@ -71,9 +71,11 @@ None. The tests use the test bindings, a fake runner and a test signing key for 
    in its group after expedited tickets: advice, never a gate. `GET /v1/runner/launch-candidates`
    marks the entry `join_request: {id}`. Both mirrors of the order agree (G-BTN-40).
 3. **The runner's claim.** A recommendation and a claim answer name the open request
-   (`join_request: {id} | null`). A runner's claim that names it (`join_request` in the claim
-   body) records the request as `claimed` and passes B-329's gate parameter, so `human-operator`
-   is met for that claim's run of the requested leg alone; an advance into any other leg meets
+   (`join_request: {id} | null`). A runner's claim that names it (`join_request` in §9.1's claim
+   body, echoed in its response) records the request as `claimed` and passes B-329's gate
+   parameter, so `human-operator` is met for that claim's run of the requested leg alone, where
+   the runner's grant admits it; a claim without `ticket_id` skips a leg only a request would
+   open to it, and names none; an advance into any other leg meets
    rule 4 without it; a claim naming a request not open for its leg is refused `not-open`.
    Recommendations and `launch-candidates` count `human-operator` met at the requested leg while
    the request is open, in both mirrors (`isEligible` and the SQL, G-BTN-40), so a runner without

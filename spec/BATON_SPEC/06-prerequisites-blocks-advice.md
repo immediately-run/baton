@@ -383,7 +383,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | 1 | Claim: a leg is queued (R-BTN-83: a `run` verdict, a route, Baton's own transition or a completed end's `next`), the runner meets its verdict's `host` (R-BTN-174), a snapshot was accepted after the ticket's last end (R-BTN-10), no selection want a re-check release made is open on the ticket (`selection-pending`, R-BTN-205), and no row that refuses (R-BTN-75) is on that leg or the whole ticket. Advance: the new leg is the ticket's queued leg or the `run` of the verdict the advance carries (R-BTN-63, R-BTN-205), and no person's leg is queued (R-BTN-116, else `not-selected`), an edge from the claim's station within its run limit, the runner meets that verdict's `host` (R-BTN-174), with no row that refuses on it or the whole ticket | claim, advance | `blocked` with the blocks; else rule 1 (`not-ready`, `not-selected`, `selection-pending`, or R-BTN-63's codes) |
   | 2 | *(advice)* expedite lane: while 2 active claims hold expedited tickets, other expedited tickets lose their expedite place and carry `expedite-bound` | — | — |
   | 3 | No other active, completed-unconfirmed or fence-pending claim on the ticket; no hold (§6.8) | claim; advance: the hold only | `claimed`, `held` |
-  | 4 | `capabilitiesOf(ticket.requires ∪ leg.requires.capabilities) ⊆ declared ∩ grant(repository)`, matched by name (R-BTN-174); `runner:` counts once declared (R-BTN-133); the ticket's `human-operator` only where R-BTN-121 counts it; a session claim's set is R-BTN-372's, and a runner's claim naming an open join request meets `human-operator` for the requested leg's run, as recommendations and `launch-candidates` count it while the request is open (R-BTN-374); no clause is met by all | claim, advance | `missing-capability` |
+  | 4 | `capabilitiesOf(ticket.requires ∪ leg.requires.capabilities) ⊆ declared ∩ grant(repository)`, matched by name (R-BTN-174); `runner:` counts once declared (R-BTN-133); the ticket's `human-operator` only where R-BTN-121 counts it; a session claim's set is R-BTN-372's, and a runner's claim naming an open join request meets `human-operator` for the requested leg's run where its grant admits it, as recommendations and `launch-candidates` count it while the request is open (R-BTN-374); no clause is met by all | claim, advance | `missing-capability` |
   | 7 | The key holds a grant for the ticket's arena (R-BTN-58); a session claim's caller is admitted by R-BTN-372 instead | claim, advance | `not-granted` |
   | 8 | Tags meet none of the leg's posted barred tags, the owner bars in force for its course or `*` (at an advance those with `applies: claim+advance`) and, at an advance, the holder's `bars`; required bars met by posted bars joined with the holder's `bars` (R-BTN-60, R-BTN-67) | claim, advance | `barred-tag`; rule 8 `policy` |
   | 9 | The runner declares the course at `min_runner_version` or later (R-BTN-22, R-BTN-65); not applied to a session claim (R-BTN-372) | claim | `stale-skills` |
@@ -391,7 +391,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | 11 | Every capability with a capacity in rule 4's set for the leg has a seat no other claim holds (R-BTN-178) | claim, advance | `capacity-full`, naming the holders where the caller may see them |
   | 13 | No repository of the ticket (its arena's config repository, or a `repos:` entry with reach, R-BTN-140) has a held rename (R-BTN-138) | claim | `rename-held` |
   | `person` | The leg is not a person's (R-BTN-116) | claim, advance | `person` |
-  | `sessions` | A session claim's leg says `"sessions": "allow"` (R-BTN-372) | claim, advance | `sessions` |
+  | `sessions` | A session claim's leg says `"sessions": "allow"`, and the arena's policy admits writer `session` for `std:arrival@1` (R-BTN-372, R-BTN-188) | claim, advance | `sessions` |
   | `floor` | Every guarantee a floor names holds on every repository the ticket reaches: its arena's config repository and each `repos:` entry with reach (R-BTN-140, R-BTN-189) | claim, advance | `floor-broken` |
   - **Ready list.** The read names the refusal of the runner that reached furthest in the
     claim gates, including rule 1's final `awaiting-sync` check. The list of eligible runners
@@ -448,8 +448,8 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   caller), the ticket's assignee where its store posts one (proposed: [ticket
   ownership](../proposals/ticket-ownership.md)), shown and never a filter, and its live join
   request or null. `?blocked=1` adds the operator legs that fail another gate, each with `rule`
-  and `rule_code` as the ready list names them. Any other caller is `forbidden`. The read claims
-  nothing.
+  and `rule_code` as the ready list names them. `mine` lists the caller's own live session claims
+  and join requests. Any other caller is `forbidden`. The read claims nothing.
 
 ### 6.7 What a runner ranks from
 

@@ -530,7 +530,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     `/courses`, `/courses/{course}`, `/conditions`, `/conditions/{condition}`, `/runners`,
     `/runners/{runner}`, `/grants`, `/owners`, `/members`, `/tokens`, `/mcp-keys`, `/sync-keys`,
     `/policy`, `/settings`, `/bars`, `/consents`, `/attestations`, `/sync`; not built,
-    `/operator-work` (R-BTN-373, for a person R-BTN-372 admits) and
+    `/operator-work` (R-BTN-373, for R-BTN-373's callers) and
     `/operator-work/requests/{request}` (R-BTN-374), B-333.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.

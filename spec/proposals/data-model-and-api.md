@@ -228,6 +228,8 @@ The tables and routes of R-BTN-372 (B-328, B-331), R-BTN-373 (B-330) and R-BTN-3
   unique per `person` there.
 - `messages` gains `to_claim_id`, which addresses a message to a session claim in place of
   `to_runner_id`; the message routes take either.
+- A claim answer after a session claim's lapse carries `lapsed_head`, the head its last move
+  reported (R-BTN-372).
 - A runner's claim (§9.1) takes `join_request?`; a recommendation, a claim answer and a
   `launch-candidates` entry carry `join_request: {id} \| null` (R-BTN-374).
 
@@ -239,8 +241,8 @@ The tables and routes of R-BTN-372 (B-328, B-331), R-BTN-373 (B-330) and R-BTN-3
 |---|---|---|---|---|
 | `POST /v1/repositories/{repository}/session-claims` | owner, member, or an interactive grant carrying one | `{request_id, ticket_id, leg?, lease_timeout_s?}` | §9.1's claim response with `holder: "session"`, `branch` and the brief; refused as §6.6 refuses a session claim | R-BTN-372 |
 | `POST /v1/repositories/{repository}/session-claims/{id}/renew` | the claim's person | `{}` | `{claim, messages[], lease_ends_at}` | R-BTN-372 |
-| `POST /v1/repositories/{repository}/session-claims/{id}/advance`, `…/end`, `…/handoff` | the claim's person | as the runner routes' bodies | as the runner routes'; each renews the lease and carries `{claim, messages[]}` | R-BTN-372 |
-| `GET/HEAD /v1/repositories/{repository}/operator-work` | owner, member, administrator, or a session or interactive grant carrying one | `?blocked=1` | `{legs: [{ticket_id, title, leg, station, ready_since, expedite, open_to: ["session" \| "request"], assignee?, join_request: {id, state} \| null}], blocked?: [... + {rule, rule_code}]}` | R-BTN-373 |
+| `POST /v1/repositories/{repository}/session-claims/{id}/advance`, `…/end`, `…/handoff`, `…/conditions` | the claim's person | as the runner routes' bodies | as the runner routes'; each renews the lease and carries `{claim, messages[]}` | R-BTN-372 |
+| `GET/HEAD /v1/repositories/{repository}/operator-work` | owner, member, administrator, or a session or interactive grant carrying one | `?blocked=1` | `{legs: [{ticket_id, title, leg, station, ready_since, expedite, open_to: ["session" \| "request"], assignee?, join_request: {id, state} \| null}], blocked?: [... + {rule, rule_code}], mine: {session_claims: [{claim_id, ticket_id, leg}], join_requests: [{id, ticket_id, leg, state}]}}` | R-BTN-373 |
 | `POST /v1/ui/repositories/{repository}/tickets/{ticket}/legs/{leg}/join-request` | session (administrator, owner), acting as `human` | `{}` | `{id, url}`; refused with the gate's refusal, `invalid-params` for a leg not queued or not an operator leg, `conflict` naming a live request | R-BTN-374 |
 | `POST /v1/ui/join-requests/{id}/withdraw` | session: the requester's, or an owner's | `{}` | `{ok: true}` | R-BTN-374 |
 | `GET/HEAD /v1/repositories/{repository}/join-requests/{id}` | reader | — | `{id, ticket_id, leg, person, state, claim: {claim_id, runner_id, hostname, session_link, session_join} \| null}`; `session_url` only as R-BTN-113 discloses it | R-BTN-374, R-BTN-113 |

@@ -20,7 +20,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 - **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
   Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,
-  R-BTN-201, R-BTN-130, R-BTN-127, R-BTN-155, R-BTN-75, R-BTN-204, R-BTN-188, R-BTN-4, R-BTN-19, R-BTN-178;
+  R-BTN-201, R-BTN-130, R-BTN-127, R-BTN-155, R-BTN-75, R-BTN-204, R-BTN-188, R-BTN-4, R-BTN-19, R-BTN-178, R-BTN-181, R-BTN-160, §9.1's claim;
   §4.2's tag mapping, §6.6's rules 4, 7
   and 9, its new `sessions` gate and the default order, §9.4's end table, §9.5's reaping, §11.4's screens, §12.1's
   member and owner rows, §13's `ready_tickets.required_caps`, §14's `branch-holder` callers, §5.9's title; added R-BTN-372, R-BTN-373, R-BTN-374 and S-BTN-413 to S-BTN-419, pending
@@ -81,6 +81,20 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
     `in-review` ticket's `fix` leg, and B-328 and B-330's missing dependency on members (B-338); stale
     product, architecture and human-intent lines. B-331 waits for a ticket building the interactive grant,
     which none does yet.
+  - **Review, round 3** (one fresh reviewer, 14 findings; every one fixed, the last round): a session claim's
+    deadline ended it with two reasons (now Baton ends it `released:leg-timeout`, a failed attempt, and only an
+    owner's release or a stop ends it `released:requested`); a lapsed MCP claim's late push was claimed to be
+    found by R-BTN-203, whose table does not find a push before a PR (now the next claim's answer names the
+    head the lapsed claim last reported, and a claimant finding it moved suspends the leg for a person); the
+    `runner` writer admitted a person's arrival under every stored policy, `protected` ones included (now a
+    writer `session` of its own, which `cooperative` admits and `protected` and stored policies do not, the
+    `sessions` gate refusing where it is not admitted); §9.1's claim had no `join_request` and a claim without
+    a ticket no rule for a requested leg; a session claim could raise no condition; the dashboard screen left
+    out administrators; §14's and §12.1's holder-query rows; `ready_tickets` with an open request; the
+    request standing in for a grant (now it stands for the declaration only, the grant still admitting
+    `human-operator`); a read for the person's own claims and requests (`mine`); stale arrival text, B-329's
+    field name, a false Decisions clause, two overlapping Decisions lines and the fence-pending fact stated
+    twice.
 
 - **2026-12-08 — Terminology: the spec writes "arena" (B-358 stage 1; no rule changed).**
   Rules changed: none.

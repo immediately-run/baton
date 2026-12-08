@@ -57,7 +57,9 @@ None. The tests run against the test bindings and B-423's test grants.
 3. **The brief** in `claim`'s answer, as B-330 builds it.
 4. **The lapse**, since an MCP session runs no `pre-push` fence:
    - a reaped session claim's leg is requeued, and the next claimant continues the ticket's
-     branch (R-BTN-25);
+     branch (R-BTN-25); every claim answer after a lapse carries `lapsed_head`, the head the
+     lapsed claim's last move reported, and the reference runner (`scripts/baton-run.mjs`), like
+     B-328's holder process, suspends the leg for a person when the branch's head is elsewhere;
    - a push the lapsed session makes afterwards is not refused: the sync finds it as outside work
      (R-BTN-203), and the ticket is placed by it;
    - the reap is not a failed attempt (R-BTN-122).

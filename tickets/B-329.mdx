@@ -8,7 +8,7 @@ repos:
   - baton
 tags:
   - roadmap-item
-description: "The course file gains operator_legs and sessions; the validator refuses an operator leg that is autonomous, trusted, a person's leg, lacks max_duration or does not allow sessions; the default is the start leg when it qualifies. Rule 4 leaves a ticket's human-operator out at every other leg, so an OP ticket's review and merge legs run on any runner. A session claim meets human-operator and every from-executor capability, and a runner's claim made for a join request meets human-operator, in both mirrors of rule 4. create-pr names implement and fix. Requires: none."
+description: "The course file gains operator_legs and sessions; the validator refuses an operator leg that is autonomous, trusted, a person's leg, lacks a run deadline (deadline_s) or does not allow sessions; the default is the start leg when it qualifies. Rule 4 leaves a ticket's human-operator out at every other leg, so an OP ticket's review and merge legs run on any runner. A session claim meets human-operator and every from-executor capability, and a runner's claim made for a join request meets human-operator, in both mirrors of rule 4. create-pr names implement and fix. Requires: none."
 topics:
   - baton
 owns: {}
@@ -47,8 +47,9 @@ None.
    - `"operator_legs": [<leg>, …]`, each a runner leg of the course; and a leg's
      `"sessions": "allow"`.
    - The validator refuses an operator leg that is unknown, a person's leg, `autonomous`,
-     `trusted`, or lacks `max_duration`, one without `"sessions": "allow"`, and one whose narrowed
-     `conditions` (R-BTN-160) do not admit `interact`; and `sessions` on a `trusted` leg.
+     `trusted`, or lacks a run deadline (`deadline_s`, R-BTN-167), one without
+     `"sessions": "allow"`, and one whose narrowed `conditions` (R-BTN-160) do not admit
+     `interact`; and `sessions` on a `trusted` leg or one with `"isolation": "session"`.
    - With no `operator_legs`, the course's operator leg is its start leg when that leg qualifies,
      else none (the owner's ruling of 2026-12-08); `"operator_legs": []` names none.
 2. **Rule 4, scoped.** At a leg that is not one of its course's operator legs, rule 4 leaves the
