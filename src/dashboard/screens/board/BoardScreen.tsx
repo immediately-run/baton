@@ -1,5 +1,5 @@
 // BoardScreen.tsx — `/repositories/{r}/board` (B-209 item 1): the repository as it stands. Two
-// sections, each one filtered `repo.tickets` read followed to its end by cursor: Ready — in
+// sections, each one filtered `arena.tickets` read followed to its end by cursor: Ready — in
 // Baton's matching order (R-BTN-61), each row its requirements, the eligible live runners by
 // name, and for a ticket none can take why it waits — and Running — the live claims
 // as holders: runner, leg, running for, the lease as a bar with now marked, `stalled` and the
@@ -94,7 +94,7 @@ function HostFlaky({ report, repository }: { report: NonNullable<BoardAnswer['ho
 
 export function BoardScreen({ params }: ScreenProps) {
   const repo = params.repository;
-  const base = `/v1/repositories/${encodeURIComponent(repo)}`;
+  const base = `/v1/arenas/${encodeURIComponent(repo)}`;
   const [selection, select] = useState({ repo, runner: '' });
   const runner = selection.repo === repo ? selection.runner : '';
   const board = useRead<BoardAnswer>(`${base}/board`);

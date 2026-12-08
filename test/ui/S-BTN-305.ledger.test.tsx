@@ -37,7 +37,7 @@ describe('S-BTN-305 each home in the ledger is a screen that draws it (B-203)', 
     const now = Date.now();
     const row = (key: string) => ({ ticket_id: `docs:${key}`, repository_id: 'docs', since: now, at: now, payload: { ticket_id: `docs:${key}` } });
     const routes = screenRoutes('a value', 'https://claude.ai/s/1');
-    mockFetch({ ...routes, '/v1/repositories/docs/needs-you': {
+    mockFetch({ ...routes, '/v1/arenas/docs/needs-you': {
       repository: 'docs',
       conditions: [{ condition_id: 4, ticket_id: 'docs:COND', leg: 'leg-a', run_id: 'r_1', type: 'type-a', disposition: 'suspend', severity: 'high', raised_at: now, url: null, restarts: null, default: null,
         outcome: 'open', closed_at: null, closed_how: null, resolve_url: '/repositories/docs/conditions/4', allowed: [] }],
@@ -63,7 +63,7 @@ describe('S-BTN-305 each home in the ledger is a screen that draws it (B-203)', 
     const tenantHomes = homes.filter((h) => h.screen === 'tenant/state').map((h) => h.field.replace(/^needs_you\./, ''));
     expect(tenantHomes.sort()).toEqual(['capacity', 'keys', 'stale_clients', 'stale_skills_no_course']);
     mockFetch({
-      '/v1/repositories': repoList([repoRow('docs')]), '/v1/actions': { actions: [] },
+      '/v1/arenas': repoList([repoRow('docs')]), '/v1/actions': { actions: [] },
       '/v1/admin/tenant': { envelope: {}, figures: [], day: {}, live_claims: 0, frozen_at: null, sealed_at: null, not_built: {}, server_time: Date.now(), needs_you: {
         keys: { refused: 'the-keys-notice' },
         capacity: [{ figure: 'the-capacity-figure', value: 9, envelope: 10 }],

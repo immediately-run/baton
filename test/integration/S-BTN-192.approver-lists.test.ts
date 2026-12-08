@@ -72,7 +72,7 @@ beforeEach(async () => {
   breakGlass = await makeKey('ssh-ed25519', 'break-glass');
   await setAdminKeys(admin);
   await setHumanKeys(breakGlass);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [], owner_keys: [b.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [], owner_keys: [b.publicKey] })).status).toBe(200);
 });
 
 describe('S-BTN-192 approver lists', () => {
@@ -170,7 +170,7 @@ describe('S-BTN-192 approver lists', () => {
     // human_only key).
     const guarantees = (await rows<{ detail_json: string }>(`SELECT detail_json FROM events WHERE kind = 'admin' AND json_extract(detail_json, '$.act') = 'policy-changed' ORDER BY seq`)).map((r) => JSON.parse(r.detail_json));
     expect(guarantees.length).toBeGreaterThanOrEqual(4);
-    const read = await as(b, '/v1/repositories/ops/policy');
+    const read = await as(b, '/v1/arenas/ops/policy');
     expect(read.json.guarantees['human-gates']).toBe(false);
   });
 

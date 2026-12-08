@@ -35,7 +35,7 @@ async function play(list: Action[], admin: TestKey, owner?: TestKey) {
   let now = T0;
   await setClock(now);
   await setAdminKeys(admin);
-  if (owner) expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  if (owner) expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   const session = await adminSession(admin);
   const ui = async (route: string, body: object) => {
     const res = await sessionCall(session, `/v1/ui/${route}`, {

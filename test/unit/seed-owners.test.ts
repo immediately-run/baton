@@ -126,7 +126,7 @@ describe('the seed’s owner keys (R-BTN-47, R-BTN-58)', () => {
       expect(await live()).toEqual([]);
     });
     // …and the gap is named in the read, not hidden by a failed boot.
-    expect((await keyCall(admin, '/v1/admin/repositories')).json.seed_owners).toContain('ops');
+    expect((await keyCall(admin, '/v1/admin/arenas')).json.seed_owners).toContain('ops');
   });
 
   it('a key the seed cannot parse in a second entry writes nothing at all: the first entry is left unowned, not half-seeded', async () => {
@@ -196,7 +196,7 @@ describe('a seed-only registration is named in a read (B-90, B-91)', () => {
       // plain: seeded with no owner at all.
       c.registry.seed(seeded([{ ...OPS, id: 'plain', github: 'immediately-run/plain' }]));
     });
-    const res = await keyCall(admin, '/v1/admin/repositories');
+    const res = await keyCall(admin, '/v1/admin/arenas');
     expect(res.status).toBe(200);
     expect(res.json.repositories.map((r: { id: string }) => r.id)).toEqual(['baton', 'docs', 'ops', 'plain']);
     expect(res.json.repositories.find((r: { id: string }) => r.id === 'ops')).toMatchObject({ github: 'immediately-run/ops', default_branch: 'trunk' });
@@ -215,13 +215,13 @@ describe('a seed-only registration is named in a read (B-90, B-91)', () => {
       c.registry.seed(config);
       await seedOwners(c, config);
       // Every key of ops is the seed's; docs has an owner a person added. Exactly so.
-      expect((await keyCall(admin, '/v1/admin/repositories')).json.seed_owners).toEqual(['baton', 'ops']);
+      expect((await keyCall(admin, '/v1/admin/arenas')).json.seed_owners).toEqual(['baton', 'ops']);
       // An owner an administrator adds beside the seed's: the repository no longer leans on the deploy alone.
       await seedRepositoryOwner({ repository_id: 'ops', public_key: added.publicKey, fingerprint: added.fingerprint, added_by: 'admin:test', added_at: 3 });
-      expect((await keyCall(admin, '/v1/admin/repositories')).json.seed_owners).toEqual(['baton']);
+      expect((await keyCall(admin, '/v1/admin/arenas')).json.seed_owners).toEqual(['baton']);
       // The added one removed again, the seed's left: all of the owners are the seed's, and it is named.
       await rows(`UPDATE repository_owners SET removed_at = 4 WHERE repository_id = 'ops' AND added_by = 'admin:test'`);
-      expect((await keyCall(admin, '/v1/admin/repositories')).json.seed_owners).toEqual(['baton', 'ops']);
+      expect((await keyCall(admin, '/v1/admin/arenas')).json.seed_owners).toEqual(['baton', 'ops']);
     });
   });
 
@@ -236,15 +236,15 @@ describe('a seed-only registration is named in a read (B-90, B-91)', () => {
       await seedOwners(c, config);
     });
     // The test instance's own two repositories lean on a deploy too: baton has no owner at all.
-    expect((await keyCall(admin, '/v1/admin/repositories')).json.seed_owners).toEqual(['baton', 'docs', 'ops']);
-    expect((await keyCall(owner, '/v1/admin/repositories')).status).toBe(403);
-    expect((await keyCall(stranger, '/v1/admin/repositories')).status).toBe(401);
+    expect((await keyCall(admin, '/v1/admin/arenas')).json.seed_owners).toEqual(['baton', 'docs', 'ops']);
+    expect((await keyCall(owner, '/v1/admin/arenas')).status).toBe(403);
+    expect((await keyCall(stranger, '/v1/admin/arenas')).status).toBe(401);
     // The owner the seed wrote is replaced by one an administrator added: no longer the seed's.
     await withCore((c) => {
       removeRepositoryOwnersIn(c.store, 'ops', 2);
       seedRepositoryOwnerIn(c.store, { repository_id: 'ops', public_key: instanceOwner.publicKey, fingerprint: instanceOwner.fingerprint, added_by: 'admin:test', added_at: 3 });
     });
-    const after = await keyCall(admin, '/v1/admin/repositories');
+    const after = await keyCall(admin, '/v1/admin/arenas');
     // baton and docs, seeded with none in the test bindings, still lean on the deploy.
     expect(after.json.seed_owners).toEqual(['baton', 'docs']);
     expect(after.json.repositories.map((r: { id: string }) => r.id)).toContain('ops');

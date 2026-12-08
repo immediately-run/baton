@@ -23,7 +23,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] });
+  await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] });
   git = new Git().add('A');
   expect((await git.post()).status).toBe(200);
 });

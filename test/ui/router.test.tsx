@@ -1,7 +1,7 @@
 // router.test.tsx — B-221's router and refusals: generated from `src/core/screens.ts` and from
 // nothing else — every entry's path resolves to its screen, an unknown path to none; a screen
 // with no component draws "not built yet" inside the frame; an administrator's screen is
-// hidden from an owner's session; back lands on the screen it left; a repository `repo.list`
+// hidden from an owner's session; back lands on the screen it left; a repository `arena.list`
 // does not carry draws §11.4's repository refusal, and `ReadGate` the entity's.
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 const shell = (role: 'administrator' | 'owner' = 'administrator') => mockFetch({
-  '/v1/repositories': repoList([repoRow('docs', { needs_you: 2 }), repoRow('ops')], role),
+  '/v1/arenas': repoList([repoRow('docs', { needs_you: 2 }), repoRow('ops')], role),
   '/v1/actions': { actions: [] },
 });
 
@@ -114,7 +114,7 @@ describe('the router (B-221 item 1)', () => {
 });
 
 function TicketStub({ id }: { id: string }) {
-  const read = useRead<{ id: string }>(`/v1/repositories/docs/tickets/${encodeURIComponent(id)}`);
+  const read = useRead<{ id: string }>(`/v1/arenas/docs/tickets/${encodeURIComponent(id)}`);
   return <ReadGate read={read} entity="ticket" id={id}>{(t) => <p>ticket {t.id}</p>}</ReadGate>;
 }
 
@@ -130,10 +130,10 @@ describe('the refusals (B-221 item 3)', () => {
 
   it('forbidden on a read is the repository refusal; not-found is "No such ticket" with the id as text', async () => {
     mockFetch({
-      '/v1/repositories/docs/tickets/R3-1': () => refuse('forbidden'),
-      '/v1/repositories/docs/tickets/%3Cb%3Ex%3C%2Fb%3E': () => refuse('not-found'),
-      '/v1/repositories/docs/tickets/R3-2': { id: 'R3-2' },
-      '/v1/repositories/docs/tickets/R3-3': () => refuse('unavailable', 'try again', 503),
+      '/v1/arenas/docs/tickets/R3-1': () => refuse('forbidden'),
+      '/v1/arenas/docs/tickets/%3Cb%3Ex%3C%2Fb%3E': () => refuse('not-found'),
+      '/v1/arenas/docs/tickets/R3-2': { id: 'R3-2' },
+      '/v1/arenas/docs/tickets/R3-3': () => refuse('unavailable', 'try again', 503),
     });
     const forbidden = renderWithShell(<TicketStub id="R3-1" />);
     expect(await forbidden.findByRole('heading', { name: REPOSITORY_REFUSED })).toBeDefined();

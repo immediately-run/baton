@@ -11,7 +11,7 @@ import { COMMANDS, type CommandId } from './commands';
 import type { GrantsAnswer } from './types';
 import './readonly.css';
 
-/** `GET /v1/owner/{repository}/grants` (`owner.grant.list`): the one read of the credential
+/** `GET /v1/owner/{arena}/grants` (`owner.grant.list`): the one read of the credential
  *  screens and of Governance's settings, bars and consents. */
 export function useGrants(repository: string): Read<GrantsAnswer> {
   return useRead<GrantsAnswer>(`/v1/owner/${encodeURIComponent(repository)}/grants`);

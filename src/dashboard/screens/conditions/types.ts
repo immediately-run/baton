@@ -2,7 +2,7 @@
 // conditions.ts`). Every field is still untrusted data: drawn through `Text`, `ExtLink` or
 // `View`, never trusted for more than its shape.
 
-/** One condition, as `repo.needs-you`, `condition.list` and `condition.show` answer it. */
+/** One condition, as `arena.needs-you`, `condition.list` and `condition.show` answer it. */
 export interface Condition {
   condition_id: number;
   ticket_id: string;
@@ -53,7 +53,7 @@ export interface Question {
 /** One row of a listing that is not a condition yet (B-57): whatever its module answers. */
 export type ListingRow = Record<string, unknown>;
 
-/** `repo.needs-you`. */
+/** `arena.needs-you`. */
 export interface NeedsYou {
   repository: string;
   conditions: Condition[];

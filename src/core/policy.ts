@@ -226,7 +226,7 @@ function checkOutboxRoute(v: unknown, at: string): OutboxRoute {
   return { deliverers, trust: o.trust as OutboxRoute['trust'], ...(min ? { min_release: min } : {}) };
 }
 
-/** A policy document as `PUT /v1/owner/{repository}/policy` carries it, or a preset expanded:
+/** A policy document as `PUT /v1/owner/{arena}/policy` carries it, or a preset expanded:
  *  every knob present, `leg_state` alone optional. Unknown knobs, values outside their schema,
  *  the writers a type `merge` or a trusted leg acts on may not take (R-BTN-181), and — on a
  *  `git` repository — the values a repository with no forge cannot use (R-BTN-188 `plain-git`)
@@ -757,7 +757,7 @@ export class Policies {
       : { grants: [], couriers: [] };
   }
 
-  /** `PUT /v1/owner/{repository}/policy {base_version, policy | preset, dry_run?}` — in the caller's one
+  /** `PUT /v1/owner/{arena}/policy {base_version, policy | preset, dry_run?}` — in the caller's one
    *  transaction: the compare-and-set on `base_version`, the approver check against the list in
    *  force, the satisfiable-list refusal, the floors re-checked against the new version, the
    *  trust clearing when `approvers.trust` becomes human-only, and the append-only insert with
@@ -915,7 +915,7 @@ export class Policies {
     return cur ? this.serviceWriterViolations(cur.policy) : [];
   }
 
-  /** `POST /v1/owner/{repository}/policy/floors` (R-BTN-189): the `approvers.policy` approver
+  /** `POST /v1/owner/{arena}/policy/floors` (R-BTN-189): the `approvers.policy` approver
    *  registers a floor; a credential satisfying both its `remove_by` (read as a one-entry list)
    *  and `approvers.policy` removes one. */
   floorsRoute(repository: string, input: unknown, actor: { credential: string; label: string }, breakGlass: ReadonlySet<string>): { ok: true } {

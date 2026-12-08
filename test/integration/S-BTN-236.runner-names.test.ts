@@ -42,8 +42,8 @@ describe(`S-BTN-236 runner names (${HOST})`, () => {
     expect((await new Git().add('T-404').post()).status).toBe(200);
     const runner = await register('vm-a');
     await seedRunnerGrant({ credential_id: 'vm-a', repository_id: 'docs', capabilities: '["agent-venue"]', granted_by: 'test', granted_at: T0 });
-    const current = await runnerCall('/v1/repositories/docs/tickets/T-404/blocks?runner=me', { secret: runner.secret });
-    const legacy = await runnerCall('/v1/repositories/docs/tickets/T-404/blocks?worker=me', { secret: runner.secret });
+    const current = await runnerCall('/v1/arenas/docs/tickets/T-404/blocks?runner=me', { secret: runner.secret });
+    const legacy = await runnerCall('/v1/arenas/docs/tickets/T-404/blocks?worker=me', { secret: runner.secret });
     expect(current.status).toBe(200);
     expect(legacy.status).toBe(current.status);
     expect(await legacy.json()).toEqual(await current.json());

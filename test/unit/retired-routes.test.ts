@@ -64,7 +64,7 @@ describe('B-203: the retired routes are named nowhere under src/', () => {
     const core = readFileSync(join(SRC, 'core', 'routes', 'admin.ts'), 'utf8');
     expect(core).not.toMatch(/m === 'GET' && p === '\/v1\/admin\/(repositories|capacities)'/);
     // Their writes, and the state's read, are the route's still.
-    expect(core).toMatch(/m === 'POST' && p === '\/v1\/admin\/repositories'/);
+    expect(core).toMatch(/m === 'POST' && p === '\/v1\/admin\/arenas'/);
     expect(core).toMatch(/m === 'PUT' && p === '\/v1\/admin\/capacities'/);
     expect(core).toMatch(/m === 'GET' && p === '\/v1\/admin\/state'\) return json\(stateView\(core\)\)/);
   });

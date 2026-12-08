@@ -134,7 +134,7 @@ describe('the unpinned warning (B-315)', () => {
     expect(logs.filter((l) => l.includes('unpinned'))).toEqual([warning(sha)]);
     const admin = await makeKey('ssh-ed25519', 'admin');
     await setAdminKeys(admin);
-    const read = (await keyCall(admin, '/v1/repositories/docs/sync')).json as { head: { sha: string; course_sources?: unknown } };
+    const read = (await keyCall(admin, '/v1/arenas/docs/sync')).json as { head: { sha: string; course_sources?: unknown } };
     expect(read.head.sha).toBe(at);
     expect(read.head.course_sources).toEqual({ 'create-pr': { branch: 'dev', sha, warning: `course create-pr follows branch dev (resolved to ${sha.slice(0, 10)}): unpinned, no trust check — for development only; pin a commit for production` } });
 

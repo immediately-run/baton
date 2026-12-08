@@ -1,5 +1,5 @@
 // stats.ts — a course's own record (BATON_SPEC §2d "A course can see how it performs", §11
-// `GET /v1/repositories/{repository}/stats`; R3-1248): per station and leg how long tickets waited
+// `GET /v1/arenas/{arena}/stats`; R3-1248): per station and leg how long tickets waited
 // and legs ran, claims by end and detail, suspensions by station and what they waited on, advice
 // overridden, hook failures, `off-graph` transitions and foreign writes — over a window, for one
 // repository. Aggregates and ids only: no runner, no profile, no report (G-BTN-64).

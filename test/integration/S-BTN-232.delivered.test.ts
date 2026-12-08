@@ -38,7 +38,7 @@ async function synced(id: string) {
 }
 const station = (local: string) => rows<{ station: string; next_leg: string | null }>('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', `docs:${local}`);
 const answer = (local: string, option: string) =>
-  keyCall(owner, '/v1/repositories/docs/attestations', { type: 'std:decision@1', subject: { ticket: local }, value: { option } });
+  keyCall(owner, '/v1/arenas/docs/attestations', { type: 'std:decision@1', subject: { ticket: local }, value: { option } });
 const archiveRunner = () => register('vm-b', { ...INFERS, capabilities: [CAP], session_name: 's-archive' });
 
 /** A runner claims `local`'s implement and ends it as the stub's delivered answer does. */
@@ -62,7 +62,7 @@ beforeEach(async () => {
   git.add('D-1', {}, placed('filed', [], [['implement', 'ready']]));
   expect((await git.post()).status).toBe(200);
   await cutover();
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
 });
 
 describe('S-BTN-232 a ticket already delivered', () => {

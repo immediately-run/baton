@@ -13,10 +13,10 @@ beforeEach(async () => {
   const admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
 });
 
-const why = (ticket: string, query = '') => signed(owner, `/v1/repositories/docs/tickets/${ticket}/prerequisites${query}`);
+const why = (ticket: string, query = '') => signed(owner, `/v1/arenas/docs/tickets/${ticket}/prerequisites${query}`);
 const review = placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]);
 
 it('S-BTN-72: replays a posted prerequisite that gates review but not implement', async () => {
@@ -45,7 +45,7 @@ it('S-BTN-72 and S-BTN-74: binds only the named leg and reports met and unmet in
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover(now);
   const w = await grantedRunner(owner, 'docs', 'runner', []);
-  const out = await w.call('/v1/repositories/docs/tickets/B/prerequisites?leg=review&runner=me');
+  const out = await w.call('/v1/arenas/docs/tickets/B/prerequisites?leg=review&runner=me');
   expect(out.status).toBe(200);
   expect(out.json.prerequisites).toEqual(expect.arrayContaining([
     expect.objectContaining({ kind: 'station', met: false, why: 'not-at' }),
@@ -120,7 +120,7 @@ it('S-BTN-74: consent withdrawal clears the indexed answer and reinstates the ga
   const target = await makeKey('ssh-ed25519', 'ops-owner');
   await setAdminKeys(admin);
   const path = 'immediately-run/ops';
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: path, forge: 'github',
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: path, forge: 'github',
     remote: `ssh://git@github.com/${path}`, default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [target.publicKey] })).status).toBe(200);
   const ops = new Git(await syncToken({ repository: path, job_workflow_ref: `${path}/.github/workflows/baton-sync.yml@refs/heads/main` })).add('P');
   expect(await ops.post()).toMatchObject({ status: 200 });
@@ -189,12 +189,12 @@ it('S-BTN-72: a registry observation blocks and later offers a ticket at the sam
   expect((await why('T')).json).toMatchObject({ ready: false, prerequisites: expect.arrayContaining([
     expect.objectContaining({ kind: 'need', why: '@immediately-run/dibber@9.9.9', met: false }),
   ]) });
-  expect((await signed(owner, '/v1/repositories/docs/tickets?state=blocked')).json).toMatchObject({ matched: 1 });
+  expect((await signed(owner, '/v1/arenas/docs/tickets?state=blocked')).json).toMatchObject({ matched: 1 });
   expect((await offer()).json.recommendations).toEqual([]);
   expect((await claim('release-need-blocked')).json).toMatchObject({ code: 'blocked' });
   await observeReleaseNeeds(needs, read);
   expect(await git.refresh()).toMatchObject({ status: 200 });
-  expect((await signed(owner, '/v1/repositories/docs/tickets?state=blocked')).json).toMatchObject({ matched: 0 });
+  expect((await signed(owner, '/v1/arenas/docs/tickets?state=blocked')).json).toMatchObject({ matched: 0 });
   expect((await offer()).json.recommendations).toContainEqual(expect.objectContaining({ ticket_id: 'docs:T' }));
   expect((await claim('release-need-met')).status).toBe(200);
   expect(read).toHaveBeenCalledWith('https://registry.npmjs.org/%40immediately-run%2Fdibber/9.9.9', expect.objectContaining({ redirect: 'error' }));
@@ -241,7 +241,7 @@ it('S-BTN-72: attestation-only policy refuses ordinary owners and admits signed 
   await cutover(now);
   const human = await makeKey('ssh-ed25519', 'break-glass');
   await setHumanKeys(human);
-  const { json: { version, policy } } = await keyCall(owner, '/v1/repositories/docs/policy', undefined, 'GET');
+  const { json: { version, policy } } = await keyCall(owner, '/v1/arenas/docs/policy', undefined, 'GET');
   expect((await keyCall(owner, '/v1/owner/docs/policy', {
     base_version: version, policy: { ...policy, inputs: { ...policy.inputs, answers: 'attestation' } },
   }, 'PUT')).status).toBe(200);

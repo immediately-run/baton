@@ -271,7 +271,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
       `baton_url` and refuses an `--origin` that differs; without `--checkout`, `--origin` is
       required. `profile use` refuses an unknown name.
     - **Old names are refused, never read.** `--home`, `--repo` and `--repository` as flags,
-      `BATON_HOME` set in the environment, and the nouns `home`, `repo` and `repos` (also after
+      `BATON_HOME` or `BATON_REPOSITORY` set in the environment, and the nouns `home`, `repo` and `repos` (also after
       `admin` and `owner`) exit 2 before any request, naming what replaces them: `--arena`,
       `--checkout` or `--profile`; `BATON_ARENA` or `BATON_CHECKOUT`; `profile`, `arena` and
       `arenas`. A `~/.config/baton/homes.json` beside no `~/.config/baton/profiles.json` exits 2

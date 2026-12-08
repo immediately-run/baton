@@ -1,5 +1,5 @@
 // RunnersScreen.tsx — `/repositories/{r}/runners` (B-211 item 1): the fleet granted on the
-// repository, from `repo.runners` alone — one card per runner, grouped by hostname as R-BTN-3
+// repository, from `arena.runners` alone — one card per runner, grouped by hostname as R-BTN-3
 // says (Decision 9a), each host's cards in state order: working, silent, idle, dead.
 import { ReadGate } from '../../app/Refusal';
 import { useRead } from '../../lib/reads';
@@ -20,7 +20,7 @@ export function groupByHost(rows: readonly RunnerRow[], now: number): { hostname
 
 export function RunnersScreen({ params }: ScreenProps) {
   const repository = params.repository;
-  const read = useRead<RunnersAnswer>(`/v1/repositories/${encodeURIComponent(repository)}/runners`);
+  const read = useRead<RunnersAnswer>(`/v1/arenas/${encodeURIComponent(repository)}/runners`);
   return (
     <>
       <PageHeader title="Runners" sub="The runners granted on this repository: alive or not, the claim each holds here and what it is doing." />

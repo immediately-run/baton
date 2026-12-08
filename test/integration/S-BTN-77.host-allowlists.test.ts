@@ -22,14 +22,14 @@ let git: Git;
 const drops = () => rows<{ why: string }>(
   `SELECT json_extract(detail_json, '$.why') AS why FROM events WHERE kind = 'discrepancy' AND json_extract(detail_json, '$.sub') = 'session-url' ORDER BY seq`);
 const wholeState = () => withCore((c) => c.stateView() as Record<string, any>);
-const historyRows = async () => ((await keyCall(owner, '/v1/repositories/docs/tickets/A/history')).json).rows as { kind: string; leg: string | null; detail: Record<string, unknown> | null }[];
+const historyRows = async () => ((await keyCall(owner, '/v1/arenas/docs/tickets/A/history')).json).rows as { kind: string; leg: string | null; detail: Record<string, unknown> | null }[];
 
 beforeEach(async () => {
   await setClock(T0);
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   git = new Git().add('A');
   git.registry = [course(3, 3)];
   expect((await git.post()).status).toBe(200);
@@ -191,7 +191,7 @@ describe('S-BTN-77: host allowlists (R-BTN-113)', () => {
     expect(claim.runs).toEqual([expect.objectContaining({ leg: 'implement', session_url: null, session_link: true })]);
 
     // B-190's run list: each of a leg's runs carries its own link.
-    const runs = await sessionCall(await adminSession(admin), '/v1/repositories/docs/tickets/A/legs/implement/runs');
+    const runs = await sessionCall(await adminSession(admin), '/v1/arenas/docs/tickets/A/legs/implement/runs');
     expect(runs.status).toBe(200);
     expect((await runs.json() as { runs: unknown[] }).runs).toEqual([expect.objectContaining({ leg: 'implement', run_id: a.json.run_id, session_url: LINK })]);
   });

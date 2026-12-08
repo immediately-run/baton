@@ -27,7 +27,7 @@ describe('S-BTN-312 a board post missing a queued leg', () => {
     const admin = await makeKey('ssh-ed25519', 'admin');
     const owner = await makeKey('ssh-ed25519', 'owner');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     const missing = placed('pr-open', path, [['review', 'ready']], { next_leg: null });
     const fixed = placed('pr-open', path, [['review', 'ready']]);
     const end = placed('merged', [...path, ['review', 'reviewed'], ['merge', 'merged']], []);
@@ -37,7 +37,7 @@ describe('S-BTN-312 a board post missing a queued leg', () => {
       .add('END', {}, end);
 
     const needsYou = async () => {
-      const read = await signed(owner, '/v1/repositories/docs/needs-you', { method: 'GET' });
+      const read = await signed(owner, '/v1/arenas/docs/needs-you', { method: 'GET' });
       expect(read.status).toBe(200);
       return read.json.conditions;
     };
@@ -108,20 +108,20 @@ describe('S-BTN-312 a board post missing a queued leg', () => {
     const admin = await makeKey('ssh-ed25519', 'admin');
     const owner = await makeKey('ssh-ed25519', 'owner');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     const git = decisionBoard().add('STUCK', {}, placed('pr-open', path, [['review', 'ready']], { next_leg: null }));
     expect((await git.post()).status).toBe(200);
     await cutover(NOW);
 
     const needsYou = async () => {
-      const read = await signed(owner, '/v1/repositories/docs/needs-you', { method: 'GET' });
+      const read = await signed(owner, '/v1/arenas/docs/needs-you', { method: 'GET' });
       expect(read.status).toBe(200);
       return read.json.conditions;
     };
     expect(await needsYou()).toEqual(['DECIDED', 'STUCK'].map((id) => expect.objectContaining({ ticket_id: `docs:${id}`, type: TYPE })));
 
     await setClock(NOW + 60_000);
-    const answer = await signed(owner, '/v1/repositories/docs/attestations', { body: {
+    const answer = await signed(owner, '/v1/arenas/docs/attestations', { body: {
       type: 'std:decision@1', subject: { ticket: 'DECIDED' }, value: { leg: 'decide', option: 'adjudicated' },
     } });
     expect(answer).toMatchObject({ status: 200, json: { ok: true, reached: 'adjudicated' } });

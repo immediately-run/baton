@@ -4,7 +4,7 @@
 // to change (R-BTN-186), so each screen names the command and draws no control.
 //   /policy    GET …/policy and GET /v1/owner/{r}/policy/log
 //   /settings  the grants read's `settings`, and the registry's `weight` from
-//              `repo.list` (the row the shell hands down)
+//              `arena.list` (the row the shell hands down)
 //   /bars      the grants read's `bars` and `settings.required_bars`
 //   /consents  the grants read's `dependency_consents` and `settings.code_repos`
 // Nothing is computed here that the reads decide: a guarantee is met or not as the read says,
@@ -26,7 +26,7 @@ type Version = NonNullable<PolicyLogAnswer['versions']>[number];
 
 export function PolicyScreen({ params }: ScreenProps) {
   const repository = encodeURIComponent(params.repository);
-  const policy = useRead<PolicyAnswer>(`/v1/repositories/${repository}/policy`);
+  const policy = useRead<PolicyAnswer>(`/v1/arenas/${repository}/policy`);
   const log = useRead<PolicyLogAnswer>(`/v1/owner/${repository}/policy/log`);
   return (
     <>

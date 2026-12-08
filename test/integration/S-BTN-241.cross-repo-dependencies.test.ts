@@ -36,7 +36,7 @@ beforeEach(async () => {
   // less visible than the other from one side: fieldhouse's board is seen by fhOwner, who does
   // not see ops' — every dependency between them needs the target's owners' consent.
   for (const [id, path, key] of [['fieldhouse', 'immediately-run/fieldhouse', fhOwner], ['ops', 'immediately-run/ops', opsOwner]] as const) {
-    expect((await keyCall(admin, '/v1/admin/repositories', {
+    expect((await keyCall(admin, '/v1/admin/arenas', {
       id, github: path, forge: 'github', remote: `ssh://git@github.com/${path}`, default_branch: 'main',
       sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [key.publicKey],
     })).status).toBe(200);

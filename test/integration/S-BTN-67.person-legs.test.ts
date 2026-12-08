@@ -55,7 +55,7 @@ beforeEach(async () => {
   git.registry = [course(3, 3, { course: PERSON })];
   expect((await git.post()).status).toBe(200);
   await cutover();
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
 });
 
 it('a queued person leg waits unheld: its question is stored and listed, a stray one dropped, and a runner is refused (rule person)', async () => {
@@ -114,7 +114,7 @@ it('the owner answers with baton decision answer: the same arrival through the a
   expect((await git.post()).status).toBe(200);
   // The CLI's own planning: `baton decision answer docs:C ship` posts exactly this, signed.
   const p = answerPlan('docs:C', 'ship');
-  expect(p).toEqual({ method: 'POST', path: '/v1/repositories/docs/attestations', body: { type: 'std:decision@1', subject: { ticket: 'C' }, value: { option: 'ship' } } });
+  expect(p).toEqual({ method: 'POST', path: '/v1/arenas/docs/attestations', body: { type: 'std:decision@1', subject: { ticket: 'C' }, value: { option: 'ship' } } });
   const res = await keyCall(owner, p.path, p.body);
   expect(res.status).toBe(200);
   expect(res.json).toMatchObject({ ok: true, reached: 'adjudicated', option: 'ship' });
@@ -142,7 +142,7 @@ it('with attestation-only answers a configured key can answer without owning the
 });
 
 async function attestationOnly(repository = 'docs') {
-  const { json: { version, policy } } = await keyCall(owner, `/v1/repositories/${repository}/policy`, undefined, 'GET');
+  const { json: { version, policy } } = await keyCall(owner, `/v1/arenas/${repository}/policy`, undefined, 'GET');
   return { base_version: version, policy: { ...policy, inputs: { ...policy.inputs, answers: 'attestation' } } };
 }
 
@@ -186,7 +186,7 @@ it('S-BTN-197: preview identifies person legs that lose both answer paths, even 
 async function queueTwoRepositories() {
   const workflow = '.github/workflows/baton-sync.yml';
   const github = 'immediately-run/ops';
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'ops', github, default_branch: 'main', sync_workflow: workflow, owner_keys: [owner.publicKey],
   })).status).toBe(200);
   const ops = new Git(await syncToken({ repository: github, job_workflow_ref: `${github}/${workflow}@refs/heads/main` }));
@@ -222,7 +222,7 @@ it('S-BTN-396: a registered human answers as human only on the repository it own
   }
   const p = answerPlan('docs:P', 'ship');
   expect((await keyCall(human, p.path)).json).toMatchObject({ writable_types: ['std:decision@1'] });
-  expect((await keyCall(human, '/v1/repositories/docs/needs-you')).json.questions).toContainEqual(
+  expect((await keyCall(human, '/v1/arenas/docs/needs-you')).json.questions).toContainEqual(
     expect.objectContaining({ ticket_id: 'docs:P', answerable: true, human_only: true }));
   expect((await keyCall(human, p.path, p.body)).json).toMatchObject({ ok: true, reached: 'adjudicated' });
   expect(await answerRow('P')).toEqual([{ option: 'ship', answered_by: `human:${human.fingerprint}` }]);
@@ -248,7 +248,7 @@ it('S-BTN-396: a signed break-glass line can answer on either repository without
 it('an answer naming an option the question lacks: invalid-params from the CLI, dropped answer-invalid from the sync', async () => {
   atDecide('I');
   expect((await git.post()).status).toBe(200);
-  const cli = await keyCall(owner, '/v1/repositories/docs/attestations',
+  const cli = await keyCall(owner, '/v1/arenas/docs/attestations',
     { type: 'std:decision@1', subject: { ticket: 'I' }, value: { option: 'neither' } });
   expect(cli.status).toBe(400);
   expect(cli.json).toMatchObject({ code: 'invalid-params' });

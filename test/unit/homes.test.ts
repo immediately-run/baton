@@ -213,28 +213,28 @@ describe('the home in force: --home, then BATON_HOME, then default (S-BTN-225\'s
     writeHomesFile({ default: 'fieldhouse', ...homesOf() });
     const { code, urls } = await mainCapturing(['board', '-i', key]);
     expect(code).toBe(0);
-    expect(urls).toEqual([`${URLS.fieldhouse}/v1/repositories/fieldhouse/board`]);
+    expect(urls).toEqual([`${URLS.fieldhouse}/v1/arenas/fieldhouse/board`]);
   });
   it('--home and BATON_HOME override the default, in that order', async () => {
     writeHomesFile({ default: 'fieldhouse', ...homesOf() });
-    expect((await mainCapturing(['board', '--home', 'docs', '-i', key])).urls).toEqual([`${URLS.docs}/v1/repositories/docs/board`]);
+    expect((await mainCapturing(['board', '--home', 'docs', '-i', key])).urls).toEqual([`${URLS.docs}/v1/arenas/docs/board`]);
     process.env.BATON_HOME = 'baton';
-    expect((await mainCapturing(['board', '-i', key])).urls).toEqual([`${URLS.baton}/v1/repositories/baton/board`]);
-    expect((await mainCapturing(['board', '--home', 'docs', '-i', key])).urls).toEqual([`${URLS.docs}/v1/repositories/docs/board`]);
+    expect((await mainCapturing(['board', '-i', key])).urls).toEqual([`${URLS.baton}/v1/arenas/baton/board`]);
+    expect((await mainCapturing(['board', '--home', 'docs', '-i', key])).urls).toEqual([`${URLS.docs}/v1/arenas/docs/board`]);
     delete process.env.BATON_HOME;
   });
   it('a positional REPO and a qualified ticket id win over all three', async () => {
     writeHomesFile({ default: 'fieldhouse', ...homesOf() });
     process.env.BATON_HOME = 'baton';
-    expect((await mainCapturing(['board', 'docs', '--home', 'baton', '-i', key])).urls).toEqual([`${URLS.baton}/v1/repositories/docs/board`]);
-    expect((await mainCapturing(['ticket', 'show', 'docs:B-5', '-i', key])).urls).toEqual([`${URLS.baton}/v1/repositories/docs/tickets/B-5`]);
+    expect((await mainCapturing(['board', 'docs', '--home', 'baton', '-i', key])).urls).toEqual([`${URLS.baton}/v1/arenas/docs/board`]);
+    expect((await mainCapturing(['ticket', 'show', 'docs:B-5', '-i', key])).urls).toEqual([`${URLS.baton}/v1/arenas/docs/tickets/B-5`]);
     delete process.env.BATON_HOME;
   });
   it('a bare ticket id reads in the home in force', async () => {
     writeHomesFile({ default: 'fieldhouse', ...homesOf() });
-    expect((await mainCapturing(['ticket', 'history', 'B-5', '-i', key])).urls).toEqual([`${URLS.fieldhouse}/v1/repositories/fieldhouse/tickets/B-5/history`]);
-    expect((await mainCapturing(['ticket', 'show', 'B-5', '--home', 'docs', '-i', key])).urls).toEqual([`${URLS.docs}/v1/repositories/docs/tickets/B-5`]);
-    expect((await mainCapturing(['blocked', 'B-7', '-i', key])).urls).toEqual([`${URLS.fieldhouse}/v1/repositories/fieldhouse/tickets/B-7/blocks`]);
+    expect((await mainCapturing(['ticket', 'history', 'B-5', '-i', key])).urls).toEqual([`${URLS.fieldhouse}/v1/arenas/fieldhouse/tickets/B-5/history`]);
+    expect((await mainCapturing(['ticket', 'show', 'B-5', '--home', 'docs', '-i', key])).urls).toEqual([`${URLS.docs}/v1/arenas/docs/tickets/B-5`]);
+    expect((await mainCapturing(['blocked', 'B-7', '-i', key])).urls).toEqual([`${URLS.fieldhouse}/v1/arenas/fieldhouse/tickets/B-7/blocks`]);
     // plan() pure, as every command's request is: the repository the home names, in the body too.
     expect(plan('owner', ['grants'], undefined, undefined, { repository: 'fieldhouse', names: [] }).path).toBe('/v1/owner/fieldhouse/grants');
     expect(plan('owner', ['revoke', 'SHA256:abc'], undefined, undefined, { repository: 'fieldhouse', names: [] }).path).toBe('/v1/owner/fieldhouse/grants/SHA256%3Aabc/revoke');
@@ -284,7 +284,7 @@ describe('the home in force: --home, then BATON_HOME, then default (S-BTN-225\'s
     await expect(mainCapturing(['board', '-i', key])).rejects.toThrow('never guess across origins (R-BTN-56, B-121)');
     delete process.env.BATON_URL;
     // An agreeing one passes, a trailing slash aside.
-    expect((await mainCapturing(['board', '-i', key, '--url', `${URLS.fieldhouse}/`])).urls[0]).toBe(`${URLS.fieldhouse}/v1/repositories/fieldhouse/board`);
+    expect((await mainCapturing(['board', '-i', key, '--url', `${URLS.fieldhouse}/`])).urls[0]).toBe(`${URLS.fieldhouse}/v1/arenas/fieldhouse/board`);
   });
   it('with homes and none in force, a command that needs a repository exits 2 listing them — never picking one', async () => {
     writeHomesFile(homesOf());
@@ -301,12 +301,12 @@ describe('the home in force: --home, then BATON_HOME, then default (S-BTN-225\'s
     // A checkout path is read as its checkout: origin from its baton_url, repository the repos
     // short name of its origin slug, else the slug's last segment (admin repo add's own rule).
     const at = checkout('fieldhouse', URLS.fieldhouse, { 'fieldhouse': 'immediately-run/fieldhouse' });
-    expect((await mainCapturing(['board', '--home', at, '-i', key])).urls).toEqual([`${URLS.fieldhouse}/v1/repositories/fieldhouse/board`]);
+    expect((await mainCapturing(['board', '--home', at, '-i', key])).urls).toEqual([`${URLS.fieldhouse}/v1/arenas/fieldhouse/board`]);
     const slug = checkout('immediately-run-baton', URLS.baton);
-    expect((await mainCapturing(['board', '--home', slug, '-i', key])).urls).toEqual([`${URLS.baton}/v1/repositories/immediately-run-baton/board`]);
+    expect((await mainCapturing(['board', '--home', slug, '-i', key])).urls).toEqual([`${URLS.baton}/v1/arenas/immediately-run-baton/board`]);
     // BATON_HOME as a path — the shape a leg session runs in — reads the same.
     process.env.BATON_HOME = at;
-    expect((await mainCapturing(['board', '-i', key])).urls).toEqual([`${URLS.fieldhouse}/v1/repositories/fieldhouse/board`]);
+    expect((await mainCapturing(['board', '-i', key])).urls).toEqual([`${URLS.fieldhouse}/v1/arenas/fieldhouse/board`]);
     delete process.env.BATON_HOME;
   });
   it('a checkout with no baton_url names the checkout; a malformed homes.json names the file and the field', async () => {

@@ -106,11 +106,11 @@ describe('controls from the registry (B-207 items 1, 3)', () => {
   it('a click sends same-origin JSON to the entry’s route and refetches the screen’s reads on 200', async () => {
     let n = 0;
     const { calls } = mockFetch({
-      '/v1/repositories/docs/tickets/R3-1': () => ({ body: { held: ++n > 1 } }),
+      '/v1/arenas/docs/tickets/R3-1': () => ({ body: { held: ++n > 1 } }),
       'POST /v1/ui/overrides/docs%3AR3-1': { ok: true },
     });
     function Stub() {
-      const read = useRead<{ held: boolean }>('/v1/repositories/docs/tickets/R3-1');
+      const read = useRead<{ held: boolean }>('/v1/arenas/docs/tickets/R3-1');
       return <><p>held: {String(read.data?.held)}</p><Controls view={TICKET} target={TARGET} /></>;
     }
     renderWithShell(<Stub />, { actions: actionsFor('owner', { ownsRepository: true }).filter((a) => a.id === 'ticket.hold') as Action[] });
@@ -210,11 +210,11 @@ describe('the confirm dialog (B-207 item 4)', () => {
 describe('the code dialog (B-207 item 5)', () => {
   const actions = [entry('a.confirmed', { summary: 'Change who may write: a confirmed action.' })];
   const routes = (data: { v: number }): Record<string, Route> => ({
-    '/v1/repositories/docs/policy': () => ({ body: { v: data.v }, etag: `"${data.v}"` }),
+    '/v1/arenas/docs/policy': () => ({ body: { v: data.v }, etag: `"${data.v}"` }),
     'POST /v1/ui/fixture/a.confirmed': () => ({ status: 202, body: { confirm_code: 'K7M2Q9XA' } }),
   });
   function Stub() {
-    const read = useRead<{ v: number }>('/v1/repositories/docs/policy');
+    const read = useRead<{ v: number }>('/v1/arenas/docs/policy');
     return <><p>v{read.data?.v}</p><Controls view={TICKET} target={{ repository: 'docs' }} /></>;
   }
 

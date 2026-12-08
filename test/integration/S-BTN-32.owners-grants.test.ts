@@ -35,9 +35,9 @@ beforeEach(async () => {
   opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
   k = await makeKey('ssh-ed25519', 'k');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey] })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   await syncCall('/v1/sync/board', payload(board.shas.A, null, board.states.A));
   const ops = await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' });
   await syncCall('/v1/sync/board', payload(OPS_SHA, null, board.states.A), ops);

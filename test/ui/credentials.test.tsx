@@ -1,5 +1,5 @@
 // credentials.test.tsx — B-199: the credential screens, each a table from one field of the one
-// grants read (`GET /v1/owner/{repository}/grants`). Each lists its rows, names the command
+// grants read (`GET /v1/owner/{arena}/grants`). Each lists its rows, names the command
 // that changes it (lines the commands test holds to the CLI), draws no control, and draws a
 // hostile label as text; a kind Baton does not hold says so and names what builds it, with no
 // row; the five screens make one read between them; a refused read is the repository's refusal.
@@ -118,12 +118,12 @@ describe('the credential screens (B-199)', () => {
   });
 
   it('the screens make one read between them, and a refused read is the repository’s refusal', async () => {
-    const { calls } = mockFetch({ '/v1/repositories': repos, '/v1/actions': { actions: [] }, [GRANTS]: answer });
+    const { calls } = mockFetch({ '/v1/arenas': repos, '/v1/actions': { actions: [] }, [GRANTS]: answer });
     const app = renderApp('/repositories/docs/grants');
     await screen.findByRole('table', { name: 'Grants in force' });
     expect(document.title).toBe('Grants — Baton');
     expect(screen.queryByRole('link', { name: 'Check-runners' })).toBeNull();
-    expect([...new Set(calls.map((c) => c.path))].sort()).toEqual(['/v1/actions', '/v1/owner/docs/grants', '/v1/repositories']);
+    expect([...new Set(calls.map((c) => c.path))].sort()).toEqual(['/v1/actions', '/v1/owner/docs/grants', '/v1/arenas']);
     app.unmount();
     resetShell();
 

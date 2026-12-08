@@ -1,6 +1,6 @@
 // text-view.test.tsx — B-206's two rendering components (§12.3): `Text` draws any value as a
 // text child; `View` maps R-BTN-112's node tree to elements with text children only, fetching
-// the schema once per id (B-217's `repo.schemas`), and falls back to pretty-printed JSON for a
+// the schema once per id (B-217's `arena.schemas`), and falls back to pretty-printed JSON for a
 // schema the read does not know or one with no view. A hostile string is text on every path.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -41,11 +41,11 @@ describe('Text (B-206 item 2)', () => {
 
 describe('View (B-206 item 3)', () => {
   it('maps the renderer’s node tree to elements, with a hostile value as text', async () => {
-    const { calls } = mockFetch({ '/v1/repositories/docs/schemas': { schemas: { 'course-a:thing@1': SCHEMA } } });
+    const { calls } = mockFetch({ '/v1/arenas/docs/schemas': { schemas: { 'course-a:thing@1': SCHEMA } } });
     const repos = repoList([repoRow('docs')]);
     const { container } = renderWithShell(<View repository="docs" schema="course-a:thing@1" value={{ title: HOSTILE, state: 'ok', url: 'https://github.com/example-org/docs/pull/7' }} />, { repos });
     await waitFor(() => expect(container.querySelector('.view')).not.toBeNull());
-    expect(calls.map((c) => c.path)).toEqual(['/v1/repositories/docs/schemas?ids=course-a%3Athing%401']);
+    expect(calls.map((c) => c.path)).toEqual(['/v1/arenas/docs/schemas?ids=course-a%3Athing%401']);
     expect(container.querySelector('img, script')).toBeNull();
     expect(container.querySelector('.view-title')?.textContent).toBe(HOSTILE);
     expect(screen.getByText('State:')).toBeDefined();
@@ -55,7 +55,7 @@ describe('View (B-206 item 3)', () => {
   });
 
   it('draws a link the rule refuses as text', async () => {
-    mockFetch({ '/v1/repositories/docs/schemas': { schemas: { 'course-a:thing@1': SCHEMA } } });
+    mockFetch({ '/v1/arenas/docs/schemas': { schemas: { 'course-a:thing@1': SCHEMA } } });
     const { container } = renderWithShell(<View repository="docs" schema="course-a:thing@1" value={{ title: 't', state: 'ok', url: 'https://evil.example/x' }} />, { repos: repoList([repoRow('docs')]) });
     await waitFor(() => expect(container.querySelector('.view')).not.toBeNull());
     expect(container.querySelector('a')).toBeNull();
@@ -63,7 +63,7 @@ describe('View (B-206 item 3)', () => {
   });
 
   it('fetches a schema once per id for the session', async () => {
-    const { calls } = mockFetch({ '/v1/repositories/docs/schemas': { schemas: { 'course-a:thing@1': SCHEMA } } });
+    const { calls } = mockFetch({ '/v1/arenas/docs/schemas': { schemas: { 'course-a:thing@1': SCHEMA } } });
     const first = renderWithShell(<View repository="docs" schema="course-a:thing@1" value={{ title: 'one' }} />);
     await waitFor(() => expect(first.container.querySelector('.view')).not.toBeNull());
     const second = renderWithShell(<View repository="docs" schema="course-a:thing@1" value={{ title: 'two' }} />);
@@ -72,7 +72,7 @@ describe('View (B-206 item 3)', () => {
   });
 
   it('falls back to pretty-printed JSON for an unknown schema, a schema with no view, and no schema', async () => {
-    const { calls } = mockFetch({ '/v1/repositories/docs/schemas': { schemas: { 'course-a:plain@1': { type: 'object' } } } });
+    const { calls } = mockFetch({ '/v1/arenas/docs/schemas': { schemas: { 'course-a:plain@1': { type: 'object' } } } });
     const value = { note: HOSTILE, n: 1 };
     const unknown = renderWithShell(<View repository="docs" schema="course-a:missing@1" value={value} />);
     await waitFor(() => expect(calls).toHaveLength(1));

@@ -28,7 +28,7 @@ beforeEach(async () => {
   owner = await makeApiKey();
   await setAdminKeys(admin.line);
   for (const id of ['ops', 'other']) {
-    const result = await apiKeyCall(admin.key, '/v1/admin/repositories', { id, github: `immediately-run/${id}`, default_branch: 'main',
+    const result = await apiKeyCall(admin.key, '/v1/admin/arenas', { id, github: `immediately-run/${id}`, default_branch: 'main',
       sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [owner.line] });
     expect(result.status, JSON.stringify(result.json)).toBe(200);
   }
@@ -106,7 +106,7 @@ describe('S-BTN-69 registration and API keys', () => {
   });
 
   it('a token-registered API runner can heartbeat and claim a modeled ticket', async () => {
-    expect((await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
+    expect((await apiKeyCall(admin.key, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
     await syncCall('/v1/sync/board', payload('f'.repeat(40), null, board.states.A));
     await cutover();
     const t = await apiKeyCall(owner.key, '/v1/owner/docs/tokens', { role: 'runner', capabilities: ['agent-venue'] });
@@ -156,7 +156,7 @@ describe('S-BTN-69 registration and API keys', () => {
     expect((await apiKeyCall(owner.key, `${base}/settings`, { api_keys: false }, 'PUT')).status).toBe(200);
     for (const [repo, status] of [['ops', 403], ['other', 200]] as const) {
       expect((await apiKeyCall(runner.key, `/v1/runner/tickets/${repo}:B-1/holder`)).status).toBe(status);
-      expect((await apiKeyCall(runner.key, `/v1/repositories/${repo}/blocked`)).status).toBe(status);
+      expect((await apiKeyCall(runner.key, `/v1/arenas/${repo}/blocked`)).status).toBe(status);
       const beat = hbBody('vm-a', { hostname: 'shared-runner', secret_hash: await sha256('shared-secret'),
         courses: [{ repository: repo, course: 'roadmap-pr', version: 3 }] });
       expect((await apiKeyCall(runner.key, '/v1/runner/heartbeat', beat)).status).toBe(status);
@@ -167,7 +167,7 @@ describe('S-BTN-69 registration and API keys', () => {
     // Keep the host alarm out of the interval between advancing the fake clock and calling tick.
     await withCore((c) => (c as unknown as { ports: { scheduler: { set(at: number): Promise<void> } } })
       .ports.scheduler.set(Math.max(Date.now(), T0) + 3_600_000));
-    expect((await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
+    expect((await apiKeyCall(admin.key, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
     await syncCall('/v1/sync/board', payload('f'.repeat(40), null, board.states.A));
     await cutover();
     const runner = await makeApiKey();
@@ -217,7 +217,7 @@ describe('S-BTN-69 registration and API keys', () => {
     }
     if (scenario === 'late re-enable') {
       await setClock(T0 + 900_000);
-      const path = '/v1/repositories/docs/tickets';
+      const path = '/v1/arenas/docs/tickets';
       const list = await apiKeyCall(owner.key, path);
       const detail = await apiKeyCall(owner.key, `${path}/${ticket_id}`);
       const capped = { lease_ends_at: T0 + 900_000, alive: false };
@@ -248,7 +248,7 @@ describe('S-BTN-69 registration and API keys', () => {
     const start = Date.now() + 3_600_000; // Drive recovery and reaping with explicit ticks.
     const recovery = start + 3_600_000;
     await setClock(start);
-    expect((await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
+    expect((await apiKeyCall(admin.key, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
     expect((await syncCall('/v1/sync/board', payload('f'.repeat(40), null, board.states.A))).status).toBe(200);
     await cutover();
     const runner = await makeApiKey();
@@ -292,7 +292,7 @@ describe('S-BTN-69 registration and API keys', () => {
     const due = T0 + 30 * minute;
     const reap = due + 15 * minute;
     const fenceDeadline = reap + 60 * minute;
-    expect((await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
+    expect((await apiKeyCall(admin.key, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
     const git = new Git().add('A');
     git.registry = [course(3, 3, { course: {
       ...roadmapPr, legs: { ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, max_duration: 1800 } },
@@ -388,7 +388,7 @@ describe('S-BTN-69 registration and API keys', () => {
     const { json: { id, token } } = await mint({ uses: 2 });
     const key = await register(token, { name: 'before-retire', api_key: true });
     expect(key.status).toBe(200);
-    expect((await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'ops', retire: true, confirm: true })).status).toBe(200);
+    expect((await apiKeyCall(admin.key, '/v1/admin/arenas', { id: 'ops', retire: true, confirm: true })).status).toBe(200);
     expect((await register(token, { name: 'after-retire', api_key: true })).status).toBe(401);
     expect(await withCore((c) => c.store.exec(`SELECT t.uses_left, c.revoked_at FROM registration_tokens t
       JOIN credentials c ON c.registration_token_id = t.id WHERE t.id = ?`, id).toArray())).toEqual([{ uses_left: 0, revoked_at: null }]);

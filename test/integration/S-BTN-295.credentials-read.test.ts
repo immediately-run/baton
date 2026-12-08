@@ -1,5 +1,5 @@
 // S-BTN-295 the grants read, extended (B-199; BATON_SPEC §12.1 R-BTN-179, §8.2 R-BTN-146, §14):
-// `GET /v1/owner/{repository}/grants` (`owner.grant.list`) answers the credential and governance
+// `GET /v1/owner/{arena}/grants` (`owner.grant.list`) answers the credential and governance
 // screens' fields beside what it answered before. Must hold:
 //   1. every field it answered before is still there, unchanged — additions only;
 //   2. `owners[]` carries `kind` (an API key's `api`, else `ssh`) and `human_only`; `grants[]`
@@ -49,14 +49,14 @@ beforeEach(async () => {
   mirrorKey = await makeKey('ssh-ed25519', 'mirror');
   revokedSync = await makeKey('ssh-ed25519', 'sync-old');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey],
   })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', sync_keys_add: [
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', sync_keys_add: [
     { public_key: syncKey.publicKey, role: 'sync' }, { public_key: mirrorKey.publicKey, role: 'mirror' }, { public_key: revokedSync.publicKey, role: 'sync' }] })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', sync_keys_remove: [revokedSync.fingerprint] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', sync_keys_remove: [revokedSync.fingerprint] })).status).toBe(200);
   // A second owner: a person's API key (R-BTN-159).
   api = await makeApiKey('a person');
   expect((await keyCall(docsOwner, '/v1/owner/docs/owners', { public_key: api.line })).status).toBe(200);

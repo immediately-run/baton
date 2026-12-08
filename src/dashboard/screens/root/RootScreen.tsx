@@ -1,5 +1,5 @@
 // RootScreen.tsx — the root screen, `/` (B-208 item 1): the caller's repositories as cards, from
-// `GET /v1/repositories` alone — the read the shell already holds, handed down as `repos`. Each
+// `GET /v1/arenas` alone — the read the shell already holds, handed down as `repos`. Each
 // card: the forge path (linking the forge through `web_base`, R-BTN-92, the host shown), the
 // head's short sha and age, the mode as a text mark, the three counts, the runners alive, the
 // course ids; it opens the repository's board. Ordered by `needs_you` descending, then id — the

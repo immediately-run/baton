@@ -79,7 +79,7 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
 
 export function ConditionScreen({ params }: ScreenProps) {
   const repository = params.repository;
-  const read = useRead<ConditionShown>(`/v1/repositories/${encodeURIComponent(repository)}/conditions/${encodeURIComponent(params.condition)}`);
+  const read = useRead<ConditionShown>(`/v1/arenas/${encodeURIComponent(repository)}/conditions/${encodeURIComponent(params.condition)}`);
   const back = pathOrNull('repository/conditions', { repository });
   return (
     <ReadGate read={read} entity="condition" id={params.condition} back={back ? { to: back, label: 'Conditions' } : undefined}>

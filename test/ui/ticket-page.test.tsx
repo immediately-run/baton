@@ -16,7 +16,7 @@ import { mockFetch, renderApp, repoList, repoRow, resetShell, type Route } from 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 const NOW = Date.now();
 const HOUR = 3_600_000;
-const BASE = '/v1/repositories/docs/tickets/T-1';
+const BASE = '/v1/arenas/docs/tickets/T-1';
 
 afterEach(() => {
   cleanup();
@@ -63,7 +63,7 @@ const READS: Record<string, Route> = {
 
 function serve(ticket: TicketShow, role: 'administrator' | 'owner' = 'administrator', routes: Record<string, Route> = {}) {
   return mockFetch({
-    '/v1/repositories': repoList([repoRow('docs')], role),
+    '/v1/arenas': repoList([repoRow('docs')], role),
     '/v1/actions': { actions: actionsFor(role, { ownsRepository: true }) },
     [BASE]: ticket,
     ...READS,

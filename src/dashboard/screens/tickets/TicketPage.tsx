@@ -386,7 +386,7 @@ function Body({ t, base, repository, blocks, kids }: { t: TicketShow; base: stri
 
 export function TicketPage({ params }: ScreenProps) {
   const repository = params.repository;
-  const base = `/v1/repositories/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(params.ticket)}`;
+  const base = `/v1/arenas/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(params.ticket)}`;
   const show = useRead<TicketShow>(base);
   const [blocks, kids] = useReads([`${base}/blocks`, `${base}/children`]) as [Read<BlocksAnswer>, Read<ChildrenAnswer>];
   return (

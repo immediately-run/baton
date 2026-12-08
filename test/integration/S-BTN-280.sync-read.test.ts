@@ -1,5 +1,5 @@
 // S-BTN-280 the mirror's view of a repository (B-201; BATON_SPEC §4.3 R-BTN-11, R-BTN-62, §4.7
-// R-BTN-85, §16.1 R-BTN-28, §14): `GET /v1/repositories/{repository}/sync` (`repo.sync`).
+// R-BTN-85, §16.1 R-BTN-28, §14): `GET /v1/arenas/{arena}/sync` (`arena.sync`).
 // Must hold:
 //   1. `head` is the head snapshot with its parent, count, observation and source declaration;
 //      `mode` the repository's (`shadow` with no `cutover_at`, `cut-over` with it);
@@ -23,7 +23,7 @@ import { rows, setClock, syncCall, withCore } from '../helpers';
 import { fixture, MIN, readAs, readSession, T0, type Fixture, type Json } from '../lib/needsYouFixture';
 
 let f: Fixture;
-const PATH = '/v1/repositories/docs/sync';
+const PATH = '/v1/arenas/docs/sync';
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
@@ -49,7 +49,7 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
     await setClock(T0 + 11 * MIN);
     expect((await readSession(f.cookie, PATH)).json.observation.outstanding).toMatchObject({ age_s: 660, void: true });
     // ops has never posted, and has not cut over.
-    const ops = (await readSession(f.cookie, '/v1/repositories/ops/sync')).json;
+    const ops = (await readSession(f.cookie, '/v1/arenas/ops/sync')).json;
     expect([ops.head, ops.mode, ops.last_post, ops.held]).toEqual([null, { mode: 'shadow', cutover_at: null }, null, []]);
   });
 
@@ -61,7 +61,7 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
     expect(res.held).toEqual([{ sha: '2'.padStart(40, '0'), parent_sha: f.git.head, head_sha: f.git.head, ticket_count: 1, received_at: T0 + MIN, auto_accept_at: T0 + MIN + DAY, accepted_at: null, posted_by: 'ci:docs' }]);
     expect(res.last_post).toEqual({ at: T0 + MIN, sha: '2'.padStart(40, '0'), accepted: false, code: 'snapshot-rejected' });
     expect(res.head.sha).toBe(f.git.head);
-    expect(res.allowed).toEqual(['repo.resync', 'repo.accept-post']);
+    expect(res.allowed).toEqual(['arena.resync', 'arena.accept-post']);
     expect((await readAs(f.owner, PATH)).json.allowed).toEqual([]);
   });
 
@@ -104,7 +104,7 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
     const session = (await readSession(f.cookie, PATH)).json;
     expect(session.adoptions).toEqual([]);
     expect(session.mode).toEqual({ mode: 'shadow', cutover_at: null });
-    expect(session.allowed).toEqual(['repo.resync', 'repo.cutover']);
+    expect(session.allowed).toEqual(['arena.resync', 'arena.cutover']);
     const admin = (await readAs(f.admin, PATH)).json;
     expect([admin.adoptions, admin.allowed]).toEqual([[], []]);
     for (const key of [f.owner, f.reader]) {
@@ -112,6 +112,6 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
       expect([res.status, 'adoptions' in res.json, res.json.allowed]).toEqual([200, false, []]);
     }
     expect((await readAs(f.opsOwner, PATH)).json.code).toBe('forbidden');
-    expect((await readSession(f.cookie, '/v1/repositories/nowhere/sync')).json.code).toBe('forbidden');
+    expect((await readSession(f.cookie, '/v1/arenas/nowhere/sync')).json.code).toBe('forbidden');
   });
 });

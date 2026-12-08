@@ -1,5 +1,5 @@
 // S-BTN-288 one course (B-197; BATON_SPEC §5.2 R-BTN-69, §5.3 R-BTN-83, §5.4 R-BTN-79, §6.2
-// R-BTN-126, §14): `GET /v1/repositories/{repository}/courses/{course}` (`course.show`) joins a
+// R-BTN-126, §14): `GET /v1/arenas/{arena}/courses/{course}` (`course.show`) joins a
 // course's file, its legs' queues and states, its stations, its tickets a page at a time and
 // the window's runs and stats. Must hold:
 //   1. `course` is the file as last accepted with its version, `refused` the newer version
@@ -28,7 +28,7 @@ type Json = Record<string, any>;
 let f: CourseFixture;
 
 async function show(query = ''): Promise<{ status: number; json: Json }> {
-  const res = await sessionCall(f.cookie, `/v1/repositories/docs/courses/roadmap-pr${query}`);
+  const res = await sessionCall(f.cookie, `/v1/arenas/docs/courses/roadmap-pr${query}`);
   return { status: res.status, json: (await res.json()) as Json };
 }
 const legOf = (answer: Json, leg: string): Json => (answer.legs as Json[]).find((l) => l.leg === leg)!;
@@ -117,7 +117,7 @@ describe('S-BTN-288 one course, joined (B-197)', () => {
     expect(legOf(json, 'merge').runs).toEqual([]);
 
     // `stats` and `off_graph` are `GET …/stats`'s for the same window.
-    const stats = (await (await sessionCall(f.cookie, `/v1/repositories/docs/stats?since=${encodeURIComponent(new Date(T0 - 24 * H).toISOString())}`)).json()) as Json;
+    const stats = (await (await sessionCall(f.cookie, `/v1/arenas/docs/stats?since=${encodeURIComponent(new Date(T0 - 24 * H).toISOString())}`)).json()) as Json;
     expect(json.stats.course.legs).toEqual(stats.courses['roadmap-pr'].legs);
     expect(json.stats.ends).toEqual(stats.ends);
     expect(json.off_graph).toEqual({ count: 1, tickets: ['docs:C1'] });
@@ -134,7 +134,7 @@ describe('S-BTN-288 one course, joined (B-197)', () => {
 
     // An owner key reads the same answer (R-BTN-179), under its own cursor.
     const created = Math.floor((await withCore((c) => c.now())) / 1000);
-    const keyed = (await (await hostCall(await signedRequest(f.owner, `${ORIGIN}/v1/repositories/docs/courses/roadmap-pr`, { created }))).json()) as Json;
+    const keyed = (await (await hostCall(await signedRequest(f.owner, `${ORIGIN}/v1/arenas/docs/courses/roadmap-pr`, { created }))).json()) as Json;
     const { next_cursor: _a, ...mine } = json;
     const { next_cursor: _b, ...theirs } = keyed;
     expect(theirs).toEqual(mine);

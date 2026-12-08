@@ -1,5 +1,5 @@
 // reads/tickets.ts — the tickets list and the ticket's own read (B-194, B-218; BATON_SPEC §11.4,
-// §14): `GET …/tickets` (`repo.tickets`), every live ticket under its one state word with the
+// §14): `GET …/tickets` (`arena.tickets`), every live ticket under its one state word with the
 // state's detail, in Baton's order, filtered and paged; and `GET …/tickets/{ticket}`
 // (`ticket.show`), the read B-126 built — every field it served kept as it was (R-BTN-179: the
 // CLI reads them) — extended with the ticket's list row and what its page draws. The rows are
@@ -118,6 +118,6 @@ export const TICKET_READS: ReadRoute[] = [
   // Stalled, the lease ends, a backoff's end and the 24-hour window are the clock's.
   // The list is built from the tickets, their positions, claims, holds and conditions; the one
   // activity read behind it — a backing-off row's failed attempts — moves only as a claim ends.
-  { action: 'repo.tickets', clock: true, quiet: true, offers: true, run: ticketsAnswer },
+  { action: 'arena.tickets', clock: true, quiet: true, offers: true, run: ticketsAnswer },
   { action: 'ticket.show', clock: true, run: ticketAnswer },
 ];

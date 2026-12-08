@@ -563,14 +563,14 @@ export async function close() { return 'https://example.test/close'; }
     await repo.sync();
     await repo.runner(`s48-read-${process.pid}`).runOnce();
     // The read itself, with the administrator's API key: each field replay stands on.
-    const read = await call(`/v1/repositories/docs/tickets/T-1/legs/implement/runs`, { headers: { Authorization: `Bearer ${key.key}` } });
+    const read = await call(`/v1/arenas/docs/tickets/T-1/legs/implement/runs`, { headers: { Authorization: `Bearer ${key.key}` } });
     expect(read.status).toBe(200);
     const body = (await read.json()) as { default_branch: string; runs: { run: number; run_id: string; snapshot_sha: string; head_sha: string; ticket: { version: string } }[] };
     expect(body.default_branch).toBe('main');
     expect(body.runs).toHaveLength(1);
     expect(body.runs[0]).toMatchObject({ run: 1, run_id: expect.stringMatching(/^r_/), snapshot_sha: repo.head(), head_sha: repo.head(), ticket: { version: repo.blob('tickets/one.mdx') } });
     // A runner credential may not read it (§14), and so replay with one refuses at the read.
-    const runner = await call(`/v1/repositories/docs/tickets/T-1/legs/implement/runs`, { headers: { Authorization: `Bearer ${TOKENS['vm-a']}` } });
+    const runner = await call(`/v1/arenas/docs/tickets/T-1/legs/implement/runs`, { headers: { Authorization: `Bearer ${TOKENS['vm-a']}` } });
     expect(runner.status).toBe(403);
   });
 

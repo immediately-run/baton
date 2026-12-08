@@ -87,7 +87,7 @@ async function setup(): Promise<Run> {
   const admin = await makeKey('ssh-ed25519', 'admin');
   const owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   // The model's required bar (R-BTN-67), docs': every leg but implement, review and adjudicate
   // must bar a family. Set before the trace, as the instance's constant.
   await rows(`UPDATE repositories SET required_bars = ? WHERE id = 'docs'`,

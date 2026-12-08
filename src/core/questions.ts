@@ -222,7 +222,7 @@ export class Questions {
   }
 
   /**
-   * `POST /v1/repositories/{repo}/attestations` with a `std:decision@1` — an owner's
+   * `POST /v1/arenas/{repo}/attestations` with a `std:decision@1` — an owner's
    * `baton decision answer` (R-BTN-116, R-BTN-127): the option the person chose for the ticket's
    * queued person leg, with the id, leg, `reached` and `ref` the full attestation carries, each
    * optional and derived from the stored question and the ticket's position when absent. The same

@@ -6,7 +6,7 @@
 //      routes (`…/confirm`, `…/release`, S-BTN-262) answer for themselves;
 //   2. every `/v1/ui` write V2 calls is still a registry entry a session may call, and the
 //      session's own read (`GET /v1/ui/session`) still answers;
-//   3. `GET /v1/admin/repositories` and `GET /v1/admin/capacities` are the reads dispatcher's
+//   3. `GET /v1/admin/arenas` and `GET /v1/admin/capacities` are the reads dispatcher's
 //      for every caller — an administrator's key gets the read's own fields, an owner's key
 //      the dispatcher's refusal — so the administrator route's older `GET` branches for them,
 //      which nothing could reach, are removed with nothing lost; the writes on the same paths
@@ -41,7 +41,7 @@ describe('S-BTN-306 the cutover’s retired routes (B-203)', () => {
 
   it('the session’s write surface stands, each a registry entry a session may call', async () => {
     const kept = ['/v1/ui/messages', '/v1/ui/overrides/{ticket}', '/v1/ui/resync', '/v1/ui/board/accept', '/v1/ui/scope/{finding}/resolve', '/v1/ui/claims/{claim}/reap',
-      '/v1/ui/claims/{claim}/fence-clear', '/v1/ui/claims/{claim}/confirm', '/v1/ui/claims/{claim}/release', '/v1/ui/cutover', '/v1/ui/adoptions/{ticket}/confirm', '/v1/ui/logout', '/v1/ui/repositories/{repository}/resolve', '/v1/ui/conditions/{condition}/resolve', '/v1/ui/claims/{claim}/join'];
+      '/v1/ui/claims/{claim}/fence-clear', '/v1/ui/claims/{claim}/confirm', '/v1/ui/claims/{claim}/release', '/v1/ui/cutover', '/v1/ui/adoptions/{ticket}/confirm', '/v1/ui/logout', '/v1/ui/arenas/{arena}/resolve', '/v1/ui/conditions/{condition}/resolve', '/v1/ui/claims/{claim}/join'];
     const posts = ACTIONS.filter((a) => a.http.method === 'POST' && (a.ui?.route ?? a.http).path.startsWith('/v1/ui/'));
     expect([...new Set(posts.map((a) => (a.ui?.route ?? a.http).path))].sort()).toEqual([...kept].sort());
     for (const a of posts) expect([a.id, listsSession(a)]).toEqual([a.id, true]);
@@ -49,7 +49,7 @@ describe('S-BTN-306 the cutover’s retired routes (B-203)', () => {
   });
 
   it('the registry and the capacities are the reads’ for every caller; their writes keep the administrator’s route', async () => {
-    const registry = await readAs(f.admin, '/v1/admin/repositories');
+    const registry = await readAs(f.admin, '/v1/admin/arenas');
     // `sync_keys` is the read's own (B-202): the older branch never served them.
     expect([registry.status, registry.json.repositories.every((r: Record<string, unknown>) => Array.isArray(r.sync_keys))]).toEqual([200, true]);
     expect((await keyCall(f.admin, '/v1/admin/capacities', { capability: 'key:anthropic', capacity: 2 }, 'PUT')).status).toBe(200);
@@ -57,13 +57,13 @@ describe('S-BTN-306 the cutover’s retired routes (B-203)', () => {
     expect([capacities.status, capacities.json.capacities.map((c: Record<string, unknown>) => [c.capability, c.held, c.holders])]).toEqual([200, [['key:anthropic', 0, []]]]);
     expect((await readAs(f.admin, '/v1/admin/capacities?capability=key:anthropic')).json.capacities.length).toBe(1);
     // An owner's key is refused by the one authorization, in its words — never the route's.
-    for (const [path, id] of [['/v1/admin/repositories', 'admin.repo.list'], ['/v1/admin/capacities', 'admin.capacity.list']]) {
+    for (const [path, id] of [['/v1/admin/arenas', 'admin.arena.list'], ['/v1/admin/capacities', 'admin.capacity.list']]) {
       const refused = await readAs(f.owner, path);
       expect([path, refused.status, refused.json.code, refused.json.message]).toEqual([path, 403, 'forbidden', `${id} is not this caller's to call`]);
       expect([path, (await readSession(f.cookie, path)).status]).toEqual([path, 200]);
     }
     // The writes on the same paths are the administrator's route's still.
-    expect((await keyCall(f.owner, '/v1/admin/repositories', { id: 'docs', weight: 2 })).json).toMatchObject({ code: 'forbidden', message: expect.stringContaining('R-BTN-57') });
-    expect((await keyCall(f.admin, '/v1/admin/repositories', { id: 'docs', weight: 2 })).status).toBe(200);
+    expect((await keyCall(f.owner, '/v1/admin/arenas', { id: 'docs', weight: 2 })).json).toMatchObject({ code: 'forbidden', message: expect.stringContaining('R-BTN-57') });
+    expect((await keyCall(f.admin, '/v1/admin/arenas', { id: 'docs', weight: 2 })).status).toBe(200);
   });
 });

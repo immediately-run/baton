@@ -1,5 +1,5 @@
 // S-BTN-286 what a poll of the runners costs (B-196 item 3; the `rows_read` outages of
-// 2026-11-14 and -15, B-250's finding): `repo.runners` runs the same number of statements with
+// 2026-11-14 and -15, B-250's finding): `arena.runners` runs the same number of statements with
 // 10 runner rows as with 300 — one read of the rows and one per kind of detail, never a query
 // per runner — and lists a reaped runner and one unseen past the longest window from its own
 // columns. Runs on both hosts.
@@ -65,10 +65,10 @@ beforeEach(async () => {
 describe('S-BTN-286 a poll of the runners costs the same at 10 rows and at 300 (B-196)', () => {
   it('the statement count does not grow with the runner rows', async () => {
     await more(9, 'few');
-    const ten = await counted('/v1/repositories/docs/runners');
+    const ten = await counted('/v1/arenas/docs/runners');
     expect((ten.json.runners as Json[]).length).toBe(10);
     await more(290, 'many');
-    const many = await counted('/v1/repositories/docs/runners');
+    const many = await counted('/v1/arenas/docs/runners');
     expect((many.json.runners as Json[]).length).toBe(300);
     expect(many.statements).toBe(ten.statements);
     // Reaped and long-unseen rows are told from their own columns.

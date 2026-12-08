@@ -57,7 +57,7 @@ export interface Repository {
  *  is free among live rows. The tombstone names the id, so no two rows ever share one. */
 export const retiredPath = (id: string) => `~retired/${id}`;
 
-/** A registration as `POST /v1/admin/repositories` takes it (§11), less the owner keys
+/** A registration as `POST /v1/admin/arenas` takes it (§11), less the owner keys
  *  (`registration` in admin.ts), checked before anything is written (§10.4). */
 export interface Registration {
   id: string;
@@ -338,7 +338,7 @@ export class Registry {
     }
   }
 
-  /** Register a repository and add its `sync_keys` (R-BTN-93), for `POST /v1/admin/repositories`. */
+  /** Register a repository and add its `sync_keys` (R-BTN-93), for `POST /v1/admin/arenas`. */
   async registerWithKeys(input: unknown, addedBy: string, adminKeys: string[]): Promise<Repository> {
     const r = checkRegistration(input);
     // Every key is read first; then the repository and its keys go in one transaction, so a key

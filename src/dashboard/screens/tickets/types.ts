@@ -1,4 +1,4 @@
-// types.ts — the shapes the Board, Tickets and ticket screens read (B-194's `repo.tickets`,
+// types.ts — the shapes the Board, Tickets and ticket screens read (B-194's `arena.tickets`,
 // B-218's `ticket.show`, and the reads the ticket's page gathers). Written loose on purpose:
 // every field is a read's value and still untrusted — drawn through `Text`, never trusted for
 // more than its type here.

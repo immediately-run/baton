@@ -13,7 +13,7 @@ it.each(['done', 'withdrawn', 'dropped'] as const)('S-BTN-326 releases a named s
   await setAdminKeys(admin);
   const cookie = await adminSession(admin);
   const list = async () => {
-    const res = await sessionCall(cookie, '/v1/repositories/docs/tickets?state=unconfirmed');
+    const res = await sessionCall(cookie, '/v1/arenas/docs/tickets?state=unconfirmed');
     expect(res.status).toBe(200);
     return (await res.json() as { tickets: unknown[] }).tickets;
   };

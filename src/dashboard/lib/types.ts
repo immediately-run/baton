@@ -1,4 +1,4 @@
-// types.ts — the shapes the shell reads (BATON-UI-V2: B-204's `repo.list` and `actions.list`,
+// types.ts — the shapes the shell reads (BATON-UI-V2: B-204's `arena.list` and `actions.list`,
 // the registry entry of `src/core/actions.ts`). The registry's own types are imported as types
 // only — erased at build, so nothing of the core reaches the bundle — and every field of a read
 // is still untrusted data: drawn through `Text` or `View`, never trusted for its shape beyond
@@ -7,7 +7,7 @@ import type { Action, InputProperty, InputSchema, SessionRole } from '../../core
 
 export type { Action, InputProperty, InputSchema, SessionRole };
 
-/** One repository as `GET /v1/repositories` lists it (B-204). Counts and ids only (R-BTN-33). */
+/** One repository as `GET /v1/arenas` lists it (B-204). Counts and ids only (R-BTN-33). */
 export interface RepoRow {
   id: string;
   github?: string | null;
@@ -27,7 +27,7 @@ export interface RepoRow {
   exclusive_goal?: { id: string; title: string } | null;
 }
 
-/** `GET /v1/repositories`'s answer: the caller's repositories, its session's role once, and the
+/** `GET /v1/arenas`'s answer: the caller's repositories, its session's role once, and the
  *  instance's link allow-lists for the client's link rule (§12.3). */
 export interface RepoList {
   repositories: RepoRow[];

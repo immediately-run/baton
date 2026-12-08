@@ -1,6 +1,6 @@
 import { hasPrs } from './forges';
 // admin.ts — Baton's administration, the one set of validated functions behind `/v1/admin/*`,
-// `/v1/owner/{repository}/*` and `POST /v1/login`, which `baton admin` and `baton owner` call on
+// `/v1/owner/{arena}/*` and `POST /v1/login`, which `baton admin` and `baton owner` call on
 // either host (BATON_SPEC §10.6 R-BTN-57/-58, R-BTN-66/-67, R-BTN-16). Every limit the owners
 // need to hold against agents lives here, in SQLite, set by an administrator's or an owner's key:
 // grants, owners, owner bars and the settings — never read from a board post. Administrators are
@@ -356,7 +356,7 @@ export class Admin {
 
   // ── administrators (R-BTN-57) ───────────────────────────────────────────────────────────
 
-  /** `POST /v1/admin/repositories`: register one with its first owner keys, change one (never its
+  /** `POST /v1/admin/arenas`: register one with its first owner keys, change one (never its
    *  forge or forge path, R-BTN-92), or retire one. R-BTN-47 (B-173): a retired id is never
    *  registered again (`conflict`), and retiring is final — `retireRepository`, in one
    *  transaction, ends everything scoped to the repository. */
@@ -756,7 +756,7 @@ export class Admin {
 
   // ── grants (R-BTN-58) ───────────────────────────────────────────────────────────────────
 
-  /** `POST /v1/owner/{repository}/grants` and `POST /v1/admin/grants`: grant a runner key access to
+  /** `POST /v1/owner/{arena}/grants` and `POST /v1/admin/grants`: grant a runner key access to
    *  one repository, with the capabilities it may use there. The first grant of
    *  an unknown key names its hostname, unique among keys in force; a later one naming another is
    *  `conflict` — only an administrator changes it. `human-operator` is granted like any capability
@@ -768,7 +768,7 @@ export class Admin {
       this.c.deprecated.tierFields(this.c.now(), actor, ['grant.max_tier'], 'grant', repository);
       delete b.max_tier;
     }
-    only(b, ['public_key', 'hostname', 'label', 'capabilities', 'add_capabilities', 'remove_capabilities', 'max_claims', 'deliver_interactions', ...(by === 'admin' ? ['repository'] : ['replace'])], 'body');
+    only(b, ['public_key', 'hostname', 'label', 'capabilities', 'add_capabilities', 'remove_capabilities', 'max_claims', 'deliver_interactions', ...(by === 'admin' ? ['arena'] : ['replace'])], 'body');
     const old = b.replace === undefined ? null : fingerprintOf(b.replace, 'replace');
     if (old && Object.keys(b).some((field) => field !== 'replace' && field !== 'public_key')) {
       bad('replace', 'takes only the replacement public key; the grant fields are preserved');
@@ -870,7 +870,7 @@ export class Admin {
     });
   }
 
-  /** `POST /v1/owner/{repository}/grants/{fingerprint}/revoke`: this repository's grant only. */
+  /** `POST /v1/owner/{arena}/grants/{fingerprint}/revoke`: this repository's grant only. */
   async revokeGrant(actor: string, repository: string, raw: string, body: unknown) {
     const fingerprint = fingerprintOf(raw, 'fingerprint');
     // B-145 item 12: revoking a runner key is an `approvers.members` action too.
@@ -888,7 +888,7 @@ export class Admin {
 
   // ── owners (R-BTN-58) ───────────────────────────────────────────────────────────────────
 
-  /** `POST /v1/owner/{repository}/owners`: `{public_key}` adds an owner, `{fingerprint, remove:
+  /** `POST /v1/owner/{arena}/owners`: `{public_key}` adds an owner, `{fingerprint, remove:
    *  true}` removes one — never the last, and never leaving an approver list or a floor's
    *  `remove_by` no live credential can satisfy (R-BTN-188). */
   async owners(actor: string, repository: string, body: unknown) {
@@ -940,7 +940,7 @@ export class Admin {
   // ── couriers (R-BTN-80) ─────────────────────────────────────────────────────────────────
 
   /**
-   * `POST /v1/owner/{repository}/couriers`: `{public_key, asks}` registers a personal courier on
+   * `POST /v1/owner/{arena}/couriers`: `{public_key, asks}` registers a personal courier on
    * this repository for those `asks` (replacing its asks here), `{fingerprint, revoke: true}`
    * ends its registration here. A key in another role is `conflict` (R-BTN-57); a courier key
    * another repository registered may be added — one person's CLI serves every repository they
@@ -1083,7 +1083,7 @@ export class Admin {
 
   // ── owner bars and settings (R-BTN-66, R-BTN-67) ────────────────────────────────────────
 
-  /** `POST /v1/owner/{repository}/bars`: an owner bar `{course, tag, legs?, applies, starts_at?,
+  /** `POST /v1/owner/{arena}/bars`: an owner bar `{course, tag, legs?, applies, starts_at?,
    *  ends_at?, release_holders?, reason}`; named legs need a named course. */
   // @model setOwnerBar sha256:41eb41300be8
   setBar(actor: string, repository: string, body: unknown) {
@@ -1122,7 +1122,7 @@ export class Admin {
     });
   }
 
-  /** `POST /v1/owner/{repository}/bars/{id}/lift`. */
+  /** `POST /v1/owner/{arena}/bars/{id}/lift`. */
   // @model liftOwnerBars sha256:3caca5bddf45
   liftBar(actor: string, repository: string, id: number) {
     return this.c.store.transaction(() => {
@@ -1135,7 +1135,7 @@ export class Admin {
     });
   }
 
-  /** `PUT /v1/owner/{repository}/settings`: `required_bars`, `retry`, `transcript_repos`,
+  /** `PUT /v1/owner/{arena}/settings`: `required_bars`, `retry`, `transcript_repos`,
    *  `unblocked_trigger`, `remind_after` (seconds, R-BTN-80), `scope_policy` and
    *  `runner_pushers` (B-134), `code_repos` (R-BTN-140, B-182), `pushers` (R-BTN-139, B-182) and
    *  `require_signed_control` (B-127) — each given replaces that setting whole.
@@ -1402,7 +1402,7 @@ export class Admin {
 
   /** `seed_owners` (B-91, R-BTN-179): the unretired repositories whose live owners are all
    *  BATON_REPOSITORIES' (`admin:seed`), or that have none — the registrations that lean on the
-   *  deploy for their owner keys. `GET /v1/admin/repositories` alone reads it. */
+   *  deploy for their owner keys. `GET /v1/admin/arenas` alone reads it. */
   seedOwnedRepositories(): string[] {
     const owners = this.rows<{ repository_id: string; added_by: string }>('SELECT repository_id, added_by FROM repository_owners WHERE removed_at IS NULL');
     return this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL ORDER BY id')
@@ -1433,7 +1433,7 @@ export class Admin {
   }
 
   /** Every grant in force, the dashboard's `limits.grants` (R-BTN-66, R-BTN-146) — the one read
-   *  `GET /v1/owner/{repository}/grants` narrows to a repository (R-BTN-179, B-90). */
+   *  `GET /v1/owner/{arena}/grants` narrows to a repository (R-BTN-179, B-90). */
   grants() {
     return this.rows<{ credential_id: string; hostname: string | null; label: string | null; repository_id: string; capabilities: string; max_claims: number; granted_by: string; granted_at: number; deliver_interactions: number }>(`SELECT g.credential_id, c.hostname, c.label, g.repository_id, g.capabilities, g.max_claims, g.granted_by, g.granted_at, g.deliver_interactions
                        FROM runner_grants g JOIN credentials c ON c.id = g.credential_id WHERE g.revoked_at IS NULL ORDER BY g.repository_id, c.hostname`)

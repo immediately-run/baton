@@ -46,7 +46,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   // B-136's register as far as it is built: the owner key marked in the tenant's human-only
   // register is what B-127's signing keys are.
   ownerLine = owner.publicKey.split(' ').slice(0, 2).join(' ');

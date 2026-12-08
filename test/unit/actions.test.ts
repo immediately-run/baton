@@ -19,7 +19,7 @@ describe('the action table', () => {
 
   it('check:actions fails a view naming no screen, and a view on an entry no session can call', () => {
     const nowhere: Action = { ...byId('ticket.hold'), id: 'fixture.nowhere', ui: { ...byId('ticket.hold').ui, view: ['repository/nowhere'] } };
-    const keyed: Action = { ...byId('ticket.hold'), id: 'fixture.keyed', callers: [{ principal: 'owner', scope: 'repository' }], ui: { view: ['repository/board'] } };
+    const keyed: Action = { ...byId('ticket.hold'), id: 'fixture.keyed', callers: [{ principal: 'owner', scope: 'arena' }], ui: { view: ['repository/board'] } };
     expect(checkActions([nowhere], SCREEN_IDS).errors).toEqual(['fixture.nowhere: ui.view names no screen: repository/nowhere']);
     expect(checkActions([keyed], SCREEN_IDS).errors).toEqual(['fixture.keyed: ui.view is set on an entry whose callers list no session']);
     // …and an id outside the grammar, or listed twice.
@@ -45,15 +45,15 @@ describe('the action table', () => {
 
 describe('matching a request', () => {
   it('a path pattern takes one segment per parameter', () => {
-    expect(matchAction('GET', '/v1/repositories')?.action.id).toBe('repo.list');
-    expect(matchAction('GET', '/v1/repositories/docs/board')).toMatchObject({ action: { id: 'repo.board' }, params: { repository: 'docs' } });
-    expect(matchAction('GET', '/v1/repositories/docs/tickets/T-1')).toMatchObject({ action: { id: 'ticket.show' }, params: { repository: 'docs', ticket: 'T-1' } });
-    expect(matchAction('GET', '/v1/repositories/docs/tickets/T-1/legs/implement/runs')?.params).toEqual({ repository: 'docs', ticket: 'T-1', leg: 'implement' });
-    expect(matchAction('HEAD', '/v1/repositories/docs/board')?.action.id).toBe('repo.board');
-    expect(matchAction('GET', '/v1/repositories/docs/board/extra')).toBeNull();
-    expect(matchAction('GET', '/v1/repositories/docs')).toBeNull();
-    expect(matchAction('POST', '/v1/repositories/docs/board')).toBeNull();
-    expect(matchAction('GET', '/v1/repositories/a%2Fb/board')?.params.repository).toBe('a%2Fb');
+    expect(matchAction('GET', '/v1/arenas')?.action.id).toBe('arena.list');
+    expect(matchAction('GET', '/v1/arenas/docs/board')).toMatchObject({ action: { id: 'arena.board' }, params: { repository: 'docs' } });
+    expect(matchAction('GET', '/v1/arenas/docs/tickets/T-1')).toMatchObject({ action: { id: 'ticket.show' }, params: { repository: 'docs', ticket: 'T-1' } });
+    expect(matchAction('GET', '/v1/arenas/docs/tickets/T-1/legs/implement/runs')?.params).toEqual({ repository: 'docs', ticket: 'T-1', leg: 'implement' });
+    expect(matchAction('HEAD', '/v1/arenas/docs/board')?.action.id).toBe('arena.board');
+    expect(matchAction('GET', '/v1/arenas/docs/board/extra')).toBeNull();
+    expect(matchAction('GET', '/v1/arenas/docs')).toBeNull();
+    expect(matchAction('POST', '/v1/arenas/docs/board')).toBeNull();
+    expect(matchAction('GET', '/v1/arenas/a%2Fb/board')?.params.repository).toBe('a%2Fb');
   });
 
   it('a route several entries share is told apart by its body; none or several is no match', () => {
@@ -72,15 +72,15 @@ describe('matching a request', () => {
   });
 
   it('what the front asks: a session read, a key read', () => {
-    for (const p of ['/v1/repositories', '/v1/actions', '/v1/repositories/docs/board', '/v1/repositories/docs/schemas', '/v1/owner/docs/grants', '/v1/owner/docs/policy/log', '/v1/ui/session',
+    for (const p of ['/v1/arenas', '/v1/actions', '/v1/arenas/docs/board', '/v1/arenas/docs/schemas', '/v1/owner/docs/grants', '/v1/owner/docs/policy/log', '/v1/ui/session',
       // B-202: the tenant reads admit an administrator's session.
-      '/v1/admin/repositories', '/v1/admin/tenant']) {
+      '/v1/admin/arenas', '/v1/admin/tenant']) {
       expect([p, sessionReadable(p)]).toEqual([p, true]);
     }
-    for (const p of ['/v1/admin/export', '/v1/admin/state', '/v1/ui/state', '/v1/owner/docs/signing-keys', '/v1/runner/next', '/v1/sync/head', '/v1/repositories/docs/sequences/ticket/next', '/v1/ui/messages']) {
+    for (const p of ['/v1/admin/export', '/v1/admin/state', '/v1/ui/state', '/v1/owner/docs/signing-keys', '/v1/runner/next', '/v1/sync/head', '/v1/arenas/docs/sequences/ticket/next', '/v1/ui/messages']) {
       expect([p, sessionReadable(p)]).toEqual([p, false]);
     }
-    expect(keyReadable('/v1/repositories/docs/courses')).toBe(true);
+    expect(keyReadable('/v1/arenas/docs/courses')).toBe(true);
     expect(keyReadable('/v1/actions')).toBe(false);
   });
 });
@@ -93,17 +93,17 @@ describe('what a session may call', () => {
     expect(admin).toContain('claim.force-reap');
     expect(owner).toContain('ticket.hold');
     expect(owner).not.toContain('claim.force-reap');
-    expect(owner).not.toContain('repo.cutover');
+    expect(owner).not.toContain('arena.cutover');
     expect(owner).not.toContain('ui.state');
     expect(owner.every((id) => admin.includes(id))).toBe(true);
     expect(admitsSession(byId('claim.force-reap'), 'owner')).toBe(false);
     expect(admitsSession(byId('claim.force-reap'), 'administrator')).toBe(true);
     // An owner's session whose key owns no repository any more sees no repository-scoped entry.
     const none = actionsFor('owner', { ownsRepository: false });
-    expect(none.map((a) => a.id)).toContain('repo.list');
-    expect(none.some((a) => a.callers[0].scope === 'repository')).toBe(false);
+    expect(none.map((a) => a.id)).toContain('arena.list');
+    expect(none.some((a) => a.callers[0].scope === 'arena')).toBe(false);
     // The answer carries the matching caller alone, and never `delegated`.
-    const marked: Action = { ...byId('repo.board'), delegated: true };
-    expect(actionsFor('owner', { ownsRepository: true }, [marked])).toEqual([{ ...byId('repo.board'), callers: [{ principal: 'session', roles: ['administrator', 'owner'], scope: 'repository' }] }]);
+    const marked: Action = { ...byId('arena.board'), delegated: true };
+    expect(actionsFor('owner', { ownsRepository: true }, [marked])).toEqual([{ ...byId('arena.board'), callers: [{ principal: 'session', roles: ['administrator', 'owner'], scope: 'arena' }] }]);
   });
 });

@@ -1,6 +1,6 @@
 // S-BTN-38 a course measures itself (BATON_SPEC §15, §5.7, §14; R3-1248): after a claim runs legs,
 // suspends and another resumes and gives the ticket back, a runner key granted on docs reads
-// `GET /v1/repositories/docs/stats`; an `ops`-only key tries the same. Must hold: docs' key gets
+// `GET /v1/arenas/docs/stats`; an `ops`-only key tries the same. Must hold: docs' key gets
 // leg wait and run times, ends by reason and detail, suspensions by station and overridden advice,
 // with no runner, profile or report in it; the `ops` key is refused `forbidden`. Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -32,9 +32,9 @@ beforeEach(async () => {
   docsKey = await makeKey('ssh-ed25519', 'docs-reader');
   opsKey = await makeKey('ssh-ed25519', 'ops-reader');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey] })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   expect((await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: docsKey.publicKey, hostname: 'docs-host', capabilities: ['agent-venue'] })).status).toBe(200);
   expect((await keyCall(opsOwner, '/v1/owner/ops/grants', { public_key: opsKey.publicKey, hostname: 'ops-host', capabilities: ['agent-venue'] })).status).toBe(200);
   git = new Git().add('T-1', { rank: 1 }).add('T-2', { rank: 2 });
@@ -65,7 +65,7 @@ describe('S-BTN-38 a course measures itself', () => {
     await setClock(T0 + 60 * MIN);
     expect((await endClaim('vm-b', w2.secret, c2.claim_id, { end_reason: 'released:requested' })).status).toBe(200);
 
-    const r = await readAs(docsKey, '/v1/repositories/docs/stats');
+    const r = await readAs(docsKey, '/v1/arenas/docs/stats');
     expect(r.status).toBe(200);
     expect(r.json).toMatchObject({
       ok: true, repository: 'docs',
@@ -91,7 +91,7 @@ describe('S-BTN-38 a course measures itself', () => {
     for (const s of ['runner', 'vm-a', 'vm-b', 'host', docsKey.fingerprint, 'session']) expect(text).not.toContain(s);
     // A window that starts after the work holds none of it.
     await setClock(T0 + 90 * MIN);
-    expect((await readAs(docsKey, `/v1/repositories/docs/stats?since=${new Date(T0 + 61 * MIN).toISOString()}`)).json).toMatchObject({ ends: [], suspensions: [], courses: {} });
+    expect((await readAs(docsKey, `/v1/arenas/docs/stats?since=${new Date(T0 + 61 * MIN).toISOString()}`)).json).toMatchObject({ ends: [], suspensions: [], courses: {} });
 
     // An off-graph post is counted, but W3 choosing T-2 over the first recommendation is not
     // an advice override. The sync posts a path T-2 could not have run.
@@ -101,7 +101,7 @@ describe('S-BTN-38 a course measures itself', () => {
     expect(c3.claim_id).toBeTruthy();
     git.place('T-2', placed('reviewed', [['review', 'reviewed']], [['merge', 'ready']]));
     expect(await git.post()).toMatchObject({ status: 200 });
-    expect((await readAs(docsKey, `/v1/repositories/docs/stats?since=${new Date(T0 + 61 * MIN).toISOString()}`)).json).toMatchObject({
+    expect((await readAs(docsKey, `/v1/arenas/docs/stats?since=${new Date(T0 + 61 * MIN).toISOString()}`)).json).toMatchObject({
       advice_overridden: { count: 0, tickets: [] }, off_graph: { count: 1, tickets: ['docs:T-2'] },
       // after the refresh T-1's review is claimable again, waiting since its last end at +60, not
       // since it turned ready at +20 (2-r2-1); T-2, held by W3, is no longer counted
@@ -109,13 +109,13 @@ describe('S-BTN-38 a course measures itself', () => {
 
     // Refused: the ops-only key; a bearer (seed) runner key, which has no grant (round 1, 1-A-0);
     // an unsigned call; a malformed window and a malformed segment. An unknown repository is not-found.
-    expect(await readAs(opsKey, '/v1/repositories/docs/stats')).toMatchObject({ status: 403, json: { code: 'forbidden' } });
-    expect((await runnerCall('/v1/repositories/docs/stats', { cred: 'vm-a' })).status).toBe(403);
-    expect((await hostCall(new Request(`${ORIGIN}/v1/repositories/docs/stats`))).status).toBe(401);
+    expect(await readAs(opsKey, '/v1/arenas/docs/stats')).toMatchObject({ status: 403, json: { code: 'forbidden' } });
+    expect((await runnerCall('/v1/arenas/docs/stats', { cred: 'vm-a' })).status).toBe(403);
+    expect((await hostCall(new Request(`${ORIGIN}/v1/arenas/docs/stats`))).status).toBe(401);
     // B-192 (S-BTN-250): an unregistered repository is `forbidden`, as one the key is not granted on.
-    expect((await runnerCall('/v1/repositories/nope/stats', { cred: 'vm-a' })).status).toBe(403);
-    expect((await readAs(docsKey, '/v1/repositories/docs/stats?since=yesterday')).json).toMatchObject({ code: 'invalid-params' });
-    expect(await readAs(docsKey, '/v1/repositories/%zz/stats')).toMatchObject({ status: 400, json: { code: 'invalid-params' } });
+    expect((await runnerCall('/v1/arenas/nope/stats', { cred: 'vm-a' })).status).toBe(403);
+    expect((await readAs(docsKey, '/v1/arenas/docs/stats?since=yesterday')).json).toMatchObject({ code: 'invalid-params' });
+    expect(await readAs(docsKey, '/v1/arenas/%zz/stats')).toMatchObject({ status: 400, json: { code: 'invalid-params' } });
   });
 
   it('carries each registered course\'s signature — its start entry as input, each end\'s as output — a course with no activity included (R-BTN-111, B-52)', async () => {
@@ -128,7 +128,7 @@ describe('S-BTN-38 a course measures itself', () => {
       course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] }),
     ];
     expect((await git.post()).status).toBe(200);
-    const r = await readAs(docsKey, '/v1/repositories/docs/stats');
+    const r = await readAs(docsKey, '/v1/arenas/docs/stats');
     expect(r.status).toBe(200);
     expect(r.json.courses['roadmap-pr'].signature).toEqual({
       input: [{ output: 'brief', schema: 'std:object@1' }],

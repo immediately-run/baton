@@ -64,7 +64,7 @@ beforeEach(async () => {
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   reader = await makeKey('ssh-ed25519', 'docs-reader');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   // R-BTN-163: explicitly authorize delivery on docs; the courier need not register a session.
   expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: reader.publicKey, hostname: 'docs-deliver', capabilities: ['agent-venue'], deliver_interactions: true })).status).toBe(200);
   git = new Git().add('A');
@@ -97,7 +97,7 @@ describe('S-BTN-222: an interaction request (R-BTN-195)', () => {
     // The export’s Needs you flags the link, and the delivery runner reads the list
     // (R-BTN-195): the entry carries the ticket, the leg and the url, and no leg text.
     expect(await needsYou()).toEqual([expect.objectContaining({ ticket_id: 'docs:A', leg: 'implement', type: 'interact', url: null, session_link: true, run_id: a.json.run_id })]);
-    const list = await readAs(reader, '/v1/repositories/docs/conditions?open=1&type=interact');
+    const list = await readAs(reader, '/v1/arenas/docs/conditions?open=1&type=interact');
     expect(list.status).toBe(200);
     expect(list.json.conditions).toEqual([expect.objectContaining({ ticket_id: 'docs:A', leg: 'implement', url: LINK })]);
 
@@ -114,8 +114,8 @@ describe('S-BTN-222: an interaction request (R-BTN-195)', () => {
     expect((await conditionRows()).map((x) => x.outcome)).toEqual(['superseded', 'closed']);
     expect(await needsYou()).toEqual([]);
     // The delivery runner's list is empty with it, and it alone: the reader stays granted.
-    expect((await readAs(reader, '/v1/repositories/docs/conditions?open=1&type=interact')).json.conditions).toEqual([]);
-    expect((await readAs(reader, '/v1/repositories/docs/conditions?open=1')).json.conditions).toEqual([]);
+    expect((await readAs(reader, '/v1/arenas/docs/conditions?open=1&type=interact')).json.conditions).toEqual([]);
+    expect((await readAs(reader, '/v1/arenas/docs/conditions?open=1')).json.conditions).toEqual([]);
   });
 
   it('a run with no stored link is refused; a link no session host allows is dropped, never a refused beat; baton and unknown types are refused', async () => {
@@ -206,7 +206,7 @@ describe('S-BTN-222: an interaction request (R-BTN-195)', () => {
     ]);
     // The delivery runner's poll (type=interact) and Needs you carry the run's one open ask.
     expect((await needsYou()).map((x) => x.type)).toEqual(['interact.x']);
-    expect((await readAs(reader, '/v1/repositories/docs/conditions?open=1&type=interact')).json.conditions).toEqual([
+    expect((await readAs(reader, '/v1/arenas/docs/conditions?open=1&type=interact')).json.conditions).toEqual([
       expect.objectContaining({ type: 'interact.x', url: LINK }),
     ]);
     // The run's end closes the open one, a subtype like any interact.
@@ -346,7 +346,7 @@ describe('S-BTN-222: an interaction request (R-BTN-195)', () => {
       expect((await raise1('vm-a', w.secret, c.claim_id, { type: 'warning.quota', disposition: 'notify', restarts: {} })).status).toBe(200);
     }
     expect((await raise1('vm-a', w.secret, c.claim_id, { type: 'warning', disposition: 'notify' })).json.code).toBe('quota');
-    const path = '/v1/repositories/docs/conditions?type=warning&ticket=docs%3AA';
+    const path = '/v1/arenas/docs/conditions?type=warning&ticket=docs%3AA';
     const first = await readAs(reader, path);
     expect(first.json.conditions).toHaveLength(100);
     expect(first.json.cursor).toBeTruthy();

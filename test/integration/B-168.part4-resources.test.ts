@@ -27,7 +27,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   git = new Git().add('T-1');
   await git.post();
   await cutover();
@@ -147,7 +147,7 @@ describe('B-168 the settings: the unblocked trigger is a loosening, and the dash
     // owner's own key then satisfies it, so another owner's change passes and this one's does not,
     // the two names differing.
     const other = await makeKey('ssh-ed25519', 'docs-owner-2');
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [other.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [other.publicKey] })).status).toBe(200);
     const policy = { ...COOPERATIVE, approvers: { ...COOPERATIVE.approvers, policy: ['owner'] } };
     expect((await keyCall(owner, '/v1/owner/docs/policy', { base_version: 1, policy }, 'PUT')).status).toBe(200);
     // The owner naming a key no one holds as its policy approver: the policy is refused up front

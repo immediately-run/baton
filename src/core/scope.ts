@@ -160,7 +160,7 @@ export class Scope {
     if (covered) return;
     const now = this.c.now();
     this.upsert(repo.id, null, null, 'unclaimed-write', d.repository, { kind: 'push', pusher: d.pusher, claim: null }, now);
-    logEvent(this.c.store, now, 'unclaimed-write', 'webhook', { pusher: d.pusher, repository: d.repository, delivery: d.id }, null, null, repo.id);
+    logEvent(this.c.store, now, 'unclaimed-write', 'webhook', { pusher: d.pusher, forge_path: d.repository, delivery: d.id }, null, null, repo.id);
   }
 
   /** One open finding per shape: a repeat updates the row it has open, so Needs you shows the

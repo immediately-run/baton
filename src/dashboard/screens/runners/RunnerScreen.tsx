@@ -35,7 +35,7 @@ export function WindowPicker({ path, since }: { path: string; since: string | nu
 export function RunnerScreen({ params }: ScreenProps) {
   const repository = params.repository;
   const since = sinceOf(useSearch());
-  const read = useRead<RunnerAnswer>(`/v1/repositories/${encodeURIComponent(repository)}/runners/${encodeURIComponent(params.runner)}${since ? `?since=${encodeURIComponent(since)}` : ''}`);
+  const read = useRead<RunnerAnswer>(`/v1/arenas/${encodeURIComponent(repository)}/runners/${encodeURIComponent(params.runner)}${since ? `?since=${encodeURIComponent(since)}` : ''}`);
   const list = pathOf('repository/runners', { repository });
   const here = pathOrNull('repository/runners/{runner}', { repository, runner: params.runner }) ?? list;
   return (

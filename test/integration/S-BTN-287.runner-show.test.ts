@@ -1,5 +1,5 @@
 // S-BTN-287 one runner (B-196; BATON_SPEC §8.1, §9.9, §14): `GET
-// /v1/repositories/{repository}/runners/{runner}` (`runner.show`) is the list's row plus the
+// /v1/arenas/{arena}/runners/{runner}` (`runner.show`) is the list's row plus the
 // runner's profile, the earlier attempts on its live ticket's leg, and a window of its claims
 // on the repository with their runs and nested activities. Must hold:
 //   1. `runner` is the list's row with `profile`, the opaque blob as its heartbeat gave it;
@@ -27,7 +27,7 @@ let a: Granted;
 let elsewhere: Granted;
 
 async function show(path: string) {
-  const res = await sessionCall(f.cookie, `/v1/repositories/docs/runners/${path}`);
+  const res = await sessionCall(f.cookie, `/v1/arenas/docs/runners/${path}`);
   return { status: res.status, json: (await res.json()) as Json };
 }
 
@@ -59,7 +59,7 @@ describe('S-BTN-287 one runner with its window (B-196)', () => {
     expect(json.runner).toMatchObject({ runner_id: a.id, hostname: 'host-a', alive: true, busy_elsewhere: true, profile: PROFILE });
     expect(json.runner.claim).toMatchObject({ claim_id: second.claim_id, ticket_id: 'docs:T-1', leg: 'implement', attempt: 2 });
     // The list's row, and the profile beside it.
-    const listed = ((await (await sessionCall(f.cookie, '/v1/repositories/docs/runners')).json()) as Json).runners.find((r: Json) => r.runner_id === a.id);
+    const listed = ((await (await sessionCall(f.cookie, '/v1/arenas/docs/runners')).json()) as Json).runners.find((r: Json) => r.runner_id === a.id);
     const { profile: _profile, ...row } = json.runner;
     expect(row).toEqual(listed);
 
@@ -91,7 +91,7 @@ describe('S-BTN-287 one runner with its window (B-196)', () => {
     expect((await show(`${a.id}?since=7d`)).status).toBe(200);
 
     // An owner key reads the same answer.
-    const keyed = await signed(f.docsOwner, `/v1/repositories/docs/runners/${a.id}?since=2h`);
+    const keyed = await signed(f.docsOwner, `/v1/arenas/docs/runners/${a.id}?since=2h`);
     expect(keyed.json.window).toEqual(narrow.json.window);
   });
 
@@ -106,7 +106,7 @@ describe('S-BTN-287 one runner with its window (B-196)', () => {
       const r = await show(id);
       expect([id, r.status, r.json.code]).toEqual([id, 404, 'not-found']);
     }
-    expect((await signed(elsewhere.key, `/v1/repositories/docs/runners/${a.id}`)).status).toBe(403);
-    expect((await sessionCall(f.cookie, `/v1/repositories/ops/runners/${elsewhere.id}`)).status).toBe(200);
+    expect((await signed(elsewhere.key, `/v1/arenas/docs/runners/${a.id}`)).status).toBe(403);
+    expect((await sessionCall(f.cookie, `/v1/arenas/ops/runners/${elsewhere.id}`)).status).toBe(200);
   });
 });

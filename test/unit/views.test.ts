@@ -23,7 +23,7 @@ beforeEach(async () => {
   batonOwner = await makeKey('ssh-ed25519', 'views-baton-owner');
   await setAdminKeys(admin);
   for (const [repo, owner] of [['docs', docsOwner], ['baton', batonOwner]] as const) {
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: repo, owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: repo, owner_keys_add: [owner.publicKey] })).status).toBe(200);
   }
 });
 

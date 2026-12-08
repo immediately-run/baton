@@ -39,7 +39,7 @@ let syncKey: TestKey;
 /** A take, signed by `key` at the core's clock: `POST …/sequences/{kind}/next`. */
 async function take(key: TestKey, repository: string, kind: string, body?: unknown) {
   const created = Math.floor((await withCore((c) => c.now())) / 1000);
-  const res = await hostCall(await signedRequest(key, `${ORIGIN}/v1/repositories/${repository}/sequences/${encodeURIComponent(kind)}/next`, {
+  const res = await hostCall(await signedRequest(key, `${ORIGIN}/v1/arenas/${repository}/sequences/${encodeURIComponent(kind)}/next`, {
     created, method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }));
   return { status: res.status, json: (await res.json()) as Record<string, any> };
@@ -61,7 +61,7 @@ beforeEach(async () => {
   stranger = await makeKey('ssh-ed25519', 'stranger');
   syncKey = await makeKey('ssh-ed25519', 'sync');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey],
   })).status).toBe(200);
@@ -92,7 +92,7 @@ describe('S-BTN-234 Baton hands out the identifiers (B-176)', () => {
 
   it('a retired repository hands out no number — not-found, as one never registered (R-BTN-47)', async () => {
     expect(await take(opsOwner, 'ops', 'ticket-b', { floor: 5 })).toMatchObject({ status: 200, json: { number: 6 } });
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', retire: true, confirm: true })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', retire: true, confirm: true })).status).toBe(200);
     // Every principal that could take one before, the administrator included: the sequence is a
     // repository's rule, and a retired repository has none.
     for (const key of [admin, opsOwner, granted, syncKey]) {
@@ -137,7 +137,7 @@ describe('S-BTN-234 Baton hands out the identifiers (B-176)', () => {
       expect(first.json.number).toEqual(second.json.number - 1);
     }
     // Another repository's sequence is its own: ops's takes moved nothing of docs's.
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [opsOwner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [opsOwner.publicKey] })).status).toBe(200);
     expect(await take(opsOwner, 'docs', 'scenario', { floor: 47 })).toMatchObject({ status: 200, json: { number: 48 } });
     expect(await rows('SELECT repository_id, kind, last_number FROM sequences ORDER BY repository_id, kind')).toEqual([
       { repository_id: 'docs', kind: 'scenario', last_number: 48 },
@@ -174,7 +174,7 @@ describe('S-BTN-234 Baton hands out the identifiers (B-176)', () => {
     // The transition's live-runner bearer (front.ts's verifyRunner): no signature, no API key,
     // the credential the token hashes name. Round 1, finding 1: this take was 200 whatever
     // the grants said, and its event logged a bare `runner` naming no caller.
-    const bearerTake = () => hostCall(new Request(`${ORIGIN}/v1/repositories/ops/sequences/ticket-b/next`, {
+    const bearerTake = () => hostCall(new Request(`${ORIGIN}/v1/arenas/ops/sequences/ticket-b/next`, {
       method: 'POST', headers: { Authorization: `Bearer ${TOKENS['vm-a']}`, 'Content-Type': 'application/json' }, body: '{}',
     }));
     const refused = await bearerTake();
@@ -187,7 +187,7 @@ describe('S-BTN-234 Baton hands out the identifiers (B-176)', () => {
     // authority, and issuing one more than needed only leaves a gap.
     const delegated = await makeApiKey('delegated');
     expect((await keyCall(opsOwner, '/v1/owner/ops/grants', { public_key: delegated.line, hostname: 'delegated-host', capabilities: ['agent-venue'] })).status).toBe(200);
-    const took = await hostCall(new Request(`${ORIGIN}/v1/repositories/ops/sequences/ticket-b/next`, {
+    const took = await hostCall(new Request(`${ORIGIN}/v1/arenas/ops/sequences/ticket-b/next`, {
       method: 'POST', headers: { Authorization: `Bearer ${delegated.key}`, 'Content-Type': 'application/json' }, body: '{}',
     }));
     expect(took.status).toBe(200);
@@ -201,7 +201,7 @@ describe('S-BTN-234 Baton hands out the identifiers (B-176)', () => {
     // "no floor, no for" that still takes a number (round 1, nit 2).
     const delegated = await makeApiKey('garbage');
     expect((await keyCall(opsOwner, '/v1/owner/ops/grants', { public_key: delegated.line, hostname: 'garbage-host', capabilities: ['agent-venue'] })).status).toBe(200);
-    const raw = (body: string) => hostCall(new Request(`${ORIGIN}/v1/repositories/ops/sequences/rule/next`, {
+    const raw = (body: string) => hostCall(new Request(`${ORIGIN}/v1/arenas/ops/sequences/rule/next`, {
       method: 'POST', headers: { Authorization: `Bearer ${delegated.key}`, 'Content-Type': 'application/json' }, body,
     }));
     expect((await raw('')).status).toBe(200);
@@ -289,7 +289,7 @@ beforeEach(async () => {
     const pair = keyPair('owner');
     keyFile = pair.file;
     // The CLI's key is an owner of `ops`: the principal a filer's own key is.
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', owner_keys_add: [pair.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', owner_keys_add: [pair.publicKey] })).status).toBe(200);
   }
 });
 afterEach(() => {

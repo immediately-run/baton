@@ -28,7 +28,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
-  { const reg = await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [], owner_keys: [owner.publicKey] }); expect(reg.status).toBe(200); }
+  { const reg = await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [], owner_keys: [owner.publicKey] }); expect(reg.status).toBe(200); }
 });
 
 describe('B-169 the security review’s corrections', () => {
@@ -69,7 +69,7 @@ describe('B-169 the security review’s corrections', () => {
   });
 
   it('S-BTN-393: migration 0174 removes the stored settings without changing policy history or guarantees', async () => {
-    const policy = async () => (await as(owner, '/v1/repositories/ops/policy')).json;
+    const policy = async () => (await as(owner, '/v1/arenas/ops/policy')).json;
     const history = () => rows('SELECT * FROM repository_policies WHERE repository_id = ?', 'ops');
     const before = await policy();
     expect(before.guarantees).toBeDefined();
@@ -93,7 +93,7 @@ describe('B-169 the security review’s corrections', () => {
   it('S-BTN-124: a session signs in and reads with Cache-Control: no-store, as other credentials do; public pages do not', async () => {
     // A dashboard session's read (S-BTN-124), and the sign-in that hands out the cookie.
     const cookie = await adminSession(admin);
-    const state = await sessionCall(cookie, '/v1/repositories');
+    const state = await sessionCall(cookie, '/v1/arenas');
     expect([state.status, state.headers.get('Cache-Control')]).toEqual([200, 'no-store']);
     // A bearer that is no credential is refused by the core, and that refusal is the request's
     // answer: the header is the route's, on whatever it answers (R-BTN-16).

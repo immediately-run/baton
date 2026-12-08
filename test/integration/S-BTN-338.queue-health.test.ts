@@ -7,7 +7,7 @@ import { makeKey } from '../lib/sshKeys';
 
 const start = Date.parse('2026-11-25T12:00:00Z');
 const minute = 60_000;
-const repo = '/v1/repositories/docs';
+const repo = '/v1/arenas/docs';
 const notices = () => withCore((c) => c.conditions.list('docs', { open: true, type: 'baton' }).conditions);
 
 async function setup(git: Git) {

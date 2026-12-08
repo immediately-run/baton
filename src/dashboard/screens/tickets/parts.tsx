@@ -211,7 +211,7 @@ const nextCursor = (data?: TicketsAnswer) => typeof data?.next_cursor === 'strin
 /** At most this many pages are followed without a click (the envelope's 5,000 tickets). */
 const AUTO_PAGES = 50;
 
-/** `base` (a `repo.tickets` path with its filters) page by page: each page's `next_cursor`
+/** `base` (a `arena.tickets` path with its filters) page by page: each page's `next_cursor`
  *  names the next. With `auto` every page is followed to the end (the Board's two sections);
  *  without it `loadMore` takes one more. A changed path or view starts from page one;
  *  a changed cursor drops only the pages beyond that boundary. */

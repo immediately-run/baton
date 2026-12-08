@@ -60,7 +60,7 @@ describe('the Runners list (B-211 item 1)', () => {
   });
 
   it('draws a card per runner with its mark, chips, claim block, lease bar and report', async () => {
-    mockFetch({ '/v1/repositories/docs/runners': LIST });
+    mockFetch({ '/v1/arenas/docs/runners': LIST });
     renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
     await screen.findByRole('heading', { name: 'Runners' });
     await screen.findByText('4 alive of 5');
@@ -102,7 +102,7 @@ describe('the Runners list (B-211 item 1)', () => {
   });
 
   it('Stop confirms release and draws a forbidden as text', async () => {
-    const { calls } = mockFetch({ '/v1/repositories/docs/runners': LIST, 'POST /v1/ui/messages': () => refuse('forbidden', `not this runner's ticket ${HOSTILE}`) });
+    const { calls } = mockFetch({ '/v1/arenas/docs/runners': LIST, 'POST /v1/ui/messages': () => refuse('forbidden', `not this runner's ticket ${HOSTILE}`) });
     renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
     await screen.findByText('4 alive of 5');
     const card = document.querySelector('.runner-card') as HTMLElement;
@@ -124,7 +124,7 @@ describe('the Runners list (B-211 item 1)', () => {
 
   it('S-BTN-311: closes an open Stop confirmation when a refresh replaces the claim', async () => {
     let fleet = LIST;
-    const { calls } = mockFetch({ '/v1/repositories/docs/runners': () => ({ body: fleet }), 'POST /v1/ui/messages': {} });
+    const { calls } = mockFetch({ '/v1/arenas/docs/runners': () => ({ body: fleet }), 'POST /v1/ui/messages': {} });
     const { store } = renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
     await screen.findByText('4 alive of 5');
     const controls = () => within(screen.getByRole('group', { name: 'Actions on runner 3' }));
@@ -148,7 +148,7 @@ describe('the Runners list (B-211 item 1)', () => {
   });
 
   it('says so when no runner is granted, and draws the repository refusal', async () => {
-    mockFetch({ '/v1/repositories/docs/runners': { runners: [], server_time: NOW }, '/v1/repositories/ops/runners': () => refuse('forbidden') });
+    mockFetch({ '/v1/arenas/docs/runners': { runners: [], server_time: NOW }, '/v1/arenas/ops/runners': () => refuse('forbidden') });
     const first = renderWithShell(<RunnersScreen {...props('repository/runners', { repository: 'docs' })} />, { actions, repos });
     expect(await screen.findByText(/No runner is granted on this repository/)).toBeDefined();
     first.unmount();
@@ -178,7 +178,7 @@ const SHOWN = {
 
 describe('one runner’s page (B-211 item 2)', () => {
   it('draws the card, the attempts, the profile and the timeline with the same rows as a table', async () => {
-    mockFetch({ '/v1/repositories/docs/runners/3': SHOWN });
+    mockFetch({ '/v1/arenas/docs/runners/3': SHOWN });
     goTo('/repositories/docs/runners/3');
     renderWithShell(<RunnerScreen {...props('repository/runners/{runner}', { repository: 'docs', runner: '3' })} />, { actions, repos, now: NOW });
     await screen.findByRole('heading', { level: 1, name: 'host-a / working-one' });
@@ -241,27 +241,27 @@ describe('one runner’s page (B-211 item 2)', () => {
 
   it('?since= round-trips: the URL’s window is the read’s, and a choice writes it back', async () => {
     const { calls } = mockFetch({
-      '/v1/repositories/docs/runners/3?since=7d': { ...SHOWN, window: { ...WINDOW, since: NOW - 7 * 24 * H } },
-      '/v1/repositories/docs/runners/3?since=3d': { ...SHOWN, window: { ...WINDOW, since: NOW - 3 * 24 * H } },
+      '/v1/arenas/docs/runners/3?since=7d': { ...SHOWN, window: { ...WINDOW, since: NOW - 7 * 24 * H } },
+      '/v1/arenas/docs/runners/3?since=3d': { ...SHOWN, window: { ...WINDOW, since: NOW - 3 * 24 * H } },
     });
     goTo('/repositories/docs/runners/3?since=7d');
     renderWithShell(<RunnerScreen {...props('repository/runners/{runner}', { repository: 'docs', runner: '3' })} />, { actions, repos, now: NOW });
     await screen.findByText(/the last 7 d/);
-    expect(calls.map((c) => c.path)).toContain('/v1/repositories/docs/runners/3?since=7d');
+    expect(calls.map((c) => c.path)).toContain('/v1/arenas/docs/runners/3?since=7d');
     const picker = screen.getByRole('navigation', { name: 'Window' });
     expect(within(picker).getByText('7 d').getAttribute('aria-current')).toBe('true');
     fireEvent.click(within(picker).getByText('3 d'));
     await screen.findByText(/the last 3 d/);
     expect(window.location.search).toBe('?since=3d');
-    expect(calls.map((c) => c.path)).toContain('/v1/repositories/docs/runners/3?since=3d');
+    expect(calls.map((c) => c.path)).toContain('/v1/arenas/docs/runners/3?since=3d');
   });
 
   it('a since that is no span is not sent; an unknown runner is “No such runner”', async () => {
-    const { calls } = mockFetch({ '/v1/repositories/docs/runners/3': SHOWN, '/v1/repositories/docs/runners/99': () => refuse('not-found') });
+    const { calls } = mockFetch({ '/v1/arenas/docs/runners/3': SHOWN, '/v1/arenas/docs/runners/99': () => refuse('not-found') });
     goTo('/repositories/docs/runners/3?since=%3Cb%3E');
     const first = renderWithShell(<RunnerScreen {...props('repository/runners/{runner}', { repository: 'docs', runner: '3' })} />, { actions, repos, now: NOW });
     await screen.findByText(/the last 24 h/);
-    expect(calls.map((c) => c.path)).toEqual(['/v1/repositories/docs/runners/3']);
+    expect(calls.map((c) => c.path)).toEqual(['/v1/arenas/docs/runners/3']);
     first.unmount();
     renderWithShell(<RunnerScreen {...props('repository/runners/{runner}', { repository: 'docs', runner: '99' })} />, { actions, repos });
     expect(await screen.findByRole('heading', { name: 'No such runner' })).toBeDefined();

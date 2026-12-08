@@ -23,7 +23,7 @@ export async function courseFixture(at: number): Promise<CourseFixture> {
   const admin = await makeKey('ssh-ed25519', 'admin');
   const owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   const git = new Git();
   git.add('D1').add('E1');
   expect((await git.post()).status).toBe(200);

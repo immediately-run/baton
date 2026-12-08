@@ -62,7 +62,7 @@ describe('migration 0142: retire tiers (B-322)', () => {
     const oldHead = '1'.repeat(40);
     const newHead = '2'.repeat(40);
     const author = JSON.stringify({ pusher: 'known', pusher_id: 42, commit: oldHead, at });
-    const ticketsPath = '/v1/repositories/docs/tickets';
+    const ticketsPath = '/v1/arenas/docs/tickets';
     // The 0076 row builders hashed the raw parent even when resolution discarded it.
     const oldHash = (id: string, parent: string, rank: number, tier: string, tierPosition: number) => sha256(JSON.stringify({
       id, path: `tickets/${id}.md`, version: '', key: `tickets/${id}.md`, title: id, project: null,

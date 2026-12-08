@@ -26,7 +26,7 @@ beforeEach(async () => {
   batonOwner = await makeKey('ssh-ed25519', 'views-baton-owner');
   await setAdminKeys(admin);
   for (const [repo, owner] of [['docs', docsOwner], ['baton', batonOwner]] as const) {
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: repo, owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: repo, owner_keys_add: [owner.publicKey] })).status).toBe(200);
   }
 });
 
@@ -38,7 +38,7 @@ it('S-BTN-61: keeps both readings, scopes fleet claims and redacts foreign seat 
   const docs = await grantedRunner(docsOwner, 'docs', 'views-docs', ['agent-venue', CAP]);
   const baton = await grantedRunner(batonOwner, 'baton', 'views-baton', ['agent-venue', CAP]);
   const thirdOwner = await makeKey('ssh-ed25519', 'views-third-owner');
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [thirdOwner.publicKey] })).status).toBe(200);
   const neither = await grantedRunner(thirdOwner, 'ops', 'views-neither', []);
   expect((await keyCall(admin, '/v1/admin/capacities', { capability: CAP, capacity: 2 }, 'PUT')).status).toBe(200);

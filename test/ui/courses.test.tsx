@@ -138,9 +138,9 @@ describe('CourseGraph (B-212 item 2)', () => {
 describe('the Courses list (B-212 item 3)', () => {
   it('draws a card per course from the summary: header line, small graph, the table’s figures, the refusal', async () => {
     const { calls } = mockFetch({
-      '/v1/repositories/docs/courses': { courses: [{ id: 'course-a', version: 7 }, { id: 'course-b', version: null }] },
-      '/v1/repositories/docs/courses/course-a?summary=1&since=7d': course({ summary: true, refused: { version: 8, reason: `oneOf is ${HOSTILE}` } }),
-      '/v1/repositories/docs/courses/course-b?summary=1&since=7d': course({ summary: true, course: { id: 'course-b', version: null, file: null, skill: null, min_runner_version: null }, legs: [], stations: [], refused: { version: 1, reason: 'no start' } }),
+      '/v1/arenas/docs/courses': { courses: [{ id: 'course-a', version: 7 }, { id: 'course-b', version: null }] },
+      '/v1/arenas/docs/courses/course-a?summary=1&since=7d': course({ summary: true, refused: { version: 8, reason: `oneOf is ${HOSTILE}` } }),
+      '/v1/arenas/docs/courses/course-b?summary=1&since=7d': course({ summary: true, course: { id: 'course-b', version: null, file: null, skill: null, min_runner_version: null }, legs: [], stations: [], refused: { version: 1, reason: 'no start' } }),
     });
     renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos, now: NOW });
     await screen.findByRole('heading', { name: 'Courses' });
@@ -167,11 +167,11 @@ describe('the Courses list (B-212 item 3)', () => {
     expect(cards[1].textContent).toContain('No file of this course was ever accepted.');
     expect(cards[1].textContent).toContain('No version is in force.');
     // The summary read only: no full course read, no ticket page.
-    expect(calls.map((c) => c.path).sort()).toEqual(['/v1/repositories/docs/courses', '/v1/repositories/docs/courses/course-a?summary=1&since=7d', '/v1/repositories/docs/courses/course-b?summary=1&since=7d']);
+    expect(calls.map((c) => c.path).sort()).toEqual(['/v1/arenas/docs/courses', '/v1/arenas/docs/courses/course-a?summary=1&since=7d', '/v1/arenas/docs/courses/course-b?summary=1&since=7d']);
   });
 
   it('says so when the repository has no course', async () => {
-    mockFetch({ '/v1/repositories/docs/courses': { courses: [] } });
+    mockFetch({ '/v1/arenas/docs/courses': { courses: [] } });
     renderWithShell(<CoursesScreen {...props('repository/courses', { repository: 'docs' })} />, { repos });
     expect(await screen.findByText(/This repository has no course/)).toBeDefined();
   });
@@ -181,7 +181,7 @@ describe('the course page (B-223)', () => {
   const PAGE1 = [ticket('T-1', 0), ticket('T-2', 0, { blocks: [{ leg: '', kind: 'ticket', ref: 'docs:T-1', since: NOW, until: null }] }),
     ticket('T-7', 1, { claim_legs: [{ claim_id: 31, leg: LEGS[1], run_id: 'r_0002', from: STATIONS[1], reached: null, started_at: NOW - H, outcome: 'running' }], path: [{ leg: LEGS[0], reached: STATIONS[1] }] })];
   const PAGE2 = [ticket('T-8', 1, { handoff: HOSTILE, title: HOSTILE, path: [{ leg: LEGS[0], reached: STATIONS[1] }], waits_for: { leg: LEGS[1], on: 'ci', since: NOW }, parent: 'T-1', children: ['docs:T-9'], next_leg: LEGS[1], source: 'course' })];
-  const base = '/v1/repositories/docs/courses/course-a';
+  const base = '/v1/arenas/docs/courses/course-a';
 
   it('opens an edge’s panel of runs and a station’s panel of resting tickets, and loads the tickets by cursor', async () => {
     const { calls } = mockFetch({
@@ -256,7 +256,7 @@ describe('the course page (B-223)', () => {
     const { calls } = mockFetch({
       [`${base}?since=3d`]: course({ tickets: [], window: { since: NOW - 3 * 24 * H, until: NOW } }),
       [`${base}?since=7d`]: course({ tickets: [] }),
-      '/v1/repositories/docs/courses/nope': () => refuse('not-found'),
+      '/v1/arenas/docs/courses/nope': () => refuse('not-found'),
     });
     goTo('/repositories/docs/courses/course-a?since=3d');
     const first = renderWithShell(<CoursePage {...props('repository/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });

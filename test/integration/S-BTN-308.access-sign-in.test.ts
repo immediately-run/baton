@@ -208,7 +208,7 @@ describe('S-BTN-308 sign-in through Cloudflare Access', () => {
     if (change === 'key removed') await setAdminKeys(other);
     const list = await sessionCall(await adminSession(other), '/v1/admin/sessions');
     expect(await list.json()).toMatchObject({ sessions: [{ via: 'link' }] });
-    expect((await sessionCall(cookie, '/v1/repositories')).status).toBe(401);
+    expect((await sessionCall(cookie, '/v1/arenas')).status).toBe(401);
     expect(await rows('SELECT revoked_at FROM dashboard_sessions WHERE access_email_hash IS NOT NULL')).toEqual([{ revoked_at: AT }]);
     await setAdminKeys(admin, other);
     await bind(`${EMAIL} ${admin.fingerprint}`);

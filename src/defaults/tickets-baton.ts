@@ -6,7 +6,7 @@
 // next session Baton's position — the station, the leg it is ready for, the PRs and branches the
 // last claim recorded, the live claims that hold it — instead of a fresh start and a second PR.
 //
-// The reads are the routes that already exist: the board (`GET /v1/repositories/{repo}/board`)
+// The reads are the routes that already exist: the board (`GET /v1/arenas/{repo}/board`)
 // answers the station, the ready leg and — the field B-129 adds — the repository's live claims
 // (`holders`, each with its holder and when its lease ends); the history
 // (`GET …/tickets/{ticket}/history`) answers the path and — B-129's other field — the ended
@@ -133,7 +133,7 @@ export async function readDoneTickets(o: { url: string; keyFile: string; reposit
   const cursors = new Set<string>();
   let cursor = '';
   do {
-    const path = `/v1/repositories/${encodeURIComponent(o.repository)}/tickets?state=closed${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+    const path = `/v1/arenas/${encodeURIComponent(o.repository)}/tickets?state=closed${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
     const page = await getJson({ ...o, path, which: `closed tickets of ${o.repository}` });
     const prefix = `${o.repository}:`;
     if (!Array.isArray(page?.tickets)) throw new Undetermined(path, 'invalid ticket list');
@@ -164,7 +164,7 @@ export async function readTicketPosition(o: {
 }): Promise<BatonPosition> {
   const full = `${o.repository}:${o.ticket}`;
   checkKey(o.keyFile);
-  const board = await getJson({ ...o, which: `the board of ${o.repository}`, path: `/v1/repositories/${encodeURIComponent(o.repository)}/board` }) ?? {};
+  const board = await getJson({ ...o, which: `the board of ${o.repository}`, path: `/v1/arenas/${encodeURIComponent(o.repository)}/board` }) ?? {};
   const readyRow = (Array.isArray(board.ready) ? (board.ready as Record<string, unknown>[]) : [])
     .find((t) => t.local_id === o.ticket || t.id === full) ?? null;
   const holders = ((Array.isArray(board.holders) ? board.holders : []) as Record<string, unknown>[]).map((h) => ({
@@ -174,7 +174,7 @@ export async function readTicketPosition(o: {
     session_name: typeof h.session_name === 'string' ? h.session_name : null,
     lease_ends_at: typeof h.lease_ends_at === 'number' ? h.lease_ends_at : null,
   }));
-  const history = await getJson({ ...o, which: `${full}'s history`, path: `/v1/repositories/${encodeURIComponent(o.repository)}/tickets/${encodeURIComponent(full)}/history?limit=200` }) ?? {};
+  const history = await getJson({ ...o, which: `${full}'s history`, path: `/v1/arenas/${encodeURIComponent(o.repository)}/tickets/${encodeURIComponent(full)}/history?limit=200` }) ?? {};
   const rows = (Array.isArray(history.rows) ? (history.rows as Record<string, unknown>[]) : []).map((r) => ({
     kind: String(r.kind), ...(r.leg != null ? { leg: String(r.leg) } : {}), ...(r.reached != null ? { reached: String(r.reached) } : {}), ...(r.next_leg != null ? { next_leg: String(r.next_leg) } : {}),
   }));

@@ -7,15 +7,15 @@ may import a stylesheet of its own (`import './board.css'`).
 
 ## What a screen gets — `ScreenProps` (`./contract.ts`)
 `screen` (its `screens.ts` entry), `params` (the URL's id-shaped segments: `repository`, and
-`ticket` / `course` / `condition` / `runner`), `repository` (the `GET /v1/repositories` row for
+`ticket` / `course` / `condition` / `runner`), `repository` (the `GET /v1/arenas` row for
 `params.repository` — always set on a repository screen; null on root and tenant screens),
-`repos` (the whole `repo.list` answer), `role` (`'administrator' | 'owner' | null`). The frame —
+`repos` (the whole `arena.list` answer), `role` (`'administrator' | 'owner' | null`). The frame —
 sidebar, strip, sign-in — is the shell's: a screen returns its content only, starting with
-`<PageHeader title=… />`. Sidebar and strip counts come from `repo.list`; a screen supplies none.
+`<PageHeader title=… />`. Sidebar and strip counts come from `arena.list`; a screen supplies none.
 
 ## Reading — `lib/reads` (the one polling layer; never call `fetch` for a read)
 ```tsx
-const read = useRead<Ticket>(`/v1/repositories/${params.repository}/tickets/${params.ticket}`);
+const read = useRead<Ticket>(`/v1/arenas/${params.repository}/tickets/${params.ticket}`);
 const [a, b] = useReads([pathA, pathB]);          // fetched together; a null path waits
 ```
 A `Read` is `{data, error, loading, okAt}`: polled every 10 s with `If-None-Match`, backing off
@@ -36,7 +36,7 @@ exist", `not-found` → "No such ticket" with the id as text:
   `<JsonText value={v} />` for any other blob.
 - A link to another origin: `<ExtLink href={url}>…</ExtLink>` (`lib/links`; `kind="session"` for
   a session link; `showHost`) — a link only when it passes the link rule (`web_base`,
-  `link_hosts`, `session_hosts` from `repo.list`), else text. A repository's forge page:
+  `link_hosts`, `session_hosts` from `arena.list`), else text. A repository's forge page:
   `forgeHref(row.web_base)`. Never write `<a href={valueFromARead}>` yourself.
 - A link inside the app: `<Link to={pathOf('repository/tickets/{ticket}', {repository, ticket})}>`
   (`app/router`; `pathOrNull` when an id comes from a read and may not be id-shaped; `navigate`).
@@ -70,7 +70,7 @@ its label — never colour alone) · `Badge` · `Tabs` · `FilterInput` · `useP
 ## Testing a screen — `test/ui/<screen>.test.tsx` (vitest project `ui`: jsdom, mocked `fetch`)
 ```tsx
 afterEach(() => { cleanup(); resetShell(); });
-mockFetch({ '/v1/repositories/docs/tickets/R3-1': { id: 'R3-1' }, 'POST /v1/ui/x': () => refuse('conflict') });
+mockFetch({ '/v1/arenas/docs/tickets/R3-1': { id: 'R3-1' }, 'POST /v1/ui/x': () => refuse('conflict') });
 renderWithShell(<TicketScreen {...props} />, { actions, repos: repoList([repoRow('docs')]) });
 expect(await screen.findByText('R3-1')).toBeDefined();
 ```

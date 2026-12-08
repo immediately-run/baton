@@ -23,7 +23,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] });
+  await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] });
   git = new Git().add('T');
   expect((await git.post()).status).toBe(200);
   await cutover(T0);
@@ -31,7 +31,7 @@ beforeEach(async () => {
 
 const parentInvalid = () => rows<{ ticket_id: string; detail_json: string }>(`SELECT ticket_id, detail_json FROM events WHERE kind = 'parent-invalid' ORDER BY seq`)
   .then((rs) => rs.map((r) => ({ ticket: r.ticket_id, ...(JSON.parse(r.detail_json) as { reason: string } & Record<string, unknown>) })));
-const childrenOf = async (local: string) => keyCall(admin, `/v1/repositories/docs/tickets/${local}/children`);
+const childrenOf = async (local: string) => keyCall(admin, `/v1/arenas/docs/tickets/${local}/children`);
 const discrepancy = (local: string, sub: string) => rows<{ detail_json: string }>(`SELECT detail_json FROM events WHERE kind = 'discrepancy' AND ticket_id = ? AND json_extract(detail_json, '$.sub') = ?`, q(local), sub)
   .then((rs) => rs.map((r) => JSON.parse(r.detail_json)));
 

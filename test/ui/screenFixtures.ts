@@ -26,7 +26,7 @@ export type PageId = keyof typeof PAGES;
  *  /v1/actions` answers the session; `role` its role. */
 export function screenRoutes(text: string, url: string, actions: unknown[] = [], role: 'administrator' | 'owner' = 'administrator'): Record<string, Route> {
   const now = Date.now();
-  const ticket = '/v1/repositories/docs/tickets/T-1';
+  const ticket = '/v1/arenas/docs/tickets/T-1';
   const claim = {
     claim_id: 7, ticket_id: 'docs:T-1', station: 'station-b', leg: 'leg-b', run_id: 'r_01RUN', claimed_at: now - HOUR, lease_ends_at: now + HOUR, deadline_at: null,
     attempt: 2, max_runs: 3, next_backoff_until: null, session_url: url, log_dir: text, activity: { kind: 'kind-a', label: text, started_at: now - 4 * MIN },
@@ -38,11 +38,11 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
     last_report: { payload: { text }, sent_at: now - 2 * MIN }, transcript_url: url, claim, claims: [claim], busy_elsewhere: false, reaped_claim: null,
   };
   return {
-    '/v1/repositories': repoList([repoRow('docs')], role),
+    '/v1/arenas': repoList([repoRow('docs')], role),
     '/v1/actions': { actions },
 
     // The Tickets table: held, running, and a dropped ticket with an unconfirmed claim.
-    '/v1/repositories/docs/tickets': {
+    '/v1/arenas/docs/tickets': {
       tickets: [
         { ticket_id: 'docs:HELD', title: text, course: 'course-a', requires: [], requires_unmet: [], tags: [text], order: null, parent: null, expedite: false,
           position: { station: 'station-a', path_len: 0, next_leg: 'leg-a' }, state: 'held', reasons: [], detail: { set_by: 'owner:abc', reason: text, since: now - 2 * HOUR } },
@@ -83,8 +83,8 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
     [`${ticket}/legs/leg-b/runs`]: { runs: [{ run: 1, claim: 7, runner: 3, leg: 'leg-b', run_id: 'r_01RUN', started_at: now - HOUR, ended_at: null, end: null, session_url: url }] },
 
     // The runners: the list, and one runner's page with its window.
-    '/v1/repositories/docs/runners': { runners: [runner], not_built: { executor: 'B-184' }, server_time: now },
-    '/v1/repositories/docs/runners/3': {
+    '/v1/arenas/docs/runners': { runners: [runner], not_built: { executor: 'B-184' }, server_time: now },
+    '/v1/arenas/docs/runners/3': {
       runner: { ...runner, profile: { note: text } },
       attempts: [{ run: 1, claim_id: 5, runner_id: 3, run_id: 'r_00', started_at: now - 12 * HOUR, ended_at: now - 6 * HOUR, end: 'released:requested', detail: text }],
       window: { since: now - 24 * HOUR, until: now, claims: [
@@ -97,26 +97,26 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
 
     // The Conditions list and the Resolve page. A condition's own `detail` is not stored yet
     // (B-55): one is planted all the same — drawn or not, it is never markup.
-    '/v1/repositories/docs/needs-you': {
+    '/v1/arenas/docs/needs-you': {
       repository: 'docs',
       conditions: [{ condition_id: 4, ticket_id: 'docs:T-1', leg: text, run_id: 'r_1', type: text, disposition: 'suspend', severity: 'high', raised_at: now - MIN, url, detail: text,
         restarts: { [text]: text }, default: null, outcome: 'open', closed_at: null, closed_how: null, resolve_url: '/repositories/docs/conditions/4', allowed: [] }],
       questions: [], listings: { held_items: [{ ticket_id: 'docs:HELD', hold_reason: text, set_at: now - HOUR, attempts: [] }] },
       held_posts: 0, elsewhere: [], not_built: { resolve: 'B-56' }, server_time: now,
     },
-    '/v1/repositories/docs/conditions/4': {
+    '/v1/arenas/docs/conditions/4': {
       condition_id: 4, ticket_id: 'docs:T-1', leg: text, run_id: 'r_1', type: 'interact', disposition: 'notify', severity: 'high', raised_at: now - MIN, url, detail: text,
       restarts: { [text]: text }, default: null, outcome: 'open', closed_at: null, closed_how: null, resolve_url: '/repositories/docs/conditions/4', allowed: [],
       repository: 'docs', claim_id: 7, ticket: { ticket_id: 'docs:T-1', title: text, course_id: 'course-a', station: text, next_leg: 'leg-b' }, unblocks: [], not_built: { resolve: 'B-56' },
     },
 
     // The attestations, the Sync screen, and the tenant's instances with their readings.
-    '/v1/repositories/docs/attestations': {
+    '/v1/arenas/docs/attestations': {
       attestations: [{ id: 1, type: text, subject: { ticket: 'docs:T-1', note: text }, value: { leg: 'leg-a', option: text, link: url }, writer: { credential: text, class: 'owner' },
         domain: text, at: now - MIN, lapses_at: null, revoked_at: null }],
       writable_types: [], writable_why: text, types: ['std:decision@1'], not_built: { store: 'B-146', session_write: 'B-76' },
     },
-    '/v1/repositories/docs/sync': {
+    '/v1/arenas/docs/sync': {
       repository: 'docs',
       head: { sha: 'cabec94c0123456789abcdef0123456789abcdef', parent_sha: null, received_at: now - 2 * MIN, ticket_count: 2, observation: 7, source: { kind: text, versions: null } },
       observation: { last: 7, last_handed_out: 7, outstanding: null }, last_post: { at: now - 2 * MIN, sha: 'cabec94c0123456789abcdef0123456789abcdef', accepted: true },
@@ -125,7 +125,7 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
       mode: { mode: 'shadow', cutover_at: null },
       adoptions: [{ ticket_id: 'docs:T-1', session_name: text, requested_at: now - MIN }],
       discrepancies: { since: now - 7 * 24 * HOUR, by_kind: { [text]: 1 }, rows: [{ id: 1, ticket_id: 'docs:T-1', claim_id: 7, at: now - MIN, sub: text, baton: { station: text }, git: { station: 'station-a' }, observation: 7 }], truncated: false },
-      allowed: ['repo.resync', 'repo.accept-post', 'repo.cutover', 'adoption.confirm'], not_built: { wants: 'R-BTN-94', force_resync: 'R-BTN-11' }, server_time: now,
+      allowed: ['arena.resync', 'arena.accept-post', 'arena.cutover', 'adoption.confirm'], not_built: { wants: 'R-BTN-94', force_resync: 'R-BTN-11' }, server_time: now,
     },
     '/v1/admin/instances': { instances: [
       { name: text, repositories: ['docs'], serves: [text], state: 'unavailable', until: now + 30 * MIN, readings: [

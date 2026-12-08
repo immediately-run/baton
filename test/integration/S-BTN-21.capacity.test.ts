@@ -109,9 +109,9 @@ beforeEach(async () => {
   w2 = await makeKey('sk-ssh-ed25519@openssh.com', 'w2');
   w3 = await makeKey('ssh-ed25519', 'w3');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey] })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   // W1 and W3 work docs, W2 ops (R-BTN-58); all three are granted the lab.
   expect((await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: w1.publicKey, hostname: 'vm-12', capabilities: [CAP] })).status).toBe(200);
   expect((await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: w3.publicKey, hostname: 'vm-14', capabilities: [CAP] })).status).toBe(200);

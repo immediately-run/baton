@@ -1,5 +1,5 @@
 // S-BTN-275 one condition (B-195; BATON_SPEC §7.1 R-BTN-160, §7.3 R-BTN-163, §14):
-// `GET /v1/repositories/{repository}/conditions/{condition}` (`condition.show`) answers the
+// `GET /v1/arenas/{arena}/conditions/{condition}` (`condition.show`) answers the
 // condition as the list returns it, with its outcome, its Resolve path in the tree, the ticket's
 // position and the tickets blocked on its ticket. Must hold:
 //   1. an administrator's session, an owner key and a granted key read the same condition: its
@@ -28,7 +28,7 @@ describe('S-BTN-275 one condition (B-195)', () => {
     expect((await f.git.post()).status).toBe(200);
     const run = await running();
     const id = await raise(run, { type: 'ask.owner', severity: 'critical', restarts: { retry: 'run it again', park: 'hold it' }, default: 'retry' });
-    const path = `/v1/repositories/docs/conditions/${id}`;
+    const path = `/v1/arenas/docs/conditions/${id}`;
     const session = await readSession(f.cookie, path);
     expect(session.status).toBe(200);
     expect(session.json).toMatchObject({
@@ -57,33 +57,33 @@ describe('S-BTN-275 one condition (B-195)', () => {
   it('an id of another repository, an unknown id and a malformed id are not-found; a repository that is not the caller’s is forbidden', async () => {
     const run = await running();
     const id = await raise(run, { type: 'ask.owner' });
-    for (const path of [`/v1/repositories/ops/conditions/${id}`, '/v1/repositories/docs/conditions/9999', '/v1/repositories/docs/conditions/nope', '/v1/repositories/docs/conditions/0']) {
+    for (const path of [`/v1/arenas/ops/conditions/${id}`, '/v1/arenas/docs/conditions/9999', '/v1/arenas/docs/conditions/nope', '/v1/arenas/docs/conditions/0']) {
       const res = await readSession(f.cookie, path);
       expect([path, res.status, res.json.code]).toEqual([path, 404, 'not-found']);
     }
     // The owner of another repository, and a repository that does not exist: the one refusal.
-    expect((await readAs(f.opsOwner, `/v1/repositories/docs/conditions/${id}`)).json.code).toBe('forbidden');
-    expect((await readSession(f.cookie, `/v1/repositories/nowhere/conditions/${id}`)).json.code).toBe('forbidden');
+    expect((await readAs(f.opsOwner, `/v1/arenas/docs/conditions/${id}`)).json.code).toBe('forbidden');
+    expect((await readSession(f.cookie, `/v1/arenas/nowhere/conditions/${id}`)).json.code).toBe('forbidden');
     // An unknown query parameter is refused.
-    expect((await readSession(f.cookie, `/v1/repositories/docs/conditions/${id}?x=1`)).json.code).toBe('invalid-params');
+    expect((await readSession(f.cookie, `/v1/arenas/docs/conditions/${id}?x=1`)).json.code).toBe('invalid-params');
   });
 
   it('a closed condition says how it closed; the list keeps its order and gains outcome, closed_at and resolve_url', async () => {
     const run = await running();
     const interact = await raise(run, { type: 'interact' });
     const ask = await raise(run, { type: 'ask.owner', severity: 'high' });
-    const before = await readAs(f.reader, '/v1/repositories/docs/conditions?open=1');
+    const before = await readAs(f.reader, '/v1/arenas/docs/conditions?open=1');
     expect(before.json.conditions.map((c: { condition_id: number }) => c.condition_id)).toEqual([interact, ask]);
     expect(before.json.conditions[0]).toMatchObject({ type: 'interact', outcome: 'open', closed_at: null, resolve_url: `/repositories/docs/conditions/${interact}` });
     expect(before.json.cursor).toBeNull();
     // The run ends: its open `interact` closes with it (R-BTN-195); the `suspend` stays.
     expect((await endClaim(run.cred, run.secret, run.claimId, { end_reason: 'released:leg-timeout', reached: 'filed', next: 'implement' })).status).toBe(200);
-    const shown = await readSession(f.cookie, `/v1/repositories/docs/conditions/${interact}`);
+    const shown = await readSession(f.cookie, `/v1/arenas/docs/conditions/${interact}`);
     expect(shown.json).toMatchObject({ outcome: 'closed', closed_how: 'run-ended', unblocks: [] });
     expect(typeof shown.json.closed_at).toBe('number');
-    const all = await readSession(f.cookie, '/v1/repositories/docs/conditions');
+    const all = await readSession(f.cookie, '/v1/arenas/docs/conditions');
     expect(all.json.conditions.map((c: { condition_id: number; outcome: string }) => [c.condition_id, c.outcome])).toEqual([[interact, 'closed'], [ask, 'open']]);
-    const open = await readSession(f.cookie, '/v1/repositories/docs/conditions?open=1');
+    const open = await readSession(f.cookie, '/v1/arenas/docs/conditions?open=1');
     expect(open.json.conditions.map((c: { condition_id: number }) => c.condition_id)).toEqual([ask]);
   });
 });

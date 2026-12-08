@@ -7,7 +7,7 @@
 // tenant reads. Where an entity read deliberately serves another shape or a superset, the
 // equality is asserted on the fields both carry and the case says which; where no entity read
 // carries a section, the case is a named `todo`, never a faked equality:
-//   repositories    repo.list's row (the fields both carry), admin.repo.list's (a superset)
+//   repositories    repo.list's row (the fields both carry), admin.arena.list's (a superset)
 //                   and repo.board's `repository` (exactly)
 //   ready           repo.board's `ready` (exactly); repo.tickets?state=ready
 //                   is the stricter word — the rows nothing outranks — so: a subset, the rest
@@ -63,9 +63,9 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
     for (const r of ['docs', 'ops']) expect([r, (state.running as Json[]).some((c) => ofRepository(r)(c.ticket_id))]).toEqual([r, true]);
   });
 
-  it('repositories: repo.list’s row on the fields both carry, admin.repo.list’s as a superset, repo.board’s exactly', async () => {
-    const list = (await read(f, '/v1/repositories')).repositories as Json[];
-    const registry = (await read(f, '/v1/admin/repositories')).repositories as Json[];
+  it('repositories: repo.list’s row on the fields both carry, admin.arena.list’s as a superset, repo.board’s exactly', async () => {
+    const list = (await read(f, '/v1/arenas')).repositories as Json[];
+    const registry = (await read(f, '/v1/admin/arenas')).repositories as Json[];
     expect(list.map((r) => r.id)).toEqual((state.repositories as Json[]).map((r) => r.id));
     for (const row of state.repositories as Json[]) {
       const mine = list.find((r) => r.id === row.id)!;
@@ -78,26 +78,26 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
       expect(mine.courses).toEqual((row.courses as Json[]).map((c) => pick(c, ['id', 'version'])));
       // repo.list counts the Tickets list's `ready` rows — the state's ready rows less those a
       // claim, a hold, a block or a back-off outranks — so the strip links to a list of its length.
-      expect(mine.ready).toBe((await read(f, `/v1/repositories/${row.id}/tickets?state=ready`)).matched);
+      expect(mine.ready).toBe((await read(f, `/v1/arenas/${row.id}/tickets?state=ready`)).matched);
       expect(mine.ready).toBeLessThanOrEqual((state.ready as Json[]).filter((t) => t.repository_id === row.id).length);
       expect(mine.running).toBe((state.running as Json[]).filter((c) => ofRepository(row.id)(c.ticket_id)).length);
       expect(mine.discrepancies_7d).toBe((state.discrepancies.rows as Json[]).filter((d) => ofRepository(row.id)(d.ticket_id)).length);
-      // admin.repo.list carries the state's row whole, with the registry's own fields beside it.
+      // admin.arena.list carries the state's row whole, with the registry's own fields beside it.
       expect(registry.find((r) => r.id === row.id)).toMatchObject(row);
-      expect((await read(f, `/v1/repositories/${row.id}/board`)).repository).toEqual(row);
+      expect((await read(f, `/v1/arenas/${row.id}/board`)).repository).toEqual(row);
     }
   });
 
   it('ready: the board’s, exactly; the tickets list’s `ready` is the rows nothing outranks', async () => {
     for (const r of f.repositories) {
       const sync = (state.ready as Json[]).filter((t) => t.repository_id === r);
-      const board = await read(f, `/v1/repositories/${r}/board`);
+      const board = await read(f, `/v1/arenas/${r}/board`);
       expect(board.ready).toEqual(sync);
       // repo.tickets gives each ticket ONE state word by precedence: a ticket the sync posts
       // ready that is also held, blocked, claimed or a person's is listed under that word. So
       // `?state=ready` is a subset of the section, and the rest is found under a word above it.
-      const all = await everyPage(f, `/v1/repositories/${r}/tickets`, 'tickets');
-      const ready = await everyPage(f, `/v1/repositories/${r}/tickets?state=ready`, 'tickets');
+      const all = await everyPage(f, `/v1/arenas/${r}/tickets`, 'tickets');
+      const ready = await everyPage(f, `/v1/arenas/${r}/tickets?state=ready`, 'tickets');
       expect(ready.map((t) => t.ticket_id)).toEqual(all.filter((t) => t.state === 'ready').map((t) => t.ticket_id));
       for (const t of ready) {
         const s = sync.find((x) => x.id === t.ticket_id);
@@ -112,20 +112,20 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
     }
     // The fixture has both kinds: docs' sync-ready rows are each filed under a word that
     // outranks `ready` (running, held, blocked, a person's), ops' Q is listed `ready`.
-    const docs = await everyPage(f, '/v1/repositories/docs/tickets', 'tickets');
+    const docs = await everyPage(f, '/v1/arenas/docs/tickets', 'tickets');
     const words = new Set(docs.filter((t) => (state.ready as Json[]).some((s) => s.id === t.ticket_id)).map((t) => t.state as string));
     expect([words.has('ready'), words.size > 1]).toEqual([false, true]);
-    expect((await everyPage(f, '/v1/repositories/ops/tickets?state=ready', 'tickets')).map((t) => t.ticket_id)).toEqual(['ops:Q']);
+    expect((await everyPage(f, '/v1/arenas/ops/tickets?state=ready', 'tickets')).map((t) => t.ticket_id)).toEqual(['ops:Q']);
   });
 
   it('running: the tickets list’s rows that say `running`, by claim', async () => {
     for (const r of f.repositories) {
       const claims = (state.running as Json[]).filter((c) => ofRepository(r)(c.ticket_id));
-      const all = await everyPage(f, `/v1/repositories/${r}/tickets`, 'tickets');
+      const all = await everyPage(f, `/v1/arenas/${r}/tickets`, 'tickets');
       // A claim whose completion is unconfirmed is listed `unconfirmed` with `running` a reason.
       const listed = all.filter((t) => t.state === 'running' || (t.reasons as string[]).includes('running'));
       expect(listed.map((t) => t.ticket_id).sort()).toEqual(claims.map((c) => c.ticket_id as string).sort());
-      const only = await everyPage(f, `/v1/repositories/${r}/tickets?state=running`, 'tickets');
+      const only = await everyPage(f, `/v1/arenas/${r}/tickets?state=running`, 'tickets');
       expect(only.map((t) => t.ticket_id)).toEqual(all.filter((t) => t.state === 'running').map((t) => t.ticket_id));
       expect([r, only.length]).toEqual([r, r === 'baton' ? 0 : 1]);
       // Both cases are in the fixture: docs' claim runs its leg, ops' has not advanced yet.
@@ -145,7 +145,7 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
   it('runners: each repository’s rows on the fields both carry; their union and the runners granted nowhere are the section', async () => {
     const seen = new Set<number>();
     for (const r of f.repositories) {
-      const listed = (await read(f, `/v1/repositories/${r}/runners`)).runners as Json[];
+      const listed = (await read(f, `/v1/arenas/${r}/runners`)).runners as Json[];
       expect([r, listed.length > 0]).toEqual([r, r !== 'baton']);
       for (const w of listed) {
         seen.add(w.runner_id);
@@ -173,7 +173,7 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
   it('timeline: each lane’s claims on a repository are that runner’s window there', async () => {
     let compared = 0;
     for (const r of f.repositories) {
-      const listed = new Set(((await read(f, `/v1/repositories/${r}/runners`)).runners as Json[]).map((w) => w.runner_id as number));
+      const listed = new Set(((await read(f, `/v1/arenas/${r}/runners`)).runners as Json[]).map((w) => w.runner_id as number));
       for (const lane of state.timeline.lanes as Json[]) {
         const mine = (lane.claims as Json[]).filter((c) => ofRepository(r)(c.ticket_id));
         // A runner the repository does not list holds nothing there.
@@ -181,7 +181,7 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
           expect([r, lane.id, mine]).toEqual([r, lane.id, []]);
           continue;
         }
-        const shown = await read(f, `/v1/repositories/${r}/runners/${lane.id}`);
+        const shown = await read(f, `/v1/arenas/${r}/runners/${lane.id}`);
         expect([shown.window.since, shown.window.until]).toEqual([state.timeline.from, state.timeline.to]);
         const window = shown.window.claims as Json[];
         expect(window.map((c) => pick(c, ['claim_id', 'ticket_id', 'started_at', 'ended_at'])))
@@ -202,7 +202,7 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
   it('discrepancies and held: repo.sync’s, the repository’s own', async () => {
     const counted: Record<string, number> = {};
     for (const r of f.repositories) {
-      const sync = await read(f, `/v1/repositories/${r}/sync`);
+      const sync = await read(f, `/v1/arenas/${r}/sync`);
       expect(sync.discrepancies.since).toBe(state.server_time - DISCREPANCY_WINDOW_MS);
       // The read adds each row's event id; the rest is the section's row.
       expect((sync.discrepancies.rows as Json[]).map(({ id: _id, ...row }) => row)).toEqual((state.discrepancies.rows as Json[]).filter((d) => ofRepository(r)(d.ticket_id)));
@@ -250,7 +250,7 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
   it('blocked: repo.blocked over every page', async () => {
     const shape = (t: Json) => ({ ticket_id: t.ticket_id, since: t.since, blocks: (t.blocks as Json[]).map((b) => `${b.kind}:${b.ref}`).sort() });
     for (const r of f.repositories) {
-      const tickets = await everyPage(f, `/v1/repositories/${r}/blocked`, 'tickets');
+      const tickets = await everyPage(f, `/v1/arenas/${r}/blocked`, 'tickets');
       expect(tickets.map(shape).sort(byTicket)).toEqual((state.blocked as Json[]).filter((t) => t.repository_id === r).map(shape).sort(byTicket));
     }
   });

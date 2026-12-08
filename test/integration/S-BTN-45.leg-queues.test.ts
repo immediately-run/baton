@@ -35,7 +35,7 @@ beforeEach(async () => {
   cli = await makeKey('ssh-ed25519', 'owner-cli');
   push = await makeKey('ssh-ed25519', 'phone-push');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   for (const k of [cli, push]) expect((await keyCall(owner, '/v1/owner/docs/couriers', { public_key: k.publicKey, asks: ['owner'] })).status).toBe(200);
   git = new Git();
   git.registry = [course(3, 3, { course: BOUNDED })];

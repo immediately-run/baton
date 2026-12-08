@@ -47,12 +47,12 @@ const ROWS: TicketRow[] = [
   row('DONE', 'closed', { title: null, position: null, detail: { at: NOW - HOUR, end: 'done' } }),
 ];
 const COUNTS = { unconfirmed: 1, running: 2, 'waiting-person': 1, held: 1, blocked: 6, 'backing-off': 1, 'awaiting-sync': 0, suspended: 1, ready: 5, closed: 1, total: 19 };
-const LIST = '/v1/repositories/docs/tickets';
-const RUNNERS = '/v1/repositories/docs/runners';
+const LIST = '/v1/arenas/docs/tickets';
+const RUNNERS = '/v1/arenas/docs/runners';
 
 function serve(routes: Record<string, Route> = {}) {
   return mockFetch({
-    '/v1/repositories': repoList([repoRow('docs')], 'administrator', { session_hosts: ['claude.ai'] }),
+    '/v1/arenas': repoList([repoRow('docs')], 'administrator', { session_hosts: ['claude.ai'] }),
     '/v1/actions': { actions: [] },
     [LIST]: { tickets: ROWS, counts: COUNTS, matched: ROWS.length },
     ...routes,
@@ -68,7 +68,7 @@ it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue f
   ];
   const isBoard = page === 'board';
   serve({
-    '/v1/repositories/docs/board': { granted_capabilities: null },
+    '/v1/arenas/docs/board': { granted_capabilities: null },
     [`${LIST}${isBoard ? '?state=ready' : ''}`]: { tickets: ready, counts: COUNTS, matched: ready.length },
     [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
   });
@@ -89,7 +89,7 @@ it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers a
   const answer = (ready_position: number) => ({ tickets: [{ ...ROWS[0], rank: 20, ready_position }], counts: COUNTS, matched: 1 });
   let expired = false;
   serve({
-    '/v1/repositories/docs/board': { granted_capabilities: null },
+    '/v1/arenas/docs/board': { granted_capabilities: null },
     [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
     [`${LIST}${query}`]: answer(3),
     [`${LIST}${query}${query ? '&' : '?'}offer_runner=4`]: () => ({ body: expired
@@ -226,7 +226,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     expect(calls.some((c) => c.path === `${LIST}?state=ready&q=x&cursor=c.1`)).toBe(true);
     // Apart from the shell, only the list and the runner picker read.
-    expect([...new Set(calls.map((c) => c.path.split('?')[0]))].sort()).toEqual(['/v1/actions', '/v1/repositories', RUNNERS, LIST]);
+    expect([...new Set(calls.map((c) => c.path.split('?')[0]))].sort()).toEqual(['/v1/actions', '/v1/arenas', RUNNERS, LIST]);
   });
 
   it('says so when the repository has no ticket, and draws the one refusal for a repository not the caller’s', async () => {
@@ -246,7 +246,7 @@ describe('the Board (B-209 item 1)', () => {
   const running = [ROWS[3], row('QUIET', 'running', { detail: { claim_id: 8, runner_id: 2, hostname: 'host-two', session_name: 'host-two', leg: 'leg-c', since: NOW - 600_000, lease_ends_at: NOW + 300_000, alive: true, stalled: false, condition_wait: null } })];
   const board = (over: object = {}) => ({ granted_capabilities: null, ...over });
   const serveBoard = (routes: Record<string, Route> = {}) => serve({
-    '/v1/repositories/docs/board': board(),
+    '/v1/arenas/docs/board': board(),
     [`${LIST}?state=ready`]: { tickets: ready, counts: COUNTS, matched: 2 },
     [`${LIST}?state=running`]: { tickets: running, counts: COUNTS, matched: 2 },
     ...routes,
@@ -268,7 +268,7 @@ describe('the Board (B-209 item 1)', () => {
   });
 
   it('S-BTN-382 shows recovered runs, their hosts and durations, and per-file counts', async () => {
-    serveBoard({ '/v1/repositories/docs/board': board({ host_flaky: {
+    serveBoard({ '/v1/arenas/docs/board': board({ host_flaky: {
       recent: [{ ticket_id: 'docs:READY', run: 2, value: { host: 'runner-a', files: [{ file: 'suite.test.ts', seconds: 1.25 }] } }],
       counts: [{ file: 'suite.test.ts', runs: 3 }],
     } }) });
@@ -315,7 +315,7 @@ describe('the Board (B-209 item 1)', () => {
 
   it('follows each list to its end by cursor, draws granted capabilities as chips, and says when nothing runs', async () => {
     const { calls } = serveBoard({
-      '/v1/repositories/docs/board': board({ granted_capabilities: ['cap-a', HOSTILE] }),
+      '/v1/arenas/docs/board': board({ granted_capabilities: ['cap-a', HOSTILE] }),
       [`${LIST}?state=ready`]: { tickets: [ready[0]], counts: COUNTS, matched: 2, next_cursor: 'r.1' },
       [`${LIST}?state=ready&cursor=r.1`]: { tickets: [ready[1]], counts: COUNTS, matched: 2 },
       [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
@@ -340,7 +340,7 @@ it.each(['board', 'tickets'])('S-BTN-22: %s restarts pagination when the selecte
   const answer = (tickets: TicketRow[], next_cursor?: string) => ({ tickets, next_cursor, counts: { ready: 101, total: 101 }, matched: 101 });
   let expired = false;
   const { calls } = serve({
-    '/v1/repositories/docs/board': { granted_capabilities: null },
+    '/v1/arenas/docs/board': { granted_capabilities: null },
     [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
     [base]: answer(queue.slice(0, 100), 'queue'),
     [`${LIST}?state=ready&cursor=queue`]: answer(queue.slice(100)),
@@ -392,7 +392,7 @@ it.each([
       counts: { ready: total, total }, matched: total, offer_view: 'fleet' } };
   };
   serve({
-    '/v1/repositories/docs/board': { granted_capabilities: null },
+    '/v1/arenas/docs/board': { granted_capabilities: null },
     [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
     [`${LIST}?state=running`]: { tickets: [], counts: { total }, matched: 0 },
     [selected]: () => answer(),

@@ -85,7 +85,7 @@ it.each(['force-reap', 'retirement'])('keeps a sibling claim usable after %s dur
   if (action === 'force-reap') {
     await withCore((core) => core.store.transaction(() => core.claims.forceReap('test', sibling, { confirm: true })));
   } else {
-    const retired = await keyCall(admin, '/v1/admin/repositories', { id: 'baton', retire: true, confirm: true });
+    const retired = await keyCall(admin, '/v1/admin/arenas', { id: 'baton', retire: true, confirm: true });
     expect(retired.status).toBe(200);
   }
   expect(await claimRow(sibling)).toMatchObject({ status: 'reaped' });
@@ -202,7 +202,7 @@ it.each(['warm', 'cold'])('reports the effective claim deadline on the first rea
   const recovery = T0 + LEASE + 30_000;
   await setClock(recovery);
   const read = async (path: string) => {
-    const route = `/v1/repositories/docs/${path}`;
+    const route = `/v1/arenas/docs/${path}`;
     const res = mode === 'cold' && path === 'board'
       ? await afterRestart((core) => front(new Request(ORIGIN + route, {
         headers: { Cookie: cookie, 'Baton-Client': `baton/${RECOMMENDED_CLIENT}` },

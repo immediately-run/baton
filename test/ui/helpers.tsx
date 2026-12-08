@@ -1,6 +1,6 @@
 // helpers.tsx — what a `test/ui` test stands a screen on: a mocked `fetch` answering the reads
 // by path, and a shell around the component under test — the polling store, the session's
-// entries and `repo.list` — so a screen is rendered exactly as the app mounts it, with no
+// entries and `arena.list` — so a screen is rendered exactly as the app mounts it, with no
 // server. Nothing here reaches a network: the client speaks HTTP only, and these tests never do.
 import type { ReactElement, ReactNode } from 'react';
 import { render, type RenderResult } from '@testing-library/react';
@@ -63,7 +63,7 @@ export function mockFetch(routes: Record<string, Route>): { calls: Call[]; route
   return { calls, routes };
 }
 
-/** A `repo.list` row with every count, for a fixture. */
+/** A `arena.list` row with every count, for a fixture. */
 export function repoRow(id: string, over: Partial<RepoRow> = {}): RepoRow {
   return {
     id, github: `example-org/${id}`, forge: 'github', web_base: `https://github.com/example-org/${id}`, default_branch: 'main', weight: 1,
@@ -72,7 +72,7 @@ export function repoRow(id: string, over: Partial<RepoRow> = {}): RepoRow {
   };
 }
 
-/** A `GET /v1/repositories` answer. */
+/** A `GET /v1/arenas` answer. */
 export function repoList(rows: RepoRow[], role: 'administrator' | 'owner' | null = 'administrator', over: Partial<RepoList> = {}): RepoList {
   return { repositories: rows, session: role ? { role } : null, link_hosts: [], session_hosts: ['claude.ai'], ...over };
 }
@@ -98,7 +98,7 @@ export interface ShellFixture {
 
 /** One screen or component inside the shell's providers, without the frame: the store its
  *  `useRead`s poll through (over the mocked `fetch`), the session's entries for `Controls`,
- *  `repo.list` and the link rule's hosts. */
+ *  `arena.list` and the link rule's hosts. */
 export function renderWithShell(ui: ReactElement, fixture: ShellFixture = {}): RenderResult & { store: ReadStore } {
   const store = fixture.store ?? new ReadStore();
   const repos = fixture.repos ?? asRepoList(null);

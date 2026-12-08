@@ -105,7 +105,7 @@ export interface Config {
   OIDC_ISSUER: string;
   OIDC_JWKS_URL: string;
   /** The repositories registered at start, insert-only (R-BTN-47; src/core/registry.ts): a JSON
-   *  array of `POST /v1/admin/repositories` bodies less their owner keys. Each binds its own
+   *  array of `POST /v1/admin/arenas` bodies less their owner keys. Each binds its own
    *  sync and mirror workflow to its board (R-BTN-15). */
   BATON_REPOSITORIES?: string;
   BATON_OWNER_SEED?: string;

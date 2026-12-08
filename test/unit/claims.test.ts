@@ -274,7 +274,7 @@ describe('the claim and end contracts (§11, §6.5, §11)', () => {
     const admin = await makeKey('ssh-ed25519', 'admin-r5');
     const docsOwner = await makeKey('ssh-ed25519', 'docs-owner-r5');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
     const runnerKey = async (name: string, capabilities: string[]) => {
       const key = await makeKey('ssh-ed25519', name);
       expect((await keyCall(admin, '/v1/admin/grants', { repository: 'docs', public_key: key.publicKey, hostname: name, capabilities })).status).toBe(200);
@@ -571,8 +571,8 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
     const docsOwner = await makeKey('ssh-ed25519', 'docs-owner');
     const opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey] })).status).toBe(200);
     const cases = [
       { name: 'venue', grants: { docs: { capabilities: ['agent-venue'] } }, declared: ['agent-venue'] },
       { name: 'llm-only', grants: { docs: { capabilities: ['llm-call'] } }, declared: ['llm-call'] },
@@ -620,8 +620,8 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
     const docsOwner = await makeKey('ssh-ed25519', 'docs-owner-r7');
     const opsOwner = await makeKey('ssh-ed25519', 'ops-owner-r7');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey] })).status).toBe(200);
     // One key: the venue on docs, the venue and the literal on ops. Its declaration names both.
     const key = await makeKey('ssh-ed25519', 'r7-two-repos');
     const declared = ['agent-venue', 'human-operator'];

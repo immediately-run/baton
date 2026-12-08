@@ -453,14 +453,14 @@ export class RunnerApi {
     // §12.8 (B-145, R-BTN-180): only the protection checker's reports feed `no-runner-lands` —
     // a report from anyone else is refused per entry; the sync's and other trusted runners'
     // readings only log a discrepancy, so a granted key's report is logged as one.
-    const protectionRefused: { repository: string; code: string }[] = [];
+    const protectionRefused: { arena: string; code: string }[] = [];
     for (const report of hb.protection) {
       if (this.c.policies.recordProtection(report.repository, report, cred.id)) continue;
       if (hasGrant(this.c.store, cred.id, report.repository)) {
         this.event('discrepancy', `runner:${w.id}`, { kind: 'protection-report', repository: report.repository, matched: report.matched, by: cred.id }, null, null);
-        protectionRefused.push({ repository: report.repository, code: 'not-checker' });
+        protectionRefused.push({ arena: report.repository, code: 'not-checker' });
       } else {
-        protectionRefused.push({ repository: report.repository, code: 'not-granted' });
+        protectionRefused.push({ arena: report.repository, code: 'not-granted' });
       }
     }
     if (!was?.live || rewrote) this.c.fleetChanged();
@@ -564,7 +564,7 @@ export class RunnerApi {
       // R-BTN-67: the owner bars in force on its repositories, so harness hooks can act on them offline.
       bars: this.c.bars(now, credentialId),
       // R-BTN-22: the declared courses below their min_runner_version — no new claim on them.
-      stale_courses: this.staleCourses(w.id),
+      stale_courses: this.staleCourses(w.id).map(({ repository, ...rest }) => ({ arena: repository, ...rest })),
       // §11: each repository's mode (R-BTN-28, per repository).
       mode: Object.fromEntries(repositories.map((r) => [r.id, r.cutover_at == null ? 'shadow' : 'cut-over'])),
       server_time: now,
@@ -572,7 +572,7 @@ export class RunnerApi {
       ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}),
       ...(sessionJoinDropped != null ? { session_join_dropped: sessionJoinDropped } : {}),
       ...(refused.length ? { transcripts_refused: refused } : {}),
-      ...(refusedCouriers.length ? { refused_couriers: refusedCouriers } : {}),
+      ...(refusedCouriers.length ? { refused_couriers: refusedCouriers.map(({ repository, code }) => ({ arena: repository, code })) } : {}),
       ...(unlinked.length ? { transcripts_unlinked: unlinked } : {}),
     };
   }

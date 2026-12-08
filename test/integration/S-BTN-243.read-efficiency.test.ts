@@ -547,7 +547,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     const cookie = await adminSession(admin);
     // V1's paged lists are retired with the rest of `/v1/ui/*`'s reads (B-203): a session reads
     // the entity reads, whose cursors are S-BTN-253's.
-    const path = '/v1/repositories/docs/tickets';
+    const path = '/v1/arenas/docs/tickets';
     const first = await sessionCall(cookie, path);
     expect(((await first.json()) as { tickets: unknown[] }).tickets).toHaveLength(30);
     const tag = first.headers.get('ETag')!;
@@ -559,7 +559,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     await rows(`WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM k WHERE i<3000)
       INSERT INTO pending_transcripts(runner_id, repo, path, role, first_seen_at)
       SELECT ?, 'immediately-run/claude-sessions', 'log-' || i, 'session', ? + i FROM k`, w.id, T0);
-    const read = await measure(() => sessionCall(cookie, '/v1/repositories/docs/runners'));
+    const read = await measure(() => sessionCall(cookie, '/v1/arenas/docs/runners'));
     expect(read.value.status).toBe(200);
     const body = await read.value.json() as { runners: { transcript_url: string; last_report: { payload: unknown } }[] };
     expect(body.runners).toHaveLength(1);

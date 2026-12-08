@@ -57,11 +57,11 @@ export async function fleet(at: number): Promise<Fleet> {
   const docsOwner = await makeKey('ssh-ed25519', 'docs-owner');
   const opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey],
   })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   const git = new Git().add('T-1').add('T-2').add('T-3').add('T-4');
   expect((await git.post()).status).toBe(200);
   await cutover(at);

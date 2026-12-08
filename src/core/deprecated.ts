@@ -39,18 +39,6 @@ export class Deprecated {
     });
   }
 
-  /** Record that `actor` used `field` — an old name Baton still serves — in `deprecated_fields`
-   *  alone, one row a day: bookkeeping that moves no version (R-BTN-196), so a read that uses an
-   *  old name still writes no state and keeps its ETag (R-BTN-371). No event is logged. */
-  sighting(now: number, actor: string, field: string) {
-    const day = Math.floor(now / DAY_MS);
-    const key = `${field}\u0000${actor}\u0000${day}`;
-    if (this.logged.has(key)) return;
-    this.logged.add(key);
-    this.store.exec(`INSERT INTO deprecated_fields (field, actor, day, seen_at) VALUES (?, ?, ?, ?)
-                    ON CONFLICT (field, actor, day) DO UPDATE SET seen_at = excluded.seen_at`, field, actor, day, now);
-  }
-
   /** Log that `actor` posted `field` (its wire name, `<owner>.<field>` for a nested one) and that
    *  Baton read it as absent. `what` names where — a heartbeat, a board post, the route — for the
    *  event's detail. */

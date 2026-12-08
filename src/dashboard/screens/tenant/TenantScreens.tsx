@@ -1,5 +1,5 @@
 // TenantScreens.tsx — the tenant screens, an administrator's (B-214, B-215; BATON_SPEC §11.4):
-//   /repositories  the registry          GET /v1/admin/repositories?retired=1
+//   /repositories  the registry          GET /v1/admin/arenas?retired=1
 //   /instances     the instance view     GET /v1/admin/instances
 //   /resources     resources and probes  GET /v1/admin/resources
 //   /capacities    seats                 GET /v1/admin/capacities
@@ -36,7 +36,7 @@ function TenantGate<T>({ read, children }: { read: Read<T>; children: (data: T) 
 // ── /repositories — the registry ─────────────────────────────────────────────────────────
 
 export function RegistryScreen(_props: ScreenProps) {
-  const read = useRead<RegistryAnswer>('/v1/admin/repositories?retired=1');
+  const read = useRead<RegistryAnswer>('/v1/admin/arenas?retired=1');
   return (
     <>
       <PageHeader title="Registry" sub="Every repository registered on this Baton, with the row the registry holds — the retired ones too." />
@@ -81,7 +81,7 @@ export function RegistryScreen(_props: ScreenProps) {
   );
 }
 
-/** A row's mode: the registry read carries it as `{mode}` (R-BTN-28), `repo.list` as the word. */
+/** A row's mode: the registry read carries it as `{mode}` (R-BTN-28), `arena.list` as the word. */
 const modeOf = (mode: unknown): unknown => (mode !== null && typeof mode === 'object' && 'mode' in mode ? (mode as { mode: unknown }).mode : mode);
 
 function RegistryId({ row, seeded }: { row: RegistryRow; seeded: boolean }) {

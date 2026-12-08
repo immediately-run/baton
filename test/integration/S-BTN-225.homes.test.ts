@@ -82,11 +82,11 @@ beforeEach(async () => {
   keyFile = join(dir, 'the.key');
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', keyFile], { stdio: 'ignore' });
   const pub = execFileSync('cat', [`${keyFile}.pub`], { encoding: 'utf8' }).trim().split(' ').slice(0, 2).join(' ');
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'fieldhouse', github: 'immediately-run/fieldhouse', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [pub],
   })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [pub] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [pub] })).status).toBe(200);
   await syncCall('/v1/sync/board', payload(board.shas.A, null, board.states.A));
   await syncCall('/v1/sync/board', payload('e'.repeat(40), null, board.states.A),
     await syncToken({ repository: 'immediately-run/fieldhouse', job_workflow_ref: 'immediately-run/fieldhouse/.github/workflows/baton-sync.yml@refs/heads/main' }));
@@ -143,22 +143,22 @@ describe('S-BTN-225 the home in force (B-121)', () => {
 
   it('a bare ticket id resolves in the home in force; a qualified id wins over all three sources', async () => {
     homesJson('fieldhouse');
-    expect((await cli(['ticket', 'history', 'R3-9001', '-i', keyFile])).urls[0]).toBe(`${ORIGIN}/v1/repositories/fieldhouse/tickets/R3-9001/history`);
+    expect((await cli(['ticket', 'history', 'R3-9001', '-i', keyFile])).urls[0]).toBe(`${ORIGIN}/v1/arenas/fieldhouse/tickets/R3-9001/history`);
     // A home whose repository holds the ticket answers it: docs' seeded board has R3-9001.
     const show = await cli(['ticket', 'show', 'R3-9001', '-i', keyFile], { BATON_HOME: 'docs' });
     expect(show.code).toBe(0);
-    expect(show.urls[0]).toBe(`${ORIGIN}/v1/repositories/docs/tickets/R3-9001`);
+    expect(show.urls[0]).toBe(`${ORIGIN}/v1/arenas/docs/tickets/R3-9001`);
     // The qualified id wins over the default, BATON_HOME and --home alike.
     expect((await cli(['ticket', 'show', 'docs:R3-9001', '-i', keyFile, '--home', 'baton'], { BATON_HOME: 'fieldhouse' })).urls[0])
-      .toBe(`${ORIGIN}/v1/repositories/docs/tickets/R3-9001`);
+      .toBe(`${ORIGIN}/v1/arenas/docs/tickets/R3-9001`);
   });
 
   it('--home and BATON_HOME override the default, in that order; a positional repository overrides all three', async () => {
     homesJson('fieldhouse');
-    expect((await cli(['board', '--home', 'docs', '-i', keyFile])).urls[0]).toBe(`${ORIGIN}/v1/repositories/docs/board`);
-    expect((await cli(['board', '-i', keyFile], { BATON_HOME: 'baton' })).urls[0]).toBe(`${ORIGIN}/v1/repositories/baton/board`);
-    expect((await cli(['board', '--home', 'docs', '-i', keyFile], { BATON_HOME: 'baton' })).urls[0]).toBe(`${ORIGIN}/v1/repositories/docs/board`);
-    expect((await cli(['board', 'docs', '-i', keyFile, '--home', 'baton'], { BATON_HOME: 'fieldhouse' })).urls[0]).toBe(`${ORIGIN}/v1/repositories/docs/board`);
+    expect((await cli(['board', '--home', 'docs', '-i', keyFile])).urls[0]).toBe(`${ORIGIN}/v1/arenas/docs/board`);
+    expect((await cli(['board', '-i', keyFile], { BATON_HOME: 'baton' })).urls[0]).toBe(`${ORIGIN}/v1/arenas/baton/board`);
+    expect((await cli(['board', '--home', 'docs', '-i', keyFile], { BATON_HOME: 'baton' })).urls[0]).toBe(`${ORIGIN}/v1/arenas/docs/board`);
+    expect((await cli(['board', 'docs', '-i', keyFile, '--home', 'baton'], { BATON_HOME: 'fieldhouse' })).urls[0]).toBe(`${ORIGIN}/v1/arenas/docs/board`);
   });
 
   it('a home whose origin differs from --url/BATON_URL exits 2 naming both, never guessing across origins (R-BTN-56)', async () => {

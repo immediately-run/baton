@@ -784,11 +784,11 @@ async function fakeBaton(state: {
       res.end(JSON.stringify(body));
     };
     if (req.method !== 'GET') return reply(405, { ok: false, code: 'not-found', message: 'the reads are GETs' });
-    if (url.pathname === '/v1/repositories/baton/board') {
+    if (url.pathname === '/v1/arenas/baton/board') {
       if (state.boardStatus != null) return reply(state.boardStatus, { ok: false, code: state.boardStatus === 403 ? 'forbidden' : 'unauthenticated', message: 'not this key' });
       return reply(200, { repository: { id: 'baton' }, ready: state.ready ?? [], holders: state.holders ?? [], granted_capabilities: null, server_time: state.serverTime ?? 0 });
     }
-    if (/^\/v1\/repositories\/baton\/tickets\/([^/]+)\/history$/.test(url.pathname)) {
+    if (/^\/v1\/arenas\/baton\/tickets\/([^/]+)\/history$/.test(url.pathname)) {
       return reply(200, { rows: state.history ?? [], ...(state.resume === undefined ? {} : { resume: state.resume }) });
     }
     if (url.pathname === '/v1/runner/branch-holder') return reply(200, state.branchHolder ?? { tickets: [], held_by_other: false, fence_pending: false });
@@ -861,8 +861,8 @@ describe('baton tickets check --claimable asks Baton first (B-129, B-326, S-BTN-
         '',
       ]);
       expect(baton.asked.map((x) => x.replace(/\?.*$/, ''))).toEqual([
-        'GET /v1/repositories/baton/board',
-        'GET /v1/repositories/baton/tickets/baton%3AB-91/history',
+        'GET /v1/arenas/baton/board',
+        'GET /v1/arenas/baton/tickets/baton%3AB-91/history',
         'GET /v1/runner/branch-holder',
       ]);
       expect(f.head().sha).toBe(before);

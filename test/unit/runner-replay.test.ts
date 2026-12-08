@@ -88,7 +88,7 @@ it('S-BTN-125: replay reads with a bearer only over HTTPS or loopback HTTP, with
       expect(await replayMain([...args, '--url', origin], { transport, log, env: ENV })).toBe(1);
       expect(log).toHaveBeenLastCalledWith(expect.stringContaining('no recorded runs'));
       const req = transport.mock.lastCall?.[0];
-      expect(req?.url).toBe(`${origin}/v1/repositories/docs/tickets/T-1/legs/implement/runs`);
+      expect(req?.url).toBe(`${origin}/v1/arenas/docs/tickets/T-1/legs/implement/runs`);
       expect(req?.headers.get('Authorization')).toBe(`Bearer ${fixture}`);
       expect(req?.redirect).toBe('error');
     }

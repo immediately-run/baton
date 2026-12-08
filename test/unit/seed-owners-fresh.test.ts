@@ -45,8 +45,8 @@ async function fresh(seed: Record<string, unknown>[], admin: TestKey, store = op
 }
 
 const ownerOf = (entry: Record<string, unknown>) => (entry.owner_keys as string[])[0];
-/** `GET /v1/admin/repositories` as B-90's `baton admin repos` asks it, signed by `key`. */
-const registry = async (host: LocalHost, key: TestKey) => host.handle(await signedRequest(key, `${ORIGIN}/v1/admin/repositories`, {}));
+/** `GET /v1/admin/arenas` as B-90's `baton admin repos` asks it, signed by `key`. */
+const registry = async (host: LocalHost, key: TestKey) => host.handle(await signedRequest(key, `${ORIGIN}/v1/admin/arenas`, {}));
 
 describe('B-91: a rebuilt instance serves the owner CLI without a manual re-add', () => {
   it('baton’s own entry registers it with the owner key it names, and the owner CLI works at once', async () => {

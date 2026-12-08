@@ -1,5 +1,5 @@
 // SyncScreen.tsx — `/repositories/{r}/sync` (B-220; BATON_SPEC §4.3 R-BTN-11, R-BTN-62, §4.7
-// R-BTN-85, §16.1 R-BTN-28): the mirror's view of one repository, from `repo.sync`, in this
+// R-BTN-85, §16.1 R-BTN-28): the mirror's view of one repository, from `arena.sync`, in this
 // order — the mode, the head, the observation counter, the last post, what Baton dispatched,
 // the held posts, the pending adoptions, and Discrepancies as the mockup's table. `?since=`
 // (`1d`, `7d`, `30d`) is the URL's.
@@ -25,7 +25,7 @@ import { Badge, Band, Empty, KeyValues, Mono, NotBuiltNote, PageHeader, RelTime,
 import type { ScreenProps } from '../contract';
 import { CardTable, queryOf, TicketLink, withQuery } from '../conditions/kit';
 
-/** `repo.sync` (B-201). Every field is a read's value, untrusted beyond its shape. */
+/** `arena.sync` (B-201). Every field is a read's value, untrusted beyond its shape. */
 export interface SyncView {
   repository: string;
   sync_client?: { version: string | null; recommended: string; behind: boolean; missing_evidence: boolean };
@@ -123,7 +123,7 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
               ? <>Git holds <Text mono value={repository} />’s claims, and Baton records them. Cutting over is one-way: Baton allocates its work from then on.</>
               : <>Baton allocates <Text mono value={repository} />’s work{data.mode?.cutover_at != null ? <> — cut over <RelTime at={data.mode.cutover_at} /></> : null}.</>}
           </span>
-          <Controls view="repository/sync" allowed={only(data.allowed, 'repo.cutover')} target={{ repository }} label="Mode" />
+          <Controls view="repository/sync" allowed={only(data.allowed, 'arena.cutover')} target={{ repository }} label="Mode" />
         </div>
       </Band>
 
@@ -137,7 +137,7 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
               </>
             ) : <span className="mut">No board received yet: the repository’s sync has not posted.</span>}
           </span>
-          <Controls view="repository/sync" allowed={only(data.allowed, 'repo.resync')} target={{ repository }} label="Resync" />
+          <Controls view="repository/sync" allowed={only(data.allowed, 'arena.resync')} target={{ repository }} label="Resync" />
         </div>
         {data.sync_client ? <p>
           Sync CLI: <Text mono value={data.sync_client.version ?? 'not reported'} /> · Baton recommends <Text mono value={data.sync_client.recommended} />
@@ -207,7 +207,7 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
                   </div>
                 </div>
                 <div className="needs-act">
-                  {h.accepted_at == null ? <Controls view="repository/sync" allowed={only(data.allowed, 'repo.accept-post')} target={{ repository, sha: h.sha }} label="Held post" /> : null}
+                  {h.accepted_at == null ? <Controls view="repository/sync" allowed={only(data.allowed, 'arena.accept-post')} target={{ repository, sha: h.sha }} label="Held post" /> : null}
                 </div>
               </li>
             ))}
@@ -283,7 +283,7 @@ export function SyncScreen({ params, repository: row }: ScreenProps) {
   const window = raw in WINDOWS ? raw : '7d';
   const hour = Math.floor(useClock() / HOUR);
   const since = useMemo(() => sinceOf(window, (hour + 1) * HOUR - 1), [window, hour]);
-  const read = useRead<SyncView>(`/v1/repositories/${encodeURIComponent(repository)}/sync${since ? `?since=${encodeURIComponent(since)}` : ''}`);
+  const read = useRead<SyncView>(`/v1/arenas/${encodeURIComponent(repository)}/sync${since ? `?since=${encodeURIComponent(since)}` : ''}`);
   const onWindow = (w: string) => navigate(withQuery(search, { since: w === '7d' ? null : w }), { replace: true });
   return (
     <>

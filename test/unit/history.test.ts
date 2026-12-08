@@ -20,7 +20,7 @@ let admin: TestKey;
 let owner: TestKey;
 let git: Git;
 
-const history = async (local: string, q = '') => (await signed(owner, `/v1/repositories/docs/tickets/${local}/history${q}`, { method: 'GET' })).json;
+const history = async (local: string, q = '') => (await signed(owner, `/v1/arenas/docs/tickets/${local}/history${q}`, { method: 'GET' })).json;
 const discrepancies = async (local: string) => (await rows<{ detail_json: string }>(`SELECT detail_json FROM events WHERE ticket_id = ? AND kind = 'discrepancy' ORDER BY seq`, `docs:${local}`))
   .map((e) => JSON.parse(e.detail_json));
 /** A dashboard request under an administrator's session (Access alone is refused once
@@ -33,7 +33,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] });
+  await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] });
   git = new Git().add('A').add('B', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
   expect((await git.post()).status).toBe(200);
   await cutover(T0);
@@ -88,7 +88,7 @@ describe('R-BTN-81: the rows, the reader and the purge', () => {
     expect(rest.rows.map((r: { detail: { i: number } }) => r.detail.i)).toEqual([4, 3, 2, 1, 0]);
     expect(rest.next_before).toBeUndefined();
     for (const q of ['?limit=201', '?limit=0', '?before=-1', '?before=x']) expect((await history('A', q)).code).toBe('invalid-params');
-    expect((await signed(owner, '/v1/repositories/docs/tickets/ops:A/history', { method: 'GET' })).json.code).toBe('invalid-params');
+    expect((await signed(owner, '/v1/arenas/docs/tickets/ops:A/history', { method: 'GET' })).json.code).toBe('invalid-params');
   });
 
   it('a detail over 2 KB is replaced by a note, never refused', () => {

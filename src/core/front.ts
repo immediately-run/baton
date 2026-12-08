@@ -14,7 +14,6 @@ import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
 import { ID_SEGMENT, isScreenPath } from './screens';
 import { keyReadable, sessionReadable } from './actions';
-import { routedPath } from './arenaRoutes';
 import { checkLogin, REPOSITORY_ID } from './validate';
 import page from '../dashboard/dist/index.html';
 import style from '../dashboard/dist/app.css';
@@ -173,9 +172,7 @@ function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
 }
 
 async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Promise<boolean>): Promise<Answer> {
-  // §14 *Arena routes* (B-358): `/v1/arenas/…` is routed as `/v1/repositories/…`; `req` goes on
-  // as it came, so the core checks the signature over the path the client signed.
-  const pathname = routedPath(new URL(req.url).pathname);
+  const pathname = new URL(req.url).pathname;
   if (pathname.startsWith('/v1/sync/')) {
     return under('private', async () => {
       // R-BTN-93: a sync key's signature is pre-checked here like every signed request, and its
@@ -269,7 +266,7 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
   // …and a GET whose entry lists a key outside `/v1/admin/*` and `/v1/owner/*` is read as the
   // repository reads are, so a read added to the registry needs no path added here.
   const keyRead = read && !pathname.startsWith('/v1/admin/') && !pathname.startsWith('/v1/owner/') && (keyReadable(pathname) || sessionReadable(pathname));
-  if (keyRead || pathname.startsWith('/v1/runner/') || /^\/v1\/repositories\/[^/]+\/(stats|blocked|board|policy|attestations|conditions|sequences\/[^/]+\/next|tickets\/[^/]+(\/(blocks|history|children|legs\/[^/]+\/runs))?)$/.test(pathname)) {
+  if (keyRead || pathname.startsWith('/v1/runner/') || /^\/v1\/arenas\/[^/]+\/(stats|blocked|board|policy|attestations|conditions|sequences\/[^/]+\/next|tickets\/[^/]+(\/(blocks|history|children|legs\/[^/]+\/runs))?)$/.test(pathname)) {
     return under('private', async () => {
       if (isSigned(req)) return forwardSigned(req, env, to);
       // R-BTN-159: a runner's (or, on the reads, an owner's or administrator's) API key.

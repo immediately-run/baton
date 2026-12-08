@@ -20,7 +20,7 @@ type Json = Record<string, any>;
 let f: CourseFixture;
 
 async function get(path: string): Promise<{ status: number; json: Json; etag: string | null }> {
-  const res = await sessionCall(f.cookie, `/v1/repositories/docs/courses/${path}`);
+  const res = await sessionCall(f.cookie, `/v1/arenas/docs/courses/${path}`);
   return { status: res.status, json: res.status === 304 ? {} : ((await res.json()) as Json), etag: res.headers.get('ETag') };
 }
 
@@ -45,7 +45,7 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
 
     // An unchanged poll costs a 304.
     expect(summary.etag).toMatch(/^"/);
-    const again = await sessionCall(f.cookie, '/v1/repositories/docs/courses/roadmap-pr?summary=1', { headers: { 'If-None-Match': summary.etag! } });
+    const again = await sessionCall(f.cookie, '/v1/arenas/docs/courses/roadmap-pr?summary=1', { headers: { 'If-None-Match': summary.etag! } });
     expect(again.status).toBe(304);
   });
 
@@ -54,7 +54,7 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
       const r = await get(id);
       expect([id, r.status, r.json.code]).toEqual([id, 404, 'not-found']);
     }
-    expect((await sessionCall(f.cookie, '/v1/repositories/nowhere/courses/roadmap-pr')).status).toBe(403);
+    expect((await sessionCall(f.cookie, '/v1/arenas/nowhere/courses/roadmap-pr')).status).toBe(403);
     for (const q of ['since=8d', 'since=soon', 'summary=0', 'summary=yes', 'limit=5', 'summary=1&cursor=x', 'cursor=x']) {
       const r = await get(`roadmap-pr?${q}`);
       expect([q, r.status, r.json.code]).toEqual([q, 400, 'invalid-params']);
@@ -64,12 +64,12 @@ describe('S-BTN-289 the course summary and the course read’s refusals (B-197)'
     expect((await get(`roadmap-pr?since=2h&cursor=${encodeURIComponent(page.json.next_cursor)}`)).json.code).toBe('invalid-params');
     // …and another caller's: the owner key's page is not the session's.
     const created = Math.floor((await withCore((c) => c.now())) / 1000);
-    const foreign = await hostCall(await signedRequest(f.owner, `${ORIGIN}/v1/repositories/docs/courses/roadmap-pr?cursor=${encodeURIComponent(page.json.next_cursor)}`, { created }));
+    const foreign = await hostCall(await signedRequest(f.owner, `${ORIGIN}/v1/arenas/docs/courses/roadmap-pr?cursor=${encodeURIComponent(page.json.next_cursor)}`, { created }));
     expect(foreign.status).toBe(400);
 
     // A seed credential's bearer holds no grant on the repository; a stranger is no one.
-    expect((await runnerCall('/v1/repositories/docs/courses/roadmap-pr?summary=1')).status).toBe(403);
-    const stranger = await hostCall(await signedRequest(await makeKey('ssh-ed25519', 'stranger'), `${ORIGIN}/v1/repositories/docs/courses/roadmap-pr`, { created }));
+    expect((await runnerCall('/v1/arenas/docs/courses/roadmap-pr?summary=1')).status).toBe(403);
+    const stranger = await hostCall(await signedRequest(await makeKey('ssh-ed25519', 'stranger'), `${ORIGIN}/v1/arenas/docs/courses/roadmap-pr`, { created }));
     expect(stranger.status).toBe(401);
   });
 });

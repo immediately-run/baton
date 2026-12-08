@@ -79,7 +79,7 @@ beforeEach(async () => {
   w1 = await makeKey('ssh-ed25519', 'w1');
   w2 = await makeKey('sk-ssh-ed25519@openssh.com', 'w2');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   expect((await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: w1.publicKey, hostname: 'vm-12', capabilities: [CAP] })).status).toBe(200);
   expect((await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: w2.publicKey, hostname: 'vm-13', capabilities: [CAP] })).status).toBe(200);
   docs = docsGit();

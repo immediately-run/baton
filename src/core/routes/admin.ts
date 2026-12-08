@@ -17,12 +17,12 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   const seg = pathSegment;
   if (!administrator) throw new BatonError('forbidden', 'an administrator’s key is required (R-BTN-57)');
   const actor = `admin:${fp}`;
-  // `GET /v1/admin/repositories` and `GET /v1/admin/capacities` are reads of
+  // `GET /v1/admin/arenas` and `GET /v1/admin/capacities` are reads of
   // src/core/reads/tenant.ts (B-202), answered before this route is reached.
   // B-118, B-216 (R-BTN-57, R-BTN-179): the state in one request for a terminal —
   // `stateView()`, built by the functions the entity reads use, so the two cannot drift.
   if (m === 'GET' && p === '/v1/admin/state') return json(stateView(core));
-  if (m === 'POST' && p === '/v1/admin/repositories') return json(await core.admin.repositories(actor, await body()));
+  if (m === 'POST' && p === '/v1/admin/arenas') return json(await core.admin.repositories(actor, await body()));
   if (m === 'POST' && p === '/v1/admin/probes') return json(await core.admin.addProbe(actor, await body()));
   // R-BTN-76: external resources, their account instances, and a reading by hand.
   if (m === 'POST' && p === '/v1/admin/resources') return json(core.resources.addResource(actor, await body()));
@@ -62,7 +62,7 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   }
   if (m === 'POST' && p === '/v1/admin/grants') {
     const b = await body();
-    const repo = checkRepositoryId((b as { repository?: unknown } | null)?.repository);
+    const repo = checkRepositoryId((b as { arena?: unknown } | null)?.arena, 'arena');
     return json(await core.admin.grant(actor, repo, b, 'admin'));
   }
   const revoke = /^\/v1\/admin\/keys\/([^/]+)\/revoke$/.exec(p);

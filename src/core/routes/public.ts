@@ -25,7 +25,7 @@ export async function publicRoute(core: Pick<BatonCore, 'admin'>, req: Request, 
 }
 
 /**
- * `POST /v1/repositories/{repository}/sequences/{kind}/next` (§4.3, B-176, R-BTN-199): the
+ * `POST /v1/arenas/{arena}/sequences/{kind}/next` (§4.3, B-176, R-BTN-199): the
  * next number of a repository's sequence, for the principals that file tickets today — a key
  * granted on the repository (the runner role), an owner of it, an administrator, the
  * repository's sync key, and a delegated key (a number is not authority, and issuing one more
@@ -33,7 +33,7 @@ export async function publicRoute(core: Pick<BatonCore, 'admin'>, req: Request, 
  * recorded, never trusted.
  */
 export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'store' | 'sequences'>, req: Request, url: URL): Promise<Response | null> {
-  const m = /^\/v1\/repositories\/([^/]+)\/sequences\/([^/]+)\/next$/.exec(url.pathname);
+  const m = /^\/v1\/arenas\/([^/]+)\/sequences\/([^/]+)\/next$/.exec(url.pathname);
   if (!m || req.method !== 'POST') return null;
   const seg = pathSegment;
   const { id: repo } = liveRepoParam(core.registry, seg(m[1]));
@@ -84,31 +84,31 @@ export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & 
 }
 
 /**
- * `GET /v1/repositories/{repository}/tickets/{ticket}/blocks[?runner=me]` and
- * `GET /v1/repositories/{repository}/blocked[?on=…&transitive=1 | ?cursor=…]` (R-BTN-75, §11):
+ * `GET /v1/arenas/{arena}/tickets/{ticket}/blocks[?runner=me]` and
+ * `GET /v1/arenas/{arena}/blocked[?on=…&transitive=1 | ?cursor=…]` (R-BTN-75, §11):
  * for any key granted on the repository, an owner of it, or an administrator. `runner=me` is a
  * runner session's own answer, so it needs the session's secret. B-192: served through
  * src/core/reads/repository.ts, for a session beside those keys.
  */
 export async function repositoryRead(core: BatonCore, req: Request, url: URL, repo: string, who: ReadPrincipal, sessionLink: SessionLinkView, runnerId?: number, offerView?: ReadCall['offerView']): Promise<Response | null> {
-  const blocks = /^\/v1\/repositories\/([^/]+)\/tickets\/([^/]+)\/(blocks|prerequisites)$/.exec(url.pathname);
-  const blocked = /^\/v1\/repositories\/([^/]+)\/blocked$/.exec(url.pathname);
+  const blocks = /^\/v1\/arenas\/([^/]+)\/tickets\/([^/]+)\/(blocks|prerequisites)$/.exec(url.pathname);
+  const blocked = /^\/v1\/arenas\/([^/]+)\/blocked$/.exec(url.pathname);
   // R-BTN-81: a ticket's history, read by the principals that may read its blocks (§11).
-  const history = /^\/v1\/repositories\/([^/]+)\/tickets\/([^/]+)\/history$/.exec(url.pathname);
+  const history = /^\/v1\/arenas\/([^/]+)\/tickets\/([^/]+)\/history$/.exec(url.pathname);
   // B-190 (R-BTN-84, §14): one leg's runs of a ticket, with the inputs replay reads — an
   // owner's or an administrator's read (§11's command tree), never a runner's.
-  const runs = /^\/v1\/repositories\/([^/]+)\/tickets\/([^/]+)\/legs\/([^/]+)\/runs$/.exec(url.pathname);
+  const runs = /^\/v1\/arenas\/([^/]+)\/tickets\/([^/]+)\/legs\/([^/]+)\/runs$/.exec(url.pathname);
   // R-BTN-194 (B-126): the ticket itself — its filter fields, where it is, who last pushed it
   // and its brief mark — for the same principals; `baton ticket show` prints the provenance first.
-  const show = !blocks && !history && !runs ? /^\/v1\/repositories\/([^/]+)\/tickets\/([^/]+)$/.exec(url.pathname) : null;
+  const show = !blocks && !history && !runs ? /^\/v1\/arenas\/([^/]+)\/tickets\/([^/]+)$/.exec(url.pathname) : null;
   // R-BTN-86 (§4.6, R3-1258): a ticket's children, open and closed, with station and blocked
   // state — the same principals that read its blocks.
-  const children = /^\/v1\/repositories\/([^/]+)\/tickets\/([^/]+)\/children$/.exec(url.pathname);
+  const children = /^\/v1\/arenas\/([^/]+)\/tickets\/([^/]+)\/children$/.exec(url.pathname);
   // B-90: the dashboard's view of one repository, for the same principals — an administrator
   // sees any, an owner its own, a granted key the repositories it is granted on.
-  const boardRead = /^\/v1\/repositories\/([^/]+)\/board$/.exec(url.pathname);
+  const boardRead = /^\/v1\/arenas\/([^/]+)\/board$/.exec(url.pathname);
   // §12.8 (B-145, R-BTN-189): the policy read, for the same principals.
-  const policy = /^\/v1\/repositories\/([^/]+)\/policy$/.exec(url.pathname);
+  const policy = /^\/v1\/arenas\/([^/]+)\/policy$/.exec(url.pathname);
   if (!blocks && !blocked && !history && !show && !boardRead && !policy && !runs && !children) return null;
   const seg = pathSegment;
   // B-192: the caller is resolved and authorized before this is reached (src/core/reads/) —

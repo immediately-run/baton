@@ -1,7 +1,6 @@
 // http.ts — responses, errors and the R-BTN-16 headers (BATON_SPEC §10.5, §11), and the client
 // versions Baton states on every /v1 response (R-BTN-197, B-254).
 import { clientVersionsValue, maxVersion, parseVersion } from '../shared/versions.mjs';
-import { withArena } from './arenaRoutes';
 
 /** Every response carries these (R-BTN-16): no framing, nothing loaded from elsewhere. */
 export const SECURITY_HEADERS: Record<string, string> = {
@@ -106,9 +105,30 @@ export function withClientVersions(res: Response, versions: { min: string; recom
   return new Response(body, { status, statusText: res.statusText, headers });
 }
 
-export function json(body: unknown, status = 200): Response {
-  // §14 *Arena routes* (B-358): every `repository` field is also named `arena`.
-  return new Response(JSON.stringify(body, withArena), { status, headers: { 'Content-Type': 'application/json' } });
+/** R-BTN-371 (B-358): an arena is `arena` on the wire. The core's own names stay `repository`
+ *  (`repository_id` is its SQL column, §13), so the one JSON writer renames them as it serves:
+ *  `repository` → `arena`, `repository_id` → `arena_id`, `repositories` → `arenas`,
+ *  `other_repositories` → `other_arenas`. Opaque data is never touched — a leg's output or
+ *  input value, an attestation's subject, a course's data, a schema, a fact, the export's
+ *  sections (the stored rows, R-BTN-88) — nor a body served `raw` (git repositories). */
+const ARENA_KEYS: Readonly<Record<string, string>> = {
+  repository: 'arena', repository_id: 'arena_id', repositories: 'arenas', other_repositories: 'other_arenas',
+};
+const OPAQUE_KEYS = new Set(['value', 'values', 'subject', 'payload', 'course_data', 'schema', 'schemas', 'properties', 'facts', 'sections']);
+
+export function arenaNames(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(arenaNames);
+  if (v === null || typeof v !== 'object') return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (x === undefined) continue;
+    out[ARENA_KEYS[k] ?? k] = OPAQUE_KEYS.has(k) ? x : arenaNames(x);
+  }
+  return out;
+}
+
+export function json(body: unknown, status = 200, opts: { raw?: boolean } = {}): Response {
+  return new Response(JSON.stringify(opts.raw ? body : arenaNames(body)), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
 export function errorResponse(code: ErrorCode, message: string, extra: Record<string, unknown> = {}): Response {

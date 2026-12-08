@@ -1,5 +1,5 @@
 // S-BTN-285 the repository's runners (B-196; BATON_SPEC §8.1 R-BTN-3, §8.2 R-BTN-146, §14):
-// `GET /v1/repositories/{repository}/runners` (`repo.runners`) is the fleet a repository's
+// `GET /v1/arenas/{arena}/runners` (`arena.runners`) is the fleet a repository's
 // readers see. Must hold:
 //   1. it lists the runners whose key holds a live grant on the repository — alive or not —
 //      and a seed credential's runner that declares one of its courses, in R-BTN-3's order
@@ -30,7 +30,7 @@ let elsewhere: Granted;
 let busy: Granted;
 
 async function list(): Promise<Json> {
-  const res = await sessionCall(f.cookie, '/v1/repositories/docs/runners');
+  const res = await sessionCall(f.cookie, '/v1/arenas/docs/runners');
   expect(res.status).toBe(200);
   return (await res.json()) as Json;
 }
@@ -98,17 +98,17 @@ describe('S-BTN-285 the repository’s runners (B-196)', () => {
     expect(rowOf(answer, seed.id)).toMatchObject({ granted: null, credential: { kind: 'token', granted: false, role: null, domain: null } });
 
     // An owner key and a granted runner key read the same rows (R-BTN-179).
-    const keyed = await signed(f.docsOwner, '/v1/repositories/docs/runners');
+    const keyed = await signed(f.docsOwner, '/v1/arenas/docs/runners');
     expect(keyed.status).toBe(200);
     expect(keyed.json.runners).toEqual(answer.runners);
-    expect((await signed(a.key, '/v1/repositories/docs/runners')).json.runners).toEqual(answer.runners);
+    expect((await signed(a.key, '/v1/arenas/docs/runners')).json.runners).toEqual(answer.runners);
     // A key granted elsewhere, and a stranger.
-    expect((await signed(elsewhere.key, '/v1/repositories/docs/runners')).status).toBe(403);
-    expect((await signed(await makeKey('ssh-ed25519', 'stranger'), '/v1/repositories/docs/runners')).status).toBe(401);
-    expect((await sessionCall(f.cookie, '/v1/repositories/docs/runners?all=1')).status).toBe(400);
+    expect((await signed(elsewhere.key, '/v1/arenas/docs/runners')).status).toBe(403);
+    expect((await signed(await makeKey('ssh-ed25519', 'stranger'), '/v1/arenas/docs/runners')).status).toBe(401);
+    expect((await sessionCall(f.cookie, '/v1/arenas/docs/runners?all=1')).status).toBe(400);
     // A seed credential's bearer holds no grant: the repository is not its to read.
-    expect((await runnerCall('/v1/repositories/docs/runners')).status).toBe(403);
-    expect((await sessionCall(f.cookie, '/v1/repositories/nowhere/runners')).status).toBe(403);
+    expect((await runnerCall('/v1/arenas/docs/runners')).status).toBe(403);
+    expect((await sessionCall(f.cookie, '/v1/arenas/nowhere/runners')).status).toBe(403);
   });
 
   it('a runner the alarm reaped is listed dead, with the claim its reap ended', async () => {
@@ -120,7 +120,7 @@ describe('S-BTN-285 the repository’s runners (B-196)', () => {
     await tick();
     expect((await heartbeat(a.key, a.hostname, a.secret)).status).toBe(200);
 
-    const res = await signed(f.docsOwner, '/v1/repositories/docs/runners');
+    const res = await signed(f.docsOwner, '/v1/arenas/docs/runners');
     expect(res.status).toBe(200);
     const dead = rowOf(res.json, b.id);
     expect(dead.alive).toBe(false);

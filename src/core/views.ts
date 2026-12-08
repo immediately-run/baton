@@ -47,13 +47,13 @@ function uiRepo(core: Pick<BatonCore, 'sql' | 'courses' | 'queues' | 'runners'>,
   return { id: repo.id, github: repo.github, forge: repo.forge, web_base: repo.web_base, default_branch: repo.default_branch, weight: repo.weight, head, mode: core.runners.mode(repo.id), courses };
 }
 
-/** `GET /v1/admin/repositories` (B-90, R-BTN-179): the registry as the dashboard's state lists
+/** `GET /v1/admin/arenas` (B-90, R-BTN-179): the registry as the dashboard's state lists
  *  it — one section of `stateView`'s answer, built by the same `uiRepo` it maps over. */
 export function adminView(core: Pick<BatonCore, 'registry' | 'sql' | 'courses' | 'queues' | 'runners'>) {
   return { repositories: core.registry.all().map((repo) => uiRepo(core, repo)) };
 }
 
-/** `GET /v1/owner/{repository}/grants` (R-BTN-146, B-90): the repository's owner keys, the
+/** `GET /v1/owner/{arena}/grants` (R-BTN-146, B-90): the repository's owner keys, the
  *  grants on it, and its owners' settings — the dashboard's state's own reads, for its owners. */
 export function grantsView(core: Pick<BatonCore, 'admin' | 'now'>, repo: string) {
   // The same four sections `stateView().limits` serves, over one repository: owners, grants
@@ -78,7 +78,7 @@ export function grantsView(core: Pick<BatonCore, 'admin' | 'now'>, repo: string)
   };
 }
 
-/** `GET /v1/repositories/{repository}/board` (B-90): the dashboard's view of one repository —
+/** `GET /v1/arenas/{arena}/board` (B-90): the dashboard's view of one repository —
  *  the repository as the state lists it, its `ready` tickets,
  *  derived by the same `readyRows` it derives them with, for one repository — and one field the
  *  dashboard does not have. `granted_capabilities` is the key's grant's capabilities — the

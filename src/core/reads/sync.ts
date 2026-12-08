@@ -1,4 +1,4 @@
-// reads/sync.ts — `repo.sync`, the mirror's view of one repository (BATON_SPEC §4.3 R-BTN-11,
+// reads/sync.ts — `arena.sync`, the mirror's view of one repository (BATON_SPEC §4.3 R-BTN-11,
 // R-BTN-62; §4.7 R-BTN-85; §16.1 R-BTN-28; B-201): the head with its source declaration, the
 // observation counter and an outstanding number's age, the sync's last recorded post, the
 // dispatches Baton sent for it, the held posts, the mode, the pending adoptions (an
@@ -44,14 +44,14 @@ function detailOf(text: string | null): Record<string, unknown> {
 /** The registry ids of the Sync screen's controls this caller may use on the repository as it
  *  stands — a drawing hint (B-191's `allowed` rule), decided again on each call. Only a
  *  dashboard session calls them, and only an administrator's exists (B-76 adds the owner's:
- *  `repo.resync` and `repo.accept-post` on its own repositories). */
+ *  `arena.resync` and `arena.accept-post` on its own repositories). */
 function allowedOf(call: ReadCall, state: { syncWorkflow: boolean; shadow: boolean; held: number; adoptions: number }): string[] {
   const p = call.principal;
   if (p.kind !== 'session' || p.role !== 'administrator') return [];
   return [
-    ...(state.syncWorkflow ? ['repo.resync'] : []),
-    ...(state.held > 0 ? ['repo.accept-post'] : []),
-    ...(state.shadow ? ['repo.cutover'] : []),
+    ...(state.syncWorkflow ? ['arena.resync'] : []),
+    ...(state.held > 0 ? ['arena.accept-post'] : []),
+    ...(state.shadow ? ['arena.cutover'] : []),
     ...(state.adoptions > 0 ? ['adoption.confirm'] : []),
   ];
 }
@@ -59,7 +59,7 @@ function allowedOf(call: ReadCall, state: { syncWorkflow: boolean; shadow: boole
 export const SYNC_READS: ReadRoute[] = [
   {
     // An outstanding number's age, a held post's auto-accept and the window are the clock's.
-    action: 'repo.sync',
+    action: 'arena.sync',
     clock: true,
     run(cx: ReadCtx, call: ReadCall) {
       const q = queryOf(call);

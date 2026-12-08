@@ -41,7 +41,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
       `profiles.json` exits 2 any command that reads the saved entries, naming `profile import-homes`.
   - **The CLI (R-BTN-127).** `--arena`, `--checkout` and `--profile`, one meaning each; the arena in force is
     the first of `--arena`, `--profile`'s, `--checkout`'s, `BATON_ARENA`, `BATON_CHECKOUT`'s and the default
-    profile's. The old flags, `BATON_HOME` and the nouns `home`, `repo` and `repos` are refused before any
+    profile's. The old flags, `BATON_HOME`, `BATON_REPOSITORY` (the runner's arena id until now) and the nouns `home`, `repo` and `repos` are refused before any
     request, naming their replacements; no alias (G7). `--repository` on `blocked` and `runner status`, and
     `--repositories` on `admin instance add`, become `--arena` and `--arenas` in the same cut, and `owner token
     create --repo`, `owner sign --repo` and `tickets check --repo` become `--arena`, `--checkout` and

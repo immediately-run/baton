@@ -1,4 +1,4 @@
-// sync.test.tsx — B-220: the Sync screen on `repo.sync`, with the real registry's entries.
+// sync.test.tsx — B-220: the Sync screen on `arena.sync`, with the real registry's entries.
 // Resync and Accept send with one click and no dialog; Cut over and Confirm adoption are
 // destructive — the confirm dialog, which sends `confirm: true` — and each is drawn only where
 // the read's `allowed` names it, so a read that allows none draws none; no control forces a
@@ -23,7 +23,7 @@ const HELD = 'feedbeef0123456789abcdef0123456789abcdef';
 const row = repoRow('docs');
 const repos = repoList([row]);
 const props: ScreenProps = { screen: SCREEN, params: { repository: 'docs' }, repository: row, repos, role: 'administrator' };
-const PATH = '/v1/repositories/docs/sync';
+const PATH = '/v1/arenas/docs/sync';
 const actions = actionsFor('administrator') as Action[];
 
 const view = (over: Partial<SyncView> = {}): SyncView => ({
@@ -34,7 +34,7 @@ const view = (over: Partial<SyncView> = {}): SyncView => ({
   dispatch: { sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: null, last_sync_dispatch_at: NOW - 300_000, window: null, last_resync_request_at: null, last_refusal: null },
   held: [], mode: { mode: 'cut-over', cutover_at: NOW - 86_400_000 },
   adoptions: [], discrepancies: { since: NOW - 7 * 86_400_000, by_kind: {}, rows: [], truncated: false },
-  allowed: ['repo.resync'], not_built: { wants: 'R-BTN-94', force_resync: 'R-BTN-11' }, ...over,
+  allowed: ['arena.resync'], not_built: { wants: 'R-BTN-94', force_resync: 'R-BTN-11' }, ...over,
 });
 const draw = (answer: SyncView, extra: Record<string, Route> = {}, acts: Action[] = actions) => {
   const fetched = mockFetch({ [PATH]: answer, ...extra });
@@ -92,7 +92,7 @@ describe('the Sync screen (B-220)', () => {
       { sha: HELD, parent_sha: SHA, head_sha: SHA, ticket_count: 240, received_at: NOW - 3_600_000, auto_accept_at: NOW + 82_800_000, accepted_at: null },
       { sha: 'a'.repeat(40), parent_sha: SHA, head_sha: SHA, ticket_count: 239, received_at: NOW - 7_200_000, auto_accept_at: NOW + 79_200_000, accepted_at: NOW - 60_000 },
     ];
-    const { calls } = draw(view({ held, allowed: ['repo.resync', 'repo.accept-post'], last_post: { at: NOW - 3_600_000, sha: HELD, accepted: false, code: 'snapshot-rejected' } }), { 'POST /v1/ui/board/accept': { ok: true } });
+    const { calls } = draw(view({ held, allowed: ['arena.resync', 'arena.accept-post'], last_post: { at: NOW - 3_600_000, sha: HELD, accepted: false, code: 'snapshot-rejected' } }), { 'POST /v1/ui/board/accept': { ok: true } });
     const section = (await screen.findByRole('heading', { name: 'Held posts' })).closest('section') as HTMLElement;
     const rows = [...section.querySelectorAll('.needs-row')] as HTMLElement[];
     expect(rows.map((r) => r.querySelector('.needs-kind')!.textContent)).toEqual(['‖Held', '‖Accepted']);
@@ -105,7 +105,7 @@ describe('the Sync screen (B-220)', () => {
 
   it('Cut over and Confirm adoption open the confirm dialog and send confirm: true; nothing forces a resync', async () => {
     const adoptions = [{ ticket_id: 'docs:R3-9001', claim_id: 12, runner_id: 5, requested_at: NOW - 30_000, hostname: 'vm-a', session_name: 's-vm-a', legacy_session: 'item-R3-9001' }];
-    const { calls } = draw(view({ mode: { mode: 'shadow', cutover_at: null }, adoptions, allowed: ['repo.resync', 'repo.cutover', 'adoption.confirm'] }), {
+    const { calls } = draw(view({ mode: { mode: 'shadow', cutover_at: null }, adoptions, allowed: ['arena.resync', 'arena.cutover', 'adoption.confirm'] }), {
       'POST /v1/ui/cutover': { ok: true }, 'POST /v1/ui/adoptions/docs%3AR3-9001/confirm': { ok: true },
     });
     expect(await screen.findByText('SHADOW')).toBeDefined();
@@ -125,7 +125,7 @@ describe('the Sync screen (B-220)', () => {
     fireEvent.click(within(second).getByRole('button', { name: 'Confirm an adoption' }));
     await waitFor(() => expect(posts(calls).at(-1)).toEqual(['/v1/ui/adoptions/docs%3AR3-9001/confirm', { confirm: true }]));
     // No entry forces a resync, and the page says why.
-    expect(ACTIONS.filter((a) => a.ui?.view.includes('repository/sync')).map((a) => a.id).sort()).toEqual(['adoption.confirm', 'repo.accept-post', 'repo.cutover', 'repo.resync']);
+    expect(ACTIONS.filter((a) => a.ui?.view.includes('repository/sync')).map((a) => a.id).sort()).toEqual(['adoption.confirm', 'arena.accept-post', 'arena.cutover', 'arena.resync']);
     expect(screen.queryByRole('button', { name: /[Ff]orc/ })).toBeNull();
     expect(screen.getByText(/Forcing the head onto a rewritten history is not built/).textContent).toContain('R-BTN-11');
   });

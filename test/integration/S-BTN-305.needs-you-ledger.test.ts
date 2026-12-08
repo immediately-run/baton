@@ -86,8 +86,8 @@ describe('S-BTN-305 every Needs-you listing has a home (B-203)', () => {
     const tenant = await read(f, '/v1/admin/tenant');
     const answers = new Map<string, Json>();
     for (const r of f.repositories) {
-      answers.set(`repo.needs-you ${r}`, await read(f, `/v1/repositories/${r}/needs-you`));
-      answers.set(`repo.sync ${r}`, await read(f, `/v1/repositories/${r}/sync`));
+      answers.set(`repo.needs-you ${r}`, await read(f, `/v1/arenas/${r}/needs-you`));
+      answers.set(`repo.sync ${r}`, await read(f, `/v1/arenas/${r}/sync`));
     }
     const fieldOf = (home: Home, r: string) => at(answers.get(`${home.action} ${r}`)!, home.field);
     for (const [key, homes] of Object.entries(LEDGER)) {
@@ -131,8 +131,8 @@ describe('S-BTN-305 every Needs-you listing has a home (B-203)', () => {
       const repositoryHome = homes.find((h) => h.action !== 'admin.tenant');
       if (repositoryHome) {
         for (const r of f.repositories) {
-          const path = repositoryHome.action === 'repo.sync' ? 'sync' : 'needs-you';
-          homed += (at(await read(f, `/v1/repositories/${r}/${path}`), repositoryHome.field) as Json[]).length;
+          const path = repositoryHome.action === 'arena.sync' ? 'sync' : 'needs-you';
+          homed += (at(await read(f, `/v1/arenas/${r}/${path}`), repositoryHome.field) as Json[]).length;
         }
       }
       const tenantHome = homes.find((h) => h.action === 'admin.tenant');
@@ -147,6 +147,6 @@ describe('S-BTN-305 every Needs-you listing has a home (B-203)', () => {
     expect(ACTIONS.filter((a) => a.http.path === '/v1/ui/state' || a.id === 'ui.state')).toEqual([]);
     const listed = ((await (await sessionCall(f.cookie, '/v1/actions', { headers: { 'Sec-Fetch-Site': 'same-origin' } })).json()) as { actions: { id: string }[] }).actions.map((a) => a.id);
     expect(listed).not.toContain('ui.state');
-    expect(listed).toEqual(expect.arrayContaining(['repo.needs-you', 'repo.sync', 'admin.tenant']));
+    expect(listed).toEqual(expect.arrayContaining(['arena.needs-you', 'arena.sync', 'admin.tenant']));
   });
 });

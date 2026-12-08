@@ -171,10 +171,10 @@ export async function humanKeysRoute(core: Parameters<typeof verifySigned>[0] & 
 }
 
 export async function attestationRoute(core: Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'store' | 'questions' | 'humanBreakGlass'>, req: Request, url: URL): Promise<Response | null> {
-  // R-BTN-181's envelope (§14), B-7's slice: `POST /v1/repositories/{repository}/attestations`
+  // R-BTN-181's envelope (§14), B-7's slice: `POST /v1/arenas/{arena}/attestations`
   // with a `std:decision@1` — a person's answer to the ticket's queued person leg
   // (R-BTN-116), what `baton decision answer` writes (R-BTN-127).
-  const attestation = /^\/v1\/repositories\/([^/]+)\/attestations$/.exec(url.pathname);
+  const attestation = /^\/v1\/arenas\/([^/]+)\/attestations$/.exec(url.pathname);
   if (req.method === 'POST' && attestation) {
     const { id: repo } = liveRepoParam(core.registry, pathSegment(attestation[1]));
     if (!req.headers.has('X-Baton-Signed') && !req.headers.has('X-Baton-Api-Key')) {

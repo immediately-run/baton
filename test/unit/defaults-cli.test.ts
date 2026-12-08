@@ -106,7 +106,7 @@ it('S-BTN-232: an owner returns a delivery, then confirms the next one; the runn
     const owner = await makeKey('ssh-ed25519', 'owner');
     await setClock(Date.now() - 1_000);
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     const sync = async () => expect(await syncMain({ root, url: ORIGIN, token: await syncToken(), latest: 'main', factsFile,
       transport: hostCall, log: (line) => logs.push(line),
     }), logs.join('\n')).toBe(0);
@@ -122,7 +122,7 @@ it('S-BTN-232: an owner returns a delivery, then confirms the next one; the runn
       })).status).toBe(200);
       await sync();
     };
-    const answer = (option: string) => keyCall(owner, '/v1/repositories/docs/attestations', { type: 'std:decision@1', subject: { ticket: 'B-1' }, value: { option } });
+    const answer = (option: string) => keyCall(owner, '/v1/arenas/docs/attestations', { type: 'std:decision@1', subject: { ticket: 'B-1' }, value: { option } });
     await delivered(first);
     expect((await answer('filed')).status).toBe(200);
     expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(first);

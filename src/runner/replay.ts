@@ -442,7 +442,7 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
 
 /** The run's record and the repository's default branch, read with the caller's key (§14). */
 async function readRuns(a: ReplayArgs, io: ReplayIo): Promise<RunsRead> {
-  const path = `/v1/repositories/${encodeURIComponent(a.repository)}/tickets/${encodeURIComponent(a.ticket)}/legs/${encodeURIComponent(a.leg)}/runs`;
+  const path = `/v1/arenas/${encodeURIComponent(a.repository)}/tickets/${encodeURIComponent(a.ticket)}/legs/${encodeURIComponent(a.leg)}/runs`;
   const target = new URL(path, a.url);
   const cred = requestCredential(a.key);
   const headers = new Headers(cred.bearer !== undefined ? { Authorization: `Bearer ${cred.bearer}` } : signHeaders({ method: 'GET', url: target.href, body: '', key: cred.key }));

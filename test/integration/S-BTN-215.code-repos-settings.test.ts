@@ -19,9 +19,9 @@ let owner: TestKey;
 let plain: TestKey;
 let syncKey: TestKey;
 
-/** `PUT /v1/owner/{repository}/settings` as the repository's owner. */
+/** `PUT /v1/owner/{arena}/settings` as the repository's owner. */
 const settings = (repository: string, body: unknown) => keyCall(owner, `/v1/owner/${repository}/settings`, body, 'PUT');
-/** `PUT /v1/owner/{repository}/policy` as the repository's owner. */
+/** `PUT /v1/owner/{arena}/policy` as the repository's owner. */
 const policy = (repository: string, body: unknown) => keyCall(owner, `/v1/owner/${repository}/policy`, body, 'PUT');
 
 beforeEach(async () => {
@@ -33,8 +33,8 @@ beforeEach(async () => {
   await setAdminKeys(admin);
   // docs is the harness's seeded repository, a github forge home on github.com; plain is a
   // plain git home — no forge, no host of its own.
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'plain', github: 'you/home', forge: 'git', remote: 'ssh://git@localhost/home.git', default_branch: 'main',
     sync_keys: [{ public_key: syncKey.publicKey, role: 'sync' }], owner_keys: [plain.publicKey],
   })).status).toBe(200);
@@ -99,7 +99,7 @@ describe('S-BTN-215 code repository settings refused', () => {
     // Order 2 (on ops, whose policy names no human_identity): the cross-host entry exists, and a
     // policy version setting a human_identity — or a floor — is refused naming the knob;
     // removing the entry lifts the refusal.
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [], owner_keys: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [], owner_keys: [owner.publicKey] })).status).toBe(200);
     expect((await settings('ops', { code_repos: [{ path: 'acme/monorepo', forge: 'github', host: 'github.acme.example.com', repo_id: '7', owner_id: '3' }] })).status).toBe(200);
     const identity = await policy('ops', { base_version: 1, policy: { ...COOPERATIVE, human_identity: '4242' } });
     expect(identity).toMatchObject({ status: 400, json: { code: 'invalid-params' } });

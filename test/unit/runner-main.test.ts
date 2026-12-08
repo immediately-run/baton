@@ -1864,7 +1864,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     const owner = await makeKey('ssh-ed25519', 'owner');
     const admin = await makeKey('ssh-ed25519', 'admin');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     const board = new Git().add('T-1', {}, placed('filed', [], [['plan', 'ready']]));
     const withLimit = (max_runs: number) => ({ ...definition, legs: { ...definition.legs, plan: { ...definition.legs.plan, max_runs } } });
     board.registry = [course(3, 3, { course: withLimit(used) })];

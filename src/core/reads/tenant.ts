@@ -3,7 +3,7 @@
 // session and to no one else (R-BTN-57, R-BTN-155) — an owner's key or session, and a runner's
 // key, are `forbidden`.
 //
-//   admin.repo.list      GET /v1/admin/repositories   the registry (it answered a key before
+//   admin.arena.list      GET /v1/admin/arenas   the registry (it answered a key before
 //                                                     B-202; its rows gain fields, lose none)
 //   admin.capacity.list  GET /v1/admin/capacities     R-BTN-178's capacities (likewise)
 //   admin.instance.list  GET /v1/admin/instances      R-BTN-76's instances with their readings
@@ -105,7 +105,7 @@ function capacities(cx: ReadCtx, capability: string | undefined) {
   return { ...view, capacities: view.capacities.map((c) => ({ ...c, held: (holders.get(c.capability) ?? []).length, holders: holders.get(c.capability) ?? [] })) };
 }
 
-/** `admin.repo.list`: `BatonCore.adminView`'s rows — `stateView()`'s repository rows — each
+/** `admin.arena.list`: `BatonCore.adminView`'s rows — `stateView()`'s repository rows — each
  *  with the registry's `sync_keys`, `ci_identity` and `retired_at`; with `?retired=1`
  *  the retired rows too (R-BTN-47), which have no head and no courses in force. */
 function registry(cx: ReadCtx, withRetired: boolean) {
@@ -131,7 +131,7 @@ function registry(cx: ReadCtx, withRetired: boolean) {
  *  `stateView()` serves as `capacity`), the live claims beside them (no envelope names one),
  *  the day's usage (R-BTN-2), the move's two marks (R-BTN-88), and — under `needs_you` — the
  *  instance-wide listings V1's Needs you drew that belong to no repository (B-203's ledger;
- *  `repo.needs-you` names them under `elsewhere`): the keys notice, the figures over 80% of the
+ *  `arena.needs-you` names them under `elsewhere`): the keys notice, the figures over 80% of the
  *  envelope, the instances `unknown` a day while a posted leg needs what they serve
  *  (R-BTN-76), the live runners below the recommended client (R-BTN-197), and the live runners
  *  declaring no course at all (R-BTN-22; the ones below one course's version are that
@@ -185,7 +185,7 @@ async function sessions(cx: ReadCtx, own: string | null) {
 
 export const INSTANCE_READS: ReadRoute[] = [
   // The registry rows carry each repository's mode and queues: the clock's.
-  { action: 'admin.repo.list', clock: true, run: (cx, call) => registry(cx, call.url.searchParams.get('retired') === '1') },
+  { action: 'admin.arena.list', clock: true, run: (cx, call) => registry(cx, call.url.searchParams.get('retired') === '1') },
   { action: 'admin.capacity.list', run: (cx, call) => capacities(cx, call.url.searchParams.get('capability') ?? undefined) },
   // An instance's state and a reading's `stale` are the clock's.
   { action: 'admin.instance.list', clock: true, run: (cx) => instances(cx) },

@@ -1,4 +1,4 @@
-// reads/credentials.ts — what B-199 adds to the one grants read, `GET /v1/owner/{repository}/grants`
+// reads/credentials.ts — what B-199 adds to the one grants read, `GET /v1/owner/{arena}/grants`
 // (`owner.grant.list`, R-BTN-146, R-BTN-179): the credential screens' and the governance screens'
 // fields, beside what `BatonCore.grantsView` already answers and never in place of it. Additive
 // only — every field `grantsView` serves stays as it is, so the CLI's `baton owner grants` and

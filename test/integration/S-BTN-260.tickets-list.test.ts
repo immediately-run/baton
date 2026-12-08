@@ -1,4 +1,4 @@
-// S-BTN-260 the tickets list (B-194; BATON_SPEC §11.4, §14): `GET …/tickets` (`repo.tickets`)
+// S-BTN-260 the tickets list (B-194; BATON_SPEC §11.4, §14): `GET …/tickets` (`arena.tickets`)
 // lists every live ticket under its one state word by the one precedence, with the other words
 // that apply as `reasons`, the state's `detail`, its position, and counts per state. Must hold:
 //   1. a ready, two running (one stalled, one waiting on a condition), a held-and-blocked, two
@@ -43,7 +43,7 @@ async function get(path: string): Promise<{ status: number; json: Row }> {
   return { status: res.status, json: (await res.json()) as Row };
 }
 const tickets = async (query = ''): Promise<Row> => {
-  const res = await get(`/v1/repositories/docs/tickets${query}`);
+  const res = await get(`/v1/arenas/docs/tickets${query}`);
   expect(res.status).toBe(200);
   return res.json;
 };
@@ -59,7 +59,7 @@ beforeEach(async () => {
   git.registry = [course(3, 3, { course: PERSON })];
   expect((await git.post()).status).toBe(200);
   await cutover(T0);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   cookie = await adminSession(admin);
 });
 
@@ -158,7 +158,7 @@ describe('S-BTN-260 the tickets list (B-194)', () => {
     expect(answer.matched).toBe(12);
     // Ready first in the board's order, then the others by precedence and id, the closed last.
     expect(ids(answer)).toEqual(['R', 'K', 'U', 'RUN1', 'RUN2', 'P', 'HB', 'B', 'N', 'BO', 'S', 'C']);
-    const board = (await get('/v1/repositories/docs/board')).json;
+    const board = (await get('/v1/arenas/docs/board')).json;
     // The board's `ready` is every leg posted ready, the claimed and the held included: the
     // tickets whose state is `ready` keep its order.
     expect(ids(answer).slice(0, 2)).toEqual((board.ready as Row[]).map((t) => t.local_id).filter((id) => id === 'R' || id === 'K'));
@@ -206,7 +206,7 @@ describe('S-BTN-260 the tickets list (B-194)', () => {
     expect(ids(await tickets('?state=blocked&q=b')).sort()).toEqual(['B', 'BO', 'HB']);
 
     for (const bad of ['?state=nope', '?bogus=1', '?q=', '?cursor=garbage']) {
-      const res = await get(`/v1/repositories/docs/tickets${bad}`);
+      const res = await get(`/v1/arenas/docs/tickets${bad}`);
       expect([bad, res.status, res.json.code]).toEqual([bad, 400, 'invalid-params']);
     }
   });
@@ -224,16 +224,16 @@ describe('S-BTN-260 the tickets list (B-194)', () => {
     expect(new Set([...ids(one), ...ids(two)]).size).toBe(103);
     expect(ids(two)).toEqual(['T-100', 'T-101', 'T-102']);
     // A cursor is its own query's: another filter refuses it.
-    const other = await get(`/v1/repositories/docs/tickets?state=ready&cursor=${encodeURIComponent(one.next_cursor)}`);
+    const other = await get(`/v1/arenas/docs/tickets?state=ready&cursor=${encodeURIComponent(one.next_cursor)}`);
     expect([other.status, other.json.code]).toEqual([400, 'invalid-params']);
 
     const created = Math.floor((await withCore((c) => c.now())) / 1000);
-    const keyed = await hostCall(await signedRequest(owner, `${ORIGIN}/v1/repositories/docs/tickets?state=suspended`, { created }));
+    const keyed = await hostCall(await signedRequest(owner, `${ORIGIN}/v1/arenas/docs/tickets?state=suspended`, { created }));
     expect(keyed.status).toBe(200);
     expect(((await keyed.json()) as Row).counts).toEqual(one.counts);
-    const stranger = await hostCall(await signedRequest(await makeKey('ssh-ed25519', 'stranger'), `${ORIGIN}/v1/repositories/docs/tickets`, { created }));
+    const stranger = await hostCall(await signedRequest(await makeKey('ssh-ed25519', 'stranger'), `${ORIGIN}/v1/arenas/docs/tickets`, { created }));
     expect(stranger.status).toBe(401);
-    const foreign = await get('/v1/repositories/nope/tickets');
+    const foreign = await get('/v1/arenas/nope/tickets');
     expect([foreign.status, foreign.json.code]).toEqual([403, 'forbidden']);
   });
 });

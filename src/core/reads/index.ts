@@ -105,8 +105,8 @@ export async function dispatchRead(cx: ReadCtx, req: Request, url: URL): Promise
   const caller = authorizeAction(who.principal, hit.action);
   const params = Object.fromEntries(Object.entries(hit.params).map(([k, v]) => [k, pathSegment(v)]));
   let repository: string | null = null;
-  if ('repository' in params) {
-    repository = checkRepositoryId(params.repository);
+  if ('arena' in params) {
+    repository = checkRepositoryId(params.arena, 'arena');
   }
   const principal = who.principal;
   const runner = principal.kind === 'key' && principal.role === 'runner'
@@ -117,7 +117,7 @@ export async function dispatchRead(cx: ReadCtx, req: Request, url: URL): Promise
       ? { session_url: link, session_link: true, ...(join === undefined ? {} : { session_join: principal.kind === 'session' && join }) }
       : hiddenSessionLink(link, holder, incarnation, join);
   // Check before the conditional response and strip before both ETag and cursor scoping.
-  if (hit.action.id === 'repo.tickets' && url.searchParams.has('tier')) {
+  if (hit.action.id === 'arena.tickets' && url.searchParams.has('tier')) {
     const p = principal;
     const actor = p.kind === 'session' ? `session:${p.id}` : `${p.role === 'runner' ? 'credential' : p.role}:${p.cred}`;
     cx.core.deprecated.tierFields(cx.now(), actor, ['tickets.tier'], 'tickets list', repository);

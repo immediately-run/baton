@@ -10,7 +10,7 @@ it('serves an unavailable reading without suppressing a legacy sync’s offer or
   const admin = await makeKey('ssh-ed25519', 'reading-admin');
   const owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   const resource = 'quota:model';
   const instance = 'acct:model';
   expect((await keyCall(admin, '/v1/admin/resources', { name: resource, scope: 'account', detail_schema: { type: 'object' } })).status).toBe(200);
@@ -25,9 +25,9 @@ it('serves an unavailable reading without suppressing a legacy sync’s offer or
     expect.objectContaining({ name: instance, state: 'unavailable', readings: [expect.objectContaining({ available: false, writer: 'runner' })] }),
   ]));
   expect(await recommended(runner.id)).toContain('docs:A');
-  expect((await signed(owner, '/v1/repositories/docs/tickets/A/blocks')).json).toMatchObject({ blocked: false, blocks: [], other: [] });
-  expect((await signed(owner, '/v1/repositories/docs/tickets/A/prerequisites')).json).toMatchObject({ ready: true, prerequisites: [{ kind: 'station', ref: 'implement' }], other: [] });
-  expect((await signed(owner, `/v1/repositories/docs/blocked?${new URLSearchParams({ on: `resource:${resource}` })}`)).status).toBe(400);
+  expect((await signed(owner, '/v1/arenas/docs/tickets/A/blocks')).json).toMatchObject({ blocked: false, blocks: [], other: [] });
+  expect((await signed(owner, '/v1/arenas/docs/tickets/A/prerequisites')).json).toMatchObject({ ready: true, prerequisites: [{ kind: 'station', ref: 'implement' }], other: [] });
+  expect((await signed(owner, `/v1/arenas/docs/blocked?${new URLSearchParams({ on: `resource:${resource}` })}`)).status).toBe(400);
 
   const claim = await runner.call('/v1/runner/claim', { request_id: 'exhaustion-test', ticket_id: 'docs:A' });
   expect(claim.json).toMatchObject({ ticket_id: 'docs:A' });

@@ -363,7 +363,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     const admin = await makeKey('ssh-ed25519', 'admin');
     const owner = await makeKey('ssh-ed25519', 'docs-owner');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     const resolve = (decision: string, answer: string) => keyCall(owner, '/v1/owner/docs/tickets/T-1/resolve', { decision, answer });
     const station = route === 'fixed' ? 'fixed' : 'reviewed';
     // Three reviews on the same head spend three rounds. In the fixed case a push lands

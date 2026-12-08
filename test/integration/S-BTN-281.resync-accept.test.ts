@@ -1,6 +1,6 @@
 // S-BTN-281 a session's resync and accept (B-201; BATON_SPEC §4.3 R-BTN-11, §3.3 R-BTN-73,
-// R-BTN-94, §11.4 R-BTN-155, §12.4 R-BTN-16): `POST /v1/ui/resync` (`repo.resync`) and
-// `POST /v1/ui/board/accept` (`repo.accept-post`). Must hold:
+// R-BTN-94, §11.4 R-BTN-155, §12.4 R-BTN-16): `POST /v1/ui/resync` (`arena.resync`) and
+// `POST /v1/ui/board/accept` (`arena.accept-post`). Must hold:
 //   1. an administrator's session's resync dispatches the repository's sync workflow once,
 //      logs it (an `admin` event, `act: resync`) with who asked, answers `{ok: true}`, and moves nothing of the
 //      board; the sync read then shows when it was asked;
@@ -31,13 +31,13 @@ beforeEach(async () => {
 
 describe('S-BTN-281 a session’s resync and accept (B-201)', () => {
   it('a resync dispatches the sync once, is logged, and moves nothing of the board', async () => {
-    const head = (await readSession(f.cookie, '/v1/repositories/ops/sync')).json.head;
+    const head = (await readSession(f.cookie, '/v1/arenas/ops/sync')).json.head;
     const res = await postSession(f.cookie, '/v1/ui/resync', { repository: 'ops' });
     expect([res.status, res.json]).toEqual([200, { ok: true }]);
     await settle();
     expect(sent).toEqual(['ops:sync']);
     expect(await events()).toEqual([{ kind: 'admin', actor: `owner:${f.admin.fingerprint}`, repository_id: 'ops' }]);
-    const after = (await readSession(f.cookie, '/v1/repositories/ops/sync')).json;
+    const after = (await readSession(f.cookie, '/v1/arenas/ops/sync')).json;
     expect([after.head, after.dispatch.last_resync_request_at]).toEqual([head, T0]);
     // Within the window: refused, and nothing more is sent. Another repository has its own window.
     await setClock(T0 + 29_000);
@@ -72,7 +72,7 @@ describe('S-BTN-281 a session’s resync and accept (B-201)', () => {
   });
 
   it('resync refuses a retired repository like an unknown one without dispatching', async () => {
-    expect((await keyCall(f.admin, '/v1/admin/repositories', { id: 'ops', retire: true, confirm: true })).status).toBe(200);
+    expect((await keyCall(f.admin, '/v1/admin/arenas', { id: 'ops', retire: true, confirm: true })).status).toBe(200);
     for (const repository of ['ops', 'nowhere']) {
       const res = await postSession(f.cookie, '/v1/ui/resync', { repository });
       expect([repository, res.status, res.json.code]).toEqual([repository, 403, 'forbidden']);
@@ -97,21 +97,21 @@ describe('S-BTN-281 a session’s resync and accept (B-201)', () => {
   it.each(['ui', 'admin'])('resync and accept are Sync controls; %s accepts the held post', async (surface) => {
     const accept = (body: object) => surface === 'admin' ? keyCall(f.admin, '/v1/admin/board/accept', body) : postSession(f.cookie, '/v1/ui/board/accept', body);
     const by = new Map(ACTIONS.map((a) => [a.id, a]));
-    for (const id of ['repo.resync', 'repo.accept-post']) {
-      expect([id, by.get(id)!.ui?.view, by.get(id)!.effect, by.get(id)!.callers.filter((c) => c.principal === 'session')]).toEqual([id, ['repository/sync'], 'write', [{ principal: 'session', roles: id === 'repo.resync' ? ['administrator', 'owner'] : ['administrator'], scope: id === 'repo.resync' ? 'repository' : 'instance' }]]);
+    for (const id of ['arena.resync', 'arena.accept-post']) {
+      expect([id, by.get(id)!.ui?.view, by.get(id)!.effect, by.get(id)!.callers.filter((c) => c.principal === 'session')]).toEqual([id, ['repository/sync'], 'write', [{ principal: 'session', roles: id === 'arena.resync' ? ['administrator', 'owner'] : ['administrator'], scope: id === 'arena.resync' ? 'repository' : 'instance' }]]);
     }
     const listed = ((await readSession(f.cookie, '/v1/actions')).json.actions as Json[]).filter((a) => a.ui?.view?.includes('repository/sync')).map((a) => a.id).sort();
-    expect(listed).toEqual(['adoption.confirm', 'repo.accept-post', 'repo.cutover', 'repo.resync']);
+    expect(listed).toEqual(['adoption.confirm', 'arena.accept-post', 'arena.cutover', 'arena.resync']);
     // A rewritten history is held; the session accepts it; the sync's next force post is the head.
     await setClock(T0 + MIN);
     expect(((await f.git.post({ force: true })) as Json).code).toBe('snapshot-rejected');
-    const held = (await readSession(f.cookie, '/v1/repositories/docs/sync')).json.held as Json[];
+    const held = (await readSession(f.cookie, '/v1/arenas/docs/sync')).json.held as Json[];
     expect(held.map((h) => h.accepted_at)).toEqual([null]);
     expect((await accept({ repository: 'docs', sha: 'f'.repeat(40) })).json.code).toBe('not-found');
     const accepted = await accept({ repository: 'docs', sha: held[0].sha });
     expect([accepted.status, accepted.json]).toEqual([200, { ok: true }]);
-    const after = (await readSession(f.cookie, '/v1/repositories/docs/sync')).json;
+    const after = (await readSession(f.cookie, '/v1/arenas/docs/sync')).json;
     expect(after.held.map((h: Json) => h.accepted_at)).toEqual([T0 + MIN]);
-    expect(after.allowed).toEqual(['repo.resync']);
+    expect(after.allowed).toEqual(['arena.resync']);
   });
 });

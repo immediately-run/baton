@@ -27,7 +27,7 @@ const post = async (path: string, body: unknown) => {
   const res = await sessionCall(cookie, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   return { status: res.status, json: (await res.json()) as Row };
 };
-const stateOf = async (local: string) => ((await (await sessionCall(cookie, `/v1/repositories/docs/tickets/${local}`)).json()) as Row);
+const stateOf = async (local: string) => ((await (await sessionCall(cookie, `/v1/arenas/docs/tickets/${local}`)).json()) as Row);
 /** An unconfirmed completion on `local`, seeded as a runner's `done` end leaves it. */
 async function completion(local: string): Promise<number> {
   await seedClaim({

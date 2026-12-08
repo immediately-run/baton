@@ -1,5 +1,5 @@
 // S-BTN-296 the registry read (B-202; BATON_SPEC §3.1 R-BTN-47, §11.2 R-BTN-58, §14): `GET
-// /v1/admin/repositories` (`admin.repo.list`) answers an administrator's key as it did and an
+// /v1/admin/arenas` (`admin.arena.list`) answers an administrator's key as it did and an
 // administrator's session the same JSON, each row with the registry's own fields. Must hold:
 //   1. the key's answer keeps the registry fields other than retired tiers and `seed_owners`, and
 //      a row is still `GET /v1/admin/state`'s repository row beside the new fields;
@@ -37,11 +37,11 @@ beforeEach(async () => {
   opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
   syncKey = await makeKey('ssh-ed25519', 'sync');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey], tiers: 'invalid-old-ladder',
   })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'docs', owner_keys_add: [docsOwner.publicKey], sync_keys_add: [{ public_key: syncKey.publicKey, role: 'sync' }],
     mirror_pusher: 'mirror-bot', forge_repo_id: '42',
   })).status).toBe(200);
@@ -54,7 +54,7 @@ describe('S-BTN-296 the registry read (B-202)', () => {
   it('answers the key with registry fields, not the retired tier ladder', async () => {
     const view = JSON.parse(JSON.stringify(await withCore((c) => c.adminView()))) as Row;
     const state = (await read(admin, '/v1/admin/state')).json;
-    const { status, json } = await read(admin, '/v1/admin/repositories');
+    const { status, json } = await read(admin, '/v1/admin/arenas');
     expect(status).toBe(200);
     expect(Object.keys(json).sort()).toEqual(['repositories', 'seed_owners']);
     expect(json.seed_owners).toEqual(await withCore((c) => c.admin.seedOwnedRepositories()));
@@ -74,7 +74,7 @@ describe('S-BTN-296 the registry read (B-202)', () => {
     expect(rowOf(json, 'ops')).toMatchObject({ sync_keys: [], mirror_pusher: null, forge_repo_id: null });
 
     // 4. The session's JSON is the key's.
-    const res = await sessionCall(cookie, '/v1/admin/repositories');
+    const res = await sessionCall(cookie, '/v1/admin/arenas');
     expect(res.status).toBe(200);
     const text = await res.text();
     expect(JSON.parse(text)).toEqual(json);
@@ -92,17 +92,17 @@ describe('S-BTN-296 the registry read (B-202)', () => {
   });
 
   it('lists a retired repository only with ?retired=1, marked', async () => {
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', retire: true, confirm: true })).status).toBe(200);
-    const live = (await read(admin, '/v1/admin/repositories')).json;
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', retire: true, confirm: true })).status).toBe(200);
+    const live = (await read(admin, '/v1/admin/arenas')).json;
     expect((live.repositories as Row[]).map((r) => r.id)).toEqual(['baton', 'docs']);
-    const all = (await read(admin, '/v1/admin/repositories?retired=1')).json;
+    const all = (await read(admin, '/v1/admin/arenas?retired=1')).json;
     expect((all.repositories as Row[]).map((r) => r.id)).toEqual(['baton', 'docs', 'ops']);
     const ops = rowOf(all, 'ops');
     expect(ops.retired_at).toBe(T0);
     expect([ops.head, ops.courses, ops.sync_keys]).toEqual([null, [], []]);
     expect(Object.keys(ops).sort()).toEqual(Object.keys(rowOf(all, 'docs')).sort());
     expect(rowOf(all, 'docs').retired_at).toBeNull();
-    const viaSession = await (await sessionCall(cookie, '/v1/admin/repositories?retired=1')).json() as Row;
+    const viaSession = await (await sessionCall(cookie, '/v1/admin/arenas?retired=1')).json() as Row;
     expect(viaSession).toEqual(all);
   });
 });

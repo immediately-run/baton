@@ -1,7 +1,7 @@
 // shell.test.tsx — the shell's frame and sign-in (B-206), and its theme and drawer (B-221):
 // a one-time link's token signs in and lands on `/`; a read answering `unauthenticated` draws
 // the sign-in in place and keeps the URL, and the screen continues once a session stands; the
-// sidebar draws the brand, the repository's screens with `repo.list`'s counts, and the tenant
+// sidebar draws the brand, the repository's screens with `arena.list`'s counts, and the tenant
 // screens by the session's role; logout posts `ui.logout` and returns to the sign-in; the theme
 // override round-trips through `localStorage`; the drawer opens from the top bar.
 import { afterEach, describe, expect, it } from 'vitest';
@@ -34,7 +34,7 @@ function baton(signedIn: boolean, accessBound = false) {
       return { body: { ok: true } };
     },
     '/v1/ui/session': gate({ ok: true }),
-    '/v1/repositories': gate(repoList([repoRow('docs', { needs_you: 2, ready: 5, running: 1, runners_alive: 3, runners_total: 4, discrepancies_7d: 6 }), repoRow('ops')])),
+    '/v1/arenas': gate(repoList([repoRow('docs', { needs_you: 2, ready: 5, running: 1, runners_alive: 3, runners_total: 4, discrepancies_7d: 6 }), repoRow('ops')])),
     '/v1/actions': gate({ actions: [] }),
   });
   return { ...mock, state };

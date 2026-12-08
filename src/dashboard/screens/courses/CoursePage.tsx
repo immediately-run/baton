@@ -105,7 +105,7 @@ function Body({ repository, course, first, since }: { repository: string; course
   // The pages after the first, each read by the cursor the page before it gave.
   const [cursors, setCursors] = useState<string[]>([]);
   useEffect(() => setCursors([]), [since, course, repository]);
-  const base = `/v1/repositories/${encodeURIComponent(repository)}/courses/${encodeURIComponent(course)}`;
+  const base = `/v1/arenas/${encodeURIComponent(repository)}/courses/${encodeURIComponent(course)}`;
   const query = (cursor: string) => `${base}?${since ? `since=${encodeURIComponent(since)}&` : ''}cursor=${encodeURIComponent(cursor)}`;
   const pages = useReads(cursors.map(query)) as Read<CourseAnswer>[];
   const loaded = pages.filter((p) => p.data !== undefined);
@@ -243,7 +243,7 @@ export function CoursePage({ params }: ScreenProps) {
   const repository = params.repository;
   const course = params.course;
   const since = sinceOf(useSearch());
-  const read = useRead<CourseAnswer>(`/v1/repositories/${encodeURIComponent(repository)}/courses/${encodeURIComponent(course)}${since ? `?since=${encodeURIComponent(since)}` : ''}`);
+  const read = useRead<CourseAnswer>(`/v1/arenas/${encodeURIComponent(repository)}/courses/${encodeURIComponent(course)}${since ? `?since=${encodeURIComponent(since)}` : ''}`);
   const list = pathOf('repository/courses', { repository });
   const here = pathOrNull('repository/courses/{course}', { repository, course }) ?? list;
   return (

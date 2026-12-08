@@ -54,20 +54,20 @@ beforeEach(async () => {
   granted = await makeKey('ssh-ed25519', 'granted');
   stranger = await makeKey('ssh-ed25519', 'stranger');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey],
   })).status).toBe(200);
   await syncCall('/v1/sync/board', payload(board.shas.A, null, board.states.A));
   await syncCall('/v1/sync/board', payload(OPS_SHA, null, board.states.A),
     await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' }));
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   expect((await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: granted.publicKey, hostname: 'granted-host', capabilities: ['agent-venue'] })).status).toBe(200);
 });
 
 describe('S-BTN-166 the CLI’s reads (B-90)', () => {
   it('an administrator reads the registry: both repositories, one JSON answer', async () => {
-    const res = await read(admin, '/v1/admin/repositories');
+    const res = await read(admin, '/v1/admin/arenas');
     expect(res.status).toBe(200);
     expect((res.json.repositories as { id: string }[]).map((r) => r.id)).toEqual(['baton', 'docs', 'ops']);
     const docs = (res.json.repositories as { id: string; head: { sha: string } | null; courses: { id: string }[] }[]).find((r) => r.id === 'docs')!;
@@ -82,7 +82,7 @@ describe('S-BTN-166 the CLI’s reads (B-90)', () => {
     expect((res.json.repositories as unknown[]).length).toBe(stateRows.length);
     stateRows.forEach((row, i) => expect(res.json.repositories[i]).toMatchObject(row));
     // Writes keep their route: the read is a GET, and a GET of a write is not a silent success.
-    expect((await read(docsOwner, '/v1/admin/repositories')).json.code).toBe('forbidden');
+    expect((await read(docsOwner, '/v1/admin/arenas')).json.code).toBe('forbidden');
   });
 
   it('an owner reads its grants and settings; another repository and an administrator’s key are refused', async () => {
@@ -113,7 +113,7 @@ describe('S-BTN-166 the CLI’s reads (B-90)', () => {
 
   it('the board answers its repository, ready sections to an owner and to a key granted on it', async () => {
     for (const key of [docsOwner, granted]) {
-      const res = await read(key, '/v1/repositories/docs/board');
+      const res = await read(key, '/v1/arenas/docs/board');
       expect(res.status).toBe(200);
       expect(res.json.repository).toMatchObject({ id: 'docs', head: { sha: board.shas.A }, mode: { mode: 'shadow' } });
       const ready = res.json.ready as { repository_id: string; id: string; leg: string }[];
@@ -137,19 +137,19 @@ describe('S-BTN-166 the CLI’s reads (B-90)', () => {
   });
 
   it('a board read is refused where the key holds no role, with its code', async () => {
-    expect((await read(opsOwner, '/v1/repositories/ops/board')).status).toBe(200);
+    expect((await read(opsOwner, '/v1/arenas/ops/board')).status).toBe(200);
     // Owning another repository confers nothing (R-BTN-58): forbidden, and the status says so.
-    const foreign = await read(opsOwner, '/v1/repositories/docs/board');
+    const foreign = await read(opsOwner, '/v1/arenas/docs/board');
     expect([foreign.status, foreign.json.code]).toEqual([403, 'forbidden']);
     // A key Baton does not know is unauthenticated; a granted key knows its repository only.
-    const unknown = await read(stranger, '/v1/repositories/docs/board');
+    const unknown = await read(stranger, '/v1/arenas/docs/board');
     expect([unknown.status, unknown.json.code]).toEqual([401, 'unauthenticated']);
     // B-192 (S-BTN-250): an unregistered repository is `forbidden` on a read, for every principal.
-    expect((await read(admin, '/v1/repositories/nope/board')).json.code).toBe('forbidden');
-    expect((await read(admin, '/v1/admin/repositories/extra')).json.code).toBe('not-found');
+    expect((await read(admin, '/v1/arenas/nope/board')).json.code).toBe('forbidden');
+    expect((await read(admin, '/v1/admin/arenas/extra')).json.code).toBe('not-found');
     // The grant is the repository's alone: revoked, the read is refused.
     expect((await keyCall(docsOwner, `/v1/owner/docs/grants/${encodeURIComponent(granted.fingerprint)}/revoke`, { confirm: true })).status).toBe(200);
-    const revoked = await read(granted, '/v1/repositories/docs/board');
+    const revoked = await read(granted, '/v1/arenas/docs/board');
     expect([revoked.status, revoked.json.code]).toEqual([403, 'forbidden']);
   });
 
@@ -159,8 +159,8 @@ describe('S-BTN-166 the CLI’s reads (B-90)', () => {
     // mcp-chrome on ops (a name the venue's expansion does not carry) is named each set by each
     // board, and no board answers the other's.
     expect((await keyCall(opsOwner, '/v1/owner/ops/grants', { public_key: granted.publicKey, hostname: 'granted-host', capabilities: ['mcp-chrome'] })).status).toBe(200);
-    const docsBoard = await read(granted, '/v1/repositories/docs/board');
-    const opsBoard = await read(granted, '/v1/repositories/ops/board');
+    const docsBoard = await read(granted, '/v1/arenas/docs/board');
+    const opsBoard = await read(granted, '/v1/arenas/ops/board');
     expect(docsBoard.json.granted_capabilities).toEqual(['authentication', 'create-pr', 'drivable-browser', 'llm-call']);
     expect(opsBoard.json.granted_capabilities).toEqual(['mcp-chrome']);
     // Neither board answers the union: docs' does not carry ops' mcp-chrome, ops' does not carry
@@ -171,13 +171,13 @@ describe('S-BTN-166 the CLI’s reads (B-90)', () => {
 
   it('a granted key’s board names its grant, as its heartbeat does; an owner’s or an administrator’s names none', async () => {
     const hb = await heartbeat(granted, 'granted-host');
-    const keyed = await read(granted, '/v1/repositories/docs/board');
+    const keyed = await read(granted, '/v1/arenas/docs/board');
     // One fact, one answer: the board's field is the heartbeat answer's grant for this
     // repository, name for name — both sides drop `none`, so the lists are equal as they are.
     expect(keyed.json.granted_capabilities).toEqual(hb.json.grant?.capabilities);
     expect(keyed.json.granted_capabilities).toContain('create-pr');
     for (const key of [docsOwner, admin]) {
-      const res = await read(key, '/v1/repositories/docs/board');
+      const res = await read(key, '/v1/arenas/docs/board');
       expect(res.status).toBe(200);
       expect(res.json.granted_capabilities).toBeNull(); // no grant binds an owner's or an admin's key
     }

@@ -1,12 +1,12 @@
 // reads/courses.ts — two of B-217's three small reads (the third, a ticket's children, was
-// already served: ./repository.ts): `GET …/courses` (`repo.courses`), each course of the
-// repository as last accepted, and `GET …/schemas` (`repo.schemas`), the registry's schemas by
+// already served: ./repository.ts): `GET …/courses` (`arena.courses`), each course of the
+// repository as last accepted, and `GET …/schemas` (`arena.schemas`), the registry's schemas by
 // id for the dashboard's `View` (R-BTN-112's `ui` renderer needs the schema to draw a value).
 import { BatonError } from '../http';
 import type { CourseViolation } from '../course';
 import type { ReadRoute } from './kit';
 
-/** At most this many ids a `repo.schemas` call (B-217). */
+/** At most this many ids a `arena.schemas` call (B-217). */
 export const SCHEMA_IDS_MAX = 50;
 
 type CourseFile = { capability_types?: unknown; capability_roles?: unknown } & Record<string, unknown>;
@@ -18,7 +18,7 @@ export const COURSE_READS: ReadRoute[] = [
     // already drew of it (its skill, the runner version it needs, its intake and each leg's
     // queue, R-BTN-79), and the newer version Baton refused, the accepted one staying in force.
     // A course whose only file was refused is listed with `version` and `file` null.
-    action: 'repo.courses',
+    action: 'arena.courses',
     run(cx, call) {
       const repo = call.repository!;
       const rows = cx.sql<{ id: string; version: number; min_runner_version: number; skill: string; course_json: string }>(
@@ -52,7 +52,7 @@ export const COURSE_READS: ReadRoute[] = [
     // schemas — each as the validator holds it, its `x-baton-view` with it. An id the registry
     // does not hold is absent from the map, never an error; the answer depends on the
     // repository and the ids alone.
-    action: 'repo.schemas',
+    action: 'arena.schemas',
     run(cx, call) {
       const raw = call.url.searchParams.get('ids');
       if (raw == null || raw === '') throw new BatonError('invalid-params', 'ids: the schema ids to read, comma-separated');

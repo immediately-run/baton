@@ -30,7 +30,7 @@ describe('S-BTN-270 logout (B-206)', () => {
   it('ends the caller’s own session and clears its cookie', async () => {
     const other = await adminSession(admin);
     expect([await stands(cookie), await stands(other)]).toEqual([200, 200]);
-    expect((await sessionCall(cookie, '/v1/repositories')).status).toBe(200);
+    expect((await sessionCall(cookie, '/v1/arenas')).status).toBe(200);
 
     await setClock(T0 + 1000);
     const res = await sessionCall(cookie, '/v1/ui/logout', JSON_BODY);
@@ -41,7 +41,7 @@ describe('S-BTN-270 logout (B-206)', () => {
 
     // The cookie's value authorizes nothing from here on — a session route, a repository read.
     expect(await stands(cookie)).toBe(401);
-    expect((await sessionCall(cookie, '/v1/repositories')).status).toBe(401);
+    expect((await sessionCall(cookie, '/v1/arenas')).status).toBe(401);
     const again = await sessionCall(cookie, '/v1/ui/logout', JSON_BODY);
     expect([again.status, ((await again.json()) as { code: string }).code]).toEqual([401, 'unauthenticated']);
     // Its own session only: the key's other session stands.

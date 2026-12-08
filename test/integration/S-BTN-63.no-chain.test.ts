@@ -29,7 +29,7 @@ beforeEach(async () => {
   git.add('T-1', { rank: 1 });
   await git.post();
   await cutover();
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
 });
 
 /** vm-a implements T-1 and is refused the advance into `review`; it suspends at `pr-open`, which

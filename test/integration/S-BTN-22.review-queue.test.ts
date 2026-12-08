@@ -56,7 +56,7 @@ describe('S-BTN-22 review queue bound', () => {
     const admin = await makeKey('ssh-ed25519', 'admin');
     const owner = await makeKey('ssh-ed25519', 'owner');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     git.add('F-NO-RANK', { rank: null });
     git.add('F-INELIGIBLE', { rank: 0, requires: ['never-declared'] });
     await git.post();
@@ -71,8 +71,8 @@ describe('S-BTN-22 review queue bound', () => {
     expect(lines[1].split('\t')).toEqual(['docs:M-1', '1', 'false', '1', '40', String(T0), 'roadmap-pr', '100', '1', 'ready']);
     expect(lines.at(-1)?.split('\t')[4]).toBe('-');
 
-    const board = (await runner.call('/v1/repositories/docs/board', undefined, 'GET')).json.ready;
-    const tickets = (await runner.call('/v1/repositories/docs/tickets?state=ready', undefined, 'GET')).json.tickets;
+    const board = (await runner.call('/v1/arenas/docs/board', undefined, 'GET')).json.ready;
+    const tickets = (await runner.call('/v1/arenas/docs/tickets?state=ready', undefined, 'GET')).json.tickets;
     for (const [i, id] of ids.entries()) {
       expect(board[i]).toMatchObject({ id, rank: expected[i].order.rank, ready_position: i + 1 });
       expect(tickets[i]).toMatchObject({ ticket_id: id, rank: expected[i].order.rank, ready_position: i + 1 });
@@ -83,7 +83,7 @@ describe('S-BTN-22 review queue bound', () => {
     // Another runner can take the rank-zero ticket, so the repository queue includes it.
     await grantedRunner(owner, 'docs', 'other', ['agent-venue', 'never-declared']);
     const cookie = await adminSession(admin);
-    const get = async (route: string) => (await (await sessionCall(cookie, `/v1/repositories/docs/${route}`)).json()) as {
+    const get = async (route: string) => (await (await sessionCall(cookie, `/v1/arenas/docs/${route}`)).json()) as {
       tickets: { ticket_id: string; ready_position: number | null }[];
       ready: { id: string; posted_position: number; ready_position?: number | null }[];
       holders: { ticket_id: string; rank: number | null }[];
@@ -95,8 +95,8 @@ describe('S-BTN-22 review queue bound', () => {
     expect(selected.tickets.find((r) => r.ticket_id === 'docs:F-INELIGIBLE')?.ready_position).toBeNull();
     const selectedBoard = await get(`board?offer_runner=${runner.id}`);
     expect(selectedBoard.ready.slice(0, ids.length).map((r: { id: string }) => r.id)).toEqual(ids);
-    expect((await runner.call(`/v1/repositories/docs/board?offer_runner=${runner.id}`, undefined, 'GET')).status).toBe(403);
-    expect(await (await sessionCall(cookie, '/v1/repositories/docs/tickets?offer_runner=99999')).json()).toMatchObject({ offer_view: 'unavailable' });
+    expect((await runner.call(`/v1/arenas/docs/board?offer_runner=${runner.id}`, undefined, 'GET')).status).toBe(403);
+    expect(await (await sessionCall(cookie, '/v1/arenas/docs/tickets?offer_runner=99999')).json()).toMatchObject({ offer_view: 'unavailable' });
 
     const claimed = await runner.call('/v1/runner/claim', { ticket_id: 'docs:M-1', request_id: 'ranked-holder' });
     expect(claimed.status).toBe(200);
@@ -112,9 +112,9 @@ describe('S-BTN-22 review queue bound', () => {
     const admin = await makeKey('ssh-ed25519', 'admin');
     const owner = await makeKey('ssh-ed25519', 'owner');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     const workflow = '.github/workflows/baton-sync.yml';
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: workflow, owner_keys: [owner.publicKey], weight: 200 })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: workflow, owner_keys: [owner.publicKey], weight: 200 })).status).toBe(200);
     const ops = new Git(await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: `immediately-run/ops/${workflow}@refs/heads/main` }));
     expect((await ops.add('O-1', { rank: 1 }).post()).status).toBe(200);
     await cutover(T0, 'ops');
@@ -124,7 +124,7 @@ describe('S-BTN-22 review queue bound', () => {
     const cookie = await adminSession(admin);
     const expected = (await signed(runner.key, '/v1/runner/recommendations?all=1', undefined, runner.secret)).json.recommendations;
     expect(expected.slice(0, 2).map((r: { ticket_id: string }) => r.ticket_id)).toEqual(['ops:O-1', 'docs:M-1']);
-    const poll = (route: string, tag?: string) => sessionCall(cookie, `/v1/repositories/docs/${route}`, { headers: tag ? { 'If-None-Match': tag } : {} });
+    const poll = (route: string, tag?: string) => sessionCall(cookie, `/v1/arenas/docs/${route}`, { headers: tag ? { 'If-None-Match': tag } : {} });
     const routes = [`board?offer_runner=${runner.id}`, `tickets?state=ready&offer_runner=${runner.id}`];
     for (const route of routes) {
       const res = await poll(route);
@@ -165,7 +165,7 @@ describe('S-BTN-22 review queue bound', () => {
       const admin = await makeKey('ssh-ed25519', 'admin');
       const owner = await makeKey('ssh-ed25519', 'owner');
       await setAdminKeys(admin);
-      expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+      expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
       const key = join(dir, 'key');
       execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);
       expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: readFileSync(`${key}.pub`, 'utf8').trim(), hostname: hbBody('vm-a').hostname, capabilities: ['agent-venue'] })).status).toBe(200);

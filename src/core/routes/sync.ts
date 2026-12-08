@@ -165,10 +165,10 @@ async function verifySync(core: SyncCore, req: Request, role?: 'sync' | 'mirror'
       if (role === 'mirror' || core.runners.credential(cred).kind !== 'runner') {
         throw new BatonError('forbidden', 'only a sync credential of this role may use this route (R-BTN-93)');
       }
-      // verifySigned covers @query; neither a header nor the body may select the repository.
-      const ids = new URL(signed.url).searchParams.getAll('repository');
-      if (ids.length !== 1 || !ids[0]) throw new BatonError('forbidden', 'a machine key must sign exactly one repository query parameter (R-BTN-102)');
-      const repo = liveRepoParam(core.registry, ids[0], (id) => ['forbidden', `no live repository ${id}`]);
+      // verifySigned covers @query; neither a header nor the body may select the arena.
+      const ids = new URL(signed.url).searchParams.getAll('arena');
+      if (ids.length !== 1 || !ids[0]) throw new BatonError('forbidden', 'a machine key must sign exactly one arena query parameter (R-BTN-102)');
+      const repo = liveRepoParam(core.registry, ids[0], (id) => ['forbidden', `no live arena ${id}`]);
       requireGrant(core.store, cred, repo.id);
       return { repo, req: signed, role: 'sync', issuer: cred, actor: `runner:${cred}`, kind: 'runner' };
     }

@@ -125,7 +125,7 @@ beforeEach(async () => {
   await setHumanKeys(breakGlass);
   runnerSessions.clear();
   checkerSessions.clear();
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [], owner_keys: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [], owner_keys: [owner.publicKey] })).status).toBe(200);
   const ops = await syncTokenFor('immediately-run/ops');
   await syncCall('/v1/sync/board', payload('f'.repeat(40), null, board.states.A), ops);
   await cutover(1, 'ops');
@@ -193,7 +193,7 @@ describe('S-BTN-190 guarantees and floors', () => {
     await checkerBeat('ops', true, 'reading-1');
     // Persist the legacy floor directly: the current API correctly cannot create it.
     await seedPolicyFloor({ repository_id: 'ops', name: 'legacy', guarantees: JSON.stringify([guarantee]), remove_by: 'human', added_by: human.fingerprint, added_at: T0 });
-    const read = await as(owner, '/v1/repositories/ops/policy');
+    const read = await as(owner, '/v1/arenas/ops/policy');
     expect(read.json.guarantees[guarantee]).toBe(false);
     expect((await claimAsRunner()).json.rule_code).toBe('floor-broken');
 
@@ -283,7 +283,7 @@ describe('S-BTN-190 guarantees and floors', () => {
 
   it('returns the same unsigned policy to authorized readers', async () => {
     await protectedWithSignedAuthorship();
-    const path = '/v1/repositories/ops/policy';
+    const path = '/v1/arenas/ops/policy';
     const read = await as(owner, path);
     expect(read.status).toBe(200);
     expect(await as(runnerKey, path)).toEqual(read);

@@ -509,7 +509,7 @@ export class Conditions {
   }
 
   /**
-   * `GET /v1/repositories/{repository}/conditions` (R-BTN-163): every condition of the
+   * `GET /v1/arenas/{arena}/conditions` (R-BTN-163): every condition of the
    * repository, filtered by `open` (an open condition is one whose outcome is `open`), by
    * `type` prefix and by `ticket`, 100 per page with a cursor — the read a delivery runner
    * polls with `type=interact` (R-BTN-195), serving each entry once by its own record.

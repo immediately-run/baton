@@ -17,8 +17,8 @@ let git: Git;
 let sent: Workflow[];
 
 const blocksOf = async (local: string, as: { key: TestKey; secret?: string } = { key: owner }, me = false) =>
-  (await signed(as.key, `/v1/repositories/docs/tickets/${local}/blocks${me ? '?runner=me' : ''}`, { secret: as.secret })).json;
-const blockedOn = async (on: string) => (await signed(owner, `/v1/repositories/docs/blocked?on=${encodeURIComponent(on)}`)).json;
+  (await signed(as.key, `/v1/arenas/docs/tickets/${local}/blocks${me ? '?runner=me' : ''}`, { secret: as.secret })).json;
+const blockedOn = async (on: string) => (await signed(owner, `/v1/arenas/docs/blocked?on=${encodeURIComponent(on)}`)).json;
 const events = async (kind: string) => (await rows<{ ticket_id: string; detail_json: string }>('SELECT ticket_id, detail_json FROM events WHERE kind = ? ORDER BY seq', kind))
   .map((e) => ({ ticket: e.ticket_id, ...JSON.parse(e.detail_json) }));
 /** Move the clock to `to` the way time passes for live runners: they heartbeat every few minutes
@@ -37,7 +37,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   expect((await keyCall(owner, '/v1/owner/docs/settings', { unblocked_trigger: { kind: 'github-app', workflow: '.github/workflows/baton-unblocked.yml' } }, 'PUT')).status).toBe(200);
   git = new Git()
     .add('B')

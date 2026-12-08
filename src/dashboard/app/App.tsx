@@ -1,7 +1,7 @@
 // App.tsx — the dashboard's shell (BATON-UI-V2: B-206 the frame and sign-in, B-221 the router,
 // the polling layer's wiring, refusals, the drawer): a sidebar and a main column, with the
 // screen the URL names mounted inside. The shell reads two things itself — `GET
-// /v1/repositories` (the caller's repositories, the session's role, every count the sidebar and
+// /v1/arenas` (the caller's repositories, the session's role, every count the sidebar and
 // the strip draw) and `GET /v1/actions` (the session's registry entries, the controls' one
 // source) — and nothing else; each screen reads its own entity. Every value from a read reaches
 // the page as a text child (§12.3). The shell holds no key: the session cookie is the only
@@ -63,7 +63,7 @@ function ScreenOutlet({ route, path, state }: { route: Route | null; path: strin
 }
 
 function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
-  const reposRead = useRead('/v1/repositories');
+  const reposRead = useRead('/v1/arenas');
   const actionsRead = useRead('/v1/actions', { every: ACTIONS_EVERY_MS });
   const repos = useMemo(() => (reposRead.data === undefined ? null : asRepoList(reposRead.data)), [reposRead.data]);
   const actions = useMemo(() => asActions(actionsRead.data), [actionsRead.data]);

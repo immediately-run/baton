@@ -10,7 +10,7 @@ import { Link } from './router';
 
 export const REPOSITORY_REFUSED = 'This repository is not yours or does not exist';
 
-/** The repository refusal (`forbidden` on a repository read, or a repository `repo.list` does
+/** The repository refusal (`forbidden` on a repository read, or a repository `arena.list` does
  *  not carry). */
 export function RepositoryRefusal({ id }: { id?: string }) {
   return (

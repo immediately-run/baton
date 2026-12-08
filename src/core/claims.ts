@@ -554,7 +554,7 @@ export class Claims {
     };
   }
 
-  /** `GET /v1/repositories/{repository}/tickets/{ticket}` (§11, R-BTN-194): the ticket as Baton
+  /** `GET /v1/arenas/{arena}/tickets/{ticket}` (§11, R-BTN-194): the ticket as Baton
    *  holds it — its filter fields, where the head snapshot places it, who last pushed its body
    *  and its brief mark (B-127) — for the principals that may read its blocks. Null when the ticket is not on the board. */
   ticketView(id: string): Record<string, unknown> | null {

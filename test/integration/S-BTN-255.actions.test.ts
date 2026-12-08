@@ -30,7 +30,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   cookie = await adminSession(admin);
 });
 
@@ -50,8 +50,8 @@ describe('S-BTN-255 the session’s actions (B-204)', () => {
     expect(by.get('claim.force-reap')).toMatchObject({ effect: 'destructive', ui: { view: ['repository/tickets/{ticket}'] } });
     expect(by.get('leg.stop')!.ui!.view).toEqual(['repository/tickets/{ticket}', 'repository/runners/{runner}']);
     expect(by.get('runner.status-request')!.http.match).toEqual({ kind: 'status_request' });
-    expect(by.get('repo.cutover')!.ui!.view).toEqual(['repository/sync']);
-    expect(by.get('repo.list')).toMatchObject({ effect: 'read', http: { method: 'GET', path: '/v1/repositories' } });
+    expect(by.get('arena.cutover')!.ui!.view).toEqual(['repository/sync']);
+    expect(by.get('arena.list')).toMatchObject({ effect: 'read', http: { method: 'GET', path: '/v1/arenas' } });
     const screens = new Set(SCREENS.map((s) => s.id));
     for (const a of body.actions) {
       expect([a.id, 'delegated' in a]).toEqual([a.id, false]);
@@ -68,7 +68,7 @@ describe('S-BTN-255 the session’s actions (B-204)', () => {
 
   it('a caller is never shown a read it cannot take: each listed GET without parameters answers the session', async () => {
     const body = (await (await sessionCall(cookie, '/v1/actions')).json()) as { actions: ListedAction[] };
-    for (const a of body.actions.filter((x) => x.http.method === 'GET' && x.id !== 'repo.schemas')) {
+    for (const a of body.actions.filter((x) => x.http.method === 'GET' && x.id !== 'arena.schemas')) {
       const path = a.http.path.replace('{repository}', 'docs').replace('{ticket}', 'NOPE').replace('{leg}', 'implement');
       const res = await sessionCall(cookie, path);
       // Admitted: the answer is the read's own (a ticket that is not there is `not-found`),

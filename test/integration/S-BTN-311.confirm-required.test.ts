@@ -10,7 +10,7 @@ it('S-BTN-311: every live destructive action in §12.2 requires literal true and
     ['admin', 'owner', 'other-owner', 'worker', 'human'].map((name) => makeKey('ssh-ed25519', name)));
   await setAdminKeys(admin);
   await setHumanKeys(owner);
-  const adminRepo = '/v1/admin/repositories';
+  const adminRepo = '/v1/admin/arenas';
   const owners = '/v1/owner/docs/owners';
   const floors = '/v1/owner/docs/policy/floors';
   const call = async (...args: Parameters<typeof keyCall>) => {

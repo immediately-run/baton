@@ -315,8 +315,8 @@ function checkReports(raw: unknown): RunnerReport[] {
     const r = value as Record<string, unknown>;
     const key = r.key === undefined ? '' : matches(SESSION_NAME, `${at}.key`)(r.key);
     const payload = boundedJson(r.payload, `${at}.payload`);
-    if (r.claim_id === undefined) return { key, payload, repository: checkRepositoryId(r.repository, `${at}.repository`) };
-    if (!Number.isSafeInteger(r.claim_id) || Number(r.claim_id) < 1 || r.repository !== undefined) bad(at, 'must name a claim_id or repository, not both');
+    if (r.claim_id === undefined) return { key, payload, repository: checkRepositoryId(r.arena, `${at}.arena`) };
+    if (!Number.isSafeInteger(r.claim_id) || Number(r.claim_id) < 1 || r.arena !== undefined) bad(at, 'must name a claim_id or an arena, not both');
     return { key, payload, claim_id: Number(r.claim_id) };
   });
 }
@@ -342,7 +342,7 @@ export function checkDeclaredCourses(rawCourses: unknown): Heartbeat['courses'] 
   return (rawCourses as unknown[]).map((c, i) => {
     if (!isObj(c)) bad(`courses[${i}]`, 'must be an object');
     const x = c as Record<string, unknown>;
-    const repository = checkRepositoryId(x.repository, `courses[${i}].repository`);
+    const repository = checkRepositoryId(x.arena, `courses[${i}].arena`);
     const course = matches(COURSE_ID, `courses[${i}].course`)(x.course);
     if (!isInt(x.version) || (x.version as number) < 0 || (x.version as number) > COURSE_VERSION_MAX) bad(`courses[${i}].version`, 'must be a non-negative integer');
     if (declaredCourses.has(`${repository}:${course}`)) bad(`courses[${i}]`, `repeats ${repository}:${course}`);
@@ -1285,7 +1285,7 @@ export function checkConfirm(body: unknown): void {
 export function checkAccept(body: unknown): { repository: string; sha: string } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
-  return { repository: checkRepositoryId(b.repository), sha: matches(GIT_SHA, 'sha')(b.sha) };
+  return { repository: checkRepositoryId(b.arena, 'arena'), sha: matches(GIT_SHA, 'sha')(b.sha) };
 }
 
 /** `POST /v1/ui/resync` (B-201): the repository whose sync is asked to run, and nothing else.
@@ -1295,8 +1295,8 @@ export function checkResync(body: unknown): { repository: string } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
   if (b.force !== undefined || b.sha !== undefined) bad('force', 'a forced resync is not built (R-BTN-11): a rewritten history is held, and accepted with POST /v1/ui/board/accept');
-  for (const k of Object.keys(b)) if (k !== 'repository') bad(`body.${k}`, 'unknown field');
-  return { repository: checkRepositoryId(b.repository) };
+  for (const k of Object.keys(b)) if (k !== 'arena') bad(`body.${k}`, 'unknown field');
+  return { repository: checkRepositoryId(b.arena, 'arena') };
 }
 
 /** §6.7: the owner's resolution of an unconfirmed completion. */
@@ -1390,7 +1390,7 @@ export function checkOverride(body: unknown): { expedite?: boolean; hold?: boole
   return { expedite: b.expedite as boolean | undefined, hold: b.hold as boolean | undefined };
 }
 
-/** What `POST /v1/repositories/{repository}/attestations` reads of R-BTN-181's envelope (§14):
+/** What `POST /v1/arenas/{arena}/attestations` reads of R-BTN-181's envelope (§14):
  *  `{type, subject: {ticket}, value}`. B-7's slice takes `std:decision@1` alone — a person leg's
  *  answer (R-BTN-116), the type `baton decision answer` writes (R-BTN-127); the attestation store
  *  itself arrives with B-146, which widens this. */
@@ -1561,11 +1561,11 @@ export function checkResource(body: unknown): { name: string; scope: (typeof RES
 export function checkInstance(body: unknown): { name: string; serves: string[]; repositories: string[] } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
-  for (const k of Object.keys(b)) if (!['name', 'serves', 'repositories'].includes(k)) bad(`body.${k}`, 'is not a field of an instance');
+  for (const k of Object.keys(b)) if (!['name', 'serves', 'arenas'].includes(k)) bad(`body.${k}`, 'is not a field of an instance');
   if (typeof b.name !== 'string' || !INSTANCE_NAME.test(b.name)) bad('name', 'must be an instance name');
   if (!Array.isArray(b.serves) || b.serves.length < 1 || b.serves.length > 64 || !b.serves.every((s) => typeof s === 'string' && RESOURCE_NAME.test(s))) bad('serves', 'must be 1 to 64 resource names');
-  if (!Array.isArray(b.repositories) || b.repositories.length > 64) bad('repositories', 'must be a list of at most 64 repository ids');
-  const repositories = (b.repositories as unknown[]).map((r, i) => checkRepositoryId(r, `repositories[${i}]`));
+  if (!Array.isArray(b.arenas) || b.arenas.length > 64) bad('arenas', 'must be a list of at most 64 arena ids');
+  const repositories = (b.arenas as unknown[]).map((r, i) => checkRepositoryId(r, `arenas[${i}]`));
   return { name: b.name as string, serves: [...new Set(b.serves as string[])].sort(), repositories: [...new Set(repositories)].sort() };
 }
 
@@ -1622,12 +1622,12 @@ export function checkCouriers(v: unknown): { entries: { repository: string; asks
   const entries: { repository: string; asks: string[] }[] = [];
   const refused: { repository: string; code: string }[] = [];
   for (const x of v as unknown[]) {
-    const named = isObj(x) && typeof x.repository === 'string' ? x.repository.slice(0, 100) : '';
+    const named = isObj(x) && typeof x.arena === 'string' ? x.arena.slice(0, 100) : '';
     try {
       if (!isObj(x)) bad('couriers[]', 'must be an object');
       const e = x as Record<string, unknown>;
-      for (const k of Object.keys(e)) if (k !== 'repository' && k !== 'asks') bad(`couriers[].${k}`, 'unknown field');
-      const repository = checkRepositoryId(e.repository, 'couriers[].repository');
+      for (const k of Object.keys(e)) if (k !== 'arena' && k !== 'asks') bad(`couriers[].${k}`, 'unknown field');
+      const repository = checkRepositoryId(e.arena, 'couriers[].arena');
       if (seen.has(repository)) bad('couriers[]', `repeats ${repository}`);
       entries.push({ repository, asks: checkAsks(e.asks, 'couriers[].asks') });
       seen.add(repository);
@@ -1640,7 +1640,7 @@ export function checkCouriers(v: unknown): { entries: { repository: string; asks
   return { entries, refused };
 }
 
-/** §12.8 (B-145, R-BTN-180): the heartbeat's protection reports — `{repository, matched,
+/** §12.8 (B-145, R-BTN-180): the heartbeat's protection reports — `{arena, matched,
  *  reading_hash}` — malformed entries refused whole (a report a checker did not make is worth
  *  refusing, not parsing around). */
 export function checkProtection(v: unknown): { repository: string; matched: boolean; reading_hash: string; legs?: { count: number; tickets: number } }[] {
@@ -1649,7 +1649,7 @@ export function checkProtection(v: unknown): { repository: string; matched: bool
   return (v as unknown[]).map((x, i) => {
     if (!isObj(x)) bad(`protection[${i}]`, 'must be an object');
     const e = x as Record<string, unknown>;
-    for (const k of Object.keys(e)) if (k !== 'repository' && k !== 'matched' && k !== 'reading_hash' && k !== 'legs') bad(`protection[${i}].${k}`, 'unknown field');
+    for (const k of Object.keys(e)) if (k !== 'arena' && k !== 'matched' && k !== 'reading_hash' && k !== 'legs') bad(`protection[${i}].${k}`, 'unknown field');
     if (typeof e.matched !== 'boolean') bad(`protection[${i}].matched`, 'must be true or false');
     if (typeof e.reading_hash !== 'string' || !/^[A-Za-z0-9:_-]{1,128}$/.test(e.reading_hash)) bad(`protection[${i}].reading_hash`, 'must be a short reading hash');
     // The heartbeat protection entry's `legs` (R-BTN-190) — what the checker's reading
@@ -1663,7 +1663,7 @@ export function checkProtection(v: unknown): { repository: string; matched: bool
       for (const k of Object.keys(l)) if (k !== 'count' && k !== 'tickets') bad(`protection[${i}].legs.${k}`, 'unknown field');
       legs = { count: l.count as number, tickets: l.tickets as number };
     }
-    return { repository: checkRepositoryId(e.repository, `protection[${i}].repository`), matched: e.matched as boolean, reading_hash: e.reading_hash as string, ...(legs ? { legs } : {}) };
+    return { repository: checkRepositoryId(e.arena, `protection[${i}].arena`), matched: e.matched as boolean, reading_hash: e.reading_hash as string, ...(legs ? { legs } : {}) };
   });
 }
 

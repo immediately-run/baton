@@ -263,7 +263,7 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     const admin = await makeKey('ssh-ed25519', 'admin');
     const owner = await makeKey('ssh-ed25519', 'owner');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     const sent = await captureDispatches();
     const push = { repository: { full_name: 'immediately-run/docs' }, pusher: { name: 'alice' }, head_commit: null };
     expect((await webhookCall('push', push)).status).toBe(204);
@@ -286,7 +286,7 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     const owner = await makeKey('ssh-ed25519', 'owner');
     const sync = await makeKey('ssh-ed25519', 'sync');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', {
+    expect((await keyCall(admin, '/v1/admin/arenas', {
       id: 'plain', forge: 'git', github: 'team/plain', remote: 'ssh://git@git.example/team/plain.git', default_branch: 'main',
       owner_keys: [owner.publicKey], sync_keys: [{ public_key: sync.publicKey, role: 'sync' }],
     })).status).toBe(200);
@@ -329,7 +329,7 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     const owner = await makeKey('ssh-ed25519', 'owner');
     const sync = await makeKey('ssh-ed25519', 'sync');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', {
+    expect((await keyCall(admin, '/v1/admin/arenas', {
       id: 'plain', forge: 'git', github: 'team/plain', remote: 'ssh://git@git.example/team/plain.git', default_branch: 'main',
       owner_keys: [owner.publicKey], sync_keys: [{ public_key: sync.publicKey, role: 'sync' }],
     })).status).toBe(200);

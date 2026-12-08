@@ -1,7 +1,7 @@
 // governance.test.tsx — B-200 and B-198: the governance screens, read-only, from reads that
 // exist — `/policy` (the policy read and its log: guarantees met, the floors marked, the
 // versions newest first), `/settings` (the grants read's settings, and `weight`
-// from `repo.list`), `/bars` (owner bars in force and scheduled, required bars), `/consents`
+// from `arena.list`), `/bars` (owner bars in force and scheduled, required bars), `/consents`
 // (the dependency consents and the code repositories) — and `/goals`, which says goals are not
 // built. Each names its commands, draws no control, and draws a hostile reason as text.
 import { afterEach, describe, expect, it } from 'vitest';
@@ -56,7 +56,7 @@ afterEach(() => {
 
 describe('the governance screens (B-200)', () => {
   it('/policy shows the version in force, marks each guarantee met and the floors, and lists the log newest first', async () => {
-    mockFetch({ '/v1/repositories/docs/policy': policy, '/v1/owner/docs/policy/log': log });
+    mockFetch({ '/v1/arenas/docs/policy': policy, '/v1/owner/docs/policy/log': log });
     const { container } = renderWithShell(<PolicyScreen {...at('repository/policy')} />, { repos });
     await screen.findByRole('table', { name: 'Policy versions' });
     const kv = Object.fromEntries([...container.querySelectorAll('.kv-row')].map((r) => [r.querySelector('dt')?.textContent, r.querySelector('dd')?.textContent]));
@@ -79,7 +79,7 @@ describe('the governance screens (B-200)', () => {
   });
 
   it('/policy is drawn while its log is refused, and says which read failed', async () => {
-    mockFetch({ '/v1/repositories/docs/policy': policy, '/v1/owner/docs/policy/log': () => refuse('invalid-params', 'no log today') });
+    mockFetch({ '/v1/arenas/docs/policy': policy, '/v1/owner/docs/policy/log': () => refuse('invalid-params', 'no log today') });
     const { container } = renderWithShell(<PolicyScreen {...at('repository/policy')} />, { repos });
     expect((await screen.findByRole('alert')).textContent).toContain('no log today');
     expect(container.querySelectorAll('.guarantees li')).toHaveLength(3);

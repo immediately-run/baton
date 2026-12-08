@@ -4,9 +4,9 @@
 // hold:
 //   1. `ticket.children` lists a parent's children, open with station and blocked, closed with
 //      their closure, to a session as to a key, in the shape it had;
-//   2. `repo.courses` returns each course's accepted file with its capability types and roles,
+//   2. `arena.courses` returns each course's accepted file with its capability types and roles,
 //      what the Courses view drew of it, and the refused newer version, the accepted staying;
-//   3. `repo.schemas` returns `std:decision@1` and a posted course schema with its view, omits
+//   3. `arena.schemas` returns `std:decision@1` and a posted course schema with its view, omits
 //      an unknown id, refuses more than 50 ids and none at all, and answers the same body to
 //      every caller of the repository;
 //   4. each is `forbidden` on a repository the caller cannot read.
@@ -47,7 +47,7 @@ beforeEach(async () => {
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   granted = await makeKey('ssh-ed25519', 'granted');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: granted.publicKey, hostname: 'granted-host', capabilities: ['agent-venue'] })).status).toBe(200);
   git = new Git();
   git.registry = [course(3, 3, { schemas: [{ id: 'roadmap-pr:findings@2', digest: digest('a'), schema: FINDINGS }] })];
@@ -59,7 +59,7 @@ beforeEach(async () => {
 
 describe('S-BTN-256 three small reads (B-217)', () => {
   it('ticket.children: a parent’s children with station and blocked, closed ones with their closure', async () => {
-    const open = await session('/v1/repositories/docs/tickets/P/children');
+    const open = await session('/v1/arenas/docs/tickets/P/children');
     expect(open.status).toBe(200);
     expect(open.json).toEqual({ children: [
       { ticket_id: 'docs:C1', station: 'filed', blocked: false },
@@ -67,20 +67,20 @@ describe('S-BTN-256 three small reads (B-217)', () => {
     ] });
     // A child closes: listed still, with how and when.
     expect((await git.close('C2', 'done').post()).status).toBe(200);
-    const after = await session('/v1/repositories/docs/tickets/P/children');
+    const after = await session('/v1/arenas/docs/tickets/P/children');
     expect(after.json.children).toEqual([
       { ticket_id: 'docs:C1', station: 'filed', blocked: false },
       { ticket_id: 'docs:C2', station: null, blocked: false, closed: { as: 'done', closed_at: T0 } },
     ]);
     // The same answer to each of the repository's readers (R-BTN-179).
-    for (const key of [owner, granted, admin]) expect((await read(key, '/v1/repositories/docs/tickets/P/children')).json).toEqual(after.json);
-    expect((await session('/v1/repositories/docs/tickets/OTHER/children')).json).toEqual({ children: [] });
-    expect((await session('/v1/repositories/docs/tickets/ops:P/children')).json.code).toBe('invalid-params');
-    expect((await session('/v1/repositories/nope/tickets/P/children')).json.code).toBe('forbidden');
+    for (const key of [owner, granted, admin]) expect((await read(key, '/v1/arenas/docs/tickets/P/children')).json).toEqual(after.json);
+    expect((await session('/v1/arenas/docs/tickets/OTHER/children')).json).toEqual({ children: [] });
+    expect((await session('/v1/arenas/docs/tickets/ops:P/children')).json.code).toBe('invalid-params');
+    expect((await session('/v1/arenas/nope/tickets/P/children')).json.code).toBe('forbidden');
   });
 
   it('repo.courses: the accepted file with its types and roles, and the refused newer version', async () => {
-    const first = await session('/v1/repositories/docs/courses');
+    const first = await session('/v1/arenas/docs/courses');
     expect(first.status).toBe(200);
     const [c] = first.json.courses as Json[];
     expect(first.json.courses.length).toBe(1);
@@ -97,19 +97,19 @@ describe('S-BTN-256 three small reads (B-217)', () => {
     // force, and the refusal rides with it (R-BTN-69).
     git.registry = [course(4, 3, { schemas: [{ id: 'roadmap-pr:either@1', digest: digest('c'), schema: { oneOf: [{ type: 'string' }, { type: 'integer' }] } }] })];
     expect((await git.post()).status).toBe(200);
-    const [after] = (await session('/v1/repositories/docs/courses')).json.courses as Json[];
+    const [after] = (await session('/v1/arenas/docs/courses')).json.courses as Json[];
     expect(after.version).toBe(3);
     expect(after.file).toEqual(posted);
     expect(after.refused).toMatchObject({ version: 4, refused_at: T0 });
     expect(after.refused.reason).toMatch(/oneOf/);
     expect(after.refused.violations[0]).toMatchObject({ rule: 'schema' });
-    for (const key of [owner, granted, admin]) expect((await read(key, '/v1/repositories/docs/courses')).json.courses).toEqual([after]);
-    expect((await session('/v1/repositories/nope/courses')).json.code).toBe('forbidden');
-    expect((await read(await makeKey('ssh-ed25519', 'stranger'), '/v1/repositories/docs/courses')).status).toBe(401);
+    for (const key of [owner, granted, admin]) expect((await read(key, '/v1/arenas/docs/courses')).json.courses).toEqual([after]);
+    expect((await session('/v1/arenas/nope/courses')).json.code).toBe('forbidden');
+    expect((await read(await makeKey('ssh-ed25519', 'stranger'), '/v1/arenas/docs/courses')).status).toBe(401);
   });
 
   it('repo.schemas: the library’s and the course’s, each with its view; unknown ids absent; at most 50', async () => {
-    const res = await session('/v1/repositories/docs/schemas?ids=std:decision@1,roadmap-pr:findings@2,roadmap-pr:nope@9,not%20an%20id');
+    const res = await session('/v1/arenas/docs/schemas?ids=std:decision@1,roadmap-pr:findings@2,roadmap-pr:nope@9,not%20an%20id');
     expect(res.status).toBe(200);
     expect(Object.keys(res.json)).toEqual(['schemas']);
     expect(Object.keys(res.json.schemas).sort()).toEqual(['roadmap-pr:findings@2', 'std:decision@1']);
@@ -117,7 +117,7 @@ describe('S-BTN-256 three small reads (B-217)', () => {
     expect(res.json.schemas['roadmap-pr:findings@2']).toEqual(FINDINGS);
     expect(res.json.schemas['roadmap-pr:findings@2']['x-baton-view']).toEqual(FINDINGS['x-baton-view']);
     // The same bytes for every caller of the repository.
-    const path = '/v1/repositories/docs/schemas?ids=std:decision@1,roadmap-pr:findings@2';
+    const path = '/v1/arenas/docs/schemas?ids=std:decision@1,roadmap-pr:findings@2';
     const bodies = new Set<string>();
     bodies.add(await (await sessionCall(cookie, path)).text());
     for (const key of [owner, granted, admin]) {
@@ -129,10 +129,10 @@ describe('S-BTN-256 three small reads (B-217)', () => {
     expect(bodies.size).toBe(1);
     // Fifty ids are read; fifty-one, none and no parameter are the caller's error.
     const many = (n: number) => Array.from({ length: n }, (_, i) => `roadmap-pr:x@${i + 1}`).join(',');
-    expect((await session(`/v1/repositories/docs/schemas?ids=${many(50)}`)).json).toEqual({ schemas: {} });
-    expect((await session(`/v1/repositories/docs/schemas?ids=${many(51)}`)).json.code).toBe('invalid-params');
-    expect((await session('/v1/repositories/docs/schemas')).json.code).toBe('invalid-params');
-    expect((await session('/v1/repositories/docs/schemas?ids=')).json.code).toBe('invalid-params');
-    expect((await session('/v1/repositories/nope/schemas?ids=std:decision@1')).json.code).toBe('forbidden');
+    expect((await session(`/v1/arenas/docs/schemas?ids=${many(50)}`)).json).toEqual({ schemas: {} });
+    expect((await session(`/v1/arenas/docs/schemas?ids=${many(51)}`)).json.code).toBe('invalid-params');
+    expect((await session('/v1/arenas/docs/schemas')).json.code).toBe('invalid-params');
+    expect((await session('/v1/arenas/docs/schemas?ids=')).json.code).toBe('invalid-params');
+    expect((await session('/v1/arenas/nope/schemas?ids=std:decision@1')).json.code).toBe('forbidden');
   });
 });

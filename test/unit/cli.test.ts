@@ -100,7 +100,7 @@ describe('plan: one request per command', () => {
     const p = plan('owner', ['need', 'met', 'docs', 'B-1', '2', text]);
     expect(p).toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/B-1/needs/met', body: { index: 2, text } });
     expect(matchAction(p.method, p.path, p.body)?.action).toMatchObject({
-      id: 'owner.need-met', callers: [{ principal: 'owner', scope: 'repository' }, { principal: 'human', scope: 'instance' }],
+      id: 'owner.need-met', callers: [{ principal: 'owner', scope: 'arena' }, { principal: 'human', scope: 'instance' }],
     });
     expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '0', text])).toThrow('positive integer');
     expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2'])).toThrow('exact need text');
@@ -113,12 +113,12 @@ describe('plan: one request per command', () => {
         `claim.${['force-reap', 'fence-clear', 'confirm', 'release'][i]}`, 'admin', 'claim', verb, '1', '--yes',
       ]),
       ['adoption.confirm', 'admin', 'adoption', 'confirm', 'docs:A', '--yes'],
-      ['repo.cutover', 'admin', 'repo', 'cutover', 'docs', '--yes'],
+      ['arena.cutover', 'admin', 'repo', 'cutover', 'docs', '--yes'],
       ['scope.resolve', 'admin', 'scope', 'resolve', '1'],
       ['scope.resolve', 'owner', 'scope', 'resolve', 'docs', '1'],
-      ['repo.accept-post', 'admin', 'repo', 'accept-post', 'docs', 'a'.repeat(40)],
-      ['repo.resync', 'admin', 'repo', 'resync', 'docs'],
-      ['repo.resync', 'owner', 'repo', 'resync', 'docs'],
+      ['arena.accept-post', 'admin', 'repo', 'accept-post', 'docs', 'a'.repeat(40)],
+      ['arena.resync', 'admin', 'repo', 'resync', 'docs'],
+      ['arena.resync', 'owner', 'repo', 'resync', 'docs'],
       ['ticket.resolve', 'ticket', 'resolve', 'docs:R3-1', 'retry'],
       ['owner.resolve-all', 'owner', 'resolve', 'docs', '--decision', 'baton.retries', '--all', 'retry'],
       ['runner.status-request', 'runner', 'status', '7'],
@@ -136,7 +136,7 @@ describe('plan: one request per command', () => {
       expect(hit?.action.id).toBe(id);
       if (hit?.action.effect === 'destructive') expect(p).toMatchObject({ body: { confirm: true }, confirm: { yes: true } });
     }
-    expect(plan('leg', ['stop', 'docs:A'])).toMatchObject({ stopLookup: '/v1/repositories/docs/tickets/A', confirm: { yes: false } });
+    expect(plan('leg', ['stop', 'docs:A'])).toMatchObject({ stopLookup: '/v1/arenas/docs/tickets/A', confirm: { yes: false } });
     expect(() => plan('admin', ['repo', 'resync', 'docs', '--force'])).toThrow('not a flag');
     expect(() => plan('runner', ['status', 'NaN'])).toThrow('positive integer');
     expect(() => plan('owner', ['scope', 'resolve', 'docs'])).toThrow('positive integer');
@@ -145,13 +145,13 @@ describe('plan: one request per command', () => {
   it('admin commands', () => {
     const add = ['repo', 'add', 'immediately-run/ops', '--id', 'ops', '--owner-key', PUB, '--weight', '2'];
     expect(plan('admin', add, key)).toEqual({
-      method: 'POST', path: '/v1/admin/repositories',
+      method: 'POST', path: '/v1/admin/arenas',
       body: { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', weight: 2, owner_keys: [PUB] },
     });
     expect(() => plan('admin', [...add, '--cut-over'], key)).toThrow('not a flag');
     // §12.2: retire is destructive — the plan carries the ask, and --yes answers it beforehand.
     expect(plan('admin', ['repo', 'retire', 'ops'], key)).toEqual({
-      method: 'POST', path: '/v1/admin/repositories', body: { id: 'ops', retire: true, confirm: true },
+      method: 'POST', path: '/v1/admin/arenas', body: { id: 'ops', retire: true, confirm: true },
       confirm: { question: 'retire ops? everything scoped to it ends — sessions, keys, grants, claims — and its id is never registered again', yes: false },
     });
     expect(plan('admin', ['repo', 'retire', 'ops', '--yes'], key).confirm?.yes).toBe(true);
@@ -345,11 +345,11 @@ describe('plan: one request per command', () => {
     expect(plan('owner', ['resolve', 'docs', 'docs:R3-1', 'baton:stalled', 'park'], key).path).toBe('/v1/owner/docs/tickets/docs%3AR3-1/resolve');
     expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries'], key)).toThrow("one of the decision's options is required");
     expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries', 'retry', 'extra'], key)).toThrow('no further argument');
-    expect(plan('ticket', ['history', 'docs:R3-1'], key)).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1/history' });
-    expect(plan('ticket', ['history', 'docs:R3-1', '--before', '40', '--limit', '20'], key).path).toBe('/v1/repositories/docs/tickets/R3-1/history?before=40&limit=20');
+    expect(plan('ticket', ['history', 'docs:R3-1'], key)).toEqual({ method: 'GET', path: '/v1/arenas/docs/tickets/R3-1/history' });
+    expect(plan('ticket', ['history', 'docs:R3-1', '--before', '40', '--limit', '20'], key).path).toBe('/v1/arenas/docs/tickets/R3-1/history?before=40&limit=20');
     expect(() => plan('ticket', ['history', 'R3-1'], key)).toThrow('<repository>:<id>');
     // B-126 (R-BTN-194): the ticket itself, provenance first.
-    expect(plan('ticket', ['show', 'docs:R3-1'], key)).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1' });
+    expect(plan('ticket', ['show', 'docs:R3-1'], key)).toEqual({ method: 'GET', path: '/v1/arenas/docs/tickets/R3-1' });
     expect(() => plan('ticket', ['show', 'R3-1'], key)).toThrow('<repository>:<id>');
     expect(() => plan('ticket', ['show', 'docs:R3-1', 'extra'], key)).toThrow('no further argument');
   });
@@ -404,16 +404,16 @@ describe('plan: one request per command', () => {
       body: { readings: [{ instance: 'opencode-go:go_plus', available: false, until: Date.parse('2026-10-17T12:00:00Z'), valid_for: 7200, detail: { used: 3 } }] } });
     expect(() => plan('admin', ['resource', 'set', 'i', '--available', '--unavailable'], key)).toThrow(/one of --available or --unavailable/);
     expect(() => plan('admin', ['resource', 'set', 'i', '--available', '--until', '2026-10-17T12:00:00Z'], key)).toThrow(/--unavailable/);
-    expect(plan('blocked', ['docs:R3-1205'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1205/blocks' });
-    expect(plan('blocked', ['--repository', 'docs', '--on', 'decision:*'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/blocked?on=decision%3A*' });
+    expect(plan('blocked', ['docs:R3-1205'])).toEqual({ method: 'GET', path: '/v1/arenas/docs/tickets/R3-1205/blocks' });
+    expect(plan('blocked', ['--repository', 'docs', '--on', 'decision:*'])).toEqual({ method: 'GET', path: '/v1/arenas/docs/blocked?on=decision%3A*' });
     expect(() => plan('blocked', ['R3-1205'])).toThrow(/<repository>:<id>/);
     expect(() => plan('blocked', ['--on', 'ticket:x'])).toThrow(/--repository/);
   });
 
   it('the reads (B-90): the registry, a repository’s grants, its board — one GET each', () => {
-    expect(plan('admin', ['repos'])).toEqual({ method: 'GET', path: '/v1/admin/repositories' });
+    expect(plan('admin', ['repos'])).toEqual({ method: 'GET', path: '/v1/admin/arenas' });
     expect(plan('owner', ['grants', 'docs'])).toEqual({ method: 'GET', path: '/v1/owner/docs/grants' });
-    expect(plan('board', ['docs'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/board' });
+    expect(plan('board', ['docs'])).toEqual({ method: 'GET', path: '/v1/arenas/docs/board' });
     // A read takes no body and no flags it does not name; a missing repository is named.
     expect(() => plan('admin', ['repos', 'extra'])).toThrow('no further argument');
     expect(() => plan('owner', ['grants'])).toThrow('the repository id is required');
@@ -914,15 +914,15 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       process.stdout.write = outWrite;
     }
     expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([
-      'GET /v1/repositories/ops/policy',
-      'GET /v1/repositories/ops/policy',
+      'GET /v1/arenas/ops/policy',
+      'GET /v1/arenas/ops/policy',
       'GET /v1/owner/ops/policy/log?after=2',
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
       'POST /v1/owner/ops/policy/floors',
       'POST /v1/owner/ops/policy/floors',
-      'GET /v1/repositories/ops/policy',
+      'GET /v1/arenas/ops/policy',
     ]);
     // The compare-and-set builds on the version the operator named, never one the CLI fetched.
     expect(requests[3].body).toEqual({ base_version: 4, policy: { ...READ.policy, human_key: 'hardware' } });
@@ -983,12 +983,12 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       rmSync(cfg, { recursive: true, force: true });
     }
     expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([
-      'GET /v1/repositories/ops/policy',
+      'GET /v1/arenas/ops/policy',
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
       'POST /v1/owner/ops/policy/floors',
       'POST /v1/owner/ops/policy/floors',
-      'GET /v1/repositories/docs/policy',
+      'GET /v1/arenas/docs/policy',
     ]);
     // The one-positional `set` carried the file's policy, not a repository-shaped confusion.
     expect(requests[1].body).toEqual({ base_version: 4, policy: { ...READ.policy, human_key: 'hardware' } });
@@ -1143,7 +1143,7 @@ describe('baton owner sign / verify-config (B-127 item 6, round 1: the command s
 describe('baton decision answer (R-BTN-116, R-BTN-127)', () => {
   it('plans one POST per ticket and option, with the ref when given', () => {
     expect(answerPlan('docs:B-7', 'ship')).toEqual({
-      method: 'POST', path: '/v1/repositories/docs/attestations',
+      method: 'POST', path: '/v1/arenas/docs/attestations',
       body: { type: 'std:decision@1', subject: { ticket: 'B-7' }, value: { option: 'ship' } },
     });
     expect(answerPlan('docs:B-7', 'hold', 'f'.padEnd(40, '1')).body.value).toEqual({ option: 'hold', ref: 'f'.padEnd(40, '1') });

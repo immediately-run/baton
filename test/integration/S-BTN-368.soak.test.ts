@@ -8,7 +8,7 @@ import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 const T0 = Date.parse('2026-11-23T21:57:00Z');
 const MIN = 60_000;
 const DAY = 1440 * MIN;
-const endpoint = '/v1/repositories/docs/report/soak';
+const endpoint = '/v1/arenas/docs/report/soak';
 const window = (from: number, to: number) => `from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}`;
 let admin: TestKey;
 let owner: TestKey;
@@ -19,7 +19,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   git = new Git();
   await setClock(T0);
   await cutover();
@@ -27,7 +27,7 @@ beforeEach(async () => {
 
 async function ops() {
   const key = await makeKey('ssh-ed25519', 'ops-owner');
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [key.publicKey] })).status).toBe(200);
   await cutover(1, 'ops');
   return key;
@@ -145,7 +145,7 @@ it('S-BTN-368 counts floor edits, resyncs, and only key revocations that affect 
     expect((await keyCall(admin, `/v1/admin/keys/${encodeURIComponent(w.key.fingerprint)}/revoke`, { confirm: true })).status).toBe(200);
   }
   await setClock(T0 + 2 * MIN);
-  const read = async (key: TestKey, repo: string) => (await keyCall(key, `/v1/repositories/${repo}/report/soak?${window(T0 + MIN, T0 + 2 * MIN)}`)).json.total.interventions;
+  const read = async (key: TestKey, repo: string) => (await keyCall(key, `/v1/arenas/${repo}/report/soak?${window(T0 + MIN, T0 + 2 * MIN)}`)).json.total.interventions;
   const act = (name: string, key: TestKey) => ({ act: name, at: T0 + MIN, key: key.fingerprint, ticket_id: null });
   expect(await read(owner, 'docs')).toEqual([act('floor-added', human), act('floor-removed', human), act('key-revoked', admin)]);
   expect(await read(opsOwner, 'ops')).toEqual([act('resync', opsOwner), act('key-revoked', admin), act('key-revoked', admin)]);
@@ -173,7 +173,7 @@ it('S-BTN-368 counts explicit held-post acceptance only in its repository, not a
   expect((await keyCall(owner, `${endpoint}?${query}`)).json.total.interventions).toEqual([
     { ticket_id: null, at: T0 + MIN, act: 'snapshot-accepted', key: admin.fingerprint },
   ]);
-  expect((await keyCall(opsOwner, `/v1/repositories/ops/report/soak?${query}`)).json.total.interventions).toEqual([]);
+  expect((await keyCall(opsOwner, `/v1/arenas/ops/report/soak?${query}`)).json.total.interventions).toEqual([]);
 });
 
 it('S-BTN-368 keeps claim-time positions and exempts recorded advice overrides', async () => {

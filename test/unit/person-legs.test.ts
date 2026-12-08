@@ -4,7 +4,7 @@
 // ticket source posts the queued person leg's question with the ticket (§4.4) — stored in
 // `ticket_questions`, a stray one dropped and logged. The answer is a `std:decision@1`: the
 // sync's, attested from the ticket's `answer:` where the policy's `inputs.answers` admits git,
-// or an owner's through `POST /v1/repositories/{repository}/attestations` (`baton decision
+// or an owner's through `POST /v1/arenas/{arena}/attestations` (`baton decision
 // answer`). Either is applied as the leg's arrival (R-BTN-39): the ticket moves to the outcome
 // the option names, `next_source: baton`, and a snapshot that has not caught up does not undo
 // it. An invalid answer is refused `invalid-params` from the owner's route and dropped and
@@ -77,7 +77,7 @@ const history = (kind: string) => rows<{ leg: string | null; reached: string | n
   'SELECT leg, reached, next_leg, detail_json FROM ticket_history WHERE ticket_id = ? AND kind = ? ORDER BY id', 'docs:Q', kind);
 /** A person's answer through the attestations route, as `baton decision answer` sends it. */
 const answer = (key: TestKey, value: Record<string, unknown>, ticket = 'docs:Q') =>
-  keyCall(key, '/v1/repositories/docs/attestations', { type: 'std:decision@1', subject: { ticket }, value });
+  keyCall(key, '/v1/arenas/docs/attestations', { type: 'std:decision@1', subject: { ticket }, value });
 
 beforeEach(async () => {
   await setClock(T0);
@@ -91,7 +91,7 @@ beforeEach(async () => {
   expect((await git.post()).status).toBe(200);
   await cutover();
   // The repository's owner key, for the answer route.
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
 });
 
 describe('R-BTN-116: a person leg waits unheld', () => {
@@ -182,21 +182,21 @@ describe('R-BTN-116, R-BTN-39: the answer', () => {
     expect((await git.post({ attestations: [DECISION('zed')] })).status).toBe(200);
     expect(await events('answer-invalid')).toHaveLength(1);
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'reviewed', next_leg: 'decide' })]);
-    const refused = await keyCall(owner, '/v1/repositories/docs/attestations',
+    const refused = await keyCall(owner, '/v1/arenas/docs/attestations',
       { type: 'std:decision@1', subject: { ticket: 'Q' }, value: { option: 'zed' } });
     expect(refused.status).toBe(400);
     expect(refused.json).toMatchObject({ code: 'invalid-params' });
   });
 
   it('an owner answers through the attestations route, the option alone naming the question', async () => {
-    const res = await keyCall(owner, '/v1/repositories/docs/attestations',
+    const res = await keyCall(owner, '/v1/arenas/docs/attestations',
       { type: 'std:decision@1', subject: { ticket: 'docs:Q' }, value: { option: 'b' } });
     expect(res.status).toBe(200);
     expect(res.json).toMatchObject({ ok: true, reached: 'parked', option: 'b' });
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'parked', next_leg: 'merge', next_source: 'baton' })]);
     expect(await question()).toEqual([expect.objectContaining({ option: 'b', answered_by: expect.stringMatching(/^owner:/) })]);
     // A second answer is refused, naming the one that counted.
-    const again = await keyCall(owner, '/v1/repositories/docs/attestations',
+    const again = await keyCall(owner, '/v1/arenas/docs/attestations',
       { type: 'std:decision@1', subject: { ticket: 'Q' }, value: { option: 'a' } });
     expect(again.status).toBe(400);
     expect(again.json).toMatchObject({ code: 'invalid-params' });
@@ -207,9 +207,9 @@ describe('R-BTN-116, R-BTN-39: the answer', () => {
     const apiKey = await makeApiKey('a person');
     // An administrator's key is never an owner's (R-BTN-57); a key Baton does not know is no
     // principal at all; an API key no listed key holds is the same (R-BTN-159).
-    expect((await keyCall(admin, '/v1/repositories/docs/attestations', { type: 'std:decision@1', subject: { ticket: 'Q' }, value: { option: 'a' } })).json).toMatchObject({ code: 'forbidden' });
-    expect((await apiKeyCall(apiKey.key, '/v1/repositories/docs/attestations', { type: 'std:decision@1', subject: { ticket: 'Q' }, value: { option: 'a' } })).status).toBe(401);
-    expect((await keyCall(stranger, '/v1/repositories/docs/attestations', { type: 'std:decision@1', subject: { ticket: 'Q' }, value: { option: 'a' } })).json).toMatchObject({ code: 'unauthenticated' });
+    expect((await keyCall(admin, '/v1/arenas/docs/attestations', { type: 'std:decision@1', subject: { ticket: 'Q' }, value: { option: 'a' } })).json).toMatchObject({ code: 'forbidden' });
+    expect((await apiKeyCall(apiKey.key, '/v1/arenas/docs/attestations', { type: 'std:decision@1', subject: { ticket: 'Q' }, value: { option: 'a' } })).status).toBe(401);
+    expect((await keyCall(stranger, '/v1/arenas/docs/attestations', { type: 'std:decision@1', subject: { ticket: 'Q' }, value: { option: 'a' } })).json).toMatchObject({ code: 'unauthenticated' });
   });
 
   it('where the policy admits no answer in git, the sync\'s is recorded arrival-unapplied (R-BTN-191)', async () => {
@@ -248,7 +248,7 @@ describe('R-BTN-39: the answer\'s aftermath', () => {
     });
     expect(await rows('SELECT implied_station FROM ticket_stations WHERE ticket_id = ?', 'docs:Q')).toEqual([{ implied_station: null }]);
     expect((await git.refresh()).status).toBe(200);
-    const shown = await keyCall(owner, '/v1/repositories/docs/tickets/Q');
+    const shown = await keyCall(owner, '/v1/arenas/docs/tickets/Q');
     expect(shown.json).toMatchObject({ implied_station: 'reviewed', position: { station: 'parked' } });
     expect(await station('Q')).toEqual(before);
     expect(await git.refresh()).toMatchObject({ status: 200, unchanged: true });
@@ -276,7 +276,7 @@ describe('R-BTN-39: the answer\'s aftermath', () => {
     expect(claim.status).toBe(200);
     // A distinct snapshot still placing Q where it stood before the answer does not undo it.
     expect((await git.post()).status).toBe(200);
-    const shown = await keyCall(owner, '/v1/repositories/docs/tickets/Q');
+    const shown = await keyCall(owner, '/v1/arenas/docs/tickets/Q');
     expect(shown.json).toMatchObject({ implied_station: 'reviewed', position: { station: 'parked' } });
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'parked', next_source: 'baton' })]);
     // Git's own account: the ticket merged through a different edge, on-graph and no shorter —

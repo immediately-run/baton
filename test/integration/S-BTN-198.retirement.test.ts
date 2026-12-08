@@ -58,7 +58,7 @@ const beat = (over: Record<string, unknown> = {}) => signed(runner, '/v1/runner/
 
 /** Register ops, post its board as its sync key, and let a granted runner hold its one ticket. */
 async function aLiveRepository(): Promise<void> {
-  expect((await keyCall(admin, '/v1/admin/repositories', { ...OPS, sync_keys: [{ public_key: opsSync.publicKey, role: 'sync' }], owner_keys: [opsOwner.publicKey, owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { ...OPS, sync_keys: [{ public_key: opsSync.publicKey, role: 'sync' }], owner_keys: [opsOwner.publicKey, owner.publicKey] })).status).toBe(200);
   await rows('UPDATE repositories SET cutover_at = 1 WHERE id = ?', 'ops');
   // The board as its sync key posts it (R-BTN-93): one ticket, queued for its first leg.
   const obs = await signed(opsSync, '/v1/sync/observation', {});
@@ -92,7 +92,7 @@ async function aLiveRepository(): Promise<void> {
 }
 
 /** Retire ops, confirmed (§12.2), at the clock's now. */
-const retire = () => keyCall(admin, '/v1/admin/repositories', { id: 'ops', retire: true, confirm: true });
+const retire = () => keyCall(admin, '/v1/admin/arenas', { id: 'ops', retire: true, confirm: true });
 
 beforeEach(async () => {
   await setClock(T0);
@@ -103,14 +103,14 @@ beforeEach(async () => {
   runner = await makeKey('ssh-ed25519', 'ops-runner');
   await setAdminKeys(admin);
   // `owner` owns docs, so a key reaching two repositories keeps the other when ops retires.
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
 });
 
 describe('S-BTN-198 retirement', () => {
   it('ends everything scoped to the repository in one transaction, and no want or dispatch follows', async () => {
     await aLiveRepository();
     // §12.2: retiring is destructive, so it takes confirm: true.
-    expect(await code(await keyCall(admin, '/v1/admin/repositories', { id: 'ops', retire: true }))).toBe('confirm-required');
+    expect(await code(await keyCall(admin, '/v1/admin/arenas', { id: 'ops', retire: true }))).toBe('confirm-required');
     const sent = await captureDispatches();
     expect((await retire()).status).toBe(200);
     expect(sent).toEqual([]); // R-BTN-94: no want and no dispatch — not for the reaps' ends either
@@ -147,9 +147,9 @@ describe('S-BTN-198 retirement', () => {
     // a retired one as an unregistered one — is `forbidden`, the one refusal; the writes keep
     // `not-found`.
     expect(await code(await keyCall(admin, '/v1/owner/ops/grants'))).toBe('forbidden');
-    expect(await code(await keyCall(admin, '/v1/repositories/ops/board'))).toBe('forbidden');
-    expect(await code(await keyCall(opsOwner, '/v1/repositories/ops/attestations', {}))).toBe('not-found');
-    expect((await runnerCall('/v1/repositories/ops/stats')).status).toBe(403);
+    expect(await code(await keyCall(admin, '/v1/arenas/ops/board'))).toBe('forbidden');
+    expect(await code(await keyCall(opsOwner, '/v1/arenas/ops/attestations', {}))).toBe('not-found');
+    expect((await runnerCall('/v1/arenas/ops/stats')).status).toBe(403);
     const w = await register('vm-a');
     const claimed = await claimItem('vm-a', w.secret, { ticket_id: 'ops:T-1' });
     expect(claimed.status === 200 ? 200 : claimed.json.code).toBe('not-found');
@@ -180,13 +180,13 @@ describe('S-BTN-198 retirement', () => {
     expect((await keyCall(owner, '/v1/owner/docs/grants')).status).toBe(200);
     // The id is never registered again (conflict); a change naming it neither; a second retire
     // names what is no longer there.
-    expect(await code(await keyCall(admin, '/v1/admin/repositories', { ...OPS, owner_keys: [opsOwner.publicKey] }))).toBe('conflict');
-    expect(await code(await keyCall(admin, '/v1/admin/repositories', { id: 'ops', weight: 5 }))).toBe('conflict');
+    expect(await code(await keyCall(admin, '/v1/admin/arenas', { ...OPS, owner_keys: [opsOwner.publicKey] }))).toBe('conflict');
+    expect(await code(await keyCall(admin, '/v1/admin/arenas', { id: 'ops', weight: 5 }))).toBe('conflict');
     expect(await code(await retire())).toBe('not-found');
     // The path is free among live rows: another repository takes it, and the former path stops
     // reaching the fence the moment a live repository holds it.
     const ops2Sync = await makeKey('ssh-ed25519', 'ops2-sync');
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops2', github: 'immediately-run/ops', default_branch: 'main', ci_identity: null, sync_keys: [{ public_key: ops2Sync.publicKey, role: 'sync' }], owner_keys: [opsOwner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops2', github: 'immediately-run/ops', default_branch: 'main', ci_identity: null, sync_keys: [{ public_key: ops2Sync.publicKey, role: 'sync' }], owner_keys: [opsOwner.publicKey] })).status).toBe(200);
     expect(await (await runnerCall('/v1/runner/branch-holder?repo=immediately-run/ops.git&branch=claude/T-1-implement')).json())
       .toEqual({ tickets: [], held_by_other: false, fence_pending: false });
   });
@@ -216,7 +216,7 @@ describe('S-BTN-198 retirement', () => {
   });
 
   it('a retired repository\'s CI identity and forge notifications are refused', async () => {
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', retire: true, confirm: true })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', retire: true, confirm: true })).status).toBe(200);
     // R-BTN-15: docs' CI identity no longer serves a repository — the tombstone freed the path.
     expect(await code(await syncCall('/v1/sync/head'))).toBe('forbidden');
     // R-BTN-73: a delivery naming its path dispatches nothing and stamps no row.
@@ -227,7 +227,7 @@ describe('S-BTN-198 retirement', () => {
   });
 
   it('the seed skips and logs an entry naming a retired id, never a stop (B-91, R-BTN-47)', async () => {
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'baton', retire: true, confirm: true })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'baton', retire: true, confirm: true })).status).toBe(200);
     await withCore((c) => c.start());
     expect(await rows(`SELECT detail_json FROM events WHERE kind = 'admin' AND json_extract(detail_json, '$.act') = 'seed-skipped-retired'`))
       .toEqual([{ detail_json: JSON.stringify({ act: 'seed-skipped-retired', repository: 'baton' }) }]);
@@ -248,7 +248,7 @@ describe('S-BTN-198 retirement', () => {
 
   it('the seed skips a retired entry whole: its owner keys never stop the start (B-91, R-BTN-47)', async () => {
     await aLiveRepository();
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'baton', retire: true, confirm: true })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'baton', retire: true, confirm: true })).status).toBe(200);
     // The retired entry's owner_keys name a key that holds another role — ops' sync key. The
     // entry is skipped before `mayOwn` could refuse it, as the sync-key case above skips its keys.
     const seeded = await withCore((c) => (c as unknown as { ports: { config: { BATON_REPOSITORIES?: string } } }).ports.config.BATON_REPOSITORIES!);
@@ -324,8 +324,8 @@ describe('S-BTN-198 retirement', () => {
     await retire();
     // Every live repository un-cut-over: docs never did, and baton (the seeded cut-over) and ops
     // are retired — so the claim's cutover gate would refuse first if it ran first.
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', retire: true, confirm: true })).status).toBe(200);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'baton', retire: true, confirm: true })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', retire: true, confirm: true })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'baton', retire: true, confirm: true })).status).toBe(200);
     const w = await register('vm-a');
     const retired = await claimItem('vm-a', w.secret, { ticket_id: 'ops:T-1' });
     expect(retired.json.code).toBe('not-found');
@@ -349,7 +349,7 @@ describe('S-BTN-198 retirement', () => {
     expect(hitl.status, JSON.stringify(await hitl.clone().json())).toBe(200);
     const hitlId = ((await hitl.json()) as { condition_id: number }).condition_id;
     // Before: the granted key reads the repository's open conditions (R-BTN-163).
-    const list = await signed(runner, '/v1/repositories/ops/conditions?open=1');
+    const list = await signed(runner, '/v1/arenas/ops/conditions?open=1');
     expect(list.status, JSON.stringify(await list.clone().json())).toBe(200);
     expect(((await list.json()) as { conditions: { type: string }[] }).conditions.map((c) => c.type)).toEqual(['interact', 'hitl']);
     expect((await withCore((c) => c.conditions.needsYou())).map((n) => n.type)).toEqual(['interact', 'hitl']);
@@ -378,6 +378,6 @@ describe('S-BTN-198 retirement', () => {
       ]);
     expect(await withCore((c) => c.conditions.needsYou())).toEqual([]);
     // B-192 (S-BTN-250): the conditions read of a retired repository is the one `forbidden`.
-    expect(await code(await signed(runner, '/v1/repositories/ops/conditions?open=1'))).toBe('forbidden');
+    expect(await code(await signed(runner, '/v1/arenas/ops/conditions?open=1'))).toBe('forbidden');
   });
 });

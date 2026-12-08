@@ -9,10 +9,10 @@ export interface ScreenProps {
   /** The URL's `{param}` segments, id-shaped: `repository`, and `ticket`, `course`, `condition`
    *  or `runner` where the path has one. */
   params: Record<string, string>;
-  /** `GET /v1/repositories`'s row for `params.repository`; null on the root and tenant screens.
+  /** `GET /v1/arenas`'s row for `params.repository`; null on the root and tenant screens.
    *  A repository screen is only mounted when its row exists. */
   repository: RepoRow | null;
-  /** The whole `repo.list` answer: every repository of the caller, `seed_owners`, the hosts. */
+  /** The whole `arena.list` answer: every repository of the caller, `seed_owners`, the hosts. */
   repos: RepoList;
   /** The session's role, from `repo.list.session.role`. Never a reason to hide a control: the
    *  server's answer is. */

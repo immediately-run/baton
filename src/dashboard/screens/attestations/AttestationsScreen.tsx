@@ -74,7 +74,7 @@ export function AttestationsScreen({ params }: ScreenProps) {
   if (live) q.set('live', '1');
   if (pager.after) q.set('cursor', pager.after);
   const text = q.toString();
-  const read = useRead<AttestationList>(`/v1/repositories/${encodeURIComponent(repository)}/attestations${text ? `?${text}` : ''}`);
+  const read = useRead<AttestationList>(`/v1/arenas/${encodeURIComponent(repository)}/attestations${text ? `?${text}` : ''}`);
   const now = Date.now();
   return (
     <>

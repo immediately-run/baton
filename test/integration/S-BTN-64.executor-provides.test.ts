@@ -23,7 +23,7 @@ beforeEach(async () => {
   const admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   git = new Git();
   git.registry = [course(3, 3, { course: FILE })];
   git.add('R-1', { rank: 1 }, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']])).add('F-1', { rank: 2 });

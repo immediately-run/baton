@@ -46,11 +46,11 @@ beforeEach(async () => {
   opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
   granted = await makeKey('ssh-ed25519', 'granted');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey],
   })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   expect((await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: granted.publicKey, hostname: 'granted-host', capabilities: ['agent-venue'] })).status).toBe(200);
   const git = new Git().add('T-1').add('T-2', { parent: 'T-1' });
   expect((await git.post()).status).toBe(200);
@@ -59,16 +59,16 @@ beforeEach(async () => {
 });
 
 const READS = [
-  '/v1/repositories/docs/board',
-  '/v1/repositories/docs/policy',
-  '/v1/repositories/docs/blocked',
-  '/v1/repositories/docs/stats',
-  '/v1/repositories/docs/conditions',
-  '/v1/repositories/docs/tickets/T-1',
-  '/v1/repositories/docs/tickets/T-1/blocks',
-  '/v1/repositories/docs/tickets/T-1/history',
-  '/v1/repositories/docs/tickets/T-1/children',
-  '/v1/repositories/docs/tickets/T-1/legs/implement/runs',
+  '/v1/arenas/docs/board',
+  '/v1/arenas/docs/policy',
+  '/v1/arenas/docs/blocked',
+  '/v1/arenas/docs/stats',
+  '/v1/arenas/docs/conditions',
+  '/v1/arenas/docs/tickets/T-1',
+  '/v1/arenas/docs/tickets/T-1/blocks',
+  '/v1/arenas/docs/tickets/T-1/history',
+  '/v1/arenas/docs/tickets/T-1/children',
+  '/v1/arenas/docs/tickets/T-1/legs/implement/runs',
   '/v1/owner/docs/grants',
   '/v1/owner/docs/policy/log',
 ];
@@ -86,14 +86,14 @@ describe('S-BTN-250 sessions read the repository reads (B-192)', () => {
     // An administrator's session reads every live repository — the owner routes of one it
     // does not own among them — where its key signs no `/v1/owner/*` route (R-BTN-57).
     expect((await session('/v1/owner/ops/grants')).status).toBe(200);
-    expect((await session('/v1/repositories/ops/board')).status).toBe(200);
+    expect((await session('/v1/arenas/ops/board')).status).toBe(200);
     expect((await read(admin, '/v1/owner/docs/grants')).json.code).toBe('forbidden');
-    expect((await session('/v1/repositories/docs/tickets/T-1/children')).json.children).toEqual([{ ticket_id: 'docs:T-2', station: 'filed', blocked: false }]);
+    expect((await session('/v1/arenas/docs/tickets/T-1/children')).json.children).toEqual([{ ticket_id: 'docs:T-2', station: 'filed', blocked: false }]);
   });
 
   it('a repository the caller cannot read is forbidden for every principal — unregistered, retired, unowned, ungranted', async () => {
     const refused = (r: { status: number; json: Record<string, any> }) => [r.status, r.json.code];
-    for (const path of ['/v1/repositories/nope/board', '/v1/repositories/nope/tickets/T-1/history', '/v1/repositories/nope/stats', '/v1/repositories/nope/conditions']) {
+    for (const path of ['/v1/arenas/nope/board', '/v1/arenas/nope/tickets/T-1/history', '/v1/arenas/nope/stats', '/v1/arenas/nope/conditions']) {
       expect([path, ...refused(await session(path))]).toEqual([path, 403, 'forbidden']);
       expect([path, ...refused(await read(admin, path))]).toEqual([path, 403, 'forbidden']);
       expect([path, ...refused(await read(docsOwner, path))]).toEqual([path, 403, 'forbidden']);
@@ -102,57 +102,57 @@ describe('S-BTN-250 sessions read the repository reads (B-192)', () => {
     expect(refused(await session('/v1/owner/nope/grants'))).toEqual([403, 'forbidden']);
     expect(refused(await read(docsOwner, '/v1/owner/nope/grants'))).toEqual([403, 'forbidden']);
     // The same message for each: nothing tells an unregistered repository from another's.
-    const unowned = await read(docsOwner, '/v1/repositories/ops/board');
-    const absent = await read(docsOwner, '/v1/repositories/nope/board');
+    const unowned = await read(docsOwner, '/v1/arenas/ops/board');
+    const absent = await read(docsOwner, '/v1/arenas/nope/board');
     expect(refused(unowned)).toEqual([403, 'forbidden']);
     expect(unowned.json.message).toBe(absent.json.message);
-    expect(refused(await read(granted, '/v1/repositories/ops/board'))).toEqual([403, 'forbidden']);
-    expect(refused(await read(granted, '/v1/repositories/ops/policy'))).toEqual([403, 'forbidden']);
+    expect(refused(await read(granted, '/v1/arenas/ops/board'))).toEqual([403, 'forbidden']);
+    expect(refused(await read(granted, '/v1/arenas/ops/policy'))).toEqual([403, 'forbidden']);
     expect(refused(await read(docsOwner, '/v1/owner/ops/grants'))).toEqual([403, 'forbidden']);
     // Retired: as one never registered (R-BTN-47).
     await retireRepository('ops', T0);
-    expect(refused(await session('/v1/repositories/ops/board'))).toEqual([403, 'forbidden']);
-    expect(refused(await read(admin, '/v1/repositories/ops/board'))).toEqual([403, 'forbidden']);
+    expect(refused(await session('/v1/arenas/ops/board'))).toEqual([403, 'forbidden']);
+    expect(refused(await read(admin, '/v1/arenas/ops/board'))).toEqual([403, 'forbidden']);
     // Its owner's key owns nothing live any more: Baton does not know it (R-BTN-58), and still
     // says nothing of the repository.
-    expect(refused(await read(opsOwner, '/v1/repositories/ops/board'))).toEqual([401, 'unauthenticated']);
+    expect(refused(await read(opsOwner, '/v1/arenas/ops/board'))).toEqual([401, 'unauthenticated']);
     expect(refused(await session('/v1/owner/ops/grants'))).toEqual([403, 'forbidden']);
     // An entity id absent from a readable repository stays `not-found`.
-    expect(refused(await session('/v1/repositories/docs/tickets/NOPE'))).toEqual([404, 'not-found']);
-    expect(refused(await read(granted, '/v1/repositories/docs/tickets/NOPE'))).toEqual([404, 'not-found']);
+    expect(refused(await session('/v1/arenas/docs/tickets/NOPE'))).toEqual([404, 'not-found']);
+    expect(refused(await read(granted, '/v1/arenas/docs/tickets/NOPE'))).toEqual([404, 'not-found']);
     // A malformed repository id is a bad request, as before.
-    expect(refused(await session('/v1/repositories/no%20pe/board'))).toEqual([400, 'invalid-params']);
+    expect(refused(await session('/v1/arenas/no%20pe/board'))).toEqual([400, 'invalid-params']);
   });
 
   it('the keys read as before: an owner its repository, a granted runner its repository, never a leg’s runs', async () => {
-    const board = await read(granted, '/v1/repositories/docs/board');
+    const board = await read(granted, '/v1/arenas/docs/board');
     expect(board.status).toBe(200);
     expect(Object.keys(board.json).sort()).toEqual(['arena', 'granted_capabilities', 'holders', 'ready', 'repository', 'server_time']);
     expect(board.json.granted_capabilities).toEqual(['authentication', 'create-pr', 'drivable-browser', 'llm-call']);
-    expect((await read(docsOwner, '/v1/repositories/docs/board')).json.granted_capabilities).toBeNull();
-    expect((await read(admin, '/v1/repositories/docs/board')).status).toBe(200);
-    expect((await read(granted, '/v1/repositories/docs/tickets/T-1/legs/implement/runs')).json.code).toBe('forbidden');
+    expect((await read(docsOwner, '/v1/arenas/docs/board')).json.granted_capabilities).toBeNull();
+    expect((await read(admin, '/v1/arenas/docs/board')).status).toBe(200);
+    expect((await read(granted, '/v1/arenas/docs/tickets/T-1/legs/implement/runs')).json.code).toBe('forbidden');
     expect((await read(granted, '/v1/owner/docs/grants')).json.code).toBe('forbidden');
-    const unknown = await read(await makeKey('ssh-ed25519', 'stranger'), '/v1/repositories/docs/board');
+    const unknown = await read(await makeKey('ssh-ed25519', 'stranger'), '/v1/arenas/docs/board');
     expect([unknown.status, unknown.json.code]).toEqual([401, 'unauthenticated']);
-    const none = await hostCall(new Request(`${ORIGIN}/v1/repositories/docs/board`));
+    const none = await hostCall(new Request(`${ORIGIN}/v1/arenas/docs/board`));
     expect(none.status).toBe(401);
   });
 
   it('a session reads only what the registry admits it to, and ends with its key', async () => {
     // An administrator key's own reads take no session (§11.4: nothing changes authority from a cookie).
     // (B-202 admits an administrator's session to the tenant reads — the registry among them, S-BTN-301.)
-    expect((await session('/v1/admin/repositories')).status).toBe(200);
+    expect((await session('/v1/admin/arenas')).status).toBe(200);
     expect((await session('/v1/admin/state')).status).toBe(401);
     expect((await session('/v1/owner/docs/signing-keys')).status).toBe(401);
     // A write is no read: the cookie is admitted on a GET alone.
-    const post = await sessionCall(cookie, '/v1/repositories/docs/sequences/ticket/next', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const post = await sessionCall(cookie, '/v1/arenas/docs/sequences/ticket/next', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     expect(post.status).toBe(401);
     // A cookie that is no session's.
-    expect((await sessionCall('__Host-baton_session=bds_nope', '/v1/repositories/docs/board')).status).toBe(401);
+    expect((await sessionCall('__Host-baton_session=bds_nope', '/v1/arenas/docs/board')).status).toBe(401);
     // The session dies with its key's role (R-BTN-155): out of BATON_ADMIN_KEYS, it reads nothing.
     await setAdminKeys(await makeKey('ssh-ed25519', 'another-admin'));
-    const ended = await session('/v1/repositories/docs/board');
+    const ended = await session('/v1/arenas/docs/board');
     expect([ended.status, ended.json.code]).toEqual([401, 'unauthenticated']);
   });
 });

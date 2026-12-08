@@ -140,7 +140,7 @@ export function floorFor(root: string, remote: string, k: NamedKind): number {
   return floor;
 }
 
-/** `POST /v1/repositories/{repository}/sequences/{kind}/next` (R-BTN-199) with the floor this
+/** `POST /v1/arenas/{arena}/sequences/{kind}/next` (R-BTN-199) with the floor this
  *  checkout sees: the next number, Baton's to give. Throws whatever kept Baton from answering —
  *  the caller falls back to the scan and says so. */
 export async function takeNumber(o: {
@@ -157,7 +157,7 @@ export async function takeNumber(o: {
   try {
     answer = await send(o.url, {
       method: 'POST',
-      path: `/v1/repositories/${encodeURIComponent(o.repository)}/sequences/${encodeURIComponent(o.kind)}/next`,
+      path: `/v1/arenas/${encodeURIComponent(o.repository)}/sequences/${encodeURIComponent(o.kind)}/next`,
       body: { ...(o.floor != null ? { floor: o.floor } : {}), ...(o.forTicket != null ? { for: o.forTicket } : {}) },
     }, o.keyFile, o.fetchImpl) as typeof answer;
   } catch (e) {

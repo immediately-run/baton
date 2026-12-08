@@ -55,7 +55,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       const credential = core.runners.credential(cred);
       if (credential.kind !== 'runner' || !(req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key'))) throw new BatonError('forbidden', 'the view requires a machine key');
       const scope = core.claims.viewScope(cred);
-      const repository = view === 'fleet' ? checkRepositoryId(url.searchParams.get('repository')) : null;
+      const repository = view === 'fleet' ? checkRepositoryId(url.searchParams.get('arena'), 'arena') : null;
       if (repository) requireFleetScope(repository, scope);
       return runnerViewResponse(core.store, core.now(), req, scope, view, repository, () =>
         repository ? core.claims.fleetView(repository, scope, core.queues.all(repository))
@@ -63,9 +63,9 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
     }
     if (m === 'GET' && p === '/v1/runner/mode') {
       await core.runners.authRunner(cred, secret, client, legacyName);
-      // §11: `?repository=` — each repository cuts over on its own (R-BTN-28). R-BTN-47
+      // §11: `?arena=` — each arena cuts over on its own (R-BTN-28). R-BTN-47
       // (B-173): a retired one is as one never registered.
-      const { id: repo } = liveRepoParam(core.registry, url.searchParams.get('repository'), () => ['invalid-params', 'repository: must be a registered repository id']);
+      const { id: repo } = liveRepoParam(core.registry, url.searchParams.get('arena'), () => ['invalid-params', 'arena: must be a registered arena id']);
       requireRegistrationScope(core, cred, [repo]);
       return json(core.runners.mode(repo));
     }
@@ -209,14 +209,14 @@ export async function courierRoute(core: Pick<BatonCore, 'admin' | 'config' | 'n
   const fp = signed.cred;
   if ((await core.admin.adminFingerprints()).has(fp)) throw new BatonError('forbidden', 'an administrator key is never a courier key (R-BTN-57)');
   const cred = core.sql<{ kind: string; created_by: string | null }>('SELECT kind, created_by FROM credentials WHERE id = ?', fp)[0];
-  const raw = url.searchParams.get('repository');
+  const raw = url.searchParams.get('arena');
   let who: Courier;
   if (cred?.kind === 'courier') {
-    if (raw != null) throw new BatonError('invalid-params', 'repository: only a machine key names one; a courier key claims its own notices');
+    if (raw != null) throw new BatonError('invalid-params', 'arena: only a machine key names one; a courier key claims its own notices');
     who = { kind: 'personal', fingerprint: fp };
   } else if (cred?.kind === 'runner') {
-    if (raw == null) throw new BatonError('invalid-params', 'repository: a machine key delivers one repository’s pool at a time');
-    const repository = checkRepositoryId(raw);
+    if (raw == null) throw new BatonError('invalid-params', 'arena: a machine key delivers one arena’s pool at a time');
+    const repository = checkRepositoryId(raw, 'arena');
     requireGrant(core.store, fp, repository);
     const asks = core.notices.runnerAsks(fp, repository);
     if (!asks.length) throw new BatonError('forbidden', `no session of this key declared couriers for ${repository} within the day`);
@@ -349,7 +349,7 @@ export async function forgeScopeRoute(core: Parameters<typeof verifySigned>[0] &
       keys.set(key.fingerprint, line);
     }
     await verifySigned(core, req, (fp) => keys.get(fp) ?? null);
-    return json(forgeScope(core.store, core.now(), match[2]));
+    return json(forgeScope(core.store, core.now(), match[2]), 200, { raw: true });
   }
   const { cred } = await verifySigned(core, req);
   if ((await core.admin.adminFingerprints()).has(cred)) throw new BatonError('forbidden', 'an administrator key is never a runner key');

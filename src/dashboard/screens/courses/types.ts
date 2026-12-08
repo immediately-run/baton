@@ -1,4 +1,4 @@
-// types.ts — `course.show`'s and `repo.courses`' answers as the Courses screens read them
+// types.ts — `course.show`'s and `arena.courses`' answers as the Courses screens read them
 // (B-197's shapes). Every field is untrusted data: the course file most of all — an opaque
 // blob whose names are drawn as text and whose shape `fileLeg` reads defensively.
 

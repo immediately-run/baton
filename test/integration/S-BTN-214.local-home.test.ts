@@ -123,7 +123,7 @@ describe('S-BTN-214 a plain-git home on a GitHub code repository', () => {
     const syncKey = keyPair('sync');
     syncFile = syncKey.file;
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', {
+    expect((await keyCall(admin, '/v1/admin/arenas', {
       id: 'home', github: 'you/home', forge: 'git', remote: 'ssh://git@localhost/home.git', default_branch: 'main',
       sync_keys: [{ public_key: syncKey.publicKey, role: 'sync' }], owner_keys: [owner.publicKey], cut_over: true,
     })).status).toBe(200);

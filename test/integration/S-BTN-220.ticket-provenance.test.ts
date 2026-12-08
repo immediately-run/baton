@@ -48,7 +48,7 @@ beforeEach(async () => {
   await setAdminKeys(admin);
   await captureDispatches();
   // docs is seeded without owners (vitest.config.ts); its owner key is the test's own.
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   await cutover();
 });
 
@@ -76,13 +76,13 @@ describe('S-BTN-220 ticket provenance', () => {
 
     // The board serves it with the ready ticket (B-90), and so does the dashboard's state.
     const want = { last_written_by: { pusher: 'immediately-run-worker', pusher_id: WORKER_ID, commit: first }, brief: { signed: true, signer: FP, commit: first } };
-    const board = await keyCall(admin, '/v1/repositories/docs/board');
+    const board = await keyCall(admin, '/v1/arenas/docs/board');
     expect((board.json.ready as { id: string }[]).find((t) => t.id === 'docs:T-1')).toMatchObject(want);
     const state = await keyCall(admin, '/v1/admin/state');
     expect((state.json.ready as { id: string }[]).find((t) => t.id === 'docs:T-1')).toMatchObject(want);
 
     // The ticket read (`baton ticket show`) carries both.
-    const shown = await keyCall(owner, '/v1/repositories/docs/tickets/T-1');
+    const shown = await keyCall(owner, '/v1/arenas/docs/tickets/T-1');
     expect(shown.status).toBe(200);
     expect(shown.json).toMatchObject({ ticket_id: 'docs:T-1', ...want });
 
@@ -99,7 +99,7 @@ describe('S-BTN-220 ticket provenance', () => {
     git.tickets.set('T-1', ticket('T-1', { title: 'T-1 — rewritten again', brief: { signed: false, commit: second } }));
     expect((await git.post()).status).toBe(200);
     expect(await lw()).toMatchObject({ pusher: 'immediately-run-worker', commit: second });
-    const again = await keyCall(owner, '/v1/repositories/docs/tickets/T-1');
+    const again = await keyCall(owner, '/v1/arenas/docs/tickets/T-1');
     expect(again.json).toMatchObject({ last_written_by: { commit: second }, brief: { signed: false, commit: second } });
     expect((again.json.brief as Record<string, unknown>).signer).toBeUndefined();
   });

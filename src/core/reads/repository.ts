@@ -22,9 +22,9 @@ const legacy = (action: string, over: Partial<ReadRoute> = {}): ReadRoute => ({
 
 export const REPOSITORY_READS: ReadRoute[] = [
   // The board shows the holders' lease ends, and the policy read its own instant: the clock's.
-  legacy('repo.board', { offers: true }),
-  legacy('repo.policy'),
-  legacy('repo.blocked'),
+  legacy('arena.board', { offers: true }),
+  legacy('arena.policy'),
+  legacy('arena.blocked'),
   // `ticket.show` is served by ./tickets.ts (B-218): B-126's answer, extended.
   legacy('ticket.children', { clock: false }),
   legacy('ticket.history', { clock: false }),
@@ -40,7 +40,7 @@ export const REPOSITORY_READS: ReadRoute[] = [
   legacy('ticket.blocks', { etag: (call) => !call.url.searchParams.has('runner') && !call.url.searchParams.has('worker') }),
   {
     // §5, §14: a course's record — aggregates and ids only (G-BTN-64), over a window the clock ends.
-    action: 'repo.stats',
+    action: 'arena.stats',
     clock: true,
     run(cx, call) {
       const raw = call.url.searchParams.get('since');

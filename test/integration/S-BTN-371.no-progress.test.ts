@@ -34,7 +34,7 @@ describe('S-BTN-371 no progress', () => {
     const admin = await makeKey('ssh-ed25519', 'admin');
     owner = await makeKey('ssh-ed25519', 'owner');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     git = new Git().add('A', {}, ready());
     await snapshot();
     await cutover(T0);
@@ -48,7 +48,7 @@ describe('S-BTN-371 no progress', () => {
     git.place('A', placed('fixed', path, [['review', 'ready']]));
     await snapshot();
     const [opened] = await ask();
-    const listed = await keyCall(owner, '/v1/repositories/docs/conditions?open=1&person=1');
+    const listed = await keyCall(owner, '/v1/arenas/docs/conditions?open=1&person=1');
     expect(listed.json.conditions).toContainEqual(expect.objectContaining({ condition_id: opened.id,
       type: 'baton.no-progress', disposition: 'suspend', default: null,
       restarts: { grant: expect.any(String), park: expect.any(String) } }));

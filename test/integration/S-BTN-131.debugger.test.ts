@@ -17,7 +17,7 @@ describe('S-BTN-131 debugger (G-BTN-149)', () => {
     const newer = await raise(run, { type: 'hitl.help', severity: 'high', restarts: { continue: 'Continue the leg' } });
     expect((await endClaim(run.cred, run.secret, run.claimId, { end_reason: 'released:cannot-finish:spec' })).status).toBe(200);
 
-    const needs = await readSession(f.cookie, '/v1/repositories/docs/needs-you');
+    const needs = await readSession(f.cookie, '/v1/arenas/docs/needs-you');
     expect(needs.status).toBe(200);
     expect(needs.json.conditions.map((c: { type: string }) => c.type)).toEqual(['hitl.help', 'hitl', 'baton.retries']);
     const retry = needs.json.conditions[2];

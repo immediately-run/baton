@@ -1,5 +1,5 @@
 // reads/runners.ts — the runner reads (B-196; BATON_SPEC §8.1 R-BTN-3, §8.2 R-BTN-146, §14):
-// `GET …/runners` (`repo.runners`), the fleet a repository's readers see — every runner row
+// `GET …/runners` (`arena.runners`), the fleet a repository's readers see — every runner row
 // whose key holds a live grant on the repository, and every runner of a seed or bearer key
 // (which no grant binds, R-BTN-58) that declares one of the repository's courses — and
 // `GET …/runners/{runner}` (`runner.show`), one of them with its profile, the earlier attempts
@@ -339,7 +339,7 @@ function showRunner(cx: ReadCtx, call: ReadCall) {
 export const RUNNER_READS: ReadRoute[] = [
   {
     // `alive`, the lease's end and a backoff's are the clock's.
-    action: 'repo.runners',
+    action: 'arena.runners',
     clock: true,
     run(cx, call) {
       queryOf(call);

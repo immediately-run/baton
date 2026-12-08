@@ -49,10 +49,10 @@ afterEach(() => {
  *  summary as its description (`title`), and nothing else on a screen is a `.control`. */
 async function drawn(page: PageId, role: 'administrator' | 'owner', actions: ListedAction[]): Promise<string[]> {
   const routes = screenRoutes('a value', 'https://claude.ai/code/session_1', actions, role);
-  Object.assign(routes['/v1/repositories/docs/needs-you'] as object, {
+  Object.assign(routes['/v1/arenas/docs/needs-you'] as object, {
     retry_decisions: [{ ticket_id: 'docs:HELD', station: 'station-a' }],
   });
-  Object.assign(routes['/v1/repositories/docs/conditions/4'] as object, {
+  Object.assign(routes['/v1/arenas/docs/conditions/4'] as object, {
     type: 'baton.retries', disposition: 'suspend', restarts: { retry: 'Try again' }, allowed: ['ticket.resolve'],
   });
   mockFetch(routes);

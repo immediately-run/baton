@@ -89,13 +89,13 @@ describe('S-BTN-199 the pickup asks Baton', () => {
     // (R-BTN-179's one-answer rule).
     const w2 = await register('vm-b', { lease_timeout_s: 3_600, session_name: 'claude-review' });
     await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-2' });
-    const board = await read(reader, '/v1/repositories/docs/board');
+    const board = await read(reader, '/v1/arenas/docs/board');
     expect(board.status).toBe(200);
     expect(board.json.ready.find((t: Record<string, unknown>) => t.local_id === 'T-2')).toMatchObject({ station: 'pr-open', leg: 'review' });
     expect(board.json.holders).toEqual([{ ticket_id: 'docs:T-2', rank: 0, runner_id: w2.id, hostname: 'vm-b', session_name: 'claude-review', lease_ends_at: T0 + 3_600_000, session_url: null, session_link: false }]);
 
     // The history's `resume` is the PR a false `prs: []` lost, and the branch to continue on.
-    const history = await read(reader, '/v1/repositories/docs/tickets/docs:T-1/history');
+    const history = await read(reader, '/v1/arenas/docs/tickets/docs:T-1/history');
     expect(history.status).toBe(200);
     expect(history.json.rows.some((r: Record<string, unknown>) => r.kind === 'leg-finished' && r.reached === 'pr-open')).toBe(true);
     expect(history.json.resume).toEqual({ end_reason: 'released:requested', ended_at: T0, branches: ['claude/T-1-seed-owner-keys'], prs: [PR] });
@@ -109,12 +109,12 @@ describe('S-BTN-199 the pickup asks Baton', () => {
     // The lock ends with the claim: a released or suspended ticket is nobody's to refuse.
     const t2 = (await rows<{ id: number }>('SELECT id FROM claims WHERE ticket_id = ? AND status = ?', 'docs:T-2', 'active'))[0];
     expect((await endClaim('vm-b', w2.secret, t2.id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review' })).status).toBe(200);
-    expect((await read(reader, '/v1/repositories/docs/board')).json.holders).toEqual([]);
+    expect((await read(reader, '/v1/arenas/docs/board')).json.holders).toEqual([]);
 
     // A legacy runner's claim (the cutover import's) is a holder too — with no lease the alarm
     // would end, so `lease_ends_at` is null — and a claim through git is refused by it.
     const legacy = await legacyClaim('docs:T-2');
-    expect((await read(reader, '/v1/repositories/docs/board')).json.holders).toEqual([
+    expect((await read(reader, '/v1/arenas/docs/board')).json.holders).toEqual([
       { ticket_id: 'docs:T-2', rank: 0, runner_id: legacy, hostname: 'legacy', session_name: 'item-T-2', lease_ends_at: null, session_url: null, session_link: false }]);
   });
 
@@ -134,7 +134,7 @@ describe('S-BTN-199 the pickup asks Baton', () => {
     expect(c2.claim_id).toBeTypeOf('number');
     await advance('vm-b', w2.secret, c2.claim_id, { leg: 'review' });
     expect((await endClaim('vm-b', w2.secret, c2.claim_id, { end_reason: 'released:requested', reached: 'pr-open', next: 'review' })).status).toBe(200);
-    const history = await read(reader, '/v1/repositories/docs/tickets/docs:T-1/history');
+    const history = await read(reader, '/v1/arenas/docs/tickets/docs:T-1/history');
     expect(history.json.resume).toEqual({ end_reason: 'released:requested', ended_at: T0 + 60_000, branches: ['claude/T-1-seed-owner-keys'], prs: [PR] });
   });
 
@@ -176,7 +176,7 @@ describe('S-BTN-199 the pickup asks Baton', () => {
       serverTime: T0,
     });
     expect(position.rows.some((r) => r.kind === 'leg-finished' && r.reached === 'pr-open')).toBe(true);
-    expect(asked).toEqual(['/v1/repositories/docs/board', '/v1/repositories/docs/tickets/docs%3AT-1/history', '/v1/runner/branch-holder']);
+    expect(asked).toEqual(['/v1/arenas/docs/board', '/v1/arenas/docs/tickets/docs%3AT-1/history', '/v1/runner/branch-holder']);
   });
 
   it('a post saying available of a ticket past its start is a position-disagrees discrepancy with both values, no PR list, named once per station', async () => {

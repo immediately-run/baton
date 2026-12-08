@@ -91,18 +91,18 @@ export interface BeatAnswer {
   claim?: BeatClaim | null;
   messages: BeatMessage[];
   bars: unknown[];
-  stale_courses: { repository: string; course: string; version: number | null; min_runner_version: number | null }[];
+  stale_courses: { arena: string; course: string; version: number | null; min_runner_version: number | null }[];
   server_time: number;
   reports_refused?: number[];
   tier_ceilings_unregistered?: string[];
   courses_retired?: string[];
-  protection_refused?: { repository: string; code: string }[];
+  protection_refused?: { arena: string; code: string }[];
   session_url_dropped?: string;
   /** R-BTN-113 (B-459): a `session_join` the beat carried was malformed or named no claim. */
   session_join_dropped?: string;
   transcripts_refused?: { index: number; code: string; message: string }[];
   transcripts_unlinked?: number[];
-  refused_couriers?: { repository: string; code: string }[];
+  refused_couriers?: { arena: string; code: string }[];
 }
 
 export interface AdvanceAnswer {

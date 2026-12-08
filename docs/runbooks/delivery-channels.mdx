@@ -8,7 +8,7 @@ tags: [runbook]
 Use **Needs you** as the source. For a new channel such as email or chat, run a
 delivery process outside Baton, under the arena's control:
 
-1. Poll `GET /v1/repositories/{repository}/needs-you` with a credential that
+1. Poll `GET /v1/arenas/{arena}/needs-you` with a credential that
    already has read access to that arena. Each response includes open
    conditions in `conditions` and queued person legs in `questions`, with no
    pagination. See the [API contract](../../spec/BATON_SPEC/14-api.md) and

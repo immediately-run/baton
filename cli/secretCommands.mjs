@@ -14,7 +14,7 @@ const required = (value, flag) => {
   return value;
 };
 const adminBinding = 'BATON_ADMIN_KEYS';
-const readAdmin = { method: 'GET', path: '/v1/admin/repositories' };
+const readAdmin = { method: 'GET', path: '/v1/admin/arenas' };
 
 function originOf(url) {
   const parsed = new URL(url);

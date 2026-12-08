@@ -61,7 +61,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 export const CODE_REPOS_MAX = 16;
 export const PUSHERS_MAX = 64;
 
-/** A `code_repos` list as `PUT /v1/owner/{repository}/settings` carries it: each entry
+/** A `code_repos` list as `PUT /v1/owner/{arena}/settings` carries it: each entry
  *  `{path, forge?, host?, repo_id, owner_id}` — the ids read by the CLI (R-BTN-138's way), never
  *  resolved here. Omitted `forge` and `host` are the home's; on a `git` home both are required,
  *  and `forge: git` is refused (no PR facts to read). A path — whatever its host — is unique

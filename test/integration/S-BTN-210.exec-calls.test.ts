@@ -32,7 +32,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   await cutover(T0);
 });
 
@@ -89,7 +89,7 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
       let registeredPath: string | null | undefined;
       if (forge) {
         const sync = await makeKey('ssh-ed25519', 'probe-sync');
-        const registered = await keyCall(admin, '/v1/admin/repositories', {
+        const registered = await keyCall(admin, '/v1/admin/arenas', {
           id: 'probe', github: forge === 'gitlab' ? 'group/sub/home' : 'sub/home', forge,
           ...(forge === 'gitlab' ? { web_base: 'https://gitlab.test/group/sub/home' } : {}),
           remote: origin, default_branch: 'main', sync_keys: [{ public_key: sync.publicKey, role: 'sync' }],
@@ -147,7 +147,7 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
 
   it('starts each pinned leg with authoritative brief metadata and no retired check flag (S-BTN-393)', async () => {
     const sync = await makeKey('ssh-ed25519', 'optout-sync');
-    const registered = await keyCall(admin, '/v1/admin/repositories', {
+    const registered = await keyCall(admin, '/v1/admin/arenas', {
       id: 'optout', github: 'immediately-run/optout', forge: 'github', web_base: 'https://github.com:443/immediately-run/optout',
       remote: 'ssh://git@github.com/immediately-run/optout', default_branch: 'main', sync_keys: [{ public_key: sync.publicKey, role: 'sync' }],
       owner_keys: [owner.publicKey],

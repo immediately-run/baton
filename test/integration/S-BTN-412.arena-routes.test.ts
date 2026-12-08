@@ -1,17 +1,16 @@
-// S-BTN-412 an arena's API names (BATON_SPEC §3.1 R-BTN-371, §14 *Arena routes*, §15; B-358
-// stage 2): every `/v1/repositories[/…]` read in the action registry, called by the same caller
-// under `/v1/arenas[/…]`, answers the same status, body and ETag — for an owner, a stranger, an
-// administrator, an administrator's session and no key; a signed write sent to the `/v1/arenas`
-// path verifies over that path and is served, and refused alike to a stranger; every response
-// object with `repository` also names `arena`; a served old-prefix request records one
-// `deprecated_fields` sighting for its arena that day — no event, so its ETag stands — and a
-// new-prefix or refused one records none. Runs on both hosts.
+// S-BTN-412 an arena's API names (BATON_SPEC §3.1 R-BTN-371, §11.3 R-BTN-197, §14 *Arena names*,
+// §15; B-358's one cut): every route of the action registry is served under its `/v1/arenas`,
+// `/v1/admin/arenas` or `/v1/ui/arenas` path, and the same path under the old prefix answers
+// `not-found`, signed or not, with nothing recorded; no response names an arena `repository`,
+// `repository_id`, `repositories` or `other_repositories`; no action id or scope says `repo`;
+// and the code's `min` is the release that drops the old names. Runs on both hosts.
 import { describe, it, expect, beforeEach, inject } from 'vitest';
 import { call as hostCall } from '#host';
 import { adminSession, call, cutover, keyCall, ORIGIN, payload, rows, sessionCall, setAdminKeys, setClock, syncCall, withCore } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { ACTIONS } from '../../src/core/actions';
-import { routedPath, withArena } from '../../src/core/arenaRoutes';
+import { arenaNames, MIN_CLIENT, RECOMMENDED_CLIENT } from '../../src/core/http';
+import pkg from '../../package.json';
 
 const board = inject('board');
 const T0 = Date.parse('2026-12-08T12:00:00Z');
@@ -26,137 +25,98 @@ beforeEach(async () => {
   owner = await makeKey('ssh-ed25519', 'owner');
   stranger = await makeKey('ssh-ed25519', 'stranger');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [], owner_keys: [stranger.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [], owner_keys: [stranger.publicKey] })).status).toBe(200);
   await syncCall('/v1/sync/board', payload(board.shas.A, null, board.states.A));
   await cutover(1, 'docs');
   ticket = (await rows<{ id: string }>("SELECT id FROM tickets WHERE repository_id = 'docs' ORDER BY id LIMIT 1"))[0].id;
 });
 
-/** Every GET of the registry under the old prefix, its `{param}`s filled for `docs`. */
+const OLD_NAMES = ['repository', 'repository_id', 'repositories', 'other_repositories'];
+
+/** Every GET of the registry under the arena prefixes, its `{param}`s filled for `docs`. */
 function reads(): string[] {
-  const fill: Record<string, string> = { repository: 'docs', ticket, leg: 'implement', course: 'create-pr', runner: 'no-such-runner', condition: '1' };
-  return ACTIONS.filter((a) => a.http?.method === 'GET' && a.http.path.startsWith('/v1/repositories'))
+  const fill: Record<string, string> = { arena: 'docs', ticket, leg: 'implement', course: 'create-pr', runner: 'no-such-runner', condition: '1' };
+  return ACTIONS.filter((a) => a.http?.method === 'GET' && /^\/v1\/(arenas|admin\/arenas|owner)\b/.test(a.http.path))
     .map((a) => a.http!.path.replace(/\{(\w+)\}/g, (_, p: string) => fill[p] ?? p));
 }
 
-const arenaPath = (path: string) => path.replace(/^\/v1\/repositories/, '/v1/arenas');
+const oldPath = (path: string) => path.replace(/^\/v1\/(admin\/|ui\/)?arenas/, '/v1/$1repositories');
 
-type Answer = { status: number; etag: string | null; body: string };
-async function answer(res: Response): Promise<Answer> {
-  return { status: res.status, etag: res.headers.get('ETag'), body: await res.text() };
+/** Every key of a JSON value, at any depth. */
+function keys(v: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(v)) v.forEach((x) => keys(x, out));
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { out.add(k); keys(x, out); }
+  return out;
 }
 
-/** One read by each caller, as a function of the path it is sent to. */
-async function callers(): Promise<Record<string, (path: string) => Promise<Answer>>> {
-  const signed = (key: TestKey) => async (path: string) => {
-    const created = Math.floor((await withCore((c) => c.now())) / 1000);
-    return answer(await hostCall(await signedRequest(key, ORIGIN + path, { created })));
-  };
-  const cookie = await adminSession(admin);
-  return {
-    owner: signed(owner),
-    stranger: signed(stranger),
-    administrator: signed(admin),
-    session: async (path) => answer(await sessionCall(cookie, path)),
-    'no key': async (path) => answer(await call(path)),
-  };
+async function signed(key: TestKey, path: string) {
+  const created = Math.floor((await withCore((c) => c.now())) / 1000);
+  return hostCall(await signedRequest(key, ORIGIN + path, { created }));
 }
 
 describe('S-BTN-412 an arena\'s API names', () => {
-  it('routes /v1/arenas as /v1/repositories, and only that prefix', () => {
-    expect(routedPath('/v1/arenas')).toBe('/v1/repositories');
-    expect(routedPath('/v1/arenas/docs/board')).toBe('/v1/repositories/docs/board');
-    expect(routedPath('/v1/arenasx/docs')).toBe('/v1/arenasx/docs');
-    expect(routedPath('/v1/owner/docs/arenas/x')).toBe('/v1/owner/docs/arenas/x');
-    expect(routedPath('/v1/repositories/docs')).toBe('/v1/repositories/docs');
+  it('names no action id or scope repo, and no path under the old prefixes', () => {
+    for (const a of ACTIONS) {
+      expect(a.id).not.toMatch(/(^|\.)repo\./);
+      for (const c of a.callers) expect(c.scope).not.toBe('repository');
+      if (a.http) expect(a.http.path).not.toMatch(/repositories|\{repository\}/);
+      if (a.input) expect(Object.keys((a.input as { properties?: object }).properties ?? {})).not.toContain('repository');
+    }
+    expect(ACTIONS.map((a) => a.id)).toEqual(expect.arrayContaining(['arena.list', 'arena.board', 'admin.arena.list']));
   });
 
-  it('answers every registry read alike under both prefixes, for every caller', async () => {
+  it('answers every arena read under its new path, and not-found under the old one, for every caller', async () => {
     const paths = reads();
     expect(paths.length).toBeGreaterThan(15);
-    const by = await callers();
+    const cookie = await adminSession(admin);
+    const before = await rows('SELECT COUNT(*) AS n FROM deprecated_fields');
     for (const path of paths) {
-      for (const [who, read] of Object.entries(by)) {
-        // The new name first: the old one's deprecation event is written after its answer, and
-        // an event moves the versions ETags are built over (R-BTN-196).
-        const neu = await read(arenaPath(path));
-        const old = await read(path);
-        expect({ who, path, ...neu }).toEqual({ who, path, ...old });
+      const old = oldPath(path);
+      if (old === path) continue;
+      for (const res of [await signed(owner, old), await signed(admin, old), await sessionCall(cookie, old), await call(old)]) {
+        expect({ path: old, status: res.status }).toEqual({ path: old, status: 404 });
+        expect(await res.json()).toMatchObject({ ok: false, code: 'not-found' });
       }
     }
-    // The owner reads its arena's board by either name; the stranger is refused by either.
-    expect((await by.owner('/v1/arenas/docs/board')).status).toBe(200);
-    expect((await by.stranger('/v1/arenas/docs/board')).status).toBe(403);
+    expect(await rows('SELECT COUNT(*) AS n FROM deprecated_fields')).toEqual(before);
+    expect((await signed(owner, '/v1/arenas/docs/board')).status).toBe(200);
+    expect((await signed(stranger, '/v1/arenas/docs/board')).status).toBe(403);
   });
 
-  it('verifies a signed write over the /v1/arenas path it was sent to, and refuses a stranger alike', async () => {
+  it('refuses a signed write sent to the old path as not-found, and serves it under the new one', async () => {
+    expect((await keyCall(owner, '/v1/repositories/docs/sequences/scenario/next', {}, 'POST')).status).toBe(404);
     const taken = await keyCall(owner, '/v1/arenas/docs/sequences/scenario/next', {}, 'POST');
     expect(taken.status).toBe(200);
-    const again = await keyCall(owner, '/v1/repositories/docs/sequences/scenario/next', {}, 'POST');
-    expect(again.status).toBe(200);
-    expect(again.json.number).toBe(taken.json.number + 1);
-    const refusedNew = await keyCall(stranger, '/v1/arenas/docs/sequences/scenario/next', {}, 'POST');
-    const refusedOld = await keyCall(stranger, '/v1/repositories/docs/sequences/scenario/next', {}, 'POST');
-    expect(refusedNew).toEqual(refusedOld);
-    expect(refusedNew.status).toBe(403);
-    // A signature over one path does not serve the other.
-    const created = Math.floor((await withCore((c) => c.now())) / 1000);
-    const signedOld = await signedRequest(owner, `${ORIGIN}/v1/repositories/docs/board`, { created });
-    const moved = new Request(`${ORIGIN}/v1/arenas/docs/board`, { headers: signedOld.headers });
-    expect((await hostCall(moved)).status).toBe(401);
+    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'gone', owner_keys_add: [owner.publicKey] })).status).toBe(404);
   });
 
-  it('names every repository field arena as well, the same value', async () => {
-    const list = await keyCall(admin, '/v1/arenas');
-    expect(list.status).toBe(200);
-    const board = await keyCall(owner, '/v1/arenas/docs/board');
-    expect(board.json.repository.id).toBe('docs');
-    expect(board.json.arena).toEqual(board.json.repository);
-    const walk = (v: unknown): void => {
-      if (Array.isArray(v)) return v.forEach(walk);
-      if (v && typeof v === 'object') {
-        const o = v as Record<string, unknown>;
-        if ('repository' in o) expect(o.arena).toEqual(o.repository);
-        Object.values(o).forEach(walk);
+  it('names an arena arena in every response: no repository, repository_id or repositories key', async () => {
+    const cookie = await adminSession(admin);
+    const bodies: unknown[] = [];
+    for (const path of reads()) {
+      for (const res of [await signed(owner, path), await signed(admin, path), await sessionCall(cookie, path)]) {
+        if (res.status === 200) bodies.push(await res.json());
       }
-    };
-    walk(list.json);
-    walk(board.json);
-    // An object that already names its arena keeps it; arrays and scalars pass as they are.
-    expect(JSON.parse(JSON.stringify({ repository: 'a', arena: 'b', xs: [{ repository: 'c' }] }, withArena)))
-      .toEqual({ repository: 'a', arena: 'b', xs: [{ repository: 'c', arena: 'c' }] });
-    // A schema's `properties` names inputs, not an arena: it gains none.
-    expect(JSON.parse(JSON.stringify({ input: { properties: { repository: { type: 'string' } } } }, withArena)))
-      .toEqual({ input: { properties: { repository: { type: 'string' } } } });
+    }
+    bodies.push((await keyCall(admin, '/v1/admin/state')).json);
+    expect(bodies.length).toBeGreaterThan(20);
+    for (const b of bodies) for (const k of OLD_NAMES) expect(keys(b).has(k)).toBe(false);
+    const list = await keyCall(admin, '/v1/arenas');
+    expect(list.json.arenas.map((r: { id: string }) => r.id)).toEqual(expect.arrayContaining(['docs', 'ops']));
+    const one = await keyCall(owner, '/v1/arenas/docs/board');
+    expect(one.json.arena.id).toBe('docs');
   });
 
-  it('records the old prefix once a day per arena, for a served request only, and logs no event', async () => {
-    const seen = () => rows<{ actor: string; day: number }>(
-      "SELECT actor, day FROM deprecated_fields WHERE field = 'route.repositories' ORDER BY day, actor");
-    const events = () => rows("SELECT 1 FROM events WHERE kind = 'deprecated-field'");
-    const day = Math.floor(T0 / 86_400_000);
-    expect((await keyCall(owner, '/v1/arenas/docs/board')).status).toBe(200);
-    expect(await seen()).toEqual([]);
-    expect((await keyCall(stranger, '/v1/repositories/docs/board')).status).toBe(403);
-    expect(await seen()).toEqual([]);
-    expect((await keyCall(owner, '/v1/repositories/docs/board')).status).toBe(200);
-    expect((await keyCall(owner, '/v1/repositories/docs/stats')).status).toBe(200);
-    expect(await seen()).toEqual([{ actor: 'api:docs', day }]);
-    expect((await keyCall(admin, '/v1/repositories')).status).toBe(200);
-    expect(await seen()).toEqual([{ actor: 'api:docs', day }, { actor: 'api:registry', day }]);
-    await setClock(T0 + 86_400_000);
-    expect((await keyCall(owner, '/v1/repositories/docs/board')).status).toBe(200);
-    expect(await seen()).toEqual([{ actor: 'api:docs', day }, { actor: 'api:registry', day }, { actor: 'api:docs', day: day + 1 }]);
-    expect(await events()).toEqual([]);
+  it('renames only the arena keys, and never inside opaque data', () => {
+    expect(arenaNames({ repository: 'a', repository_id: 'b', repositories: [{ repository: 'c' }], other_repositories: ['d'] }))
+      .toEqual({ arena: 'a', arena_id: 'b', arenas: [{ arena: 'c' }], other_arenas: ['d'] });
+    const opaque = { value: { repository: 'x' }, subject: { repository: 'y' }, sections: { repositories: [] }, schema: { properties: { repository: {} } } };
+    expect(arenaNames(opaque)).toEqual(opaque);
   });
 
-  it('keeps a read by the old prefix a read: its ETag stands across the sighting', async () => {
-    const created = Math.floor((await withCore((c) => c.now())) / 1000);
-    const first = await hostCall(await signedRequest(owner, `${ORIGIN}/v1/repositories/docs/board`, { created }));
-    expect(first.status).toBe(200);
-    const etag = first.headers.get('ETag')!;
-    const again = await hostCall(await signedRequest(owner, `${ORIGIN}/v1/repositories/docs/board`, { created, headers: { 'If-None-Match': etag } }));
-    expect(again.status).toBe(304);
+  it('serves min at the release that dropped the old names', () => {
+    expect(MIN_CLIENT).toBe(pkg.version);
+    expect(RECOMMENDED_CLIENT).toBe(pkg.version);
   });
 });

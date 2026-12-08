@@ -29,7 +29,7 @@ let git: Git;
 
 const queued = (local: string) => rows<{ next_leg: string | null; next_source: string }>('SELECT next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', `docs:${local}`);
 const nextLegs = (local: string) => rows<{ leg: string; state: string; waiting_on: string | null }>('SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? ORDER BY leg', `docs:${local}`);
-const history = async (local: string, as: TestKey = owner) => (await signed(as, `/v1/repositories/docs/tickets/${local}/history`, { method: 'GET' })).json;
+const history = async (local: string, as: TestKey = owner) => (await signed(as, `/v1/arenas/docs/tickets/${local}/history`, { method: 'GET' })).json;
 const decisions = (local: string) => rows<{ decision_id: string; source: string }>(`SELECT decision_id, source FROM ticket_decisions WHERE ticket_id = ?
   UNION ALL SELECT type AS decision_id, 'baton' AS source FROM conditions WHERE ticket_id = ? AND outcome = 'open' AND type IN ('baton.retries','baton.contract','baton.stalled') ORDER BY decision_id`, `docs:${local}`, `docs:${local}`);
 const needsYou = async () => ((await keyCall(admin, '/v1/admin/state')).json as { needs_you: Record<string, unknown[]> }).needs_you;
@@ -40,7 +40,7 @@ beforeEach(async () => {
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   cli = await makeKey('ssh-ed25519', 'owner-cli');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   expect((await keyCall(owner, '/v1/owner/docs/couriers', { public_key: cli.publicKey, asks: ['owner'] })).status).toBe(200);
   git = new Git()
     .add('A', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]))
@@ -274,8 +274,8 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
     await fail(w, 'R', 'implement', 'fail-dashboard-batch', 'spec');
     const cookie = await adminSession(admin);
-    const ui = '/v1/ui/repositories/docs/resolve';
-    const adminPath = '/v1/admin/repositories/docs/resolve';
+    const ui = '/v1/ui/arenas/docs/resolve';
+    const adminPath = '/v1/admin/arenas/docs/resolve';
     const ownerPath = '/v1/owner/docs/resolve';
     const body = { decision: 'baton.retries', answer: 'park' };
     expect((await keyCall(admin, ownerPath, body)).json.code).toBe('forbidden');

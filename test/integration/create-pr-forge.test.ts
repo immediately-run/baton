@@ -86,7 +86,7 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   admin = await makeKey('ssh-ed25519', 'admin');
   const owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
-  const repo = await keyCall(admin, '/v1/admin/repositories', {
+  const repo = await keyCall(admin, '/v1/admin/arenas', {
     id: 'home', github: forgeAtHome ? CODE_REPO : 'acme/home',
     ...(forgeAtHome ? { forge: 'github', remote: `ssh://git@github.com/${CODE_REPO}` }
       : { forge: 'git', remote: 'ssh://git@localhost/home.git' }), default_branch: 'main',
@@ -785,7 +785,7 @@ describe('S-BTN-382: the host-flaky test gate', () => {
     readPrHead();
     await sync();
     expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
-    const read = await keyCall(admin, '/v1/repositories/home/board');
+    const read = await keyCall(admin, '/v1/arenas/home/board');
     expect(read.status).toBe(200);
     expect(read.json).toMatchObject({ host_flaky: {
       recent: [{ ticket_id: ticket, value }], counts: [{ file: 'case-0.test.js', runs: 1 }, { file: 'case-1.test.js', runs: 1 }],

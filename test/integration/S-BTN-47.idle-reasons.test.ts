@@ -39,7 +39,7 @@ it('keeps the stale-skills refusal and queues the retries alert behind a full un
   const admin = await makeKey('ssh-ed25519', 'admin');
   const owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   const git = new Git().add('RETRY').add('STALE', { course_id: 'older' });
   git.registry.push(course(2, 2, { id: 'older' }));
   expect((await git.post()).status).toBe(200);
@@ -92,7 +92,7 @@ it('S-BTN-47: three queued idle alerts never delay an unblock and follow it as o
   const admin = await makeKey('ssh-ed25519', 'admin');
   const owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   expect((await keyCall(owner, '/v1/owner/docs/settings', {
     unblocked_trigger: { kind: 'github-app', workflow: '.github/workflows/owner.yml' },
   }, 'PUT')).status).toBe(200);
@@ -135,7 +135,7 @@ it('deduplicates each repository independently as the idle reasons change', asyn
   const admin = await makeKey('ssh-ed25519', 'admin');
   const owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   const w = await grantedRunner(owner, 'docs', 'two-repos', ['agent-venue']);
   await withCore((c) => {
     const notified: string[] = [];
@@ -157,7 +157,7 @@ it('counts only granted repositories and caps ticket samples independently of th
   const admin = await makeKey('ssh-ed25519', 'admin');
   const owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   await withCore((c) => c.registry.register({ id: 'private', github: 'immediately-run/private', default_branch: 'main', weight: 10,
     sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml' }));
   const privateToken = await syncToken({ repository: 'immediately-run/private', ref: 'refs/heads/main',

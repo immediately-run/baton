@@ -1,5 +1,5 @@
 // reads/window.ts — the `?since=` of a read that shows a time window (B-196, B-197): 24 hours
-// unless given, 7 days at most. Two forms: an ISO time not in the future (as `repo.stats`
+// unless given, 7 days at most. Two forms: an ISO time not in the future (as `arena.stats`
 // takes it), or a span back from now — `<n>h` or `<n>d` — which keeps a poller's URL the same
 // from one poll to the next, so its `If-None-Match` can match (B-205).
 import { BatonError } from '../http';

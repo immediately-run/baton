@@ -228,19 +228,19 @@ export function resolveDependencies(sql: Sql, repo: string, ids: readonly string
   });
 }
 
-/** `POST /v1/owner/{repository}/dependency-consents` (B-113): the target repository's owners'
+/** `POST /v1/owner/{arena}/dependency-consents` (B-113): the target repository's owners'
  *  consent to another repository's tickets depending on theirs — given with `confirm: true`,
  *  withdrawn with `withdraw: true`, mirrored on R-BTN-140's `code-repo-consents`. Never written
  *  by the dependent's own settings: only this route, by the target's owners. */
 export function consentRoute(store: Store, now: () => number, repo: string, actor: string, body: unknown, refresh: () => void): { ok: true; repository: string; consent: boolean } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BatonError('invalid-params', 'a JSON object is required');
-  const b = body as { repository?: unknown; confirm?: unknown; withdraw?: unknown };
-  if (typeof b.repository !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(b.repository)) throw new BatonError('invalid-params', 'repository: must be a repository id (the dependent)');
-  if (b.repository === repo) throw new BatonError('invalid-params', 'repository: a repository consents to another repository\'s dependencies, not its own (B-113)');
+  const b = body as { arena?: unknown; confirm?: unknown; withdraw?: unknown };
+  if (typeof b.arena !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(b.arena)) throw new BatonError('invalid-params', 'arena: must be an arena id (the dependent)');
+  if (b.arena === repo) throw new BatonError('invalid-params', 'arena: an arena consents to another arena\'s dependencies, not its own (B-113)');
   if (b.confirm === true && b.withdraw === true) throw new BatonError('invalid-params', 'confirm and withdraw are one of the two');
   if (b.confirm !== true && b.withdraw !== true) throw new BatonError('invalid-params', 'confirm: true gives the consent, withdraw: true withdraws it');
-  for (const k of Object.keys(b)) if (!['repository', 'confirm', 'withdraw'].includes(k)) throw new BatonError('invalid-params', `${k} is not a consent field`);
-  const dependent = b.repository;
+  for (const k of Object.keys(b)) if (!['arena', 'confirm', 'withdraw'].includes(k)) throw new BatonError('invalid-params', `${k} is not a consent field`);
+  const dependent = b.arena;
   const live = store.exec<{ retired_at: number | null }>('SELECT retired_at FROM repositories WHERE id = ?', dependent).toArray()[0];
   if (!live || live.retired_at != null) throw new BatonError('not-found', `${dependent} is not registered`);
   return store.transaction(() => {

@@ -8,7 +8,7 @@ import { MIGRATIONS } from '../../src/migrations';
 const AT = Date.parse('2026-11-20T12:00:00Z');
 const TOKEN = 'synthetic-session-capability-310';
 const LINK = `https://claude.ai/docs/T-1/implement/run/${TOKEN}`;
-const BASE = '/v1/repositories/docs';
+const BASE = '/v1/arenas/docs';
 const TICKET = `${BASE}/tickets/T-1`;
 const hidden = { session_url: null, session_link: true };
 const visible = { session_url: LINK, session_link: true };

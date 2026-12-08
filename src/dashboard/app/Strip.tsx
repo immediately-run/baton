@@ -1,5 +1,5 @@
 // Strip.tsx — the overview strip (B-208 item 2), drawn by the shell on every repository screen
-// from the screen's `repo.list` row and from nothing else: "running now n · ready n · needs you
+// from the screen's `arena.list` row and from nothing else: "running now n · ready n · needs you
 // n", each a link to Board, Tickets and Conditions; the head's short sha and its age; a SHADOW
 // mark where the repository is not cut over; the exclusive goal where one is set. No control,
 // no second read. The third count is labelled "conditions" until B-57 lands: it counts open

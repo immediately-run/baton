@@ -1,5 +1,5 @@
-// reads/repositories.ts — the two reads the shell itself needs (B-204): `GET /v1/repositories`
-// (`repo.list`), the caller's repositories with the counts the sidebar and the strip draw, and
+// reads/repositories.ts — the two reads the shell itself needs (B-204): `GET /v1/arenas`
+// (`arena.list`), the caller's repositories with the counts the sidebar and the strip draw, and
 // `GET /v1/actions` (`actions.list`), a session's own registry entries.
 import { liveRunnerSql } from '../runnerLiveness';
 import { BatonError } from '../http';
@@ -8,7 +8,7 @@ import { DISCREPANCY_WINDOW_MS } from '../history';
 import { countStates, ticketRows } from '../tickets';
 import { readableRepositories, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
 
-/** One repository as `GET /v1/repositories` lists it. Filter fields only (R-BTN-33): the
+/** One repository as `GET /v1/arenas` lists it. Filter fields only (R-BTN-33): the
  *  registry row and counts. */
 export type RepositoryRow = {
   id: string;
@@ -45,7 +45,7 @@ export type RepositoryRow = {
   exclusive_goal: { id: string; title: string } | null;
 };
 
-/** `GET /v1/repositories`' answer. */
+/** `GET /v1/arenas`' answer. */
 export type RepositoriesAnswer = {
   repositories: RepositoryRow[];
   /** The caller's session role; null for a key. */
@@ -53,7 +53,7 @@ export type RepositoriesAnswer = {
   /** The instance's link rule (§12.3), for the client's link gate. */
   link_hosts: string[];
   session_hosts: string[];
-  /** For an administrator (key or session), as `GET /v1/admin/repositories` carries it
+  /** For an administrator (key or session), as `GET /v1/admin/arenas` carries it
    *  (R-BTN-58): the repositories leaning on the deploy's seed for their owner keys. Absent
    *  when there is none. */
   seed_owners?: string[];
@@ -115,7 +115,7 @@ export function repositoriesAnswer(cx: ReadCtx, principal: ReadPrincipal): Repos
 
 export const SHELL_READS: ReadRoute[] = [
   // `runners_alive` and the 7-day window are the clock's.
-  { action: 'repo.list', clock: true, run: (cx, call) => repositoriesAnswer(cx, call.principal) },
+  { action: 'arena.list', clock: true, run: (cx, call) => repositoriesAnswer(cx, call.principal) },
   {
     // R-BTN-129's "what can I do", to a session: its entries as the table holds them, minus
     // `delegated`, with `ui` — never per target (B-204).

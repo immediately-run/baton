@@ -41,9 +41,9 @@ describe('S-BTN-403 leg.join mints a Spotter join', () => {
   it('tells a session which running legs have a join to mint, and no key', async () => {
     const { f, runner, claim } = await runningLeg(AT);
     const surfaces: [string, (b: Json) => Json][] = [
-      ['/v1/repositories/docs/tickets/T-1', (b) => b.claim],
-      ['/v1/repositories/docs/tickets?state=running', (b) => b.tickets[0].detail],
-      ['/v1/repositories/docs/runners', (b) => b.runners.find((r: Json) => r.runner_id === runner.id).claims[0]],
+      ['/v1/arenas/docs/tickets/T-1', (b) => b.claim],
+      ['/v1/arenas/docs/tickets?state=running', (b) => b.tickets[0].detail],
+      ['/v1/arenas/docs/runners', (b) => b.runners.find((r: Json) => r.runner_id === runner.id).claims[0]],
     ];
     const read = async (path: string) => (await (await sessionCall(f.cookie, path)).json()) as Json;
     await report(runner, { session_url: LINK });

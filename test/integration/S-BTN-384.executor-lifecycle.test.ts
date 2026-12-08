@@ -25,7 +25,7 @@ beforeEach(async () => {
   const admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] });
+  await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] });
   await cutover();
 });
 
@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 const claims = () => rows<{ end_reason: string; failed_attempt: number }>('SELECT end_reason, failed_attempt FROM claims ORDER BY id');
-const read = async (tail: string) => (await signed(owner, `/v1/repositories/docs/tickets/T-1/${tail}`, { method: 'GET' })).json;
+const read = async (tail: string) => (await signed(owner, `/v1/arenas/docs/tickets/T-1/${tail}`, { method: 'GET' })).json;
 
 async function setup(executor: Executor) {
   const home = new GitRepo('baton-lifecycle-home-', { dir: join(dir, 'home') });

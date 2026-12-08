@@ -1,6 +1,6 @@
 // reads/conditions.ts — the Conditions screens' reads (BATON_SPEC §7.3 R-BTN-163, §6.4
 // R-BTN-116; B-195, B-219): one condition (`condition.show`), what waits on a person in one
-// repository (`repo.needs-you`), the conditions list's additive fields, and the lookup behind
+// repository (`arena.needs-you`), the conditions list's additive fields, and the lookup behind
 // the `/conditions/{id}` address (`condition.locate`). All four read rows Baton already holds;
 // nothing here writes.
 //
@@ -15,7 +15,7 @@
 //     nothing: an administrator's is no owner (R-BTN-57), and an owner's session and its write
 //     path are B-76's;
 //   - V1's other Needs-you listings (`stateView().needs_you`) are not conditions yet (B-57):
-//     `repo.needs-you` serves the repository-scoped ones under `listings`, each as the module
+//     `arena.needs-you` serves the repository-scoped ones under `listings`, each as the module
 //     that owns it answers it, narrowed to the one repository. The instance-wide ones are named
 //     under `elsewhere` and are `admin.tenant`'s (`needs_you`, ./tenant.ts), drawn on State.
 import { conditionDiagnosis, conditionLink } from '../conditions';
@@ -251,7 +251,7 @@ export const CONDITION_READS: ReadRoute[] = [
     // answer — the open conditions (severity, then age), the queued person legs with whether
     // this caller may answer, and V1's listings that are not conditions yet. A person leg's
     // expiry and the listings' windows are the clock's.
-    action: 'repo.needs-you',
+    action: 'arena.needs-you',
     clock: true,
     async run(cx, call) {
       queryOf(call);

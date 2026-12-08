@@ -1,7 +1,7 @@
 // Sidebar.tsx — the frame's sidebar (B-206 item 1): the brand and this Baton's origin, the
 // repository picker, the current repository's screens with their counts, the tenant screens for
 // an administrator's session, the freshness line, and the footer — theme and logout. Every
-// count comes from the repository's `repo.list` row and from nothing else (B-208): no screen
+// count comes from the repository's `arena.list` row and from nothing else (B-208): no screen
 // supplies one. Tenant entries are shown by `repo.list.session.role`; nothing else is hidden by
 // a role — the server's answer draws or refuses.
 import type { ReactNode } from 'react';
@@ -14,7 +14,7 @@ import { ThemeToggle } from './theme';
 
 const num = (n: unknown): number | null => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 
-/** A sidebar entry's count, from the `repo.list` row alone: Tickets — ready and running;
+/** A sidebar entry's count, from the `arena.list` row alone: Tickets — ready and running;
  *  Runners — alive of total; Conditions — what needs a person; Sync — a week's discrepancies. */
 export function navCount(id: string, row: RepoRow): { text: string; label: string; warn?: boolean } | null {
   const ready = num(row.ready);

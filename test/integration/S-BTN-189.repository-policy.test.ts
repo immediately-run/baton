@@ -42,7 +42,7 @@ async function policyRow(repository: string) {
 
 /** Read the repository policy as an authorized key. */
 async function policyRead(repository: string, key: TestKey) {
-  return as(key, `/v1/repositories/${repository}/policy`);
+  return as(key, `/v1/arenas/${repository}/policy`);
 }
 
 beforeEach(async () => {
@@ -53,8 +53,8 @@ beforeEach(async () => {
   breakGlass = await makeKey('ssh-ed25519', 'break-glass');
   checkerKey = await makeKey('ssh-ed25519', 'checker');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [] , owner_keys: [owner.publicKey] })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [] , owner_keys: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   await syncCall('/v1/sync/board', payload(board.shas.A, null, board.states.A));
   await cutover(1, 'docs');
   await cutover(1, 'ops');
@@ -155,7 +155,7 @@ describe('S-BTN-189 the repository policy', () => {
   });
 
   it('a new git repository gets the plain-git values, and protected applied to it folds them in', async () => {
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'plain', github: 'server/plain', forge: 'git', remote: 'ssh://git@git.example/plain.git', default_branch: 'main', sync_keys: [{ public_key: checkerKey.publicKey, role: 'sync' }], owner_keys: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'plain', github: 'server/plain', forge: 'git', remote: 'ssh://git@git.example/plain.git', default_branch: 'main', sync_keys: [{ public_key: checkerKey.publicKey, role: 'sync' }], owner_keys: [owner.publicKey] })).status).toBe(200);
     const seeded = await policyRow('plain');
     expect(seeded.preset).toBe('plain-git');
     expect(JSON.parse(seeded.policy_json)).toEqual(PLAIN_GIT);
@@ -233,8 +233,8 @@ describe('S-BTN-189 the repository policy', () => {
     // `approvers.members` actions too — a human-only list is a human gate for administrators
     // (R-BTN-188, ticket item 12), and an administrator key opens no human gate.
     const extra = await makeKey('ssh-ed25519', 'extra-owner');
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', owner_keys_add: [extra.publicKey] })).json.code).toBe('forbidden');
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', sync_keys_add: [{ public_key: extra.publicKey, role: 'sync' }] })).json.code).toBe('forbidden');
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', owner_keys_add: [extra.publicKey] })).json.code).toBe('forbidden');
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', sync_keys_add: [{ public_key: extra.publicKey, role: 'sync' }] })).json.code).toBe('forbidden');
     // Round 1, finding 13: loosening an R-BTN-66 setting needs approvers.policy (R-BTN-186
     // names `retry` flatly); the human key's change is accepted.
     expect((await as(owner, '/v1/owner/ops/settings', { retry: { backoff_ms: [3_600_000], max_failed: 3 } }, 'PUT')).json.code).toBe('forbidden');
@@ -376,7 +376,7 @@ describe('S-BTN-189 the repository policy', () => {
   });
 
   it('version 1 of the log changes nothing — a git repository’s plain-git seed is not a change from cooperative', async () => {
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'plain2', github: 'server/plain2', forge: 'git', remote: 'ssh://git@git.example/plain2.git', default_branch: 'main', sync_keys: [{ public_key: checkerKey.publicKey, role: 'sync' }], owner_keys: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'plain2', github: 'server/plain2', forge: 'git', remote: 'ssh://git@git.example/plain2.git', default_branch: 'main', sync_keys: [{ public_key: checkerKey.publicKey, role: 'sync' }], owner_keys: [owner.publicKey] })).status).toBe(200);
     const log = await as(owner, '/v1/owner/plain2/policy/log');
     expect(log.status).toBe(200);
     expect(log.json.versions).toHaveLength(1);

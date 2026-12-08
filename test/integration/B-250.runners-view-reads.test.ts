@@ -25,7 +25,6 @@ import {
 import { readSession } from '../lib/needsYouFixture';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { transcriptUrl } from '../../src/core/links';
-import { withArena } from '../../src/core/arenaRoutes';
 
 const T0 = Date.parse('2026-11-15T12:00:00Z');
 const H = 3_600_000;
@@ -118,7 +117,7 @@ async function oldRunnersView(now: number) {
 }
 
 /** As the API serves it: JSON, with `arena` beside every `repository` (R-BTN-371). */
-const served = (x: unknown) => JSON.parse(JSON.stringify(x, withArena));
+const served = (x: unknown) => JSON.parse(JSON.stringify(x));
 
 async function sameAsBefore(session: string, now: number) {
   const { state: s } = await state(session);
@@ -272,7 +271,7 @@ describe('B-250 the Runners view in one read per list', { timeout: 180_000 }, ()
     expect(s.runners[2].claims).toEqual([]);
     // S-BTN-170: the dashboard and admin state agree at lease equality and after renewal.
     const dashboardHistory = async (fleetRow: typeof s.runners[number]) => {
-      const path = '/v1/repositories/docs/runners';
+      const path = '/v1/arenas/docs/runners';
       const list = await readSession(session, path);
       const detail = await readSession(session, `${path}/${b.id}`);
       expect([list.status, detail.status]).toEqual([200, 200]);

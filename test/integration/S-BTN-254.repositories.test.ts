@@ -1,4 +1,4 @@
-// S-BTN-254 the root read (B-204; BATON_SPEC §11.4, §14): `GET /v1/repositories` (`repo.list`)
+// S-BTN-254 the root read (B-204; BATON_SPEC §11.4, §14): `GET /v1/arenas` (`arena.list`)
 // answers the caller's repositories — every live one for an administrator, a key or a
 // session; an owner key's own — each with its registry row, head, mode and the counts the
 // sidebar and the strip draw, and nothing else feeds them. Must hold:
@@ -36,7 +36,7 @@ async function read(key: TestKey, path: string) {
   return { status: res.status, json: (await res.json()) as Row };
 }
 async function list(): Promise<Row> {
-  const res = await sessionCall(cookie, '/v1/repositories');
+  const res = await sessionCall(cookie, '/v1/arenas');
   expect(res.status).toBe(200);
   return (await res.json()) as Row;
 }
@@ -49,11 +49,11 @@ beforeEach(async () => {
   opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
   granted = await makeKey('ssh-ed25519', 'granted');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey], cut_over: false,
   })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   expect((await new Git().add('T-1').add('T-2').add('T-3').post()).status).toBe(200);
   await cutover(T0);
   cookie = await adminSession(admin);
@@ -66,7 +66,7 @@ describe('S-BTN-254 the root read (B-204)', () => {
     expect(answer.session).toEqual({ role: 'administrator' });
     expect((answer.repositories as Row[]).map((r) => r.id)).toEqual(['baton', 'docs', 'ops']);
     // `baton` is registered by the deploy's seed with no owner key of its own: it leans on it.
-    const registry = await read(admin, '/v1/admin/repositories');
+    const registry = await read(admin, '/v1/admin/arenas');
     expect(answer.seed_owners).toEqual(registry.json.seed_owners);
     expect(answer.seed_owners).toContain('baton');
     const settings = await withCore((c) => c.instance.view());
@@ -87,7 +87,7 @@ describe('S-BTN-254 the root read (B-204)', () => {
     expect(docs.exclusive_goal).toBeNull();
 
     // An administrator's key: the same rows, and no session.
-    const keyed = await read(admin, '/v1/repositories');
+    const keyed = await read(admin, '/v1/arenas');
     expect(keyed.status).toBe(200);
     expect(keyed.json.session).toBeNull();
     expect(keyed.json.repositories).toEqual(answer.repositories);
@@ -95,38 +95,38 @@ describe('S-BTN-254 the root read (B-204)', () => {
   });
 
   it('an owner key lists its own repositories; a runner key is forbidden, a stranger unauthenticated', async () => {
-    const mine = await read(docsOwner, '/v1/repositories');
+    const mine = await read(docsOwner, '/v1/arenas');
     expect(mine.status).toBe(200);
     expect((mine.json.repositories as Row[]).map((r) => r.id)).toEqual(['docs']);
     expect(mine.json.session).toBeNull();
     expect('seed_owners' in mine.json).toBe(false);
     // Readable with a key (R-BTN-179): the owner's row is the administrator's.
     expect(rowOf(mine.json, 'docs')).toEqual(rowOf(await list(), 'docs'));
-    expect((await read(opsOwner, '/v1/repositories')).json.repositories.map((r: Row) => r.id)).toEqual(['ops']);
+    expect((await read(opsOwner, '/v1/arenas')).json.repositories.map((r: Row) => r.id)).toEqual(['ops']);
 
     expect((await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: granted.publicKey, hostname: 'granted-host', capabilities: ['agent-venue'] })).status).toBe(200);
-    const runner = await read(granted, '/v1/repositories');
+    const runner = await read(granted, '/v1/arenas');
     expect([runner.status, runner.json.code]).toEqual([403, 'forbidden']);
-    const token = await hostCall(new Request(`${ORIGIN}/v1/repositories`, { headers: { Authorization: `Bearer ${TOKENS['vm-a']}` } }));
+    const token = await hostCall(new Request(`${ORIGIN}/v1/arenas`, { headers: { Authorization: `Bearer ${TOKENS['vm-a']}` } }));
     expect(token.status).toBe(403);
-    const stranger = await read(await makeKey('ssh-ed25519', 'stranger'), '/v1/repositories');
+    const stranger = await read(await makeKey('ssh-ed25519', 'stranger'), '/v1/arenas');
     expect([stranger.status, stranger.json.code]).toEqual([401, 'unauthenticated']);
-    expect((await hostCall(new Request(`${ORIGIN}/v1/repositories`))).status).toBe(401);
+    expect((await hostCall(new Request(`${ORIGIN}/v1/arenas`))).status).toBe(401);
 
     // A retired repository is no one's to list.
     await retireRepository('ops', T0);
     expect((await list()).repositories.map((r: Row) => r.id)).toEqual(['baton', 'docs']);
     // …and its owner's key, owning nothing live, is no key Baton knows.
-    expect((await read(opsOwner, '/v1/repositories')).status).toBe(401);
+    expect((await read(opsOwner, '/v1/arenas')).status).toBe(401);
   });
 
   it('the counts are the board’s live claims, the Tickets list’s ready rows, the open conditions, the granted runners and 7 days of discrepancies', async () => {
     const before = rowOf(await list(), 'docs');
-    const board = (await read(docsOwner, '/v1/repositories/docs/board')).json;
+    const board = (await read(docsOwner, '/v1/arenas/docs/board')).json;
     // Nothing is claimed or held yet, so the Tickets list's ready rows are the board's.
     expect(before.ready).toBe((board.ready as unknown[]).length);
     expect(before.ready).toBe(3);
-    expect(before.ready).toBe((await read(docsOwner, '/v1/repositories/docs/tickets?state=ready')).json.matched);
+    expect(before.ready).toBe((await read(docsOwner, '/v1/arenas/docs/tickets?state=ready')).json.matched);
     expect([before.running, before.needs_you, before.runners_alive, before.runners_total, before.discrepancies_7d]).toEqual([0, 0, 0, 0, 0]);
 
     // A granted runner registers, and a seed credential's runner claims a ticket.
@@ -148,15 +148,15 @@ describe('S-BTN-254 the root read (B-204)', () => {
       T0 - DAY, T0 - 6 * DAY, T0 - 8 * DAY, T0 - DAY);
 
     const after = rowOf(await list(), 'docs');
-    const now = (await read(docsOwner, '/v1/repositories/docs/board')).json;
+    const now = (await read(docsOwner, '/v1/arenas/docs/board')).json;
     expect(after.running).toBe((now.holders as unknown[]).length);
     expect(after.running).toBe(1);
     // The claimed ticket is `running` on the Tickets list, so it is no longer counted ready —
     // the strip's number is the length of the list it links to, not the board's queue.
     expect(after.ready).toBe(2);
-    expect(after.ready).toBe((await read(docsOwner, '/v1/repositories/docs/tickets?state=ready')).json.matched);
+    expect(after.ready).toBe((await read(docsOwner, '/v1/arenas/docs/tickets?state=ready')).json.matched);
     expect(after.needs_you).toBe(1);
-    const open = (await read(docsOwner, '/v1/repositories/docs/conditions?open=1')).json;
+    const open = (await read(docsOwner, '/v1/arenas/docs/conditions?open=1')).json;
     expect(after.needs_you).toBe((open.conditions as unknown[]).length);
     // The granted key's one runner: counted. The seed credential's, which no grant binds: not.
     expect([after.runners_alive, after.runners_total]).toEqual([1, 1]);

@@ -272,7 +272,7 @@ export class Sidecar {
       lease_timeout_s: s.lease_timeout_s ?? 900,
       // R-BTN-4 (B-188): how many claims this runner holds at once.
       concurrency: placementPaused ? 0 : this.o.concurrency,
-      courses: courses.map((c) => ({ repository: this.o.repository, course: c.course, version: c.version })),
+      courses: courses.map((c) => ({ arena: this.o.repository, course: c.course, version: c.version })),
       // R-BTN-113 (B-234, B-188): the running legs' session links, kept on their runs' rows
       // (latest wins while each runs); Baton drops and logs one that fails the link rule.
       ...(links.length ? { session_urls: links.map((l) => ({ claim_id: l.claim_id, url: l.url })) } : {}),

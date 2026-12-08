@@ -20,7 +20,7 @@ async function checkScope(armed: boolean) {
   await setBroker(broker.publicKey);
   try {
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     expect((await keyCall(owner, '/v1/owner/docs/settings', { code_repos: [
       { path: 'immediately-run/fieldhouse', repo_id: '123', owner_id: '456' },
       { path: 'immediately-run/unused', repo_id: '789', owner_id: '456' },
@@ -126,7 +126,7 @@ it('B-131: broker scope honors API-key repository policy and claim and credentia
   try {
     await setAdminKeys(admin);
     for (const repo of ['docs', 'baton']) {
-      const added = await keyCall(admin, '/v1/admin/repositories', { id: repo, owner_keys_add: [owner.publicKey] });
+      const added = await keyCall(admin, '/v1/admin/arenas', { id: repo, owner_keys_add: [owner.publicKey] });
       expect(added.status, JSON.stringify(added.json)).toBe(200);
       expect((await keyCall(owner, `/v1/owner/${repo}/grants`, { public_key: runner.line, hostname: 'broker-api', capabilities: ['agent-venue'] })).status).toBe(200);
     }

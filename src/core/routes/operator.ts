@@ -20,7 +20,7 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   }
   if (action.id === 'ticket.resolve' && role === 'session') throw new BatonError('forbidden', 'use the dashboard resolve route');
   if (action.id === 'ticket.resolve') return null; // Signed owner route also supports legacy decisions.
-  const scoped = params.repository !== undefined;
+  const scoped = params.arena !== undefined;
   const retryBatch = action.id === 'owner.resolve-all';
   if (retryBatch && (url.pathname.startsWith('/v1/owner/') !== (role === 'owner'))) {
     throw new BatonError('forbidden', 'this credential cannot answer retry decisions on this route');
@@ -30,7 +30,7 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   }
   const tx = <T>(f: (repo?: string) => T): T => core.store.transaction(() => {
     if (!scoped) return f();
-    const { id } = liveRepoParam(core.registry, pathSegment(params.repository));
+    const { id } = liveRepoParam(core.registry, pathSegment(params.arena));
     const adminBatch = role !== 'owner' && retryBatch;
     if (!adminBatch && !core.admin.owns(owner, id)) throw new BatonError('forbidden', `this key does not own ${id}`);
     return f(id);
@@ -66,7 +66,7 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
     checkConfirm(body);
     return json(tx(() => core.claims.resolve(owner, number(params.claim), { action: action.id === 'claim.confirm' ? 'confirm' : 'release', confirm: true })));
   }
-  if (action.id === 'repo.cutover') {
+  if (action.id === 'arena.cutover') {
     const body = await readJson(req);
     return json(tx(() => core.cutover.cutover(owner, body)));
   }
@@ -98,18 +98,18 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
       return { ok: true };
     }));
   }
-  if (action.id === 'repo.accept-post') {
+  if (action.id === 'arena.accept-post') {
     const input = checkAccept(await readJson(req));
     return json(tx(() => {
       liveRepoParam(core.registry, input.repository);
       return core.claims.acceptHeld(owner, input);
     }));
   }
-  // B-201 (`repo.resync`; R-BTN-73): a session asks the repository's sync to run now — the
+  // B-201 (`arena.resync`; R-BTN-73): a session asks the repository's sync to run now — the
   // dispatch a webhook delivery sends, logged with who asked, at most one per repository per
   // dispatch window. Nothing of the board moves here: the sync posts, and R-BTN-11 judges
   // its post. A forced resync is not built and is refused by name (`checkResync`).
-  if (action.id === 'repo.resync') {
+  if (action.id === 'arena.resync') {
     const { repository } = checkResync(await readJson(req));
     tx((repo) => {
       if (repo !== undefined && repo !== repository) throw new BatonError('forbidden', 'resync must target the repository in the route');

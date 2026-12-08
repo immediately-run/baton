@@ -20,7 +20,7 @@ import { makeKey, signedRequest } from '../lib/sshKeys';
 const exec = promisify(execFile);
 const appId = 123;
 const pem = () => generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'pem', type: 'pkcs1' }).toString();
-const adminRead = { method: 'GET', path: '/v1/admin/repositories' };
+const adminRead = { method: 'GET', path: '/v1/admin/arenas' };
 
 it('S-BTN-339 rotates local administrator, runner, webhook and seeded owner keys without logging values', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'baton-rotation-'));

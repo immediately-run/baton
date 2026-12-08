@@ -92,7 +92,7 @@ export async function watch(request, write, { signal, sleep = (ms) => new Promis
 
 /** R-BTN-163: a read-only pass over the person floor, following condition pages. */
 export async function listFloor(request, write, repository) {
-  const path = `/v1/repositories/${encodeURIComponent(repository)}/conditions?open=1&person=1`;
+  const path = `/v1/arenas/${encodeURIComponent(repository)}/conditions?open=1&person=1`;
   let count = 0;
   let cursor = null;
   do {

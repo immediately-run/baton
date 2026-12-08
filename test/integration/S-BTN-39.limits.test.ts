@@ -51,7 +51,7 @@ beforeEach(async () => {
     .add('T-4', { rank: 4 });
   await git.post();
   await cutover();
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
 });
 
 describe('S-BTN-39 limits agents cannot change', () => {
@@ -79,7 +79,7 @@ describe('S-BTN-39 limits agents cannot change', () => {
   });
 
   it('expires 30 days after the last sighting, including a same-day repeat', async () => {
-    const change = () => keyCall(admin, '/v1/admin/repositories', { id: 'docs', tiers: false });
+    const change = () => keyCall(admin, '/v1/admin/arenas', { id: 'docs', tiers: false });
     expect((await change()).status).toBe(200);
     await setClock(T0 + H);
     expect((await change()).status).toBe(200);
@@ -88,11 +88,11 @@ describe('S-BTN-39 limits agents cannot change', () => {
     expect((await change()).status).toBe(200);
     await setClock(T0 + 60 * DAY_MS);
     expect(await change()).toMatchObject({ status: 400, json: { code: 'invalid-params' } });
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', weight: 100 })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', weight: 100 })).status).toBe(200);
   });
 
   it('keeps the tickets ETag when an ignored filter is seen again (R-BTN-196)', async () => {
-    const path = ORIGIN + '/v1/repositories/docs/tickets?tier=ignored';
+    const path = ORIGIN + '/v1/arenas/docs/tickets?tier=ignored';
     const read = async (etag?: string) => hostCall(await signedRequest(owner, path, {
       created: T0 / 1000, headers: etag ? { 'If-None-Match': etag } : {},
     }));
@@ -244,7 +244,7 @@ describe('S-BTN-39 limits agents cannot change', () => {
 
   it('the heartbeat carries the bars of the runner’s repositories only', async () => {
     const opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey] })).status).toBe(200);
     expect((await keyCall(opsOwner, '/v1/owner/ops/bars', { course: '*', tag: 'account:x', applies: 'claim', reason: 'ops-only' })).status).toBe(200);
     expect((await own('/bars', { course: '*', tag: 'account:y', applies: 'claim', reason: 'docs-only' })).status).toBe(200);
     const k = await makeKey('ssh-ed25519', 'k');

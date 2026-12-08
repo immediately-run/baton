@@ -35,7 +35,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] });
+  await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] });
   git = new Git();
 });
 
@@ -322,7 +322,7 @@ describe('R-BTN-75: asking', () => {
       prev = `T${i}`;
     }
     await git.post();
-    const ask = async (q: string) => (await signed(owner, `/v1/repositories/docs/blocked?${q}`)).json;
+    const ask = async (q: string) => (await signed(owner, `/v1/arenas/docs/blocked?${q}`)).json;
     expect((await ask('on=ticket:T0')).tickets.map((t: { ticket_id: string }) => t.ticket_id)).toEqual(['docs:T1']);
     const deep = await ask('on=ticket:docs:T0&transitive=1');
     expect(deep.tickets.map((t: { ticket_id: string; level: number }) => [t.ticket_id, t.level])).toEqual([['docs:T1', 1], ['docs:T2', 2], ['docs:T3', 3], ['docs:T4', 4], ['docs:T5', 5]]);

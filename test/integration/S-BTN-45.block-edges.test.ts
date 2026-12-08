@@ -17,7 +17,7 @@ let opsOwner: TestKey;
 let probe: TestKey;
 let git: Git;
 
-const blocksOf = async (local: string) => (await signed(owner, `/v1/repositories/docs/tickets/${local}/blocks`)).json;
+const blocksOf = async (local: string) => (await signed(owner, `/v1/arenas/docs/tickets/${local}/blocks`)).json;
 const stateOf = async (instance: string) => (await rows<{ state: string }>('SELECT state FROM instance_states WHERE instance = ?', instance))[0]?.state;
 
 beforeEach(async () => {
@@ -27,8 +27,8 @@ beforeEach(async () => {
   opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
   probe = await makeKey('ssh-ed25519', 'probe');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey] })).status).toBe(200);
   for (const name of [DS, GLM]) expect((await keyCall(admin, '/v1/admin/resources', { name, scope: 'account', detail_schema: SCHEMA })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [DS, GLM], repositories: ['docs'] })).status).toBe(200);
@@ -134,7 +134,7 @@ describe('S-BTN-45 the edges of blocks', () => {
     expect((await syncCall('/v1/sync/board', new Git(ops).add('X', { blocked_by: ['D'] }).body('a'.repeat(40), null), ops)).status).toBe(200);
     expect(await rows(`SELECT ticket_id, ref FROM ticket_blocks WHERE kind = 'ticket'`)).toEqual([{ ticket_id: 'ops:X', ref: 'ops:D' }]);
     const opsRunner = await grantedRunner(opsOwner, 'ops', 'opsq', CAPS);
-    expect((await opsRunner.call('/v1/repositories/docs/tickets/D/blocks', undefined, 'GET')).json).toMatchObject({ code: 'forbidden' });
-    expect((await opsRunner.call('/v1/repositories/ops/tickets/X/blocks', undefined, 'GET')).json).toMatchObject({ blocked: true });
+    expect((await opsRunner.call('/v1/arenas/docs/tickets/D/blocks', undefined, 'GET')).json).toMatchObject({ code: 'forbidden' });
+    expect((await opsRunner.call('/v1/arenas/ops/tickets/X/blocks', undefined, 'GET')).json).toMatchObject({ blocked: true });
   });
 });

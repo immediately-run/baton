@@ -1,7 +1,7 @@
 // links.tsx — the client's link rule (§12.3): a link built from a read's value is drawn as a
 // link only when it passes the same rule the server applies — R-BTN-92's `web_base` rule and
 // R-BTN-157's `link_hosts` through the shared library's `viewLink`, R-BTN-113's `session_hosts`
-// through the core's own `sessionLinkWhy` — with the allow-lists `repo.list` carries. Anything
+// through the core's own `sessionLinkWhy` — with the allow-lists `arena.list` carries. Anything
 // else is drawn as text. The page never decides a host is safe by itself.
 import { createContext, useContext, type ReactNode } from 'react';
 import { cleanUrl } from '../../shared/links.mjs';
@@ -11,7 +11,7 @@ import { textOf } from './Text';
 import { openLegPage } from './legJoin';
 
 /** What links a screen may draw: the caller's repositories' `web_base`s and the instance's two
- *  host lists, all from `GET /v1/repositories`. */
+ *  host lists, all from `GET /v1/arenas`. */
 export interface LinkContext {
   webBases: string[];
   linkHosts: string[];

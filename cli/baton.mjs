@@ -345,7 +345,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     const prefix = flags.admin ? admin : owner(repository);
     if (stop) return {
       method: 'POST', path: `${prefix}/messages`, body: { kind: 'release', payload: { ticket_id: ticket, reason: 'requested' }, confirm: true },
-      stopLookup: `/v1/repositories/${enc(repository)}/tickets/${enc(local)}`, confirm: ask(`stop the leg on ${ticket}?`, flags.yes),
+      stopLookup: `/v1/arenas/${enc(repository)}/tickets/${enc(local)}`, confirm: ask(`stop the leg on ${ticket}?`, flags.yes),
     };
     return { method: 'POST', path: `${prefix}/overrides/${enc(flags.admin ? ticket : local)}`,
       body: cmd === 'expedite' ? { expedite: !flags.clear } : { hold: cmd === 'hold' } };
@@ -392,7 +392,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     const { positional } = parseArgs(rest, [], [], 2);
     const { repository, local } = ticketArg(need(positional[0], 'the ticket, <repository>:<id>'), home);
     const leg = positional[1] ? `?${new URLSearchParams({ leg: positional[1] })}` : '';
-    return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local)}/prerequisites${leg}` };
+    return { method: 'GET', path: `/v1/arenas/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local)}/prerequisites${leg}` };
   }
   if (role === 'blocked') {
     // R-BTN-75: a GET any key granted on the repository, an owner of it or an administrator signs.
@@ -400,10 +400,10 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     if (flags.on) {
       if (positional.length) throw new Error('baton blocked --on KIND:REF takes no ticket');
       const q = new URLSearchParams({ on: flags.on, ...(flags.transitive ? { transitive: '1' } : {}) });
-      return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repoOrHome(flags.repository, home, '--repository (with --on)'))}/blocked?${q}` };
+      return { method: 'GET', path: `/v1/arenas/${encodeURIComponent(repoOrHome(flags.repository, home, '--repository (with --on)'))}/blocked?${q}` };
     }
     const { repository, local } = ticketArg(need(positional[0], 'the ticket, <repository>:<id>'), home);
-    return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local)}/blocks` };
+    return { method: 'GET', path: `/v1/arenas/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local)}/blocks` };
   }
   if (role === 'ticket') {
     // R-BTN-81: a ticket's history, newest first — signed by an owner, an administrator or a key
@@ -414,12 +414,12 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       const { flags, positional } = parseArgs(rest, [], ['before', 'limit'], 1);
       const t = ticket(need(positional[0], 'the ticket, <repository>:<id>'));
       const q = new URLSearchParams({ ...(flags.before ? { before: flags.before } : {}), ...(flags.limit ? { limit: flags.limit } : {}) });
-      return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(t.repository)}/tickets/${encodeURIComponent(t.local)}/history${q.size ? `?${q}` : ''}` };
+      return { method: 'GET', path: `/v1/arenas/${encodeURIComponent(t.repository)}/tickets/${encodeURIComponent(t.local)}/history${q.size ? `?${q}` : ''}` };
     }
     if (cmd === 'show') {
       const { positional } = parseArgs(rest, [], [], 1);
       const t = ticket(need(positional[0], 'the ticket, <repository>:<id>'));
-      return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(t.repository)}/tickets/${encodeURIComponent(t.local)}` };
+      return { method: 'GET', path: `/v1/arenas/${encodeURIComponent(t.repository)}/tickets/${encodeURIComponent(t.local)}` };
     }
     throw new Error('baton ticket history TICKET [--before ID] [--limit N] | baton ticket show TICKET');
   }
@@ -427,7 +427,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     const { flags, positional } = parseArgs(rest, ['ready'], ['runner-state'], 1);
     if (flags.ready && positional.length) throw new Error('--ready lists the runner’s offers across all its repositories');
     return { method: 'GET', path: flags.ready ? '/v1/runner/recommendations?all=1'
-      : `/v1/repositories/${encodeURIComponent(repoOrHome(positional[0], home))}/tickets`,
+      : `/v1/arenas/${encodeURIComponent(repoOrHome(positional[0], home))}/tickets`,
       runnerState: flags['runner-state'], ticketOrder: flags.ready ? 'ready' : 'repository' };
   }
   if (role === 'board') {
@@ -435,7 +435,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     // repository, an owner of it or an administrator signs. B-121: the repository may come from
     // the home in force.
     const { flags, positional } = parseArgs(argv, [], ['runner-state'], 1);
-    return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repoOrHome(positional[0], home))}/board`,
+    return { method: 'GET', path: `/v1/arenas/${encodeURIComponent(repoOrHome(positional[0], home))}/board`,
       ...(flags['runner-state'] ? { runnerState: flags['runner-state'] } : {}) };
   }
   if (role === 'report' && cmd === 'soak') {
@@ -444,13 +444,13 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     for (const key of ['from', 'to', 'max-idle-share', 'max-stale-hours']) {
       if (typeof flags[key] === 'string') query.set(key, flags[key]);
     }
-    return { method: 'GET', path: `/v1/repositories/${enc(repoOrHome(positional[0], home))}/report/soak${query.size ? `?${query}` : ''}` };
+    return { method: 'GET', path: `/v1/arenas/${enc(repoOrHome(positional[0], home))}/report/soak${query.size ? `?${query}` : ''}` };
   }
   if (role === 'admin') {
     if (cmd === 'repos') {
       // B-90: the registry, read-only.
       parseArgs(rest, [], [], 0);
-      return { method: 'GET', path: '/v1/admin/repositories' };
+      return { method: 'GET', path: '/v1/admin/arenas' };
     }
     if (cmd === 'repo') {
       const [sub, target, ...more] = rest;
@@ -459,7 +459,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
           'sync-key', 'mirror-key', 'weight', 'owner-key'], 0);
         const path = need(target, 'the repository (its forge path, owner/name)');
         const keys = [...(list(flags['sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' })), ...(list(flags['mirror-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'mirror' }))];
-        return { method: 'POST', path: '/v1/admin/repositories', body: {
+        return { method: 'POST', path: '/v1/admin/arenas', body: {
           id: flags.id ?? path.split('/').at(-1).toLowerCase(), github: path, default_branch: flags['default-branch'] ?? 'main',
           ...(flags.forge ? { forge: flags.forge } : {}), ...(flags.remote ? { remote: flags.remote } : {}), ...(flags['web-base'] ? { web_base: flags['web-base'] } : {}),
           ...(flags['sync-workflow'] ? { sync_workflow: flags['sync-workflow'] } : {}), ...(flags['mirror-workflow'] ? { mirror_workflow: flags['mirror-workflow'] } : {}),
@@ -482,7 +482,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
           ...(flags['remove-sync-key'] ? { sync_keys_remove: list(flags['remove-sync-key']) } : {}),
         };
         if (Object.keys(body).length === 1) throw new Error('baton admin repo set ID names at least one change');
-        return { method: 'POST', path: '/v1/admin/repositories', body };
+        return { method: 'POST', path: '/v1/admin/arenas', body };
       }
       if (sub === 'retire') {
         const { flags } = parseArgs(more, ['yes'], [], 0);
@@ -490,7 +490,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         // the CLI asks or takes --yes, and the body carries confirm: true.
         const id = need(target, 'the repository id');
         return {
-          method: 'POST', path: '/v1/admin/repositories', body: { id, retire: true, confirm: true },
+          method: 'POST', path: '/v1/admin/arenas', body: { id, retire: true, confirm: true },
           confirm: { question: `retire ${id}? everything scoped to it ends — sessions, keys, grants, claims — and its id is never registered again`, yes: !!flags.yes },
         };
       }
@@ -1117,7 +1117,7 @@ async function decisionList(argv) {
 
 /**
  * `baton decision answer TICKET OPTION` (R-BTN-127, R-BTN-116): a person's answer to the ticket's
- * queued person leg, a `std:decision@1` through `POST /v1/repositories/{repository}/attestations`,
+ * queued person leg, a `std:decision@1` through `POST /v1/arenas/{arena}/attestations`,
  * signed with an owner key of the repository or a human-only key. Pure planning beside `plan`, so
  * the tests check the request without a Baton. `homeRepository` (B-121) is the home in force's
  * repository, which a bare local id reads in; a qualified id wins over it.
@@ -1129,7 +1129,7 @@ export function answerPlan(ticket, option, ref, homeRepository = null) {
   const t = i >= 1 ? { repository: s.slice(0, i), local: s.slice(i + 1) } : ticketArg(s, { repository: homeRepository });
   return {
     method: 'POST',
-    path: `/v1/repositories/${encodeURIComponent(t.repository)}/attestations`,
+    path: `/v1/arenas/${encodeURIComponent(t.repository)}/attestations`,
     body: { type: 'std:decision@1', subject: { ticket: t.local }, value: { option, ...(ref ? { ref } : {}) } },
   };
 }
@@ -1201,7 +1201,7 @@ async function policyMain(argv) {
   if (sub === 'show') {
     const { positional } = parseArgs(rest, [], ['identity', 'url'], 1);
     const repo = repoOrHome(positional[0], home);
-    const out = await request('GET', `/v1/repositories/${encodeURIComponent(repo)}/policy`);
+    const out = await request('GET', `/v1/arenas/${encodeURIComponent(repo)}/policy`);
     if (out.status !== 200) return write(arrived(out.text)), 1;
     write(JSON.stringify(out.json));
     return 0;
@@ -1211,7 +1211,7 @@ async function policyMain(argv) {
     // B-121: with a home in force the repository may be omitted — one positional is the file.
     const fromHome = home?.repository != null && positional.length === 1;
     const [repo, file] = fromHome ? [home.repository, positional[0]] : positional;
-    const out = await request('GET', `/v1/repositories/${encodeURIComponent(repoOrHome(repo, home))}/policy`);
+    const out = await request('GET', `/v1/arenas/${encodeURIComponent(repoOrHome(repo, home))}/policy`);
     if (out.status !== 200) return write(arrived(out.text)), 1;
     let next;
     try {

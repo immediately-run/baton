@@ -8,7 +8,7 @@
 // `If-None-Match` answers `304` having read the version row alone.
 //
 // B-203 retired the read this was written against (`GET /v1/ui/state`); the scenario stands on
-// the read V2's Board and Tickets screens poll in its place — `GET …/tickets` (`repo.tickets`),
+// the read V2's Board and Tickets screens poll in its place — `GET …/tickets` (`arena.tickets`),
 // the repository's whole ticket list, which shows the same clock-decided facts — through the
 // same helper (`stateEtag`, by B-205's dispatcher; S-BTN-252 covers every other read). Must hold:
 //   1. a served answer carries its ETag, and a repeat naming it is `304` with no body and the
@@ -39,8 +39,8 @@ let second: TestKey;
 let git: Git;
 let cookie: string;
 
-/** The read the dashboard polls: one repository's tickets (`repo.tickets`). */
-const POLLED = '/v1/repositories/docs/tickets';
+/** The read the dashboard polls: one repository's tickets (`arena.tickets`). */
+const POLLED = '/v1/arenas/docs/tickets';
 
 /** `GET` of it under the session, naming `etag` when given. */
 function poll(etag?: string) {

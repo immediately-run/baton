@@ -52,7 +52,7 @@ describe('S-BTN-323 session writes have key equivalents', () => {
 
   it.each(['ui', 'admin', 'owner'])('holds, expedites and lifts the hold via %s', async (surface) => {
     const tail = surface === 'owner' ? 'overrides/A' : 'overrides/docs:A';
-    const overrides = async () => (await readSession(f.cookie, '/v1/repositories/docs/tickets/A')).json.overrides;
+    const overrides = async () => (await readSession(f.cookie, '/v1/arenas/docs/tickets/A')).json.overrides;
     expect((await send(surface, tail, { hold: 'yes' })).json.code).toBe('invalid-params');
     expect((await send(surface, tail, { hold: true })).status).toBe(200);
     expect((await overrides()).hold).not.toBeNull();
@@ -67,7 +67,7 @@ describe('S-BTN-323 session writes have key equivalents', () => {
 
   it.each(['ui', 'admin', 'owner'])('stops, requests status and drains via %s', async (surface) => {
     await running();
-    const { claim } = (await readSession(f.cookie, '/v1/repositories/docs/tickets/A')).json;
+    const { claim } = (await readSession(f.cookie, '/v1/arenas/docs/tickets/A')).json;
     const runner = claim.runner_id;
     expect((await send(surface, 'messages', { ...stop(runner), confirm: false })).json.code).toBe('confirm-required');
     expect((await send(surface, 'messages', stop(runner, 'docs:other'))).json.code).toBe('forbidden');

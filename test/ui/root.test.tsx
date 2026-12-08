@@ -1,5 +1,5 @@
 // root.test.tsx — B-208: the root screen and the overview strip, both from `GET
-// /v1/repositories` alone. The cards order by `needs_you` descending, then id; an
+// /v1/arenas` alone. The cards order by `needs_you` descending, then id; an
 // administrator's `seed_owners` notice; an owner's single repository goes to its board; the
 // strip's three links, the SHADOW mark, the "conditions" label and the exclusive goal line; a
 // hostile forge path is text; an empty list says which CLI line fills it.
@@ -16,7 +16,7 @@ afterEach(() => {
   resetShell();
 });
 
-const serve = (list: ReturnType<typeof repoList>) => mockFetch({ '/v1/repositories': list, '/v1/actions': { actions: [] } });
+const serve = (list: ReturnType<typeof repoList>) => mockFetch({ '/v1/arenas': list, '/v1/actions': { actions: [] } });
 
 describe('the root screen (B-208 item 1)', () => {
   it('orders by needs_you descending, then id', () => {
@@ -46,7 +46,7 @@ describe('the root screen (B-208 item 1)', () => {
     expect([forge.getAttribute('href'), forge.getAttribute('rel'), forge.textContent]).toEqual(['https://github.com/example-org/ops', 'noopener noreferrer', 'example-org/ops (github.com)']);
     expect(within(cards[1]).queryByText('SHADOW')).toBeNull();
     // No second read: the shell's two, and nothing of the root's own.
-    expect([...new Set(calls.map((c) => c.path))].sort()).toEqual(['/v1/actions', '/v1/repositories']);
+    expect([...new Set(calls.map((c) => c.path))].sort()).toEqual(['/v1/actions', '/v1/arenas']);
   });
 
   it('draws a hostile forge path as text, and a web_base that is no clean https URL as no link', async () => {

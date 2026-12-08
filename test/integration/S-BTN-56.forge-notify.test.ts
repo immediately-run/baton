@@ -3,7 +3,7 @@ import { call, clearSyncWant, HOST, keyCall, rows, setAdminKeys } from '../helpe
 import { createFixture, signedNotification } from '../lib/forgeNotifications';
 import { makeKey } from '../lib/sshKeys';
 
-const adminPath = '/v1/admin/repositories';
+const adminPath = '/v1/admin/arenas';
 
 describe(`S-BTN-56 repository notifications (${HOST})`, () => {
   it.each([

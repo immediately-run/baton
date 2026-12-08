@@ -19,7 +19,7 @@ const NOW = Date.now();
 const SCREEN = SCREENS.find((s) => s.id === 'repository/attestations')!;
 const repos = repoList([repoRow('docs')]);
 const props: ScreenProps = { screen: SCREEN, params: { repository: 'docs' }, repository: repoRow('docs'), repos, role: 'administrator' };
-const PATH = '/v1/repositories/docs/attestations';
+const PATH = '/v1/arenas/docs/attestations';
 
 const row = (id: number, over: Partial<Attestation> = {}): Attestation => ({
   id, type: 'std:decision@1', subject: { ticket: 'docs:A' }, value: { leg: 'leg-a', option: 'ship' }, writer: { credential: 'SHA256:abc', class: 'owner' },

@@ -73,7 +73,7 @@ export interface BarRow {
   set_by?: string | null;
 }
 
-/** `GET /v1/owner/{repository}/grants`. */
+/** `GET /v1/owner/{arena}/grants`. */
 export interface GrantsAnswer {
   repository?: string;
   owners?: OwnerRow[];
@@ -86,7 +86,7 @@ export interface GrantsAnswer {
   server_time?: number;
 }
 
-/** `GET /v1/repositories/{repository}/policy` (R-BTN-188, R-BTN-189). */
+/** `GET /v1/arenas/{arena}/policy` (R-BTN-188, R-BTN-189). */
 export interface PolicyAnswer {
   repository?: string;
   version?: number;
@@ -97,12 +97,12 @@ export interface PolicyAnswer {
   at?: number;
 }
 
-/** `GET /v1/owner/{repository}/policy/log`. */
+/** `GET /v1/owner/{arena}/policy/log`. */
 export interface PolicyLogAnswer {
   versions?: { version: number; hash?: string; previous_hash?: string | null; changed_by?: string; approver?: string | null; preset?: string | null; at?: number; changed?: unknown[] }[];
 }
 
-/** `GET /v1/admin/repositories` (`admin.repo.list`). */
+/** `GET /v1/admin/arenas` (`admin.arena.list`). */
 export interface RegistryAnswer {
   repositories?: RegistryRow[];
   seed_owners?: string[];

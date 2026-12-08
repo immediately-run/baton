@@ -64,7 +64,7 @@ describe('S-BTN-79 schemas refused', () => {
   it('another repository\'s roadmap-pr:findings@2 is its own: accepted, keyed to it', async () => {
     const admin = await makeKey('ssh-ed25519', 'admin');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
       sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [(await makeKey('ssh-ed25519', 'ops-owner')).publicKey] })).status).toBe(200);
     const ops = new Git(await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' }));
     ops.registry = posted([{ id: 'roadmap-pr:findings@2', digest: digest('b'), schema: { ...FINDINGS, description: 'ops' } }], 3);

@@ -124,7 +124,7 @@ describe('S-BTN-18 git wins', () => {
     const admin = await makeKey('ssh-ed25519', 'admin');
     await setAdminKeys(admin);
     const cookie = await adminSession(admin);
-    const client = async () => (await readSession(cookie, '/v1/repositories/docs/sync')).json.sync_client;
+    const client = async () => (await readSession(cookie, '/v1/arenas/docs/sync')).json.sync_client;
     const source = { kind: 'markdown', cli: '0.1.4' };
     // Seed the identical refresh with no unconfirmed ends. A declaration is not needed yet.
     expect(await git.refresh({ source })).toMatchObject({ status: 200 });

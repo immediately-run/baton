@@ -25,7 +25,7 @@ afterEach(() => {
 
 describe('the tenant screens, part one (B-214)', () => {
   it('/repositories lists the registry, marking seed_owners and retired rows', async () => {
-    const { calls } = mockFetch({ '/v1/admin/repositories?retired=1': {
+    const { calls } = mockFetch({ '/v1/admin/arenas?retired=1': {
       repositories: [
         { id: 'docs', github: 'example-org/docs', forge: 'github', web_base: 'https://github.com/example-org/docs', default_branch: 'main', weight: 2,
           head: { sha: 'cabec94c0123456789abcdef0123456789abcdef', received_at: T }, mode: { mode: 'cut-over' }, courses: [{ id: 'course-a', version: 3 }],
@@ -50,7 +50,7 @@ describe('the tenant screens, part one (B-214)', () => {
     expect(container.querySelectorAll('a[href^="javascript"]').length).toBe(0);
     expect(screen.getByText(/leans on the deploy for its owners/)).toBeDefined();
     expect(cliLines(container)).toEqual([COMMANDS.repoAdd.line, COMMANDS.repoSet.line, COMMANDS.repoRetire.line]);
-    expect(calls.map((c) => c.path)).toEqual(['/v1/admin/repositories?retired=1']);
+    expect(calls.map((c) => c.path)).toEqual(['/v1/admin/arenas?retired=1']);
     expectNoControl(container);
   });
 
@@ -251,7 +251,7 @@ describe('the tenant screens, part two (B-215)', () => {
   });
 
   it('each tenant screen is mounted at its path for an administrator’s session', async () => {
-    mockFetch({ '/v1/repositories': repos, '/v1/actions': { actions: [] }, '/v1/admin/tenant': tenant, '/v1/admin/capacities': { capacities: [] } });
+    mockFetch({ '/v1/arenas': repos, '/v1/actions': { actions: [] }, '/v1/admin/tenant': tenant, '/v1/admin/capacities': { capacities: [] } });
     const state = renderApp('/state');
     expect(await screen.findByRole('heading', { name: 'State' })).toBeDefined();
     expect(document.title).toBe('State — Baton');

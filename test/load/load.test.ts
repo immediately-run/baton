@@ -103,7 +103,7 @@ describe('npm run test:load — the envelope mix on the local host (G-BTN-77)', 
     for (let i = 0; i < REPOS; i++) {
       const github = `immediately-run/load-${i}`;
       githubs.push(github);
-      const r = await keyCall(admin, '/v1/admin/repositories', { id: `load-${i}`, github, default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [owner.publicKey], cut_over: true });
+      const r = await keyCall(admin, '/v1/admin/arenas', { id: `load-${i}`, github, default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [owner.publicKey], cut_over: true });
       expect(r.status, `register load-${i}: ${JSON.stringify(r.json).slice(0, 160)}`).toBe(200);
     }
     // Their boards: 250 tickets each — the envelope's 5,000 live tickets across 20 repositories.
@@ -113,7 +113,7 @@ describe('npm run test:load — the envelope mix on the local host (G-BTN-77)', 
     }
     // One 5,000-ticket board: the post the 5-second budget names, on its own repository.
     const big = 'immediately-run/load-big';
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'load-big', github: big, default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [owner.publicKey], cut_over: true })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'load-big', github: big, default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [owner.publicKey], cut_over: true })).status).toBe(200);
     await postBoard(big, 5_000);
     // 1,000,000 seeded history rows: the envelope's history figure, in one statement. The
     // maintained count (R-BTN-87) is moved by the write sites; a raw seed answers for itself.

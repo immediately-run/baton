@@ -30,7 +30,7 @@ beforeEach(async () => {
   owner = await makeApiKey('ops owner');
   k = await makeKey('ssh-ed25519', 'k');
   await setAdminKeys(admin.line);
-  expect((await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
+  expect((await apiKeyCall(admin.key, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [owner.line] })).status).toBe(200);
   const ops = await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' });
   await syncCall('/v1/sync/board', payload('f'.repeat(40), null, board.states.A), ops);
@@ -59,9 +59,9 @@ describe('S-BTN-126 API keys beside SSH keys', () => {
     const wrong = `${owner.key.slice(0, 21)}${'0'.repeat(64)}`;
     expect((await apiKeyCall(wrong, '/v1/owner/ops/grants', { public_key: k.publicKey, capabilities: [] })).json.code).toBe('unauthenticated');
     const stranger = await makeApiKey();
-    expect((await apiKeyCall(stranger.key, '/v1/admin/repositories', { id: 'x', github: 'a/x', owner_keys: [owner.line] })).json.code).toBe('unauthenticated');
-    expect((await apiKeyCall('bak_short', '/v1/admin/repositories', {})).json.code).toBe('unauthenticated');
-    const bare = await hostCall(new Request(`${ORIGIN}/v1/admin/repositories`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }));
+    expect((await apiKeyCall(stranger.key, '/v1/admin/arenas', { id: 'x', github: 'a/x', owner_keys: [owner.line] })).json.code).toBe('unauthenticated');
+    expect((await apiKeyCall('bak_short', '/v1/admin/arenas', {})).json.code).toBe('unauthenticated');
+    const bare = await hostCall(new Request(`${ORIGIN}/v1/admin/arenas`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }));
     expect(bare.status).toBe(401);
   });
 

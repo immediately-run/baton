@@ -96,7 +96,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   ownerHttp = await makeKey('ssh-ed25519', 'docs-owner-http');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [ownerPub, ownerHttp.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [ownerPub, ownerHttp.publicKey] })).status).toBe(200);
   await seedHumanKey({ fingerprint: ownerFp, public_key: ownerPub, added_by: 'admin:test', added_at: T0 });
   home();
   token = await syncToken();

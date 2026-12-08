@@ -66,17 +66,17 @@ beforeEach(async () => {
   fieldOwner = await makeKey('ssh-ed25519', 'fieldhouse-owner');
   docsOwner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'fieldhouse', github: 'immediately-run/fieldhouse', forge: 'github', remote: 'ssh://git@github.com/immediately-run/fieldhouse',
     default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [], owner_keys: [fieldOwner.publicKey],
   })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   session = await adminSession(admin);
 });
 
 describe('S-BTN-202 a leg\'s scope', () => {
   it('resolves a GitLab short name in the home subgroup for both policy and emitted reach', async () => {
-    const registered = await keyCall(admin, '/v1/admin/repositories', {
+    const registered = await keyCall(admin, '/v1/admin/arenas', {
       id: 'lab', github: 'group/sub/home', forge: 'gitlab', web_base: 'https://gitlab.test/group/sub/home',
       remote: 'ssh://git@gitlab.test/group/sub/home', default_branch: 'main', owner_keys: [fieldOwner.publicKey],
       sync_keys: [], ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.test' },
@@ -90,7 +90,7 @@ describe('S-BTN-202 a leg\'s scope', () => {
   it('denied by-name entries do not cover runner pushes while the claim is open', async () => {
     const outside = 'another-owner/outside';
     const pusher = 'immediately-run-worker';
-    const registered = await keyCall(admin, '/v1/admin/repositories', {
+    const registered = await keyCall(admin, '/v1/admin/arenas', {
       id: 'outside', github: outside, forge: 'github', remote: `ssh://git@github.com/${outside}`,
       default_branch: 'main', sync_keys: [], sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [docsOwner.publicKey],
     });

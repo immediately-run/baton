@@ -30,12 +30,12 @@ let cookie: string;
 let git: Git;
 
 async function show(local: string): Promise<{ status: number; json: Row }> {
-  const res = await sessionCall(cookie, `/v1/repositories/docs/tickets/${encodeURIComponent(local)}`);
+  const res = await sessionCall(cookie, `/v1/arenas/docs/tickets/${encodeURIComponent(local)}`);
   return { status: res.status, json: (await res.json()) as Row };
 }
 async function keyed(key: TestKey, local: string): Promise<{ status: number; json: Row }> {
   const created = Math.floor((await withCore((c) => c.now())) / 1000);
-  const res = await hostCall(await signedRequest(key, `${ORIGIN}/v1/repositories/docs/tickets/${local}`, { created }));
+  const res = await hostCall(await signedRequest(key, `${ORIGIN}/v1/arenas/docs/tickets/${local}`, { created }));
   return { status: res.status, json: (await res.json()) as Row };
 }
 const post = (path: string, body: unknown) => sessionCall(cookie, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -49,7 +49,7 @@ beforeEach(async () => {
   git.add('T-1').add('T-2', { parent: 'T-1' }).add('T-3');
   expect((await git.post()).status).toBe(200);
   await cutover(T0);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   cookie = await adminSession(admin);
 });
 
@@ -146,7 +146,7 @@ describe('S-BTN-261 the ticket’s read (B-218)', () => {
     expect([none.status, none.json.code]).toEqual([404, 'not-found']);
     const other = await show('ops:T-1');
     expect([other.status, other.json.code]).toEqual([400, 'invalid-params']);
-    const q = await sessionCall(cookie, '/v1/repositories/docs/tickets/T-1?x=1');
+    const q = await sessionCall(cookie, '/v1/arenas/docs/tickets/T-1?x=1');
     expect(q.status).toBe(400);
   });
 });

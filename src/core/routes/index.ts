@@ -25,7 +25,7 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     // mirrors catch up before the seal. A person's attestation is an owner's write.
     if (core.ownerState.frozenAt() != null) {
       const ownerWrite = (req.method === 'POST' || req.method === 'PUT')
-        && (url.pathname === '/v1/register' || url.pathname.startsWith('/v1/owner/') || /^\/v1\/repositories\/[^/]+\/attestations$/.test(url.pathname));
+        && (url.pathname === '/v1/register' || url.pathname.startsWith('/v1/owner/') || /^\/v1\/arenas\/[^/]+\/attestations$/.test(url.pathname));
       if (ownerWrite) throw new BatonError('frozen', 'this Baton is frozen for a move: owner writes are refused until it is unfrozen or sealed (R-BTN-88)');
     }
 

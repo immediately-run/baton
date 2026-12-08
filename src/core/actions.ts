@@ -25,9 +25,9 @@ export type Principal =
   | 'administrator' | 'owner' | 'session' | 'runner' | 'check-runner' | 'probe' | 'sync' | 'mirror'
   | 'token' | 'webhook' | 'forge' | 'human' | 'public';
 
-/** R-BTN-129's scopes: `instance` (this tenant), `repository` (one the key owns or is granted
- *  on — the entry's path names it as `{repository}`), `claim-holder`, `own`. */
-export type Scope = 'instance' | 'repository' | 'claim-holder' | 'own';
+/** R-BTN-129's scopes: `instance` (this tenant), `arena` (one the key owns or is granted
+ *  on — the entry's path names it as `{arena}`), `claim-holder`, `own` (R-BTN-371). */
+export type Scope = 'instance' | 'arena' | 'claim-holder' | 'own';
 
 /** R-BTN-129's effects (§12.2). A destructive action carries `confirm: true`. */
 export type Effect = 'read' | 'write' | 'destructive';
@@ -96,13 +96,13 @@ export const ACTION_ID = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
 
 /** A session of either role, on one repository: an administrator's on every live one, an
  *  owner's on those its key still owns (R-BTN-155). */
-const SESSION_REPO: Caller = { principal: 'session', roles: ['administrator', 'owner'], scope: 'repository' };
+const SESSION_REPO: Caller = { principal: 'session', roles: ['administrator', 'owner'], scope: 'arena' };
 /** A session of either role, on the instance: what it answers is narrowed to the caller's own. */
 const SESSION_ANY: Caller = { principal: 'session', roles: ['administrator', 'owner'], scope: 'instance' };
 /** An administrator's session alone. */
 const SESSION_ADMIN: Caller = { principal: 'session', roles: ['administrator'], scope: 'instance' };
-const RUNNER: Caller = { principal: 'runner', scope: 'repository' };
-const OWNER: Caller = { principal: 'owner', scope: 'repository' };
+const RUNNER: Caller = { principal: 'runner', scope: 'arena' };
+const OWNER: Caller = { principal: 'owner', scope: 'arena' };
 const ADMIN: Caller = { principal: 'administrator', scope: 'instance' };
 /** The repository reads' principals (§14): a key granted on the repository, an owner of it, an
  *  administrator — and a session (B-192). Later reads of the same reach reuse this. */
@@ -119,8 +119,8 @@ const RUNNER_ID: InputProperty = { type: 'integer', description: 'The runner the
 export const ACTIONS: Action[] = [
   // ── the shell's own reads (B-204) ──
   {
-    id: 'repo.list', summary: 'The caller’s repositories, each with its head, mode and the counts the sidebar and the strip draw.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories' },
+    id: 'arena.list', summary: 'The caller’s repositories, each with its head, mode and the counts the sidebar and the strip draw.',
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas' },
     callers: [ADMIN, { principal: 'owner', scope: 'instance' }, SESSION_ANY], input: NONE,
   },
   {
@@ -131,15 +131,15 @@ export const ACTIONS: Action[] = [
 
   // ── the repository reads a session shares with the keys (B-192, B-217) ──
   {
-    id: 'repo.board', summary: 'One repository as the dashboard lists it: its ready tickets and the live claims’ holders.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/board' },
+    id: 'arena.board', summary: 'One repository as the dashboard lists it: its ready tickets and the live claims’ holders.',
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/board' },
     callers: REPOSITORY_READERS, input: { type: 'object', properties: {
       offer_runner: { type: 'string', description: 'Dashboard session only: a live runner visible here, for its fleet positions (administrators) or repository positions (scoped sessions).' },
     } },
   },
   {
-    id: 'repo.blocked', summary: 'The repository’s blocked tickets with their blocks, or the tickets blocked on one thing.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/blocked' },
+    id: 'arena.blocked', summary: 'The repository’s blocked tickets with their blocks, or the tickets blocked on one thing.',
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/blocked' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
       on: { type: 'string', description: 'What the tickets are blocked on: <kind>:<ref>.' },
@@ -148,14 +148,14 @@ export const ACTIONS: Action[] = [
     } },
   },
   {
-    id: 'repo.stats', summary: 'A course’s record on the repository: aggregates and ids over a time window.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/stats' },
+    id: 'arena.stats', summary: 'A course’s record on the repository: aggregates and ids over a time window.',
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/stats' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time not in the future; the default window otherwise.' } } },
   },
   {
     id: 'report.soak', summary: 'Measure interventions, order, course deviations and idle capacity over a UTC window.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/report/soak' },
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/report/soak' },
     callers: REPOSITORY_READERS, input: { type: 'object', properties: {
       from: { type: 'string', description: 'Inclusive ISO time; defaults to three days before `to`.' },
       to: { type: 'string', description: 'Exclusive ISO time; defaults to server time.' },
@@ -164,13 +164,13 @@ export const ACTIONS: Action[] = [
     } },
   },
   {
-    id: 'repo.policy', summary: 'The repository’s policy, its guarantees and floors.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/policy' },
+    id: 'arena.policy', summary: 'The repository’s policy, its guarantees and floors.',
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/policy' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
     id: 'condition.list', summary: 'The repository’s raised conditions, open ones first.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/conditions' },
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/conditions' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
       open: { type: 'string', enum: ['1', 'true'], description: 'Only the open ones.' },
@@ -181,36 +181,36 @@ export const ACTIONS: Action[] = [
     } },
   },
   {
-    id: 'repo.courses', summary: 'The repository’s courses as last accepted: id, version, file, capability types, roles, and a refused newer version.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/courses' },
+    id: 'arena.courses', summary: 'The repository’s courses as last accepted: id, version, file, capability types, roles, and a refused newer version.',
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/courses' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'repo.schemas', summary: 'Schemas of the repository’s registry by id — the standard library’s and the courses’ — each with its view.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/schemas' },
+    id: 'arena.schemas', summary: 'Schemas of the repository’s registry by id — the standard library’s and the courses’ — each with its view.',
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/schemas' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { ids: { type: 'string', description: 'Schema ids, comma-separated, at most 50.' } }, required: ['ids'] },
   },
   {
     id: 'ticket.show', summary: 'One ticket as Baton holds it: its filter fields, where it is, and who last pushed it.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets/{ticket}' },
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/tickets/{ticket}' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
     id: 'ticket.blocks', summary: 'What blocks one ticket, each block with its cause.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets/{ticket}/blocks' },
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/tickets/{ticket}/blocks' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { runner: { type: 'string', const: 'me', description: 'A runner session’s own answer; needs its secret.' } } },
   },
   {
     id: 'leg.why', summary: 'Why a leg cannot start.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets/{ticket}/prerequisites' },
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/tickets/{ticket}/prerequisites' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { leg: { type: 'string' }, runner: { type: 'string', const: 'me' } } },
   },
   {
     id: 'ticket.history', summary: 'One ticket’s history, newest first, with the ended claims’ branches and pull requests.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets/{ticket}/history' },
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/tickets/{ticket}/history' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
       before: { type: 'string', description: 'The next_before a page gave.' },
@@ -219,22 +219,22 @@ export const ACTIONS: Action[] = [
   },
   {
     id: 'ticket.children', summary: 'The tickets whose parent is the ticket, open and closed, each with its station and whether a block holds it.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets/{ticket}/children' },
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/tickets/{ticket}/children' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
     id: 'leg.runs', summary: 'One leg’s runs of a ticket, with the inputs a replay reads.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets/{ticket}/legs/{leg}/runs' },
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/tickets/{ticket}/legs/{leg}/runs' },
     callers: OWNER_READERS, input: NONE,
   },
   {
     id: 'owner.grant.list', summary: 'The repository’s owner keys, the grants on it, its settings and the bars in force.',
-    effect: 'read', http: { method: 'GET', path: '/v1/owner/{repository}/grants' },
+    effect: 'read', http: { method: 'GET', path: '/v1/owner/{arena}/grants' },
     callers: [OWNER, SESSION_REPO], input: NONE,
   },
   {
     id: 'owner.policy.log', summary: 'The versions of the repository’s policy, oldest first.',
-    effect: 'read', http: { method: 'GET', path: '/v1/owner/{repository}/policy/log' },
+    effect: 'read', http: { method: 'GET', path: '/v1/owner/{arena}/policy/log' },
     callers: [OWNER, SESSION_REPO],
     input: { type: 'object', properties: { after: { type: 'string', description: 'A version number: the versions after it.' } } },
   },
@@ -250,7 +250,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'leg.stop', summary: 'Stop: ask the runner to release the ticket it holds.',
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/messages', match: { kind: 'release' } },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/messages' },
+    ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/messages' },
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['to_runner_id', 'kind', 'payload', 'confirm'], properties: {
       to_runner_id: RUNNER_ID,
@@ -266,7 +266,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'runner.status-request', summary: 'Status: ask the runner what it is doing; its reply is a status report.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/messages', match: { kind: 'status_request' } },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/messages' },
+    ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/messages' },
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['to_runner_id', 'kind'], properties: { to_runner_id: RUNNER_ID, kind: { type: 'string', const: 'status_request' } } },
     ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['repository/runners/{runner}'] },
@@ -274,7 +274,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'runner.wind-down', summary: 'Wind down: the runner completes its leg, then exits without claiming again.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/messages', match: { kind: 'wind-down' } },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/messages' },
+    ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/messages' },
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['to_runner_id', 'kind'], properties: { to_runner_id: RUNNER_ID, kind: { type: 'string', const: 'wind-down' } } },
     ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['repository/runners/{runner}'] },
@@ -282,7 +282,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'ticket.hold', summary: 'Hold a ticket: nothing claims it until the hold is lifted.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/overrides/{ticket}', match: { hold: true } },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/overrides/{ticket}' },
+    ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/overrides/{ticket}' },
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['hold'], properties: { hold: { type: 'boolean', const: true } } },
     ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['repository/tickets/{ticket}'] },
@@ -290,7 +290,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'ticket.unhold', summary: 'Lift a ticket’s hold.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/overrides/{ticket}', match: { hold: false } },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/overrides/{ticket}' },
+    ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/overrides/{ticket}' },
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['hold'], properties: { hold: { type: 'boolean', const: false } } },
     ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['repository/tickets/{ticket}'] },
@@ -298,21 +298,21 @@ export const ACTIONS: Action[] = [
   {
     id: 'ticket.expedite', summary: 'Set or clear a ticket’s expedite: the expedite lane is offered first.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/overrides/{ticket}', match: { expedite: [true, false] } },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/overrides/{ticket}' },
+    ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/overrides/{ticket}' },
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['expedite'], properties: { expedite: { type: 'boolean', description: 'true sets it, false clears it.' } } },
     ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['repository/tickets/{ticket}'] },
   },
   {
     id: 'owner.need-met', summary: 'Mark one declared person need met (one-based index).',
-    effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/tickets/{ticket}/needs/met' },
+    effect: 'write', http: { method: 'POST', path: '/v1/owner/{arena}/tickets/{ticket}/needs/met' },
     // Break-glass keys need not own the repository; the route checks policy and proof.
     callers: [OWNER, { principal: 'human', scope: 'instance' }],
     input: { type: 'object', required: ['index', 'text'], properties: { index: { type: 'integer' }, text: { type: 'string' } } },
   },
   {
     id: 'ticket.resolve', summary: 'Resolve one open condition with a restart it offers.',
-    effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/tickets/{ticket}/resolve' },
+    effect: 'write', http: { method: 'POST', path: '/v1/owner/{arena}/tickets/{ticket}/resolve' },
     callers: [OWNER, SESSION_ADMIN],
     input: { type: 'object', required: ['restart'], properties: {
       restart: { type: 'string' },
@@ -321,8 +321,8 @@ export const ACTIONS: Action[] = [
   },
   {
     id: 'owner.resolve-all', summary: 'Answer retry decisions: retry or park the matching tickets together.',
-    effect: 'write', http: { method: 'POST', path: '/v1/admin/repositories/{repository}/resolve' },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/resolve' },
+    effect: 'write', http: { method: 'POST', path: '/v1/admin/arenas/{arena}/resolve' },
+    ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/resolve' },
     callers: [ADMIN, OWNER, SESSION_ADMIN],
     input: { type: 'object', required: ['decision', 'answer'], properties: {
       decision: { type: 'string', const: 'baton.retries' }, answer: { type: 'string', enum: ['retry', 'park'] },
@@ -330,7 +330,7 @@ export const ACTIONS: Action[] = [
       since: { type: 'string', description: 'Only decisions opened at or after this ISO 8601 UTC time.' },
       dry_run: { type: 'boolean', description: 'List matching tickets without answering.' }, confirm: CONFIRM,
     } },
-    ui: { route: { method: 'POST', path: '/v1/ui/repositories/{repository}/resolve' }, view: ['repository/conditions'] },
+    ui: { route: { method: 'POST', path: '/v1/ui/arenas/{arena}/resolve' }, view: ['repository/conditions'] },
   },
   {
     id: 'claim.force-reap', summary: 'Force-reap a live claim: its lease ends now.',
@@ -366,12 +366,12 @@ export const ACTIONS: Action[] = [
   {
     id: 'scope.resolve', summary: 'Resolve a scope finding: the acknowledgement that it was looked at.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/scope/{finding}/resolve' },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/scope/{finding}/resolve' },
+    ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/scope/{finding}/resolve' },
     callers: [ADMIN, OWNER, SESSION_ANY], input: NONE,
     ui: { route: { method: 'POST', path: '/v1/ui/scope/{finding}/resolve' }, view: ['repository/tickets/{ticket}'] },
   },
   {
-    id: 'repo.cutover', summary: 'Cut a repository over: Baton allocates its work from now on.',
+    id: 'arena.cutover', summary: 'Cut a repository over: Baton allocates its work from now on.',
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/cutover' },
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['repository', 'confirm'], properties: { repository: { type: 'string', description: 'The repository’s id.' }, confirm: CONFIRM } },
@@ -386,7 +386,7 @@ export const ACTIONS: Action[] = [
   },
   {
     // B-201 (Decision 5a): the held post's Accept is the Sync screen's, one click (R-BTN-11).
-    id: 'repo.accept-post', summary: 'Accept a held board post.',
+    id: 'arena.accept-post', summary: 'Accept a held board post.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/board/accept' },
     callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', required: ['repository', 'sha'], properties: { repository: { type: 'string' }, sha: { type: 'string', description: 'The held post’s commit.' } } },
@@ -397,8 +397,8 @@ export const ACTIONS: Action[] = [
   // tickets: the tickets list and the ticket page's reads
   {
     // B-194. `ticket.show` (B-218) is the entry above, its read extended in reads/tickets.ts.
-    id: 'repo.tickets', summary: 'The repository’s tickets, each under its one state word with the state’s detail, in Baton’s order, with counts per state.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets' },
+    id: 'arena.tickets', summary: 'The repository’s tickets, each under its one state word with the state’s detail, in Baton’s order, with counts per state.',
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/tickets' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
       state: { type: 'string', enum: ['unconfirmed', 'running', 'waiting-person', 'held', 'blocked', 'backing-off', 'awaiting-sync', 'suspended', 'ready', 'closed', 'closed-today'], description: 'One state word, or a tab: blocked groups held, blocked, waiting-person, backing-off, awaiting-sync and suspended; closed-today is closed.' },
@@ -410,12 +410,12 @@ export const ACTIONS: Action[] = [
   // conditions: the conditions list and one condition
   {
     id: 'condition.show', summary: 'One condition: its type, restarts and outcome, the ticket’s position, and the tickets blocked on its ticket.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/conditions/{condition}' },
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/conditions/{condition}' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
-    id: 'repo.needs-you', summary: 'What waits on a person in the repository: its open conditions by severity then age, its queued person legs with whether the caller may answer, and the listings that are not conditions yet.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/needs-you' },
+    id: 'arena.needs-you', summary: 'What waits on a person in the repository: its open conditions by severity then age, its queued person legs with whether the caller may answer, and the listings that are not conditions yet.',
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/needs-you' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
@@ -425,20 +425,20 @@ export const ACTIONS: Action[] = [
   },
   // runners: the repository's runners and one runner
   {
-    id: 'repo.runners', summary: 'The runners granted on the repository: alive or not, what each declares and is granted, the claim it holds here and its current activity.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/runners' },
+    id: 'arena.runners', summary: 'The runners granted on the repository: alive or not, what each declares and is granted, the claim it holds here and its current activity.',
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/runners' },
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
     id: 'runner.show', summary: 'One runner granted on the repository: its row and profile, the earlier attempts on its live ticket’s leg, and a window of its claims here with their activities.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/runners/{runner}' },
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/runners/{runner}' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'The window’s start: an ISO time not in the future, or a span such as 24h or 7d; 24 hours unless given, 7 days at most.' } } },
   },
   // courses: one course and its tickets
   {
     id: 'course.show', summary: 'One course of the repository: its file, each leg’s queue and state, each station’s resting tickets, its tickets a page at a time, and the window’s runs and stats.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/courses/{course}' },
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/courses/{course}' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
       since: { type: 'string', description: 'The window’s start: an ISO time not in the future, or a span such as 24h or 7d; 24 hours unless given, 7 days at most.' },
@@ -446,10 +446,10 @@ export const ACTIONS: Action[] = [
       cursor: { type: 'string', description: 'The next_cursor a page of tickets gave.' },
     } },
   },
-  // sync: the discrepancies, repo.resync
+  // sync: the discrepancies, arena.resync
   {
-    id: 'repo.sync', summary: 'The mirror’s view of the repository: its head and source, the observation counter, the last post, dispatches, held posts, mode, pending adoptions and the discrepancies of a window.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/sync' },
+    id: 'arena.sync', summary: 'The mirror’s view of the repository: its head and source, the observation counter, the last post, dispatches, held posts, mode, pending adoptions and the discrepancies of a window.',
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/sync' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time at most 30 days back: the discrepancies after it. The last 7 days otherwise.' } } },
   },
@@ -457,17 +457,17 @@ export const ACTIONS: Action[] = [
     // B-201 (R-BTN-73): a sync dispatch, as a webhook delivery sends one — not a confirmed
     // action. An administrator's session until B-76 builds the owner's, which reaches its own
     // repositories. A forced resync onto a rewritten head (R-BTN-11) is not built and no entry.
-    id: 'repo.resync', summary: 'Resync: ask the repository’s sync workflow to run now.',
+    id: 'arena.resync', summary: 'Resync: ask the repository’s sync workflow to run now.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/resync' },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/resync' },
+    ownerHttp: { method: 'POST', path: '/v1/owner/{arena}/resync' },
     callers: [ADMIN, OWNER, SESSION_REPO],
     input: { type: 'object', required: ['repository'], properties: { repository: { type: 'string', description: 'The repository’s id.' } } },
     ui: { route: { method: 'POST', path: '/v1/ui/resync' }, view: ['repository/sync'] },
   },
   // tenant: the tenant screens' reads
   {
-    id: 'admin.repo.list', summary: 'The registry: every registered repository’s row, its sync keys and CI identity, and the retired ones on request.',
-    effect: 'read', http: { method: 'GET', path: '/v1/admin/repositories' }, callers: [ADMIN, SESSION_ADMIN],
+    id: 'admin.arena.list', summary: 'The registry: every registered repository’s row, its sync keys and CI identity, and the retired ones on request.',
+    effect: 'read', http: { method: 'GET', path: '/v1/admin/arenas' }, callers: [ADMIN, SESSION_ADMIN],
     input: { type: 'object', properties: { retired: { type: 'string', const: '1', description: 'List the retired repositories too.' } } },
   },
   {
@@ -500,7 +500,7 @@ export const ACTIONS: Action[] = [
     // B-213. The write (`attestation.add`, `POST …/attestations`) is a signed key's alone and
     // has no entry here: no session calls it (R-BTN-57; the owner's session is B-76's).
     id: 'attestation.list', summary: 'The repository’s attestations — today a person leg’s answers — newest first, with their writers, and the types the caller may write.',
-    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/attestations' },
+    effect: 'read', http: { method: 'GET', path: '/v1/arenas/{arena}/attestations' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
       subject: { type: 'string', description: 'One ticket’s.' },
@@ -624,7 +624,7 @@ export function actionsFor(role: SessionRole, opts: { ownsRepository?: boolean }
   for (const a of table) {
     const caller = sessionCaller(a, role);
     if (!caller) continue;
-    if (role === 'owner' && caller.scope === 'repository' && !opts.ownsRepository) continue;
+    if (role === 'owner' && caller.scope === 'arena' && !opts.ownsRepository) continue;
     const { delegated: _delegated, ...entry } = a;
     out.push({ ...entry, callers: [caller] });
   }

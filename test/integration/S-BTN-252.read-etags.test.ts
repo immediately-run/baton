@@ -20,11 +20,10 @@ import {
 } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
-import { withArena } from '../../src/core/arenaRoutes';
 
 const T0 = Date.parse('2026-11-15T12:00:00Z');
 const NEXT_BUCKET = T0 + CLOCK_BUCKET_MS + 60_000;
-const BOARD = '/v1/repositories/docs/board';
+const BOARD = '/v1/arenas/docs/board';
 
 let admin: TestKey;
 let second: TestKey;
@@ -44,7 +43,7 @@ beforeEach(async () => {
   second = await makeKey('ssh-ed25519', 'second-admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin, second);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   git = new Git().add('T-1').add('T-2', { parent: 'T-1' });
   expect((await git.post()).status).toBe(200);
   await cutover(T0);
@@ -79,7 +78,7 @@ describe('S-BTN-252 the reads’ ETags (B-205)', () => {
   });
 
   it('a read that shows nothing the clock decides stands across the bucket', async () => {
-    const children = '/v1/repositories/docs/tickets/T-1/children';
+    const children = '/v1/arenas/docs/tickets/T-1/children';
     const etag = (await poll(children)).headers.get('ETag')!;
     await setClock(NEXT_BUCKET);
     expect((await poll(children, etag)).status).toBe(304);
@@ -93,15 +92,15 @@ describe('S-BTN-252 the reads’ ETags (B-205)', () => {
     expect(theirs.status).toBe(200);
     expect(theirs.headers.get('ETag')).not.toBe(etag);
     // Another read, and the same read with another query.
-    expect((await poll('/v1/repositories/docs/blocked', etag)).status).toBe(200);
-    const history = '/v1/repositories/docs/tickets/T-1/history';
+    expect((await poll('/v1/arenas/docs/blocked', etag)).status).toBe(200);
+    const history = '/v1/arenas/docs/tickets/T-1/history';
     const page = (await poll(history)).headers.get('ETag')!;
     expect((await poll(`${history}?limit=10`, page)).status).toBe(200);
     expect((await poll(history, page)).status).toBe(304);
     // Each of the session's reads carries one.
-    for (const path of ['/v1/repositories', '/v1/actions', '/v1/repositories/docs/courses', '/v1/repositories/docs/schemas?ids=std:decision@1',
-      '/v1/repositories/docs/stats', '/v1/repositories/docs/conditions', '/v1/repositories/docs/tickets/T-1', '/v1/repositories/docs/tickets/T-1/blocks',
-      '/v1/repositories/docs/tickets/T-1/legs/implement/runs', '/v1/owner/docs/grants', '/v1/owner/docs/policy/log']) {
+    for (const path of ['/v1/arenas', '/v1/actions', '/v1/arenas/docs/courses', '/v1/arenas/docs/schemas?ids=std:decision@1',
+      '/v1/arenas/docs/stats', '/v1/arenas/docs/conditions', '/v1/arenas/docs/tickets/T-1', '/v1/arenas/docs/tickets/T-1/blocks',
+      '/v1/arenas/docs/tickets/T-1/legs/implement/runs', '/v1/owner/docs/grants', '/v1/owner/docs/policy/log']) {
       const res = await poll(path);
       expect([path, res.status]).toEqual([path, 200]);
       const tag = res.headers.get('ETag')!;
@@ -133,19 +132,19 @@ describe('S-BTN-252 the reads’ ETags (B-205)', () => {
     const body = (await board.json()) as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual(['arena', 'granted_capabilities', 'holders', 'ready', 'repository', 'server_time']);
     expect(body.server_time).toBe(T0);
-    const direct = await withCore((c) => JSON.stringify(c.boardView('docs', null), withArena));
+    const direct = await withCore((c) => JSON.stringify(c.boardView('docs', null)));
     expect(JSON.stringify(body)).toBe(direct);
     // `history` keeps `?before=&limit=` (the CLI reads `next_before`).
-    const history = (await (await signed(owner, '/v1/repositories/docs/tickets/T-1/history?limit=1')).json()) as { rows: { id: number }[]; next_before?: number };
+    const history = (await (await signed(owner, '/v1/arenas/docs/tickets/T-1/history?limit=1')).json()) as { rows: { id: number }[]; next_before?: number };
     expect(history.rows.length).toBe(1);
-    const older = await signed(owner, `/v1/repositories/docs/tickets/T-1/history?before=${history.rows[0].id}&limit=50`);
+    const older = await signed(owner, `/v1/arenas/docs/tickets/T-1/history?before=${history.rows[0].id}&limit=50`);
     expect(older.status).toBe(200);
     expect(((await older.json()) as { rows: { id: number }[] }).rows.every((r) => r.id < history.rows[0].id)).toBe(true);
-    expect((await signed(owner, '/v1/repositories/docs/tickets/T-1/history?before=nope')).status).toBe(400);
+    expect((await signed(owner, '/v1/arenas/docs/tickets/T-1/history?before=nope')).status).toBe(400);
     // `blocked` keeps its own cursor: a ticket id, not B-205's.
-    expect((await signed(owner, '/v1/repositories/docs/blocked?cursor=docs:T-1')).status).toBe(200);
+    expect((await signed(owner, '/v1/arenas/docs/blocked?cursor=docs:T-1')).status).toBe(200);
     // A runner session's own answer is decided by its secret: never conditional.
-    const mine = await poll('/v1/repositories/docs/tickets/T-1/blocks?runner=me');
+    const mine = await poll('/v1/arenas/docs/tickets/T-1/blocks?runner=me');
     expect(mine.status).toBe(400);
     expect(mine.headers.get('ETag')).toBeNull();
   });
@@ -176,7 +175,7 @@ describe.runIf(HOST === 'cloudflare')('S-BTN-252 an unchanged poll reads about o
   it('the board and the repositories list: the poll naming its ETag reads a handful of rows', { timeout: 120_000 }, async () => {
     for (let i = 3; i <= 150; i++) git.add(`T-${i}`);
     expect((await git.post()).status).toBe(200);
-    for (const path of [BOARD, '/v1/repositories']) {
+    for (const path of [BOARD, '/v1/arenas']) {
       const full = await measured(() => poll(path));
       expect(full.out.status).toBe(200);
       const etag = full.out.headers.get('ETag')!;

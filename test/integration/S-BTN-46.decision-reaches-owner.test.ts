@@ -47,8 +47,8 @@ beforeEach(async () => {
   push = await makeKey('ssh-ed25519', 'phone-push');
   opsCli = await makeKey('ssh-ed25519', 'ops-cli');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey] })).status).toBe(200);
   for (const k of [cli, push]) expect((await keyCall(owner, '/v1/owner/docs/couriers', { public_key: k.publicKey, asks: ['owner'] })).status).toBe(200);
   expect((await keyCall(opsOwner, '/v1/owner/ops/couriers', { public_key: opsCli.publicKey, asks: ['owner'] })).status).toBe(200);

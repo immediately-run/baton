@@ -49,13 +49,13 @@ const message = shape({
     tickets: optional(array(shape({ ticket_id: nonempty, cleared: array(shape({ kind: text, ref: text, leg: optional(text) })) }))),
   }))),
 });
-const refusal = shape({ repository: text, code: text });
+const refusal = shape({ arena: text, code: text });
 const beat = shape({
   runner_id: id, worker_id: optional(id), incarnation: id, lease_timeout_s: optional(positive),
   claims: optional(array(beatClaim)), claim: optional(nullable(beatClaim)), messages: array(message),
   grant: optional(shape({ capabilities: strings })), bars: Array.isArray,
   home_paths: optional((v) => record(v) && Object.values(v).every(nullable(text))),
-  stale_courses: array(shape({ repository: text, course: text, version: nullable(number), min_runner_version: nullable(number) })),
+  stale_courses: array(shape({ arena: text, course: text, version: nullable(number), min_runner_version: nullable(number) })),
   server_time: number,
   reports_refused: optional(array(number)), tier_ceilings_unregistered: optional(strings), courses_retired: optional(strings),
   protection_refused: optional(array(refusal)), refused_couriers: optional(array(refusal)), session_url_dropped: optional(text),

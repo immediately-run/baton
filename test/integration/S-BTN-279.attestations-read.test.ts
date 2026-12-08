@@ -1,5 +1,5 @@
 // S-BTN-279 the attestations read (B-213; BATON_SPEC §12.8 R-BTN-181, R-BTN-185, §6.4
-// R-BTN-116, §14): `GET /v1/repositories/{repository}/attestations` (`attestation.list`) lists
+// R-BTN-116, §14): `GET /v1/arenas/{arena}/attestations` (`attestation.list`) lists
 // what Baton holds of a repository's attestations — today each applied answer to a person leg,
 // a `std:decision@1` — newest first, with its writer, and says which types the caller may
 // write. Must hold:
@@ -21,7 +21,7 @@ import { keyCall, setClock, setHumanKeys } from '../helpers';
 import { atDecide, fixture, MIN, readAs, readSession, T0, type Fixture, type Json } from '../lib/needsYouFixture';
 
 let f: Fixture;
-const PATH = '/v1/repositories/docs/attestations';
+const PATH = '/v1/arenas/docs/attestations';
 
 beforeEach(async () => {
   f = await fixture();
@@ -60,7 +60,7 @@ describe('S-BTN-279 the attestations read (B-213)', () => {
     expect(res.json).toMatchObject({ types: ['std:decision@1', 'std:arrival@1', 'std:evidence@1'], not_built: { store: 'B-146', session_write: 'B-76' } });
     expect('next_cursor' in res.json).toBe(false);
     // Nothing of ops' is here, and ops holds none.
-    expect((await readSession(f.cookie, '/v1/repositories/ops/attestations')).json.attestations).toEqual([]);
+    expect((await readSession(f.cookie, '/v1/arenas/ops/attestations')).json.attestations).toEqual([]);
   });
 
   it('filters by subject, type and live; refuses what it does not take', async () => {

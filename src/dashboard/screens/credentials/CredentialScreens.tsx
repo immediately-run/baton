@@ -1,6 +1,6 @@
 // CredentialScreens.tsx — the credential screens of one repository (B-199; BATON_SPEC §11.4,
 // §12.1 R-BTN-179): `/grants`, `/owners`, `/tokens`, `/mcp-keys`, `/sync-keys`,
-// each one field of the ONE read `GET /v1/owner/{repository}/grants`
+// each one field of the ONE read `GET /v1/owner/{arena}/grants`
 // (`owner.grant.list`) — no second read. Read-only: no credential write admits a session, so
 // each screen names the command that changes it and draws no control. A kind Baton does not
 // hold yet (registration tokens and MCP keys) says so plainly and names what

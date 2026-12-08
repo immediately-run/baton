@@ -134,7 +134,7 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     const admin = await makeKey('ssh-ed25519', 'admin');
     const owner = await makeKey('ssh-ed25519', 'docs-owner');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     // docs' required bar: every leg but implement, review and adjudicate bars a family.
     expect((await keyCall(owner, '/v1/owner/docs/settings', { required_bars: [{ course: 'roadmap-pr', leg: '*', except: ['implement', 'review', 'adjudicate'], tag_prefix: 'family:' }] }, 'PUT')).status).toBe(200);
     const ADJUDICATED: [string, string][] = [...REVIEWED, ['adjudicate', 'adjudicated']];

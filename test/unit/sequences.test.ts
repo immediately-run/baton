@@ -54,7 +54,7 @@ async function standIn(): Promise<{ url: string; asked: string[]; close: () => v
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://baton.test');
     asked.push(`${req.method} ${url.pathname} ${req.headers.authorization ? 'bearer' : 'none'}`);
-    const m = /^\/v1\/repositories\/([^/]+)\/sequences\/([^/]+)\/next$/.exec(url.pathname);
+    const m = /^\/v1\/arenas\/([^/]+)\/sequences\/([^/]+)\/next$/.exec(url.pathname);
     if (req.method !== 'POST' || !m) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, code: 'not-found', message: `no route ${url.pathname}` }));
@@ -153,7 +153,7 @@ describe('baton tickets next: Baton first, the scan the fallback that says itsel
       expect(await nextMain(['scenario', '-i', keyFile(), '--url', baton.url], { root: dir, log: (l) => out.push(l), warn: (l) => err.push(l) })).toBe(0);
       expect(out).toEqual(['✓ scenario: S-BTN-1 (Baton\'s sequence, floor 0)']);
       // The CLI's own ask: one route, one body — the kind the CLI names, the floor it read.
-      expect(baton.asked).toEqual(['POST /v1/repositories/seq/sequences/scenario/next bearer']);
+      expect(baton.asked).toEqual(['POST /v1/arenas/seq/sequences/scenario/next bearer']);
       expect(err).toEqual([]);
     } finally {
       baton.close();

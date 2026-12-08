@@ -192,7 +192,7 @@ it.each(['ticket', 'batch'] as const)('keeps an explicitly parked exhaustion whi
   const admin = await makeKey('ssh-ed25519', 'admin');
   const repoOwner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [repoOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [repoOwner.publicKey] })).status).toBe(200);
   const path = endpoint === 'ticket' ? '/v1/owner/docs/tickets/FAULT-0/resolve' : '/v1/owner/docs/resolve';
   expect((await keyCall(repoOwner, path, endpoint === 'ticket' ? { restart: 'park' } : { decision: 'baton.retries', answer: 'park' })).status).toBe(200);
   await a.fail(second);
@@ -219,7 +219,7 @@ it.each([false, true])('refunds a renumbered ticket at its present id (owner par
     const admin = await makeKey('ssh-ed25519', 'admin');
     const repoOwner = await makeKey('ssh-ed25519', 'docs-owner');
     await setAdminKeys(admin);
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [repoOwner.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [repoOwner.publicKey] })).status).toBe(200);
     expect((await keyCall(repoOwner, '/v1/owner/docs/tickets/FAULT-9/resolve', { restart: 'park' })).status).toBe(200);
   }
   await a.fail(second);

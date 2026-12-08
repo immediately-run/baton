@@ -1,5 +1,5 @@
 // S-BTN-301 the tenant reads' callers (B-202; BATON_SPEC §11.2 R-BTN-57, §11.4 R-BTN-155,
-// §12.1, §14): each of `GET /v1/admin/repositories`, `/capacities`, `/instances`, `/resources`,
+// §12.1, §14): each of `GET /v1/admin/arenas`, `/capacities`, `/instances`, `/resources`,
 // `/settings`, `/tenant` and `/sessions` is an administrator's — a key's or a session's — and
 // no one else's. Must hold:
 //   1. an administrator's key (signed, or an API key as a bearer) and an administrator's
@@ -19,8 +19,8 @@ import { ACTIONS, sessionCaller } from '../../src/core/actions';
 import { call as hostCall } from '#host';
 
 const T0 = Date.parse('2026-11-20T12:00:00Z');
-const READS = ['/v1/admin/repositories', '/v1/admin/capacities', '/v1/admin/instances', '/v1/admin/resources', '/v1/admin/settings', '/v1/admin/tenant', '/v1/admin/sessions'];
-const IDS = ['admin.repo.list', 'admin.capacity.list', 'admin.instance.list', 'admin.resource.list', 'admin.settings.show', 'admin.tenant', 'admin.session.list'];
+const READS = ['/v1/admin/arenas', '/v1/admin/capacities', '/v1/admin/instances', '/v1/admin/resources', '/v1/admin/settings', '/v1/admin/tenant', '/v1/admin/sessions'];
+const IDS = ['admin.arena.list', 'admin.capacity.list', 'admin.instance.list', 'admin.resource.list', 'admin.settings.show', 'admin.tenant', 'admin.session.list'];
 
 let admin: TestKey;
 let owner: TestKey;
@@ -41,7 +41,7 @@ beforeEach(async () => {
   granted = await makeKey('ssh-ed25519', 'granted');
   api = await makeApiKey('an administrator');
   await setAdminKeys(admin, api.line);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: granted.publicKey, hostname: 'granted-host', capabilities: ['agent-venue'] })).status).toBe(200);
   cookie = await adminSession(admin);
 });
@@ -98,6 +98,6 @@ describe('S-BTN-301 the tenant reads’ callers (B-202)', () => {
     expect(head.headers.get('content-type')).toBe(get.headers.get('content-type'));
     expect(await head.text()).toBe('');
     expect((await hostCall(new Request(ORIGIN + path, { method: 'HEAD' }))).status).toBe(401);
-    expect((await sessionCall(cookie, '/v1/repositories', { method: 'HEAD' })).status).toBe(503);
+    expect((await sessionCall(cookie, '/v1/arenas', { method: 'HEAD' })).status).toBe(503);
   });
 });

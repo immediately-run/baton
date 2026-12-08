@@ -1,7 +1,7 @@
 // View.tsx — R-BTN-112's `ui` renderer on the page (B-206, §12.3): a value and its schema id go
 // to the shared library's `renderUi`, which answers a tree of `{tag, cls, text, children}`; this
 // maps that tree to React elements with text children only. The schema is fetched once per id
-// through `GET /v1/repositories/{repository}/schemas` (B-217) and kept for the session, per
+// through `GET /v1/arenas/{arena}/schemas` (B-217) and kept for the session, per
 // repository. A schema the read does not know, or one with no view, is drawn as pretty-printed
 // JSON, as text. No markup is parsed anywhere on this path, and no element is filled by a ref.
 import { createElement, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
@@ -27,7 +27,7 @@ export function resetSchemaCache() {
 }
 
 async function fetchSchemas(repository: string, ids: string[]): Promise<void> {
-  const path = `/v1/repositories/${encodeURIComponent(repository)}/schemas?ids=${ids.map(encodeURIComponent).join(',')}`;
+  const path = `/v1/arenas/${encodeURIComponent(repository)}/schemas?ids=${ids.map(encodeURIComponent).join(',')}`;
   let got: Record<string, unknown> = {};
   try {
     const res = await apiGet(path);

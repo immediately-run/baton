@@ -1,6 +1,6 @@
 // ConditionsScreen.tsx — `/repositories/{r}/conditions` (B-219; BATON_SPEC §7.3 R-BTN-163,
 // §6.4 R-BTN-116): what waits on a person in one repository, the mockup's Needs-you list. One
-// read draws it — `GET …/needs-you` (`repo.needs-you`): the open conditions in the read's own
+// read draws it — `GET …/needs-you` (`arena.needs-you`): the open conditions in the read's own
 // order (severity, then age), the queued person legs, and V1's listings that are not conditions
 // yet (B-57), each under its own name. A second read — the conditions list — is made only when
 // the closed ones are asked for (`?open=0`). `?type=` and `?ticket=` are the URL's.
@@ -189,7 +189,7 @@ function AllConditions({ repository, type, ticket }: { repository: string; type:
   if (ticket) q.set('ticket', ticket);
   if (pager.after) q.set('cursor', pager.after);
   const text = q.toString();
-  const read = useRead<ConditionsPage>(`/v1/repositories/${encodeURIComponent(repository)}/conditions${text ? `?${text}` : ''}`);
+  const read = useRead<ConditionsPage>(`/v1/arenas/${encodeURIComponent(repository)}/conditions${text ? `?${text}` : ''}`);
   return (
     <Section title="Every condition" hint="Open and closed, oldest first.">
       <ReadGate read={read} entity="condition">
@@ -230,7 +230,7 @@ export function ConditionsScreen({ params, role }: ScreenProps) {
   const type = query.get('type') ?? '';
   const ticket = query.get('ticket') ?? '';
   const closed = query.get('open') === '0';
-  const read = useRead<NeedsYou>(`/v1/repositories/${encodeURIComponent(repository)}/needs-you`);
+  const read = useRead<NeedsYou>(`/v1/arenas/${encodeURIComponent(repository)}/needs-you`);
   const set = (changes: Record<string, string | null>) => navigate(withQuery(search, changes), { replace: true });
 
   const typeFits = (t: unknown) => type === '' || textOf(t) === type || textOf(t).startsWith(`${type}.`);

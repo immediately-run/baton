@@ -25,7 +25,7 @@ beforeEach(async () => {
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'owner-of-docs');
   await setAdminKeys(admin);
-  await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] });
+  await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] });
   git = new Git().add('A', {}, placed('filed', [], [['implement', 'ready']])).add('B', {}, placed('filed', [], [['implement', 'ready']]));
   expect((await git.post()).status).toBe(200);
   await cutover(T0);
@@ -62,7 +62,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     const blob = await sshsig(root, new TextEncoder().encode(human.publicKey.trim()), 'baton-human-keys@1');
     expect((await keyCall(root, '/v1/human-keys', { public_key: human.publicKey, signature: btoa(String.fromCharCode(...blob)) })).status).toBe(200);
     expect((await keyCall(owner, '/v1/owner/docs/owners', { public_key: human.publicKey })).status).toBe(200);
-    const path = '/v1/repositories/docs/policy';
+    const path = '/v1/arenas/docs/policy';
     expect((await keyCall(owner, '/v1/owner/docs/policy', { base_version: 1, preset: 'protected' }, 'PUT')).status).toBe(200);
     expect((await keyCall(human, '/v1/owner/docs/policy/floors', { name: 'protected', guarantees: ['no-runner-lands'] })).status).toBe(200);
     const before = (await keyCall(owner, path)).json;
@@ -124,7 +124,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     await wipe();
     await setClock(T0 + 60_000);
     expect((await adminPost('/v1/admin/import', withDigest(backup))).status).toBe(200);
-    const read = await keyCall(owner, '/v1/repositories/docs/policy');
+    const read = await keyCall(owner, '/v1/arenas/docs/policy');
     expect(read.status).toBe(200);
     expect(read.json).toMatchObject({ version: row.version, hash: row.hash });
     expect(read.json.policy).toEqual(policy);
@@ -142,7 +142,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     git.registry = registry;
     git.add('A', { question }, stale);
     expect((await git.post()).status).toBe(200);
-    expect((await keyCall(owner, '/v1/repositories/docs/attestations', {
+    expect((await keyCall(owner, '/v1/arenas/docs/attestations', {
       type: 'std:decision@1', subject: { ticket: 'A' }, value: { option: 'ship' },
     })).status).toBe(200);
     await mirrorCall('/v1/sync/events?after=1000000');

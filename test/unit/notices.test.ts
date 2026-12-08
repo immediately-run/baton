@@ -37,7 +37,7 @@ beforeEach(async () => {
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   cli = await makeKey('ssh-ed25519', 'owner-cli');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   expect((await addCourier(cli, ['owner'])).status).toBe(200);
   git = new Git().add('E', {}, decided('R3-E-1'));
   expect((await git.post()).status).toBe(200);
@@ -155,7 +155,7 @@ describe('R-BTN-80: registration', () => {
 
   it('revoking on one repository closes its notices there and ends the credential with its last registration', async () => {
     const ops = await makeKey('ssh-ed25519', 'ops-owner');
-    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [ops.publicKey] })).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/arenas', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [ops.publicKey] })).status).toBe(200);
     // Another repository's owners may add the same courier key to theirs.
     expect((await addCourier(cli, ['owner'], 'ops', ops)).status).toBe(200);
     expect((await keyCall(owner, '/v1/owner/docs/couriers', { fingerprint: cli.fingerprint, revoke: true })).status).toBe(200);

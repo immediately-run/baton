@@ -1,5 +1,5 @@
 // CoursesScreen.tsx — `/repositories/{r}/courses` (B-212 item 3): one card per course of the
-// repository — `repo.courses` names them, `course.show?summary=1` (no tickets, no runs) fills
+// repository — `arena.courses` names them, `course.show?summary=1` (no tickets, no runs) fills
 // each: id and version, the runners declaring it and alive, the small graph with resting counts
 // and each leg's state, the legs' table with the window's figures, an end station's arrivals,
 // and a refused newer file as a notice. Read-only: a course changes by a commit (§5.7).
@@ -60,7 +60,7 @@ function CourseCard({ repository, id, read }: { repository: string; id: string; 
 
 export function CoursesScreen({ params }: ScreenProps) {
   const repository = params.repository;
-  const base = `/v1/repositories/${encodeURIComponent(repository)}/courses`;
+  const base = `/v1/arenas/${encodeURIComponent(repository)}/courses`;
   const list = useRead<CoursesAnswer>(base);
   const ids = (list.data?.courses ?? []).map((c) => c.id).filter((id): id is string => typeof id === 'string');
   const summaries = useReads(ids.map((id) => `${base}/${encodeURIComponent(id)}?summary=1&since=${LIST_WINDOW}`)) as Read<CourseAnswer>[];

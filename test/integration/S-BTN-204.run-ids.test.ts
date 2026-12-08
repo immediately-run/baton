@@ -17,14 +17,14 @@ const RUN_ID = /^r_[0-9A-HJKMNP-TV-Z]{26}$/;
 let owner: TestKey;
 let git: Git;
 
-const history = async (local: string) => (await signed(owner, `/v1/repositories/docs/tickets/${local}/history`, { method: 'GET' })).json;
+const history = async (local: string) => (await signed(owner, `/v1/arenas/docs/tickets/${local}/history`, { method: 'GET' })).json;
 
 beforeEach(async () => {
   await setClock(T0);
   const admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
-  await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] });
+  await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [owner.publicKey] });
   git = new Git().add('A');
   expect((await git.post()).status).toBe(200);
   await cutover(T0);

@@ -32,11 +32,11 @@ beforeEach(async () => {
   docsOwner = await makeKey('ssh-ed25519', 'docs-owner');
   opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
   await setAdminKeys(admin);
-  expect((await keyCall(admin, '/v1/admin/repositories', {
+  expect((await keyCall(admin, '/v1/admin/arenas', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey],
   })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/arenas', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   expect((await new Git().add('T-1').post()).status).toBe(200);
   await cutover(T0);
   cookie = await adminSession(admin);
@@ -46,12 +46,12 @@ describe('S-BTN-251 the key’s or the session’s, and same-origin (B-192)', ()
   it('a signed request with a cookie is the key’s', async () => {
     // The session alone reads ops; the docs owner's key does not — and the cookie beside its
     // signature changes nothing.
-    expect((await sessionCall(cookie, '/v1/repositories/ops/board')).status).toBe(200);
-    const borrowed = await signedWithCookie(docsOwner, '/v1/repositories/ops/board');
+    expect((await sessionCall(cookie, '/v1/arenas/ops/board')).status).toBe(200);
+    const borrowed = await signedWithCookie(docsOwner, '/v1/arenas/ops/board');
     expect([borrowed.status, borrowed.json.code]).toEqual([403, 'forbidden']);
-    expect((await signedWithCookie(docsOwner, '/v1/repositories/docs/board')).status).toBe(200);
+    expect((await signedWithCookie(docsOwner, '/v1/arenas/docs/board')).status).toBe(200);
     // A key Baton does not know is unauthenticated, cookie or not.
-    const unknown = await signedWithCookie(await makeKey('ssh-ed25519', 'stranger'), '/v1/repositories/docs/board');
+    const unknown = await signedWithCookie(await makeKey('ssh-ed25519', 'stranger'), '/v1/arenas/docs/board');
     expect([unknown.status, unknown.json.code]).toEqual([401, 'unauthenticated']);
     // …and the key's own refusals stand: an administrator's key signs no owner route, though
     // its session reads it.
@@ -61,19 +61,19 @@ describe('S-BTN-251 the key’s or the session’s, and same-origin (B-192)', ()
 
   it('a bearer with a cookie is the bearer’s', async () => {
     // A runner token granted nowhere reads no board; the cookie beside it changes nothing.
-    const token = await hostCall(new Request(`${ORIGIN}/v1/repositories/docs/board`, { headers: { Authorization: `Bearer ${TOKENS['vm-a']}`, Cookie: cookie } }));
+    const token = await hostCall(new Request(`${ORIGIN}/v1/arenas/docs/board`, { headers: { Authorization: `Bearer ${TOKENS['vm-a']}`, Cookie: cookie } }));
     expect(token.status).toBe(403);
     // An API key Baton does not know.
     const api = await makeApiKey();
-    const unknown = await hostCall(new Request(`${ORIGIN}/v1/repositories/docs/board`, { headers: { Authorization: `Bearer ${api.key}`, Cookie: cookie } }));
+    const unknown = await hostCall(new Request(`${ORIGIN}/v1/arenas/docs/board`, { headers: { Authorization: `Bearer ${api.key}`, Cookie: cookie } }));
     expect(unknown.status).toBe(401);
     // A bearer that is nothing at all is not a session either.
-    const junk = await hostCall(new Request(`${ORIGIN}/v1/repositories/docs/board`, { headers: { Authorization: 'Bearer nothing', Cookie: cookie } }));
+    const junk = await hostCall(new Request(`${ORIGIN}/v1/arenas/docs/board`, { headers: { Authorization: 'Bearer nothing', Cookie: cookie } }));
     expect(junk.status).toBe(401);
   });
 
   it('a session’s read from another origin is forbidden; from the dashboard’s own it is served', async () => {
-    for (const path of ['/v1/repositories/docs/board', '/v1/owner/docs/grants', '/v1/repositories', '/v1/ui/session']) {
+    for (const path of ['/v1/arenas/docs/board', '/v1/owner/docs/grants', '/v1/arenas', '/v1/ui/session']) {
       expect((await sessionCall(cookie, path)).status, path).toBe(200);
       const foreign = await sessionCall(cookie, path, { headers: { Origin: 'https://evil.example' } });
       expect([path, foreign.status, ((await foreign.json()) as { code: string }).code]).toEqual([path, 403, 'forbidden']);

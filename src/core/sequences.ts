@@ -24,7 +24,7 @@ interface Row { last_number: number }
 export class Sequences {
   constructor(private readonly c: { store: Store; now: () => number }) {}
 
-  /** `POST /v1/repositories/{repository}/sequences/{kind}/next` (R-BTN-199): the next number of
+  /** `POST /v1/arenas/{arena}/sequences/{kind}/next` (R-BTN-199): the next number of
    *  the repository's `kind` sequence — `max(stored, floor) + 1`, the row written and one
    *  `sequence` event logged, naming the caller and, when given, the ticket it is for. Core
    *  knows no kind's meaning (value 3): `kind` reached here already matches SEQUENCE_KIND. */

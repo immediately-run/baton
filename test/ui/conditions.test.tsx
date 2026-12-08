@@ -1,5 +1,5 @@
 // conditions.test.tsx — B-219: the Conditions list and the Resolve page, on B-195's reads.
-// The list draws `repo.needs-you`: open conditions in the read's order with the questions
+// The list draws `arena.needs-you`: open conditions in the read's order with the questions
 // among them, each kind under its plain name (a course's own type under its own); restarts are
 // controls only where the read's `allowed` names one, else text; a person leg's options are
 // buttons never — the CLI line and the read's reason are text; an interaction request's link
@@ -41,7 +41,7 @@ const needs = (over: Partial<NeedsYou> = {}): NeedsYou => ({
 });
 const props = (screen: typeof LIST, params: Record<string, string>): ScreenProps => ({ screen, params, repository: repoRow('docs'), repos, role: 'administrator' });
 const renderList = (answer: NeedsYou, extra: Record<string, object> = {}, acts: Action[] = actions) => {
-  const fetched = mockFetch({ '/v1/repositories/docs/needs-you': answer, ...extra });
+  const fetched = mockFetch({ '/v1/arenas/docs/needs-you': answer, ...extra });
   const view = renderWithShell(<ConditionsScreen {...props(LIST, { repository: 'docs' })} />, { actions: acts, repos, now: NOW });
   return { ...fetched, ...view };
 };
@@ -154,7 +154,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     goTo('/repositories/docs/conditions?type=interact');
     const { calls } = renderList(
       needs({ conditions: [condition(1, { type: 'interact.review', disposition: 'notify' }), condition(2, { type: 'hitl', ticket_id: 'docs:B' })], questions: [question()] }),
-      { '/v1/repositories/docs/conditions': { conditions: [condition(9, { outcome: 'closed', closed_at: NOW - 5000, type: 'warning' })], cursor: null } },
+      { '/v1/arenas/docs/conditions': { conditions: [condition(9, { outcome: 'closed', closed_at: NOW - 5000, type: 'warning' })], cursor: null } },
     );
     await screen.findByRole('heading', { name: 'Needs you' });
     expect(rowsOf().map((r) => r.querySelector('.needs-kind')!.textContent)).toEqual(['◆Interaction request']);
@@ -164,12 +164,12 @@ describe('the Conditions list (B-219 item 1)', () => {
     await waitFor(() => expect(window.location.search).toBe('?ticket=B'));
     expect(rowsOf().map((r) => within(r).getAllByRole('link')[0].textContent)).toEqual(['docs:B']);
     // Closed conditions sit behind the toggle, and cost a read only then.
-    expect(calls.some((c) => c.path.startsWith('/v1/repositories/docs/conditions'))).toBe(false);
+    expect(calls.some((c) => c.path.startsWith('/v1/arenas/docs/conditions'))).toBe(false);
     fireEvent.click(screen.getByLabelText('Show closed conditions'));
     await waitFor(() => expect(window.location.search).toBe('?ticket=B&open=0'));
     const table = await screen.findByRole('table', { name: 'Every condition of the repository' });
     expect(within(table).getByRole('link', { name: '9' }).getAttribute('href')).toBe('/repositories/docs/conditions/9');
-    expect(calls.find((c) => c.path.startsWith('/v1/repositories/docs/conditions'))!.path).toBe('/v1/repositories/docs/conditions?ticket=B');
+    expect(calls.find((c) => c.path.startsWith('/v1/arenas/docs/conditions'))!.path).toBe('/v1/arenas/docs/conditions?ticket=B');
   });
 
   it('says so when nothing waits', async () => {
@@ -203,7 +203,7 @@ describe('the Resolve page (B-219 item 2)', () => {
     ticket: { ticket_id: 'docs:A', title: 'A — a fixture', course_id: 'course-a', station: 'station-a', next_leg: 'leg-b' }, unblocks: ['docs:B'], ...over,
   });
   const renderOne = (answer: () => object) => {
-    const fetched = mockFetch({ '/v1/repositories/docs/conditions/4': () => ({ body: answer() }) });
+    const fetched = mockFetch({ '/v1/arenas/docs/conditions/4': () => ({ body: answer() }) });
     const view = renderWithShell(<ConditionScreen {...props(ONE, { repository: 'docs', condition: '4' })} />, { actions, repos, now: NOW });
     return { ...fetched, ...view };
   };
@@ -236,7 +236,7 @@ describe('the Resolve page (B-219 item 2)', () => {
   });
 
   it('another repository’s id is "No such condition" with the id as text', async () => {
-    mockFetch({ '/v1/repositories/docs/conditions/4': () => refuse('not-found') });
+    mockFetch({ '/v1/arenas/docs/conditions/4': () => refuse('not-found') });
     renderWithShell(<ConditionScreen {...props(ONE, { repository: 'docs', condition: '4' })} />, { actions, repos });
     expect((await screen.findByRole('heading', { name: 'No such condition' })).parentElement!.textContent).toContain('4');
   });
@@ -244,7 +244,7 @@ describe('the Resolve page (B-219 item 2)', () => {
 
 describe('signed out, and the address of a notification (B-219, B-195)', () => {
   it('signed out, the Resolve page shows sign-in in place and keeps its path', async () => {
-    mockFetch({ '/v1/repositories': () => refuse('unauthenticated'), '/v1/actions': () => refuse('unauthenticated') });
+    mockFetch({ '/v1/arenas': () => refuse('unauthenticated'), '/v1/actions': () => refuse('unauthenticated') });
     renderApp('/repositories/docs/conditions/4');
     await waitFor(() => expect(document.querySelector('.signin')).not.toBeNull());
     expect(window.location.pathname).toBe('/repositories/docs/conditions/4');
@@ -253,9 +253,9 @@ describe('signed out, and the address of a notification (B-219, B-195)', () => {
   it('/conditions/{id} finds the condition’s page in the tree; an id the session does not hold is not found', async () => {
     expect([conditionAddress('/conditions/12'), conditionAddress('/conditions/a/b'), conditionAddress('/repositories/docs/conditions/12')]).toEqual(['12', null, null]);
     mockFetch({
-      '/v1/repositories': repos, '/v1/actions': { actions: [] },
+      '/v1/arenas': repos, '/v1/actions': { actions: [] },
       '/v1/conditions/12': { condition_id: 12, repository: 'docs', path: 'https://evil.example/' },
-      '/v1/repositories/docs/conditions/12': { ...condition(12), repository: 'docs', ticket: null, unblocks: [] },
+      '/v1/arenas/docs/conditions/12': { ...condition(12), repository: 'docs', ticket: null, unblocks: [] },
       '/v1/conditions/13': () => refuse('not-found'),
     });
     renderApp('/conditions/12');

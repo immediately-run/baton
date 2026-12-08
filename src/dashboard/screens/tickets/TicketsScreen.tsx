@@ -1,5 +1,5 @@
 // TicketsScreen.tsx — `/repositories/{r}/tickets` (B-209 item 2): the mockup's Tickets table from
-// `GET …/tickets` (`repo.tickets`) alone — a real table of ticket (qualified id, title linking
+// `GET …/tickets` (`arena.tickets`) alone — a real table of ticket (qualified id, title linking
 // its page), state (shape and word) with the reason band under the row, course position, and
 // requires as chips with one no live runner declares marked. The tabs carry the read's `counts`;
 // the tab and the text filter are `?state=` and `?q=` in the URL,
@@ -125,7 +125,7 @@ export function TicketsScreen({ params }: ScreenProps) {
   if (query.state) qs.set('state', query.state);
   if (query.q) qs.set('q', query.q);
   if (runner) qs.set('offer_runner', runner);
-  const repositoryBase = `/v1/repositories/${encodeURIComponent(repo)}`;
+  const repositoryBase = `/v1/arenas/${encodeURIComponent(repo)}`;
   const base = `${repositoryBase}/tickets${qs.toString() ? `?${qs.toString()}` : ''}`;
   const pages = useTicketPages(base);
   const offerLabel = offerViewLabel(pages.first.data?.offer_view);

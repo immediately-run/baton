@@ -207,8 +207,8 @@ export class BatonApi {
     return this.call('POST', '/v1/sync/board', body);
   }
   async boardSnapshot(repository: string): Promise<string | null> {
-    const board = await this.call('GET', `/v1/repositories/${encodeURIComponent(repository)}/board`);
-    const sha: unknown = board.repository?.head?.sha;
+    const board = await this.call('GET', `/v1/arenas/${encodeURIComponent(repository)}/board`);
+    const sha: unknown = board.arena?.head?.sha;
     return typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha) ? sha : null;
   }
   claim(body: { request_id: string; ticket_id?: string; legs?: string[] }): Promise<ClaimAnswer> {
