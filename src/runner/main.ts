@@ -427,7 +427,7 @@ function hadExplicitCourses(home: string, repository: string): boolean {
     for (const course of declared) {
       if (names.has(course.course)) continue;
       names.add(course.course);
-      try { checkDeclaredCourses([{ ...course, repository }]); return true; }
+      try { checkDeclaredCourses([{ ...course, arena: repository }]); return true; }
       catch { /* try the next selectable course */ }
     }
     return false;
@@ -474,7 +474,7 @@ export function courseReader(home: string, repository: string, chosen?: string):
     const fromHistory = !explicit && !sawExplicit && !refreshing && hadExplicitCourses(home, repository);
     const declared = declareCourses(home, config, !sawExplicit && !fromHistory);
     const next = selectCourses(declared, chosen, refreshing);
-    checkDeclaredCourses(next.map((course) => ({ ...course, repository })));
+    checkDeclaredCourses(next.map((course) => ({ ...course, arena: repository })));
     if ((explicit || fromHistory) && !sawExplicit) {
       writeFileSync(marker, '');
       sawExplicit = true;

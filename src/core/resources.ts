@@ -166,7 +166,7 @@ export class Resources {
       if (notAccount.length) throw new BatonError('invalid-params', `serves: ${notAccount.join(', ')} is not an account resource; only account resources have registered instances`);
       const first = JSON.parse(served[0].detail_schema) as Schema;
       if (!served.every((x) => sameSchema(first, JSON.parse(x.detail_schema)))) throw new BatonError('invalid-params', 'serves: the resources one instance serves must share one detail schema (R-BTN-76)');
-      const unknown = i.repositories.filter((r) => !this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', r).length);
+      const unknown = i.repositories.filter((r) => !this.rows('SELECT 1 FROM arenas WHERE id = ? AND retired_at IS NULL', r).length);
       if (unknown.length) throw new BatonError('not-found', `repositories: ${unknown.join(', ')} is not registered`);
       const fresh = !this.rows('SELECT 1 FROM resource_instances WHERE name = ?', i.name).length;
       this.exec(`INSERT INTO resource_instances (name, repositories) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET repositories = excluded.repositories`, i.name, JSON.stringify(i.repositories));

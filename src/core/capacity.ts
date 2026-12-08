@@ -14,7 +14,7 @@ import { unreapedCapacityRunnerSql } from './runnerLiveness';
 /** R-BTN-87 (§2.3): the envelope — targets, not platform limits. */
 export const ENVELOPE = {
   live_runners: 50,
-  repositories: 20,
+  arenas: 20,
   live_tickets: 5_000,
   history_rows: 1_000_000,
   /** A 5-minute mean, requests a second. */
@@ -63,7 +63,7 @@ const WINDOW_S = 300;
  *  instantaneous reading resets). */
 export interface CapacityFigures {
   live_runners: number;
-  repositories: number;
+  arenas: number;
   live_tickets: number;
   history_rows: number;
   requests_per_second: number;
@@ -190,12 +190,12 @@ export class Capacity {
   /** The envelope's counts: the growing two (tickets, history rows) from the maintained
    *  counters — never a scan of a growing table (B-236) — beside the bounded two, counted
    *  through their indexes, and the rates the caller measured. */
-  counts(): Pick<CapacityFigures, 'live_runners' | 'repositories' | 'live_tickets' | 'history_rows'> {
+  counts(): Pick<CapacityFigures, 'live_runners' | 'arenas' | 'live_tickets' | 'history_rows'> {
     const one = (q: string) => this.c.store.exec<{ n: number }>(q).toArray()[0]?.n ?? 0;
     const kept = maintainedCounts(this.c.store);
     return {
       live_runners: one(`SELECT COUNT(*) AS n FROM runners WHERE ${unreapedCapacityRunnerSql}`),
-      repositories: one('SELECT COUNT(*) AS n FROM repositories WHERE retired_at IS NULL'),
+      arenas: one('SELECT COUNT(*) AS n FROM arenas WHERE retired_at IS NULL'),
       live_tickets: kept.tickets,
       history_rows: kept.history,
     };

@@ -617,13 +617,13 @@ export class Policies {
   /** Every repository's version 1, at start: the `cooperative` preset on a forge, `plain-git`
    *  where `forge` is `git` (R-BTN-188). Idempotent, like `ensure`. */
   seedAll(): void {
-    for (const r of this.rows<{ id: string; forge: Forge }>('SELECT id, forge FROM repositories')) this.ensure(r.id, r.forge);
+    for (const r of this.rows<{ id: string; forge: Forge }>('SELECT id, forge FROM arenas')) this.ensure(r.id, r.forge);
   }
 
   /** R-BTN-188: a startup floor may not strand a live approver list. */
   checkInstanceHumanKeyFloor(breakGlass: ReadonlySet<string>): void {
     if (this.humanKeyFloor === 'any') return;
-    for (const { id } of this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL')) {
+    for (const { id } of this.rows<{ id: string }>('SELECT id FROM arenas WHERE retired_at IS NULL')) {
       const policy = this.current(id)?.policy;
       if (!policy || policy.human_key === 'hardware') continue;
       const facts = this.facts(id, breakGlass);
@@ -642,26 +642,26 @@ export class Policies {
   /** The repository's first version, if it has none — written `server`, the preset named in the
    *  `preset` column alone (R-BTN-188: nowhere else is a preset name stored). */
   ensure(repository: string, forge: Forge): void {
-    if (this.rows('SELECT 1 FROM repository_policies WHERE repository_id = ? AND version = 1', repository).length) return;
+    if (this.rows('SELECT 1 FROM arena_policies WHERE repository_id = ? AND version = 1', repository).length) return;
     const preset: PresetName = !hasPrs(forge) ? 'plain-git' : 'cooperative';
     const doc = policyForPreset(preset, forge);
-    this.exec('INSERT INTO repository_policies (repository_id, version, policy_json, hash, previous_hash, changed_by, approver, preset, at) VALUES (?, 1, ?, ?, NULL, ?, NULL, ?, ?)',
+    this.exec('INSERT INTO arena_policies (repository_id, version, policy_json, hash, previous_hash, changed_by, approver, preset, at) VALUES (?, 1, ?, ?, NULL, ?, NULL, ?, ?)',
       repository, canonicalJson(doc), hashOfDocument(doc), 'server', preset, this.c.now());
   }
 
   /** The current version: its number, its hash and its document. */
   current(repository: string): { version: number; hash: string; policy: PolicyDocument; at: number } | null {
-    const r = this.rows<PolicyVersionRow>('SELECT * FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', repository)[0];
+    const r = this.rows<PolicyVersionRow>('SELECT * FROM arena_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', repository)[0];
     return r ? { version: r.version, hash: r.hash, policy: projectStoredPolicy(JSON.parse(r.policy_json)) as PolicyDocument, at: r.at } : null;
   }
 
   /** The append-only log after `after` (R-BTN-188), each version with the knobs it changed. */
   log(repository: string, after: number): { version: number; hash: string; previous_hash: string | null; changed_by: string; approver: string | null; preset: string | null; at: number; changed: Knob[] }[] {
     const from = Number.isSafeInteger(after) ? after : 0;
-    const docs = new Map<number, PolicyDocument>(this.rows<{ version: number; policy_json: string }>('SELECT version, policy_json FROM repository_policies WHERE repository_id = ? AND version >= ? ORDER BY version', repository, Math.max(1, from))
+    const docs = new Map<number, PolicyDocument>(this.rows<{ version: number; policy_json: string }>('SELECT version, policy_json FROM arena_policies WHERE repository_id = ? AND version >= ? ORDER BY version', repository, Math.max(1, from))
       .map((r) => [r.version, JSON.parse(r.policy_json) as PolicyDocument]));
     return this.rows<{ version: number; hash: string; previous_hash: string | null; changed_by: string; approver: string | null; preset: string | null; at: number }>(
-      'SELECT version, hash, previous_hash, changed_by, approver, preset, at FROM repository_policies WHERE repository_id = ? AND version > ? ORDER BY version', repository, from)
+      'SELECT version, hash, previous_hash, changed_by, approver, preset, at FROM arena_policies WHERE repository_id = ? AND version > ? ORDER BY version', repository, from)
       .map((r) => {
         // Version 1 is the seed: nothing came before it, so nothing changed (a git repository's
         // `plain-git` seed is not a change from `cooperative` — the baseline a diff needs does
@@ -701,7 +701,7 @@ export class Policies {
    *  satisfiability (R-BTN-185). */
   facts(repository: string, breakGlass: ReadonlySet<string> = new Set()): ApproverFacts {
     const owners = new Map(this.rows<{ fingerprint: string; human_only: number }>(
-      'SELECT fingerprint, human_only FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL', repository)
+      'SELECT fingerprint, human_only FROM arena_owners WHERE repository_id = ? AND removed_at IS NULL', repository)
       .map((o) => [o.fingerprint, { human_only: !!o.human_only }]));
     const registered = new Set(this.rows<{ fingerprint: string }>('SELECT fingerprint FROM human_keys WHERE revoked_at IS NULL').map((r) => r.fingerprint));
     const humans = new Set<string>(breakGlass);
@@ -875,7 +875,7 @@ export class Policies {
     if (cleared.length) logEvent(this.c.store, this.c.now(), 'admin', actor.label, { act: 'policy-trust-cleared', repository, cleared }, null, null, repository);
 
     const version = cur.version + 1;
-    this.exec('INSERT INTO repository_policies (repository_id, version, policy_json, hash, previous_hash, changed_by, approver, preset, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    this.exec('INSERT INTO arena_policies (repository_id, version, policy_json, hash, previous_hash, changed_by, approver, preset, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       repository, version, canonicalJson(doc), hash, cur.hash, actor.label, approver, preset, this.c.now());
     logEvent(this.c.store, this.c.now(), 'admin', actor.label, { act: 'policy-changed', repository, from: cur.version, to: version, changed }, null, null, repository);
     // The answer's guarantees are the enforced state of the new version — the protection report
@@ -899,7 +899,7 @@ export class Policies {
     }
     const out: string[] = [];
     for (const fp of named) {
-      const role = this.rows('SELECT 1 FROM repository_owners WHERE fingerprint = ? AND removed_at IS NULL', fp).length ? 'an owner key'
+      const role = this.rows('SELECT 1 FROM arena_owners WHERE fingerprint = ? AND removed_at IS NULL', fp).length ? 'an owner key'
         : this.rows('SELECT 1 FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', fp).length ? 'a runner key'
           : this.rows('SELECT 1 FROM couriers WHERE credential_id = ?', fp).length ? 'a courier key' : null;
       if (role) out.push(`service:${fp.slice(0, 16)}… is ${role}, and a service: writer holds no owner, runner or courier role (R-BTN-181)`);

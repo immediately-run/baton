@@ -243,7 +243,7 @@ export class Notices {
     if (n.state === 'closed') throw new BatonError('closed', 'this notice’s decision was answered meanwhile');
     const now = this.c.now();
     if (m.state === 'sent') {
-      const remind = this.rows<{ s: number }>('SELECT remind_after_s AS s FROM repositories WHERE id = ?', n.repository_id)[0]?.s ?? REMIND_AFTER_S.default;
+      const remind = this.rows<{ s: number }>('SELECT remind_after_s AS s FROM arenas WHERE id = ?', n.repository_id)[0]?.s ?? REMIND_AFTER_S.default;
       this.exec(`UPDATE notices SET state = 'sent', sent_at = ?, channel = ?, attempts = 0, not_before = ?, updated_at = ? WHERE id = ?`,
         now, m.channel, now + remind * 1000, now, id);
     } else {

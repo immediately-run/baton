@@ -75,7 +75,7 @@ export class Retention {
    *  mirror key), or null when none has one. A retired repository's mirror holds back nothing. */
   private mirrorBound(): number | null {
     return this.rows<{ b: number | null }>(
-      `SELECT MIN(r.mirror_acked_seq) AS b FROM repositories r WHERE r.retired_at IS NULL
+      `SELECT MIN(r.mirror_acked_seq) AS b FROM arenas r WHERE r.retired_at IS NULL
          AND ${HAS_MIRROR}`)[0]?.b ?? null;
   }
 

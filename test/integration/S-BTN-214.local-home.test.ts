@@ -206,7 +206,7 @@ describe('S-BTN-214 a plain-git home on a GitHub code repository', () => {
     // it — no policy knob chooses (a git home's policy carries no leg_state at all).
     expect(await rows<{ facts: string }>('SELECT facts FROM courses WHERE repository_id = ? AND id = ?', 'home', 'create-pr')).toEqual([{ facts: '["prs"]' }]);
     expect(await rows<{ facts: string }>('SELECT facts FROM courses WHERE repository_id = ? AND id = ?', 'home', 'bug-report')).toEqual([{ facts: '[]' }]);
-    expect(await rows<{ policy_json: string }>('SELECT policy_json FROM repository_policies WHERE repository_id = ?', 'home')).toMatchObject([{ policy_json: expect.not.stringContaining('"leg_state"') }]);
+    expect(await rows<{ policy_json: string }>('SELECT policy_json FROM arena_policies WHERE repository_id = ?', 'home')).toMatchObject([{ policy_json: expect.not.stringContaining('"leg_state"') }]);
     const courses = [{ arena: 'home', course: 'create-pr', version: 3 }, { arena: 'home', course: 'bug-report', version: 1 }];
     const a = await register('vm-a', { ...INFERS, courses, capabilities: ['agent-venue', 'runner:leg-trees'] });
     const claim = await claimItem('vm-a', a.secret, { ticket_id: 'home:LIN-1' });

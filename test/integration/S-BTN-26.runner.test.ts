@@ -1,6 +1,6 @@
 // S-BTN-26's runner half (BATON_SPEC §15, §6.13 R-BTN-72, §6.2; B-103): one runner, one checkout
 // declaring two courses, serves either. Must hold: with no `--course` the runner declares both
-// courses in its heartbeat (`courses: [{repository, course, version}, …]`, rule 9 per course);
+// courses in its heartbeat (`courses: [{arena, course, version}, …]`, rule 9 per course);
 // it is offered and CLAIMS a leg of either course — two consecutive claims, one per course, the
 // second after the first's ticket has moved on; each claim's course is the answer's `course_id`,
 // loaded from that claim's snapshot (so each course's own leg script runs); and `--course <id>`

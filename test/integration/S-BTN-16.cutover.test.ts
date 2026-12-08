@@ -65,7 +65,7 @@ describe('S-BTN-16 cutover (server)', () => {
     expect(await mode(secret)).toEqual({ mode: 'cut-over', cutover_at: T0 });
     const shadow = await runnerCall('/v1/runner/shadow-report', { secret, body: { transition: 'claim', ticket_id: 'docs:R3-9002', status: 'in-progress', nonce: 'abcdef', at: T0 } });
     expect(shadow.status).toBe(403);
-    expect(await rows(`SELECT cutover_at FROM repositories WHERE id = 'docs'`)).toEqual([{ cutover_at: T0 }]);
+    expect(await rows(`SELECT cutover_at FROM arenas WHERE id = 'docs'`)).toEqual([{ cutover_at: T0 }]);
   });
 
   it('refuses a board older than 15 minutes', async () => {

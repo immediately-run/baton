@@ -9,7 +9,7 @@ import { SYNC_STALE_MS } from '../../src/core/webhook';
 const T0 = Date.parse('2026-12-01T12:00:00Z');
 const wanted = async () => (await syncCall('/v1/sync/wanted')).json();
 const observe = async () => ((await (await syncCall('/v1/sync/observation', {})).json()) as { observation: number }).observation;
-const fence = () => rows('SELECT sync_wanted_at, sync_wanted_after FROM repositories WHERE id = ?', 'docs');
+const fence = () => rows('SELECT sync_wanted_at, sync_wanted_after FROM arenas WHERE id = ?', 'docs');
 const board = (observation: number, sha: string, parent: string | null, force = false) =>
   syncCall('/v1/sync/board', payload(sha, parent, { items: [], ready: [] }, { observation, force }));
 const ciWait = placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']]);
@@ -244,11 +244,11 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     });
     expect((await mirrorCall('/v1/sync/want', {})).status).toBe(403);
     expect((await syncCall('/v1/sync/want', {})).status).toBe(200);
-    const before = await rows('SELECT mirror_acked_seq AS cursor FROM repositories WHERE id = ?', 'docs');
+    const before = await rows('SELECT mirror_acked_seq AS cursor FROM arenas WHERE id = ?', 'docs');
     const usage = () => rows("SELECT value FROM baton_settings WHERE key = 'usage'");
     const beforeUsage = await usage();
     expect(await (await mirrorCall('/v1/sync/wanted')).json()).toEqual({ wanted: true, since: T0, head_sha: null });
-    expect(await rows('SELECT mirror_acked_seq AS cursor FROM repositories WHERE id = ?', 'docs')).toEqual(before);
+    expect(await rows('SELECT mirror_acked_seq AS cursor FROM arenas WHERE id = ?', 'docs')).toEqual(before);
     expect(await usage()).toEqual(beforeUsage);
     await setClock(T0 + 30 * 60_000 + 1);
     const listings = await withCore((c) => c.syncNeedsYou(c.now(), 'docs'));

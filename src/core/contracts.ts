@@ -71,6 +71,6 @@ export function ticketRepositoryReach(store: Store, repo: string, repos: string)
 export function pointerReach(store: Store, repo: string, ticket: string): PointerReach {
   const row = store.exec<{ repos: string }>('SELECT repos FROM tickets WHERE id = ?', ticket).toArray()[0];
   const { git, web, repositories } = ticketRepositoryReach(store, repo, row?.repos ?? '[]');
-  const settings = store.exec<{ artifact_buckets: string }>('SELECT artifact_buckets FROM repositories WHERE id = ?', repo).toArray()[0];
+  const settings = store.exec<{ artifact_buckets: string }>('SELECT artifact_buckets FROM arenas WHERE id = ?', repo).toArray()[0];
   return { git, web, ...(repositories.length ? { repositories } : {}), buckets: JSON.parse(settings?.artifact_buckets ?? '[]') as string[] };
 }

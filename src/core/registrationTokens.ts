@@ -75,7 +75,7 @@ export class RegistrationTokens {
     return this.store.transaction(() => {
       writable();
       const now = this.now();
-      const t = this.store.exec(`SELECT t.*, r.api_keys FROM registration_tokens t JOIN repositories r ON r.id = t.repository_id
+      const t = this.store.exec(`SELECT t.*, r.api_keys FROM registration_tokens t JOIN arenas r ON r.id = t.repository_id
         WHERE t.id = ? AND r.retired_at IS NULL`, tokenId).toArray()[0] as unknown as Token | undefined;
       const bytes = new TextEncoder();
       if (!equalBytes(bytes.encode(hash), bytes.encode(t?.secret_hash ?? '0'.repeat(64))) || !t || t.revoked_at != null || t.expires_at <= now) {

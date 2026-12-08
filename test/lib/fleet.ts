@@ -33,7 +33,7 @@ export async function grantedRunner(owner: TestKey, repository: string, name: st
   const secret = `secret-${name}`;
   let current = { capabilities, uses };
   const body = (extra: Record<string, unknown>) => hbBody('vm-a', { hostname, session_name: name, capabilities: current.capabilities, uses: current.uses,
-    courses: [{ repository, course: 'roadmap-pr', version: 3 }], ...extra });
+    courses: [{ arena: repository, course: 'roadmap-pr', version: 3 }], ...extra });
   const first = await signed(key, '/v1/runner/heartbeat', { body: body({ secret_hash: await sha256(secret) }) });
   if (first.status !== 200) throw new Error(`register ${name}: ${JSON.stringify(first.json)}`);
   return {

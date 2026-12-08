@@ -152,7 +152,7 @@ export class TicketPrerequisites {
       const other = e.on_ticket ? repositoryOf(e.on_ticket) : repo;
       const key = `${repo}\0${other}`;
       if (!permissions.has(key)) permissions.set(key, repo === other || (
-        this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', other).length > 0
+        this.rows('SELECT 1 FROM arenas WHERE id = ? AND retired_at IS NULL', other).length > 0
         && (atLeastAsVisible(this.rows, other, repo) || hasConsent(this.rows, other, repo))));
       const target = e.on_ticket && permissions.get(key) ? read(e.on_ticket) : undefined;
       const skipped = !!(e.skip_withdrawn && target?.closed_as === 'withdrawn' && (!e.target_course || target.course_id === e.target_course));

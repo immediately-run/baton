@@ -118,7 +118,7 @@ function registry(cx: ReadCtx, withRetired: boolean) {
     return { sync_keys: keys.get(id) ?? [], ci_identity: r?.ci_identity ?? null, mirror_pusher: r?.mirror_pusher ?? null, forge_repo_id: r?.forge_repo_id ?? null, retired_at: r?.retired_at ?? null };
   };
   const live = cx.core.adminView().repositories.map((row) => ({ ...row, ...extras(row.id) }));
-  const retired = !withRetired ? [] : cx.sql<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NOT NULL ORDER BY id').flatMap(({ id }) => {
+  const retired = !withRetired ? [] : cx.sql<{ id: string }>('SELECT id FROM arenas WHERE retired_at IS NOT NULL ORDER BY id').flatMap(({ id }) => {
     const r = cx.core.registry.get(id);
     return r ? [{ id: r.id, github: r.github, forge: r.forge, web_base: r.web_base, default_branch: r.default_branch, weight: r.weight, head: null,
       mode: cx.core.runners.mode(r.id), courses: [], ...extras(r.id) }] : [];

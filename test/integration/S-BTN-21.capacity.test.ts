@@ -81,7 +81,7 @@ async function runnerAs(key: TestKey, path: string, body?: unknown, secret?: str
 async function up(key: TestKey, hostname: string, name: string, repository: string, over: Record<string, unknown> = {}) {
   const secret = `secret-${name}`;
   const hb = await runnerAs(key, '/v1/runner/heartbeat', {
-    hostname, session_name: name, harness: 'opencode', kind: 'vm', billing: {}, capabilities: [CAP], lease_timeout_s: 900, courses: [{ repository, course: 'rdp-course', version: 1 }],
+    hostname, session_name: name, harness: 'opencode', kind: 'vm', billing: {}, capabilities: [CAP], lease_timeout_s: 900, courses: [{ arena: repository, course: 'rdp-course', version: 1 }],
     secret_hash: await sha256(secret), ...over,
   });
   expect(hb.status).toBe(200);

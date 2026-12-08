@@ -36,7 +36,7 @@ beforeEach(async () => {
 describe('the claim and end contracts (§11, §6.5, §11)', () => {
   it('a claim before cutover is not-cut-over; after it, the response names the path and snapshot, never content', async () => {
     const { secret } = await register('vm-a');
-    await rows(`UPDATE repositories SET cutover_at = NULL`);
+    await rows(`UPDATE arenas SET cutover_at = NULL`);
     expect((await claimItem('vm-a', secret)).json.code).toBe('not-cut-over');
     await cutover();
     const c = await claimItem('vm-a', secret);
@@ -588,7 +588,7 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
       }
       const created = Math.floor((await withCore((x) => x.now())) / 1000);
       // A granted key declares courses only of repositories it is granted on (§10.1).
-      const courses = Object.keys(c.grants).map((repository) => ({ repository, course: 'roadmap-pr', version: 3 }));
+      const courses = Object.keys(c.grants).map((repository) => ({ arena: repository, course: 'roadmap-pr', version: 3 }));
       const body = hbBody('vm-a', { hostname: `g-${i}`, session_name: c.name, secret_hash: await sha256(c.name), capabilities: c.declared, courses });
       const res = await hostCall(await signedRequest(key, `${ORIGIN}/v1/runner/heartbeat`, { created, body: JSON.stringify(body) }));
       const hb = (await res.json()) as { runner_id: number };
@@ -596,7 +596,7 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
       const grants = Object.fromEntries(Object.entries(c.grants).map(([repo, g]) => [repo, {
         capabilities: [...new Set([...capabilitiesOf(g.capabilities), ...(g.capabilities.includes('human-operator') ? ['human-operator'] : [])])],
       }]));
-      const facts = { declared: c.declared, tags: [], grants, courses };
+      const facts = { declared: c.declared, tags: [], grants, courses: courses.map(({ arena, ...x }) => ({ repository: arena, ...x })) };
       const expected = board.states.A.ready.filter((rid: string) => {
         const it = itemsOf('A').find((x) => x.id === rid)!;
         const ticket = { repository: 'docs', course: 'roadmap-pr', requires: it.requires, operator_only: it.tags.includes('OP') || (it.requires ?? []).includes('human-operator') };

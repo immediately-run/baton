@@ -374,7 +374,7 @@ export class Blocks {
   posted(repo: string, stations: Map<string, PostedStation>, live: string[]): { changed: string[]; dropped: string[] } {
     const changed: string[] = [];
     const dropped: string[] = [];
-    const home = this.rows<{ id: string }>('SELECT id FROM repositories WHERE id = ?', repo)[0];
+    const home = this.rows<{ id: string }>('SELECT id FROM arenas WHERE id = ?', repo)[0];
     // B-241: read the repository's answered and posted decisions once per snapshot.
     // A ticket's id is `<repository>:<local id>`: the repository's rows are a key range.
     const mine = `ticket_id >= ? || ':' AND ticket_id < ? || ';'`;
@@ -458,7 +458,7 @@ export class Blocks {
   /** Those bases by ticket id, for a reader that judges a link the same way `posted` judges a
    *  decision's `url` (R-BTN-92) — a person leg's question among them (R-BTN-116). */
   linkBases(id: string): string[] {
-    const home = this.rows<{ id: string }>('SELECT id FROM repositories WHERE id = ?', repositoryOf(id))[0];
+    const home = this.rows<{ id: string }>('SELECT id FROM arenas WHERE id = ?', repositoryOf(id))[0];
     return home ? this.ticketRepos(id, home).map((b) => b.webBase) : [];
   }
 
@@ -501,7 +501,7 @@ export class Blocks {
   }
 
   private queueTrigger(repo: string, entry: 'runner-idle' | { ticket: string; cleared: { kind: string; ref: string }[] }): boolean {
-    if (this.rows<{ t: string | null }>('SELECT unblocked_trigger AS t FROM repositories WHERE id = ?', repo)[0]?.t == null) return false;
+    if (this.rows<{ t: string | null }>('SELECT unblocked_trigger AS t FROM arenas WHERE id = ?', repo)[0]?.t == null) return false;
     const now = this.c.now();
     const row = this.rows<{ last_sent_at: number | null; pending_json: string }>('SELECT last_sent_at, pending_json FROM unblocked_dispatch WHERE repository_id = ?', repo)[0];
     const pending = [...(row ? (JSON.parse(row.pending_json) as unknown[]) : []), entry];
@@ -548,7 +548,7 @@ export class Blocks {
   /** Every live runner — or only `only`, if it is live — with its repositories and capabilities. */
   private fleet(only: number | null = null): FleetRunner[] {
     const now = this.c.now();
-    const all = this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL').map((r) => r.id);
+    const all = this.rows<{ id: string }>('SELECT id FROM arenas WHERE retired_at IS NULL').map((r) => r.id);
     return this.named<{ id: number; credential_id: string; created_by: string | null }>(
       `SELECT w.id, w.credential_id, c.created_by, c.allowed_capabilities FROM runners w JOIN credentials c ON c.id = w.credential_id WHERE ${claimFleetSql(':now')} AND (:only IS NULL OR w.id = :only) ORDER BY +w.id`, { now, only })
       .map((w) => {

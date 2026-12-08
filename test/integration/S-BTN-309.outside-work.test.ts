@@ -653,7 +653,7 @@ it('leaves outside evidence waiting behind a suspended leg', async () => {
 it('keeps a policy-refused hand merge as evidence, including under a pre-evidence policy', async () => {
   const git = await setup();
   const [previous] = await rows<{ version: number; policy_json: string; hash: string; changed_by: string; at: number }>(
-    'SELECT version, policy_json, hash, changed_by, at FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'docs');
+    'SELECT version, policy_json, hash, changed_by, at FROM arena_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'docs');
   const policy = JSON.parse(previous.policy_json) as { attestations: Record<string, unknown> };
   delete policy.attestations['std:arrival@1'];
   delete policy.attestations['std:evidence@1'];

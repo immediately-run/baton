@@ -119,7 +119,7 @@ export class Scope {
     const claim = this.rows<{ ticket_id: string; snapshot_sha: string }>('SELECT ticket_id, snapshot_sha FROM claims WHERE id = ?', claimId)[0];
     if (!claim) return [];
     const policy = this.rows<{ scope_policy: 'report' | 'hold'; repository_id: string }>(
-      `SELECT r.scope_policy, r.id AS repository_id FROM tickets t JOIN repositories r ON r.id = t.repository_id WHERE t.id = ?`, claim.ticket_id)[0];
+      `SELECT r.scope_policy, r.id AS repository_id FROM tickets t JOIN arenas r ON r.id = t.repository_id WHERE t.id = ?`, claim.ticket_id)[0];
     if (!policy) return [];
     const scope = new Set(this.scopeOf(claim.ticket_id));
     const now = this.c.now();
@@ -146,7 +146,7 @@ export class Scope {
     // The App serves github.com repositories alone (R-BTN-92): the same live repositories the
     // delivery's want is mapped to, matched the same way.
     const repo = this.rows<{ id: string; runner_pushers: string | null }>(
-      `SELECT id, runner_pushers FROM repositories
+      `SELECT id, runner_pushers FROM arenas
        WHERE retired_at IS NULL AND forge = ? AND lower(web_base) = ? || '/' || lower(github) AND lower(github) = ?`, DEFAULT_FORGE, FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin, full)[0];
     if (!repo?.runner_pushers) return;
     let pushers: string[] = [];

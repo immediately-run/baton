@@ -7,7 +7,7 @@ export const RUNNER_KEY_IDLE_MS = 7 * DAY_MS;
 /** R-BTN-159 / S-BTN-69: the setting applies to runner operations on this repository,
  * not to the credential's other repositories or to API keys acting as owners/admins. */
 export function runnerKeyAllowed(store: Store, credential: string, repository: string): boolean {
-  return !credential.startsWith('bak_') || !store.exec('SELECT 1 FROM repositories WHERE id = ? AND api_keys = 0', repository).toArray().length;
+  return !credential.startsWith('bak_') || !store.exec('SELECT 1 FROM arenas WHERE id = ? AND api_keys = 0', repository).toArray().length;
 }
 
 export function requireRunnerKeyPolicy(store: Store, credential: string, repository: string): void {

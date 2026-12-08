@@ -48,7 +48,7 @@ export type DepGraph = readonly { id: string; depends_on: readonly string[] }[];
  *  one is as one never registered (R-BTN-47). `id` names the qualified id the refusal prints. */
 function liveRepository(sql: Sql, id: string): { id: string; forge: Forge; web_base: string | null; default_branch: string } {
   const row = sql<{ id: string; forge: Forge; web_base: string | null; default_branch: string; retired_at: number | null }>(
-    'SELECT id, forge, web_base, default_branch, retired_at FROM repositories WHERE id = ?', repositoryOf(id))[0];
+    'SELECT id, forge, web_base, default_branch, retired_at FROM arenas WHERE id = ?', repositoryOf(id))[0];
   if (!row || row.retired_at != null) throw new BatonError('invalid-params', `depends_on names ${id}, which is not a repository registered here (B-113)`);
   return row;
 }
@@ -59,9 +59,9 @@ function liveRepository(sql: Sql, id: string): { id: string; forge: Forge; web_b
  *  keys lower nothing. */
 export function atLeastAsVisible(sql: Sql, target: string, dependent: string): boolean {
   const owners = sql<{ n: number }>(
-    `SELECT count(*) AS n FROM repository_owners d
+    `SELECT count(*) AS n FROM arena_owners d
      WHERE d.repository_id = ? AND d.removed_at IS NULL AND d.revoked_at IS NULL
-       AND NOT EXISTS (SELECT 1 FROM repository_owners t WHERE t.repository_id = ?
+       AND NOT EXISTS (SELECT 1 FROM arena_owners t WHERE t.repository_id = ?
                         AND t.fingerprint = d.fingerprint AND t.removed_at IS NULL AND t.revoked_at IS NULL)`, dependent, target)[0].n;
   if (owners > 0) return false;
   const grants = sql<{ n: number }>(
@@ -241,7 +241,7 @@ export function consentRoute(store: Store, now: () => number, repo: string, acto
   if (b.confirm !== true && b.withdraw !== true) throw new BatonError('invalid-params', 'confirm: true gives the consent, withdraw: true withdraws it');
   for (const k of Object.keys(b)) if (!['arena', 'confirm', 'withdraw'].includes(k)) throw new BatonError('invalid-params', `${k} is not a consent field`);
   const dependent = b.arena;
-  const live = store.exec<{ retired_at: number | null }>('SELECT retired_at FROM repositories WHERE id = ?', dependent).toArray()[0];
+  const live = store.exec<{ retired_at: number | null }>('SELECT retired_at FROM arenas WHERE id = ?', dependent).toArray()[0];
   if (!live || live.retired_at != null) throw new BatonError('not-found', `${dependent} is not registered`);
   return store.transaction(() => {
     if (b.withdraw === true) {

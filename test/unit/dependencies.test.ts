@@ -31,7 +31,7 @@ const sqlOf = (boards: Record<string, Board>): Sql => <T>(q: string, ...a: unkno
     const b = boards[repo(a[0])];
     return Object.entries(b?.closed ?? {}).map(([local, closed_as]) => ({ ticket_id: `${repo(a[0])}:${local}`, closed_as })) as T[];
   }
-  if (q.includes('FROM repositories')) {
+  if (q.includes('FROM arenas')) {
     const b = boards[a[0] as string];
     return b ? ([{ id: a[0] as string, forge: b.forge ?? 'github', web_base: b.webBase ?? `https://github.com/immediately-run/${a[0]}`, default_branch: 'main', retired_at: b.retired ?? false ? 1 : null }] as T[]) : [];
   }

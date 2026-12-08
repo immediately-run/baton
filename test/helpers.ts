@@ -206,7 +206,7 @@ export async function beat(cred: keyof typeof TOKENS, secret: string, over: Reco
 /** The one-way cutover of a repository (docs by default), set directly as the harness does
  *  (R-BTN-28; R3-1217 adds the call). */
 export function cutover(at = 1, repository = 'docs') {
-  return rows('UPDATE repositories SET cutover_at = ? WHERE id = ?', at, repository);
+  return rows('UPDATE arenas SET cutover_at = ? WHERE id = ?', at, repository);
 }
 
 let requests = 0;
@@ -215,11 +215,11 @@ export const requestId = () => `req-${++requests}-${Math.random().toString(16).s
 
 /** Seed a retry setting for scenarios testing failure handling, not settings authorization. */
 export function seedRetryPolicy(policy: { backoff_ms: number[]; max_failed: number }, repository = 'docs') {
-  return rows('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
+  return rows('UPDATE arenas SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
 }
 
 export function seedExhaustedRetryDelay(seconds: number, repository = 'docs') {
-  return rows('UPDATE repositories SET exhausted_retry_s = ? WHERE id = ?', seconds, repository);
+  return rows('UPDATE arenas SET exhausted_retry_s = ? WHERE id = ?', seconds, repository);
 }
 
 /** A runner key already backing off in `repository`, its notice open. */
@@ -232,7 +232,7 @@ export function seedRunnerFault(credential: string, repository: string, at: numb
 }
 
 export function seedRunnerFaultPolicy(policy: { tickets: number; window_s: number }, repository = 'docs') {
-  return rows('UPDATE repositories SET runner_faults = ? WHERE id = ?', JSON.stringify(policy), repository);
+  return rows('UPDATE arenas SET runner_faults = ? WHERE id = ?', JSON.stringify(policy), repository);
 }
 
 /** `POST /v1/runner/claim`; returns the status and the body. */
@@ -261,7 +261,7 @@ export function tick() {
 /** Isolate ticket-driven backstop demand from a want recorded by the claim end. */
 export function clearSyncWant(repository: string) {
   return withCore((c) => {
-    c.store.exec('UPDATE repositories SET sync_wanted_at = NULL, sync_wanted_after = NULL WHERE id = ?', repository);
+    c.store.exec('UPDATE arenas SET sync_wanted_at = NULL, sync_wanted_after = NULL WHERE id = ?', repository);
   });
 }
 
@@ -645,7 +645,7 @@ type RepositoryOwnerSeed = {
   repository_id: string; public_key: string; fingerprint: string; added_by: string; added_at: number;
 };
 export function seedRepositoryOwnerIn(store: Pick<Store, 'exec'>, fields: RepositoryOwnerSeed): void {
-  insertFixture(store, 'repository_owners', fields);
+  insertFixture(store, 'arena_owners', fields);
 }
 export function seedRepositoryOwner(fields: RepositoryOwnerSeed): Promise<void> {
   return withCore((core) => seedRepositoryOwnerIn(core.store, fields));
@@ -656,7 +656,7 @@ type RepositoryPolicySeed = {
   changed_by: string; approver: string | null; preset: string | null; at: number;
 };
 export function seedRepositoryPolicyIn(store: Pick<Store, 'exec'>, fields: RepositoryPolicySeed): void {
-  insertFixture(store, 'repository_policies', fields);
+  insertFixture(store, 'arena_policies', fields);
 }
 
 type ResourceInstanceSeed = {
@@ -816,7 +816,7 @@ export function setGrantRole(repository: string, role: string, credential: strin
   return rows("UPDATE runner_grants SET role = ? WHERE credential_id = ? AND repository_id = ?", role, credential, repository);
 }
 export function setOwnerAttestation(fingerprint: string, attestation: string) {
-  return rows("UPDATE repository_owners SET fido_attestation = ? WHERE fingerprint = ?", attestation, fingerprint);
+  return rows("UPDATE arena_owners SET fido_attestation = ? WHERE fingerprint = ?", attestation, fingerprint);
 }
 export function setRepositoryGrantTrust(repository: string, level: string, domain: string, credential: string) {
   return rows("UPDATE runner_grants SET trust_level = ?, trust_domain = ? WHERE credential_id = ? AND repository_id = ?", level, domain, credential, repository);
@@ -859,25 +859,25 @@ export function clearTicketRequirements(ticket: string) {
   return rows("DELETE FROM ticket_requires WHERE ticket_id = ?", ticket);
 }
 export function retireRepositoryIn(store: Pick<Store, 'exec'>, id: string, at: number): void {
-  store.exec("UPDATE repositories SET retired_at = ? WHERE id = ?", at, id).toArray();
+  store.exec("UPDATE arenas SET retired_at = ? WHERE id = ?", at, id).toArray();
 }
 export function retireRepository(id: string, at: number) {
   return withCore((core) => retireRepositoryIn(core.store, id, at));
 }
 export function removeRepositoryOwner(fingerprint: string, at: number) {
-  return rows("UPDATE repository_owners SET removed_at = ? WHERE fingerprint = ?", at, fingerprint);
+  return rows("UPDATE arena_owners SET removed_at = ? WHERE fingerprint = ?", at, fingerprint);
 }
 export function setRepositoryWeight(id: string, weight: number) {
-  return rows("UPDATE repositories SET weight = ? WHERE id = ?", weight, id);
+  return rows("UPDATE arenas SET weight = ? WHERE id = ?", weight, id);
 }
 export function setRepositoryRetry(id: string, retry: { backoff_ms: number[]; max_failed: number }) {
-  return rows('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(retry), id);
+  return rows('UPDATE arenas SET retry = ? WHERE id = ?', JSON.stringify(retry), id);
 }
 export function confirmClaimForScenario(id: number, at: number) {
   return rows('UPDATE claims SET confirmed_at = ? WHERE id = ?', at, id);
 }
 export function setTranscriptRepositories(id: string, repositories: string) {
-  return rows("UPDATE repositories SET transcript_repos = ? WHERE id = ?", repositories, id);
+  return rows("UPDATE arenas SET transcript_repos = ? WHERE id = ?", repositories, id);
 }
 export function setRunnerLastActivity(runner: number, at: number) {
   return rows("UPDATE runners SET last_activity_at = ? WHERE id = ?", at, runner);
@@ -892,7 +892,7 @@ export function setTicketRetry(ticket: string, at: number) {
   return rows("UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?", at, ticket);
 }
 export function setOwnerHumanOnly(fingerprint: string) {
-  return rows("UPDATE repository_owners SET human_only = 1 WHERE fingerprint = ?", fingerprint);
+  return rows("UPDATE arena_owners SET human_only = 1 WHERE fingerprint = ?", fingerprint);
 }
 export function setReadingLapse(instance: string, at: number) {
   return rows("UPDATE instance_readings SET lapses_at = ? WHERE instance = ?", at, instance);
@@ -934,7 +934,7 @@ export function addEventRowIn(store: Pick<Store, 'exec'>, e: EventRowSeed): void
  *  repository, or every one when `repository` is null. */
 function mirrorAck(repository: string | null, seq: number | 'max'): [string, unknown[]] {
   const value = seq === 'max' ? '(SELECT MAX(seq) FROM events)' : '?';
-  return [`UPDATE repositories SET mirror_acked_seq = ${value}${repository == null ? '' : ' WHERE id = ?'}`,
+  return [`UPDATE arenas SET mirror_acked_seq = ${value}${repository == null ? '' : ' WHERE id = ?'}`,
     [...(seq === 'max' ? [] : [seq]), ...(repository == null ? [] : [repository])]];
 }
 export function setMirrorAcked(repository: string | null, seq: number | 'max') {
@@ -965,7 +965,7 @@ export function releaseActiveTicketClaim(ticket: string, at: number) {
   return rows("UPDATE claims SET status = 'released', ended_at = ? WHERE ticket_id = ? AND status = 'active'", at, ticket);
 }
 export function setUnblockedTriggerIn(store: Pick<Store, 'exec'>, id: string, trigger: string): void {
-  store.exec("UPDATE repositories SET unblocked_trigger = ? WHERE id = ?", trigger, id).toArray();
+  store.exec("UPDATE arenas SET unblocked_trigger = ? WHERE id = ?", trigger, id).toArray();
 }
 export function releaseAllSeededClaims(at: number) {
   return rows("UPDATE claims SET status = 'released', ended_at = ?, end_reason = 'released:requested'", at);
@@ -974,13 +974,13 @@ export function setCredentialHostname(credential: string, hostname: string) {
   return rows("UPDATE credentials SET hostname = ? WHERE id = ?", hostname, credential);
 }
 export function setTranscriptRepositoriesForAll(repositories: string) {
-  return rows("UPDATE repositories SET transcript_repos = ?", repositories);
+  return rows("UPDATE arenas SET transcript_repos = ?", repositories);
 }
 export function removeAllRepositoryOwnersIn(store: Pick<Store, 'exec'>, at: number): void {
-  store.exec("UPDATE repository_owners SET removed_at = ?", at).toArray();
+  store.exec("UPDATE arena_owners SET removed_at = ?", at).toArray();
 }
 export function removeRepositoryOwnersIn(store: Pick<Store, 'exec'>, repository: string, at: number): void {
-  store.exec("UPDATE repository_owners SET removed_at = ? WHERE repository_id = ?", at, repository).toArray();
+  store.exec("UPDATE arena_owners SET removed_at = ? WHERE repository_id = ?", at, repository).toArray();
 }
 export function removeRepositoryOwners(repository: string, at: number) {
   return withCore((core) => removeRepositoryOwnersIn(core.store, repository, at));
@@ -990,7 +990,7 @@ export function setSyncDispatchTimeIn(store: Pick<Store, 'exec'>, repository: st
 }
 export function clearRepositoryDispatch(repository: string): Promise<void> {
   return withCore(({ store }) => {
-    store.exec('UPDATE repositories SET dispatch = NULL WHERE id = ?', repository).toArray();
+    store.exec('UPDATE arenas SET dispatch = NULL WHERE id = ?', repository).toArray();
   });
 }
 /** Recreate the missing posted head that migration 0084 backfills. */
@@ -1115,5 +1115,5 @@ export function seedTicketHistory(repository: string, ticket: string, at: number
   return rows('INSERT INTO ticket_history (repository_id, ticket_id, at, kind, detail_json) VALUES (?, ?, ?, ?, ?)', repository, ticket, at, kind, detail);
 }
 export function setRepositoryDefaultBranch(id: string, branch: string) {
-  return rows('UPDATE repositories SET default_branch = ? WHERE id = ?', branch, id);
+  return rows('UPDATE arenas SET default_branch = ? WHERE id = ?', branch, id);
 }

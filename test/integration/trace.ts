@@ -135,7 +135,7 @@ export function projectState(store: Store, now: number): Projection {
     liveness[String(w.id)] = { lastSeen: w.last_seen_at, lease: w.lease_timeout_ms };
   }
   for (const t of rows<{ runner_id: number; tag: string }>('SELECT runner_id, tag FROM runner_tags ORDER BY runner_id, tag')) (runners[String(t.runner_id)] ??= []).push(t.tag);
-  const repo = rows<{ required_bars: string | null }>('SELECT required_bars FROM repositories WHERE id = ?', MODEL_REPOSITORY)[0];
+  const repo = rows<{ required_bars: string | null }>('SELECT required_bars FROM arenas WHERE id = ?', MODEL_REPOSITORY)[0];
   const course = rows<{ course_json: string }>('SELECT course_json FROM courses WHERE repository_id = ? AND id = ?', MODEL_REPOSITORY, MODEL_COURSE)[0];
   const dependencies: Projection['dependencies'] = {};
   for (const t of rows<{ id: string; depends_at: string }>(`SELECT id, depends_at FROM tickets WHERE repository_id = ?

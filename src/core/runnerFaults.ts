@@ -61,7 +61,7 @@ export class RunnerFaults {
   }
 
   private policy(repository: string): typeof DEFAULT_RUNNER_FAULTS {
-    const setting = this.store.exec<{ runner_faults: string | null }>('SELECT runner_faults FROM repositories WHERE id = ?', repository).toArray()[0]?.runner_faults;
+    const setting = this.store.exec<{ runner_faults: string | null }>('SELECT runner_faults FROM arenas WHERE id = ?', repository).toArray()[0]?.runner_faults;
     return setting ? JSON.parse(setting) as typeof DEFAULT_RUNNER_FAULTS : DEFAULT_RUNNER_FAULTS;
   }
 

@@ -383,10 +383,10 @@ export class Claims {
   }
   /** Whether the ticket's repository has cut over (R-BTN-28, per repository). */
   private cutOver(ticketId: string) {
-    return this.rows('SELECT 1 FROM repositories WHERE id = ? AND cutover_at IS NOT NULL', repositoryOf(ticketId)).length > 0;
+    return this.rows('SELECT 1 FROM arenas WHERE id = ? AND cutover_at IS NOT NULL', repositoryOf(ticketId)).length > 0;
   }
   private anyCutOver() {
-    return this.rows('SELECT 1 FROM repositories WHERE cutover_at IS NOT NULL AND retired_at IS NULL').length > 0;
+    return this.rows('SELECT 1 FROM arenas WHERE cutover_at IS NOT NULL AND retired_at IS NULL').length > 0;
   }
 
   // ── the repository policy's stops (§12.8, B-145) ────────────────────────────────────────
@@ -400,7 +400,7 @@ export class Claims {
     if (!paths.length) return [home];
     const reached = new Set<string>([home]);
     for (const p of paths) {
-      const r = this.rows<{ id: string }>('SELECT id FROM repositories WHERE github = ? COLLATE NOCASE AND retired_at IS NULL', p)[0];
+      const r = this.rows<{ id: string }>('SELECT id FROM arenas WHERE github = ? COLLATE NOCASE AND retired_at IS NULL', p)[0];
       if (r) reached.add(r.id);
     }
     return [...reached];
@@ -443,7 +443,7 @@ export class Claims {
 
   /** A repository's forge path, for matching a ticket's `repos:` entries. */
   private forgePathOf(repository: string): string {
-    return this.rows<{ github: string }>('SELECT github FROM repositories WHERE id = ?', repository)[0]?.github ?? '';
+    return this.rows<{ github: string }>('SELECT github FROM arenas WHERE id = ?', repository)[0]?.github ?? '';
   }
 
   // ── what matching reads ─────────────────────────────────────────────────────────────────
@@ -503,7 +503,7 @@ export class Claims {
         for (const c of declared) if (listed.includes(`${c.split(':')[0]}:*`)) set.add(c);
       }
       const capabilities = [...set];
-      return Object.fromEntries(this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL')
+      return Object.fromEntries(this.rows<{ id: string }>('SELECT id FROM arenas WHERE retired_at IS NULL')
         .map((r) => [r.id, { capabilities, max_claims: 1 }]));
     }
     const patterns = groupBy(this.rows<{ repository_id: string; capability_pattern: string }>(
@@ -780,7 +780,7 @@ export class Claims {
                                    ORDER BY CASE WHEN COALESCE(xo.expedite, 0) > w.expedite THEN xo.expedite ELSE w.expedite END DESC,
                                             s.to_end, w.rank IS NULL, w.rank, a.ready_since, w.id) AS n
          FROM tickets w
-         JOIN repositories p ON p.id = w.repository_id
+         JOIN arenas p ON p.id = w.repository_id
          JOIN ticket_stations s ON s.ticket_id = w.id
          JOIN ticket_next_legs a ON a.ticket_id = w.id AND a.leg = s.next_leg AND a.state = 'ready'          -- rule 1
          LEFT JOIN ticket_overrides xo ON xo.ticket_id = w.id                                                 -- the owner's expedite beside the ticket's
@@ -843,7 +843,7 @@ export class Claims {
       { runner: w.id, now: this.c.now(), page, repository: repository ?? null,
         heads: JSON.stringify(Object.fromEntries(this.rows<{ r: string; n: number }>('SELECT repository_id AS r, observation AS n FROM board_head').map((h) => [h.r, h.n]))),
         person: JSON.stringify(this.unofferedLegs(only)),
-        uncounted: JSON.stringify(Object.fromEntries(this.rows<{ id: string }>('SELECT id FROM repositories').map((r) => [r.id, [...this.uncounted(w, r.id)]]))),
+        uncounted: JSON.stringify(Object.fromEntries(this.rows<{ id: string }>('SELECT id FROM arenas').map((r) => [r.id, [...this.uncounted(w, r.id)]]))),
         // A leg's `requires` is compared as `graphOf` expanded it: the registry writes that view to
         // `leg_capabilities_json` from `legNeedsOf` when it accepts a file (§12.5), so the query reads
         // capabilities only. Rule 4 matches them by name against the declared holdings the grant
@@ -869,7 +869,7 @@ export class Claims {
     if (this.reference) return this.referenceCandidates(w, page, rule9, only, repository);
     const groups = scan?.groups ?? this.rows<CandidateGroup>(
       `SELECT k.repository_id, k.id AS course_id, p.weight, k.min_runner_version, h.observation
-       FROM courses k JOIN repositories p ON p.id = k.repository_id JOIN board_head h ON h.repository_id = p.id
+       FROM courses k JOIN arenas p ON p.id = k.repository_id JOIN board_head h ON h.repository_id = p.id
        WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL${repository ? " AND k.repository_id = ?" : ""}
        ORDER BY k.repository_id, k.id`, ...(repository ? [repository] : []));
     if (scan) scan.groups = groups;
@@ -1122,7 +1122,7 @@ export class Claims {
   private readUnsignedControlBlocked(): Set<string> {
     const out = new Set<string>();
     for (const r of this.rows<{ id: string; control_json: string | null }>(
-      `SELECT r.id AS id, sc.control_json AS control_json FROM repositories r
+      `SELECT r.id AS id, sc.control_json AS control_json FROM arenas r
        LEFT JOIN signed_control sc ON sc.repository_id = r.id
        WHERE r.require_signed_control = 1 AND r.retired_at IS NULL`)) {
       let groups: Record<string, { read?: unknown }> | null = null;
@@ -1169,7 +1169,7 @@ export class Claims {
    *  `not-found`, outside every rule that reads registered repositories, before any other
    *  refusal a claim could meet (a ticket of it never reaches the cutover gate). */
   private refuseUnregisteredTicket(ticketId: string): void {
-    if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', repositoryOf(ticketId)).length) {
+    if (!this.rows('SELECT 1 FROM arenas WHERE id = ? AND retired_at IS NULL', repositoryOf(ticketId)).length) {
       throw new BatonError('not-found', `${repositoryOf(ticketId)} is not registered`);
     }
   }
@@ -1223,7 +1223,7 @@ export class Claims {
    * resolve its posted paths against those repositories, with SQLite NOCASE's ASCII folding. */
   private queueFloorCheck(w: RunnerFacts): (q: QueueFact) => boolean {
     const floored = this.rows<{ id: string; path: string; retired_at: number | null }>(`SELECT r.id, lower(r.github) AS path, r.retired_at
-      FROM repositories r WHERE r.id IN (SELECT repository_id FROM policy_floors)`);
+      FROM arenas r WHERE r.id IN (SELECT repository_id FROM policy_floors)`);
     if (!floored.length) return () => false;
     const homes = new Set(floored.map((r) => r.id));
     const paths = new Map(floored.filter((r) => r.retired_at === null).map((r) => [r.path, r.id]));
@@ -1241,7 +1241,7 @@ export class Claims {
   }
 
   private queueFacts(w: RunnerFacts): QueueFact[] {
-    const pages = this.rows<{ payload: string }>(`SELECT q.payload FROM repositories p
+    const pages = this.rows<{ payload: string }>(`SELECT q.payload FROM arenas p
       CROSS JOIN queue_observation_pages q ON q.repository_id = p.id
       WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL
         AND (? IS NULL OR p.id IN (SELECT value FROM json_each(?)))`,
@@ -1398,7 +1398,7 @@ export class Claims {
     for (const q of this.rows<Queued & { active: number }>(`SELECT t.id AS ticket_id, t.repository_id, n.leg,
       COALESCE((SELECT MAX(c.ended_at) FROM claims c WHERE c.ticket_id = t.id AND c.ended_at > n.ready_since), n.ready_since) AS queued_since,
       EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'active') AS active
-      FROM tickets t JOIN repositories p ON p.id = t.repository_id AND p.retired_at IS NULL AND p.cutover_at IS NOT NULL
+      FROM tickets t JOIN arenas p ON p.id = t.repository_id AND p.retired_at IS NULL AND p.cutover_at IS NOT NULL
       JOIN ticket_stations s ON s.ticket_id = t.id
       JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg AND n.state = 'ready'
       WHERE (? IS NULL OR t.repository_id IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
@@ -1466,7 +1466,7 @@ export class Claims {
       CROSS JOIN tickets t ON t.id = n.ticket_id WHERE n.state = 'ready'
       ORDER BY t.repository_id, t.id`);
     const byRepo = groupBy(ready, 'repository_id');
-    const arenas = this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL AND cutover_at IS NOT NULL ORDER BY id');
+    const arenas = this.rows<{ id: string }>('SELECT id FROM arenas WHERE retired_at IS NULL AND cutover_at IS NOT NULL ORDER BY id');
     const frozen = this.frozenAt() != null;
     const samples = this.cached(() => live.flatMap(({ id, fingerprint, lease_end }) => {
       const w = this.runner(id);
@@ -1533,7 +1533,7 @@ export class Claims {
   viewScope(key: string): ViewScope {
     const credential = this.rows<{ created_by: string | null }>('SELECT created_by FROM credentials WHERE id = ?', key)[0];
     const grants = this.grantsOf(key, credential?.created_by ?? null);
-    const repositories = this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL ORDER BY id')
+    const repositories = this.rows<{ id: string }>('SELECT id FROM arenas WHERE retired_at IS NULL ORDER BY id')
       .map((r) => r.id).filter((id) => grants == null || Object.hasOwn(grants, id));
     return { key, repositories, grants: repositories.map((id) => [id, grants?.[id]]) };
   }
@@ -1582,7 +1582,7 @@ export class Claims {
       const unsigned = this.unsignedControlBlocked();
       const full = this.expediteActive() >= EXPEDITE_BOUND;
       const rows = this.rows<{ ticket_id: string; repository_id: string; leg: string }>(`
-        SELECT q.ticket_id, q.repository_id, q.leg FROM ready_tickets q JOIN repositories r ON r.id = q.repository_id
+        SELECT q.ticket_id, q.repository_id, q.leg FROM ready_tickets q JOIN arenas r ON r.id = q.repository_id
         JOIN board_head h ON h.repository_id = q.repository_id
         WHERE q.repository_id IN (SELECT value FROM json_each(?)) AND r.cutover_at IS NOT NULL AND r.retired_at IS NULL
           AND q.last_end_observation < h.observation AND (q.retry_after IS NULL OR q.retry_after <= ?)
@@ -1811,7 +1811,7 @@ export class Claims {
       'SELECT source_kind, source_versions FROM board_head WHERE repository_id = ?', repositoryOf(c.ticket_id))[0];
     // R-BTN-34's default branch (§11's claim answer lists it): the branch a marker leg's line is
     // committed on, whatever branch the runner's checkout was left on (B-96's review round 3).
-    const home = this.rows<{ default_branch: string; forge: Forge; github: string; web_base: string | null }>('SELECT default_branch, forge, github, web_base FROM repositories WHERE id = ?', repositoryOf(c.ticket_id))[0];
+    const home = this.rows<{ default_branch: string; forge: Forge; github: string; web_base: string | null }>('SELECT default_branch, forge, github, web_base FROM arenas WHERE id = ?', repositoryOf(c.ticket_id))[0];
     const defaultBranch = home?.default_branch ?? null;
     const handoff = this.rows<{ handoff_url: string | null }>('SELECT handoff_url FROM ticket_stations WHERE ticket_id = ?', c.ticket_id)[0]?.handoff_url ?? null;
     const previous = this.rows<{ id: number; status: string; end_reason: string | null; end_detail: string | null; ended_at_sha: string | null; ended_at: number | null; resume_json: string | null }>(
@@ -1900,7 +1900,7 @@ export class Claims {
     const inputs = this.rows<{ claim_id: number; seq: number; name: string; schema: string | null; from_leg: string | null; from_run: number | null; uri: string | null; digest: string | null; value_json: string | null; leg_version: number | null; ticket_version: string | null; read_digest: string | null }>(
       'SELECT claim_id, seq, name, schema, from_leg, from_run, uri, digest, value_json, leg_version, ticket_version, read_digest FROM leg_run_inputs WHERE ticket_id = ? ORDER BY claim_id, seq, name', ticketId);
     const home = this.rows<{ default_branch: string; forge: Forge; github: string }>(
-      'SELECT default_branch, forge, github FROM repositories WHERE id = ?', repositoryOf(ticketId),
+      'SELECT default_branch, forge, github FROM arenas WHERE id = ?', repositoryOf(ticketId),
     )[0];
     const courseVersion = (run: typeof runs[number]): number | null => run.course_id
       ? this.rows<{ version: number }>('SELECT version FROM courses WHERE repository_id = ? AND id = ?', repositoryOf(ticketId), run.course_id)[0]?.version ?? null
@@ -2964,7 +2964,7 @@ export class Claims {
         json_extract(o.exhausted_retry_position, '$.leg') AS failed_leg,
         json_extract(o.exhausted_retry_position, '$.held_at') AS held_at, r.exhausted_retry_s
        FROM conditions d CROSS JOIN ticket_overrides o ON o.ticket_id = d.ticket_id
-       JOIN tickets t ON t.id = o.ticket_id JOIN repositories r ON r.id = t.repository_id
+       JOIN tickets t ON t.id = o.ticket_id JOIN arenas r ON r.id = t.repository_id
        JOIN ticket_stations s ON s.ticket_id = t.id
        WHERE d.type = 'baton.retries' AND d.outcome = 'open' AND o.hold = 1 AND o.hold_reason = 'attempts-exhausted'
          AND (o.exhausted_retry_position IS NULL OR json_extract(o.exhausted_retry_position, '$.awaiting_alarm') = 1)
@@ -3168,9 +3168,9 @@ export class Claims {
     const full = gitRepo.toLowerCase();
     const rows = this.rows<{ id: string; local_id: string; repository_id: string; repos: string; github: string; former_paths: string | null; retired_at: number | null; branch_pattern: string | null; previous_branch_pattern: string | null }>(
       `SELECT t.id, t.local_id, t.repository_id, t.repos, p.github, p.former_paths, p.retired_at, k.branch_pattern, k.previous_branch_pattern
-       FROM tickets t JOIN repositories p ON p.id = t.repository_id
+       FROM tickets t JOIN arenas p ON p.id = t.repository_id
        LEFT JOIN courses k ON k.repository_id = t.repository_id AND k.id = t.course_id`);
-    const taken = this.rows('SELECT 1 FROM repositories WHERE retired_at IS NULL AND lower(github) = ?', full).length > 0;
+    const taken = this.rows('SELECT 1 FROM arenas WHERE retired_at IS NULL AND lower(github) = ?', full).length > 0;
     const fencePending = (repository: string) => this.rows(
       `SELECT 1 FROM claims c JOIN tickets t ON t.id = c.ticket_id
        WHERE t.repository_id = ? AND c.status = 'reaped' AND c.fence_pending = 1`, repository).length > 0;
@@ -3543,7 +3543,7 @@ export class Claims {
    *  decides alone and the shadow reports end claims. */
   // @model syncPost sha256:52603d19a386
   private staleBoard(repo: string, observation: number) {
-    if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND cutover_at IS NOT NULL', repo).length) return 0;
+    if (!this.rows('SELECT 1 FROM arenas WHERE id = ? AND cutover_at IS NOT NULL', repo).length) return 0;
     const active = this.rows<{ id: number; ticket_id: string; runner_id: number; kind: string }>(
       `SELECT c.id, c.ticket_id, c.runner_id, w.kind FROM claims c JOIN runners w ON w.id = c.runner_id
        WHERE c.status = 'active' AND substr(c.ticket_id, 1, length(?) + 1) = ? || ':'

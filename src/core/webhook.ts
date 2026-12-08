@@ -303,7 +303,7 @@ export class Webhooks {
   receiveNotification(repository: string, { forge, host, delivery: d }: ForgeNotification): void {
     const r = this.rows<Registered & { forge: string; web_base: string; legacy_webhook_path: number }>(
       `SELECT github, forge, forge_repo_id, web_base, mirror_pusher, sync_workflow, mirror_workflow, legacy_webhook_path
-       FROM repositories WHERE id = ? AND retired_at IS NULL AND web_base IS NOT NULL`, repository)[0];
+       FROM arenas WHERE id = ? AND retired_at IS NULL AND web_base IS NOT NULL`, repository)[0];
     if (!r) return;
     const homeHost = new URL(r.web_base).host;
     const sourceHost = host === null ? homeHost : httpsAuthority(host);
@@ -343,7 +343,7 @@ export class Webhooks {
     }
     const full = d.repository.toLowerCase();
     // The App serves github.com repositories alone (R-BTN-92, round 1 of R3-1262).
-    const registered = this.rows<Registered>(`SELECT id, github, forge_repo_id, mirror_pusher, sync_workflow, mirror_workflow FROM repositories
+    const registered = this.rows<Registered>(`SELECT id, github, forge_repo_id, mirror_pusher, sync_workflow, mirror_workflow FROM arenas
        WHERE retired_at IS NULL AND forge = ? AND lower(web_base) = ? || '/' || lower(github)`, DEFAULT_FORGE, FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin);
     if (registered.some((r) => namesHome(d, r) && (this.ownWorkflow(d, r) || isMirrorPush(d, r.mirror_pusher)))) return { outcome: 'own-work' };
     // B-134's control: every push delivery — a duplicate was dropped above, Baton's own work
@@ -371,7 +371,7 @@ export class Webhooks {
 
   /** R-BTN-94: all sync producers share the same persisted window. Call in the want's transaction. */
   queueSync(repository: string): 'now' | 'trailing' | null {
-    if (!this.rows(`SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL AND dispatch IS NOT NULL`, repository).length) return null;
+    if (!this.rows(`SELECT 1 FROM arenas WHERE id = ? AND retired_at IS NULL AND dispatch IS NOT NULL`, repository).length) return null;
     const now = this.c.now();
     const row = this.rows<{ last_dispatch_at: number }>('SELECT last_dispatch_at FROM webhook_dispatch WHERE repository_id = ?', repository)[0];
     if (!row || now - row.last_dispatch_at >= DISPATCH_WINDOW_MS) {
@@ -397,7 +397,7 @@ export class Webhooks {
     return this.rows<T>(`WITH candidates AS (
       SELECT r.id AS repository_id, s.last_dispatch_at AS enrolled_at,
         COALESCE(h.last_posted_at, r.sync_wanted_at, 0) AS posted_at, COALESCE(d.last_dispatch_at, 0) AS sent_at
-      FROM repositories r INDEXED BY repositories_sync_targets
+      FROM arenas r INDEXED BY repositories_sync_targets
       LEFT JOIN webhook_syncs s ON s.repository_id = r.id
       LEFT JOIN webhook_dispatch d ON d.repository_id = r.id
       LEFT JOIN board_head h ON h.repository_id = r.id
@@ -456,7 +456,7 @@ export class Webhooks {
   /** A delivery changes only the enrolled deadlines; avoid reading the board on this hot path. */
   nextEnrolledDue(): number | null {
     const at = this.rows<{ at: number | null }>(`SELECT min(s.last_dispatch_at) AS at FROM webhook_syncs s
-      JOIN repositories r ON r.id = s.repository_id AND r.retired_at IS NULL AND r.dispatch IS NOT NULL`)[0]?.at;
+      JOIN arenas r ON r.id = s.repository_id AND r.retired_at IS NULL AND r.dispatch IS NOT NULL`)[0]?.at;
     return at == null ? null : at + SYNC_STALE_MS + 1;
   }
 
@@ -482,7 +482,7 @@ export class Webhooks {
     }).map((r) => r.id));
     if (d.repository_id !== undefined) {
       for (const r of this.rows<{ repository_id: string }>(`SELECT c.repository_id FROM code_repos c
-        JOIN repositories r ON r.id = c.repository_id AND r.retired_at IS NULL
+        JOIN arenas r ON r.id = c.repository_id AND r.retired_at IS NULL
         WHERE c.forge = 'github' AND c.host = 'github.com' AND c.repo_id = ?`, d.repository_id)) out.add(r.repository_id);
     }
     return [...out].sort();
@@ -493,11 +493,11 @@ export class Webhooks {
     const now = this.c.now();
     // A repository retired inside its window owes nothing (round 1, 1-B-5).
     this.c.store.exec(`UPDATE webhook_dispatch SET trailing_at = NULL WHERE trailing_at IS NOT NULL
-                       AND EXISTS (SELECT 1 FROM repositories r WHERE r.id = webhook_dispatch.repository_id
+                       AND EXISTS (SELECT 1 FROM arenas r WHERE r.id = webhook_dispatch.repository_id
                          AND (r.retired_at IS NOT NULL OR r.dispatch IS NULL))`);
     const due = this.rows<{ id: string; wanted: number; enrolled: number }>(`SELECT r.id,
       r.sync_wanted_at IS NOT NULL AS wanted, s.repository_id IS NOT NULL AS enrolled
-      FROM webhook_dispatch d JOIN repositories r ON r.id = d.repository_id
+      FROM webhook_dispatch d JOIN arenas r ON r.id = d.repository_id
       LEFT JOIN webhook_syncs s ON s.repository_id = r.id
       WHERE d.trailing_at IS NOT NULL AND d.trailing_at <= ? ORDER BY r.id`, now);
     const dispatches: string[] = [];

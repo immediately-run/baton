@@ -65,7 +65,7 @@ describe('S-BTN-261 the ticket’s read (B-218)', () => {
     expect([json.course, json.tags, json.claim, json.attempts, json.conditions, json.scope, json.fence, json.resume, json.allowed]).toEqual(['roadmap-pr', [], null, [], [], [], null, null, []]);
     expect(json.overrides).toEqual({ expedite: false, hold: null });
     // R-BTN-92: the ticket's file under the repository's `web_base`.
-    const base = (await rows<{ web_base: string }>(`SELECT web_base FROM repositories WHERE id = 'docs'`))[0].web_base;
+    const base = (await rows<{ web_base: string }>(`SELECT web_base FROM arenas WHERE id = 'docs'`))[0].web_base;
     expect(json.web_url.startsWith(`${base}/`)).toBe(true);
     expect(json.web_url.endsWith('content/roadmap/T-1.mdx')).toBe(true);
     expect((await show('T-2')).json.parent).toBe('docs:T-1');

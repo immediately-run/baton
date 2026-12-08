@@ -37,7 +37,7 @@ async function as(key: TestKey, path: string, body?: unknown, method?: string) {
 /** The repository's current policy row, as the store holds it. */
 async function policyRow(repository: string) {
   return (await rows<{ version: number; hash: string; previous_hash: string | null; changed_by: string; approver: string | null; preset: string | null; policy_json: string }>(
-    'SELECT version, hash, previous_hash, changed_by, approver, preset, policy_json FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', repository))[0];
+    'SELECT version, hash, previous_hash, changed_by, approver, preset, policy_json FROM arena_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', repository))[0];
 }
 
 /** Read the repository policy as an authorized key. */
@@ -70,7 +70,7 @@ describe('S-BTN-189 the repository policy', () => {
     await addHumanOwner('ops');
     const grant = await as(owner, '/v1/owner/ops/couriers', { public_key: checkerKey.publicKey, asks: ['owner', 'reviewer'], trust_level: 'trusted', trust_domain: 'host-a' });
     expect(grant.status).toBe(200);
-    const snapshot = () => Promise.all([rows('SELECT * FROM repository_policies'), rows('SELECT * FROM events'), rows('SELECT * FROM couriers')]);
+    const snapshot = () => Promise.all([rows('SELECT * FROM arena_policies'), rows('SELECT * FROM events'), rows('SELECT * FROM couriers')]);
     const before = await snapshot();
     expect((await as(owner, path, { ...preview, dry_run: 'true' }, 'PUT')).json.code).toBe('invalid-params');
     expect((await as(owner, path, { ...preview, base_version: 2 }, 'PUT')).json.code).toBe('conflict');
@@ -178,7 +178,7 @@ describe('S-BTN-189 the repository policy', () => {
     expect(Object.keys(doc)).not.toContain('preset');
     expect(JSON.stringify(doc)).not.toContain('"plain-git"');
     expect(JSON.stringify(doc)).not.toContain('"cooperative"');
-    expect((await rows<{ preset: string | null }>('SELECT preset FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'plain'))[0].preset).toBe('protected');
+    expect((await rows<{ preset: string | null }>('SELECT preset FROM arena_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'plain'))[0].preset).toBe('protected');
   });
 
   it('protected applied without a human_only key is refused; with one, every guarantee but three holds once the checker reports', async () => {
@@ -410,9 +410,9 @@ async function registerHuman(key: TestKey, by: TestKey) {
 async function addHumanOwner(repository: string) {
   await setHumanKeys(breakGlass);
   await registerHuman(human, breakGlass);
-  expect((await rows<{ n: number }>('SELECT count(*) AS n FROM repository_owners WHERE fingerprint = ? AND human_only = 0', human.fingerprint))[0].n).toBe(0);
+  expect((await rows<{ n: number }>('SELECT count(*) AS n FROM arena_owners WHERE fingerprint = ? AND human_only = 0', human.fingerprint))[0].n).toBe(0);
   expect((await as(owner, `/v1/owner/${repository}/owners`, { public_key: human.publicKey })).status).toBe(200);
-  expect((await rows<{ human_only: number }>('SELECT human_only FROM repository_owners WHERE fingerprint = ?', human.fingerprint))[0].human_only).toBe(1);
+  expect((await rows<{ human_only: number }>('SELECT human_only FROM arena_owners WHERE fingerprint = ?', human.fingerprint))[0].human_only).toBe(1);
 }
 
 /** Make `checkerKey` the repository's protection checker: a grant with the checker role

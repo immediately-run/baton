@@ -81,11 +81,11 @@ describe('S-BTN-296 the registry read (B-202)', () => {
     // 5. No key line, no remote.
     const lines = [
       ...(await rows<{ public_key: string }>('SELECT public_key FROM sync_keys')).map((r) => r.public_key),
-      ...(await rows<{ public_key: string }>('SELECT public_key FROM repository_owners')).map((r) => r.public_key),
+      ...(await rows<{ public_key: string }>('SELECT public_key FROM arena_owners')).map((r) => r.public_key),
     ];
     expect(lines.length).toBeGreaterThanOrEqual(3);
     for (const line of lines) expect(text.includes(line.split(' ')[1])).toBe(false);
-    const remotes = (await rows<{ remote: string }>('SELECT remote FROM repositories')).map((r) => r.remote).filter((r) => r);
+    const remotes = (await rows<{ remote: string }>('SELECT remote FROM arenas')).map((r) => r.remote).filter((r) => r);
     expect(remotes.length).toBeGreaterThan(0);
     for (const remote of remotes) expect(text.includes(remote)).toBe(false);
     expect(/"remote"|public_key|secret/.test(text)).toBe(false);

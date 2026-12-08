@@ -23,7 +23,7 @@ async function faultBoard(size: number) {
 }
 
 async function runner(key: Key, repositories = ['docs']) {
-  const { id, secret } = await register(key, { concurrency: 20, courses: repositories.map((repository) => ({ repository, course: 'roadmap-pr', version: 3 })) });
+  const { id, secret } = await register(key, { concurrency: 20, courses: repositories.map((repository) => ({ arena: repository, course: 'roadmap-pr', version: 3 })) });
   for (const repository of repositories) await grantRunnerConcurrency(id, 20, repository);
   return {
     secret,
@@ -53,12 +53,12 @@ it('S-BTN-336 installs the runner-fault schema on a database already migrated th
     expect(new Set(ids).size).toBe(ids.length);
     rewindRunnerFaultMigration(c.store, 157);
     expect(c.sql('SELECT id FROM _baton_migrations WHERE id IN (146, 155) ORDER BY id')).toEqual([{ id: 146 }, { id: 155 }]);
-    expect(c.sql("SELECT name FROM pragma_table_info('repositories') WHERE name = 'exhausted_retry_s'")).toEqual([{ name: 'exhausted_retry_s' }]);
+    expect(c.sql("SELECT name FROM pragma_table_info('arenas') WHERE name = 'exhausted_retry_s'")).toEqual([{ name: 'exhausted_retry_s' }]);
 
     c.migrate();
     expect(c.sql('SELECT id FROM _baton_migrations WHERE id IN (146, 155, 157) ORDER BY id')).toEqual([{ id: 146 }, { id: 155 }, { id: 157 }]);
     for (const table of RUNNER_FAULT_TABLES) expect(c.sql(`SELECT * FROM ${table}`)).toEqual([]);
-    expect(c.sql("SELECT name FROM pragma_table_info('repositories') WHERE name IN ('exhausted_retry_s', 'runner_faults') ORDER BY name"))
+    expect(c.sql("SELECT name FROM pragma_table_info('arenas') WHERE name IN ('exhausted_retry_s', 'runner_faults') ORDER BY name"))
       .toEqual([{ name: 'exhausted_retry_s' }, { name: 'runner_faults' }]);
   });
 });

@@ -310,7 +310,7 @@ describe('mode and shadow reports (R-BTN-28, §13 step 2)', () => {
   it('reports shadow until cutover, then cut-over', async () => {
     const { secret } = await register('vm-a');
     expect(await (await runnerCall('/v1/runner/mode?arena=docs', { secret })).json()).toEqual({ mode: 'shadow' });
-    await rows(`UPDATE repositories SET cutover_at = 123 WHERE id = 'docs'`);
+    await rows(`UPDATE arenas SET cutover_at = 123 WHERE id = 'docs'`);
     expect(await (await runnerCall('/v1/runner/mode?arena=docs', { secret })).json()).toEqual({ mode: 'cut-over', cutover_at: 123 });
   });
 

@@ -167,7 +167,7 @@ describe('S-BTN-39 limits agents cannot change', () => {
     // The sync posts a baton.json with no backoff and other transcript repositories: ignored.
     git.add('T-5', { rank: 5 });
     expect(await git.post({ retry: { backoff_ms: [], max_failed: 9 }, transcript_repos: ['someone/else'] })).toMatchObject({ status: 200 });
-    expect(await rows(`SELECT retry, transcript_repos FROM repositories WHERE id = 'docs'`)).toEqual([
+    expect(await rows(`SELECT retry, transcript_repos FROM arenas WHERE id = 'docs'`)).toEqual([
       { retry: JSON.stringify({ backoff_ms: [2 * H], max_failed: 2 }), transcript_repos: JSON.stringify(['immediately-run/transcripts']) },
     ]);
     const w = await register('vm-a');

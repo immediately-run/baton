@@ -31,10 +31,21 @@ export interface Section {
   ticketScoped?: { kind: 'override' | 'station' | 'need' };
 }
 
+/** Migration 0183 (B-358) renamed the arena tables; an export at the schema before it names
+ *  them by their old names, read as the new ones (R-BTN-88). */
+const ARENA_TABLES_MIGRATION = 183;
+const RENAMED_AT_0183: Readonly<Record<string, string>> = {
+  repositories: 'arenas', repository_owners: 'arena_owners', repository_policies: 'arena_policies',
+};
+function arenaSections(sections: unknown): OwnerStateExport['sections'] {
+  if (!object(sections)) return sections as OwnerStateExport['sections'];
+  return Object.fromEntries(Object.entries(sections).map(([table, rows]) => [RENAMED_AT_0183[table] ?? table, rows])) as OwnerStateExport['sections'];
+}
+
 /** The default export sections (R-BTN-88, S-BTN-50). */
 export const SECTIONS: readonly Section[] = [
-  { table: 'repositories', order: 'id' },
-  { table: 'repository_owners', order: 'repository_id, fingerprint' },
+  { table: 'arenas', order: 'id' },
+  { table: 'arena_owners', order: 'repository_id, fingerprint' },
   { table: 'registration_tokens', order: 'id' },
   { table: 'token_registrations', order: 'token_id, at' },
   { table: 'credentials', order: 'id' },
@@ -50,7 +61,7 @@ export const SECTIONS: readonly Section[] = [
   { table: 'couriers', order: 'credential_id, repository_id, asks' },
   // Readings in force: lapsed rows are deleted by the alarm, so the table holds them alone.
   { table: 'instance_readings', order: 'instance, source, kind' },
-  { table: 'repository_policies', order: 'repository_id, version' },
+  { table: 'arena_policies', order: 'repository_id, version' },
   { table: 'policy_floors', order: 'repository_id, name' },
   { table: 'human_keys', order: 'fingerprint' },
   { table: 'capability_capacity', order: 'capability' },
@@ -109,30 +120,30 @@ function storedJson(value: unknown, at: string): unknown {
 }
 
 async function validatePolicySections(sections: OwnerStateExport['sections'], admins: ReadonlySet<string>) {
-  const repos = new Map((sections.repositories ?? []).map((r) => [r.id, r]));
-  const versions = [...(sections.repository_policies ?? [])];
+  const repos = new Map((sections.arenas ?? []).map((r) => [r.id, r]));
+  const versions = [...(sections.arena_policies ?? [])];
   for (const row of versions) {
     const repo = repos.get(row.repository_id);
-    if (!repo || repo.retired_at != null) bad('repository_policies row', 'must name an imported live repository');
+    if (!repo || repo.retired_at != null) bad('arena_policies row', 'must name an imported live repository');
     if (!instant(row.version) || row.version === 0 || !instant(row.at) || !str(row.changed_by) || !row.changed_by
       || (row.approver !== null && !str(row.approver)) || (row.preset !== null && (!str(row.preset) || !Object.hasOwn(PRESETS, row.preset)))) {
-      bad('repository_policies row', 'invalid version or audit fields');
+      bad('arena_policies row', 'invalid version or audit fields');
     }
-    const doc = storedJson(row.policy_json, 'repository_policies.policy_json');
+    const doc = storedJson(row.policy_json, 'arena_policies.policy_json');
     validatePolicyDocument(projectStoredPolicy(doc), { forge: repo!.forge as Forge });
     // Hash the stored document, not the validator's normalized result: old versions are immutable.
-    if (row.hash !== sha256HexSync(canonicalJson(doc))) bad('repository_policies.hash', 'does not match its policy document');
+    if (row.hash !== sha256HexSync(canonicalJson(doc))) bad('arena_policies.hash', 'does not match its policy document');
   }
   const chains = new Map<unknown, { version: number; hash: unknown }>();
   for (const row of versions.sort((a, b) => Number(a.version) - Number(b.version))) {
     const prior = chains.get(row.repository_id);
     if (row.version !== (prior?.version ?? 0) + 1 || row.previous_hash !== (prior?.hash ?? null)) {
-      bad('repository_policies row', `${row.repository_id}: versions must chain from version 1`);
+      bad('arena_policies row', `${row.repository_id}: versions must chain from version 1`);
     }
     chains.set(row.repository_id, { version: row.version as number, hash: row.hash });
   }
   for (const repo of repos.values()) {
-    if (repo.retired_at == null && !chains.has(repo.id)) bad('repository_policies', `${repo.id}: no policy`);
+    if (repo.retired_at == null && !chains.has(repo.id)) bad('arena_policies', `${repo.id}: no policy`);
   }
   const floors = new Set<string>();
   for (const row of sections.policy_floors ?? []) {
@@ -222,7 +233,7 @@ export class OwnerState {
     const claims = this.rows<{ id: number; ticket_id: string; status: string; fence_pending: number }>(
       `SELECT id, ticket_id, status, fence_pending FROM claims WHERE status = 'active' OR (fence_pending = 1 AND status = 'reaped') ORDER BY id`);
     const last = this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n;
-    const lagging = this.rows<{ repository_id: string }>(`SELECT r.id AS repository_id FROM repositories r
+    const lagging = this.rows<{ repository_id: string }>(`SELECT r.id AS repository_id FROM arenas r
       WHERE r.retired_at IS NULL AND r.mirror_acked_seq < ? AND ${HAS_MIRROR} ORDER BY r.id`, last);
     if (claims.length || lagging.length) {
       for (const m of lagging) this.c.dispatchMirror(m.repository_id);
@@ -244,11 +255,11 @@ export class OwnerState {
   }
 
   private sectionRows(table: string, order: string): Record<string, unknown>[] {
-    const cols = this.columns(table).filter((c) => table !== 'repositories' || !SYNC_WANT_COLUMNS.has(c));
+    const cols = this.columns(table).filter((c) => table !== 'arenas' || !SYNC_WANT_COLUMNS.has(c));
     if (!cols.length) throw new BatonError('internal', `the export finds no table ${table}`);
-    const where = table === 'ticket_stations' ? `WHERE next_source = 'baton' AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
-      : table === 'person_needs_met' ? `WHERE substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
-      : table === 'repository_policies' || table === 'policy_floors' ? 'WHERE repository_id IN (SELECT id FROM repositories WHERE retired_at IS NULL)' : '';
+    const where = table === 'ticket_stations' ? `WHERE next_source = 'baton' AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM arenas WHERE retired_at IS NULL)`
+      : table === 'person_needs_met' ? `WHERE substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM arenas WHERE retired_at IS NULL)`
+      : table === 'arena_policies' || table === 'policy_floors' ? 'WHERE repository_id IN (SELECT id FROM arenas WHERE retired_at IS NULL)' : '';
     return this.rows<Record<string, unknown>>(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM ${table} ${where} ORDER BY ${order}`);
   }
 
@@ -269,7 +280,7 @@ export class OwnerState {
       const byTicket = new Map(rows.map((row) => [`${row.ticket_id}/${row.idx ?? ''}`, row]));
       for (const { ticket_id, key, row_json } of this.rows<{ ticket_id: string; key: string; row_json: string }>(
         `SELECT ticket_id, key, row_json FROM pending_owner_state WHERE kind = ?
-         AND repository_id IN (SELECT id FROM repositories WHERE retired_at IS NULL)`, s.ticketScoped.kind)) {
+         AND repository_id IN (SELECT id FROM arenas WHERE retired_at IS NULL)`, s.ticketScoped.kind)) {
         const id = `${ticket_id}/${key}`;
         if (!byTicket.has(id)) byTicket.set(id, JSON.parse(row_json));
       }
@@ -295,8 +306,8 @@ export class OwnerState {
   /** Whether the Baton is empty enough to import into (§4.8): no repository, owner or
    *  credential but the seeded `legacy` row. */
   isEmpty(): boolean {
-    return !this.rows('SELECT 1 FROM repositories LIMIT 1').length
-      && !this.rows('SELECT 1 FROM repository_owners LIMIT 1').length
+    return !this.rows('SELECT 1 FROM arenas LIMIT 1').length
+      && !this.rows('SELECT 1 FROM arena_owners LIMIT 1').length
       && !this.rows(`SELECT 1 FROM credentials WHERE kind != 'legacy' LIMIT 1`).length;
   }
 
@@ -304,13 +315,13 @@ export class OwnerState {
    *  and referents that exist in the import itself — the first failing row refuses the whole
    *  import, before anything is written. */
   private validate(sections: Record<string, Record<string, unknown>[]>): void {
-    for (const r of sections.repositories ?? []) {
-      if (!str(r.id) || !REPOSITORY_ID.test(r.id)) bad('repositories row', `id ${JSON.stringify(r.id)} is not a repository id`);
-      if (r.retired_at == null && !str(r.github)) bad('repositories row', `${r.id}: a live row names its forge path`);
-      if (r.retired_at != null && !(str(r.github) && r.github.startsWith('~retired/'))) bad('repositories row', `${r.id}: a retired row is tombstoned`);
-      if (!isForge(r.forge)) bad('repositories row', `${r.id}: forge is unknown`);
+    for (const r of sections.arenas ?? []) {
+      if (!str(r.id) || !REPOSITORY_ID.test(r.id)) bad('arenas row', `id ${JSON.stringify(r.id)} is not a repository id`);
+      if (r.retired_at == null && !str(r.github)) bad('arenas row', `${r.id}: a live row names its forge path`);
+      if (r.retired_at != null && !(str(r.github) && r.github.startsWith('~retired/'))) bad('arenas row', `${r.id}: a retired row is tombstoned`);
+      if (!isForge(r.forge)) bad('arenas row', `${r.id}: forge is unknown`);
       if (r.dispatch != null || r.unblocked_trigger != null) {
-        if (r.retired_at != null) bad('repositories row', `${r.id}: a retired row cannot dispatch`);
+        if (r.retired_at != null) bad('arenas row', `${r.id}: a retired row cannot dispatch`);
         const parseTarget = (field: string) => {
           if (r[field] == null) return null;
           if (typeof r[field] !== 'string') return bad(field, 'must be stored as JSON text');
@@ -321,10 +332,10 @@ export class OwnerState {
         if (r.unblocked_trigger != null) checkUnblockedTrigger(parseTarget('unblocked_trigger'), forge, String(r.default_branch), dispatch);
       }
     }
-    const repoIds = new Set((sections.repositories ?? []).map((r) => r.id));
-    for (const r of sections.repository_owners ?? []) {
-      if (!str(r.repository_id) || !repoIds.has(r.repository_id)) bad('repository_owners row', `${JSON.stringify(r.repository_id)} is not an imported repository`);
-      if (!str(r.fingerprint)) bad('repository_owners row', 'a fingerprint is required');
+    const repoIds = new Set((sections.arenas ?? []).map((r) => r.id));
+    for (const r of sections.arena_owners ?? []) {
+      if (!str(r.repository_id) || !repoIds.has(r.repository_id)) bad('arena_owners row', `${JSON.stringify(r.repository_id)} is not an imported repository`);
+      if (!str(r.fingerprint)) bad('arena_owners row', 'a fingerprint is required');
     }
     for (const r of sections.credentials ?? []) {
       if (!str(r.id) || !r.id.length) bad('credentials row', 'an id is required');
@@ -341,11 +352,11 @@ export class OwnerState {
       if (roles.has(String(r.id))) bad('credentials row', `${r.id} holds a second role (one role per key, R-BTN-57)`);
       roles.set(String(r.id), 'credential');
     }
-    for (const r of sections.repository_owners ?? []) {
+    for (const r of sections.arena_owners ?? []) {
       const fp = String(r.fingerprint);
       const prior = roles.get(fp);
       const here = r.removed_at == null ? 'owner' : 'owner-removed';
-      if (prior != null && prior !== here) bad('repository_owners row', `${fp} holds a second role (${prior} and ${here}, R-BTN-57)`);
+      if (prior != null && prior !== here) bad('arena_owners row', `${fp} holds a second role (${prior} and ${here}, R-BTN-57)`);
       roles.set(fp, here);
     }
     for (const r of sections.sync_keys ?? []) {
@@ -375,7 +386,7 @@ export class OwnerState {
         if (!str(r.ticket_id) || !TICKET_ID.test(r.ticket_id)) bad(`${table} row`, `ticket_id ${JSON.stringify(r.ticket_id)} is not a qualified id`);
       }
     }
-    const liveRepos = new Set((sections.repositories ?? []).filter((r) => r.retired_at == null).map((r) => r.id));
+    const liveRepos = new Set((sections.arenas ?? []).filter((r) => r.retired_at == null).map((r) => r.id));
     const needs = new Set<string>();
     for (const { ticket_id, idx, text } of sections.person_needs_met ?? []) {
       const key = `${ticket_id}/${idx}`;
@@ -419,15 +430,21 @@ export class OwnerState {
    *  `sealed_at` becomes the new instance's floor for signed `created` (§11.1: a pre-seal
    *  replay reaches nothing). */
   async import(actor: string, body: unknown, admins: ReadonlySet<string>): Promise<{ ok: true }> {
-    const b = body as OwnerStateExport;
-    if (!b || typeof b !== 'object') throw new BatonError('invalid-params', 'the body is not an owner-state export');
-    if (b.format !== OWNER_STATE_FORMAT) throw new BatonError('invalid-params', `the export's format is not ${OWNER_STATE_FORMAT}`);
+    const sent = body as OwnerStateExport;
+    if (!sent || typeof sent !== 'object') throw new BatonError('invalid-params', 'the body is not an owner-state export');
+    if (sent.format !== OWNER_STATE_FORMAT) throw new BatonError('invalid-params', `the export's format is not ${OWNER_STATE_FORMAT}`);
     const mine = this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n;
-    if (b.schema_version !== mine) throw new BatonError('invalid-params', `the export's schema_version ${b.schema_version} is not this Baton's ${mine}`);
-    const { digest: _d, ...rest } = b;
-    if (typeof b.digest !== 'string' || b.digest !== sha256HexSync(canonical(rest))) {
+    const beforeArenas = sent.schema_version === ARENA_TABLES_MIGRATION - 1 && mine === ARENA_TABLES_MIGRATION;
+    if (sent.schema_version !== mine && !beforeArenas) {
+      throw new BatonError('invalid-params', `the export's schema_version ${sent.schema_version} is not this Baton's ${mine}`);
+    }
+    const { digest: _d, ...rest } = sent;
+    if (typeof sent.digest !== 'string' || sent.digest !== sha256HexSync(canonical(rest))) {
       throw new BatonError('invalid-params', 'the export fails its digest (R-BTN-88)');
     }
+    // R-BTN-88 (B-358): an export taken before migration 0183 names the arena tables by their
+    // old names; its digest was checked as sent, and its sections are read under the new ones.
+    const b = beforeArenas ? { ...sent, schema_version: mine, sections: arenaSections(sent.sections) } : sent;
     const sections = b.sections;
     if (!object(sections) || Object.values(sections).some((rows) => !Array.isArray(rows) || !rows.every(object))) {
       return bad('sections', 'must be an object of row lists');
@@ -468,7 +485,7 @@ export class OwnerState {
     for (const s of SECTIONS) {
       if (s.ticketScoped) continue;
       const rows = (b.sections?.[s.table] ?? []).map((r) => (s.table === 'runners' ? { ...r, last_seen_at: 0, last_activity_at: 0 }
-        : s.table === 'repositories' ? { ...r, sync_wanted_at: null, sync_wanted_after: null } : r));
+        : s.table === 'arenas' ? { ...r, sync_wanted_at: null, sync_wanted_after: null } : r));
       // The migration seeds the singleton even on a fresh target.
       if (s.table === 'instance_settings' && rows.length) this.c.store.exec('DELETE FROM instance_settings WHERE id = 1');
       // A target may already have the legacy credential seeded, as allowed by isEmpty().
@@ -494,7 +511,7 @@ export class OwnerState {
     // §4.8's step 6 — the repository's first post after the move: each imported repository
     // needs its head row (the cache itself is git's to rebuild — the export holds no head), the
     // shape the registry's own seed writes, with no number ever handed out.
-    for (const r of b.sections?.repositories ?? []) {
+    for (const r of b.sections?.arenas ?? []) {
       this.c.store.exec('INSERT INTO board_head (repository_id, sha) VALUES (?, NULL) ON CONFLICT (repository_id) DO NOTHING', String(r.id));
     }
     // §4.8: the event sequence continues from the export's `events_seq` — the `imported` event

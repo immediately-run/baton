@@ -31,7 +31,7 @@ export function eventPage(store: Store, repo: string, rows: EventRow[], after: n
     const kept = Object.fromEntries(Object.entries(detail).filter(([k]) => DETAIL_KEYS.has(k)));
     return { seq: e.seq, at: e.at, kind: e.kind, ticket_id: e.ticket_id, claim_id: e.claim_id, actor: actorKind(e.actor), detail: kept, claim: e.claim_id ? eventClaim(store, e.claim_id) : null };
   });
-  const at = store.exec<{ cutover_at: number | null }>('SELECT cutover_at FROM repositories WHERE id = ?', repo).toArray()[0]?.cutover_at ?? null;
+  const at = store.exec<{ cutover_at: number | null }>('SELECT cutover_at FROM arenas WHERE id = ?', repo).toArray()[0]?.cutover_at ?? null;
   return { events, next: events.at(-1)?.seq ?? after, cutover_at: at };
 }
 
@@ -96,7 +96,7 @@ export class Mirror {
    * last event. R-BTN-149's event prune stays below it (`Retention`).
    */
   acknowledge(repo: string, after: number) {
-    this.c.store.exec(`UPDATE repositories SET mirror_acked_seq = MIN(?, (SELECT COALESCE(MAX(seq), 0) FROM events))
+    this.c.store.exec(`UPDATE arenas SET mirror_acked_seq = MIN(?, (SELECT COALESCE(MAX(seq), 0) FROM events))
                        WHERE id = ? AND mirror_acked_seq < MIN(?, (SELECT COALESCE(MAX(seq), 0) FROM events))`, after, repo, after);
   }
 
@@ -119,7 +119,7 @@ export class Mirror {
     if (!Number.isInteger(b.at) || (b.at as number) < 0) throw new BatonError('invalid-params', 'at: must be the commit’s epoch ms');
     const item = b.ticket_id as string;
     const nonce = b.nonce;
-    const cut = this.rows('SELECT 1 FROM repositories WHERE id = ? AND cutover_at IS NOT NULL', repo).length > 0;
+    const cut = this.rows('SELECT 1 FROM arenas WHERE id = ? AND cutover_at IS NOT NULL', repo).length > 0;
     if (!cut) return { ignored: 'shadow' };
     const now = this.c.now();
     const holder = this.rows<{ id: number; nonce: string; claimed_at: number }>(

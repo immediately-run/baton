@@ -53,7 +53,7 @@ describe('B-91: a rebuilt instance serves the owner CLI without a manual re-add'
     const admin = await makeKey('ssh-ed25519', 'fresh-admin');
     const entry = batonEntry();
     const host = await fresh([entry], admin);
-    const owners = host.core.store.exec<{ public_key: string; added_by: string }>('SELECT public_key, added_by FROM repository_owners').toArray();
+    const owners = host.core.store.exec<{ public_key: string; added_by: string }>('SELECT public_key, added_by FROM arena_owners').toArray();
     expect(owners).toEqual([{ public_key: ownerOf(entry), added_by: 'admin:seed' }]);
     // `baton admin repos` (B-90): the registry, one JSON answer, the repository already owned —
     // and named in `seed_owners`, since the only owner it has is the seed's.
@@ -79,7 +79,7 @@ describe('B-91: a rebuilt instance serves the owner CLI without a manual re-add'
     // The same database, the same config: the next start is the rebuilt instance.
     const rebuilt = new LocalHost({ store, alarm: 'manual', config, adminKeys: { list: () => [admin.publicKey] } });
     await rebuilt.start();
-    expect(rebuilt.core.store.exec<{ public_key: string }>('SELECT public_key FROM repository_owners WHERE removed_at IS NULL').toArray())
+    expect(rebuilt.core.store.exec<{ public_key: string }>('SELECT public_key FROM arena_owners WHERE removed_at IS NULL').toArray())
       .toEqual([{ public_key: ownerOf(entry) }]);
   });
 
@@ -120,8 +120,8 @@ describe('the start’s order (B-91)', () => {
     const second = { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/s.yml', owner_keys: ['ssh-ed25519 AAAA'] };
     // `Admin.readSeedOwners` parses every entry before `Registry.seed` runs (BatonCore.start).
     await expect(fresh([batonEntry(), second], admin, store)).rejects.toMatchObject({ code: 'invalid-params' });
-    expect(store.exec('SELECT id FROM repositories').toArray()).toEqual([]);
-    expect(store.exec('SELECT COUNT(*) AS n FROM repository_owners').toArray()).toEqual([{ n: 0 }]);
+    expect(store.exec('SELECT id FROM arenas').toArray()).toEqual([]);
+    expect(store.exec('SELECT COUNT(*) AS n FROM arena_owners').toArray()).toEqual([{ n: 0 }]);
   });
   it('a seed that is not JSON, or not an array, stops the start with its named error (one parse of the seed)', async () => {
     const admin = await makeKey('ssh-ed25519', 'fresh-json-admin');

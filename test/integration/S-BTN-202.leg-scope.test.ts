@@ -249,13 +249,13 @@ describe('S-BTN-202 a leg\'s scope', () => {
     // An app bot's `<app>[bot]` login — the identity per-claim push tokens (B-131) push as —
     // is a login the setting admits, like any human's.
     expect((await keyCall(fieldOwner, '/v1/owner/fieldhouse/settings', { runner_pushers: ['fieldhouse-worker[bot]', 'immediately-run-worker'] }, 'PUT')).status).toBe(200);
-    expect(await rows<{ v: string }>('SELECT runner_pushers AS v FROM repositories WHERE id = ?', 'fieldhouse'))
+    expect(await rows<{ v: string }>('SELECT runner_pushers AS v FROM arenas WHERE id = ?', 'fieldhouse'))
       .toEqual([{ v: '["fieldhouse-worker[bot]","immediately-run-worker"]' }]);
     // Under the cooperative preset the owner is an approvers.policy approver (R-BTN-188), so the
     // owner's own loosening — hold back to report — is admitted; holding was tightening.
     expect((await keyCall(fieldOwner, '/v1/owner/fieldhouse/settings', { scope_policy: 'hold' }, 'PUT')).status).toBe(200);
     expect((await keyCall(fieldOwner, '/v1/owner/fieldhouse/settings', { scope_policy: 'report' }, 'PUT')).status).toBe(200);
-    expect((await rows<{ v: string }>('SELECT scope_policy AS v FROM repositories WHERE id = ?', 'fieldhouse'))).toEqual([{ v: 'report' }]);
+    expect((await rows<{ v: string }>('SELECT scope_policy AS v FROM arenas WHERE id = ?', 'fieldhouse'))).toEqual([{ v: 'report' }]);
     // The settings event names what changed (the values as the event carries them).
     expect(await rows<{ v: string }>(`SELECT json_extract(detail_json, '$.scope_policy') AS v FROM events WHERE kind = 'admin' AND json_extract(detail_json, '$.act') = 'settings' AND json_extract(detail_json, '$.repository') = 'fieldhouse' AND json_extract(detail_json, '$.scope_policy') IS NOT NULL`))
       .toEqual([{ v: 'hold' }, { v: 'report' }]);

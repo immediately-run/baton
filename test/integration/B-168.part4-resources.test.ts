@@ -130,7 +130,7 @@ describe('B-168 the resources: two scopes, no runner uses, one reading per instr
   it('a leg\'s `no_chain_from` is the one statement of independence: the owners have no setting for it', async () => {
     expect((await keyCall(owner, '/v1/owner/docs/settings', { required_independence: { review: ['implement'] } }, 'PUT')).json).toMatchObject({ code: 'invalid-params' });
     expect((await keyCall(owner, '/v1/owner/docs/settings', { required_bars: [] }, 'PUT')).status).toBe(200);
-    expect(await rows(`SELECT name FROM pragma_table_info('repositories') WHERE name = 'required_independence'`)).toEqual([]);
+    expect(await rows(`SELECT name FROM pragma_table_info('arenas') WHERE name = 'required_independence'`)).toEqual([]);
     // The gate itself is the course file's: the same key may take a leg the file does not name it
     // for, and is refused one it does.
     const a = await register('vm-a');
@@ -157,7 +157,7 @@ describe('B-168 the settings: the unblocked trigger is a loosening, and the dash
     // Setting the trigger under `approvers.policy: ['owner']` passes (every owner satisfies it),
     // and so does a later owner's change and its clearing: the loosening is an owner's.
     expect((await keyCall(other, '/v1/owner/docs/settings', { unblocked_trigger: { kind: 'github-app', workflow: '.github/workflows/other.yml' } }, 'PUT')).status).toBe(200);
-    expect(await rows('SELECT unblocked_trigger FROM repositories WHERE id = ?', 'docs')).toEqual([{ unblocked_trigger: JSON.stringify({ kind: 'github-app', workflow: '.github/workflows/other.yml' }) }]);
+    expect(await rows('SELECT unblocked_trigger FROM arenas WHERE id = ?', 'docs')).toEqual([{ unblocked_trigger: JSON.stringify({ kind: 'github-app', workflow: '.github/workflows/other.yml' }) }]);
     expect((await keyCall(owner, '/v1/owner/docs/settings', { unblocked_trigger: null }, 'PUT')).status).toBe(200);
     // A setting that governs nothing still passes: `remind_after` alone.
     expect((await keyCall(owner, '/v1/owner/docs/settings', { remind_after: 3600 }, 'PUT')).status).toBe(200);
@@ -175,6 +175,6 @@ describe('B-168 the settings: the unblocked trigger is a loosening, and the dash
     expect((await keyCall(owner, path, { runner_faults: { tickets: 1, window_s: 60 } }, 'PUT')).status).toBe(400);
     const policy = { tickets: 2, window_s: 60 };
     expect((await keyCall(owner, path, { runner_faults: policy }, 'PUT')).status).toBe(200);
-    expect(await rows('SELECT runner_faults FROM repositories WHERE id = ?', 'docs')).toEqual([{ runner_faults: JSON.stringify(policy) }]);
+    expect(await rows('SELECT runner_faults FROM arenas WHERE id = ?', 'docs')).toEqual([{ runner_faults: JSON.stringify(policy) }]);
   });
 });

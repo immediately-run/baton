@@ -59,7 +59,7 @@ const beat = (over: Record<string, unknown> = {}) => signed(runner, '/v1/runner/
 /** Register ops, post its board as its sync key, and let a granted runner hold its one ticket. */
 async function aLiveRepository(): Promise<void> {
   expect((await keyCall(admin, '/v1/admin/arenas', { ...OPS, sync_keys: [{ public_key: opsSync.publicKey, role: 'sync' }], owner_keys: [opsOwner.publicKey, owner.publicKey] })).status).toBe(200);
-  await rows('UPDATE repositories SET cutover_at = 1 WHERE id = ?', 'ops');
+  await rows('UPDATE arenas SET cutover_at = 1 WHERE id = ?', 'ops');
   // The board as its sync key posts it (R-BTN-93): one ticket, queued for its first leg.
   const obs = await signed(opsSync, '/v1/sync/observation', {});
   expect(obs.status, JSON.stringify(await obs.clone().json())).toBe(200);
@@ -115,7 +115,7 @@ describe('S-BTN-198 retirement', () => {
     expect((await retire()).status).toBe(200);
     expect(sent).toEqual([]); // R-BTN-94: no want and no dispatch — not for the reaps' ends either
     // The tombstone (R-BTN-138): the path moves to former_paths, the dead columns go.
-    expect(await rows(`SELECT retired_at, github, former_paths, web_base, dispatch, unblocked_trigger FROM repositories WHERE id = 'ops'`))
+    expect(await rows(`SELECT retired_at, github, former_paths, web_base, dispatch, unblocked_trigger FROM arenas WHERE id = 'ops'`))
       .toEqual([{ retired_at: T0, github: '~retired/ops', former_paths: '["immediately-run/ops"]', web_base: null, dispatch: null, unblocked_trigger: null }]);
     // R-BTN-93, R-BTN-58: the sync key and the runner grant are revoked.
     expect(await rows(`SELECT revoked_at FROM sync_keys WHERE repository_id = 'ops'`)).toEqual([{ revoked_at: T0 }]);
@@ -260,7 +260,7 @@ describe('S-BTN-198 retirement', () => {
       ]);
     });
     await withCore((c) => c.start());
-    expect(await rows(`SELECT 1 FROM repository_owners WHERE repository_id = 'baton'`)).toEqual([]);
+    expect(await rows(`SELECT 1 FROM arena_owners WHERE repository_id = 'baton'`)).toEqual([]);
     expect(await rows(`SELECT count(*) AS n FROM events WHERE kind = 'admin' AND json_extract(detail_json, '$.act') = 'seed-skipped-retired'`)).toEqual([{ n: 1 }]);
   });
 
@@ -293,7 +293,7 @@ describe('S-BTN-198 retirement', () => {
     const blob = await sshsig(breakGlass, new TextEncoder().encode(h.publicKey.trim()), 'baton-human-keys@1');
     expect((await signed(breakGlass, '/v1/human-keys', { public_key: h.publicKey, signature: btoa(String.fromCharCode(...blob)) })).status).toBe(200);
     expect((await keyCall(opsOwner, '/v1/owner/ops/owners', { public_key: h.publicKey })).status).toBe(200);
-    const cur = (await rows<{ version: number; policy_json: string }>('SELECT version, policy_json FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'ops'))[0];
+    const cur = (await rows<{ version: number; policy_json: string }>('SELECT version, policy_json FROM arena_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'ops'))[0];
     const doc = JSON.parse(cur.policy_json) as Record<string, unknown> & { approvers: Record<string, string[]> };
     const put = await keyCall(opsOwner, '/v1/owner/ops/policy', {
       base_version: cur.version,
@@ -312,10 +312,10 @@ describe('S-BTN-198 retirement', () => {
     expect((await retire()).status).toBe(200);
     expect((await keyCall(admin, `/v1/admin/keys/${encodeURIComponent(opsOwner.fingerprint)}/revoke`, { confirm: true })).status).toBe(200);
     expect((await signed(breakGlass, '/v1/human-keys', { fingerprint: h.fingerprint, revoke: true, confirm: true })).status).toBe(200);
-    expect(await rows(`SELECT removed_at, revoked_at FROM repository_owners WHERE repository_id = 'ops' AND fingerprint = ?`, opsOwner.fingerprint))
+    expect(await rows(`SELECT removed_at, revoked_at FROM arena_owners WHERE repository_id = 'ops' AND fingerprint = ?`, opsOwner.fingerprint))
       .toEqual([{ removed_at: T0, revoked_at: T0 }]);
     // The owner of two repositories keeps its row on ops — only the revoked keys' go.
-    expect(await rows(`SELECT count(*) AS n FROM repository_owners WHERE repository_id = 'ops' AND removed_at IS NULL`)).toEqual([{ n: 1 }]);
+    expect(await rows(`SELECT count(*) AS n FROM arena_owners WHERE repository_id = 'ops' AND removed_at IS NULL`)).toEqual([{ n: 1 }]);
     expect(await rows(`SELECT revoked_at FROM human_keys WHERE fingerprint = ?`, h.fingerprint)).toEqual([{ revoked_at: T0 }]);
   });
 

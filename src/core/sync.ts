@@ -346,7 +346,7 @@ function applyControl(core: Pick<BatonCore, 'store' | 'sql'>, r: string, p: Boar
   }
   if (from == null || from === p.sha || p.control === undefined) return;
   if (!p.control.unsigned.length) return;
-  const required = !!core.sql<{ flag: number }>('SELECT require_signed_control AS flag FROM repositories WHERE id = ?', r)[0]?.flag;
+  const required = !!core.sql<{ flag: number }>('SELECT require_signed_control AS flag FROM arenas WHERE id = ?', r)[0]?.flag;
   if (!required) return;
   // Round 2: every prior notice in the view's window (7 days, the same 100 the Needs-you
   // view reads) is the witness — see the comment above. The previous control record is NOT
@@ -650,7 +650,7 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now'>, repo: st
     outside_work: true,
     observed_at: core.now(),
     head_accepted_at: sha == null ? null : core.sql<{ received_at: number }>('SELECT received_at FROM board_snapshots WHERE repository_id = ? AND sha = ?', repo, sha)[0]?.received_at ?? null,
-    runner_pushers: JSON.parse(core.sql<{ runner_pushers: string | null }>('SELECT runner_pushers FROM repositories WHERE id = ?', repo)[0]?.runner_pushers ?? 'null'),
+    runner_pushers: JSON.parse(core.sql<{ runner_pushers: string | null }>('SELECT runner_pushers FROM arenas WHERE id = ?', repo)[0]?.runner_pushers ?? 'null'),
     positions: Object.fromEntries(positions.map(({ ticket, path, ...p }) => [ticket, { ...p, path: JSON.parse(path) }])),
     verdict_refs: group((r) => /#(?:issuecomment|pullrequestreview)-\d+$/.test(r.ref)),
     claim_prs: group((r) => /\/pull\/\d+$/.test(r.ref) && r.leg !== 'merge'),
@@ -797,7 +797,7 @@ export async function sendDispatch(core: Pick<BatonCore, 'registry' | 'sql' | 's
   if (!repo) return false;
   if (wf.kind === 'sync' && !core.syncWants.wanted(repo.id, 'sync').wanted) return false;
   const settings = core.sql<{ dispatch: string | null; unblocked_trigger: string | null }>(
-    'SELECT dispatch, unblocked_trigger FROM repositories WHERE id = ?', wf.repository)[0];
+    'SELECT dispatch, unblocked_trigger FROM arenas WHERE id = ?', wf.repository)[0];
   if (!settings.dispatch || !repo.web_base) return false;
   const adapter: ForgeDispatch = JSON.parse(settings.dispatch);
   const trigger: (ForgeDispatch & { workflow?: string }) | null = wf.kind === 'unblocked' && settings.unblocked_trigger

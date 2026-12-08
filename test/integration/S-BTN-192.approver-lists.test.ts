@@ -37,7 +37,7 @@ async function sha256Of(text: string) {
 
 /** The ops policy's current version and document. */
 async function current() {
-  const row = (await rows<{ version: number; policy_json: string }>('SELECT version, policy_json FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'ops'))[0];
+  const row = (await rows<{ version: number; policy_json: string }>('SELECT version, policy_json FROM arena_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'ops'))[0];
   return { version: row.version, doc: JSON.parse(row.policy_json) };
 }
 
@@ -50,7 +50,7 @@ async function humanOwner(key: TestKey, by: TestKey) {
   }));
   expect(res.status).toBe(200);
   expect((await as(b, '/v1/owner/ops/owners', { public_key: key.publicKey })).status).toBe(200);
-  expect((await rows<{ human_only: number }>('SELECT human_only FROM repository_owners WHERE fingerprint = ?', key.fingerprint))[0].human_only).toBe(1);
+  expect((await rows<{ human_only: number }>('SELECT human_only FROM arena_owners WHERE fingerprint = ?', key.fingerprint))[0].human_only).toBe(1);
 }
 
 function restart(c: BatonCore, floor: string) {
@@ -91,7 +91,7 @@ describe('S-BTN-192 approver lists', () => {
     expect((await as(breakGlass, OWNERS, { public_key: a.publicKey })).status).toBe(expected);
     expect((await as(breakGlass, '/v1/owner/ops/sync-want', {})).status).toBe(401);
     expect((await current()).version).toBe(version + (expected === 200 ? 2 : 1));
-    expect(await rows('SELECT fingerprint FROM repository_owners WHERE repository_id = ? AND fingerprint = ?', 'ops', a.fingerprint))
+    expect(await rows('SELECT fingerprint FROM arena_owners WHERE repository_id = ? AND fingerprint = ?', 'ops', a.fingerprint))
       .toEqual(expected === 200 ? [{ fingerprint: a.fingerprint }] : []);
   });
 
@@ -194,6 +194,6 @@ describe('S-BTN-192 approver lists', () => {
     const { version: v2, doc: doc2 } = await current();
     expect((await as(a, '/v1/owner/ops/policy', { base_version: v2, policy: { ...doc2, approvers: { ...doc2.approvers, policy: [`key:${b.fingerprint}`] } } }, 'PUT')).status).toBe(200);
     expect((await as(a, '/v1/human-keys', { fingerprint: a.fingerprint, revoke: true, confirm: true })).status).toBe(200);
-    expect((await rows<{ removed_at: number | null }>('SELECT removed_at FROM repository_owners WHERE fingerprint = ?', a.fingerprint))[0].removed_at).not.toBeNull();
+    expect((await rows<{ removed_at: number | null }>('SELECT removed_at FROM arena_owners WHERE fingerprint = ?', a.fingerprint))[0].removed_at).not.toBeNull();
   });
 });

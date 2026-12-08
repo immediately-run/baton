@@ -40,7 +40,7 @@ export class NoProgress {
       AND lifted_at IS NULL AND starts_at <= ? AND (ends_at IS NULL OR ends_at > ?) ORDER BY tag, legs, applies`,
       repo, p.course, now, now).toArray());
     const facts = [p.course, p.station, p.path, p.leg, p.grants, ownerBars,
-      read('SELECT required_bars FROM repositories WHERE id = ?', repo),
+      read('SELECT required_bars FROM arenas WHERE id = ?', repo),
       read('SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? ORDER BY leg', ticket),
       read('SELECT leg, tag FROM ticket_bars WHERE ticket_id = ? ORDER BY leg, tag', ticket),
       read('SELECT * FROM ticket_decisions WHERE ticket_id = ? ORDER BY decision_id', ticket),

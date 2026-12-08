@@ -62,7 +62,7 @@ describe('principals: who may call what', () => {
 describe('R-BTN-57: administrators', () => {
   it('S-BTN-26: a new repository starts cut over without a cut_over field', async () => {
     expect(await code(adm('/repositories', { ...REGISTER, owner_keys: [owner.publicKey] }))).toBe(200);
-    expect(await rows('SELECT cutover_at FROM repositories WHERE id = ?', 'ops')).toEqual([{ cutover_at: T0 }]);
+    expect(await rows('SELECT cutover_at FROM arenas WHERE id = ?', 'ops')).toEqual([{ cutover_at: T0 }]);
   });
 
   it('registering refuses no owner key, an administrator key as owner, and unknown fields', async () => {
@@ -232,7 +232,7 @@ describe('round 1: one role per key, revocations that stay, bars that name what 
   it('a key named both as owner and as sync key is refused, and nothing is registered (1-A-1)', async () => {
     const k = await makeKey('ssh-ed25519', 'both');
     expect(await code(adm('/repositories', { ...REGISTER, owner_keys: [k.publicKey], sync_keys: [{ public_key: k.publicKey, role: 'sync' }] }))).toBe('conflict');
-    expect(await rows(`SELECT id FROM repositories WHERE id = 'ops'`)).toEqual([]);
+    expect(await rows(`SELECT id FROM arenas WHERE id = 'ops'`)).toEqual([]);
     // A change likewise refuses before it writes a sync key.
     expect(await code(adm('/repositories', { id: 'docs', owner_keys_add: [k.publicKey], sync_keys_add: [{ public_key: k.publicKey, role: 'sync' }] }))).toBe('conflict');
     expect(await rows('SELECT 1 FROM sync_keys WHERE fingerprint = ?', k.fingerprint)).toEqual([]);
@@ -327,7 +327,7 @@ describe('round 2', () => {
     expect(await code(adm('/repositories', { id: 'docs', forge: 'gitlab' }))).toBe('invalid-params');
     expect(await code(adm('/repositories', { id: 'docs', ci_identity: null }))).toBe('invalid-params'); // no sync key: no credential left
     expect(await code(adm('/repositories', { id: 'docs', remote: 'git@github.com:immediately-run/docs.git', sync_workflow: '.github/workflows/sync2.yml' }))).toBe(200);
-    expect(await rows(`SELECT remote, sync_workflow FROM repositories WHERE id = 'docs'`)).toEqual([{ remote: 'git@github.com:immediately-run/docs.git', sync_workflow: '.github/workflows/sync2.yml' }]);
+    expect(await rows(`SELECT remote, sync_workflow FROM arenas WHERE id = 'docs'`)).toEqual([{ remote: 'git@github.com:immediately-run/docs.git', sync_workflow: '.github/workflows/sync2.yml' }]);
   });
 
   it('a granted key declares no course of a repository it is not granted (2-A-6)', async () => {

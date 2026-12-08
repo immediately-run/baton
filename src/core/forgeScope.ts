@@ -16,7 +16,7 @@ export function forgeScope(store: Store, now: number, run: string, session?: { c
                coalesce(k.expires_at, ?), coalesce(k.last_used_at + ?, ?)) AS valid_until
     FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN runners w ON w.id = c.runner_id
     JOIN credentials k ON k.id = w.credential_id JOIN tickets t ON t.id = c.ticket_id
-    JOIN repositories p ON p.id = t.repository_id
+    JOIN arenas p ON p.id = t.repository_id
     JOIN runner_grants g ON g.repository_id = p.id AND g.credential_id = k.id
     WHERE l.run_id = ? AND l.finished_at IS NULL AND l.abandoned_at IS NULL
       AND c.status = 'active' AND w.reaped_at IS NULL AND k.kind = 'runner'

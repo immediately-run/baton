@@ -199,7 +199,7 @@ export function claimBlocks(claim) {
  *
  * - `runner`: `{tier_ceiling, declared, model_id, model_provider_id, billing, courses, derived?}`
  *   — `declared` the capability/role names as the heartbeat sent them, `billing`
- *   `{prefix: accountId}`, `courses` the `{repository, course, version}` its checkouts run,
+ *   `{prefix: accountId}`, `courses` the `{arena, course, version}` its checkouts run,
  *   `derived` (B-104, R-BTN-174) what the item's repository's ontology derives from the
  *   runner's granted holdings — D(H), from a current set.
  * - `item`: `{id, repository, course, tier, tags, requires, expedite}` — `requires` the

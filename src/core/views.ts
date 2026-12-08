@@ -122,7 +122,7 @@ function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof
   const items = core.sql<Record<string, SqlValue>>(
     `SELECT t.id, t.repository_id, t.local_id, t.path, t.title, t.project, t.status, t.node, t.queue, t.tags, t.requires_clause, t.operator_only, t.ord, t.rank,
             t.expedite, t.snapshot_sha, t.last_written_by, t.brief, s.station, s.next_leg, s.to_end
-     FROM tickets t JOIN repositories p ON p.id = t.repository_id
+     FROM tickets t JOIN arenas p ON p.id = t.repository_id
      JOIN ticket_stations s ON s.ticket_id = t.id
      JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg AND a.state = 'ready'
      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id

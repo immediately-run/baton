@@ -72,15 +72,15 @@ describe('S-BTN-244 R-BTN-149 retention', () => {
     expect(await count(`SELECT COUNT(*) AS n FROM events WHERE actor = 'test' AND at = ?`, T0)).toBe(70);
     // The mirror reads from `middle`: the old events below it go, at and above it stay.
     await ack(middle);
-    expect(await count(`SELECT mirror_acked_seq AS n FROM repositories WHERE id = 'docs'`)).toBe(middle);
+    expect(await count(`SELECT mirror_acked_seq AS n FROM arenas WHERE id = 'docs'`)).toBe(middle);
     await tick();
     expect(await count(`SELECT COUNT(*) AS n FROM events WHERE repository_id IS NOT NULL AND at = ? AND seq < ?`, T0, middle)).toBe(0);
     expect(await count(`SELECT COUNT(*) AS n FROM events WHERE repository_id = 'docs' AND actor = 'test' AND at = ?`, T0)).toBe(20);
     // A cursor read again from lower acknowledges nothing back; one past the log is the log's end.
     await ack(0);
-    expect(await count(`SELECT mirror_acked_seq AS n FROM repositories WHERE id = 'docs'`)).toBe(middle);
+    expect(await count(`SELECT mirror_acked_seq AS n FROM arenas WHERE id = 'docs'`)).toBe(middle);
     await ack(1_000_000_000);
-    expect(await count(`SELECT mirror_acked_seq AS n FROM repositories WHERE id = 'docs'`)).toBe(await maxSeq());
+    expect(await count(`SELECT mirror_acked_seq AS n FROM arenas WHERE id = 'docs'`)).toBe(await maxSeq());
     await tick();
     // Every old repository event gone; the tenant's, and those under 90 days, kept.
     expect(await count(`SELECT COUNT(*) AS n FROM events WHERE repository_id IS NOT NULL AND at = ?`, T0)).toBe(0);

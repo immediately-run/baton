@@ -276,7 +276,7 @@ function requireClaimKeyPolicy(core: RunnerCore, cred: string, runner: number, c
 async function claimControl(core: Pick<BatonCore, 'sql' | 'admin'>, ticket: string, claimId: number): Promise<Pick<ClaimAnswer, 'control'>> {
   if (!ticket.includes(':')) return {};
   const repo = repositoryOf(ticket);
-  if (!core.sql<{ flag: number }>('SELECT require_signed_control AS flag FROM repositories WHERE id = ?', repo)[0]?.flag) return {};
+  if (!core.sql<{ flag: number }>('SELECT require_signed_control AS flag FROM arenas WHERE id = ?', repo)[0]?.flag) return {};
   const register = await core.admin.signingKeys(repo);
   const keys = register.map((k) => k.public_key);
   // The claim's own record, stored at the claim (0041): immutable from the answer's side.

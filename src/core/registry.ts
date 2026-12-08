@@ -228,7 +228,7 @@ export const DEFAULT_TRANSCRIPT_REPOS = ['immediately-run/claude-sessions', 'imm
 
 /** §6.8: one repository's transcript repositories, or the defaults while it names none. */
 export function transcriptReposOf(store: Store, repo: string): string[] {
-  const raw = store.exec<{ transcript_repos: string }>('SELECT transcript_repos FROM repositories WHERE id = ?', repo).toArray()[0]?.transcript_repos;
+  const raw = store.exec<{ transcript_repos: string }>('SELECT transcript_repos FROM arenas WHERE id = ?', repo).toArray()[0]?.transcript_repos;
   const list = raw ? (JSON.parse(raw) as string[]) : [];
   return list.length ? list : DEFAULT_TRANSCRIPT_REPOS;
 }
@@ -264,12 +264,12 @@ export class Registry {
     // Keys are added by registerWithKeys or the seed's seedSyncKeys (their fingerprints need
     // WebCrypto, an await); never dropped in silence (round 1, 1-A-7).
     if (r.sync_keys.length && !opts.keysAddedLater) bad('sync_keys', 'are added with registerWithKeys');
-    if (this.rows('SELECT 1 FROM repositories WHERE id = ? OR github = ? COLLATE NOCASE', r.id, r.github).length) {
+    if (this.rows('SELECT 1 FROM arenas WHERE id = ? OR github = ? COLLATE NOCASE', r.id, r.github).length) {
       bad('repository', `${r.id} (${r.github}) is already registered`);
     }
     this.c.store.exec(
-      `INSERT INTO repositories (id, github, forge, remote, web_base, ci_identity, dispatch, default_branch, sync_workflow, mirror_workflow, mirror_pusher, forge_repo_id, weight, transcript_repos, cutover_at, insertion_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(insertion_order), 0) + 1 FROM repositories))`,
+      `INSERT INTO arenas (id, github, forge, remote, web_base, ci_identity, dispatch, default_branch, sync_workflow, mirror_workflow, mirror_pusher, forge_repo_id, weight, transcript_repos, cutover_at, insertion_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(insertion_order), 0) + 1 FROM arenas))`,
       r.id, r.github, r.forge, r.remote, r.web_base, r.ci_identity ? JSON.stringify(r.ci_identity) : null,
       r.dispatch ? JSON.stringify(r.dispatch) : null,
       r.default_branch, r.sync_workflow, r.mirror_workflow, r.mirror_pusher, r.forge_repo_id, r.weight, JSON.stringify(r.transcript_repos),
@@ -289,7 +289,7 @@ export class Registry {
   seed(config: Pick<Config, 'BATON_REPOSITORIES'>): string[] {
     const added: string[] = [];
     for (const { entry, r } of seedEntries(config)) {
-      const known = this.rows<{ retired_at: number | null }>('SELECT retired_at FROM repositories WHERE id = ?', r.id)[0];
+      const known = this.rows<{ retired_at: number | null }>('SELECT retired_at FROM arenas WHERE id = ?', r.id)[0];
       if (known) {
         if (known.retired_at != null) {
           logEvent(this.c.store, this.c.now(), 'admin', 'server', { act: 'seed-skipped-retired', repository: r.id }, null, null, r.id);
@@ -323,11 +323,11 @@ export class Registry {
   /** The synchronous half: the one-role checks and the insert, in the caller's transaction. */
   private insertSyncKey(repository: string, key: { fingerprint: string; line: string }, role: 'sync' | 'mirror', addedBy: string): void {
     {
-      if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', repository).length) bad('repository', `${repository} is not registered`);
+      if (!this.rows('SELECT 1 FROM arenas WHERE id = ? AND retired_at IS NULL', repository).length) bad('repository', `${repository} is not registered`);
       if (this.rows('SELECT 1 FROM credentials WHERE id = ? OR public_key = ?', key.fingerprint, key.line).length) {
         throw new BatonError('conflict', 'this key is already a runner, probe or courier key (R-BTN-57: one role per key)');
       }
-      if (this.rows('SELECT 1 FROM repository_owners WHERE fingerprint = ? AND removed_at IS NULL', key.fingerprint).length) {
+      if (this.rows('SELECT 1 FROM arena_owners WHERE fingerprint = ? AND removed_at IS NULL', key.fingerprint).length) {
         throw new BatonError('conflict', 'this key is an owner key (R-BTN-57: one role per key)');
       }
       if (this.rows('SELECT 1 FROM sync_keys WHERE fingerprint = ?', key.fingerprint).length) {
@@ -357,7 +357,7 @@ export class Registry {
    *  skipped with its keys, never a stop. */
   async seedSyncKeys(config: Config, adminKeys: string[]): Promise<void> {
     for (const { r } of seedEntries(config)) {
-      if (this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NOT NULL', r.id).length) continue;
+      if (this.rows('SELECT 1 FROM arenas WHERE id = ? AND retired_at IS NOT NULL', r.id).length) continue;
       for (const k of r.sync_keys) {
         const fp = (await parseSshKey(k.public_key)).fingerprint;
         const known = this.rows<{ repository_id: string; role: string }>('SELECT repository_id, role FROM sync_keys WHERE fingerprint = ?', fp)[0];
@@ -371,13 +371,13 @@ export class Registry {
    *  one is null too (R-BTN-93). */
   syncKey(fingerprint: string): { repository: string; role: 'sync' | 'mirror'; public_key: string } | null {
     const k = this.rows<{ repository_id: string; role: 'sync' | 'mirror'; public_key: string }>(
-      `SELECT k.repository_id, k.role, k.public_key FROM sync_keys k JOIN repositories r ON r.id = k.repository_id
+      `SELECT k.repository_id, k.role, k.public_key FROM sync_keys k JOIN arenas r ON r.id = k.repository_id
        WHERE k.fingerprint = ? AND k.revoked_at IS NULL AND r.retired_at IS NULL`, fingerprint)[0];
     return k ? { repository: k.repository_id, role: k.role, public_key: k.public_key } : null;
   }
 
   get(id: string): Repository | null {
-    const r = this.rows<RepoRow>(`SELECT ${REPO_COLUMNS} FROM repositories WHERE id = ?`, id)[0];
+    const r = this.rows<RepoRow>(`SELECT ${REPO_COLUMNS} FROM arenas WHERE id = ?`, id)[0];
     return r ? parse(r) : null;
   }
 
@@ -385,7 +385,7 @@ export class Registry {
    *  a repository is live while its row is not retired. `get` answers for administrators' reads
    *  and the retire route; this answers for every rule. */
   live(id: string): Repository | null {
-    const r = this.rows<RepoRow>(`SELECT ${REPO_COLUMNS} FROM repositories WHERE id = ? AND retired_at IS NULL`, id)[0];
+    const r = this.rows<RepoRow>(`SELECT ${REPO_COLUMNS} FROM arenas WHERE id = ? AND retired_at IS NULL`, id)[0];
     return r ? parse(r) : null;
   }
 
@@ -397,7 +397,7 @@ export class Registry {
 
   /** Every repository not retired, by id. */
   all(): Repository[] {
-    return this.rows<RepoRow>(`SELECT ${REPO_COLUMNS} FROM repositories WHERE retired_at IS NULL ORDER BY id`).map(parse);
+    return this.rows<RepoRow>(`SELECT ${REPO_COLUMNS} FROM arenas WHERE retired_at IS NULL ORDER BY id`).map(parse);
   }
 
   /** The one repository a verified GitLab CI token may act for (R-BTN-93): a `gitlab` repository
@@ -406,7 +406,7 @@ export class Registry {
    *  audience names — `mirror` only where the identity says the repository has a GitLab mirror. */
   forGitlab(c: { issuer: string; project_path: string; ref: string; ref_type: string; role: 'sync' | 'mirror' }, role: 'sync' | 'mirror'): Repository {
     const row = this.rows<RepoRow>(
-      `SELECT ${REPO_COLUMNS} FROM repositories WHERE lower(github) = lower(?) AND forge = ? AND retired_at IS NULL`, c.project_path, forgeForCi('gitlab-ci'))[0];
+      `SELECT ${REPO_COLUMNS} FROM arenas WHERE lower(github) = lower(?) AND forge = ? AND retired_at IS NULL`, c.project_path, forgeForCi('gitlab-ci'))[0];
     const ci = row?.ci_identity ? (JSON.parse(row.ci_identity) as CiIdentity) : null;
     if (!row || ci?.kind !== 'gitlab-ci' || ci.issuer !== c.issuer) throw new BatonError('forbidden', 'the GitLab token is from a project this Baton does not serve');
     if (c.ref_type !== 'branch' || c.ref !== row.default_branch) throw new BatonError('forbidden', `the GitLab token is not from ${row.github}'s default branch`);
@@ -424,7 +424,7 @@ export class Registry {
 
   bindGithubSync(claims: SyncClaims, role?: 'sync' | 'mirror'): { repo: Repository; role: 'sync' | 'mirror' } {
     const row = this.rows<RepoRow>(
-      `SELECT ${REPO_COLUMNS} FROM repositories WHERE lower(github) = lower(?) AND forge = ?
+      `SELECT ${REPO_COLUMNS} FROM arenas WHERE lower(github) = lower(?) AND forge = ?
        AND lower(web_base) = ? || '/' || lower(github) AND retired_at IS NULL`, claims.repository, DEFAULT_FORGE, FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin)[0];
     if (!row) throw new BatonError('forbidden', 'the OIDC token is from a repository this Baton does not serve');
     const branch = `refs/heads/${row.default_branch}`;

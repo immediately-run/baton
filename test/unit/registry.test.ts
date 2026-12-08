@@ -41,7 +41,7 @@ describe('checkRegistration', () => {
 
 describe('the registry', () => {
   it('the deployment seed registered docs and baton, with their board heads waiting for a first snapshot', async () => {
-    expect(await rows(`SELECT id, github, weight, cutover_at FROM repositories`)).toEqual([
+    expect(await rows(`SELECT id, github, weight, cutover_at FROM arenas`)).toEqual([
       { id: 'docs', github: 'immediately-run/docs', weight: 100, cutover_at: null },
       // R3-1266: this repository itself, cut over from its first ticket (R-BTN-28).
       { id: 'baton', github: 'immediately-run/baton', weight: 100, cutover_at: expect.any(Number) },
@@ -55,7 +55,7 @@ describe('the registry', () => {
       expect(() => c.registry.register({ ...OPS, github: 'immediately-run/other' })).toThrow(/already registered/);
       expect(() => c.registry.register({ ...OPS, id: 'ops2', github: 'Immediately-Run/OPS' })).toThrow(/already registered/);
     });
-    expect(await rows(`SELECT id FROM repositories ORDER BY id`)).toEqual([{ id: 'baton' }, { id: 'docs' }, { id: 'ops' }]);
+    expect(await rows(`SELECT id FROM arenas ORDER BY id`)).toEqual([{ id: 'baton' }, { id: 'docs' }, { id: 'ops' }]);
   });
 
   it('the seed adds what is new and leaves a known repository as it is; a malformed one throws', async () => {

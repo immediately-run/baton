@@ -115,7 +115,7 @@ describe('S-BTN-295 the grants read, extended (B-199)', () => {
     const text = await res.text();
     // What the store holds of each key, beside its fingerprint.
     const held = [
-      ...(await rows<{ public_key: string }>('SELECT public_key FROM repository_owners')).map((r) => r.public_key),
+      ...(await rows<{ public_key: string }>('SELECT public_key FROM arena_owners')).map((r) => r.public_key),
       ...(await rows<{ public_key: string }>('SELECT public_key FROM sync_keys')).map((r) => r.public_key),
       ...(await rows<{ public_key: string | null }>('SELECT public_key FROM credentials WHERE public_key IS NOT NULL')).map((r) => r.public_key!),
     ];

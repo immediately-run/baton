@@ -114,7 +114,7 @@ describe('registrations off GitHub (R-BTN-92, R-BTN-93)', () => {
       // The App serves github.com alone (2-A-4): a GitHub Enterprise repository gets no App dispatch.
       await c.registry.registerWithKeys({ id: 'ghe', github: 'o/r', web_base: 'https://ghe.corp/o/r', remote: 'https://ghe.corp/o/r.git', default_branch: 'main',
         sync_keys: [{ public_key: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA1v5bHXgqVbvHLuGOJbbm0d5N8dYHZEQFUpVbsjDPUz', role: 'sync' }] }, 'admin:t', []);
-      expect(c.store.exec(`SELECT dispatch FROM repositories WHERE id = 'ghe'`).one()).toEqual({ dispatch: null });
+      expect(c.store.exec(`SELECT dispatch FROM arenas WHERE id = 'ghe'`).one()).toEqual({ dispatch: null });
     });
   });
 });
@@ -154,7 +154,7 @@ describe('GitLab CI tokens (R-BTN-93)', () => {
   it('the mirror audience reads events only where the identity says the repository has a GitLab mirror', async () => {
     await register();
     expect((await call('/v1/sync/events?after=0', { headers: { Authorization: `Bearer ${await gitlabToken({}, { role: 'mirror' })}` } })).status).toBe(403);
-    await withCore((c) => c.store.exec(`UPDATE repositories SET ci_identity = '{"kind":"gitlab-ci","issuer":"https://gitlab.test","mirror":true}' WHERE id = 'lab'`));
+    await withCore((c) => c.store.exec(`UPDATE arenas SET ci_identity = '{"kind":"gitlab-ci","issuer":"https://gitlab.test","mirror":true}' WHERE id = 'lab'`));
     expect((await call('/v1/sync/events?after=0', { headers: { Authorization: `Bearer ${await gitlabToken({}, { role: 'mirror' })}` } })).status).toBe(200);
   });
 });

@@ -2,11 +2,11 @@ import { MIRROR_EMAIL } from '../../src/core/webhook';
 import type { Store } from '../../src/core/ports';
 
 export function setMirrorPusherIn(store: Pick<Store, 'exec'>, repository: string, pusher: string | null): void {
-  store.exec('UPDATE repositories SET mirror_pusher = ? WHERE id = ?', pusher, repository);
+  store.exec('UPDATE arenas SET mirror_pusher = ? WHERE id = ?', pusher, repository);
 }
 
 export function seedPreNotificationHome(sql: SqlStorage): void {
-  sql.exec(`INSERT INTO repositories (id, github, forge, default_branch, sync_workflow, web_base)
+  sql.exec(`INSERT INTO arenas (id, github, forge, default_branch, sync_workflow, web_base)
     VALUES ('legacy', 'org/legacy', 'github', 'main', '', 'https://github.com/org/legacy')`);
 }
 

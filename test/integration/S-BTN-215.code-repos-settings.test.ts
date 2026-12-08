@@ -48,7 +48,7 @@ describe('S-BTN-215 code repository settings refused', () => {
     expect(await rows('SELECT path, forge, host, repo_id, owner_id, web_base FROM code_repos WHERE repository_id = ?', 'docs')).toEqual([
       { path: 'immediately-run/site', forge: 'github', host: 'github.com', repo_id: '10', owner_id: '5', web_base: 'https://github.com/immediately-run/site' },
     ]);
-    expect(JSON.parse((await rows<{ pushers: string }>('SELECT pushers FROM repositories WHERE id = ?', 'docs'))[0].pushers)).toEqual([{ host: 'github.com', id: '7' }]);
+    expect(JSON.parse((await rows<{ pushers: string }>('SELECT pushers FROM arenas WHERE id = ?', 'docs'))[0].pushers)).toEqual([{ host: 'github.com', id: '7' }]);
     // R-BTN-140: the observation hands the sync the effective list, ids and web_base with it,
     // and the pushers host-qualified.
     const o = await observe();

@@ -165,7 +165,7 @@ export function writeCodeRepos(store: Store, repository: string, entries: CodeRe
 
 /** The owners' `pushers`, normalized as stored (R-BTN-139): `[{host, id}]`, none while unset. */
 export function pushersOf(store: Store, repository: string): { host: string; id: string }[] {
-  const raw = store.exec<{ pushers: string | null }>('SELECT pushers FROM repositories WHERE id = ?', repository).toArray()[0]?.pushers;
+  const raw = store.exec<{ pushers: string | null }>('SELECT pushers FROM arenas WHERE id = ?', repository).toArray()[0]?.pushers;
   if (!raw) return [];
   try {
     const list = JSON.parse(raw) as { host?: unknown; id?: unknown }[];
@@ -177,7 +177,7 @@ export function pushersOf(store: Store, repository: string): { host: string; id:
 
 /** The home's own forge and host, for defaulting and for the cross-host rule. */
 export function homeForgeOf(store: Store, repository: string): HomeForge | null {
-  const r = store.exec<{ forge: Forge; web_base: string | null; github: string }>('SELECT forge, web_base, github FROM repositories WHERE id = ?', repository).toArray()[0];
+  const r = store.exec<{ forge: Forge; web_base: string | null; github: string }>('SELECT forge, web_base, github FROM arenas WHERE id = ?', repository).toArray()[0];
   if (!r) return null;
   let host: string | null = null;
   if (r.web_base != null) {
@@ -213,12 +213,12 @@ export interface RepoBase {
 }
 
 const unlistedMode = (store: Store, id: string) => store.exec<{ mode: string | null }>(
-  `SELECT json_extract(policy_json, '$.repos.unlisted') AS mode FROM repository_policies
+  `SELECT json_extract(policy_json, '$.repos.unlisted') AS mode FROM arena_policies
    WHERE repository_id = ? ORDER BY version DESC LIMIT 1`, id).toArray()[0]?.mode ?? 'by-name';
 
 function allowsByName(store: Store, forge: Forge, host: string, path: string): boolean {
   const registered = store.exec<{ id: string; web_base: string }>(
-    'SELECT id, web_base FROM repositories WHERE forge = ? AND lower(github) = ? AND web_base IS NOT NULL',
+    'SELECT id, web_base FROM arenas WHERE forge = ? AND lower(github) = ? AND web_base IS NOT NULL',
     forge, path.toLowerCase()).toArray();
   // Registration accepts equivalent URL spellings, including an explicit HTTPS default port.
   return registered.every((r) => new URL(r.web_base).host !== host || unlistedMode(store, r.id) === 'by-name');

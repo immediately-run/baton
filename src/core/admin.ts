@@ -142,7 +142,7 @@ export class Admin {
   }) {}
 
   private dispatchSetting(repository: string): import('./ports').ForgeDispatch | null {
-    const row = this.rows<{ dispatch: string | null }>('SELECT dispatch FROM repositories WHERE id = ?', repository)[0];
+    const row = this.rows<{ dispatch: string | null }>('SELECT dispatch FROM arenas WHERE id = ?', repository)[0];
     return row?.dispatch ? JSON.parse(row.dispatch) : null;
   }
 
@@ -171,7 +171,7 @@ export class Admin {
    *  key whose only repositories are retired owns none, R-BTN-155). */
   ownerKey(fingerprint: string): string | null {
     return this.rows<{ public_key: string }>(
-      `SELECT o.public_key FROM repository_owners o JOIN repositories r ON r.id = o.repository_id
+      `SELECT o.public_key FROM arena_owners o JOIN arenas r ON r.id = o.repository_id
        WHERE o.fingerprint = ? AND o.removed_at IS NULL AND r.retired_at IS NULL LIMIT 1`, fingerprint)[0]?.public_key ?? null;
   }
 
@@ -179,7 +179,7 @@ export class Admin {
    *  R-BTN-47). */
   owns(fingerprint: string, repository: string): boolean {
     return this.rows(
-      `SELECT 1 FROM repository_owners o JOIN repositories r ON r.id = o.repository_id
+      `SELECT 1 FROM arena_owners o JOIN arenas r ON r.id = o.repository_id
        WHERE o.fingerprint = ? AND o.repository_id = ? AND o.removed_at IS NULL AND r.retired_at IS NULL`, fingerprint, repository).length > 0;
   }
 
@@ -230,7 +230,7 @@ export class Admin {
   private roleOf(fingerprint: string, admins: Map<string, string>): string | null {
     if (admins.has(fingerprint)) return 'administrator';
     if (this.rows(
-      `SELECT 1 FROM repository_owners o JOIN repositories r ON r.id = o.repository_id
+      `SELECT 1 FROM arena_owners o JOIN arenas r ON r.id = o.repository_id
        WHERE o.fingerprint = ? AND o.removed_at IS NULL AND r.retired_at IS NULL`, fingerprint).length) return 'owner';
     if (this.rows('SELECT 1 FROM sync_keys WHERE fingerprint = ?', fingerprint).length) return 'sync';
     const c = this.rows<{ kind: string }>('SELECT kind FROM credentials WHERE id = ?', fingerprint)[0];
@@ -240,7 +240,7 @@ export class Admin {
   /** Whether an administrator revoked `fingerprint` as an owner key, on any repository (R-BTN-57):
    *  the route refuses it (`mayOwn`), the seed skips it (`seedOwners`). */
   private revokedOwner(fingerprint: string): boolean {
-    return this.rows('SELECT 1 FROM repository_owners WHERE fingerprint = ? AND revoked_at IS NOT NULL', fingerprint).length > 0;
+    return this.rows('SELECT 1 FROM arena_owners WHERE fingerprint = ? AND revoked_at IS NOT NULL', fingerprint).length > 0;
   }
 
   /** Whether `fingerprint` may become an owner of `repository` (null: a new one): no other role
@@ -279,7 +279,7 @@ export class Admin {
     // after it became an owner counts the day it registers (R-BTN-185's `human_only` column
     // records only what held at the addition).
     return this.rows<{ public_key: string; fingerprint: string }>(
-      'SELECT public_key, fingerprint FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL ORDER BY fingerprint', repository)
+      'SELECT public_key, fingerprint FROM arena_owners WHERE repository_id = ? AND removed_at IS NULL ORDER BY fingerprint', repository)
       .filter((k) => marks.has(k.fingerprint))
       .map((k) => ({ public_key: k.public_key, fingerprint: k.fingerprint }));
   }
@@ -473,12 +473,12 @@ export class Admin {
         this.insertOwner(id, o, actor, marks.has(o.fingerprint) ? 1 : 0);
       }
       if (newOwners.length) this.c.dependencyVisibilityChanged?.();
-      if (weight !== undefined) this.exec('UPDATE repositories SET weight = ? WHERE id = ?', weight, id);
-      if (mirrorPusher !== undefined) this.exec('UPDATE repositories SET mirror_pusher = ? WHERE id = ?', mirrorPusher, id);
-      if (forgeRepoId !== undefined) this.exec('UPDATE repositories SET forge_repo_id = ? WHERE id = ? AND forge_repo_id IS NULL', forgeRepoId, id);
+      if (weight !== undefined) this.exec('UPDATE arenas SET weight = ? WHERE id = ?', weight, id);
+      if (mirrorPusher !== undefined) this.exec('UPDATE arenas SET mirror_pusher = ? WHERE id = ?', mirrorPusher, id);
+      if (forgeRepoId !== undefined) this.exec('UPDATE arenas SET forge_repo_id = ? WHERE id = ? AND forge_repo_id IS NULL', forgeRepoId, id);
       for (const fp of remove) this.exec('UPDATE sync_keys SET revoked_at = ? WHERE fingerprint = ? AND repository_id = ? AND revoked_at IS NULL', this.c.now(), fp, id);
       if (linked) {
-        this.exec('UPDATE repositories SET remote = ?, web_base = ?, ci_identity = ?, sync_workflow = ?, mirror_workflow = ?, dispatch = ? WHERE id = ?',
+        this.exec('UPDATE arenas SET remote = ?, web_base = ?, ci_identity = ?, sync_workflow = ?, mirror_workflow = ?, dispatch = ? WHERE id = ?',
           linked.remote, linked.web_base, linked.ci_identity ? JSON.stringify(linked.ci_identity) : null, linked.sync_workflow, linked.mirror_workflow,
           linked.dispatch ? JSON.stringify(linked.dispatch) : null, id);
       }
@@ -508,7 +508,7 @@ export class Admin {
       // The tombstone first (R-BTN-138): the wants the reaps' ends would record below read the
       // predicate and find the repository already retired, so none is recorded (R-BTN-94).
       const former = [...new Set([known.github, ...known.former_paths])].slice(0, 10);
-      this.exec(`UPDATE repositories SET retired_at = ?, github = ?, former_paths = ?, web_base = NULL, dispatch = NULL,
+      this.exec(`UPDATE arenas SET retired_at = ?, github = ?, former_paths = ?, web_base = NULL, dispatch = NULL,
                    unblocked_trigger = NULL, sync_wanted_at = NULL, sync_wanted_after = NULL
                  WHERE id = ? AND retired_at IS NULL`, now, retiredPath(id), JSON.stringify(former), id);
       // R-BTN-93, R-BTN-58: its sync and mirror keys and its runner grants.
@@ -576,14 +576,14 @@ export class Admin {
     const admins = await this.adminFingerprints();
     this.c.store.transaction(() => {
       for (const { id, keys, fromOverlay } of entries) {
-        const repository = this.rows<{ retired_at: number | null }>('SELECT retired_at FROM repositories WHERE id = ?', id)[0];
+        const repository = this.rows<{ retired_at: number | null }>('SELECT retired_at FROM arenas WHERE id = ?', id)[0];
         if (repository?.retired_at != null) continue;
         // Validate even when the arena isn't registered; an owner seed does not register it.
-        const write = repository && !this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL', id).length;
+        const write = repository && !this.rows('SELECT 1 FROM arena_owners WHERE repository_id = ? AND removed_at IS NULL', id).length;
         for (const key of keys) {
           if (this.revokedOwner(key.fingerprint)) continue;
           // A stale rotation overlay must not undo a signed removal. Embedded seeds retain R-BTN-47's recovery behavior.
-          if (fromOverlay && this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NOT NULL', id, key.fingerprint).length) continue;
+          if (fromOverlay && this.rows('SELECT 1 FROM arena_owners WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NOT NULL', id, key.fingerprint).length) continue;
           this.mayOwn(key.fingerprint, admins);
           if (write) this.insertOwner(id, key, 'admin:seed');
         }
@@ -628,7 +628,7 @@ export class Admin {
     // Judged over the live repositories the key owns only (R-BTN-47): a retired repository's
     // policy blocks no revocation — its rows stay, read-only, and no route can change it again.
     for (const { repository_id } of this.rows<{ repository_id: string }>(
-      `SELECT DISTINCT o.repository_id FROM repository_owners o JOIN repositories r ON r.id = o.repository_id
+      `SELECT DISTINCT o.repository_id FROM arena_owners o JOIN arenas r ON r.id = o.repository_id
        WHERE o.fingerprint = ? AND o.removed_at IS NULL AND r.retired_at IS NULL`, fingerprint)) {
       const facts = await this.factsWithout(repository_id, null);
       this.refuseUnsatisfiableLists(repository_id, { owners: new Map([...facts.owners].filter(([fp2]) => fp2 !== fingerprint)), humans: facts.humans, breakGlass: facts.breakGlass, humanOwners: new Set([...facts.humanOwners].filter((fp2) => fp2 !== fingerprint)) });
@@ -638,7 +638,7 @@ export class Admin {
       const affected = this.rows<{ repository_id: string }>(`
         SELECT repository_id FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL
         UNION SELECT repository_id FROM sync_keys WHERE fingerprint = ? AND revoked_at IS NULL
-        UNION SELECT repository_id FROM repository_owners WHERE fingerprint = ? AND removed_at IS NULL
+        UNION SELECT repository_id FROM arena_owners WHERE fingerprint = ? AND removed_at IS NULL
         UNION SELECT repository_id FROM couriers WHERE credential_id = ? ORDER BY repository_id`,
       fingerprint, fingerprint, fingerprint, fingerprint).map((r) => r.repository_id);
       // `revoked_by` keeps an administrator's revoke through a later CREDENTIALS/TOKEN_HASHES edit (round 2, 2-A-2).
@@ -651,12 +651,12 @@ export class Admin {
       this.exec('UPDATE runner_grants SET revoked_at = ? WHERE credential_id = ? AND revoked_at IS NULL', now, fingerprint);
       this.exec('UPDATE sync_keys SET revoked_at = ? WHERE fingerprint = ? AND revoked_at IS NULL', now, fingerprint);
       changed += this.changed();
-      this.exec('UPDATE repository_owners SET removed_at = coalesce(removed_at, ?), revoked_at = ? WHERE fingerprint = ? AND revoked_at IS NULL', now, now, fingerprint);
+      this.exec('UPDATE arena_owners SET removed_at = coalesce(removed_at, ?), revoked_at = ? WHERE fingerprint = ? AND revoked_at IS NULL', now, now, fingerprint);
       changed += this.changed();
       // A courier key's registrations go with it, and its notices close (R-BTN-80).
       this.exec('DELETE FROM couriers WHERE credential_id = ?', fingerprint);
       this.c.notices.revoked(fingerprint, null);
-      if (!changed && !this.rows('SELECT 1 FROM credentials WHERE id = ? UNION SELECT 1 FROM sync_keys WHERE fingerprint = ? UNION SELECT 1 FROM repository_owners WHERE fingerprint = ?', fingerprint, fingerprint, fingerprint).length) {
+      if (!changed && !this.rows('SELECT 1 FROM credentials WHERE id = ? UNION SELECT 1 FROM sync_keys WHERE fingerprint = ? UNION SELECT 1 FROM arena_owners WHERE fingerprint = ?', fingerprint, fingerprint, fingerprint).length) {
         throw new BatonError('not-found', 'no key with that fingerprint');
       }
       this.event(actor, { act: 'key-revoked', key: fingerprint, affected_repositories: affected }, null);
@@ -898,7 +898,7 @@ export class Admin {
     this.requireMembersApprover(repository, actor.slice(actor.indexOf(':') + 1), 'owner', await this.breakGlassSet());
     if (b.seed !== undefined && b.seed !== true) bad('seed', 'must be true');
     const result = () => b.seed === true ? { ok: true, owner_keys: this.rows<{ public_key: string }>(
-      'SELECT public_key FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL ORDER BY fingerprint', repository,
+      'SELECT public_key FROM arena_owners WHERE repository_id = ? AND removed_at IS NULL ORDER BY fingerprint', repository,
     ).map(({ public_key }) => public_key) } : { ok: true };
     if (b.remove === true) {
       only(b, ['fingerprint', 'remove', 'confirm', 'seed'], 'body');
@@ -906,15 +906,15 @@ export class Admin {
       checkConfirm(b);
       const facts = await this.factsWithout(repository, null);
       return this.c.store.transaction(() => {
-        const left = this.rows<{ fingerprint: string }>('SELECT fingerprint FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL', repository);
+        const left = this.rows<{ fingerprint: string }>('SELECT fingerprint FROM arena_owners WHERE repository_id = ? AND removed_at IS NULL', repository);
         if (!left.some((o) => o.fingerprint === fp)) {
-          if (b.seed && this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NOT NULL', repository, fp).length) return result();
+          if (b.seed && this.rows('SELECT 1 FROM arena_owners WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NOT NULL', repository, fp).length) return result();
           throw new BatonError('not-found', `${fp} does not own ${repository}`);
         }
         if (left.length === 1) throw new BatonError('conflict', 'a repository keeps at least one owner (R-BTN-58)');
         // R-BTN-188: no list, and no floor's remove_by, left without a live credential.
         this.refuseUnsatisfiableLists(repository, { owners: new Map([...facts.owners].filter(([fp2]) => fp2 !== fp)), humans: facts.humans, breakGlass: facts.breakGlass, humanOwners: new Set([...facts.humanOwners].filter((fp2) => fp2 !== fp)) });
-        this.exec('UPDATE repository_owners SET removed_at = ? WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NULL', this.c.now(), repository, fp);
+        this.exec('UPDATE arena_owners SET removed_at = ? WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NULL', this.c.now(), repository, fp);
         this.event(actor, { act: 'owner-removed', key: fp, repository }, repository);
         this.c.dependencyVisibilityChanged?.();
         return result();
@@ -929,7 +929,7 @@ export class Admin {
     return this.c.store.transaction(() => {
       if (this.owns(key.fingerprint, repository)) return result();
       this.mayOwn(key.fingerprint, admins);
-      if (this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL', repository).length >= OWNERS_MAX) bad('public_key', `a repository has at most ${OWNERS_MAX} owners`);
+      if (this.rows('SELECT 1 FROM arena_owners WHERE repository_id = ? AND removed_at IS NULL', repository).length >= OWNERS_MAX) bad('public_key', `a repository has at most ${OWNERS_MAX} owners`);
       this.insertOwner(repository, key, actor, human);
       this.event(actor, { act: 'owner-added', key: key.fingerprint, repository, human_only: human === 1 }, repository);
       this.c.dependencyVisibilityChanged?.();
@@ -1033,7 +1033,7 @@ export class Admin {
       // (R-BTN-188) — judged per live repository it owns (R-BTN-47: a retired repository's
       // policy blocks no revocation), with the key counted out.
       for (const { repository_id } of this.rows<{ repository_id: string }>(
-        `SELECT DISTINCT o.repository_id FROM repository_owners o JOIN repositories r ON r.id = o.repository_id
+        `SELECT DISTINCT o.repository_id FROM arena_owners o JOIN arenas r ON r.id = o.repository_id
          WHERE o.fingerprint = ? AND o.removed_at IS NULL AND r.retired_at IS NULL`, fp)) {
         const facts = await this.factsWithout(repository_id, null);
         this.refuseUnsatisfiableLists(repository_id, { owners: new Map([...facts.owners].filter(([fp2]) => fp2 !== fp)), humans: facts.humans, breakGlass: facts.breakGlass, humanOwners: new Set([...facts.humanOwners].filter((fp2) => fp2 !== fp)) });
@@ -1045,7 +1045,7 @@ export class Admin {
         if (row?.revoked_at != null) return { ok: true };
         if (row) this.exec('UPDATE human_keys SET revoked_at = ? WHERE fingerprint = ?', this.c.now(), fp);
         // The key's ownership goes with it, on every repository (a revocation ends the key).
-        this.exec('UPDATE repository_owners SET removed_at = coalesce(removed_at, ?), revoked_at = ? WHERE fingerprint = ? AND revoked_at IS NULL', this.c.now(), this.c.now(), fp);
+        this.exec('UPDATE arena_owners SET removed_at = coalesce(removed_at, ?), revoked_at = ? WHERE fingerprint = ? AND revoked_at IS NULL', this.c.now(), this.c.now(), fp);
         this.event(`human:${fp}`, { act: 'human-key-revoked', key: fp, ...(isBreakGlass ? { note: 'a BATON_HUMAN_KEYS line: revoke it in the host configuration, not here' } : {}) }, null);
         return { ok: true };
       });
@@ -1076,7 +1076,7 @@ export class Admin {
 
 
   private insertOwner(repository: string, key: { fingerprint: string; line: string }, actor: string, humanOnly = 0) {
-    this.exec(`INSERT INTO repository_owners (repository_id, public_key, fingerprint, added_by, added_at, human_only) VALUES (?, ?, ?, ?, ?, ?)
+    this.exec(`INSERT INTO arena_owners (repository_id, public_key, fingerprint, added_by, added_at, human_only) VALUES (?, ?, ?, ?, ?, ?)
                ON CONFLICT (repository_id, public_key) DO UPDATE SET removed_at = NULL, added_by = excluded.added_by, added_at = excluded.added_at, human_only = excluded.human_only`,
       repository, key.line, key.fingerprint, actor, this.c.now(), humanOnly);
   }
@@ -1262,7 +1262,7 @@ export class Admin {
           AND substr(c.ticket_id, 1, length(?) + 1) = ? || ':' AND c.api_lease_cap_at IS NULL
           AND (c.status = 'active' OR (c.status = 'reaped' AND c.fence_pending = 1))`, repository, repository);
       }
-      for (const [k, v] of sets) this.exec(`UPDATE repositories SET ${k} = ? WHERE id = ?`, v, repository);
+      for (const [k, v] of sets) this.exec(`UPDATE arenas SET ${k} = ? WHERE id = ?`, v, repository);
       if (codeRepos != null) writeCodeRepos(this.c.store, repository, codeRepos, actor, this.c.now());
       this.event(actor, { act: 'settings', repository, ...Object.fromEntries(sets.map(([k, v]) => [k === 'remind_after_s' ? 'remind_after' : k, v == null ? null : settingValue(v)])), ...(codeRepos != null ? { code_repos: codeRepos } : {}) }, repository);
       // Required bars are applied as a snapshot's legs are stored: the next sync re-stores them
@@ -1283,31 +1283,31 @@ export class Admin {
    *  each: a hold that stops holding, and a cross-check that names fewer pushers, loosen. */
   private loosensSettings(repository: string, sets: [string, string | null][], codeRepos: CodeRepo[] | null = null): boolean {
     if (sets.some(([k, v]) => k === 'api_keys' && v === '1') &&
-        this.rows('SELECT 1 FROM repositories WHERE id = ? AND api_keys = 0', repository).length) return true;
+        this.rows('SELECT 1 FROM arenas WHERE id = ? AND api_keys = 0', repository).length) return true;
     const flat = ['retry', 'runner_faults', 'transcript_repos', 'artifact_buckets'];
     for (const [k, v] of sets) {
-      if (k === 'exhausted_retry_s' && Number(v) < this.rows<{ s: number }>('SELECT exhausted_retry_s AS s FROM repositories WHERE id = ?', repository)[0].s) return true;
+      if (k === 'exhausted_retry_s' && Number(v) < this.rows<{ s: number }>('SELECT exhausted_retry_s AS s FROM arenas WHERE id = ?', repository)[0].s) return true;
       if (flat.includes(k)) {
-        const before = JSON.parse(this.rows<{ v: string | null }>(`SELECT ${k} AS v FROM repositories WHERE id = ?`, repository)[0]?.v ?? 'null');
+        const before = JSON.parse(this.rows<{ v: string | null }>(`SELECT ${k} AS v FROM arenas WHERE id = ?`, repository)[0]?.v ?? 'null');
         if (JSON.stringify(before ?? null) !== (v ?? 'null')) return true;
       }
       // B-127: requiring signed control tightens (any owner may turn it on); turning it off
       // loosens — a push alone could then change what every runner executes.
       if (k === 'require_signed_control' && v === '0') {
-        const was = this.rows<{ flag: number }>('SELECT require_signed_control AS flag FROM repositories WHERE id = ?', repository)[0]?.flag ?? 0;
+        const was = this.rows<{ flag: number }>('SELECT require_signed_control AS flag FROM arenas WHERE id = ?', repository)[0]?.flag ?? 0;
         if (was) return true;
       }
     }
     // R-BTN-94 (B-168): the workflow Baton starts when a ticket unblocks, set or changed.
     const trigger = sets.find(([k]) => k === 'unblocked_trigger');
-    if (trigger && trigger[1] !== (this.rows<{ v: string | null }>('SELECT unblocked_trigger AS v FROM repositories WHERE id = ?', repository)[0]?.v ?? null)) return true;
+    if (trigger && trigger[1] !== (this.rows<{ v: string | null }>('SELECT unblocked_trigger AS v FROM arenas WHERE id = ?', repository)[0]?.v ?? null)) return true;
     // B-134: both scope settings only loosen one way — a hold that stops holding, and a
     // cross-check that names fewer pushers. Naming more, or holding, tightens.
     const policy = sets.find(([k]) => k === 'scope_policy');
-    if (policy && policy[1] === 'report' && this.rows<{ v: string }>('SELECT scope_policy AS v FROM repositories WHERE id = ?', repository)[0]?.v === 'hold') return true;
+    if (policy && policy[1] === 'report' && this.rows<{ v: string }>('SELECT scope_policy AS v FROM arenas WHERE id = ?', repository)[0]?.v === 'hold') return true;
     const pushers = sets.find(([k]) => k === 'runner_pushers');
     if (pushers) {
-      const was = JSON.parse(this.rows<{ v: string | null }>('SELECT runner_pushers AS v FROM repositories WHERE id = ?', repository)[0]?.v ?? '[]') as string[];
+      const was = JSON.parse(this.rows<{ v: string | null }>('SELECT runner_pushers AS v FROM arenas WHERE id = ?', repository)[0]?.v ?? '[]') as string[];
       const next = JSON.parse(pushers[1]!) as string[];
       // The cross-check matches logins case-blind, so a case-only rewrite names the same
       // pushers and loosens nothing; only a login leaving the list does.
@@ -1382,7 +1382,7 @@ export class Admin {
   bars(repositories: string[] | null, now: number, scheduled = false, endedSince = now): OwnerBar[] {
     return this.rows<Omit<OwnerBar, 'legs' | 'release_holders'> & { legs: string; release_holders: number }>(
       `SELECT b.id, b.repository_id, b.course, b.tag, b.legs, b.applies, b.starts_at, b.ends_at, b.release_holders, b.reason FROM owner_bars b
-       JOIN repositories r ON r.id = b.repository_id AND r.retired_at IS NULL
+       JOIN arenas r ON r.id = b.repository_id AND r.retired_at IS NULL
        WHERE b.lifted_at IS NULL AND (b.ends_at IS NULL OR b.ends_at > ?) AND (? OR b.starts_at <= ?)
          AND (? IS NULL OR b.repository_id IN (SELECT value FROM json_each(?))) ORDER BY b.id`,
       endedSince, scheduled ? 1 : 0, now, repositories ? 1 : null, JSON.stringify(repositories ?? []))
@@ -1391,12 +1391,12 @@ export class Admin {
 
   /** A repository's required bars (R-BTN-67). */
   requiredBars(repository: string): RequiredBar[] {
-    return JSON.parse(this.rows<{ required_bars: string }>('SELECT required_bars FROM repositories WHERE id = ?', repository)[0]?.required_bars ?? '[]');
+    return JSON.parse(this.rows<{ required_bars: string }>('SELECT required_bars FROM arenas WHERE id = ?', repository)[0]?.required_bars ?? '[]');
   }
 
   /** A repository's retry policy (R-BTN-23), or null for the default. */
   retry(repository: string): RetryPolicy | null {
-    const r = this.rows<{ retry: string | null }>('SELECT retry FROM repositories WHERE id = ?', repository)[0]?.retry;
+    const r = this.rows<{ retry: string | null }>('SELECT retry FROM arenas WHERE id = ?', repository)[0]?.retry;
     return r ? JSON.parse(r) : null;
   }
 
@@ -1404,8 +1404,8 @@ export class Admin {
    *  BATON_REPOSITORIES' (`admin:seed`), or that have none — the registrations that lean on the
    *  deploy for their owner keys. `GET /v1/admin/arenas` alone reads it. */
   seedOwnedRepositories(): string[] {
-    const owners = this.rows<{ repository_id: string; added_by: string }>('SELECT repository_id, added_by FROM repository_owners WHERE removed_at IS NULL');
-    return this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL ORDER BY id')
+    const owners = this.rows<{ repository_id: string; added_by: string }>('SELECT repository_id, added_by FROM arena_owners WHERE removed_at IS NULL');
+    return this.rows<{ id: string }>('SELECT id FROM arenas WHERE retired_at IS NULL ORDER BY id')
       .map((r) => r.id).filter((id) => {
         const live = owners.filter((o) => o.repository_id === id);
         return !live.length || live.every((o) => o.added_by === 'admin:seed');
@@ -1415,12 +1415,12 @@ export class Admin {
   /** The dashboard's read-only view (R-BTN-66: no management path but the CLI). */
   view(now: number) {
     return {
-      owners: this.rows('SELECT repository_id, fingerprint, added_by, added_at FROM repository_owners WHERE removed_at IS NULL ORDER BY repository_id, added_at'),
+      owners: this.rows('SELECT repository_id, fingerprint, added_by, added_at FROM arena_owners WHERE removed_at IS NULL ORDER BY repository_id, added_at'),
       grants: this.grants(),
       // §14: probes too, with the instances each may report on (round 3, 3-A-3).
       probes: this.rows(`SELECT id AS fingerprint, label, allowed_instances, created_by FROM credentials WHERE kind = 'probe' AND revoked_at IS NULL ORDER BY label`),
       bars: this.bars(null, now, true),
-      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, runner_faults, exhausted_retry_s, transcript_repos, unblocked_trigger, remind_after_s AS remind_after, scope_policy, runner_pushers, pushers, require_signed_control, api_keys FROM repositories WHERE retired_at IS NULL ORDER BY id').map((s) => ({
+      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, runner_faults, exhausted_retry_s, transcript_repos, unblocked_trigger, remind_after_s AS remind_after, scope_policy, runner_pushers, pushers, require_signed_control, api_keys FROM arenas WHERE retired_at IS NULL ORDER BY id').map((s) => ({
         ...s,
         api_keys: Boolean(s.api_keys),
         // B-182: the home's code repositories beside the column settings — its own table's rows,

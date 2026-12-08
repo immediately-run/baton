@@ -330,7 +330,7 @@ export class BatonCore {
     const deadline = stage && stage !== 'invalid' && stage.until === null ? stage.pendingUntil : null;
     const type = 'baton.webhook-rotation-expired';
     if (deadline !== null && deadline <= now) {
-      for (const { id } of this.sql<{ id: string }>("SELECT id FROM repositories WHERE retired_at IS NULL AND forge = 'github'")) {
+      for (const { id } of this.sql<{ id: string }>("SELECT id FROM arenas WHERE retired_at IS NULL AND forge = 'github'")) {
         this.conditions.notifyCore(id, type, null, { expired_at: deadline || null });
       }
     } else {
@@ -346,7 +346,7 @@ export class BatonCore {
     const config = this.ports.config;
     const secrets = forgeSecrets(config);
     const rows = this.sql<{ id: string; forge: string; dispatch: string | null; sync_workflow: string; mirror_workflow: string | null; unblocked_trigger: string | null }>(
-      `SELECT id, forge, dispatch, sync_workflow, mirror_workflow, unblocked_trigger FROM repositories
+      `SELECT id, forge, dispatch, sync_workflow, mirror_workflow, unblocked_trigger FROM arenas
        WHERE retired_at IS NULL ${repository === undefined ? '' : 'AND id = ?'} ORDER BY id`, ...(repository === undefined ? [] : [repository]));
     const missing = rows.flatMap((r) => {
       const adapter: ForgeDispatch | null = r.dispatch ? JSON.parse(r.dispatch) : null;

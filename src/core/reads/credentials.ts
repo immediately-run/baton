@@ -59,7 +59,7 @@ type View = { owners: unknown[]; grants: Record<string, unknown>[]; bars: unknow
  *  new lists appended. */
 export function withCredentials<V extends View>(cx: ReadCtx, repository: string, view: V): V & CredentialExtras {
   const owners = cx.sql<{ repository_id: string; fingerprint: string; added_by: string; added_at: number; human_only: number }>(
-    'SELECT repository_id, fingerprint, added_by, added_at, human_only FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL ORDER BY added_at', repository)
+    'SELECT repository_id, fingerprint, added_by, added_at, human_only FROM arena_owners WHERE repository_id = ? AND removed_at IS NULL ORDER BY added_at', repository)
     .map((o) => ({ repository_id: o.repository_id, fingerprint: o.fingerprint, added_by: o.added_by, added_at: o.added_at, kind: o.fingerprint.startsWith('bak_') ? 'api' as const : 'ssh' as const, human_only: !!o.human_only }));
   const trust = new Map(cx.sql<{ credential_id: string; role: string | null; trust_domain: string | null; trust_set_by: string | null }>(
     'SELECT credential_id, role, trust_domain, trust_set_by FROM runner_grants WHERE repository_id = ? AND revoked_at IS NULL', repository).map((g) => [g.credential_id, g]));

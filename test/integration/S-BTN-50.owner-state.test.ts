@@ -66,7 +66,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await keyCall(owner, '/v1/owner/docs/policy', { base_version: 1, preset: 'protected' }, 'PUT')).status).toBe(200);
     expect((await keyCall(human, '/v1/owner/docs/policy/floors', { name: 'protected', guarantees: ['no-runner-lands'] })).status).toBe(200);
     const before = (await keyCall(owner, path)).json;
-    const versions = await rows('SELECT * FROM repository_policies ORDER BY repository_id, version');
+    const versions = await rows('SELECT * FROM arena_policies ORDER BY repository_id, version');
     const keys = await rows('SELECT * FROM human_keys ORDER BY fingerprint');
     expect(keys).toHaveLength(1);
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
@@ -87,28 +87,50 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       const response = await adminPost('/v1/admin/import', withDigest(incomplete));
       expect(response.json.code).toBe('invalid-params');
       expect(JSON.stringify(response.json)).toContain(message);
-      expect(await rows('SELECT id FROM repositories')).toEqual([]);
+      expect(await rows('SELECT id FROM arenas')).toEqual([]);
     }
     const badFloor = { ...backup, sections: { ...backup.sections, policy_floors: [
       { ...backup.sections.policy_floors[0], guarantees: '["human-gates-hardware"]' },
     ] } };
     expect((await adminPost('/v1/admin/import', withDigest(badFloor))).json.code).toBe('floor-violated');
-    for (const table of ['repositories', 'repository_policies', 'policy_floors', 'human_keys']) {
+    for (const table of ['arenas', 'arena_policies', 'policy_floors', 'human_keys']) {
       expect(await rows(`SELECT * FROM ${table}`)).toEqual([]);
     }
 
     // The destination must not assign the imported human key its administrator role too.
     await setAdminKeys(admin, human);
     expect((await adminPost('/v1/admin/import', exported)).json.code).toBe('invalid-params');
-    expect(await rows('SELECT id FROM repositories')).toEqual([]);
+    expect(await rows('SELECT id FROM arenas')).toEqual([]);
     await setAdminKeys(admin);
     expect((await adminPost('/v1/admin/import', exported)).status).toBe(200);
     const after = await keyCall(owner, path);
     expect(after.status).toBe(200);
     expect({ version: after.json.version, hash: after.json.hash, floors: after.json.floors, keys: (await rows('SELECT * FROM human_keys')).length })
       .toEqual({ version: 2, hash: before.hash, floors: before.floors, keys: 1 });
-    expect(await rows('SELECT * FROM repository_policies ORDER BY repository_id, version')).toEqual(versions);
+    expect(await rows('SELECT * FROM arena_policies ORDER BY repository_id, version')).toEqual(versions);
     expect(await rows('SELECT * FROM human_keys ORDER BY fingerprint')).toEqual(keys);
+  });
+
+  it('imports an export taken before migration 0183, its arena sections under their old names (B-358, R-BTN-88)', async () => {
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    await mirrorCall('/v1/sync/events?after=1000000');
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const { digest: _digest, ...current } = (await keyCall(admin, '/v1/admin/export')).json;
+    expect(current.schema_version).toBe(183);
+    const OLD: Record<string, string> = { arenas: 'repositories', arena_owners: 'repository_owners', arena_policies: 'repository_policies' };
+    const sections = Object.fromEntries(Object.entries(current.sections as Record<string, unknown[]>).map(([t, r]) => [OLD[t] ?? t, r]));
+    const before = { ...current, schema_version: 182, sections };
+    await wipe();
+    await setClock(T0 + 60_000);
+    // The digest is checked as sent: one over the renamed sections does not pass for a 182 export.
+    expect((await adminPost('/v1/admin/import', { ...before, digest: sha256HexSync(canonicalJson({ ...before, sections: current.sections })) })).json.code).toBe('invalid-params');
+    // Only the schema before the rename reads the old names; an older one is refused as before.
+    expect((await adminPost('/v1/admin/import', withDigest({ ...before, schema_version: 181 }))).json.code).toBe('invalid-params');
+    expect((await adminPost('/v1/admin/import', withDigest(before))).status).toBe(200);
+    expect(await rows(`SELECT id FROM arenas WHERE retired_at IS NULL`)).toEqual([{ id: 'docs' }]);
+    expect((await rows<{ n: number }>('SELECT COUNT(*) AS n FROM arena_owners'))[0].n).toBeGreaterThan(0);
+    const read = await keyCall(owner, '/v1/arenas/docs/policy');
+    expect(read.status).toBe(200);
   });
 
   it('imports a legacy outbox.forge-check policy without rewriting its audit row', async () => {
@@ -116,7 +138,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const { digest: _digest, ...backup } = (await keyCall(admin, '/v1/admin/export')).json;
-    const policies = backup.sections.repository_policies;
+    const policies = backup.sections.arena_policies;
     const row = policies.find((r: { repository_id: string }) => r.repository_id === 'docs');
     const policy = JSON.parse(row.policy_json);
     row.policy_json = canonicalJson({ ...policy, outbox: { ...policy.outbox, 'forge-check': { deliverers: [], trust: 'any' } } });
@@ -128,7 +150,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(read.status).toBe(200);
     expect(read.json).toMatchObject({ version: row.version, hash: row.hash });
     expect(read.json.policy).toEqual(policy);
-    expect(await rows('SELECT * FROM repository_policies WHERE repository_id = ?', 'docs')).toEqual([row]);
+    expect(await rows('SELECT * FROM arena_policies WHERE repository_id = ?', 'docs')).toEqual([row]);
   });
 
   it.each(['first post', 'refresh', 'new head'])('restores a person-leg arrival across two moves on a stale placement at %s', async (when) => {
@@ -260,7 +282,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const first = (await keyCall(admin, '/v1/admin/export')).json;
-    const exportedRepo = first.sections.repositories.find((r: { id: string }) => r.id === 'docs');
+    const exportedRepo = first.sections.arenas.find((r: { id: string }) => r.id === 'docs');
     expect(exportedRepo).not.toHaveProperty('sync_wanted_at');
     expect(exportedRepo).not.toHaveProperty('sync_wanted_after');
     const second = (await keyCall(admin, '/v1/admin/export?with_history=1')).json;
@@ -289,19 +311,19 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       { unblocked_trigger: JSON.stringify({ kind: 'gitlab-trigger', project_id: 99, ref: 'main' }) },
     ]) {
       const { digest: _digest, ...changed } = structuredClone(first);
-      Object.assign(changed.sections.repositories.find((r: { id: string }) => r.id === 'docs'), overrides);
+      Object.assign(changed.sections.arenas.find((r: { id: string }) => r.id === 'docs'), overrides);
       const refused = await adminPost('/v1/admin/import', { ...changed, digest: sha256HexSync(canonical(changed)) });
       expect(refused.json).toMatchObject({ code: 'invalid-params', message: expect.stringMatching(/dispatch|unblocked_trigger/) });
-      expect(await rows('SELECT id FROM repositories')).toEqual([]);
+      expect(await rows('SELECT id FROM arenas')).toEqual([]);
     }
     expect((await adminPost('/v1/admin/import', first)).status).toBe(200);
-    expect(await rows(`SELECT sync_wanted_at, sync_wanted_after FROM repositories WHERE id = 'docs'`)).toEqual([{ sync_wanted_at: null, sync_wanted_after: null }]);
+    expect(await rows(`SELECT sync_wanted_at, sync_wanted_after FROM arenas WHERE id = 'docs'`)).toEqual([{ sync_wanted_at: null, sync_wanted_after: null }]);
     expect((await adminPost('/v1/admin/import', first)).json.code).toBe('conflict');
     // The state stands: the grant with its expanded capabilities, the bar, the reading, the repository.
     expect((await rows<{ capabilities: string }>('SELECT capabilities FROM runner_grants')).map((r) => JSON.parse(r.capabilities) as string[])).toContainEqual(expect.arrayContaining(['create-pr', 'llm-call']));
     expect((await rows<{ reason: string }>('SELECT reason FROM owner_bars')).map((r) => r.reason)).toContainEqual('glm-down');
     expect((await rows<{ instance: string; available: number }>('SELECT instance, available FROM instance_readings')).map((r) => [r.instance, r.available])).toContainEqual(['vpn-1', 1]);
-    expect((await rows<{ id: string }>('SELECT id FROM repositories')).map((r) => r.id).sort()).toEqual(['baton', 'docs']);
+    expect((await rows<{ id: string }>('SELECT id FROM arenas')).map((r) => r.id).sort()).toEqual(['baton', 'docs']);
     expect(await rows('SELECT * FROM capability_capacity')).toEqual(first.sections.capability_capacity);
     expect(await rows('SELECT * FROM instance_settings')).toEqual(first.sections.instance_settings);
     // The hold waits for the ticket's first snapshot, then applies.

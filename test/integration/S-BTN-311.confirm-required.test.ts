@@ -48,7 +48,7 @@ it('S-BTN-311: every live destructive action in §12.2 requires literal true and
     ['claim.fence-clear', (c: object) => postUi(`/v1/ui/claims/${claim}/fence-clear`, c),
       () => rows('SELECT fence_pending FROM claims WHERE id = ?', claim)],
     ['owner.owner.remove', (c: object) => keyCall(owner, owners, { fingerprint: other.fingerprint, remove: true, ...c }),
-      () => rows('SELECT removed_at FROM repository_owners WHERE repository_id = ? AND fingerprint = ?', 'docs', other.fingerprint)],
+      () => rows('SELECT removed_at FROM arena_owners WHERE repository_id = ? AND fingerprint = ?', 'docs', other.fingerprint)],
     ['owner.grant.revoke', (c: object) => keyCall(owner, grant, c),
       () => rows('SELECT revoked_at FROM runner_grants WHERE repository_id = ? AND credential_id = ?', 'docs', worker.fingerprint)],
     ['human-key.revoke', (c: object) => keyCall(owner, '/v1/human-keys', { fingerprint: human.fingerprint, revoke: true, ...c }),
@@ -58,7 +58,7 @@ it('S-BTN-311: every live destructive action in §12.2 requires literal true and
     ['owner.policy.floor.remove', (c: object) => keyCall(owner, floors, { name: 'my-floor', remove: true, ...c }),
       () => rows('SELECT name FROM policy_floors WHERE repository_id = ?', 'docs')],
     ['admin.repo.retire', (c: object) => keyCall(admin, adminRepo, { id: 'docs', retire: true, ...c }),
-      () => rows('SELECT retired_at FROM repositories WHERE id = ?', 'docs')],
+      () => rows('SELECT retired_at FROM arenas WHERE id = ?', 'docs')],
   ] as const;
   for (const [action, send, state] of actions) {
     const before = await state();

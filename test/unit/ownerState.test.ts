@@ -148,7 +148,7 @@ describe('R-BTN-88: the export', () => {
       const columns = (await rows<{ name: string }>(`PRAGMA table_info(${s.table})`)).map((c) => c.name);
       for (const row of first.sections[s.table]) for (const k of Object.keys(row)) expect(columns).toContain(k);
     }
-    expect(first.sections.repositories.map((r: Record<string, unknown>) => r.id)).toContain('docs');
+    expect(first.sections.arenas.map((r: Record<string, unknown>) => r.id)).toContain('docs');
     expect(first.sections.ticket_overrides.map((r: Record<string, unknown>) => r.ticket_id)).toContain('docs:A');
   });
 });
@@ -187,10 +187,10 @@ describe('R-BTN-88: the import', () => {
     expect((await call('/v1/admin/import', { ...ex, digest: '0'.repeat(64) })).json.code).toBe('invalid-params');
     expect((await call('/v1/admin/import', { ...ex, format: 'baton.owner-state/v2' })).json.code).toBe('invalid-params');
     expect((await call('/v1/admin/import', { ...ex, schema_version: ex.schema_version + 1 })).json.code).toBe('invalid-params');
-    expect((await rows('SELECT 1 FROM repositories LIMIT 1')).length).toBe(0);
+    expect((await rows('SELECT 1 FROM arenas LIMIT 1')).length).toBe(0);
     // The good import lands whole.
     expect((await call('/v1/admin/import', ex)).status).toBe(200);
-    expect((await rows<{ id: string }>('SELECT id FROM repositories')).map((r) => r.id)).toEqual(['baton', 'docs']);
+    expect((await rows<{ id: string }>('SELECT id FROM arenas')).map((r) => r.id)).toEqual(['baton', 'docs']);
     // The override waits: its ticket is not on the board until a snapshot posts it.
     expect((await rows('SELECT 1 FROM ticket_overrides')).length).toBe(0);
     expect((await rows<{ ticket_id: string }>('SELECT ticket_id FROM pending_owner_state')).map((r) => r.ticket_id)).toEqual(['docs:A']);

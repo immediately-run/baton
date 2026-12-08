@@ -264,7 +264,7 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
     // R-BTN-2): the envelope and the store's own counts are compared, the rates are not.
     const tenant = await read(f, '/v1/admin/tenant');
     expect(tenant.envelope).toEqual(state.capacity.envelope);
-    const counts = (figures: Json[]) => figures.filter((x) => ['live_runners', 'repositories', 'live_tickets', 'history_rows'].includes(x.figure));
+    const counts = (figures: Json[]) => figures.filter((x) => ['live_runners', 'arenas', 'live_tickets', 'history_rows'].includes(x.figure));
     expect(counts(tenant.figures)).toEqual(counts(state.capacity.figures));
     expect(counts(tenant.figures).length).toBe(4);
     expect(tenant.day.day).toBe(state.capacity.day.day);

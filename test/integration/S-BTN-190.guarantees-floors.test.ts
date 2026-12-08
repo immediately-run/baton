@@ -81,7 +81,7 @@ async function sha256Of(text: string) {
 
 /** The ops policy row's current version and document. */
 async function current() {
-  const row = (await rows<{ version: number; policy_json: string }>('SELECT version, policy_json FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'ops'))[0];
+  const row = (await rows<{ version: number; policy_json: string }>('SELECT version, policy_json FROM arena_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'ops'))[0];
   return { version: row.version, doc: JSON.parse(row.policy_json) };
 }
 

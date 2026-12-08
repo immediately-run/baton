@@ -120,7 +120,7 @@ describe('S-BTN-22 review queue bound', () => {
     await cutover(T0, 'ops');
     const runner = await multiRepoRunner('fleet-order', 'fleet-host', [
       { repository: 'docs', owner }, { repository: 'ops', owner },
-    ], { courses: ['docs', 'ops'].map((repository) => ({ repository, course: 'roadmap-pr', version: 3 })) });
+    ], { courses: ['docs', 'ops'].map((repository) => ({ arena: repository, course: 'roadmap-pr', version: 3 })) });
     const cookie = await adminSession(admin);
     const expected = (await signed(runner.key, '/v1/runner/recommendations?all=1', undefined, runner.secret)).json.recommendations;
     expect(expected.slice(0, 2).map((r: { ticket_id: string }) => r.ticket_id)).toEqual(['ops:O-1', 'docs:M-1']);

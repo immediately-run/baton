@@ -10,7 +10,8 @@ it('S-BTN-394: migrates open owner decisions without making their tickets ready'
     const sql = core.store;
     seedLegacyOwnerConditions(sql);
     core.blocks.write(['docs:A', 'docs:B', 'docs:D'], ['decision']);
-    sql.script(MIGRATIONS.find(({ id }) => id === 178)!.sql);
+    // 0178 replayed on today's schema, where 0183 renamed the table its foreign key names.
+    sql.script(MIGRATIONS.find(({ id }) => id === 178)!.sql.replaceAll('REFERENCES repositories(', 'REFERENCES arenas('));
     expect(sql.exec(`SELECT type, ref, disposition, default_restart, restarts_json FROM conditions
       WHERE outcome = 'open' AND type IN ('baton.no-progress', 'baton.dependency') ORDER BY ticket_id`).toArray())
       .toEqual([

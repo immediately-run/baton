@@ -111,7 +111,7 @@ export class QueueHealth {
             AND COALESCE(c.revoked_at, :now) > :due AND COALESCE(g.revoked_at, :now) > :due`;
       const times: number[] = [];
       const sql = `SELECT q.id AS repository_id, 'baton.no-runner' AS type
-        FROM repositories q WHERE q.cutover_at IS NOT NULL AND q.retired_at IS NULL AND CASE
+        FROM arenas q WHERE q.cutover_at IS NOT NULL AND q.retired_at IS NULL AND CASE
           WHEN EXISTS (${recentlyServed('runners_live', 'w.reaped_at IS NULL')}) THEN 0
           WHEN EXISTS (${recentlyServed('runners_queue_reaped', 'w.reaped_at > :due')}) THEN 0
           ELSE EXISTS (SELECT 1 FROM observed_queue o WHERE o.repository_id = q.id AND o.queued_since <= :due) END`;

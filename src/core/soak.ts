@@ -116,7 +116,7 @@ export class Soak {
     if (!version || memo?.version !== version) {
       const snapshots = this.positionSnapshots();
       const previous = memo?.snapshots ?? new Map(this.rows<{ repository_id: string; arrivals_json: string }>(`
-        SELECT p.repository_id, p.arrivals_json FROM repositories r JOIN soak_positions p ON p.repository_id = r.id
+        SELECT p.repository_id, p.arrivals_json FROM arenas r JOIN soak_positions p ON p.repository_id = r.id
           AND p.at = (SELECT max(at) FROM soak_positions WHERE repository_id = r.id AND at < ?)
         WHERE p.arrivals_json IS NOT NULL`, at).map((r) => [r.repository_id, r.arrivals_json]));
       for (const [repo, snapshot] of snapshots) {
@@ -131,7 +131,7 @@ export class Soak {
   }
 
   private positionSnapshots() {
-    const arrivals = new Map(this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL AND cutover_at IS NOT NULL')
+    const arrivals = new Map(this.rows<{ id: string }>('SELECT id FROM arenas WHERE retired_at IS NULL AND cutover_at IS NOT NULL')
       .map(({ id }) => [id, [] as Arrival[]]));
     const graphs = new Map<string, Graph | null>();
     for (const r of this.rows<Omit<Arrival, 'exempt'> & { repository_id: string; course_id: string; station: string; next_leg: string | null; exempt: number }>(`

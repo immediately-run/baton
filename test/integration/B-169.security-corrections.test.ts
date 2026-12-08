@@ -60,7 +60,7 @@ describe('B-169 the security review’s corrections', () => {
   });
 
   it('S-BTN-393: refuses the retired checks setting without applying a sibling setting', async () => {
-    const stored = () => rows('SELECT scope_policy FROM repositories WHERE id = ?', 'ops');
+    const stored = () => rows('SELECT scope_policy FROM arenas WHERE id = ?', 'ops');
     const before = await stored();
     const out = await as(owner, '/v1/owner/ops/settings', { scope_policy: 'hold', checks: {} }, 'PUT');
     expect([out.status, out.json.code]).toEqual([400, 'invalid-params']);
@@ -70,7 +70,7 @@ describe('B-169 the security review’s corrections', () => {
 
   it('S-BTN-393: migration 0174 removes the stored settings without changing policy history or guarantees', async () => {
     const policy = async () => (await as(owner, '/v1/arenas/ops/policy')).json;
-    const history = () => rows('SELECT * FROM repository_policies WHERE repository_id = ?', 'ops');
+    const history = () => rows('SELECT * FROM arena_policies WHERE repository_id = ?', 'ops');
     const before = await policy();
     expect(before.guarantees).toBeDefined();
     const versions = await history();
@@ -81,9 +81,9 @@ describe('B-169 the security review’s corrections', () => {
       c.migrate();
     });
 
-    expect(await rows("SELECT name FROM pragma_table_info('repositories') WHERE name = 'checks'")).toEqual([]);
+    expect(await rows("SELECT name FROM pragma_table_info('arenas') WHERE name = 'checks'")).toEqual([]);
     expect(await rows("SELECT name FROM pragma_table_info('instance_settings') WHERE name = 'check_app_id'")).toEqual([]);
-    expect(await rows("SELECT scope_policy FROM repositories WHERE id = 'ops'")).toEqual([{ scope_policy: 'hold' }]);
+    expect(await rows("SELECT scope_policy FROM arenas WHERE id = 'ops'")).toEqual([{ scope_policy: 'hold' }]);
     const settings = await as(admin, '/v1/admin/settings');
     expect(settings.json).toEqual({ link_hosts: ['links.example'], session_hosts: [], recommended_client: expect.any(String) });
     expect(await policy()).toEqual(before);

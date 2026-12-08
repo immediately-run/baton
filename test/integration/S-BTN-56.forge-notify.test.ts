@@ -28,7 +28,7 @@ describe(`S-BTN-56 repository notifications (${HOST})`, () => {
 
     const notify = async (id: string, pusher: string, secret = `${repository}-test-secret`, projectId = 42, project = 'new/renamed') =>
       call(`/v1/forges/${repository}/notify`, await signedNotification(createFixture(forge, project, projectId, pusher, id), secret));
-    const wants = () => rows('SELECT id FROM repositories WHERE sync_wanted_at IS NOT NULL ORDER BY id');
+    const wants = () => rows('SELECT id FROM arenas WHERE sync_wanted_at IS NOT NULL ORDER BY id');
     expect((await notify('bad-signature', 'dev', 'wrong-secret')).status).toBe(401);
     expect((await notify('wrong-project', 'dev', undefined, 99, path)).status).toBe(204);
     expect((await notify('own-push', 'mirror-bot')).status).toBe(204);

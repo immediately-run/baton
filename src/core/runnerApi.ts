@@ -188,7 +188,7 @@ export class RunnerApi {
       if (keys.some((k) => k.id === parsed.fingerprint)) throw new Error(`${at}: the key is listed twice`);
       // R-BTN-57: a key holds one role — a sync key (R-BTN-93) is never a runner's.
       if (this.rows('SELECT 1 FROM sync_keys WHERE fingerprint = ?', parsed.fingerprint).length) throw new Error(`${at}: the key is a sync key (one role per key)`);
-      if (this.rows('SELECT 1 FROM repository_owners WHERE fingerprint = ? AND removed_at IS NULL', parsed.fingerprint).length) throw new Error(`${at}: the key is an owner key (one role per key)`);
+      if (this.rows('SELECT 1 FROM arena_owners WHERE fingerprint = ? AND removed_at IS NULL', parsed.fingerprint).length) throw new Error(`${at}: the key is an owner key (one role per key)`);
       if (keys.some((k) => k.name === name)) throw new Error(`${at}: ${name} already has a key (one key per name)`);
       // Only the type and the base64: a comment is a label for people, never stored.
       keys.push({ id: parsed.fingerprint, public_key: `${parsed.type} ${key.trim().split(' ')[1]}`, name, allowed: JSON.stringify([...allowed_capabilities].sort()) });
@@ -276,7 +276,7 @@ export class RunnerApi {
   transcriptRepos(): string[] {
     // Each repository's own list as its claims read it — the defaults for one that names none —
     // so this check never refuses what a claim's own repository allows.
-    const repos = this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL');
+    const repos = this.rows<{ id: string }>('SELECT id FROM arenas WHERE retired_at IS NULL');
     if (!repos.length) return DEFAULT_TRANSCRIPT_REPOS;
     return [...new Set(repos.flatMap((r) => transcriptReposOf(this.c.store, r.id)))].sort();
   }
@@ -323,7 +323,7 @@ export class RunnerApi {
     // unknown repository is kept, as today (rule 9 reads it if it ever registers).
     const coursesRetired: string[] = [];
     hb.courses = hb.courses.filter((c) => {
-      if (this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NOT NULL', c.repository).length) {
+      if (this.rows('SELECT 1 FROM arenas WHERE id = ? AND retired_at IS NOT NULL', c.repository).length) {
         coursesRetired.push(c.repository);
         return false;
       }
@@ -541,7 +541,7 @@ export class RunnerApi {
     // B-86: the capabilities a runner with no `--capabilities` declares (see `grantCapabilities`).
     const grantCapabilities = this.grantCapabilities(cred, w.id);
     const repositories = this.rows<{ id: string; cutover_at: number | null; forge: Forge; github: string }>(
-      'SELECT id, cutover_at, forge, github FROM repositories WHERE retired_at IS NULL ORDER BY id',
+      'SELECT id, cutover_at, forge, github FROM arenas WHERE retired_at IS NULL ORDER BY id',
     );
     return {
       runner_id: w.id,
@@ -626,7 +626,7 @@ export class RunnerApi {
       const claim = 'claim_id' in report ? report.claim_id : 0;
       const held = claim ? this.rows<{ ticket_id: string }>("SELECT ticket_id FROM claims WHERE id = ? AND runner_id = ? AND status = 'active'", claim, runner)[0] : null;
       const repo = held ? repositoryOf(held.ticket_id) : 'repository' in report ? report.repository : null;
-      if (!repo || (grants && !grants.includes(repo)) || !this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', repo).length) {
+      if (!repo || (grants && !grants.includes(repo)) || !this.rows('SELECT 1 FROM arenas WHERE id = ? AND retired_at IS NULL', repo).length) {
         refused.push(i);
         continue;
       }
@@ -827,9 +827,9 @@ export class RunnerApi {
   private checkPullRequest(url: string, claimId: number | null, field: string) {
     type Home = { id: string; repos: string };
     const ofClaim = claimId === null ? [] : this.rows<Home>(
-      `SELECT p.id, t.repos FROM claims c JOIN tickets t ON t.id = c.ticket_id JOIN repositories p ON p.id = t.repository_id WHERE c.id = ?`, claimId);
+      `SELECT p.id, t.repos FROM claims c JOIN tickets t ON t.id = c.ticket_id JOIN arenas p ON p.id = t.repository_id WHERE c.id = ?`, claimId);
     // A claim whose ticket the board no longer carries, or no claim: any registered repository.
-    const homes = ofClaim.length ? ofClaim : this.rows<Home>(`SELECT id, '[]' AS repos FROM repositories WHERE retired_at IS NULL`);
+    const homes = ofClaim.length ? ofClaim : this.rows<Home>(`SELECT id, '[]' AS repos FROM arenas WHERE retired_at IS NULL`);
     for (const h of homes) {
       const repos = JSON.parse(h.repos) as string[];
       for (const base of ticketRepositories(this.c.store, h.id, repos)) {
@@ -908,7 +908,7 @@ export class RunnerApi {
 
   /** `GET /v1/runner/mode?repository=` (§11): whether that repository has cut over. */
   mode(repo: string) {
-    const at = this.rows<{ cutover_at: number | null }>('SELECT cutover_at FROM repositories WHERE id = ?', repo)[0]?.cutover_at ?? null;
+    const at = this.rows<{ cutover_at: number | null }>('SELECT cutover_at FROM arenas WHERE id = ?', repo)[0]?.cutover_at ?? null;
     return at != null ? { mode: 'cut-over' as const, cutover_at: at } : { mode: 'shadow' as const };
   }
 
@@ -920,7 +920,7 @@ export class RunnerApi {
     const repo = repositoryOf(r.ticket_id);
     const credential = this.rows<{ credential_id: string }>('SELECT credential_id FROM runners WHERE id = ?', runnerId)[0]?.credential_id;
     if (credential) requireRunnerKeyPolicy(this.c.store, credential, repo);
-    if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', repo).length) throw new BatonError('invalid-params', 'ticket_id: not a registered repository’s ticket');
+    if (!this.rows('SELECT 1 FROM arenas WHERE id = ? AND retired_at IS NULL', repo).length) throw new BatonError('invalid-params', 'ticket_id: not a registered repository’s ticket');
     if (this.mode(repo).mode !== 'shadow') throw new BatonError('forbidden', `${repo}'s shadow reports ended at its cutover`);
     const actor = `runner:${runnerId}`;
     const conflict = (reason: string) => {

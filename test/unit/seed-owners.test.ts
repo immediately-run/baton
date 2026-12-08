@@ -19,7 +19,7 @@ const seeded = (v: unknown) => ({ BATON_REPOSITORIES: JSON.stringify(v) } as unk
 /** The start's two owner passes (B-91): read and parse, then write — `BatonCore.start`'s order around the seed. */
 const seedOwners = async (c: { admin: Admin }, config: Config) =>
   c.admin.seedOwners(await c.admin.readSeedOwners(config));
-const live = async () => (await rows<{ public_key: string }>('SELECT public_key FROM repository_owners WHERE removed_at IS NULL ORDER BY public_key')).map((r) => r.public_key);
+const live = async () => (await rows<{ public_key: string }>('SELECT public_key FROM arena_owners WHERE removed_at IS NULL ORDER BY public_key')).map((r) => r.public_key);
 let owner: TestKey;
 
 beforeEach(async () => {
@@ -33,7 +33,7 @@ describe('the seed’s owner keys (R-BTN-47, R-BTN-58)', () => {
       expect(c.registry.seed(config)).toEqual(['ops']);
       await seedOwners(c, config);
       await seedOwners(c, config);
-      expect(await rows('SELECT repository_id, public_key, fingerprint, added_by FROM repository_owners'))
+      expect(await rows('SELECT repository_id, public_key, fingerprint, added_by FROM arena_owners'))
         .toEqual([{ repository_id: 'ops', public_key: owner.publicKey.split(' ').slice(0, 2).join(' '), fingerprint: owner.fingerprint, added_by: 'admin:seed' }]);
       // The owner CLI works against the rebuilt instance: the seeded key owns the repository.
       const another = await makeKey('ssh-ed25519', 'seed-owner-2');
@@ -56,7 +56,7 @@ describe('the seed’s owner keys (R-BTN-47, R-BTN-58)', () => {
       await expect(seedOwners(c, seeded([{ ...OPS, owner_keys: [runner.publicKey] }]))).rejects.toMatchObject({ code: 'conflict' });
       // A right-shaped line whose base64 is no key stops the start as a malformed seed does.
       await expect(seedOwners(c, seeded([{ ...OPS, owner_keys: ['ssh-ed25519 AAAA'] }]))).rejects.toMatchObject({ code: 'invalid-params' });
-      expect(await rows('SELECT COUNT(*) AS n FROM repository_owners')).toEqual([{ n: 0 }]);
+      expect(await rows('SELECT COUNT(*) AS n FROM arena_owners')).toEqual([{ n: 0 }]);
     });
   });
 
@@ -73,7 +73,7 @@ describe('the seed’s owner keys (R-BTN-47, R-BTN-58)', () => {
       expect((await keyCall(third, '/v1/owner/ops/owners', { public_key: runner.publicKey })).status).toBe(200);
       // A second start writes nothing new: the repository has its owners.
       await seedOwners(c, config);
-      expect(await rows(`SELECT COUNT(*) AS n FROM repository_owners WHERE repository_id = 'ops' AND added_by = 'admin:seed'`)).toEqual([{ n: 3 }]);
+      expect(await rows(`SELECT COUNT(*) AS n FROM arena_owners WHERE repository_id = 'ops' AND added_by = 'admin:seed'`)).toEqual([{ n: 3 }]);
     });
   });
 
@@ -137,7 +137,7 @@ describe('the seed’s owner keys (R-BTN-47, R-BTN-58)', () => {
         { ...OPS, id: 'ops2', github: 'immediately-run/ops2', owner_keys: ['ssh-ed25519 AAAA'] }]);
       c.registry.seed(config);
       await expect(seedOwners(c, config)).rejects.toMatchObject({ code: 'invalid-params' });
-      expect(await rows('SELECT COUNT(*) AS n FROM repository_owners')).toEqual([{ n: 0 }]);
+      expect(await rows('SELECT COUNT(*) AS n FROM arena_owners')).toEqual([{ n: 0 }]);
     });
   });
 
@@ -220,7 +220,7 @@ describe('a seed-only registration is named in a read (B-90, B-91)', () => {
       await seedRepositoryOwner({ repository_id: 'ops', public_key: added.publicKey, fingerprint: added.fingerprint, added_by: 'admin:test', added_at: 3 });
       expect((await keyCall(admin, '/v1/admin/arenas')).json.seed_owners).toEqual(['baton']);
       // The added one removed again, the seed's left: all of the owners are the seed's, and it is named.
-      await rows(`UPDATE repository_owners SET removed_at = 4 WHERE repository_id = 'ops' AND added_by = 'admin:test'`);
+      await rows(`UPDATE arena_owners SET removed_at = 4 WHERE repository_id = 'ops' AND added_by = 'admin:test'`);
       expect((await keyCall(admin, '/v1/admin/arenas')).json.seed_owners).toEqual(['baton', 'ops']);
     });
   });

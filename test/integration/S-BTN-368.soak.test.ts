@@ -201,7 +201,7 @@ it('S-BTN-368 takes the merged default order without disclosing another reposito
   expect((await new Git(token).add('O-1', { expedite: true }).post()).status).toBe(200);
   expect((await git.add('A').post()).status).toBe(200);
   const w = await grantedRunner('merged', 'merged-host', [{ repository: 'docs', owner }, { repository: 'ops', owner: opsOwner }],
-    { courses: ['docs', 'ops'].map((repository) => ({ repository, course: 'roadmap-pr', version: 3 })) });
+    { courses: ['docs', 'ops'].map((repository) => ({ arena: repository, course: 'roadmap-pr', version: 3 })) });
   expect(await recommended(w.id)).toEqual(['ops:O-1', 'docs:A']);
   await claimAndStart(w, 'docs:A', 'implement');
   await setClock(T0 + MIN);

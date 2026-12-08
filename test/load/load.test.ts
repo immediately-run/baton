@@ -188,12 +188,12 @@ describe('npm run test:load — the envelope mix on the local host (G-BTN-77)', 
     process.stdout.write([
       'baton: load test reached the envelope',
       ...report,
-      `figures: live_runners=${counts.live_runners} repositories=${counts.repositories} live_tickets=${counts.live_tickets} history_rows=${counts.history_rows}`,
+      `figures: live_runners=${counts.live_runners} arenas=${counts.arenas} live_tickets=${counts.live_tickets} history_rows=${counts.history_rows}`,
       `day's usage: ${capacity.day.requests} requests, ${capacity.day.rows_written} rows written (limits ${capacity.day.limits.requests}/${capacity.day.limits.rows_written})`,
       `over 80%: ${capacity.figures.filter((f) => f.over).map((f) => f.figure).join(', ') || 'none'}`,
     ].join('\n') + '\n');
     expect(counts.live_runners).toBe(RUNNERS);
-    expect(counts.repositories).toBe(REPOS + 3); // the load's own, the 5,000-ticket board, docs and baton
+    expect(counts.arenas).toBe(REPOS + 3); // the load's own, the 5,000-ticket board, docs and baton
     expect(counts.history_rows).toBeGreaterThanOrEqual(HISTORY_ROWS);
     expect(counts.live_tickets).toBeGreaterThanOrEqual(5_000); // at the envelope; the big board's own 5,000 stand beside the 20 boards'
     expect(ended).toBe(RUNNERS * 4);

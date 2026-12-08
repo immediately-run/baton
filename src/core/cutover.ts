@@ -61,7 +61,7 @@ export class Cutover {
 
   /** When `repo` cut over (R-BTN-28, per repository), or null: it has not, or is unknown. */
   cutoverAt(repo: string): number | null {
-    return this.rows<{ cutover_at: number | null }>('SELECT cutover_at FROM repositories WHERE id = ?', repo)[0]?.cutover_at ?? null;
+    return this.rows<{ cutover_at: number | null }>('SELECT cutover_at FROM arenas WHERE id = ?', repo)[0]?.cutover_at ?? null;
   }
 
   /**
@@ -74,7 +74,7 @@ export class Cutover {
   cutover(owner: string, body: unknown) {
     checkConfirm(body);
     const repo = checkRepositoryId((body as { arena?: unknown }).arena, 'arena');
-    if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', repo).length) {
+    if (!this.rows('SELECT 1 FROM arenas WHERE id = ? AND retired_at IS NULL', repo).length) {
       throw new BatonError('invalid-params', 'arena: must be a registered arena id');
     }
     const already = this.cutoverAt(repo);
@@ -87,7 +87,7 @@ export class Cutover {
       throw new BatonError('forbidden', `${repo}'s newest board snapshot must be under 15 minutes old; let its sync post, then cut over`);
     }
     const imported = this.importLegacy(repo, head.sha, now);
-    this.exec('UPDATE repositories SET cutover_at = ? WHERE id = ?', now, repo);
+    this.exec('UPDATE arenas SET cutover_at = ? WHERE id = ?', now, repo);
     logEvent(this.c.store, now, 'cutover', `owner:${owner}`, { snapshot: head.sha, imported }, null, null, repo);
     return { ok: true, repository: repo, cutover_at: now, imported };
   }

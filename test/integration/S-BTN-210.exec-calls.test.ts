@@ -153,7 +153,7 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
       owner_keys: [owner.publicKey],
     });
     expect(registered.status, JSON.stringify(registered.json)).toBe(200);
-    expect(await rows('SELECT web_base FROM repositories WHERE id = ?', 'optout'))
+    expect(await rows('SELECT web_base FROM arenas WHERE id = ?', 'optout'))
       .toEqual([{ web_base: 'https://github.com:443/immediately-run/optout' }]);
     expect((await keyCall(owner, '/v1/owner/optout/policy', { base_version: 1, policy: { ...COOPERATIVE, repos: { unlisted: 'none' } } }, 'PUT')).status).toBe(200);
     const dir = mkdtempSync(join(tmpdir(), 'baton-210-'));
