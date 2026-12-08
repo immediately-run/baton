@@ -47,7 +47,7 @@ describe('S-BTN-41 the runner from its bundle (R-BTN-72)', () => {
   it('runs the checkout CLI without loading native TypeScript', () => {
     const home = mkdtempSync(join(tmpdir(), 'baton-checkout-cli-'));
     try {
-      const result = spawnSync(process.execPath, ['--no-experimental-strip-types', 'cli/baton.mjs', 'home', 'list'], {
+      const result = spawnSync(process.execPath, ['--no-experimental-strip-types', 'cli/baton.mjs', 'arena', 'list'], {
         cwd: ROOT, env: { PATH: process.env.PATH, HOME: home }, encoding: 'utf8',
       });
       expect(result.stderr).toBe('');

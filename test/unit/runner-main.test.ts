@@ -1407,7 +1407,7 @@ describe('baton run --home: a name resolves to its checkout (B-121)', () => {
       // A home with no checkout refuses naming the home, before any credential; an unknown name
       // lists the homes.
       await expect(runMain(['--home', 'bare'])).rejects.toThrow('the arena bare names no checkout — baton run works a checkout');
-      await expect(runMain(['--home', 'nope'])).rejects.toThrow('--home names no home nope — homes: relay, bare (baton home list, B-121)');
+      await expect(runMain(['--home', 'nope'])).rejects.toThrow('--arena names no arena nope — arenas: relay, bare (baton arena list, B-121)');
     } finally {
       err.mockRestore();
       restore(saved);
