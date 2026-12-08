@@ -1,9 +1,9 @@
 ---
 id: B-358
-status: available
+status: in-progress
 topics: [vocabulary, api, cli]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/766, https://github.com/immediately-run/baton/pull/772]
 title: B-358 — Rename registered repository and home to arena, in stages, the old names accepted meanwhile
 depends_on: []
 tags: [roadmap-item]
@@ -52,6 +52,7 @@ A single rename would break every pinned CLI, runner, sync workflow and MCP clie
    - Messages say "arena". "The home in force" becomes "the arena in force".
    - `baton repo …` gains the alias `baton arena …`.
    - The generated sync workflow and leg stubs write the new names. `baton repo init --check` reports stubs that still use the old ones.
+   - The new flags change the `owner` and `admin` command surface, so the stage raises the version in `package.json` ([R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3), *Released operator commands*); publishing stays the owner's.
 4. **The dashboard and stored names.**
    - Screens move to `arena/…`, and old `repository/…` links redirect to them.
    - Labels say "arena".
@@ -95,3 +96,7 @@ No new input carries authority. The new names are aliases of existing ones:
 ## Status
 
 _filed 2026-11-27._
+
+_2026-12-08: rules re-read: R-BTN-127 — the 2026-12-01 entry (B-409) adds the released-operator-commands check; stage 3 now raises the version._
+
+_2026-12-08: claimed by Claude._

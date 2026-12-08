@@ -1,0 +1,100 @@
+---
+title: "B-333 — The dashboard's operator-work screen: the operator legs a person could take, Take into my session and Start and join, and the join request's page that offers Open leg page the moment it can"
+id: B-333
+project: operator-work
+status: available
+updated: 2026-12-08
+repos:
+  - baton
+tags:
+  - roadmap-item
+description: "Add repository/operator-work to src/core/screens.ts for owners, members and administrators: B-330's read with Take into my session (a copyable baton session claim command and MCP hint) and Start and join (B-332's leg.request control), the blocked toggle, the person's open requests and session claims; and repository/operator-work/requests/{request}, the request's page, which polls the request and shows Open leg page through leg.join once the run reports its link, saying when the leg page is tailnet-only. Requires: none."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-330
+  - B-332
+  - B-76
+  - B-206
+  - B-207
+---
+
+**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): a person signs in to the
+web UI for interactive operator work, and gets the sandboxed leg's link immediately.
+
+**Spec:** [the operator-work proposal §7](../spec/proposals/operator-work.md#7-what-the-dashboard-draws),
+as B-327 places it; [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4) (screens),
+[R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3) (Open leg page and the join),
+[R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3) (controls from the registry).
+
+**Depends on:** B-330 (the read), B-332 (the request routes), B-76 (owners and members sign in to
+the dashboard), B-206 and B-207 (baton-ui-v2's shell, its controls and dialogs).
+
+**Related:** B-331 (the MCP hint the screen shows).
+
+_Rewritten 2026-12-08: the Operator and Order screens and the operator role are gone; one screen
+for any person admitted for session claims, and the request's page in place of the order's, which
+opens the leg through R-BTN-113's join rather than showing a session link._
+
+### Requires
+
+None. The UI tests run in `test/ui/`.
+
+### What to build
+
+1. **Operator work** (`repository/operator-work`, `/repositories/{repository}/operator-work`),
+   added to `src/core/screens.ts` for a person admitted for session claims (owner, member,
+   administrator). It draws `operator-work.list`.
+   - **Each row:** the ticket, its title, the leg, how long it has waited, expedited or not, and
+     an open request's state.
+   - **Take into my session:** the `baton session claim <arena>:<ticket>` command and the line
+     to give an agent with an interactive grant (B-331), each copyable. A browser holds no
+     checkout, so the screen claims nothing itself.
+   - **Start and join:** the `leg.request` control, which B-207 builds from the registry entry,
+     drawn only where the session may make it. On success it navigates to the request's page.
+   - **A toggle** for `?blocked=1`, which shows each blocked row's refusal.
+   - **Mine:** the person's open requests and session claims, with their state.
+2. **The request's page** (`repository/operator-work/requests/{request}`): the request's state as
+   it moves (waiting for a runner, claimed by runner `<host>`, joinable, ended with its outcome),
+   the requester and the ticket.
+   - **Once joinable:** **Open leg page**, exactly as R-BTN-113 draws it elsewhere: a join minted
+     on the click, the link opened with `rel="noreferrer"`. Where the link's host is not a public
+     one (a Fieldhouse leg page on a tailnet), a line says it opens from a tailnet device only.
+   - **Withdraw:** the `leg.request.withdraw` control, for the requester and owners.
+   - **Polling** with the read's ETag (B-205) while the request is open.
+3. **Navigation.** The arena's nav lists Operator work for a person admitted for session
+   claims; the Board marks operator legs and open requests.
+
+### Trust
+
+- **What it draws is read text.** Every value is a text node, never markup (§12.3).
+- **The leg page is opened only through R-BTN-113's join**, minted for the session on a click. The
+  screen never builds a link, and never puts one in the URL, the history or a log.
+
+### Invariants
+
+- **R-BTN-129:** the controls come from the registry's `ui.view`; no screen carries a rule of its
+  own.
+- **§12.3:** text, never markup.
+- **`docs/context/ux.mdx`'s rules:** a person sees what they can take, and the leg the moment it
+  can be opened, in a few clicks.
+
+### Tests
+
+- A UI test draws the screen from a fixture read, filters blocked rows, and navigates to a
+  request's page after `leg.request`.
+- A UI test shows Open leg page only once the read carries `session_join`, mints a join on the
+  click, and shows the tailnet line for a non-public host.
+
+### Exit criteria
+
+- [ ] `npm test` and the UI tests green.
+- [ ] `npm run typecheck` and `npm run check:wiki` green.
+- [ ] Screenshots of both screens, light and dark, are in the PR.
+- [ ] Merged under the review gate.
+
+## Status
+
+_filed 2026-11-24; rewritten 2026-12-08._

@@ -1,0 +1,129 @@
+---
+title: "B-327 — Operator work in the spec: operator legs, human-operator met by a person, the operator-work read, session claims on operator legs and join requests, numbered and placed"
+id: B-327
+project: operator-work
+status: available
+updated: 2026-12-08
+repos:
+  - baton
+tags:
+  - roadmap-item
+description: "Settle the operator-work proposal's four open decisions with the owner, then move it into the sections it extends (§5.2 and §5.6 operator_legs and sessions, §5.9 human-operator met by a person, §6.6 rule 4 for a session claim and the join request's place in the order, §7.1 and §8.3 the requested run, §11.3 the actions, §11.4 the screen, §13 join_requests), together with ticket ownership's Session claims, which they build on. Each new rule takes its id from Baton's sequence, each scenario goes to spec/scenarios-pending/. Requires: none."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): a person signs in through
+the CLI, the dashboard or MCP, takes an otherwise-unblocked operator ticket, and either works it in
+their own agent session or has a sandboxed opencode leg started, whose link they get at once.
+
+**Spec:** [the operator-work proposal](../spec/proposals/operator-work.md), all of it, and every
+rule its [Amends](../spec/proposals/operator-work.md#amends) lists;
+[ticket ownership, *Session claims*](../spec/proposals/ticket-ownership.md#session-claims) and its
+decisions 8 and 11; [human intent](../docs/context/human-intent.mdx);
+[values 12](../docs/context/values.mdx).
+
+**Depends on:** none.
+
+**Related:** B-328 to B-333 build what this places.
+
+_Rewritten 2026-12-08 for the proposal's second version: no operators, operator keys, local MCP
+runner, orders or launcher; session claims, operator legs, `human-operator` met by a person, and
+join requests served by running runners._
+
+### Requires
+
+None. The work is spec text, context pages and the spec checks.
+
+### What to do
+
+1. **Settle the open decisions first.** The proposal's
+   [Open decisions](../spec/proposals/operator-work.md#open-decisions) are the owner's:
+   `human-operator` and `from: executor` capabilities for a session claim (with values 12's
+   wording), the default operator leg, who may make a join request and how long it lives, and
+   assignment. Put them to the owner as one decision packet, recommendation first, and write the
+   answers into the amendment, not beside it.
+2. **Session claims first.** Ticket ownership's *Session claims* has no rule in the spec yet, and
+   B-328 and B-331 build it. Place it in §9 (beside R-BTN-26, the lease and fence) and §6.6 (the
+   gates for a session claim), with the roster and key admission from decision 11, before the
+   operator-work parts that build on it. Leave the rest of ticket ownership where it is.
+3. **Place each part in the section that owns it** (`docs/context/spec-writing.mdx`, one home per
+   statement):
+   - `operator_legs` and `sessions` in [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2) and
+     the standard courses ([§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8): create-pr names `implement` and `fix`);
+   - OP's scope in [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6);
+   - `human-operator` met by a person in [R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9),
+     and rule 4 and the default order in [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6);
+   - the requested run's `interact` in [R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1),
+     the request's page and its join in [R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3), and
+     `launch-candidates` in [R-BTN-201](../spec/BATON_SPEC/08-runners.md#sec-8-3);
+   - the actions and CLI rows in [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3), the MCP
+     tools in [R-BTN-130](../spec/BATON_SPEC/11-people.md#sec-11-3)'s allowlist for an
+     interactive grant only;
+   - the screen in [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4);
+   - `join_requests` in §13.
+
+   Parts not built at merge stay in the proposal, marked `(proposed)` as the other proposal pages
+   mark theirs.
+4. **Numbering.** Take each new rule's `R-BTN-n` and each scenario's `S-BTN-n` from Baton's
+   sequences, as `dibber new` takes a ticket's, and add each scenario as its own file in
+   `spec/scenarios-pending/`, with its `G-BTN` row where it tests a gate (§15).
+5. **Amend every rule the proposal lists, in place**, with no "except" sentences
+   (`npm run check:spec`). Run `npm run spec:impact` on each id touched, and put the checklist in
+   the PR body. `node scripts/link-spec-refs.mjs --check` stays green.
+6. **The words.** Add `Operator leg` and `Join request` to `docs/context/vocabulary.mdx`, and
+   change its `human-operator` and *Session claim* entries to match. Change values 12's wording
+   only as the owner answers decision 1, in its own commit. Add one line per decision to
+   `spec/BATON_SPEC/91-decisions.md`, with the rejected alternatives from the proposal's
+   [Decisions taken here](../spec/proposals/operator-work.md#decisions-taken-here) and its
+   [Why it was rewritten](../spec/proposals/operator-work.md#why-it-was-rewritten-2026-12-08).
+7. **The ticket guide.** Change the `OP` line of `HOW-TICKETS-WORK.md` where `baton repo init`
+   writes it (`src/defaults/tickets-config.ts`), so `OP` names the course's operator legs.
+8. `npm run spec:index`.
+
+### Do not
+
+- Reopen R-BTN-201's decision that keeps launches out of Baton's outbox: a join request is a
+  record and advice, and Baton starts nothing.
+- Make Baton decide that a person is present. Every way `human-operator` is met is the claimant's
+  own statement.
+- Give a join request's requester the leg's link outside a dashboard session: R-BTN-113's readers
+  stay as they are.
+
+### Trust
+
+**New inputs, as the spec will state them:**
+
+- **`operator_legs` and `sessions`:** the course file, which owners change (R-BTN-69).
+- **The ticket's `human-operator`:** the ticket source, which any pusher writes, as today; the
+  legs it binds at come from the course file, which owners change.
+- **A join request:** a human-driven dashboard session's (B-340's proof), bounded, expiring, one
+  open per ticket.
+- **A session claim:** a person admitted by the roster or an owner's or member's key, under
+  ticket ownership's rules.
+
+### Invariants
+
+- **Values 12:** Baton matches `human-operator` and never checks it.
+- **Human intent §1:** who drives is the key's; a runner is always agent-driven, a requested run
+  included.
+- **R-BTN-201:** Baton reserves nothing for a launch and starts nothing.
+- **R-BTN-113:** a session link and a join go only to the readers it names.
+- **R-BTN-130:** MCP's reach stays a closed allowlist; the session-claim tools are added for an
+  interactive grant only.
+- **R-BTN-33:** `join_requests` holds filter fields only.
+
+### Exit criteria
+
+- [ ] The owner's answers to the four open decisions are recorded in the PR and in the rules.
+- [ ] Every part of the proposal, and ticket ownership's *Session claims*, is either a numbered
+      rule in its section or still in its proposal, marked `(proposed)` with its ticket.
+- [ ] `npm run check:spec`, `npm run check:wiki` and `npm test` are green.
+- [ ] Merged under the review gate.
+
+## Status
+
+_filed 2026-11-24; rewritten 2026-12-08._
