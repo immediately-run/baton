@@ -2833,7 +2833,7 @@ export class Claims {
        ), recent AS (
          SELECT l.id FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
          WHERE ${live} AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
-         ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ${SYNC_RECORD_MAX}
+         ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ?
        ), retained AS (
          SELECT l.id FROM anchors a JOIN claims c ON c.ticket_id = a.id JOIN claim_legs l ON l.claim_id = c.id
          WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'merge', 'fix')
@@ -2844,7 +2844,7 @@ export class Claims {
            FROM leg_outputs o WHERE o.run_id = l.run_id AND o.value_json IS NOT NULL AND o.ticket_id = c.ticket_id) AS outputs
        FROM (SELECT id FROM recent UNION SELECT id FROM retained) picked
        JOIN claim_legs l ON l.id = picked.id JOIN claims c ON c.id = l.claim_id
-       ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC`, repo, repo);
+       ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC`, repo, repo, SYNC_RECORD_MAX);
     // R-BTN-10 (§4.3): every unconfirmed end that named evidence, with what it named — what the
     // sync attests `std:git.evidence@1` for. Oldest first, as many as one post's attestations may carry.
     // Read through the holding index (its predicate restated), never a scan of the tickets: an
