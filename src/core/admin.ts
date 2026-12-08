@@ -1235,8 +1235,7 @@ export class Admin {
       sets.push(['scope_policy', b.scope_policy as string]);
     }
     if (b.runner_pushers !== undefined) {
-      // A forge login, or an app bot's `<app>[bot]` — the very identity per-claim push tokens
-      // (B-131) push as and the webhook side bounds the same way (its `MAX_PUSHER`).
+      // The webhook side bounds the same forge logins and app bot names (its `MAX_PUSHER`).
       const w = b.runner_pushers === null ? [] : Array.isArray(b.runner_pushers) && b.runner_pushers.length <= 50
         && b.runner_pushers.every((x) => typeof x === 'string' && x.length > 0 && x.length <= 100 && /^[A-Za-z0-9-]+(\[bot\])?$/.test(x))
           ? [...new Set(b.runner_pushers as string[])] : bad('runner_pushers', 'must be null or a list of at most 50 forge logins');

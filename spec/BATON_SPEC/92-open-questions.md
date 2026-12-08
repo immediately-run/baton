@@ -7,7 +7,7 @@ description: "BATON_SPEC — Open questions."
 - **§12.8's remaining items.** Each is to be settled before the rule it names is built:
   - **Foreign-commit resets race honest work** (R-BTN-183): a reset can discard an honest leg's
     unreported pushes, and any runner can trigger one through the shared forge identity until
-    each claim has its own push credential (B-131).
+    the deployment confines each leg's forge writes (§12.9).
   - **Multi-repository tickets** (R-BTN-140) under `tickets-approved`: one chain and one approval per
     repository, or one per ticket.
   - **Deleted paths in `std:approval@1`**, which have no blob; **sync imports** reached transitively
