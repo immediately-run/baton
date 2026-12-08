@@ -114,9 +114,9 @@ None. The tests run against the test bindings; no real key or forge is used.
 
 ### Exit criteria
 
-- [ ] `npm test` green with the scenarios above, each named.
-- [ ] `npm run typecheck` and `npm run check:wiki` green.
-- [ ] A test claims, pushes through the fence, lets the lease lapse, and sees the push refused.
+- [x] `npm test` green with the scenarios above, each named.
+- [x] `npm run typecheck` and `npm run check:wiki` green.
+- [x] A test claims, pushes through the fence, lets the lease lapse, and sees the push refused.
 - [ ] Merged under the review gate.
 
 ## Status
@@ -129,3 +129,28 @@ member's key at the claim, R-BTN-204's and §12.1's lists, `branch-holder` over 
 belongs to) moves to B-338, and B-338 leaves `depends_on`.)_
 
 _(2026-12-08: rules re-read: R-BTN-4. Still true: R-BTN-372's ceiling of 2 session claims a person is untouched; R-BTN-4's ceilings, now a runner's concurrency and its key's ceiling (B-580), bind runners only.)_
+
+_(2026-12-08: built for owner keys.
+**Server:** migration 0183 (a session claim: `person`, no runner, `lease_timeout_s`,
+`renewed_at`; `messages.to_claim_id`); the `/v1/session/claims` routes (claim, read, `renew`,
+`advance`, `end`, `conditions`), admitted for an owner key on the arena it owns and `forbidden`
+to an administrator's, a runner's or a dashboard session; the gates as R-BTN-372 states them
+(`sessions`, `max-claims`, rule 3); writer `session` in `cooperative` and stored policies; the
+leg-timeout end; the lapse reaped `reaped:session` by `alarm:session` with no failed attempt,
+and the next claim's `lapsed_head`; `branch-holder` asked with an owner key, answering
+`held_by_you`.
+**CLI:** `baton session claim | status | release` (`src/session/`), the detached holder process
+that renews and serves the leg's channel (`baton leg done | suspend | release` checked as a
+runner checks them), and the `pre-push` fence (`baton session fence`), which chains an existing
+hook and fails closed.
+**Tests:** S-BTN-414 (`test/integration/S-BTN-414.session-claims.test.ts`, both hosts) and
+S-BTN-418 (the server half in the same file; the CLI half in
+`test/integration/S-BTN-418.session-cli.test.ts`, local host, which feeds the fence the push's
+lines as git feeds the hook).
+**Left:** member keys (B-338); the MCP form (B-331); `human-operator` (B-329). The board,
+fleet and holders reads join on runners, so a session claim does not show there yet. A
+delegated key is refused by construction, since none exists. `claim.renew` is the §14 route;
+its registry entry waits for B-25, since `src/core/actions.ts` lists only routes a dashboard
+session calls. **For the owner:** the stored-policy migration (a policy version stored before 0183 admits a
+session claim's `std:arrival@1` wherever it admits writer `sync`; the history's migration entry
+"Writer `session` for stored policies") is an amendment made here, and is yours to confirm.)_

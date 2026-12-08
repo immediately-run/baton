@@ -18,6 +18,17 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — Session claims from the CLI, for owner keys (B-328).**
+  Rules changed: R-BTN-26 (a person's key is also answered `held_by_you`, which their session's
+  `pre-push` fence requires), R-BTN-188's `attestations` row (a policy stored before writer
+  `session` existed admits it for `std:arrival@1` where it admits `sync`), §11.3's `session` row,
+  §14's `branch-holder` row and its new *Session claims* routes (`POST /v1/session/claims`, its
+  `renew`, `advance`, `end` and `conditions` moves, and `GET` of one); statuses of R-BTN-4,
+  R-BTN-19, R-BTN-26, R-BTN-127, R-BTN-160, R-BTN-181, R-BTN-188, R-BTN-204 and R-BTN-372. The
+  owner chose to build B-328 for owner keys first and leave member keys to B-338 (2026-12-08), so
+  R-BTN-372, R-BTN-26 and R-BTN-181 stay partly built under B-338, and R-BTN-372 under B-329
+  (`human-operator`) and B-331 (MCP) too. S-BTN-414 and S-BTN-418 are built for owner keys and stay
+  pending under B-338 for a member's.
 - **2026-12-08 — One claim ceiling per key, a runner's concurrency changed live, and both shown (B-580, B-581, B-582).**
   Rules changed: R-BTN-4, R-BTN-57, R-BTN-58, R-BTN-72, R-BTN-75, R-BTN-107, R-BTN-117, R-BTN-188, R-BTN-196, §8.1's heartbeat,
   §11.3's command table, §12.1's runner row, §12.8's *Not observed by Baton*, §13.2's `credentials`,
@@ -5364,6 +5375,11 @@ The simplification of 2026-11-19 moved the scenarios and gates of unbuilt design
 Each entry is a transition the specification no longer describes. The code keeps the old form
 working until the stated condition holds, then removes it.
 
+- **Writer `session` for stored policies (2026-12-08, B-328).** Migration 0183 records
+  `session_writer_at`; a policy version stored before it admits a session claim's
+  `std:arrival@1` wherever it admits `sync` (`Policies.admitsSessionArrival`), as the
+  `cooperative` preset of that time would have named `session` had it existed. Removed once every
+  live arena has stored a policy version since, or the owner rules each arena's stored policy.
 - **Posted owner questions move to `decide` (2026-12-06, owner-question routing, D6).** A
   migration moves each open posted decision on a live `create-pr` ticket — `review-question-<n>`,
   `fix-question-<n>`, `review-rounds-<n>` and `run-tests-unreachable` — to `decide` queued at

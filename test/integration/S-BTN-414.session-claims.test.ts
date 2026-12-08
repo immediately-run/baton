@@ -14,8 +14,9 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
+import { PROTECTED } from '../../src/core/policy';
 import {
-  ORIGIN, Git, adminSession, course, cutover, keyCall, placed, register, rows, seedRepositoryOwner, sessionCall,
+  ORIGIN, Git, SYNC_REPO_PATH, adminSession, course, cutover, keyCall, placed, register, rows, seedRepositoryOwner, sessionCall,
   setAdminKeys, setClock, tick, withCore,
 } from '../helpers';
 
@@ -121,6 +122,16 @@ describe('S-BTN-414 a session claim at the gates', () => {
     expect(attempts[0].n).toBe(1);
   });
 
+  it('counts its arrival under the cooperative default, and a protected policy refuses it sessions', async () => {
+    // The default (cooperative) names writer `session` for std:arrival@1: the claim passes.
+    const c = (await claim(owner, 'docs:T-1')).json;
+    expect(c.status).toBe('active');
+    const cur = (await rows<{ version: number }>('SELECT version FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'docs'))[0];
+    await rows(`INSERT INTO repository_policies (repository_id, version, policy_json, hash, previous_hash, changed_by, approver, preset, at)
+                VALUES ('docs', ?, ?, 'h', NULL, 'test', NULL, 'protected', ?)`, cur.version + 1, JSON.stringify(PROTECTED), T0);
+    expect((await claim(owner, 'docs:T-2')).json).toMatchObject({ code: 'not-eligible', rule: 'sessions' });
+  });
+
   it('may raise a condition', async () => {
     const c = (await claim(owner, 'docs:T-1')).json;
     await on(owner, c.claim_id, 'advance', { leg: 'implement' });
@@ -133,7 +144,7 @@ describe('S-BTN-414 a session claim at the gates', () => {
 describe('S-BTN-418 a session claim\'s lease', () => {
   async function holderAsked(key: TestKey, branch: string) {
     const created = Math.floor((await withCore((c) => c.now())) / 1000);
-    const res = await hostCall(await signedRequest(key, `${ORIGIN}/v1/runner/branch-holder?repo=immediately-run/docs.git&branch=refs/heads/${branch}`, { created }));
+    const res = await hostCall(await signedRequest(key, `${ORIGIN}/v1/runner/branch-holder?repo=${SYNC_REPO_PATH}.git&branch=refs/heads/${branch}`, { created }));
     return { status: res.status, json: (await res.json()) as Record<string, unknown> };
   }
 
