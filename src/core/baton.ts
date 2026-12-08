@@ -4,6 +4,8 @@
 import { MIGRATIONS } from '../migrations';
 import { versionedStore, type VersionedStore } from './stateVersion';
 import { servedClientVersions, withClientVersions } from './http';
+import { routedPath, usesRepositoryPrefix } from './arenaRoutes';
+import { REPOSITORY_ID } from './validate';
 import type { BoardPayload } from './board';
 import { Stations } from './stations';
 import { Questions } from './questions';
@@ -604,6 +606,10 @@ export class BatonCore {
 
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    // §14 *Arena routes* (B-358): routed by `/v1/repositories/…`, whichever name it came by; the
+    // old name's use is logged once the request is served.
+    const oldPrefix = usesRepositoryPrefix(url.pathname);
+    url.pathname = routedPath(url.pathname);
     this.pendingDispatch.clear();
     this.syncTrailingQueued = false;
     const polling = req.method === 'GET' && url.pathname === '/v1/sync/wanted';
@@ -615,6 +621,7 @@ export class BatonCore {
       const res = await dispatchRoute(this, req, url, polling);
       // An error answer means its transaction rolled back: nothing changed to mirror.
       if (res.ok && !polling) {
+        if (oldPrefix) this.noteRepositoryPrefix(url.pathname);
         // R-BTN-77: the unblocked dispatches this request made due, coalesced per window.
         this.store.transaction(() => this.takeUnblocked());
         this.flushDispatch();
@@ -651,6 +658,15 @@ export class BatonCore {
     if (requests + polls.requests === 0) return;
     this.store.liveness(() => this.capacity.count(requests + polls.requests, rows + polls.rows));
     this.pollUsage = { requests: 0, rows: 0 };
+  }
+
+  /** §14 *Arena routes* (B-358): a served request by the old `/v1/repositories` prefix logs
+   *  `deprecated-field` once a day per arena (`api:<arena>`), on that arena's events. Only a
+   *  request that was served — so authorized, its arena readable — writes a row. */
+  private noteRepositoryPrefix(pathname: string): void {
+    const arena = /^\/v1\/repositories\/([^/]+)/.exec(pathname)?.[1];
+    const id = arena !== undefined && REPOSITORY_ID.test(arena) ? arena : null;
+    this.store.transaction(() => this.deprecated.note(this.now(), `api:${id ?? 'tenant'}`, 'route./v1/repositories', 'request', id));
   }
 
   private recordUsage(polling: boolean): void {

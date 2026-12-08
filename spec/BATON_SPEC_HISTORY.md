@@ -18,6 +18,17 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — R-BTN-371: the API serves an arena under `/v1/arenas` and names it `arena` (B-358 stage 2).**
+  Rules changed: R-BTN-371 (added); §14's *Arena routes*; the front's terminology note; added S-BTN-412.
+  Every `/v1/repositories[/…]` route is also served as `/v1/arenas[/…]`, and every `repository`
+  in a response is also written `arena`. The front and the core route a request by its old form
+  through one function, so an alias reaches the same handler and the same authorization — never a
+  check of its own — while the request itself is left as sent, its signature over the path the
+  client signed. The old prefix logs `deprecated-field` once a day per arena, and only for a
+  served request, so a stranger's guesses write no rows. Both names stay until the owner retires
+  the old ones; the CLI, the dashboard and the stored names follow in stages 3 and 4. MCP is not
+  built (R-BTN-130), so its `arena` parameters wait for B-423.
+
 - **2026-12-08 — Terminology: the spec writes "arena" (B-358 stage 1; no rule changed).**
   Rules changed: none.
   The rename the 2026-11-26 entry deferred starts with the text. The spec and the live docs pages
