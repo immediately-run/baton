@@ -4797,3 +4797,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** R3-1264 merged. B-394's merge leg declined #634 (round 6 approved 220e5e32, CI green) and B-496's declined #696 (round 3 approved 8c789e54 with one open should-fix finding, CI green): both change generated course launchers under .baton/courses/, which a human lands. B-515 was reclaimed on bering for its fix
 - **Resolution:** Started land.sh 634. #696 left for the owner: its round 3 leaves a should-fix finding open (renumbering a held ticket drops its retest count from Needs you) for a follow-up ticket, and B-496 is green-fix-routing work
 - **Autonomous handling:** -
+
+## 2026-12-08 06:40 — #634 (B-394) conflicts with main; retried for a fix
+
+- **Host:** bering
+- **Tickets:** B-394, B-527
+- **Why it was needed:** land.sh 634 stopped: merging main into #634 conflicts in src/migrations/index.ts and test/integration/S-BTN-309.outside-work.test.ts, against B-527's #735 landed at 05:40. A code conflict is a fix leg's work, not a hand resolution
+- **Resolution:** Retried B-394 with main's CLI: the merge leg meets the conflict and routes the ticket back to fix; once a later review approves, the .baton/ change needs a hand landing again
+- **Autonomous handling:** -
