@@ -164,14 +164,14 @@ describe('S-BTN-225 the home in force (B-121)', () => {
   it('a home whose origin differs from --url/BATON_URL exits 2 naming both, never guessing across origins (R-BTN-56)', async () => {
     homesJson('fieldhouse');
     await expect(cli(['board', '-i', keyFile, '--url', 'https://another-baton.example'])).rejects.toThrow(
-      `the home in force (fieldhouse) names origin ${ORIGIN}, but --url/BATON_URL names https://another-baton.example — never guess across origins`,
+      `the arena in force (fieldhouse) names origin ${ORIGIN}, but --url/BATON_URL names https://another-baton.example — never guess across origins`,
     );
     await expect(cli(['board', '-i', keyFile], { BATON_URL: 'https://another-baton.example' })).rejects.toThrow('never guess across origins (R-BTN-56, B-121)');
   });
 
   it('several homes and none in force: a command that needs a repository exits 2 listing them, never picking one', async () => {
     homesJson();
-    await expect(cli(['board', '-i', keyFile])).rejects.toThrow('no home in force and no repository named — name one, or baton home use one of: docs, fieldhouse, baton');
+    await expect(cli(['board', '-i', keyFile])).rejects.toThrow('no arena in force and no arena named — name one, or baton arena use one of: docs, fieldhouse, baton');
   });
 
   it('--home <path> still starts a runner on that checkout: a name resolves to its home\'s checkout', async () => {

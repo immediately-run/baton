@@ -183,7 +183,7 @@ describe('S-BTN-157 a busy sync is not a success', () => {
   it('the sync workflow annotates what the run posted: a notice, a warning for a held board, an error for a failure', () => {
     const wf = syncWorkflow('immediately-run/baton@' + 'a'.repeat(40));
     // The sync's outcome is kept in a log, its exit preserved, and the annotation runs even so.
-    expect(wf).toContain('node .baton-cli/cli/baton.mjs repo sync --latest main 2>&1 | tee sync.log');
+    expect(wf).toContain('node .baton-cli/cli/baton.mjs arena sync --latest main 2>&1 | tee sync.log');
     // Round one's blocking 1: the workflow must not pass a flag the pinned CLI does not know.
     expect(wf).not.toContain('--busy-retry');
     expect(wf).toContain('set -o pipefail');

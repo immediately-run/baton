@@ -275,7 +275,7 @@ export function homeMain(argv: string[], io: HomesIo = {}): number {
       return 0;
     }
     const h = inForce.home;
-    log(`arena in force: ${inForce.name} — arena ${h.repository}, origin ${h.origin}${h.checkout ? `, checkout ${h.checkout}` : ''}`);
+    log(`arena in force: ${inForce.name} — id ${h.repository}, origin ${h.origin}${h.checkout ? `, checkout ${h.checkout}` : ''}`);
     log(`from ${inForce.source}${inForce.source === 'default' ? ' (homes.json default; --arena or BATON_ARENA overrides it)' : ''}`);
     return 0;
   }
@@ -286,7 +286,7 @@ export function homeMain(argv: string[], io: HomesIo = {}): number {
     if (!homes || !(name in homes.homes)) throw new Error(`no arena ${name} — ${listing} (baton arena list)`);
     writeHomes(path, { ...homes, default: name });
     const h = homes.homes[name];
-    log(`arena in force: ${name} — arena ${h.repository}, origin ${h.origin} (the default: baton board and a bare ticket id now read it, B-121)`);
+    log(`arena in force: ${name} — id ${h.repository}, origin ${h.origin} (the default: baton board and a bare ticket id now read it, B-121)`);
     return 0;
   }
   if (command === 'remove') {
@@ -335,7 +335,7 @@ export function homeMain(argv: string[], io: HomesIo = {}): number {
     if (!ORIGIN.test(origin)) throw new Error(`--origin ${origin}: an origin (R-BTN-137): scheme and host, no path, no trailing slash, e.g. https://baton.immediately.run`);
     const replaced = homes?.homes[name] != null;
     writeHomes(path, { ...(homes ?? { homes: {} }), homes: { ...(homes?.homes ?? {}), [name]: { origin, repository: flags.repository, ...(checkout != null ? { checkout } : {}) } } });
-    log(`arena ${name}: arena ${flags.repository}, origin ${origin}${checkout ? `, checkout ${checkout}` : ''}${replaced ? ' (replaced the previous entry of that name)' : ''}`);
+    log(`arena ${name}: id ${flags.repository}, origin ${origin}${checkout ? `, checkout ${checkout}` : ''}${replaced ? ' (replaced the previous entry of that name)' : ''}`);
     return 0;
   }
   throw new Error(`${command}: baton arena list | use <name> | add [<name>] --repository <id> [--origin <url>] [--checkout <path>] | remove <name> | show`);

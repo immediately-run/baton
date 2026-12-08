@@ -139,7 +139,7 @@ describe('baton home: the local commands (B-121)', () => {
   it('add with --checkout reads the origin from the checkout\'s .baton/baton.json', () => {
     const at = checkout('fieldhouse', URLS.fieldhouse, { fieldhouse: 'immediately-run/fieldhouse' });
     const { lines } = run(['add', 'fieldhouse', '--repository', 'fieldhouse', '--checkout', at]);
-    expect(lines[0]).toBe(`home fieldhouse: repository fieldhouse, origin ${URLS.fieldhouse}, checkout ${at}`);
+    expect(lines[0]).toBe(`arena fieldhouse: id fieldhouse, origin ${URLS.fieldhouse}, checkout ${at}`);
     expect(readHomes(homesFile())?.homes.fieldhouse).toEqual({ origin: URLS.fieldhouse, repository: 'fieldhouse', checkout: at });
     // An --origin that agrees is accepted (the slash aside, R-BTN-15's rule).
     run(['add', 'fh2', '--repository', 'fieldhouse', '--origin', `${URLS.fieldhouse}/`, '--checkout', at]);
@@ -157,22 +157,22 @@ describe('baton home: the local commands (B-121)', () => {
     expect(() => run(['add', 'docs', '--repository', 'docs'])).toThrow('--origin is required without --checkout');
     expect(() => run(['add', '--repository', 'docs', '--origin', URLS.docs])).not.toThrow();
     expect(readHomes(homesFile())?.homes.docs).toEqual({ origin: URLS.docs, repository: 'docs' });
-    expect(() => run(['add', 'Nope', '--repository', 'docs', '--origin', URLS.docs])).toThrow('a home name is like a repository id');
+    expect(() => run(['add', 'Nope', '--repository', 'docs', '--origin', URLS.docs])).toThrow('an arena name is like an arena id');
     expect(() => run(['add', 'docs2', '--origin', URLS.docs])).toThrow('--repository is required');
     expect(() => run(['add', 'docs2', '--repository', 'docs', '--origin', 'ftp://x'])).toThrow('--origin ftp://x: an origin');
   });
   it('use refuses an unknown name listing the names (exit 2 through the CLI) and sets the default otherwise', () => {
     writeHomesFile(homesOf());
-    expect(() => run(['use', 'nope'])).toThrow('no home nope — homes: docs, fieldhouse, baton (baton home list)');
+    expect(() => run(['use', 'nope'])).toThrow('no arena nope — arenas: docs, fieldhouse, baton (baton arena list)');
     run(['use', 'fieldhouse']);
     expect(readHomes(homesFile())?.default).toBe('fieldhouse');
     run(['use', 'docs']);
     expect(readHomes(homesFile())?.default).toBe('docs');
     // The exit the CLI gives a refusal: 2, one baton: line.
     writeHomesFile({ homes: { docs: { origin: URLS.docs, repository: 'docs' } } });
-    const out = spawnSync(process.execPath, [CLI, 'home', 'use', 'nope'], { encoding: 'utf8', env: { ...process.env, XDG_CONFIG_HOME: cfg } });
+    const out = spawnSync(process.execPath, [CLI, 'arena', 'use', 'nope'], { encoding: 'utf8', env: { ...process.env, XDG_CONFIG_HOME: cfg } });
     expect(out.status).toBe(2);
-    expect(out.stderr).toBe('baton: no home nope — homes: docs (baton home list)\n');
+    expect(out.stderr).toBe('baton: no arena nope — arenas: docs (baton arena list)\n');
   });
   it('remove removes the home and the default with it; list marks the default; show names the source', () => {
     writeHomesFile({ default: 'docs', ...homesOf() });
@@ -180,24 +180,24 @@ describe('baton home: the local commands (B-121)', () => {
     expect(run(['list']).lines[0]).toBe(`* docs  docs  ${URLS.docs}`);
     expect(run(['list']).lines[2]).toBe(`  baton  baton  ${URLS.baton}`);
     const { text } = run(['show']);
-    expect(text).toBe(`home in force: docs — repository docs, origin ${URLS.docs}\nfrom default (homes.json default; --home or BATON_HOME overrides it)`);
+    expect(text).toBe(`arena in force: docs — id docs, origin ${URLS.docs}\nfrom default (homes.json default; --arena or BATON_ARENA overrides it)`);
     run(['remove', 'docs']);
     expect(readHomes(homesFile())?.default).toBeUndefined();
     // Written by `home remove` itself, the homes land in name order.
     expect(Object.keys(readHomes(homesFile())!.homes)).toEqual(['baton', 'fieldhouse']);
-    expect(() => run(['remove', 'docs'])).toThrow('no home docs');
+    expect(() => run(['remove', 'docs'])).toThrow('no arena docs');
     // show reads --home and BATON_HOME through the same resolution the API commands use.
-    expect(run(['show'], { env: { ...process.env, BATON_HOME: 'baton' } }).text).toContain('from BATON_HOME');
+    expect(run(['show'], { env: { ...process.env, BATON_HOME: 'baton' } }).text).toContain('from BATON_ARENA');
     // Round 1: `--home` names the home show prints, so the ticket §2's `from --home` line is
     // reachable — before, show refused any argument and the flag source was unreachable.
-    expect(run(['show', '--home', 'baton']).text).toContain('from --home');
-    expect(run(['show', '--home', 'baton']).lines[0]).toContain('home in force: baton');
+    expect(run(['show', '--home', 'baton']).text).toContain('from --arena');
+    expect(run(['show', '--home', 'baton']).lines[0]).toContain('arena in force: baton');
     expect(() => run(['show', '--home'])).toThrow('--home needs a value');
-    expect(() => run(['show', 'baton'])).toThrow('baton home show takes no argument');
+    expect(() => run(['show', 'baton'])).toThrow('baton arena show takes no argument');
   });
   it('an unknown subcommand, a stray flag and --help keep the CLI\'s own refusals', () => {
-    expect(() => run(['teleport'])).toThrow('baton home list | use <name> | add');
-    expect(() => run(['use', 'docs', '--fast'])).toThrow('baton home use takes one home name');
+    expect(() => run(['teleport'])).toThrow('baton arena list | use <name> | add');
+    expect(() => run(['use', 'docs', '--fast'])).toThrow('baton arena use takes one arena name');
     expect(run(['--help']).lines.length).toBe(homesHelp().length);
   });
   it('the CLI routes `baton home …` to the bundled command (B-121: local, no request)', async () => {
@@ -273,12 +273,12 @@ describe('the home in force: --home, then BATON_HOME, then default (S-BTN-225\'s
     // §5's rule, which the bare-id commands joined late: several homes, none in force — the
     // refusal lists them, as the missing-REPO one always did.
     expect(() => plan('ticket', ['show', 'B-5'], undefined, undefined, { repository: null, names: ['docs', 'fieldhouse'] }))
-      .toThrow('no home in force and no repository named — name one, or baton home use one of: docs, fieldhouse (B-121)');
+      .toThrow('no arena in force and no arena named — name one, or baton arena use one of: docs, fieldhouse (B-121)');
   });
   it('a home whose origin differs from --url/BATON_URL refuses, both named (R-BTN-56: never guess)', async () => {
     writeHomesFile({ default: 'fieldhouse', ...homesOf() });
     await expect(mainCapturing(['board', '-i', key, '--url', 'https://another.example'])).rejects.toThrow(
-      `the home in force (fieldhouse) names origin ${URLS.fieldhouse}, but --url/BATON_URL names https://another.example — never guess across origins`,
+      `the arena in force (fieldhouse) names origin ${URLS.fieldhouse}, but --url/BATON_URL names https://another.example — never guess across origins`,
     );
     process.env.BATON_URL = 'https://another.example';
     await expect(mainCapturing(['board', '-i', key])).rejects.toThrow('never guess across origins (R-BTN-56, B-121)');
@@ -288,15 +288,15 @@ describe('the home in force: --home, then BATON_HOME, then default (S-BTN-225\'s
   });
   it('with homes and none in force, a command that needs a repository exits 2 listing them — never picking one', async () => {
     writeHomesFile(homesOf());
-    await expect(mainCapturing(['board', '-i', key])).rejects.toThrow('no home in force and no repository named — name one, or baton home use one of: docs, fieldhouse, baton');
-    await expect(mainCapturing(['owner', 'grants', '--dev', '-i', key])).rejects.toThrow('no home in force');
+    await expect(mainCapturing(['board', '-i', key])).rejects.toThrow('no arena in force and no arena named — name one, or baton arena use one of: docs, fieldhouse, baton');
+    await expect(mainCapturing(['owner', 'grants', '--dev', '-i', key])).rejects.toThrow('no arena in force');
     // With no homes at all, the plain requirement stands.
     rmSync(homesFile());
     await expect(mainCapturing(['board', '-i', key])).rejects.toThrow('the repository id is required');
   });
   it('--home names a home or a checkout path; an unknown name refuses listing the homes', async () => {
     writeHomesFile(homesOf());
-    await expect(mainCapturing(['board', '--home', 'nope', '-i', key])).rejects.toThrow('--home names no home nope — homes: docs, fieldhouse, baton (baton home list)');
+    await expect(mainCapturing(['board', '--home', 'nope', '-i', key])).rejects.toThrow('--arena names no arena nope — arenas: docs, fieldhouse, baton (baton arena list)');
     await expect(mainCapturing(['board', '-i', key, '--home'])).rejects.toThrow('--home needs a value');
     // A checkout path is read as its checkout: origin from its baton_url, repository the repos
     // short name of its origin slug, else the slug's last segment (admin repo add's own rule).
@@ -337,8 +337,8 @@ describe('resolveHomes and runnerHome: the pure halves', () => {
   it('resolveHomes: the source of each win, and the names for the none-in-force listing', () => {
     const homes = parseHomes(JSON.stringify({ default: 'fieldhouse', ...homesOf() }), 'x');
     expect(resolveHomes({ env: {}, homes })).toMatchObject({ inForce: { name: 'fieldhouse', source: 'default' }, names: ['docs', 'fieldhouse', 'baton'] });
-    expect(resolveHomes({ flag: 'docs', env: { BATON_HOME: 'baton' }, homes }).inForce?.source).toBe('--home');
-    expect(resolveHomes({ env: { BATON_HOME: 'baton' }, homes }).inForce?.source).toBe('BATON_HOME');
+    expect(resolveHomes({ flag: 'docs', env: { BATON_HOME: 'baton' }, homes }).inForce?.source).toBe('--arena');
+    expect(resolveHomes({ env: { BATON_HOME: 'baton' }, homes }).inForce?.source).toBe('BATON_ARENA');
     expect(resolveHomes({ env: {}, homes: parseHomes(JSON.stringify(homesOf()), 'x') }).inForce).toBeNull();
   });
   it('runnerHome: a path keeps R-BTN-131\'s meaning; a name resolves to its checkout, or refuses naming the home', () => {
@@ -346,8 +346,8 @@ describe('resolveHomes and runnerHome: the pure halves', () => {
     writeHomesFile({ homes: { relay: { origin: URLS.baton, repository: 'baton', checkout: '/w/relay' }, bare: { origin: URLS.baton, repository: 'baton' } } });
     expect(runnerHome('/a/checkout', env)).toBe('/a/checkout');
     expect(runnerHome('relay', env)).toBe('/w/relay');
-    expect(() => runnerHome('bare', env)).toThrow('the home bare names no checkout — baton run works a checkout');
-    expect(() => runnerHome('nope', env)).toThrow('--home names no home nope — homes: relay, bare (baton home list, B-121)');
+    expect(() => runnerHome('bare', env)).toThrow('the arena bare names no checkout — baton run works a checkout');
+    expect(() => runnerHome('nope', env)).toThrow('--arena names no arena nope — arenas: relay, bare (baton arena list, B-121)');
     expect(() => runnerHome('nope', { XDG_CONFIG_HOME: join(dir, 'empty') })).toThrow('and no homes.json is configured');
   });
 });

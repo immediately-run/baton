@@ -110,8 +110,8 @@ function repo(opts: { settings?: Record<string, unknown>; existing?: Record<stri
  *  stand-in Baton its test names — or none — never the instance this suite happens to run under,
  *  and no test's commit grows trailers the harness left in the environment. */
 const childEnv = (dir: string): NodeJS.ProcessEnv => {
-  const { BATON_KEY_FILE: _k, BATON_URL: _u, BATON_HOME: _h, TICKET_TRAILERS: _t, TICKET_REQUIRE_TRAILERS: _r, ...rest } = process.env;
-  return { ...rest, BATON_HOME: dir };
+  const { BATON_KEY_FILE: _k, BATON_URL: _u, BATON_HOME: _h, BATON_ARENA: _a, TICKET_TRAILERS: _t, TICKET_REQUIRE_TRAILERS: _r, ...rest } = process.env;
+  return { ...rest, BATON_ARENA: dir };
 };
 
 /** `baton tickets …` through the CLI's own entry, as an operator runs it: exit code, stdout, stderr. */
@@ -303,7 +303,7 @@ describe('baton tickets: the settings and the page (B-112)', () => {
     expect(readTicketSettings(bare)).toMatchObject({ ticket_prefix: undefined, legacy_ids: [], tags: ['roadmap-item'], prefixes: { 'B-': '\\d+' }, projects: 'projects' });
     // No settings at all names the fix.
     const none = tmp('baton-b112-cfg3-');
-    expect(() => readTicketSettings(none)).toThrow(/has no \.baton\/baton\.json — .*run `baton repo init` there first/);
+    expect(() => readTicketSettings(none)).toThrow(/has no \.baton\/baton\.json — .*run `baton arena init` there first/);
   }, 60_000);
 
   it('the page is the same text in every repository, and differs only where the settings do', () => {
@@ -352,7 +352,7 @@ describe('baton repo init and baton tickets check: the generated page (B-112)', 
     const r = run(dir, 'check', '--repo', dir);
     expect(r.code).toBe(1);
     expect(r.out.split('\n').filter(Boolean)).toEqual([
-      `tickets/${PAGE_NAME}: differs from the "How tickets work" page this release generates — \`baton repo init --force\` writes it again`,
+      `tickets/${PAGE_NAME}: differs from the "How tickets work" page this release generates — \`baton arena init --force\` writes it again`,
       'baton tickets check: 0 ticket(s), 1 finding(s)',
     ]);
     // --quiet keeps stdout for the exit code.

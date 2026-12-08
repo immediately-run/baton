@@ -48,7 +48,7 @@ mkdirSync(join(ROOT, '.local'), { recursive: true });
 const BUNDLE = join(mkdtempSync(join(ROOT, '.local', 'baton-cli-bundle-')), 'baton-cli.mjs');
 // `course show` prints every leg's bundled stub: past Node's 1 MiB default once the stubs carry
 // the forge clients (B-273), so the buffer is the control walks' 16 MiB.
-const baton = (cwd: string, ...args: string[]) => execFileSync('node', [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, BATON_HOME: cwd }, maxBuffer: 16 * 1024 * 1024 });
+const baton = (cwd: string, ...args: string[]) => execFileSync('node', [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, BATON_HOME: undefined, BATON_ARENA: cwd }, maxBuffer: 16 * 1024 * 1024 });
 const gitInit = (dir: string) => {
   execFileSync('git', ['init', '-q', '-b', 'main', dir], { stdio: 'ignore' });
   execFileSync('git', ['-C', dir, 'config', 'user.email', 't@t'], { stdio: 'ignore' });
@@ -323,7 +323,7 @@ describe('parseSyncArgs', () => {
     expect(parseSyncArgs([], { BATON_HOME: '/h', BATON_URL: 'https://b' })).toMatchObject({ root: '/h', url: 'https://b' });
     expect(parseSyncArgs([], { BATON_HOME: '/h' }).url).toBeUndefined(); // then baton.json's baton_url
     expect(parseSyncArgs(['--root', '/x', '--url', 'https://u', '--facts', '/f.json', '--token', 't1'], {})).toMatchObject({ root: '/x', url: 'https://u', factsFile: '/f.json', token: 't1' });
-    expect(() => parseSyncArgs(['--nope'], {})).toThrow('not a flag of baton repo sync');
+    expect(() => parseSyncArgs(['--nope'], {})).toThrow('not a flag of baton arena sync');
     expect(() => parseSyncArgs(['--root'], {})).toThrow('needs a value');
   });
   it('takes --sync-key, and BATON_SYNC_KEY as its environment form (B-88)', () => {
@@ -999,7 +999,7 @@ describe('baton repo init, through the built CLI', () => {
       try {
         symlinkSync(join(ROOT, 'node_modules'), join(tree, 'node_modules'), 'dir');
         const out = execFileSync(process.execPath, [join(tree, 'cli', 'baton.mjs'), 'repo', 'init', '--check', '--course', 'create-pr'], {
-          cwd: tree, encoding: 'utf8', env: { ...process.env, BATON_HOME: tree },
+          cwd: tree, encoding: 'utf8', env: { ...process.env, BATON_HOME: undefined, BATON_ARENA: tree },
         });
         expect(out).toContain("1 standard course source tree matches this checkout's build");
       } finally {
@@ -1036,7 +1036,7 @@ describe('baton repo init, through the built CLI', () => {
       symlinkSync(join(ROOT, 'node_modules'), join(checkout, 'node_modules'), 'dir');
       mkdirSync(home);
       const run = (...args: string[]) => spawnSync('node', [join(checkout, 'cli/baton.mjs'), 'repo', 'init', ...args], {
-        cwd: home, encoding: 'utf8', env: { ...process.env, BATON_HOME: home },
+        cwd: home, encoding: 'utf8', env: { ...process.env, BATON_HOME: undefined, BATON_ARENA: home },
       });
       expect(run('--course', 'decision').status).toBe(0);
       expect(run('--check').stdout).toContain('1 sourced course holds no home copies');
@@ -1126,7 +1126,7 @@ describe('baton repo init, through the built CLI', () => {
     // §7.1: the newest main read after the number, one run at a time, off until registered,
     // and a 15-minute backstop; B-89: a busy run retries once after its wait, and its outcome is
     // annotated either way.
-    expect(workflow).toContain('node .baton-cli/cli/baton.mjs repo sync --latest main 2>&1 | tee sync.log');
+    expect(workflow).toContain('node .baton-cli/cli/baton.mjs arena sync --latest main 2>&1 | tee sync.log');
     expect(workflow).toContain('set -o pipefail');
     // The wait plus an `unavailable` backoff is minutes: the step's own bound says so, rather
     // than the job's six hours (B-89 round two, finding 13).
@@ -2326,7 +2326,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       writeFileSync(settingsFile, JSON.stringify(noCommand));
       const none = { sha: commitAll(root) };
       await expect((await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: none })).rejects.toThrow('names no agent_command');
-      await expect((await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: none })).rejects.toThrow('baton repo init --agent opencode');
+      await expect((await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: none })).rejects.toThrow('baton arena init --agent opencode');
     } finally {
       writeFileSync(settingsFile, before);
       rmSync(args, { force: true });
