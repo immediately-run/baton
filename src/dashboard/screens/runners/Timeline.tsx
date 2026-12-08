@@ -41,7 +41,7 @@ export function activityName(a: WindowActivity, c: WindowClaim): string {
 
 function Panel({ repository, picked, notBuilt }: { repository: string; picked: Picked; notBuilt?: Record<string, string> }) {
   const { claim, activity } = picked;
-  const to = pathOrNull('repository/tickets/{ticket}', { repository, ticket: localOf(textOf(claim.ticket_id)) });
+  const to = pathOrNull('arena/tickets/{ticket}', { arena: repository, ticket: localOf(textOf(claim.ticket_id)) });
   const ticket = to ? <Link to={to}><Text mono value={claim.ticket_id} /></Link> : <Text mono value={claim.ticket_id} />;
   const rows: [string, ReactNode][] = activity
     ? [
@@ -90,7 +90,7 @@ export function Timeline({ repository, window, notBuilt }: { repository: string;
   const flat = claims.flatMap((c) => [{ claim: c, activity: null as WindowActivity | null }, ...(c.activities ?? []).map((a) => ({ claim: c, activity: a as WindowActivity | null }))]);
   return (
     <div className="tl">
-      {claims.length === 0 ? <Empty>No claim on this repository in the window.</Empty> : (
+      {claims.length === 0 ? <Empty>No claim on this arena in the window.</Empty> : (
         <>
           <div className="tl-box">
             <svg className="tl-svg" viewBox={`0 0 ${W} ${height}`} role="group" aria-label={`Timeline from ${utc(window.since)} to ${utc(window.until)}`}>

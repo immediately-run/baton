@@ -10,7 +10,7 @@ export interface ShellState {
   role: SessionRole | null;
 }
 
-export const NO_REPOS: RepoList = { repositories: [], session: null, link_hosts: [], session_hosts: [] };
+export const NO_REPOS: RepoList = { arenas: [], session: null, link_hosts: [], session_hosts: [] };
 
 export const ShellContext = createContext<ShellState>({ actions: [], repos: NO_REPOS, role: null });
 

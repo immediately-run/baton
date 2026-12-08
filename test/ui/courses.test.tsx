@@ -22,7 +22,7 @@ const H = 3_600_000;
 const HOSTILE = '<img src=x onerror=alert(1)>';
 const repos = repoList([repoRow('docs')]);
 const screenOf = (id: string) => SCREENS.find((s) => s.id === id)!;
-const props = (id: string, params: Record<string, string>) => ({ screen: screenOf(id), params, repository: repos.repositories[0], repos, role: 'administrator' as const });
+const props = (id: string, params: Record<string, string>) => ({ screen: screenOf(id), params, repository: repos.arenas[0], repos, role: 'administrator' as const });
 
 // The fixture course: four stations, three legs and a way back. Its names are checked against
 // the screens' source below, so they are words no source would hold by accident.
@@ -142,13 +142,13 @@ describe('the Courses list (B-212 item 3)', () => {
       '/v1/arenas/docs/courses/course-a?summary=1&since=7d': course({ summary: true, refused: { version: 8, reason: `oneOf is ${HOSTILE}` } }),
       '/v1/arenas/docs/courses/course-b?summary=1&since=7d': course({ summary: true, course: { id: 'course-b', version: null, file: null, skill: null, min_runner_version: null }, legs: [], stations: [], refused: { version: 1, reason: 'no start' } }),
     });
-    renderWithShell(<CoursesScreen {...props('arena/courses', { repository: 'docs' })} />, { repos, now: NOW });
+    renderWithShell(<CoursesScreen {...props('arena/courses', { arena: 'docs' })} />, { repos, now: NOW });
     await screen.findByRole('heading', { name: 'Courses' });
     await screen.findByText(/stays in force/);
     const cards = [...document.querySelectorAll('.course-card')] as HTMLElement[];
     expect(cards.length).toBe(2);
     const a = within(cards[0]);
-    expect(a.getByRole('link', { name: 'course-a' }).getAttribute('href')).toBe('/repositories/docs/courses/course-a');
+    expect(a.getByRole('link', { name: 'course-a' }).getAttribute('href')).toBe('/arenas/docs/courses/course-a');
     expect(cards[0].querySelector('.card-aside')!.textContent).toBe('v7');
     expect(cards[0].querySelector('.course-line')!.textContent).toBe(`runners 5 declaring, 3 alive · 239 tickets on it · window 7 d · ▲ intake closed · ${STATIONS[3]} 18 in 24 h`);
     // The refused notice names the version kept; its reason is text.
@@ -170,10 +170,10 @@ describe('the Courses list (B-212 item 3)', () => {
     expect(calls.map((c) => c.path).sort()).toEqual(['/v1/arenas/docs/courses', '/v1/arenas/docs/courses/course-a?summary=1&since=7d', '/v1/arenas/docs/courses/course-b?summary=1&since=7d']);
   });
 
-  it('says so when the repository has no course', async () => {
+  it('says so when the arena has no course', async () => {
     mockFetch({ '/v1/arenas/docs/courses': { courses: [] } });
-    renderWithShell(<CoursesScreen {...props('arena/courses', { repository: 'docs' })} />, { repos });
-    expect(await screen.findByText(/This repository has no course/)).toBeDefined();
+    renderWithShell(<CoursesScreen {...props('arena/courses', { arena: 'docs' })} />, { repos });
+    expect(await screen.findByText(/This arena has no course/)).toBeDefined();
   });
 });
 
@@ -188,8 +188,8 @@ describe('the course page (B-223)', () => {
       [base]: course({ tickets: PAGE1, next_cursor: 'cur-2' }),
       [`${base}?cursor=cur-2`]: course({ tickets: PAGE2 }),
     });
-    goTo('/repositories/docs/courses/course-a');
-    renderWithShell(<CoursePage {...props('arena/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
+    goTo('/arenas/docs/courses/course-a');
+    renderWithShell(<CoursePage {...props('arena/courses/{course}', { arena: 'docs', course: 'course-a' })} />, { repos, now: NOW });
     await screen.findByRole('heading', { level: 1, name: 'Course course-a' });
     expect(document.querySelector('.cg-large')).not.toBeNull();
 
@@ -205,7 +205,7 @@ describe('the course page (B-223)', () => {
     const run = within(runs).getAllByRole('row')[1];
     expect(run.textContent).toContain('2 · r_0002');
     // The runner links its page; the log directory is text beside the CLI line (R-BTN-128).
-    expect(within(run).getByRole('link', { name: 'host-a / s-4' }).getAttribute('href')).toBe('/repositories/docs/runners/4');
+    expect(within(run).getByRole('link', { name: 'host-a / s-4' }).getAttribute('href')).toBe('/arenas/docs/runners/4');
     expect(run.textContent).toContain('/var/log/baton/r_0002');
     expect(run.textContent).toContain(`baton leg log docs:T-7 ${LEGS[1]}`);
     expect(run.textContent).toContain('example-org/sessions:a/b.jsonl');
@@ -217,7 +217,7 @@ describe('the course page (B-223)', () => {
     // A station: its resting tickets, linking their pages (the claimed one is not resting).
     fireEvent.click(document.querySelector(`.cg-node[data-station="${STATIONS[0]}"]`)!);
     const station = screen.getByRole('region', { name: 'The chosen station' });
-    expect(within(station).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([['docs:T-1', '/repositories/docs/tickets/T-1'], ['docs:T-2', '/repositories/docs/tickets/T-2']]);
+    expect(within(station).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([['docs:T-1', '/arenas/docs/tickets/T-1'], ['docs:T-2', '/arenas/docs/tickets/T-2']]);
     expect(station.textContent).toContain('Showing 2 of 235');
     fireEvent.click(document.querySelector(`.cg-node[data-station="${STATIONS[1]}"]`)!);
     expect(screen.getByRole('region', { name: 'The chosen station' }).textContent).toContain('Its resting tickets are on a page not loaded yet.');
@@ -237,7 +237,7 @@ describe('the course page (B-223)', () => {
     expect(document.querySelector('img')).toBeNull();
     expect(last.textContent).toContain(`${LEGS[1]}: ci`);
     expect(last.textContent).toContain(`${LEGS[1]} (course)`);
-    expect(within(last).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/repositories/docs/tickets/T-8', '/repositories/docs/tickets/T-1', '/repositories/docs/tickets/T-9']);
+    expect(within(last).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/arenas/docs/tickets/T-8', '/arenas/docs/tickets/T-1', '/arenas/docs/tickets/T-9']);
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
     // The station panel now holds the second page's resting ticket too.
     expect(screen.getByRole('region', { name: 'The chosen station' }).textContent).toContain('docs:T-8');
@@ -258,8 +258,8 @@ describe('the course page (B-223)', () => {
       [`${base}?since=7d`]: course({ tickets: [] }),
       '/v1/arenas/docs/courses/nope': () => refuse('not-found'),
     });
-    goTo('/repositories/docs/courses/course-a?since=3d');
-    const first = renderWithShell(<CoursePage {...props('arena/courses/{course}', { repository: 'docs', course: 'course-a' })} />, { repos, now: NOW });
+    goTo('/arenas/docs/courses/course-a?since=3d');
+    const first = renderWithShell(<CoursePage {...props('arena/courses/{course}', { arena: 'docs', course: 'course-a' })} />, { repos, now: NOW });
     await screen.findByText(/window 3 d/);
     const picker = screen.getByRole('navigation', { name: 'Window' });
     expect(within(picker).getByText('3 d').getAttribute('aria-current')).toBe('true');
@@ -268,7 +268,7 @@ describe('the course page (B-223)', () => {
     expect(window.location.search).toBe('?since=7d');
     expect(calls.map((c) => c.path)).toEqual([`${base}?since=3d`, `${base}?since=7d`]);
     first.unmount();
-    renderWithShell(<CoursePage {...props('arena/courses/{course}', { repository: 'docs', course: 'nope' })} />, { repos });
+    renderWithShell(<CoursePage {...props('arena/courses/{course}', { arena: 'docs', course: 'nope' })} />, { repos });
     expect(await screen.findByRole('heading', { name: 'No such course' })).toBeDefined();
   });
 });

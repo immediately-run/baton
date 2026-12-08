@@ -1,4 +1,4 @@
-// TicketPage.tsx — `/repositories/{r}/tickets/{ticket}` (B-210): every read about one ticket,
+// TicketPage.tsx — `/arenas/{a}/tickets/{ticket}` (B-210): every read about one ticket,
 // each section from its own read and all polled together — `ticket.show` (head, position, the
 // claim with its lease bar and attempts, overrides, open conditions, scope findings, resume,
 // the forge link), `ticket.blocks` (why it cannot move), `ticket.history` paged by `before`,
@@ -205,7 +205,7 @@ function Conditions({ t, repository }: { t: TicketShow; repository: string }) {
         empty="No condition is open on this ticket."
         columns={[
           { head: 'Condition', rowHeader: true, cell: (c) => {
-            const to = pathOrNull('repository/conditions/{condition}', { repository, condition: String(c.condition_id) });
+            const to = pathOrNull('arena/conditions/{condition}', { arena: repository, condition: String(c.condition_id) });
             return to ? <Link to={to}><Text mono value={c.condition_id} /></Link> : <Text mono value={c.condition_id} />;
           } },
           { head: 'Type', cell: (c) => <Text mono value={c.type} /> },
@@ -370,7 +370,7 @@ function Body({ t, base, repository, blocks, kids }: { t: TicketShow; base: stri
   const title: ReactNode = <><Text mono value={t.ticket_id} />{t.title != null ? <span className="tp-title"> <Text value={t.title} /></span> : null}</>;
   return (
     <>
-      <PageHeader title={title} sub={<Link to={pathOf('repository/tickets', { repository })}>All tickets</Link>} />
+      <PageHeader title={title} sub={<Link to={pathOf('arena/tickets', { arena: repository })}>All tickets</Link>} />
       <TicketControls ticket={t} repository={repository} />
       <Head t={t} repository={repository} />
       <Position t={t} />
@@ -385,12 +385,12 @@ function Body({ t, base, repository, blocks, kids }: { t: TicketShow; base: stri
 }
 
 export function TicketPage({ params }: ScreenProps) {
-  const repository = params.repository;
+  const repository = params.arena;
   const base = `/v1/arenas/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(params.ticket)}`;
   const show = useRead<TicketShow>(base);
   const [blocks, kids] = useReads([`${base}/blocks`, `${base}/children`]) as [Read<BlocksAnswer>, Read<ChildrenAnswer>];
   return (
-    <ReadGate<TicketShow> read={show} entity="ticket" id={params.ticket} back={{ to: pathOf('repository/tickets', { repository }), label: 'All tickets' }}>
+    <ReadGate<TicketShow> read={show} entity="ticket" id={params.ticket} back={{ to: pathOf('arena/tickets', { arena: repository }), label: 'All tickets' }}>
       {(t) => <Body t={t} base={base} repository={repository} blocks={blocks} kids={kids} />}
     </ReadGate>
   );

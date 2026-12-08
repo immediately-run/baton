@@ -1,4 +1,4 @@
-// RunnerScreen.tsx — `/repositories/{r}/runners/{runner}` (B-211 item 2): the runner's card, its
+// RunnerScreen.tsx — `/arenas/{a}/runners/{runner}` (B-211 item 2): the runner's card, its
 // profile, the earlier attempts on its live ticket's leg, and its window as a timeline with the
 // same rows as a table. `?since=` in the URL is the window (`24h` unless given, `7d` at most).
 import { ReadGate } from '../../app/Refusal';
@@ -33,11 +33,11 @@ export function WindowPicker({ path, since }: { path: string; since: string | nu
 }
 
 export function RunnerScreen({ params }: ScreenProps) {
-  const repository = params.repository;
+  const repository = params.arena;
   const since = sinceOf(useSearch());
   const read = useRead<RunnerAnswer>(`/v1/arenas/${encodeURIComponent(repository)}/runners/${encodeURIComponent(params.runner)}${since ? `?since=${encodeURIComponent(since)}` : ''}`);
-  const list = pathOf('repository/runners', { repository });
-  const here = pathOrNull('repository/runners/{runner}', { repository, runner: params.runner }) ?? list;
+  const list = pathOf('arena/runners', { arena: repository });
+  const here = pathOrNull('arena/runners/{runner}', { arena: repository, runner: params.runner }) ?? list;
   return (
     <ReadGate read={read} entity="runner" id={params.runner} back={{ to: list, label: 'Runners' }}>
       {(data) => {
@@ -64,7 +64,7 @@ export function RunnerScreen({ params }: ScreenProps) {
                   { head: 'Run', rowHeader: true, cell: (a) => <Text mono value={a.run} /> },
                   { head: 'Run id', cell: (a) => <Text mono value={a.run_id} /> },
                   { head: 'Runner', cell: (a) => {
-                    const to = pathOrNull('repository/runners/{runner}', { repository, runner: String(a.runner_id) });
+                    const to = pathOrNull('arena/runners/{runner}', { arena: repository, runner: String(a.runner_id) });
                     return to ? <Link to={to}><Text mono value={a.runner_id} /></Link> : <Text mono value={a.runner_id} />;
                   } },
                   { head: 'Started', cell: (a) => <UtcTime at={a.started_at} /> },

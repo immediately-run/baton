@@ -9,14 +9,14 @@ const MIN = 60_000;
 
 /** The pages the fixtures stand behind, by screen id. */
 export const PAGES = {
-  'arena/tickets': '/repositories/docs/tickets',
-  'arena/tickets/{ticket}': '/repositories/docs/tickets/T-1',
-  'arena/runners': '/repositories/docs/runners',
-  'arena/runners/{runner}': '/repositories/docs/runners/3',
-  'arena/conditions': '/repositories/docs/conditions',
-  'arena/conditions/{condition}': '/repositories/docs/conditions/4',
-  'arena/attestations': '/repositories/docs/attestations',
-  'arena/sync': '/repositories/docs/sync',
+  'arena/tickets': '/arenas/docs/tickets',
+  'arena/tickets/{ticket}': '/arenas/docs/tickets/T-1',
+  'arena/runners': '/arenas/docs/runners',
+  'arena/runners/{runner}': '/arenas/docs/runners/3',
+  'arena/conditions': '/arenas/docs/conditions',
+  'arena/conditions/{condition}': '/arenas/docs/conditions/4',
+  'arena/attestations': '/arenas/docs/attestations',
+  'arena/sync': '/arenas/docs/sync',
   'tenant/instances': '/instances',
 } as const;
 
@@ -57,7 +57,7 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
 
     // The ticket's page and the reads it gathers.
     [ticket]: {
-      ticket_id: 'docs:T-1', repository: 'docs', course_id: 'course-a', course: 'course-a', title: text, path: 'tickets/T-1.mdx', requires: ['cap-a'], requires_unmet: [], tags: [text], order: null, parent: null, expedite: false, children: [],
+      ticket_id: 'docs:T-1', arena: 'docs', course_id: 'course-a', course: 'course-a', title: text, path: 'tickets/T-1.mdx', requires: ['cap-a'], requires_unmet: [], tags: [text], order: null, parent: null, expedite: false, children: [],
       station: { station: 'station-b', path: [{ leg: 'leg-a', reached: 'station-b' }], next_leg: 'leg-b', to_end: 2 },
       position: { station: 'station-b', path_len: 1, next_leg: 'leg-b', next_source: 'course' },
       last_written_by: { pusher: text, commit: 'abcdef0123456789', at: now - HOUR, human: false },
@@ -98,16 +98,16 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
     // The Conditions list and the Resolve page. A condition's own `detail` is not stored yet
     // (B-55): one is planted all the same — drawn or not, it is never markup.
     '/v1/arenas/docs/needs-you': {
-      repository: 'docs',
+      arena: 'docs',
       conditions: [{ condition_id: 4, ticket_id: 'docs:T-1', leg: text, run_id: 'r_1', type: text, disposition: 'suspend', severity: 'high', raised_at: now - MIN, url, detail: text,
-        restarts: { [text]: text }, default: null, outcome: 'open', closed_at: null, closed_how: null, resolve_url: '/repositories/docs/conditions/4', allowed: [] }],
+        restarts: { [text]: text }, default: null, outcome: 'open', closed_at: null, closed_how: null, resolve_url: '/arenas/docs/conditions/4', allowed: [] }],
       questions: [], listings: { held_items: [{ ticket_id: 'docs:HELD', hold_reason: text, set_at: now - HOUR, attempts: [] }] },
       held_posts: 0, elsewhere: [], not_built: { resolve: 'B-56' }, server_time: now,
     },
     '/v1/arenas/docs/conditions/4': {
       condition_id: 4, ticket_id: 'docs:T-1', leg: text, run_id: 'r_1', type: 'interact', disposition: 'notify', severity: 'high', raised_at: now - MIN, url, detail: text,
-      restarts: { [text]: text }, default: null, outcome: 'open', closed_at: null, closed_how: null, resolve_url: '/repositories/docs/conditions/4', allowed: [],
-      repository: 'docs', claim_id: 7, ticket: { ticket_id: 'docs:T-1', title: text, course_id: 'course-a', station: text, next_leg: 'leg-b' }, unblocks: [], not_built: { resolve: 'B-56' },
+      restarts: { [text]: text }, default: null, outcome: 'open', closed_at: null, closed_how: null, resolve_url: '/arenas/docs/conditions/4', allowed: [],
+      arena: 'docs', claim_id: 7, ticket: { ticket_id: 'docs:T-1', title: text, course_id: 'course-a', station: text, next_leg: 'leg-b' }, unblocks: [], not_built: { resolve: 'B-56' },
     },
 
     // The attestations, the Sync screen, and the tenant's instances with their readings.
@@ -117,7 +117,7 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
       writable_types: [], writable_why: text, types: ['std:decision@1'], not_built: { store: 'B-146', session_write: 'B-76' },
     },
     '/v1/arenas/docs/sync': {
-      repository: 'docs',
+      arena: 'docs',
       head: { sha: 'cabec94c0123456789abcdef0123456789abcdef', parent_sha: null, received_at: now - 2 * MIN, ticket_count: 2, observation: 7, source: { kind: text, versions: null } },
       observation: { last: 7, last_handed_out: 7, outstanding: null }, last_post: { at: now - 2 * MIN, sha: 'cabec94c0123456789abcdef0123456789abcdef', accepted: true },
       dispatch: { sync_workflow: '.github/workflows/sync.yml', mirror_workflow: null, last_sync_dispatch_at: null, window: null, last_resync_request_at: null, last_refusal: { at: now - MIN, workflow: text, reason: text } },
@@ -128,7 +128,7 @@ export function screenRoutes(text: string, url: string, actions: unknown[] = [],
       allowed: ['arena.resync', 'arena.accept-post', 'arena.cutover', 'adoption.confirm'], not_built: { wants: 'R-BTN-94', force_resync: 'R-BTN-11' }, server_time: now,
     },
     '/v1/admin/instances': { instances: [
-      { name: text, repositories: ['docs'], serves: [text], state: 'unavailable', until: now + 30 * MIN, readings: [
+      { name: text, arenas: ['docs'], serves: [text], state: 'unavailable', until: now + 30 * MIN, readings: [
         { source: text, writer: 'instrument', kind: 'state', available: false, until: now + 30 * MIN, observed_at: now, lapses_at: now + 30 * MIN, detail: { used: 9, note: text, link: url }, stale: false }] },
     ], server_time: now },
   };

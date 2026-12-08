@@ -6,15 +6,15 @@ import type { RepoList, RepoRow, SessionRole } from '../lib/types';
 export interface ScreenProps {
   /** The screen's own entry of `src/core/screens.ts`: `id`, `path`, `role`. */
   screen: Screen;
-  /** The URL's `{param}` segments, id-shaped: `repository`, and `ticket`, `course`, `condition`
+  /** The URL's `{param}` segments, id-shaped: `arena`, and `ticket`, `course`, `condition`
    *  or `runner` where the path has one. */
   params: Record<string, string>;
-  /** `GET /v1/arenas`'s row for `params.repository`; null on the root and tenant screens.
-   *  A repository screen is only mounted when its row exists. */
+  /** `GET /v1/arenas`'s row for `params.arena`; null on the root and tenant screens.
+   *  An arena screen is only mounted when its row exists. */
   repository: RepoRow | null;
-  /** The whole `arena.list` answer: every repository of the caller, `seed_owners`, the hosts. */
+  /** The whole `arena.list` answer: every arena of the caller, `seed_owners`, the hosts. */
   repos: RepoList;
-  /** The session's role, from `repo.list.session.role`. Never a reason to hide a control: the
+  /** The session's role, from `arena.list.session.role`. Never a reason to hide a control: the
    *  server's answer is. */
   role: SessionRole | null;
 }

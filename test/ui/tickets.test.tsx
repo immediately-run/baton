@@ -72,7 +72,7 @@ it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue f
     [`${LIST}${isBoard ? '?state=ready' : ''}`]: { tickets: ready, counts: COUNTS, matched: ready.length },
     [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
   });
-  renderApp(`/repositories/docs/${page}`);
+  renderApp(`/arenas/docs/${page}`);
   await screen.findByRole('table', { name: isBoard ? 'Ready tickets' : 'Tickets' });
   const messageOf = (id: string) => isBoard ? rowOf(id).querySelector('.status')! : bandOf(id);
   const labelOf = (id: string) => isBoard ? messageOf(id).querySelector('.status-label')! : messageOf(id);
@@ -97,7 +97,7 @@ it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers a
       : { ...answer(2), offer_view: 'fleet' } }),
     [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
   });
-  const { store } = renderApp(`/repositories/docs/${page}`);
+  const { store } = renderApp(`/arenas/docs/${page}`);
   expect(await screen.findByText(/queue #3/)).toBeDefined();
   await screen.findByRole('option', { name: 'host-four · sess-four' });
   fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
@@ -105,7 +105,7 @@ it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers a
   expect(screen.getByText(/full offer order/)).toBeDefined();
   expired = true;
   await act(() => store.refresh());
-  expect(await screen.findByText(/Selected runner unavailable; showing the repository queue/)).toBeDefined();
+  expect(await screen.findByText(/Selected runner unavailable; showing the arena queue/)).toBeDefined();
   expect(screen.getByText(/queue #3/)).toBeDefined();
   expect(screen.queryByText(/offer #2/)).toBeNull();
 });
@@ -121,7 +121,7 @@ describe('the Tickets table (B-209 item 2)', () => {
 
   it('draws each state’s shape and word, the reason band under the row, the position and the chips', async () => {
     serve();
-    renderApp('/repositories/docs/tickets');
+    renderApp('/arenas/docs/tickets');
     const table = await screen.findByRole('table', { name: 'Tickets' });
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Ticket', 'State', 'Rank', 'Position', 'Requires']);
     // The order is the read's: no row is moved.
@@ -130,14 +130,14 @@ describe('the Tickets table (B-209 item 2)', () => {
       const cell = rowOf(r.ticket_id.slice(5)).querySelector('.tk-state') as HTMLElement;
       expect([r.state, cell.querySelector('.status-glyph')?.textContent, cell.querySelector('.status-label')?.textContent]).toEqual([r.state, STATE_MARKS[r.state].glyph, r.state]);
     }
-    expect(rowOf('READY').querySelector('a')!.getAttribute('href')).toBe('/repositories/docs/tickets/READY');
+    expect(rowOf('READY').querySelector('a')!.getAttribute('href')).toBe('/arenas/docs/tickets/READY');
     expect(rowOf('READY').classList.contains('tk-has-band')).toBe(false);
     expect(bandOf('STUCK').textContent).toContain('Nobody can take it');
     expect(bandOf('UNCONF').textContent).toMatch(/^host-two reported it done 1 h ago; no snapshot has confirmed it yet$/);
     expect(bandOf('RUN').textContent).toMatch(/^Stalled — no activity since 3 h ago · Waits on condition 31$/);
-    expect(within(bandOf('RUN')).getByRole('link', { name: 'condition 31' }).getAttribute('href')).toBe('/repositories/docs/conditions/31');
+    expect(within(bandOf('RUN')).getByRole('link', { name: 'condition 31' }).getAttribute('href')).toBe('/arenas/docs/conditions/31');
     expect(rowOf('RUN').textContent).toContain('host-one');
-    expect(within(rowOf('RUN')).getByRole('link', { name: /host-one/ }).getAttribute('href')).toBe('/repositories/docs/runners/1');
+    expect(within(rowOf('RUN')).getByRole('link', { name: /host-one/ }).getAttribute('href')).toBe('/arenas/docs/runners/1');
     expect(bandOf('PERSON').textContent).toBe('Decision open — a person answers leg-p (question q-7)');
     expect(rowOf('HELD').querySelector('.tk-also')!.textContent).toBe(' also blocked');
     expect(bandOf('BLOCKED').textContent).toBe('No capable runner — needs cap-x');
@@ -145,7 +145,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     expect(rowOf('READY').querySelector('.chip')!.textContent).toBe('cap-a');
     expect(rowOf('READY').querySelector('.chip-unmet')).toBeNull();
     expect(bandOf('DEP').textContent).toBe('Waiting on docs:READY');
-    expect(within(bandOf('DEP')).getByRole('link').getAttribute('href')).toBe('/repositories/docs/tickets/READY');
+    expect(within(bandOf('DEP')).getByRole('link').getAttribute('href')).toBe('/arenas/docs/tickets/READY');
     expect(bandOf('BACKOFF').textContent).toBe('Backing off — 2 of 3 failed attempts; offered again in 1 h');
     expect(bandOf('REST').textContent).toBe('Resting at station-b — waits for label-w');
     expect(bandOf('DONE').textContent).toBe('Closed as done 1 h ago');
@@ -158,7 +158,7 @@ describe('the Tickets table (B-209 item 2)', () => {
 
   it('draws a hostile title and hold reason as text', async () => {
     serve();
-    renderApp('/repositories/docs/tickets');
+    renderApp('/arenas/docs/tickets');
     await screen.findByRole('table', { name: 'Tickets' });
     expect(document.querySelector('img')).toBeNull();
     expect(rowOf('HELD').querySelector('.tk-title')!.textContent).toBe(` ${HOSTILE}`);
@@ -175,7 +175,7 @@ describe('the Tickets table (B-209 item 2)', () => {
       [view]: () => ({ body: { tickets: resolved ? [] : [row('GONE', 'unconfirmed', { title: null, course: null, position: null, detail: { claim_id: claim } })] } }),
       [`POST ${path}`]: () => { resolved = true; return { body: { ok: true } }; },
     });
-    renderApp('/repositories/docs/tickets?state=unconfirmed');
+    renderApp('/arenas/docs/tickets?state=unconfirmed');
     const controls = within(await screen.findByRole('group', { name: 'The unconfirmed completion' }));
     expect(within(rowOf('GONE')).queryByRole('link')).toBeNull();
     expect(controls.getAllByRole('button').map((b) => b.textContent)).toEqual(['Confirm an unconfirmed completion…', 'Release an unconfirmed completion…']);
@@ -192,7 +192,7 @@ describe('the Tickets table (B-209 item 2)', () => {
       [`${LIST}?state=blocked`]: { tickets: blocked, counts: COUNTS, matched: blocked.length },
       [`${LIST}?state=blocked&q=dep`]: { tickets: [ROWS[7]], counts: COUNTS, matched: 1 },
     });
-    renderApp('/repositories/docs/tickets');
+    renderApp('/arenas/docs/tickets');
     const tabs = within(await screen.findByRole('tablist', { name: 'Ticket states' }));
     await screen.findByRole('table', { name: 'Tickets' });
     expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['All19', 'Ready5', 'Running2', 'Blocked10', 'Unconfirmed1', 'Closed today1']);
@@ -202,7 +202,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     expect(window.location.search).toBe('?state=blocked');
     await waitFor(() => expect(screen.getByText(`Showing ${blocked.length} of ${blocked.length}`)).toBeDefined());
     expect(tabs.getByRole('tab', { name: /^Blocked/ }).getAttribute('aria-selected')).toBe('true');
-    // The counts stay the whole repository's under a filter.
+    // The counts stay the whole arena's under a filter.
     expect(tabs.getByRole('tab', { name: /^All/ }).textContent).toBe('All19');
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Filter by id or title' }), { target: { value: 'dep' } });
@@ -217,7 +217,7 @@ describe('the Tickets table (B-209 item 2)', () => {
       [`${LIST}?state=ready&q=x`]: { tickets: [ROWS[0]], counts: COUNTS, matched: 2, next_cursor: 'c.1' },
       [`${LIST}?state=ready&q=x&cursor=c.1`]: { tickets: [ROWS[1]], counts: COUNTS, matched: 2 },
     });
-    renderApp('/repositories/docs/tickets?state=ready&q=x');
+    renderApp('/arenas/docs/tickets?state=ready&q=x');
     expect(await screen.findByText('Showing 1 of 2')).toBeDefined();
     expect((screen.getByRole('searchbox', { name: 'Filter by id or title' }) as HTMLInputElement).value).toBe('x');
     expect(screen.getByRole('tab', { name: /^Ready/ }).getAttribute('aria-selected')).toBe('true');
@@ -229,15 +229,15 @@ describe('the Tickets table (B-209 item 2)', () => {
     expect([...new Set(calls.map((c) => c.path.split('?')[0]))].sort()).toEqual(['/v1/actions', '/v1/arenas', RUNNERS, LIST]);
   });
 
-  it('says so when the repository has no ticket, and draws the one refusal for a repository not the caller’s', async () => {
+  it('says so when the arena has no ticket, and draws the one refusal for an arena not the caller’s', async () => {
     serve({ [LIST]: { tickets: [], counts: { total: 0 }, matched: 0 } });
-    const empty = renderApp('/repositories/docs/tickets');
-    expect(await screen.findByText('This repository has no ticket on its board.')).toBeDefined();
+    const empty = renderApp('/arenas/docs/tickets');
+    expect(await screen.findByText('This arena has no ticket on its board.')).toBeDefined();
     empty.unmount();
     resetShell();
     serve({ [LIST]: () => ({ status: 403, body: { ok: false, code: 'forbidden', message: 'no' } }) });
-    renderApp('/repositories/docs/tickets');
-    expect(await screen.findByText(/This repository is not yours or does not exist/)).toBeDefined();
+    renderApp('/arenas/docs/tickets');
+    expect(await screen.findByText(/This arena is not yours or does not exist/)).toBeDefined();
   });
 });
 
@@ -254,11 +254,11 @@ describe('the Board (B-209 item 1)', () => {
 
   it('Ready keeps the read’s order, names the eligible runners, and draws the failed rule', async () => {
     serveBoard();
-    renderApp('/repositories/docs/board');
+    renderApp('/arenas/docs/board');
     const table = await screen.findByRole('table', { name: 'Ready tickets' });
     expect([...table.querySelectorAll('tbody th')].map((th) => th.textContent!.split(' ')[0])).toEqual(['docs:READY', 'docs:STUCK']);
     const first = table.querySelectorAll('tbody tr')[0] as HTMLElement;
-    expect(within(first).getByRole('link', { name: /host-four/ }).getAttribute('href')).toBe('/repositories/docs/runners/4');
+    expect(within(first).getByRole('link', { name: /host-four/ }).getAttribute('href')).toBe('/arenas/docs/runners/4');
     expect(first.querySelector('[data-label="Requires"]')!.textContent).toBe('cap-a');
     const stuck = table.querySelectorAll('tbody tr')[1] as HTMLElement;
     expect(stuck.querySelector('[data-label="Who can take it"]')!.textContent).toContain('Nobody can take it');
@@ -272,7 +272,7 @@ describe('the Board (B-209 item 1)', () => {
       recent: [{ ticket_id: 'docs:READY', run: 2, value: { host: 'runner-a', files: [{ file: 'suite.test.ts', seconds: 1.25 }] } }],
       counts: [{ file: 'suite.test.ts', runs: 3 }],
     } }) });
-    renderApp('/repositories/docs/board');
+    renderApp('/arenas/docs/board');
     expect(await screen.findByText('Recovered runs by file (last 7 days)')).toBeDefined();
     expect(screen.getByText(': 3 runs')).toBeDefined();
     expect(screen.getByText(': run 2 on runner-a')).toBeDefined();
@@ -281,10 +281,10 @@ describe('the Board (B-209 item 1)', () => {
 
   it('Running draws the holder, the leg, the lease bar with now marked, stalled and the condition it waits on', async () => {
     serveBoard();
-    renderApp('/repositories/docs/board');
+    renderApp('/arenas/docs/board');
     const table = await screen.findByRole('table', { name: 'Running tickets' });
     const [stalled, quiet] = [...table.querySelectorAll('tbody tr')] as HTMLElement[];
-    expect(within(stalled).getByRole('link', { name: /host-one/ }).getAttribute('href')).toBe('/repositories/docs/runners/1');
+    expect(within(stalled).getByRole('link', { name: /host-one/ }).getAttribute('href')).toBe('/arenas/docs/runners/1');
     expect(stalled.querySelector('[data-label="Leg"]')!.textContent).toBe('leg-b');
     expect(stalled.querySelector('[data-label="Running for"]')!.textContent).toMatch(/^(1 h|60 min)$/);
     const lease = stalled.querySelector('.lease') as HTMLElement;
@@ -292,7 +292,7 @@ describe('the Board (B-209 item 1)', () => {
     expect(lease.querySelector('.lease-now')).not.toBeNull();
     expect(Number.parseFloat((lease.querySelector('.lease-fill') as HTMLElement).style.width)).toBeGreaterThan(40);
     expect(within(stalled).getByText('stalled')).toBeDefined();
-    expect(within(stalled).getByRole('link', { name: 'waits on condition 31' }).getAttribute('href')).toBe('/repositories/docs/conditions/31');
+    expect(within(stalled).getByRole('link', { name: 'waits on condition 31' }).getAttribute('href')).toBe('/arenas/docs/conditions/31');
     expect(within(quiet).queryByText('stalled')).toBeNull();
     expect(quiet.querySelector('[data-label="Notes"]')!.textContent).toBe('—');
   });
@@ -303,7 +303,7 @@ describe('the Board (B-209 item 1)', () => {
       { ...running[0], detail: { ...running[0].detail, session_url: href, session_link: true } },
       { ...running[1], detail: { ...running[1].detail, session_url: null, session_link: false } },
     ], counts: COUNTS, matched: 2 } });
-    renderApp('/repositories/docs/board');
+    renderApp('/arenas/docs/board');
     const table = await screen.findByRole('table', { name: 'Running tickets' });
     const [withLink, withoutLink] = [...table.querySelectorAll('tbody tr')] as HTMLElement[];
     const link = within(withLink).getByRole('link', { name: /Open leg page.*claude\.ai/ });
@@ -320,7 +320,7 @@ describe('the Board (B-209 item 1)', () => {
       [`${LIST}?state=ready&cursor=r.1`]: { tickets: [ready[1]], counts: COUNTS, matched: 2 },
       [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
     });
-    renderApp('/repositories/docs/board');
+    renderApp('/arenas/docs/board');
     await waitFor(() => expect(screen.getByRole('table', { name: 'Ready tickets' }).querySelectorAll('tbody tr').length).toBe(2));
     expect(calls.some((c) => c.path === `${LIST}?state=ready&cursor=r.1`)).toBe(true);
     expect(screen.getByText('No ticket is claimed.')).toBeDefined();
@@ -353,7 +353,7 @@ it.each(['board', 'tickets'])('S-BTN-22: %s restarts pagination when the selecte
       : { ...answer(offered.slice(100)), offer_view: 'fleet' } }),
     [`${selected}&cursor=queue`]: () => ({ body: { ...answer(queue.slice(100)), offer_view: 'unavailable' } }),
   });
-  const { store } = renderApp(`/repositories/docs/${page}`);
+  const { store } = renderApp(`/arenas/docs/${page}`);
   await screen.findByRole('option', { name: 'host-four · sess-four' });
   fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
   await screen.findByText(/full offer order/);
@@ -400,7 +400,7 @@ it.each([
       `${selected}&cursor=docs%3AT-${n}`, () => answer(`docs:T-${n}`),
     ])),
   });
-  const { store } = renderApp(`/repositories/docs/${page}`);
+  const { store } = renderApp(`/arenas/docs/${page}`);
   await screen.findByRole('option', { name: 'host-four · sess-four' });
   fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
   await screen.findByText(/full offer order/);

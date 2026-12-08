@@ -24,9 +24,9 @@ afterEach(() => {
 });
 
 describe('the tenant screens, part one (B-214)', () => {
-  it('/repositories lists the registry, marking seed_owners and retired rows', async () => {
+  it('/arenas lists the registry, marking seed_owners and retired rows', async () => {
     const { calls } = mockFetch({ '/v1/admin/arenas?retired=1': {
-      repositories: [
+      arenas: [
         { id: 'docs', github: 'example-org/docs', forge: 'github', web_base: 'https://github.com/example-org/docs', default_branch: 'main', weight: 2,
           head: { sha: 'cabec94c0123456789abcdef0123456789abcdef', received_at: T }, mode: { mode: 'cut-over' }, courses: [{ id: 'course-a', version: 3 }],
           sync_keys: [{ fingerprint: FP, role: 'sync' }], ci_identity: { kind: 'github-actions' }, retired_at: null },
@@ -41,8 +41,8 @@ describe('the tenant screens, part one (B-214)', () => {
     expect(rows.map((r) => r[0])).toEqual(['docs', 'opsSEED OWNERS', 'oldRETIRED 1 min ago']);
     expect(rows[0].slice(1, 5)).toEqual(['example-org/docs (github.com)', 'github', 'main', '2']);
     expect([rows[0][6], rows[0][7], rows[0][9], rows[1][5], rows[1][8]]).toEqual(['cut-over', 'course-a', 'github-actions', 'no board yet', 'none']);
-    // A live repository opens its board; a retired one opens nothing and links no forge.
-    expect(within(container).getByRole('link', { name: 'docs' }).getAttribute('href')).toBe('/repositories/docs/board');
+    // A live arena opens its board; a retired one opens nothing and links no forge.
+    expect(within(container).getByRole('link', { name: 'docs' }).getAttribute('href')).toBe('/arenas/docs/board');
     expect(within(container).queryByRole('link', { name: 'old' })).toBeNull();
     expect(within(container).queryByRole('link', { name: /retired\/old/ })).toBeNull();
     // A hostile forge path is text, and a web_base that is no clean https URL is no link.
@@ -56,13 +56,13 @@ describe('the tenant screens, part one (B-214)', () => {
 
   it('/instances draws each state as a shape and a word, marks a stale reading, and expands by instrument', async () => {
     mockFetch({ '/v1/admin/instances': { instances: [
-      { name: 'acct:one', repositories: ['docs'], serves: ['llm:cap'], state: 'unavailable', until: T + 30 * MIN, readings: [
+      { name: 'acct:one', arenas: ['docs'], serves: ['llm:cap'], state: 'unavailable', until: T + 30 * MIN, readings: [
         { source: `probe:${FP}`, writer: 'instrument', kind: 'state', available: false, until: T + 30 * MIN, observed_at: T, lapses_at: T + 30 * MIN, detail: { used: 9, note: HOSTILE }, stale: false },
         { source: `admin:${FP2}`, writer: 'admin', kind: 'state', available: true, until: null, observed_at: T - MIN, lapses_at: T - 1, detail: null, stale: true },
       ] },
-      { name: HOSTILE, repositories: [], serves: ['disk:fs'], state: 'available', until: null, readings: [
+      { name: HOSTILE, arenas: [], serves: ['disk:fs'], state: 'available', until: null, readings: [
         { source: 'runner:12', writer: 'runner', kind: 'state', available: true, until: null, observed_at: T, lapses_at: T - 1, detail: null, stale: true }] },
-      { name: 'acct:idle', repositories: ['docs'], serves: ['llm:cap'], state: 'unknown', until: null, readings: [] },
+      { name: 'acct:idle', arenas: ['docs'], serves: ['llm:cap'], state: 'unknown', until: null, readings: [] },
     ], server_time: T } });
     const { container } = renderWithShell(<InstancesScreen {...at('tenant/instances')} />, { repos, now: T + MIN });
     await screen.findByRole('table', { name: 'Instances' });
@@ -70,7 +70,7 @@ describe('the tenant screens, part one (B-214)', () => {
     expect(rows.map((r) => r.children[0].textContent)).toEqual(['acct:one', HOSTILE, 'acct:idle']);
     expect(rows.map((r) => r.children[3].querySelector('.status')?.textContent)).toEqual(['▲unavailable', '●available', '○unknown']);
     expect(rows[0].children[3].textContent).toContain('until 2026-11-20 12:30 UTC');
-    expect(rows[1].children[2].textContent).toBe('every repository');
+    expect(rows[1].children[2].textContent).toBe('every arena');
     // The newest reading's line; the stale mark where the read says so, and nowhere else.
     const newest = (r: HTMLElement) => [...r.children[4].childNodes].filter((n) => (n as HTMLElement).tagName !== 'DETAILS').map((n) => n.textContent).join('');
     expect(newest(rows[0])).toMatch(/^unavailable until 2026-11-20 12:30 UTC · probe · 1 min ago$/);
@@ -122,8 +122,8 @@ describe('the tenant screens, part one (B-214)', () => {
     const rows = tableText(container, 'Capacities');
     expect(rows.map((r) => [r[0], r[1]])).toEqual([['capability:lab', '1 of 2'], ['capability:bench', '0 of 1'], ['capability:odd', '1 of 1']]);
     expect(rows[1][2]).toBe('no claim');
-    expect(within(container).getByRole('link', { name: 'docs:T-1' }).getAttribute('href')).toBe('/repositories/docs/tickets/T-1');
-    expect(within(container).getByRole('link', { name: '7' }).getAttribute('href')).toBe('/repositories/docs/runners/7');
+    expect(within(container).getByRole('link', { name: 'docs:T-1' }).getAttribute('href')).toBe('/arenas/docs/tickets/T-1');
+    expect(within(container).getByRole('link', { name: '7' }).getAttribute('href')).toBe('/arenas/docs/runners/7');
     // A ticket id that fits no page is text, never a link.
     expect(rows[2][2]).toContain(HOSTILE);
     expect(within(container).getAllByRole('link').map((a) => a.textContent)).toEqual(['State', 'docs:T-1', '7']);
@@ -146,7 +146,7 @@ describe('the tenant screens, part two (B-215)', () => {
   });
 
   const tenant = {
-    envelope: { live_runners: 50, repositories: 20, live_tickets: 5000, history_rows: 1000000, requests_per_second: 20, burst_in_5s: 100 },
+    envelope: { live_runners: 50, arenas: 20, live_tickets: 5000, history_rows: 1000000, requests_per_second: 20, burst_in_5s: 100 },
     figures: [
       { figure: 'live_runners', value: 3, envelope: 50, ratio: 0.06, over: false },
       { figure: 'repositories', value: 2, envelope: 20, ratio: 0.1, over: false },
@@ -168,7 +168,7 @@ describe('the tenant screens, part two (B-215)', () => {
     const cards = [...container.querySelectorAll('.meter-card')] as HTMLElement[];
     const card = (title: string) => cards.find((c) => c.querySelector('h3')?.textContent === title)!;
     const figure = (title: string) => card(title).querySelector('.meter-figure')?.textContent;
-    expect(cards.map((c) => c.querySelector('h3')?.textContent)).toEqual(['Live runners', 'Repositories', 'Live tickets', 'History rows', 'Requests a second', 'Largest burst', 'Live claims', 'Requests handled', 'Rows written']);
+    expect(cards.map((c) => c.querySelector('h3')?.textContent)).toEqual(['Live runners', 'Arenas', 'Live tickets', 'History rows', 'Requests a second', 'Largest burst', 'Live claims', 'Requests handled', 'Rows written']);
     expect([figure('Live runners'), figure('Live tickets'), figure('History rows'), figure('Requests a second'), figure('Largest burst')]).toEqual(['3 / 50', '241 / 5,000', '12,345 / 1,000,000', '0.63 / 20', '86 / 100']);
     // The bar's width is the read's own ratio, and its numbers are text beside it.
     expect((card('Largest burst').querySelector('.meter-fill') as HTMLElement).style.width).toBe('86%');
@@ -247,7 +247,7 @@ describe('the tenant screens, part two (B-215)', () => {
     mockFetch({ '/v1/admin/sessions': () => refuse('forbidden') });
     renderWithShell(<SessionsScreen {...at('tenant/sessions')} />, { repos });
     expect(await screen.findByRole('heading', { name: 'This page is an administrator’s' })).toBeDefined();
-    expect(screen.queryByText(/This repository is not yours/)).toBeNull();
+    expect(screen.queryByText(/This arena is not yours/)).toBeNull();
   });
 
   it('each tenant screen is mounted at its path for an administrator’s session', async () => {

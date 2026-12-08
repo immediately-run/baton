@@ -1,4 +1,4 @@
-// ConditionScreen.tsx — `/repositories/{r}/conditions/{condition}`, the Resolve page (B-219;
+// ConditionScreen.tsx — `/arenas/{a}/conditions/{condition}`, the Resolve page (B-219;
 // BATON_SPEC §7.3 R-BTN-163): one condition from `condition.show` — its kind and type, the
 // ticket and where it stands, the restarts drawn large, what waits on its ticket — and, for an
 // interaction request, the session link Baton holds. It is the page a notification opens: it
@@ -22,7 +22,7 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
   const open = c.outcome === 'open';
   const interact = textOf(c.type) === 'interact' || textOf(c.type).startsWith('interact.');
   const restarts = Object.keys(c.restarts ?? {}).length;
-  const list = pathOrNull('repository/conditions', { repository });
+  const list = pathOrNull('arena/conditions', { arena: repository });
   const unblocks = Array.isArray(c.unblocks) ? c.unblocks : [];
   const allowed = Array.isArray(c.allowed) ? c.allowed : [];
   const facts: [ReactNode, ReactNode][] = [
@@ -78,9 +78,9 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
 }
 
 export function ConditionScreen({ params }: ScreenProps) {
-  const repository = params.repository;
+  const repository = params.arena;
   const read = useRead<ConditionShown>(`/v1/arenas/${encodeURIComponent(repository)}/conditions/${encodeURIComponent(params.condition)}`);
-  const back = pathOrNull('repository/conditions', { repository });
+  const back = pathOrNull('arena/conditions', { arena: repository });
   return (
     <ReadGate read={read} entity="condition" id={params.condition} back={back ? { to: back, label: 'Conditions' } : undefined}>
       {(c) => <Body c={c} repository={repository} />}

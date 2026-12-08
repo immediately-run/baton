@@ -1,4 +1,4 @@
-// GovernanceScreens.tsx — the governance screens of one repository (B-200; BATON_SPEC §11.4,
+// GovernanceScreens.tsx — the governance screens of one arena (B-200; BATON_SPEC §11.4,
 // §12.8 R-BTN-188, R-BTN-189, §5.6 R-BTN-67, §13.1): `/policy`, `/settings`, `/bars` and
 // `/consents`. Read-only: a policy, a setting, a bar and a consent are a key's or an approver's
 // to change (R-BTN-186), so each screen names the command and draws no control.
@@ -25,13 +25,13 @@ import type { BarRow, DependencyConsentRow, PolicyAnswer, PolicyLogAnswer } from
 type Version = NonNullable<PolicyLogAnswer['versions']>[number];
 
 export function PolicyScreen({ params }: ScreenProps) {
-  const repository = encodeURIComponent(params.repository);
+  const repository = encodeURIComponent(params.arena);
   const policy = useRead<PolicyAnswer>(`/v1/arenas/${repository}/policy`);
   const log = useRead<PolicyLogAnswer>(`/v1/owner/${repository}/policy/log`);
   return (
     <>
-      <PageHeader title="Policy" sub="The one versioned document of this repository’s rules about authority and trust — held in Baton, never in git." />
-      <ReadGate read={policy} entity="policy" id={params.repository}>
+      <PageHeader title="Policy" sub="The one versioned document of this arena’s rules about authority and trust — held in Baton, never in git." />
+      <ReadGate read={policy} entity="policy" id={params.arena}>
         {(p) => {
           const versions = [...listOf<Version>(log.data?.versions)].sort((a, b) => b.version - a.version);
           const current = versions.find((v) => v.version === p.version);
@@ -117,17 +117,17 @@ export function PolicyScreen({ params }: ScreenProps) {
  *  table does not is still drawn, with no line. */
 const SETTING_MEANING: Record<string, string> = {
   retry: 'How a failed leg is retried: the waits between attempts and the failures after which the ticket stops. Baton’s default when unset.',
-  transcript_repos: 'The repositories a transcript pointer under one of this repository’s claims may name.',
-  unblocked_trigger: 'What Baton dispatches when a blocked ticket of this repository becomes unblocked.',
+  transcript_repos: 'The repositories a transcript pointer under one of this arena’s claims may name.',
+  unblocked_trigger: 'What Baton dispatches when a blocked ticket of this arena becomes unblocked.',
   remind_after: 'Seconds a sent notice waits for its decision before it is queued again.',
   scope_policy: 'What happens when a leg reports work outside its ticket’s scope: report it, or hold the ticket.',
-  runner_pushers: 'The forge identities this repository’s runners push as.',
+  runner_pushers: 'The forge identities this arena’s runners push as.',
   pushers: 'Forge authors whose words count — a verdict, an approval — beside those the forge reports can push.',
   require_signed_control: 'Whether control inputs count only at commits an owner signed.',
-  code_repos: 'The forge repositories this repository’s tickets’ work may change.',
+  code_repos: 'The forge repositories this arena’s tickets’ work may change.',
 };
 /** The registry's own columns that ride in the read's `settings` row, drawn under The registry. */
-const REGISTRY_KEYS = new Set(['repository_id', 'forge', 'web_base', 'required_bars']);
+const REGISTRY_KEYS = new Set(['arena_id', 'forge', 'web_base', 'required_bars']);
 
 /** The settings Baton stores as a flag (0 or 1): drawn as the word. */
 const FLAG_SETTINGS = new Set(['require_signed_control']);
@@ -155,12 +155,12 @@ function SettingValue({ name, value }: { name: string; value: unknown }) {
 }
 
 export function SettingsScreen({ params, repository }: ScreenProps) {
-  const read = useGrants(params.repository);
-  const bars = pathOrNull('repository/bars', { repository: params.repository });
+  const read = useGrants(params.arena);
+  const bars = pathOrNull('arena/bars', { arena: params.arena });
   return (
     <>
-      <PageHeader title="Settings" sub="What this repository’s owners set in Baton, which no push changes." />
-      <ReadGate read={read} entity="repository" id={params.repository}>
+      <PageHeader title="Settings" sub="What this arena’s owners set in Baton, which no push changes." />
+      <ReadGate read={read} entity="arena" id={params.arena}>
         {(data) => {
           const settings = data.settings && typeof data.settings === 'object' ? data.settings : {};
           const rows = Object.entries(settings).filter(([k]) => !REGISTRY_KEYS.has(k));
@@ -215,11 +215,11 @@ function requiredBarsOf(settings: Record<string, unknown> | null | undefined): R
 }
 
 export function BarsScreen({ params }: ScreenProps) {
-  const read = useGrants(params.repository);
+  const read = useGrants(params.arena);
   return (
     <>
-      <PageHeader title="Bars" sub="Tags this repository’s owners bar from its legs, and the bars every leg must carry — limits no push changes." />
-      <ReadGate read={read} entity="repository" id={params.repository}>
+      <PageHeader title="Bars" sub="Tags this arena’s owners bar from its legs, and the bars every leg must carry — limits no push changes." />
+      <ReadGate read={read} entity="arena" id={params.arena}>
         {(data) => {
           const bars = listOf<BarRow>(data.bars);
           const required = requiredBarsOf(data.settings);
@@ -256,7 +256,7 @@ export function BarsScreen({ params }: ScreenProps) {
                   label="Required bars"
                   rows={required}
                   rowKey={(_, i) => i}
-                  empty="No bar is required of this repository’s legs."
+                  empty="No bar is required of this arena’s legs."
                   columns={[
                     { head: 'Course', rowHeader: true, cell: (b) => <Text mono value={b.course} /> },
                     { head: 'Leg', cell: (b) => <Text mono value={b.leg} /> },
@@ -278,25 +278,25 @@ export function BarsScreen({ params }: ScreenProps) {
 interface CodeRepoRow { path?: string; forge?: string; host?: string; web_base?: string }
 
 export function ConsentsScreen({ params }: ScreenProps) {
-  const read = useGrants(params.repository);
+  const read = useGrants(params.arena);
   return (
     <>
-      <PageHeader title="Consents" sub="What this repository’s owners agreed to let another repository do with it, and the repositories its own tickets reach." />
-      <ReadGate read={read} entity="repository" id={params.repository}>
+      <PageHeader title="Consents" sub="What this arena’s owners agreed to let another arena do with it, and the repositories its own tickets reach." />
+      <ReadGate read={read} entity="arena" id={params.arena}>
         {(data) => {
           const consents = listOf<DependencyConsentRow>(data.dependency_consents);
           const code = listOf<CodeRepoRow>(data.settings?.code_repos);
           const by = data.not_built?.code_repo_consents;
           return (
             <>
-              <Section title="Dependency consents" count={consents.length} hint="Repositories whose tickets may depend on this repository’s, though they see less of it.">
+              <Section title="Dependency consents" count={consents.length} hint="Arenas whose tickets may depend on this arena’s, though they see less of it.">
                 <Table<DependencyConsentRow>
                   label="Dependency consents"
                   rows={consents}
-                  rowKey={(c, i) => `${c.repository}-${i}`}
-                  empty="This repository’s owners have consented to no other repository’s dependencies."
+                  rowKey={(c, i) => `${c.arena}-${i}`}
+                  empty="This arena’s owners have consented to no other arena’s dependencies."
                   columns={[
-                    { head: 'Dependent repository', rowHeader: true, cell: (c) => <Text mono value={c.repository} /> },
+                    { head: 'Dependent arena', rowHeader: true, cell: (c) => <Text mono value={c.arena} /> },
                     { head: 'Consented', cell: () => <YesNo value yes="consented" /> },
                     { head: 'Given by', cell: (c) => <Actor value={c.granted_by} /> },
                     { head: 'Given', cell: (c) => <RelTime at={c.granted_at} /> },
@@ -304,11 +304,11 @@ export function ConsentsScreen({ params }: ScreenProps) {
                 />
                 <Band>
                   <p>Read-only here, and no <span className="mono">baton</span> command gives or withdraws this consent yet. It is one request signed with an owner’s key:</p>
-                  <p><code className="cli">POST /v1/owner/&lt;repository&gt;/dependency-consents {'{"repository": "<dependent>", "confirm": true}'}</code></p>
+                  <p><code className="cli">POST /v1/owner/&lt;arena&gt;/dependency-consents {'{"arena": "<dependent>", "confirm": true}'}</code></p>
                   <p>A withdrawal sends <span className="mono">{'"withdraw": true'}</span> in place of <span className="mono">{'"confirm": true'}</span>, and removes the row: a withdrawn consent is not listed.</p>
                 </Band>
               </Section>
-              <Section title="Code repositories" count={code.length} hint="The forge repositories this repository’s owners list for its tickets’ work.">
+              <Section title="Code repositories" count={code.length} hint="The forge repositories this arena’s owners list for its tickets’ work.">
                 <Table<CodeRepoRow>
                   label="Code repositories"
                   rows={code}

@@ -2,7 +2,7 @@
 // R-BTN-163). The front answers it with a redirect when the request is one R-BTN-16 admits
 // for a session; a link opened from elsewhere arrives without the cookie (it is SameSite
 // Strict) and gets the shell, which lands here once the session stands: one read —
-// `condition.locate`, the session's repositories only — then the condition's own page in the
+// `condition.locate`, the session's arenas only — then the condition's own page in the
 // tree. An id the session does not hold is "No such condition", the same as none.
 import { useEffect } from 'react';
 import { NotFound } from '../../app/Refusal';
@@ -17,17 +17,17 @@ export function conditionAddress(pathname: string): string | null {
 }
 
 export function ConditionRedirect({ id }: { id: string }) {
-  const read = useRead<{ repository?: unknown; condition_id?: unknown }>(`/v1/conditions/${encodeURIComponent(id)}`);
+  const read = useRead<{ arena?: unknown; condition_id?: unknown }>(`/v1/conditions/${encodeURIComponent(id)}`);
   // The tree path is built here from the read's two ids, each id-shaped or no link at all —
   // never navigated to as the read spelt it.
-  const to = read.data && typeof read.data.repository === 'string'
-    ? pathOrNull('repository/conditions/{condition}', { repository: read.data.repository, condition: String(read.data.condition_id ?? id) })
+  const to = read.data && typeof read.data.arena === 'string'
+    ? pathOrNull('arena/conditions/{condition}', { arena: read.data.arena, condition: String(read.data.condition_id ?? id) })
     : null;
   useEffect(() => {
     if (to) navigate(to, { replace: true });
   }, [to]);
   if (to) return <Loading what="the condition" />;
-  if (read.error?.code === 'not-found' || read.error?.code === 'forbidden' || read.data !== undefined) return <NotFound entity="condition" id={id} back={{ to: '/', label: 'Your repositories' }} />;
+  if (read.error?.code === 'not-found' || read.error?.code === 'forbidden' || read.data !== undefined) return <NotFound entity="condition" id={id} back={{ to: '/', label: 'Your arenas' }} />;
   if (read.error) return <ErrorNote error={read.error} />;
   return <Loading what="the condition" />;
 }

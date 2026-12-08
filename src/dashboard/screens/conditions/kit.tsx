@@ -20,7 +20,7 @@ export function splitTicket(id: string, repository: string): { repository: strin
 export function TicketLink({ id, repository, children }: { id: unknown; repository: string; children?: ReactNode }) {
   if (typeof id !== 'string' || id === '') return <span className="mut">—</span>;
   const t = splitTicket(id, repository);
-  const to = pathOrNull('repository/tickets/{ticket}', { repository: t.repository, ticket: t.local });
+  const to = pathOrNull('arena/tickets/{ticket}', { arena: t.repository, ticket: t.local });
   const label = children ?? <Text mono value={id} />;
   return to ? <Link to={to}>{label}</Link> : <>{label}</>;
 }
@@ -124,8 +124,8 @@ export function Options({ question }: { question: Question }) {
           ? 'Your key may answer: run the line where the key is.'
           : <>This page cannot answer it{question.why ? <> — <Text value={question.why} /></> : null}. </>}
         {question.answerable ? null : question.human_only
-          ? 'KEY is a human-only key: this repository’s policy counts a person’s answer from one alone.'
-          : 'KEY is an owner key of this repository, or a human-only key.'}
+          ? 'KEY is a human-only key: this arena’s policy counts a person’s answer from one alone.'
+          : 'KEY is an owner key of this arena, or a human-only key.'}
       </p>
     </div>
   );

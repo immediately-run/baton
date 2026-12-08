@@ -1,7 +1,7 @@
 // shell.test.tsx — the shell's frame and sign-in (B-206), and its theme and drawer (B-221):
 // a one-time link's token signs in and lands on `/`; a read answering `unauthenticated` draws
 // the sign-in in place and keeps the URL, and the screen continues once a session stands; the
-// sidebar draws the brand, the repository's screens with `arena.list`'s counts, and the tenant
+// sidebar draws the brand, the arena's screens with `arena.list`'s counts, and the tenant
 // screens by the session's role; logout posts `ui.logout` and returns to the sign-in; the theme
 // override round-trips through `localStorage`; the drawer opens from the top bar.
 import { afterEach, describe, expect, it } from 'vitest';
@@ -50,7 +50,7 @@ describe('sign-in (B-206 item 4)', () => {
     const { calls } = baton(false);
     renderApp(`/login#${TOKEN}`);
     expect(window.location.hash).toBe(''); // gone before the request is answered
-    expect(await screen.findByRole('heading', { name: 'Repositories' })).toBeDefined();
+    expect(await screen.findByRole('heading', { name: 'Arenas' })).toBeDefined();
     expect(window.location.pathname).toBe('/');
     const login = calls.find((c) => c.path === '/v1/login')!;
     expect([login.method, login.body, login.headers['content-type']]).toEqual(['POST', { token: TOKEN }, 'application/json']);
@@ -81,16 +81,16 @@ describe('sign-in (B-206 item 4)', () => {
   it('/login with a session standing goes to /', async () => {
     baton(true);
     renderApp('/login');
-    expect(await screen.findByRole('heading', { name: 'Repositories' })).toBeDefined();
+    expect(await screen.findByRole('heading', { name: 'Arenas' })).toBeDefined();
     expect(window.location.pathname).toBe('/');
   });
 
   it('an unauthenticated read draws the sign-in in place, keeps the URL, and continues there', async () => {
     const { state } = baton(false);
-    renderApp('/repositories/docs/conditions');
+    renderApp('/arenas/docs/conditions');
     expect(await screen.findByRole('heading', { name: 'Sign in to Baton' })).toBeDefined();
     expect(screen.getByText(/this page continues where it is/)).toBeDefined();
-    expect(window.location.pathname).toBe('/repositories/docs/conditions'); // no redirect, no return URL
+    expect(window.location.pathname).toBe('/arenas/docs/conditions'); // no redirect, no return URL
     expect(window.location.search).toBe('');
 
     // Not signed in yet: the button says so and stays.
@@ -100,18 +100,18 @@ describe('sign-in (B-206 item 4)', () => {
     // The link was opened in another tab: this one continues where it was.
     state.signedIn = true;
     fireEvent.click(screen.getByRole('button', { name: 'I have signed in — continue' }));
-    expect(await screen.findByRole('navigation', { name: 'Repository overview' })).toBeDefined();
-    expect(window.location.pathname).toBe('/repositories/docs/conditions');
+    expect(await screen.findByRole('navigation', { name: 'Arena overview' })).toBeDefined();
+    expect(window.location.pathname).toBe('/arenas/docs/conditions');
   });
 
   it('a session that ends mid-way draws the sign-in in place', async () => {
     const { calls, state } = baton(true, true);
-    const { store } = renderApp('/repositories/docs/board');
-    await screen.findByRole('navigation', { name: 'Repository overview' });
+    const { store } = renderApp('/arenas/docs/board');
+    await screen.findByRole('navigation', { name: 'Arena overview' });
     state.signedIn = false;
     await act(() => store.refresh());
     expect(await screen.findByRole('heading', { name: 'Sign in to Baton' })).toBeDefined();
-    expect(window.location.pathname).toBe('/repositories/docs/board');
+    expect(window.location.pathname).toBe('/arenas/docs/board');
     expect(calls.some((c) => c.path === '/v1/login')).toBe(false);
   });
 
@@ -122,7 +122,7 @@ describe('sign-in (B-206 item 4)', () => {
     await act(() => window.dispatchEvent(new Event('focus')));
     expect(calls.some((c) => c.path === '/v1/login')).toBe(false);
     fireEvent.click(button);
-    expect(await screen.findByRole('heading', { name: 'Repositories' })).toBeDefined();
+    expect(await screen.findByRole('heading', { name: 'Arenas' })).toBeDefined();
     const logins = calls.filter((c) => c.path === '/v1/login');
     expect(logins).toHaveLength(1);
     expect(logins[0]).toMatchObject({ method: 'POST', body: { access: true }, headers: { 'content-type': 'application/json' } });
@@ -157,11 +157,11 @@ describe('sign-in (B-206 item 4)', () => {
 });
 
 describe('the frame (B-206 item 1)', () => {
-  it('draws the brand and origin, the repository’s screens with repo.list’s counts, and the freshness line', async () => {
+  it('draws the brand and origin, the arena’s screens with arena.list’s counts, and the freshness line', async () => {
     baton(true);
     // The Goals screen makes no read of its own (B-198: goals are B-122's), so the freshness
     // line below is the shell's reads alone, whatever the entity screens fetch.
-    renderApp('/repositories/docs/goals');
+    renderApp('/arenas/docs/goals');
     const nav = await screen.findByRole('navigation', { name: 'Screens' });
     await within(nav).findByRole('link', { name: /^Board/ });
     expect(screen.getByText(window.location.host)).toBeDefined();
@@ -182,7 +182,7 @@ describe('the frame (B-206 item 1)', () => {
 
   it('logout posts ui.logout, forgets the session and returns to the sign-in', async () => {
     const { calls, state } = baton(true, true);
-    renderApp('/repositories/docs/board');
+    renderApp('/arenas/docs/board');
     fireEvent.click(await screen.findByRole('button', { name: 'Log out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in to Baton' })).toBeDefined();
     const out = calls.find((c) => c.path === '/v1/ui/logout')!;
@@ -219,7 +219,7 @@ describe('theme and drawer (B-221 item 4)', () => {
 
   it('the drawer opens from the top bar, and closes on Escape and on navigation', async () => {
     baton(true);
-    const { container } = renderApp('/repositories/docs/board');
+    const { container } = renderApp('/arenas/docs/board');
     const menu = await screen.findByRole('button', { name: 'Menu' });
     const side = container.querySelector('#side')!;
     expect(menu.getAttribute('aria-controls')).toBe('side');
@@ -230,7 +230,7 @@ describe('theme and drawer (B-221 item 4)', () => {
     expect(side.classList.contains('open')).toBe(false);
     fireEvent.click(menu);
     fireEvent.click(await screen.findByRole('link', { name: /^Tickets/ }));
-    expect(window.location.pathname).toBe('/repositories/docs/tickets');
+    expect(window.location.pathname).toBe('/arenas/docs/tickets');
     expect(side.classList.contains('open')).toBe(false);
   });
 });

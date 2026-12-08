@@ -19,7 +19,7 @@ import { mockFetch, refuse, renderWithShell, repoList, repoRow, resetShell, type
 
 const TICKET = 'arena/tickets/{ticket}';
 const SESSION: Action['callers'] = [{ principal: 'session', scope: 'instance', roles: ['administrator', 'owner'] }];
-const TARGET = { repository: 'docs', ticket: 'docs:R3-1', ticket_id: 'docs:R3-1', to_runner_id: 4, claim: 9, reason: 'requested' };
+const TARGET = { arena: 'docs', ticket: 'docs:R3-1', ticket_id: 'docs:R3-1', to_runner_id: 4, claim: 9, reason: 'requested' };
 
 const entry = (id: string, over: Partial<Action> = {}): Action => ({
   id, summary: `${id}: a fixture.`, effect: 'write', http: { method: 'POST', path: `/v1/ui/fixture/${id}` }, callers: SESSION,
@@ -123,17 +123,17 @@ describe('controls from the registry (B-207 items 1, 3)', () => {
 
   it('validates a required field before it sends, and sends the form’s values with the context', async () => {
     const { calls } = mockFetch({ 'POST /v1/ui/fixture/a.note': { ok: true } });
-    const actions = [entry('a.note', { summary: 'Add a note.', input: { type: 'object', required: ['note', 'repository'], properties: { note: { type: 'string' }, repository: { type: 'string' } } } })];
+    const actions = [entry('a.note', { summary: 'Add a note.', input: { type: 'object', required: ['note', 'arena'], properties: { note: { type: 'string' }, arena: { type: 'string' } } } })];
     renderWithShell(<Controls view={TICKET} target={TARGET} />, { actions });
     const input = screen.getByLabelText('note *');
     fireEvent.click(screen.getByRole('button', { name: 'Add a note' }));
     expect((await screen.findByRole('alert')).textContent).toBe('required');
     expect(calls).toHaveLength(0);
-    expect(screen.queryByLabelText(/repository/)).toBeNull(); // the context fills it
+    expect(screen.queryByLabelText(/arena/)).toBeNull(); // the context fills it
     fireEvent.change(input, { target: { value: 'looked at' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add a note' }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1));
-    expect(calls[0].body).toEqual({ note: 'looked at', repository: 'docs' });
+    expect(calls[0].body).toEqual({ note: 'looked at', arena: 'docs' });
   });
 
   it('a form of several fields opens as a popover', async () => {
@@ -215,7 +215,7 @@ describe('the code dialog (B-207 item 5)', () => {
   });
   function Stub() {
     const read = useRead<{ v: number }>('/v1/arenas/docs/policy');
-    return <><p>v{read.data?.v}</p><Controls view={TICKET} target={{ repository: 'docs' }} /></>;
+    return <><p>v{read.data?.v}</p><Controls view={TICKET} target={{ arena: 'docs' }} /></>;
   }
 
   it('a 202 shows the code, the action and the role’s one line, and closes when a read changes', async () => {

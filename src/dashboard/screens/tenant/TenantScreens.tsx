@@ -1,5 +1,5 @@
 // TenantScreens.tsx — the tenant screens, an administrator's (B-214, B-215; BATON_SPEC §11.4):
-//   /repositories  the registry          GET /v1/admin/arenas?retired=1
+//   /arenas        the registry          GET /v1/admin/arenas?retired=1
 //   /instances     the instance view     GET /v1/admin/instances
 //   /resources     resources and probes  GET /v1/admin/resources
 //   /capacities    seats                 GET /v1/admin/capacities
@@ -24,25 +24,25 @@ import type { ScreenProps } from '../contract';
 import { Actor, Chips, Fingerprint, HowToChange, NotBuiltBand, YesNo, listOf } from '../credentials/kit';
 import type { CapacitiesAnswer, InstanceRow, InstanceSettingsAnswer, InstancesAnswer, ReadingRow, RegistryAnswer, RegistryRow, ResourcesAnswer, SessionsAnswer, TenantAnswer } from '../credentials/types';
 
-/** A tenant read's gate. `forbidden` here is not a repository's refusal: the screens are an
+/** A tenant read's gate. `forbidden` here is not an arena's refusal: the screens are an
  *  administrator's, and anyone else is told so. */
 function TenantGate<T>({ read, children }: { read: Read<T>; children: (data: T) => ReactNode }) {
   if (read.error?.code === 'forbidden' && read.data === undefined) {
-    return <div className="refusal" role="alert"><h1>This page is an administrator’s</h1><p><Link to="/">Your repositories</Link></p></div>;
+    return <div className="refusal" role="alert"><h1>This page is an administrator’s</h1><p><Link to="/">Your arenas</Link></p></div>;
   }
   return <ReadGate read={read} entity="page">{children}</ReadGate>;
 }
 
-// ── /repositories — the registry ─────────────────────────────────────────────────────────
+// ── /arenas — the registry ───────────────────────────────────────────────────────────────
 
 export function RegistryScreen(_props: ScreenProps) {
   const read = useRead<RegistryAnswer>('/v1/admin/arenas?retired=1');
   return (
     <>
-      <PageHeader title="Registry" sub="Every repository registered on this Baton, with the row the registry holds — the retired ones too." />
+      <PageHeader title="Registry" sub="Every arena registered on this Baton, with the row the registry holds — the retired ones too." />
       <TenantGate read={read}>
         {(data) => {
-          const rows = listOf<RegistryRow>(data.repositories);
+          const rows = listOf<RegistryRow>(data.arenas);
           const seeded = new Set(listOf<string>(data.seed_owners));
           const live = rows.filter((r) => r.retired_at == null).length;
           return (
@@ -50,15 +50,15 @@ export function RegistryScreen(_props: ScreenProps) {
               <HowToChange ids={['repoAdd', 'repoSet', 'repoRetire']} />
               {seeded.size > 0 ? (
                 <Band tone="warn">
-                  <p>Marked <Badge tone="warn">SEED OWNERS</Badge>: a repository owned only by the keys the deployment seeded — it leans on the deploy for its owners. Give each an owner key of its own with <span className="mono">--add-owner-key</span>.</p>
+                  <p>Marked <Badge tone="warn">SEED OWNERS</Badge>: an arena owned only by the keys the deployment seeded — it leans on the deploy for its owners. Give each an owner key of its own with <span className="mono">--add-owner-key</span>.</p>
                 </Band>
               ) : null}
-              <Section title="Repositories" count={rows.length} hint={`${live} live, ${rows.length - live} retired.`}>
+              <Section title="Arenas" count={rows.length} hint={`${live} live, ${rows.length - live} retired.`}>
                 <Table<RegistryRow>
                   label="The registry"
                   rows={rows}
                   rowKey={(r, i) => `${r.id}-${i}`}
-                  empty="No repository is registered."
+                  empty="No arena is registered."
                   columns={[
                     { head: 'Id', rowHeader: true, cell: (r) => <RegistryId row={r} seeded={seeded.has(r.id)} /> },
                     { head: 'Forge path', cell: (r) => <ForgePath row={r} /> },
@@ -86,7 +86,7 @@ const modeOf = (mode: unknown): unknown => (mode !== null && typeof mode === 'ob
 
 function RegistryId({ row, seeded }: { row: RegistryRow; seeded: boolean }) {
   const retired = row.retired_at != null;
-  const board = retired ? null : pathOrNull('repository/board', { repository: row.id });
+  const board = retired ? null : pathOrNull('arena/board', { arena: row.id });
   return (
     <>
       <div>{board ? <Link to={board}><Text mono value={row.id} /></Link> : <Text mono value={row.id} />}</div>
@@ -177,7 +177,7 @@ export function InstancesScreen(_props: ScreenProps) {
                   columns={[
                     { head: 'Instance', rowHeader: true, cell: (r) => <Text mono value={r.name} /> },
                     { head: 'Serves', cell: (r) => <Chips values={r.serves} /> },
-                    { head: 'Repositories', cell: (r) => <Chips values={r.repositories} none="every repository" /> },
+                    { head: 'Arenas', cell: (r) => <Chips values={r.arenas} none="every arena" /> },
                     { head: 'State', cell: (r) => <InstanceState row={r} /> },
                     { head: 'Newest reading', cell: (r) => <><NewestReading row={r} /><Readings row={r} /></> },
                   ]}
@@ -258,8 +258,8 @@ function HolderLinks({ holder }: { holder: Holder }) {
   const id = typeof holder.ticket_id === 'string' ? holder.ticket_id : '';
   const at = id.indexOf(':');
   const repository = at > 0 ? id.slice(0, at) : '';
-  const ticket = pathOrNull('repository/tickets/{ticket}', { repository, ticket: id.slice(at + 1) });
-  const runner = pathOrNull('repository/runners/{runner}', { repository, runner: String(holder.runner_id) });
+  const ticket = pathOrNull('arena/tickets/{ticket}', { arena: repository, ticket: id.slice(at + 1) });
+  const runner = pathOrNull('arena/runners/{runner}', { arena: repository, runner: String(holder.runner_id) });
   return (
     <div>
       {ticket ? <Link to={ticket}><Text mono value={id} /></Link> : <Text mono value={holder.ticket_id} />}
@@ -274,7 +274,7 @@ export function CapacitiesScreen(_props: ScreenProps) {
   const read = useRead<CapacitiesAnswer>('/v1/admin/capacities');
   return (
     <>
-      <PageHeader title="Capacities" sub="A capability with a capacity has that many seats across every repository; a claim holds one while its leg runs." />
+      <PageHeader title="Capacities" sub="A capability with a capacity has that many seats across every arena; a claim holds one while its leg runs." />
       <TenantGate read={read}>
         {(data) => {
           const rows = listOf<Capacity>(data.capacities);
@@ -317,7 +317,7 @@ export function InstanceSettingsScreen(_props: ScreenProps) {
   const read = useRead<InstanceSettingsAnswer>('/v1/admin/settings');
   return (
     <>
-      <PageHeader title="Instance settings" sub="What this Baton’s administrators set for every repository." />
+      <PageHeader title="Instance settings" sub="What this Baton’s administrators set for every arena." />
       <TenantGate read={read}>
         {(data) => (
           <>
@@ -353,7 +353,7 @@ export function InstanceSettingsScreen(_props: ScreenProps) {
  *  not is drawn under its own name. */
 const FIGURE_LABEL: Record<string, { label: string; unit?: string }> = {
   live_runners: { label: 'Live runners' },
-  repositories: { label: 'Repositories' },
+  repositories: { label: 'Arenas' },
   live_tickets: { label: 'Live tickets' },
   history_rows: { label: 'History rows' },
   requests_per_second: { label: 'Requests a second', unit: '5-minute mean' },

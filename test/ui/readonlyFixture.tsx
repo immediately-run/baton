@@ -14,7 +14,7 @@ export const FP2 = 'SHA256:ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210zyxwvut';
 export function propsFor(id: string, repos: RepoList, params: Record<string, string> = {}): ScreenProps {
   const screen = SCREENS.find((s) => s.id === id);
   if (!screen) throw new Error(`no screen ${id}`);
-  return { screen, params, repository: repos.repositories.find((r) => r.id === params.arena) ?? null, repos, role: repos.session?.role ?? null };
+  return { screen, params, repository: repos.arenas.find((r) => r.id === params.arena) ?? null, repos, role: repos.session?.role ?? null };
 }
 
 /** Read-only (§11.4, B-191's Decision 1a): nothing to press, type into or submit — and nothing

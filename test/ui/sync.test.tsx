@@ -22,12 +22,12 @@ const SHA = 'cabec94c0123456789abcdef0123456789abcdef';
 const HELD = 'feedbeef0123456789abcdef0123456789abcdef';
 const row = repoRow('docs');
 const repos = repoList([row]);
-const props: ScreenProps = { screen: SCREEN, params: { repository: 'docs' }, repository: row, repos, role: 'administrator' };
+const props: ScreenProps = { screen: SCREEN, params: { arena: 'docs' }, repository: row, repos, role: 'administrator' };
 const PATH = '/v1/arenas/docs/sync';
 const actions = actionsFor('administrator') as Action[];
 
 const view = (over: Partial<SyncView> = {}): SyncView => ({
-  repository: 'docs',
+  arena: 'docs',
   head: { sha: SHA, parent_sha: null, received_at: NOW - 120_000, ticket_count: 241, observation: 7, source: { kind: 'markdown', versions: null } },
   observation: { last: 7, last_handed_out: 7, outstanding: null },
   last_post: { at: NOW - 120_000, sha: SHA, accepted: true },
@@ -157,7 +157,7 @@ describe('the Sync screen (B-220)', () => {
     const table = await screen.findByRole('table', { name: 'Discrepancies' });
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Kind', 'Ticket', 'Baton had', 'Git showed', 'Observation', 'Age']);
     const rows = within(table).getAllByRole('row').slice(1);
-    expect(within(rows[0]).getByRole('link', { name: 'docs:R3-425' }).getAttribute('href')).toBe('/repositories/docs/tickets/R3-425#history');
+    expect(within(rows[0]).getByRole('link', { name: 'docs:R3-425' }).getAttribute('href')).toBe('/arenas/docs/tickets/R3-425#history');
     const had = rows[0].querySelector('.had') as HTMLElement;
     expect(had.textContent).toBe('{"station":"reviewed"}');
     expect(rows[0].textContent).toContain(HOSTILE);
@@ -174,7 +174,7 @@ describe('the Sync screen (B-220)', () => {
     expect(sinceOf('1d', Date.parse('2026-11-20T12:59:59.999Z'))).toBe('2026-11-19T13:00:00.000Z');
     expect(sinceOf('30d', Date.parse('2026-11-20T12:00:00.000Z'))).toBe('2026-10-21T12:00:00.000Z');
     expect(sinceOf('nope', NOW)).toBeNull();
-    goTo('/repositories/docs/sync?since=1d');
+    goTo('/arenas/docs/sync?since=1d');
     const { calls } = draw(view(), { [`${PATH}?since=${encodeURIComponent('2026-11-19T13:00:00.000Z')}`]: view() });
     await screen.findByRole('heading', { name: 'Discrepancies' });
     const reads = () => calls.filter((c) => c.method === 'GET' && c.path.startsWith(PATH)).map((c) => c.path);

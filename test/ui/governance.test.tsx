@@ -17,12 +17,12 @@ const T = Date.parse('2026-11-20T12:00:00Z');
 const DAY = 86_400_000;
 
 const repos = repoList([repoRow('docs', { weight: 3 })]);
-const at = (id: string) => propsFor(id, repos, { repository: 'docs' });
+const at = (id: string) => propsFor(id, repos, { arena: 'docs' });
 
 const grants = {
-  repository: 'docs', owners: [], grants: [], sync_keys: [],
+  arena: 'docs', owners: [], grants: [], sync_keys: [],
   settings: {
-    repository_id: 'docs', forge: 'github', web_base: 'https://github.com/example-org/docs',
+    arena_id: 'docs', forge: 'github', web_base: 'https://github.com/example-org/docs',
     required_bars: JSON.stringify([{ course: 'course-a', leg: '*', except: ['leg-x'], tag_prefix: 'family:' }]),
     retry: JSON.stringify({ backoff_ms: [60000], max_failed: 3 }), transcript_repos: null, unblocked_trigger: null, remind_after: 86400,
     scope_policy: 'report', runner_pushers: null, pushers: null, require_signed_control: 1,
@@ -30,18 +30,18 @@ const grants = {
     a_setting_this_page_does_not_know: HOSTILE,
   },
   bars: [
-    { id: 4, repository_id: 'docs', course: '*', tag: 'family:x', legs: [], applies: 'claim', starts_at: T - DAY, ends_at: null, release_holders: false, reason: HOSTILE, set_by: `owner:${FP}` },
-    { id: 7, repository_id: 'docs', course: 'course-a', tag: 'family:y', legs: ['leg-a', 'leg-b'], applies: 'claim+advance', starts_at: T + DAY, ends_at: T + 2 * DAY, release_holders: true, reason: 'audit', set_by: 'mcp:key-9' },
+    { id: 4, arena_id: 'docs', course: '*', tag: 'family:x', legs: [], applies: 'claim', starts_at: T - DAY, ends_at: null, release_holders: false, reason: HOSTILE, set_by: `owner:${FP}` },
+    { id: 7, arena_id: 'docs', course: 'course-a', tag: 'family:y', legs: ['leg-a', 'leg-b'], applies: 'claim+advance', starts_at: T + DAY, ends_at: T + 2 * DAY, release_holders: true, reason: 'audit', set_by: 'mcp:key-9' },
   ],
-  dependency_consents: [{ repository: 'ops', granted_by: `owner:${FP}`, granted_at: T }],
+  dependency_consents: [{ arena: 'ops', granted_by: `owner:${FP}`, granted_at: T }],
   not_built: { tokens: 'R-BTN-117', mcp_keys: 'B-124', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' },
   server_time: T,
 };
 
 const policy = {
-  repository: 'docs', tenant: 't', version: 2, hash: 'h2h2h2h2h2h2h2h2h2h2h2h2h2h2h2h2', policy: { merge: { trusted: true }, note: HOSTILE },
+  arena: 'docs', tenant: 't', version: 2, hash: 'h2h2h2h2h2h2h2h2h2h2h2h2h2h2h2h2', policy: { merge: { trusted: true }, note: HOSTILE },
   guarantees: { 'no-runner-lands': true, 'independent-review': false, 'human-gates': true },
-  floors: [{ repository_id: 'docs', name: 'deploy', guarantees: ['no-runner-lands', 'independent-review'], remove_by: 'human', added_by: `owner:${FP}`, added_at: T }],
+  floors: [{ arena_id: 'docs', name: 'deploy', guarantees: ['no-runner-lands', 'independent-review'], remove_by: 'human', added_by: `owner:${FP}`, added_at: T }],
   at: T, kid: 'k', signature: 'SIGNATURE-VALUE-XYZ',
 };
 const log = { versions: [
@@ -85,7 +85,7 @@ describe('the governance screens (B-200)', () => {
     expect(container.querySelectorAll('.guarantees li')).toHaveLength(3);
   });
 
-  it('/settings shows each owner setting with its meaning, and weight from repo.list', async () => {
+  it('/settings shows each owner setting with its meaning, and weight from arena.list', async () => {
     const { calls } = mockFetch({ [GRANTS]: grants });
     const { container } = renderWithShell(<SettingsScreen {...at('arena/settings')} />, { repos });
     await screen.findByRole('table', { name: 'Owner settings' });
@@ -102,7 +102,7 @@ describe('the governance screens (B-200)', () => {
     const kv = Object.fromEntries([...container.querySelectorAll('.kv-row')].map((r) => [r.querySelector('dt')?.textContent, r.querySelector('dd')?.textContent]));
     expect(kv.weight).toBe('3');
     expect(cliLines(container)).toEqual([COMMANDS.settingsSet.line, COMMANDS.registrySet.line]);
-    expect(within(container).getByRole('link', { name: 'Bars' }).getAttribute('href')).toBe('/repositories/docs/bars');
+    expect(within(container).getByRole('link', { name: 'Bars' }).getAttribute('href')).toBe('/arenas/docs/bars');
     // One read: no administrator read is needed for the registry's two fields.
     expect([...new Set(calls.map((c) => c.path))]).toEqual([GRANTS]);
     expectNoControl(container);
@@ -131,7 +131,7 @@ describe('the governance screens (B-200)', () => {
     expect(tableText(container, 'Dependency consents').map((r) => [r[0], r[1]])).toEqual([['ops', '● consented']]);
     expect(tableText(container, 'Code repositories')).toEqual([['example-org/app', 'github', 'github.com']]);
     // No command gives this consent: the page names the signed request, as text.
-    expect(screen.getByText(/POST \/v1\/owner\/<repository>\/dependency-consents/)).toBeDefined();
+    expect(screen.getByText(/POST \/v1\/owner\/<arena>\/dependency-consents/)).toBeDefined();
     const note = screen.getByText(/own consent to being a code repository is not built yet/).closest('.band') as HTMLElement;
     expect(within(note).getByText('R-BTN-140')).toBeDefined();
     expectNoControl(container);
@@ -146,7 +146,7 @@ describe('the goals screen (B-198)', () => {
     expect(screen.getByText(/The goals read is not built yet/)).toBeDefined();
     expect(screen.getByText('B-122')).toBeDefined();
     expect(container.querySelector('table, .card, .meter')).toBeNull();
-    expect(within(container).getByRole('link', { name: 'Board' }).getAttribute('href')).toBe('/repositories/docs/board');
+    expect(within(container).getByRole('link', { name: 'Board' }).getAttribute('href')).toBe('/arenas/docs/board');
     expect(calls).toEqual([]);
     expectNoControl(container);
   });

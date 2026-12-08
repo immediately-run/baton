@@ -1,5 +1,5 @@
-// SyncScreen.tsx — `/repositories/{r}/sync` (B-220; BATON_SPEC §4.3 R-BTN-11, R-BTN-62, §4.7
-// R-BTN-85, §16.1 R-BTN-28): the mirror's view of one repository, from `arena.sync`, in this
+// SyncScreen.tsx — `/arenas/{a}/sync` (B-220; BATON_SPEC §4.3 R-BTN-11, R-BTN-62, §4.7
+// R-BTN-85, §16.1 R-BTN-28): the mirror's view of one arena, from `arena.sync`, in this
 // order — the mode, the head, the observation counter, the last post, what Baton dispatched,
 // the held posts, the pending adoptions, and Discrepancies as the mockup's table. `?since=`
 // (`1d`, `7d`, `30d`) is the URL's.
@@ -27,7 +27,7 @@ import { CardTable, queryOf, TicketLink, withQuery } from '../conditions/kit';
 
 /** `arena.sync` (B-201). Every field is a read's value, untrusted beyond its shape. */
 export interface SyncView {
-  repository: string;
+  arena: string;
   sync_client?: { version: string | null; recommended: string; behind: boolean; missing_evidence: boolean };
   head: { sha: string; parent_sha: string | null; received_at: number | null; ticket_count: number | null; observation: number; source: { kind: string; versions: string | null } | null } | null;
   observation: { last: number; last_handed_out: number; outstanding: { number: number; handed_out_at: number; age_s: number; void: boolean } | null };
@@ -78,8 +78,8 @@ export function sinceOf(window: string, now: number): string | null {
   return new Date(Math.ceil((now - days * 86_400_000) / HOUR) * HOUR).toISOString();
 }
 
-/** A commit on the repository's forge, built from `web_base` (R-BTN-92); a plain `git`
- *  repository has no page for one. Drawn through `ExtLink`, which applies the link rule. */
+/** A commit on the arena's forge, built from `web_base` (R-BTN-92); a plain `git`
+ *  arena has no page for one. Drawn through `ExtLink`, which applies the link rule. */
 export function commitHref(row: Pick<RepoRow, 'forge' | 'web_base'> | null, sha: unknown): string | null {
   if (!row || typeof row.web_base !== 'string' || typeof sha !== 'string' || !/^[0-9a-f]{7,64}$/.test(sha)) return null;
   const base = row.web_base.replace(/\/+$/, '');
@@ -117,13 +117,13 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
     <>
       <Band tone={shadow ? 'warn' : 'mut'}>
         <div className="sync-line">
-          {shadow ? <Badge title="Git holds this repository’s claims; Baton records them.">SHADOW</Badge> : <Badge tone="ok"><Text value={data.mode?.mode} /></Badge>}
+          {shadow ? <Badge title="Git holds this arena’s claims; Baton records them.">SHADOW</Badge> : <Badge tone="ok"><Text value={data.mode?.mode} /></Badge>}
           <span className="sync-grow">
             {shadow
               ? <>Git holds <Text mono value={repository} />’s claims, and Baton records them. Cutting over is one-way: Baton allocates its work from then on.</>
               : <>Baton allocates <Text mono value={repository} />’s work{data.mode?.cutover_at != null ? <> — cut over <RelTime at={data.mode.cutover_at} /></> : null}.</>}
           </span>
-          <Controls view="repository/sync" allowed={only(data.allowed, 'arena.cutover')} target={{ repository }} label="Mode" />
+          <Controls view="arena/sync" allowed={only(data.allowed, 'arena.cutover')} target={{ arena: repository }} label="Mode" />
         </div>
       </Band>
 
@@ -135,18 +135,18 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
                 <Sha sha={data.head.sha} row={row} /> · received <RelTime at={data.head.received_at} /> · <Text value={data.head.ticket_count} /> tickets
                 {data.head.source ? <> · source <Text mono value={data.head.source.kind} />{data.head.source.versions ? <> (<Text mono value={data.head.source.versions} />)</> : null}</> : null}
               </>
-            ) : <span className="mut">No board received yet: the repository’s sync has not posted.</span>}
+            ) : <span className="mut">No board received yet: the arena’s sync has not posted.</span>}
           </span>
-          <Controls view="repository/sync" allowed={only(data.allowed, 'arena.resync')} target={{ repository }} label="Resync" />
+          <Controls view="arena/sync" allowed={only(data.allowed, 'arena.resync')} target={{ arena: repository }} label="Resync" />
         </div>
         {data.sync_client ? <p>
           Sync CLI: <Text mono value={data.sync_client.version ?? 'not reported'} /> · Baton recommends <Text mono value={data.sync_client.recommended} />
           {data.sync_client.behind ? <> · <Badge tone="warn">Behind recommendation</Badge></> : null}
         </p> : null}
         {data.sync_client?.missing_evidence ? <Band tone="warn">
-          <Text mono value={repository} />’s sync CLI (<Text mono value={data.sync_client.version ?? 'version unknown'} />) did not declare evidence support when Baton listed completions to verify. The post was not blocked by this warning. Ask a repository owner to update the sync workflow’s CLI pin, then resync.
+          <Text mono value={repository} />’s sync CLI (<Text mono value={data.sync_client.version ?? 'version unknown'} />) did not declare evidence support when Baton listed completions to verify. The post was not blocked by this warning. Ask an arena owner to update the sync workflow’s CLI pin, then resync.
         </Band> : null}
-        {d.sync_workflow ? null : <p className="mut">This repository registers no sync workflow: Baton has nothing to dispatch, and its sync runs where it is run.</p>}
+        {d.sync_workflow ? null : <p className="mut">This arena registers no sync workflow: Baton has nothing to dispatch, and its sync runs where it is run.</p>}
         <p className="mut">
           Forcing the head onto a rewritten history is not built (<Mono>{data.not_built?.force_resync ?? 'R-BTN-11'}</Mono>): a rewritten history arrives below as a held post, and is accepted there.
         </p>
@@ -207,7 +207,7 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
                   </div>
                 </div>
                 <div className="needs-act">
-                  {h.accepted_at == null ? <Controls view="repository/sync" allowed={only(data.allowed, 'arena.accept-post')} target={{ repository, sha: h.sha }} label="Held post" /> : null}
+                  {h.accepted_at == null ? <Controls view="arena/sync" allowed={only(data.allowed, 'arena.accept-post')} target={{ arena: repository, sha: h.sha }} label="Held post" /> : null}
                 </div>
               </li>
             ))}
@@ -231,7 +231,7 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
                     </div>
                   </div>
                   <div className="needs-act">
-                    <Controls view="repository/sync" allowed={only(data.allowed, 'adoption.confirm')} target={{ ticket: textOf(a.ticket_id), runner: textOf(a.session_name), claim: textOf(a.claim_id) }} label="Adoption" />
+                    <Controls view="arena/sync" allowed={only(data.allowed, 'adoption.confirm')} target={{ ticket: textOf(a.ticket_id), runner: textOf(a.session_name), claim: textOf(a.claim_id) }} label="Adoption" />
                   </div>
                 </li>
               ))}
@@ -260,7 +260,7 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
             { head: 'Ticket', cell: (r) => {
               if (typeof r.ticket_id !== 'string') return <span className="mut">—</span>;
               const at = r.ticket_id.indexOf(':');
-              const to = pathOrNull('repository/tickets/{ticket}', { repository, ticket: at > 0 ? r.ticket_id.slice(at + 1) : r.ticket_id });
+              const to = pathOrNull('arena/tickets/{ticket}', { arena: repository, ticket: at > 0 ? r.ticket_id.slice(at + 1) : r.ticket_id });
               // The ticket page's history section holds the row this came from.
               return to ? <Link to={`${to}#history`}><Text mono value={r.ticket_id} /></Link> : <Text mono value={r.ticket_id} />;
             } },
@@ -277,7 +277,7 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
 }
 
 export function SyncScreen({ params, repository: row }: ScreenProps) {
-  const repository = params.repository;
+  const repository = params.arena;
   const search = useSearch();
   const raw = queryOf(search).get('since') ?? '7d';
   const window = raw in WINDOWS ? raw : '7d';
@@ -288,7 +288,7 @@ export function SyncScreen({ params, repository: row }: ScreenProps) {
   return (
     <>
       <PageHeader title="Sync" sub="The mirror’s view: what git’s sync told Baton, and where the two disagreed." />
-      <ReadGate read={read} entity="repository" id={repository}>
+      <ReadGate read={read} entity="arena" id={repository}>
         {(data) => <Body data={data} repository={repository} row={row} window={window} onWindow={onWindow} />}
       </ReadGate>
     </>

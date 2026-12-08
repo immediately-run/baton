@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 const show = (over: Partial<TicketShow> = {}): TicketShow => ({
-  ticket_id: 'docs:T-1', repository: 'docs', course_id: 'course-a', course: 'course-a', title: 'The first ticket', path: 'tickets/T-1.mdx', requires: ['cap-a', 'cap-x'], requires_unmet: ['cap-x'], tags: ['tag-a'], order: null, parent: 'docs:T-0', expedite: false,
+  ticket_id: 'docs:T-1', arena: 'docs', course_id: 'course-a', course: 'course-a', title: 'The first ticket', path: 'tickets/T-1.mdx', requires: ['cap-a', 'cap-x'], requires_unmet: ['cap-x'], tags: ['tag-a'], order: null, parent: 'docs:T-0', expedite: false,
   children: [{ ticket_id: 'docs:T-2', station: 'station-a' }],
   station: { station: 'station-b', path: [{ leg: 'leg-a', reached: 'station-b' }], next_leg: 'leg-b', to_end: 2 },
   position: { station: 'station-b', path_len: 1, next_leg: 'leg-b', next_source: 'course' },
@@ -81,13 +81,13 @@ describe('the ticket page’s sections (B-210)', () => {
 
   it('draws the head, the position with the CLI lines, the claim and the attempts', async () => {
     serve(show());
-    renderApp('/repositories/docs/tickets/T-1');
+    renderApp('/arenas/docs/tickets/T-1');
     expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('docs:T-1 The first ticket');
     const head = document.querySelector('.kv') as HTMLElement;
     expect(head.querySelector('.status-label')!.textContent).toBe('running');
     expect(head.textContent).toContain('course-a');
     expect(head.querySelector('.chip-unmet')!.textContent).toBe('▲ cap-x · no live runner');
-    expect(within(head).getByRole('link', { name: 'docs:T-0' }).getAttribute('href')).toBe('/repositories/docs/tickets/T-0');
+    expect(within(head).getByRole('link', { name: 'docs:T-0' }).getAttribute('href')).toBe('/arenas/docs/tickets/T-0');
     // The one outward link is built by the server from web_base and passes the client's rule.
     const forge = within(head).getByRole('link', { name: /tickets\/T-1\.mdx/ });
     expect([forge.getAttribute('href'), forge.textContent]).toEqual(['https://github.com/example-org/docs/blob/main/tickets/T-1.mdx', 'tickets/T-1.mdx (github.com)']);
@@ -102,7 +102,7 @@ describe('the ticket page’s sections (B-210)', () => {
     expect(within(position).queryByRole('button')).toBeNull();
 
     const claim = section('Claim');
-    expect(within(claim).getAllByRole('link', { name: /host-one/ })[0].getAttribute('href')).toBe('/repositories/docs/runners/1');
+    expect(within(claim).getAllByRole('link', { name: /host-one/ })[0].getAttribute('href')).toBe('/arenas/docs/runners/1');
     expect(claim.textContent).toContain('leg-b · run r_01RUN');
     expect(claim.querySelector('.lease')!.getAttribute('aria-label')).toMatch(/^lease: (1 h|60 min) left$/);
     expect(claim.textContent).toContain('2 of 3');
@@ -119,23 +119,23 @@ describe('the ticket page’s sections (B-210)', () => {
 
   it('draws why it cannot move, the conditions, the scope findings, the children and the leg runs', async () => {
     serve(show());
-    renderApp('/repositories/docs/tickets/T-1');
+    renderApp('/arenas/docs/tickets/T-1');
     const blocks = await screen.findByRole('table', { name: 'Blocks' });
-    expect(within(blocks).getByRole('link', { name: 'docs:T-9' }).getAttribute('href')).toBe('/repositories/docs/tickets/T-9');
+    expect(within(blocks).getByRole('link', { name: 'docs:T-9' }).getAttribute('href')).toBe('/arenas/docs/tickets/T-9');
     expect(blocks.textContent).toContain('cap-x');
     expect(blocks.textContent).toContain('every leg');
     expect(screen.getByRole('table', { name: 'What else keeps it from being offered' }).textContent).toContain('claimed');
     expect(section('Why it cannot move').textContent).toContain('prerequisites is not built yet (B-10)');
 
     const conditions = screen.getByRole('table', { name: 'Open conditions' });
-    expect(within(conditions).getByRole('link', { name: '31' }).getAttribute('href')).toBe('/repositories/docs/conditions/31');
+    expect(within(conditions).getByRole('link', { name: '31' }).getAttribute('href')).toBe('/arenas/docs/conditions/31');
     expect(conditions.textContent).toContain('x.wait');
     const scope = screen.getByRole('table', { name: 'Open scope findings' });
     expect(scope.textContent).toContain('example-org/other');
     expect(scope.textContent).toContain('refs/heads/x');
 
     const children = await screen.findByRole('table', { name: 'Children' });
-    expect(within(children).getByRole('link', { name: 'docs:T-2' }).getAttribute('href')).toBe('/repositories/docs/tickets/T-2');
+    expect(within(children).getByRole('link', { name: 'docs:T-2' }).getAttribute('href')).toBe('/arenas/docs/tickets/T-2');
     expect(children.textContent).toContain('closed as done');
     expect(within(children).getByText('blocked')).toBeDefined();
 
@@ -150,7 +150,7 @@ describe('the ticket page’s sections (B-210)', () => {
 
   it('pages the history by before, and draws pointers: a git: URI as text, an https URI a link only under the link rule', async () => {
     const { calls } = serve(show());
-    renderApp('/repositories/docs/tickets/T-1');
+    renderApp('/arenas/docs/tickets/T-1');
     const history = await screen.findByRole('table', { name: 'History' });
     expect(history.querySelectorAll('tbody tr').length).toBe(2);
     expect(history.textContent).toContain('git:example-org/docs@abc:spec.md');
@@ -169,15 +169,15 @@ describe('the ticket page’s sections (B-210)', () => {
     expect(document.querySelector('img')).toBeNull();
   });
 
-  it('draws a hostile title as text, and "No such ticket" for an id the repository does not hold', async () => {
+  it('draws a hostile title as text, and "No such ticket" for an id the arena does not hold', async () => {
     serve(show({ title: HOSTILE }));
-    const page = renderApp('/repositories/docs/tickets/T-1');
+    const page = renderApp('/arenas/docs/tickets/T-1');
     expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe(`docs:T-1 ${HOSTILE}`);
     expect(document.querySelector('img')).toBeNull();
     page.unmount();
     resetShell();
     serve(show(), 'administrator', { [BASE]: () => ({ status: 404, body: { ok: false, code: 'not-found', message: 'docs:T-1 is not on the board' } }) });
-    renderApp('/repositories/docs/tickets/T-1');
+    renderApp('/arenas/docs/tickets/T-1');
     expect(await screen.findByText(/No such ticket/)).toBeDefined();
   });
 });
@@ -201,7 +201,7 @@ describe('the ticket page’s controls (B-222)', () => {
 
   it('an owner’s entries draw hold, expedite, Stop and the acknowledgement, and no force-reap', async () => {
     serve(show(), 'owner');
-    renderApp('/repositories/docs/tickets/T-1');
+    renderApp('/arenas/docs/tickets/T-1');
     await screen.findByRole('heading', { level: 1 });
     await waitFor(() => expect(controlNames().length).toBeGreaterThan(0));
     const names = controlNames().join(' | ');
@@ -215,7 +215,7 @@ describe('the ticket page’s controls (B-222)', () => {
 
   it('an administrator’s draw force-reap too; unhold appears only with allowed', async () => {
     serve(show({ state: 'held', reasons: [], detail: { set_by: 'owner:abc', reason: 'owner', since: NOW }, claim: null, overrides: { expedite: false, hold: { set_by: 'owner:abc', reason: 'owner', since: NOW } }, allowed: ['ticket.unhold'] }));
-    const held = renderApp('/repositories/docs/tickets/T-1');
+    const held = renderApp('/arenas/docs/tickets/T-1');
     await screen.findByRole('heading', { level: 1 });
     await waitFor(() => expect(controlNames().join(' | ')).toMatch(/Lift a ticket’s hold/));
     // No live claim: nothing to stop and nothing to reap.
@@ -223,7 +223,7 @@ describe('the ticket page’s controls (B-222)', () => {
     held.unmount();
     resetShell();
     serve(show());
-    renderApp('/repositories/docs/tickets/T-1');
+    renderApp('/arenas/docs/tickets/T-1');
     await screen.findByRole('heading', { level: 1 });
     await waitFor(() => expect(controlNames().join(' | ')).toMatch(/Force-reap a live claim…/));
     expect(controlNames().join(' | ')).not.toMatch(/Lift a ticket’s hold|Confirm an unconfirmed|Clear a fenced/);
@@ -231,7 +231,7 @@ describe('the ticket page’s controls (B-222)', () => {
 
   it('Stop confirms with to_runner_id', async () => {
     const { calls } = serve(show(), 'owner', { 'POST /v1/ui/messages': { ok: true } });
-    renderApp('/repositories/docs/tickets/T-1');
+    renderApp('/arenas/docs/tickets/T-1');
     await screen.findByRole('heading', { level: 1 });
     fireEvent.click(await screen.findByRole('button', { name: 'Stop…' }));
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
@@ -244,7 +244,7 @@ describe('the ticket page’s controls (B-222)', () => {
 
   it('hold sends one click to the ticket’s override route; a refusal is drawn beside it as text', async () => {
     const { calls } = serve(show(), 'owner', { 'POST /v1/ui/overrides/docs%3AT-1': () => ({ status: 409, body: { ok: false, code: 'conflict', message: HOSTILE } }) });
-    renderApp('/repositories/docs/tickets/T-1');
+    renderApp('/arenas/docs/tickets/T-1');
     await screen.findByRole('heading', { level: 1 });
     fireEvent.click(await screen.findByRole('button', { name: 'Hold a ticket' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
@@ -256,7 +256,7 @@ describe('the ticket page’s controls (B-222)', () => {
 
   it('force-reap opens the confirm dialog and sends confirm: true to the live claim', async () => {
     const { calls } = serve(show(), 'administrator', { 'POST /v1/ui/claims/7/reap': { ok: true, fence_pending: true } });
-    renderApp('/repositories/docs/tickets/T-1');
+    renderApp('/arenas/docs/tickets/T-1');
     await screen.findByRole('heading', { level: 1 });
     fireEvent.click(await screen.findByRole('button', { name: 'Force-reap a live claim…' }));
     const dialog = await screen.findByRole('dialog');
@@ -271,7 +271,7 @@ describe('the ticket page’s controls (B-222)', () => {
   it('confirm and release are drawn against the unconfirmed claim, the fence clear against the fenced one', async () => {
     const { calls } = serve(show({ state: 'unconfirmed', claim: null, detail: { claim_id: 41, reported_at: NOW - HOUR, runner_id: 1, hostname: 'host-one' }, fence: { claim_id: 40, runner_id: 2, hostname: 'host-two', since: NOW - HOUR } }),
       'administrator', { 'POST /v1/ui/claims/41/confirm': { ok: true }, 'POST /v1/ui/claims/40/fence-clear': { ok: true } });
-    renderApp('/repositories/docs/tickets/T-1');
+    renderApp('/arenas/docs/tickets/T-1');
     await screen.findByRole('heading', { level: 1 });
     const completion = await screen.findByRole('group', { name: 'The unconfirmed completion' });
     expect(within(completion).getAllByRole('button').map((b) => b.textContent)).toEqual(['Confirm an unconfirmed completion…', 'Release an unconfirmed completion…']);
@@ -287,7 +287,7 @@ describe('the ticket page’s controls (B-222)', () => {
 
   it('the acknowledgement is one click on its finding', async () => {
     const { calls } = serve(show(), 'owner', { 'POST /v1/ui/scope/12/resolve': { ok: true } });
-    renderApp('/repositories/docs/tickets/T-1');
+    renderApp('/arenas/docs/tickets/T-1');
     const scope = await screen.findByRole('table', { name: 'Open scope findings' });
     fireEvent.click(await within(scope).findByRole('button', { name: /Resolve a scope finding/ }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));

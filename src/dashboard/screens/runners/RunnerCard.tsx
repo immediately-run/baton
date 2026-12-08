@@ -36,7 +36,7 @@ export function stateOf(r: RunnerRow, now: number): RunnerState {
 }
 
 function TicketLink({ repository, id }: { repository: string; id: string }) {
-  const to = pathOrNull('repository/tickets/{ticket}', { repository, ticket: localOf(id) });
+  const to = pathOrNull('arena/tickets/{ticket}', { arena: repository, ticket: localOf(id) });
   return to ? <Link to={to}><Text mono value={id} /></Link> : <Text mono value={id} />;
 }
 
@@ -107,11 +107,11 @@ function Chips({ row }: { row: RunnerRow }) {
 export function RunnerCard({ repository, row, now, heading, notBuilt }: { repository: string; row: RunnerRow; now: number; heading?: ReactNode; notBuilt?: Record<string, string> }) {
   const state = stateOf(row, now);
   const mark = MARK[state];
-  const page = pathOrNull('repository/runners/{runner}', { repository, runner: String(row.runner_id) });
+  const page = pathOrNull('arena/runners/{runner}', { arena: repository, runner: String(row.runner_id) });
   const name = <><Text value={row.hostname} /> / <Text value={row.session_name} /></>;
   const idle = state === 'idle';
   // Controls: the registry's entries for the runner's screen; Stop only where a claim is held.
-  const target: Record<string, unknown> = { repository, to_runner_id: row.runner_id, ...(row.claim ? { ticket_id: row.claim.ticket_id, reason: 'requested' } : {}) };
+  const target: Record<string, unknown> = { arena: repository, to_runner_id: row.runner_id, ...(row.claim ? { ticket_id: row.claim.ticket_id, reason: 'requested' } : {}) };
   const allowed = row.reaped_at != null ? [] : row.claim ? null : ['runner.status-request', 'runner.wind-down'];
   return (
     <Card
@@ -130,7 +130,7 @@ export function RunnerCard({ repository, row, now, heading, notBuilt }: { reposi
       {row.claims.length > 1 ? (
         <p className="runner-note">and {row.claims.length - 1} more: {row.claims.slice(1).map((c, i) => <span key={c.claim_id}>{i ? ', ' : ''}<TicketLink repository={repository} id={c.ticket_id} /></span>)}</p>
       ) : null}
-      {row.busy_elsewhere ? <p className="runner-note">working on another repository</p> : null}
+      {row.busy_elsewhere ? <p className="runner-note">working on another arena</p> : null}
       {idle ? <p className="runner-note">idle since <RelTime at={row.last_activity_at ?? row.last_seen_at} /></p> : null}
       {state === 'dead' ? (
         <p className="runner-note runner-reap">
@@ -149,7 +149,7 @@ export function RunnerCard({ repository, row, now, heading, notBuilt }: { reposi
         executor: <span className="mut">not recorded{notBuilt?.executor ? <> (<Text mono value={notBuilt.executor} />)</> : null}</span>
       </p>
       {/* A poll can retain the runner card but replace its claim. Discard the old Stop dialog. */}
-      <Controls key={row.claim?.claim_id ?? 'idle'} view="repository/runners/{runner}" target={target} allowed={allowed} label={`Actions on runner ${row.runner_id}`} />
+      <Controls key={row.claim?.claim_id ?? 'idle'} view="arena/runners/{runner}" target={target} allowed={allowed} label={`Actions on runner ${row.runner_id}`} />
     </Card>
   );
 }

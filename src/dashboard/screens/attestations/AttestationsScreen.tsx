@@ -1,5 +1,5 @@
-// AttestationsScreen.tsx — `/repositories/{r}/attestations` (B-213; BATON_SPEC §12.8 R-BTN-181,
-// R-BTN-185): the repository's typed statements with their writers, from `attestation.list`.
+// AttestationsScreen.tsx — `/arenas/{a}/attestations` (B-213; BATON_SPEC §12.8 R-BTN-181,
+// R-BTN-185): the arena's typed statements with their writers, from `attestation.list`.
 // R-BTN-181's store is not built (B-146): what Baton holds — and so what this draws — is each
 // applied answer to a person leg, a `std:decision@1`; the page says so and invents no row.
 // `?subject=`, `?type=` and `?live=1` are the URL's; the read's cursor pages it.
@@ -57,7 +57,7 @@ function Subject({ subject, repository }: { subject: Attestation['subject']; rep
 }
 
 export function AttestationsScreen({ params }: ScreenProps) {
-  const repository = params.repository;
+  const repository = params.arena;
   const search = useSearch();
   const query = queryOf(search);
   const subject = query.get('subject') ?? '';
@@ -78,13 +78,13 @@ export function AttestationsScreen({ params }: ScreenProps) {
   const now = Date.now();
   return (
     <>
-      <PageHeader title="Attestations" sub="What Baton was told about this repository’s tickets, and by whom." />
+      <PageHeader title="Attestations" sub="What Baton was told about this arena’s tickets, and by whom." />
       <form className="filters" onSubmit={(e) => e.preventDefault()}>
         <label>Subject <input className="input" type="search" aria-label="Subject" placeholder="a ticket id" value={subject} onChange={(e) => set({ subject: e.target.value.trim() })} /></label>
         <label>Type <input className="input" type="search" aria-label="Attestation type" placeholder="std:decision@1" value={type} onChange={(e) => set({ type: e.target.value.trim() })} /></label>
         <label><input type="checkbox" checked={live} onChange={(e) => set({ live: e.target.checked ? '1' : null })} /> In force only</label>
       </form>
-      <ReadGate read={read} entity="repository" id={repository}>
+      <ReadGate read={read} entity="arena" id={repository}>
         {(data) => {
           const rows = Array.isArray(data.attestations) ? data.attestations : [];
           const writable = Array.isArray(data.writable_types) ? data.writable_types : [];
@@ -93,7 +93,7 @@ export function AttestationsScreen({ params }: ScreenProps) {
             <>
               <Section title="Attestations" count={rows.length} hint="Newest first.">
                 <CardTable
-                  label="Attestations of the repository"
+                  label="Attestations of the arena"
                   empty="No attestation matches."
                   rows={rows}
                   rowKey={(a, i) => `${textOf(a.id)} ${i}`}
@@ -105,7 +105,7 @@ export function AttestationsScreen({ params }: ScreenProps) {
                       <div className="value-cell">
                         <details>
                           <summary>Show</summary>
-                          <View value={a.value} schema={a.type} repository={repository} />
+                          <View value={a.value} schema={a.type} arena={repository} />
                         </details>
                       </div>
                     ) },
@@ -127,7 +127,7 @@ export function AttestationsScreen({ params }: ScreenProps) {
               <Section title="Add attestation">
                 {/* Drawn from the registry, and only for a type the read says this caller may
                     write. No entry lists a session today, so none is drawn. */}
-                <Controls view="repository/attestations" allowed={writable.length > 0 ? ['attestation.add'] : []} target={{ repository }} />
+                <Controls view="arena/attestations" allowed={writable.length > 0 ? ['attestation.add'] : []} target={{ arena: repository }} />
                 {writable.length > 0
                   ? <p>Your key may write {writable.map((t, i) => <span key={textOf(t)}>{i ? ', ' : ''}<Text mono value={t} /></span>)}.</p>
                   : <p className="mut">This page writes no attestation{data.writable_why ? <> — <Text value={data.writable_why} /></> : null}.</p>}

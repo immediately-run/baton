@@ -1,4 +1,4 @@
-// CredentialScreens.tsx — the credential screens of one repository (B-199; BATON_SPEC §11.4,
+// CredentialScreens.tsx — the credential screens of one arena (B-199; BATON_SPEC §11.4,
 // §12.1 R-BTN-179): `/grants`, `/owners`, `/tokens`, `/mcp-keys`, `/sync-keys`,
 // each one field of the ONE read `GET /v1/owner/{arena}/grants`
 // (`owner.grant.list`) — no second read. Read-only: no credential write admits a session, so
@@ -23,11 +23,11 @@ const builtBy = (data: GrantsAnswer | undefined, kind: string, fallback: string)
 // ── /grants ──────────────────────────────────────────────────────────────────────────────
 
 export function GrantsScreen({ params }: ScreenProps) {
-  const read = useGrants(params.repository);
+  const read = useGrants(params.arena);
   return (
     <>
-      <PageHeader title="Grants" sub="The runner keys that may work on this repository, each with the capabilities its grant allows." />
-      <ReadGate read={read} entity="repository" id={params.repository}>
+      <PageHeader title="Grants" sub="The runner keys that may work on this arena, each with the capabilities its grant allows." />
+      <ReadGate read={read} entity="arena" id={params.arena}>
         {(data) => {
           const grants = listOf<GrantRow>(data.grants);
           return (
@@ -38,7 +38,7 @@ export function GrantsScreen({ params }: ScreenProps) {
                   label="Grants in force"
                   rows={grants}
                   rowKey={(g, i) => `${g.credential_id}-${i}`}
-                  empty="No runner key is granted on this repository."
+                  empty="No runner key is granted on this arena."
                   columns={[
                     { head: 'Key', rowHeader: true, cell: (g) => <Fingerprint value={g.credential_id} /> },
                     { head: 'Hostname', cell: (g) => <Text mono value={g.hostname} /> },
@@ -47,7 +47,7 @@ export function GrantsScreen({ params }: ScreenProps) {
                     { head: 'Claims at once', cell: (g) => <Text value={g.max_claims} /> },
                     { head: 'Role', cell: (g) => <GrantRole grant={g} /> },
                     { head: 'Granted', cell: (g) => <><RelTime at={g.granted_at} /><div className="sub-line">by <Actor value={g.granted_by} /></div></> },
-                    { head: 'Also granted on', cell: (g) => <OtherRepositories ids={listOf<string>(g.other_repositories)} /> },
+                    { head: 'Also granted on', cell: (g) => <OtherArenas ids={listOf<string>(g.other_arenas)} /> },
                   ]}
                 />
               </Section>
@@ -85,12 +85,12 @@ function parsedList(v: unknown): unknown[] {
   }
 }
 
-function OtherRepositories({ ids }: { ids: string[] }) {
+function OtherArenas({ ids }: { ids: string[] }) {
   if (ids.length === 0) return <span className="mut">no other</span>;
   return (
     <>
       {ids.map((id, i) => {
-        const to = pathOrNull('repository/grants', { repository: id });
+        const to = pathOrNull('arena/grants', { arena: id });
         return <span key={i}>{i ? ', ' : ''}{to ? <Link to={to}><Text mono value={id} /></Link> : <Text mono value={id} />}</span>;
       })}
     </>
@@ -100,12 +100,12 @@ function OtherRepositories({ ids }: { ids: string[] }) {
 // ── /owners ──────────────────────────────────────────────────────────────────────────────
 
 export function OwnersScreen({ params, repos, role }: ScreenProps) {
-  const read = useGrants(params.repository);
-  const seeded = (repos.seed_owners ?? []).includes(params.repository);
+  const read = useGrants(params.arena);
+  const seeded = (repos.seed_owners ?? []).includes(params.arena);
   return (
     <>
-      <PageHeader title="Owners" sub="The keys that own this repository: they grant runner keys, set its bars, settings and policy." />
-      <ReadGate read={read} entity="repository" id={params.repository}>
+      <PageHeader title="Owners" sub="The keys that own this arena: they grant runner keys, set its bars, settings and policy." />
+      <ReadGate read={read} entity="arena" id={params.arena}>
         {(data) => {
           const owners = listOf<OwnerRow>(data.owners);
           return (
@@ -113,7 +113,7 @@ export function OwnersScreen({ params, repos, role }: ScreenProps) {
               <HowToChange ids={['ownerAdd', 'ownerRemove']} />
               {seeded ? (
                 <Band tone="warn">
-                  <p>This repository is owned only by the keys the deployment seeded{owners.length === 0 ? ' (it has no owner key of its own)' : ''}. Give it an owner of its own{role === 'administrator' ? ':' : ' — an administrator runs:'}</p>
+                  <p>This arena is owned only by the keys the deployment seeded{owners.length === 0 ? ' (it has no owner key of its own)' : ''}. Give it an owner of its own{role === 'administrator' ? ':' : ' — an administrator runs:'}</p>
                   <p><CliLine>{COMMANDS.seedOwnerAdd.line}</CliLine></p>
                 </Band>
               ) : null}
@@ -122,7 +122,7 @@ export function OwnersScreen({ params, repos, role }: ScreenProps) {
                   label="Owner keys"
                   rows={owners}
                   rowKey={(o, i) => `${o.fingerprint}-${i}`}
-                  empty="This repository has no owner key."
+                  empty="This arena has no owner key."
                   columns={[
                     { head: 'Key', rowHeader: true, cell: (o) => <Fingerprint value={o.fingerprint} /> },
                     { head: 'Kind', cell: (o) => <Text mono value={o.kind} /> },
@@ -143,11 +143,11 @@ export function OwnersScreen({ params, repos, role }: ScreenProps) {
 // ── /sync-keys ───────────────────────────────────────────────────────────────────────────
 
 export function SyncKeysScreen({ params }: ScreenProps) {
-  const read = useGrants(params.repository);
+  const read = useGrants(params.arena);
   return (
     <>
-      <PageHeader title="Sync keys" sub="The keys this repository’s sync and mirror prove themselves with, each in one role." />
-      <ReadGate read={read} entity="repository" id={params.repository}>
+      <PageHeader title="Sync keys" sub="The keys this arena’s sync and mirror prove themselves with, each in one role." />
+      <ReadGate read={read} entity="arena" id={params.arena}>
         {(data) => {
           const keys = listOf<SyncKeyRow>(data.sync_keys);
           return (
@@ -158,7 +158,7 @@ export function SyncKeysScreen({ params }: ScreenProps) {
                   label="Sync keys"
                   rows={keys}
                   rowKey={(k, i) => `${k.fingerprint}-${i}`}
-                  empty="This repository has no sync key: its sync proves itself by its CI identity, or does not run."
+                  empty="This arena has no sync key: its sync proves itself by its CI identity, or does not run."
                   columns={[
                     { head: 'Key', rowHeader: true, cell: (k) => <Fingerprint value={k.fingerprint} /> },
                     { head: 'Role', cell: (k) => <Text mono value={k.role} /> },
@@ -178,14 +178,14 @@ export function SyncKeysScreen({ params }: ScreenProps) {
 // ── the kinds that are not built: /tokens, /mcp-keys ─────────────────────
 
 export function TokensScreen({ params }: ScreenProps) {
-  const read = useGrants(params.repository);
+  const read = useGrants(params.arena);
   return (
     <>
       <PageHeader title="Tokens" sub="Registration tokens: an owner-minted token with which a session that has no key registers one." />
-      <ReadGate read={read} entity="repository" id={params.repository}>
+      <ReadGate read={read} entity="arena" id={params.arena}>
         {(data) => (
           <NotBuiltBand lead="Registration tokens are not built yet" by={builtBy(data, 'tokens', 'R-BTN-117')}>
-            <p>No token can be minted, so there is none to list. A runner works here with a key an owner grants — see <GrantsLink repository={params.repository} />.</p>
+            <p>No token can be minted, so there is none to list. A runner works here with a key an owner grants — see <GrantsLink repository={params.arena} />.</p>
           </NotBuiltBand>
         )}
       </ReadGate>
@@ -194,11 +194,11 @@ export function TokensScreen({ params }: ScreenProps) {
 }
 
 export function McpKeysScreen({ params }: ScreenProps) {
-  const read = useGrants(params.repository);
+  const read = useGrants(params.arena);
   return (
     <>
       <PageHeader title="MCP keys" sub="Delegated keys: a bearer an owner’s tool holds, acting as an owner for the actions listed when it was minted." />
-      <ReadGate read={read} entity="repository" id={params.repository}>
+      <ReadGate read={read} entity="arena" id={params.arena}>
         {(data) => (
           <NotBuiltBand lead="MCP keys are not built yet" by={builtBy(data, 'mcp_keys', 'B-124')}>
             <p>Baton serves no MCP endpoint and registers no delegated key, so there is none to list.</p>
@@ -210,6 +210,6 @@ export function McpKeysScreen({ params }: ScreenProps) {
 }
 
 function GrantsLink({ repository }: { repository: string }) {
-  const to = pathOrNull('repository/grants', { repository });
+  const to = pathOrNull('arena/grants', { arena: repository });
   return to ? <Link to={to}>Grants</Link> : <>Grants</>;
 }

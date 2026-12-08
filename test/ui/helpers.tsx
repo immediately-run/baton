@@ -74,7 +74,7 @@ export function repoRow(id: string, over: Partial<RepoRow> = {}): RepoRow {
 
 /** A `GET /v1/arenas` answer. */
 export function repoList(rows: RepoRow[], role: 'administrator' | 'owner' | null = 'administrator', over: Partial<RepoList> = {}): RepoList {
-  return { repositories: rows, session: role ? { role } : null, link_hosts: [], session_hosts: ['claude.ai'], ...over };
+  return { arenas: rows, session: role ? { role } : null, link_hosts: [], session_hosts: ['claude.ai'], ...over };
 }
 
 /** Put the page at `path` (and fragment) before the app mounts. */
@@ -105,7 +105,7 @@ export function renderWithShell(ui: ReactElement, fixture: ShellFixture = {}): R
   const wrap = ({ children }: { children: ReactNode }) => (
     <ReadsProvider store={store}>
       <ShellContext.Provider value={{ actions: fixture.actions ?? [], repos, role: repos.session?.role ?? null }}>
-        <LinkProvider value={{ webBases: repos.repositories.map((r) => r.web_base).filter((b): b is string => typeof b === 'string'), linkHosts: repos.link_hosts, sessionHosts: repos.session_hosts }}>
+        <LinkProvider value={{ webBases: repos.arenas.map((r) => r.web_base).filter((b): b is string => typeof b === 'string'), linkHosts: repos.link_hosts, sessionHosts: repos.session_hosts }}>
           <ClockProvider now={fixture.now ?? Date.now()}>{children}</ClockProvider>
         </LinkProvider>
       </ShellContext.Provider>

@@ -1,6 +1,6 @@
-// Refusal.tsx — §11.4's two refusals, one component, one wording (B-221): a repository the
-// session cannot read, or none — "This repository is not yours or does not exist", linking `/`;
-// an entity not found in a readable repository — "No such ticket" (condition, runner, course,
+// Refusal.tsx — §11.4's two refusals, one component, one wording (B-221): an arena the
+// session cannot read, or none — "This arena is not yours or does not exist", linking `/`;
+// an entity not found in a readable arena — "No such ticket" (condition, runner, course,
 // goal alike) with the id as text. A path that is no screen at all says so the same way.
 import type { ReactNode } from 'react';
 import type { ApiError } from '../lib/api';
@@ -8,16 +8,16 @@ import { ErrorNote, Loading } from '../lib/ui';
 import type { Read } from '../lib/reads';
 import { Link } from './router';
 
-export const REPOSITORY_REFUSED = 'This repository is not yours or does not exist';
+export const ARENA_REFUSED = 'This arena is not yours or does not exist';
 
-/** The repository refusal (`forbidden` on a repository read, or a repository `arena.list` does
+/** The arena refusal (`forbidden` on an arena read, or an arena `arena.list` does
  *  not carry). */
-export function RepositoryRefusal({ id }: { id?: string }) {
+export function ArenaRefusal({ id }: { id?: string }) {
   return (
     <div className="refusal" role="alert">
-      <h1>{REPOSITORY_REFUSED}</h1>
+      <h1>{ARENA_REFUSED}</h1>
       {id ? <p className="mono">{id}</p> : null}
-      <p><Link to="/">Your repositories</Link></p>
+      <p><Link to="/">Your arenas</Link></p>
     </div>
   );
 }
@@ -36,14 +36,14 @@ export function NotFound({ entity, id, back }: { entity: string; id?: string; ba
 
 /** A URL that names no screen of §11.4. */
 export function NoPage({ path }: { path: string }) {
-  return <NotFound entity="page" id={path} back={{ to: '/', label: 'Your repositories' }} />;
+  return <NotFound entity="page" id={path} back={{ to: '/', label: 'Your arenas' }} />;
 }
 
 /** The refusal screen an error calls for, or null where it is not one of the two: `forbidden`
- *  is the repository's, `not-found` the entity's. */
+ *  is the arena's, `not-found` the entity's. */
 export function refusalOf(error: ApiError | null, entity: string, id?: string, back?: { to: string; label: ReactNode }): ReactNode | null {
   if (!error) return null;
-  if (error.code === 'forbidden') return <RepositoryRefusal />;
+  if (error.code === 'forbidden') return <ArenaRefusal />;
   if (error.code === 'not-found') return <NotFound entity={entity} id={id} back={back} />;
   return null;
 }

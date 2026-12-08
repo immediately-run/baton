@@ -1,5 +1,5 @@
-// RunnersScreen.tsx — `/repositories/{r}/runners` (B-211 item 1): the fleet granted on the
-// repository, from `arena.runners` alone — one card per runner, grouped by hostname as R-BTN-3
+// RunnersScreen.tsx — `/arenas/{a}/runners` (B-211 item 1): the fleet granted on the
+// arena, from `arena.runners` alone — one card per runner, grouped by hostname as R-BTN-3
 // says (Decision 9a), each host's cards in state order: working, silent, idle, dead.
 import { ReadGate } from '../../app/Refusal';
 import { useRead } from '../../lib/reads';
@@ -19,17 +19,17 @@ export function groupByHost(rows: readonly RunnerRow[], now: number): { hostname
 }
 
 export function RunnersScreen({ params }: ScreenProps) {
-  const repository = params.repository;
+  const repository = params.arena;
   const read = useRead<RunnersAnswer>(`/v1/arenas/${encodeURIComponent(repository)}/runners`);
   return (
     <>
-      <PageHeader title="Runners" sub="The runners granted on this repository: alive or not, the claim each holds here and what it is doing." />
-      <ReadGate read={read} entity="repository" id={repository}>
+      <PageHeader title="Runners" sub="The runners granted on this arena: alive or not, the claim each holds here and what it is doing." />
+      <ReadGate read={read} entity="arena" id={repository}>
         {(data) => {
           const rows = Array.isArray(data.runners) ? data.runners : [];
           const now = typeof data.server_time === 'number' ? data.server_time : Date.now();
           const alive = rows.filter((r) => r.alive).length;
-          if (rows.length === 0) return <Empty>No runner is granted on this repository. A runner appears here once its key holds a grant and it has sent a heartbeat.</Empty>;
+          if (rows.length === 0) return <Empty>No runner is granted on this arena. A runner appears here once its key holds a grant and it has sent a heartbeat.</Empty>;
           return (
             <>
               <p className="runners-sum">{alive} alive of {rows.length}</p>

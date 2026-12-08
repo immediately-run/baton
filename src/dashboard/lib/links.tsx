@@ -10,7 +10,7 @@ import { sessionLinkWhy } from '../../core/links';
 import { textOf } from './Text';
 import { openLegPage } from './legJoin';
 
-/** What links a screen may draw: the caller's repositories' `web_base`s and the instance's two
+/** What links a screen may draw: the caller's arenas' `web_base`s and the instance's two
  *  host lists, all from `GET /v1/arenas`. */
 export interface LinkContext {
   webBases: string[];
@@ -41,8 +41,8 @@ export function safeHref(url: unknown, ctx: LinkContext, kind: LinkKind = 'link'
   return viewLink(url, { webBases: ctx.webBases, linkHosts: ctx.linkHosts });
 }
 
-/** A repository's page on its forge (R-BTN-92): its `web_base` itself, when it is a clean
- *  `https` URL; a `git` repository has none. */
+/** An arena's page on its forge (R-BTN-92): its `web_base` itself, when it is a clean
+ *  `https` URL; a `git` arena has none. */
 export function forgeHref(webBase: unknown): string | null {
   return typeof webBase === 'string' && cleanUrl(webBase, false) !== null ? webBase : null;
 }

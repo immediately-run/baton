@@ -2,7 +2,7 @@
 // to the shared library's `renderUi`, which answers a tree of `{tag, cls, text, children}`; this
 // maps that tree to React elements with text children only. The schema is fetched once per id
 // through `GET /v1/arenas/{arena}/schemas` (B-217) and kept for the session, per
-// repository. A schema the read does not know, or one with no view, is drawn as pretty-printed
+// arena. A schema the read does not know, or one with no view, is drawn as pretty-printed
 // JSON, as text. No markup is parsed anywhere on this path, and no element is filled by a ref.
 import { createElement, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { renderUi, viewOf, type UiNode } from '../../shared/view.mjs';
@@ -12,13 +12,13 @@ import { safeHref, useLinkContext, type LinkContext } from './links';
 
 // ── the schema cache ─────────────────────────────────────────────────────────────────────
 
-/** `repository\nid` → the schema, or null where the read does not know the id. */
+/** `arena\nid` → the schema, or null where the read does not know the id. */
 const known = new Map<string, Schema | null>();
 const pending = new Map<string, Promise<void>>();
 const MAX_HOPS = 8; // a base chain deeper than the validator admits is not followed
 const IDS_PER_CALL = 50; // B-217's cap
 
-const keyOf = (repository: string, id: string) => `${repository}\n${id}`;
+const keyOf = (arena: string, id: string) => `${arena}\n${id}`;
 
 /** Forget every schema: sign-out, and a test's teardown. */
 export function resetSchemaCache() {
@@ -26,8 +26,8 @@ export function resetSchemaCache() {
   pending.clear();
 }
 
-async function fetchSchemas(repository: string, ids: string[]): Promise<void> {
-  const path = `/v1/arenas/${encodeURIComponent(repository)}/schemas?ids=${ids.map(encodeURIComponent).join(',')}`;
+async function fetchSchemas(arena: string, ids: string[]): Promise<void> {
+  const path = `/v1/arenas/${encodeURIComponent(arena)}/schemas?ids=${ids.map(encodeURIComponent).join(',')}`;
   let got: Record<string, unknown> = {};
   try {
     const res = await apiGet(path);
@@ -38,23 +38,23 @@ async function fetchSchemas(repository: string, ids: string[]): Promise<void> {
   }
   for (const id of ids) {
     const s = got[id];
-    known.set(keyOf(repository, id), typeof s === 'object' && s !== null && !Array.isArray(s) ? (s as Schema) : null);
+    known.set(keyOf(arena, id), typeof s === 'object' && s !== null && !Array.isArray(s) ? (s as Schema) : null);
   }
 }
 
 /** Load `id` and every schema it refers to (its base chain, its `$ref`s), once each. */
-function loadSchema(repository: string, id: string): Promise<void> {
-  const key = keyOf(repository, id);
+function loadSchema(arena: string, id: string): Promise<void> {
+  const key = keyOf(arena, id);
   const running = pending.get(key);
   if (running) return running;
   const run = (async () => {
     let want = [id];
     for (let hop = 0; hop < MAX_HOPS && want.length > 0; hop++) {
-      const missing = [...new Set(want)].filter((i) => !known.has(keyOf(repository, i))).slice(0, IDS_PER_CALL);
-      if (missing.length > 0) await fetchSchemas(repository, missing);
+      const missing = [...new Set(want)].filter((i) => !known.has(keyOf(arena, i))).slice(0, IDS_PER_CALL);
+      if (missing.length > 0) await fetchSchemas(arena, missing);
       want = want.flatMap((i) => {
-        const s = known.get(keyOf(repository, i));
-        return s ? schemaRefs(s).filter((r) => !known.has(keyOf(repository, r))) : [];
+        const s = known.get(keyOf(arena, i));
+        return s ? schemaRefs(s).filter((r) => !known.has(keyOf(arena, r))) : [];
       });
     }
   })().finally(() => pending.delete(key));
@@ -102,24 +102,24 @@ export function JsonText({ value }: { value: unknown }) {
 }
 
 /** One value drawn by its schema's view. `schema` is the value's schema id as the read names
- *  it; `repository` the repository whose registry holds it. */
-export function View({ value, schema, repository }: { value: unknown; schema: string | null | undefined; repository: string }) {
+ *  it; `arena` the arena whose registry holds it. */
+export function View({ value, schema, arena }: { value: unknown; schema: string | null | undefined; arena: string }) {
   const links = useLinkContext();
   const [, setLoaded] = useState(0);
   const id = typeof schema === 'string' && schema !== '' ? schema : null;
-  const ready = id === null || known.has(keyOf(repository, id));
+  const ready = id === null || known.has(keyOf(arena, id));
   useEffect(() => {
-    if (id === null || known.has(keyOf(repository, id))) return;
+    if (id === null || known.has(keyOf(arena, id))) return;
     let live = true;
-    void loadSchema(repository, id).then(() => {
+    void loadSchema(arena, id).then(() => {
       if (live) setLoaded((n) => n + 1);
     });
     return () => {
       live = false;
     };
-  }, [repository, id]);
+  }, [arena, id]);
   if (id === null || !ready) return <JsonText value={value} />;
-  const resolve = (ref: string) => known.get(keyOf(repository, ref)) ?? null;
+  const resolve = (ref: string) => known.get(keyOf(arena, ref)) ?? null;
   let tree: UiNode | null = null;
   try {
     tree = viewOf(id, resolve) === null ? null : renderUi(value, id, resolve, { webBases: links.webBases, linkHosts: links.linkHosts, now: Date.now() });

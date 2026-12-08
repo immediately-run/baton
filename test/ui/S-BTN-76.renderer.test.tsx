@@ -7,7 +7,7 @@
 // Resolve page and `/attestations` (and the runners list, the Conditions list and Sync beside
 // them) show the characters and make no element of them. A link is built only from a URL the
 // link rule passes: a `javascript:` or `data:` URL and an `https:` URL whose host is not in
-// `link_hosts`, `session_hosts` or under a repository's `web_base` are text, and one that is
+// `link_hosts`, `session_hosts` or under an arena's `web_base` are text, and one that is
 // listed is a link — so the rule is seen to pass something. The source gate
 // (test/ui/source-gate.test.ts) is the other half: no file under `src/dashboard/` names a
 // markup-parsing API.

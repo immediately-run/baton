@@ -1,5 +1,5 @@
 // TicketControls.tsx — the ticket page's controls (B-222 item 2): the registry entries `ui.view`
-// places on `repository/tickets/{ticket}`, drawn through B-207's `Controls` and nothing else —
+// places on `arena/tickets/{ticket}`, drawn through B-207's `Controls` and nothing else —
 // no route is named here, no role is asked, and no permission is decided. What this file does
 // decide is which TARGET each entry is drawn against, from the ticket's own read:
 //   - the ticket itself (hold, expedite, and whatever a later entry adds), with the live claim
@@ -15,7 +15,7 @@ import { Controls } from '../../app/controls/Controls';
 import { useShell } from '../../app/shell';
 import type { TicketShow } from './types';
 
-export const TICKET_VIEW = 'repository/tickets/{ticket}';
+export const TICKET_VIEW = 'arena/tickets/{ticket}';
 
 /** Entries drawn against a claim other than the live one, or once per finding: each has a row
  *  of its own below, so the ticket's row leaves them out. */
@@ -27,7 +27,7 @@ const FINDING = ['scope.resolve'];
 const NEEDS_CLAIM = ['leg.stop'];
 
 export function CompletionControls({ claim, repository, ticket, view = TICKET_VIEW }: { claim: number; repository: string; ticket: string; view?: string }) {
-  return <Controls view={view} target={{ repository, ticket_id: ticket, claim, claim_id: claim }} allowed={COMPLETION} label="The unconfirmed completion" />;
+  return <Controls view={view} target={{ arena: repository, ticket_id: ticket, claim, claim_id: claim }} allowed={COMPLETION} label="The unconfirmed completion" />;
 }
 
 /** The ids `Controls` may draw in the ticket's own row: every entry the session holds for the
@@ -48,7 +48,7 @@ export function TicketControls({ ticket, repository }: { ticket: TicketShow; rep
   const claim = ticket.claim;
   const open = Array.isArray(ticket.conditions) ? ticket.conditions : [];
   const target: Record<string, unknown> = {
-    repository, ticket: id, ticket_id: id,
+    arena: repository, ticket: id, ticket_id: id,
     ...(claim ? { claim: claim.claim_id, claim_id: claim.claim_id, to_runner_id: claim.runner_id, reason: 'requested' } : {}),
     // Set only when exactly one condition is open: an inline resolve has one thing to resolve.
     ...(open.length === 1 ? { condition: open[0].condition_id, condition_id: open[0].condition_id } : {}),
@@ -59,12 +59,12 @@ export function TicketControls({ ticket, repository }: { ticket: TicketShow; rep
     <div className="tp-controls">
       <Controls view={TICKET_VIEW} target={target} allowed={ticketRowIds(viewIds, ticket)} label="Ticket actions" />
       {unconfirmed !== null ? <CompletionControls claim={unconfirmed} repository={repository} ticket={id} /> : null}
-      {fenced !== null ? <Controls view={TICKET_VIEW} target={{ repository, ticket_id: id, claim: fenced, claim_id: fenced }} allowed={FENCE} label="The pending fence" /> : null}
+      {fenced !== null ? <Controls view={TICKET_VIEW} target={{ arena: repository, ticket_id: id, claim: fenced, claim_id: fenced }} allowed={FENCE} label="The pending fence" /> : null}
     </div>
   );
 }
 
 /** One open scope finding's acknowledgement: `scope.resolve`, one click (§12.9). */
 export function AcknowledgeFinding({ finding, repository, ticket }: { finding: number; repository: string; ticket: string }) {
-  return <Controls view={TICKET_VIEW} target={{ repository, ticket_id: ticket, finding }} allowed={FINDING} label={`Scope finding ${finding}`} />;
+  return <Controls view={TICKET_VIEW} target={{ arena: repository, ticket_id: ticket, finding }} allowed={FINDING} label={`Scope finding ${finding}`} />;
 }

@@ -13,16 +13,16 @@ import { RelTime, StatusMark, useClock, type Tone } from '../../lib/ui';
 import type { RunnerName, TicketRow, TicketsAnswer } from './types';
 
 export function offerViewLabel(view: TicketsAnswer['offer_view']): string | undefined {
-  if (view === 'unavailable') return 'Selected runner unavailable; showing the repository queue.';
+  if (view === 'unavailable') return 'Selected runner unavailable; showing the arena queue.';
   if (view === 'fleet') return 'Positions in the selected runner’s full offer order (first 500 offers).';
-  if (view === 'repository') return 'Positions in the selected runner’s offers within this repository (up to 500).';
+  if (view === 'repository') return 'Positions in the selected runner’s offers within this arena (up to 500).';
 }
 
 export function OfferRunnerPicker({ base, value, onChange }: { base: string; value: string; onChange: (value: string) => void }) {
   const roster = useRead<{ runners: (RunnerName & { alive: boolean; kind: string })[] }>(`${base}/runners`);
   const runners = (roster.data?.runners ?? []).filter((r) => r.alive && r.kind !== 'legacy');
   return <label>Order for <select value={value} onChange={(e) => onChange(e.target.value)}>
-    <option value="">Repository queue</option>
+    <option value="">Arena queue</option>
     {value && !runners.some((r) => String(r.runner_id) === value) ? <option value={value}>Selected runner (unavailable)</option> : null}
     {runners.map((r) => <option key={r.runner_id} value={r.runner_id}>{r.hostname} · {r.session_name}</option>)}
   </select>{roster.error ? ' Runner list unavailable.' : null}</label>;
@@ -53,18 +53,18 @@ export function StateMark({ state }: { state: unknown }) {
 export const localOf = (id: string): string => (id.includes(':') ? id.slice(id.indexOf(':') + 1) : id);
 const repositoryOf = (id: string): string | null => (id.includes(':') ? id.slice(0, id.indexOf(':')) : null);
 
-/** A ticket's id as a link to its page — in this repository, or another the id names — or as
+/** A ticket's id as a link to its page — in this arena, or another the id names — or as
  *  text where the id is not id-shaped. */
 export function TicketLink({ id, repository, children }: { id: unknown; repository: string; children?: ReactNode }) {
   if (typeof id !== 'string' || id === '') return <span className="mut">—</span>;
-  const to = pathOrNull('repository/tickets/{ticket}', { repository: repositoryOf(id) ?? repository, ticket: localOf(id) });
+  const to = pathOrNull('arena/tickets/{ticket}', { arena: repositoryOf(id) ?? repository, ticket: localOf(id) });
   const label = children ?? <Text mono value={id} />;
   return to ? <Link to={to}>{label}</Link> : <>{label}</>;
 }
 
 /** A runner by its names, linking its page (the runners slice's screen). */
 export function RunnerLink({ runner, repository }: { runner: Partial<RunnerName> & { runner_id?: unknown }; repository: string }) {
-  const to = typeof runner.runner_id === 'number' ? pathOrNull('repository/runners/{runner}', { repository, runner: String(runner.runner_id) }) : null;
+  const to = typeof runner.runner_id === 'number' ? pathOrNull('arena/runners/{runner}', { arena: repository, runner: String(runner.runner_id) }) : null;
   const label = (
     <>
       <Text value={runner.hostname ?? `runner ${String(runner.runner_id ?? '—')}`} />
@@ -83,7 +83,7 @@ export function Chips({ names, unmet, empty }: { names: readonly unknown[]; unme
   return (
     <span className="chips">
       {list.map((n) => missing.has(n)
-        ? <span key={n} className="chip chip-unmet" title="No live runner granted on this repository declares it"><span aria-hidden="true">▲ </span><Text value={n} /><span className="chip-note"> · no live runner</span></span>
+        ? <span key={n} className="chip chip-unmet" title="No live runner granted on this arena declares it"><span aria-hidden="true">▲ </span><Text value={n} /><span className="chip-note"> · no live runner</span></span>
         : <span key={n} className="chip"><Text value={n} /></span>)}
     </span>
   );
@@ -170,7 +170,7 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
       const stalled = d.stalled === true;
       const wait = num(d.condition_wait);
       if (!stalled && wait === null) return null;
-      const to = wait !== null ? pathOrNull('repository/conditions/{condition}', { repository, condition: String(wait) }) : null;
+      const to = wait !== null ? pathOrNull('arena/conditions/{condition}', { arena: repository, condition: String(wait) }) : null;
       return (
         <>
           {stalled ? <>Stalled — no activity since <RelTime at={d.last_activity_at ?? d.since} /></> : null}

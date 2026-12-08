@@ -1,28 +1,28 @@
 # Screens — the contract
 
 One file per screen under `screens/<name>/`, registered by **one line** in `screens/index.ts`:
-`export { BoardScreen as 'repository/board' } from './board/BoardScreen';` — the export's name is
+`export { BoardScreen as 'arena/board' } from './board/BoardScreen';` — the export's name is
 the screen's `id` in `src/core/screens.ts`; a screen with no line draws "not built yet". A screen
 may import a stylesheet of its own (`import './board.css'`).
 
 ## What a screen gets — `ScreenProps` (`./contract.ts`)
-`screen` (its `screens.ts` entry), `params` (the URL's id-shaped segments: `repository`, and
+`screen` (its `screens.ts` entry), `params` (the URL's id-shaped segments: `arena`, and
 `ticket` / `course` / `condition` / `runner`), `repository` (the `GET /v1/arenas` row for
-`params.repository` — always set on a repository screen; null on root and tenant screens),
+`params.arena` — always set on an arena screen; null on root and tenant screens),
 `repos` (the whole `arena.list` answer), `role` (`'administrator' | 'owner' | null`). The frame —
 sidebar, strip, sign-in — is the shell's: a screen returns its content only, starting with
 `<PageHeader title=… />`. Sidebar and strip counts come from `arena.list`; a screen supplies none.
 
 ## Reading — `lib/reads` (the one polling layer; never call `fetch` for a read)
 ```tsx
-const read = useRead<Ticket>(`/v1/arenas/${params.repository}/tickets/${params.ticket}`);
+const read = useRead<Ticket>(`/v1/arenas/${params.arena}/tickets/${params.ticket}`);
 const [a, b] = useReads([pathA, pathB]);          // fetched together; a null path waits
 ```
 A `Read` is `{data, error, loading, okAt}`: polled every 10 s with `If-None-Match`, backing off
 to 60 s while unchanged, paused while the tab is hidden. `data` is the last good answer and stays
 through a later error (the sidebar's freshness line names it). `unauthenticated` never reaches a
 screen: the shell draws sign-in in place. Gate the main read with `ReadGate` (`app/Refusal`): it
-draws loading and §11.4's two refusals — `forbidden` → "This repository is not yours or does not
+draws loading and §11.4's two refusals — `forbidden` → "This arena is not yours or does not
 exist", `not-found` → "No such ticket" with the id as text:
 `<ReadGate read={read} entity="ticket" id={params.ticket}>{(t) => <Body ticket={t} />}</ReadGate>`.
 `encodeURIComponent` every value put in a read's path or query. A list with `next_cursor`:
@@ -31,22 +31,22 @@ exist", `not-found` → "No such ticket" with the id as text:
 ## Drawing a value — text, never markup (§12.3; `test/ui/source-gate.test.ts` enforces it)
 - `<Text value={x} />` (`lib/Text`; `mono` for ids) — any value from a read, as a text child.
   Plain `{row.title}` in JSX is a text child too; never build markup from a string.
-- `<View value={v} schema={schemaId} repository={params.repository} />` (`lib/View`) — a value
+- `<View value={v} schema={schemaId} arena={params.arena} />` (`lib/View`) — a value
   with a schema (a reading, a leg output, a condition's detail): R-BTN-112's view, else JSON.
   `<JsonText value={v} />` for any other blob.
 - A link to another origin: `<ExtLink href={url}>…</ExtLink>` (`lib/links`; `kind="session"` for
   a session link; `showHost`) — a link only when it passes the link rule (`web_base`,
-  `link_hosts`, `session_hosts` from `arena.list`), else text. A repository's forge page:
+  `link_hosts`, `session_hosts` from `arena.list`), else text. An arena's forge page:
   `forgeHref(row.web_base)`. Never write `<a href={valueFromARead}>` yourself.
-- A link inside the app: `<Link to={pathOf('repository/tickets/{ticket}', {repository, ticket})}>`
+- A link inside the app: `<Link to={pathOf('arena/tickets/{ticket}', {arena, ticket})}>`
   (`app/router`; `pathOrNull` when an id comes from a read and may not be id-shaped; `navigate`).
 - Course-agnostic: station, leg, tag and course names are data, never the screen's own words.
 - A concept that is not built: `<NotBuiltNote what="Goals" ticket="B-122" />`. No mock rows.
 
 ## Controls — `app/controls/Controls` (B-207)
 ```tsx
-<Controls view="repository/tickets/{ticket}" allowed={read.data.allowed}
-  target={{ repository, ticket: qualifiedId, ticket_id: qualifiedId, to_runner_id, claim, reason: 'requested' }} />
+<Controls view="arena/tickets/{ticket}" allowed={read.data.allowed}
+  target={{ arena, ticket: qualifiedId, ticket_id: qualifiedId, to_runner_id, claim, reason: 'requested' }} />
 ```
 Draws the session's `GET /v1/actions` entries whose `ui.view` names `view`; nothing else decides
 what is shown. `target` fills the routes' `{param}`s (`{claim}` from `claim` or `claim_id`) and

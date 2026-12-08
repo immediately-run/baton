@@ -2,7 +2,7 @@
 // grants read (`GET /v1/owner/{arena}/grants`). Each lists its rows, names the command
 // that changes it (lines the commands test holds to the CLI), draws no control, and draws a
 // hostile label as text; a kind Baton does not hold says so and names what builds it, with no
-// row; the five screens make one read between them; a refused read is the repository's refusal.
+// row; the five screens make one read between them; a refused read is the arena's refusal.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import { COMMANDS } from '../../src/dashboard/screens/credentials/commands';
@@ -14,18 +14,18 @@ const GRANTS = '/v1/owner/docs/grants';
 const T = Date.parse('2026-11-20T12:00:00Z');
 
 const answer = {
-  repository: 'docs',
+  arena: 'docs',
   owners: [
-    { repository_id: 'docs', fingerprint: FP, added_by: 'admin:seed', added_at: T, kind: 'ssh', human_only: true },
-    { repository_id: 'docs', fingerprint: 'bak_0123456789abcdef', added_by: `owner:${FP}`, added_at: T, kind: 'api', human_only: false },
+    { arena_id: 'docs', fingerprint: FP, added_by: 'admin:seed', added_at: T, kind: 'ssh', human_only: true },
+    { arena_id: 'docs', fingerprint: 'bak_0123456789abcdef', added_by: `owner:${FP}`, added_at: T, kind: 'api', human_only: false },
   ],
   grants: [
-    { credential_id: FP2, hostname: 'lab-box', label: HOSTILE, repository_id: 'docs', capabilities: '["agent-venue","key:x"]', max_claims: 2,
-      granted_by: `owner:${FP}`, granted_at: T, other_repositories: ['ops'], role: 'trusted-runner', domain: 'lab.example', set_by: `owner:${FP}` },
-    { credential_id: 'SHA256:short', hostname: 'vm-2', label: null, repository_id: 'docs', capabilities: '[]', max_claims: 1,
-      granted_by: `admin:${FP}`, granted_at: T, other_repositories: [], role: null, domain: null, set_by: null },
+    { credential_id: FP2, hostname: 'lab-box', label: HOSTILE, arena_id: 'docs', capabilities: '["agent-venue","key:x"]', max_claims: 2,
+      granted_by: `owner:${FP}`, granted_at: T, other_arenas: ['ops'], role: 'trusted-runner', domain: 'lab.example', set_by: `owner:${FP}` },
+    { credential_id: 'SHA256:short', hostname: 'vm-2', label: null, arena_id: 'docs', capabilities: '[]', max_claims: 1,
+      granted_by: `admin:${FP}`, granted_at: T, other_arenas: [], role: null, domain: null, set_by: null },
   ],
-  settings: { repository_id: 'docs' },
+  settings: { arena_id: 'docs' },
   bars: [],
   sync_keys: [{ fingerprint: FP2, role: 'sync', added_by: `admin:${FP}`, added_at: T }, { fingerprint: FP, role: 'mirror', added_by: `admin:${FP}`, added_at: T }],
   dependency_consents: [],
@@ -34,7 +34,7 @@ const answer = {
 };
 
 const repos = repoList([repoRow('docs'), repoRow('ops')]);
-const at = (id: string, list = repos) => propsFor(id, list, { repository: 'docs' });
+const at = (id: string, list = repos) => propsFor(id, list, { arena: 'docs' });
 
 afterEach(() => {
   cleanup();
@@ -55,8 +55,8 @@ describe('the credential screens (B-199)', () => {
     const fp = container.querySelector('tbody th .fp') as HTMLElement;
     expect([fp.getAttribute('title'), fp.getAttribute('tabindex'), fp.querySelector('.fp-short')?.textContent]).toEqual([FP2, '0', `${FP2.slice(0, 18)}…`]);
     expect(fp.closest('a')).toBeNull();
-    // The other repositories a key is granted on link their own Grants screen.
-    expect(within(container).getByRole('link', { name: 'ops' }).getAttribute('href')).toBe('/repositories/ops/grants');
+    // The other arenas a key is granted on link their own Grants screen.
+    expect(within(container).getByRole('link', { name: 'ops' }).getAttribute('href')).toBe('/arenas/ops/grants');
     expect(cliLines(container)).toEqual([COMMANDS.grantAdd.line, COMMANDS.grantRevoke.line]);
     // No grant is drawn pending: acceptance is not built, and the screen says so.
     expect(screen.getByText(/none is pending/)).toBeDefined();
@@ -65,7 +65,7 @@ describe('the credential screens (B-199)', () => {
     expectNoControl(container);
   });
 
-  it('/owners lists kind and human-only, and the seed notice where repo.list flags the repository', async () => {
+  it('/owners lists kind and human-only, and the seed notice where arena.list flags the arena', async () => {
     mockFetch({ [GRANTS]: answer });
     const plain = renderWithShell(<OwnersScreen {...at('arena/owners')} />, { repos });
     await screen.findByRole('table', { name: 'Owner keys' });
@@ -111,24 +111,24 @@ describe('the credential screens (B-199)', () => {
   it('an empty list says so in one sentence', async () => {
     mockFetch({ [GRANTS]: { ...answer, grants: [], owners: [], sync_keys: [] } });
     const grants = renderWithShell(<GrantsScreen {...at('arena/grants')} />, { repos });
-    expect(await grants.findByText('No runner key is granted on this repository.')).toBeDefined();
+    expect(await grants.findByText('No runner key is granted on this arena.')).toBeDefined();
     grants.unmount();
     const keys = renderWithShell(<SyncKeysScreen {...at('arena/sync-keys')} />, { repos });
-    expect(await keys.findByText(/This repository has no sync key/)).toBeDefined();
+    expect(await keys.findByText(/This arena has no sync key/)).toBeDefined();
   });
 
-  it('the screens make one read between them, and a refused read is the repository’s refusal', async () => {
+  it('the screens make one read between them, and a refused read is the arena’s refusal', async () => {
     const { calls } = mockFetch({ '/v1/arenas': repos, '/v1/actions': { actions: [] }, [GRANTS]: answer });
-    const app = renderApp('/repositories/docs/grants');
+    const app = renderApp('/arenas/docs/grants');
     await screen.findByRole('table', { name: 'Grants in force' });
     expect(document.title).toBe('Grants — Baton');
     expect(screen.queryByRole('link', { name: 'Check-runners' })).toBeNull();
-    expect([...new Set(calls.map((c) => c.path))].sort()).toEqual(['/v1/actions', '/v1/owner/docs/grants', '/v1/arenas']);
+    expect([...new Set(calls.map((c) => c.path))].sort()).toEqual(['/v1/actions', '/v1/arenas', '/v1/owner/docs/grants']);
     app.unmount();
     resetShell();
 
     mockFetch({ [GRANTS]: () => refuse('forbidden') });
     renderWithShell(<OwnersScreen {...at('arena/owners')} />, { repos });
-    expect(await screen.findByRole('heading', { name: 'This repository is not yours or does not exist' })).toBeDefined();
+    expect(await screen.findByRole('heading', { name: 'This arena is not yours or does not exist' })).toBeDefined();
   });
 });

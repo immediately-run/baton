@@ -7,7 +7,7 @@ import type { Action, InputProperty, InputSchema, SessionRole } from '../../core
 
 export type { Action, InputProperty, InputSchema, SessionRole };
 
-/** One repository as `GET /v1/arenas` lists it (B-204). Counts and ids only (R-BTN-33). */
+/** One arena as `GET /v1/arenas` lists it (B-204). Counts and ids only (R-BTN-33). */
 export interface RepoRow {
   id: string;
   github?: string | null;
@@ -27,10 +27,10 @@ export interface RepoRow {
   exclusive_goal?: { id: string; title: string } | null;
 }
 
-/** `GET /v1/arenas`'s answer: the caller's repositories, its session's role once, and the
+/** `GET /v1/arenas`'s answer: the caller's arenas, its session's role once, and the
  *  instance's link allow-lists for the client's link rule (§12.3). */
 export interface RepoList {
-  repositories: RepoRow[];
+  arenas: RepoRow[];
   session: { role: SessionRole } | null;
   link_hosts: string[];
   session_hosts: string[];
@@ -44,10 +44,10 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is
  *  without a string `id` are dropped, a missing list is empty. */
 export function asRepoList(v: unknown): RepoList {
   const o = isObj(v) ? v : {};
-  const rows = Array.isArray(o.repositories) ? o.repositories.filter((r): r is RepoRow => isObj(r) && typeof r.id === 'string') : [];
+  const rows = Array.isArray(o.arenas) ? o.arenas.filter((r): r is RepoRow => isObj(r) && typeof r.id === 'string') : [];
   const role = isObj(o.session) && (o.session.role === 'administrator' || o.session.role === 'owner') ? o.session.role : null;
   return {
-    repositories: rows,
+    arenas: rows,
     session: role ? { role } : null,
     link_hosts: strings(o.link_hosts),
     session_hosts: strings(o.session_hosts),

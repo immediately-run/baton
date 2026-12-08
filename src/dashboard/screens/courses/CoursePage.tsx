@@ -1,4 +1,4 @@
-// CoursePage.tsx — `/repositories/{r}/courses/{course}` (B-223): the course's graph large;
+// CoursePage.tsx — `/arenas/{a}/courses/{course}` (B-223): the course's graph large;
 // choosing an edge opens the leg's panel — its fields, its blocked tickets by kind and when the
 // block was found (R-BTN-126), its window's runs with session links only as the server passed
 // them and log directories as text (R-BTN-128) — and choosing a station opens its resting
@@ -22,7 +22,7 @@ import { fileLeg, localOf, seconds, type CourseAnswer, type CourseLeg, type Cour
 import './courses.css';
 
 function TicketLink({ repository, id }: { repository: string; id: string }) {
-  const to = pathOrNull('repository/tickets/{ticket}', { repository, ticket: localOf(String(id)) });
+  const to = pathOrNull('arena/tickets/{ticket}', { arena: repository, ticket: localOf(String(id)) });
   return to ? <Link to={to}><Text mono value={id} /></Link> : <Text mono value={id} />;
 }
 const TicketList = ({ repository, ids }: { repository: string; ids: readonly string[] }) =>
@@ -66,7 +66,7 @@ function LegPanel({ repository, file, leg }: { repository: string; file: unknown
           { head: 'Run', rowHeader: true, cell: (r) => <><Text mono value={r.run} /> · <Text mono value={r.run_id} /></> },
           { head: 'Ticket', cell: (r) => <TicketLink repository={repository} id={r.ticket_id} /> },
           { head: 'Runner', cell: (r) => {
-            const to = pathOrNull('repository/runners/{runner}', { repository, runner: String(r.runner) });
+            const to = pathOrNull('arena/runners/{runner}', { arena: repository, runner: String(r.runner) });
             const name = r.hostname != null ? <><Text value={r.hostname} /> / <Text value={r.session_name} /></> : <Text mono value={r.runner} />;
             return to ? <Link to={to}>{name}</Link> : name;
           } },
@@ -232,7 +232,7 @@ function Body({ repository, course, first, since }: { repository: string; course
           Advice overridden: {first.stats.advice_overridden.count}
           {first.stats.advice_overridden.tickets.length ? <> — <TicketList repository={repository} ids={first.stats.advice_overridden.tickets} /></> : null}
         </p>
-        <p className="mut">The ends, suspensions and overrides are the repository’s, as its stats read gives them.</p>
+        <p className="mut">The ends, suspensions and overrides are the arena’s, as its stats read gives them.</p>
       </Section>
       </div>
     </>
@@ -240,12 +240,12 @@ function Body({ repository, course, first, since }: { repository: string; course
 }
 
 export function CoursePage({ params }: ScreenProps) {
-  const repository = params.repository;
+  const repository = params.arena;
   const course = params.course;
   const since = sinceOf(useSearch());
   const read = useRead<CourseAnswer>(`/v1/arenas/${encodeURIComponent(repository)}/courses/${encodeURIComponent(course)}${since ? `?since=${encodeURIComponent(since)}` : ''}`);
-  const list = pathOf('repository/courses', { repository });
-  const here = pathOrNull('repository/courses/{course}', { repository, course }) ?? list;
+  const list = pathOf('arena/courses', { arena: repository });
+  const here = pathOrNull('arena/courses/{course}', { arena: repository, course }) ?? list;
   return (
     <ReadGate read={read} entity="course" id={course} back={{ to: list, label: 'Courses' }}>
       {(data) => (

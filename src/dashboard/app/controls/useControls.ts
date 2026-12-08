@@ -49,7 +49,7 @@ export function controlsOf(actions: readonly Action[], view: string, context: Re
 }
 
 /** `controlsOf` over the shell's entries. `context` is the screen's known values —
- *  `repository`, `ticket`, `ticket_id`, `condition_id`, `to_runner_id`, `runner_id`, `claim`,
+ *  `arena`, `ticket`, `ticket_id`, `condition_id`, `to_runner_id`, `runner_id`, `claim`,
  *  `sha`, … — which fill path parameters and input fields of the same name. */
 export function useControls(view: string, context: Record<string, unknown>, allowed?: readonly string[] | null): Control[] {
   const { actions } = useShell();

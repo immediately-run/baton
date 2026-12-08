@@ -22,7 +22,7 @@ const HOSTILE = '<img src=x onerror=alert(1)>';
 const actions = actionsFor('administrator') as Action[];
 const repos = repoList([repoRow('docs')]);
 const screenOf = (id: string) => SCREENS.find((s) => s.id === id)!;
-const props = (id: string, params: Record<string, string>) => ({ screen: screenOf(id), params, repository: repos.repositories[0], repos, role: 'administrator' as const });
+const props = (id: string, params: Record<string, string>) => ({ screen: screenOf(id), params, repository: repos.arenas[0], repos, role: 'administrator' as const });
 
 const runner = (id: number, over: Partial<RunnerRow> = {}): RunnerRow => ({
   runner_id: id, hostname: 'host-a', session_name: `s-${id}`, alive: true, last_seen_at: NOW - MIN, last_activity_at: NOW - 5 * MIN, reaped_at: null,
@@ -61,7 +61,7 @@ describe('the Runners list (B-211 item 1)', () => {
 
   it('draws a card per runner with its mark, chips, claim block, lease bar and report', async () => {
     mockFetch({ '/v1/arenas/docs/runners': LIST });
-    renderWithShell(<RunnersScreen {...props('arena/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
+    renderWithShell(<RunnersScreen {...props('arena/runners', { arena: 'docs' })} />, { actions, repos, now: NOW });
     await screen.findByRole('heading', { name: 'Runners' });
     await screen.findByText('4 alive of 5');
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['host-a', 'host-b']);
@@ -69,8 +69,8 @@ describe('the Runners list (B-211 item 1)', () => {
     expect(cards.map((c) => c.querySelector('.status')!.textContent)).toEqual(['●Working', '◆Silent', '○Idle', '✕Dead', '●Working']);
 
     const working = within(cards[0]);
-    expect(working.getByRole('link', { name: 'host-a / working-one' }).getAttribute('href')).toBe('/repositories/docs/runners/3');
-    expect(working.getByRole('link', { name: 'docs:T-1' }).getAttribute('href')).toBe('/repositories/docs/tickets/T-1');
+    expect(working.getByRole('link', { name: 'host-a / working-one' }).getAttribute('href')).toBe('/arenas/docs/runners/3');
+    expect(working.getByRole('link', { name: 'docs:T-1' }).getAttribute('href')).toBe('/arenas/docs/tickets/T-1');
     expect(cards[0].querySelector('.claim-line')!.textContent).toBe('docs:T-1 · leg leg-one · running for 30 min');
     // The lease bar: three quarters of the lease gone, ten minutes left.
     const lease = working.getByRole('img', { name: 'lease ends in 10 min' });
@@ -91,7 +91,7 @@ describe('the Runners list (B-211 item 1)', () => {
     expect(cards[1].textContent).toContain('Open leg page');
     expect(cards[2].textContent).toContain('idle since');
     expect(cards[3].querySelector('.runner-reap')!.textContent).toMatch(/^lost its heartbeat; reaped at 2026-11-20 11:00 UTC; its claim on docs:T-9 was reaped$/);
-    expect(cards[4].textContent).toContain('working on another repository');
+    expect(cards[4].textContent).toContain('working on another arena');
     expect(cards[4].textContent).toContain('no grant binds it');
 
     // Controls come from the registry: Stop only where a claim is held, none on a reaped runner.
@@ -103,7 +103,7 @@ describe('the Runners list (B-211 item 1)', () => {
 
   it('Stop confirms release and draws a forbidden as text', async () => {
     const { calls } = mockFetch({ '/v1/arenas/docs/runners': LIST, 'POST /v1/ui/messages': () => refuse('forbidden', `not this runner's ticket ${HOSTILE}`) });
-    renderWithShell(<RunnersScreen {...props('arena/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
+    renderWithShell(<RunnersScreen {...props('arena/runners', { arena: 'docs' })} />, { actions, repos, now: NOW });
     await screen.findByText('4 alive of 5');
     const card = document.querySelector('.runner-card') as HTMLElement;
     fireEvent.click(within(card).getByRole('button', { name: 'Stop…' }));
@@ -125,7 +125,7 @@ describe('the Runners list (B-211 item 1)', () => {
   it('S-BTN-311: closes an open Stop confirmation when a refresh replaces the claim', async () => {
     let fleet = LIST;
     const { calls } = mockFetch({ '/v1/arenas/docs/runners': () => ({ body: fleet }), 'POST /v1/ui/messages': {} });
-    const { store } = renderWithShell(<RunnersScreen {...props('arena/runners', { repository: 'docs' })} />, { actions, repos, now: NOW });
+    const { store } = renderWithShell(<RunnersScreen {...props('arena/runners', { arena: 'docs' })} />, { actions, repos, now: NOW });
     await screen.findByText('4 alive of 5');
     const controls = () => within(screen.getByRole('group', { name: 'Actions on runner 3' }));
     fireEvent.click(controls().getByRole('button', { name: 'Stop…' }));
@@ -147,13 +147,13 @@ describe('the Runners list (B-211 item 1)', () => {
     ]);
   });
 
-  it('says so when no runner is granted, and draws the repository refusal', async () => {
+  it('says so when no runner is granted, and draws the arena refusal', async () => {
     mockFetch({ '/v1/arenas/docs/runners': { runners: [], server_time: NOW }, '/v1/arenas/ops/runners': () => refuse('forbidden') });
-    const first = renderWithShell(<RunnersScreen {...props('arena/runners', { repository: 'docs' })} />, { actions, repos });
-    expect(await screen.findByText(/No runner is granted on this repository/)).toBeDefined();
+    const first = renderWithShell(<RunnersScreen {...props('arena/runners', { arena: 'docs' })} />, { actions, repos });
+    expect(await screen.findByText(/No runner is granted on this arena/)).toBeDefined();
     first.unmount();
-    renderWithShell(<RunnersScreen {...props('arena/runners', { repository: 'ops' })} />, { actions, repos });
-    expect(await screen.findByText('This repository is not yours or does not exist')).toBeDefined();
+    renderWithShell(<RunnersScreen {...props('arena/runners', { arena: 'ops' })} />, { actions, repos });
+    expect(await screen.findByText('This arena is not yours or does not exist')).toBeDefined();
   });
 });
 
@@ -179,8 +179,8 @@ const SHOWN = {
 describe('one runner’s page (B-211 item 2)', () => {
   it('draws the card, the attempts, the profile and the timeline with the same rows as a table', async () => {
     mockFetch({ '/v1/arenas/docs/runners/3': SHOWN });
-    goTo('/repositories/docs/runners/3');
-    renderWithShell(<RunnerScreen {...props('arena/runners/{runner}', { repository: 'docs', runner: '3' })} />, { actions, repos, now: NOW });
+    goTo('/arenas/docs/runners/3');
+    renderWithShell(<RunnerScreen {...props('arena/runners/{runner}', { arena: 'docs', runner: '3' })} />, { actions, repos, now: NOW });
     await screen.findByRole('heading', { level: 1, name: 'host-a / working-one' });
     expect(document.querySelectorAll('.runner-card').length).toBe(1);
 
@@ -244,8 +244,8 @@ describe('one runner’s page (B-211 item 2)', () => {
       '/v1/arenas/docs/runners/3?since=7d': { ...SHOWN, window: { ...WINDOW, since: NOW - 7 * 24 * H } },
       '/v1/arenas/docs/runners/3?since=3d': { ...SHOWN, window: { ...WINDOW, since: NOW - 3 * 24 * H } },
     });
-    goTo('/repositories/docs/runners/3?since=7d');
-    renderWithShell(<RunnerScreen {...props('arena/runners/{runner}', { repository: 'docs', runner: '3' })} />, { actions, repos, now: NOW });
+    goTo('/arenas/docs/runners/3?since=7d');
+    renderWithShell(<RunnerScreen {...props('arena/runners/{runner}', { arena: 'docs', runner: '3' })} />, { actions, repos, now: NOW });
     await screen.findByText(/the last 7 d/);
     expect(calls.map((c) => c.path)).toContain('/v1/arenas/docs/runners/3?since=7d');
     const picker = screen.getByRole('navigation', { name: 'Window' });
@@ -258,12 +258,12 @@ describe('one runner’s page (B-211 item 2)', () => {
 
   it('a since that is no span is not sent; an unknown runner is “No such runner”', async () => {
     const { calls } = mockFetch({ '/v1/arenas/docs/runners/3': SHOWN, '/v1/arenas/docs/runners/99': () => refuse('not-found') });
-    goTo('/repositories/docs/runners/3?since=%3Cb%3E');
-    const first = renderWithShell(<RunnerScreen {...props('arena/runners/{runner}', { repository: 'docs', runner: '3' })} />, { actions, repos, now: NOW });
+    goTo('/arenas/docs/runners/3?since=%3Cb%3E');
+    const first = renderWithShell(<RunnerScreen {...props('arena/runners/{runner}', { arena: 'docs', runner: '3' })} />, { actions, repos, now: NOW });
     await screen.findByText(/the last 24 h/);
     expect(calls.map((c) => c.path)).toEqual(['/v1/arenas/docs/runners/3']);
     first.unmount();
-    renderWithShell(<RunnerScreen {...props('arena/runners/{runner}', { repository: 'docs', runner: '99' })} />, { actions, repos });
+    renderWithShell(<RunnerScreen {...props('arena/runners/{runner}', { arena: 'docs', runner: '99' })} />, { actions, repos });
     expect(await screen.findByRole('heading', { name: 'No such runner' })).toBeDefined();
     expect(screen.getByText('99')).toBeDefined();
   });

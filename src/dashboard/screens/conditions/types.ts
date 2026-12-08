@@ -27,7 +27,7 @@ export interface Condition {
 
 /** `condition.show`: the condition with its ticket's position and what waits on its ticket. */
 export interface ConditionShown extends Condition {
-  repository: string;
+  arena: string;
   claim_id?: number;
   ticket: { ticket_id: string; title?: string; course_id?: string; station?: string | null; next_leg?: string | null } | null;
   unblocks: string[];
@@ -55,7 +55,7 @@ export type ListingRow = Record<string, unknown>;
 
 /** `arena.needs-you`. */
 export interface NeedsYou {
-  repository: string;
+  arena: string;
   conditions: Condition[];
   questions: Question[];
   retry_decisions?: { ticket_id: string; station: string | null; opened_at: number | null }[];

@@ -18,7 +18,7 @@ const HOSTILE = '<img src=x onerror=alert(1)>';
 const NOW = Date.now();
 const SCREEN = SCREENS.find((s) => s.id === 'arena/attestations')!;
 const repos = repoList([repoRow('docs')]);
-const props: ScreenProps = { screen: SCREEN, params: { repository: 'docs' }, repository: repoRow('docs'), repos, role: 'administrator' };
+const props: ScreenProps = { screen: SCREEN, params: { arena: 'docs' }, repository: repoRow('docs'), repos, role: 'administrator' };
 const PATH = '/v1/arenas/docs/attestations';
 
 const row = (id: number, over: Partial<Attestation> = {}): Attestation => ({
@@ -45,10 +45,10 @@ describe('the Attestations screen (B-213)', () => {
       row(2, { subject: { commit: 'abc1234' }, lapses_at: NOW - 1000 }),
       row(1, { revoked_at: NOW - 500, writer: { credential: null, class: 'sync' } }),
     ]));
-    const table = await screen.findByRole('table', { name: 'Attestations of the repository' });
+    const table = await screen.findByRole('table', { name: 'Attestations of the arena' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((r) => within(r).getAllByRole('cell').at(-1)!.textContent)).toEqual(['in force', 'lapsed', 'revoked']);
-    expect(within(rows[0]).getByRole('link', { name: 'docs:A' }).getAttribute('href')).toBe('/repositories/docs/tickets/A');
+    expect(within(rows[0]).getByRole('link', { name: 'docs:A' }).getAttribute('href')).toBe('/arenas/docs/tickets/A');
     expect(rows[0].textContent).toContain('human · SHA256:human');
     expect(rows[1].textContent).toContain('abc1234');
     expect(within(rows[1]).queryByRole('link')).toBeNull();
@@ -73,7 +73,7 @@ describe('the Attestations screen (B-213)', () => {
     const entry: Action = {
       id: 'attestation.add', summary: 'Add attestation: write a typed statement.', effect: 'write', http: { method: 'POST', path: '/v1/ui/attestations' },
       callers: [{ principal: 'session', scope: 'instance', roles: ['owner'] }],
-      input: { type: 'object', required: ['repository', 'type', 'subject'], properties: { repository: { type: 'string' }, type: { type: 'string', enum: ['std:decision@1'] }, subject: { type: 'string' } } },
+      input: { type: 'object', required: ['arena', 'type', 'subject'], properties: { arena: { type: 'string' }, type: { type: 'string', enum: ['std:decision@1'] }, subject: { type: 'string' } } },
       ui: { view: ['arena/attestations'] },
     };
     draw(list([row(1)]), [entry]);
@@ -90,16 +90,16 @@ describe('the Attestations screen (B-213)', () => {
 
   it('a hostile subject, type, writer and value are text', async () => {
     draw(list([row(1, { type: HOSTILE, subject: HOSTILE, value: { note: HOSTILE }, writer: { credential: HOSTILE, class: HOSTILE }, domain: HOSTILE })]));
-    await screen.findByRole('table', { name: 'Attestations of the repository' });
+    await screen.findByRole('table', { name: 'Attestations of the arena' });
     expect(document.querySelector('img')).toBeNull();
     expect(document.querySelector('.value-cell pre')!.textContent).toContain(HOSTILE);
     expect(document.querySelector('tbody tr')!.textContent).toContain(HOSTILE);
   });
 
   it('the filters are the URL’s and the read’s; the cursor loads the next page', async () => {
-    goTo('/repositories/docs/attestations?subject=A');
+    goTo('/arenas/docs/attestations?subject=A');
     const { calls } = draw((c) => (c.path.includes('cursor=c2') ? list([row(1)]) : list([row(2)], { next_cursor: 'c2' })));
-    await screen.findByRole('table', { name: 'Attestations of the repository' });
+    await screen.findByRole('table', { name: 'Attestations of the arena' });
     const reads = () => calls.filter((c) => c.path.startsWith(PATH)).map((c) => c.path);
     expect(reads()).toEqual([`${PATH}?subject=A`]);
     fireEvent.click(screen.getByLabelText('In force only'));

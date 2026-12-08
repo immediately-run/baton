@@ -230,7 +230,7 @@ function ControlItem({ control, target, onDone }: { control: Control; target: Re
   );
 }
 
-/** A screen's controls: `view` is the screen's id in `screens.ts` (`repository/tickets/{ticket}`),
+/** A screen's controls: `view` is the screen's id in `screens.ts` (`arena/tickets/{ticket}`),
  *  `target` the ids the screen knows — they fill the routes' parameters and the inputs' fields of
  *  the same name — and `allowed` the read's own word where it carries one. Draws nothing when
  *  the session has no entry for the screen. */

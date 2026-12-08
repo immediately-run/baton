@@ -1,5 +1,5 @@
-// CoursesScreen.tsx — `/repositories/{r}/courses` (B-212 item 3): one card per course of the
-// repository — `arena.courses` names them, `course.show?summary=1` (no tickets, no runs) fills
+// CoursesScreen.tsx — `/arenas/{a}/courses` (B-212 item 3): one card per course of the
+// arena — `arena.courses` names them, `course.show?summary=1` (no tickets, no runs) fills
 // each: id and version, the runners declaring it and alive, the small graph with resting counts
 // and each leg's state, the legs' table with the window's figures, an end station's arrivals,
 // and a refused newer file as a notice. Read-only: a course changes by a commit (§5.7).
@@ -31,7 +31,7 @@ export function RefusedNotice({ course }: { course: CourseAnswer }) {
 }
 
 function CourseCard({ repository, id, read }: { repository: string; id: string; read: Read<CourseAnswer> }) {
-  const to = pathOrNull('repository/courses/{course}', { repository, course: id });
+  const to = pathOrNull('arena/courses/{course}', { arena: repository, course: id });
   const title = to ? <Link to={to}><Text mono value={id} /></Link> : <Text mono value={id} />;
   const c = read.data;
   if (!c) {
@@ -59,7 +59,7 @@ function CourseCard({ repository, id, read }: { repository: string; id: string; 
 }
 
 export function CoursesScreen({ params }: ScreenProps) {
-  const repository = params.repository;
+  const repository = params.arena;
   const base = `/v1/arenas/${encodeURIComponent(repository)}/courses`;
   const list = useRead<CoursesAnswer>(base);
   const ids = (list.data?.courses ?? []).map((c) => c.id).filter((id): id is string => typeof id === 'string');
@@ -67,9 +67,9 @@ export function CoursesScreen({ params }: ScreenProps) {
   return (
     <>
       <PageHeader title="Courses" sub="Each course as its stations and legs: where tickets rest, what each leg’s queue holds, and how the legs ran." />
-      <ReadGate read={list} entity="repository" id={repository}>
+      <ReadGate read={list} entity="arena" id={repository}>
         {() => (ids.length === 0
-          ? <Empty>This repository has no course. Its sync posts them from <CliLine>.baton/</CliLine>.</Empty>
+          ? <Empty>This arena has no course. Its sync posts them from <CliLine>.baton/</CliLine>.</Empty>
           : <div className="course-cards">{ids.map((id, i) => <CourseCard key={id} repository={repository} id={id} read={summaries[i]} />)}</div>)}
       </ReadGate>
       <p className="mut course-foot">Read-only: a course changes by a commit to its file.</p>

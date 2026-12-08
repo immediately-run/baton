@@ -1,7 +1,7 @@
 // App.tsx — the dashboard's shell (BATON-UI-V2: B-206 the frame and sign-in, B-221 the router,
 // the polling layer's wiring, refusals, the drawer): a sidebar and a main column, with the
 // screen the URL names mounted inside. The shell reads two things itself — `GET
-// /v1/arenas` (the caller's repositories, the session's role, every count the sidebar and
+// /v1/arenas` (the caller's arenas, the session's role, every count the sidebar and
 // the strip draw) and `GET /v1/actions` (the session's registry entries, the controls' one
 // source) — and nothing else; each screen reads its own entity. Every value from a read reaches
 // the page as a text child (§12.3). The shell holds no key: the session cookie is the only
@@ -16,7 +16,7 @@ import { resetSchemaCache } from '../lib/View';
 import * as BUILT from '../screens';
 import type { ScreenComponent } from '../screens/contract';
 import { NotBuilt } from './NotBuilt';
-import { NoPage, RepositoryRefusal } from './Refusal';
+import { NoPage, ArenaRefusal } from './Refusal';
 import { ConditionRedirect, conditionAddress } from '../screens/conditions/ConditionRedirect';
 import { ShellContext, type ShellState } from './shell';
 import { Sidebar } from './Sidebar';
@@ -51,9 +51,9 @@ function ScreenOutlet({ route, path, state }: { route: Route | null; path: strin
   if (!route) return <NoPage path={path} />;
   // R-BTN-155: an owner's session sees no administrator screen (the server refuses it anyway).
   if (route.screen.role === 'administrator' && role === 'owner') return <NoPage path={path} />;
-  const wanted = route.params.repository;
-  const row = wanted === undefined ? null : repos.repositories.find((r) => r.id === wanted) ?? null;
-  if (wanted !== undefined && !row) return <RepositoryRefusal id={wanted} />;
+  const wanted = route.params.arena;
+  const row = wanted === undefined ? null : repos.arenas.find((r) => r.id === wanted) ?? null;
+  if (wanted !== undefined && !row) return <ArenaRefusal id={wanted} />;
   const Screen = SCREEN_COMPONENTS[route.screen.id] ?? NotBuilt;
   return (
     <ScreenBoundary key={path}>
@@ -69,7 +69,7 @@ function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
   const actions = useMemo(() => asActions(actionsRead.data), [actionsRead.data]);
   const state = useMemo<ShellState | null>(() => (repos ? { actions, repos, role: repos.session?.role ?? null } : null), [actions, repos]);
   const links = useMemo<LinkContext>(() => ({
-    webBases: (repos?.repositories ?? []).map((r) => r.web_base).filter((b): b is string => typeof b === 'string' && b !== ''),
+    webBases: (repos?.arenas ?? []).map((r) => r.web_base).filter((b): b is string => typeof b === 'string' && b !== ''),
     linkHosts: repos?.link_hosts ?? [],
     sessionHosts: repos?.session_hosts ?? [],
   }), [repos]);
@@ -92,10 +92,10 @@ function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
     else main.current?.focus();
   }, [path]); // the route is `path`'s
 
-  const row = route?.params.repository && repos ? repos.repositories.find((r) => r.id === route.params.repository) ?? null : null;
+  const row = route?.params.arena && repos ? repos.arenas.find((r) => r.id === route.params.arena) ?? null : null;
   let body: ReactNode;
   if (path === '/login') body = <Loading what="the session" />;
-  else if (!state) body = reposRead.error ? <ErrorNote error={reposRead.error} what="Baton did not answer the repositories read" /> : <Loading />;
+  else if (!state) body = reposRead.error ? <ErrorNote error={reposRead.error} what="Baton did not answer the arenas read" /> : <Loading />;
   else body = <ScreenOutlet route={route} path={path} state={state} />;
 
   return (

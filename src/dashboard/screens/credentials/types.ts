@@ -7,7 +7,7 @@
 
 /** An owner key (`owner.grant.list`'s `owners[]`). */
 export interface OwnerRow {
-  repository_id?: string;
+  arena_id?: string;
   fingerprint: string;
   added_by?: string;
   added_at?: number;
@@ -18,8 +18,8 @@ export interface OwnerRow {
 /** A sync key (R-BTN-93). */
 export interface SyncKeyRow { fingerprint: string; role?: string; added_by?: string; added_at?: number }
 
-/** §3.1 (B-113): the repository's owners' consent to `repository`'s tickets depending on its own. */
-export interface DependencyConsentRow { repository: string; granted_by?: string; granted_at?: number }
+/** §3.1 (B-113): the arena's owners' consent to `arena`'s tickets depending on its own. */
+export interface DependencyConsentRow { arena: string; granted_by?: string; granted_at?: number }
 
 /** A reading in force on an instance (R-BTN-76, R-BTN-101). */
 export interface ReadingRow {
@@ -37,7 +37,7 @@ export interface ReadingRow {
 /** An instance as `admin.instance.list` lists it. */
 export interface InstanceRow {
   name: string;
-  repositories?: string[];
+  arenas?: string[];
   serves?: string[];
   state: string;
   until?: number | null;
@@ -53,7 +53,7 @@ export interface GrantRow {
   max_claims?: number | null;
   granted_by?: string | null;
   granted_at?: number | null;
-  other_repositories?: string[];
+  other_arenas?: string[];
   role?: string | null;
   domain?: string | null;
   set_by?: string | null;
@@ -75,7 +75,7 @@ export interface BarRow {
 
 /** `GET /v1/owner/{arena}/grants`. */
 export interface GrantsAnswer {
-  repository?: string;
+  arena?: string;
   owners?: OwnerRow[];
   sync_keys?: SyncKeyRow[];
   dependency_consents?: DependencyConsentRow[];
@@ -88,7 +88,7 @@ export interface GrantsAnswer {
 
 /** `GET /v1/arenas/{arena}/policy` (R-BTN-188, R-BTN-189). */
 export interface PolicyAnswer {
-  repository?: string;
+  arena?: string;
   version?: number;
   hash?: string;
   policy?: unknown;
@@ -104,7 +104,7 @@ export interface PolicyLogAnswer {
 
 /** `GET /v1/admin/arenas` (`admin.arena.list`). */
 export interface RegistryAnswer {
-  repositories?: RegistryRow[];
+  arenas?: RegistryRow[];
   seed_owners?: string[];
 }
 export interface RegistryRow {

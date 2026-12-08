@@ -1,4 +1,4 @@
-// TicketsScreen.tsx — `/repositories/{r}/tickets` (B-209 item 2): the mockup's Tickets table from
+// TicketsScreen.tsx — `/arenas/{a}/tickets` (B-209 item 2): the mockup's Tickets table from
 // `GET …/tickets` (`arena.tickets`) alone — a real table of ticket (qualified id, title linking
 // its page), state (shape and word) with the reason band under the row, course position, and
 // requires as chips with one no live runner declares marked. The tabs carry the read's `counts`;
@@ -105,7 +105,7 @@ function Row({ row, repository, runner }: { row: TicketRow; repository: string; 
         <tr className={`tk-band tk-band-${reasonTone(row)}`}>
           <td colSpan={5}>
             {missing ? <div>Ticket is no longer on the board. An administrator can resolve its unconfirmed completion.</div> : reason}
-            {claim !== null ? <CompletionControls claim={claim} repository={repository} ticket={row.ticket_id} view="repository/tickets" /> : null}
+            {claim !== null ? <CompletionControls claim={claim} repository={repository} ticket={row.ticket_id} view="arena/tickets" /> : null}
           </td>
         </tr>
       ) : null}
@@ -114,7 +114,7 @@ function Row({ row, repository, runner }: { row: TicketRow; repository: string; 
 }
 
 export function TicketsScreen({ params }: ScreenProps) {
-  const repo = params.repository;
+  const repo = params.arena;
   const [selection, select] = useState({ repo, runner: '' });
   const runner = selection.repo === repo ? selection.runner : '';
   const query = useQuery();
@@ -129,7 +129,7 @@ export function TicketsScreen({ params }: ScreenProps) {
   const base = `${repositoryBase}/tickets${qs.toString() ? `?${qs.toString()}` : ''}`;
   const pages = useTicketPages(base);
   const offerLabel = offerViewLabel(pages.first.data?.offer_view);
-  // The tabs' counts are the whole repository's, whatever the filter: the last answer's stand
+  // The tabs' counts are the whole arena's, whatever the filter: the last answer's stand
   // while the next view loads, so the bar — and the box being typed in — never unmounts.
   const counts = useRef<Record<string, number> | undefined>(undefined);
   if (pages.first.data?.counts) counts.current = pages.first.data.counts;
@@ -152,7 +152,7 @@ export function TicketsScreen({ params }: ScreenProps) {
           return (
             <>
               {pages.rows.length === 0 ? (
-                <Empty>{query.state || query.q ? 'No ticket matches this view.' : 'This repository has no ticket on its board.'}</Empty>
+                <Empty>{query.state || query.q ? 'No ticket matches this view.' : 'This arena has no ticket on its board.'}</Empty>
               ) : (
                 <div className="table-wrap tk-wrap">
                   <table className="table tk-table" aria-label="Tickets">

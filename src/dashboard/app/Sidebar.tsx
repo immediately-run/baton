@@ -1,14 +1,14 @@
 // Sidebar.tsx — the frame's sidebar (B-206 item 1): the brand and this Baton's origin, the
-// repository picker, the current repository's screens with their counts, the tenant screens for
+// arena picker, the current arena's screens with their counts, the tenant screens for
 // an administrator's session, the freshness line, and the footer — theme and logout. Every
-// count comes from the repository's `arena.list` row and from nothing else (B-208): no screen
-// supplies one. Tenant entries are shown by `repo.list.session.role`; nothing else is hidden by
+// count comes from the arena's `arena.list` row and from nothing else (B-208): no screen
+// supplies one. Tenant entries are shown by `arena.list.session.role`; nothing else is hidden by
 // a role — the server's answer draws or refuses.
 import type { ReactNode } from 'react';
 import { span, utcClock } from '../lib/format';
 import { useFreshness, useNow } from '../lib/reads';
 import type { RepoList, RepoRow, SessionRole } from '../lib/types';
-import { NAV_LABEL, REPOSITORY_NAV, TENANT_NAV, navIdOf, type NavGroup } from './nav';
+import { NAV_LABEL, ARENA_NAV, TENANT_NAV, navIdOf, type NavGroup } from './nav';
 import { Link, navigate, pathOrNull, type Route } from './router';
 import { ThemeToggle } from './theme';
 
@@ -24,13 +24,13 @@ export function navCount(id: string, row: RepoRow): { text: string; label: strin
   const needs = num(row.needs_you);
   const disc = num(row.discrepancies_7d);
   switch (id) {
-    case 'repository/tickets':
+    case 'arena/tickets':
       return ready === null && running === null ? null : { text: `${ready ?? '—'} · ${running ?? '—'}`, label: `${ready ?? 'unknown'} ready, ${running ?? 'unknown'} running` };
-    case 'repository/runners':
+    case 'arena/runners':
       return alive === null && total === null ? null : { text: `${alive ?? '—'}/${total ?? '—'}`, label: `${alive ?? 'unknown'} alive of ${total ?? 'unknown'}` };
-    case 'repository/conditions':
+    case 'arena/conditions':
       return needs === null ? null : { text: String(needs), label: `${needs} open`, warn: needs > 0 };
-    case 'repository/sync':
+    case 'arena/sync':
       return disc === null ? null : { text: String(disc), label: `${disc} discrepancies in 7 days`, warn: disc > 0 };
     default:
       return null;
@@ -117,16 +117,16 @@ export function FreshnessLine() {
 
 export function Sidebar({ id, open, route, repos, row, role, onLogout }: { id: string; open: boolean; route: Route | null; repos: RepoList | null; row: RepoRow | null; role: SessionRole | null; onLogout: () => void }) {
   const current = route ? navIdOf(route.screen.id) : null;
-  const picked = route?.params.repository ?? '';
-  const list = repos?.repositories ?? [];
-  const pick = (repository: string) => {
-    if (repository === '') {
+  const picked = route?.params.arena ?? '';
+  const list = repos?.arenas ?? [];
+  const pick = (arena: string) => {
+    if (arena === '') {
       navigate('/');
       return;
     }
-    // The same screen of the other repository where there is one, else its board.
-    const same = current && current.startsWith('repository/') ? pathOrNull(current, { repository }) : null;
-    navigate(same ?? pathOrNull('repository/board', { repository }) ?? '/');
+    // The same screen of the other arena where there is one, else its board.
+    const same = current && current.startsWith('arena/') ? pathOrNull(current, { arena }) : null;
+    navigate(same ?? pathOrNull('arena/board', { arena }) ?? '/');
   };
   return (
     <aside id={id} className={`side${open ? ' open' : ''}`}>
@@ -134,20 +134,20 @@ export function Sidebar({ id, open, route, repos, row, role, onLogout }: { id: s
         <Brand />
         <nav aria-label="Screens" className="nav">
           <label className="picker">
-            <span className="picker-label">Repository</span>
+            <span className="picker-label">Arena</span>
             <select className="input" value={list.some((r) => r.id === picked) ? picked : ''} onChange={(e) => pick(e.target.value)}>
-              <option value="">{list.length ? 'All repositories' : 'No repository'}</option>
+              <option value="">{list.length ? 'All arenas' : 'No arena'}</option>
               {list.map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}
             </select>
           </label>
           <ul className="nav-list">
             <li><Link to="/" className="nav-item" current={current === 'root'}><span className="nav-label">{NAV_LABEL.root}</span><span className="nav-count">{list.length}</span></Link></li>
           </ul>
-          {row ? REPOSITORY_NAV.map((g, i) => (
+          {row ? ARENA_NAV.map((g, i) => (
             <Group
               key={i}
               group={g}
-              params={{ repository: row.id }}
+              params={{ arena: row.id }}
               current={current}
               count={(navId) => {
                 const c = navCount(navId, row);

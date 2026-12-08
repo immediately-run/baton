@@ -1,19 +1,19 @@
 // router.test.tsx — B-221's router and refusals: generated from `src/core/screens.ts` and from
 // nothing else — every entry's path resolves to its screen, an unknown path to none; a screen
 // with no component draws "not built yet" inside the frame; an administrator's screen is
-// hidden from an owner's session; back lands on the screen it left; a repository `arena.list`
-// does not carry draws §11.4's repository refusal, and `ReadGate` the entity's.
+// hidden from an owner's session; back lands on the screen it left; an arena `arena.list`
+// does not carry draws §11.4's arena refusal, and `ReadGate` the entity's.
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { SCREENS, isScreenPath } from '../../src/core/screens';
 import { SCREEN_COMPONENTS } from '../../src/dashboard/app/App';
-import { NAV_LABEL, REPOSITORY_NAV, TENANT_NAV, navIdOf } from '../../src/dashboard/app/nav';
-import { ReadGate, REPOSITORY_REFUSED } from '../../src/dashboard/app/Refusal';
+import { NAV_LABEL, ARENA_NAV, TENANT_NAV, navIdOf } from '../../src/dashboard/app/nav';
+import { ReadGate, ARENA_REFUSED } from '../../src/dashboard/app/Refusal';
 import { matchScreen, navigate, pathOf, pathOrNull } from '../../src/dashboard/app/router';
 import { useRead } from '../../src/dashboard/lib/reads';
 import { mockFetch, refuse, renderApp, renderWithShell, repoList, repoRow, resetShell } from './helpers';
 
-const PARAMS: Record<string, string> = { repository: 'docs', ticket: 'R3-1', course: 'course-a', condition: '17', runner: '4' };
+const PARAMS: Record<string, string> = { arena: 'docs', ticket: 'R3-1', course: 'course-a', condition: '17', runner: '4' };
 
 afterEach(() => {
   cleanup();
@@ -37,13 +37,22 @@ describe('the router (B-221 item 1)', () => {
   });
 
   it('resolves no unknown path, and no parameter that is not id-shaped', () => {
-    for (const p of ['/nowhere', '/repositories/docs', '/repositories/docs/board/extra', '/repositories/docs/tickets/a b', '/repositories/..%2f/board', '/login', '/conditions/7']) expect(matchScreen(p)).toBeNull();
-    expect(pathOrNull('arena/tickets/{ticket}', { repository: 'docs', ticket: '../x' })).toBeNull();
+    for (const p of ['/nowhere', '/arenas/docs', '/arenas/docs/board/extra', '/arenas/docs/tickets/a b', '/arenas/..%2f/board', '/login', '/conditions/7']) expect(matchScreen(p)).toBeNull();
+    expect(pathOrNull('arena/tickets/{ticket}', { arena: 'docs', ticket: '../x' })).toBeNull();
     expect(pathOrNull('arena/nowhere', {})).toBeNull();
   });
 
+  it('answers no old `/repositories` address: the rename to arena is one cut (B-358)', () => {
+    for (const p of ['/repositories', '/repositories/docs/board', '/repositories/docs/tickets/R3-1', '/repositories/docs/conditions/17', '/repositories/docs/sync']) {
+      expect([p, isScreenPath(p)]).toEqual([p, false]);
+      expect(matchScreen(p)).toBeNull();
+    }
+    expect(pathOrNull('repository/board', { repository: 'docs' })).toBeNull();
+    expect(pathOrNull('tenant/repositories')).toBeNull();
+  });
+
   it('holds the sidebar’s table to screens.ts: every list-level screen has one entry, every entry a screen', () => {
-    const listed = [...REPOSITORY_NAV.flatMap((g) => g.ids), ...TENANT_NAV.ids, 'root'];
+    const listed = [...ARENA_NAV.flatMap((g) => g.ids), ...TENANT_NAV.ids, 'root'];
     expect([...listed].sort()).toEqual([...new Set(SCREENS.map((s) => navIdOf(s.id)))].sort());
     for (const id of listed) expect(NAV_LABEL[id]).toBeTruthy();
     expect(TENANT_NAV.ids.sort()).toEqual(SCREENS.filter((s) => s.role === 'administrator').map((s) => s.id).sort());
@@ -62,7 +71,7 @@ describe('the router (B-221 item 1)', () => {
     expect(await screen.findByRole('heading', { name: 'This screen is not built yet' })).toBeDefined();
     expect(screen.getByText(pending.path)).toBeDefined();
     expect(screen.getByRole('navigation', { name: 'Screens' })).toBeDefined();
-    expect(screen.getByRole('navigation', { name: 'Repository overview' })).toBeDefined();
+    expect(screen.getByRole('navigation', { name: 'Arena overview' })).toBeDefined();
   });
 
   it('follows a link, and back and forward land on the screen they left', async () => {
@@ -70,30 +79,30 @@ describe('the router (B-221 item 1)', () => {
     renderApp('/');
     const docs = await screen.findByRole('link', { name: 'docs' });
     fireEvent.click(docs);
-    expect(window.location.pathname).toBe('/repositories/docs/board');
-    await screen.findByRole('navigation', { name: 'Repository overview' });
+    expect(window.location.pathname).toBe('/arenas/docs/board');
+    await screen.findByRole('navigation', { name: 'Arena overview' });
     fireEvent.click(screen.getByRole('link', { name: /^Conditions/ }));
-    expect(window.location.pathname).toBe('/repositories/docs/conditions');
+    expect(window.location.pathname).toBe('/arenas/docs/conditions');
     expect(screen.getByRole('link', { name: /^Conditions/ }).getAttribute('aria-current')).toBe('page');
     // jsdom's history.back is asynchronous: wait for its popstate.
     act(() => window.history.back());
-    await waitFor(() => expect(window.location.pathname).toBe('/repositories/docs/board'));
+    await waitFor(() => expect(window.location.pathname).toBe('/arenas/docs/board'));
     await waitFor(() => expect(screen.getByRole('link', { name: /^Board/ }).getAttribute('aria-current')).toBe('page'));
     expect(document.title).toBe('Board — Baton');
   });
 
-  it('the repository picker moves to the same screen of another repository', async () => {
+  it('the arena picker moves to the same screen of another arena', async () => {
     shell();
-    renderApp('/repositories/docs/conditions');
-    const picker = await screen.findByRole('combobox', { name: 'Repository' });
+    renderApp('/arenas/docs/conditions');
+    const picker = await screen.findByRole('combobox', { name: 'Arena' });
     await waitFor(() => expect((picker as HTMLSelectElement).value).toBe('docs'));
     fireEvent.change(picker, { target: { value: 'ops' } });
-    expect(window.location.pathname).toBe('/repositories/ops/conditions');
+    expect(window.location.pathname).toBe('/arenas/ops/conditions');
   });
 
   it('shows the tenant screens to an administrator’s session and hides them from an owner’s', async () => {
     shell('administrator');
-    const admin = renderApp('/repositories/docs/board');
+    const admin = renderApp('/arenas/docs/board');
     expect(await screen.findByRole('link', { name: 'Instances' })).toBeDefined();
     admin.unmount();
     resetShell();
@@ -109,7 +118,7 @@ describe('the router (B-221 item 1)', () => {
     renderApp('/nowhere/at/all');
     expect(await screen.findByRole('heading', { name: 'No such page' })).toBeDefined();
     act(() => navigate('/'));
-    expect(await screen.findByRole('heading', { name: 'Repositories' })).toBeDefined();
+    expect(await screen.findByRole('heading', { name: 'Arenas' })).toBeDefined();
   });
 });
 
@@ -119,16 +128,16 @@ function TicketStub({ id }: { id: string }) {
 }
 
 describe('the refusals (B-221 item 3)', () => {
-  it('a repository the session cannot read: §11.4’s wording, linking /', async () => {
+  it('an arena the session cannot read: §11.4’s wording, linking /', async () => {
     shell();
-    renderApp('/repositories/secret/board');
-    expect(await screen.findByRole('heading', { name: REPOSITORY_REFUSED })).toBeDefined();
-    expect(REPOSITORY_REFUSED).toBe('This repository is not yours or does not exist');
-    expect(screen.getByRole('link', { name: 'Your repositories' }).getAttribute('href')).toBe('/');
-    expect(screen.queryByRole('navigation', { name: 'Repository overview' })).toBeNull();
+    renderApp('/arenas/secret/board');
+    expect(await screen.findByRole('heading', { name: ARENA_REFUSED })).toBeDefined();
+    expect(ARENA_REFUSED).toBe('This arena is not yours or does not exist');
+    expect(screen.getByRole('link', { name: 'Your arenas' }).getAttribute('href')).toBe('/');
+    expect(screen.queryByRole('navigation', { name: 'Arena overview' })).toBeNull();
   });
 
-  it('forbidden on a read is the repository refusal; not-found is "No such ticket" with the id as text', async () => {
+  it('forbidden on a read is the arena refusal; not-found is "No such ticket" with the id as text', async () => {
     mockFetch({
       '/v1/arenas/docs/tickets/R3-1': () => refuse('forbidden'),
       '/v1/arenas/docs/tickets/%3Cb%3Ex%3C%2Fb%3E': () => refuse('not-found'),
@@ -136,7 +145,7 @@ describe('the refusals (B-221 item 3)', () => {
       '/v1/arenas/docs/tickets/R3-3': () => refuse('unavailable', 'try again', 503),
     });
     const forbidden = renderWithShell(<TicketStub id="R3-1" />);
-    expect(await forbidden.findByRole('heading', { name: REPOSITORY_REFUSED })).toBeDefined();
+    expect(await forbidden.findByRole('heading', { name: ARENA_REFUSED })).toBeDefined();
     forbidden.unmount();
     const missing = renderWithShell(<TicketStub id="<b>x</b>" />);
     expect(await missing.findByRole('heading', { name: 'No such ticket' })).toBeDefined();

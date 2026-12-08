@@ -1,6 +1,6 @@
 // S-BTN-305, the client's half (B-203; test/integration/S-BTN-305 is the served half): each
 // home the listing ledger names (test/lib/needsYouLedger.ts) is a screen that draws the field.
-// The Conditions screen has a named row for every repository listing the ledger homes there;
+// The Conditions screen has a named row for every arena listing the ledger homes there;
 // the State screen draws each of the instance's; the Sync screen draws an adoption with its
 // control. A listing the ledger gave a home and no screen drew would be a listing lost.
 import { afterEach, describe, expect, it } from 'vitest';
@@ -25,7 +25,7 @@ describe('S-BTN-305 each home in the ledger is a screen that draws it (B-203)', 
     expect([...new Set(homes.map((h) => h.screen))].sort()).toEqual(['arena/conditions', 'arena/sync', 'tenant/state']);
   });
 
-  it('Conditions names every repository listing the ledger homes there', () => {
+  it('Conditions names every arena listing the ledger homes there', () => {
     const named = new Set(LISTINGS.map((l) => l.key));
     const listed = homes.filter((h) => h.screen === 'arena/conditions' && h.field.startsWith('listings.')).map((h) => h.field.slice('listings.'.length));
     for (const key of listed) expect([key, named.has(key)]).toEqual([key, true]);
@@ -35,18 +35,18 @@ describe('S-BTN-305 each home in the ledger is a screen that draws it (B-203)', 
 
   it('Conditions draws a row of each listing, the questions and the conditions, from the read', async () => {
     const now = Date.now();
-    const row = (key: string) => ({ ticket_id: `docs:${key}`, repository_id: 'docs', since: now, at: now, payload: { ticket_id: `docs:${key}` } });
+    const row = (key: string) => ({ ticket_id: `docs:${key}`, arena_id: 'docs', since: now, at: now, payload: { ticket_id: `docs:${key}` } });
     const routes = screenRoutes('a value', 'https://claude.ai/s/1');
     mockFetch({ ...routes, '/v1/arenas/docs/needs-you': {
-      repository: 'docs',
+      arena: 'docs',
       conditions: [{ condition_id: 4, ticket_id: 'docs:COND', leg: 'leg-a', run_id: 'r_1', type: 'type-a', disposition: 'suspend', severity: 'high', raised_at: now, url: null, restarts: null, default: null,
-        outcome: 'open', closed_at: null, closed_how: null, resolve_url: '/repositories/docs/conditions/4', allowed: [] }],
+        outcome: 'open', closed_at: null, closed_how: null, resolve_url: '/arenas/docs/conditions/4', allowed: [] }],
       questions: [{ ticket_id: 'docs:QUESTION', leg: 'leg-p', asks: 'owner', title: 'a question', question_id: 'q-1', url: null, severity: 'high', options: [], answerable: false, why: 'not yours', human_only: false }],
       listings: { ...Object.fromEntries(LISTINGS.map((l) => [l.key, [row(l.key)]])),
-        awaiting_sync: [{ repository_id: 'docs', waiting_tickets: 2, last_sync_at: now, failure: 'Repository read failed' }] },
+        awaiting_sync: [{ arena_id: 'docs', waiting_tickets: 2, last_sync_at: now, failure: 'Repository read failed' }] },
       held_posts: 0, elsewhere: ['keys', 'capacity', 'stale_clients', 'stale_skills_no_course'], not_built: {}, server_time: now,
     } });
-    renderApp('/repositories/docs/conditions');
+    renderApp('/arenas/docs/conditions');
     await screen.findByRole('heading', { name: 'Also waiting' });
     const text = document.querySelector('main')!.textContent!;
     for (const l of LISTINGS) expect([l.key, text.includes(l.label)]).toEqual([l.key, true]);
@@ -79,7 +79,7 @@ describe('S-BTN-305 each home in the ledger is a screen that draws it (B-203)', 
 
   it('Sync draws an adoption, with its control for the administrator who confirms it', async () => {
     mockFetch(screenRoutes('the-adopting-session', 'https://claude.ai/s/1', actionsFor('administrator')));
-    renderApp('/repositories/docs/sync');
+    renderApp('/arenas/docs/sync');
     await waitFor(() => expect(document.querySelector('main')?.textContent ?? '').toContain('the-adopting-session'));
     const titles = [...document.querySelectorAll('.controls .control button[type="submit"]')].map((b) => b.getAttribute('title'));
     expect(titles).toContain(actionsFor('administrator').find((a) => a.id === 'adoption.confirm')!.summary);

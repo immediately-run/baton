@@ -43,20 +43,20 @@ describe('View (B-206 item 3)', () => {
   it('maps the renderer’s node tree to elements, with a hostile value as text', async () => {
     const { calls } = mockFetch({ '/v1/arenas/docs/schemas': { schemas: { 'course-a:thing@1': SCHEMA } } });
     const repos = repoList([repoRow('docs')]);
-    const { container } = renderWithShell(<View repository="docs" schema="course-a:thing@1" value={{ title: HOSTILE, state: 'ok', url: 'https://github.com/example-org/docs/pull/7' }} />, { repos });
+    const { container } = renderWithShell(<View arena="docs" schema="course-a:thing@1" value={{ title: HOSTILE, state: 'ok', url: 'https://github.com/example-org/docs/pull/7' }} />, { repos });
     await waitFor(() => expect(container.querySelector('.view')).not.toBeNull());
     expect(calls.map((c) => c.path)).toEqual(['/v1/arenas/docs/schemas?ids=course-a%3Athing%401']);
     expect(container.querySelector('img, script')).toBeNull();
     expect(container.querySelector('.view-title')?.textContent).toBe(HOSTILE);
     expect(screen.getByText('State:')).toBeDefined();
-    // A link under the repository's web_base passes the link rule and opens apart.
+    // A link under the arena's web_base passes the link rule and opens apart.
     const a = container.querySelector('a');
     expect([a?.getAttribute('href'), a?.getAttribute('target'), a?.getAttribute('rel')]).toEqual(['https://github.com/example-org/docs/pull/7', '_blank', 'noopener noreferrer']);
   });
 
   it('draws a link the rule refuses as text', async () => {
     mockFetch({ '/v1/arenas/docs/schemas': { schemas: { 'course-a:thing@1': SCHEMA } } });
-    const { container } = renderWithShell(<View repository="docs" schema="course-a:thing@1" value={{ title: 't', state: 'ok', url: 'https://evil.example/x' }} />, { repos: repoList([repoRow('docs')]) });
+    const { container } = renderWithShell(<View arena="docs" schema="course-a:thing@1" value={{ title: 't', state: 'ok', url: 'https://evil.example/x' }} />, { repos: repoList([repoRow('docs')]) });
     await waitFor(() => expect(container.querySelector('.view')).not.toBeNull());
     expect(container.querySelector('a')).toBeNull();
     expect(container.textContent).toContain('https://evil.example/x');
@@ -64,9 +64,9 @@ describe('View (B-206 item 3)', () => {
 
   it('fetches a schema once per id for the session', async () => {
     const { calls } = mockFetch({ '/v1/arenas/docs/schemas': { schemas: { 'course-a:thing@1': SCHEMA } } });
-    const first = renderWithShell(<View repository="docs" schema="course-a:thing@1" value={{ title: 'one' }} />);
+    const first = renderWithShell(<View arena="docs" schema="course-a:thing@1" value={{ title: 'one' }} />);
     await waitFor(() => expect(first.container.querySelector('.view')).not.toBeNull());
-    const second = renderWithShell(<View repository="docs" schema="course-a:thing@1" value={{ title: 'two' }} />);
+    const second = renderWithShell(<View arena="docs" schema="course-a:thing@1" value={{ title: 'two' }} />);
     expect(second.container.querySelector('.view-title')?.textContent).toBe('two');
     expect(calls).toHaveLength(1);
   });
@@ -74,11 +74,11 @@ describe('View (B-206 item 3)', () => {
   it('falls back to pretty-printed JSON for an unknown schema, a schema with no view, and no schema', async () => {
     const { calls } = mockFetch({ '/v1/arenas/docs/schemas': { schemas: { 'course-a:plain@1': { type: 'object' } } } });
     const value = { note: HOSTILE, n: 1 };
-    const unknown = renderWithShell(<View repository="docs" schema="course-a:missing@1" value={value} />);
+    const unknown = renderWithShell(<View arena="docs" schema="course-a:missing@1" value={value} />);
     await waitFor(() => expect(calls).toHaveLength(1));
-    const plain = renderWithShell(<View repository="docs" schema="course-a:plain@1" value={value} />);
+    const plain = renderWithShell(<View arena="docs" schema="course-a:plain@1" value={value} />);
     await waitFor(() => expect(calls).toHaveLength(2));
-    const none = renderWithShell(<View repository="docs" schema={null} value={value} />);
+    const none = renderWithShell(<View arena="docs" schema={null} value={value} />);
     for (const r of [unknown, plain, none]) {
       expect(r.container.querySelector('.view')).toBeNull();
       expect(r.container.querySelector('img, script')).toBeNull();

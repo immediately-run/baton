@@ -1,4 +1,4 @@
-// BoardScreen.tsx — `/repositories/{r}/board` (B-209 item 1): the repository as it stands. Two
+// BoardScreen.tsx — `/arenas/{a}/board` (B-209 item 1): the arena as it stands. Two
 // sections, each one filtered `arena.tickets` read followed to its end by cursor: Ready — in
 // Baton's matching order (R-BTN-61), each row its requirements, the eligible live runners by
 // name, and for a ticket none can take why it waits — and Running — the live claims
@@ -53,7 +53,7 @@ function RunningRow({ row, repository }: { row: TicketRow; repository: string })
   const d = row.detail ?? {};
   const since = num(d.since);
   const wait = num(d.condition_wait);
-  const condition = wait !== null ? pathOrNull('repository/conditions/{condition}', { repository, condition: String(wait) }) : null;
+  const condition = wait !== null ? pathOrNull('arena/conditions/{condition}', { arena: repository, condition: String(wait) }) : null;
   return (
     <tr className="tk-row">
       <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} /></th>
@@ -93,7 +93,7 @@ function HostFlaky({ report, repository }: { report: NonNullable<BoardAnswer['ho
 }
 
 export function BoardScreen({ params }: ScreenProps) {
-  const repo = params.repository;
+  const repo = params.arena;
   const base = `/v1/arenas/${encodeURIComponent(repo)}`;
   const [selection, select] = useState({ repo, runner: '' });
   const runner = selection.repo === repo ? selection.runner : '';
@@ -103,9 +103,9 @@ export function BoardScreen({ params }: ScreenProps) {
   const granted = board.data?.granted_capabilities;
   return (
     <>
-      <PageHeader title="Board" sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
+      <PageHeader title="Board" sub="The arena as it stands: what is running, and what is ready, in Baton’s order." />
       <SoakPanel key={repo} base={base} />
-      <Section title="Ready" count={ready.first.data ? ready.rows.length : undefined} hint={offerViewLabel(ready.first.data?.offer_view) ?? 'Repository queue; actual offers depend on the runner'}>
+      <Section title="Ready" count={ready.first.data ? ready.rows.length : undefined} hint={offerViewLabel(ready.first.data?.offer_view) ?? 'Arena queue; actual offers depend on the runner'}>
         <OfferRunnerPicker base={base} value={runner} onChange={(runner) => select({ repo, runner })} />
         {board.error && !board.data ? <ErrorNote error={board.error} what="The board read" /> : null}
         <Gate pages={ready}>

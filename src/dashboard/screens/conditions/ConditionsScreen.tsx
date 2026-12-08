@@ -1,5 +1,5 @@
-// ConditionsScreen.tsx — `/repositories/{r}/conditions` (B-219; BATON_SPEC §7.3 R-BTN-163,
-// §6.4 R-BTN-116): what waits on a person in one repository, the mockup's Needs-you list. One
+// ConditionsScreen.tsx — `/arenas/{a}/conditions` (B-219; BATON_SPEC §7.3 R-BTN-163,
+// §6.4 R-BTN-116): what waits on a person in one arena, the mockup's Needs-you list. One
 // read draws it — `GET …/needs-you` (`arena.needs-you`): the open conditions in the read's own
 // order (severity, then age), the queued person legs, and V1's listings that are not conditions
 // yet (B-57), each under its own name. A second read — the conditions list — is made only when
@@ -70,8 +70,8 @@ function ticketOf(row: ListingRow): string | null {
 function ListingRowItem({ listing, row, repository }: { listing: (typeof LISTINGS)[number]; row: ListingRow; repository: string }) {
   const ticket = ticketOf(row);
   const kind: Kind = { name: listing.label, glyph: listing.glyph ?? '▲', tone: listing.tone ?? 'warn' };
-  const fields = Object.entries(row).filter(([k, v]) => k !== 'ticket_id' && k !== listing.when && k !== 'repository_id' && v !== null && v !== undefined && v !== '');
-  const sync = listing.key === 'adoptions' || listing.key === 'awaiting_sync' ? pathOrNull('repository/sync', { repository }) : null;
+  const fields = Object.entries(row).filter(([k, v]) => k !== 'ticket_id' && k !== listing.when && k !== 'arena_id' && v !== null && v !== undefined && v !== '');
+  const sync = listing.key === 'adoptions' || listing.key === 'awaiting_sync' ? pathOrNull('arena/sync', { arena: repository }) : null;
   return (
     <li className="needs-row">
       <KindMark kind={kind} />
@@ -116,7 +116,7 @@ function QuestionRow({ question, repository }: { question: Question; repository:
 
 function ConditionRow({ condition, repository }: { condition: Condition; repository: string }) {
   const kind = kindOf(condition);
-  const page = pathOrNull('repository/conditions/{condition}', { repository, condition: textOf(condition.condition_id) });
+  const page = pathOrNull('arena/conditions/{condition}', { arena: repository, condition: textOf(condition.condition_id) });
   const interact = textOf(condition.type) === 'interact' || textOf(condition.type).startsWith('interact.');
   return (
     <li className="needs-row">
@@ -168,7 +168,7 @@ function RetryDecisions({ repository, decisions }: { repository: string; decisio
     <div className="needs-main">
       {decisions.length > 0 ? <>
         <p><strong>{decisions.length} open retry decisions</strong> — Retry lets the leg run again. Park leaves the ticket on hold.</p>
-        <Controls view="repository/conditions" target={{ repository, decision: 'baton.retries' }} allowed={['owner.resolve-all']}
+        <Controls view="arena/conditions" target={{ arena: repository, decision: 'baton.retries' }} allowed={['owner.resolve-all']}
           onDone={(data) => setResult(data as typeof result)} />
         <details><summary>Tickets with open retry decisions</summary>
           <ul>{decisions.map((d) => <li key={d.ticket_id}><TicketLink id={d.ticket_id} repository={repository} /> · <Text value={d.station} /></li>)}</ul>
@@ -198,13 +198,13 @@ function AllConditions({ repository, type, ticket }: { repository: string; type:
           return (
             <>
               <CardTable
-                label="Every condition of the repository"
+                label="Every condition of the arena"
                 empty="No condition matches."
                 rows={rows}
                 rowKey={(c) => c.condition_id}
                 columns={[
                   { head: 'Condition', rowHeader: true, cell: (c) => {
-                    const to = pathOrNull('repository/conditions/{condition}', { repository, condition: textOf(c.condition_id) });
+                    const to = pathOrNull('arena/conditions/{condition}', { arena: repository, condition: textOf(c.condition_id) });
                     return to ? <Link to={to}><Text mono value={c.condition_id} /></Link> : <Text mono value={c.condition_id} />;
                   } },
                   { head: 'Type', cell: (c) => <Text mono value={c.type} /> },
@@ -224,7 +224,7 @@ function AllConditions({ repository, type, ticket }: { repository: string; type:
 }
 
 export function ConditionsScreen({ params, role }: ScreenProps) {
-  const repository = params.repository;
+  const repository = params.arena;
   const search = useSearch();
   const query = queryOf(search);
   const type = query.get('type') ?? '';
@@ -238,13 +238,13 @@ export function ConditionsScreen({ params, role }: ScreenProps) {
 
   return (
     <>
-      <PageHeader title="Conditions" sub="What waits on a person in this repository." />
+      <PageHeader title="Conditions" sub="What waits on a person in this arena." />
       <form className="filters" onSubmit={(e) => e.preventDefault()}>
         <label>Type <input className="input" type="search" aria-label="Condition type" placeholder="a type, or its prefix" value={type} onChange={(e) => set({ type: e.target.value.trim() })} /></label>
         <label>Ticket <input className="input" type="search" aria-label="Ticket" placeholder="a ticket id" value={ticket} onChange={(e) => set({ ticket: e.target.value.trim() })} /></label>
         <label><input type="checkbox" checked={closed} onChange={(e) => set({ open: e.target.checked ? '0' : null })} /> Show closed conditions</label>
       </form>
-      <ReadGate read={read} entity="repository" id={repository}>
+      <ReadGate read={read} entity="arena" id={repository}>
         {(data) => {
           const conditions = (Array.isArray(data.conditions) ? data.conditions : []).filter((c) => typeFits(c.type) && ticketFits(c.ticket_id));
           // A person leg is no condition type: a type filter leaves the questions out.
@@ -258,7 +258,7 @@ export function ConditionsScreen({ params, role }: ScreenProps) {
             ...questions.map((q) => ({ rank: rank(q.severity), key: `q ${textOf(q.ticket_id)} ${textOf(q.leg)}`, node: <QuestionRow question={q} repository={repository} /> })),
             ...conditions.map((c) => ({ rank: rank(c.severity), key: `c ${textOf(c.condition_id)}`, node: <ConditionRow condition={c} repository={repository} /> })),
           ].map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || a.i - b.i);
-          const sync = pathOrNull('repository/sync', { repository });
+          const sync = pathOrNull('arena/sync', { arena: repository });
           const elsewhere = Array.isArray(data.elsewhere) ? data.elsewhere : [];
           return (
             <>
@@ -279,7 +279,7 @@ export function ConditionsScreen({ params, role }: ScreenProps) {
               </Section>
               {elsewhere.length > 0 ? (
                 <p className="mut">
-                  What waits on a person for the whole instance — {elsewhere.map((k, i) => <span key={textOf(k)}>{i ? ', ' : ''}<Text mono value={k} /></span>)} — is not this repository’s
+                  What waits on a person for the whole instance — {elsewhere.map((k, i) => <span key={textOf(k)}>{i ? ', ' : ''}<Text mono value={k} /></span>)} — is not this arena’s
                   {role === 'administrator' ? <>: see <Link to="/state">State</Link>.</> : '.'}
                 </p>
               ) : null}

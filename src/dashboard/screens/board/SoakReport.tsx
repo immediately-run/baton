@@ -63,7 +63,7 @@ function SoakRead({ base }: { base: string }) {
         <details><summary>Interventions, claim order and course history</summary>
           <ul>
             {report.total.interventions.map((r, i) => <li key={`intervention-${i}`}>{instant(r.at)}: {r.act} — {r.key ?? 'key not recorded'} {r.ticket_id}</li>)}
-            {report.total.order.claims.map((r, i) => <li key={`order-${i}`}>{instant(r.at)}: {r.ticket_id} — {r.position == null ? 'not in recorded offer order' : `position ${r.position}`}{r.overridden ? ' (advice overridden)' : ''}{r.skipped.length ? `; skipped ${r.skipped.join(', ')}` : ''}{r.skipped_outside ? `; ${r.skipped_outside} skipped outside this repository` : ''}</li>)}
+            {report.total.order.claims.map((r, i) => <li key={`order-${i}`}>{instant(r.at)}: {r.ticket_id} — {r.position == null ? 'not in recorded offer order' : `position ${r.position}`}{r.overridden ? ' (advice overridden)' : ''}{r.skipped.length ? `; skipped ${r.skipped.join(', ')}` : ''}{r.skipped_outside ? `; ${r.skipped_outside} skipped outside this arena` : ''}</li>)}
             {[...report.total.course.deviations, ...report.total.course.stale].map((r, i) => <li key={`course-${i}`}>{instant(r.at)}: {r.ticket_id} — {r.code} {r.leg}</li>)}
           </ul>
         </details>
