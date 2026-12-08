@@ -160,7 +160,7 @@ describe('R-BTN-88: the import', () => {
     git.add('A', { outside_needs: needs });
     expect((await git.post()).status).toBe(200);
     for (const index of [1, 2, 3]) {
-      expect((await keyCall(owner, '/v1/owner/docs/tickets/A/needs/met', { index })).status).toBe(200);
+      expect((await keyCall(owner, '/v1/owner/docs/tickets/A/needs/met', { index, text: needs[index - 1].text })).status).toBe(200);
     }
     await mirrorCall('/v1/sync/events?after=1000000');
     expect((await call('/v1/admin/seal', {})).status).toBe(200);

@@ -89,7 +89,7 @@ it('the owner answers in git: the sync attests the answer, the leg arrives from 
   expect((await kinds('G')).filter((k) => k === 'fact-arrival')).toHaveLength(1);
 });
 
-it('keeps an eligible git decision on a machine-key board while dropping outside-work evidence (S-BTN-309)', async () => {
+it('drops an otherwise eligible git decision and outside-work evidence from a machine-key board (S-BTN-309)', async () => {
   atDecide('G');
   expect((await git.post()).status).toBe(200);
   const key = SSH_KEYS['vm-ed'];
@@ -103,7 +103,9 @@ it('keeps an eligible git decision on a machine-key board while dropping outside
     ],
   }));
   expect(posted).toMatchObject({ status: 200 });
-  expect(await answerRow('G')).toEqual([{ option: 'ship', answered_by: 'sync' }]);
+  expect(await station('G')).toMatchObject([{ station: 'reviewed', next_leg: 'decide' }]);
+  expect(await answerRow('G')).toEqual([{ option: null, answered_by: null }]);
+  expect(await kinds('G')).not.toContain('fact-arrival');
   expect(await withCore((core) => core.outsideWork.evidence('docs:G'))).toEqual([]);
 });
 
