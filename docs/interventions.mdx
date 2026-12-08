@@ -4837,3 +4837,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner took the supervisor's recommendation on each of five decisions
 - **Resolution:** B-400: granted (ticket resolve grant, condition 1139). B-521: #731's failing case traced to forgeClient using the real gh without GH_TOKEN (the gate's sandbox sets it, CI does not); pushed 283ec29a stubbing GH_TOKEN in the test (passes with and without a token; file 134/134); #731 lands by hand after CI and the full suite. B-540: #755 narrows it to the ticket-wide retry_after (go-on without B-11). B-531: #755 adds B-504 to depends_on (depend); B-504 is retried only after fieldhouse#109's stream timeout is installed (its three fix legs timed out like B-534's). B-430: #751 (the agent's depends_on PR) merges. #751 and #755 merge after the running landings; then a sync and the go-on/depend answers
 - **Autonomous handling:** -
+
+## 2026-12-08 08:00 — fieldhouse#109 merged; a narrow gateway patch for the owner to run
+
+- **Host:** bering
+- **Tickets:** B-534, B-504
+- **Why it was needed:** The owner asked for #109 merged and bering's gateway reinstalled. A reinstall from main's host-setup.sh would also bring FLDH-70's key service and database changes (bering's install is from 2026-11-24), a risk to a running 4-leg runner
+- **Resolution:** Merged fieldhouse#109 (checks green) as 43701524. Wrote ~/factory/bin/gateway-add-timeouts.sh for the owner to run with sudo: it backs up the installed config, adds only router_settings stream_timeout 600 and timeout 600 (the patched file parses), and restarts the LiteLLM container. A full reinstall from main is left for a planned window
+- **Autonomous handling:** -
