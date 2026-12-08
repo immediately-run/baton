@@ -10,14 +10,13 @@ tags:
   - roadmap-item
 order: 1130
 tier: critical
-description: "The cancellation part of B-25: a cancel-only request on the overrides route selects ticket.cancel, requires confirm, and runs B-65's supersession and cancel leg with B-64's withdrawal, never a hold or an expedite."
+description: "The cancellation part of B-25: a cancel-only request on the overrides route selects ticket.cancel, requires confirm, and runs B-65's supersession, cancel leg and withdrawal, never a hold or an expedite."
 topics:
   - baton
 owns: {}
 prs: []
 depends_on:
   - B-422
-  - B-64
   - B-65
 ---
 
@@ -25,7 +24,7 @@ depends_on:
 
 **Spec:** [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3)), [§12.2](../spec/BATON_SPEC/12-security.md#sec-12-2) (destructive actions), [§7.8](../spec/BATON_SPEC/07-conditions.md#sec-7-8) ([R-BTN-171](../spec/BATON_SPEC/07-conditions.md#sec-7-8)); [R-BTN-168](../spec/BATON_SPEC/07-conditions.md#sec-7-7).
 
-**Depends on:** B-422 (the registry), B-64 (withdrawal delivery) and B-65 (supersession and the cancel leg). B-25 named neither, so #382 could not meet this part.
+**Depends on:** B-422 (the registry) and B-65 (supersession, the cancel leg and the outbox's withdrawal delivery). B-25 named neither, so #382 could not meet this part.
 
 ### What is wrong today
 
@@ -34,7 +33,7 @@ The overrides route selects hold, unhold or expedite. A cancel-only request sele
 ### What to build
 
 1. Register `ticket.cancel`, told apart on the overrides route by field and value, destructive, refused `confirm-required` without `confirm: true`.
-2. Dispatch it to B-65's claim supersession and cancel leg and B-64's withdrawal.
+2. Dispatch it to B-65's claim supersession, cancel leg and withdrawal.
 3. A request that carries two override acts is refused, not half-applied.
 
 ### Exit criteria
@@ -53,3 +52,5 @@ The cancel request is an input an owner or a session makes, judged by `authorize
 ## Status
 
 _filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_(2026-12-08: B-64 is superseded; B-65 builds the outbox and its withdrawal delivery, so B-64 leaves `depends_on`.)_

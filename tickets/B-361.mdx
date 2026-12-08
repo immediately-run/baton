@@ -42,7 +42,7 @@ The one read that tries to explain it is wrong. `eligibility()` in `src/core/cla
 ### Exit criteria
 
 - A test enumerating every gate code fails if `eligibility()`'s order omits one; the 2026-11-21 case (one ticket `awaiting-sync`, another runner refused `missing-capability`) reports `awaiting-sync`.
-- Scenarios for the three conditions: the 2026-11-25 `no_chain_from` case raises `baton.unclaimable` naming `chain`; a runner refused for 15 minutes raises `baton.runner-starved`; no live runner raises `baton.no-runner`. Each closes when its cause clears.
+- Scenarios for the three conditions: ~~the 2026-11-25 `no_chain_from` case raises `baton.unclaimable` naming `chain`;~~ a runner refused for 15 minutes raises `baton.runner-starved`; no live runner raises `baton.no-runner`. Each closes when its cause clears.
 - The proposal's text for the three conditions is removed from `spec/proposals/intervention-sessions.md` and stated in its owning rules, with `npm run spec:index` run; `npm test` and `npm run typecheck` green.
 
 ### Trust
@@ -59,3 +59,7 @@ Every input is Baton's own record of claims and refusals. A condition grants not
 _filed 2026-11-27._
 
 _(2026-12-06: rules re-read: R-BTN-163)_
+
+_(2026-12-08: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): `no_chain_from` retires with required bars and holder `bars`, so the scenario's `chain` case is struck; another refused rule stands in for it. B-547 (the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), B5) replaces the untaken-work conditions with one queue-health report: read this ticket against it before claiming.)_
+
+_(2026-12-08: rules re-read: R-BTN-106)_

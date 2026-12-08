@@ -1,0 +1,51 @@
+---
+id: B-567
+status: available
+topics: [baton, api, cli]
+owns: {}
+prs: []
+title: "B-567 — One route per action"
+depends_on: []
+order: 1346
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Messages, overrides, resync, scope resolve and batch resolve are each served under /v1/ui, /v1/admin and /v1/owner with the same body. Serve each action once, under its entity, with the principal deciding scope, and give the CLI one command per action. Staged."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3) (principals, scopes and effects), [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) (the CLI tree), [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4) (a session calls the action's own route), [§14](../spec/BATON_SPEC/14-api.md#sec-14); decision 91:145.
+
+**Review:** H3.
+
+**Depends on:** none. **Related:** B-422 (the registry generates the routes; whichever lands second keeps one list).
+
+### What happens now
+
+`/v1/ui/…`, `/v1/admin/…` and `/v1/owner/…` repeat messages, overrides, resync, scope resolve and batch resolve with the same body. The spec says a session now calls "the action's own route", so the `/ui` copies are leftovers. The CLI inherits the split as a noun prefix, an `--admin` flag, or an automatic choice.
+
+### Plan
+
+1. **Stage 1.** Each duplicated action is served once under its entity (`/v1/repositories/{r}/tickets/{t}/…` and the like, as §14 names it); its authorization is the caller's principal and scope (R-BTN-129). The dashboard and the CLI move to it; the CLI has one command per action and the `--admin` flag goes.
+2. **Stage 2.** The copies are removed in the release that is R-BTN-197's `min` for stage 1.
+
+### Exit criteria
+
+- [ ] A test sends each moved action as an owner, an administrator and a session and gets the same outcome as on its old route.
+- [ ] After stage 2, no two routes share a handler.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:api` green at each stage; merged under the review gate.
+
+### Trust
+
+No new input. A route that moves must refuse every caller it refuses today: authorization is decided by principal, never by path (R-BTN-129, R-BTN-186).
+
+### Invariants
+
+- R-BTN-129: no caller gains or loses an action.
+- R-BTN-16: same-origin rules still bind session writes.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

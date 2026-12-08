@@ -3,7 +3,7 @@ title: "B-290 — Remove the checks: the owners' conclusions map, exit_status ve
 id: B-290
 project: baton
 status: available
-updated: 2026-12-05
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -44,7 +44,7 @@ row's `std:checks@1`), [§13](../spec/BATON_SPEC/13-data-model.md#sec-13), [§14
 1. **Spec, same PR.** Delete `spec/BATON_SPEC/10-checks.md` (the three rules retire, named in
    the history entry); `checks` from R-BTN-66's settings; `check_app_id` from §12.7;
    `outbox.forge-check` from §12.8's knob table and from *`plain-git`*; "registering
-   check-runners" from the `approvers.members` row; the check rows of §13 and §14; S-BTN-68 and
+   check-runners" from the `approvers` row; the check rows of §13 and §14; S-BTN-68 and
    G-BTN-93. In `spec/proposals/checks-and-executors.md` and `data-model-and-api.md`, delete the
    check ticket, check-runner, bound check claim and deliverer parts rather than leave a design
    the owner cut.
@@ -75,7 +75,7 @@ row's `std:checks@1`), [§13](../spec/BATON_SPEC/13-data-model.md#sec-13), [§14
 ### Trust
 
 No new input. Inputs removed: the owners' `checks` map (an owner setting, written by an owner
-key under `approvers.policy`), a runner's `exit_status` on `advance` and end (a runner's
+key under `approvers`), a runner's `exit_status` on `advance` and end (a runner's
 statement, never verified by Baton beyond its range), and an administrator's `check_app_id`. The
 map was a gate on one thing only: which station a runner's end could reach in a check course.
 Removing it removes that gate, so step 2 must not leave a guarantee in R-BTN-189's table that
@@ -87,7 +87,7 @@ workflow is touched; the GitHub App of B-6 is not created.
 - BATON_SPEC [R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8): no guarantee holds by a knob that no longer exists. After the change,
   `guaranteesFor` computes the same value for every stored policy version as before, shown by a
   test over the presets.
-- BATON_SPEC [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8): every policy change is still authorised by `approvers.policy` as it
+- BATON_SPEC [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8): every policy change is still authorised by `approvers` as it
   stood; dropping a knob on read is not a policy change and writes no version.
 - BATON_SPEC [R-BTN-186](../spec/BATON_SPEC/12-security.md#sec-12-8): removing `checks` removes a setting with a loosening direction; the
   loosening list in `admin.ts` loses the entry and no other setting changes class.
@@ -112,3 +112,7 @@ _(2026-12-05: split on the owner's word. Plan step 2 (the owner's question) move
 `outbox.forge-check` knob (steps 3, 5 and 6) to [B-503](archive/B-503.mdx). What is left here, once those are done: plan step 1,
 deleting `spec/BATON_SPEC/10-checks.md`, S-BTN-68 and G-BTN-93 and the cut parts of the two proposals, with the history
 entry. It depends on all three, so it is not claimable until they are done.)_
+
+_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. So the plan, Trust and Invariants name `approvers`.)_
+
+_(2026-12-08: rules re-read: R-BTN-188)_

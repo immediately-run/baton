@@ -1,0 +1,53 @@
+---
+id: B-556
+status: available
+topics: [baton, courses, security]
+owns: {}
+prs: []
+title: "B-556 — Fact kinds as policy-admitted attestation types; verdict/evidence renames"
+depends_on: []
+order: 1335
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "The fact kinds are a closed list of PR words in core. arrives.fact names an attestation type the policy admits, as question_from names an output; the pr-* kinds become the PR adapter's types in the std: library. The selector's result is a selection, verdict stays for a PR's outcome, and std:evidence@1 becomes std:outside-work@1 at its next version."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2) (`arrives`), [R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8) and [R-BTN-191](../spec/BATON_SPEC/12-security.md#sec-12-8) (attestations), [R-BTN-192](../spec/BATON_SPEC/12-security.md#sec-12-8) (the fact reader), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) (what the policy admits), [R-BTN-110](../spec/BATON_SPEC/05-courses.md#sec-5-5) (the `std:` library), [R-BTN-205](../spec/BATON_SPEC/05-courses.md#sec-5-3) (the selector's result), [R-BTN-50](../spec/BATON_SPEC/01-what-baton-is.md#sec-1).
+
+**Review:** D6, D7.
+
+**Depends on:** none. **Related:** B-554 (the fact leg's sub-object).
+
+### What happens now
+
+`pr-opened`, `pr-verdict`, `pr-pushed` and `pr-merged` are a closed list in `src/core/course.ts`, against §1's "PRs, reviews … course vocabulary"; a course without PRs cannot model a hand act. "Verdict" names the selector's result, a PR review's outcome and a pointer's validity; `std:evidence@1` (outside work) sits beside `std:git.evidence@1`.
+
+### Plan
+
+1. **Open types.** `arrives.fact` names an attestation type the arena's policy admits, as `question_from` names an output. The four `pr-*` kinds leave core and become the PR adapter's types in the `std:` library, each with its schema; the shipped courses name them.
+2. **Words.** The selector's result is a selection in the spec, messages and any field that names it; "verdict" is kept for a PR's outcome. A built field renamed is refused under its old name after the release that is R-BTN-197's `min` for it.
+3. **`std:evidence@1`** is published as `std:outside-work@1` at its next version; the old version stays readable as the library's versioning says.
+
+### Exit criteria
+
+- [ ] Scenarios (S-BTN-n): a course whose fact leg names a non-PR type the policy admits moves on that attestation; a type the policy does not admit is refused at sync; the shipped PR courses behave as before.
+- [ ] `rg -n "'pr-opened'|'pr-merged'" src/core` finds nothing.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+New input: a fact type named by a course. A fact moves a ticket only if its writer and type are admitted by the policy (R-BTN-188), which the owner's approvers change; a course naming a type admits nothing by itself. The fact reader still verifies what it attests (R-BTN-192).
+
+### Invariants
+
+- R-BTN-50: core acts only on its own vocabulary; PR words live in the library.
+- R-BTN-191: every statement about the work is an attestation.
+- R-BTN-39: a fact moves a ticket only along a declared edge from Baton's station.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

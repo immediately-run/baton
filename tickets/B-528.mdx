@@ -30,7 +30,7 @@ The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s rows 5
 1. **A question for every arrival.** Amend R-BTN-116: a person's leg a result names with no output it may build from asks Baton's own question, "what next?" with the leg's `label`, with a `ticket_questions.source` value for it; or the three legs return a `std:owner-question@1` listed in `decide`'s `question_from`. Choose one in the spec PR and build it.
 2. **`accept` admits a reviewed head.** Amend `decide`'s `accept` (standard courses) and R-BTN-116: it admits only a head a recorded `review` read; any other head asks again. Record the run's head at its end, not its start. Needs-you serves the admitted head and whether a review read it.
 3. **Labels cannot pose as options.** The CLI, MCP and dashboard draw each option's course id and outcome beside any agent-written label (§12.3, text only).
-4. **Answers name their question.** `decision answer <ticket> <question> <option>` and the API body carry the question id; a stale id is refused `conflict` (R-BTN-116).
+4. **Answers name their question.** The answer names its Needs-you entry (B-544's `resolve <entry> <option>`, which replaces `decision answer`), whose id is the question's, and the API body carries it; a stale id is refused `conflict` (R-BTN-116).
 
 ### Exit criteria
 
@@ -51,3 +51,7 @@ Question text, option labels and outputs are a leg's text (R-BTN-33's bound, §1
 ## Status
 
 _filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
+
+_(2026-12-08: B-544 (the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), findings A1, A2, B3, D3 and A6, under the owner's "Spec + tickets") makes every Needs-you item one entry answered by `resolve <entry> <option>`: `decision answer` and `decision list` go with no alias, `baton.missing-next`, `baton.selection-attention` and `baton.selection-failed` fold into one "what next?" entry, Baton's suspending conditions become one stop offering `go-on` and `park`, `park` is Hold (B-545), and the unbuilt `ticket route` is not built. Item 4 is rewritten onto that verb; the description's "decision answer takes the question id" reads the same way.)_
+
+_(2026-12-08: rules re-read: R-BTN-116, R-BTN-127, R-BTN-163)_
