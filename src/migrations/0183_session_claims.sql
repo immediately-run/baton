@@ -138,6 +138,10 @@ WHEN OLD.runner_id IS NOT NEW.runner_id BEGIN
 END;
 -- R-BTN-372: a person's live session claims, for its ceiling and the holder query.
 CREATE INDEX claims_active_by_person ON claims(person) WHERE status = 'active' AND person IS NOT NULL;
+-- R-BTN-372: the live session claims by lease end, for the alarm's lapse query (B-236: a tick
+-- scans no growing table). The expression is the core's SESSION_LEASE_END, unqualified.
+CREATE INDEX claims_session_lease ON claims((CASE WHEN lease_recovered_at > renewed_at THEN lease_recovered_at ELSE renewed_at END) + lease_timeout_ms)
+  WHERE status = 'active' AND person IS NOT NULL;
 
 CREATE TABLE messages_0183 (
   id              INTEGER PRIMARY KEY,

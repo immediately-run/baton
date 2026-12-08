@@ -5,7 +5,7 @@
 // ~700 ended claims, 300 reaped runner sessions, 3,000 events, 600 snapshots, 300 purged
 // tickets) every statement a tick runs is captured from the store and explained: none scans a
 // growing table, and the named lookups search their index. On the Cloudflare host the tick's
-// rows_read (`SqlStorageCursor.rowsRead`) is at most 100. The liveness rewrite (`last_seen_at +
+// rows_read (`SqlStorageCursor.rowsRead`) is at most 102. The liveness rewrite (`last_seen_at +
 // lease_timeout_ms > now`, R-BTN-9 and R-BTN-19's fencing) is S-BTN-2's and the alarm-reaper
 // scenarios'; the two edges of the lease are checked here too. Runs on both hosts.
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
@@ -150,15 +150,16 @@ describe('B-236 the alarm reads through indexes', () => {
     }
   });
 
-  it.runIf(HOST === 'cloudflare')("a tick's rows_read is at most 101 on a production-sized state", async () => {
+  it.runIf(HOST === 'cloudflare')("a tick's rows_read is at most 102 on a production-sized state", async () => {
     await setClock(T0 + 180_000);
     const log = await capture(() => tick());
     const queue = (sql: string) => /queue_claim_observations|queue_refusals|runner_starvation|baton\.no-runner|baton\.unclaimable/.test(sql);
     const read = log.filter((l) => !queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const queueReads = log.filter((l) => queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const top = log.filter((l) => (l.cursor.rowsRead ?? 0) > 0).map((l) => `${l.cursor.rowsRead} ${l.sql.replace(/\s+/g, ' ').slice(0, 220)}`);
-    // The R-BTN-10 overdue-end range adds one index probe when nothing is due.
-    expect(read, top.join('\n')).toBeLessThanOrEqual(101);
+    // The R-BTN-10 overdue-end range adds one index probe when nothing is due, and the
+    // R-BTN-372 session-lapse range (`claims_session_lease`) one more.
+    expect(read, top.join('\n')).toBeLessThanOrEqual(102);
     // Queue-health reconciliation has a separate steady-state budget: no evidence and a live fleet.
     expect(queueReads, top.join('\n')).toBeLessThanOrEqual(15);
   });

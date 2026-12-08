@@ -332,6 +332,12 @@ const SCHEDULING_REFUSALS = new Set<ErrorCode>([
   ...Object.values(GATE_REFUSAL_CODES).filter((code): code is ErrorCode => code !== undefined),
 ]);
 
+
+/** The SQL of a session claim's lease end (R-BTN-372): its last call or renewal — or, after a
+ *  downtime, the recovery's stamp (R-BTN-9) — plus the lease it named. Alias `c`. The same
+ *  expression as the `claims_session_lease` index, which the alarm's lapse query searches. */
+const SESSION_LEASE_END = '(CASE WHEN c.lease_recovered_at > c.renewed_at THEN c.lease_recovered_at ELSE c.renewed_at END) + c.lease_timeout_ms';
+
 export class Claims {
   constructor(private readonly c: Ctx) {}
 
@@ -3152,10 +3158,6 @@ export class Claims {
 
   // ── session claims (R-BTN-372, B-328) ───────────────────────────────────────────────────
 
-  /** The SQL of a session claim's lease end (R-BTN-372): its last call or renewal — or, after a
-   *  downtime, the recovery's stamp (R-BTN-9) — plus the lease it named. Alias `c`. */
-  static readonly SESSION_LEASE_END_SQL = 'MAX(c.renewed_at, COALESCE(c.lease_recovered_at, c.renewed_at)) + c.lease_timeout_ms';
-
   /**
    * `POST /v1/session/claims` (R-BTN-372): a person claims a named ticket from their own session,
    * with their own key. The admission — an owner's key of the ticket's arena — is the route's,
@@ -3250,7 +3252,7 @@ export class Claims {
   sessionState(id: number, messages: { id: number; kind: string; payload: unknown }[] = []) {
     const c = this.rows<{ id: number; ticket_id: string; status: string; end_reason: string | null; station: string; leg: string | null; deadline_at: number | null; lease_timeout_ms: number; lease_end: number | null }>(
       `SELECT c.id, c.ticket_id, c.status, c.end_reason, c.station, c.leg, c.deadline_at, c.lease_timeout_ms,
-              CASE WHEN c.status = 'active' THEN ${Claims.SESSION_LEASE_END_SQL} END AS lease_end FROM claims c WHERE c.id = ?`, id)[0];
+              CASE WHEN c.status = 'active' THEN ${SESSION_LEASE_END} END AS lease_end FROM claims c WHERE c.id = ?`, id)[0];
     return { claim_id: c.id, ticket_id: c.ticket_id, status: c.status, end_reason: c.end_reason, station: c.station, leg: c.leg,
       deadline_at: c.deadline_at, lease_timeout_s: c.lease_timeout_ms / 1000, lease_ends_at: c.lease_end, messages };
   }
@@ -3299,7 +3301,9 @@ export class Claims {
    *  is requeued as any end requeues it. */
   private reapLapsedSessions(now: number, each: (claimId: number, ticketId: string, fn: () => void) => void): void {
     const lapsed = this.rows<{ id: number; ticket_id: string }>(
-      `SELECT c.id, c.ticket_id FROM claims c WHERE c.status = 'active' AND c.person IS NOT NULL AND ${Claims.SESSION_LEASE_END_SQL} <= ? ORDER BY c.id`, now);
+      `SELECT c.id, c.ticket_id FROM claims c WHERE c.status = 'active' AND c.person IS NOT NULL AND ${SESSION_LEASE_END} <= ?`, now)
+      // In claim order, sorted here: an ORDER BY would trade the lease-end index for a scan (B-236).
+      .sort((a, b) => a.id - b.id);
     for (const c of lapsed) each(c.id, c.ticket_id, () => this.finish(c.id, c.ticket_id, 'reaped', 'reaped:session', 'alarm:session', {}));
   }
 

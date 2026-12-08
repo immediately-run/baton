@@ -16,7 +16,7 @@ import { call as hostCall } from '#host';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { PROTECTED } from '../../src/core/policy';
 import {
-  ORIGIN, Git, SYNC_REPO_PATH, adminSession, course, cutover, keyCall, placed, register, rows, seedRepositoryOwner, sessionCall,
+  ORIGIN, Git, SYNC_REPO_PATH, adminSession, course, cutover, keyCall, placed, register, rows, seedRepositoryOwner, seedRepositoryPolicyIn, sessionCall,
   setAdminKeys, setClock, tick, withCore,
 } from '../helpers';
 
@@ -126,9 +126,10 @@ describe('S-BTN-414 a session claim at the gates', () => {
     // The default (cooperative) names writer `session` for std:arrival@1: the claim passes.
     const c = (await claim(owner, 'docs:T-1')).json;
     expect(c.status).toBe('active');
-    const cur = (await rows<{ version: number }>('SELECT version FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'docs'))[0];
-    await rows(`INSERT INTO repository_policies (repository_id, version, policy_json, hash, previous_hash, changed_by, approver, preset, at)
-                VALUES ('docs', ?, ?, 'h', NULL, 'test', NULL, 'protected', ?)`, cur.version + 1, JSON.stringify(PROTECTED), T0);
+    const cur = (await rows<{ version: number; hash: string }>('SELECT version, hash FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'docs'))[0];
+    await withCore((core) => seedRepositoryPolicyIn(core.store, {
+      repository_id: 'docs', version: cur.version + 1, policy_json: JSON.stringify(PROTECTED), hash: 'h', previous_hash: cur.hash,
+      changed_by: 'test', approver: null, preset: 'protected', at: T0 }));
     expect((await claim(owner, 'docs:T-2')).json).toMatchObject({ code: 'not-eligible', rule: 'sessions' });
   });
 
