@@ -4733,3 +4733,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-536 merged. Three merge agents read their PRs and declined, each saying why in its last text: B-527's #735 changes .baton/courses/ launchers, which a human must land; B-537's #747 changes docs/context/human-intent.mdx, standing guidance that changes only through an owner-approved PR; B-371's #653 has its required CI run queued since 2026-12-07 19:28Z (7 hours; other CI runs queue about an hour behind a baton-deploy test job running since 01:23Z). #653 also changes docs/context/ pages
 - **Resolution:** Started land.sh 735 (round-2 review: no open findings at cdbeaa66; CI test green): merge with main, full suite, legs check, guard 0, then merge. Cancelling and rerunning #653's stuck CI run was refused by this session's permissions: left for the owner. #747 and #653's docs/context changes need the owner's approval on GitHub
 - **Autonomous handling:** -
+
+## 2026-12-08 04:39 — Two-hourly check: B-538 merged; B-534 exhausted; #735 landing on its second try
+
+- **Host:** bering, vltava2
+- **Tickets:** B-538, B-534, B-527
+- **Why it was needed:** B-538 (vltava2's first Spotter ticket, reviewed and merged on bering) is done. B-534's implement released leg-timeout a third time and is held. #735's first landing (02:40) was red only on a 10 s hook timeout in S-BTN-277, which passed alone (6/6); the post-suite and legs checks passed and guard was 0, but main had moved to b889763c, so the land restarted
+- **Resolution:** land.sh 735 merged main b889763c into cdbeaa66 (497cc225, no conflicts) at 03:53; its full suite is running. B-534 not retried: the owner decides (three implement timeouts)
+- **Autonomous handling:** -
