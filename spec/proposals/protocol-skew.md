@@ -5,13 +5,13 @@ description: "A runner older than the legs it ran lost three owner questions as 
 
 # Proposal — version skew between legs, runners and Baton
 
-**Status:** proposed, not built; decisions D1 to D4 taken on 2026-12-03 (the owner accepted every
-recommendation). Drafted on 2026-12-03 from the protocol-skew handoff
+**Status:** scheduled — [B-477](../../tickets/B-477.mdx), [B-478](../../tickets/B-478.mdx), [B-479](../../tickets/B-479.mdx)
+
+[B-476](../../tickets/archive/B-476.mdx) is built. Decisions D1 to D4 taken on 2026-12-03 (the
+owner accepted every recommendation). Drafted on 2026-12-03 from the protocol-skew handoff
 ([#612](https://github.com/immediately-run/baton/pull/612),
 `docs/plans/handoff-2026-12-03-protocol-skew.mdx`) and revised after three adversarial reviews.
-The four tickets are [B-476](../../tickets/archive/B-476.mdx), [B-477](../../tickets/B-477.mdx),
-[B-478](../../tickets/B-478.mdx) and [B-479](../../tickets/B-479.mdx). Nothing here amends
-BATON_SPEC until a ticket lands it.
+Nothing here amends BATON_SPEC until a ticket lands it.
 
 ## What happened
 

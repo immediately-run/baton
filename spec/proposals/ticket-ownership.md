@@ -4,7 +4,9 @@ description: "A recommendation, not built: one owner per ticket field across eve
 ---
 # Proposal — who owns a ticket: Baton its course state, the store the work
 
-**Status:** recommendation, not built and not scheduled. An **arena** is the unit Baton
+**Status:** unscheduled
+
+A recommendation. An **arena** is the unit Baton
 coordinates — one ticket source, its configuration and everything Baton owns about its tickets
 ([vocabulary](../../docs/context/vocabulary.mdx)); the spec and the API still write it
 `repository`, as the route below does. The owner settled its choices from

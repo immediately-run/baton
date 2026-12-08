@@ -2,7 +2,9 @@
 title: "Proposal — scenarios and gates for designs that are not built"
 description: "The scenarios and gates of BATON_SPEC §15 whose subject is a design that is not built and that have no test: each returns to §15's tables, under its id, with the change that builds it."
 ---
-**Status:** proposal — not built; moves into BATON_SPEC §15 when built (each group names its tickets)
+**Status:** scheduled — the tickets each group below names
+
+Its rows move into BATON_SPEC §15 when built.
 
 A scenario here has no test file and its subject is not in `src/`. The ids are taken: a row
 returns to [BATON_SPEC §15](../BATON_SPEC/15-verification.md) under the same id, shortened to

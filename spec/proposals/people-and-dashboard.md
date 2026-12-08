@@ -2,7 +2,9 @@
 title: "Proposal: the action registry, MCP and the dashboard"
 description: "The unbuilt parts of BATON_SPEC §11: one registry of actions behind every surface, the MCP endpoint and its one credential record, sign-in by a confirmed code with owners' sessions and confirmation codes, and the dashboard's screens."
 ---
-**Status:** proposal — not built; moves into BATON_SPEC §11 when built (tickets B-25, B-124, B-192, B-204, B-206, B-207, B-208, B-221, B-569; OAuth for MCP clients is B-73, [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md))
+**Status:** scheduled — [B-25](../../tickets/B-25.mdx), [B-124](../../tickets/B-124.mdx), [B-192](../../tickets/B-192.mdx), [B-204](../../tickets/B-204.mdx), [B-206](../../tickets/B-206.mdx), [B-207](../../tickets/B-207.mdx), [B-208](../../tickets/B-208.mdx), [B-221](../../tickets/B-221.mdx), [B-569](../../tickets/B-569.mdx), [B-73](../../tickets/B-73.mdx)
+
+Its parts move into BATON_SPEC §11 when built; OAuth for MCP clients (B-73) is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md).
 
 The rule ids stay defined, as built, in [BATON_SPEC §11](../BATON_SPEC/11-people.md#sec-11) and
 are written here as `R-BTN-n (proposed)`. What a delegated key may do is R-BTN-186's

@@ -2,7 +2,9 @@
 title: "Proposal: the merge runner, the fact reader, general attestations and the rest of the repository policy's enforcement"
 description: "Unbuilt designs moved out of BATON_SPEC §12.8 and §12.9: the policy's dry run, the protection check per forge, proposed tickets, attestations beyond a person's answer, the fact reader, trusted runners and what the merge runner merges, protected paths, hardware human-only keys, trusted consumption of the board, and the out-of-course finding."
 ---
-**Status:** proposal — not built; moves into BATON_SPEC §12 when built (tickets B-136, B-137, B-140, B-146, B-263, B-264, B-268)
+**Status:** scheduled — [B-137](../../tickets/B-137.mdx), [B-140](../../tickets/B-140.mdx), [B-263](../../tickets/B-263.mdx), [B-264](../../tickets/B-264.mdx)
+
+Its parts move into BATON_SPEC §12 when built.
 
 Each part names the rule of [BATON_SPEC §12](../BATON_SPEC/12-security.md) it would extend. The
 rule ids stay defined there and are written here as `R-BTN-n (proposed)`. What is built is the

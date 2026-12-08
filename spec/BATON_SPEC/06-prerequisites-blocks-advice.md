@@ -236,10 +236,10 @@ Not built, each a design its rule below still states:
     resource.
   - **Who reports.** A runner credential (machine key or API key, R-BTN-117), `POST
     /v1/runner/readings`: any account instance listing a repository its key is granted on —
-    sharing an account trusts every listed repository's runners. An instrument key (`POST
+    sharing an account trusts every listed repository's runners. A probe key (`POST
     /v1/admin/probes`, with a label), `POST /v1/probe/readings`: any registered instance. An
     administrator, `baton admin reading set <instance> …` (R-BTN-127), `POST /v1/admin/readings`:
-    any registered instance, as one more instrument, writer class `admin`.
+    any registered instance, as one more source, writer class `admin`.
   - **Readings** name their `detail`'s schema (≤ 4 KB, R-BTN-108's validator). A `state`
     reading `{instance, available, until?, valid_for, detail?}` has `valid_for` ≤ 24 hours
     (default 1 hour), ≤ 1 hour from a runner credential, and `until` no later than its end; an
@@ -247,14 +247,14 @@ Not built, each a design its rule below still states:
     meeting a limit (the reset as `until`) and on succeeding after one (R-BTN-121). A `measure`
     reading carries `detail` only, `valid_for` ≤ 31 days, and never affects state. A runner
     session posts at most one reading per instance a minute.
-  - **Kept per instrument.** Per instance: the latest reading of each instrument — an
-    administrator, a runner session by its `runners` row, or an instrument key — each lapsing on
-    its own; at most 8 instruments per credential, a ninth replacing that credential's oldest.
+  - **Kept per source.** Per instance: the latest reading of each source — an
+    administrator, a runner session by its `runners` row, or a probe key — each lapsing on
+    its own; at most 8 sources per credential, a ninth replacing that credential's oldest.
     All readings in force are served, each with its writer (R-BTN-99); core never sums them.
   - **State**: the most recently observed `state` reading in force, else `unknown`. Each change
     is a `resource` event.
   - **Clearing.** `POST /v1/admin/readings {instance, clear: {source?}}` ends readings of both
-    kinds from one instrument or all, logged.
+    kinds from one source or all, logged.
   - **Advice only.** Baton stores readings and serves them (R-BTN-99) for a course's `rank.mjs`.
     A reading neither blocks a leg nor leaves it out of Baton's recommendations. Syncs do not
     post resource `needs`.

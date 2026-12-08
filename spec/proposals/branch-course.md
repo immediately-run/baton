@@ -4,7 +4,9 @@ description: "A course that reads the home repository's git alone: branches, ver
 ---
 # Proposal — the branch course
 
-**Status:** proposal — not built; moves into BATON_SPEC §5 or `docs/standard-courses.mdx` when built (tickets: none yet)
+**Status:** unscheduled
+
+It moves into BATON_SPEC §5 or `docs/standard-courses.mdx` when built.
 
 R-BTN-96 (proposed). **The `branch` course** (a course directory of the baton repository, `facts:
 ["branches"]`; `baton repo init --course branch`) reads the home repository's git alone:

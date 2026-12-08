@@ -4,7 +4,9 @@ description: "A recommendation, not built: a person seals a secret — an ntfy t
 ---
 # Proposal — personal secrets and notification
 
-**Status:** recommendation, not built and not scheduled. An **arena** is the unit Baton
+**Status:** unscheduled
+
+A recommendation. An **arena** is the unit Baton
 coordinates ([vocabulary](../../docs/context/vocabulary.mdx)); the spec and the API still write
 it `repository`. The owner settled its design on 2026-11-26
 ([The owner's decisions](#the-owners-decisions)), after a survey of how others keep secrets out of

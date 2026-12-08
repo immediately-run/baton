@@ -5,7 +5,9 @@ description: "Legs that need the owner's choice strand tickets: a fix runs befor
 
 # Proposal — a question for the owner is a person leg
 
-**Status:** proposal, not built. The owner decided D1 to D7 on 2026-12-06 (the decisions are at the end). Written on
+**Status:** scheduled — [B-521](../../tickets/B-521.mdx), [B-522](../../tickets/B-522.mdx), [B-523](../../tickets/B-523.mdx), [B-524](../../tickets/B-524.mdx)
+
+The owner decided D1 to D7 on 2026-12-06 (the decisions are at the end). Written on
 2026-12-06 by the bering supervising session at the owner's request, for a dedicated session to
 turn into a spec amendment and tickets ([its handoff](../../docs/plans/handoff-2026-12-06-owner-question-routing.mdx)).
 It supersedes the unwritten proposal of

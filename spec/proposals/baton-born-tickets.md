@@ -4,7 +4,9 @@ description: "Every ticket lives in Baton; a ticket-source file is optional. One
 ---
 # Proposal — Baton-created tickets: definitions in git, jobs in Baton, payloads in a content store
 
-**Status:** proposal, not built; the owner decided §12 on 2026-12-04. When built, its parts join:
+**Status:** scheduled — [B-508](../../tickets/B-508.mdx), [B-509](../../tickets/B-509.mdx), [B-510](../../tickets/B-510.mdx), [B-511](../../tickets/B-511.mdx)
+
+The owner decided §12 on 2026-12-04. When built, its parts join:
 - [BATON_SPEC §4](../BATON_SPEC/04-tickets-syncs-board.md#sec-4) (tickets and the ticket source);
 - [§5](../BATON_SPEC/05-courses.md#sec-5) (the selector, R-BTN-205; outputs, R-BTN-82);
 - [§6.5](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) (waiting for a time, R-BTN-89);

@@ -4,7 +4,9 @@ description: "A deployment that serves several tenants as a router in front of s
 ---
 # Proposal — multi-tenant deployment and admission limits
 
-**Status:** proposal — not built; moves into BATON_SPEC §2 when built (tickets B-45, B-46)
+**Status:** scheduled — [B-45](../../tickets/B-45.mdx), [B-46](../../tickets/B-46.mdx)
+
+Its parts move into BATON_SPEC §2 when built.
 
 BATON_SPEC [§2.2](../BATON_SPEC/02-deployments.md#sec-2-2) states what a tenant is and that
 nothing crosses one. This page holds what a deployment serving several tenants would add, and the

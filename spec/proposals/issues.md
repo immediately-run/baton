@@ -4,10 +4,11 @@ description: "Every failure is written down on the host where it happens, groupe
 ---
 # Proposal — issues: errors grouped, kept where they happen, and alerted by courses
 
-**Status:** proposal — not built; the owner decided §13 on 2026-12-04. Its parts join BATON_SPEC §7 (conditions and Needs you), §8
+**Status:** scheduled — [B-472](../../tickets/B-472.mdx) and its successors (§14)
+
+The owner decided §13 on 2026-12-04. Its parts join BATON_SPEC §7 (conditions and Needs you), §8
 (runners), §5 (the course file, R-BTN-69), §4 (issue tickets, R-BTN-74) and §2 (the alarm and the
-tenant's objects, R-BTN-87) when built; tickets B-472 and its
-successors (§14).
+tenant's objects, R-BTN-87) when built.
 
 This page holds designs. Nothing here binds Baton as built. The owner's brief, 2026-12-03
 (in a Claude Code session on bering):

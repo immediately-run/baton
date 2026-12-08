@@ -4,14 +4,17 @@ description: "A recommendation, not built: a person selects a Needs-you entry an
 ---
 # Proposal — intervention sessions: an agent a person starts on one Needs-you entry
 
-**Status:** recommendation for future development, not built and not scheduled (the owner,
+**Status:** unscheduled
+
+A recommendation for future development (the owner,
 2026-11-21: "we don't have to build this now"). Written as a hand-off. Nothing here changes a
 rule; every rule or proposal it would change is in [Amends](#amends). The owner settled its four
 design choices on 2026-11-21, after two adversarial reviews ([The owner's
 decisions](#the-owners-decisions)); [Open decisions](#open-decisions) holds only what is still
-open. **Amended 2026-11-26** by [human intent and autonomy](../../docs/context/human-intent.mdx):
-what an intervention may do now depends on who drives it ([Who drives](#who-drives-two-kinds-of-intervention));
-the design below the amendment is the agent-driven kind's. It writes the unit Baton coordinates as
+open. What an intervention may do depends on who drives it
+([Who drives](#who-drives-two-kinds-of-intervention), from
+[human intent and autonomy](../../docs/context/human-intent.mdx)); the design below that part is
+the agent-driven kind's. It writes the unit Baton coordinates as
 a `repository`, as the spec and the API still do; the [vocabulary](../../docs/context/vocabulary.mdx)
 now calls it an **arena**.
 

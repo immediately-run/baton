@@ -4,7 +4,9 @@ description: "An owner's command that sets a ticket's position, so legs done out
 ---
 # Proposal — the owner's ticket adopt
 
-**Status:** proposal — not built; moves into BATON_SPEC §1 (R-BTN-39) when built (tickets B-120)
+**Status:** scheduled — [B-120](../../tickets/B-120.mdx)
+
+It moves into BATON_SPEC §1 (R-BTN-39) when built.
 
 R-BTN-39 (proposed). `baton ticket adopt <ticket> [--at <station>] [--next <leg>] [--ran <leg>,…]`
 (R-BTN-127; `POST /v1/owner/{repository}/tickets/{ticket}/adopt`) sets the ticket's position. It

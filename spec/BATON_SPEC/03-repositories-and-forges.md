@@ -57,7 +57,7 @@ Enterprise hosts.
     4. deletes its `webhook_syncs` rows, its coalescing windows and its unblocked trigger, and
        its id from every account instance's `repositories` list (R-BTN-94, R-BTN-77, R-BTN-76).
 
-    The steps for stores that are not built (owners' sessions, MCP keys and OAuth, registration
+    The steps for stores that are not built (owners' sessions, MCP credentials and OAuth, registration
     tokens, the outbox, ticket timers, code-repository consents) are
     [proposed](../proposals/data-model-and-api.md) with each store.
 

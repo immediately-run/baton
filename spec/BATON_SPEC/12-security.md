@@ -211,7 +211,7 @@ Every value below is validated on write; a value over its cap is refused `invali
     or loopback `http` destinations and never follow redirects with them.
   - **Server-side detection (not built, B-46).**
     - the Cloudflare host refuses a bearer on a plain-`http` URL as `unauthenticated`;
-    - an `http` listener refuses every bearer (API keys, MCP keys, registration tokens, the
+    - an `http` listener refuses every bearer (API keys, MCP credentials, registration tokens, the
       dashboard cookie) as `unauthenticated` when the connection's peer is neither loopback nor
       the `--trusted-proxy`, whatever the origin says, and accepts SSH-signed requests from any
       peer;

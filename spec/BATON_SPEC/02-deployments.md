@@ -156,7 +156,7 @@ process for development and CI. Nothing crosses a tenant.
     administrator to it. An administrator's, a dashboard session's and every `instance`-scoped
     action's powers end at the tenant.
 - **R-BTN-137 (a credential is valid in one tenant; a key in two tenants is two keys).** `status: built`
-  - A signature verifies only at its origin; a bearer secret (API key, MCP key, registration
+  - A signature verifies only at its origin; a bearer secret (API key, MCP credential, registration
     token, pending sign-in, dashboard session) is stored hashed in one tenant and unknown in
     every other unless R-BTN-88 moved it; nonces, rate limits and revocations are per tenant.
   - Baton never refuses a key because another tenant holds it. The one-role rule (R-BTN-57,

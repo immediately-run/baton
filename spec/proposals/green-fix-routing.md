@@ -5,14 +5,14 @@ description: "A red that is only the host's, then a fix leg with nothing to fix,
 
 # Proposal — routing a green fix back to the gate
 
-**Status:** proposal, not built. The owner decided D1 to D6 on 2026-12-05 (the decisions are at
-the end). It amends
-the `create-pr` contract in [the standard courses](../../docs/standard-courses.mdx) and the
-course's own files. One sentence goes to
-[BATON_SPEC §5.8](../BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8)).
-Core is not changed. Tickets: [B-495](../../tickets/archive/B-495.mdx) (part 3),
-[B-496](../../tickets/B-496.mdx) (part 2) and [B-497](../../tickets/archive/B-497.mdx) (part 1).
-Written from [the 2026-12-04 handoff](../../docs/plans/handoff-2026-12-04-fix-routing.mdx).
+**Status:** scheduled — [B-496](../../tickets/B-496.mdx) (part 2)
+
+Parts 1 and 3 are built ([B-497](../../tickets/archive/B-497.mdx), [B-495](../../tickets/archive/B-495.mdx)). The owner decided D1 to
+D6 on 2026-12-05 (the decisions are at the end). It amends the `create-pr` contract in
+[the standard courses](../../docs/standard-courses.mdx) and the course's own files. One sentence
+goes to [BATON_SPEC §5.8](../BATON_SPEC/05-courses.md#sec-5-8)
+([R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8)). Core is not changed. Written from
+[the 2026-12-04 handoff](../../docs/plans/handoff-2026-12-04-fix-routing.mdx).
 
 ## The case
 

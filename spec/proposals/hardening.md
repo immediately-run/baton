@@ -4,7 +4,9 @@ description: "A list, not a design: security measures the owner parked (from 202
 ---
 # Proposal — hardening, for when Baton runs unattended
 
-**Status:** a list, not built and not scheduled. The owner, 2026-11-26: it is premature to nail
+**Status:** unscheduled
+
+A list, not a design. The owner, 2026-11-26: it is premature to nail
 down these measures "before baton really works — runners need intervention multiple times a day
 still". Each entry below is a weakness an adversarial review found in a current proposal, which
 that proposal states as an accepted risk; it waits here until the measure is worth its cost. An

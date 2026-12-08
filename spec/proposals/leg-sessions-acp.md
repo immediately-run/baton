@@ -4,7 +4,9 @@ description: "A design, not built: every leg's live agent session reachable the 
 ---
 # Proposal — leg sessions over ACP: a multiplexer beside each leg's agent
 
-**Status:** proposal, not built and not scheduled. Written from the owner's design session of
+**Status:** unscheduled
+
+Written from the owner's design session of
 2026-11-28. Nothing here changes a rule yet; where it would, the rule is named and written
 `R-BTN-n (proposed)`, and its built part stays the statement in its section. Who may steer a joined
 session, as against watch it, is deferred to [hardening](hardening.md), *Joining a leg's session*.
