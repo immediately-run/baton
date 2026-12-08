@@ -1,6 +1,6 @@
 ---
 id: B-538
-status: available
+status: done
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/749]
@@ -11,15 +11,16 @@ project: baton
 repos: [baton]
 description: Seed entries default to cut over; BATON_OWNER_SEED and the new owner/admin commands get homes in R-BTN-55, R-BTN-47 and R-BTN-127 with a route and approver; §13 and §14 reconciled with need kinds, person_needs_met, the export and the dispatch stamp.
 order: 41
+updated: 2026-12-08
 ---
 
-**Spec:** [BATON_SPEC §16](../spec/BATON_SPEC/16-adoption.md#sec-16), [§3](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3) [R-BTN-47](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1), [§2](../spec/BATON_SPEC/02-deployments.md#sec-2) [R-BTN-55](../spec/BATON_SPEC/02-deployments.md#sec-2-1), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3), [§13](../spec/BATON_SPEC/13-data-model.md#sec-13), [§14](../spec/BATON_SPEC/14-api.md#sec-14), [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) `implied_station`.
+**Spec:** [BATON_SPEC §16](../../spec/BATON_SPEC/16-adoption.md#sec-16), [§3](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3) [R-BTN-47](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1), [§2](../../spec/BATON_SPEC/02-deployments.md#sec-2) [R-BTN-55](../../spec/BATON_SPEC/02-deployments.md#sec-2-1), [§11.3](../../spec/BATON_SPEC/11-people.md#sec-11-3) [R-BTN-127](../../spec/BATON_SPEC/11-people.md#sec-11-3), [§13](../../spec/BATON_SPEC/13-data-model.md#sec-13), [§14](../../spec/BATON_SPEC/14-api.md#sec-14), [§1](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1) `implied_station`.
 
 **Depends on:** none.
 
 ## Why
 
-The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s rows 42, 43 and 44:
+The [2026-12-07 spec review](../../docs/review/2026-12-07-spec-review.mdx)'s rows 42, 43 and 44:
 
 - **42.** A seed entry "starts in shadow" (§16) against R-BTN-47 ("each entry is a registration's body") and the API's cut-over default: a new seed entry refuses every claim `not-cut-over` (B-491).
 - **43.** `BATON_OWNER_SEED` and the commands `owner grant --replace`, `owner owners --seed-file`, `admin keys rotate`, `admin webhook-secret rotate` and `secrets list` (B-369) have no home in R-BTN-55, R-BTN-47 or the command table, and replacement has no route or approver class.
@@ -51,3 +52,5 @@ Item 2 documents owner and administrator commands that already exist; no new aut
 _filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
 
 _2026-12-07: available, https://github.com/immediately-run/baton/pull/749._
+
+_2026-12-08: done, https://github.com/immediately-run/baton/pull/749._
