@@ -174,7 +174,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     granted arenas have queued legs raises `baton.runner-starved` (R-BTN-163), visible
     in the affected arenas. Its `detail.codes` lists the refusal codes and counts; a `max-claims`
     entry also counts its refusals by the ceiling each was past (§14's `limits`) and carries the
-    latest one's `held`, `concurrency` and `max_claims`, never the key's claims in other arenas
+    latest one's `concurrency` and `max_claims`, never a count of claims, which spans every arena
     (not built, B-582).
     A successful claim, loss of liveness or the end of the work in scope clears the streak and
     closes the condition. This does not gate claims.

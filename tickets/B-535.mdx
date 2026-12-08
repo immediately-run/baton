@@ -9,7 +9,7 @@ depends_on: []
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: A re-key carries the current grant and expiry with grant_ttl capped; source probes get R-BTN-144's leg environment; max_claims is counted across a key's live runners.
+description: A re-key carries the current grant and expiry with grant_ttl capped; source probes get R-BTN-144's leg environment; max_claims is counted across all a key's runners.
 order: 30
 ---
 
@@ -29,7 +29,7 @@ The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s rows 2
 
 1. R-BTN-117: a re-key carries the current grant and its expiry; cap `grant_ttl`.
 2. R-BTN-107: scope "runs no repository code" to placement and start probes; a source probe runs in R-BTN-144's leg environment.
-3. R-BTN-4: count `max_claims` across the key's live runners (or correct the security model to say per runner; choose in the PR).
+3. R-BTN-4: count `max_claims` across all the key's runners, a claim counting until it ends or is reaped (#745 chose per key; ~~or correct the security model to say per runner; choose in the PR~~, decided).
 
 ### Exit criteria
 
@@ -51,4 +51,4 @@ _filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free numbe
 
 _2026-12-07: available, https://github.com/immediately-run/baton/pull/745._
 
-_(2026-12-08: rules re-read: R-BTN-4, R-BTN-117. Item 3 stands: the ceiling still counts the key's claims across its runners, now in every arena, and is the key's own number rather than a grant's (B-580). A re-key now also carries the key's ceiling (R-BTN-117, B-580), beside item 1's grant and expiry.)_
+_(2026-12-08: rules re-read: R-BTN-4, R-BTN-117. Item 3 is rewritten to what #745 built and R-BTN-4 says: per key, over every runner of it, in every arena, and from B-580 the key's own number rather than a grant's. A re-key now also carries the key's ceiling (R-BTN-117, B-580), beside item 1's grant and expiry.)_

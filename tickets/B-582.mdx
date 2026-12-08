@@ -39,8 +39,8 @@ the first sign of either: on 2026-12-08 the runner's log named the numbers, but 
 2. **The conditions.** `queue_refusals` and `runner_starvation` gain `limits_json` (a new migration, its number from
    `node cli/baton.mjs tickets next migration --for B-582`); `src/core/queueHealth.ts` counts a `max-claims`
    refusal under each ceiling in `limits` and writes each condition's `detail.codes` entry with those counts.
-   `baton.runner-starved`'s entry also carries the latest refusal's `held`, `concurrency` and `max_claims`, never
-   `key_held`: the condition is open to every reader of the arena.
+   `baton.runner-starved`'s entry also carries the latest refusal's `concurrency` and `max_claims`, never `held`
+   or `key_held`, which count claims in every arena: the condition is open to every reader of the arena.
 3. **The heartbeat answer and the runner.** The answer carries `key: {max_claims, held}`. The runner logs
    `concurrency <n>; key ceiling <m>, key holds <k>` at start (after the first answer), at each change of its
    concurrency (B-581's line) and when the key's ceiling changes; the socket's answer adds the key's ceiling and
@@ -52,13 +52,13 @@ the first sign of either: on 2026-12-08 the runner's log named the numbers, but 
    (`src/dashboard/screens/runners/`) show them; check the change against [the UX rules](../docs/context/ux.mdx).
    The board's and ticket list's `max-claims` wording is B-457's, not this ticket's.
 5. **Docs.** Retire S-BTN-425 from `spec/scenarios-pending/` when its test lands; set the status markers of
-   R-BTN-4, R-BTN-72, R-BTN-75 and R-BTN-375 for what is built; drop the "not built, B-582" notes in §6, §8, §13 and
-   §14; S-BTN-285 passes against the read's new fields.
+   R-BTN-4, R-BTN-72, R-BTN-75 and R-BTN-375 for what is built; resolve every note in the spec naming this ticket
+   (`grep -n B-582 spec/BATON_SPEC/`); S-BTN-285 passes against the read's new fields.
 
 ### Exit criteria
 
 - [ ] S-BTN-425 (what refused a claim): `limits` for a runner past its concurrency, its key's ceiling and both;
-  both conditions' counts by ceiling, and `baton.runner-starved`'s numbers without the key's claims elsewhere; the
+  both conditions' counts by ceiling, and `baton.runner-starved`'s two ceilings with no count of claims; the
   heartbeat's `key` and the runner's log line at start, at a change and when the ceiling changes; the runners read's
   count elsewhere for an owner and an administrator, null for a member and another runner's key, no arena named.
 - [ ] S-BTN-285 and S-BTN-286 pass.

@@ -96,7 +96,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     changing a key's hostname and adding an owner are
     `approvers` actions (R-BTN-188). An administrator sets the ceiling of any key a grant binds,
     `admin key ceiling <fingerprint> <n>` or `--max-claims` on `admin grant`, whichever arenas
-    grant it, under the same lists as an owner's request (R-BTN-58). An administrator key's request is
+    grant it, under the same lists as an owner's request (R-BTN-58); a key no grant binds is
+    `not-found`. An administrator key's request is
     `forbidden` where that list is human-only, since an administrator key is never `human_only` (§12.1); an
     administrator's session that acts as `human` is a human (R-BTN-185).
   - **Revocation.** An administrator revokes any key at once but an administrator's. Revoking
@@ -145,8 +146,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     it (R-BTN-57). It is an `approvers` action (R-BTN-188) of `<repository>` and of each of
     those arenas, and must satisfy every one of their lists; where no one request can, the
     ceiling changes only after the key's grant in an arena whose list it cannot satisfy is
-    revoked. Each change is an `admin` event in each of those arenas, carrying the number before
-    and after. An owner granting a key whose ceiling is set takes it as it is: the grant's
+    revoked. A grant whose `--max-claims` is refused is refused whole, writing nothing. Each
+    change is an `admin` event in each of those arenas, carrying the number before and after. An owner granting a key whose ceiling is set takes it as it is: the grant's
     reply and the grants read show it.
   - **Re-grants change only what they name.** Updating a live grant keeps its capabilities,
     `deliver_interactions`, the key's `label` and the key's ceiling when omitted. `--capabilities`

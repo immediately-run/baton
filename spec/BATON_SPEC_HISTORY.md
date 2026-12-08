@@ -44,7 +44,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
     every arena, so a grant's number said nothing about its arena, and a new grant's default of 1 shut out a key
     already busy elsewhere. The ceiling moves to the credential, default 32 (R-BTN-4's maximum), and a grant keeps
     only what the key may do in its arena. **Who sets it**, the question the plan left open: an owner key that owns
-    every arena where the key holds an accepted grant, under each of those arenas' `approvers`, or an
+    every arena where the key holds a grant in force, under each of those arenas' `approvers`, or an
     administrator — as only an administrator changes a hostname, or a label shared across arenas, today. An owner
     of only some of those arenas no longer bounds the key there by a number of their own; they keep revoking its
     grant, bars (R-BTN-67) and seats (R-BTN-178), or ask an administrator. The converse holds too: an owner who
@@ -102,6 +102,13 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
     `docs/security-model.mdx`'s per-grant ceiling; rationale and a restated R-BTN-4 clause in R-BTN-375; how a
     refusal past both ceilings counts; `root` above the socket's directory; unbuilt markers on the grants read;
     S-BTN-422's citation; this entry's rules list; the command's spelling and the `forbidden`'s disclosure (above).
+  - **Review, round 3** (one fresh reviewer, of the round-2 fixes and the tickets; 11 findings, none blocking; every
+    one fixed): `baton.runner-starved`'s `held` still counted a runner's claims in every arena (now the two ceilings
+    only); S-BTN-420 asserted B-582's `limits` (moved to S-BTN-425); "accepted grant" left in S-BTN-421; B-535's
+    item 3 and B-550's item 1 noted but not rewritten; B-581 named one of the six places that read concurrency 1;
+    the tickets' marker lists, a seed key's first grant, the admin route for an unbound key, a refused grant's
+    atomicity, the re-key and import paths, and the sidecar's and the socket's clauses. Known and accepted: a
+    `key-ceiling` refusal and the public count here bound the key's claims elsewhere from below.
 
 - **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
   Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,

@@ -33,10 +33,20 @@ the host's own statement (R-BTN-4), so the host's user changes it in place.
 ## What to build
 
 1. **Concurrency is mutable in the runner.** `Runner.concurrency` and the sidecar's copy (`src/runner/runner.ts`,
-   `src/runner/sidecar.ts`) become one current value with its start value beside it. `work()`'s separate
-   one-claim path (`this.concurrency === 1`) must follow a change at the next claim boundary: merge the paths or
-   switch between them there, without stopping a leg in flight. Zero is allowed live (R-BTN-4's range); the start
-   flag keeps its own range.
+   `src/runner/sidecar.ts`) become one current value with its start value beside it. Zero is allowed live
+   (R-BTN-4's range); the start flag keeps its own range. Six places read "concurrency is 1" today and each must
+   follow a change at the next claim boundary without stopping a leg in flight:
+   - `work()`'s separate one-claim loop (`runner.ts`, `this.concurrency === 1`);
+   - where a claim runs: the home checkout at 1, a clone with `clonesBusy` bookkeeping above (`makeRun`), so a
+     claim begun at 1, or resumed at 1 after a restart, is marked busy before a raise lets another claim start,
+     and no two claims ever share a checkout;
+   - resume of claims after a restart (`resumed`, at both of its uses);
+   - offline orders (R-BTN-202), which run only at one claim: an offline leg in flight finishes; a raise takes
+     effect for claims once Baton answers;
+   - `legPlaced`'s room signal above 1;
+   - the sidecar's single-claim beat shapes (`sidecar.ts`, `one`), which switch with the value declared.
+   Merging the one-claim path into the general one is the simplest way to meet all six; either way, say which in
+   the PR.
 2. **The socket.** A module under `src/runner/` serves `~/.cache/immediately-run/baton/<session>.sock` as
    R-BTN-375 says: the directory checks (owner, mode, no directory above it writable by anyone but its user or
    root), `0600`, the path-length check, one connection at a time, one JSON line of at most 1 KB (`{"v": 1, "get":
@@ -53,9 +63,11 @@ the host's own statement (R-BTN-4), so the host's user changes it in place.
 4. **The command.** `baton runner concurrency [<n>] [--session <name>]` in `cli/baton.mjs`: finds the sockets that
    answer, omits `--session` only when one does, prints the answer (the value set, the value declared, that it
    lasts until the runner exits, and the start value), exits 0, 1 (several or none answer; changes nothing) or 2
-   (a malformed value). It writes no file.
+   (a malformed value); with several it lists the sessions that answered. It writes no file. An interactive
+   runner's sidecar serves no socket.
 5. **Docs.** The runner's `--help`, the operator docs that say to restart a runner to change its concurrency (grep
-   `--concurrency`), and R-BTN-375's and R-BTN-107's status markers. Retire S-BTN-423 and S-BTN-424 from
+   `--concurrency`), the status markers of R-BTN-375, R-BTN-107 and R-BTN-72, and every note in the spec naming this
+   ticket (`grep -n B-581 spec/BATON_SPEC/`, §11.3's "proposed" included). Retire S-BTN-423 and S-BTN-424 from
    `spec/scenarios-pending/` when their tests land.
 
 ### Exit criteria
@@ -63,9 +75,10 @@ the host's own statement (R-BTN-4), so the host's user changes it in place.
 - [ ] S-BTN-423 (concurrency changed live): raised, the runner heartbeats, then claims up to the new number with no
   restart, from 1 as well as from more; lowered, legs in flight finish and nothing new is claimed until it holds
   fewer; a change during a placement pause is declared when it clears; a restart declares the start value; changes
-  within 10 seconds ride one beat.
-- [ ] S-BTN-424 (the socket): another OS user's connection is refused (or the test shows the directory check makes it
-  unreachable where the platform cannot run a second user); a group- or world-accessible directory, one under a
+  within 10 seconds ride one beat; raising and lowering with claims in flight, from a resumed claim at 1 included,
+  never puts two claims in one checkout; an offline order in flight is not disturbed.
+- [ ] S-BTN-424 (the socket): another OS user's connection is refused (a test run as a second user where CI
+  can; the directory checks tested apart in any case); a group- or world-accessible directory, one under a
   directory another user can write and an over-long path serve no socket; other requests, an unknown version, an
   oversize or silent connection and a value outside the range change nothing; several answering sockets and no
   `--session` exit 1; a stale socket is replaced, a live one never.

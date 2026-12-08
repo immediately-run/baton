@@ -5,7 +5,7 @@ topics: [baton, runners]
 owns: {}
 prs: []
 title: "B-550 — Room: concurrency defaults, a lock as a host seat, \"service limits\""
-depends_on: []
+depends_on: [B-581]
 order: 1329
 tags: [roadmap-item]
 project: baton
@@ -16,19 +16,19 @@ updated: 2026-12-08
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
 
-**Spec:** [R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1) (`concurrency`, `max_claims`), [R-BTN-58](../spec/BATON_SPEC/11-people.md#sec-11-2) (the grant), [R-BTN-178](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-11) (seats), [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the executor's `freeSlots`), [R-BTN-87](../spec/BATON_SPEC/02-deployments.md#sec-2-3) (the tenant envelope).
+**Spec:** [R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1) (`concurrency`, `max_claims`), [R-BTN-58](../spec/BATON_SPEC/11-people.md#sec-11-2) (the key's ceiling), [R-BTN-375](../spec/BATON_SPEC/08-runners.md#sec-8-3) (concurrency changed live), [R-BTN-178](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-11) (seats), [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the executor's `freeSlots`), [R-BTN-87](../spec/BATON_SPEC/02-deployments.md#sec-2-3) (the tenant envelope).
 
 **Review:** C3.
 
-**Depends on:** none. **Related:** FLDH-134 (the Fieldhouse installer then asks for none of these numbers).
+**Depends on:** B-581, which makes a runner's concurrency one mutable value; this ticket changes its default. **Related:** FLDH-134 (the Fieldhouse installer then asks for none of these numbers).
 
 ### What happens now
 
-Runner `concurrency`, the grant's `max_claims`, seats, the lock file, the executor's `freeSlots`, the tenant envelope and memory each answer "is there room". Fieldhouse's `host.env` asks for `CONCURRENCY`, `HUGEPAGES` and the leg memory, then says the owner's grant "must allow it". A full seat writes no block and sends no wake; a missing capability does both.
+Runner `concurrency`, the grant's `max_claims` (the key's ceiling from B-580), seats, the lock file, the executor's `freeSlots`, the tenant envelope and memory each answer "is there room". Fieldhouse's `host.env` asks for `CONCURRENCY`, `HUGEPAGES` and the leg memory, then says the owner's grant "must allow it". A full seat writes no block and sends no wake; a missing capability does both.
 
 ### Plan
 
-1. **Concurrency** a runner declares defaults to its executor's `freeSlots`; a declared value is a cap below it.
+1. **Concurrency** a runner declares defaults to its executor's `freeSlots`, amending R-BTN-4's default, which R-BTN-375's start value cites; a value set by `--concurrency` or changed live (R-BTN-375) is a cap below it.
 2. **The key's ceiling** (R-BTN-4) stays the owners' one number per runner key, default 32, set once (B-580); this
    ticket changes nothing of it, and a host operator never types it.
 3. **A lock is a seat** of capacity one scoped to the host (R-BTN-178), so a full lock blocks and wakes like any seat. The lock file mechanism goes.
@@ -54,4 +54,4 @@ No new input: `freeSlots` is the runner's own statement, as its declared concurr
 
 _filed 2026-12-08 by the complexity-review session._
 
-_(2026-12-08: rules re-read: R-BTN-4, R-BTN-58, R-BTN-375. The key's ceiling moved from the grant to the key, default 32 (B-580); item 2, the exit criterion, Trust and the invariant are rewritten onto it. Item 1's declared value is now also changed live (R-BTN-375, B-581): the value the host sets is the cap below `freeSlots`.)_
+_(2026-12-08: rules re-read: R-BTN-4, R-BTN-58, R-BTN-375. The key's ceiling moved from the grant to the key, default 32 (B-580); item 2, the exit criterion, Trust and the invariant are rewritten onto it. Item 1 is rewritten onto R-BTN-375: the start value without `--concurrency` is R-BTN-4's default, which this ticket changes, and a value set at start or live is the cap; it now depends on B-581.)_

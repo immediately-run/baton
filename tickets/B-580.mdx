@@ -23,7 +23,7 @@ unintuitive. Can we simplify this?", and on the plan this ticket carries out: "I
 `registration_tokens.max_claims`, the `runner_grants` migration), [BATON_SPEC §14](../spec/BATON_SPEC/14-api.md#sec-14) (the grant, token and ceiling
 routes), [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) (`owner key ceiling`, `admin key ceiling`, `--max-claims`).
 
-**Depends on:** none. **Blocks:** B-582.
+**Depends on:** none (B-409's re-grant that keeps what it does not name merged in #518; this ticket keeps that for the key's ceiling). **Blocks:** B-582.
 
 ## Why
 
@@ -38,10 +38,12 @@ per key that the owner sets once.
 1. **The ceiling on the key.** A new migration (number from `node cli/baton.mjs tickets next migration --for
    B-580`) adds `credentials.max_claims` (new keys 32) and `registration_tokens.max_claims`; sets each key's to the
    largest `max_claims` of its unrevoked grants, or 1 when it has none; sets every registration token's to 1; and
-   drops `runner_grants.max_claims`. `admin import` maps an older export's column the same way (R-BTN-88).
+   drops `runner_grants.max_claims`. `admin import` (`src/core/ownerState.ts`) maps an older export's column the
+   same way (R-BTN-88), and `src/core/views.ts`' grant rows read the key's.
 2. **Claims read the key's ceiling.** `claimRoom` and `refuseFull` (`src/core/claims.ts`) and `grantsOf` read
-   `credentials.max_claims` for a granted key, and keep 1 for a key no grant binds (a seed key an administrator's
-   grant first binds keeps 1). The refusal names the key's ceiling and its claims across arenas, not "max_claims
+   `credentials.max_claims` for a granted key, and keep 1 for a key no grant binds. An administrator's grant that
+   first binds a seed key (`src/core/admin.ts`, the `created_by = 'seed'` takeover) writes its ceiling as 1
+   unless the grant names `--max-claims`. The refusal names the key's ceiling and its claims across arenas, not "max_claims
    on `<arena>`". A ceiling write moves the scheduling version (R-BTN-196).
 3. **Setting it.** `POST /v1/owner/{repository}/keys/{fingerprint}/ceiling` and `POST
    /v1/admin/keys/{fingerprint}/ceiling`, `{max_claims}`, and the CLI's `baton owner key ceiling <repository>
@@ -50,26 +52,31 @@ per key that the owner sets once.
    else `not-found` (an unknown key, a key granted only elsewhere and a seed key alike); the caller owns every
    other arena where the key holds a grant in force, else `forbidden`; the request satisfies the `approvers`
    list of that arena and every one of those (an administrator's as R-BTN-57 says); a session's request waits
-   for its key's confirmation (R-BTN-155). One `admin` event per arena, with the number before and after.
+   for its key's confirmation (R-BTN-155). The administrator's route answers `not-found` for a key no grant
+   binds. One `admin` event per arena, with the number before and after.
 4. **Grants and tokens.** `--max-claims` (`max_claims` in the grant body, the API-key form included) sets the
-   key's ceiling under the same checks, and a grant without it leaves the ceiling as it is. The grant reply's
+   key's ceiling under the same checks; a grant whose `--max-claims` is refused is refused whole, writing
+   nothing; a grant without it leaves the ceiling as it is. The grant reply's
    snapshots and the grants read carry the key's ceiling as `max_claims`. `owner token create --max-claims <n>`
-   (`max_claims` in the token body, default 1) is the ceiling of each key the token registers; a token re-key and
-   `owner grant --replace` carry the key's ceiling to the new credential.
+   (`max_claims` in the token body, default 1) is the ceiling of each key the token registers; a token re-key
+   (`src/core/registrationTokens.ts`, which copies `runner_grants.max_claims` today) and `owner grant --replace`
+   carry the key's ceiling to the new credential.
 5. **Docs.** The CLI's help and `docs/` pages that tell an owner to set `--max-claims` per grant (grep `max-claims`,
    `max_claims`), the dashboard's grant form and command lines (`src/dashboard/screens/credentials/`), which call
    it the key's ceiling. Retire S-BTN-420, S-BTN-421 and S-BTN-422 from `spec/scenarios-pending/` when their tests
    land, and set R-BTN-4's, R-BTN-58's, R-BTN-57's, R-BTN-117's, R-BTN-188's and R-BTN-196's status markers for
-   what is built. Drop "(the grant's own until B-580)" and "(built against the grant's `max_claims` until B-580)"
-   from §11.3, §14, S-BTN-229 and S-BTN-334.
+   what is built. Resolve every note in the spec that names this ticket (`grep -n B-580 spec/BATON_SPEC/`):
+   "proposed", "not built", "until B-580" and §14's "the claiming arena's grant's before".
 
 ### Exit criteria
 
 - [ ] S-BTN-420 (one ceiling per key): a key holding claims in one arena claims at once in an arena that has just
-  granted it; a key at its ceiling is refused `max-claims` in every arena; lowering ends no claim.
+  granted it; a key at its ceiling is refused `max-claims` in every arena; lowering ends no claim. (`limits` is
+  B-582's, in S-BTN-425.)
 - [ ] S-BTN-421 (who sets it): owner of every arena in force, owner of only some (`forbidden`), administrator,
-  `not-found` alike for an unknown, an elsewhere-only and a seed key, re-grant without the flag, a session's
-  unconfirmed request, replacement and token re-key carrying it, a token's default of 1.
+  `not-found` alike for an unknown, an elsewhere-only and a seed key, re-grant without the flag, a grant refused
+  whole for its flag, a session's unconfirmed request, replacement and token re-key carrying it, a token's default
+  of 1, and a seed key an administrator's grant first binds at 1.
 - [ ] S-BTN-422 (the migration): largest of unrevoked grants', 1 with none, tokens at 1, the column gone, an older
   export imported through the same mapping, a new key at 32.
 - [ ] S-BTN-229 and S-BTN-334 pass against the key's ceiling.
