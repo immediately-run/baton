@@ -4930,3 +4930,14 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-534 was held `contract-output` (vltava2, claim 1599) pending the owner's decision on what R-BTN-194's `human` attests. The owner, 2026-12-08: "Ok, let's go with (b)": briefs move to an owner-signed record (B-127).
 - **Resolution:** #767 writes the ruling into tickets/B-534.mdx. The owner merges it, so the ruling is human-landed under today's R-BTN-194. B-534 is retried after it merges. The #742 ruleset is on hold: a required check would reject the merge legs' direct "Close B-n" pushes to main (36 in the last week), so it went back to the owner with options. The owner chose option 3, 2026-12-08 ("OK, let's go with this"): no ruleset for now; revisit if main breaks again after B-515, or once R3-1266 takes ticket writes off direct pushes.
 - **Autonomous handling:** -
+
+## 2026-12-08 16:55 — The previous session's loose ends: #751, #755, #731 (B-521), #613
+
+- **Host:** bering
+- **Tickets:** B-430, B-540, B-531, B-521, B-474, B-475
+- **Why it was needed:** The previous session's background jobs, which merged #751 and #755 (CI + guard) and then hand-landed #731, died with that session; all three PRs were still open. The owner asked to tie them off, and left #613's ticket statuses to the supervisor ("your choice").
+- **Resolution:**
+  - #751 and #755 (tickets only, CI green) are merged by the landing queue right after #696 lands and before #747's suite starts, so main doesn't move under a running suite; each waits for the guard first. Dependency answers follow after a sync: B-540 `implement-dependency-1 go-on`, B-531 `depend`, B-430 `depend`.
+  - #731 conflicts with main in 59 files. Most are generated course bundles, but claims.ts, decisionTypes.ts, noProgress.ts, course-pr.ts, migrations/index.ts and BATON_SPEC 13 are real code conflicts, so this is not a hand resolve. B-521 (held `non-retryable:blocked` at reviewed) was retried, so its merge leg meets the conflict and routes to fix. It changes `.baton/`, so after a fresh approval it is hand-landed.
+  - #613: B-474 and B-475 are already `status: available` at its head 22bf1687, and B-473 is archived done. The supervisor keeps both available: B-474 waits on B-521, B-456, B-465, B-526 and B-404, and B-475 on B-526, so neither runs early. #613 lands in the queue after #653.
+- **Autonomous handling:** -
