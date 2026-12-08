@@ -759,6 +759,16 @@ export class RunnerApi {
    *  it exits without claiming again), from the owner to one runner. */
   sendMessage(owner: string, body: unknown, scope?: { repository: string; owns: (id: string) => boolean }) {
     const m = checkMessage(body);
+    if (m.to_claim_id !== undefined) {
+      // R-BTN-372: a release to a person's session claim, addressed to the claim; the call on
+      // the claim that delivers it ends the claim `released:requested`.
+      const held = this.rows<{ repository_id: string }>(
+        `SELECT t.repository_id FROM claims c JOIN tickets t ON t.id = c.ticket_id
+         WHERE c.id = ? AND c.person IS NOT NULL AND c.ticket_id = ? AND c.status = 'active'`, m.to_claim_id, m.payload.ticket_id as string)[0];
+      if (!held || (scope && held.repository_id !== scope.repository)) throw new BatonError('forbidden', 'no session claim holds this ticket in scope');
+      return this.exec<{ id: number }>(`INSERT INTO messages (kind, payload_json, from_principal, to_claim_id, sent_at, status)
+        VALUES ('release', ?, ?, ?, ?, 'pending') RETURNING id`, JSON.stringify(m.payload), `owner:${owner}`, m.to_claim_id, this.c.now()).one();
+    }
     if (!this.rows('SELECT 1 FROM runners WHERE id = ?', m.to_runner_id).length) throw new BatonError('not-found', 'no such runner');
     if (m.kind === 'release') {
       const held = this.rows<{ repository_id: string }>(

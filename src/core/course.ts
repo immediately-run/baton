@@ -67,7 +67,7 @@ const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
 const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
-  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output']);
+  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'sessions']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
 export interface FactArrival {
@@ -478,6 +478,13 @@ export function validateCourse(json: unknown): CourseViolation[] {
       add('shape', `${at}.trusted`, 'trusted is a boolean on a runner leg (R-BTN-107)');
     }
     if ('autonomous' in l && typeof l.autonomous !== 'boolean') add('bound', `${at}.autonomous`, 'autonomous is true or false (R-BTN-195)');
+    // R-BTN-372 (R-BTN-69): `"sessions": "allow"` — a person's session may claim the leg. A
+    // runner leg's alone, and never a trusted leg's nor one whose floor is a session of its own.
+    if ('sessions' in l && (l.sessions !== 'allow' || l.kind === 'person' || 'arrives' in l)) {
+      add('shape', `${at}.sessions`, 'sessions is "allow" on a runner leg (R-BTN-372)');
+    } else if (l.sessions === 'allow' && (l.trusted === true || l.isolation === 'session')) {
+      add('bound', `${at}.sessions`, 'a trusted leg or one with "isolation": "session" admits no session claim (R-BTN-372)');
+    }
     // B-433 (R-BTN-131): a leg's blind passes, made in parallel inside its one run and session,
     // then merged — `{count: 2..4, on: first-run | every-run}`. A person's leg runs no agent.
     if ('passes' in l) {

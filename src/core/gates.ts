@@ -20,6 +20,19 @@ export interface GateRunner {
   isolation?: 'attached' | 'process' | 'session';
 }
 
+/** R-BTN-372: a person's session claim asks instead of a runner. Rule 7 is its admission, which
+ *  the caller checked; rules 9 and 11 do not bind it; rule 4's set is every capability of a type
+ *  the arena's courses declare `"from": "executor"` (B-329 adds `human-operator`); `isolation`
+ *  reads it as `attached`; and rule `sessions` asks that the leg admit sessions and the arena's
+ *  policy admit writer `session` for `std:arrival@1`. */
+export interface GateSession {
+  session: true;
+  /** The capability types the arena's courses declare `"from": "executor"` (R-BTN-121). */
+  executorTypes: ReadonlySet<string>;
+  /** Whether the arena's policy admits writer `session` for `std:arrival@1` (R-BTN-188). */
+  arrivalAdmitted: boolean;
+}
+
 /** What is asked for: the ticket's filter fields (R-BTN-33). */
 export interface GateTicket {
   repository: string;
@@ -53,6 +66,8 @@ export interface GateLeg {
   /** R-BTN-116: a person's leg, which no runner may take (rule `person`), at a claim or an
    *  advance. */
   person?: boolean;
+  /** R-BTN-372: the course file's `"sessions": "allow"` — a person's session may claim it. */
+  sessions?: boolean;
 }
 
 export interface GateContext {
@@ -86,7 +101,7 @@ export interface GateContext {
 export type Phase = 'claim' | 'advance';
 
 /** A numbered rule of §7.2, or one §2m names: `chain` (R-BTN-106), `isolation` (R-BTN-107). */
-export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person';
+export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person' | 'sessions';
 
 export type GateCode = (typeof GATE_CODES)[keyof typeof GATE_CODES] | (typeof EXTRA_GATE_CODES)[number];
 export type GateVerdict = { ok: true } | { ok: false; rule: GateRule; code: GateCode; capability?: string };
@@ -104,10 +119,10 @@ export const GATE_CODES = {
   11: 'capacity-full',
 } as const;
 
-export const EXTRA_GATE_CODES = ['blocked', 'held', 'chain', 'isolation', 'person', 'awaiting-sync'] as const;
+export const EXTRA_GATE_CODES = ['blocked', 'held', 'sessions', 'chain', 'isolation', 'person', 'awaiting-sync'] as const;
 
 // The furthest gate reached wins. The snapshot clause is checked last by gatesFor.
-export const GATE_ORDER: readonly GateCode[] = [GATE_CODES[1], 'blocked', GATE_CODES[3], 'held', GATE_CODES[7],
+export const GATE_ORDER: readonly GateCode[] = [GATE_CODES[1], 'blocked', GATE_CODES[3], 'held', 'sessions', GATE_CODES[7],
   GATE_CODES[4], GATE_CODES[8], 'chain', 'isolation', 'person', GATE_CODES[9], GATE_CODES[10], GATE_CODES[11], 'awaiting-sync'];
 
 const refuse = (rule: GateRule, code: GateCode = typeof rule === 'number' ? GATE_CODES[rule] : rule): GateVerdict => ({ ok: false, rule, code });
@@ -130,7 +145,9 @@ export function claimHolds(c: { status: string; confirmed_at: number | null; fen
  * and rule 9 is not re-checked, so a course change never strands a claim halfway (R-BTN-22).
  * Rule 11 (R-BTN-178) holds at both: the seats other claims hold, never the asking one's own.
  */
-export function gatesFor(runner: GateRunner | null, ticket: GateTicket, leg: GateLeg, phase: Phase, facts: GateContext): GateVerdict {
+export function gatesFor(asker: GateRunner | GateSession | null, ticket: GateTicket, leg: GateLeg, phase: Phase, facts: GateContext): GateVerdict {
+  const session = asker && 'session' in asker ? asker : null;
+  const runner = session ? null : asker as GateRunner | null;
   // Rule 1's blocks (R-BTN-75, R-BTN-78): an open dependency refuses a claim; an open decision on
   // the whole ticket or on the leg refuses a claim of it and an advance into it — never fails open.
   const blocks = facts.blocks ?? [];
@@ -146,6 +163,23 @@ export function gatesFor(runner: GateRunner | null, ticket: GateTicket, leg: Gat
   if (facts.override?.hold) return refuse(3, 'held');
 
   const needs = new Set([...capabilitiesOf(ticket.requires), ...(leg.requires ?? [])]);
+  if (session) {
+    // R-BTN-372: rule `sessions` — the leg admits a person's session, and the arena's policy
+    // counts the arrival its move carries (writer `session`, R-BTN-188).
+    if (!leg.sessions || !session.arrivalAdmitted) return refuse('sessions');
+    // Rule 4 (R-BTN-372, R-BTN-121): a person meets every capability of a type the courses
+    // declare `"from": "executor"` — their own session's model — and nothing else.
+    const missing = [...needs].filter((need) => !session.executorTypes.has(need.split(':')[0]));
+    if (missing.length) {
+      facts.missingCapabilities?.(missing);
+      return refuse(4);
+    }
+    // R-BTN-106: `chain` counts the person once, whichever form their claims took.
+    const ran = new Set(facts.ranByKey ?? []);
+    if ((leg.noChainFrom ?? []).some((l) => ran.has(l))) return refuse('chain');
+    // R-BTN-107: the claim reads as `attached`, which no floor of `session` admits.
+    if (leg.isolation) return refuse('isolation');
+  }
   if (runner) {
     // Rule 7 (R-BTN-58): the key holds a grant for the ticket's repository.
     const grant = runner.grants ? runner.grants[ticket.repository] ?? null : undefined;
@@ -199,7 +233,8 @@ export function gatesFor(runner: GateRunner | null, ticket: GateTicket, leg: Gat
   // Rule 11 (R-BTN-178, §6.11): every capability with a capacity in rule 4's set for this leg
   // has a seat no other claim holds. The fact's `held` already excludes the asking claim's own
   // seats, so an advance into a leg with the same requirements never refuses itself.
-  const seats = facts.seats;
+  // R-BTN-372: a person's capabilities take no seat.
+  const seats = session ? undefined : facts.seats;
   if (seats) {
     for (const need of needs) {
       const s = seats[need];

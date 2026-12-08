@@ -81,6 +81,7 @@ import retireCheckSettings from './0174_retire_check_settings.sql';
 import retireResourceBlocks from './0170_retire_resource_blocks.sql';
 import retryConditions from './0175_retry_conditions.sql';
 import sessionJoin from './0182_session_join.sql';
+import sessionClaims from './0183_session_claims.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -340,4 +341,10 @@ export const MIGRATIONS: Migration[] = [
   { id: 174, sql: retireCheckSettings },
   { id: 181, sql: forgeNotifications },
   { id: 182, sql: sessionJoin },
+  // R-BTN-372, R-BTN-188: the moment writer `session` began. A policy version stored before it
+  // admits `session` for `std:arrival@1` where it admits `sync` (as one stored before
+  // `std:evidence@1` admits `sync` for it); one stored after says so itself.
+  { id: 183, sql: sessionClaims, backfill: (store, _random, now) => {
+    store.exec(`INSERT INTO baton_settings (key, value) VALUES ('session_writer_at', ?) ON CONFLICT (key) DO NOTHING`, String(now()));
+  } },
 ];

@@ -604,9 +604,21 @@ export function checkActivity(a: unknown, field: string): ActivityReport {
 
 export const RELEASE_REASONS = ['requested', 'owner-cancel', 'provider-suspended'] as const;
 
-export function checkMessage(body: unknown): { to_runner_id: number; kind: 'release' | 'status_request' | 'wind-down'; payload: Record<string, unknown> | null } {
+export type CheckedMessage =
+  | { to_runner_id: number; to_claim_id?: undefined; kind: 'release' | 'status_request' | 'wind-down'; payload: Record<string, unknown> | null }
+  | { to_runner_id?: undefined; to_claim_id: number; kind: 'release'; payload: Record<string, unknown> };
+
+export function checkMessage(body: unknown): CheckedMessage {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
+  // R-BTN-372: a release reaches a session claim addressed to the claim, never a runner.
+  if (b.to_claim_id !== undefined) {
+    if (b.to_runner_id !== undefined) bad('to_claim_id', 'name a runner or a claim, not both');
+    if (!isInt(b.to_claim_id) || (b.to_claim_id as number) <= 0) bad('to_claim_id', 'must be a claim id');
+    if (b.kind !== 'release') bad('kind', "a session claim takes 'release' alone");
+    const r = checkMessage({ ...b, to_claim_id: undefined, to_runner_id: 1 });
+    return { to_claim_id: b.to_claim_id as number, kind: 'release', payload: r.payload! };
+  }
   if (!isInt(b.to_runner_id) || (b.to_runner_id as number) <= 0) bad('to_runner_id', 'must be a runner id');
   if (b.kind === 'status_request') return { to_runner_id: b.to_runner_id as number, kind: 'status_request', payload: null };
   // B-109: an owner's wind-down — the graceful face of the reap, delivered by the heartbeat
@@ -637,6 +649,20 @@ export function checkShadowReport(body: unknown) {
 }
 
 // ── claims (§6.2, §6.5, §6.7; R3-1212) ───────────────────────────────────────────────────
+
+/** R-BTN-372: `POST /v1/session/claims` — a named ticket, its queued leg if given, the retry key,
+ *  and the lease the claim names, clamped as R-BTN-9 clamps a runner's (900 s by default). */
+export function checkSessionClaim(body: unknown): { request_id: string; ticket_id: string; leg: string | null; lease_timeout_ms: number } {
+  if (!isObj(body)) bad('body', 'must be a JSON object');
+  const b = body as Record<string, unknown>;
+  if (b.lease_timeout_s !== undefined && (typeof b.lease_timeout_s !== 'number' || !Number.isFinite(b.lease_timeout_s))) bad('lease_timeout_s', 'must be a number of seconds');
+  return {
+    request_id: matches(REQUEST_ID, 'request_id')(b.request_id),
+    ticket_id: matches(TICKET_ID, 'ticket_id')(b.ticket_id),
+    leg: optional(b.leg, matches(COURSE_ID, 'leg')) ?? null,
+    lease_timeout_ms: clampLease(b.lease_timeout_s as number | undefined) * 1000,
+  };
+}
 
 const REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
 export const GIT_SHA = /^[0-9a-f]{40}$/;
