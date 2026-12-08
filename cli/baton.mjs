@@ -82,7 +82,8 @@
 //   baton owner -i KEY courier revoke REPO FINGERPRINT
 //   baton ticket resolve -i KEY TICKET RESTART [--condition ID]                (R-BTN-163)
 //   baton owner -i KEY resolve REPO TICKET DECISION OPTION   — a sync-posted decision's answer (B-110: review-rounds-3 round)
-//   baton owner -i KEY need met REPO TICKET INDEX             — acknowledge a person need (one-based)
+//   baton owner -i KEY need met REPO TICKET INDEX [--] TEXT   — acknowledge a person need (one-based)
+//                Use -- before one quoted TEXT argument to pass flag-shaped text literally.
 //   baton owner -i KEY resolve REPO --decision baton.retries --all [--station S] [--since ISO-UTC] [--dry-run] retry|park
 //   baton admin -i KEY repos                                         (B-90: the registry — one signed request, one JSON answer)
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
@@ -356,10 +357,13 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
   }
   const [verb, ...targets] = rest;
   if (role === 'owner' && cmd === 'need' && verb === 'met') {
-    const { positional } = parseArgs(targets, ['json'], [], 3);
-    const [repo, ticket, index] = positional;
+    const end = targets.indexOf('--');
+    const { positional } = parseArgs(end < 0 ? targets : targets.slice(0, end), ['json'], [], end < 0 ? 4 : 3);
+    if (end >= 0 && targets.length > end + 2) throw new Error('pass one exact need text argument after --');
+    const [repo, ticket, index, plainText] = positional;
+    const text = end < 0 ? plainText : targets[end + 1];
     return { method: 'POST', path: `${owner(need(repo, 'the repository'))}/tickets/${enc(need(ticket, 'the ticket'))}/needs/met`,
-      body: { index: numericId(index, 'need index') } };
+      body: { index: numericId(index, 'need index'), text: need(text, 'the exact need text') } };
   }
   if (role === 'admin' && cmd === 'claim' && ['reap', 'fence-clear', 'confirm', 'release'].includes(verb)) {
     const { flags, positional } = parseArgs(targets, ['json', 'yes'], [], 1);
@@ -1138,7 +1142,7 @@ async function decisionAnswer(argv) {
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const p = answerPlan(need(positional[0], 'the ticket, <repository>:<id>'), need(positional[1], 'the option the person chose'), flags.ref, homes.inForce?.home.repository ?? null);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
-  const keyFile = need(flags.identity, '-i KEY (an owner key of the repository, or a human-only key)');
+  const keyFile = need(flags.identity, '-i KEY (an owner key of the repository, or a break-glass key; policy may require human-only proof)');
   const { status, json } = await send(url, p, keyFile);
   if (!(status >= 200 && status < 300)) throw new Error(`${json?.code ?? status}: ${json?.message ?? 'refused'}`);
   process.stdout.write(`${json.ticket ?? positional[0]}: ${p.body.value.option} → ${json.reached}${json.deferred ? ' (a claim holds the ticket; applied when it ends)' : ''}\n`);
@@ -1522,11 +1526,12 @@ Example: baton report soak docs --max-idle-share 10 --json
   // positional REPO or a qualified ticket id always wins over all three sources; --url and
   // BATON_URL win for the origin, and a home whose origin differs from the one they name
   // refuses, both named (R-BTN-56: never guess across origins).
-  const { flags } = parseArgs(rest.filter(isConnectionArg));
-  const args = rest.filter((x, i, a) => !isConnectionArg(x, i, a));
-  for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === '--home' && rest[i + 1] === undefined) throw new Error('--home needs a value');
-  }
+  // Leave the delimiter and literal arguments to the planner, not the connection-option parser.
+  const end = rest.indexOf('--');
+  const options = end < 0 ? rest : rest.slice(0, end);
+  const { flags } = parseArgs(options.filter(isConnectionArg));
+  const args = options.filter((x, i, a) => !isConnectionArg(x, i, a));
+  if (end >= 0) args.push(...rest.slice(end));
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const home = homes.inForce ? { repository: homes.inForce.home.repository, names: homes.names } : (homes.names.length ? { repository: null, names: homes.names } : null);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;

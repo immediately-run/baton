@@ -123,6 +123,7 @@ interface RunnerFacts {
    *  it holds now. */
   concurrency: number;
   held: number;
+  keyHeld: number;
 }
 
 interface ItemFacts {
@@ -449,7 +450,9 @@ export class Claims {
   private runner(id: number): RunnerFacts {
     const w = this.rows<Omit<RunnerFacts, 'holdings' | 'provided' | 'courses' | 'tags' | 'grants'> & { created_by: string | null }>(
       `SELECT w.id, w.kind, w.incarnation, w.lease_timeout_ms, w.last_seen_at, w.last_activity_at, w.credential_id, w.isolation, w.concurrency,
-              (SELECT COUNT(*) FROM claims k WHERE k.runner_id = w.id AND k.status = 'active') AS held, c.created_by
+              (SELECT COUNT(*) FROM claims k WHERE k.runner_id = w.id AND k.status = 'active') AS held,
+              (SELECT COUNT(*) FROM runners s JOIN claims k ON k.runner_id = s.id
+               WHERE s.credential_id = w.credential_id AND k.status = 'active') AS keyHeld, c.created_by
        FROM runners w JOIN credentials c ON c.id = w.credential_id WHERE w.id = ?`, id)[0];
     if (!w) throw new BatonError('unauthenticated', 'no such runner');
     const held = this.rows<{ capability: string; provided: number }>('SELECT capability, provided FROM runner_capabilities WHERE runner_id = ?', id);
@@ -512,21 +515,20 @@ export class Claims {
       .map((g) => [g.repository_id, { capabilities: (patterns.get(g.repository_id) ?? []).map((c) => c.capability_pattern as string), max_claims: g.max_claims }]));
   }
 
-  /** R-BTN-4 (B-188): the most claims the runner may hold while claiming in `repository` — the
-   *  lower of its declared `concurrency` and that repository's grant's `max_claims` (1 for a key
-   *  no grant binds). */
-  private claimBound(w: RunnerFacts, repository: string): number {
-    return Math.min(w.concurrency, w.grants?.[repository]?.max_claims ?? 1);
+  /** R-BTN-4: concurrency counts this runner; the grant counts every runner of its key. */
+  private claimRoom(w: RunnerFacts, repository: string | null): number {
+    const own = w.concurrency - w.held;
+    return repository == null ? own : Math.min(own, (w.grants?.[repository]?.max_claims ?? 1) - w.keyHeld);
   }
 
   /** R-BTN-4: refuse a claim past the runner's bound, naming both numbers. */
   private refuseFull(w: RunnerFacts, repository: string | null): void {
-    const bound = repository == null ? w.concurrency : this.claimBound(w, repository);
-    if (w.held < bound) return;
+    if (this.claimRoom(w, repository) > 0) return;
     const grant = repository == null ? null : w.grants?.[repository]?.max_claims ?? 1;
     throw new BatonError('not-eligible',
-      `this runner holds ${w.held} claim(s), its bound${repository ? ` on ${repository}` : ''}: concurrency ${w.concurrency}${grant != null ? `, the grant's max_claims ${grant}` : ''} (R-BTN-4)`,
-      { rule: 'max-claims', rule_code: 'max-claims', held: w.held, concurrency: w.concurrency, ...(grant != null ? { max_claims: grant } : {}) });
+      `this runner holds ${w.held} claim(s) with concurrency ${w.concurrency}${grant != null ? `; its key holds ${w.keyHeld} claim(s), with max_claims ${grant} on ${repository}` : ''} (R-BTN-4)`,
+      { rule: 'max-claims', rule_code: 'max-claims', held: w.held, concurrency: w.concurrency,
+        ...(grant != null ? { max_claims: grant, key_held: w.keyHeld } : {}) });
   }
 
   /** A ticket's filter fields and where the head snapshot places it (R-BTN-33, R-BTN-70). */
@@ -1038,7 +1040,7 @@ export class Claims {
         if (wanted && !wanted.includes(key)) continue;
         if (unsignedBlocked.has(c.repository_id)) continue;
         // R-BTN-4 (B-188): a repository where the runner already holds its bound offers nothing more.
-        if (w.held >= this.claimBound(w, c.repository_id)) continue;
+        if (this.claimRoom(w, c.repository_id) <= 0) continue;
         counts.set(key, (counts.get(key) ?? 0) + 1);
         const g = groups.get(key) ?? { rows: [], done: false, passed: [0, 0], cut: false };
         groups.set(key, g);
@@ -1208,7 +1210,7 @@ export class Claims {
 
   private offerExclusion(w: RunnerFacts, item: ItemFacts, leg: string): string | null {
     if (this.unsignedControlBlocked().has(item.repository)) return 'unsigned-control';
-    if (w.held >= this.claimBound(w, item.repository)) return 'max-claims';
+    if (this.claimRoom(w, item.repository) <= 0) return 'max-claims';
     const v = this.gate(w, item, leg, 'claim');
     if (!v.ok) return v.code;
     if (this.intakeClosed(item)) return 'intake';
@@ -1289,7 +1291,7 @@ export class Claims {
         const { repository_id, ticket_id, leg, queued_since } = q;
         if (queued_since == null || ticket_id === taken || (only && !only.includes(leg))) continue;
         const code = unsigned.has(repository_id) ? 'unsigned-control'
-          : w.held >= this.claimBound(w, repository_id) ? 'max-claims'
+          : this.claimRoom(w, repository_id) <= 0 ? 'max-claims'
             : this.queueOfferExclusion(w, q, now) ?? (floorBroken(q) ? 'floor-broken' : null);
         diagnoses.push({ repository_id, ticket_id, leg, queued_since, code });
       }
@@ -1382,8 +1384,7 @@ export class Claims {
     // R-BTN-4 (B-188): when every repository the runner serves is at its bound, say so — the
     // runner has no room, which is not the same as nothing to do.
     const served = [...new Set(w.courses.map((k) => k.repository))];
-    const full = served.filter((r) => w.held >= this.claimBound(w, r));
-    if (w.held > 0 && served.length && full.length === served.length) this.refuseFull(w, full[0]);
+    if (served.length && served.every((r) => this.claimRoom(w, r) <= 0)) this.refuseFull(w, served[0]);
     throw new BatonError('no-eligible-ticket', 'no ready ticket fits this runner', { detail: this.idleDetail(w) });
   }
 
@@ -1426,7 +1427,7 @@ export class Claims {
   private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): Omit<IdleGate, 'count' | 'tickets'> | null {
     const repo = item.repository;
     if (this.unsignedControlBlocked().has(repo)) return { gate: 'unsigned-control' };
-    if (w.held >= this.claimBound(w, repo)) return { gate: 'max-claims' };
+    if (this.claimRoom(w, repo) <= 0) return { gate: 'max-claims' };
     let unconfirmed = false;
     let missing: string[] | undefined;
     const verdict = this.gate(w, item, leg, 'claim', {

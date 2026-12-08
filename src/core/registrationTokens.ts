@@ -19,6 +19,11 @@ interface Token {
   api_keys: number;
 }
 
+interface RegistrationGrant {
+  capabilities: string;
+  accepted_at: number | null;
+}
+
 export class RegistrationTokens {
   constructor(private readonly store: Store, private readonly now: () => number) {}
 
@@ -77,7 +82,7 @@ export class RegistrationTokens {
         throw new BatonError('unauthenticated', 'unknown, expired or revoked registration token');
       }
       if ((api || apiKey) && !t.api_keys) throw new BatonError('forbidden', 'this repository does not allow API-key runners');
-      const held = this.store.exec(`SELECT id, registration_token_id FROM credentials WHERE hostname = ? AND kind IN ('runner', 'token')
+      const held = this.store.exec<{ id: string; registration_token_id: string | null; expires_at: number | null; label: string | null }>(`SELECT id, registration_token_id, expires_at, label FROM credentials WHERE hostname = ? AND kind IN ('runner', 'token')
         AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?) AND (last_used_at IS NULL OR last_used_at > ?)`, name, now, now - 7 * DAY_MS).toArray();
       const rekey = current != null && held.length === 1 && held[0].id === current && held[0].registration_token_id === tokenId;
       if (rekey && current.startsWith('bak_') && !t.api_keys) throw new BatonError('forbidden', 'this repository does not allow API-key runners');
@@ -91,16 +96,22 @@ export class RegistrationTokens {
       // Clear the unique live-name slot before installing the replacement. No other live key
       // can share the name; expired credentials cannot authenticate even before this cleanup.
       this.store.exec(`UPDATE credentials SET revoked_at = ? WHERE hostname = ? AND kind = 'runner' AND revoked_at IS NULL`, now, name);
-      const expiresAt = now + t.grant_ttl_s * 1000;
-      this.store.exec(`INSERT INTO credentials (id, hostname, allowed_capabilities, kind, public_key, created_by, registration_token_id, expires_at, last_used_at)
-        VALUES (?, ?, '[]', 'runner', ?, 'owner:registration-token', ?, ?, ?)`, id, name, line, tokenId, expiresAt, now);
-      this.store.exec(`INSERT INTO runner_grants (credential_id, repository_id, capabilities, granted_by, granted_at, accepted_at)
-        VALUES (?, ?, ?, ?, ?, ?)`, id, t.repository_id, t.capabilities, `token:${tokenId}`, now, now);
+      const expiresAt = rekey ? held[0].expires_at : now + t.grant_ttl_s * 1000;
+      this.store.exec(`INSERT INTO credentials (id, hostname, allowed_capabilities, kind, public_key, created_by, registration_token_id, expires_at, last_used_at, label)
+        VALUES (?, ?, '[]', 'runner', ?, 'owner:registration-token', ?, ?, ?, ?)`, id, name, line, tokenId, expiresAt, now, rekey ? held[0].label : null);
+      const grantColumns = 'credential_id, repository_id, capabilities, granted_by, granted_at, accepted_at';
+      let grant: RegistrationGrant;
       if (rekey) {
+        grant = this.store.exec<RegistrationGrant>(`INSERT INTO runner_grants (${grantColumns}, max_claims, deliver_interactions)
+          SELECT ?, repository_id, capabilities, granted_by, granted_at, accepted_at, max_claims, deliver_interactions
+          FROM runner_grants WHERE credential_id = ? AND repository_id = ? AND revoked_at IS NULL
+          RETURNING capabilities, accepted_at`, id, current, t.repository_id).one();
         this.store.exec('UPDATE runner_grants SET revoked_at = ? WHERE credential_id = ? AND revoked_at IS NULL', now, current);
         this.store.exec('UPDATE runners SET credential_id = ? WHERE credential_id = ?', id, current);
         rekeyRunnerFaults(this.store, current, id);
       } else {
+        grant = this.store.exec<RegistrationGrant>(`INSERT INTO runner_grants (${grantColumns})
+          VALUES (?, ?, ?, ?, ?, ?) RETURNING capabilities, accepted_at`, id, t.repository_id, t.capabilities, `token:${tokenId}`, now, now).one();
         this.store.exec('UPDATE registration_tokens SET uses_left = uses_left - 1 WHERE id = ?', tokenId);
       }
       this.store.exec('DELETE FROM token_registrations WHERE token_id = ? AND at <= ?', tokenId, now - DAY_MS);
@@ -108,8 +119,8 @@ export class RegistrationTokens {
       const count = this.store.exec('SELECT COUNT(*) AS n FROM token_registrations WHERE token_id = ?', tokenId).toArray()[0].n;
       logEvent(this.store, now, 'admin', `token:${tokenId}`, { act: 'runner-registered', credential_id: id, rekey }, null, null, t.repository_id);
       if (count === 11) logEvent(this.store, now, 'admin', 'baton', { act: 'baton.token-burst', token_id: tokenId }, null, null, t.repository_id);
-      const grant = { repository_id: t.repository_id, capabilities: JSON.parse(t.capabilities) as string[], accepted_at: now, expires_at: expiresAt };
-      return { credential_id: id, grant, ...(apiKey ? { api_key: apiKey } : {}) };
+      return { credential_id: id, grant: { repository_id: t.repository_id, capabilities: JSON.parse(grant.capabilities) as string[],
+        accepted_at: grant.accepted_at, expires_at: expiresAt }, ...(apiKey ? { api_key: apiKey } : {}) };
     });
   }
 }

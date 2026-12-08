@@ -3,7 +3,7 @@ import { BatonError, json, readJson } from '../http';
 import type { SyncCredential } from '../auth';
 import { head, outsideWorkRecord, ticketVersions } from '../sync';
 import { checkAttestations, checkPayload, retiredBoardFields, stripBoardTier, type BoardPayload } from '../board';
-import { checkDependenciesRead } from '../validate';
+import { checkDependenciesRead, DECISION_TYPE_NAME } from '../validate';
 import { resolveDependencies } from '../dependencies';
 import { codeReposOf, pushersOf } from '../codeRepos';
 import type { Delivery } from '../webhook';
@@ -119,8 +119,10 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       // …read as absent, and logged once per repository's sync credential, field and day
       // (the history's Migrations entry).
       if (retired.length) core.store.transaction(() => { for (const f of retired) core.deprecated.note(core.now(), `sync:${repo.id}`, f, 'board', repo.id); });
-      // R-BTN-203: only dedicated sync keys and CI identities attest outside work.
-      if (kind === 'runner' && p.attestations) p.attestations = p.attestations.filter((a) => !isOutsideWork(a));
+      // R-BTN-203: only dedicated sync keys and CI identities attest outside work or person answers.
+      if (kind === 'runner' && p.attestations) {
+        p.attestations = p.attestations.filter((a) => !isOutsideWork(a) && a.type !== DECISION_TYPE_NAME);
+      }
       return json(await core.board(repo, p, issuer));
     }
     // B-113 (§4.3): the sync's dependencies read — each qualified `depends_on` entry of

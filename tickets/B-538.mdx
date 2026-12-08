@@ -1,0 +1,51 @@
+---
+id: B-538
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-538 — Seeds, owner commands and the data model catch up with the rules
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: Seed entries default to cut over; BATON_OWNER_SEED and the new owner/admin commands get homes in R-BTN-55, R-BTN-47 and R-BTN-127 with a route and approver; §13 and §14 reconciled with need kinds, person_needs_met, the export and the dispatch stamp.
+order: 41
+---
+
+**Spec:** [BATON_SPEC §16](../spec/BATON_SPEC/16-adoption.md#sec-16), [§3](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3) [R-BTN-47](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1), [§2](../spec/BATON_SPEC/02-deployments.md#sec-2) [R-BTN-55](../spec/BATON_SPEC/02-deployments.md#sec-2-1), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3), [§13](../spec/BATON_SPEC/13-data-model.md#sec-13), [§14](../spec/BATON_SPEC/14-api.md#sec-14), [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) `implied_station`.
+
+**Depends on:** none.
+
+## Why
+
+The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s rows 42, 43 and 44:
+
+- **42.** A seed entry "starts in shadow" (§16) against R-BTN-47 ("each entry is a registration's body") and the API's cut-over default: a new seed entry refuses every claim `not-cut-over` (B-491).
+- **43.** `BATON_OWNER_SEED` and the commands `owner grant --replace`, `owner owners --seed-file`, `admin keys rotate`, `admin webhook-secret rotate` and `secrets list` (B-369) have no home in R-BTN-55, R-BTN-47 or the command table, and replacement has no route or approver class.
+- **44.** §13 lags the rules: no `need` kind in `ready_tickets` or `pending_owner_state`, `person_needs_met` never deleted, the export names undefined tables, `implied_station` is unserved, and the dispatch stamp and `webhook_dispatch` table are unnamed.
+
+## What to build
+
+1. Seed entries default to cut over, as a registration does (or state the difference in R-BTN-47; choose in the PR).
+2. Add the start input and the five commands to R-BTN-55, R-BTN-47 and R-BTN-127, with a route and an approver class for replacement.
+3. Reconcile §13 and §14 with the rules for each gap in row 44.
+
+### Exit criteria
+
+- [ ] A scenario: a seeded repository is claimable with no cut-over step.
+- [ ] Every command in `cli/` appears in R-BTN-127's table.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+Item 2 documents owner and administrator commands that already exist; no new authority is created. Replacement keeps its current approver until the spec names one.
+
+### Invariants
+
+- R-BTN-58: owning one repository confers nothing on another.
+- §13 lists every stored table and column.
+
+## Status
+
+_filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._

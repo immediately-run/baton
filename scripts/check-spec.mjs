@@ -20,7 +20,7 @@
 // - every dated history entry after RULES_LINE_SINCE names the rule ids it amended — in its bold
 //   title, or on a `Rules changed: <ids>` line (or `Rules changed: none.`) directly under the line
 //   the title closes on — since the stale-rule guard reads only those (R-BTN-74).
-// - every scenario has a test or a spec/scenarios-pending.json entry (R-BTN-30, B-276); the list
+// - every scenario has a test or a file in spec/scenarios-pending/ (R-BTN-30, B-276); the list
 //   only shrinks against the default branch, except that a new entry may be
 //   `{ "id": "S-BTN-n", "ticket": "B-n" }` naming an open ticket in tickets/ that builds it.
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { patchNotes } from './spec-tools.mjs';
 import { joinParts, layoutProblems, specParts } from './spec-files.mjs';
 import { stripFrontmatter } from './lib/stripFrontmatter.mjs';
-import { basePending, citedIds, codeTexts, definedIds, fileScenario, ledgerProblems, PENDING, pendingBaseRef, pendingIds, ruleLedger, scenarioIds } from './spec-ledger.mjs';
+import { basePending, citedIds, codeTexts, definedIds, fileScenario, ledgerProblems, pendingBaseRef, readPending, ruleLedger, scenarioIds } from './spec-ledger.mjs';
 
 export { citedIds, definedIds, fileScenario, scenarioIds };
 import { exceptionProblems, newExceptionProblems, openTickets, priorExceptions } from './lib/check-exceptions.mjs';
@@ -238,13 +238,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // B-276: the rule ledger — each rule's status token and each scenario's evidence.
   const ledger = ruleLedger(spec, codeTexts(REPO));
   try {
-    const pending = pendingIds(readFileSync(join(REPO, PENDING), 'utf8'));
+    const pending = readPending(REPO);
     const baseline = basePending(REPO, pendingBaseRef(REPO), 'spec/BATON_SPEC/15-verification.md');
     problems.push(...ledgerProblems(ledger, archived, pending, baseline, openTickets(REPO)));
   } catch (e) {
     problems.push(`could not check the pending list against the default-branch baseline: ${e.message}`);
   }
-  problems.push(...layoutProblems(REPO, undefined, undefined, ledger));
+  problems.push(...layoutProblems(REPO));
   const pages = ['README.md', 'AGENTS.md', ...defaultPages(REPO)].map((p) => [p, read(p)]);
   const targets = specTargets(REPO);
   const pairs = sectionPairDifferences([...code, ...pages, ['spec/BATON_SPEC/', spec]], targets, '');
