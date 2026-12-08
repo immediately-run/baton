@@ -18,6 +18,59 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — The complexity review: the owner's eight rulings, and the review's findings that change no built code.**
+  Rules changed: R-BTN-1, R-BTN-4, R-BTN-6, R-BTN-9, R-BTN-11, R-BTN-12, R-BTN-26, R-BTN-28, R-BTN-35, R-BTN-39, R-BTN-40, R-BTN-45, R-BTN-47, R-BTN-50, R-BTN-51, R-BTN-53, R-BTN-55, R-BTN-57, R-BTN-58, R-BTN-60, R-BTN-61, R-BTN-63, R-BTN-66, R-BTN-67, R-BTN-69, R-BTN-70, R-BTN-71, R-BTN-72, R-BTN-73, R-BTN-74, R-BTN-75, R-BTN-76, R-BTN-77, R-BTN-79, R-BTN-83, R-BTN-85, R-BTN-88, R-BTN-90, R-BTN-92, R-BTN-94, R-BTN-96, R-BTN-99, R-BTN-105, R-BTN-106, R-BTN-108, R-BTN-109, R-BTN-116, R-BTN-117, R-BTN-120, R-BTN-121, R-BTN-122, R-BTN-126, R-BTN-127, R-BTN-129, R-BTN-130, R-BTN-131, R-BTN-134, R-BTN-137, R-BTN-138, R-BTN-139, R-BTN-140, R-BTN-141, R-BTN-142, R-BTN-144, R-BTN-147, R-BTN-149, R-BTN-155, R-BTN-158, R-BTN-159, R-BTN-160, R-BTN-161, R-BTN-162, R-BTN-163, R-BTN-167, R-BTN-174, R-BTN-179, R-BTN-180, R-BTN-181, R-BTN-182, R-BTN-185, R-BTN-186, R-BTN-187, R-BTN-188, R-BTN-189, R-BTN-192, R-BTN-193, R-BTN-194, R-BTN-195, R-BTN-199, R-BTN-203, R-BTN-204, R-BTN-205, R-BTN-369; §2's bindings, §6.2, §7.2 and §7.9, §8.1's heartbeat, §9.4's ends, §11.4's ticket states, §12.7, §12.9, §13's tables, §14's routes, §16's title; scenarios S-BTN-20, S-BTN-24, S-BTN-33, S-BTN-39, S-BTN-42, S-BTN-44, S-BTN-45, S-BTN-52, S-BTN-63, S-BTN-110, S-BTN-117, S-BTN-131, S-BTN-167, S-BTN-172, S-BTN-175, S-BTN-185, S-BTN-192, S-BTN-197, S-BTN-215, S-BTN-220, S-BTN-298, S-BTN-309, S-BTN-394; gates G-BTN-58, G-BTN-68, G-BTN-70, G-BTN-90, G-BTN-148, G-BTN-154.
+  The owner asked for a review of both specs for unnecessary complexity
+  ([docs/review/2026-12-08-complexity-review.mdx](../docs/review/2026-12-08-complexity-review.mdx)) and, in this session,
+  chose "Spec + tickets (Recommended)": amend now what changes nothing built, file a ticket (B-544 to B-572) for every
+  change that needs code. The owner's rulings on the review's eight questions, 2026-12-08:
+  1. A3, "Drop them (Recommended)": a leg asks a person in two ways, ending into a person's leg or `interact`. The
+     conditions proposal's handler chain (bindings, handler tickets, the `ask`, `deliver` and `announce` courses) and
+     the in-claim suspend wait go; R-BTN-162 retires; R-BTN-161 now says no condition has a handler course, which is
+     what is built; `hitl`, a course's own `suspend` types and `suspend_output` retire with B-564, the dependency
+     question becoming a person's leg with options `depend`, `go-on` and `park`. §7.9 (handler courses) is deleted and
+     §7.10 (leg events) is now §7.9. Decisions 91:108 to 91:111 retire.
+  2. E1, E2, "Baton closes (Recommended)": in a Dibber store that names Baton as its coordinator, Baton's end station
+     closes the ticket and the file stays put; the store writes only a withdrawal; no `status: done` push or archive
+     move follows a merge (B-557). `position-disagrees` applies only to a store without a coordinator. A ticket gone
+     from its store without `closed` raises `baton.ticket-missing` and is held (R-BTN-35; before, its row was lost).
+     Decision 91:40 is rewritten. Lost Baton state then re-imports a closed coordinated ticket as live, which is the
+     fail-closed re-review values 1 already chooses.
+  3. G7, "One cut (Recommended)": the `home` and `repository` to `arena` rename is one cut across Baton and
+     Fieldhouse, gated by the client-version floor, with no third name (B-358, narrowed). Prose says "arena" now.
+  4. E7, "Pull only (Recommended)": the sync want is the one trigger (R-BTN-94, retitled); a webhook records it and
+     a runner, a cron job or a CI schedule answers it. Dispatch, its App key and trigger tokens go once runners poll
+     (B-559), after which Baton holds no acting credential (§12.7). Decisions 91:118 and 91:153 are rewritten.
+  5. C1, "Withdraw need (Recommended)": an account that cannot serve makes its runner stop declaring the capability,
+     with a reason and a probe; a leg in flight ends `released:blocked` on it; nobody-can is the capability block.
+     `released:provider-exhausted`, `provider-suspended`, `cannot-finish:capability`, `error.capability` and the
+     leg-level wait they wrote retire with B-549. Before, that wait refused every runner, Fieldhouse's fallback
+     included.
+  6. F1, F3, "Both (Recommended)": one `approvers` list replaces `approvers.members` and `approvers.policy`; the
+     trust settings become policy knobs: `forge_identities` (`[{host?, id, class}]`, class `pusher`, `runner` or
+     `human`, ids not logins) replaces `pushers`, `runner_pushers` and `human_identity`, beside `code_repos` and
+     `scope_policy` (R-BTN-188, B-560). Tighten or loosen is asked only of holds and bars (R-BTN-186). Setting
+     `api_keys` is an `approvers` act in both directions: this PR's choice, for the owner's review.
+  7. C5, "Drop bars; retire read (Recommended)", first half: required bars and holder bars go, with `barred_tags`
+     posted by a course and `no_chain_from`, which nothing used; owner bars match runners' labels, which fold in
+     `kind` and `model_id` (R-BTN-60, R-BTN-67, B-552). Decision 91:55 is rewritten.
+  8. G2, same answer, second half: the host forge broker read and its key retire (B-562, superseding B-131); the box
+     is called the forge gate on both sides.
+  Changed without a ruling, nothing built changing: one requirement list per leg, `host.*` folded into `requires`
+  with "at least" capability types (C2, B-354); `deadline_s` is `max_duration`, as every course ships (D4); the
+  B-356 interim stated once, in §9.4 (D2); "claimed" for "holds a claim" (B4); §11.4 holds the ticket-state list the
+  code defines (B1); one name, the probe key (F7); `max_blocked` and `wait_s` dropped before they were built, repeated
+  blocked ends counted by `baton.no-progress` instead (H6); the courier marked for removal (A4, B-563); "adopt" kept
+  for the owner's command (H10); §16 retitled "Cutover and the git mirror"; `baton tickets` spelled as the CLI takes
+  it (E3). Proposals: one Baton-created ticket replaces the "unwritten" and "Baton-born" tickets, with one overdue
+  condition, `baton.ticket-unwritten` (E4); `baton.ticket-dropped` goes (E5); one notifier is the deliverer of
+  "tell a person" (A4); an intervention request is a Needs-you entry (A8); one MCP credential record with a driver
+  and a transport replaces three shapes and the writer `person` (F4); one table of which identity gives which power
+  (F5); runner helpers as duties on a grant (F6); one `kind` field per leg (D1); one `agent_command` override and no
+  `entry.json` (D5); `leg-conversations.md` merged into `leg-sessions-acp.md` and the check-runner design deleted
+  (H7); version checks named for what they compare (C6); one status line per proposal (H7). Removed before they were built: the `changes` ticket source, the board's `check?` field and `selection_verdicts.host_json` (the check runner is not to be built, B-290; `host` became `requires`); the heartbeat's `host: {memory_mb}`. R-BTN-53 is retitled for the probe key; S-BTN-131 is "Needs you lists conditions". Prose says "arena" where it said "home" (ruling 3).
+  Most of the prose changes in the rules listed above are that rename; the rest are cited to the ticket that builds or removes the thing.
+
 - **2026-12-07 — Leg joins: Baton signs the token a person opens a leg's Spotter session with (B-459).**
   Rules changed: R-BTN-113, R-BTN-195, R-BTN-33; §2's bindings, §8.1's heartbeat, §8.3's handle, §13's `claim_legs`
   and `leg_joins`, §14's `POST /v1/ui/claims/{id}/join` and `GET /v1/leg-join/keys` and the reads' `session_join`;
