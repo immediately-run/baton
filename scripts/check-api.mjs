@@ -92,6 +92,9 @@ export function registeredReadRoutes(actions, reads, methods) {
     .flatMap(({ http: { path } }) => methods.map((method) => routeKey(method, path)));
 }
 
+/** Routes src/core/front.ts serves without the core (R-BTN-113, B-459). */
+const FRONT_ROUTES = [{ path: '/v1/leg-join/keys', methods: ['GET', 'HEAD'] }];
+
 async function run() {
   const [{ ACTIONS }, { READS }, { MIGRATIONS }] = await Promise.all([
     load('src/core/actions.ts'), load('src/core/reads/index.ts'), load('src/migrations/index.ts'),
@@ -100,6 +103,13 @@ async function run() {
   const routeFiles = ['src/core/baton.ts', ...readdirSync(resolve(ROOT, 'src/core/routes')).filter((f) => f.endsWith('.ts')).sort().map((f) => `src/core/routes/${f}`)];
   const routes = new Set(routeFiles.flatMap((path) => [...legacyRoutes(read(path))]));
   for (const route of registeredReadRoutes(ACTIONS, READS, readMethods(read('src/core/reads/index.ts')))) routes.add(route);
+  // Routes the worker front answers itself, never forwarding to the core (B-459's public
+  // leg-join keys): listed here, and each must still be served by src/core/front.ts.
+  const front = read('src/core/front.ts');
+  for (const { path, methods } of FRONT_ROUTES) {
+    if (!front.includes(`pathname === '${path}'`)) throw new Error(`check:api: src/core/front.ts no longer serves ${path}; update FRONT_ROUTES`);
+    for (const method of methods) routes.add(routeKey(method, path));
+  }
   // operatorRoute takes its paths from matchActions, including the session and owner aliases.
   for (const action of ACTIONS.filter((a) => a.http.method === 'POST' && a.ui?.route)) {
     for (const route of [action.http, action.ui.route, action.ownerHttp].filter(Boolean)) routes.add(routeKey(route.method, route.path));

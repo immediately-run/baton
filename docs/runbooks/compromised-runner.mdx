@@ -18,8 +18,8 @@ have read agent-written tickets (the security model's reach 3). The CLI is the p
 `npx --yes @immediately-run/baton@0.1.3` below (B-138: never a checkout's `cli/baton.mjs`,
 whose owner and administrator commands refuse a key without `--dev`); it talks to
 `https://baton.immediately.run` unless `BATON_URL` says otherwise. The examples name the
-repository `baton` and the identity `immediately-run-worker`; put yours in their place. What
-you need at hand: an administrator key, an owner key of each affected repository, `gh` signed
+arena `baton` and the identity `immediately-run-worker`; put yours in their place. What
+you need at hand: an administrator key, an owner key of each affected arena, `gh` signed
 in with read on every repository the identity can write, and the compromised machine's
 hostname or key fingerprint.
 
@@ -30,7 +30,7 @@ anyone else (finding 18; reach 8): a machine key can claim, hold leases and post
 revoking it stops all three without touching the shared GitHub identity the rest of the fleet
 uses.
 
-Find the key and every repository it is granted on — its grants, not its hostname alone, are
+Find the key and every arena it is granted on — its grants, not its hostname alone, are
 the blast radius (R-BTN-58: a key's capabilities live in each grant):
 
 ```sh
@@ -40,7 +40,7 @@ npx --yes @immediately-run/baton@0.1.3 admin -i ~/.ssh/baton_admin state | \
 npx --yes @immediately-run/baton@0.1.3 owner -i ~/.ssh/baton_repo_owner grants baton
 ```
 
-The second command (one repository's owners, grants and the bars in force) is the one to use
+The second command (one arena's owners, grants and the bars in force) is the one to use
 when you hold only owner keys; it names the fingerprint each grant belongs to.
 
 Revoke — everywhere at once with an administrator key, which also ends the credential so no
@@ -55,7 +55,7 @@ still work. Do not use a working-tree CLI with incident credentials (B-138).
 npx --yes @immediately-run/baton@0.1.8 admin -i ~/.ssh/baton_admin revoke SHA256:FINGERPRINT
 ```
 
-or, per repository, with an owner key (the spec's `owner grant revoke`, R-BTN-58, §12.2):
+or, per arena, with an owner key (the spec's `owner grant revoke`, R-BTN-58, §12.2):
 
 ```sh
 npx --yes @immediately-run/baton@0.1.8 owner -i ~/.ssh/baton_repo_owner revoke baton SHA256:FINGERPRINT
@@ -81,7 +81,7 @@ cuts off its board posts.
 
 ## 2. Stop the fleet's hands
 
-Nothing new should be claimed while you look. An owner bar per affected repository — one
+Nothing new should be claimed while you look. An owner bar per affected arena — one
 command each (R-BTN-67), releasing every holder it matches:
 
 ```sh
@@ -91,7 +91,7 @@ npx --yes @immediately-run/baton@0.1.3 owner -i ~/.ssh/baton_repo_owner bar bato
 
 `TAG` is a tag every runner of the fleet declares on its heartbeat; `--reason` becomes the
 release reason (`released:compromise-20261116`), never a failed attempt. Repeat for each
-affected repository — the homes this fleet serves today: `baton`, `docs`, `fieldhouse`,
+affected arena — the arenas this fleet serves today: `baton`, `docs`, `fieldhouse`,
 `hq`.
 
 **What keeps running, and for how long.** New claims are refused the moment the bar is set
@@ -195,9 +195,9 @@ npx --yes @immediately-run/baton@0.1.3 ticket -i ~/.ssh/baton_repo_owner history
 npx --yes @immediately-run/baton@0.1.3 ticket -i ~/.ssh/baton_repo_owner show baton:TICKET   # who last pushed it
 ```
 
-The git commands above are the whole story on a `cooperative` home. Where the policy protects
+The git commands above are the whole story on a `cooperative` arena. Where the policy protects
 control paths, [BATON_SPEC §12.9](../../spec/BATON_SPEC/12-security.md#sec-12-9)'s `out-of-course` finding under Needs you names a control-path
-push no course accounts for (B-264 builds it; until B-263 removes it, a home with
+push no course accounts for (B-264 builds it; until B-263 removes it, an arena with
 `require_signed_control` still on gets the `unsigned-control` notice, the
 [owner-signed control](./owner-signed-control.mdx) runbook).
 
@@ -263,7 +263,7 @@ teaches nothing repeats.
 ## The drill
 
 [`scripts/drill-compromise.sh --local-only`](../../scripts/drill-compromise.sh) runs every
-local command block using a scratch plain-git home, a local Baton and stand-in runners. It
+local command block using a scratch plain-git arena, a local Baton and stand-in runners. It
 substitutes the checkout CLI (`--dev` for admin and owner commands, or `--cli` to override),
 throwaway key paths, local Baton and scratch checkout/repository (`home`), tag `fleet:drill`,
 fixture ids (tickets, fingerprints, bar, commits and PR), drill time, identity, reason,

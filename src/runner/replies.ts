@@ -60,6 +60,7 @@ const beat = shape({
   server_time: number,
   reports_refused: optional(array(number)), tier_ceilings_unregistered: optional(strings), courses_retired: optional(strings),
   protection_refused: optional(array(refusal)), refused_couriers: optional(array(refusal)), session_url_dropped: optional(text),
+  session_join_dropped: optional(text),
   transcripts_refused: optional(array(shape({ index: number, code: text, message: text }))),
   transcripts_unlinked: optional(array(number)),
 });

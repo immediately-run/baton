@@ -3113,7 +3113,8 @@ var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-
 
 // src/core/decisionTypes.ts
 var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
-var isImplementDependencyDecision = (id) => /^implement-dependency-[1-9][0-9]*$/.test(id);
+var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
+var isDependencyAnswerId = (id) => id.startsWith(`${DEPENDENCY_OUTPUT}-`) && /^[1-9][0-9]*$/.test(id.slice(DEPENDENCY_OUTPUT.length + 1));
 var goOnLabel = (ticket) => `Go on without ${ticket}`;
 
 // src/core/course.ts
@@ -3292,6 +3293,38 @@ function reviewFixAnswer(answers, previous) {
   const ended = review.ended_at;
   const answer = answers.filter((a) => ID.test(a.decision) && (a.answered_at ?? -Infinity) >= ended).sort((a, b) => b.answered_at - a.answered_at || Number(b.decision.slice(NAME2.length + 1)) - Number(a.decision.slice(NAME2.length + 1)))[0];
   return answer?.label && answer.answered_by ? { decision: answer.decision, option: answer.label, answered_by: answer.answered_by } : null;
+}
+
+// src/defaults/fix-not-the-change.ts
+var FIX_NOT_THE_CHANGE = "fix-not-the-change";
+var FIX_NOT_THE_CHANGE_SCHEMA = "std:fix-not-the-change@1";
+var RetestAlreadyUsed = class extends LegError {
+  constructor(message) {
+    super("error.blocked", message);
+  }
+};
+function notTheChangeValue(outputs) {
+  return outputs?.find((o) => o.name === FIX_NOT_THE_CHANGE && o.schema === FIX_NOT_THE_CHANGE_SCHEMA)?.value;
+}
+function notTheChangeOutput(line, candidate, previous) {
+  if (!/^not-the-change(?:\s|$)/.test(line)) return;
+  if (!candidate) throw new LegError("error.contract-output", "not-the-change requires a fix of the recorded red home tree");
+  const [, head, base, evidence] = /^not-the-change\s+(\S+)\s+(\S+)\s+(\S+)$/.exec(line) ?? [];
+  if (head !== candidate.head || base !== candidate.base) {
+    throw new LegError("error.contract-output", `not-the-change must name prepared head ${candidate.head} and base ${candidate.base}`);
+  }
+  if (!isHttpsPointer(evidence) || evidence.length > 256 || !URL.canParse(evidence)) {
+    throw new LegError("error.contract-output", "not-the-change needs an HTTPS evidence URL of at most 256 characters");
+  }
+  const retests = (previous ?? []).flatMap((attempt) => attempt.legs.flatMap((run2) => {
+    const accepted = run2.leg === "fix" && run2.outcome === "finished" && run2.reached === "fixed" && notTheChangeValue(run2.outputs);
+    return accepted ? [accepted.red_tree] : [];
+  }));
+  if (retests.includes(candidate.tree)) {
+    const count = `${retests.length} accepted no-push retest${retests.length === 1 ? "" : "s"}`;
+    throw new RetestAlreadyUsed(`${count}. Baton already retested red tree ${candidate.tree} after a not-the-change end; fix the failure or ask the owner to resolve the hold`);
+  }
+  return { name: FIX_NOT_THE_CHANGE, schema: FIX_NOT_THE_CHANGE_SCHEMA, value: { head, base, red_tree: candidate.tree, evidence } };
 }
 
 // src/defaults/course-pr.ts
@@ -5369,7 +5402,7 @@ ${label}${why}${short}`);
   };
 }
 
-// src/defaults/implement-dependency.ts
+// src/defaults/dependency-verdict.ts
 var VERDICT2 = /^dependency\s+(\S+) (.+)$/;
 function implementDependencyOutput(line, answers) {
   if (!/^dependency(?:\s|$)/.test(line)) return null;
@@ -5379,16 +5412,16 @@ function implementDependencyOutput(line, answers) {
     const [, ticket, evidence] = match;
     if (TICKET_ID.test(ticket)) throw new Error(`report qualified ticket ${ticket} in prose; the dependency verdict only accepts local ticket ids`);
     const value = checkTicketDependency({ ticket, evidence });
-    if (answers.some((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on" && a.label === goOnLabel(ticket))) {
+    if (answers.some((a) => isDependencyAnswerId(a.decision) && a.answer === "go-on" && a.label === goOnLabel(ticket))) {
       throw new Error(`the owner already answered go on without ${ticket}`);
     }
-    return { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA, value };
+    return { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA, value };
   } catch (e) {
     throw new LegError("error.contract-output", e.message);
   }
 }
 function implementDependencyAnswers(answers) {
-  return answers.filter((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on").map(({ decision, label, answered_by }) => ({ decision, option: label, answered_by }));
+  return answers.filter((a) => isDependencyAnswerId(a.decision) && a.answer === "go-on").map(({ decision, label, answered_by }) => ({ decision, option: label, answered_by }));
 }
 
 // src/defaults/stub-runtime.ts
@@ -5716,6 +5749,8 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
         branch,
         oid: merged,
         start: head,
+        base,
+        redTree: unchangedSinceRed ? lastRed.tree : void 0,
         conflict: resolution,
         mayWait: !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && (red["Baton-Tests"] === "green" || !!ownerFix && !failedGate && !preparation),
         mustPush: !!pushes && (unchangedSinceRed || !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate)
@@ -5994,7 +6029,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e) => {
-      if (e instanceof LegError && e.type === "error.transient") return e;
+      if (e instanceof RetestAlreadyUsed || e instanceof LegError && e.type === "error.transient") return e;
       const reason = e instanceof Error ? e.message : String(e);
       const message = reason + (said !== "" ? `; the agent's last output:
   ${said}` : "; the agent printed nothing");
@@ -6024,6 +6059,16 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       if (preparedFix) {
         const { branch, oid: oid2, mustPush, conflict } = preparedFix;
         fixHead = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
+        if (fixHead === oid2 && !conclusion) {
+          const output = notTheChangeOutput(lastLine(out), preparedFix.redTree ? { head: oid2, base: preparedFix.base, tree: preparedFix.redTree } : void 0, ctx.previous_attempts);
+          if (output) return {
+            ...positionOf(spec),
+            suspend: true,
+            fixHead,
+            outputs: [output],
+            detail: `Retest requested (not-the-change): red tree ${output.value.red_tree}. See fix-not-the-change for the evidence.`
+          };
+        }
         if (mustPush && (!fixHead || fixHead === oid2)) throw new LegError("error.blocked", `the ${leg} leg pushed nothing: ${branch} at ${oid2.slice(0, 10)} has no fix beyond preparation \u2014 no position (B-231)`);
         if (!fixHead) throw new LegError("error.blocked", `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
         if (preparedFix.mayWait && fixHead === oid2) {
@@ -6047,6 +6092,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           }
         }
       }
+      if (fix && !preparedFix && !conclusion) notTheChangeOutput(lastLine(out), void 0, ctx.previous_attempts);
       let answer;
       try {
         answer = ask ? requireAnswer(out, ask, leg) : null;

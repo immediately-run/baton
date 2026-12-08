@@ -3,7 +3,7 @@ title: "B-288 — Remove the mirror and the adoption machinery: mirror.ts, cutov
 id: B-288
 project: baton
 status: available
-updated: 2026-12-05
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -123,3 +123,7 @@ _(2026-12-05: split on the owner's word. Its code moves to [B-491](archive/B-491
 migration, plan steps 5 and 6). What is left here, once those four are done: plan step 1, the owner's read of the
 instance, which B-494 needs before it merges; and plan step 2's deletion of `spec/BATON_SPEC/16-adoption.md` and of any
 passage the four left, with the history entry. It depends on all four, so it is not claimable until they are done.)_
+
+_(2026-12-08: the owner's ruling 4 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E7, "Pull only"; B-559): the sync want is the one trigger; a webhook records it and a runner, a cron job or a CI schedule answers it; workflow dispatch, its App key and trigger tokens go once runners poll (R-BTN-94). Step 3's `flushDispatch` change is read the same way: if B-559 has removed dispatch, nothing is left to widen.)_
+
+_(2026-12-08: rules re-read: R-BTN-94)_

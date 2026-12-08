@@ -4,13 +4,13 @@ description: "Every failure is written down on the host where it happens, groupe
 ---
 # Proposal — issues: errors grouped, kept where they happen, and alerted by courses
 
-**Status:** proposal — not built; the owner decided §13 on 2026-12-04. Its parts join BATON_SPEC §7 (conditions and Needs you), §8
-(runners), §5 (the course file, R-BTN-69), §4 (issue tickets, R-BTN-74) and §2 (the alarm and the
-tenant's objects, R-BTN-87) when built; tickets B-472 and its
-successors (§14).
+**Status:** scheduled — [B-472](../../tickets/B-472.mdx) and its successors (§14)
 
-This page holds designs. Nothing here binds Baton as built. It extends the
-[conditions proposal](conditions.md)'s handler courses (R-BTN-161). The owner's brief, 2026-12-03
+The owner decided §13 on 2026-12-04. Its parts join BATON_SPEC §7 (conditions and Needs you), §8
+(runners), §5 (the course file, R-BTN-69), §4 (issue tickets, R-BTN-74) and §2 (the alarm and the
+tenant's objects, R-BTN-87) when built.
+
+This page holds designs. Nothing here binds Baton as built. The owner's brief, 2026-12-03
 (in a Claude Code session on bering):
 
 - errors grouped "like Sentry", alerting on "a sharp rise or when an error class proves to be
@@ -26,7 +26,7 @@ This page holds designs. Nothing here binds Baton as built. It extends the
   obvious (but may require an agent)".
 
 The owner, 2026-12-04 (in a Claude Code session), accepted §13's decisions as recommended. The
-owner's decisions of 2026-12-04 and 2026-12-05, recorded with the Baton-born tickets proposal's
+owner's decisions of 2026-12-04 and 2026-12-05, recorded with the Baton-created tickets proposal's
 quotes, add:
 
 - an issue ticket's file syncs its fields like any other ticket's (§5.4);
@@ -78,11 +78,11 @@ itself.
 | **fields** | The typed, filter-only description of an occurrence that Baton groups by (§5.2). |
 | **atom** | Baton's counter for one combination of fields and variant (§5.3). Counts live on atoms and never move. |
 | **issue** | A set of atoms that grouping rules say are one error, in one repository (§5.3). |
-| **episode** | One pass of an issue through its alert course: from its first occurrence, or a regression, to resolution. Each episode is one issue ticket, a Baton-born ticket (§5.4). |
+| **episode** | One pass of an issue through its alert course: from its first occurrence, or a regression, to resolution. Each episode is one issue ticket, a Baton-created ticket (§5.4). |
 | **canary episode** | A second kind of episode: a job of a canary parent, from its fire time to its sends, on its course's `alert.canary` issue (§10.1). |
-| **canary parent** | A parent the arena's `.baton/baton.json` declares, with no ticket (the Baton-born tickets proposal, §5.1), that fires a course's canary (§10.1). |
+| **canary parent** | A parent the arena's `.baton/baton.json` declares, with no ticket (the Baton-created tickets proposal, §5.1), that fires a course's canary (§10.1). |
 | **alert course** | A course whose tickets are issue tickets, with an `alert` block of policy (§7). |
-| **channel** | A way to reach a person (ntfy, email, a webhook), run as a leg script by a delivery runner (§8). |
+| **channel** | A way to reach a person (ntfy, email, a webhook): a leg script on an alert runner (§8). |
 | **destination** | What a channel sends to: a topic, an address, a URL. Budgets are kept per destination (§9.2). |
 | **canary** | The hourly proof that a notifying alert course's real path delivers: its canary parent and the canary episodes it fires (§10.1). |
 | **fallback target** | The one destination Baton sends to itself, with no runner, when the alert path cannot be trusted (§10.2). |
@@ -96,7 +96,7 @@ Only the **runner process** writes records (and a receiver its own, below), besi
 (R-BTN-202) and outside every leg session, so no leg can write, delete or plant one. The stub (for the agent and its checks),
 the executor, the git and forge proxy and the sync hand their failures to it over the runner's
 local channel (R-BTN-106) with the same fields. A sandbox's failure is written by the runner that
-started it. A receiver (the Baton-born tickets proposal, §6) is a process of its own, beside no
+started it. A receiver (the Baton-created tickets proposal, §6) is a process of its own, beside no
 runner: it writes its own records and reports them with source `receiver`, following §4.2 to §4.4
 as a runner does: records in the directory its host's configuration names, the ring (it refuses
 to start without one), and `records` health and `durable` in its heartbeat. Its report queue
@@ -166,7 +166,7 @@ granted on the repository may report; Baton reports `core` occurrences in the tr
 finds them. A report is idempotent by `id`. Every field goes through `src/core/validate.ts`.
 
 - **`source` is bounded by the caller.** `core` and `alert` come only from Baton itself; `receiver`
-  only from a key whose grant carries a `receiver:<parent>` capability (the Baton-born tickets
+  only from a key whose grant carries the duty `receiver:<parent>` (the Baton-created tickets
   proposal, §5.3); every other runner key may name only `runner`, `executor`, `proxy`, `stub` or
   `sync`. A report naming any other `source` has it replaced by `invalid` (below). So a leg that
   reads its runner's key (`docs/security-model.mdx`, reach 7) can add ordinary issues, bounded by
@@ -228,12 +228,12 @@ Baton groups when it receives them.
   the repository's issue series, on the course the binding names (§7.1). The previous episode's
   ticket is linked; a regression is a new episode marked `regressed`. Each episode runs its course
   once, so no leg needs more runs than its course allows (R-BTN-63).
-- **Issue tickets are Baton's for their whole life** (§13, decision 1). They are Baton-born tickets
-  that are not jobs: they have no parent (the Baton-born tickets proposal, §3 and §4). The
+- **Issue tickets are Baton's for their whole life** (§13, decision 1). They are Baton-created tickets
+  that are not jobs: they have no parent (the Baton-created tickets proposal, §3 and §4). The
   sync never creates or drops one, and closes one only when a withdrawal is pushed into its file,
-  whose `status` is otherwise `orchestrator` (the Baton-born tickets proposal's decision 10, its
+  whose `status` is otherwise `orchestrator` (the Baton-created tickets proposal's decision 10, its
   §4.2); a board post that lacks it leaves it live. Like any
-  Baton-born ticket it is read from Baton's record, not through R-BTN-74's `read`, with Baton's
+  Baton-created ticket it is read from Baton's record, not through R-BTN-74's `read`, with Baton's
   version `v<n>` (that proposal, §4.1): its fields, counts and record pointers as they stand. The
   version moves when a field or a stage changes, never on a count, so a report never fails a
   holder's re-verification (R-BTN-34).
@@ -242,7 +242,7 @@ Baton groups when it receives them.
   whatever their course's `record` says: a canary is synthetic, and an hourly file per course is
   the churn that proposal exists to avoid (its §1). They are never surfaced or listed under Needs
   you; the Alerts screen shows them as the course's health (§10.1).
-- **Its file syncs its fields like any other ticket's** (the Baton-born tickets proposal's decision
+- **Its file syncs its fields like any other ticket's** (the Baton-created tickets proposal's decision
   8, its §4.2). Baton writes the file from its record. After that, a pushed change to a field the
   ticket source owns (its title, `course`, `tags`, `requires` and the rest) updates Baton at the
   next sync that sees the file changed, as it would for a ticket first filed there. Its counts and
@@ -263,7 +263,7 @@ Baton groups when it receives them.
     ordinary ticket on its new course, and the issue's next occurrence starts a new episode marked
     `regressed`. An issue is never left open with no episode to resolve it.
 - **Its file in the issue store is written after, and nothing waits for it.** Every alert course
-  declares `"record": "always"` (the Baton-born tickets proposal, §4.2), which every episode
+  declares `"record": "always"` (the Baton-created tickets proposal, §4.2), which every episode
   follows (canary episodes are not written, above): R-BTN-69's validator refuses a course with an `alert` block and any other
   `record`, so a repository's own alert course cannot leave its episodes unwritten. Any runner with the
   repository's write access writes it, as a side task, through the ticket source's `file(ticket)`
@@ -271,7 +271,8 @@ Baton groups when it receives them.
   [tickets and sources proposal](tickets-and-sources.md). The body holds the fields, counts, episode history and record pointers, from
   Baton's record, **never a record's contents**: the ticket source may be read by everyone with
   the repository. Baton records `stored_at` when a snapshot shows the file. An episode not stored
-  after 6 hours opens `alert.store-late`, which is routed to the fallback target (§7.6).
+  after 6 hours raises `baton.ticket-unwritten` (the Baton-created tickets proposal, §4.2), routed
+  to the fallback target (§7.6).
 
 ### 5.5 What Baton accepts
 
@@ -290,14 +291,14 @@ Baton groups when it receives them.
   (binding many issues to `report`, say) never holds a factory alert or a canary (§9.3). Past the
   reserve, an `alert-factory` issue waits as above and the fallback target is told once.
 - **Episodes and jobs are capped apart.** Open episodes count toward this section's caps, never
-  toward the Baton-born tickets proposal's 1,000 open jobs per tenant (its §8.2). A canary episode counts on the reserve, not there, and canary
+  toward the Baton-created tickets proposal's 1,000 open jobs per tenant (its §8.2). A canary episode counts on the reserve, not there, and canary
   fires are outside that proposal's tenant trigger rate (its §8.1): one an hour per course
   (§10.1). So a flood of triggers never stops an issue registering or a canary firing, and a flood
   of issues never refuses a trigger (principle 5). Together they take at most 2,050 of R-BTN-87's
   5,000 live tickets.
 - A resolved issue's buckets are kept 30 days; its atoms' running totals for good.
 - **Export.** R-BTN-88 gains `atoms`, `issues`, `grouping_overrides` and `send_outcomes` (§9.5), beside
-  the Baton-born tickets proposal's `born_tickets`, which holds the episodes (its §4.4).
+  the Baton-created tickets proposal's `created_tickets`, which holds the episodes (its §4.4).
 - Occurrence reports join the tenant capacity envelope (R-BTN-87) and `npm run test:load`.
 
 ### 5.6 Reporting never overloads Baton
@@ -320,7 +321,7 @@ claims and heartbeats: every request to a tenant is served in order by one objec
   queued (§4.4).
 - **Ingest is isolated from claims** (§13, decision 8). Occurrence reports go to a separate
   **ingest object** per tenant, never to the object that serves claims, heartbeats and syncs. It
-  also counts the Baton-born tickets proposal's trigger requests (its §8.1). A
+  also counts the Baton-created tickets proposal's trigger requests (its §8.1). A
   flood of reports can slow issues; it cannot delay a lease. The ingest object tells the coordinator
   only what changes a ticket (an episode registered, a stage reached), in the batches that carry
   accepted triggers (that proposal, §8.1): at most one batch a second, holding triggers, episode
@@ -539,8 +540,8 @@ narrowing when it gives the episode:
 
 - a `course` with no `alert` block, or one that notifies later or on fewer channels;
 - a `requires`, `depends_on` or `needs` that no runner or fact meets, including `tags` that post
-  as a requirement (`OP` → `human-operator`, R-BTN-74's markdown source) no delivery runner
-  declares;
+  as a requirement (`OP` → `human-operator`, R-BTN-74's markdown source) no alert runner
+  declares (§8);
 - a later `not_before`;
 - a withdrawal (`withdrawn`, `superseded`, `deferred`, or the store's word for one).
 
@@ -555,14 +556,14 @@ course**: it goes to the fallback target (§10.2) and the Alerts screen. The sou
 that are not failures (the canary, a storm and a policy change) are routed by §15's table, never by
 the binding. That covers a failed or
 malformed selection, a channel that fails (§8), an exhausted escalation, an episode not stored
-(§5.4), a held issue ticket, a canary not delivered (§10.1), and every failure the Baton-born
+(§5.4), a held issue ticket, a canary not delivered (§10.1), and every failure the Baton-created
 tickets proposal reports (its §9) for any ticket on an alert course, episodes included (a failed
 selection, R-BTN-167's stalled notice) or for a canary parent (`schedule-pending`, a failed
 selection, carried-over starts). A canary parent's overdue and `missed` are not reported: the
 canary's health age covers them (§10.1), so one outage is told once. And the synthetic issues in
-§15's table. Its row 12, a file never written, is `alert.store-late` for an
-issue ticket (§5.4), never a second report. On issue tickets, R-BTN-205's `baton.selection-failed` and R-BTN-122's `baton.retries` are
-reported with source `alert`, never `core`. Nothing in the alert path can report a failure through
+§15's table. On issue tickets, the Baton-created tickets proposal's `baton.ticket-unwritten` (its
+row 12, a file never written; §5.4 here), R-BTN-205's `baton.selection-failed` and R-BTN-122's
+`baton.retries` are reported with source `alert`, never `core`, and never twice. Nothing in the alert path can report a failure through
 itself.
 
 ## 8. Channels and delivery
@@ -570,12 +571,15 @@ itself.
 - **A channel is a leg script** with the capability `channel:<name>` (R-BTN-121). The standard
   ones are `ntfy`, `email` (with `credential:SMTP_URL`) and `webhook`; a repository adds one as it
   adds any leg.
-- **Destinations live on the delivery runner**, in its host's configuration, per channel: the
-  real destination and a **test destination** on the same server and credential (the runner refuses
-  to start when they differ in host). Credentials never reach Baton (R-BTN-144).
-- **Delivery runners serve only the alert courses.** A repository with an alert binding runs at
-  least one runner declaring only them, so alert legs never wait behind agent work for a slot
-  (R-BTN-4), and channel credentials sit on hosts that run no agent.
+- **Channel legs and destinations are the alert runner's.** Channel legs run on an **alert
+  runner**: a runner key whose grant declares only the alert courses, so alert legs never wait
+  behind agent work for a slot (R-BTN-4), on a host that runs no agent and holds no notifier key,
+  beside the team's channel credentials. The notifier sends Needs-you messages itself and runs no
+  leg ([personal secrets](personal-secrets.md#the-parts)). Two delivery paths remain, the alert
+  runner's channel legs and the notifier's messages; whether they become one is the owner's to
+  decide. The alert runner's configuration holds, per
+  channel, the real destination and a **test destination** on the same server and credential (it
+  refuses to start when they differ in host). Credentials never reach Baton (R-BTN-144).
 - **Retries.** Each channel leg declares `retry: {max_attempts: 3, backoff_s: 60, exhausted:
   "<next>"}`: the next channel in the list, and after the last, the fallback target. A channel leg
   never holds an issue ticket.
@@ -650,7 +654,7 @@ page shows every outcome. This is the first property the tests check (§12.1).
 ### 10.1 The canary
 
 - Each bound alert course that notifies, in each repository, has a **canary parent**: a parent the
-  arena's `.baton/baton.json` declares (the Baton-born tickets proposal,
+  arena's `.baton/baton.json` declares (the Baton-created tickets proposal,
   `spec/proposals/baton-born-tickets.md`, §5.1) whose selector gives its fire times, so Baton
   computes no schedule. `baton repo init` declares one for each standard course that notifies (all
   but `report`), named `canary-<course>`, with `"expect_every": "2h"`. A binding that names a notifying course with no canary
@@ -668,7 +672,7 @@ page shows every outcome. This is the first property the tests check (§12.1).
   `quiet_under` apart over the span; for `new_variant`, a new variant; for `regressed`, a resolved
   previous episode. It touches no atom, bucket, budget or storm. The course's own terms are
   evaluated over it, so the binding, the stage evaluation, a selector if the course has one, the
-  channel leg, the delivery runner and the channel's server are all exercised.
+  channel leg, the alert runner and the channel's server are all exercised.
 - It crosses `surface` and `notify` at once and sends `notify` on **each** of the course's channels,
   to each channel's test destination (§8), which shares the real destination's server and
   credential: one send outcome per channel (§9.5). It ends once every channel has one. It never
@@ -689,8 +693,8 @@ page shows every outcome. This is the first property the tests check (§12.1).
 - The deployment configures one fallback target (an ntfy URL or a webhook) as a secret. Baton's
   host shell sends to it after the alarm's transaction commits, through one `Outbound` interface on
   both hosts (§13, decision 2). No runner, course, git or channel leg is involved.
-- It is sent to only for: alert-path health `failing` (§10.1); no delivery runner live for
-  30 minutes in a repository with an alert binding; `baton.no-runner` or `baton.fleet-faulting`
+- It is sent to only for: alert-path health `failing` (§10.1); no alert runner live for 30
+  minutes in a repository with an alert binding; B-547's queue-health entry or `baton.fleet-faulting`
   open for 30 minutes; any source-`alert` issue (§7.6); a storm (§9.3); an unbound issue (§7.1);
   and an `alert-factory` episode at the end of its reminders.
 - **Every send's result is health.** A failed send makes the fallback `failing` at once. It also
@@ -739,7 +743,7 @@ told, and the test that injects it (§12.1).
 |---|---|---|---|---|
 | 1 | Records cannot be written | the ring; `records.ok` | `alert.records-failing` | `alerts-records.test.ts` |
 | 2 | A host with records is lost | unseen 24 h | `alert.records-lost` | `alerts-records.test.ts` |
-| 3 | No runner reaches Baton | no heartbeat | `baton.no-runner`, then the fallback | `alerts-fallback.test.ts` |
+| 3 | No runner reaches Baton | no heartbeat | B-547's queue-health entry, then the fallback | `alerts-fallback.test.ts` |
 | 4 | One runner is unseen past its lease with work claimed | its lease | an `alert-infra` issue on the host | `alerts-runner.test.ts` |
 | 5 | Baton is down | the watcher's missing pings | the outside watcher | `alerts-watcher.test.ts` |
 | 6 | Baton's alarm stops starting canaries | proof age | the fallback; the watcher's age | `alerts-canary.test.ts` |
@@ -816,7 +820,7 @@ It must be obvious, and it may be done by an agent.
 
 1. **See it.** `baton alerts show` (and the Alerts screen) prints the effective policy: for each
    kind of issue, its course, each stage's terms, the channels in order, their destinations as the
-   delivery runners report them, the budgets, and the file and line that set each.
+   alert runner reports them, the budgets, and the file and line that set each.
 2. **Change it.** The policy is the `alert` block (§7.2). For example, to be emailed after 3 forge
    failures in an hour: add `{"key_prefix": "forge", "course": "alert-forge"}` to the binding, and
    copy `alert` to `alert-forge` with `"channels": ["email"]` and `"notify": {"any": [{"in": "1h",
@@ -832,7 +836,7 @@ It must be obvious, and it may be done by an agent.
 **Or ask for it in a sentence:** `baton ticket request "email me after 3 forge failures in an
 hour" --course create-pr`. The agent does steps 2 to 5, and review reads the before-and-after.
 
-A new channel is a leg script and two lines of the delivery runner's configuration (its real and
+A new channel is a leg script and two lines of the alert runner's configuration (its real and
 test destinations); the runbook shows the `ntfy` channel as the worked example.
 
 ### 12.4 Attention and drills
@@ -841,7 +845,7 @@ test destinations); the runbook shows the `ntfy` channel as the worked example.
   asking a person to acknowledge it on the dashboard (§7.4). Baton can prove acceptance, not
   attention: an unacknowledged week shows a standing warning, and two go to the fallback target.
 - **Drills.** `baton alerts drill <kind>`, an owner's act under a human key, injects a marked failure
-  in a live factory: a channel refusing, a delivery runner stopped, a records volume full, the
+  in a live factory: a channel refusing, the alert runner stopped, a records volume full, the
   fallback target unreachable. It expects the response of its §11 row within its time and reports
   pass or fail; every message it causes is marked as a drill. The runbook schedules one a month,
   rotating the kinds; each result is an entry in `docs/lessons.mdx`.
@@ -849,7 +853,7 @@ test destinations); the runbook shows the `ntfy` channel as the worked example.
 ## 13. Decisions
 
 The owner accepted all eight as recommended on 2026-12-04. What decision 1 says of the file follows
-the Baton-born tickets proposal's decisions 8 and 10 as decided:
+the Baton-created tickets proposal's decisions 8 and 10 as decided:
 
 - the file's fields sync;
 - a withdrawal pushed into it closes the ticket;
@@ -861,11 +865,11 @@ The last three are the owner's of 2026-12-05. The list of what counts as a narro
 from them, and is open to review.
 
 1. **Issue tickets are Baton's for their whole life** (§5.4): registered by Baton, never created
-   or dropped by the sync, closed by it only on a withdrawal pushed into its file (the Baton-born
+   or dropped by the sync, closed by it only on a withdrawal pushed into its file (the Baton-created
    tickets proposal's decision 10), written to the issue store after and never moved by it. This
    changes "every ticket and its body live in the ticket source"
    ([architecture](../../docs/context/architecture.mdx), *The ledger and the cache*). It is one
-   case of the Baton-born tickets proposal's decision 1 (#610): episodes are Baton-born tickets
+   case of the Baton-created tickets proposal's decision 1 (#610): episodes are Baton-created tickets
    with no parent, canary episodes are jobs of a canary parent (§10.1), and the ingest object
    (§5.6) also counts that proposal's trigger requests. An issue ticket's file syncs its fields
    like any other ticket's (that proposal's decision 8, §5.4 here). Episodes and jobs are capped
@@ -880,7 +884,7 @@ from them, and is open to review.
    starting values, revisited after B-472's load test.
 7. **Scope**: issues per repository; storms and destination budgets across the tenant.
 8. **A second object per tenant** (§5.6): the ingest object serves occurrence reports, and the
-   Baton-born tickets proposal's trigger requests, apart from claims, so ingest cannot delay a
+   Baton-created tickets proposal's trigger requests, apart from claims, so ingest cannot delay a
    lease. Today one Durable Object serves a tenant (R-BTN-87), which this amends.
 
 ## 14. Order of building
@@ -891,16 +895,16 @@ fallback target, and §12.1's tests for them.
 1. **Records and issues** (B-472): §4, §5 except §5.4's episodes and §5.5's open caps and reserve,
    which only hold episodes (§5.6's protections included, from the start), and the
    Alerts screen's issue list, variants and records health. The runner writes records; Baton
-   groups and counts. The ingest object is the one the Baton-born tickets proposal's step 1 also
+   groups and counts. The ingest object is the one the Baton-created tickets proposal's step 1 also
    builds: whichever lands second reuses it and adds its own counts.
 2. **Grouping feedback**: §6. Before any channel: a grouping that cannot be corrected would make
    every later notification noisy or blind.
-3. **The fallback target and the outside watcher** (§10.2, §10.3), covering `baton.no-runner`,
+3. **The fallback target and the outside watcher** (§10.2, §10.3), covering B-547's queue-health entry,
    `baton.fleet-faulting` and the records alerts before any course exists.
 4. **Alert courses without channels**: the binding, the `alert` block, episodes, surfacing,
    acknowledging and muting, the simulator, the golden timelines and the daily check. Depends on
-   R-BTN-161's handler courses, and on Baton-born tickets (the Baton-born tickets proposal's
-   step 1), since episodes are Baton-born.
+   Baton-created tickets (the Baton-created tickets proposal's step 1), since episodes are
+   Baton-created.
 5. **Channels and the bounds**: §8, §9 and the canary (§10.1). The canary depends on schedules (that
    proposal's step 2).
 6. **The workflow and drills**: §12.3's commands, the request path and §12.4.
@@ -913,11 +917,12 @@ fallback target, and §12.1's tests for them.
 | `alert.records-failing`, `alert.records-lost` | `alert` | `records:failing`, `records:lost` | the fallback target |
 | `alert.report-invalid` | `alert` | `report:invalid` | the fallback target |
 | `alert.throttled`, `alert.overflow` | `alert` | `limits:throttled`, `limits:overflow` | the fallback target |
-| `alert.store-late` | `alert` | `store:late` | the fallback target |
+| `baton.ticket-unwritten` on an issue ticket | `alert` | `store:late` | the fallback target |
 | `alert.storm` | `alert` | `storm` | the fallback target and the `alert-factory` channels |
 | `alert.policy` (a policy change, §7.5) | `alert` | `policy:changed` | the old and new policy's first channels |
-| `baton.no-runner`, `baton.fleet-faulting`, `baton.runner-faulting`, `baton.sync-late` | `core` | `fleet:<sub>`, `sync:late` | by the binding (`alert-factory` by default) |
+| B-547's queue-health entry, `baton.fleet-faulting`, `baton.runner-faulting`, `baton.sync-late` | `core` | `fleet:<sub>`, `sync:late` | by the binding (`alert-factory` by default) |
 
 The `baton.*` conditions stay conditions; each is also reported as a `core` occurrence, so it can
 reach a channel. This replaces the Needs-you `urgency` drafted on 2026-12-03 (#604) and
-`baton.recurring`, and, when step 5 is built, the legacy notice and courier paths (B-67).
+`baton.recurring`, and, when step 5 is built, the legacy notice path (B-67); the courier is removed
+(B-563).

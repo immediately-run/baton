@@ -20,7 +20,7 @@ index `spec/BATON_SPEC.md` names each one's file. LangGraph's behaviour is descr
   after each step. The checkpoints are the record, and the graph's code is the workflow.
 - **Baton** coordinates tickets among many workers, people and agents. It decides who may take
   each ticket, keeps that claim alive with a lease, and moves the ticket along a course the
-  repository defines as data. Git holds the work; Baton holds what no push may change. Baton
+  arena defines as data. Git holds the work; Baton holds what no push may change. Baton
   runs no repository code and never decides how a leg is done.
 
 LangGraph is therefore on the far side of Baton's "not a workflow engine" line, next to
@@ -40,7 +40,7 @@ Temporal ([compared](compared-to-temporal.mdx)). Its natural place is inside one
 | Queue workers lease runs, up to `N_JOBS_PER_WORKER` each (10 by default) | Runners claim tickets, keep them by heartbeat and are fenced when silent (R-BTN-6); one leg at a time each | Baton also matches a leg to a runner: capabilities, seats, tier and barred tags (R-BTN-174, R-BTN-178). |
 | Cron jobs | Series tickets, and a queued leg's `not_before` (R-BTN-89) | |
 | Double-texting strategies: reject, enqueue, interrupt, rollback | A second claim on a held ticket is refused | |
-| Custom auth: `@auth.authenticate`, `@auth.on.threads…` | The repository's policy, attestations weighed by their writer, domains and floors (R-BTN-188, R-BTN-189, R-BTN-191) | See *Trust* below. |
+| Custom auth: `@auth.authenticate`, `@auth.on.threads…` | The arena's policy, attestations weighed by their writer, domains and floors (R-BTN-188, R-BTN-189, R-BTN-191) | See *Trust* below. |
 | LangSmith tracing | The dashboard and the course's own stats | LangSmith sees inside a run; Baton sees the fleet. |
 | `update_state` and forking from any checkpoint | Changing git | Baton has no fork or reset; where a ticket is follows from git and its course history. |
 

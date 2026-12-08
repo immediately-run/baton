@@ -10,7 +10,7 @@ tags:
   - roadmap-item
 order: 1146
 tier: judgement
-description: "The owner, 2026-10-27: a goal file in a home repository names the tickets an objective needs and its priority; Baton ranks the goal's open work (needs plus their open transitive depends_on) right after expedite, critical path first, in the default order and R-BTN-61's merge. A model writes the goal once, in a reviewed PR; Baton only walks the graph. Soft by default, exclusive opt-in; a goals view shows progress and blocks. S-BTN-172. Requires: none."
+description: "The owner, 2026-10-27: a goal file in an arena's config repository names the tickets an objective needs and its priority; Baton ranks the goal's open work (needs plus their open transitive depends_on) right after expedite, critical path first, in the default order and R-BTN-61's merge. A model writes the goal once, in a reviewed PR; Baton only walks the graph. Soft by default, exclusive opt-in; a goals view shows progress and blocks. S-BTN-172. Requires: none."
 topics:
   - baton
 owns: {}
@@ -28,12 +28,12 @@ same day.
 
 **Spec:** [§6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6) the default order and [R-BTN-61](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) (the merge across groups); [R-BTN-12](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-8) (expedite and
 its lane bound); [§6.1](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (prerequisites, `depends_on`); [R-BTN-98](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (Baton runs no repository code);
-[R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (filter fields only); [R-BTN-47](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) (home, qualified ids); [§7.1](../spec/BATON_SPEC/07-conditions.md#sec-7-1) (the board post).
+[R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (filter fields only); [R-BTN-47](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) (arena, qualified ids); [§7.1](../spec/BATON_SPEC/07-conditions.md#sec-7-1) (the board post).
 **Depends on:** none.
 
 **Used by:** B-198 (the Goals screen draws this read).
 **Waits on:** B-113 (a dependency naming another repository's ticket). A goal whose `needs`
-stay in its own home works without it.
+stay in its own arena works without it.
 
 ### Why
 
@@ -49,7 +49,7 @@ written: once, in a pull request the owner reviews. Everything after that is a g
 
 ### What to build
 
-1. **A goal**: a file in a home repository, `<bundle>/goals/<id>.mdx`, carrying filter
+1. **A goal**: a file in an arena's config repository, `<bundle>/goals/<id>.mdx`, carrying filter
    fields only (R-BTN-33): `id`, `title`, `status` (`active` | `paused` | `met` |
    `withdrawn`), `priority` (an integer, lower first among the active goals), `needs` (ticket
    ids, qualified once B-113 lands) and optionally `exclusive` (item 5). The body is prose
@@ -70,7 +70,7 @@ written: once, in a pull request the owner reviews. Everything after that is a g
 5. **Soft by default.** Goal work ranks first; other work still runs when no goal ticket
    passes the gates (waiting on review, on a person, on a capability no runner holds).
    `exclusive: true` makes it hard: Baton offers no ticket outside the goal's open work in
-   that home while the goal is active. Logged as a goal setting, not a hold per ticket.
+   that arena while the goal is active. Logged as a goal setting, not a hold per ticket.
    (`exclusive` accepted by the owner, 2026-10-27.)
 6. **Progress and blocks.** `GET /v1/repositories/{repository}/goals` and the dashboard: per
    goal, its open work and done count, the ready tickets in order, and the blocked ones with
@@ -83,7 +83,7 @@ written: once, in a pull request the owner reviews. Everything after that is a g
    length), `done` (count and ids) and `blocked` (each open ticket with its blocks and, where a
    block is an open condition, its `condition_id`). No state word: that is the ticket list's
    (B-194), and the Goals screen draws the position and a blocked mark.
-7. **The vocabulary page** gains **Goal**: "A named objective in a home repository: the
+7. **The vocabulary page** gains **Goal**: "A named objective in an arena: the
    tickets it needs, and its priority. Baton ranks a goal's open work first, by priority."
 
 ### Tests

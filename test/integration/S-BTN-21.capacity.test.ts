@@ -133,8 +133,8 @@ describe('S-BTN-21 capacity (R-BTN-178)', () => {
     expect(view.status).toBe(200);
     // Both repositories' courses require it on implement and review, with the type's definition.
     expect(view.json.requiring).toEqual([
-      { repository: 'docs', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
-      { repository: 'ops', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
+      { repository: 'docs', arena: 'docs', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
+      { repository: 'ops', arena: 'ops', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
     ]);
     // B-202 (S-BTN-297): each capacity also carries the seats held and their claims.
     expect(view.json.capacities).toEqual([expect.objectContaining({ capability: CAP, capacity: 1, set_by: `admin:${admin.fingerprint}`, set_at: T0 })]);
