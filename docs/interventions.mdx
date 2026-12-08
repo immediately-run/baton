@@ -4829,3 +4829,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner asked how an implement agent's valid dependency request can be handled within the course without a supervising person or agent. Since B-527 (deployed 2026-12-08) baton.dependency closes when the target ends; the three current stops predate it (posted decisions, which B-524 retires)
 - **Resolution:** At the owner's yes, opened #754 filing B-543: urgency passed to the target and a held target naming its dependents, cycle and weak-claim refusal, and depends_on recorded by PR. It merges after CI and the running landings, under the guard. The design work belongs to a separate session
 - **Autonomous handling:** -
+
+## 2026-12-08 07:53 — The owner's five answers: B-521 fixed by hand, B-400 granted, B-531 depend, B-540 go-on, B-430 depend
+
+- **Host:** bering
+- **Tickets:** B-521, B-400, B-531, B-504, B-540, B-11, B-430, B-524
+- **Why it was needed:** The owner took the supervisor's recommendation on each of five decisions
+- **Resolution:** B-400: granted (ticket resolve grant, condition 1139). B-521: #731's failing case traced to forgeClient using the real gh without GH_TOKEN (the gate's sandbox sets it, CI does not); pushed 283ec29a stubbing GH_TOKEN in the test (passes with and without a token; file 134/134); #731 lands by hand after CI and the full suite. B-540: #755 narrows it to the ticket-wide retry_after (go-on without B-11). B-531: #755 adds B-504 to depends_on (depend); B-504 is retried only after fieldhouse#109's stream timeout is installed (its three fix legs timed out like B-534's). B-430: #751 (the agent's depends_on PR) merges. #751 and #755 merge after the running landings; then a sync and the go-on/depend answers
+- **Autonomous handling:** -
