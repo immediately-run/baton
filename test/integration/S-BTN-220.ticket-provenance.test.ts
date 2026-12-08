@@ -78,7 +78,7 @@ describe('S-BTN-220 ticket provenance', () => {
       [1004, 'owner-agent', {}],
     ] as const) {
       const commit = shaAfter(git);
-      await webhookCall('push', pushOf(git.head!, commit, id, login, ['content/roadmap/T-1.mdx']));
+      await webhookCall('push', pushOf(git.head!, commit, id, login, [git.tickets.get('T-1')!.path as string]));
       expect((await git.post()).status).toBe(200);
       const want = { pusher: login, pusher_id: id, commit, at: T0, ...label };
       expect(await lw()).toEqual(want);

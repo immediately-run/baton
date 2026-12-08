@@ -697,7 +697,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   recognised by the policy's `human_identity`.
   - **Provenance is not a human gate.** For R-BTN-194, the deployment may set
     `BATON_PROVENANCE_IDENTITIES` in the Worker bindings or the local host's configuration.
-    It is a JSON object keyed by lowercase `owner/repo` on `github.com`, for example
+    It is a JSON object keyed by lowercase full repository name on GitHub, for example
     `{"example-org/example-repo":{"human":123,"owner_agent":456}}`. Each pair must have two
     distinct positive safe integer GitHub user IDs; an invalid pair or missing entry confers
     neither label, and unreadable configuration leaves all actors unclassified. Only the
