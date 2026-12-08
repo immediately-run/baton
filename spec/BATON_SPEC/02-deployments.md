@@ -75,6 +75,7 @@ process for development and CI. Nothing crosses a tenant.
   | Human-key floor (R-BTN-185) | variable `BATON_HUMAN_KEY` | `BATON_HUMAN_KEY` in `--config` |
   | `ForgeSecrets` — per-repository webhook secret and dispatch token (R-BTN-94, R-BTN-95) | secret `BATON_FORGE_SECRETS` | `--forge-secrets <file>` |
   | `GitHubApp` (optional, §12.7) | `BATON_GITHUB_APP_ID`, secrets `BATON_GITHUB_WEBHOOK_SECRET` and `BATON_GITHUB_APP_KEY` | `--github-app-id`, `--github-webhook-secret`, `--github-app-key <file>` |
+  | `LegJoinKeys` (R-BTN-113) | secret `BATON_LEG_JOIN_KEYS` | `BATON_LEG_JOIN_KEYS` in `--secret-dir` or `--config` |
   | `CursorKey` (not built, R-BTN-130) | secret `BATON_CURSOR_KEY` | `--cursor-key <file>` |
 
   - The Durable Object class is wiring only; `src/core/` imports no `cloudflare:*` module (a
@@ -250,7 +251,7 @@ process for development and CI. Nothing crosses a tenant.
     is refused before the object; key and nonce checks run inside it. Every other route is
     checked in the Worker for its own credential first: `/v1/sync/*` a CI identity token or a
     signature (R-BTN-93); `/v1/ui/*` a dashboard session; `POST /v1/login` a one-time link's
-    token or a Cloudflare Access assertion (R-BTN-155); the App's forge-notification route GitHub's signature (R-BTN-73). The
+    token or a Cloudflare Access assertion (R-BTN-155); the forge-notification routes their forge verifier (R-BTN-73, R-BTN-95). The
     static pages (`/login`, the shell at `/` and every §11.4 screen path, and
     `/conditions/{condition}`, R-BTN-163) need no session. The OAuth and MCP routes are not
     built (R-BTN-130).

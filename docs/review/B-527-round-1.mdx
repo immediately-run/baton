@@ -1,12 +1,8 @@
 ---
 title: B-527 review round 1
-description: Findings and fixes for core's blocking owner conditions.
+description: The first review of the core suspend conditions.
 ---
 
-[Forge review](https://github.com/immediately-run/baton/pull/735#pullrequestreview-6221055032) of `2cee2befb77488023d147351a7c610ff5d0a5d6e`.
-Verdict: changes requested (three blockers, one should-fix).
-
-- [Blocking: unchanged sync clears a migrated repeat suspension](https://github.com/immediately-run/baton/pull/735#discussion_r4825171450). Fixed by preserving the 12 legacy comparison slots. The migration scenario verifies that the condition and block survive an unchanged sync and close on a changed wait.
-- [Blocking: a person-leg arrival doesn't settle dependents](https://github.com/immediately-run/baton/pull/735#discussion_r4825171463). Fixed by settling dependency conditions in the position-change callback. A person-leg expiry test claims the dependent before another sync.
-- [Blocking: the advance gate excludes no-progress blocks](https://github.com/immediately-run/baton/pull/735#discussion_r4825171475). Fixed by passing whole-ticket condition blocks through on advance. A live holder is refused even when it asks to start a different leg.
-- [Should-fix: retirement leaves a block for a closed condition](https://github.com/immediately-run/baton/pull/735#discussion_r4825171486). Fixed by refreshing affected tickets' condition blocks in the retirement transaction; the retirement scenario checks removal.
+- Reviewed head: `2cee2befb77488023d147351a7c610ff5d0a5d6e`.
+- Forge review: [PR #735, round 1](https://github.com/immediately-run/baton/pull/735#pullrequestreview-6221055032).
+- Its findings were answered in the fix that round 2 reviewed.

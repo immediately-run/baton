@@ -1,12 +1,12 @@
 ---
 id: B-459
-status: available
+status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/748]
 title: "B-459 — leg.join: Baton mints the join a person opens a leg's Spotter session with"
 depends_on: []
-updated: 2026-12-01
+updated: 2026-12-08
 tier: critical
 tags: [roadmap-item]
 project: baton
@@ -16,7 +16,7 @@ repos: [baton]
 
 **Brief:** the owner, 2026-12-01 (in a Claude Code session designing Spotter, the leg's ACP multiplexer), asked "Who signs the tokens that let people join a session: Baton or the runner host?", answered: "Baton".
 
-**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3), the session link), [BATON_SPEC §7.1](../spec/BATON_SPEC/07-conditions.md#sec-7-1) ([R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1)), and the proposal [leg sessions over ACP](../spec/proposals/leg-sessions-acp.md), part 5 (*The link and the join*) and part 7, which this ticket builds. The join's format is Spotter's: `immediately-run/acp-spotter`, `docs/protocol.md`, *People: joins on the WebSocket*, and its SPEC R-SPT-9.
+**Spec:** [BATON_SPEC §8.3](../../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-113](../../spec/BATON_SPEC/08-runners.md#sec-8-3), the session link), [BATON_SPEC §7.1](../../spec/BATON_SPEC/07-conditions.md#sec-7-1) ([R-BTN-195](../../spec/BATON_SPEC/07-conditions.md#sec-7-1)), and the proposal [leg sessions over ACP](../../spec/proposals/leg-sessions-acp.md), part 5 (*The link and the join*) and part 7, which this ticket builds. The join's format is Spotter's: `immediately-run/acp-spotter`, `docs/protocol.md`, *People: joins on the WebSocket*, and its SPEC R-SPT-9.
 
 **Depends on:** none.
 
@@ -61,3 +61,9 @@ A unit test verifies a minted join with Node's Ed25519 against the served public
 _filed 2026-12-01._
 
 _(2026-12-06: rules re-read: R-BTN-195)_
+
+_2026-12-07: claimed by Claude._
+
+_2026-12-07: in-review, https://github.com/immediately-run/baton/pull/748._
+
+_2026-12-08: done, https://github.com/immediately-run/baton/pull/748._

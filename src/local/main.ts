@@ -7,7 +7,8 @@
 // repositories to register, as a JSON string —, ACCESS_*, OWNER_EMAILS, TOKEN_HASHES,
 // CREDENTIALS, BATON_KEYS, BATON_GITHUB_WEBHOOK_SECRET, BATON_FORGE_SECRETS,
 // BATON_SESSION_HOSTS — the hosts whose session links the instance accepts, R-BTN-113 —,
-// BATON_GITHUB_APP_ID and BATON_GITHUB_APP_KEY). The test
+// BATON_GITHUB_APP_ID and BATON_GITHUB_APP_KEY, BATON_LEG_JOIN_KEYS — the leg-join signing
+// keys, R-BTN-113 — best kept in `--secret-dir`). The test
 // bindings are refused: only the test harness, in-process, may set them.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -80,6 +81,7 @@ export function localConfig(file: Record<string, unknown>, origin: string): Conf
     BATON_GITHUB_APP_ID: opt('BATON_GITHUB_APP_ID'),
     BATON_GITHUB_APP_KEY: opt('BATON_GITHUB_APP_KEY'),
     BATON_FORGE_SECRETS: opt('BATON_FORGE_SECRETS'),
+    BATON_LEG_JOIN_KEYS: opt('BATON_LEG_JOIN_KEYS'),
   };
 }
 
