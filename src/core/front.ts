@@ -14,6 +14,7 @@ import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
 import { ID_SEGMENT, isScreenPath } from './screens';
 import { keyReadable, sessionReadable } from './actions';
+import { routedPath } from './arenaRoutes';
 import { checkLogin, REPOSITORY_ID } from './validate';
 import page from '../dashboard/dist/index.html';
 import style from '../dashboard/dist/app.css';
@@ -172,7 +173,9 @@ function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
 }
 
 async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Promise<boolean>): Promise<Answer> {
-  const { pathname } = new URL(req.url);
+  // §14 *Arena routes* (B-358): `/v1/arenas/…` is routed as `/v1/repositories/…`; `req` goes on
+  // as it came, so the core checks the signature over the path the client signed.
+  const pathname = routedPath(new URL(req.url).pathname);
   if (pathname.startsWith('/v1/sync/')) {
     return under('private', async () => {
       // R-BTN-93: a sync key's signature is pre-checked here like every signed request, and its

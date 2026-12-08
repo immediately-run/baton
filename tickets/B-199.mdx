@@ -3,7 +3,7 @@ title: "B-199 — Credentials: /grants, /owners, /tokens, /mcp-keys, /sync-keys 
 id: B-199
 project: baton-ui-v2
 status: available
-updated: 2026-11-23
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -60,7 +60,7 @@ The §14 row first, then the code (`admin.ts`'s `grantsView`).
    ~~max_tier,~~ expires_at, uses_left, registered: [credential_id]}]` (R-BTN-117), `sync_keys:
    [{fingerprint, role: sync | mirror, added_by, added_at}]` (R-BTN-93), ~~`check_runners:
    [{fingerprint, name, capabilities, max_tier}]` (R-BTN-114),~~ `consents: [{home, consented,
-   by, at, withdrawn_at}]` (R-BTN-140: each home that lists this repository in `code_repos`),
+   by, at, withdrawn_at}]` (R-BTN-140: each arena that lists this repository in `code_repos`),
    and on each owner `kind` (ssh or api), `human_only`, `added_at`; on each grant `pending`
    (R-BTN-146), `sync`, `checker`. One read for the credential screens and B-200's `/consents`.
 2. **The six screens** (`src/dashboard/screens/credentials/`), each a `<table>` from one field,
@@ -140,3 +140,7 @@ _(2026-11-24: grant role, domain, checker mark and `sync` flag are struck: B-189
 _(2026-11-24: rules re-read: R-BTN-180, R-BTN-146)_
 
 _(2026-11-29: B-25 is split at the owner's word; the MCP keys this ticket lists are B-423's, which its closure no longer held, so it is named.)_
+
+_(2026-12-08: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): required bars and holder `bars` go; `barred_tags` and `no_chain_from` stay (R-BTN-63, R-BTN-67); the owner bar stays, matching runners' labels, which fold in `kind` and `model_id` (R-BTN-67). The grants read's `bars` is the owner bars only. Ruling 6 (B-560): the owner settings this ticket shows for pushers move into the policy, and one `approvers` list replaces `approvers.members` and `approvers.policy`.)_
+
+_(2026-12-08: rules re-read: R-BTN-67, R-BTN-58, R-BTN-188)_

@@ -1216,7 +1216,7 @@ export function checkAdvance(body: unknown): Advance {
  * sends for each raise its channel check passed. Filter fields only (R-BTN-33): the subject and
  * body stay with the runner, and `url` is the runner's own word — kept for none but an unbound
  * `suspend`, and ignored for an `interact`, whose url Baton sets from the session link it holds.
- * `handler` is accepted and unread: no handler ticket is filed (R-BTN-161 unbuilt), and a
+ * `handler` is accepted and unread: no handler ticket is filed (R-BTN-161), and a
  * binding of `interact` is ignored anyway (R-BTN-195). */
 export interface ConditionReport {
   type: string;

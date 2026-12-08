@@ -309,7 +309,7 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
   // admits a class (courier or trusted-runner) that `refs.default_branch` (under
   // `tickets.created: filed`) or `refs.other` (under `proposed`) excludes, and one whose
   // `refs.default_branch` excludes `runner` while `tickets.created` is `filed`, since a runner
-  // then files tickets nowhere (R-BTN-161, R-BTN-165).
+  // then files tickets nowhere (R-BTN-165).
   const landingRef = tickets.created === 'filed' ? 'default_branch' : 'other';
   for (const d of outboxGit.deliverers) {
     if (!refsOf[landingRef].includes(d)) {

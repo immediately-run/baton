@@ -60,3 +60,7 @@ _2026-12-01: in 0.1 at rank 77, phase A2 (the owner, 2026-12-01, in a Claude Cod
 _2026-12-01: DIB-35 is built (dibber#41) and released in Dibber 0.5.0 (the owner, in a Claude Code session on bering: "Dibber v0.5.0 released"), so the need names the release, which Baton reads by itself. DIB-35's shape is `{"tickets": {"<id>": {"state", "closed", "reason"}}}`, `ready` the one state word Dibber reads (Dibber's SPEC, R-DIB-4)._
 
 _2026-12-04: rules re-read: R-BTN-74 (B-482: a file with a page key is not a ticket; this ticket's use of the rule still holds)._
+
+_(2026-12-08: the owner's ruling 2 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E1 and E2, "Baton closes"; B-557): in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and its file stays where it is; no archive move and no `status: done` push follow a merge, and the archive push and its landing-gate shape are deleted. B-557 builds that close: a store names Baton through `.dibber/config.json`'s coordinator and `coordinator.status`, and writes only a withdrawal. Read this ticket's `status: orchestrator` and `--to-orchestrator` migration against B-557 before claiming: where B-557 covers an item, it is B-557's.)_
+
+_(2026-12-08: rules re-read: R-BTN-35, R-BTN-39)_

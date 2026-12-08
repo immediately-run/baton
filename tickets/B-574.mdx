@@ -1,0 +1,83 @@
+---
+id: B-574
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: "B-574 — Course file: an optional, display-only drawn_as on a leg, so the course map can tell a check from a forward leg"
+depends_on: []
+project: baton-ui-v2
+repos: [baton]
+description: "Adds the optional leg field drawn_as (forward or check) to BATON_SPEC §5.2, display-only (no transition reads it), validated by the course validator, and set on create-pr's checks, so the redesigned course map can draw checks as ↻ tags on a station. Requires: none."
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session: the course graph was redesigned in Claude Design
+(`Baton Dashboard UI Design-project.zip`; its v3 page is now
+[`docs/design/baton-dashboard-v3.dc.html`](../docs/design/baton-dashboard-v3.dc.html), section `COURSE detail`
+and script block `course map model`). Asked how the dashboard should tell a check leg from a forward leg, the owner
+chose "Course-file hint": an optional, display-only per-leg field, with a pure rule from the pairs when it is absent.
+
+The redesigned course map draws a leg in one of two roles. A **forward** leg is a node between stations with arrows
+in and out. A **check** leg (↻) is a tag on each station it runs at, because the ticket stays there. The file's
+`from` and `to` cannot say which: in `create-pr`, `run-tests` (drawn as a check) and `merge` (drawn as forward) both
+list every station they leave among their outcomes. This ticket adds the field the drawing reads. Nothing in core's
+scheduling reads it.
+
+**Spec:** [BATON_SPEC §5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2) (the course file's field table;
+[R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2)),
+[§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)
+([R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2): a leg is drawn as an edge in one state,
+never as a station). Core knows a course's names and edges and nothing of what they mean (R-BTN-50).
+
+**Depends on:** none.
+
+**Used by:** B-576.
+
+### Trust
+
+One new input: a course file's leg field `drawn_as`, written by whoever commits the course. It is display-only, and
+the core validator checks it like every other course field, so a bad value refuses the file with a reason. The
+dashboard reads it as an untrusted string from `course.show`'s opaque `file` and falls back to the pure rule on any
+value it does not know. Nothing about who may claim, run or move a ticket reads it.
+
+### Invariants
+
+- **R-BTN-50 (core knows names and edges, not meaning).** `drawn_as` changes no transition, queue, selector or gate.
+  A course that sets it schedules exactly as one that does not; a test runs the same tickets through both.
+- **[R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2).** A check leg is still a leg with
+  one state. It is drawn as a tag carrying that state, never as a station.
+- **Validate before you write.** A refused value refuses the course file at sync with a reason naming the leg, as
+  other field errors do.
+
+### Plan
+
+1. **Spec, §5.2's field table:** add a row: `drawn_as` | leg | `forward` (default) or `check`: how a course view
+   draws the leg. A `check` leg is drawn as a ↻ tag on each of its `from` stations (the ticket stays there); a
+   `forward` leg is drawn as a node with arrows from its `from` and to its `to`. Display only: no transition reads it
+   | R-BTN-69. Add one sentence to the rule saying that the field is display-only. Amend the rule in its owning
+   section and record the change in `spec/BATON_SPEC_HISTORY.md` as other amendments are recorded.
+2. **Validation** (the course-file validator in `src/core/course.ts`): `drawn_as`, when present, is `forward` or
+   `check`. `check` requires that every `from` station is also in the leg's `to`, because a check leaves the ticket
+   where it is. A `kind: person` leg, a fact leg (`arrives`) or a reconcile leg (`reconciles`) may not be `check`.
+   Each refusal names the leg and the field.
+3. **This repository's course:** set `"drawn_as": "check"` on `run-tests` and `review-resolution` in the course
+   source that `.baton/baton.json` pins for `create-pr`. Change it through the repository's normal course-change
+   route, the one that keeps `.baton/courses/create-pr/course.json` and its pin in step (`AGENTS.md`, *Run the course
+   with Baton*). If that route is a separate PR or a release, leave the field out, say so in the PR, and file the
+   follow-up with `dibber new`. Do not deploy or sync a live instance from this ticket.
+4. **The standard courses** (`src/defaults/courses/`): set `drawn_as: check` where a leg only checks in place.
+   List each one in the PR.
+
+### Exit criteria
+
+- [ ] §5.2 has the `drawn_as` row and the display-only sentence; `npm run check:wiki` green
+- [ ] Unit tests: `forward` and `check` accepted; an unknown value, a `check` whose `from` is not within its `to`,
+      and `check` on a person, fact or reconcile leg are refused, each naming the leg
+- [ ] A scenario (R-BTN-31; number from `node cli/baton.mjs tickets next scenario`) shows a course with and without
+      `drawn_as` moving the same ticket through the same stations
+- [ ] `npm test` and `npm run typecheck` green
+
+## Status
+
+_filed 2026-12-08._

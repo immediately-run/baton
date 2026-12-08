@@ -1,0 +1,50 @@
+---
+id: B-551
+status: available
+topics: [baton, courses]
+owns: {}
+prs: []
+title: "B-551 — Capability types declared per arena"
+depends_on: []
+order: 1330
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "A capability name is defined per course, granted per arena and counted per tenant, and two confirmation prompts adjudicate two courses defining it differently. Declare types once per arena in .baton/baton.json; courses use them; both prompts go."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6) (types in the course file), [R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9), [R-BTN-51](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-1) (`.baton/baton.json`), [R-BTN-178](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-11), [R-BTN-157](../spec/BATON_SPEC/12-security.md#sec-12-6) (the prompts).
+
+**Review:** C4.
+
+**Depends on:** none. Decision 91:66 (a course file, not a core vocabulary) stands: an arena's declaration is not core either.
+
+### What happens now
+
+A capability type is declared in each course file, granted per arena and counted per tenant. When two courses define a name differently, two confirmation prompts decide which holds.
+
+### Plan
+
+1. **Stage 1.** `.baton/baton.json` gains the arena's capability types, in R-BTN-121's shape. A course may still declare a type, but the sync refuses a course whose declaration differs from the arena's.
+2. **Stage 2.** Course files stop declaring types; the validator refuses the field. The shipped courses move in the same PR. The two prompts and their routes go.
+
+### Exit criteria
+
+- [ ] Scenarios (S-BTN-n): a course using a type the arena declares is accepted; a course using an undeclared type is refused at sync, naming it; no prompt is offered.
+- [ ] `npm test` and `npm run typecheck` green at each stage; merged under the review gate.
+
+### Trust
+
+The arena's declaration is in `.baton/baton.json`, a control input on the default branch, written by a reviewed PR and admitted by the policy's paths as course files are today (R-BTN-184). A leg never writes it.
+
+### Invariants
+
+- R-BTN-174: capabilities are matched by name; what a runner has is its own statement.
+- R-BTN-50: core acts only on its own vocabulary; it learns type names from the arena, not from code.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._
