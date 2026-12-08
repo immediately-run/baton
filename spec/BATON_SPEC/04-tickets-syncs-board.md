@@ -376,9 +376,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   `key`, the source's stable name for it, defaulting to its `path`; two live tickets of one
   post never share a key. A post that adds a ticket at the `key` of a ticket it drops has
   renumbered it: the new id takes the old one's hold and backoff, logged as a `renumbered`
-  event (actor `sync`). A ticket dropped with no `closed` is R-BTN-35's. The founded-head check
-  and the lagging-fetch condition are proposed in
-  [tickets and sources](../proposals/tickets-and-sources.md).
+  event (actor `sync`). The founded-head check, the lagging-fetch and dropped-ticket conditions
+  are proposed in [tickets and sources](../proposals/tickets-and-sources.md).
 
 - **R-BTN-199 (Baton hands out every identifier that concurrent branches write to git).** `status: built B-176` A
   number that must be unique across concurrent branches is one Baton hands out (R-BTN-193),
@@ -468,7 +467,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   `question-dropped`. A sync's post names no condition and queues no person's leg (R-BTN-163): a post whose `stations` entry
   carries `decisions` is refused `invalid-params`.
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
-  board clears it and gets its kept owner state back (R-BTN-12).
+  board clears it and gets its kept owner state back (R-BTN-12). In a store that names Baton as
+  its coordinator, a closing as done is recorded from the end station instead, and a live post
+  never reopens it (R-BTN-74; not built, B-557).
 - **Dependencies.** A `depends_on` entry is a local id or another repository's qualified id
   (§3.1); this repository's own id spelled qualified is read as the local id. `blocked_by`
   and `parent` stay local. Judged in the transaction that accepts the post, before anything is

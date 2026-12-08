@@ -2,7 +2,7 @@
 title: "Proposal: the action registry, MCP and the dashboard"
 description: "The unbuilt parts of BATON_SPEC §11: one registry of actions behind every surface, the MCP endpoint and its one credential record, sign-in by a confirmed code with owners' sessions and confirmation codes, and the dashboard's screens."
 ---
-**Status:** scheduled — [B-25](../../tickets/B-25.mdx), [B-124](../../tickets/B-124.mdx), [B-192](../../tickets/B-192.mdx), [B-204](../../tickets/B-204.mdx), [B-206](../../tickets/B-206.mdx), [B-207](../../tickets/B-207.mdx), [B-208](../../tickets/B-208.mdx), [B-221](../../tickets/B-221.mdx), [B-569](../../tickets/B-569.mdx), [B-73](../../tickets/B-73.mdx)
+**Status:** scheduled — [B-25](../../tickets/B-25.mdx), [B-124](../../tickets/B-124.mdx), [B-192](../../tickets/B-192.mdx), [B-204](../../tickets/B-204.mdx), [B-206](../../tickets/B-206.mdx), [B-207](../../tickets/B-207.mdx), [B-208](../../tickets/B-208.mdx), [B-221](../../tickets/B-221.mdx), [B-423](../../tickets/B-423.mdx), [B-569](../../tickets/B-569.mdx), [B-73](../../tickets/B-73.mdx)
 
 Its parts move into BATON_SPEC §11 when built; OAuth for MCP clients (B-73) is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md).
 
@@ -92,15 +92,16 @@ BATON_SPEC's sections are named with a rule or as `§11.3`, `§12.2`.
       It is a **delegated key**: it acts as `owner` on its repository, never as `human`, within
       R-BTN-186 and the registry's `delegated` values (§1).
     - `person`: a person's own agent, approved by that person from their own dashboard session
-      (BATON_MCP_OAUTH_SPEC §5). It acts with that session's role on the repository (§5's table)
-      within its ids, at the proof a token carries (human intent §2). R-BTN-186's limits on a
-      delegated key do not bind it; its key-only acts are never its, and an authority-changing
-      act waits for the key's confirmation as the session's does (§3). It lives at most 12 hours,
-      and ends after an hour unused, when the role it acts with ends on its repository, or when
-      the repository is retired (R-BTN-47).
+      (BATON_MCP_OAUTH_SPEC §5). It acts with no more than that session's role on the repository
+      (§5's table), within its ids, at the proof a token carries (human intent §2): never a
+      key-only act (R-BTN-186), and an authority-changing act waits for the key's confirmation as
+      the session's does (§3). It is not a delegated key. It ends when the session that approved
+      it ends or is revoked, after an hour unused, or when the repository is retired (R-BTN-47);
+      the person revokes it by ending that session or from the client (BATON_MCP_OAUTH_SPEC §9),
+      and an owner with `owner.mcp-key.revoke`.
   - **The transport** is `bearer` (one token, minted below and pasted into the client) or
     `oauth` (an access and a refresh token, BATON_MCP_OAUTH_SPEC §8). A `person` credential is
-    always `oauth`: no long-lived bearer is human-driven.
+    always `oauth`: no long-lived bearer is human-driven. An intervention's is `agent` on either.
   - **The record of its acts.** Its actor is `mcp:<id>` in history and release messages, with
     its driver and the role it acted in, shown with its name and the key or person it is for. An
     attestation it writes carries the writer its role gives (R-BTN-181) and its driver beside it;
@@ -218,7 +219,8 @@ authentication; and the confirmed acts R-BTN-155 names.
     used once, bound to the session, the action and its parameters (`action_confirmations`).
     Only the key that minted the session confirms it, through its role's route: `baton admin
     confirm <code>` (`POST /v1/admin/confirm`) for an administrator's session, `baton owner
-    confirm <code>` (`POST /v1/owner/confirm`) for an owner's; any other key's is `not-found`.
+    confirm <code>` (`POST /v1/owner/confirm`) for an owner's, `baton member confirm <code>` (`POST
+    /v1/member/confirm`, B-423) for a member's; any other key's is `not-found`.
     The command fetches and prints the action and its target (`{code, dry_run: true}`), asks,
     then sends `{code}`, which performs it. A code confirms the session's own act while the
     session waits, and is no queue: an act another credential asks a person to approve, an
@@ -255,8 +257,8 @@ authentication; and the confirmed acts R-BTN-155 names.
   each are §11.4's table, built, but `/access` and `/rules`, which replace its credential and
   governance screens, and `/goals`, which goes (B-569).
   - **`/board`** — the repository's live claims: each one's event timeline and reap deadline,
-    **stalled** where its runner is alive but `last_activity_at` is over 2 hours old,
-    `condition-wait` where the leg waits on a condition, with session links (R-BTN-113) and log
+    **stalled** where its runner is alive but `last_activity_at` is over 2 hours old, with
+    session links (R-BTN-113) and log
     directories (R-BTN-128).
   - **`/tickets`** — every ticket under its state word (below), Ready in the matching order with
     each ticket's `requires` and eligible alive runners, and **ready but nobody can take
@@ -355,12 +357,12 @@ and Baton does not do access control the forge already does (the owner, 2026-11-
   | Identity | Acts through | What it gives | Never | Rule |
   |---|---|---|---|---|
   | administrator key | the CLI; a session it opens | the actions listed for an administrator, on every repository | a person leg's answer; an owner route | R-BTN-57, §12.1 |
-  | owner key | the CLI; a session it opens | its repository's owner actions; the acts the `approvers` list admits `owner` for; a person leg's answer where the policy admits `owner` | another repository | R-BTN-58, R-BTN-188 |
-  | member key | the CLI; a session it opens | its repository's reads; the answer to a person leg whose `asks` label it holds | any other act | R-BTN-204 |
+  | owner key | the CLI; a session it opens | its repository's owner actions; the acts the `approvers` list admits `owner` for; a person leg's answer where the policy admits `owner`; `course.start` and session claims | another repository | R-BTN-58, R-BTN-188 |
+  | member key | the CLI; a session it opens | its repository's reads; the answer to a person leg whose `asks` label it holds; `course.start` and session claims | any other act | R-BTN-204 |
   | `human_only` key | the CLI; a session it opens | the human gates, beside any role the key holds | — | R-BTN-185 |
   | roster entry | a forge sign-in's session | on the arenas whose roster holds the person: `course.start`, session claims, the board and tickets they need, the Needs-you entries for the tickets the person started or is assigned | an owner's, member's or administrator's act; `human` (a forge cannot tell a person from their agent) | below |
   | the person's MCP credential | its OAuth tokens | what the session that approved it gives, within its ids | a key-only act (R-BTN-186) | §2 |
-  | delegated key | its `bmcp_` token | R-BTN-186's tightenings, as `owner`, within its ids | everything else | §2, R-BTN-186 |
+  | delegated key | its tokens | R-BTN-186's tightenings, as `owner`, within its ids | everything else | §2, R-BTN-186 |
 
 - **A person's credentials.**
   - **Signing in with the forge.** On an arena whose config repository is on a forge, a person
@@ -369,8 +371,8 @@ and Baton does not do access control the forge already does (the owner, 2026-11-
     change to the architecture's *one outbound path* and to R-BTN-57. Baton links the forge account
     the forge vouched for, verified in that one step, and creates a person only for an account on
     some arena's roster or one an owner names; any other sign-in is refused. One forge account
-    belongs to at most one person, and an account Baton knows as a runner's, the sync's or a
-    deliverer's identity (the policy's `forge_identities` of class `runner`, R-BTN-188, or the sync's) is refused.
+    belongs to at most one person, and an account Baton knows as a runner's or the sync's
+    identity (the policy's `forge_identities` of class `runner`, R-BTN-188, or the sync's) is refused.
   - **A forge sign-in's session carries no key's role**: it is human-driven and acts as the
     table's roster row says, so a keyless person's way in is the forge (a keyless person's forge
     session may also attach their first key, below, announced like every other). It approves no
@@ -382,8 +384,8 @@ and Baton does not do access control the forge already does (the owner, 2026-11-
     never mints one, and neither does a forge sign-in's session, except for the person's first key.
     An administrator mints a code only for a person's first key, where the person has no other way
     in (plain git). Every key attached, by any path, is announced on the person's verified channels
-    and listed on their page, with the path it came by. A key Baton knows as a runner's, a sync's,
-    a notifier's or a delegated key is refused `conflict`, and a person's key is refused in any of
+    and listed on their page, with the path it came by. A key Baton knows as a runner's or a sync's,
+    or a delegated key, is refused `conflict`, and a person's key is refused in any of
     those roles the same way, so no key is both a person's and an agent's. Attaching
     confers nothing: a key attached to a person is an owner of an arena only by that arena's
     `approvers` act, as today.
@@ -403,8 +405,8 @@ and Baton does not do access control the forge already does (the owner, 2026-11-
     link is recorded as that owner's act (the owner, 2026-11-26). An email the tracker shows that
     matches one of the person's, or a mapping the sync reads from the tracker, never verifies one:
     either would let whoever controls that text receive the person's interaction requests.
-- **The roster.** An arena's roster (its powers: the table's roster row) is read from the forge,
-  never kept by Baton:
+- **The roster.** An arena's roster adds no role: it lets a person who holds no key start a
+  course and claim (the table's roster row). It is read from the forge, never kept by Baton:
   - **Its source** is the arena's setting `roster.source` (R-BTN-66): `repo-writers`, the default,
     the forge accounts that can push to the config repository; or `org-members`, the members of the
     forge organisation that owns it. Choosing `org-members` is the owners' statement that they trust

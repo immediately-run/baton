@@ -292,7 +292,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `repo sync [--if-wanted] [--defaults-only]`, `repo mirror [--if-wanted]` | runs a sync, or the mirror | R-BTN-93, R-BTN-102 |
   | `repo spool <repository>` | local | R-BTN-105 |
   | `course test <root> <course> [--base <ref>] [--board <file>]` (also `test-course`), `course show` | local: tests or shows a course | R-BTN-69 |
-  | `runner start` (also `run`) | runs a runner; what it delivers is a duty on its grant (R-BTN-58), and outbox delivery is not built (R-BTN-171) | R-BTN-72, R-BTN-171 |
+  | `runner start [--delivers git,forge-check,source]` (also `run`) | runs a runner | R-BTN-72, R-BTN-171 |
   | `archive-refused <state-view> <run-id> <tenant-host> <transcript-repo> <git-remote>` | archives a refused run's masked outputs | R-BTN-20 |
   | `runner register --token <t> --name <name> [--key ssh\|api] [--out <file>]` | registers with a token; `-i <current-key>` re-keys | R-BTN-117 |
   | `runner accept-grant <repository> [--confirm]`, `runner decline-grant <repository>` | accepts or declines a grant | R-BTN-146 |

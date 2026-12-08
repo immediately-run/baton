@@ -374,6 +374,11 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     Reject a projection that adds authority or leaves a policy that could not work, including
     an unsatisfiable approver list under the repository's `human_key`. The migration fails
     atomically and names the repository and the offending knob or floor. It changes no grant.
+  - **One `approvers` list (not built, B-560).** A stored policy whose `approvers.members` and
+    `approvers.policy` differ migrates to the stricter of the two: the human-only one if either
+    is human-only, else the entries both name. Where neither list implies the other, that
+    repository is not migrated and is left for the owner. Each migration is logged as Baton's
+    migration act.
   - **Previewing a policy change.** `dry_run: true` (`--dry-run` on `policy apply` or `policy set`)
     uses the same current version, approver and change validation as apply, but changes no
     policy or trust settings and adds no policy audit event. `changed` lists the changed knobs;
@@ -413,7 +418,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     | `tickets.created` — how a ticket a runner's action creates, and a withdrawal, reach git: `filed` or `proposed` | `filed` | `proposed` | | Baton, trusted runners | R-BTN-165, R-BTN-171, R-BTN-180 |
     | `outbox.source` — `{deliverers}`: whether runners deliver the source kinds, `[runner]` or `[]` | `{deliverers: [runner]}` | `{deliverers: []}` | | Baton | R-BTN-171 |
     | `repos.unlisted` — whether a home that lists no `code_repos` reaches its tickets' `repos:` entries by name: `by-name` or `none`; a stored version naming none reads as `by-name` | `by-name` | `none` | | Baton, the sync | R-BTN-140 |
-    | `attestations` — `{<type>: writers}`: whose attestations about work count; an absent type admits no writer, except `std:evidence@1`, which a policy stored before it existed admits from `sync` (R-BTN-203) | each `std:` type's standard writer (R-BTN-181), `runner` for the holder's `std:arrival@1` and a deliverer's `std:effect@1`, `sync` for the `std:git.*` types, `std:arrival@1`, `std:evidence@1` and `std:decision@1` (R-BTN-191), `member` for `std:decision@1` (R-BTN-204); no writer for `std:checks@1` (R-BTN-183) | as `cooperative`, except that `std:arrival@1` admits the fact reader (R-BTN-192) and never `sync`, and `std:decision@1` admits `human` alone | | Baton, trusted runners | R-BTN-181 |
+    | `attestations` — `{<type>: writers}`: whose attestations about work count; an absent type admits no writer, except `std:evidence@1`, which a policy stored before it existed admits from `sync` (R-BTN-203) | each `std:` type's standard writer (R-BTN-181), `runner` for the holder's `std:arrival@1` and a deliverer's `std:effect@1`, `sync` for the `std:git.*` types, `std:arrival@1`, `std:evidence@1` and `std:decision@1` (R-BTN-191), `member` for `std:decision@1` (R-BTN-204); no writer for `std:checks@1` (R-BTN-183) | as `cooperative`, except that `std:arrival@1` admits the fact reader's `service:` key once the owner names it (R-BTN-192) and never `sync`, and `std:decision@1` admits `human` alone | | Baton, trusted runners | R-BTN-181 |
     | `readings` — `{<resource> \| "*": {writers}}`: whose readings count for this repository; `*` covers every resource not listed; an absent entry admits no writer | `{"*": {writers: every writer R-BTN-76 lets report}}` | as `cooperative` | | Baton | R-BTN-76, R-BTN-181 |
     | `floors` — the guarantees no change to this policy may break | no value | no value | no value | Baton | R-BTN-189 |
 
@@ -421,8 +426,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     `approvers` governs (R-BTN-186).
   - **Applying a preset** preserves `floors`, `forge_identities`, `code_repos` and
     `scope_policy`, and writes the other knobs the preset has a value for. In `attestations` it
-    keeps every duty class the document already names for a type the preset admits one for
-    (`std:arrival@1`). The stored document never
+    keeps every `service:<fingerprint>` entry the document already names for a type the preset
+    admits a `service:` key for (`std:arrival@1`). The stored document never
     names a preset, and no rule reads one.
   - **`plain-git`** is the `cooperative` column under the name a `git` repository applies
     (R-BTN-92), which may apply `protected` or `protected-hardware` instead.
@@ -563,7 +568,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   - **Baton's refs.** `refs/baton/*` is open to every writer, and Baton reads nothing from it
     that a trusted leg acts on; `baton-legs/*` is open to every runner and the human
     (R-BTN-190).
-- **R-BTN-181 (attestations: typed statements about work or about a resource).** `status: partly B-560` A typed
+- **R-BTN-181 (attestations: typed statements about work or about a resource).** `status: built` A typed
   statement Baton stores, which a leg may require: a review, a check run, a human's approval, a
   provider's remaining quota. Attestations differ only in their subject and their writer; an
   attestation about a resource instance is a **reading** (R-BTN-76).
@@ -577,11 +582,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
       `admin`: an administrator;
     - `sync` (R-BTN-191).
 
-    A runner helper (a delivery runner, the fact reader) is a runner key with a duty on its
-    grant (R-BTN-58), and a policy entry admits it by its **duty class**, `duty:<duty>`, never by
-    a key: a helper given a new key is granted the duty again and the policy does not change
-    (not built, B-560; [security](../proposals/security.md)). Built today, each writer is also
-    `service:<fingerprint>` for its own key, and a policy entry names one key that way.
+    Any of them is also `service:<fingerprint>` for its own key, so a policy entry can name one
+    key (a trusted runner, a check-runner, one probe key).
   - **Authenticated by the request.** An attestation is a statement by the credential that posted
     it (R-BTN-13, R-BTN-159; the sync's by its board post's authentication, R-BTN-191) and
     carries no signature of its own. It counts only while its writer's key, and for a `baton`
@@ -595,7 +597,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     administrator's key or session and a delegated key write none (R-BTN-57, R-BTN-130).
   - **Whose attestations count is the policy's to say** (R-BTN-188), never the course's. Baton
     admits, for a type `merge` or a trusted leg acts on, only `human`, `baton` and
-    the duty classes the owner names — never an owner key or a runner grant as such. Readings are advice (R-BTN-76). It checks this both ways: a policy change is
+    `service:<fingerprint>` keys the owner names — never an owner key or a runner grant as such. Readings are advice (R-BTN-76). It checks this both ways: a policy change is
     refused when it would admit another writer for a type a current course's trusted leg
     requires, and a course whose trusted leg requires a type the policy admits another writer for
     is refused at the snapshot that posts it, the previous course version staying in force.
@@ -622,10 +624,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     `std:evidence@1`. The other
     types, the holder's `std:arrival@1` and a deliverer's `std:effect@1` are
     [proposed](../proposals/security.md).
-- **R-BTN-192 (the fact reader).** `status: partly B-146 B-311 B-560` Where the policy admits no `sync` writer for `std:arrival@1`,
-  a fact leg's arrival comes from the fact reader: a duty on the grant of a trusted runner,
-  which the policy admits as `duty:fact-reader` (R-BTN-181). [Proposed](../proposals/security.md)
-  (B-140, B-560).
+- **R-BTN-192 (the fact reader).** `status: partly B-146 B-311` Where the policy admits no `sync` writer for `std:arrival@1`,
+  a fact leg's arrival comes from the fact reader: a trusted runner whose `service:` key the
+  policy names. [Proposed](../proposals/security.md) (B-140).
 - **R-BTN-182 (trusted runners).** `status: specified B-140 B-189 B-266` A trusted runner's grant
   names the capability a leg marked `trusted: true` requires exactly (rule `trusted`). The only
   non-human credential able to perform that leg's action is held by the runner's host or by a

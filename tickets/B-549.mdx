@@ -16,7 +16,7 @@ updated: 2026-12-08
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets", and on C1 chose "Withdraw need (Recommended)".
 
-**Spec:** [R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9) (what a runner declares is its statement), [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6), [R-BTN-76](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3) (readings), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (the capability block; the `retry` row), [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) (`exhausted_retry_s`), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (the ends), [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat).
+**Spec:** [R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9) (what a runner declares is its statement), [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6), [R-BTN-76](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3) (readings), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (the capability block; the `retry` row), [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) (`exhausted_retry_s`), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (the ends), [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat), [R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) and [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (repeated blocked ends and `baton.no-progress`).
 
 **Review:** C1.
 
@@ -33,10 +33,11 @@ updated: 2026-12-08
 3. **Nobody can serve C:** the capability block (R-BTN-120), as for any undeclared capability.
 4. **Delete** `released:provider-exhausted`, `released:provider-suspended`, `released:cannot-finish:capability`, the leg-level `retry` row written for them, and `exhausted_retry_s`'s provider cap. They are refused after the release that is R-BTN-197's `min` for the withdrawal; stored rows are cleared by a new numbered migration.
 5. **Readings stay** for an account shared across hosts (R-BTN-76): a reading that says the account is out makes every runner that serves it withdraw.
+6. **Repeated blocked ends.** Two consecutive unchanged `released:blocked` ends of a leg raise `baton.no-progress`, as two unchanged suspensions do (R-BTN-163's table, R-BTN-126); an end blocked on a capability is not counted, since the capability block already says when no runner can serve it.
 
 ### Exit criteria
 
-- [ ] Scenarios (S-BTN-n): runner A withdraws C and runner B, declaring C, is offered the leg at once; A's leg in flight ends `released:blocked` and spends no attempt; with no runner declaring C the leg carries the capability block; A declares C again after its probe and is offered legs. S-BTN-20 is rewritten or retired to match.
+- [ ] Scenarios (S-BTN-n): runner A withdraws C and runner B, declaring C, is offered the leg at once; A's leg in flight ends `released:blocked` and spends no attempt; with no runner declaring C the leg carries the capability block; A declares C again after its probe and is offered legs; any number of unchanged blocked ends on a capability raise no `baton.no-progress`. S-BTN-20 is rewritten or retired to match.
 - [ ] `rg -n "provider-exhausted|provider-suspended|cannot-finish:capability" src cli` finds nothing.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 

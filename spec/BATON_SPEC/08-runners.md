@@ -37,9 +37,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `hostname`, `session_name` | the runner's identity (R-BTN-3) |
   | `secret_hash`, `rekey` | on first contact or a re-key (R-BTN-14) |
   | `harness` | a name the runner declares, `^[a-z0-9][a-z0-9-]{0,63}$`; Baton records it as a label and derives no capabilities or behavior from it |
+  | `kind` | `vm`, `local` or `cloud`: a label no rule reads |
+  | `model_id` | optional; a label no rule reads |
   | `executor` | optional, a CLI runner's: `{provides: [<capability>…]}` (R-BTN-107) |
   | `capabilities` | the declared capabilities, roles and holdings (R-BTN-121, R-BTN-174) |
-  | `labels` | optional: what the runner says it is, which owner bars match (R-BTN-60, R-BTN-67). Not built (B-552): the heartbeat sends them as `tags`, beside a `kind` (`vm`, `local` or `cloud`) and an optional `model_id` that no rule reads |
+  | `tags` | optional (R-BTN-60) |
   | `lease_timeout_s` | R-BTN-9 |
   | `concurrency` | R-BTN-4 |
   | `courses` | `[{repository, course, version}]`, declared under [R-BTN-22, Rule 9](05-courses.md#sec-5-7) |
@@ -202,9 +204,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `advance`; a first `advance` into any other leg is refused `not-eligible`, `rule_code`
     `not-selected` (R-BTN-63).
   - **The result** always carries where the leg rests: `{reached, not_before?, outputs?,
-    session?, next?}`, `{suspend: true, reached, detail?, next?}`, `{end: 'done', reached, detail?}` or
+    session?, bars?, next?}`, `{suspend: true, reached, detail?, next?}`, `{end: 'done', reached, detail?}` or
     `{release: <reason>, reached}`. `reached` is an outcome station of the leg, or its `from`
-    when given up; the script names, as its next leg, at most a
+    when given up; the script names any `bars` it chose (R-BTN-63) and, as its next leg, at most a
     person's leg leaving `reached` (R-BTN-116), which it sends on the finishing `advance`
     (R-BTN-63); a suspension's `next` is §9.4's interim; any other `next` a result carries is
     ignored and logged. A `reached` that is not an outcome of the leg is a
@@ -273,7 +275,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     its scripts from the claim's `snapshot_sha` (R-BTN-143), so a course change reaches every
     runner at its next claim without a restart. `min_runner_version` (R-BTN-65) covers harness
     skills; the runner's own features are gated by `runner:` capabilities (R-BTN-133).
-- **R-BTN-106 (a session reports to its runner; the runner checks every move).** `status: partly B-47 B-353 B-552`
+- **R-BTN-106 (a session reports to its runner; the runner checks every move).** `status: partly B-47 B-353`
   - **The leg's channel.** The runner serves one channel per leg and authenticates a call by the
     channel it arrived on; the leg's session finds its address in `BATON_SOCKET`. The interface
     names an address, not a transport: the transport is the executor's (R-BTN-107). It carries
@@ -308,7 +310,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     to the repository its remote points at (the whole forge path), and the pushes outside the
     claim answer's `scope` are reported with the `advance` or `end` that finishes the leg. Baton
     judges them against the scope, never the runner.
-  - **`no_chain_from: [<leg>…]`** on a leg (course file; retiring, B-552): Baton refuses a claim or `advance` into
+  - **`no_chain_from: [<leg>…]`** on a leg (course file): Baton refuses a claim or `advance` into
     it, `not-eligible`, rule `chain`, by a **credential** that has run any named leg on this
     ticket, in this claim or another (`claim_legs` → claim → runner → credential; a run with no
     claim is skipped; runners sharing one credential count as one). The runner suspends instead.

@@ -78,14 +78,12 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   ticket as its source has it (R-BTN-5, R-BTN-34).
   - **Staleness.** A snapshot observed after a claim's latest claim or `advance` (R-BTN-62) that
     shows the held ticket `closed` as `withdrawn` ends the claim `released:stale-board` with a
-    `release` to the holder.
+    `release` to the holder. A held ticket dropped without `closed` is R-BTN-147's.
   - **Progress is not staleness.** Facts lagging the holder, a verdict over facts the latest snapshot has
     not caught up with, a station or leg the course file lacks (R-BTN-64) and a new version of a held
     ticket (R-BTN-198) leave the claim alone.
-  - **A ticket gone from its source** without `closed` raises `baton.ticket-missing`, which holds
-    it until the store shows it again, and a claim on it is released `stale-board`; its claims,
-    events and course history stay (not built, B-557;
-    [ticket ownership](../proposals/ticket-ownership.md)).
+  - A ticket gone from its source loses its `tickets` row; its claims, events and course history
+    stay.
 - **R-BTN-39 (where a ticket is: Baton's course history).** `status: partly B-352` Baton is the one authority on a
   ticket's course history (R-BTN-81) and on its position: its station, its path (the legs run,
   each with the station it reached) and its queued leg (R-BTN-83). No ticket file, marker, PR or

@@ -16,9 +16,9 @@ updated: 2026-12-08
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets", and on F1 and F3 chose "Both".
 
-**Spec:** [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) (the policy, its presets and approvers), [R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8) (guarantees and floors), [R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (pushers), [R-BTN-140](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (`code_repos`), [R-BTN-93](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) (who may post a board), [§12.9](../spec/BATON_SPEC/12-security.md#sec-12-9) (`scope_policy`), [R-BTN-58](../spec/BATON_SPEC/11-people.md#sec-11-2) (owner settings), [§13.1](../spec/BATON_SPEC/13-data-model.md#sec-13-1), [R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8) and [R-BTN-192](../spec/BATON_SPEC/12-security.md#sec-12-8) (duty classes, [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8)), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (the delivery duty) and [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) (`runner start`).
+**Spec:** [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) (the policy, its presets and approvers), [R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8) (guarantees and floors), [R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (pushers), [R-BTN-140](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (`code_repos`), [R-BTN-93](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) (who may post a board), [§12.9](../spec/BATON_SPEC/12-security.md#sec-12-9) (`scope_policy`), [R-BTN-58](../spec/BATON_SPEC/11-people.md#sec-11-2) (owner settings), [§13.1](../spec/BATON_SPEC/13-data-model.md#sec-13-1), [R-BTN-186](../spec/BATON_SPEC/12-security.md#sec-12-8) (loosening an owner setting) and [§3](../spec/BATON_SPEC/03-repositories-and-forges.md) (the adapter's fields read).
 
-**Review:** F1, F2 (the presets), F3, F6 (duty classes).
+**Review:** F1, F2 (the presets), F3. F6 (duty classes) stays a design in [the security proposal](../spec/proposals/security.md), unscheduled.
 
 **Depends on:** none.
 
@@ -29,20 +29,20 @@ The policy is versioned, floored and "never asks whether a change tightens or lo
 ### Plan
 
 1. **Into the policy.** The policy gains `forge_identities: [{host?, id, class}]` (by immutable forge id, R-BTN-138; class `pusher`, `runner` or `human`, one per entry, replacing `pushers`, `runner_pushers` and the knob `human_identity`), `code_repos` and `scope_policy`. A change to them is a policy change: versioned, floored, approved by `approvers`. The owner-settings routes and commands for them go.
-2. **One `approvers` list** replaces `approvers.members` and `approvers.policy`; a mixed setting becomes the stronger of the two.
-3. **Two presets**, `cooperative` and `protected`. A policy naming `plain-git` becomes `cooperative`; one naming `protected-hardware` becomes `protected` with its one knob set.
-4. **Duty classes.** A runner helper (a delivery runner, the fact reader) is a runner key with a duty on its grant, and a policy entry admits it as `duty:<duty>` (`duty:fact-reader`, …), replacing the built `service:<fingerprint>` writer that names one key (R-BTN-181, R-BTN-192). Delivery is such a duty: `deliver_interactions` and `runner start --delivers` set the delivery duty on the grant (R-BTN-163, §11.3). Re-keying a helper grants the duty again and needs no policy edit.
-5. **Migration.** A new numbered migration writes each arena's current settings into a new policy version, value for value, and records it as Baton's migration act; each `service:<fingerprint>` entry becomes the `duty:<duty>` its key's grant holds. `api_keys` stays an owner setting, and setting it is an `approvers` action in both directions (R-BTN-188). The tighten-or-loosen question survives only for holds and bars.
+2. **Pushers by id.** The webhook adapters read the pusher's forge id so the scope cross-check (§12.9) and R-BTN-139 match `forge_identities` by id: GitHub `sender.id` on both routes, GitLab `user_id`, Gitea `pusher.id` (§3's adapter table).
+3. **One `approvers` list** replaces `approvers.members` and `approvers.policy`. A stored policy whose two lists differ migrates to the stricter: the human-only one if either is human-only, else the entries both name; where neither implies the other the repository is left for the owner (§12.8).
+4. **Two presets**, `cooperative` and `protected`. A policy naming `plain-git` becomes `cooperative`; one naming `protected-hardware` becomes `protected` with its one knob set.
+5. **Migration.** A new numbered migration writes each arena's current settings into a new policy version, value for value, and records it as Baton's migration act. The owner settings that stay outside the policy (`retry`, `runner_faults`, `transcript_repos`, `artifact_buckets`, `exhausted_retry_s`, `api_keys`, `unblocked_trigger`) keep R-BTN-186's rule: a change that loosens one needs `approvers`, as it needs `approvers.policy` today. The tighten-or-loosen question survives for holds, bars and those settings.
 
 ### Exit criteria
 
-- [ ] Scenarios (S-BTN-n): after migration each arena's policy read shows the same identities, code repositories and scope policy it had; adding an identity is a policy version approved by `approvers`; a post signed by a login-only former pusher is judged by id; a fact reader given a new key, with the duty granted again, is admitted by `duty:fact-reader` with no policy change, and a runner key without the duty is not.
+- [ ] Scenarios (S-BTN-n): after migration each arena's policy read shows the same identities, code repositories and scope policy it had; adding an identity is a policy version approved by `approvers`; a post signed by a login-only former pusher is judged by id; a push on each forge is matched to `forge_identities` by the pusher's id; a stored policy with differing `approvers.members` and `approvers.policy` migrates to the stricter, and one where neither implies the other is left unmigrated; turning `api_keys` on still needs `approvers`, and turning it off does not.
 - [ ] The owner reviews each production arena's migrated policy read after the release; the PR gives the read.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
 ### Trust
 
-No new authority. Who may change these settings becomes the policy's `approvers`, at least as strict as today's owner settings in every preset: the migration carries each value unchanged and never loosens one. Forge identities are matched by immutable id, which closes the mutable-login list. A duty is set on a grant by its grant approver (R-BTN-188), never by what a runner declares, so `duty:<duty>` admits no key the approver did not grant.
+No new authority. Who may change these settings becomes the policy's `approvers`, at least as strict as today's owner settings in every preset: the migration carries each value unchanged and never loosens one. Forge identities are matched by immutable id, which closes the mutable-login list. The merged `approvers` list is never looser than either list it replaces.
 
 ### Invariants
 

@@ -35,15 +35,13 @@ and §14's table equal.
 - `GET /v1/actions` also answers a key, never an MCP credential, its own registry entries with their
   `input` schemas, without `ui`.
 
-| Table | Key | Columns | Purpose |
-|---|---|---|---|
-| `mcp_keys` | `id` (random, never reused) | `repository_id`, `name` (unique among live rows of the repository), `driver` (`agent` \| `person`), `transport` (`bearer` \| `oauth`), `minted_by` (owner fingerprint), `actions` JSON (ids resolved at minting), `expires_at`, `last_used_at`, `revoked_at` | R-BTN-130 (proposed) |
-| `mcp_tokens` | `id` (of `bmcp_<id>_<secret>`) | as [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) §12 gives it: every token of an MCP credential, hashed | R-BTN-130 (proposed) |
+The tables `mcp_keys` and `mcp_tokens` are [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md)
+§12's.
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
 | `POST /v1/owner/{repository}/mcp-keys`, `…/mcp-keys/{name}/revoke` | owner | `{name, actions, ttl}`; revoke `{confirm: true}` | the key once; `{ok: true}`; `invalid-params` for an id R-BTN-186 does not admit | R-BTN-130 |
-| `POST /v1/mcp` | an MCP credential's token | JSON-RPC `initialize`, `ping`, `tools/list`, `tools/call`; the tools are the key's ids within R-BTN-186 | streamable HTTP, JSON only; `GET` answers `405` | R-BTN-130, R-BTN-186 |
+| `POST /v1/mcp` | an MCP credential's token | JSON-RPC `initialize`, `ping`, `tools/list`, `tools/call`; the tools are the credential's ids (R-BTN-130) | streamable HTTP, JSON only; `GET` answers `405` | R-BTN-130, R-BTN-186 |
 
 ## Sign-in by code, owners' sessions and confirmed actions
 
@@ -75,7 +73,7 @@ sign-in code has no role: the binding key's role is the session's.
 | Route | Caller | Body or query | Response |
 |---|---|---|---|
 | `POST /v1/owner/login-links` | an owner key of any repository | `{code, confirm?}` | as `POST /v1/admin/login-links` above |
-| `POST /v1/admin/confirm`, `POST /v1/owner/confirm` | the key that minted the session | `{code, dry_run?}` | performs the action; with `dry_run`, `{action, target}`; `not-found` for another session's code |
+| `POST /v1/admin/confirm`, `POST /v1/owner/confirm`, `POST /v1/member/confirm` (B-423) | the key that minted the session | `{code, dry_run?}` | performs the action; with `dry_run`, `{action, target}`; `not-found` for another session's code |
 | `POST /v1/admin/sessions/revoke` | admin | `{all: true, confirm: true}` | `{ok: true}` |
 | `POST /v1/owner/sessions/revoke` | an owner key | `{confirm: true}` | `{ok: true}`; ends every session the key minted |
 
@@ -141,8 +139,6 @@ Design: BATON_SPEC §12.8's unbuilt parts (B-136, B-146, B-147).
 
 - `ticket_blocks.kind` also holds `attestation`, its `binds` set from the requirement
   (R-BTN-181).
-- `POST /v1/repositories/{repository}/attestations` also takes a `service` key, for the types
-  the policy names it for (R-BTN-181).
 
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
@@ -151,7 +147,7 @@ Design: BATON_SPEC §12.8's unbuilt parts (B-136, B-146, B-147).
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
 | `DELETE /v1/repositories/{repository}/attestations/{id}` | its writer; for a `human` type, a `human_only` key | `{confirm: true}` | `{ok: true}` | R-BTN-181, R-BTN-185 |
-| `GET /v1/repositories/{repository}/fact-legs` | a trusted runner whose `service:` key the policy names for `std:arrival@1` (the fact reader) | — | `{tickets: [{ticket, station, path_len, leg, fact, waiting_since}]}` | R-BTN-192 |
+| `GET /v1/repositories/{repository}/fact-legs` | a runner whose grant carries the fact-reader duty ([security](security.md) §6) | — | `{tickets: [{ticket, station, path_len, leg, fact, waiting_since}]}` | R-BTN-192 |
 
 ## The doorbell
 

@@ -15,9 +15,10 @@ R-BTN-172 into `BATON_SPEC` §11.3 and this page's §12, §13 and §14 rows into
 
 MCP clients that cannot be handed a bearer follow the MCP authorization flow. This page makes
 Baton the OAuth 2.1 authorization server for its own `POST /v1/mcp`. Every authorization it
-grants is an MCP credential (R-BTN-130) of driver `person` and transport `oauth`, approved by
-that person for their own agent from their own dashboard session: it reaches nothing that
-session cannot.
+grants is an MCP credential (R-BTN-130) of transport `oauth`, driver `person`, approved by that
+person for their own agent from their own dashboard session: it reaches nothing that session
+cannot. An intervention's is driver `agent` ([intervention
+sessions](proposals/intervention-sessions.md#the-mcp-form)).
 
 It defines one requirement, R-BTN-172, whose parts are §2–§10; one scenario, S-BTN-137; and one
 gate, G-BTN-157. `§n` alone means this page's section. The standards are named under Sources;
@@ -337,7 +338,7 @@ For `BATON_SPEC` §13.2 (and `instance_settings` in §13.1). Bearers are stored 
 
 | Table | Key | Columns |
 |---|---|---|
-| `mcp_keys` (changed) | `id` (random, never reused); unique `(repository_id, name)` among live rows | no hash (its tokens are `mcp_tokens` rows); adds `driver` (`person`\|`agent`), `transport` (`bearer`\|`oauth`), `client_id`, `client_addr`, `approved_session`, `approved_at` (the four NULL for a `bearer` credential), `ended_at` |
+| `mcp_keys` | `id` (random, never reused); unique `(repository_id, name)` among live rows | `repository_id`, `name`, `driver` (`person`\|`agent`), `transport` (`bearer`\|`oauth`), `minted_by` (the minting approver's fingerprint; NULL for a `person` credential), `actions` JSON (the ids fixed when it is made), `expires_at`, `last_used_at`, `ended_at`; for `oauth`, `client_id`, `client_addr`, `approved_session`, `approved_at`. No hash: its tokens are `mcp_tokens` rows |
 | `oauth_clients` | `id` (`bdc_<id>`) | `redirect_uris` JSON, `client_name`, `application_type`, `created_at`, `created_addr`, `first_grant_at` |
 | `oauth_requests` | `id` (of `bor_<id>_<secret>`) | `secret_hash`, `session_id`, `client_id`, `client_name`, `redirect_uri`, `state`, `code_challenge`, `requested` JSON, `client_addr`, `created_at`, `expires_at`; at approval `repository_id`, `actions` JSON, `name`, `approved_at`, `confirm_pending`, `auth_code_hash`, `auth_code_expires_at`, `auth_code_failures`; `denied_at`; at redemption `redeemed_at`, `mcp_key_id` |
 | `mcp_tokens` | `id` (of `bmcp_<id>_<secret>`) | `kind` (`bearer`\|`access`\|`refresh`), `secret_hash`, `repository_id`, `mcp_key_id`, `client_id`, `generation`, `created_at`, `expires_at`, `used_at`, `killed_at`, `revoked_at` |
@@ -393,8 +394,8 @@ Rows for `BATON_SPEC` §15. S-BTN-137 is one scenario in four parts, one test fi
   themselves, in the browser that started the request (§5).
 - The consent page is static and its same-origin calls carry the `SameSite=Strict` cookie; no
   cookie is added or relaxed (§6).
-- The credential is an `mcp_keys` row of driver `person` created at the code's first
-  redemption, its tokens naming it by `id` (§7).
+- The credential is an `mcp_keys` row created at the code's first redemption, its tokens naming
+  it by `id` (§7).
 - The challenge names every scope and consent defaults to `read`; no step-up (§2, §7).
 - Access tokens are opaque and looked up on each call (§8).
 - Refresh families have 60-second siblings (§8).

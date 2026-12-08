@@ -206,7 +206,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       | Raised when | Restarts |
       |---|---|
       | a ready queued runner leg has used its `max_runs` (R-BTN-63) | `grant` restarts that leg's count (R-BTN-63); `park` sets an owner hold |
-      | two consecutive ended claims suspend, or end `released:blocked` (not built, B-544), at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged end raises it again); `park` sets an owner hold |
+      | two consecutive ended claims suspend, or end `released:blocked` on anything but a capability (not built, B-549), at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged end raises it again); `park` sets an owner hold |
 
       It names the station, the leg and, for a repeat, both claim ids. A change to the compared
       state closes it and lifts only its own block. Raising it spends no run or round and restarts
@@ -235,15 +235,17 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     finds the id among the session's repositories; otherwise it serves the shell, which shows
     sign-in to the signed-out and `not-found` for no such id and for another repository's alike.
     Nothing in git is read for a `baton.*` condition, and Baton files no ticket for it.
-  - **Delivery runners.** How a person learns of an entry is a delivery runner's: a runner key
-    whose grant carries the delivery duty, `deliver_interactions: true` (R-BTN-58), set by its
-    grant approver (R-BTN-188). It polls the list and sends each entry it has not yet sent by
-    whatever channel it has, outside Baton. An `interact` entry is sent as its ticket, leg and
-    `url`, and nothing the leg wrote. Core names no channel and records no delivery. The poll
-    is `GET …/conditions?open=1&type=interact`, which includes open interaction subtypes; only
-    the duty's holder gets the session capabilities (R-BTN-113) in it, never a reader or a
-    runner by what it declares. A repository with no delivery runner has the dashboard and the
-    CLI. The proposed notifier takes this duty over
+  - **Delivery runners.** How a person learns of an entry is a delivery runner's: any runner, or
+    a process with a key granted on the repository, that polls the list and sends each entry it
+    has not yet sent by whatever channel it has, outside Baton. An `interact` entry is sent as its
+    ticket, leg and `url`, and nothing the leg wrote. Core names no channel and records no
+    delivery. The delivery poll for session capabilities (R-BTN-113) is
+    `GET …/conditions?open=1&type=interact`, which includes open interaction subtypes. Only a
+    runner key explicitly authorized for delivery on that repository by its grant approver
+    (R-BTN-188) gets the capabilities in this poll. Set `deliver_interactions: true` when
+    writing the grant (R-BTN-58); `false` means no delivery authority. General reader access and
+    runner-declared capabilities never authorize delivery. A repository with no delivery
+    runner has the dashboard and the CLI. The proposed notifier takes delivery over
     ([personal secrets](../proposals/personal-secrets.md#delivering)).
   - **Reading the list.** `GET /v1/repositories/{repository}/conditions` lists the repository's
     conditions, filtered by `open=1`, a `type` prefix and `ticket`, 100 per page with a cursor.

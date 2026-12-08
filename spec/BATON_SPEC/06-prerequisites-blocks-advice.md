@@ -174,8 +174,9 @@ Not built, each a design its rule below still states:
     attempt) in the same transaction and answers `invalid-prerequisite`. The runner makes the
     same checks first.
   - **Not failed.** A valid `blocked` end is not a failed attempt, not a run for `max_runs`
-    (R-BTN-69), and starts no backoff. Repeated blocked ends of a leg raise `baton.no-progress`
-    (R-BTN-163).
+    (R-BTN-69), and starts no backoff. Repeated unchanged blocked ends of a leg raise
+    `baton.no-progress` (R-BTN-163; not built, B-549); an end blocked on a capability is not
+    counted, since the `capability` block (R-BTN-120) already says when no runner can serve it.
   - **How a leg says so.** A script throws `LegError(type, message, {prerequisite, instance?,
     commit?})`; a session sends `baton leg release --blocked --kind <kind> --ref <ref>
     [--instance <i>] [--commit <sha>]` on the local channel (R-BTN-106). An error naming a
@@ -384,7 +385,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | 3 | No other active, completed-unconfirmed or fence-pending claim on the ticket; no hold (§6.8) | claim; advance: the hold only | `claimed`, `held` |
   | 4 | `capabilitiesOf(ticket.requires ∪ leg.requires.capabilities ∪ verdict.requires) ⊆ declared ∩ grant(repository)`, matched by name or, for an at-least type, by value (R-BTN-174); `runner:` counts once declared (R-BTN-133); no clause is met by all | claim, advance | `missing-capability` |
   | 7 | The key holds a grant for the ticket's repository (R-BTN-58) | claim, advance | `not-granted` |
-  | 8 | The runner's labels meet none of the owner bars in force for the leg's course or `*`, at an advance those with `applies: claim+advance` (R-BTN-60, R-BTN-67) | claim, advance | `barred-tag` |
+  | 8 | Tags meet none of the leg's posted barred tags, the owner bars in force for its course or `*` (at an advance those with `applies: claim+advance`) and, at an advance, the holder's `bars`; required bars met by posted bars joined with the holder's `bars` (R-BTN-60, R-BTN-67) | claim, advance | `barred-tag`; rule 8 `policy` |
   | 9 | The runner declares the course at `min_runner_version` or later (R-BTN-22, R-BTN-65) | claim | `stale-skills` |
   | 10 | No `retry` block on the leg | claim, advance | `backing-off` with `until` |
   | 11 | Every capability with a capacity in rule 4's set for the leg has a seat no other claim holds (R-BTN-178) | claim, advance | `capacity-full`, naming the holders where the caller may see them |
@@ -398,7 +399,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     below the other ticket-local impediments. Needs you shows the last sync time and its failure
     when reported (R-BTN-62).
 
-  Rules `isolation` (R-BTN-107), `entry` (R-BTN-109), `not-selected`
+  Rules `chain` (R-BTN-106), `isolation` (R-BTN-107), `entry` (R-BTN-109), `not-selected`
   (R-BTN-63) and `selection-pending` (R-BTN-205) are gates too; `trusted` is proposed (R-BTN-182). `isEligible`, in the shared decision
   library (R-BTN-37), is the reference for every rule; the SQL is tested against it (G-BTN-40).
 
@@ -442,7 +443,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   backoff deadlines and bar starts or ends.
   - **`GET /v1/runner/fleet?repository=<id>`** (key granted there): every active claim (ticket,
     station, leg, the leg's opaque course fields, the latest `advance`'s `course` data,
-    `claimed_at`; the runner's hostname, labels, opaque profile and the capabilities its grant here
+    `claimed_at`; the runner's hostname, tags, opaque profile and the capabilities its grant here
     admits, R-BTN-174); each claim's reports, and those of claims ended within the last 6 hours;
     runner-level reports naming this repository; the **board summary** (tickets per station; per
     leg ready and waiting counts, queue depth, `max_queue`, intake, R-BTN-79); owner bars in
@@ -480,7 +481,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 
 ### 6.8 Owner overrides: expedite and hold
 
-- **R-BTN-12 (expedite and hold).** `status: built B-75` A ticket is expedited when its snapshot carries `EXPEDITE`
+- **R-BTN-12 (expedite and hold).** `status: partly B-75 B-557` A ticket is expedited when its snapshot carries `EXPEDITE`
   or its override says so; the override stays until an owner clears it, whatever later snapshots
   show. The mirror writes the tag, and for a hold a Status note, never a status (legacy, removed
   with its code, R-BTN-193).
@@ -502,7 +503,9 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   - **Owner state outlives the board.** When a ticket leaves the board, closed or dropped
     (R-BTN-147), its `ticket_overrides` row (a hold with its reason, expedite, a re-route) and
     its `leg_attempts` are kept in its `closed_tickets` row, and restored when a post returns the
-    same id: an unsettled hold stands and a backoff not yet over blocks again.
+    same id: an unsettled hold stands and a backoff not yet over blocks again. In a store that
+    names Baton as its coordinator, a ticket Baton closed from its end station stays closed when
+    a live post returns it, and its owner state stays kept (R-BTN-74; not built, B-557).
     Baton's traversal record (R-BTN-63) stays with the claims. A ticket re-filed under a new id
     is a new ticket and carries no hold (only a renumbering at the same path does, R-BTN-147).
     The dashboard's course screens (§11.4) list every closed or dropped ticket that keeps a
