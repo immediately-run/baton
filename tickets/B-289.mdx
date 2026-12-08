@@ -3,7 +3,7 @@ title: "B-289 — Remove what is left of the git lock after B-178: position-disa
 id: B-289
 project: baton
 status: available
-updated: 2026-11-20
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -54,8 +54,8 @@ repository with no Baton. The review's *Left for tickets*, item 2, asks for all 
    listed on the Sync screen.
 4. **CLI.** Remove the scan from `takeNumber`, `nextMain` and `fileRequest`, with `fallbackNote`
    and `--offline`; remove `transact`'s retry-as-mutex for `claim`, `set` and `done` on the
-   no-Baton path and what B-178 left of B-129's pickup. `ticket done`'s move to the archive stays
-   a plain git write of the work's record.
+   no-Baton path and what B-178 left of B-129's pickup. ~~`ticket done`'s move to the archive stays
+   a plain git write of the work's record.~~
 5. **This repository's instructions.** `CLAUDE.md`'s *Claiming a ticket* and the babysit skill's
    *Ticket numbers and status* describe the fallback and its renumbering; rewrite both to the one
    path. They are standing guidance: the change goes through the owner's review of the PR.
@@ -89,3 +89,7 @@ instructions to agents (reach 3) and land only through the owner's merge.
 _filed 2026-11-20._ From the spec simplification review of 2026-11-19, *Left for tickets*,
 item 2 (PR #299). B-178 covers the commands for a Baton-served repository; this ticket is the
 remainder.
+
+_(2026-12-08: the owner's ruling 2 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E1 and E2, "Baton closes"; B-557): in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and its file stays where it is; no archive move and no `status: done` push follow a merge, and the archive push and its landing-gate shape are deleted, so item 4's "`ticket done`'s move to the archive stays" is struck; B-557 deletes the move and `position-disagrees` applies only to a store without a coordinator. Read items 1 to 3 against B-557 item 4, which removes §4.2's `status:` position semantics and the parts of `tickets check --claimable` that compare frontmatter with Baton.)_
+
+_(2026-12-08: rules re-read: R-BTN-35, R-BTN-39)_

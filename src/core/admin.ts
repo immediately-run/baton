@@ -11,6 +11,7 @@ import { logEvent, randomHex } from './db';
 import { adminFingerprints, API_KEY_FINGERPRINT, KEY_FINGERPRINT, parseApiKeyLine, parseSshKey, sshPublicLine, verifyNamespacedSignature, type SshKey } from './auth';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { COURSE_ID, DAY_MS, HOSTNAME, INSTANCE_NAME, SESSION_TOKEN, TAG, checkAsks, checkConfirm, checkDeliverInteractions, checkGrantCapabilities, checkGrantMaxClaims, checkLogin, checkUnblockedTrigger, checkRepositoryId, checkRunnerFaults, GRANT_CAPABILITIES_MAX, parseAccessIdentities } from './validate';
+import { checkForgeRepositoryId, checkMirrorPusher } from './validate';
 import { REMIND_AFTER_S, type Notices } from './notices';
 import { parseTranscriptRepo } from './links';
 import { checkCodeRepos, checkPushers, codeReposOf, crossHostEntries, homeForgeOf, pushersOf, writeCodeRepos, type CodeRepo } from './codeRepos';
@@ -399,7 +400,7 @@ export class Admin {
       }
       // registerWithKeys runs its own transaction; the owners follow in another, after it.
       // New registrations start cut over. Keep the explicit legacy opt-out until the server's
-      // adoption paths retire; the insert-only deployment seed has its own existing defaults.
+      // adoption paths retire, as the deployment seed does.
       await this.c.registry.registerWithKeys({ cut_over: true, ...registration }, actor, this.c.adminKeys());
       this.c.store.transaction(() => {
         for (const o of owners) {
@@ -419,9 +420,13 @@ export class Admin {
    *  its sync keys, and — for a repository registered before owners existed (BATON_REPOSITORIES'
    *  seed; spec-silent, recorded on R3-1240) — owner keys. Everything else is its registration's. */
   private async changeRepository(actor: string, id: string, b: Record<string, unknown>) {
-    only(b, ['id', 'weight', 'sync_keys_add', 'sync_keys_remove', 'owner_keys_add', ...LINK_FIELDS], 'body');
+    only(b, ['id', 'weight', 'sync_keys_add', 'sync_keys_remove', 'owner_keys_add', 'mirror_pusher', 'forge_repo_id', ...LINK_FIELDS], 'body');
     // A change names something to change; an empty one is a caller's mistake (round 3, 3-A-1).
     if (Object.keys(b).length === 1) bad('body', 'a change names at least one field besides id');
+    const mirrorPusher = b.mirror_pusher === undefined ? undefined : checkMirrorPusher(b.mirror_pusher, 'mirror_pusher');
+    const forgeRepoId = b.forge_repo_id === undefined ? undefined : checkForgeRepositoryId(b.forge_repo_id, 'forge_repo_id');
+    const currentForgeId = forgeRepoId === undefined ? null : this.c.registry.get(id)?.forge_repo_id;
+    if (currentForgeId != null && currentForgeId !== forgeRepoId) bad('forge_repo_id', 'cannot change the recorded forge repository id');
     const newOwners = b.owner_keys_add === undefined ? [] : await this.ownerKeys(b.owner_keys_add, 'owner_keys_add');
     // R-BTN-185: the same mark for keys an administrator adds later.
     const marks = newOwners.length ? await this.humanMarks() : new Set<string>();
@@ -469,6 +474,8 @@ export class Admin {
       }
       if (newOwners.length) this.c.dependencyVisibilityChanged?.();
       if (weight !== undefined) this.exec('UPDATE repositories SET weight = ? WHERE id = ?', weight, id);
+      if (mirrorPusher !== undefined) this.exec('UPDATE repositories SET mirror_pusher = ? WHERE id = ?', mirrorPusher, id);
+      if (forgeRepoId !== undefined) this.exec('UPDATE repositories SET forge_repo_id = ? WHERE id = ? AND forge_repo_id IS NULL', forgeRepoId, id);
       for (const fp of remove) this.exec('UPDATE sync_keys SET revoked_at = ? WHERE fingerprint = ? AND repository_id = ? AND revoked_at IS NULL', this.c.now(), fp, id);
       if (linked) {
         this.exec('UPDATE repositories SET remote = ?, web_base = ?, ci_identity = ?, sync_workflow = ?, mirror_workflow = ?, dispatch = ? WHERE id = ?',
@@ -476,6 +483,7 @@ export class Admin {
           linked.dispatch ? JSON.stringify(linked.dispatch) : null, id);
       }
       this.event(actor, { act: 'repository-changed', repository: id, ...(weight !== undefined ? { weight } : {}),
+        ...(mirrorPusher !== undefined ? { mirror_pusher: mirrorPusher } : {}), ...(forgeRepoId !== undefined ? { forge_repo_id: forgeRepoId } : {}),
         ...(add.length ? { sync_keys_added: add.length } : {}), ...(remove.length ? { sync_keys_removed: remove } : {}),
         ...(newOwners.length ? { owners_added: newOwners.map((o) => o.fingerprint) } : {}),
         ...(linked ? Object.fromEntries(LINK_FIELDS.filter((k) => b[k] !== undefined).map((k) => [k, (linked as unknown as Record<string, unknown>)[k]])) : {}) }, id);

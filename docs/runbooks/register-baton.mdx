@@ -5,7 +5,7 @@ tags: [runbook]
 order: 40
 ---
 
-<Lede>How the baton repository becomes a repository that the Baton at
+<Lede>How the baton repository becomes an arena that the Baton at
 `https://baton.immediately.run` serves: its tickets on the dashboard, claimed by `baton run`
 instead of `npm run ticket`.</Lede>
 
@@ -19,7 +19,7 @@ writing: it predates these commands (its `admin state`, `board`, `repo sync --sy
 `repo init --agent` do not exist, and its `run` reads the transition's `IR_BATON_*` credential
 names) — until 0.1.3 publishes, the pinned commands refuse loudly rather than run stale code.
 Every step runs on production, the one deployment there is (B-224 retired the staging instance:
-a home repository binds to one Baton, and all of them bind to production).
+an arena's config repository binds to one Baton, and all of them bind to production).
 
 ## What can be done today, and what waits
 
@@ -27,13 +27,13 @@ a home repository binds to one Baton, and all of them bind to production).
 |---|---|
 | 1. Keys | yes |
 | 2. Make yourself administrator | yes |
-| 3. Register the repository | yes |
+| 3. Register the arena | yes |
 | 4. The sync | **waits on R3-1249** (`baton sync` and a ticket source for `tickets/*.mdx`); a sync key works today, from a laptop (see below); its webhook half (4a) is ready — its smoke needs only the App's secret and the token (B-92) |
 | 5. Workers | the grant is ready; `baton run` waits on the `pr` course's legs (R3-1249's `baton init`) |
-| 6. Cut over | only for a repository already in shadow |
+| 6. Cut over | only for an arena already in shadow |
 
-Only use step 6 for an existing shadow repository that still coordinates claims through git.
-Do not use the git claim tool for a repository registered cut over.
+Only use step 6 for an existing shadow arena that still coordinates claims through git.
+Do not use the git claim tool for an arena registered cut over.
 
 ## 1. Keys
 
@@ -87,7 +87,7 @@ make Access assert a bound email can open that administrator's session; see the
 at `/login`. Removing or changing the binding ends the session on its next request. Locally,
 pass `--access-identities <file>`; Baton re-reads that file on each binding check.
 
-## 3. Register the repository
+## 3. Register the arena
 
 ```sh
 npx --yes @immediately-run/baton@0.1.3 admin -i ~/.ssh/baton_admin repo add immediately-run/baton --id baton \
@@ -95,13 +95,13 @@ npx --yes @immediately-run/baton@0.1.3 admin -i ~/.ssh/baton_admin repo add imme
   --sync-workflow .github/workflows/baton-sync.yml --ci-identity github-actions
 ```
 
-- A server with B-491 registers new repositories cut over by default through the admin API.
-  Omit `--cut-over` from `repo add`. Do not register a repository still using git claims this way.
-- `--weight N` sets the share of claims among repositories; the default is fine to start.
-- Registration is insert-only. To register the repository on a fresh deployment too, add an
+- A server with B-491 registers new arenas cut over by default through the admin API.
+  Omit `--cut-over` from `repo add`. Do not register an arena still using git claims this way.
+- `--weight N` sets the share of claims among arenas; the default is fine to start.
+- Registration is insert-only. To register the arena on a fresh deployment too, add an
   entry to `BATON_REPOSITORIES` in `wrangler.toml` (both environments) in a PR. The seed does
   not use the admin API default: set `"cut_over": true` explicitly, or a fresh database will
-  register the repository in shadow mode and refuse runner claims. The entry also carries
+  register the arena in shadow mode and refuse runner claims. The entry also carries
   `owner_keys`, the owner keys `admin repo add` wrote, so a rebuilt instance serves the owner
   CLI with no manual re-add (B-91):
   `{"id":"baton","github":"immediately-run/baton","default_branch":"main","sync_workflow":".github/workflows/baton-sync.yml","cut_over":true,"owner_keys":["<~/.ssh/baton_repo_owner.pub, as one line>"]}`.
@@ -112,9 +112,9 @@ npx --yes @immediately-run/baton@0.1.3 admin -i ~/.ssh/baton_admin repo add imme
   seed through the operator's sink. Once the override is in use, do not copy rotated owner keys
   into `wrangler.toml`; the override, not the embedded list, is the seed you verify.
 
-→ Check, in the same PR: each repository this step registered has an entry in `BATON_REPOSITORIES`
+→ Check, in the same PR: each arena this step registered has an entry in `BATON_REPOSITORIES`
 with `"cut_over": true` and `owner_keys` matching its deployed owners. Compare fingerprints — the
-deployed owners from the dashboard's own state (`limits.owners`; `admin repos` lists repositories,
+deployed owners from the dashboard's own state (`limits.owners`; `admin repos` lists arenas,
 not owners), the entry's from `ssh-keygen -lf`:
 
 ```sh
@@ -126,13 +126,13 @@ ssh-keygen -lf ~/.ssh/baton_repo_owner.pub   # once per key in the entry's owner
 
 The two sets must be equal. A deployed owner the entry lacks is an owner a rebuild loses; an entry
 key that is not deployed is one the rebuild would add. `NO OWNER` means the owner CLI is refused
-on that repository now. On a rebuilt instance, the command
+on that arena now. On a rebuilt instance, the command
 `npx --yes @immediately-run/baton@0.1.3 admin -i ~/.ssh/baton_admin repos`
-names under `seed_owners` every repository whose owners all came from the seed, or that has
-none — so a rebuilt `baton` is listed there by design. The PR is not ready until every repository
+names under `seed_owners` every arena whose owners all came from the seed, or that has
+none — so a rebuilt `baton` is listed there by design. The PR is not ready until every arena
 this step registered passes.
 
-Check: the dashboard lists `baton` under the repositories, with no board yet.
+Check: the dashboard lists `baton` under the arenas, with no board yet.
 
 ## 4. The sync (waits on R3-1249)
 
@@ -140,7 +140,7 @@ The sync posts the board: every ticket's frontmatter from `tickets/` at `main`'s
 authenticates with GitHub Actions OIDC from the workflow registered in step 3, so it needs no
 secret.
 
-1. A ticket source for this repository's MDX tickets: `.baton/tickets.mjs` over `tickets/` and
+1. A ticket source for this arena's MDX tickets: `.baton/tickets.mjs` over `tickets/` and
    `tickets/archive/`, or R3-1249's default source taught `.mdx` and the folder (R3-1266).
 2. `.github/workflows/baton-sync.yml`: on a push to `main`, on `workflow_dispatch` — which
    Baton's webhook path dispatches for a merge and the alarm for a stale board — and every 15
@@ -152,7 +152,7 @@ shows the `baton` board with the live tickets and the next available one. A run 
 nothing is never silent (B-89): a failed post fails its step, and a `busy` run — another run's
 reading in flight — ends with a warning saying the board is held, never a silent pass. Not every
 one of those is red: a `busy` or `held` run ends green whenever the CLI it runs exits 0 for it —
-this repository's pin does for `busy` — and its warning is what says nothing was posted. Read
+this config repository's pin does for `busy` — and its warning is what says nothing was posted. Read
 the outcome line (`baton: advanced|confirmed at …`), not just the check mark. A run that waits a
 minute and retries once arrives with the CLI release the workflow pins; until the pin carries
 `--busy-retry`, a `busy` run over the old CLI still exits 0, and the annotation is what tells
@@ -161,21 +161,21 @@ you.
 The schedule is the backstop, and it is not assumed to fire (§7.1): the App's `pull_request`
 deliveries reach Baton, so a merge of `main` dispatches this workflow (at most one per
 R-BTN-73's 30-second window, and so one per merge at most — `main` moves itself a dozen times a
-day), and Baton's alarm dispatches one when the repository's last webhook-driven sync is ten
-minutes old: the alarm is armed for that instant, so a quiet repository sees one an interval and
+day), and Baton's alarm dispatches one when the arena's last webhook-driven sync is ten
+minutes old: the alarm is armed for that instant, so a quiet arena sees one an interval and
 not one a tick. A dispatch that fails is not silently dropped: its stamp stands, and the alarm's
 ten-minute backstop sends it again — the schedule adds only an attempt of its own. Both are
 visible as `workflow_dispatch` runs in the list beside the `schedule` ones; a day with no dispatch
 at all is the webhook path down, as a day with no scheduled run is GitHub's cron not firing.
 
-A repository with no Actions — or a first board to post before any workflow exists — needs no
-CI identity: register a sync key and sign the sync by hand. The key holds one role, so it can be
-neither a worker's nor an administrator's.
+A config repository with no Actions — or a first board to post before any workflow exists —
+needs no CI identity: register a sync key and sign the sync by hand. The key holds one role, so
+it can be neither a worker's nor an administrator's.
 
 ```sh
 ssh-keygen -t ed25519 -f ~/.ssh/baton_sync -C "sync of baton"
 npx --yes @immediately-run/baton@0.1.3 admin -i ~/.ssh/baton_admin repo add immediately-run/baton --id baton \
-  --owner-key ~/.ssh/baton_repo_owner.pub --sync-key ~/.ssh/baton_sync.pub   # or, on a registered repository:
+  --owner-key ~/.ssh/baton_repo_owner.pub --sync-key ~/.ssh/baton_sync.pub   # or, on an arena:
 npx --yes @immediately-run/baton@0.1.3 admin -i ~/.ssh/baton_admin repo set baton --add-sync-key ~/.ssh/baton_sync.pub
 BATON_SYNC_KEY=~/.ssh/baton_sync npx --yes @immediately-run/baton@0.1.3 repo sync --root <a checkout of immediately-run/baton>
 ```
@@ -192,8 +192,8 @@ the OIDC token is the credential, and no key secret is needed.
 ## 4a. The GitHub App's webhook (B-92)
 
 The App is the trigger that runs a sync on its own: a push, a review, a comment or a workflow's
-end in a repository whose tickets name another dispatches that repository's sync, windowed to one
-per 30 seconds plus one trailing (R-BTN-73). Configure it once, then check it with one delivery.
+end in an arena's config repository or one its tickets name dispatches that arena's sync,
+windowed to one per 30 seconds plus one trailing (R-BTN-73). Configure it once, then check it with one delivery.
 
 1. In the App's settings: **Webhook URL** `/v1/github/webhook` on this instance's origin.
    **Webhook secret**: a `openssl rand -hex 32` value, never a password. **SSL verification**
@@ -213,8 +213,8 @@ per 30 seconds plus one trailing (R-BTN-73). Configure it once, then check it wi
 1b. **`GITHUB_DISPATCH_TOKEN`** — every dispatch the webhook path makes is
    sent with it (`src/cloudflare/baton.ts`; without it the dispatch fails and the ten-minute
    backstop retries into the same missing token). A delivery dispatches not only its own
-   repository but every registered repository whose tickets name it, and this one token sends
-   them all — so its **Actions: write** must cover every registered repository the delivery may
+   arena but every arena whose tickets name it, and this one token sends
+   them all — so its **Actions: write** must cover every arena's config repository the delivery may
    dispatch: `baton` and `docs`:
 
    ```sh
@@ -272,8 +272,8 @@ is required* is step 1 done and the route reachable. Read either as done only wh
      A claim's own syncs read in its ticket history (`baton ticket … history`).
 
    So the smoke is: push, then the line above. A `204` with no dispatch after a minute is
-   the token (step 1b covers every registered repository the delivery may dispatch — a push that
-   names another registered repository's tickets dispatches that one too), a second delivery
+   the token (step 1b covers every arena's config repository the delivery may dispatch — a push that
+   names another arena's tickets dispatches that one too), a second delivery
    inside the 30-second window (suppressed into the trailing one), or a repository no ticket
    names — in that order; the App's secret, its events or its Active flag were already answered
    by the `204` itself.
@@ -294,7 +294,7 @@ On each machine that will work baton tickets:
 ssh-keygen -t ed25519 -f ~/.ssh/baton_worker -C "$(hostname)"   # on the worker
 ```
 
-Then, as the repository's owner, grant that key (copy its `.pub` over first):
+Then, as the arena's owner, grant that key (copy its `.pub` over first):
 
 ```sh
 npx --yes @immediately-run/baton@0.1.3 owner -i ~/.ssh/baton_repo_owner grant baton --key worker.pub \
@@ -309,10 +309,10 @@ R-BTN-174): a machine that holds a provider key says so, and a leg that requires
 offered only to runners that declared it and are granted it. Baton derives nothing — there is
 no ontology and no route choice in core (B-167) — so grant the `key:` names the machine holds,
 and let `--capabilities` narrow the rest away. Which provider and model a leg runs on is the
-repository's `agent_command` or a leg override, never a Baton decision (§6.10).
+arena's `agent_command` or a leg override, never a Baton decision (§6.10).
 
 The grant *is* the machine's capability declaration (B-86): `baton run` with no `--capabilities`
-declares what the grant allows on the repositories it serves, so the runner and the grant cannot
+declares what the grant allows on the arenas it serves, so the runner and the grant cannot
 disagree. `--capabilities` exists to **narrow** — a machine without a browser passes
 `--capabilities authentication,llm-call,create-pr` — never to enable: a name the grant does not
 allow is refused at the heartbeat (`forbidden`). A runner whose declaration misses a capability a
@@ -335,10 +335,10 @@ BATON_KEY_FILE=~/.ssh/baton_worker BATON_REPOSITORY=baton \
 Check: the dashboard's Workers view shows the machine heartbeating, and the log's first lines say
 what it declares (`baton: declaring … — the grant's capabilities`).
 
-**Course updates do not require a restart.** Between claims the runner fetches the home's
-default branch and fast-forwards a clean home. It declares the new versions on the next
+**Course updates do not require a restart.** Between claims the runner fetches the config repository's
+default branch and fast-forwards a clean checkout. It declares the new versions on the next
 heartbeat, before claiming again; a held claim finishes under its original protocol. If the
-runner logs that the home is ahead, diverged, on another branch, or has tracked changes, fix
+runner logs that the checkout is ahead, diverged, on another branch, or has tracked changes, fix
 the checkout before expecting it to declare the new versions.
 
 **CLI updates are separate.** For a host-managed CLI checkout, `baton runner start
@@ -350,10 +350,10 @@ if the update fails. The runner does not update or relaunch its own CLI. The pin
 by this repository's `scripts/start-runner.sh` has no tracking branch; update its release pin
 through the usual operator process.
 
-## 6. Cut over an existing shadow repository
+## 6. Cut over an existing shadow arena
 
-On the dashboard, under the `baton` repository, choose **Cut over** and confirm twice. From then
-on Baton holds the claims for this repository, and git is not a fallback (R-BTN-18).
+On the dashboard, under the `baton` arena, choose **Cut over** and confirm twice. From then
+on Baton holds the claims for this arena, and git is not a fallback (R-BTN-18).
 
 Then, in a PR (R3-1266): retire `scripts/ticket.mjs`'s `claim` and `set`, and say in
 `tickets/home.mdx` and the README that tickets are claimed by `baton run`.

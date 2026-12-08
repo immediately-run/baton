@@ -4,6 +4,8 @@
 import { MIGRATIONS } from '../migrations';
 import { versionedStore, type VersionedStore } from './stateVersion';
 import { servedClientVersions, withClientVersions } from './http';
+import { routedPath, usesRepositoryPrefix } from './arenaRoutes';
+import { REPOSITORY_ID } from './validate';
 import type { BoardPayload } from './board';
 import { Stations } from './stations';
 import { Questions } from './questions';
@@ -131,7 +133,7 @@ export class BatonCore {
     this.deprecated = new Deprecated(this.store);
     this.outside = ports.gate ? (work) => ports.gate!.outside(work) : (work) => work();
     const store = this.store;
-    this.registry = new Registry({ store, now: () => this.now(), secretForge: (repository) => forgeSecrets(ports.config)[repository]?.forge, ensurePolicy: (repository, forge) => this.policies.ensure(repository, forge) });
+    this.registry = new Registry({ store, now: () => this.now(), forgeSecretEntry: (repository) => forgeSecrets(ports.config)[repository], ensurePolicy: (repository, forge) => this.policies.ensure(repository, forge) });
     // §12.8 (B-145): the policy store, before everything that reads a knob — the claims' floor
     // rule, the heartbeat's reports and pins, the owner routes' approver checks.
     this.policies = new Policies({ store, now: () => this.now(), releaseForFloor: (repository) => this.claims.releaseForFloor(repository) }, ports.config.BATON_HUMAN_KEY);
@@ -189,12 +191,12 @@ export class BatonCore {
       policies: this.policies, humanBreakGlass: () => this.humanBreakGlass(), reapForRetire: (repository, actor) => this.claims.retireReaps(repository, actor),
       conditionsForRetire: (repository) => this.conditions.retired(repository) });
     this.stations = new Stations({ store, now: () => this.now(), requiredBars: (repo) => this.admin.requiredBars(repo), history: this.history });
-    this.noProgress = new NoProgress(store, this.blocks, (repo, course) => this.stations.graph(repo, course), () => this.now());
     // R-BTN-116: a person leg's question and answer. Its arrival moves the ticket as a claim's
     // does — the queues' membership follows (R-BTN-79), the blocks are re-evaluated (R-BTN-75),
     // a sync is asked (R-BTN-73) — and what it may not apply it records, never refusing (R-BTN-39).
     this.questions = new Questions({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
       queued: (ticket) => this.queues.touch(ticket), reevaluate: (ticket) => {
+        if (this.conditions.dependencyEnded(ticket)) this.conditions.settleDependencies(repositoryOf(ticket), ticket);
         this.noProgress.settle(ticket);
         this.blocks.positionChanged(ticket);
       }, isHeld: (ticket) => this.blocks.isHeld(ticket),
@@ -213,7 +215,8 @@ export class BatonCore {
     // disposition (never the runner's word), a `suspend` url keeps only under R-BTN-92's link
     // bases (as a question's), and the Needs-you and list reads a delivery runner polls.
     this.conditions = new Conditions({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
-      linkBases: (ticket) => this.blocks.linkBases(ticket) });
+      linkBases: (ticket) => this.blocks.linkBases(ticket), conditionBlocks: (ticket) => this.blocks.write([ticket], ['condition']) });
+    this.noProgress = new NoProgress(store, this.conditions, (repo, course) => this.stations.graph(repo, course), () => this.now());
     this.queueHealth = new QueueHealth(store);
     this.claims = new Claims({ store, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
       schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course),
@@ -603,6 +606,10 @@ export class BatonCore {
 
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    // §14 *Arena routes* (B-358): routed by `/v1/repositories/…`, whichever name it came by; the
+    // old name's use is logged once the request is served.
+    const oldPrefix = usesRepositoryPrefix(url.pathname);
+    url.pathname = routedPath(url.pathname);
     this.pendingDispatch.clear();
     this.syncTrailingQueued = false;
     const polling = req.method === 'GET' && url.pathname === '/v1/sync/wanted';
@@ -614,6 +621,7 @@ export class BatonCore {
       const res = await dispatchRoute(this, req, url, polling);
       // An error answer means its transaction rolled back: nothing changed to mirror.
       if (res.ok && !polling) {
+        if (oldPrefix) this.noteRepositoryPrefix(url.pathname);
         // R-BTN-77: the unblocked dispatches this request made due, coalesced per window.
         this.store.transaction(() => this.takeUnblocked());
         this.flushDispatch();
@@ -650,6 +658,15 @@ export class BatonCore {
     if (requests + polls.requests === 0) return;
     this.store.liveness(() => this.capacity.count(requests + polls.requests, rows + polls.rows));
     this.pollUsage = { requests: 0, rows: 0 };
+  }
+
+  /** R-BTN-371 (B-358): a served request by the old `/v1/repositories` prefix records a
+   *  `deprecated_fields` sighting once a day per arena (`api:<arena>`) — bookkeeping that moves
+   *  no version. Only a request that was served — so authorized, its arena readable — writes. */
+  private noteRepositoryPrefix(pathname: string): void {
+    const arena = /^\/v1\/repositories\/([^/]+)/.exec(pathname)?.[1];
+    const id = arena !== undefined && REPOSITORY_ID.test(arena) ? arena : null;
+    this.deprecated.sighting(this.now(), `api:${id ?? 'registry'}`, 'route.repositories');
   }
 
   private recordUsage(polling: boolean): void {

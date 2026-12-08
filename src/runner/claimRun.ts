@@ -33,6 +33,7 @@ export type { NextLegs } from '../shared/runner-wire';
 import { checkLegOutputs, readLegInputs } from './contracts';
 import type { ResolvedInput } from '../core/contracts';
 import type { PointerReach } from '../core/contractPointers';
+import { checkJoinTarget } from '../core/legJoin';
 
 const NO_REACH: PointerReach = { git: [], web: [], buckets: [] };
 
@@ -55,6 +56,10 @@ export interface Resume {
 interface LegChild {
   running: Running;
 }
+
+/** B-459 (R-BTN-113): the Spotter target a session's handle names, in the shape Baton takes
+ *  (`{mux, aud}`), or null — a malformed one is not reported, as Baton would drop it. */
+const sessionJoinOf = (handle: Handle) => checkJoinTarget(handle.join);
 
 /** The outcome a wrapper call printed on its last stdout line (R-BTN-133). */
 type WrapperOutcome = { ok: boolean; result?: unknown; error?: string; errorType?: unknown; aborted?: string | null };
@@ -251,7 +256,7 @@ export class ClaimRun {
           ownedBySession = true;
           return await session({
             kind: 'source', session_id: `source-probe-${randomBytes(6).toString('hex')}`, checkout,
-            snapshot_sha: sha, wrapper: LEG_PROCESS, paths: [scratch], env: {}, scope: [...this.o.homeScope],
+            snapshot_sha: sha, wrapper: LEG_PROCESS, paths: [scratch], env: this.baseEnv(), scope: [...this.o.homeScope],
           }, async (handle) => {
             await this.readBySource(handle, file, claim, claim.version ?? '', checkout, signal);
             return true;
@@ -300,6 +305,9 @@ export class ClaimRun {
    *  carried this run's link was answered and kept it. An `interact` is refused on the channel
    *  until then. */
   sessionLinkLanded = false;
+  /** B-459 (R-BTN-113): the running leg's Spotter target, as its executor's handle names it —
+   *  reported on every beat beside its link, so Baton can mint a person a join to the session. */
+  legSessionJoin: { mux: string; aud: string } | null = null;
   /** §7.5 R-BTN-90 (B-234): the running run's `claim_legs.seq`, named by the advance that
    *  started it — what the finishing heartbeat's `legs_finished` carries when the run's script
    *  returns. */
@@ -1383,6 +1391,7 @@ export class ClaimRun {
     this.legChannel?.close();
     this.legChannel = null;
     this.legSessionUrl = null;
+    this.legSessionJoin = null;
     this.sessionLinkLanded = false;
     state.run = typeof answer.run === 'number' ? answer.run : null;
     this.legSeq = typeof answer.seq === 'number' ? answer.seq : null;
@@ -1402,6 +1411,7 @@ export class ClaimRun {
     this.legChannel?.close();
     this.legChannel = null;
     this.legSessionUrl = null;
+    this.legSessionJoin = null;
     this.legSeq = null;
     this.legReady = null;
     this.legFinishedSeq = null;
@@ -1515,6 +1525,7 @@ export class ClaimRun {
     this.legChannel?.close();
     this.legChannel = null;
     this.legSessionUrl = null;
+    this.legSessionJoin = null;
     this.sessionLinkLanded = false;
     let channel: LegChannel | null = null;
     try {
@@ -1627,6 +1638,7 @@ export class ClaimRun {
       this.legSessionUrl = handle.link;
       this.sessionLinkSeq++;
     }
+    this.legSessionJoin = sessionJoinOf(handle);
     // R-BTN-195: the ending a joinable session posts on its channel — `end(handle)` resolves at
     // it (R-BTN-107), so the runner hands it to the session.
     handle.posted = channel ? channel.posted : null;
@@ -1826,6 +1838,7 @@ export class ClaimRun {
       this.legSessionUrl = handle.link;
       this.sessionLinkSeq++;
     }
+    this.legSessionJoin = sessionJoinOf(handle);
     const ended = this.executor.end(handle).then((r) => ({ r }), (e: unknown) => ({ e }));
     let timer: ReturnType<typeof setInterval> | null = null;
     let signalledAt: number | null = null;
@@ -1876,7 +1889,7 @@ export class ClaimRun {
    * masked (R-BTN-33, R-BTN-144) and never sent. An `interact` needs no answer the runner can
    * give — the raise returns at once (R-BTN-116: nothing waits on it) — and an autonomous leg's
    * substitute is `error.needs-person`, which it raises like any error. The suspend wait
-   * (R-BTN-162) is not built: a `suspend` raise records and returns, nothing waits.
+   * (retired; B-564) is not built: a `suspend` raise records and returns, nothing waits.
    */
   private channelHandler(course: CourseLoad, leg: string, ctx: Record<string, unknown>) {
     const staged = new Map<string, Output>();
@@ -1976,7 +1989,7 @@ export class ClaimRun {
     // the loop ends the claim at its next safe point with its hand-off written — the retry
     // policy routes what follows. A `notify` — `interact` among them — returns at once and the
     // leg goes on (R-BTN-116: nothing waits on it). A `suspend` records and returns too: its
-    // wait (R-BTN-162) is not built.
+    // wait (retired; B-564) is not built.
     const end = disposition === 'interrupt' ? `released:cannot-finish:${errorClassOf(type, declared)}` : null;
     if (end != null) this.signalLeg('release', end, { type, message: typedMessage ?? `The leg raised ${type}.` });
     return { ok: true, condition_id: answer.condition_id, disposition: answer.disposition ?? disposition, ...(severity !== 'normal' ? { severity } : {}), ...(end != null ? { end } : {}) };
@@ -2139,6 +2152,7 @@ export class ClaimRun {
     this.ended = true;
     await this.sidecar.ackEnd(this.toAck.splice(0));
     this.legSessionUrl = null;
+    this.legSessionJoin = null;
     this.sessionLinkLanded = false;
     this.host.retire(this);
     this.closedDone = false;
@@ -2215,6 +2229,7 @@ export class ClaimRun {
       this.legChannel?.close();
       this.legChannel = null;
       this.legSessionUrl = null;
+      this.legSessionJoin = null;
       this.inflight = null;
       this.pendingAbort = null;
       dropCourse(course.scratch);
