@@ -17,9 +17,10 @@ import { call as hostCall } from '#host';
 import { testRunner } from '../lib/runnerRig';
 import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
 import { initMain, parseSyncArgs, syncMain, type SyncArgs } from '../../src/defaults/cli';
+import { COOPERATIVE } from '../../src/core/policy';
 import {
   cutover, keyCall, ORIGIN, rows, setAdminKeys, setClock, syncToken, replaceSignedControl, seedHumanKey,
-  seedRepositoryOwner,
+  seedRepositoryOwner, webhookCall,
 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
@@ -149,6 +150,44 @@ async function scaffold(ceremony = true): Promise<{ baseline: string; filed: str
 }
 
 describe('S-BTN-219 require_signed_control', () => {
+  it('S-BTN-220: a human merge lands a runner-written brief without making it owner-signed', async () => {
+    const human = 4242;
+    expect((await keyCall(ownerHttp, '/v1/owner/docs/policy', {
+      base_version: 1, policy: { ...COOPERATIVE, human_identity: String(human) },
+    }, 'PUT')).status).toBe(200);
+    await scaffold(false);
+    const path = 'tickets/B-9001.mdx';
+    write(path, readFileSync(join(dir, path), 'utf8').replace('hold the line.', 'use the blue heading.'));
+    const signed = commit('owner', 'the owner signs the brief');
+    await tick();
+    expect((await sync()).code).toBe(0);
+    const show = () => keyCall(ownerHttp, '/v1/repositories/docs/tickets/B-9001');
+    expect(await show()).toMatchObject({ status: 200, json: { brief: { signed: true, signer: ownerFp, commit: signed } } });
+
+    const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' });
+    git('switch', '-qc', 'runner-pr');
+    write(path, readFileSync(join(dir, path), 'utf8').replace('use the blue heading.', 'use the green heading.'));
+    commit(null, 'runner proposes a different brief');
+    git('switch', '-q', 'main');
+    // Reproduce a squash merge: the default-branch commit carries the PR's text, not its author.
+    git('merge', '--squash', 'runner-pr');
+    const merged = commit(null, 'squash merge runner PR');
+    await tick();
+    expect((await webhookCall('push', {
+      ref: 'refs/heads/main', before: signed, after: merged, forced: false,
+      repository: { full_name: SLUG, id: 5 }, sender: { id: human, login: 'human-merger', type: 'User' },
+      pusher: { name: 'human-merger' }, head_commit: { author: { email: 'merger@example.test' } },
+      commits: [{ id: merged, distinct: true, added: [], removed: [], modified: [path] }],
+    })).status).toBe(204);
+    expect((await sync()).code).toBe(0);
+    const shown = await show();
+    // The recorded id is the policy's human identity; B-264 adds its derived `human` flag.
+    expect(shown).toMatchObject({ status: 200, json: {
+      last_written_by: { pusher: 'human-merger', pusher_id: human, commit: merged },
+    } });
+    expect(shown.json.brief).toEqual({ signed: false, commit: merged });
+  }, 120_000);
+
   it('an unsigned change to agent_command leaves the runner running the signed one, and the notice is raised', async () => {
     const { baseline } = await scaffold();
     await tick();
