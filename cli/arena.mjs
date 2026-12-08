@@ -31,8 +31,10 @@ function words(argv, end) {
 /** The arguments and environment a command reads, with every arena name rewritten to the old
  *  name it aliases. `env` is changed in place (`BATON_ARENA` sets `BATON_HOME`, which the
  *  repository commands and the runner read) so a child process inherits the same arena.
- *  `warn` takes each deprecation line. Throws when two names disagree. */
-export function arenaArgs(argv, env = process.env, warn = (line) => process.stderr.write(`${line}\n`)) {
+ *  `warn` takes each deprecation line. Throws when two names disagree.
+ *  @param {string[]} argv @param {Record<string, string | undefined>} [env]
+ *  @param {(line: string) => void} [warn] @returns {string[]} */
+export function arenaArgs(argv, env = process.env, warn = (line) => { process.stderr.write(`${line}\n`); }) {
   const end = argv.indexOf('--') === -1 ? argv.length : argv.indexOf('--');
   const out = argv.slice();
   const said = new Set();
