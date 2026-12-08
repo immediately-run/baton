@@ -34,7 +34,16 @@ export const DEPENDENCY = 'baton.dependency';
 type BlockingSuspend = typeof NO_PROGRESS | typeof DEPENDENCY;
 export const CORE_SUSPENDS = ['baton.retries', 'baton.contract', 'baton.stalled'] as const;
 export type CoreSuspend = typeof CORE_SUSPENDS[number];
-export const PERSON_FLOOR = `(type = 'hitl' OR type LIKE 'hitl.%' OR type IN ('baton.retries','baton.contract','baton.stalled','${NO_PROGRESS}','${DEPENDENCY}'))`;
+const PERSON_FLOOR = `(type = 'hitl' OR type LIKE 'hitl.%' OR type IN ('baton.retries','baton.contract','baton.stalled','${NO_PROGRESS}','${DEPENDENCY}'))`;
+
+/** R-BTN-163: of `ids`, the tickets with an open condition Needs you lists (`handler` unset or
+ *  under the person floor), `except` aside — a stuck end's own entries, here beside the floor. */
+export function openEntryTickets(store: Store, ids: string[], except: string): Set<string> {
+  if (!ids.length) return new Set();
+  return new Set(store.exec<{ id: string }>(`SELECT DISTINCT ticket_id AS id FROM conditions
+    WHERE ticket_id IN (SELECT value FROM json_each(?)) AND outcome = 'open' AND type <> ?
+      AND (handler IS NULL OR ${PERSON_FLOOR})`, JSON.stringify(ids), except).toArray().map((r) => r.id));
+}
 
 export interface Ctx {
   store: Store;

@@ -2,7 +2,7 @@
 // that wait on it (BATON_SPEC R-BTN-370), and the stuck end a wait reaches Needs you through
 // (R-BTN-163). One edge query, one bounded walk: every reader and writer here goes through them.
 import { logEvent } from './db';
-import { PERSON_FLOOR } from './conditions';
+import { openEntryTickets } from './conditions';
 import type { Store } from './ports';
 
 /** R-BTN-370: every walk follows chains of at most 16 waits and visits at most 1,000 tickets. */
@@ -174,9 +174,7 @@ class Index {
       const list = JSON.stringify(missing);
       for (const id of missing) this.stuck.set(id, false);
       for (const id of this.held(missing)) this.stuck.set(id, true);
-      for (const { id } of this.rows<{ id: string }>(`SELECT DISTINCT ticket_id AS id FROM conditions
-        WHERE ticket_id IN (SELECT value FROM json_each(?)) AND outcome = 'open' AND type <> ?
-          AND (handler IS NULL OR ${PERSON_FLOOR})`, list, DEPENDENTS_ON_HOLD)) this.stuck.set(id, true);
+      for (const id of openEntryTickets(this.store, missing, DEPENDENTS_ON_HOLD)) this.stuck.set(id, true);
       for (const { id } of this.rows<{ id: string }>(`SELECT s.ticket_id AS id FROM ticket_stations s
         JOIN tickets t ON t.id = s.ticket_id
         JOIN course_legs l ON l.repository_id = t.repository_id AND l.course_id = t.course_id AND l.leg = s.next_leg AND l.person = 1
@@ -331,8 +329,7 @@ export class Waits {
   }
 
   private hasOtherEntry(id: string): boolean {
-    return this.rows(`SELECT 1 FROM conditions WHERE ticket_id = ? AND outcome = 'open' AND type <> ?
-      AND (handler IS NULL OR ${PERSON_FLOOR}) LIMIT 1`, id, DEPENDENTS_ON_HOLD).length > 0
+    return openEntryTickets(this.c.store, [id], DEPENDENTS_ON_HOLD).size > 0
       || this.rows(`SELECT 1 FROM ticket_stations s JOIN tickets t ON t.id = s.ticket_id
         JOIN course_legs l ON l.repository_id = t.repository_id AND l.course_id = t.course_id AND l.leg = s.next_leg AND l.person = 1
         LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id AND q.leg = s.next_leg

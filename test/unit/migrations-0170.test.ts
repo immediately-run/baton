@@ -39,6 +39,9 @@ it('drops retired queue-health evidence before the first alarm and keeps other c
   await runInDurableObject(stub, (o: Baton, state: DurableObjectState) => {
     const sql = state.storage.sql;
     rewindResourceRetirement(sql);
+    // The rewound schema predates 0184's wait queue: nothing settles until migrate() runs it and
+    // registers the settle again (R-BTN-370).
+    o.core.store.beforeCommit([], () => undefined);
     seedLegacyResourceBlocks(sql);
     const now = 16 * 60_000;
     o.core.now = () => now;

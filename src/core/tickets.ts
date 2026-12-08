@@ -143,19 +143,33 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
     id: string; title: string; course_id: string; tags: string; ord: string | null; rank: number | null; to_end: number | null; ready_since: number | null; parent: string | null; expedite: number; blocked_since: number | null;
     station: string | null; path_len: number | null; next_leg: string | null; leg_state: string | null; waiting_on: string | null; awaiting_sync: number;
     hold: number | null; hold_reason: string | null; retry_after: number | null; set_by: string | null; set_at: number | null; o_expedite: number | null;
-    u_expedite: string | null; u_rank: number | null; u_rank_from: string | null;
   }>(
     `SELECT t.id, t.title, t.course_id, t.tags, t.ord, t.rank, s.to_end, a.ready_since, t.parent, t.expedite, t.blocked_since,
             s.station, s.path_len, s.next_leg, a.state AS leg_state, a.waiting_on,
             ${awaitingSnapshotSql('t.id', 't.repository_id')} AS awaiting_sync,
-            o.hold, o.hold_reason, o.retry_after, o.set_by, o.set_at, o.expedite AS o_expedite,
-            u.expedite_from AS u_expedite, u.rank AS u_rank, u.rank_from AS u_rank_from
+            o.hold, o.hold_reason, o.retry_after, o.set_by, o.set_at, o.expedite AS o_expedite
      FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id
      LEFT JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg
      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
-     LEFT JOIN inherited_urgency u ON u.ticket_id = t.id
-     WHERE t.repository_id = ? ORDER BY CASE WHEN t.expedite OR COALESCE(o.expedite, 0) THEN 2 WHEN u.expedite_from IS NOT NULL THEN 1 ELSE 0 END DESC,
-       s.to_end, COALESCE(u.rank, t.rank) IS NULL, COALESCE(u.rank, t.rank), a.ready_since, t.id`, repo);
+     WHERE t.repository_id = ? ORDER BY (t.expedite OR COALESCE(o.expedite, 0)) DESC, s.to_end, t.rank IS NULL, t.rank, a.ready_since, t.id`, repo);
+  // R-BTN-370: a dependency target's inheritance, read beside the rows; where any ticket has one,
+  // the order takes the effective keys (an own expedite, then an inherited one; the lower rank).
+  const inherits = new Map(cx.sql<{ ticket_id: string; expedite_from: string | null; rank: number | null; rank_from: string | null }>(
+    'SELECT ticket_id, expedite_from, rank, rank_from FROM inherited_urgency WHERE ticket_id >= ? AND ticket_id < ?', lo, hi)
+    .map((u) => [u.ticket_id, u]));
+  if (inherits.size) {
+    const asc = (a: number | null, b: number | null) => (a === b ? 0 : a == null ? -1 : b == null ? 1 : a - b);
+    const keyOf = (t: (typeof tickets)[number]) => {
+      const u = inherits.get(t.id);
+      return { expedite: t.expedite || t.o_expedite ? 2 : u?.expedite_from ? 1 : 0, rank: u?.rank ?? t.rank };
+    };
+    tickets.sort((a, b) => {
+      const ka = keyOf(a);
+      const kb = keyOf(b);
+      return kb.expedite - ka.expedite || asc(a.to_end, b.to_end) || Number(ka.rank == null) - Number(kb.rank == null)
+        || asc(ka.rank, kb.rank) || asc(a.ready_since, b.ready_since) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    });
+  }
   const requires = new Map<string, string[]>();
   for (const r of cx.sql<{ ticket_id: string; name: string }>(
     'SELECT ticket_id, name FROM ticket_requires WHERE ticket_id >= ? AND ticket_id < ? ORDER BY ticket_id, name', lo, hi)) {
@@ -247,9 +261,9 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
     rows.push({
       ticket_id: t.id, title: t.title, course: t.course_id, requires: req, requires_unmet: req.filter((r) => !held.has(r)),
       tags: list(t.tags), order: t.ord, rank: t.rank, to_end: t.to_end, ready_since: t.ready_since, parent: t.parent, expedite: !!t.expedite || !!t.o_expedite,
-      ...(t.u_expedite || (t.u_rank != null && t.u_rank_from) ? { inherited: {
-        ...(t.u_expedite ? { expedite: t.u_expedite } : {}),
-        ...(t.u_rank != null && t.u_rank_from ? { rank: { rank: t.u_rank, from: t.u_rank_from } } : {}) } } : {}),
+      ...((u) => (u ? { inherited: {
+        ...(u.expedite_from ? { expedite: u.expedite_from } : {}),
+        ...(u.rank != null && u.rank_from ? { rank: { rank: u.rank, from: u.rank_from } } : {}) } } : {}))(inherits.get(t.id)),
       position: t.station == null ? null : { station: t.station, path_len: t.path_len ?? 0, next_leg: t.next_leg },
       state, reasons, detail,
     });
