@@ -3,7 +3,7 @@ title: "B-65 — Compensation, supersession and the built-in leg baton.cancel (R
 id: B-65
 project: baton
 status: available
-updated: 2026-11-01
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -63,8 +63,8 @@ condition's handler run to completion and keep runners busy; without compensatio
 2. **`supersede(ticket, by)` in a new `src/core/cancel.ts`**, called in the deciding transaction
    of each trigger:
    - a call settled without the ticket (B-62's `settleCall` path in `src/core/stations.ts`);
-   - a handler's condition closed by other means (an owner's resolve, its cause ending, the
-     raising ticket cancelled: B-56/B-58's close path);
+   - ~~a handler's condition closed by other means (an owner's resolve, its cause ending, the
+     raising ticket cancelled: B-56/B-58's close path);~~
    - a `lifetime: parent` child whose parent closed or was cancelled, a `lifetime: station`
      child whose parent left the station it was filed at (the snapshot transaction in
      `src/core/board.ts`);
@@ -112,7 +112,7 @@ condition's handler run to completion and keep runners busy; without compensatio
 ### Do not
 
 - Kill anything from core: a `superseded` release asks the runner (R-BTN-119).
-- Count `released:superseded` toward attempts or `max_blocked`.
+- Count `released:superseded` toward attempts ~~or `max_blocked`~~.
 - Queue a compensating ticket's `withdraw` entry before its own `baton.cancel` ends.
 - Supersede children with no `lifetime`: they live on (R-BTN-86).
 
@@ -120,8 +120,8 @@ condition's handler run to completion and keep runners busy; without compensatio
 
 - **S-BTN-132**'s supersession half on both hosts (the third `review-pr` child superseded and
   withdrawn through the outbox), its trace replayed through the model.
-- **S-BTN-129**'s compensation case with a fixture course whose leg names a compensation (the
-  whole scenario is B-66's, on `ask`/`deliver`).
+- ~~**S-BTN-129**'s compensation case with a fixture course whose leg names a compensation (the
+  whole scenario is B-66's, on `ask`/`deliver`).~~
 - **S-BTN-132**'s partial cancel on both hosts: a `baton.cancel` released after one of two
   compensations, and the next `baton.cancel` running only the second.
 - Unit: the validator's compensation rules; reverse path order; a fileless ticket with and
@@ -153,3 +153,7 @@ _(2026-11-27: R-BTN-205 ([B-351](B-351.mdx)) moves the choice of a ticket's next
 _(2026-12-06: rules re-read: R-BTN-69)_
 
 _(2026-12-06: rules re-read: R-BTN-205)_
+
+_(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3) supersedes B-58, B-59 and B-66 (B-564): there is no handler ticket to withdraw and no `ask`/`deliver` course, so the handler trigger and S-BTN-129's case are struck. `max_blocked` was dropped before it was built. B-563 removes the courier and B-559 the dispatch: read the outbox delivery this ticket depends on (B-64) against them before claiming.)_
+
+_(2026-12-08: rules re-read: R-BTN-161, R-BTN-162, R-BTN-122)_

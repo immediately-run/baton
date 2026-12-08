@@ -3,7 +3,7 @@ title: "R3-1220 — [OP] Baton cutover: preconditions, drain and switch"
 id: R3-1220
 project: baton
 status: available
-updated: 2026-10-20
+updated: 2026-12-08
 repos:
   - docs
 tags:
@@ -58,7 +58,7 @@ depends_on:
 ### Why
 
 Cutover is one-way (R-BTN-28), and §16.1 lists its preconditions: the paid plan (a quota
-outage would stop all claiming, R-BTN-18, R-BTN-2), docs' owner bars and required bars set in
+outage would stop all claiming, R-BTN-18, R-BTN-2), docs' owner bars ~~and required bars~~ set in
 Baton (R-BTN-67), the checked model and its trace check green (R-BTN-68), the load test passing
 at the envelope (R-BTN-87), every registered forge repository's immutable ids stored
 (R-BTN-138), and the legs live with their scenarios green (§15). Only the owner can take the
@@ -71,8 +71,8 @@ The owner, in one sitting:
 
 1. **Preconditions.**
    - Cloudflare: move the account to Workers Paid.
-   - Baton: `baton owner settings docs --required-bar '*' --course roadmap-pr --except
-     implement,review,adjudicate --tag-prefix family:`, and any provider suspensions in force as
+   - Baton: ~~`baton owner settings docs --required-bar '*' --course roadmap-pr --except
+     implement,review,adjudicate --tag-prefix family:`, and~~ any provider suspensions in force as
      owner bars on every course (`baton owner bar docs --course '*' …`); bars are per course.
    - Check the rest are green: R3-1243's model and R3-1244's trace check (`model-report` on
      `main`), R3-1258's load test on the local host, `baton repo identify` showing docs' forge
@@ -101,7 +101,7 @@ None to write.
 ### Exit criteria
 
 - [ ] the Cloudflare account shows Workers Paid
-- [ ] `baton owner settings docs` lists the two required bars
+- [ ] ~~`baton owner settings docs` lists the two required bars~~
 - [ ] the model report, the local-host load test, docs' stored forge ids and the legs' scenarios
       are green on the cutover day (§16.1's preconditions)
 - [ ] **live leg** (`human-operator`): the act confirmed with `baton admin confirm`; the
@@ -118,3 +118,7 @@ _(filed 2026-10-13)_
 _(2026-10-20: rescoped to the current-state spec, PR #71 — §16.1's act (`POST /v1/ui/cutover` plus `baton admin confirm`) and full preconditions; superseded R3-1233, R3-1234 and R3-1246 dropped from depends_on, B-45 added.)_
 
 _(2026-11-09: the staging deployment is retired — B-224, the owner: a home repository binds to one Baton, and every registered one binds to production, so staging held nothing and tested nothing. The load test precondition is the local-host run; production's own `capacity` log is the envelope's measurement (R-BTN-87).)_
+
+_(2026-12-08: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): required bars and holder `bars` go, with `barred_tags` and `no_chain_from`; the owner bar stays, matching runners' labels, which fold in `kind` and `model_id` (R-BTN-67). The required-bar precondition, its command and its exit criterion are struck; the description's "required bars" reads the same. §16.1 still names them (reported to the spec's owner). Whether docs needs another lever for the family rule is the owner's call at the cutover.)_
+
+_(2026-12-08: rules re-read: R-BTN-67, R-BTN-28)_

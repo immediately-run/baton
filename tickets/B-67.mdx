@@ -3,7 +3,7 @@ title: "B-67 — Notices for people removed: the conditions window's phases 3 an
 id: B-67
 project: baton
 status: available
-updated: 2026-10-31
+updated: 2026-12-08
 repos:
   - baton
   - docs
@@ -11,7 +11,7 @@ tags:
   - roadmap-item
 order: 210
 tier: critical
-description: "Close the conditions migration (history, Migrations: R-BTN-80, R-BTN-103, R-BTN-164, R-BTN-170): phase 3 raises a condition for each repository still on an old form; phase 4, last, deletes the `decision` and `queue-over` notice kinds, personal channels (`asks`, severities, `remind_after_s`), worker couriers (heartbeat `couriers`, `refused_couriers`, `worker_couriers`, the `pool` credential, the grant's and token's `courier` flag and role) and `GET /v1/courier/decisions`, revokes `--asks` courier keys, leaves only `forge-check` notices, refuses `max_duration`, and deletes the retired S-BTN-46 and S-BTN-60 tests. G-BTN-154; S-BTN-68, S-BTN-131, S-BTN-126's courier case. Requires: none."
+description: "Close the conditions migration (history, Migrations: R-BTN-80, R-BTN-103, R-BTN-164, R-BTN-170): phase 3 raises a condition for each repository still on an old form; phase 4, last, deletes the `decision` and `queue-over` notice kinds, personal channels (`asks`, severities, `remind_after_s`), worker couriers (heartbeat `couriers`, `refused_couriers`, `worker_couriers`, the `pool` credential, the grant's and token's `courier` flag and role) and `GET /v1/courier/decisions`, revokes `--asks` courier keys, leaves only `forge-check` notices, ~~refuses `max_duration`,~~ and deletes the retired S-BTN-46 and S-BTN-60 tests. G-BTN-154; S-BTN-68, S-BTN-131, S-BTN-126's courier case. Requires: none."
 topics:
   - baton
 owns: {}
@@ -19,7 +19,6 @@ prs: []
 depends_on:
   - B-56
   - B-57
-  - B-66
   - B-60
 ---
 
@@ -35,9 +34,9 @@ people); [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) [R-BTN-163](../spe
 role; API keys are runner, owner and administrator credentials); [§5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2) (`max_duration` refused);
 [§13.2](../spec/BATON_SPEC/13-data-model.md#sec-13-2) `credentials`, `couriers`; [§13.8](../spec/BATON_SPEC/13-data-model.md#sec-13-8) `notices`; [§15](../spec/BATON_SPEC/15-verification.md#sec-15) [G-BTN-154](../spec/BATON_SPEC/15-verification.md#gates), [S-BTN-68](../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-126](../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-131](../spec/BATON_SPEC/15-verification.md#scenarios).
 **Depends on:** B-56 (the debugger, `hitl.decision` and `baton decision list` on the conditions
-route), B-57 (`baton.queue-over` and the other listings as conditions), B-66 (people keep a
-channel: `ask`, `deliver`, `announce`), B-60 (`max_duration` read as a `start` timer, which this
-ticket stops reading). Phase 4 is the last step of the conditions migration.
+route), B-57 (`baton.queue-over` and the other listings as conditions), ~~B-66 (people keep a
+channel: `ask`, `deliver`, `announce`),~~ B-60 ~~(`max_duration` read as a `start` timer, which this
+ticket stops reading)~~. Phase 4 is the last step of the conditions migration.
 
 ### Requires
 
@@ -53,8 +52,8 @@ lands the code carries R-BTN-80 and R-BTN-103 citations check-spec warns about (
 ### What to build
 
 1. **Phase 3 (its own PR).** For each repository whose courses or bindings still lean on the old
-   forms — a personal courier with `asks` registered, a runner heartbeat carrying `couriers`, a
-   course file still carrying `max_duration` — raise one repository-level `notify` core
+   forms — a personal courier with `asks` registered, a runner heartbeat carrying `couriers`~~, a
+   course file still carrying `max_duration`~~ — raise one repository-level `notify` core
    condition for its owners, closed when the last old form goes. The spec names no sub for it:
    add `baton.old-form` (detail: the form and its count, identifiers only) to §7.3's list in the
    same PR. Being conditions, they show in **Needs you** and `GET …/conditions`, which is how
@@ -78,8 +77,8 @@ lands the code carries R-BTN-80 and R-BTN-103 citations check-spec warns about (
      `src/core/front.ts`); `cli/decisions.mjs` already reads the conditions route (B-56) and
      loses any fallback; `src/ui/app.js` loses the courier and notice views except forge
      couriers.
-   - **Validator.** `src/core/course.ts` refuses `max_duration`, naming the leg and field, the
-     previous file kept and `baton.course-refused` raised.
+   - ~~**Validator.** `src/core/course.ts` refuses `max_duration`, naming the leg and field, the
+     previous file kept and `baton.course-refused` raised.~~
    - **Tests and citations.** Delete `test/integration/S-BTN-46.decision-reaches-owner.test.ts`,
      `test/integration/S-BTN-60.worker-couriers.test.ts` and `test/unit/notices.test.ts`'s
      decision and pool cases, drop their entries from B-71's retired-scenario allowlist and
@@ -121,6 +120,10 @@ _(2026-10-30: the spec folds `forge-check` notices into the outbox (R-BTN-171): 
 
 _(2026-10-31: phase 4 rescoped against B-64, which drops the `notices` table and its routes (R-BTN-171); `delivers` is now `"git" | "forge-check"`.)_
 
-_(2026-11-20: the spec names a leg's deadline `deadline_s`, and the course validator still accepts `max_duration`, the name this ticket uses: B-295 tracks that gap.)_
+_(2026-11-20: ~~the spec names a leg's deadline `deadline_s`, and the course validator still accepts `max_duration`, the name this ticket uses: B-295 tracks that gap.~~)_
 
 _(2026-12-06: rules re-read: R-BTN-163)_
+
+_(2026-12-08: the [complexity review](../docs/review/2026-12-08-complexity-review.mdx): a leg's deadline is `max_duration`, as every course ships (finding D4; R-BTN-167), so this ticket no longer refuses it: the phase-3 form, the phase-4 validator bullet, the description's clause and the note of 2026-11-20 are struck. Ruling 1 (A3) supersedes B-66 (B-564), so it leaves `depends_on`: a person learns of a Needs-you entry from a delivery runner's duty (R-BTN-163) and, proposed, the one notifier. B-563 removes the courier, the forge courier included: read phase 4 and the Do-not line on `forge-check` delivery and the `courier` credential kind against B-563 before claiming.)_
+
+_(2026-12-08: rules re-read: R-BTN-163, R-BTN-167, R-BTN-115, R-BTN-171)_

@@ -3,7 +3,7 @@ title: "B-203 — Cutover, part one: every listing V1's Needs you drew has a V2 
 id: B-203
 project: baton-ui-v2
 status: available
-updated: 2026-11-09
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -57,7 +57,7 @@ release routes this ticket's removal relies on), B-57 (every Needs-you listing i
 1. **The listing ledger**, written into this ticket's PR body and checked by a test: for each key
    of `uiState().needs_you` — `unconfirmed`, `attempts`, `held_items`, `regressed`,
    `stale_skills`, `fence_pending`, `bars_mismatch`, `unacknowledged_releases`, `policy` (claims;
-   `policy` the legs waiting on a required bar),
+   ~~`policy` the legs waiting on a required bar~~),
    `blocked_capability`, `instances_unknown` (blocks), `no_owner_channel`, `pool_unclaimed`
    (notices), `course_changed` (stations), `adoptions`, `courses_refused`, `ontologies_refused`,
    `keys`, `scope`, `questions` — the V2 screen that shows it: a `baton.<sub>` condition on
@@ -128,3 +128,7 @@ release routes the removed one did the work of; `policy` added to the ledger; th
 B-216._
 
 _(2026-12-06: rules re-read: R-BTN-163)_
+
+_(2026-12-08: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): required bars and holder `bars` go, with `barred_tags` and `no_chain_from`; the owner bar stays, matching runners' labels, which fold in `kind` and `model_id` (R-BTN-67). The `policy` listing of legs waiting on a required bar has nothing to list and is struck.)_
+
+_(2026-12-08: rules re-read: R-BTN-67, R-BTN-163)_

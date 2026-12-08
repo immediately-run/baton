@@ -3,7 +3,7 @@ title: "B-184 — The leg executor: one seam for how a leg starts, its code chos
 id: B-184
 project: baton
 status: available
-updated: 2026-11-08
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -174,7 +174,7 @@ B-186 (below).
    (`src/core/gates.ts`, `graph.ts`; `course.ts` still accepts the field §5.2 says is refused),
    `runners.isolation`, R-BTN-3's "`vm` (Firecracker)" (the host `kind` stays a descriptive
    label no rule reads), ~~R-BTN-180's domain as "the host or VM" (a label, meaning the
-   deployment's),~~ and the "containers" wording of §9.2 and `no_chain_from` (said of credentials
+   deployment's),~~ and the "containers" wording of §9.2 ~~and `no_chain_from`~~ (said of credentials
    instead). Two places need a replacement, not only a deletion, and the spec PR decides both:
    - **Check legs require `runner:session`** (§10, R-BTN-107; S-BTN-64, G-BTN-90). With the
      built-in capability retired, a check leg requires a capability name its course declares and a
@@ -322,3 +322,7 @@ _(2026-11-24: rules re-read: R-BTN-107, R-BTN-180, R-BTN-189)_
 _(2026-11-26: rules re-read: R-BTN-107. The amendment of that date (`spec/BATON_SPEC_HISTORY.md`) is written into this plan: `exec` streams, returning `{result, write, kill}`.)_
 
 _(2026-12-06: rules re-read: R-BTN-195, R-BTN-131)_
+
+_(2026-12-08: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): `no_chain_from` retires with required bars and holder `bars`, so item 7 no longer rewords it.)_
+
+_(2026-12-08: rules re-read: R-BTN-106)_

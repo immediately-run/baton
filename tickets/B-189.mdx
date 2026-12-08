@@ -3,7 +3,7 @@ title: "B-189 — Trusted runners, untrusted legs: no-runner-lands, grant roles 
 id: B-189
 project: baton
 status: available
-updated: 2026-11-24
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -109,8 +109,8 @@ leg-duration keys to its own git/forge proxy and LLM proxy, which Baton neither 
    executor mints leg-duration credentials bounded by them (Fieldhouse: its git/forge proxy).
    Legs keep ordinary `git` and `gh`; no forge-action protocol is built.
 6. **Kept as cheap defence in depth**, unchanged: R-BTN-144's credential stripping and masking,
-   per-key limits (R-BTN-187), fencing, §12.9's audit and cross-check, and `no_chain_from` as a
-   course rule no guarantee requires.
+   per-key limits (R-BTN-187), fencing, ~~and~~ §12.9's audit and cross-check~~, and `no_chain_from` as a
+   course rule no guarantee requires~~.
 7. **Docs.** `docs/security-model.mdx`'s remaining text about reach 1 under a kept duty, the
    runbooks that name a protection checker or `inputs.board`, and `AGENTS.md` follow the spec;
    the spec PR marked the superseded options (4, 5, 8, 16, and the runner halves of 3 and 17).
@@ -194,3 +194,7 @@ _(2026-11-24: rewritten on the owner's rulings of 2026-11-24, quoted in the brie
 _(2026-11-24: rules re-read: R-BTN-107, R-BTN-180, R-BTN-182, R-BTN-183, R-BTN-187, R-BTN-188, R-BTN-189)_
 
 _(2026-11-26: rules re-read: R-BTN-189. The amendment of that date (`spec/BATON_SPEC_HISTORY.md`) is written into this plan: six guarantees, `protected` claiming `human-gates`; the clauses it contradicts are struck in place.)_
+
+_(2026-12-08: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): `no_chain_from` retires with required bars and holder `bars`, so it leaves item 6's defence in depth. Ruling 6 (B-560): `pushers`, `runner_pushers`, `code_repos` and `scope_policy` become policy knobs (`forge_identities` with a class) and one `approvers` list replaces `approvers.members` and `approvers.policy`; read this ticket's settings and approvers clauses against B-560 before claiming.)_
+
+_(2026-12-08: rules re-read: R-BTN-106, R-BTN-188)_

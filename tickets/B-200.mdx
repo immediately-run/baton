@@ -3,7 +3,7 @@ title: "B-200 — Governance, read-only: /policy shows the policy in force with 
 id: B-200
 project: baton-ui-v2
 status: available
-updated: 2026-11-23
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -112,3 +112,7 @@ _2026-11-09 — revised after review: the attestations read and screen split out
 _2026-11-09 — revised after the second review: the `mcp:<id>` join names B-199's `id`._
 
 _2026-11-23 — tiers retired (spec/retire-tiers: [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) gate 5, [R-BTN-66](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)): the struck tier clauses are gone from the spec — no ticket tier, runner ceiling, grant `max_tier`, ladder, `ready_by_tier` or `?tier=`. Build the rest without them._
+
+_(2026-12-08: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): required bars and holder `bars` go, with `barred_tags` and `no_chain_from`; the owner bar stays, matching runners' labels, which fold in `kind` and `model_id` (R-BTN-67). The `/bars` screen shows the owner bars only; the "required bars" in the title, description and items are not drawn. Ruling 6 (B-560): `pushers`, `runner_pushers`, `code_repos` and `scope_policy` move into the policy as knobs (`forge_identities` with a class), and one `approvers` list replaces `approvers.members` and `approvers.policy`: `/settings` and `/policy` follow B-560 once it lands.)_
+
+_(2026-12-08: rules re-read: R-BTN-67, R-BTN-188, R-BTN-58)_
