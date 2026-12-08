@@ -20,6 +20,10 @@ updates its `last_seen_at`. A destructive action takes `confirm: true` in its bo
 answer `rate-limited` or `quota` (R-BTN-135). Every request carries `Baton-Client` and every
 response `Baton-Client-Versions` (R-BTN-197).
 
+**Arena routes.** Every `/v1/repositories[/…]` route below is also served as `/v1/arenas[/…]`,
+and every `repository` in a response is also named `arena` (R-BTN-371); the rows write the old
+prefix.
+
 **Routes a session shares with the keys.** A route whose callers include a key's role also
 answers a session of that role (R-BTN-155), on its key's scope — an administrator's on every live
 arena — with the entry, query and JSON the key gets (R-BTN-179), R-BTN-186's key-only acts
