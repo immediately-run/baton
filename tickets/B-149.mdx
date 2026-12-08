@@ -3,7 +3,7 @@ title: "B-149 — One ticket, one PR, one merge: the former marker courses becom
 id: B-149
 project: baton
 status: available
-updated: 2026-11-02
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -80,7 +80,8 @@ The five marker courses cannot run on a home whose default branch is protected.
 ### What to build
 
 1. **The close commits on the ticket's branch.** The run whose position queues `merged-by-hand`
-   sets `status: done` and moves the file to `archive/` there; any other run leaves it live.
+   ~~sets `status: done` and moves the file to `archive/` there; any other run leaves it live.~~ writes
+   nothing to the ticket file: Baton's end station closes it (B-557).
    Every record writing leg declares the compensation `close-pr`. `fold` writes `duplicate_of:` in its own ticket only, and
    new ids skip the open ticket branches' heads. The close of each leg of `bug-report`,
    `draft-ticket`, `decision`, `spec-to-tickets` and `draft-doc`:
@@ -185,3 +186,7 @@ _(2026-11-24: the description named `no-runner-lands`, which B-189's spec PR (`s
 _(2026-11-24: rules re-read: R-BTN-180, R-BTN-189)_
 
 _(2026-12-06: rules re-read: R-BTN-116, R-BTN-131)_
+
+_(2026-12-08: the owner's ruling 2 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E1 and E2, "Baton closes"; B-557): in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and its file stays where it is; no archive move and no `status: done` push follow a merge, and the archive push and its landing-gate shape are deleted. Item 1's close is rewritten to that; the rest of the close is unchanged.)_
+
+_(2026-12-08: rules re-read: R-BTN-184, R-BTN-35, R-BTN-39)_

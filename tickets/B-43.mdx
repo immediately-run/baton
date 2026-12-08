@@ -3,7 +3,7 @@ title: "B-43 — Courses are what their sources name; the CLI ships none (R-BTN-
 id: B-43
 project: baton
 status: available
-updated: 2026-11-01
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -59,8 +59,8 @@ cannot tell, so `repo sync` and `repo init` fail from the npm package.
      `draft-ticket`, `decision` and `build-app`. No `pr` directory: `--course pr` is refused
      naming `create-pr` (history Migrations; `REPLACED` in `src/defaults/courses.ts` already
      does this). The others arrive with their tickets, on this layout: `epic` with B-13,
-     `branch` with R3-1265, `series` with R3-1259, and `ask`, `deliver` and `announce` with
-     B-66.
+     `branch` with R3-1265, `series` with R3-1259~~, and `ask`, `deliver` and `announce` with
+     B-66~~.
    - Each holds `course.json`, `sync.mjs`, `entry.json` (with `facts`, and `min_cli` where
      needed), `legs/*`, the `legs/<leg>.md` instructions and any `schemas/<name>@<n>.json`
      (R-BTN-108; B-52 reads them there), and is self-contained. `npm run courses` copies shared
@@ -108,3 +108,7 @@ _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC
 _(2026-12-06: rules re-read: R-BTN-131)_
 
 _(2026-12-06: rules re-read: R-BTN-108)_
+
+_(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3): the suspend wait (R-BTN-162) and the handler courses retire, and B-58, B-59 and B-66 are superseded by B-564, so `ask`, `deliver` and `announce` leave item 1's list.)_
+
+_(2026-12-08: rules re-read: R-BTN-161)_

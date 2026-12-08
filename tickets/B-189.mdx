@@ -72,8 +72,7 @@ leg-duration keys to its own git/forge proxy and LLM proxy, which Baton neither 
    ~~five~~ six: each but `human-gates` and `human-gates-hardware` rests on the landing condition (`merge.trusted`,
    `tickets.created: proposed`, `paths.control` not `any`) where it named `no-runner-lands`; `independent-review`
    holds on `merge.reviews.count` ≥ 2 and `attestations` admitting only `baton` for
-   `std:review@1` and `std:wrote@1`; `human-gates` reads `approvers.members` and
-   `approvers.policy`, and `human-gates-hardware` stays `false` until B-136's attestation lets a
+   `std:review@1` and `std:wrote@1`; `human-gates` reads `approvers`, and `human-gates-hardware` stays `false` until B-136's attestation lets a
    `human_only` owner key meet `hardware` (2026-11-26); `board-from-trusted` reads `attestations` alone. A floor naming
    `no-runner-lands` (or the code's `trusted-domain-separate`) is dropped by the migration in
    whichever form it is stored when this lands — a `policy_floors` row (the built form, while
@@ -198,3 +197,7 @@ _(2026-11-26: rules re-read: R-BTN-189. The amendment of that date (`spec/BATON_
 _(2026-12-08: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): `no_chain_from` retires with required bars and holder `bars`, so it leaves item 6's defence in depth. Ruling 6 (B-560): `pushers`, `runner_pushers`, `code_repos` and `scope_policy` become policy knobs (`forge_identities` with a class) and one `approvers` list replaces `approvers.members` and `approvers.policy`; read this ticket's settings and approvers clauses against B-560 before claiming.)_
 
 _(2026-12-08: rules re-read: R-BTN-106, R-BTN-188)_
+
+_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. So item 4's `human-gates` reads one list (R-BTN-188's guarantee table); the migration-loss sentence about `approvers.roles` and `approvers.members` describes the built lists and is read against B-560.)_
+
+_(2026-12-08: rules re-read: R-BTN-188)_

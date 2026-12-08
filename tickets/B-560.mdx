@@ -28,11 +28,11 @@ The policy is versioned, floored and "never asks whether a change tightens or lo
 
 ### Plan
 
-1. **Into the policy.** The policy gains `forge_identities: [{id, class}]` (by immutable forge id, R-BTN-138; one class per entry, replacing `pushers` and `runner_pushers`), `code_repos` and `scope_policy`. A change to them is a policy change: versioned, floored, approved by `approvers`. The owner-settings routes and commands for them go.
+1. **Into the policy.** The policy gains `forge_identities: [{host?, id, class}]` (by immutable forge id, R-BTN-138; class `pusher`, `runner` or `human`, one per entry, replacing `pushers`, `runner_pushers` and the knob `human_identity`), `code_repos` and `scope_policy`. A change to them is a policy change: versioned, floored, approved by `approvers`. The owner-settings routes and commands for them go.
 2. **One `approvers` list** replaces `approvers.members` and `approvers.policy`; a mixed setting becomes the stronger of the two.
 3. **Two presets**, `cooperative` and `protected`. A policy naming `plain-git` becomes `cooperative`; one naming `protected-hardware` becomes `protected` with its one knob set.
 4. **Duty classes.** A runner helper (a delivery runner, the fact reader) is a runner key with a duty on its grant, and a policy entry admits it as `duty:<duty>` (`duty:fact-reader`, …), replacing the built `service:<fingerprint>` writer that names one key (R-BTN-181, R-BTN-192). Delivery is such a duty: `deliver_interactions` and `runner start --delivers` set the delivery duty on the grant (R-BTN-163, §11.3). Re-keying a helper grants the duty again and needs no policy edit.
-5. **Migration.** A new numbered migration writes each arena's current settings into a new policy version, value for value, and records it as Baton's migration act; each `service:<fingerprint>` entry becomes the `duty:<duty>` its key's grant holds. `api_keys` stays an owner setting. The tighten-or-loosen question survives only for holds and bars.
+5. **Migration.** A new numbered migration writes each arena's current settings into a new policy version, value for value, and records it as Baton's migration act; each `service:<fingerprint>` entry becomes the `duty:<duty>` its key's grant holds. `api_keys` stays an owner setting, and setting it is an `approvers` action in both directions (R-BTN-188). The tighten-or-loosen question survives only for holds and bars.
 
 ### Exit criteria
 

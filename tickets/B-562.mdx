@@ -28,12 +28,12 @@ Baton specifies and serves a host forge broker read: a runner proves a live leg 
 
 ### Plan
 
-1. **Delete** both routes, the `BATON_FORGE_BROKER_KEYS` setting and its port, the runner client's call, their test, and their rows in the API checks.
+1. **Delete** both routes, the `BATON_FORGE_BROKER_KEYS` setting and its port, the runner client's call, the runner's and executor's `forgeProof` fields and the forge-proof guard (#523), their tests, and their rows in the API checks (from B-441 items 2 and 3). Keep migration `0144` and every other migration.
 2. **One name.** Baton's spec, docs and messages call the host box "the forge gate", as Fieldhouse does.
 
 ### Exit criteria
 
-- [ ] `rg -n "forge-scope|FORGE_BROKER" src cli test scripts` finds nothing.
+- [ ] `rg -n "forge-scope|FORGE_BROKER|forgeProof" src cli test scripts` finds nothing; a request to either route is answered like any unknown route.
 - [ ] `npm test`, `npm run typecheck` and `npm run check:api` green; merged under the review gate.
 
 ### Trust
@@ -44,7 +44,10 @@ Removes an input: a broker's signed read of a claim's repositories. No new input
 
 - R-BTN-140: a ticket reaches only the code repositories its owners list; nothing here widens a leg's reach.
 - R-BTN-45: Baton's gates protect the lock; forge reach stays the host's to enforce.
+- A hand-off never runs in, or with the forge scope of, the next run (from B-441).
 
 ## Status
 
 _filed 2026-12-08 by the complexity-review session._
+
+_(2026-12-08: B-441, superseded today, folds in: its items 2 and 3 (the `forgeProof` fields and the forge-proof guard), its route exit criterion and its hand-off invariant.)_

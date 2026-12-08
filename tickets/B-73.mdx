@@ -198,3 +198,7 @@ _(2026-11-23: rules re-read: R-BTN-185, R-BTN-188)_
 _(2026-11-29: B-25 is split at the owner's word; this ticket depends on B-423 now, which holds the part it needs.)_
 
 _(2026-12-08: the complexity review's F4 (the owner chose "Spec + tickets" that day): an MCP credential is one record with a driver (person or agent) and a transport (key or OAuth), whatever issued it; the driver is recorded beside the role on an attestation rather than as a new writer class `person`. Item 6 is rewritten to say so; the people-and-dashboard proposal's "an interactive grant is not a delegated key" no longer stands, and the proposal and `spec/BATON_MCP_OAUTH_SPEC.md` are read as amended that day before this ticket is claimed.)_
+
+_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. Where this ticket's notes name `approvers.members` or `approvers.policy`, or `pushers` as an owner setting, read the one `approvers` list and the `forge_identities` knob once B-560 lands.)_
+
+_(2026-12-08: rules re-read: R-BTN-188, R-BTN-139)_
