@@ -482,7 +482,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   repository. The read makes the post's own refusals (an unconsented target is `forbidden`), so
   the sync fails whole before it posts.
 - Free text and identifiers are validated on write (§12.3).
-- **R-BTN-194 (every ticket carries who last wrote it).** `status: built` `status: partly B-264` Provenance is information, never a
+- **R-BTN-194 (every ticket carries who last wrote it).** `status: partly B-264` Provenance is information, never a
   gate: nothing is refused, held or raised for it. In the transaction that accepts a post
   moving the head, Baton reads its own record of the forge's push deliveries for the range
   (R-BTN-73), never the post's account, and records on each ticket whose file changed
