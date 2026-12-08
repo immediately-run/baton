@@ -107,6 +107,24 @@ Enterprise hosts.
   - **Repositories a ticket changes** (`repos:`) are filter fields its course reports. They
     need no registration; what they reach is R-BTN-140's.
 
+- **R-BTN-371 (an arena's API names).** `status: built`
+  - **Both prefixes, one route.** Every route under `/v1/repositories[/…]` (§14) is also served
+    as `/v1/arenas[/…]`, the rest of the path the same. Both hosts' front and core route a
+    request by its `/v1/repositories` form, so the two names reach one handler and one
+    authorization, and answer the same status, body and `ETag`. The request is not rewritten:
+    its signature covers the path it was sent to (R-BTN-13).
+  - **Both field names.** A JSON response's object that carries `repository` also carries
+    `arena`, the same value, unless it already names one. A JSON Schema's `properties` map (an
+    action's `input`, §11.3) is not such an object: it names the inputs a route takes.
+  - **The old prefix is recorded.** A request served by its `/v1/repositories` path records a
+    `deprecated_fields` sighting (`route.repositories`) once a day per arena, actor
+    `api:<arena>` (`api:registry` for `/v1/repositories` itself): bookkeeping that moves no
+    version (R-BTN-196), so a read stays a read and keeps its `ETag`. A refused request records
+    nothing.
+  - **Until the owner retires them.** The old prefix and field stay served and written until
+    the owner's ruling retires them (B-358); the CLI, the dashboard and the stored names move
+    in their own stages.
+
 - **R-BTN-92 (a config repository is a forge, a forge path, a remote and a web base).** `status: built`
   - **`forge`**: `github`, `gitlab`, `gitea` or `git` (none), fixed for the arena's life.
   - **Forge path** (column `github`): segments of `[A-Za-z0-9_.-]{1,100}`, none `.` or `..`,
