@@ -1,22 +1,23 @@
 ---
-title: "Baton — OAuth 2.1 for MCP clients: an owner-approved MCP key, obtained by the standard MCP authorization flow"
-description: "Baton as the authorization server for its own MCP endpoint: an owner-approved MCP key, obtained by the standard MCP authorization flow."
+title: "Baton — OAuth 2.1 for MCP clients: a person's MCP credential, obtained by the standard MCP authorization flow"
+description: "Baton as the authorization server for its own MCP endpoint: a person's MCP credential, approved from their own dashboard session through the standard MCP authorization flow."
 status: proposal
-updated: 2026-11-19
+updated: 2026-12-08
 ---
 
 # Baton as the authorization server for its own MCP endpoint
 
-**Status:** proposal — not built (B-73). It builds on the MCP endpoint and MCP key of R-BTN-130
-and the owner's dashboard session of R-BTN-155, themselves proposals
+**Status:** proposal — not built (B-73). It builds on the MCP endpoint and MCP credential of
+R-BTN-130 and the dashboard sessions of R-BTN-155, themselves proposals
 ([the people and dashboard proposal](proposals/people-and-dashboard.md), §2 and §3). B-73 folds
 R-BTN-172 into `BATON_SPEC` §11.3 and this page's §12, §13 and §14 rows into `BATON_SPEC` §13,
 §14 and §15.
 
 MCP clients that cannot be handed a bearer follow the MCP authorization flow. This page makes
 Baton the OAuth 2.1 authorization server for its own `POST /v1/mcp`. Every authorization it
-grants is an MCP key (R-BTN-130), approved by an owner on Baton's dashboard: nothing here widens
-what MCP can reach.
+grants is an MCP credential (R-BTN-130) of driver `person` and transport `oauth`, approved by
+that person for their own agent from their own dashboard session: it reaches nothing that
+session cannot.
 
 It defines one requirement, R-BTN-172, whose parts are §2–§10; one scenario, S-BTN-137; and one
 gate, G-BTN-157. `§n` alone means this page's section. The standards are named under Sources;
@@ -26,8 +27,8 @@ this page states only Baton's choices where they leave one, and its deviations.
 
 The flow is the MCP specification's authorization flow, unchanged: a `401` from `POST /v1/mcp`
 (§2), discovery (§2), a client identified by a metadata document or a registration (§3), a
-browser authorization with PKCE (§4), an owner's consent on Baton's page (§5, §6), a code
-exchanged for tokens (§8). The exchange creates the grant (§7).
+browser authorization with PKCE (§4), the person's consent on Baton's page (§5, §6), a code
+exchanged for tokens (§8). The exchange creates the credential (§7).
 
 ## 2. Discovery
 
@@ -44,9 +45,9 @@ exchanged for tokens (§8). The exchange creates the grant (§7).
   - **The challenge.** `POST /v1/mcp` with no bearer, or one that is unknown, expired, revoked
     or refused, answers `401` with
     `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/v1/mcp", scope="read …"`,
-    adding `error="invalid_token"` when a bearer was sent, for `bmcp_` keys too. The scope names
-    every scope of §7, because clients request exactly the challenge's scope; the owner narrows
-    it at consent (§5). No `200` carries a challenge.
+    adding `error="invalid_token"` when a bearer was sent, for a delegated key's token too. The
+    scope names every scope of §7, because clients request exactly the challenge's scope; the
+    person narrows it at consent (§5). No `200` carries a challenge.
   - **Protected resource metadata** (RFC 9728) is served at
     `/.well-known/oauth-protected-resource/v1/mcp` only; the root document is `404`. It is
     `{resource: "<origin>/v1/mcp", authorization_servers: ["<origin>"], scopes_supported,
@@ -57,7 +58,7 @@ exchanged for tokens (§8). The exchange creates the grant (§7).
     "refresh_token"]`, `code_challenge_methods_supported: ["S256"]`, both
     `…_auth_methods_supported: ["none"]`, `client_id_metadata_document_supported: true`,
     `authorization_response_iss_parameter_supported: true`. It lists no `offline_access`: every
-    grant gets a refresh token.
+    credential gets a refresh token.
   - `/.well-known/openid-configuration` is `404`: Baton issues no ID tokens. Both documents carry
     `Cache-Control: public, max-age=300` and are built from configuration, so they are equal on
     both hosts.
@@ -78,7 +79,7 @@ exchanged for tokens (§8). The exchange creates the grant (§7).
     - at most 512 characters, with a path and no userinfo, fragment, query, or `.` or `..`
       segment; its host is neither this deployment's own host nor any tenant host it serves
       (R-BTN-135);
-    - fetched only for a consent page with an owner's session (§5), never at the token
+    - fetched only for a consent page with a session (§5), never at the token
       endpoint: `GET`, no redirects followed, `200` only, at most 5 KB read, 5 s timeout, JSON;
     - never from an address the IANA special-purpose registries mark not globally reachable
       (RFC 6890 as updated by RFC 8190, IPv4-mapped IPv6 and NAT64 `64:ff9b::/96` included).
@@ -145,59 +146,55 @@ exchanged for tokens (§8). The exchange creates the grant (§7).
 
 ## 5. Consent
 
-- **An owner consents on Baton's dashboard, in the browser that asked.**
-  - **The session.** The consent page reads nothing until it has an owner's dashboard session
-    (R-BTN-155): its first call, `POST /v1/ui/oauth/requests`, carries the session cookie or is
-    refused `unauthenticated`, and the page then shows "sign in to Baton to continue" with a
-    link to `/login?as=owner` in a new tab and a Check again button. Without a session the page
-    shows nothing about the client, fetches no document and writes no row.
-  - **The request.** With an owner's session, `POST /v1/ui/oauth/requests {query}` runs §4's
-    checks, writes an `oauth_requests` row bound to that session and living 10 minutes, and
-    answers `{request, client, redirect_uri, requested, repositories, expires_at}`. `request` is
-    the handle `bor_<id>_<secret>`, kept only in the page's memory. `repositories` are the
-    session's repositories on which `api_keys` is not `false` and the session may approve
-    (below). A check failing after §4's step 2 answers `{error, redirect}`, which the page
-    follows.
+- **A person consents for themselves on Baton's dashboard, in the browser that asked.**
+  - **The session.** The consent page reads nothing until it has a dashboard session of an
+    owner's or member's key, or a forge sign-in's (R-BTN-155; people and dashboard §5): its first
+    call, `POST /v1/ui/oauth/requests`, carries the session cookie or is refused
+    `unauthenticated`, and the page then shows "sign in to Baton to continue" with a link to
+    `/login` in a new tab and a Check again button. Without a session the page shows nothing
+    about the client, fetches no document and writes no row. An administrator's session is
+    `forbidden`: it has no repository role for a credential to act with.
+  - **The request.** With a session, `POST /v1/ui/oauth/requests {query}` runs §4's checks,
+    writes an `oauth_requests` row bound to that session and living 10 minutes, and answers
+    `{request, client, redirect_uri, requested, repositories, expires_at}`. `request` is the
+    handle `bor_<id>_<secret>`, kept only in the page's memory. `repositories` are the session's
+    repositories on which `api_keys` is not `false`. A check failing after §4's step 2 answers
+    `{error, redirect}`, which the page follows.
   - **What the page shows** (§6): the client as §3 names it, its self-declared name, the full
     redirect URI, and for a loopback redirect "the code goes to whichever program on this
     computer listens on port `<n>`"; a repository picker, preselected when there is one; the
-    requested actions, `read` ticked and each write unticked, the destructive ones (`BATON_SPEC`
-    §12.2) under their own line "destructive"; the lifetime; and "Approve only a connection you
-    started yourself, in this browser, just now: approving lets that client act on this
-    repository as you."
-  - **Approve.** `POST /v1/ui/oauth/approve {request, repository, actions, ttl?, name?}`
-    (`owner.mcp-key.approve`):
-    - is refused unless the session is the one the request is bound to (else `not-found`), owns
-      `repository` (`not-found`), and is itself an approver on the repository's
-      `approvers.members` as R-BTN-188 reads a session (`forbidden`; a human-only list admits
-      no session, and its owners mint a `bmcp_` key with a `human_only` key instead);
-    - is refused `invalid-params` unless the actions are within the request's scope, what
-      R-BTN-186 admits to a delegated key and the owner's own actions, and `ttl` is within
-      R-BTN-130's bound; `forbidden` under `api_keys: false`; `conflict` on a name in use;
-      `quota` past §10's grant cap;
-    - records the approval on the request row and issues the authorization code (§8). It mints
-      no grant (§7), so an approval that is never redeemed leaves nothing behind;
+    requested actions the session may take, `read` ticked and each write unticked, the
+    destructive ones (`BATON_SPEC` §12.2) under their own line "destructive"; the lifetime; and
+    "Approve only a connection you started yourself, in this browser, just now: approving lets
+    that client act on this repository as you."
+  - **Approve.** `POST /v1/ui/oauth/approve {request, repository, actions, name?}`
+    (`mcp.approve`):
+    - is refused `not-found` unless the session is the one the request is bound to and holds a
+      role on `repository`;
+    - is refused `invalid-params` unless the actions are within the request's scope and the
+      session's own actions, none of R-BTN-186's key-only acts among them; `forbidden` under
+      `api_keys: false`; `conflict` on a name in use; `quota` past §10's cap;
+    - records the approval on the request row and issues the authorization code (§8). It makes
+      no credential (§7), so an approval that is never redeemed leaves nothing behind;
     - answers `{redirect, repository, actions}`; the page shows "approved for `<repository>`:
       `<actions>`" and navigates to `redirect`.
-    - An approval naming a destructive action is R-BTN-155's confirmed action: it answers
-      `202 {confirm_code}`, the owner confirms the code with the key that minted the session,
-      and the page polls `POST /v1/ui/oauth/status {request}` every 2 seconds for the redirect.
-      No other approval needs a code.
-  - **Deny.** `POST /v1/ui/oauth/approve {request, deny: true}` (`owner.mcp-key.deny`) ends the
+    - From a key's session it is R-BTN-155's confirmed action: it answers `202 {confirm_code}`,
+      the person confirms the code with the key that minted the session, and the page polls
+      `POST /v1/ui/oauth/status {request}` every 2 seconds for the redirect. A forge sign-in's
+      session approves only the roster's acts, with no code: they are what its sign-in already
+      gives it.
+  - **Deny.** `POST /v1/ui/oauth/approve {request, deny: true}` (`mcp.deny`) ends the
     request and answers `{redirect}` carrying `access_denied`. Closing the page is a silent
     denial: the request expires.
   - **Status.** `POST /v1/ui/oauth/status {request}` answers `{pending: true}`, `{redirect,
     repository, actions}` (again on every call until the code is redeemed or expires, so a lost
     answer is recoverable), `{expired: true}` or `{gone: true}` (denied, redeemed, or unknown).
-  - **Who may approve.** `owner.oauth.request`, `owner.oauth.status`, `owner.mcp-key.approve` and
-    `owner.mcp-key.deny` admit only an owner's dashboard session, on its own repositories. No
-    key calls them, so no CLI or agent holding an owner key approves without a browser; an
-    administrator's session is `forbidden`, having no owner key for a grant to die with. The
-    grant's minting owner key is the one that minted the approving session.
-  - **What consent cannot tell.** An owner who approves a link someone else sent connects that
-    someone's client; Baton cannot see who began a request. The page's sentence, `client_addr`
-    on the grant (§7) and the owners' listing are the defence. A teammate who is not an owner
-    cannot be delegated to through OAuth.
+  - **Who may approve.** `mcp.request`, `mcp.status`, `mcp.approve` and `mcp.deny` admit only a
+    dashboard session, on its own repositories, for a credential of its own. No key calls them,
+    so no CLI or agent holding a key approves without a browser.
+  - **What consent cannot tell.** A person who approves a link someone else sent connects that
+    someone's client as themselves; Baton cannot see who began a request. The page's sentence,
+    `client_addr` on the credential (§7) and the owners' listing are the defence.
 
 ## 6. The consent page and same-site
 
@@ -223,30 +220,25 @@ exchanged for tokens (§8). The exchange creates the grant (§7).
     leaving; the request handle never leaves page memory; the authorization code reaches only a
     registered redirect URI in this browser.
 
-## 7. What a grant is
+## 7. What the credential is
 
-- **A grant is an MCP key, and nothing more.** The first successful redemption of an approved
-  code writes one `mcp_keys` row. Everything R-BTN-130 says of an MCP key holds for it — one
-  repository, ids fixed when it is made, authorization as its minting owner key within
-  R-BTN-186, the `own` test by `id`, its lifetime and every way it ends — with these
-  differences:
-  - it has no `bmcp_` bearer (`key_hash` NULL) and is reached only through its tokens (§8);
-  - it is created at the code's first redemption, not at approval, and records its `client_id`,
-    `client_addr`, the approving session and the approval time;
-  - its ids are the actions the owner ticked, by default `read` only, each write only when
-    ticked;
-  - it does not resume after `api_keys: false` (§9).
-  - **Scopes are R-BTN-130's `--actions` spelled with spaces**: `read`, or any action id
-    R-BTN-186 admits to a delegated key. The token response's `scope` lists the approved
-    tokens.
-  - **No step-up.** A tool the grant lacks is not listed, and calling it is `forbidden`
+- **It is a person's MCP credential (R-BTN-130), and nothing more.** The first successful
+  redemption of an approved code writes one `mcp_keys` row, driver `person`, transport `oauth`.
+  Everything R-BTN-130 says of such a credential holds for it: one repository, ids fixed when it
+  is made, the approving session's role within them, its lifetime and every way it ends. It
+  records its `client_id`, `client_addr`, the approving session and the approval time.
+  - **Scopes are action ids spelled with spaces**: `read` (every read the session may call), or
+    any action id §5 lets the session approve. The token response's `scope` lists the approved
+    tokens; consent defaults to `read`.
+  - **No step-up.** A tool the credential lacks is not listed, and calling it is `forbidden`
     (R-BTN-130), never a `403 insufficient_scope`. A client needing more re-authorizes into a
-    new grant.
+    new credential.
   - **Names.** The name defaults to the client's host (for a `bdc_` client the redirect URI's
     host, `localhost` for loopback), then `<host>-2`, …, at most 40 characters, unique among
-    the repository's live grants, `bmcp_` keys and approved, unredeemed requests. Tokens and
-    requests refer to the grant by `id`, never by name. Owners list grants with their keys:
-    client host, minter, `client_addr` and approval time.
+    the repository's live MCP credentials and approved, unredeemed requests. Tokens and
+    requests refer to the credential by `id`, never by name. Owners list it with the
+    repository's credentials: client host, the person or key it is for, `client_addr` and
+    approval time.
 
 ## 8. Tokens
 
@@ -254,57 +246,60 @@ exchanged for tokens (§8). The exchange creates the grant (§7).
   - **Authorization code.** 256 random bits, base64url; issued at approval; lives 60 seconds;
     bound to the request's `client_id`, `redirect_uri`, `code_challenge` and resource. Only a
     successful redemption consumes it. A wrong verifier counts on the code, and the third kills
-    the code, never a grant. A consumed code presented again with the correct verifier is
-    `invalid_grant` and revokes the grant it created; with a wrong one it is only
+    the code, never a credential. A consumed code presented again with the correct verifier is
+    `invalid_grant` and revokes the credential it created; with a wrong one it is only
     `invalid_grant`.
   - **The token endpoint** (`POST /v1/oauth/token`, form-encoded; answers carry `Cache-Control:
     no-store`) answers `{access_token, token_type: "Bearer", expires_in, refresh_token, scope}`.
     - `authorization_code`: `code`, `redirect_uri` and `client_id` equal to the request's,
-      `code_verifier`, optional `resource` (§4's check). Its first success creates the grant
-      (§7) and its first tokens in one transaction, rechecking §10's grant cap, `api_keys` and
-      that the repository is not retired (R-BTN-47).
-    - `refresh_token`: `refresh_token`, `client_id` equal to the grant's, optional `scope`. The
-      answer carries the grant's scope whatever is asked.
+      `code_verifier`, optional `resource` (§4's check). Its first success creates the
+      credential (§7) and its first tokens in one transaction, rechecking §10's cap, `api_keys`
+      and that the repository is not retired (R-BTN-47).
+    - `refresh_token`: `refresh_token`, `client_id` equal to the credential's, optional `scope`.
+      The answer carries the credential's scope whatever is asked.
     - `invalid_grant`: an unknown, expired, killed or consumed code; a mismatch; a failed
-      recheck; a dead grant; a reused refresh token. `unsupported_grant_type`: any other grant
+      recheck; a dead credential; a reused refresh token. `unsupported_grant_type`: any other grant
       type. `invalid_scope`: a malformed scope string.
-  - **Access token** `bmo_<id>_<secret>` (64 bits of id, 256 of secret): opaque, looked up and
-    its grant checked on every call. It lives one hour, never past its grant's expiry, and is
-    accepted only on `POST /v1/mcp` at its origin; elsewhere it is `unauthenticated`.
-  - **Refresh token** `bmr_<id>_<secret>`: one family per grant with a generation counter,
-    rotated on every use. Presenting a live token of the current generation `g` mints a token
-    of `g+1` and marks the presented one used. It lives as long as its grant. A refresh is not
-    an MCP call: it does not reset R-BTN-130's idle clock.
+  - **Both tokens are the credential's tokens** (R-BTN-130's `bmcp_<id>_<secret>`), told apart
+    by their row's kind: a refresh token on `POST /v1/mcp`, or an access token at the token
+    endpoint, is refused as an unknown one.
+  - **Access token**: opaque, looked up and its credential checked on every call. It lives one
+    hour, never past its credential's end, and is accepted only on `POST /v1/mcp` at its origin.
+  - **Refresh token**: one family per credential with a generation counter, rotated on every
+    use. Presenting a live token of the current generation `g` mints a token of `g+1` and marks
+    the presented one used. It lives as long as its credential. A refresh is not an MCP call: it
+    does not reset R-BTN-130's idle clock.
   - **Siblings and reuse.** A used generation-`g` token presented again within 60 seconds of its
     first use, while no `g+1` token has been used, mints another `g+1` sibling, at most three
     per generation. Siblings stay valid until one of them is used, which kills the rest. Any
-    other presentation of a used or killed token is reuse: it revokes the grant and every token
-    of it, records the act, and raises `baton.oauth-replay` (§9).
+    other presentation of a used or killed token is reuse: it revokes the credential and every
+    token of it, records the act, and raises `baton.oauth-replay` (§9).
   - **Tenant binding** (R-BTN-137): codes, request handles and tokens are rows of one tenant,
-    stored as SHA-256 hashes and compared in constant time; a token's grant names one
+    stored as SHA-256 hashes and compared in constant time; a token's credential names one
     repository of that tenant.
 
 ## 9. Revocation
 
-- **A grant ends as an MCP key ends, and takes every token with it.**
-  - Besides R-BTN-130's ends, a grant ends by code or refresh reuse (§8), RFC 7009 revocation,
-    or a bearer crossing `http` (R-BTN-158, which adds `bmo_` and `bmr_` to its bearers). A
-    repository's retirement (R-BTN-47) also ends its pending requests and codes. An act that
-    ends a grant marks every token of it `revoked_at` in the same transaction.
+- **The credential ends as R-BTN-130 says, and takes every token with it.**
+  - Besides R-BTN-130's ends, it ends by code or refresh reuse (§8), RFC 7009 revocation, or a
+    token crossing `http` (R-BTN-158). A repository's retirement (R-BTN-47) also ends its
+    pending requests and codes. An act that ends a credential marks every token of it
+    `revoked_at` in the same transaction.
   - **`api_keys: false`.** While it stands, access tokens are refused (`401` with the
-    challenge) and refreshes and code exchanges are `invalid_grant`. The grant row is not ended,
-    and idles out; the owner consents again once the setting returns.
+    challenge) and refreshes and code exchanges are `invalid_grant`. The credential is not
+    ended, and idles out; the person consents again once the setting returns.
   - `POST /v1/oauth/revoke` (RFC 7009) takes `token` and `client_id`; an access or refresh token
-    of that client revokes its whole grant.
-  - **Records.** Approval, denial, a grant's creation, every end and every reuse write a
+    of that client revokes its whole credential.
+  - **Records.** Approval, denial, the credential's creation, every end and every reuse write a
     repository `events` row of kind `oauth` (`detail.act`: `approved`, `denied`, `granted`,
-    `revoked`, `replay`, `code-failed`), actor the approving owner or `mcp:<id>`.
-  - **`baton.oauth-replay`** (notify) sits on the repository with `detail` `{grant_id, client_id,
-    kind: "code" | "refresh", client_addr}`; its cause ends when the revoked grant's row is
-    deleted, or an owner resolves it.
+    `revoked`, `replay`, `code-failed`), actor the approving session's key or person, or
+    `mcp:<id>`.
+  - **`baton.oauth-replay`** (notify) sits on the repository with `detail` `{mcp_key_id,
+    client_id, kind: "code" | "refresh", client_addr}`; its cause ends when the revoked
+    credential's row is deleted, or an owner resolves it.
   - **Retention.** The alarm deletes an expired or settled request at `expires_at`, an expired
     access token at `expires_at`, a used or killed refresh token 7 days after its use (later it
-    is unknown: `invalid_grant`, no alarm), and an ended grant's row with all its tokens 90
+    is unknown: `invalid_grant`, no alarm), and an ended credential's row with all its tokens 90
     days after it ends; the owners' listing shows it as revoked until then.
 
 ## 10. Bounds and abuse
@@ -315,18 +310,17 @@ exchanged for tokens (§8). The exchange creates the grant (§7).
     Past one, `429` with `Retry-After` and `{error: "temporarily_unavailable"}`.
   - **Session routes** count as the session's authenticated calls. At most five open requests
     per session; a sixth drops that session's oldest.
-  - **Failed verifications.** `bmo_` and `bmr_` join R-BTN-135's failure buckets by their
-    `<id>`. The token endpoint counts no failure in the (origin, client IP) bucket, since a
+  - **Failed verifications.** MCP tokens join R-BTN-135's failure buckets by their `<id>`. The token endpoint counts no failure in the (origin, client IP) bucket, since a
     hosted client's exchanges share one address: it relies on the per-IP limit, the per-code
     count (§8) and 256-bit secrets.
-  - **Registered clients.** At most 500 in the tenant. One with no grant within 24 hours is
-    deleted; at the cap a registration drops the oldest client with neither a grant nor an open
-    request, else is `429`.
+  - **Registered clients.** At most 500 in the tenant. One with no credential within 24 hours is
+    deleted; at the cap a registration drops the oldest client with neither a credential nor an
+    open request, else is `429`.
   - **Documents.** At most 30 uncached document fetches a minute per tenant, and one a minute
     per URL per tenant after a failure; past either, the last valid copy serves (§3).
-  - **Grants.** At most 50 live OAuth grants per repository, approved unredeemed requests
-    counted.
-  - **Writes** are counted in R-BTN-149's budgets as the grant's and the repository's, and
+  - **Credentials.** At most 50 live `oauth` credentials per repository, approved unredeemed
+    requests counted.
+  - **Writes** are counted in R-BTN-149's budgets as the credential's and the repository's, and
     never refused by them.
 
 ## 11. Refusals
@@ -338,14 +332,15 @@ Each refusal is stated with its check, in §2–§10. The OAuth endpoints answer
 ## 12. Data model rows
 
 For `BATON_SPEC` §13.2 (and `instance_settings` in §13.1). Bearers are stored as hashes
-(`BATON_SPEC` §12.1), which adds `bmo_`, `bmr_` and `bor_`.
+(`BATON_SPEC` §12.1), which adds `bor_`; every MCP token, R-BTN-130's `bmcp_` included, is an
+`mcp_tokens` row.
 
 | Table | Key | Columns |
 |---|---|---|
-| `mcp_keys` (changed) | `id` (random, never reused); unique `(repository_id, name)` among live rows | `key_hash` NULL for an OAuth grant; adds `client_id` (NULL for a minted key), `client_addr`, `approved_session`, `approved_at`, `ended_at` |
+| `mcp_keys` (changed) | `id` (random, never reused); unique `(repository_id, name)` among live rows | no hash (its tokens are `mcp_tokens` rows); adds `driver` (`person`\|`agent`), `transport` (`bearer`\|`oauth`), `client_id`, `client_addr`, `approved_session`, `approved_at` (the four NULL for a `bearer` credential), `ended_at` |
 | `oauth_clients` | `id` (`bdc_<id>`) | `redirect_uris` JSON, `client_name`, `application_type`, `created_at`, `created_addr`, `first_grant_at` |
-| `oauth_requests` | `id` (of `bor_<id>_<secret>`) | `secret_hash`, `session_id`, `client_id`, `client_name`, `redirect_uri`, `state`, `code_challenge`, `requested` JSON, `client_addr`, `created_at`, `expires_at`; at approval `repository_id`, `actions` JSON, `ttl_days`, `name`, `approved_at`, `confirm_pending`, `auth_code_hash`, `auth_code_expires_at`, `auth_code_failures`; `denied_at`; at redemption `redeemed_at`, `mcp_key_id` |
-| `oauth_tokens` | `id` (of `bmo_` or `bmr_`) | `kind` (`access`\|`refresh`), `secret_hash`, `repository_id`, `mcp_key_id`, `client_id`, `generation`, `created_at`, `expires_at`, `used_at`, `killed_at`, `revoked_at` |
+| `oauth_requests` | `id` (of `bor_<id>_<secret>`) | `secret_hash`, `session_id`, `client_id`, `client_name`, `redirect_uri`, `state`, `code_challenge`, `requested` JSON, `client_addr`, `created_at`, `expires_at`; at approval `repository_id`, `actions` JSON, `name`, `approved_at`, `confirm_pending`, `auth_code_hash`, `auth_code_expires_at`, `auth_code_failures`; `denied_at`; at redemption `redeemed_at`, `mcp_key_id` |
+| `mcp_tokens` | `id` (of `bmcp_<id>_<secret>`) | `kind` (`bearer`\|`access`\|`refresh`), `secret_hash`, `repository_id`, `mcp_key_id`, `client_id`, `generation`, `created_at`, `expires_at`, `used_at`, `killed_at`, `revoked_at` |
 | `instance_settings` (changed) | one row | adds `oauth_redirect_uris` JSON (§4) |
 
 The alarm instants (`BATON_SPEC` §2.1) are §9's retention and §10's unused client;
@@ -361,14 +356,14 @@ Every other route is a registry entry with `delegated: false`.
 | `GET /.well-known/oauth-protected-resource/v1/mcp` | `public` | — | §2 |
 | `GET /.well-known/oauth-authorization-server` | `public` | — | §2 |
 | `GET /oauth/authorize` | none (static asset) | the authorization request | the consent page |
-| `POST /v1/ui/oauth/requests` | an owner's session | `{query}` | §5 |
-| `POST /v1/ui/oauth/approve` | an owner's session (§5) | §5 | §5 |
-| `POST /v1/ui/oauth/status` | an owner's session | `{request}` | §5 |
+| `POST /v1/ui/oauth/requests` | a session (§5) | `{query}` | §5 |
+| `POST /v1/ui/oauth/approve` | a session (§5) | §5 | §5 |
+| `POST /v1/ui/oauth/status` | a session (§5) | `{request}` | §5 |
 | `POST /v1/oauth/token` | `public`: PKCE, or a refresh token | form (§8) | §8 |
 | `POST /v1/oauth/register` | `public` | RFC 7591 JSON | `201` with `client_id` (§3) |
 | `POST /v1/oauth/revoke` | `public` | form: `token`, `client_id` | `200`, always |
 | `PUT /v1/admin/settings` (changed) | administrator | adds `oauth_redirect_uris` | `{ok: true}` |
-| `POST /v1/mcp` (changed) | an MCP key, or an access token, as a bearer | as R-BTN-130 | `401` carries §2's challenge |
+| `POST /v1/mcp` (changed) | an MCP credential's `bearer` or access token | as R-BTN-130 | `401` carries §2's challenge |
 
 **Admission** (`BATON_SPEC` §2.3, R-BTN-16): `/oauth/authorize` is a static page needing no
 session, as `/login` is; `/.well-known/oauth-*` and `/v1/oauth/*` are unauthenticated routes
@@ -383,24 +378,23 @@ Rows for `BATON_SPEC` §15. S-BTN-137 is one scenario in four parts, one test fi
 
 | Scenario | Script | Expected |
 |---|---|---|
-| S-BTN-137 (1) connecting a client | a tokenless `POST /v1/mcp`; discovery; a document client with a loopback redirect, and a hosted one; the page opened by a cross-site navigation with an owner's session; an approval narrower than the request; the exchange; `tools/list`; a hold; a refresh; the redirect fetched again by `status` | §2's challenge and documents; `read` alone ticked; no `mcp_keys` row until the exchange (§7); only the approved tools; a rotated refresh token; the same redirect (§5) |
-| (2) refused authorizations | every refusal of §4, §5 and §6; a wrong verifier three times, then the right one; a code redeemed and presented again with a wrong and then the right verifier; a destructive id before and after its confirmation code | each as its section says; no row and no document fetch without a session; no redirect before the client and redirect validate; the grant revoked only by the right verifier (§8) |
-| (3) a grant's life | sibling refreshes and reuse (§8); every end of §9; a new grant taking an ended grant's name; a token on a REST route, at another tenant, over non-loopback `http` | as §8 and §9; the old tokens stay dead; `unauthenticated`; revoked and `baton.bearer-over-http` |
+| S-BTN-137 (1) connecting a client | a tokenless `POST /v1/mcp`; discovery; a document client with a loopback redirect, and a hosted one; the page opened by a cross-site navigation with an owner's session, a member's and a forge sign-in's; an approval narrower than the request, confirmed by the session's key; the exchange; `tools/list`; a hold; a refresh; the redirect fetched again by `status` | §2's challenge and documents; `read` alone ticked; no `mcp_keys` row until the exchange (§7), then one of driver `person`; only the approved tools, within the session's role; a rotated refresh token; the same redirect (§5) |
+| (2) refused authorizations | every refusal of §4, §5 and §6; a wrong verifier three times, then the right one; a code redeemed and presented again with a wrong and then the right verifier; an approval before and after its confirmation code; a key-only act ticked | each as its section says; no row and no document fetch without a session; no redirect before the client and redirect validate; the credential revoked only by the right verifier (§8) |
+| (3) a credential's life | sibling refreshes and reuse (§8); every end of §9 and R-BTN-130; a new credential taking an ended one's name; a token on a REST route, at another tenant, over non-loopback `http`; a refresh token on `POST /v1/mcp` | as §8 and §9; the old tokens stay dead; `unauthenticated`; revoked and `baton.bearer-over-http` |
 | (4) registration and abuse | every refusal of §3; every bound of §10 | as §3 and §10 |
 
 | Gate | Invariant | Proved by |
 |---|---|---|
-| G-BTN-157 | (1) An OAuth token grants exactly what an MCP key of the approving owner key with the approved ids grants, and is accepted only on `POST /v1/mcp` at its origin (§7, §8). (2) A code issues only through an approval by the owner's session that opened the request, same-origin, and goes only to a redirect URI that passes §4 (§5, §6). (3) Codes, handles and tokens are stored only as hashes; a refresh family has one live generation, bar §8's siblings; ending a grant ends every token (§8, §9). (4) Baton fetches only a client document as §3 allows and nothing it links, issues and accepts no client secret, and keeps registrations within §10's caps | S-BTN-137 |
+| G-BTN-157 | (1) An OAuth token reaches exactly what the approving session may do, within the approved ids and never a key-only act, and is accepted only on `POST /v1/mcp` at its origin (§7, §8). (2) A code issues only through an approval by the session that opened the request, same-origin, confirmed by that session's key where it has one, and goes only to a redirect URI that passes §4 (§5, §6). (3) Codes, handles and tokens are stored only as hashes; a refresh family has one live generation, bar §8's siblings; ending a credential ends every token (§8, §9). (4) Baton fetches only a client document as §3 allows and nothing it links, issues and accepts no client secret, and keeps registrations within §10's caps | S-BTN-137 |
 
 ## Decisions
 
-- Consent is standard OAuth consent on Baton's dashboard, by an owner signed in, in the browser
-  that started the request (§5).
+- Consent is standard OAuth consent on Baton's dashboard, by the person signed in, for
+  themselves, in the browser that started the request (§5).
 - The consent page is static and its same-origin calls carry the `SameSite=Strict` cookie; no
   cookie is added or relaxed (§6).
-- An approval naming no destructive action needs no confirmation code (§5).
-- A grant is an `mcp_keys` row created at the code's first redemption, its tokens naming it by
-  `id` (§7).
+- The credential is an `mcp_keys` row of driver `person` created at the code's first
+  redemption, its tokens naming it by `id` (§7).
 - The challenge names every scope and consent defaults to `read`; no step-up (§2, §7).
 - Access tokens are opaque and looked up on each call (§8).
 - Refresh families have 60-second siblings (§8).
@@ -417,10 +411,9 @@ Rows for `BATON_SPEC` §15. S-BTN-137 is one scenario in four parts, one test fi
 - **The default redirect URIs.** `oauth_redirect_uris` defaults to two callbacks so connecting
   needs no administrator step. The alternative is an empty default, loopback only.
 - **A changed client document.** Baton checks a document at authorization only. Re-checking it
-  at refresh, and ending grants whose redirect URIs it no longer lists, is deferred.
-- **Non-owner teammates.** Delegating a grant to a teammate who is not an owner is deferred.
+  at refresh, and ending credentials whose redirect URIs it no longer lists, is deferred.
 - **Enterprise-managed authorization** (an identity assertion with no consent screen) is not
-  supported: every grant needs an owner's approval.
+  supported: every credential needs its person's approval.
 
 ## Sources
 

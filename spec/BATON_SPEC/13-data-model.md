@@ -45,7 +45,8 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 | `instance_settings` | one row | `link_hosts` JSON, `session_hosts` JSON, `recommended_client` (NULL for the code's default) | Administrator settings (R-BTN-112, R-BTN-113, R-BTN-197) |
 
 **Owner settings** — columns of `repositories`, written by `PUT /v1/owner/{repository}/settings`
-(R-BTN-66); the administrator sets `weight` at registration.
+(R-BTN-66); the administrator sets `weight` at registration. A row marked *moves* is built
+here and is a policy knob (R-BTN-188), moved there by B-560; one marked *retiring* goes.
 
 | Setting | Default | Rule |
 |---|---|---|
@@ -54,13 +55,13 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 | `retry` JSON | NULL (core defaults) | R-BTN-122 |
 | `exhausted_retry_s` INTEGER | R-BTN-122 | Delay before one automatic retry |
 | `runner_faults` JSON | NULL (core defaults) | R-BTN-122 |
-| `required_bars` JSON `[{course, leg, except?, tag_prefix}]` | `[]` | R-BTN-67 |
+| `required_bars` JSON `[{course, leg, except?, tag_prefix}]` | `[]` | *retiring* (B-552) |
 | `unblocked_trigger` JSON (the `dispatch` shape) | NULL | R-BTN-77, R-BTN-94 |
-| `pushers` JSON (forge user ids) | `[]` | R-BTN-139 |
-| `code_repos` JSON `[{path, repo_id, former_paths}]` | `[]` | R-BTN-140 |
-| `scope_policy` (`report`\|`hold`) | `report` | §12.9 |
-| `runner_pushers` JSON (forge logins) | NULL; NULL and `[]` both mean no pushers | §12.9 |
-| `api_keys` | 1 | R-BTN-117 |
+| `pushers` JSON (forge user ids) | `[]` | *moves* to `forge_identities`, class `pusher` (R-BTN-139) |
+| `code_repos` JSON `[{path, repo_id, former_paths}]` | `[]` | *moves* to `code_repos` (R-BTN-140) |
+| `scope_policy` (`report`\|`hold`) | `report` | *moves* to `scope_policy` (§12.9) |
+| `runner_pushers` JSON (forge logins) | NULL; NULL and `[]` both mean no pushers | *moves* to `forge_identities`, class `runner`, by forge user id (§12.9) |
+| `api_keys` | 1 | R-BTN-117, R-BTN-159; an `approvers` action (R-BTN-188; not built, B-560) |
 | `leg_log_root` | NULL (off) | R-BTN-128 |
 
 ### 13.2 Credentials and sign-in
@@ -72,7 +73,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
-| `credentials` | `id` (fingerprint) | `kind` (`runner` — a machine key; `probe` — an instrument key), `public_key` (an SSH public key or an API key's public line; unique), `label`, `hostname` (machine keys; unique among live ones), `registration_token_id`, `expires_at`, `last_used_at`, `created_by`, `revoked_at` | Every key but owners', members', sync keys and administrators' (R-BTN-13, R-BTN-102, R-BTN-117, R-BTN-159) |
+| `credentials` | `id` (fingerprint) | `kind` (`runner` — a machine key; `probe` — a probe key), `public_key` (an SSH public key or an API key's public line; unique), `label`, `hostname` (machine keys; unique among live ones), `registration_token_id`, `expires_at`, `last_used_at`, `created_by`, `revoked_at` | Every key but owners', members', sync keys and administrators' (R-BTN-13, R-BTN-102, R-BTN-117, R-BTN-159) |
 | `registration_tokens` | `id` | `repository_id`, `secret_hash`, `capabilities`, `uses_left`, `grant_ttl_s`, `expires_at`, `created_by`, `created_at`, `revoked_at` | Runner enrollment (R-BTN-117) |
 | `token_registrations` | — | `token_id`, `at` | Recent registrations, for burst detection (R-BTN-117) |
 | `repository_owners` | `(repository_id, fingerprint)` | `public_key`, `human_only`, `fido_attestation`, `added_by`, `added_at`, `removed_at` | Owner keys (R-BTN-58, R-BTN-185) |
@@ -83,7 +84,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `repository_policies` | `(repository_id, version)` | `policy_json` (its `floors` list a field), `hash`, `previous_hash`, `changed_by`, `approver`, `preset`, `at` | Each policy version, append-only (R-BTN-188, R-BTN-189) |
 | `policy_floors` | `(repository_id, name)` | `guarantees` JSON, `remove_by` (`human`\|`owner`), `added_by`, `added_at` | Legacy backing rows for policy floors (R-BTN-189) |
 | `human_keys` | `fingerprint` | `public_key`, `added_by`, `added_at`, `revoked_at` | Tenant-wide human-only key register (R-BTN-185) |
-| `couriers` | `(credential_id, repository_id, asks)` | — | Personal couriers' repository and `asks` assignments (R-BTN-80) |
+| `couriers` | `(credential_id, repository_id, asks)` | — | Personal couriers' repository and `asks` assignments; retiring, removed by B-563 |
 | `dashboard_cookies` | `value_hash` (SHA-256 of a cookie value) | `browser_id`, `replaced_at` (NULL for the browser's current value), `expires_at` | A browser's cookie values, kept while any of its sessions lives, so a replaced one in use ends them (R-BTN-155); not built (B-76) |
 | `webauthn_credentials` | `credential_id` | `for_key` (the person's key it serves), `public_key`, `signed_by` (the human-only key), `registered_at`, `suspended_at`, `revoked_at` | Security keys for a session's human acts under `hardware` (R-BTN-185); not built (B-340) |
 | `human_challenges` | `challenge_hash` | `session_id`, `action`, `params_hash`, `expires_at`, `used_at` | One-time WebAuthn challenges (R-BTN-185); not built (B-340) |
@@ -156,7 +157,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 |---|---|---|---|
 | `runner_reports` | `(runner_id, repository_id, claim_id, key)`; `claim_id` 0 for a repository report | `received_at`, `payload` (opaque JSON) | Latest bounded runner reports, retained for six hours (R-BTN-99) |
 | `claims` | `id`; one `active` row per ticket; `request_id` unique per `runner_id` | `ticket_id`, `runner_id`, `request_id`, `nonce` (public), `snapshot_sha`, `station`, `leg`, `start_path` JSON, `claim_observation`, `end_observation`, `claimed_at`, `status` (`active`\|`completed`\|`released`\|`reaped`), `ended_at`, `end_reason`, `end_detail`, `ended_at_sha`, `error_type`, `blocked_kind`, `blocked_ref`, `confirmed_at`, `fence_pending`, `fence_incarnation`, `failed_attempt`, `resume_json`, `deadline_at`, `course_advance_json`, `advice_json` (Baton's advice and optional opaque runner rationale) | The lease. `status = 'active'` exactly when `ended_at` is NULL; `confirmed_at` only on `completed` (R-BTN-4, R-BTN-10, R-BTN-19, R-BTN-90, R-BTN-100, R-BTN-126) |
-| `claim_legs` | `id`; `run_id` unique | `repository_id`, `ticket_id`, `claim_id` (NULL for a run an adoption added; not exported), `seq` (per claim; NULL with the claim), `run_id`, `leg`, `from_station`, `to_station`, `next_leg`, `head_sha`, `bars` JSON, `session_url`, `session_mux` and `session_aud` (the run's Spotter target), `leg_log_dir`, `started_at`, `ready_at` (nullable, R-BTN-107), `finished_at`, `abandoned_at`, `evidence` | The legs a claim started, on the holder's word, and the runs an adoption added: a ticket's run counts (R-BTN-39, R-BTN-63, R-BTN-84, R-BTN-113, R-BTN-128) |
+| `claim_legs` | `id`; `run_id` unique | `repository_id`, `ticket_id`, `claim_id` (NULL for a run an adoption added; not exported), `seq` (per claim; NULL with the claim), `run_id`, `leg`, `from_station`, `to_station`, `next_leg`, `head_sha`, `bars` JSON (the holder's bars; retiring, B-552), `session_url`, `session_mux` and `session_aud` (the run's Spotter target), `leg_log_dir`, `started_at`, `ready_at` (nullable, R-BTN-107), `finished_at`, `abandoned_at`, `evidence` | The legs a claim started, on the holder's word, and the runs an adoption added: a ticket's run counts (R-BTN-39, R-BTN-63, R-BTN-84, R-BTN-113, R-BTN-128) |
 | `leg_joins` | `id` | `repository_id`, `ticket_id`, `claim_id`, `seq`, `run_id`, `leg`, `person`, `mode` (`view`\|`steer`), `minted_at` | Each join `leg.join` minted, never any part of the join (R-BTN-113, R-BTN-195) |
 | `leg_outputs` | `(ticket_id, leg, run, name)` | `schema`, `uri`, `digest`, `value_json`, `course_version`, `leg_version`, `claim_id`, `source` (`holder`\|`sync`), `confirmed`, `recorded_at` | Output envelopes, by pointer or bounded inline value (R-BTN-82, R-BTN-108) |
 | `leg_run_inputs` | `(claim_id, seq, name)` | `ticket_id`, `from_leg`, `from_run`, `uri`, `digest`, `value_json`, `leg_version` | What each leg run was given; replay reads it (R-BTN-82, R-BTN-84) |

@@ -8,7 +8,7 @@ Baton hands out **tickets** to **runners** under fenced leases and shows the wor
 Git is the ledger for the work's evidence and the ticket source holds the tickets; Baton's board
 is a cache of both, rebuilt by each sync. Baton owns what no push may decide: claims and leases,
 each ticket's course history and position, attestations, owner settings and grants. A ticket
-follows a **course** whose logic is code in its home repository; Baton knows only the course's
+follows a **course** whose logic is code in its arena; Baton knows only the course's
 contract (§5), runs no repository code (R-BTN-98) and writes no git itself (R-BTN-171). The
 **runner** launches its leg processes, stops them and notices when they are stuck; **Baton**
 collects information (the sync, readings, claims) and recommends legs. Nothing else supervises a
@@ -24,14 +24,14 @@ claims and runs legs (§8). The **sync** reads git and posts the repository's **
 resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" only a record of
 §9.
 
-- **R-BTN-1 (one home per fact).** `status: built` Each fact has one authoritative home; a copy elsewhere is
+- **R-BTN-1 (one home per fact).** `status: partly B-557` Each fact has one authoritative home; a copy elsewhere is
   derived and says so.
 
-  | The ticket source (R-BTN-74) and git: the home repository, and the repositories and PRs its course reads | Baton |
+  | The ticket source (R-BTN-74) and git: the arena's config repository, and the repositories and PRs its course reads | Baton |
   |---|---|
   | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74, not built B-557) |
   | leg evidence: commits, branches, PRs, checks, reviews, closing markers, hand-off documents, a person's answer in git | claims, leases, activities, history, events; attestations (R-BTN-181) |
-  | `.baton/`: courses, ticket source, station functions, ranking code, condition bindings; course data | the course registry and each course's opaque data, as posted |
+  | `.baton/`: courses, ticket source, station functions, ranking code; course data | the course registry and each course's opaque data, as posted |
   | transcripts | pointers to them |
   | | runners, messages, readings; keys, grants, owners, settings, bars (R-BTN-66); overrides; conditions, timers and the outbox (§7) |
 
@@ -42,10 +42,10 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   - Nothing new uses git as a lock or a counter. A ticket or amendment proposing one is a change
     to Baton, not in it, and goes to the owner.
   - **Legacy, removed with its code.** What remains of coordinating through git is marked legacy
-    where it is specified, is never extended, and leaves with the work that retires each (B-176,
-    B-178): the next-free scans of git; the cutover and
-    the mirror, which serve a repository that coordinated its claims through git before Baton
-    (§16); and every passage elsewhere that serves only one of these. A collision one still produces is caught by the sync's duplicate-id
+    where it is specified, is never extended, and leaves with the work that retires each: the
+    next-free scans of git (B-176, B-178); the cutover and the mirror, which serve an arena that
+    coordinated its claims through git before Baton (§16, B-566); and every passage elsewhere that
+    serves only one of these. A collision one still produces is caught by the sync's duplicate-id
     refusal (R-BTN-74, R-BTN-147) or at merge.
 
 - **R-BTN-33 (Baton holds filter fields, never content).** `status: partly B-352` Per live ticket Baton stores what
@@ -67,7 +67,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     verdict's `because` reasons and an `attention`'s reason (R-BTN-205), at most 128 characters
     each, so that a person can see why a leg was chosen or why none can be. A selector or a
     runner that puts ticket content there breaks this rule as an opaque blob's prose does.
-- **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: built` Baton
+- **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: partly B-557` Baton
   owns each ticket's course history and position (R-BTN-39), claims and leases, attestations
   (R-BTN-181), owner state (R-BTN-66), and a ticket's closure in a store that names Baton as its
   coordinator (R-BTN-74, not built B-557). Every other ticket fact it holds (existence, filter
@@ -122,7 +122,8 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
       evidence (below), not applied.
     - Any other arrival is recorded for people, not as outside-work evidence: Baton logs an `arrival-unapplied` history row with
       the attestation and its own position, shown on the ticket's view (§11), and raises nothing.
-      The owner's commands that would settle the disagreement, a route and adopt, are not built.
+      The owner's commands that would settle the disagreement, a route and adopt, are not built
+      (B-120, B-572).
   - **Evidence and the reconcile leg.** Baton keeps each `std:evidence@1` the policy admits
     (R-BTN-203) as a piece of the ticket's evidence, once per `ref`. A sync `std:arrival@1` refused
     only because the policy admits no `sync` writer for it is kept the same way, as `merged-early`
@@ -148,7 +149,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     position marks the evidence its claim carried as weighed and clears the record; a claim ending
     any other way leaves both. Evidence that cannot be handed to a reconcile leg waits, unweighed,
     on the ticket read (§14). Nothing yet lets a person settle it by hand: the owner's route and
-    adopt are not built (R-BTN-83, B-120).
+    adopt are not built (R-BTN-83, B-120, B-572).
   - **Adopt**, the owner's command that sets a position for legs done outside Baton, is not built
     (B-120): [the ticket-adopt proposal](../proposals/ticket-adopt.md).
 - **R-BTN-8 (git first).** `status: built` For every `completed` end, `suspended:` included, the runner pushes
@@ -189,7 +190,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   | runner, capability, tag; lease, fence, reap, attempt, backoff, hold, expedite, suspension | the safety gates and the default order |
   | grant, owner, administrator, credential | who may do what |
   | block, `depends_at`, resource, instance, a reading's envelope | keeps rows, answers queries, gates or advises (R-BTN-75) |
-  | condition (type, disposition, restart, binding, handler), supersession, outbox entry | records, routes, resumes (§7) |
+  | condition (type, disposition, restart), supersession, outbox entry | records, routes, resumes (§7) |
   | a claim's preference list; a capability's capacity and the seats claims hold | takes the first passing, counts seats (R-BTN-100, R-BTN-178) |
   | opaque blobs (R-BTN-33); hand-off, resume record, input and output pointers | stores and returns, validated against a named schema; never reads, except a path in a value that an attestation requirement's `where` tests (R-BTN-181), and a resume record's `branches` and `prs`, which the history read prunes the records to (R-BTN-24) |
 
@@ -200,7 +201,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   imported by `src/core/`; the toy course `chore` runs the generic scenarios (S-BTN-28).
 - **R-BTN-66 (agents can change anything in git; what they must not change lives in Baton).** `status: built`
   An agent can change every byte of a registered repository — `.baton/`, the sync,
-  requirements, computed bars and leg states, condition bindings, reviews. Baton does not
+  requirements, computed bars and leg states, reviews. Baton does not
   replace or fortify git's security model: whoever can push, or is in `pushers` (R-BTN-139), is a
   legitimate user of this tenant (R-BTN-137). What is computed from git binds only as strongly as
   git, and so does a ticket's identity (R-BTN-12).
@@ -210,7 +211,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     a repository (§13, each defined by the rule that reads it); and the repository policy
     (R-BTN-188), which holds every rule about authority and trust. What a delegated key may
     change of them is R-BTN-186's.
-  - **What stays in git**, where agents may improve it: course files, condition bindings,
+  - **What stays in git**, where agents may improve it: course files,
     `branch_pattern`, `min_runner_version`, station functions, ranking code. They are protected
     paths (R-BTN-184), landed as the policy's `paths.control` says.
   - **What that state is worth depends on the policy.** Under `cooperative` the owner trusts

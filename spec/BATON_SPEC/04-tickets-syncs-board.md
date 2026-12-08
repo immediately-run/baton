@@ -4,8 +4,8 @@ description: "A repository describes itself in its .baton/ folder."
 ---
 ## 4. Tickets, syncs and the board
 
-A repository describes itself in its `.baton/` folder. Its **sync** — `baton repo sync`, however
-it is triggered (R-BTN-94, R-BTN-105) — reads the tickets from the ticket source and their
+A repository describes itself in its `.baton/` folder. Its **sync** — `baton repo sync`, whoever
+runs it (R-BTN-94, R-BTN-105) — reads the tickets from the ticket source and their
 courses' evidence from git, and posts a **board** to Baton. Baton keeps the board as a cache of
 both at the posted commit (R-BTN-35) and orders boards by compare-and-set and observation
 numbers.
@@ -36,10 +36,9 @@ numbers.
   ```
 
   - `course.json` is the course's whole state machine; `baton.json` names courses and
-    settings, never a leg's stations, edges or contract. Per-leg settings, `imports`,
-    `executor_schema` and condition bindings in `baton.json` are proposed
-    ([courses](../proposals/courses.md), [checks and executors](../proposals/checks-and-executors.md),
-    [conditions](../proposals/conditions.md)).
+    settings, never a leg's stations, edges or contract. Per-leg settings, `imports` and
+    `executor_schema` in `baton.json` are proposed ([courses](../proposals/courses.md),
+    [checks and executors](../proposals/checks-and-executors.md)).
   - `branch_pattern` (default `claude/{ticket}-*`; grammar in R-BTN-141) maps a pushed branch
     to the course's tickets for the branch-holder query (§9) and finds an earlier attempt's
     branch (R-BTN-25). Without `{repository}`, a branch may map to tickets of two repositories,
@@ -58,7 +57,7 @@ numbers.
 
 ### 4.2 What a sync runs
 
-- **R-BTN-74 (the ticket source and the station function, with defaults).** `status: partly B-112 B-356` `baton repo sync`
+- **R-BTN-74 (the ticket source and the station function, with defaults).** `status: partly B-112 B-356 B-557` `baton repo sync`
   builds the board post from two pieces of repository code. `course.json` is always the
   commit's own (or its source's): the sync posts and `baton runner start` loads the same file.
   - **The ticket source**, `.baton/tickets.mjs`, reads one ticket store — a git folder, an
@@ -125,6 +124,15 @@ numbers.
     | `order` | `rank` (by `order`, then id) |
     | `prs`, `answer` | never posted: the ticket's sync-local `fields` (R-BTN-33); its `course` is `{}` |
 
+    **Closure in a store Baton coordinates.** In a Dibber store that names Baton as its
+    coordinator (`coordinator` in `.dibber/config.json`, which `baton repo init` writes), Baton's
+    end station closes the ticket (not built, B-557): a ticket that reaches an end station of its
+    course is closed as done in Baton's record, and nothing is written to the store. The file
+    stays where it is and keeps its `status`; no `status: done` and no move are pushed after a
+    merge. The store writes only a withdrawal, posted as `closed`, and a live post of a ticket
+    Baton closed does not reopen it. Any other store closes a ticket by what its source posts: the
+    markdown source by `status`, as the table says.
+
     The sync reads exact release versions from the public npm registry, anonymously and without
     following redirects. A lookup that cannot confirm the exact version posts it unmet. The sync
     checks again even at the same git revision; a registry observation does not change the ticket
@@ -188,7 +196,7 @@ numbers.
     its start, the takeover: the station, the ready leg, every PR Baton's record holds (each one
     the file lacks with its `dibber set <id> --pr <url>`), and each branch to continue on. A read
     Baton does not answer exits 2, unless `--offline`, which judges git's word alone and says so.
-    In a store that names Baton as its coordinator (below) git's `status` is not read: whether the
+    In a store Baton coordinates (above) git's `status` is not read: whether the
     ticket and each dependency are open, held or closed is Baton's record alone, and `--offline`
     cannot judge it (not built, B-557).
   - **Ticket files are Dibber's to write.** Baton's CLI files no ticket and writes no status:
@@ -259,7 +267,7 @@ numbers.
     Baton in a way no fact leg takes:
     - `merged-early`: as above;
     - `mention`: the ticket's id as a whole word in the title or body of a pusher's PR merged — in
-      the home or a `repos:` repository — between the times Baton accepted the last head and handed
+      the arena or a `repos:` repository — between the times Baton accepted the last head and handed
       out this observation, or in the message of a first-parent commit reaching the default branch
       between the last accepted head and the observation's head (§4.3). Not counted: a commit that changes only the ticket
       paths or `.baton/`; a commit a claim of the ticket reported (`claim_shas`) or a PR on a
@@ -270,20 +278,13 @@ numbers.
     piece and hands it to the course's reconcile leg (R-BTN-39). A course models the ways its
     tickets move outside Baton as edges of its own graph: fact legs for the hand acts it
     recognises, a reconcile leg for the rest.
-  - **What the sync reads.** The adapter's PR facts (R-BTN-96) and the home's first-parent
+  - **What the sync reads.** The adapter's PR facts (R-BTN-96) and the arena's first-parent
     commits in the window above. A first snapshot has no window and reads no `mention`; outside
     work merged before it is found only by `baton repo sync --backfill-mentions <since>`, which
     widens one run's window to that date.
-  - **Closure.** In a Dibber store that names Baton as its coordinator (`coordinator` in
-    `.dibber/config.json`, which `baton repo init` writes), Baton's end station closes the ticket
-    (not built, B-557): a ticket that reaches an end station of its course is closed as done in
-    Baton's record, and nothing is written to the store. The file stays where it is and keeps its
-    `status`; no `status: done` and no move are pushed after a merge. The store writes only a
-    withdrawal, which the source posts as `closed`, and a live post of a ticket Baton closed does
-    not reopen it. Any other store closes a ticket by what its source posts: the markdown source
-    by `status`, as the table above says. Either way a hand merge closes a ticket through a fact leg or a reconcile leg the
-    course lets reach an end, claimed or not, whatever station it is merged from and whatever the
-    verdict on the merged head: Baton records what happened, and preventing it is the forge's
+  - **Closure.** A hand merge closes a ticket (R-BTN-74) through a fact leg or a reconcile leg
+    the course lets reach an end, claimed or not, whatever station it is merged from and whatever
+    the verdict on the merged head: Baton records what happened, and preventing it is the forge's
     job.
 
 ### 4.3 The sync run and the head
@@ -367,15 +368,16 @@ The fingerprint stores no ticket content and is an optimization, never authority
   otherwise eligible `force` post against that head moves it, even if the posted sha differs
   from the held sha. A held post refreshes stations but does not settle completed ends
   (R-BTN-10). Which of two posts is newer never depends on a clock.
-  An administrator's adoption of a rewritten default branch
+  An administrator's acceptance of a rewritten default branch
   (a forced Resync) is proposed in [tickets and sources](../proposals/tickets-and-sources.md).
 
 - **R-BTN-147 (a renumbered ticket keeps its hold and backoff).** `status: built` Each ticket is posted with a
   `key`, the source's stable name for it, defaulting to its `path`; two live tickets of one
   post never share a key. A post that adds a ticket at the `key` of a ticket it drops has
   renumbered it: the new id takes the old one's hold and backoff, logged as a `renumbered`
-  event (actor `sync`). The founded-head check, the lagging-fetch and dropped-ticket conditions
-  are proposed in [tickets and sources](../proposals/tickets-and-sources.md).
+  event (actor `sync`). A ticket dropped with no `closed` is R-BTN-35's. The founded-head check
+  and the lagging-fetch condition are proposed in
+  [tickets and sources](../proposals/tickets-and-sources.md).
 
 - **R-BTN-199 (Baton hands out every identifier that concurrent branches write to git).** `status: built B-176` A
   number that must be unique across concurrent branches is one Baton hands out (R-BTN-193),
@@ -459,8 +461,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   defaults to the ticket's `path`; a ticket with neither is refused. `path` is required of
   every source but a `custom` one with `versions: "current"`.
 - `requires` arrives expanded to capabilities (`none` or no clause is `[]`). `repos` are forge
-  paths naming the home or an entry with reach (R-BTN-92, R-BTN-140) — unique across the
-  reach, whatever the host — resolved by the sync from short names under the home's owner.
+  paths naming the arena or an entry with reach (R-BTN-92, R-BTN-140) — unique across the
+  reach, whatever the host — resolved by the sync from short names under the arena's owner.
 - Every ticket with a ready leg is ranked, a suspended one included.
 - A `question` is stored only where R-BTN-116 admits one; any other is dropped and logged
   `question-dropped`. A sync's post names no condition and queues no person's leg (R-BTN-163): a post whose `stations` entry
@@ -594,10 +596,10 @@ The fingerprint stores no ticket content and is an optimization, never authority
     most 200 a page) by the principals that may read the ticket's blocks, and on the dashboard's
     ticket view.
 
-- **R-BTN-85 (every disagreement with git is logged).** `status: built` When an accepted snapshot disagrees
+- **R-BTN-85 (every disagreement with git is logged).** `status: partly B-557` When an accepted snapshot disagrees
   with something Baton holds, Baton logs, in the same transaction, an event and a history row of
   kind `discrepancy`: `{sub, baton: <value and its source>, git: <the snapshot's value>,
-  observation}`, and, where git states a value, adopts it at once (R-BTN-35). The subs:
+  observation}`, and, where git states a value, takes it at once (R-BTN-35). The subs:
 
   | sub | when |
   |---|---|
@@ -605,7 +607,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   | `bars-mismatch` | posted bars lack a tag the holder declared (R-BTN-63) |
   | `closed-under-claim` | a ticket closed while a claim is active on it |
   | `spawned-unposted` | a reported child the first snapshot after the end does not post (R-BTN-86) |
-  | `output-invalid` | a posted output pointer failed its schema or digest (R-BTN-109): logged and raised, nothing adopted |
+  | `output-invalid` | a posted output pointer failed its schema or digest (R-BTN-109): logged and raised, nothing taken |
 
   Git never writes a position (R-BTN-39), so an arrival Baton does not apply is an
   `arrival-unapplied` row on the ticket, not a discrepancy. A discrepancy accompanies the events

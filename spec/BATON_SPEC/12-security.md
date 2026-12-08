@@ -27,8 +27,8 @@ stated once, in the rule it cites.
 | Check-runner | `/v1/runner/*`; `POST …/attestations` as a `service:` key the policy names | SSH-signed, plus the runner secret | heartbeat as its name; claim, advance and end check tickets; report activities and transcripts, write leg logs; where the policy's `attestations` names its key for `std:checks@1`, post that attestation (R-BTN-115); nothing else (R-BTN-114) |
 | Board sync, mirror | `/v1/sync/*` | the repository's sync or mirror key, or a CI identity token (R-BTN-93, R-BTN-156) | sync: observation numbers and board posts; mirror: read events; both: sync wants (R-BTN-94) |
 | Forge notification | `POST /v1/forges/{repository}/notify` | the forge's verifier under `BATON_FORGE_SECRETS` (R-BTN-95) | record a sync want for its own repository (R-BTN-156) |
-| GitHub App webhook | `POST /v1/github/webhook` | `X-Hub-Signature-256` by the App's webhook secret (R-BTN-73) | trigger a sync dispatch; Baton reads only R-BTN-73's fields |
-| Instrument (probe) | `/v1/probe/*` | SSH-signed | post readings of any registered instance (R-BTN-101) |
+| GitHub App webhook | `POST /v1/github/webhook` | `X-Hub-Signature-256` by the App's webhook secret (R-BTN-73) | record a sync want (R-BTN-94; its dispatch retires, B-559); Baton reads only R-BTN-73's fields |
+| Probe key | `/v1/probe/*` | SSH-signed | post readings of any registered instance (R-BTN-101) |
 | Registration token | `POST /v1/register` | `Authorization: Baton-Token <token>` | register credentials within its scope (R-BTN-117) |
 | Administrator | `/v1/admin/*`; any claim's leg runs | a `BATON_ADMIN_KEYS` line, SSH-signed or API key | R-BTN-57 |
 | Dashboard session | `/v1/ui/*`, and the key routes of the actions its role may call (R-BTN-155) | the session cookie with the tab's `Baton-Session`, and no key (R-BTN-155) | as `session` carrying its key's role (R-BTN-129): an administrator's, an owner's or a member's, each every action §14 lists a session of its role on, on its key's scope, but R-BTN-186's key-only acts; an authority-changing act waits for its key's confirmation (R-BTN-155); and as a human where it acts as `human` (R-BTN-185). Owners' and members' sessions are not built (B-76, B-338); confirmation codes are proposed ([people and dashboard, §3](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions)) |
@@ -58,7 +58,7 @@ repository, its owners, its members and administrators, except where a route's r
   and is null for a key no grant binds there, an owner's or an administrator's included.
 
 - **One role per key.** In a tenant every key holds exactly one role: administrator, owner,
-  member, runner, check-runner, instrument, sync or mirror; `human_only` is not a role but a property
+  member, runner, check-runner, probe, sync or mirror; `human_only` is not a role but a property
   of an owner key or of a key of no other role (R-BTN-185). Registering a key that holds
   another role is refused `conflict`, whatever its kind (SSH or API); the refusal does not name
   the role. A machine key whose every grant is pending and was never accepted holds no role yet,
@@ -244,22 +244,19 @@ Every value below is validated on write; a value over its cap is refused `invali
 
 ### 12.7 Baton's GitHub App
 
-- **The dispatch App** is optional: Baton records that a sync is wanted and a runner pulls it
-  (R-BTN-94); the App is GitHub's dispatch target, which Baton calls itself, and Baton's webhook
-  source (R-BTN-73). Each tenant has its own, created by `baton admin github-app create`
-  (R-BTN-57) and installed by an organisation owner on each registered repository and its
-  `code_repos`.
-  - **Permissions:** Actions: write; read-only Contents (`push`), Pull requests (`pull_request`,
-    `pull_request_review`) and Issues (`issue_comment`). No Checks. Baton never reads repository
-    content through it.
-  - **Key.** Baton holds the App's private key as the Worker secret `BATON_GITHUB_APP_KEY` and
-    mints short-lived installation tokens per repository from it, in the host shell's `Dispatch`
-    (R-BTN-55), never in the object (§2.1). Baton's server is trusted with it (§12.8).
-    Without the App, a repository's workflows run on their schedule and runners answer wants.
-  - **Dispatch only what is named.** Actions: write lets the App dispatch any workflow, so Baton
-    dispatches only a repository's `sync_workflow`, `mirror_workflow` (legacy, R-BTN-193) and its owners'
-    unblocked trigger, whose workflow is limited by R-BTN-94. A repository whose other workflows must not
-    be triggered gives them no `workflow_dispatch`.
+- **The App** is optional: it is Baton's webhook source (R-BTN-73), and a delivery records a sync
+  want (R-BTN-94) that a runner, a cron job or a CI schedule answers. Each tenant has its own,
+  created by `baton admin github-app create` (R-BTN-57) and installed by an organisation owner on
+  each registered repository and its `code_repos`.
+  - **Permissions:** read-only Contents (`push`), Pull requests (`pull_request`,
+    `pull_request_review`) and Issues (`issue_comment`). No Checks and no Actions. Baton never
+    reads repository content through it.
+  - **No acting credential.** Baton holds no App private key and mints no installation token
+    (not built, B-559). Built today, Baton holds the private key as the Worker secret
+    `BATON_GITHUB_APP_KEY`, with Actions: write, and dispatches a repository's `sync_workflow`,
+    `mirror_workflow` (legacy, R-BTN-193) and its owners' unblocked trigger (R-BTN-94); B-559
+    builds the runner's poll of the want, then deletes dispatch and the key.
+
 ### 12.8 The repository policy and its guarantees
 
 Baton specifies mechanisms, each with what it guarantees; a repository's **policy** chooses which
@@ -268,15 +265,18 @@ read from git. What a policy guarantees is computed from its values (R-BTN-189);
 that depends on Baton requires guarantees by name and lists them as the policy's floors, which
 Baton enforces.
 
-Built: one versioned policy document per repository, changed by compare-and-set under
-`approvers.policy` and logged (R-BTN-188); the approver lists, the refusal of a list no live
-credential can satisfy, and break-glass; the guarantees computed over each version and
+Built: one versioned policy document per repository, changed by compare-and-set under its
+approvers and logged (R-BTN-188); the approvers, the refusal of a list no live credential can
+satisfy, and break-glass; the guarantees computed over each version and
 answered by the policy read, and floors, with `floor-violated` and the stop of a repository
 whose floor is broken (R-BTN-189); human-only keys (`POST /v1/human-keys`, R-BTN-185); and a
 person's answer as a `std:decision@1` attestation (R-BTN-181). The built document's knob
 names, presets and guarantee names are those of `src/core/policy.ts`, which the tables below
 do not match everywhere: the built code still has knobs, a guarantee and a protection report
-store that this section no longer has, which B-189 removes.
+store that this section no longer has, which B-189 removes; and it keeps as two lists
+(`approvers.members`, `approvers.policy`), as the knob `human_identity` and as the owner settings
+`pushers`, `runner_pushers`, `code_repos` and `scope_policy` what this section's `approvers`,
+`forge_identities`, `code_repos` and `scope_policy` knobs hold (not built, B-560).
 Proposed, in [the security proposal](../proposals/security.md) (B-136, B-137, B-140, B-141,
 B-146): what enforces `merge.*`, `paths.*` and `tickets.created: proposed` — trusted
 runners, the merge runner, the fact reader and attestations of every other type. Until those are
@@ -308,7 +308,7 @@ which Baton cannot observe and checks nothing of (R-BTN-107):
   runner hands it: its checkout at the claim's commit and its inputs, which may carry an earlier
   run's text (a hand-off, a resume record) as data.
 - **Where the policy sets `merge.trusted`, the forge admits only the merge credential and the
-  human identity** (R-BTN-188's `human_identity`) to the default branch and the tags.
+  human identity** (R-BTN-188's `forge_identities`) to the default branch and the tags.
 
 Under the `builtin` executor (R-BTN-107), and any other that runs a leg in the runner's trust
 boundary (a home's own executor, one that hands legs to the session hosting the runner), the
@@ -324,7 +324,7 @@ told about everything else and verifies none of it:
   could reach, a review leg and a trusted leg's override included;
 - where runners and their credentials live, and how their CLI is installed; whether a grant that
   names a trusted leg's capability belongs to a runner that can perform the action under R-BTN-182,
-  and whether its deployment gate admits only that runner and enforces the allowed push shapes;
+  and whether its forge gate admits only that runner and enforces the allowed push shapes;
 - whether a forge gate in front of a pulled sync admits, of `/graphql`, only R-BTN-96's
   documents by their shared module's SHA-256 ids and within its variable bounds;
 - custody of a human-only key, of a break-glass line and of the human identity's forge
@@ -364,7 +364,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     today's floors to them. A migration validates each repository's current projection in one
     transaction and logs its old and effective hashes as an `admin` event when they differ or
     when the guarantee comparison (R-BTN-189) reports a held guarantee with no successor.
-    Only a subsequent write authorised by the prior `approvers.policy` appends a version; it
+    Only a subsequent write authorised by the prior `approvers` appends a version; it
     links to the prior version's stored hash.
   - **No new authority from a projection.** Drop each knob B-189 retires (`approvers.trust`,
     every `refs.*`, `outbox.git`, `outbox.forge-check`, `inputs.board`), translating none. Drop
@@ -389,9 +389,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     `not_evaluated` names the effects this preview does not predict: `outbox-delivery`,
     `leg-attestation-requirements`, `trusted-merge` and `repos.unlisted`.
   - **Who may change it.** Every change to the policy, in any direction, needs an approver on the
-    `approvers.policy` list as it stands before the change; Baton never asks whether a change
-    tightens or loosens. A change to any `approvers.*` list is authorised the same way, never by
-    the list being written.
+    `approvers` list as it stands before the change; Baton never asks whether a change tightens
+    or loosens. A change to `approvers` is authorised the same way, never by the list being
+    written.
   - **The knobs and the presets.** The presets are the named columns below and `plain-git`,
     shipped with Baton. The `cooperative` column is a new repository's policy on a forge, and
     `plain-git` where `forge` is `git`. `protected-hardware` equals `protected` except where its
@@ -399,10 +399,11 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 
     | Knob | `cooperative` | `protected` | `protected-hardware` | Enforced by | Rule |
     |---|---|---|---|---|---|
-    | `approvers.members` — adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys and setting a grant's capabilities; registering check-runners, sync and mirror keys; consenting to another home's `code_repos` entry; minting registration tokens and MCP keys | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140 |
-    | `approvers.policy` — every change to this policy, this list and `floors` included; every loosening of an R-BTN-66 setting; every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-186, R-BTN-189, R-BTN-39 |
+    | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys and setting a grant's capabilities; registering check-runners, sync and mirror keys; consenting to another home's `code_repos` entry; minting registration tokens and MCP keys; setting `api_keys` (R-BTN-159); lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
     | `human_key` — the minimum for a human-only key acting on this repository, `any` or `hardware`; the instance's is a floor under it | `any` | `any` | `hardware` | Baton | R-BTN-185 |
-    | `human_identity` — the human-only identity as the forge shows it: on a forge its immutable forge user id (R-BTN-138's kind), on `git` the pusher identity the `pre-receive` hook logs | null | no value | no value | Baton, trusted runners | R-BTN-184, R-BTN-192 |
+    | `forge_identities` — `[{host?, id, class}]`: forge identities by immutable forge user id (R-BTN-138's kind; on `git`, the pusher identity the `pre-receive` hook logs), `host` defaulting to the home's and required on a `git` home; `class` is `pusher` (its words count as a pusher's, R-BTN-139), `runner` (its pushes are checked against the open claims, §12.9) or `human` (the **human identity**, at most one) | `[]` | no value | no value | Baton, the sync, trusted runners | R-BTN-139, R-BTN-184, R-BTN-192, §12.9 |
+    | `code_repos` — the code repositories the home's tickets reach | `[]` | no value | no value | Baton, the sync | R-BTN-140 |
+    | `scope_policy` — `report`, or `hold`: a `scope-exceeded` finding also holds its ticket | `report` | no value | no value | Baton | §12.9 |
     | `paths.protected` — the owner's protected paths, beside the computed floor | `[]` | `[]` | | trusted runners, the forge | R-BTN-184 |
     | `paths.control` — who lands a control path: `any`, `approval` (the merge leg, with a human's approval as a ticket path needs) or `human` | `any` | `human` | | trusted runners, the forge | R-BTN-184 |
     | `paths.tickets` — `any`, or `approval`: a ticket or goal change needs a human's approval | `any` | `approval` | | trusted runners | R-BTN-183, R-BTN-184 |
@@ -417,10 +418,10 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     | `readings` — `{<resource> \| "*": {writers}}`: whose readings count for this repository; `*` covers every resource not listed; an absent entry admits no writer | `{"*": {writers: every writer R-BTN-76 lets report}}` | as `cooperative` | | Baton | R-BTN-76, R-BTN-181 |
     | `floors` — the guarantees no change to this policy may break | no value | no value | no value | Baton | R-BTN-189 |
 
-    Owner settings outside the policy stay R-BTN-66 settings, whose loosening `approvers.policy`
-    governs (R-BTN-186).
-  - **Applying a preset** preserves `floors` and `human_identity` and writes the other knobs the
-    preset has a value for. In `attestations` it
+    Owner settings outside the policy (§13.1) are R-BTN-66's: Baton never asks whether a
+    change to one tightens or loosens, and setting `api_keys` is an `approvers` action.
+  - **Applying a preset** preserves `floors`, `forge_identities`, `code_repos` and
+    `scope_policy`, and writes the other knobs the preset has a value for. In `attestations` it
     keeps every `service:<fingerprint>` entry the document already names for a type the preset
     admits a `service:` key for (`std:arrival@1`). The stored document never
     names a preset, and no rule reads one.
@@ -436,12 +437,12 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
       deliverer; the other way, a snapshot that ejects the source while `outbox.source` admits
       none is refused `snapshot-rejected`, the previous source staying in force;
     - `paths.control: human`, or an `attestations` entry admitting no `sync` for
-      `std:arrival@1`, while `human_identity` is null;
-    - a `human_identity`, or any floor, while the repository's `code_repos` names an entry on a
-      host other than the home's: one identity cannot be told from a pusher's across hosts.
+      `std:arrival@1`, while `forge_identities` names no human identity;
+    - a human identity, or any floor, while `code_repos` names an entry on a host other than
+      the home's: one identity cannot be told from a pusher's across hosts.
       Adding such an entry is refused while either stands (R-BTN-140).
-  - **Approvers.** Each `approvers.*` knob is a non-empty list; a credential is an approver for
-    it when it matches an entry:
+  - **Approvers.** `approvers` is a non-empty list; a credential is an approver when it matches
+    an entry:
     - `owner`: any owner key of the repository, and its session; an administrator's key or
       session (R-BTN-57) matches an `owner` entry on every repository;
     - `human`: any `human_only` key that is an owner of the repository and meets `human_key`; and
@@ -455,7 +456,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     (R-BTN-185); a session never
     matches an entry for an action its role may not take.
 
-    A key becomes an owner of a repository only by that repository's `approvers.members` action;
+    A key becomes an owner of a repository only by that repository's `approvers` action;
     registering a `human_only` key with the tenant makes it an owner of nothing. A delegated key
     (R-BTN-186) matches no entry. A list is **human-only** when every entry is `human` or names a
     `human_only` key; an action whose list is human-only is a **human gate**, for administrators
@@ -485,7 +486,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     | `control-paths-human` | no control path (R-BTN-184) changes without a human landing it | the landing condition, and `paths.control` is `human` |
     | `tickets-approved` | no ticket or goal changes, and no ticket a runner creates is filed, without a human approval of that file: a `std:approval@1`, or the human's merge of the PR carrying it | the landing condition; `paths.tickets` is `approval`; `attestations` admits only `human` for `std:approval@1`; and the last accepted post's ticket source is the markdown source (`source.kind: markdown`, R-BTN-74) |
     | `independent-review` | a change the merge leg lands has at least two reviews of its exact head, each from its own run of a `reads_only` review leg (R-BTN-183); what the human merges by hand, the human has reviewed | the landing condition; `merge.reviews.count` ≥ 2; and `attestations` admits only `baton` for `std:review@1` and `std:wrote@1` |
-    | `human-gates` | no owner's agent session, and no delegated key, changes owners, members, grants and their capabilities, or the policy, so long as the custody §12.8 lists as not observed holds (R-BTN-185) | `approvers.members` and `approvers.policy` are human-only lists |
+    | `human-gates` | no owner's agent session, and no delegated key, changes owners, members, grants and their capabilities, or the policy, so long as the custody §12.8 lists as not observed holds (R-BTN-185) | `approvers` is a human-only list |
     | `human-gates-hardware` | what `human-gates` promises, and every human approval carries the touch of a hardware key Baton has verified, so it rests on custody of that key, not of a key file or of the sign-in | `human-gates`'s condition; the repository's `human_key` is `hardware`; and a `human_only` owner key of the repository meets `hardware` (R-BTN-185) |
     | `board-from-trusted` | nothing a trusted leg acts on comes from a board post's word or from git verdicts | the landing condition, and the `attestations` entries admit no `sync` writer for `std:arrival@1` or `std:decision@1`, and only `human` for `std:decision@1` |
 
@@ -493,8 +494,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     A cell may name a fact beside the policy's values (`human-gates-hardware`'s owner key).
     Wherever Baton computes a guarantee (the policy read, a floor, a migration), it evaluates the
     whole cell at that moment, so a version's guarantees can change with no new version.
-    **Not built** (B-189): `human-gates` computed from the two lists; until then the code reports
-    it broken.
+    **Not built** (B-189): `human-gates` computed from `approvers`; the code reports it
+    broken.
 
     Every guarantee holds against hostile legs, pushers and content where the deployment keeps
     §12.8's duty, within what its knobs' enforcers enforce and nothing §12.8's lists exclude;
@@ -527,7 +528,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     name. A floor keeps its guarantee's name, provided its conditions and removal restriction are
     preserved. A floor naming a guarantee with no successor, or one whose conditions are unmet,
     stops migration.
-    The prior `approvers.policy` gate must imply the old `remove_by` gate not only now but in
+    The prior `approvers` gate must imply the old `remove_by` gate not only now but in
     every allowed later version that retains the floor. Reject a floor if the document cannot
     preserve that restriction: `[human]` today does not preserve `remove_by: human` if a later
     version can keep the floor and switch to `[owner]`. Likewise a later `[human]` could
@@ -548,7 +549,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 - **R-BTN-180 (what lands on the default branch).** `status: partly B-140 B-147 B-189`
   - **No runner role and no domain.** Every grant is a runner's. Which runner may take a trusted
     leg is rule `trusted`'s (R-BTN-182, [proposed](../proposals/security.md)), by the
-    capability the leg requires; the `approvers.members` approver names it only on the grants of
+    capability the leg requires; the `approvers` approver names it only on the grants of
     runners that can perform that leg's action under R-BTN-182, which Baton cannot check (§12.8). Baton
     labels no grant with a domain and compares no two runs by where they ran: review is
     independent because each review is its own `reads_only` run of the exact head (R-BTN-183).
@@ -573,12 +574,12 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     - `owner`: any owner key or owner's session, an owner's agent included;
     - `member`: a member key or member's session (R-BTN-204);
     - `baton`: Baton itself, from events it verified;
-    - `instrument`: an instrument key; `runner`: a runner credential, a trusted runner's included;
+    - `instrument`: a probe key; `runner`: a runner credential, a trusted runner's included;
       `admin`: an administrator;
     - `sync` (R-BTN-191).
 
     Any of them is also `service:<fingerprint>` for its own key, so a policy entry can name one
-    key (a trusted runner, a check-runner, one instrument).
+    key (a trusted runner, a check-runner, one probe key).
   - **Authenticated by the request.** An attestation is a statement by the credential that posted
     it (R-BTN-13, R-BTN-159; the sync's by its board post's authentication, R-BTN-191) and
     carries no signature of its own. It counts only while its writer's key, and for a `baton`
@@ -625,7 +626,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 - **R-BTN-182 (trusted runners).** `status: specified B-140 B-189 B-266` A trusted runner's grant
   names the capability a leg marked `trusted: true` requires exactly (rule `trusted`). The only
   non-human credential able to perform that leg's action is held by the runner's host or by a
-  deployment gate that serves only that runner. Both are inside the same trust boundary. No leg's
+  forge gate that serves only that runner. Both are inside the same trust boundary. No leg's
   environment holds the credential. What a trusted runner claims, runs and re-checks before it acts
   is [proposed](../proposals/security.md) (B-140).
   - **Gate-backed Git writes.** The runner's host environment or startup flags may provide a push
@@ -634,16 +635,15 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     other runner operations do not use it. The CLI never takes this URL from repository content,
     a ticket or a leg. With a URL configured, the trusted runner holds no forge credential of its
     own and sends none to the push URL: its REST reads carry R-BTN-369's token file, which holds the gate's
-    own token and never a forge credential, to the base URL, a deployment gate that holds the
+    own token and never a forge credential, to the base URL, a forge gate that holds the
     forge's credential, and its trusted Git writes use the
     push URL, never R-BTN-369's git base.
   - All trusted Git writes to that repository use the configured URL: the merge, a proposal branch
-    and its merge, a foreign-commit reset, a branch deletion, and a done ticket's archive change.
-    The CLI performs the same checks before pushing and uses the same ref updates, including the
-    base-pinned compare-and-swap in R-BTN-183. A remote refusal fails the leg with the remote's
-    message, except that a refused [archive push](../proposals/security.md#9-protected-paths-r-btn-184-proposed)
-    is retried (R-BTN-184). The CLI neither retries with a different push shape nor falls back to
-    another remote.
+    and its merge, a foreign-commit reset and a branch deletion. The CLI performs the same checks
+    before pushing and uses the same ref updates, including the base-pinned compare-and-swap in
+    R-BTN-183. A remote refusal fails the leg with the remote's message. The CLI neither retries
+    with a different push shape nor falls back to another remote. The built CLI also pushes a done
+    ticket's archive change this way and retries a refused one; B-557 deletes that push.
 - **R-BTN-183 (review input and what the merge runner merges).** `status: partly B-140 B-189` A domain that runs the
   branch's code is one of its writers. Baton records what the deployment declares; the
   deployment makes it true. The writer attestations and what the merge runner requires at a
@@ -694,7 +694,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   is human-only (R-BTN-188) — is satisfied by a human-only key's own signature, or by a person's
   dashboard session that acts as `human` (below): a person using the dashboard is a human, and
   under `any` the sign-in that opened the session says whether it proves one. A human's merge is the forge's,
-  recognised by the policy's `human_identity`.
+  recognised by the policy's human identity (R-BTN-188).
   - **The human-only key** is an SSH key registered `human_only` and used for nothing else. A
     tenant's first is a line of the host's `BATON_HUMAN_KEYS` configuration, as administrators
     are (R-BTN-57), never registered over the API; each later one is registered with a signature
@@ -746,7 +746,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     The registration and the assertion are not built (B-340).
   - **The owner's agent** is a principal (§12.1): an owner key not `human_only`, used without a
     session. It acts as `owner`, never as `human`. An OAuth approval is no session and satisfies
-    no human-only `approvers.*` list.
+    no human-only `approvers` list.
 - **R-BTN-186 (authority by credential, not channel).** `status: partly B-124` An action is available on every surface (the
   CLI, the API, the dashboard, MCP) to the principals its `callers` list (R-BTN-129), and to no other;
   a surface lacks an action only for a mechanical reason the registry names. A surface carries
@@ -769,25 +769,25 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     it could not lift (R-BTN-163); never writes an attestation or answers a person's leg; never
     holds credential management (`check_runners`, `api_keys`); never sets
     or changes `unblocked_trigger`, in either direction; and never performs an action
-    an `approvers.*` list governs. This is the one rule of what a delegated key may do; each
+    `approvers` governs. This is the one rule of what a delegated key may do; each
     registry entry's `delegated` value derives from it, and R-BTN-130 exposes over MCP exactly
     what those values admit (R-BTN-129).
-  - **Loosening** what another credential set — lifting another's hold, removing or narrowing
-    another's bar, any change that loosens an R-BTN-66 setting — is an `approvers.policy`
-    approver's (R-BTN-188): an owner's under `[owner]`, a human's under a human-only list.
-    Tightening is open to any owner credential.
+  - **Holds and bars** are the one place Baton asks whether an act tightens or loosens. Lifting
+    a hold, or removing or narrowing a bar, that another credential set is an `approvers`
+    approver's (R-BTN-188): an owner's under `[owner]`, a human's under a human-only list. Adding
+    a hold or a bar, and lifting one's own, is open to any owner credential.
 - **R-BTN-187 (what Baton trusts from a board post).** `status: partly B-137` Who may post the board is R-BTN-93's,
   and whether what a post read from git counts is its `attestations` entries
   (R-BTN-188, R-BTN-191). A sync credential is limited to 60 observation
   allocations and, separately, 60 board requests (including refused posts) per UTC hour.
   CI tokens for the same repository share one credential's quota. Over quota is `rate-limited`
   (HTTP 429). Two or more expired reservations by the same credential on a UTC day are listed
-  under Needs you for that day (R-BTN-62).
+  under Needs you (R-BTN-163) for that day (R-BTN-62).
   On a head move while `paths.control` is not `any`, Baton reports control changes from the
   recorded push chain (R-BTN-73, R-BTN-194), not the board. It matches the directly named
   control paths in [the protected paths proposal](../proposals/security.md#9-protected-paths-r-btn-184-proposed),
   not paths discovered by reading files. A gap or truncated delivery is `pusher-unknown`, not
-  evidence of unchanged control paths. Needs you lists the latest reported move to a head for
+  evidence of unchanged control paths. Needs you (R-BTN-163) lists the latest reported move to a head for
   seven days, with up to sixteen changed paths and the number omitted. This is a report, not a
   refusal or a course accounting claim (§12.9).
 
@@ -809,27 +809,22 @@ scope then never lands. Two reports say what a leg did outside it where one does
   them, and the report's own shape-drops counted beside them, logged `scope-invalid`, never a
   refusal. The audit runs as the runner's OS user, so a hostile leg can defeat it.
 - **The scope cross-check is the control.** Every push delivery (R-BTN-73) whose pusher the
-  pushed repository's owners named in their `runner_pushers` setting is checked against the
+  pushed repository's policy names in `forge_identities` with class `runner` (R-BTN-188) is checked against the
   claims open at the time — a claim still holding its ticket as rule 3 reads it (active, or
   completed and unconfirmed, or reaped fence-pending), so the delivery of a final push (R-BTN-8)
   that lands after the claim's `end()` still finds the claim that covers it. A push to a
   repository no open claim's scope covers records an `unclaimed-write` finding.
 - **Findings.** Each finding is one open row per shape. A `scope-exceeded` or `unclaimed-write`
-  finding is listed under Needs you (§14) from the moment it is raised until an owner resolves
-  it — the acknowledgement that it was looked at, logged `scope-resolved`. With the owners'
+  finding is listed under Needs you (R-BTN-163) from the moment it is raised until an owner resolves
+  it — the acknowledgement that it was looked at, logged `scope-resolved`. Under the policy's
   `scope_policy: hold`, a `scope-exceeded` finding also holds its ticket until an owner lifts
-  the hold (R-BTN-12). Both settings are R-BTN-66's: a hold that stops holding, and a
-  cross-check that names fewer pushers, are loosening (R-BTN-186).
+  the hold (R-BTN-12).
 
 A third finding, `out-of-course` — a control path changed on the default branch by a push no
 course accounts for — and two more kinds of audit action are
 [proposed](../proposals/security.md).
 
-**Host forge broker (B-131).** This read is not the audit's open scope. A runner holding a live
-leg proves possession with a signed `GET /v1/forge-scope/runner/{run}` (204, no data). A host
-broker signs `GET /v1/forge-scope/broker/{run}` with its separate key, whose public half is in
-`BATON_FORGE_BROKER_KEYS`. Both reads refuse a run whose lease, leg or grant is no longer live.
-The broker's reply carries only the home path, the ticket's explicitly listed code repository
-paths and IDs (R-BTN-140), and the time through which the lease and deadline currently hold.
-There is no implicit by-name reach or mixed-forge scope for this GitHub.com broker. Baton never
-sees the App key or the installation token. Fieldhouse owns minting, renewal and revocation.
+**The host forge broker read: retiring (B-562).** No forge gate asks Baton for a leg's scope:
+it confines a leg's forge reach from its own configuration (§12.8). The built signed reads
+`GET /v1/forge-scope/runner/{run}` and `GET /v1/forge-scope/broker/{run}` and their key setting,
+`BATON_FORGE_BROKER_KEYS` (B-131), go with B-562.

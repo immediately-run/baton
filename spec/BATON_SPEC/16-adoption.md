@@ -1,13 +1,13 @@
 ---
-title: "16. Adoption"
-description: "Legacy, removed with its code (R-BTN-193)."
+title: "16. Cutover and the git mirror"
+description: "Legacy (R-BTN-193)."
 ---
-## 16. Adoption
+## 16. Cutover and the git mirror
 
-Legacy, removed with its code (R-BTN-193). This section states what the built cutover and
-mirror code still does for a repository that coordinated its claims through git before Baton.
-A newly registered repository that starts cut over needs none of it. The section, and every passage
-elsewhere that serves only it, is deleted when the code is removed.
+Legacy (R-BTN-193). This section states what the built cutover and mirror code still does for
+an arena that coordinated its claims through git before Baton; one that starts cut over needs
+none of it. B-566 deletes the section, every passage elsewhere that serves only it, and the
+code, in one change once docs has cut over.
 
 ### 16.1 Cutover
 
@@ -30,7 +30,7 @@ elsewhere that serves only it, is deleted when the code is removed.
     unusable secret hash) at the posted station, with that path as `start_path`. Legacy runners
     are exempt from `(hostname, session_name)` uniqueness. A legacy claim is reaped at
     `reap_after`, the claim note's date plus 7 days, never by lease expiry.
-  - **Adoption.** A runner whose `session_name` equals a legacy runner's requests the claim
+  - **Takeover.** A runner whose `session_name` equals a legacy runner's requests the claim
     with `POST /v1/runner/adopt {ticket_id}`, answered `{pending: true}` until an administrator
     confirms that runner's request (`POST /v1/ui/adoptions/{claim}/confirm {runner_id}`, a
     confirm code); other requesters are then refused `forbidden`. The adopted claim keeps its

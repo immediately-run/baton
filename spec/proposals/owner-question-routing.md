@@ -150,8 +150,8 @@ the answer as its input, as B-437's answer does today. **retest** reaches `fixed
 `run-tests`, then `review`, granting one review run where the rounds are spent (it replaces
 `review-rounds`' `round` and the fix question's `review`). **accept** reaches `adjudicated` and
 queues `merge` with the findings answered as they stand (it replaces `review-rounds`' `merge` and
-needs no new approval rule). There is no park option: a person leg's options name only outcomes,
-stations in its `to` (R-BTN-116), and an unanswered question already waits in Needs you; to stop
+needs no new approval rule). There is no park option: "park" is one option on Baton's own
+questions, decided once in B-544, and an unanswered `decide` already waits in Needs you; to stop
 a ticket the owner uses `baton ticket hold`. Expiry (D2): none by default.
 
 ### Part 2 — route at the arrival, never by the sync
@@ -204,7 +204,8 @@ open question in the PR body and proceed" becomes "end with the owner's question
 
 Delivery: how the owner learns of a question (Needs you today; a decision packet or an urgent
 push later) is [the 2026-12-03 handoff](../../docs/plans/handoff-2026-12-03-owner-questions.mdx)'s
-second half and the delivery runner's (R-BTN-163, fieldhouse FLDH-77), never core's.
+second half and the notifier's ([personal secrets](personal-secrets.md#delivering), fieldhouse
+FLDH-77), never core's.
 
 ### In-flight work and how it fits
 

@@ -85,8 +85,8 @@ here; every other cause is its rule's.
   runner secret. *holder*: the claim's runner.
 - *reader*: a key granted on the repository, an owner of it, a member of it (R-BTN-204), or an
   administrator.
-- *owner*: an owner key of `{repository}`. Which owner actions need an approver on one of the
-  policy's `approvers.*` lists, and which a delegated key may call, are R-BTN-188's and
+- *owner*: an owner key of `{repository}`. Which owner actions need an approver on the
+  policy's `approvers` list, and which a delegated key may call, are R-BTN-188's and
   R-BTN-186's; a row does not repeat them.
 - *admin*: a key in the administrator set. R-BTN-188 says which administrator writes a
   repository's policy closes.
@@ -95,7 +95,7 @@ here; every other cause is its rule's.
   route a session of each role the row's key callers name is a caller as well (above).
 - *sync*: the repository's sync credential — a sync key, a CI identity token, or a machine key
   naming `?repository=` (R-BTN-93, R-BTN-102).
-- *instrument*: an instrument key.
+- *probe*: a probe key.
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
@@ -152,9 +152,9 @@ here; every other cause is its rule's.
 | `POST /v1/ui/repositories/{repository}/resolve` | administrator session | same batch, `confirm: true` to apply | same result; the Conditions screen's grouped retry action, within the administrator's existing authority over holds | R-BTN-127, R-BTN-122 |
 | `POST /v1/admin/repositories/{repository}/resolve` | administrator | same batch and confirmation as the dashboard | same result; key equivalent of the dashboard action | R-BTN-186 |
 | `POST /v1/repositories/{repository}/attestations` | an owner key, a member key, or a `human_only` key that is an owner of the repository or a break-glass line (R-BTN-181) | `{type, subject, value, nonce, lapses_at?}`; the writer is the credential, a session's its key's role; who may write a person's answer is R-BTN-181's | `{id}` | R-BTN-116, R-BTN-181, R-BTN-185, R-BTN-191, R-BTN-204 |
-| `POST /v1/owner/{repository}/grants` | owner | `{public_key, hostname?, label?, capabilities?, add_capabilities?, remove_capabilities?, max_claims?, deliver_interactions?}`, `{replace: <old fingerprint>, public_key}` (replacement by `approvers.members`, R-BTN-58), or `{name, api_key: true, capabilities[], max_claims?}` | `{ok, fingerprint, before, after}` for a signed key request; the snapshots carry hostname, label, capabilities, max_claims and deliver_interactions; `{ok, pending: true}` for session confirmation; `{api_key}` once for the second form; `conflict` | R-BTN-4, R-BTN-58, R-BTN-117, R-BTN-146, R-BTN-163 |
-| `POST /v1/owner/{repository}/tokens` | `approvers.members` owner | `{role: "runner", capabilities?, ttl_s?, uses?, grant_ttl_s?}` | `{id, token}`, shown once | R-BTN-117 |
-| `POST /v1/owner/{repository}/tokens/{id}/revoke` | `approvers.members` owner | `{confirm: true}` | `{ok: true}` | R-BTN-117 |
+| `POST /v1/owner/{repository}/grants` | owner | `{public_key, hostname?, label?, capabilities?, add_capabilities?, remove_capabilities?, max_claims?, deliver_interactions?}`, `{replace: <old fingerprint>, public_key}` (replacement by `approvers`, R-BTN-58), or `{name, api_key: true, capabilities[], max_claims?}` | `{ok, fingerprint, before, after}` for a signed key request; the snapshots carry hostname, label, capabilities, max_claims and deliver_interactions; `{ok, pending: true}` for session confirmation; `{api_key}` once for the second form; `conflict` | R-BTN-4, R-BTN-58, R-BTN-117, R-BTN-146, R-BTN-163 |
+| `POST /v1/owner/{repository}/tokens` | `approvers` owner | `{role: "runner", capabilities?, ttl_s?, uses?, grant_ttl_s?}` | `{id, token}`, shown once | R-BTN-117 |
+| `POST /v1/owner/{repository}/tokens/{id}/revoke` | `approvers` owner | `{confirm: true}` | `{ok: true}` | R-BTN-117 |
 | `POST /v1/register` | `Authorization: Baton-Token <token>`; to re-key, the current key and `Baton-Registration-Token` | `{name, public_key}` or `{name, api_key: true}` | `{credential_id, grant, api_key?}`; `unauthenticated` for an unknown, spent, expired or revoked token; `conflict` for a bound name | R-BTN-117 |
 | `POST /v1/owner/{repository}/grants/{fingerprint}/revoke` | owner | `{confirm: true}` | `{ok: true}` | R-BTN-58 |
 | `GET/HEAD /v1/owner/{repository}/grants` | owner, session (administrator, owner) | — | `{repository, owners: [{repository_id, fingerprint, kind: ssh \| api, human_only, added_by, added_at}], grants: [{credential_id, hostname, label, repository_id, capabilities, max_claims, deliver_interactions, granted_by, granted_at, other_repositories[]}], settings, bars: [{…, set_by}], sync_keys: [{fingerprint, role, added_by, added_at}], dependency_consents: [{repository, granted_by, granted_at}], members: [{fingerprint, kind: ssh \| api, answers[], added_by, added_at}], not_built: {<kind>: <the rule or ticket that builds it>}, server_time}`; a key is listed by its fingerprint, never its line | R-BTN-93, R-BTN-146, R-BTN-179 |
@@ -162,7 +162,7 @@ here; every other cause is its rule's.
 | `POST /v1/owner/{repository}/owners` | owner | `{public_key}` to add; `{fingerprint, remove: true, confirm: true}` to remove; either with optional `seed: true` | `{ok: true}`, with `owner_keys[]` (the resulting live public key list) when `seed: true`; `conflict` | R-BTN-58, R-BTN-136 |
 | `POST /v1/owner/{repository}/bars` | owner | `{course, tag, legs?, applies, starts_at?, ends_at?, release_holders?, reason}` | `{id}` | R-BTN-67 |
 | `POST /v1/owner/{repository}/bars/{id}/lift` | owner | — | `{ok: true}` | R-BTN-67, R-BTN-186 |
-| `PUT /v1/owner/{repository}/settings` | owner | any owner setting (§13.1); `code_repos` as `[{path}]` | `{ok: true}` | R-BTN-66, R-BTN-140, R-BTN-186 |
+| `PUT /v1/owner/{repository}/settings` | owner | any owner setting (§13.1) but those it marks *moves*, which are knobs of `PUT …/policy` (not built, B-560; built here today, `code_repos` as `[{path}]`) | `{ok: true}` | R-BTN-66, R-BTN-140, R-BTN-186 |
 | `PUT /v1/owner/{repository}/policy` | owner | `{base_version, policy, dry_run?}` or `{base_version, preset, dry_run?}` (`dry_run` is boolean) | `{version, hash, changed[], guarantees}` or, with `dry_run: true`, `{changed[], guarantees, trust_cleared[], stops: {legs[], tickets[]}, not_evaluated[]}`; `conflict` when stale, `forbidden`, `floor-violated`, `invalid-params` for an unknown knob | R-BTN-188, R-BTN-189 |
 | `GET/HEAD /v1/owner/{repository}/policy/log` | owner, session (administrator, owner) | `?after=<version>` | `{versions: [{version, hash, previous_hash, changed_by, approver, preset?, at, changed[]}]}` | R-BTN-188 |
 | `POST /v1/human-keys` | a `human_only` key | `{public_key, signature}`, `signature` the new key's SSHSIG over its own public line; `{webauthn: {for_key, credential_id, public_key, attestation}}`, registering a security key for a person's key (R-BTN-185; not built, B-340); or `{fingerprint, revoke: true, confirm: true}` | `{ok: true}`; `conflict`; `unsatisfiable-approvers` | R-BTN-185, R-BTN-188 |
@@ -175,7 +175,7 @@ here; every other cause is its rule's.
 | `POST /v1/sync/board` | sync | the board post (§4), with `legs_landed?: {count, tickets}` | `{ok: true}`; `head-moved`; `snapshot-rejected` for a held `force` post | R-BTN-11, R-BTN-147, R-BTN-149, R-BTN-190 |
 | `POST /v1/github/webhook` | the GitHub App, by `X-Hub-Signature-256` | a delivery | `204`; repeats and the sync's own events ignored | R-BTN-73 |
 | `POST /v1/forges/{repository}/notify` | a GitLab, Gitea or GitHub repository notification, verified against `BATON_FORGE_SECRETS` | the notification | `204`; `too-large` over R-BTN-73's cap | R-BTN-95 |
-| `POST /v1/probe/readings` | instrument | `{readings: [{instance, kind, available?, until?, valid_for?, detail?}]}` | `{ok, refused: [{instance, code}]}` | R-BTN-101 |
+| `POST /v1/probe/readings` | probe | `{readings: [{instance, kind, available?, until?, valid_for?, detail?}]}` | `{ok, refused: [{instance, code}]}` | R-BTN-101 |
 | **Administrator** | | | | |
 | `GET/HEAD /v1/admin/repositories` | admin, session (administrator) | `?retired=1` | `{repositories: [{id, github, forge, web_base, default_branch, weight, head, mode, courses, sync_keys: [{fingerprint, role}], ci_identity, mirror_pusher, forge_repo_id, retired_at}], seed_owners?: [repository id]}`; a row is `GET /v1/admin/state`'s repository row with the registry's fields beside it; retired rows only with `?retired=1` | R-BTN-47, R-BTN-58, R-BTN-179 |
 | `GET/HEAD /v1/admin/capacities` | admin, session (administrator) | `?capability=<c>` | `{capacities: [{capability, capacity, set_by, set_at, held, holders: [{claim_id, ticket_id, runner_id}]}], requiring?: [{repository, course, version, legs[], type}]}`; `requiring` with `?capability=` | R-BTN-178 |

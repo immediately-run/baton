@@ -98,7 +98,7 @@ Under `tickets.created: proposed`:
   where?, count?, distinct?, binds?, missing?}]`.
   - `subject` is `work` (the leg's ticket, optionally at its `head`, and `run: this` for a type
     bound to the run) or `instance: <resource>` (the repository's usable instances of it, R-BTN-76).
-  - `writers`, optional, narrows the writer classes and `service:<fingerprint>` keys whose
+  - `writers`, optional, narrows the writer classes and duty classes (part 6) whose
     attestations count. It never widens them: what counts is the policy's `attestations` or
     `readings` entry for the type (R-BTN-188), intersected with `writers` when given.
   - `where` is a list of tests `{path, op, value | leg_input}` over the value, `op` one of `eq`,
@@ -125,7 +125,7 @@ Under `tickets.created: proposed`:
   - `std:branch-deletion@1`, and others: the same shape, for other trusted legs.
 - **Read from git by the sync, or by a trusted runner.** An attestation that reports what git or
   the forge shows is the sync's (R-BTN-191), counting only where the policy admits `sync` for its
-  type, or the fact reader's (R-BTN-192), a trusted runner's `service:` key the policy names. A
+  type, or the fact reader's (R-BTN-192), counting where the policy admits its duty. A
   person leg (R-BTN-116) a trusted leg acts on is answered by a `human` attestation.
 
 ## 5. The sync's and the holder's attestations (R-BTN-191, proposed)
@@ -166,8 +166,13 @@ Under `tickets.created: proposed`:
 
 R-BTN-192 (proposed) — the fact reader: forge facts a trusted runner attests, with no course code.
 Where the policy admits no `sync` writer for `std:arrival@1` (R-BTN-191), a fact leg's arrival
-comes from the **fact reader**: a mode of the home's merge runner (R-BTN-182) that reads
-the forge through the CLI's own fact adapters (R-BTN-96) and runs no repository code.
+comes from the **fact reader**: a duty on the grant of the arena's merge runner (R-BTN-182), which
+reads the forge through the CLI's own fact adapters (R-BTN-96) and runs no repository code.
+- **A duty, not a key.** A runner helper is a runner key with duties on its grant (R-BTN-58), as
+  the delivery runner's `deliver_interactions` is one. The policy admits a duty class as a writer,
+  `duty:fact-reader` in its `attestations` entry for `std:arrival@1` (R-BTN-188), never a key's
+  fingerprint: a merge runner given a new key is granted the duty again and the policy does not
+  change. The duty class replaces the built `service:<fingerprint>` writer (R-BTN-181).
 - **The kinds** are R-BTN-203's, read the same way, except `pr-verdict`: under a policy that
   admits no `sync` writer for `std:arrival@1`, only the human-only identity's verdict counts, the
   forge user the policy's `human_identity` names (R-BTN-188, R-BTN-185), since runners push their
@@ -180,14 +185,13 @@ the forge through the CLI's own fact adapters (R-BTN-96) and runs no repository 
 - **When.** Each minute while that list is not empty, and at once on a doorbell ring `facts`
   (R-BTN-91) that Baton sends when a ticket joins the list or a forge notification arrives for
   a repository with one (R-BTN-73).
-- **What it writes.** An `std:arrival@1` per fact found, its `ref` as the table says, as its
-  `service:` key, through `POST /v1/repositories/{repository}/attestations` (R-BTN-181); R-BTN-39
-  applies it. The key counts only once the owner names it in the policy's `attestations` entry
-  for `std:arrival@1` (R-BTN-188).
-- **None named.** A repository whose policy admits no `sync` and no named fact reader for
-  `std:arrival@1`, while its registry lists a course with a fact leg, raises
-  `baton.fact-reader-missing`, a `notify` condition closed when a key is named; its fact legs
-  then arrive only by adopt (R-BTN-39).
+- **What it writes.** An `std:arrival@1` per fact found, its `ref` as the table says, through
+  `POST /v1/repositories/{repository}/attestations` (R-BTN-181); R-BTN-39 applies it. It counts
+  only where the policy admits `duty:fact-reader` for `std:arrival@1`.
+- **None admitted.** A repository whose policy admits neither `sync` nor `duty:fact-reader` for
+  `std:arrival@1`, or whose grants give no key that duty, while its registry lists a course with
+  a fact leg, raises `baton.fact-reader-missing`, a `notify` condition open until the policy
+  admits the duty and a grant carries it; meanwhile its fact legs arrive only by adopt (R-BTN-39).
 - Under `cooperative` the sync's station function may attest the same kinds, and any fact a
   course reads, as `sync`; the fact reader is optional there.
 
@@ -342,30 +346,7 @@ Two classes:
   one takes no progress. Each entry is one line, `- <UTC time> <leg> <claim nonce>: <text>`, the leg
   and nonce equal to the claim's and the time within its span; the text at most 300 bytes of
   letters, digits, spaces and `.,;:-'()?!`, no URL; at most 20 entries per claim. Readers show these
-  lines as the leg's data. Anything else in a ticket file is a ticket change, apart from the
-  archive template below.
-- **A done ticket's archive** (B-268). The trusted merge leg makes it as a commit of its own, after
-  the merge. Its only parent is the default branch's tip the leg last read: the merge result, unless
-  another push has landed since. It changes one ticket only, moving its file to the archive and
-  setting its `status:` line to `done`; every other byte is the tip's. Neither path may be a control
-  path. The template needs no ticket-path approval. It is pushed separately, by compare-and-swap on
-  that tip. A refused or unanswered archive push is retried by the same leg: it reads the tip again
-  and, when the move is not there, makes the commit anew on it. The retry never merges again and
-  never hands the write to a person; a new claim of the leg that finds its `H` merged does the same.
-  Nothing reserves the default branch meanwhile. A record course's ticket makes its archive change on
-  its own branch (R-BTN-131).
-
-### S-BTN-184 variant: a separate archive push
-
-Run the trusted merge leg for a ticket becoming done. The merge push's changed paths hold no archive
-move. The second commit's only parent is the merge result, its changed paths are exactly the old and
-the archived ticket path, and the archived blob differs from the original only on the `status:` line.
-Reject the first archive push: the same leg pushes it again, the merge is not pushed twice, and the leg
-ends with the merge result as `ended_at_sha`. Repeat with another writer's push landing between the two:
-the archive commit's parent is the new tip and that push is kept. Repeat with the runner lost after the
-merge: a new claim of the leg writes only the archive. With `paths.control: human`, the archive delivery
-opens no `out-of-course` finding, whichever delivery Baton hears first. `last_written_by` for the
-archived ticket names the trusted runner's push, with `human: false` (R-BTN-194).
+  lines as the leg's data. Anything else in a ticket file is a ticket change.
 
 ## 10. Hardware human-only keys (R-BTN-185, proposed)
 
@@ -410,13 +391,11 @@ credential is one the forge cannot tell from the human: Baton shows its control-
     head commit, made before the delivery comes in or at any time after, for a ticket whose
     scope covers the repository: the commit a claim on a `trusted: true` leg reported at its
     end (`claims.ended_at_sha`, R-BTN-183), from a runner whose grant on the pushed repository
-    admits the capability that leg requires (R-BTN-182); or the `ref` of a `pr-merged` arrival (R-BTN-192) written by the fact
-    reader's `service:` key the pushed repository's policy names, never by `sync`. Nothing
+    admits the capability that leg requires (R-BTN-182); or the `ref` of a `pr-merged` arrival (R-BTN-192) written by a key
+    whose grant on the pushed repository carries the fact-reader duty, which that repository's
+    policy admits, never by `sync`. Nothing
     else accounts: not an open claim, not an arrival naming another of the delivery's commits,
     not a record from a runner or a fact reader another repository's policy admits.
-    A merge leg that also pushes a ticket's archive (R-BTN-184) names the merge result as its
-    `ended_at_sha`. The archive push changes no control path, so it opens no finding and needs
-    no accounting.
   - **The finding.** A delivery that changes such a path and is not accounted when it comes in
     opens an `out-of-course` finding, logged `out-of-course`: its target the delivery's head
     commit, its detail the pusher's id and login, the delivery's commit ids and at most sixteen

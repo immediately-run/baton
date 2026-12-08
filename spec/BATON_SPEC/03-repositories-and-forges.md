@@ -23,7 +23,7 @@ repository has none of them.
 | notification route and verifier (R-BTN-73) | the App's `POST /v1/github/webhook`, `X-Hub-Signature-256` under `BATON_GITHUB_WEBHOOK_SECRET`; without the App, a repository webhook at `POST /v1/forges/{repository}/notify` with `X-Hub-Signature-256` under the repository's own secret | `…/notify`, `X-Gitlab-Token` equal to the repository's `webhook` secret | `…/notify`, `X-Gitea-Signature` (hex HMAC-SHA256) |
 | events accepted | `push`, `pull_request`, `pull_request_review`, `issue_comment`, `workflow_run` | `Push Hook`, `Merge Request Hook`, `Note Hook` | `push`, `pull_request`, `pull_request_approved`, `pull_request_rejected`, `pull_request_comment`, `issue_comment` |
 | fields read, and no others | `X-GitHub-Event`, `X-GitHub-Delivery`, `repository.full_name`, `repository.id`, `workflow_run.path`; push: `pusher.name`, `head_commit.author.email` and, on the App route alone, the push record's fields (R-BTN-73); `pull_request.merged` | `X-Gitlab-Event`, `X-Gitlab-Event-UUID`, `project.path_with_namespace`, `project.id`; push: `user_username`, `after`, and `commits[].id` and `author.email` for the head | `X-Gitea-Event`, `X-Gitea-Delivery`, `repository.full_name`, `repository.id`; push: `pusher.login`, `head_commit.author.email` |
-| dispatch target (R-BTN-94) and its credential | `{kind: 'github-app'}`: `workflow_dispatch` with an installation token minted from the App's key (§12.7) | `{kind: 'gitlab-trigger', project_id, ref}`: the trigger token | `{kind: 'gitea', workflow, ref}`: the token of a bot user with write access to that one repository |
+| dispatch target and its credential, which B-559 deletes (R-BTN-94) | `{kind: 'github-app'}`: `workflow_dispatch` with an installation token minted from the App's key (§12.7) | `{kind: 'gitlab-trigger', project_id, ref}`: the trigger token | `{kind: 'gitea', workflow, ref}`: the token of a bot user with write access to that one repository |
 | PR facts (R-BTN-96) | PRs and reviews | merge requests and approvals | PRs and reviews |
 | a PR's head repository is its base (R-BTN-139) | `pull.head.repo.id == pull.base.repo.id`; a null `head.repo` is a fork | `source_project_id == target_project_id` | `head.repo_id == base.repo_id` |
 | a text's editors (R-BTN-139) | REST names none. A comment whose `updated_at` equals its `created_at` was never edited, so its author is all it has; any other comment's editors, and a review body's, cannot be read | `updated_by`, where present, is the author | as GitLab |
@@ -83,12 +83,12 @@ Enterprise hosts.
     ids to lists of public owner keys. An entry supersedes the embedded `owner_keys` for that
     id and can seed owners on a live registration without an embedded seed entry. The overlay
     never registers a repository or restores a removed owner. Its keys undergo the same validation.
-  - **Home.** Every ticket belongs to one registered repository, its **home**. Baton's API,
+  - **Arena.** Every ticket belongs to one registered repository, its **arena**. Baton's API,
     events and dashboard name a ticket by its qualified id `<repository id>:<local id>`; runners,
     branch names and git use the local id. Two repositories may share local ids.
   - **One board per repository**: its own head and compare-and-set (R-BTN-11), observation
     counter (R-BTN-62) and sync run. A sync credential posts only its own repository's board.
-  - **Relations stay home, `depends_on` excepted.** A ticket's `parent` (so its children's
+  - **Relations stay in the arena, `depends_on` excepted.** A ticket's `parent` (so its children's
     `blocked_by`) names tickets of the same repository. Its `depends_on` may name a ticket of
     another repository registered with the same Baton by its qualified id; an unqualified id
     stays local, and a repository's own id spelled qualified is read as the local id alone. A
@@ -113,7 +113,7 @@ Enterprise hosts.
     Compared case-insensitively and unique among the tenant's live repositories. It is for
     display and links; the forge's ids identify the repository (R-BTN-138). Every repository name
     a ticket carries — `repos:`, `git:` URIs (§12.3), the branch-holder query's `?repo=` (§9), the
-    markdown source's `repos` map (R-BTN-74) — is a forge path naming the home or an entry with
+    markdown source's `repos` map (R-BTN-74) — is a forge path naming the arena or an entry with
     reach (R-BTN-140).
   - **`remote`**: the URL the sync and runners clone (`https://…`, `ssh://…` or
     `git@host:path`). Baton never fetches.
@@ -152,7 +152,7 @@ Enterprise hosts.
     `web_base` + `.git`; otherwise the repository raises `baton.remote-stale`.
   - **A held rename.** When a live repository already holds the new path, the old path is kept
     and the token still passes. The repository raises `baton.rename-held`; a claim on a ticket
-    whose home or code repository has a held rename is refused `not-eligible` (`rename-held`,
+    whose arena or code repository has a held rename is refused `not-eligible` (`rename-held`,
     §6); active claims on those tickets get a `requested` release (§6). The hold clears when a
     later verified rename stops colliding.
   - **Former paths reach the fence only** (the branch-holder query, §9), never authentication or
@@ -172,7 +172,7 @@ Enterprise hosts.
 
 - **R-BTN-61 (merging courses and repositories).** `status: partly B-352` Recommendations order each (repository,
   course) group by the default order (§6), then merge the groups by: (1) expedited first
-  (R-BTN-12); (2) the home repository's `weight` (default 100), higher first; (3) the
+  (R-BTN-12); (2) the arena's `weight` (default 100), higher first; (3) the
   candidate's place in its own group; (4) fewer legs to an end; (5) `ready_since`, when its leg was queued,
   oldest first; (6) ticket id. The matching query reads at most 50 candidates per group after posted
   bars and, when owner bars or a runner's unmet `host` (R-BTN-174) leave a group short, the group's next page, at most 4
@@ -228,51 +228,33 @@ Enterprise hosts.
 
 ### 3.3 Triggering a sync
 
-- **R-BTN-94 (Baton dispatches a sync after the commit that wants one).** `status: partly B-152` Baton records
-  a sync want in the transaction that causes it, including on unblocking (R-BTN-77), without
-  requiring a dispatch target. It keeps the earliest request time and fences the want at
-  the last observation number handed out, or zero before the first. A post numbered above
-  that fence clears the want (R-BTN-62), including a legacy held post. The host shell may send
-  a hint through `Dispatch` (R-BTN-55) after commit; the want does not depend on delivery.
+- **R-BTN-94 (the sync want is the one trigger; whoever pulls it runs the sync).** `status: partly B-152 B-559` Baton records
+  a sync want in the transaction that causes it, including on unblocking (R-BTN-77) and on a
+  forge notification (R-BTN-73). It keeps the earliest request time and fences the want at the
+  last observation number handed out, or zero before the first. A post numbered above that
+  fence clears the want (R-BTN-62), including a legacy held post. Baton starts no sync itself and
+  holds no credential that acts on a forge (not built, B-559).
   - **Pulling.** The routes in §14 expose the want and the most recently posted `head_sha`, even
-    when the board head did not move. A sync or owner may request a want. Polling is read-only
-    except for the signing nonce; usage is accounted for separately. Runner polling is
-    [proposed, not built](../proposals/tickets-and-sources.md).
+    when the board head did not move. A runner, a cron job or a CI schedule polls them and runs
+    the sync while a want stands; a sync or owner may request a want. Polling is read-only
+    except for the signing nonce; usage is accounted for separately. The runner's poll is not
+    built (B-559, [tickets and sources](../proposals/tickets-and-sources.md)).
   - **Diagnostics.** Needs you shows `baton.sync-late` and `baton.mirror-late` after 30 minutes,
-    and `baton.forge-secret-missing` for a configured dispatch or webhook missing its secret.
-  - **Dispatch targets** (`dispatch`, §13) name what Baton calls, per forge (the adapter table).
-    Baton holds their credentials as host secrets (R-BTN-55), never in SQLite or an export
-    (§12.8). Without a target (every `git` repository) Baton dispatches nothing; a dispatch the
-    forge refuses is retried at most once, then logged with its reason. Baton dispatches only
-    the registered repository's own target (§12.7).
-  - **Coalescing.** Dispatches of one workflow coalesce into one per repository and workflow per
-    30 seconds; one wanted inside a window is sent at its end, the
-    **trailing dispatch**, unless a post has answered the sync want. The sync window is
-    persisted in `webhook_dispatch` (§13) and shared by every sync producer; the unblocked trigger
-    has its own window.
-  - **The backstop.** The alarm dispatches only for live repositories with a dispatch target.
-    For one with a `webhook_syncs` row, a forge delivery has enrolled it: dispatch when that
-    row's `last_dispatch_at` stamp is more than 10 minutes old. Without a row, dispatch only while a want stands, a
-    live ticket's queued leg waits on a post rather than a Baton-owned wait, or a live ticket
-    with a ready leg needs a newer snapshot after a claim ends. At least 10 minutes must pass
-    since both the newest accepted post (including refreshes and legacy held posts) and the
-    newest dispatch (`webhook_dispatch.last_dispatch_at`). Before the first post, use the want's request time in place of its post
-    time. The alarm is armed for the earliest deadline. It opens the shared coalescing window
-    and stamps the attempt before sending, even if it fails; only forge deliveries enrol a
-    repository in `webhook_syncs`.
-  - **The unblocked trigger** (`unblocked_trigger`, owners' setting): NULL or a target of
-    `dispatch`'s shape, dispatched when a ticket unblocks (R-BTN-77) with its `tickets` input,
-    with the repository's own dispatch credential and in its own coalescing window. Owners choose
-    only the workflow: one under `.github/workflows/` or `.gitea/workflows/` on the default
-    branch that declares a manual dispatch with a `tickets` input; on GitLab, only whether to
-    call it. Any other target is `invalid-params`; whether the workflow declares the input is the
-    forge's to enforce at dispatch. Setting or changing it is a loosening (R-BTN-186).
+    and `baton.forge-secret-missing` for a configured webhook missing its secret.
+  - **Workflow dispatch** is built and goes once runners poll (B-559): Baton also starts the
+    arena's sync workflow through its dispatch target (`dispatch`, §13, per forge as the adapter
+    table says, with a host-secret credential, R-BTN-55, §12.7), coalesced per 30 seconds in
+    `webhook_dispatch`, with an alarm backstop at most every 10 minutes for an arena a forge
+    delivery enrolled in `webhook_syncs` or one whose want stands; and, on unblocking, the
+    owners' `unblocked_trigger` workflow with its `tickets` input (setting it is a loosening,
+    R-BTN-186). A dispatch the forge refuses is retried at most once, then logged with its
+    reason.
   - **What Baton holds.** `BATON_FORGE_SECRETS` is JSON keyed by repository id, `{forge,
     gitlab_issuer?, webhook?, webhook_sources?, trigger_token?}`, beside the GitHub App's secrets (R-BTN-55). A
-    webhook secret verifies an inbound delivery; a trigger token and the App's key act, and act
-    only to start the workflows above. Registration refuses a repository whose entry names
+    webhook secret verifies an inbound delivery. A trigger token and the App's key act only to
+    dispatch, and go with it (B-559). Registration refuses a repository whose entry names
     another forge.
-    The `webhook` credential is for the home's forge and host. `webhook_sources` lists up to 16
+    The `webhook` credential is for the arena's forge and host. `webhook_sources` lists up to 16
     additional `{forge, host, webhook}` credentials, each for the stated forge and host. Use a
     distinct secret for each source and route; a delivery verifying against more than one source
     on its route is refused.
@@ -281,8 +263,8 @@ Enterprise hosts.
     what it read with the `GET /v1/sync/events` it ends with (§16). Mirror polling shows
     unwritten mirror events; while frozen it also shows pending acknowledgment of the global
     cursor required by R-BTN-88.
-- **R-BTN-73 / R-BTN-95 (forge notifications are only triggers).** `status: built` `status: built` A notification is a
-  sync trigger (R-BTN-94); it never computes or carries state. Baton reads from it only the fields the adapter
+- **R-BTN-73 / R-BTN-95 (forge notifications are only triggers).** `status: built` `status: built` A notification
+  records a sync want (R-BTN-94); it never computes or carries state. Baton reads from it only the fields the adapter
   table lists.
   - **Routes.** Each forge's route and verifier are the adapter table's; a `git` repository has
     none. Both routes authenticate in the Worker before parsing the body and answer `204`
@@ -292,18 +274,18 @@ Enterprise hosts.
     equal-length digests.
   - **Dropped:** a delivery id seen in the last 24 hours (`webhook_deliveries`); a
     `workflow_run` whose path is the repository's `sync_workflow` or `mirror_workflow`; and,
-    on either route, a push on the home's forge and host whose pusher is the registry row's `mirror_pusher` **and** whose
+    on either route, a push on the arena's forge and host whose pusher is the registry row's `mirror_pusher` **and** whose
     head commit's author email is the mirror's. An author email alone, which any pusher can
     set, drops nothing. An unset `mirror_pusher` drops no push.
-  - **Which sync.** An App delivery triggers the sync of the repository it names and of each
-    registered repository whose `code_repos` lists it. The per-repository route records a want
+  - **Which sync.** An App delivery records a want for the arena it names and for each arena
+    whose `code_repos` lists it. The per-repository route records a want
     only for the repository in the route, and only when the delivery names that repository or
     one of its `code_repos`. Membership is by forge repository id on the forge and host bound
     to the verifying credential (R-BTN-92, R-BTN-138), never a host from the request. On this
-    route only a home that predates the notification migration and still has no stored id can
+    route only an arena that predates the notification migration and still has no stored id can
     match by path. A new registration with configured webhooks requires `forge_repo_id`.
     Tickets' `repos:` play no
-    part on the per-repository route. A GitHub `pull_request` triggers one only when it is a
+    part on the per-repository route. A GitHub `pull_request` records one only when it is a
     merge (`pull_request.merged` is `true`), whatever its base branch.
   - **The push record.** A GitHub push delivery to a branch is recorded for ticket provenance
     (R-BTN-194) and control notices (R-BTN-187): `sender.id`, `sender.login`, `ref`, `before`,
@@ -311,14 +293,14 @@ Enterprise hosts.
     up to 30 commits and 600 paths. A delivery past the bounds is remembered `truncated` with no
     paths. A forced push, an unknown `forced` flag, a missing destination commit or missing path
     lists also make the record `truncated`, keeping any paths actually supplied within the bounds.
-    A delivery that does not parse is not recorded. The delivery still triggers a sync. The
+    A delivery that does not parse is not recorded. The delivery still records a want. The
     record lives 24 hours.
   - **Findings.** From the delivery's own fields, reading no repository content: a push by a
     worker pusher of the owners' `runner_pushers` setting to a repository no open claim's scope
     covers records an `unclaimed-write` finding (§12.9), an open claim being one still holding
     its ticket — active, completed and unconfirmed, or reaped fence-pending.
-  - The default workflow's `schedule` stays as a trigger independent of the App and the alarm
-    backstop (R-BTN-94); no rule assumes it fires.
+  - The default workflow's `schedule` answers the want without the App (R-BTN-94); no rule
+    assumes it fires.
 
 - **R-BTN-105 (a sync reads the commit it syncs; a plain server needs nothing).** `status: built`
   - **Every input from the commit.** A sync reads tickets, `.baton/`, each course's
@@ -326,8 +308,7 @@ Enterprise hosts.
     default branch's head as just fetched — in a detached worktree of the whole commit (never
     a working tree), with `.baton/package.json`'s dependencies installed by R-BTN-133's rules
     and sourced courses read from their source (R-BTN-134).
-  - **Runners that sync** are not built (R-BTN-94):
-    [the proposal](../proposals/tickets-and-sources.md).
+  - **Runners that sync** are not built (R-BTN-94, B-559).
   - **A plain repository** is a bare repository reachable over SSH. No hook, spool, sync account
     or sync key is required. `baton repo init --forge git` prints the server settings it relies
     on: no non-fast-forward pushes, no deletes, and a restricted login shell for runner keys.
@@ -340,14 +321,14 @@ Enterprise hosts.
 - **R-BTN-96 (course facts come from an adapter per forge).** `status: built B-29` The CLI reads PR facts for every
   course (R-BTN-203), not only one whose `entry.json` declares `facts: ["prs"]` (R-BTN-134),
   through a **fact adapter** chosen
-  by the forge of the repository it reads — the home's by the home's, each code repository's by
+  by the forge of the repository it reads — the arena's by the arena's, each code repository's by
   its own (R-BTN-140) — mapped to one set of facts: a PR's head branch, state, head checks,
   verdicts on the head, its merge commit, and its title and body (read for R-BTN-203's evidence,
   never posted). Each fact carries `repository`, fork-ness and `pusher` (R-BTN-139). The
   verdict line `<!-- baton:verdict approve|changes -->` works on every forge.
-  - The adapter reads, for every course (R-BTN-203 reads any course's tickets), the home
+  - The adapter reads, for every course (R-BTN-203 reads any course's tickets), the arena
     repository and every repository with reach (R-BTN-140) that a live ticket names (deduplicated, case-insensitive), under one request
-    budget **per host**. A `git` home is read by no adapter; its code repositories are read on
+    budget **per host**. A `git` arena is read by no adapter; its code repositories are read on
     their own forges. An unreadable or missing repository, or an answer carrying errors, fails
     the sync, naming the tickets; a partial reading is never posted.
   - On GitHub the adapter lists PRs over REST and reads owned PRs' detail with only the fixed
@@ -365,7 +346,7 @@ Enterprise hosts.
   - Where a token cannot read a repository's check suites, that repository's heads' checks are
     their Actions workflow runs (a completed run's conclusion, none while it runs); a token that
     cannot read those either fails the sync.
-  - The `branch` course, which reads the home repository's git alone, is not built:
+  - The `branch` course, which reads the arena's git alone, is not built:
     [the proposal](../proposals/branch-course.md).
 
 - **R-BTN-369 (a runner's host may route the CLI's forge requests).** `status: specified B-504 B-505`
@@ -397,7 +378,7 @@ Enterprise hosts.
     gate's origin), set only with the other two; with it set alone, or with a malformed value,
     every credentialed request fails as above. With it set, a git remote URL
     `<git base>/<owner>/<name>`, with or without `.git`, names that repository on the forge's
-    public host wherever the CLI reads a repository from a remote (a runner's home, a sync, a
+    public host wherever the CLI reads a repository from a remote (a runner's arena, a sync, a
     request, a PR's close), and every git URL the CLI builds for such a repository is under it,
     but a trusted write's, which uses R-BTN-182's push URL where one is set;
     a remote on the forge's own host still names its repository as before. Git's credential and
@@ -411,7 +392,7 @@ Enterprise hosts.
   pusher, and the sync log counts them per PR. `pusher` is the word for this trust in a forge
   author; `trusted` is kept for the leg property (R-BTN-182).
   - **PRs that count.** A PR found by `branch_pattern` counts only when its head repository is
-    its base repository by id (the adapter table) and its base is the home or a `repos:` entry
+    its base repository by id (the adapter table) and its base is the arena or a `repos:` entry
     with reach (R-BTN-140). A fork's PR counts only when a pusher names it in `prs:`; its
     outsiders' words still do not count.
   - **Words that count only from pushers:** verdict lines, adjudication and conclusion
@@ -425,8 +406,8 @@ Enterprise hosts.
     witness an output, a ticket close's included (B-506).
   - **A pusher**: an immutable forge user id in the owners' `pushers`, or someone the forge
     reports can push to the PR's base, read on the base repository's own forge with that host's
-    token. A `pushers` entry is `{host?, id}`: without a host it is the home's, and on a `git`
-    home an entry without a host is refused (`invalid-params`). Every rule here applies per
+    token. A `pushers` entry is `{host?, id}`: without a host it is the arena's, and on a `git`
+    arena an entry without a host is refused (`invalid-params`). Every rule here applies per
     host.
   - **Failures.** A permission or editors read that errors aborts the sync run, which posts
     nothing and releases its number (R-BTN-150). Only a token known to lack the scope degrades:
@@ -436,22 +417,22 @@ Enterprise hosts.
 
 - **R-BTN-140 (code repositories are the owners' list).** `status: built` The owner setting `code_repos` lists
   forge repositories, each on the forge and host its entry names: an entry is `{path, forge?,
-  host?}`, and omitted `forge` and `host` are the home's — on a `git` home both are required
+  host?}`, and omitted `forge` and `host` are the arena's — on a `git` arena both are required
   (`invalid-params`, naming the entry). Baton stores `{path, forge, host, repo_id, owner_id,
   web_base}`; `forge` is `github`, `gitlab` or `gitea` (a `git` code repository has no PR facts
   and is refused), `host` a lowercased DNS name with optional port, and `web_base` that host and
-  path. An entry's path is unique case-insensitively among the home's path and every entry,
+  path. An entry's path is unique case-insensitively among the arena's path and every entry,
   whatever its host, so a name resolves without one; a list with a duplicate is refused
   `invalid-params`. `baton owner settings` reads each entry's ids from its forge or takes
   `--forge-ids`, and posts them; Baton never fetches, and the ids decide at every read
   (R-BTN-138). A re-written list keeps the ids of the paths it keeps.
-  - **Reach by name.** A home that lists no `code_repos` at all, under a policy whose
+  - **Reach by name.** An arena that lists no `code_repos` at all, under a policy whose
     `repos.unlisted` is `by-name` (R-BTN-188), reaches a `repos:` entry as a listed one when the
-    posted forge path is under the home's owner on the home's forge host. Such an entry carries
+    posted forge path is under the arena's owner on the arena's forge host. Such an entry carries
     no id, so nothing fences a re-created path and no consent is judged for it; a repository
     registered in the tenant is reached this way only while its own policy's `repos.unlisted` is
     `by-name` too. In every other case the list alone gives reach. While a code repository sits
-    on a host other than the home's, the policy may name no `human_identity` and no floor may
+    on a host other than the arena's, the policy may name no `human_identity` and no floor may
     stand (R-BTN-188).
   - **Consent.** The consent a registered repository of the tenant gives to being listed is not
     built: [the proposal](../proposals/data-model-and-api.md).
@@ -478,6 +459,6 @@ Enterprise hosts.
     functions, the local branch check and the branch-holder query all apply this. A child not yet
     posted cannot win yet: until its first snapshot the query maps its branch to the parent.
   - **The branch-holder query** (§9) maps a branch of git repository G only to tickets whose
-    home is G or whose `repos:` entry for G has reach (R-BTN-140), and names only
+    arena is G or whose `repos:` entry for G has reach (R-BTN-140), and names only
     tickets of repositories the asking key is granted on; any other match answers
     `held_by_other: true`, with no ids.

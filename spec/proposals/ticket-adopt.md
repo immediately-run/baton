@@ -11,10 +11,10 @@ R-BTN-39 (proposed). `baton ticket adopt <ticket> [--at <station>] [--next <leg>
 is how legs done outside Baton (while Baton was unreachable, in an owner's session, or in a
 clean-up) enter its history: a deliberate act of a key holder, never a side effect of a push.
 
-- **Who.** A credential on the repository's `approvers.policy` list (R-BTN-188; under
-  `protected`, a `human` key), or an administrator under the same human gate (R-BTN-185); never a
-  delegated key (R-BTN-186, R-BTN-130). It overrides history and resets a limit, so it is one of
-  the actions `approvers.policy` governs (R-BTN-186). A course change that maps the ticket's
+- **Who.** A credential on the repository's `approvers` list (R-BTN-188; one list, not built,
+  B-560; under `protected`, a `human` key), or an administrator under the same human gate
+  (R-BTN-185); never a delegated key (R-BTN-186, R-BTN-130). It overrides history and resets a
+  limit, so it is one of the actions `approvers` governs (R-BTN-186). A course change that maps the ticket's
   station and leg by `renamed_from` needs no adopt: Baton rewrites them itself (R-BTN-64); only a
   station or leg the new file lacks waits for one.
 - **Where.** The station given, or without `--at` the station the latest snapshot's facts imply

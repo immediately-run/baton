@@ -56,8 +56,8 @@ is `active` until it ends `completed`, `released` or `reaped`.
     `not_before` (R-BTN-89), `scope_exceeded` (§12.9), `session_url` (R-BTN-113) and
     `local_order` (R-BTN-202). A
     starting body carries `leg`, and after an arrival `verdict` (with its `answers` and
-    `ctx_digest`, R-BTN-205); for the run it starts, `bars` (the tags the holder bars from it),
-    `head_sha` and `run_inputs` (R-BTN-84). Either carries `course`, at most 4 KB, which Baton
+    `ctx_digest`, R-BTN-205); for the run it starts, `head_sha` and `run_inputs` (R-BTN-84), and
+    `bars`, the tags the holder bars from it, which retire with required bars (B-552). Either carries `course`, at most 4 KB, which Baton
     accepts and never reads. Advance and end ignore unknown body fields, regardless of the
     client version once admitted by R-BTN-197.
   - A finishing reply carries the `ctx` for the arrival with its `answers` and `ctx_digest`
@@ -73,7 +73,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
 - **R-BTN-6 (fencing).** `status: built` The sidecar records `last_ok`, the time its last accepted heartbeat
   left. The lease is **lost** when `now − last_ok ≥ lease_timeout − 4 min`, and the sidecar then
   marks it lost in its state file. A lost lease, or a heartbeat response that no longer lists the
-  claim, means the session no longer holds the ticket. On reconnecting, a sidecar whose lease
+  claim, means the session no longer has the claim. On reconnecting, a sidecar whose lease
   was lost ends the claim `released:lease-lost` itself. A runner that starts does the same for
   its host's earlier sessions: every other state file that still names claims whose lease is
   lost by that file's own reading has each claim ended `released:lease-lost` with that
@@ -110,7 +110,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
   course's current or previous `branch_pattern`, among tickets whose home repository or `repos:`
   entries reach that repository (R-BTN-140), naming only tickets of repositories granted to the
   key and following former paths (R-BTN-141). A branch that maps to tickets of two repositories
-  sharing a local id is refused if either is held; a course whose ids may collide puts
+  sharing a local id is refused if either is claimed; a course whose ids may collide puts
   `{repository}` in its pattern.
 - **R-BTN-7 (status writes are fenced against holders).** `status: built` A tool that writes a ticket's status
   to git first asks `GET /v1/runner/tickets/{ticket}/holder` and is refused (`not-holder`, exit
@@ -124,7 +124,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
   evidence, ends `suspended:<station>` (R-BTN-71) — when a gate or `max_runs` refuses its
   `advance`, when advice says a line the next leg needs is short and it has no better evidence,
   when its selection verdict is not a `run` it may take and R-BTN-72 does not let it wait under
-  the claim, or when it must stop for its own reasons. The ticket then waits unheld
+  the claim, or when it must stop for its own reasons. The ticket then waits unclaimed
   and is recommended again, to any eligible runner. A suspension is a completed end, never a
   failed attempt.
 - **R-BTN-44 (the hand-off document).** `status: built` Every suspension or release — except a lost lease —
@@ -221,18 +221,18 @@ history row. R-BTN-122 governs a repeated host-side end.
 | `released:unsupported` | `released` | the reader does not support a required protocol entry; the claim rests where the leg started, and a run already started still counts for `max_runs` (R-BTN-63) | yes, retried (R-BTN-23) |
 | `released:cannot-finish:transient` | `released` | the environment failed; also an untyped exception, a retryable course `interrupt` type, a `close` that failed three times (R-BTN-72), a session that could not be reattached, an invalid blocked end (R-BTN-126) | yes |
 | `released:cannot-finish:contract-output` | `released` | a leg's output failed its schema, its station's entry (R-BTN-82, R-BTN-109), or its course's output contract; held at once | yes |
-| `released:cannot-finish:capability` | `released` | the ticket needs what no eligible runner holds; the ticket is held at once, `non-retryable:capability` | yes |
+| `released:cannot-finish:capability` | `released` | retiring (B-549): the ticket needs what no eligible runner holds; the ticket is held at once, `non-retryable:capability` | yes |
 | `released:cannot-finish:spec` | `released` | the ticket or its course contradicts itself; also a non-retryable course `interrupt` type; R-BTN-122 holds it `non-retryable:spec`, or R-BTN-195 routes a routed `error.needs-person`, holding nothing | as R-BTN-122 counts |
 | `released:cannot-finish:blocked` | `released` | the leg reports a refusal it cannot remedy by retrying; held at once (R-BTN-122) | yes |
 | `released:cannot-finish:contract-input` | `released` | an input failed its schema; held at once, raises `baton.contract` (R-BTN-82) | no |
 | `released:lease-lost` | `released` | the holder's lease lapsed (R-BTN-6) | yes, once per distinct runner per ticket and leg |
-| `released:blocked` | `released` | a prerequisite failed during the leg (R-BTN-126) | no; counts toward `max_blocked` (R-BTN-126) |
+| `released:blocked` | `released` | a prerequisite failed during the leg, or the account behind a capability it uses cannot serve (R-BTN-126, R-BTN-72; the account case not built, B-549) | no |
 | `released:leg-timeout` | `released` | the running leg's deadline passed (R-BTN-167, R-BTN-90) | yes |
 | `released:requested` | `released` | an owner's release message, Stop leg, the runner's own stop signal (R-BTN-119, R-BTN-72) | no |
 | `released:owner-cancel` | `released` | Cancel: hold plus release (§6) | no |
 | `released:floor` | `released` | a guarantee a floor names broke on a repository the ticket reaches, and Baton released the claim (R-BTN-189) | no |
-| `released:provider-suspended` | `released` | a release message reports that the leg's provider account was suspended | no |
-| `released:provider-exhausted` | `released` | the leg reports that its provider account was exhausted | no |
+| `released:provider-suspended` | `released` | retiring (B-549): a release message reports that the leg's provider account was suspended | no |
+| `released:provider-exhausted` | `released` | retiring (B-549): the leg reports that its provider account was exhausted | no |
 | `released:<bar reason>` | `released` | an owner bar that releases holders, with that bar's `reason` (R-BTN-67) | no |
 | `released:course-changed` | `released` | the leg left the course under the claim: an `off-graph` refusal or a heartbeat `station: unknown` (R-BTN-64) | no |
 | `released:short-wait` | `released` | core ended a claim that neither started a leg nor ended 30 minutes after its last arrival (R-BTN-72); the arrival's selection becomes a want (R-BTN-205) | no |
@@ -252,8 +252,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 - **A release** pushes the work done so far, then `close`, then `handoff` (R-BTN-72), except as
   R-BTN-119 and R-BTN-44 say. A holder told to release (a `release` message, §6) stops as
   R-BTN-119 describes, ends `released:<reason>` and acknowledges.
-- Every end requests a sync dispatch under R-BTN-94. This is not a persistent sync want
-  (not built, R-BTN-94; [B-57](../../tickets/B-57.mdx)).
+- Every end records a sync want (R-BTN-94).
 
 ### 9.5 Reaping and the fence
 

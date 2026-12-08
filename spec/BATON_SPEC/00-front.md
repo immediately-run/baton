@@ -20,12 +20,13 @@ in [`spec/BATON_SPEC_HISTORY.md`](../BATON_SPEC_HISTORY.md).
 
 > **Terminology: arena.** The unit Baton coordinates — one ticket source, its configuration and
 > everything Baton owns about its tickets — is an **arena** in the
-> [vocabulary](../../docs/context/vocabulary.mdx). This spec still writes it a **registered
-> repository**, and a ticket's arena its **home** (§3); the CLI's chosen one is "the home in
-> force". Where the spec names a registered repository's or a home's path, forge, host, commits,
-> branches, files or checkout, it means the arena's **config repository**, the git repository its
-> `.baton/` lives in; a code repository it names as one. The rename of these words comes in
-> stages, with the old names accepted meanwhile.
+> [vocabulary](../../docs/context/vocabulary.mdx). Some sections still write it a **registered
+> repository**, and a ticket's arena its **home**; built identifiers (routes, fields, flags,
+> the CLI's "home in force") spell it `repository` or `home`. Where the spec names an arena's path,
+> forge, host, commits, branches, files or checkout, it means the arena's **config repository**,
+> the git repository its `.baton/` lives in; a code repository it names as one. The identifiers
+> are renamed in one cut across Baton and Fieldhouse, gated by the client-version floor, with no
+> aliases (B-358).
 
 ## Contents
 
@@ -46,7 +47,7 @@ in [`spec/BATON_SPEC_HISTORY.md`](../BATON_SPEC_HISTORY.md).
 | 13 | Data model | the current schema |
 | 14 | API | every route |
 | 15 | Verification: the model, the harness, scenarios and gates | the Quint model, integration and load tests, every scenario and gate |
-| 16 | Adoption (an appendix) | cutover and the git mirror: legacy, removed with its code |
+| 16 | Cutover and the git mirror (an appendix) | legacy: deleted, spec and code together, once docs has cut over (B-566) |
 | — | Decisions | each decision still in force, one line |
 | — | Open questions | what is not yet settled |
 | — | Load-bearing assumptions | what `check:spec` checks |

@@ -47,7 +47,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   either an SSH key, whose every request is signed (R-BTN-13), or an API key, sent as a bearer.
   Role, grants, revocation and the one-role rule (§12.1) are the same for both kinds. The kinds
   differ only as this rule says.
-  - **Where only an SSH key serves.** Sync, mirror, instrument, check-runner and `human_only`
+  - **Where only an SSH key serves.** Sync, mirror, probe, check-runner and `human_only`
     (R-BTN-185) keys are SSH keys, and so is a runner's that takes a trusted leg (rule
     `trusted`, R-BTN-182); a sync may use a CI identity instead (R-BTN-93). An API-key
     runner never syncs or delivers (R-BTN-171): `/v1/sync/*`, `/v1/probe/*` and
@@ -93,7 +93,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     (R-BTN-128), and the whole state in one request, `GET /v1/admin/state`, built of the
     functions the entity reads use (R-BTN-179), with no session. Each act is an `admin` event.
   - **Grants and owners.** Making or changing a grant, changing a key's hostname and adding an
-    owner are `approvers.members` actions (R-BTN-188). An administrator key's request is
+    owner are `approvers` actions (R-BTN-188). An administrator key's request is
     `forbidden` where that list is human-only, since an administrator key is never `human_only` (§12.1); an
     administrator's session that acts as `human` is a human (R-BTN-185).
   - **Revocation.** An administrator revokes any key at once but an administrator's. Revoking
@@ -112,8 +112,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     - It writes nothing unless the created App's `owner.login` is `--org`, its permissions and
       events equal the manifest's and its webhook URL is the origin's; on a mismatch it prints
       the App's settings URL for deletion.
-    - It writes the App's id, webhook secret and private key through the secret sink, never to
-      the terminal or a repository file, and prints the installation link. An organisation
+    - It writes the App's id and webhook secret, and its private key while Baton dispatches
+      (§12.7), through the secret sink, never to the terminal or a repository file, and prints
+      the installation link. An organisation
       owner installs the App; no Baton key can.
 
 - **R-BTN-58 (repository owners).** `status: built`
@@ -145,7 +146,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **Runner key replacement.** `baton owner grant --replace <fingerprint> --key <pub>` moves a
     live grant to a fresh key in one transaction, preserving hostname, label, capabilities, claim
     limit and interaction delivery. It uses `POST /v1/owner/{repository}/grants` and the
-    repository's `approvers.members` list (R-BTN-188), like an ordinary grant. It retires the
+    repository's `approvers` list (R-BTN-188), like an ordinary grant. It retires the
     old credential. An owner cannot use this to
     replace a seeded, token-issued or shared key; the old key must be scoped to this repository.
     With `--runner-key-file` and `--new-runner-key`, the CLI also switches the local credential
@@ -157,7 +158,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     (`repository_members`) are keys its owners add with `baton owner member add <repository>
     <pub> --answers <label,…>` (`POST /v1/owner/{repository}/members`), change with `owner member
     answers` and remove with `owner member remove` (destructive, §12.2). Adding, changing and
-    removing a member are `approvers.members` actions (R-BTN-188). A member key is an SSH or API
+    removing a member are `approvers` actions (R-BTN-188). A member key is an SSH or API
     key (R-BTN-159) holding the `member` role (§12.1); being a member of one repository confers
     nothing on another, and one key may be a member of several.
   - **What a member may do.** A member calls the reads §14 lists for a *reader* of its repository
@@ -183,7 +184,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   the principals that may call it with their scopes, and an effect.
   - **Principals.** `administrator`, `owner`, `member` (a member key, R-BTN-204), `session` (a
     dashboard session carrying its key's role, R-BTN-155),
-    `runner`, `check-runner`, `probe` (an instrument key), `sync`, `mirror`, `token` (a
+    `runner`, `check-runner`, `probe` (a probe key), `sync`, `mirror`, `token` (a
     registration token), `webhook` (the GitHub App's signature), `forge` (a forge verifier),
     `human` (a `human_only` key, R-BTN-185) and `public` (no credential). §12.1 says how each
     authenticates and what it may do.
@@ -196,7 +197,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **Refusals.** A caller the action does not list is refused as §12.1 says. Under `/v1`, a
     request matching no action is `404 not-found`.
   - **The registry.** One file of actions from which the router, the CLI's help, the
-    dashboard's controls, MCP's tools and `GET /v1/actions` are generated, under one
+    dashboard's controls, MCP's tools and `GET /v1/actions` will be generated, under one
     `authorize`, is not built (B-422):
     [the proposal, §1](../proposals/people-and-dashboard.md#1-the-action-registry). Until it
     is, §14 lists each route with its callers and R-BTN-127's table each command.
@@ -239,6 +240,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
       `--origin` is required. `home use` refuses an unknown name.
     - `baton run` and `baton runner start` take `--home` as a checkout: a name resolves to its
       home's `checkout`, and a home with none exits 2.
+    - B-358 renames these in one cut, gated by the client-version floor (R-BTN-197), with no
+      alias: a home becomes a profile, its `repository` an arena, and `--home` and `--repo` each
+      become the one flag for what it names (an arena, a checkout or a forge path).
   - **Naming a repository and a leg.** `<repository>` is omitted where the key file maps one
     repository, the home in force names one, or the ticket names it. `<ticket>` is a qualified
     id, or a local id unique among the signing key's repositories where no home is in force;
@@ -301,7 +305,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner revoke <repository> <fingerprint>` | revokes a grant | R-BTN-58 |
   | `owner owners <repository> --add <pub>` or `--remove <fingerprint>` (each `[--seed-file <path>]`) | adds or removes an owner; with a seed file, publishes the resulting owner seed through the operator's sink | R-BTN-58, R-BTN-47, R-BTN-136 |
   | `owner sign [--message <text>] [--repo <dir>] -- <paths>`, `owner verify-config [<repository>] [--checkout <dir>]` | signs local control changes or verifies the checkout using the owner's signing-keys read | R-BTN-66 |
-  | `owner courier add <repository> --key <pub> --asks <labels>`, `owner courier revoke <repository> <fingerprint>` | registers or revokes a personal courier | R-BTN-80 |
+  | `owner courier add <repository> --key <pub> --asks <labels>`, `owner courier revoke <repository> <fingerprint>` | registers or revokes a personal courier; retiring, removed by B-563 | B-563 |
   | `owner member add <repository> <pub> --answers <label,…>`, `owner member answers <repository> <fingerprint> <label,…>`, `owner member remove <repository> <fingerprint>` | adds, changes or removes a member (proposed: B-338) | R-BTN-204 |
   | `owner bar <repository> --course <c> --tag <t>`, `owner bar lift <repository> <id>`, `owner bar follow <repository> <course>` | the owner's bars | R-BTN-67, R-BTN-142 |
   | `owner settings <repository>` | sets the owner settings; `owner grants` reads them | R-BTN-66, R-BTN-140 |
@@ -330,7 +334,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `admin keys rotate --file <path> --new-key <path>`, `admin webhook-secret rotate --current-file <path> --file <path> --app-id <id> --app-key <path>` | operator's secret sink and administrator probes; webhook rotation also uses the App's forge authority | R-BTN-136 |
   | `secrets list [--host]` | local: lists inventory metadata, never secret values | R-BTN-136 |
   | `admin github-app create --org <org>` | local: creates an App | R-BTN-57, §12.7 |
-  | `admin probe add --key <pub> --label <l>` | registers an instrument | R-BTN-101 |
+  | `admin probe add --key <pub> --label <l>` | registers a probe key | R-BTN-101 |
   | `admin resource add <name> --scope <account\|service> --schema <file-or-json>` | registers a resource | R-BTN-76 |
   | `admin instance add <name> --serves <resource,…> [--repositories <repository,…>]` | registers or updates an instance | R-BTN-76 |
   | `admin resource set <instance> (--available \| --unavailable [--until <ISO>]) [--valid-for <duration>] [--detail <file-or-json>]` | posts an administrator's availability reading | R-BTN-76 |
@@ -494,8 +498,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     the same rules. A `/v1/ui/*` route naming a ticket, claim, runner or finding acts only within
     the session's repositories, and answers for another repository's id as for an unknown one
     (§12's *No existence oracle*). A destructive action carries `confirm: true` (§12.2).
-  - **Authority-changing acts are confirmed by the key.** A session's act that an `approvers.*`
-    list governs (R-BTN-188), that adds, changes or removes an owner, a member, a grant or
+  - **Authority-changing acts are confirmed by the key.** A session's act that `approvers`
+    governs (R-BTN-188), that adds, changes or removes an owner, a member, a grant or
     another credential, or that freezes, unfreezes or seals the tenant (R-BTN-88), takes effect
     only once the session's key confirms it through a channel
     other than that session ([the proposal's confirmation code](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions)).
@@ -512,6 +516,25 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     the session that key's), session revocation and confirmation codes
     ([the proposal, §3](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions);
     B-76, B-206).
+
+- **A ticket's state.** Every live ticket is drawn under one state word. A ticket a snapshot
+  reported closed is `closed`. Any other takes the first of these that applies, and lists every
+  later one that applies as its `reasons`:
+  1. `unconfirmed`: a completion no later snapshot has confirmed (R-BTN-10);
+  2. `running`: a live claim;
+  3. `waiting-person`: unclaimed, its queued leg a person's (R-BTN-116);
+  4. `held`: a hold (R-BTN-12);
+  5. `blocked`: `blocked_since` stands (R-BTN-75);
+  6. `backing-off`: a backoff not yet over (R-BTN-122);
+  7. `awaiting-sync`: unclaimed, not a person's, its queued leg ready and waiting on the
+     snapshot clause (§6.6 rule 1);
+  8. `suspended`: unclaimed, not a person's, its queued leg posted but not ready, or the
+     snapshot placing it at no station.
+
+  With none of them, it is `ready` when a leg is queued ready, else `closed` (an end station);
+  neither is ever a reason. The Tickets screen's tab Blocked groups `held`, `blocked`,
+  `waiting-person`, `backing-off`, `awaiting-sync` and `suspended`; Closed today is `closed`
+  for 24 hours after a ticket closed.
 
 - **The screens.** `src/core/screens.ts` is the one table of screens: each has an id (`root`,
   `tenant/<segment>` or `repository/<segment>[/{param}]`), a path, and the session role that may
