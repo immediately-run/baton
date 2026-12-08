@@ -33,7 +33,7 @@ The rules referred to (`R-BTN-n`) are in `BATON_SPEC`, this repository's `spec/B
 | Task queue | A leg's **queue**: the unheld tickets whose queued leg it is | Optional `max_queue` warnings and course intake closing (R-BTN-79). |
 | Worker | A **worker** running `baton run` | It holds a lease (a claim) and heartbeats. |
 | Timer, signal | A queued leg's `not_before`, a suspension at a station, a `waiting` leg, a block, a **decision** | Long waits are states, not code (R-BTN-71, R-BTN-89, §2g). Baton makes a timed leg ready by its own clock; the instant itself is written in git. |
-| Activity timeout | A leg's `max_duration` | At the deadline the holder is told to stop and the claim is taken away, fenced (R-BTN-90). Baton cannot stop the worker's process. |
+| Activity timeout | A leg's `deadline_s` | At the deadline the holder is told to stop and the claim is taken away, fenced (R-BTN-90). Baton cannot stop the worker's process. |
 | Cron schedule, recurring workflow | A **series** ticket whose runs are child tickets, each run writing the next | Runs never overlap, and missed fires are not replayed (R-BTN-89). |
 | Human task | A **decision** block, delivered to people by **couriers** | Answers are given in git (R-BTN-78, R-BTN-80). |
 | Workflow versioning, patching | Course `version`, `min_worker_version`, `renamed_from`, `course-changed` | §2e, R-BTN-64. |

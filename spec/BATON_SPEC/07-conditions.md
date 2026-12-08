@@ -19,8 +19,6 @@ Not built either, each a design its rule below still states:
 - The per-leg `retry` policy, its `exhausted` leg, `backoff_s` and its jitter, and the `retry`
   prerequisite with `baton leg why` (R-BTN-122). The one policy is the owners' `retry` setting,
   `{backoff_ms: [<ms>…], max_failed}`: a list of backoffs and the failed attempt that holds.
-- The name `deadline_s` (R-BTN-167, R-BTN-90, R-BTN-195): the course file's key is
-  `max_duration`, with the same bounds.
 
 ### 7.1 Raising a condition
 

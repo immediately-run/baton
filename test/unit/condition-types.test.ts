@@ -132,11 +132,11 @@ describe('the course file\'s new fields (R-BTN-69, R-BTN-160, R-BTN-195)', () =>
   const faults = (f: unknown) => validateCourse(f).map((v) => `${v.path}: ${v.rule}`);
 
   it('a leg may declare autonomous; the graph carries it, its deadline and its narrowing', () => {
-    const f = file({ asker: { from: ['filed'], to: 'done', autonomous: true, max_duration: 600, conditions: ['error'] } });
+    const f = file({ asker: { from: ['filed'], to: 'done', autonomous: true, deadline_s: 600, conditions: ['error'] } });
     expect(faults(f)).toEqual([]);
     const g = graphOf(f);
-    expect(g.legs.get('asker')).toMatchObject({ autonomous: true, maxDuration: 600, conditionTypes: ['error'] });
-    expect(g.legs.get('implement')).toMatchObject({ autonomous: false, maxDuration: null, conditionTypes: null });
+    expect(g.legs.get('asker')).toMatchObject({ autonomous: true, deadlineS: 600, conditionTypes: ['error'] });
+    expect(g.legs.get('implement')).toMatchObject({ autonomous: false, deadlineS: null, conditionTypes: null });
     expect(g.conditionTypes.get('ask.owner')?.disposition).toBe(undefined);
   });
 

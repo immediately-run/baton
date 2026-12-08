@@ -23,7 +23,7 @@ export const COURSE = {
   stations: { ...roadmapPr.stations, parked: { label: 'Parked' } },
   legs: {
     ...roadmapPr.legs,
-    implement: { ...roadmapPr.legs.implement, max_duration: 600 },
+    implement: { ...roadmapPr.legs.implement, deadline_s: 600 },
     merge: { ...roadmapPr.legs.merge, from: ['reviewed', 'adjudicated', 'parked'] },
     decide: { from: ['reviewed'], to: ['adjudicated', 'parked'], kind: 'person', asks: 'owner' } as Record<string, unknown>,
   },

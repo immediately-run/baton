@@ -25,14 +25,14 @@ const T0 = Date.parse('2026-11-14T09:00:00Z');
 const MIN = 60_000;
 const LINK = 'https://claude.ai/s/r_0000000000000000000000000';
 
-/** The course: `implement` runs with a `deadline_s` (the file's `max_duration`), `review`
+/** The course: `implement` runs with a `deadline_s`, `review`
  * without one, and a course `suspend` type declared (`ask.owner`). */
 const INTERACT = {
   ...roadmapPr,
   conditions: { 'ask.owner': { disposition: 'suspend', restarts: { retry: 'run it again', park: 'hold it' }, default: 'retry' } },
   legs: {
     ...roadmapPr.legs,
-    implement: { ...roadmapPr.legs.implement, max_duration: 600 },
+    implement: { ...roadmapPr.legs.implement, deadline_s: 600 },
     review: { from: ['pr-open', 'fixed'], to: 'reviewed' }, // no deadline: the channel check's own refusal
   },
 };
@@ -161,7 +161,7 @@ describe('S-BTN-222: an interaction request (R-BTN-195)', () => {
 
   it('the claim\'s deadline arms, clears, releases the holder at it (leg-timeout), and the run\'s open interact closes with the end', async () => {    const w = await register('vm-a');
     const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' });
-    expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'implement' })).status).toBe(200); // max_duration 600
+    expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'implement' })).status).toBe(200); // deadline_s 600
     expect(await rows<{ deadline_at: number | null }>('SELECT deadline_at FROM claims WHERE id = ?', c.claim_id)).toEqual([{ deadline_at: T0 + 600_000 }]);
 
     // The ask is open when the deadline takes the claim back.

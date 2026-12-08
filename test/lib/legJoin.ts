@@ -15,7 +15,7 @@ export const TARGET = { mux: 'r_01JLEGJOIN.implement', aud: 'c0'.repeat(32) };
 export async function runningLeg(at: number, opts: { autonomous?: boolean } = {}): Promise<{ f: Fleet; runner: Granted; claim: number }> {
   const f = await fleet(at);
   f.git.registry = [course(3, 3, { course: { ...roadmapPr, legs: {
-    ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, max_duration: 600, ...(opts.autonomous ? { autonomous: true } : {}) },
+    ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, deadline_s: 600, ...(opts.autonomous ? { autonomous: true } : {}) },
   } } })];
   expect((await f.git.post()).status).toBe(200);
   const runner = await grantedRunner('leg-runner', 'leg-host', [{ repository: 'docs', owner: f.docsOwner }]);

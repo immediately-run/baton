@@ -425,7 +425,7 @@ describe('S-BTN-41 the runner', () => {
   }, 30_000);
 
   it('S-BTN-52: a timeout delivered during terminal close refuses done and writes a hand-off', async () => {
-    const timed = { ...relay, legs: { ...relay.legs, merge: { ...relay.legs.merge, max_duration: 60 } } };
+    const timed = { ...relay, legs: { ...relay.legs, merge: { ...relay.legs.merge, deadline_s: 60 } } };
     home.write('.baton/courses/relay/course.json', JSON.stringify(timed));
     home.write('.baton/courses/relay/legs/merge.mjs', legFile(`return { reached: 'merged' };`).replace(
       "  return git(ctx, 'rev-parse', 'HEAD');",

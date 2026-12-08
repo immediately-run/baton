@@ -15,8 +15,8 @@ beforeEach(async () => {
   git = new Git().add('A');
   git.registry = [course(3, 3, { course: {
     ...roadmapPr,
-    legs: { ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, max_duration: 1800 } },
-  } })]; // B-295 owns renaming the course key to deadline_s.
+    legs: { ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, deadline_s: 1800 } },
+  } })];
   expect((await git.post()).status).toBe(200);
   await cutover();
 });
@@ -42,6 +42,24 @@ async function claimRow(id: number) {
 }
 
 describe('S-BTN-52: a run deadline', () => {
+  it('keeps an armed deadline and claim position when its course switches from max_duration to deadline_s', async () => {
+    git.registry = [course(4, 3, { course: {
+      ...roadmapPr, legs: { ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, max_duration: 1800 } },
+    } })];
+    git.add('B');
+    expect((await git.post()).status).toBe(200);
+    const { a } = await start();
+    expect((await beat('vm-a', a.secret, LEASE)).json.claim.deadline_at).toBe(DUE);
+
+    git.registry = [course(5, 3, { course: {
+      ...roadmapPr, legs: { ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, deadline_s: 60 } },
+    } })];
+    git.add('C');
+    expect((await git.post()).status).toBe(200);
+    expect(await rows('SELECT version FROM courses WHERE id = ?', 'roadmap-pr')).toEqual([{ version: 5 }]);
+    expect((await beat('vm-a', a.secret, LEASE)).json.claim).toMatchObject({ station: 'filed', leg: 'implement', deadline_at: DUE });
+  });
+
   it('arms at advance, re-arms just once on an early finish, and clears on advance into a leg with no deadline', async () => {
     const { a, id, seq } = await start();
     expect((await beat('vm-a', a.secret, LEASE)).json.claim.deadline_at).toBe(DUE);

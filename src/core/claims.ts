@@ -2144,9 +2144,9 @@ export class Claims {
     this.c.history.record(started.ticket, { kind: 'leg-started', ...started.row, detail: { from: at, ...(b.bars.length ? { bars: b.bars } : {}) } });
     // R-BTN-62: only a reading numbered above the counter now can judge the claim stale.
     // R-BTN-90 (B-234): the advance that starts a run arms the claim's deadline when the leg
-    // carries one (`deadline_s`, the file's `max_duration`) and clears it when it does not —
+    // carries one (`deadline_s`) and clears it when it does not —
     // the next advance re-arms for its own run, and the claim's end clears it below.
-    const deadline = g.legs.get(leg)?.maxDuration ?? null;
+    const deadline = g.legs.get(leg)?.deadlineS ?? null;
     // A pending release for the previous run must not stop the run about to start.
     this.settleDeadlineRelease(runnerId, c.ticket_id, 'advance', now);
     this.exec('UPDATE claims SET station = ?, leg = ?, claim_observation = ?, deadline_at = ?, course_advance_json = ? WHERE id = ?', at, leg, n, deadline != null ? now + deadline * 1000 : null, b.course, claimId);
