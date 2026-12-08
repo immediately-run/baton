@@ -9,9 +9,8 @@ A leg that cannot go on alone (it needs a person, it hit an error or it has some
 conditions of its own the same way. This section also defines **retries** and the **deadline** on
 a run.
 
-Not built, and specified in the [conditions proposal](../proposals/conditions.md): bindings and
-handler tickets, the suspend wait and its restart, calls, cancellation, the outbox, the standard
-handler courses and the `ticket.changed` leg event.
+Not built, and specified in the [conditions proposal](../proposals/conditions.md): calls,
+cancellation, the outbox and the `ticket.changed` leg event.
 
 Not built either, each a design its rule below still states:
 
@@ -19,20 +18,21 @@ Not built either, each a design its rule below still states:
 - The per-leg `retry` policy, its `exhausted` leg, `backoff_s` and its jitter, and the `retry`
   prerequisite with `baton leg why` (R-BTN-122). The one policy is the owners' `retry` setting,
   `{backoff_ms: [<ms>…], max_failed}`: a list of backoffs and the failed attempt that holds.
-- The name `deadline_s` (R-BTN-167, R-BTN-90, R-BTN-195): the course file's key is
-  `max_duration`, with the same bounds.
+
+Built and retiring, each noted where it is stated: `hitl` and a course's `suspend` declarations
+(R-BTN-160, B-564); the dependency suspension and `baton.dependency` (R-BTN-71, R-BTN-163,
+B-564); the ends `released:provider-exhausted` and `released:provider-suspended` (§9.4, B-549).
 
 ### 7.1 Raising a condition
 
-- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523`
+- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523 B-564 B-328`
   - **Type.** A condition is a typed event that a running leg raises. Its type matches
     `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` and is at most 64 characters long. The dots form a
-    hierarchy: `hitl.spec-contradiction` is a `hitl`, so a declaration for `hitl` covers it.
+    hierarchy: `warning.flaky-test` is a `warning`, so a declaration for `warning` covers it.
   - **Standard types**:
 
     | Type | Disposition | Raised by |
     |---|---|---|
-    | `hitl` | `suspend` | any leg |
     | `warning` | `notify` | any leg |
     | `interact` | `notify` | a leg (R-BTN-195) |
     | `error` | `interrupt` | any leg; core's classes are `error.transient`, `error.capability`, `error.spec`, `error.blocked`, `error.contract-output`, `error.contract-input` and `error.needs-person` (R-BTN-195) |
@@ -42,12 +42,17 @@ Not built either, each a design its rule below still states:
     `baton.*` are core's alone: the validator refuses a course declaring them and Baton refuses a
     leg's raise of them (`invalid-params`). A leg may narrow what it may raise: `"conditions": []`
     allows none and `"conditions": ["warning"]` allows only warnings.
+  - **Retiring** (B-564). Built and going: the standard type `hitl` (disposition `suspend`, any
+    leg); a course type's `suspend` disposition and its `wait_s` (0 to 900, read by nothing); a
+    leg's `suspend` raise, listed under Needs you with a `url` kept only under R-BTN-92's link
+    rule, which closes only when its arena is retired (R-BTN-47); and the validator's
+    refusal of an autonomous leg naming a `suspend` type.
   - **Declaring.** A course declares its own types in the course file (R-BTN-69):
-    `"conditions": {<type>: {"disposition": "interrupt" | "suspend" | "notify",
-    "restarts": {<id>: <description>}, "default": <id>, "wait_s": <n>, "retryable": <bool>, "description":
+    `"conditions": {<type>: {"disposition": "interrupt" | "notify",
+    "restarts": {<id>: <description>}, "default": <id>, "retryable": <bool>, "description":
     …}}`. Only `disposition` is required, and a subtype may instead inherit it from its nearest
-    declared or standard ancestor. A restart id matches §12.3's decision-id pattern, and
-    `wait_s` is 0 to 900.
+    declared or standard ancestor. A restart id matches §12.3's decision-id pattern. A leg that
+    needs a person asks as §7.2 says, never by a condition that waits.
   - **Error types are `interrupt` conditions.**
     - `retryable` decides whether the retry policy retries the type, for every leg; no policy
       overrides it (R-BTN-122).
@@ -79,7 +84,7 @@ Not built either, each a design its rule below still states:
     | Disposition | What follows the raise |
     |---|---|
     | `interrupt` | The leg ends `released:cannot-finish:<class>` with `error: {type, message}`, `message` free text under §12.3. R-BTN-122's retry policy routes the ticket, or R-BTN-195 a routed `error.needs-person`. |
-    | `suspend` | The raise is recorded and returns; the condition stays open under Needs you (R-BTN-163), and nothing waits on it |
+    | `suspend` | core's `baton.*` alone (R-BTN-163): the condition stays open under Needs you until it is resolved or its cause ends |
     | `notify` | The raise is recorded and returns at once, and the leg goes on |
 
   - **Reported before it takes effect.** The runner reports each raise with `POST
@@ -89,9 +94,7 @@ Not built either, each a design its rule below still states:
       with the runner.
     - Baton takes the disposition from the standard table and the course's declarations, never
       from the report. It refuses a raise from a claim running no leg (`invalid-params`).
-    - A `suspend` condition's `url` points to where git holds the question and is kept only under
-      R-BTN-92's link rule. An `interact` condition's `url` is Baton's own (R-BTN-195). No other
-      condition carries one.
+    - An `interact` condition's `url` is Baton's own (R-BTN-195). No other condition carries one.
     - Baton answers with a `condition_id` and writes the `conditions` row, a `condition`
       activity on the raising run and a `condition` row in the ticket's history (R-BTN-81)
       in one transaction.
@@ -104,7 +107,6 @@ Not built either, each a design its rule below still states:
     | `interrupt` | it is raised |
     | leg-raised `notify` | it is raised (outcome `recorded`) |
     | `interact` | its run ends, or the run raises `interact` again (R-BTN-195) |
-    | `suspend` | its arena is retired (R-BTN-47) |
     | core `baton.<sub>` | the cause the owning rule names ends |
     | core `baton.retries`, `baton.contract` or `baton.stalled` | per R-BTN-163 |
 
@@ -117,13 +119,12 @@ Not built either, each a design its rule below still states:
     - Core conditions are `normal`, except `baton.contract`, which is `high`.
   - **What it does.** Severity is data for the order of the Needs-you list (R-BTN-163). It routes
     nothing and gates nothing.
-- **R-BTN-195 (an interaction request asks a person into the leg's session).** `status: partly B-234 B-523 B-459` A leg that wants
+- **R-BTN-195 (an interaction request asks a person into the leg's session).** `status: partly B-234 B-523 B-459 B-332` A leg that wants
   a person raises `interact`; the person joins the leg's agent session in its harness's own UI,
   and everything they and the agent say passes there, never through Baton.
   - **Autonomous legs.** A leg declared `"autonomous": true` (R-BTN-69) never asks for a person:
-    it may raise no `interact` and no `suspend` type, `hitl` and its subtypes included. The
-    validator refuses `autonomous` beside a `conditions` list naming any of them, and on a person
-    leg. When the leg cannot go on without a person, it raises `error.needs-person` (R-BTN-160),
+    it may raise no `interact`. The validator refuses `autonomous` beside a `conditions` list
+    naming it, and on a person leg. When the leg cannot go on without a person, it raises `error.needs-person` (R-BTN-160),
     its trace in the leg log (R-BTN-128). The executor's brief carries the flag as a hint
     (R-BTN-107). An autonomous leg is view only: a join to its session is `view` (R-BTN-113).
   - **A leg that needs a person routes to one.** A leg may declare `"needs_person": <leg>`, a
@@ -133,17 +134,16 @@ Not built either, each a design its rule below still states:
     no hold: the retry policy never sees it (R-BTN-122), and Baton queues the person's leg in
     the transaction that accepts the end, `next_source: baton` (R-BTN-83), in place of the leg
     that raised it. The end carries the error's `message` as its `detail`, cut to 200
-    characters (§9.4), and that `detail` is the question (R-BTN-116). No binding (R-BTN-161)
-    replaces this routing. Raised in any other run,
+    characters (§9.4), and that `detail` is the question (R-BTN-116). Raised in any other run,
     or by a leg that declares no `needs_person`, it is a non-retryable failure as R-BTN-122
     says.
-  - **The raise.** `interact` is refused on the channel with the reason when the leg is
-    autonomous, has no `deadline_s` (R-BTN-167), or its run has no session link Baton holds
+  - **The raise.** A run that serves a join request raises it as R-BTN-374 says. `interact` is refused on the channel with the reason when the leg is
+    autonomous, has no `max_duration` (R-BTN-167), or its run has no session link Baton holds
     (R-BTN-113). Baton sets the condition's `url` to that link, `claim_legs.session_url`, and
     ignores any the runner sends. A run holds one open `interact` at a time: a new raise closes
     the open one (outcome `superseded`).
-  - **Delivery.** No handler ticket is filed. The condition is listed under Needs you with its
-    link until it closes, and a delivery runner sends it from Baton's list (R-BTN-163).
+  - **Delivery.** The condition is listed under Needs you with its link until it closes, and a
+    delivery runner sends it from Baton's list (R-BTN-163).
   - **Baton tracks nothing of the interaction itself.** The raise returns at once and the leg
     goes on. Baton does not learn when the person joins, answers or leaves. It records each join
     it mints (R-BTN-113) in `leg_joins`: the person, the claim, its run and leg, the mode and the
@@ -157,21 +157,22 @@ Not built either, each a design its rule below still states:
     the session (R-BTN-107), a person in it or not. At the run's deadline it ends as a failed
     attempt (R-BTN-90).
 
-### 7.2 Handlers
+### 7.2 Asking a person
 
-- **R-BTN-161 (bindings choose a handler course; the handler is a ticket).** `status: specified B-58` Not built. No binding
-  applies and no handler ticket is filed, so every leg-raised condition is only recorded and
-  listed (R-BTN-160, R-BTN-163).
-  The design is in the [conditions proposal](../proposals/conditions.md).
-- **R-BTN-162 (a suspended leg waits, then resumes with a restart).** `status: specified B-59` Not built. A `suspend` raise
-  is recorded and returns (R-BTN-160); nothing waits on it and no claim resumes from it. The
-  design is in the [conditions proposal](../proposals/conditions.md).
+A leg asks a person in one of two ways. It ends, and a person's leg holds the question: a
+finishing `advance` that queues one (R-BTN-63), or `needs_person` (R-BTN-195); the person's leg
+is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton waits on nothing
+(R-BTN-195). No condition a leg raises waits for an answer.
 
-### 7.3 The debugger and Baton's own conditions
+- **R-BTN-161 (no handler course).** `status: built` Baton binds no condition to a course and
+  files no handler ticket: a condition is listed under Needs you and answered there (R-BTN-163);
+  a leg asks a person only as §7.2 says.
 
-- **R-BTN-163 (the debugger: unhandled conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524`
-  - **Needs you is the debugger.** **Needs you**, which the dashboard's Conditions screen draws
-    (§11.4), lists, until each closes:
+### 7.3 Needs you and Baton's own conditions
+
+- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-564`
+  - **Needs you**, which the dashboard's Conditions screen draws (§11.4), lists, until each
+    closes:
     - every open condition, with its type, restarts, default, detail and `url`;
     - every queued person's leg, with its question (R-BTN-116).
 
@@ -190,7 +191,7 @@ Not built either, each a design its rule below still states:
 
       | Condition | Raised when | `retry` | `park` |
       |---|---|---|---|
-      | `baton.retries` | the retry policy holds the ticket (R-BTN-122), or a leg's blocked ends are exhausted (R-BTN-126) | clears the hold and the backoff | closes the condition and keeps the hold; nothing is raised again while it stands |
+      | `baton.retries` | the retry policy holds the ticket (R-BTN-122) | clears the hold and the backoff | closes the condition and keeps the hold; nothing is raised again while it stands |
       | `baton.contract` | a leg's input fails its schema, holding the ticket `non-retryable:contract-input` (R-BTN-82); its producer is re-run in git, then `retry` | as above | as above |
       | `baton.stalled` | a ticket's selection has waited (a `wait` verdict, R-BTN-205) for the stalled time (R-BTN-167); it closes by itself when a verdict queues a leg | closes it and restarts the clock | sets an owner hold `hold_reason: parked` and closes it |
 
@@ -198,20 +199,20 @@ Not built either, each a design its rule below still states:
       closes the condition, R-BTN-12's unhold included.
     - **`baton.no-progress` and `baton.dependency`** are core's other `suspend` conditions, each
       on the whole ticket with no default, holding a `condition` block (R-BTN-120) until an
-      owner resolves it or its cause ends. Core raises both, `baton.dependency` on a leg's dependency suspension
-      (R-BTN-71); no sync post or course names either (§4.4): a course asks a person through a person's leg (R-BTN-116).
+      owner resolves it or its cause ends. Core alone raises them; no sync post or course names
+      either (§4.4).
 
       | Condition | Raised when | Restarts |
       |---|---|---|
       | `baton.no-progress` | a ready queued runner leg has used its `max_runs` (R-BTN-63) | `grant` restarts that leg's count (R-BTN-63); `park` sets an owner hold |
       | `baton.no-progress` | two consecutive ended claims suspend at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged suspension raises it again); `park` sets an owner hold |
-      | `baton.dependency` | a dependency suspension (R-BTN-71), its `ref` the target ticket; its cause ends when the target reaches an end station or its source shows it closed | `depend`, `go-on` and `park`, as R-BTN-71 says |
+      | `baton.dependency`, retiring (B-564) | a dependency suspension (R-BTN-71), its `ref` the target ticket; its cause ends when the target reaches an end station or its source shows it closed | `depend`, `go-on` and `park`, as R-BTN-71 says |
 
       A `baton.no-progress` names the station, the leg and, for a repeat, both claim ids. A
       change to the compared state closes it and lifts only its own block. Raising it spends no
-      run or round and restarts no count. Unaccepted posts, runner explanations and changes outside Baton's
-      record do not change the comparison. Both are listed under Needs you as every open
-      condition is, and answered as *Resolving* says.
+      run or round and restarts no count. Unaccepted posts, runner explanations and changes
+      outside Baton's record do not change the comparison. Both are listed under Needs you as
+      every open condition is, and answered as *Resolving* says.
     - **Every other core condition** is a `notify` condition `baton.<sub>`, where `<sub>` is the
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.
@@ -244,7 +245,8 @@ Not built either, each a design its rule below still states:
     (R-BTN-188) gets the capabilities in this poll. Set `deliver_interactions: true` when
     writing the grant (R-BTN-58); `false` means no delivery authority. General reader access and
     runner-declared capabilities never authorize delivery. An arena with no delivery
-    runner has the dashboard and the CLI.
+    runner has the dashboard and the CLI. The proposed notifier takes delivery over
+    ([personal secrets](../proposals/personal-secrets.md#delivering)).
   - **Reading the list.** `GET /v1/repositories/{repository}/conditions` lists the arena's
     conditions, filtered by `open=1`, a `type` prefix and `ticket`, 100 per page with a cursor.
     Any key granted on the arena, an owner of it or an administrator may read it. The
@@ -253,7 +255,7 @@ Not built either, each a design its rule below still states:
 
 ### 7.4 Retries
 
-- **R-BTN-122 / R-BTN-23 (retries: the default handler of `error`).** `status: partly B-11 B-523` `status: partly B-11` The retry policy handles
+- **R-BTN-122 / R-BTN-23 (retries: the default handler of `error`).** `status: partly B-11 B-523 B-549` `status: partly B-11` The retry policy handles
   every `interrupt` condition but an `error.needs-person` that R-BTN-195 routes to a person's leg.
   - **State.** Attempts are counted **per ticket and leg**, with §9's rules for what counts as a
     failed attempt, in `leg_attempts`: arena, ticket, leg, `attempts`, `retry_after` and
@@ -282,9 +284,8 @@ Not built either, each a design its rule below still states:
     unmet (R-BTN-120): a claim or `advance` into the leg is refused `backing-off` (§6.6), and
     `baton leg why` shows `attempt: <n> of <max>`. The alarm clears the block at `retry_after`,
     and `unblocked` follows (R-BTN-77). A backoff on one leg does not stop the ticket's other
-    legs. A provider at capacity ends the leg `released:provider-exhausted` (§9.4), never a
-    retry: it counts no attempt, raises nothing, and the leg waits the growing backoff R-BTN-76
-    states.
+    legs. An account that cannot serve is never a retry: the runner withdraws the need (R-BTN-72,
+    not built, B-549).
   - **Exhaustion.** When the failed attempts reach `max_attempts`, or when the type is
     non-retryable:
     - Baton holds the ticket (`hold_reason` `attempts-exhausted` or `non-retryable:<class>`),
@@ -344,9 +345,9 @@ Not built either, each a design its rule below still states:
 ### 7.5 Deadlines
 
 - **R-BTN-167 (two clocks on a leg: a deadline on its run, and the stalled notice).** `status: partly B-60 B-61 B-352`
-  - **`deadline_s`**, optional on a leg (60 s to 604,800 s): how long one run may take. The clock
+  - **`max_duration`**, optional on a leg (60 to 604,800 seconds): how long one run may take. The clock
     starts at the `advance` that starts the run, by Baton's clock, and the instant is the claim's
-    `deadline_at` (R-BTN-90). A leg with no `deadline_s` has no deadline: Baton relies on the
+    `deadline_at` (R-BTN-90). A leg with no `max_duration` has no deadline: Baton relies on the
     lease (R-BTN-9) and the owner's Stop (R-BTN-119). A person leg carries none.
   - **The stalled time** is 72 hours, a constant: how long a ticket's selection may wait (a
     `wait` verdict, R-BTN-205) before Baton raises `baton.stalled` on the ticket (R-BTN-163). The
@@ -362,8 +363,8 @@ Not built either, each a design its rule below still states:
 - **R-BTN-90 (the deadline in a claim).** `status: built B-60` Baton cannot stop a runner. It takes the claim away and
   tells the runner to stop, and fencing makes a runner that ignores it harmless (R-BTN-19,
   R-BTN-26).
-  - **Arming.** The `advance` that starts a leg with `deadline_s` sets the claim's `deadline_at`
-    to now plus `deadline_s`. The next `advance` and the claim's end clear it.
+  - **Arming.** The `advance` that starts a leg with `max_duration` sets the claim's
+    `deadline_at` to now plus `max_duration`. The next `advance` and the claim's end clear it.
   - **Finishing is not the end.** When the script's `run` returns, the runner sends an immediate
     heartbeat out of its cadence with `legs_finished: [{claim_id, seq}]`, the run's claim and its
     `claim_legs.seq`, before validation, `close` and any wait under the claim. The heartbeat
@@ -398,16 +399,11 @@ Not built either, each a design its rule below still states:
 
 ### 7.8 The outbox
 
-- **R-BTN-171 (the outbox).** `status: specified B-64 B-152` Not built: Baton queues no outbox entry and no runner delivers one.
+- **R-BTN-171 (the outbox).** `status: specified B-65 B-152` Not built: Baton queues no outbox entry and no runner delivers one.
   The arena policy's `outbox` section is checked and stored (R-BTN-188). The design is in
   the [conditions proposal](../proposals/conditions.md).
 
-### 7.9 Standard handler courses
-
-No handler course ships. The design of `ask`, `deliver` and `announce` is in the
-[conditions proposal](../proposals/conditions.md).
-
-### 7.10 Leg events
+### 7.9 Leg events
 
 - **R-BTN-198 (leg events: what Baton tells a running leg).** `status: specified B-260` Not built: the runner
   stops a leg as R-BTN-119 says and hands it no event. The design of the

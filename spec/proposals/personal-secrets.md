@@ -4,7 +4,9 @@ description: "A recommendation, not built: a person seals a secret — an ntfy t
 ---
 # Proposal — personal secrets and notification
 
-**Status:** recommendation, not built and not scheduled. An **arena** is the unit Baton
+**Status:** unscheduled
+
+A recommendation. An **arena** is the unit Baton
 coordinates ([vocabulary](../../docs/context/vocabulary.mdx)); the spec and the API still write
 it `repository`. The owner settled its design on 2026-11-26
 ([The owner's decisions](#the-owners-decisions)), after a survey of how others keep secrets out of
@@ -42,7 +44,7 @@ Settled 2026-11-26; not reopened by a review.
    recipients at once.
 4. **Notifiers re-encrypt on rotation.** A notifier that can decrypt a secret re-encrypts the
    same signed bundle to the new set of keys; the person re-enters nothing.
-5. **Owners set an arena's notifier keys**, an `approvers.members` act
+5. **Owners set an arena's notifier keys**, an act of the arena's approvers
    ([R-BTN-188](../BATON_SPEC/12-security.md#sec-12-8)).
 6. **A version check against rollback.**
 7. **Notifier keys are per arena**; a person on several arenas seals once for each, which the CLI
@@ -76,8 +78,8 @@ Settled 2026-11-26; not reopened by a review.
 | Part | What it is | Where it lives |
 |---|---|---|
 | **Person** | someone Baton knows, with SSH keys and linked identities ([people](people-and-dashboard.md#5-people-identities-and-the-roster)) | Baton |
-| **Notifier** | a deliverer of notifications (R-BTN-163's delivery runners, in role; it holds no runner key and sends no heartbeat) with a **notifier key** of its own: an SSH key pair, registered as a notifier of an arena, whose private half never leaves its host. `notifier` is a principal of its own, never a runner's key; it signs its requests as every key does (R-BTN-13). A notifier's host runs no legs, so no leg can read its key. | the deployment, beside the team's channel credentials |
-| **Notifier keys** | each arena's list of notifier public keys, set by its owners | Baton |
+| **Notifier** | the deliverer of a Needs-you notification (an alert course's channel legs are the other path, [issues](issues.md) §8): it reads Needs you, sends, and attests that it told. It is a runner key whose grant carries the **notifier duty** ([security](security.md) §6, *A duty, not a key*), which R-BTN-163's grant flag `deliver_interactions` becomes; the courier is removed (B-563). A notifier's host runs no legs, so no leg can read its key, whose private half never leaves that host (the owner, 2026-11-26). | the deployment, beside the team's channel credentials |
+| **Notifier keys** | each arena's runner keys whose grant carries the notifier duty, granted by its approvers | Baton |
 | **Sealed secret** | a person's secret for one arena: its name, purpose, version, recipients and inner hash in the clear, its value in age ciphertext | Baton, ciphertext only |
 | **Channels** | the ways a person is reached, each verified, and preferences over them | Baton: identifiers and preferences only |
 | **Team channel credentials** | the Slack bot token, SMTP, an ntfy sender account | the notifier's host; never Baton |
@@ -97,8 +99,8 @@ person is on (or the one `--repo` names):
    ASCII-armoured.
 4. **Uploads** `{name, purpose, version, recipients, inner_hash, ciphertext}`, `inner_hash` the
    SHA-256 of the signed bundle, the request signed with the person's SSH key as every request is
-   (R-BTN-13). Secrets are set only by a person's SSH key, never by an interactive grant or any
-   delegated credential.
+   (R-BTN-13). Secrets are set only by a person's SSH key, never by an MCP credential of either
+   driver.
 
 Baton refuses an upload whose `version` is not greater than every version it has held for that
 name, and one whose `recipients` are not exactly the arena's current notifier keys; it stores the
@@ -185,7 +187,7 @@ No one else edits them.
 
 ## Rotation
 
-- **Adding a notifier key.** An owner adds it to the arena's list. A notifier holding a current
+- **Adding a notifier key.** An owner grants a runner key the notifier duty. A notifier holding a current
   key fetches each of the arena's secrets, decrypts it, and re-encrypts **the same signed bundle**
   to the new list: `version` and `inner_hash` stay, the person's signature stays valid inside.
   Baton accepts a re-encryption only from a notifier key on the current list, only with the version
@@ -202,7 +204,7 @@ No one else edits them.
 - **Owners and administrators**: through their own reads, who an entry will reach and on which
   kinds of channel, never a contact identifier or ciphertext. An owner who adds a notifier key of
   their own reads all a notifier reads ([Accepted risk](#accepted-risk)).
-- **No runner key, no other person, no delegated credential** reads any of it.
+- **No other runner key, no other person, no delegated credential** reads any of it.
 - **Events** record each set, overwrite, delete, re-encryption, verification and notifier key
   change, with the person, the name and the version — never a value, never a contact identifier.
 
@@ -257,12 +259,13 @@ nothing; and read the events for notifier keys and person keys added that nobody
 - **R-BTN-53 (§1)**: "Secrets never enter Baton" gains its one exception: a person's sealed secret,
   ciphertext Baton cannot open, which it stores and serves only to the arena's notifiers.
 - **R-BTN-33 (§1)**: the sealed-secret and channel tables beside the filter fields.
-- **R-BTN-163 (§7.3)**: a delivery runner may be a **notifier**; "records no delivery" becomes
+- **R-BTN-163 (§7.3)**: the **notifier** replaces the delivery runners, and the grant flag
+  `deliver_interactions` becomes the notifier duty; "records no delivery" becomes
   "records the notifier's attestation of it"; each entry's recipients; `needs-you?due=1`;
   `baton.notifier-silent`.
 - **R-BTN-181 and R-BTN-110**: the attestation type `std:notified@1` in the standard library.
-- **R-BTN-188 (§12.8)**: `approvers.members` gains an arena's notifier keys.
-- **R-BTN-13, R-BTN-129 and §12.1**: the notifier key, a principal of its own, and what it reads.
+- **R-BTN-58 and R-BTN-129**: the notifier duty on a runner grant, which claims no leg, and what
+  it reads.
 - **R-BTN-127**: the nouns `secret` (`set`, `list`, `rm`) and `notify` (`prefs`, `verify`, `test`);
   **§13**: the tables for sealed secrets, tombstones, notifier keys, channels, verifications and
   preferences; **§14**: their routes and `GET /v1/needs-you`.

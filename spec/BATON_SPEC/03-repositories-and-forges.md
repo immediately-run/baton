@@ -22,8 +22,8 @@ config repository has none of them.
 | CI identity token (R-BTN-15) and its ids | Actions OIDC: `repository_id`, `repository_owner_id` | CI `id_tokens`: `project_id`, `namespace_id` | none |
 | notification route and verifier (R-BTN-73) | the App's `POST /v1/github/webhook`, `X-Hub-Signature-256` under `BATON_GITHUB_WEBHOOK_SECRET`; without the App, a repository webhook at `POST /v1/forges/{repository}/notify` with `X-Hub-Signature-256` under the arena's own secret | `…/notify`, `X-Gitlab-Token` equal to the arena's `webhook` secret | `…/notify`, `X-Gitea-Signature` (hex HMAC-SHA256) |
 | events accepted | `push`, `pull_request`, `pull_request_review`, `issue_comment`, `workflow_run` | `Push Hook`, `Merge Request Hook`, `Note Hook` | `push`, `pull_request`, `pull_request_approved`, `pull_request_rejected`, `pull_request_comment`, `issue_comment` |
-| fields read, and no others | `X-GitHub-Event`, `X-GitHub-Delivery`, `repository.full_name`, `repository.id`, `workflow_run.path`; push: `pusher.name`, `head_commit.author.email` and, on the App route alone, the push record's fields (R-BTN-73); `pull_request.merged` | `X-Gitlab-Event`, `X-Gitlab-Event-UUID`, `project.path_with_namespace`, `project.id`; push: `user_username`, `after`, and `commits[].id` and `author.email` for the head | `X-Gitea-Event`, `X-Gitea-Delivery`, `repository.full_name`, `repository.id`; push: `pusher.login`, `head_commit.author.email` |
-| dispatch target (R-BTN-94) and its credential | `{kind: 'github-app'}`: `workflow_dispatch` with an installation token minted from the App's key (§12.7) | `{kind: 'gitlab-trigger', project_id, ref}`: the trigger token | `{kind: 'gitea', workflow, ref}`: the token of a bot user with write access to that one repository |
+| fields read, and no others | `X-GitHub-Event`, `X-GitHub-Delivery`, `repository.full_name`, `repository.id`, `workflow_run.path`; push: `pusher.name`, `head_commit.author.email`, `sender.id` (on the per-arena route, not built, B-560) and, on the App route alone, the push record's fields (R-BTN-73); `pull_request.merged` | `X-Gitlab-Event`, `X-Gitlab-Event-UUID`, `project.path_with_namespace`, `project.id`; push: `user_username`, `user_id` (not built, B-560), `after`, and `commits[].id` and `author.email` for the head | `X-Gitea-Event`, `X-Gitea-Delivery`, `repository.full_name`, `repository.id`; push: `pusher.login`, `pusher.id` (not built, B-560), `head_commit.author.email` |
+| dispatch target and its credential, which B-559 deletes (R-BTN-94) | `{kind: 'github-app'}`: `workflow_dispatch` with an installation token minted from the App's key (§12.7) | `{kind: 'gitlab-trigger', project_id, ref}`: the trigger token | `{kind: 'gitea', workflow, ref}`: the token of a bot user with write access to that one repository |
 | PR facts (R-BTN-96) | PRs and reviews | merge requests and approvals | PRs and reviews |
 | a PR's head repository is its base (R-BTN-139) | `pull.head.repo.id == pull.base.repo.id`; a null `head.repo` is a fork | `source_project_id == target_project_id` | `head.repo_id == base.repo_id` |
 | a text's editors (R-BTN-139) | REST names none. A comment whose `updated_at` equals its `created_at` was never edited, so its author is all it has; any other comment's editors, and a review body's, cannot be read | `updated_by`, where present, is the author | as GitLab |
@@ -58,7 +58,7 @@ Enterprise hosts.
     4. deletes its `webhook_syncs` rows, its coalescing windows and its unblocked trigger, and
        its id from every account instance's `repositories` list (R-BTN-94, R-BTN-77, R-BTN-76).
 
-    The steps for stores that are not built (owners' sessions, MCP keys and OAuth, registration
+    The steps for stores that are not built (owners' sessions, MCP credentials and OAuth, registration
     tokens, the outbox, ticket timers, code-repository consents) are
     [proposed](../proposals/data-model-and-api.md) with each store.
 
@@ -121,9 +121,10 @@ Enterprise hosts.
     `api:<arena>` (`api:registry` for `/v1/repositories` itself): bookkeeping that moves no
     version (R-BTN-196), so a read stays a read and keeps its `ETag`. A refused request records
     nothing.
-  - **Until the owner retires them.** The old prefix and field stay served and written until
-    the owner's ruling retires them (B-358); the CLI, the dashboard and the stored names move
-    in their own stages.
+  - **Until B-358's cut.** The old prefix and field stay served and written until B-358's one
+    cut, gated by the client-version floor (R-BTN-197), retires them; no alias is kept past it.
+    The CLI's flags and environment variables, the dashboard and the stored names move in that
+    same cut.
 
 - **R-BTN-92 (a config repository is a forge, a forge path, a remote and a web base).** `status: built`
   - **`forge`**: `github`, `gitlab`, `gitea` or `git` (none), fixed for the arena's life.
@@ -189,12 +190,12 @@ Enterprise hosts.
     The unbuilt administrative changes would record `repo-path-changed` or `repo-identified`
     (actor the administrator) for manual path changes and re-identifications, respectively.
 
-- **R-BTN-61 (merging courses and arenas).** `status: partly B-352` Recommendations order each (arena,
+- **R-BTN-61 (merging courses and arenas).** `status: partly B-352 B-332` Recommendations order each (arena,
   course) group by the default order (§6), then merge the groups by: (1) expedited first
-  (R-BTN-12); (2) the arena's `weight` (default 100), higher first; (3) the
-  candidate's place in its own group; (4) fewer legs to an end; (5) `ready_since`, when its leg was queued,
-  oldest first; (6) ticket id. The matching query reads at most 50 candidates per group after posted
-  bars and, when owner bars or a runner's unmet `host` (R-BTN-174) leave a group short, the group's next page, at most 4
+  (R-BTN-12); (2) an open join request (R-BTN-374); (3) the arena's `weight` (default 100), higher
+  first; (4) the candidate's place in its own group; (5) fewer legs to an end; (6) `ready_since`,
+  when its leg was queued, oldest first; (7) ticket id. The matching query reads at most 50 candidates per group after posted
+  bars and, when owner bars or a run's unmet requirements (R-BTN-174) leave a group short, the group's next page, at most 4
   pages per group per request. The answer is the one checking every candidate gives. `?limit=`
   applies after the merge. A ticket is offered only for its queued leg (R-BTN-83), named in
   `legs`, a list of one.
@@ -247,51 +248,39 @@ Enterprise hosts.
 
 ### 3.3 Triggering a sync
 
-- **R-BTN-94 (Baton dispatches a sync after the commit that wants one).** `status: partly B-152` Baton records
-  a sync want in the transaction that causes it, including on unblocking (R-BTN-77), without
-  requiring a dispatch target. It keeps the earliest request time and fences the want at
-  the last observation number handed out, or zero before the first. A post numbered above
-  that fence clears the want (R-BTN-62), including a legacy held post. The host shell may send
-  a hint through `Dispatch` (R-BTN-55) after commit; the want does not depend on delivery.
+- **R-BTN-94 (the sync want is the one trigger; whoever pulls it runs the sync).** `status: partly B-152 B-559` Baton records
+  a sync want in the transaction that causes it, including on unblocking (R-BTN-77) and on a
+  forge notification (R-BTN-73). It keeps the earliest request time and fences the want at the
+  last observation number handed out, or zero before the first. A post numbered above that
+  fence clears the want (R-BTN-62), including a legacy held post. Baton starts no sync itself and
+  holds no credential that acts on a forge (not built, B-559).
   - **Pulling.** The routes in §14 expose the want and the most recently posted `head_sha`, even
-    when the board head did not move. A sync or owner may request a want. Polling is read-only
-    except for the signing nonce; usage is accounted for separately. Runner polling is
-    [proposed, not built](../proposals/tickets-and-sources.md).
+    when the board head did not move; a sync or owner may request a want. Polling is read-only
+    except for the signing nonce; usage is accounted for separately. A runner, a cron job or a
+    CI schedule that polls them and runs the sync while a want stands is not built (B-559,
+    [tickets and sources](../proposals/tickets-and-sources.md)); the generated sync workflow
+    runs the sync on its schedule.
   - **Diagnostics.** Needs you shows `baton.sync-late` and `baton.mirror-late` after 30 minutes,
-    and `baton.forge-secret-missing` for a configured dispatch or webhook missing its secret.
-  - **Dispatch targets** (`dispatch`, §13) name what Baton calls, per forge (the adapter table).
-    Baton holds their credentials as host secrets (R-BTN-55), never in SQLite or an export
-    (§12.8). Without a target (every `git` config repository) Baton dispatches nothing; a dispatch
-    the forge refuses is retried at most once, then logged with its reason. Baton dispatches only
-    the arena's own target (§12.7).
-  - **Coalescing.** Dispatches of one workflow coalesce into one per arena and workflow per
-    30 seconds; one wanted inside a window is sent at its end, the
-    **trailing dispatch**, unless a post has answered the sync want. An answered hint clears the
+    and `baton.forge-secret-missing` for a configured webhook missing its secret.
+  - **Workflow dispatch** is built and goes once runners poll (B-559): Baton also starts the
+    arena's sync workflow through its dispatch target (`dispatch`, §13, per forge as the adapter
+    table says, with a host-secret credential, R-BTN-55, §12.7), coalesced per 30 seconds in
+    `webhook_dispatch`, with an alarm backstop at most every 10 minutes for an arena a forge
+    delivery enrolled in `webhook_syncs` or one whose want stands; and, on unblocking, the
+    owners' `unblocked_trigger` workflow with its `tickets` input (setting it is a loosening,
+    R-BTN-186). A dispatch the forge refuses is retried at most once, then logged with its
+    reason. While it lasts, Baton dispatches only what is named, though the App's Actions: write
+    could start any workflow: the arena's own target (§12.7), and an `unblocked_trigger` naming a
+    default-branch workflow of the arena's config repository that declares a `tickets` input (on
+    GitLab, only whether to call it), any other target being `invalid-params`; its credentials
+    are host secrets, never in SQLite or an export (§12.8).
+    If a post answers a sync want before its trailing dispatch is due, Baton clears the
     trailing marker without opening a new window or advancing the backstop's dispatch stamp.
-    The sync window is persisted in `webhook_dispatch` (§13) and shared by every sync producer; the unblocked trigger
-    has its own window.
-  - **The backstop.** The alarm dispatches only for live arenas with a dispatch target.
-    For one with a `webhook_syncs` row, a forge delivery has enrolled it: dispatch when that
-    row's `last_dispatch_at` stamp is more than 10 minutes old. Without a row, dispatch only while a want stands, a
-    live ticket's queued leg waits on a post rather than a Baton-owned wait, or a live ticket
-    with a ready leg needs a newer snapshot after a claim ends. At least 10 minutes must pass
-    since both the newest accepted post (including refreshes and legacy held posts) and the
-    newest dispatch (`webhook_dispatch.last_dispatch_at`). Before the first post, use the want's request time in place of its post
-    time. The alarm is armed for the earliest deadline. It opens the shared coalescing window
-    and stamps the attempt before sending, even if it fails; only forge deliveries enrol an
-    arena in `webhook_syncs`.
-  - **The unblocked trigger** (`unblocked_trigger`, owners' setting): NULL or a target of
-    `dispatch`'s shape, dispatched when a ticket unblocks (R-BTN-77) with its `tickets` input,
-    with the arena's own dispatch credential and in its own coalescing window. Owners choose
-    only the workflow: one under `.github/workflows/` or `.gitea/workflows/` on the default
-    branch that declares a manual dispatch with a `tickets` input; on GitLab, only whether to
-    call it. Any other target is `invalid-params`; whether the workflow declares the input is the
-    forge's to enforce at dispatch. Changing or removing the arena's dispatch target clears
-    the trigger in the same write. Setting or changing it is a loosening (R-BTN-186).
+    Changing or removing the arena's dispatch target clears the unblocked trigger in the same write.
   - **What Baton holds.** `BATON_FORGE_SECRETS` is JSON keyed by arena id, `{forge,
     gitlab_issuer?, webhook?, webhook_sources?, trigger_token?}`, beside the GitHub App's secrets (R-BTN-55). A
-    webhook secret verifies an inbound delivery; a trigger token and the App's key act, and act
-    only to start the workflows above. Registration refuses an arena whose entry names
+    webhook secret verifies an inbound delivery. A trigger token and the App's key act only to
+    dispatch, and go with it (B-559). Registration refuses an arena whose entry names
     another forge.
     The `webhook` credential is for the forge and host of the arena's config repository.
     `webhook_sources` lists up to 16 additional `{forge, host, webhook}` credentials, each for the stated forge and host. Use a
@@ -302,8 +291,8 @@ Enterprise hosts.
     what it read with the `GET /v1/sync/events` it ends with (§16). Mirror polling shows
     unwritten mirror events; while frozen it also shows pending acknowledgment of the global
     cursor required by R-BTN-88.
-- **R-BTN-73 / R-BTN-95 (forge notifications are only triggers).** `status: built` `status: built` A notification is a
-  sync trigger (R-BTN-94); it never computes or carries state. Baton reads from it only the fields the adapter
+- **R-BTN-73 / R-BTN-95 (forge notifications are only triggers).** `status: built` `status: built` A notification
+  records a sync want (R-BTN-94); it never computes or carries state. Baton reads from it only the fields the adapter
   table lists.
   - **Routes.** Each forge's route and verifier are the adapter table's; a `git` config repository
     has none. Both routes authenticate in the Worker before parsing the body and answer `204`
@@ -316,15 +305,15 @@ Enterprise hosts.
     on either route, a push on the config repository's forge and host whose pusher is the registry row's `mirror_pusher` **and** whose
     head commit's author email is the mirror's. An author email alone, which any pusher can
     set, drops nothing. An unset `mirror_pusher` drops no push.
-  - **Which sync.** An App delivery triggers the sync of the arena whose config repository it
-    names and of each arena whose `code_repos` lists it. The per-arena route records a want
+  - **Which sync.** An App delivery records a want for the arena whose config repository it
+    names and for each arena whose `code_repos` lists it. The per-arena route records a want
     only for the arena in the route, and only when the delivery names that arena's config
     repository or one of its `code_repos`. Membership is by forge repository id on the forge and
     host bound to the verifying credential (R-BTN-92, R-BTN-138), never a host from the request. On this
     route only an arena that predates the notification migration and still has no stored id can
     match by path. A new registration with configured webhooks requires `forge_repo_id`.
     Tickets' `repos:` play no
-    part on the per-arena route. A GitHub `pull_request` triggers one only when it is a
+    part on the per-arena route. A GitHub `pull_request` records one only when it is a
     merge (`pull_request.merged` is `true`), whatever its base branch.
   - **The push record.** A GitHub push delivery to a branch is recorded for ticket provenance
     (R-BTN-194) and control notices (R-BTN-187): `sender.id`, `sender.login`, `ref`, `before`,
@@ -332,14 +321,14 @@ Enterprise hosts.
     up to 30 commits and 600 paths. A delivery past the bounds is remembered `truncated` with no
     paths. A forced push, an unknown `forced` flag, a missing destination commit or missing path
     lists also make the record `truncated`, keeping any paths actually supplied within the bounds.
-    A delivery that does not parse is not recorded. The delivery still triggers a sync. The
+    A delivery that does not parse is not recorded. The delivery still records a want. The
     record lives 24 hours.
   - **Findings.** From the delivery's own fields, reading no repository content: a push by a
-    worker pusher of the owners' `runner_pushers` setting to a repository no open claim's scope
+    runner forge identity (R-BTN-188's `forge_identities`, class `runner`) to a repository no open claim's scope
     covers records an `unclaimed-write` finding (§12.9), an open claim being one still holding
     its ticket — active, completed and unconfirmed, or reaped fence-pending.
-  - The default workflow's `schedule` stays as a trigger independent of the App and the alarm
-    backstop (R-BTN-94); no rule assumes it fires.
+  - The default workflow's `schedule` answers the want without the App (R-BTN-94); no rule
+    assumes it fires.
 
 - **R-BTN-105 (a sync reads the commit it syncs; a plain server needs nothing).** `status: built`
   - **Every input from the commit.** A sync reads tickets, `.baton/`, each course's
@@ -347,8 +336,7 @@ Enterprise hosts.
     default branch's head as just fetched — in a detached worktree of the whole commit (never
     a working tree), with `.baton/package.json`'s dependencies installed by R-BTN-133's rules
     and sourced courses read from their source (R-BTN-134).
-  - **Runners that sync** are not built (R-BTN-94):
-    [the proposal](../proposals/tickets-and-sources.md).
+  - **Runners that sync** are not built (R-BTN-94, B-559).
   - **A plain config repository** is a bare repository reachable over SSH. No hook, spool, sync account
     or sync key is required. `baton repo init --forge git` prints the server settings it relies
     on: no non-fast-forward pushes, no deletes, and a restricted login shell for runner keys.
@@ -359,7 +347,7 @@ Enterprise hosts.
 ### 3.4 Reading the forge
 
 - **R-BTN-96 (course facts come from an adapter per forge).** `status: built B-29` The CLI reads PR facts for every
-  course (R-BTN-203), not only one whose `entry.json` declares `facts: ["prs"]` (R-BTN-134),
+  course (R-BTN-203), not only one whose `entry.json` (which B-555 removes) declares `facts: ["prs"]` (R-BTN-134),
   through a **fact adapter** chosen
   by the forge of the repository it reads — the config repository's by its own, each code
   repository's by its own (R-BTN-140) — mapped to one set of facts: a PR's head branch, state, head checks,
@@ -444,18 +432,17 @@ Enterprise hosts.
     one on a commit nor one on a PR: REST names no editor of it. An output reaches Baton there as
     the holder reports it, and a run whose record exists only in a comment is not recovered. The CLI posts no comment to
     witness an output, a ticket close's included (B-506).
-  - **A pusher**: an immutable forge user id in the owners' `pushers`, or someone the forge
-    reports can push to the PR's base, read on the base repository's own forge with that host's
-    token. A `pushers` entry is `{host?, id}`: without a host it is the config repository's, and
-    on a `git` config repository an entry without a host is refused (`invalid-params`). Every rule
-    here applies per host.
+  - **A pusher**: a forge identity of class `pusher` in the policy's `forge_identities`
+    (R-BTN-188), or someone the forge reports can push to the PR's base, read on the base
+    repository's own forge with that host's token. Every rule here applies per host. Built
+    today as the owners' `pushers` setting, `{host?, id}` entries (B-560).
   - **Failures.** A permission or editors read that errors aborts the sync run, which posts
     nothing and releases its number (R-BTN-150). Only a token known to lack the scope degrades:
-    permissions to `pushers` alone, raising `baton.pushers-degraded`; a text whose editors
+    permissions to the listed pushers alone, raising `baton.pushers-degraded`; a text whose editors
     cannot be read does not count. Permissions are cached per author per run and re-read every
     sync, so a verdict whose author lost push stops counting from the next snapshot on.
 
-- **R-BTN-140 (code repositories are the owners' list).** `status: built` The owner setting `code_repos` lists
+- **R-BTN-140 (code repositories are the owners' list).** `status: partly B-560` The policy's `code_repos` (R-BTN-188; built as an owner setting, B-560) lists
   forge repositories, each on the forge and host its entry names: an entry is `{path, forge?,
   host?}`, and omitted `forge` and `host` are the config repository's — on a `git` config
   repository both are required (`invalid-params`, naming the entry). Baton stores `{path, forge, host, repo_id, owner_id,
@@ -473,7 +460,7 @@ Enterprise hosts.
     repository in the tenant is reached this way only while the arena's own policy's
     `repos.unlisted` is `by-name` too. In every other case the list alone gives reach. While a
     code repository sits on a host other than the config repository's, the policy may name no
-    `human_identity` and no floor may stand (R-BTN-188).
+    human identity and no floor may stand (R-BTN-188).
   - **Consent.** The consent an arena of the tenant gives to being listed is not
     built: [the proposal](../proposals/data-model-and-api.md).
   - **What reach gives.** A `repos:` entry has reach only when it resolves, its path first
@@ -483,7 +470,7 @@ Enterprise hosts.
     (R-BTN-141); carry a person leg's question `url` (R-BTN-116). Any other entry is shown and
     filtered on only, and the ticket raises `baton.repo-not-listed`.
   - `POST /v1/sync/observation` hands the sync the effective `code_repos` (entries with their
-    ids), the policy's `repos.unlisted` (`repos_unlisted`) and `pushers`.
+    ids), the policy's `repos.unlisted` (`repos_unlisted`) and the pushers (R-BTN-139).
 
 - **R-BTN-141 (a branch pattern's grammar and reach).** `status: partly B-46 B-141`
   - `branch_pattern` and `previous_branch_pattern` (R-BTN-51): a literal prefix of 1–64

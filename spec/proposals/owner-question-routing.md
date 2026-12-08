@@ -5,7 +5,9 @@ description: "Legs that need the owner's choice strand tickets: a fix runs befor
 
 # Proposal — a question for the owner is a person leg
 
-**Status:** proposal, not built. The owner decided D1 to D7 on 2026-12-06 (the decisions are at the end). Written on
+**Status:** scheduled — [B-521](../../tickets/B-521.mdx), [B-522](../../tickets/B-522.mdx), [B-523](../../tickets/B-523.mdx), [B-524](../../tickets/B-524.mdx)
+
+The owner decided D1 to D7 on 2026-12-06 (the decisions are at the end). Written on
 2026-12-06 by the bering supervising session at the owner's request, for a dedicated session to
 turn into a spec amendment and tickets ([its handoff](../../docs/plans/handoff-2026-12-06-owner-question-routing.mdx)).
 It supersedes the unwritten proposal of
@@ -65,7 +67,7 @@ of them as closed, and `baton owner resolve` cannot reopen a ticket that has no 
   `stations[].decisions`. Two older create-pr decisions are posted the same way, and Part 5 must
   retire or move them too: `review-rounds-<n>` (leg `adjudicate`, options `merge`, `owner` and
   `round`, which grants one review run; B-110, `roundsDecision`) and `run-tests-unreachable` (leg
-  `run-tests`, option `skip`, asked when the gate cannot test several home PRs;
+  `run-tests`, option `skip`, asked when the gate cannot test several PRs in the config repository;
   `unreachableDecision`). B-456's `mergeOwnerDecision` (#574) would be a fifth; core stores them in `ticket_decisions` (`src/core/blocks.ts`) and a fix
   leg reads the answer from `decision_answers` (`src/defaults/review-question.ts`). Only
   `docs/standard-courses.mdx` describes them; §4.4 still carries the `decisions?` field and no
@@ -150,9 +152,8 @@ the answer as its input, as B-437's answer does today. **retest** reaches `fixed
 `run-tests`, then `review`, granting one review run where the rounds are spent (it replaces
 `review-rounds`' `round` and the fix question's `review`). **accept** reaches `adjudicated` and
 queues `merge` with the findings answered as they stand (it replaces `review-rounds`' `merge` and
-needs no new approval rule). There is no park option: a person leg's options name only outcomes,
-stations in its `to` (R-BTN-116), and an unanswered question already waits in Needs you; to stop
-a ticket the owner uses `baton ticket hold`. Expiry (D2): none by default.
+needs no new approval rule). There is no park option: park is an action on every Needs-you entry, this one
+included (B-544). Expiry (D2): none by default.
 
 ### Part 2 — route at the arrival, never by the sync
 
@@ -204,7 +205,8 @@ open question in the PR body and proceed" becomes "end with the owner's question
 
 Delivery: how the owner learns of a question (Needs you today; a decision packet or an urgent
 push later) is [the 2026-12-03 handoff](../../docs/plans/handoff-2026-12-03-owner-questions.mdx)'s
-second half and the delivery runner's (R-BTN-163, fieldhouse FLDH-77), never core's.
+second half and the notifier's ([personal secrets](personal-secrets.md#delivering), fieldhouse
+FLDH-77), never core's.
 
 ### In-flight work and how it fits
 

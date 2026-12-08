@@ -28,9 +28,11 @@ rely on it.
 | `spec-to-tickets` | takes a merged specification a one-sentence request names, decomposes it into child tickets — one per section, each with tests and exit criteria from the spec's words — checks the set against the spec's coverage, and files the children under the request | decompose, check, file | `filed` |
 
 `create-pr` is the default. It replaced the `pr` course, which an arena scaffolded before
-keeps until it switches.
+keeps until it switches. Its operator legs (BATON_SPEC [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6)) are `implement` and `fix`,
+each allowing a person's session claim ([R-BTN-372](../spec/BATON_SPEC/09-claims.md#sec-9-1)), so an `OP` ticket waits for a person only
+there; not built, B-329.
 
-The default order within a course and arena is expedite, then fewer legs to an end (`to_end`) before rank, then oldest ready time, then ticket id.
+The default order within a course and arena is [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6)'s, an open join request ([R-BTN-374](../spec/BATON_SPEC/08-runners.md#sec-8-3)) placed after expedite.
 
 ## `create-pr`'s test gate and its owner round
 
@@ -295,6 +297,8 @@ or a rewritten link loses its existing target, it ends `error.spec` without push
 finds a ticket by its canonical name (`<id>.md` or `<id>.mdx`), so a file named otherwise is
 refused unwritten. The commit names the
 latest delivery's commits, and the next sync observes the closure without another person step.
+In a Dibber store that names Baton as its coordinator the `archive` leg goes: Baton's end station
+closes the ticket and its file stays where it is (R-BTN-74, B-557).
 On upgrade, a legacy git confirmation reopens the owner's question rather than queuing archive.
 If a legacy end truncated its commit list, the archive lists only the complete recorded commit
 ids and explicitly notes that the evidence is incomplete.
