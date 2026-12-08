@@ -1,0 +1,12 @@
+---
+title: B-538 review round 2
+description: Findings and fixes for ticket help and resource command arguments.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/749#pullrequestreview-6231879721)
+reviewed `57a27b451193be004dcf6ce124d779362f603fcc`. Verdict: changes.
+
+- [Blocking: shipped ticket help](https://github.com/immediately-run/baton/pull/749#discussion_r4833964645).
+  Fixed: R-BTN-127 lists `tickets help` and its aliases. Generic help remains proposed.
+- [Should-fix: required resource and instance arguments](https://github.com/immediately-run/baton/pull/749#discussion_r4833964650).
+  Fixed: the resource entry requires `--scope` and `--schema`; the instance entry requires `--serves`.
