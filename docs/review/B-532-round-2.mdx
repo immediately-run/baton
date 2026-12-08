@@ -1,0 +1,19 @@
+---
+title: B-532 review round 2
+description: Approval of the GraphQL refusal fallback and the B-517 history entry.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/739#pullrequestreview-6231267569)
+reviewed `fe56c5c666c69830d768e78f2fc9c2645afcd496`. Verdict:
+[approve](https://github.com/immediately-run/baton/pull/739#issuecomment-7499133452).
+
+No findings remain. The review confirmed that both round-one blockers were fixed in
+`b19d6d8d`: HTTP 501 now triggers REST fallback unless it signals rate limiting,
+and the [dated B-517 history note](../../spec/history/B-517.md) is tracked.
+S-BTN-396 covers fallback on HTTP 405 and 501 under both request budgets and verifies
+that HTTP 502 and rate limits do not trigger fallback.
+
+The focused adapter tests and repository checks passed, as did
+[CI on the reviewed head](https://github.com/immediately-run/baton/actions/runs/47912543738).
+The live gate was not exercised; the [0.1 plan](../plans/baton-0-1.mdx) tracks the
+gate allowing the fixed GraphQL documents as a separate dependency, FLDH-122.

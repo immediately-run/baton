@@ -1,0 +1,16 @@
+---
+title: B-532 review round 1
+description: GraphQL 501 fallback and the versioned B-517 history note.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/739#pullrequestreview-6222822904)
+reviewed `852e1af2dfb2e670fab823776f68c04ced793734`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/739#issuecomment-7484773020).
+
+- [Blocking: HTTP 501 stopped the sync](https://github.com/immediately-run/baton/pull/739#discussion_r4826576349).
+  Fixed: treat 501 as an endpoint refusal unless it signals a rate limit. S-BTN-396
+  now covers 405 and 501 under both budgets and verifies that a 502 still fails
+  without attempting REST fallback.
+- [Blocking: B-517 history was only in the PR body](https://github.com/immediately-run/baton/pull/739#discussion_r4826576364).
+  Fixed: added a [dated B-517 history note](../../spec/history/B-517.md), leaving
+  the shared changelog unchanged.
