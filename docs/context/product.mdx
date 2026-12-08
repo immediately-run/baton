@@ -48,8 +48,8 @@ Baton puts people, tools and agents on one course, under the same leases, rules 
   ticket belongs to whoever holds its lease, and a suspended or released claim leaves a hand-off
   for whoever comes next, so ownership moves from who wrote a change to who owns the ticket and
   the course.
-- **People, tools and agents as peers.** Agents run legs. A person takes part by working a leg at
-  a runner that declares `human-operator`, or by answering a person leg, the one way a course
+- **People, tools and agents as peers.** Agents run legs. A person takes part by working an
+  operator leg in their own session or by joining a runner's run of it, or by answering a person leg, the one way a course
   waits on a person (R-BTN-116). Tools take part through the attestations they write — a check
   run, a build, a provider's remaining quota — and through the legs runners run with them.
 - **Trust that matches the actor.** An attestation counts for what its writer is worth, and the
@@ -123,7 +123,7 @@ to see at a glance what the team is doing and what it needs from a person.
   attestations and the limits agents cannot change. When Baton and git disagree about what Baton
   owns, Baton wins; about anything else, the ticket source and git win.
 - **Not a gatekeeper of the work.** Baton never verifies or confines what a runner does. A
-  capability, `human-operator` included, is the runner's own statement, which Baton records and
+  capability, `human-operator` included, is its claimant's own statement, which Baton records and
   matches but never grants or checks. A threat that needs a runner stopped belongs to the
   sandbox, the forge or the credential proxy. The one exception is the trusted merge leg a
   policy opts into (proposed, not built). A team chooses to adopt Baton for an arena; once it has, Baton's refusals bind every

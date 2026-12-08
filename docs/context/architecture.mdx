@@ -63,7 +63,7 @@ for sync wants (B-559), and runners write git themselves.
 ## Who decides what
 
 - **Baton holds the lock; it does not police the work.** A refusal keeps cooperating runners
-  from colliding; a capability, `human-operator` included, is a runner's own statement; Baton's
+  from colliding; a capability, `human-operator` included, is its claimant's own statement; Baton's
   permissions cover only its own state — who takes an arena's leases, who changes its
   settings (values 12). A threat that needs a runner stopped belongs to the deployment, the
   forge or the credential proxy, not here.
@@ -101,7 +101,10 @@ for sync wants (B-559), and runners write git themselves.
 - **Verification at the boundary, not separation.** Any file in the checkout is writable
   by the agent, machine-named or not — so the machine checks what it reads: the ticket's
   schema after every leg, the PR's existence before `pr-open`, the answer line before
-  the verdict. Trust nothing the agent touched; check everything the machine reads.
+  the verdict. Trust nothing the agent touched; check everything the machine reads. A
+  person's session claim over MCP has no machine of Baton's on its side: there the next reader
+  checks, the sync the ticket's schema and the forge's push record the scope (BATON_SPEC
+  [R-BTN-372](../../spec/BATON_SPEC/09-claims.md#sec-9-1)).
 
 ## Parallel without conflict
 

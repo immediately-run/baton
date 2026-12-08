@@ -527,13 +527,47 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     page then mints a join on a click and opens the link with the join in its fragment,
     `#spotter-join=<jws>` (after an `&` when the link has a fragment), which no server or
     referrer sees; a leg with no target, or a refused mint, opens the link alone.
-- **R-BTN-201 (a launcher starts sessions; Baton reserves nothing for them).** `status: partly` A **launcher** is
+- **R-BTN-374 (a join request: a person asks for an operator leg to be run for them to join).** `status: specified B-332`
+  A **join request** asks that a runner run a ticket's queued operator leg (R-BTN-121) with the
+  person who asked joining its session.
+  - **Who asks.** `leg.request` is an owner's or administrator's dashboard session's that acts as
+    `human` (R-BTN-185), and no other caller's: the request leads only to a join, which is a
+    dashboard session's alone, as `leg.join` is (R-BTN-113), the mechanical reason R-BTN-186
+    asks for. `leg.request.withdraw` is the requester's or an owner's.
+  - **What it may name.** The ticket's queued leg, when it is an operator leg (else
+    `invalid-params`) and passes every gate that does not depend on which runner claims: all of
+    §6.6's but rules 4, 7, 9, 11, `chain` and `isolation`; else it is refused with that gate's
+    refusal. A ticket has at most one live request, `open`, `claimed` or `served` (`conflict`,
+    naming it).
+  - **Its life.** A request is `open` until a runner's claim names it (`claimed`), the run reports
+    its session link (`served`), the requester or an owner withdraws it (`withdrawn`), or an hour
+    passes with no claim (`expired`), read from Baton's clock (R-BTN-32). It is `ended` when its
+    claim ends, and, while open, when its ticket closes, is claimed without naming
+    it, or its queued leg changes or stops being an operator leg. Only filter fields are kept
+    (R-BTN-33).
+  - **Advice while it is open.** The leg takes the join-request place in §6.6's default order and
+    in R-BTN-61's merge, `launch-candidates` marks it (R-BTN-201), and a recommendation and a
+    claim answer name it in `join_request`. None of this is a gate (R-BTN-45).
+  - **The claim that serves it.** A runner serves the request by naming it in its claim
+    (`join_request`), which it does only when it can run a session a person can join; a claim
+    naming a request that is not open, or is for another ticket or leg, is refused `not-open`. For that
+    claim's run of the requested leg alone the request stands for the runner's declaration of
+    `human-operator` (R-BTN-121), which its grant must still admit (R-BTN-58); an
+    advance into any other leg meets rule 4 without it. The runner raises `interact`
+    (R-BTN-195) as soon as its run reports a session link. A run that ends without reporting one
+    ends the request with it, and its end counts as any end does (R-BTN-122).
+  - **The request's page.** `leg.request` answers the request's id and the address of its page
+    at once. Its read gives the request's state and its claim's, and to the requester's dashboard
+    session the claim's `session_link` and `session_join` as R-BTN-113 discloses them to that
+    session, so Open leg page appears there once the run has reported its link or
+    target.
+- **R-BTN-201 (a launcher starts sessions; Baton reserves nothing for them).** `status: partly B-332` A **launcher** is
   a process outside Baton, run by the deployment, that starts runner sessions when there is work
   for them. Baton records no launch and reserves nothing for one: a started session claims as
   any runner does. A session whose lease lapses is fenced (R-BTN-6) and reaped (§9.5), so a
   launcher needs no way to stop one. The read a launcher would use, `GET
-  /v1/runner/launch-candidates`, and a claim's hint naming the ticket a session was started
-  for, are not built; the design is in
+  /v1/runner/launch-candidates`, which marks a leg an open join request names (R-BTN-374), and a
+  claim's hint naming the ticket a session was started for, are not built; the design is in
   [the proposal page](../proposals/checks-and-executors.md).
 - **R-BTN-202 (a runner's local queue; local orders while Baton is unreachable).** `status: built B-248` A runner keeps a
   local work queue for its config repository checkout, on its host and outside every leg session,

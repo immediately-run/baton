@@ -164,6 +164,14 @@ session in Spotter, the leg's ACP multiplexer, as that person: `view` on an auto
 `steer` otherwise. The dashboard's Open leg page mints one and Baton records that it did, never
 the token (R-BTN-113, R-BTN-195).
 
+**Operator leg, join request** (specified, not built). An operator leg is a runner leg a person
+works, named in its course's `operator_legs` (or its start leg by default): where a course has
+any, the only legs where an `OP` ticket's `human-operator` counts, each open to a session claim
+(R-BTN-121). A join request is an owner's
+or administrator's ask, from the dashboard, that a runner run a ticket's queued operator leg for
+them to join: advice that puts the leg first after expedite, met by the one claim that serves it,
+and leading its requester to Open leg page (R-BTN-374).
+
 **Condition, leg event.** A condition is what a running leg tells Baton (it hit an error, it
 has something to report, it wants a person to join), or what Baton raises of its own; it is
 listed under Needs you and answered there, and no course handles it (R-BTN-160, R-BTN-163). A
@@ -283,12 +291,12 @@ arena chooses (`roster.source`); the arena's sync reads it from the forge and po
 says which identity — a key, a roster entry, an MCP credential — gives which power
 ([people](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster)).
 
-**Session claim** ([proposed, not built](../../spec/proposals/ticket-ownership.md)). A claim held
-by a person's own session rather than a runner: over MCP with their MCP credential (driver
-`person`), or from the person's CLI (`baton session claim`), which holds the lease and the
-`pre-push` fence and runs no queued legs. It is bound to the person, not to one credential. One
-claim like any other, leased; fenced where the CLI holds it; a lapsed MCP one is requeued onto a
-fresh branch.
+**Session claim** (specified, not built: R-BTN-372). A claim held by a person's own session
+rather than a runner: over MCP with their MCP credential (driver `person`), or from the person's
+CLI (`baton session claim`), which holds the lease and the `pre-push` fence and is no runner. One
+claim like any other, leased, on legs whose course allows sessions; fenced where the CLI holds it;
+a lapsed one is requeued, and its next claimant is told the head the lapsed claim last reported.
+It meets `human-operator`, so a person may work an operator leg in their own session.
 
 **Baton-created ticket** ([proposed, not built](../../spec/proposals/baton-born-tickets.md)). A
 ticket Baton creates — from a person's start (`course.start`), a trigger or an issue — which lives

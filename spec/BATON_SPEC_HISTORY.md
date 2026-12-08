@@ -18,6 +18,94 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
+  Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,
+  R-BTN-201, R-BTN-130, R-BTN-127, R-BTN-155, R-BTN-75, R-BTN-204, R-BTN-188, R-BTN-4, R-BTN-19, R-BTN-178, R-BTN-181, R-BTN-160, §9.1's claim;
+  §4.2's tag mapping, §6.6's rules 4, 7
+  and 9, its new `sessions` gate and the default order, §9.4's end table, §9.5's reaping, §11.4's screens, §12.1's
+  member and owner rows, §13's `ready_tickets.required_caps`, §14's `branch-holder` callers, §5.9's title; added R-BTN-372, R-BTN-373, R-BTN-374 and S-BTN-413 to S-BTN-419, pending
+  (B-328 to B-332). From [the operator-work proposal](proposals/operator-work.md), rewritten the same day onto
+  the designs that landed after its first version of 2026-11-24, and [ticket ownership's *Session
+  claims*](proposals/ticket-ownership.md#session-claims) (the owner's decisions 8 and 11, 2026-11-25 and
+  2026-11-26). The owner's brief, 2026-11-24: "It should be possible for a user to sign in to Baton (via CLI,
+  web UI or MCP) for interactive operator work, taking an -otherwise unblocked- operator ticket and completing
+  it in their agent session (MCP) or triggering a sandboxed opencode leg which they immediately get a link to".
+  The owner's ruling, 2026-12-08, on the proposal's four open decisions: "yes, go with your recommendations" —
+  (1) a session claim meets `human-operator` and every `from: executor` capability, and values 12 reads "the
+  claimant's own statement"; (2) a course naming no operator legs has its start leg, when it qualifies; (3) a
+  join request is an owner's or administrator's dashboard session's, open for an hour; (4) the assignee is
+  shown, never a filter.
+  - **Session claims (R-BTN-372).** Ticket ownership's design, placed: who may hold one, which legs, the gates,
+    the moves, the lease, the CLI and MCP forms and the lapse. It amends ticket ownership's "rule 4 binds as
+    written" by the ruling's (1); before, a session claim was refused every leg whose `requires` named a
+    capability, so no `OP` leg and neither of `create-pr`'s `implement` and `fix` could be worked in a person's
+    session. R-BTN-26's holder query answers a person's key for its own session claims; §9.4 gains the
+    `alarm:session` reap, no failed attempt; §9.5 times a session claim's lease from its last call.
+  - **Operator legs (R-BTN-121, R-BTN-69).** `operator_legs` and a leg's `sessions`; `OP`'s `human-operator`
+    counts only at a course's operator legs; before, it held an `OP` ticket's review and merge legs for a runner
+    stating a person was there. `human-operator` became the claimant's statement (R-BTN-174 cites R-BTN-372).
+  - **The operator-work read (R-BTN-373)** and **join requests (R-BTN-374)**: a request is advice (the default
+    order and R-BTN-61's merge place it after expedite), meets `human-operator` for the one claim that serves it,
+    has its runner raise `interact` (R-BTN-195), and leads its requester to Open leg page through R-BTN-113;
+    `launch-candidates` marks it (R-BTN-201). Rejected, with the first version: operators as runner keys owners
+    name (a runner is always agent-driven: human intent), a local MCP server as the person's runner (the owner's
+    2026-10-17 ruling for a remote endpoint), owner-kept operator lists with hashed emails (a third root of
+    identity beside keys and the forge roster), and orders a launcher fills (the word is R-BTN-202's; Fieldhouse
+    runs no launcher, and a running runner serves a request).
+  - The routes and the `join_requests` table are in [the data model and API
+    proposal](proposals/data-model-and-api.md#session-claims-operator-work-and-join-requests) until built.
+  - **Review, round 1** (two fresh reviewers, 26 findings between them, overlapping; every one fixed): the
+    arrival's writer `person` did not exist (now its key's, `owner` or `member`, admitted by R-BTN-188's
+    default); any runner claim met a join request's `human-operator`, for every leg it advanced into (now only a
+    claim naming the request, for the requested leg's run); the fresh-branch requeue and the `end` head check
+    contradicted R-BTN-25 and split a ticket's PR (now the next claimant continues the branch and a late push is
+    outside work, R-BTN-203); `human-operator` capability rows still blocked every leg of an `OP` ticket (now
+    none, R-BTN-75); members could hold no claim (R-BTN-204, §12.1); the fence's holder query saw no tickets for
+    a person's key; no ceiling bound an owner's agent (now 2 claims a person); messages reached only runners
+    (now addressed to the claim); unnamed refusals, lease length, run deadline, rules 1's `host`, 11 and
+    `isolation`, the join request's eligible gates, life and live-request bound; the MCP allowlist without the
+    claim itself; administrators and the assignee in the operator-work read; an operator leg that could not
+    raise `interact`; stale context pages (architecture, product, human intent, values 12) and §5.9's title;
+    one-home drift and the tickets' citations.
+  - **Review, round 2** (one fresh reviewer, 11 findings; every one fixed): five restatements of the operator-leg
+    scope dropped R-BTN-121's "on a course with none it counts at every leg" (now each cites R-BTN-121, and
+    R-BTN-75 drops the row only on a course with operator legs); round 1's `owner` and `member` arrival writers
+    let a key move any ticket by an arrival posted outside a claim (now the arrival is the holder's, carried by
+    the move as a runner's, R-BTN-39); the brief had Baton read the leg's instructions from git (now pointers
+    at `snapshot_sha` the client reads, values 4); a join request was never recommended to the runner without
+    `human-operator` it is for (now recommendations count it met; a claim naming a request not open is
+    `not-open`); a session claim's reap could stay fence-pending forever (now never, R-BTN-19); the operator
+    work's callers and an owner's join-request set; R-BTN-4 and R-BTN-178 left unamended; a delivered release
+    with no end; the selector, the join request's claimant-dependent gates (`chain`, `isolation`), the scope
+    check over MCP, and `isolation: session` on a `sessions` leg; B-328's `--claimable` step, which refuses an
+    `in-review` ticket's `fix` leg, and B-328 and B-330's missing dependency on members (B-338); stale
+    product, architecture and human-intent lines. B-331 waits for a ticket building the interactive grant,
+    which none does yet.
+  - **Review, round 3** (one fresh reviewer, 14 findings; every one fixed, the last round): a session claim's
+    deadline ended it with two reasons (now Baton ends it `released:leg-timeout`, a failed attempt, and only an
+    owner's release or a stop ends it `released:requested`); a lapsed MCP claim's late push was claimed to be
+    found by R-BTN-203, whose table does not find a push before a PR (now the next claim's answer names the
+    head the lapsed claim last reported, and a claimant finding it moved suspends the leg for a person); the
+    `runner` writer admitted a person's arrival under every stored policy, `protected` ones included (now a
+    writer `session` of its own, which `cooperative` admits and `protected` and stored policies do not, the
+    `sessions` gate refusing where it is not admitted); §9.1's claim had no `join_request` and a claim without
+    a ticket no rule for a requested leg; a session claim could raise no condition; the dashboard screen left
+    out administrators; §14's and §12.1's holder-query rows; `ready_tickets` with an open request; the
+    request standing in for a grant (now it stands for the declaration only, the grant still admitting
+    `human-operator`); a read for the person's own claims and requests (`mine`); stale arrival text, B-329's
+    field name, a false Decisions clause, two overlapping Decisions lines and the fence-pending fact stated
+    twice.
+  - **Merged with the complexity review** (the entry below), which landed first. Its finding A5 had the ticket
+    ownership proposal retire `requires: human-operator` and the `OP` tag once session claims land. The owner,
+    2026-12-08, asked whether the review had them wrongly as dispensable, keeping them only if so: it had. A5
+    counted courses ("no shipped course uses it"), but `OP` is a ticket's tag, live on fourteen tickets that
+    day, among them the owner's own sittings; rule 4 enforces it; and a session claim admits a person without
+    keeping a runner off a ticket only a person can do. So `human-operator` and `OP` stay, scoped to operator
+    legs, and the proposal says why. The rest of the review is taken as it stands: `max_duration` for the run
+    deadline, `requires` for a verdict's `host` (so a session claim's and a join request's gates name no rule 1
+    `host`), one MCP credential record with driver `person` (B-423) for the interactive grant, which B-331 no
+    longer waits on, and `error.needs-person` (R-BTN-195) for the retired `suspend` raise, which a claimant
+    finding a lapsed session's branch moved now raises.
 - **2026-12-08 — The complexity review: the owner's eight rulings, and the review's findings that change no built code.**
   Rules changed: R-BTN-1, R-BTN-4, R-BTN-6, R-BTN-9, R-BTN-11, R-BTN-12, R-BTN-20, R-BTN-26, R-BTN-28, R-BTN-29, R-BTN-31, R-BTN-35, R-BTN-39, R-BTN-40, R-BTN-47, R-BTN-50, R-BTN-51, R-BTN-53, R-BTN-55, R-BTN-57, R-BTN-58, R-BTN-60, R-BTN-61, R-BTN-63, R-BTN-64, R-BTN-66, R-BTN-67, R-BTN-69, R-BTN-71, R-BTN-72, R-BTN-74, R-BTN-75, R-BTN-76, R-BTN-77, R-BTN-79, R-BTN-83, R-BTN-85, R-BTN-88, R-BTN-90, R-BTN-92, R-BTN-94, R-BTN-96, R-BTN-105, R-BTN-106, R-BTN-107, R-BTN-108, R-BTN-109, R-BTN-110, R-BTN-116, R-BTN-117, R-BTN-121, R-BTN-122, R-BTN-126, R-BTN-127, R-BTN-129, R-BTN-130, R-BTN-131, R-BTN-134, R-BTN-137, R-BTN-138, R-BTN-139, R-BTN-140, R-BTN-141, R-BTN-143, R-BTN-144, R-BTN-149, R-BTN-155, R-BTN-158, R-BTN-159, R-BTN-160, R-BTN-161, R-BTN-162, R-BTN-163, R-BTN-167, R-BTN-174, R-BTN-179, R-BTN-180, R-BTN-181, R-BTN-182, R-BTN-183, R-BTN-185, R-BTN-186, R-BTN-187, R-BTN-188, R-BTN-189, R-BTN-190, R-BTN-193, R-BTN-194, R-BTN-195, R-BTN-199, R-BTN-202, R-BTN-203, R-BTN-204, R-BTN-205, R-BTN-369; §2's bindings, §6.2, §7.2 and §7.9, §8.1's heartbeat, §9.4's ends, §11.4's ticket states, §12.7, §12.9, §13's tables, §14's routes, §16's title; scenarios S-BTN-20, S-BTN-33, S-BTN-39, S-BTN-42, S-BTN-44, S-BTN-45, S-BTN-52, S-BTN-105, S-BTN-109, S-BTN-110, S-BTN-116, S-BTN-117, S-BTN-131, S-BTN-167, S-BTN-172, S-BTN-175, S-BTN-185, S-BTN-192, S-BTN-197, S-BTN-209, S-BTN-212, S-BTN-214, S-BTN-215, S-BTN-217, S-BTN-220, S-BTN-225, S-BTN-230, S-BTN-298, S-BTN-309, S-BTN-313, S-BTN-317, S-BTN-320, S-BTN-380, S-BTN-387, S-BTN-388, S-BTN-389, S-BTN-394; gates G-BTN-68, G-BTN-70, G-BTN-136, G-BTN-148, G-BTN-154.
   The owner asked for a review of both specs for unnecessary complexity

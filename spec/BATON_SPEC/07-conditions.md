@@ -25,7 +25,7 @@ B-564); the ends `released:provider-exhausted` and `released:provider-suspended`
 
 ### 7.1 Raising a condition
 
-- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523 B-564`
+- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523 B-564 B-328`
   - **Type.** A condition is a typed event that a running leg raises. Its type matches
     `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` and is at most 64 characters long. The dots form a
     hierarchy: `warning.flaky-test` is a `warning`, so a declaration for `warning` covers it.
@@ -119,7 +119,7 @@ B-564); the ends `released:provider-exhausted` and `released:provider-suspended`
     - Core conditions are `normal`, except `baton.contract`, which is `high`.
   - **What it does.** Severity is data for the order of the Needs-you list (R-BTN-163). It routes
     nothing and gates nothing.
-- **R-BTN-195 (an interaction request asks a person into the leg's session).** `status: partly B-234 B-523 B-459` A leg that wants
+- **R-BTN-195 (an interaction request asks a person into the leg's session).** `status: partly B-234 B-523 B-459 B-332` A leg that wants
   a person raises `interact`; the person joins the leg's agent session in its harness's own UI,
   and everything they and the agent say passes there, never through Baton.
   - **Autonomous legs.** A leg declared `"autonomous": true` (R-BTN-69) never asks for a person:
@@ -137,7 +137,7 @@ B-564); the ends `released:provider-exhausted` and `released:provider-suspended`
     characters (§9.4), and that `detail` is the question (R-BTN-116). Raised in any other run,
     or by a leg that declares no `needs_person`, it is a non-retryable failure as R-BTN-122
     says.
-  - **The raise.** `interact` is refused on the channel with the reason when the leg is
+  - **The raise.** A run that serves a join request raises it as R-BTN-374 says. `interact` is refused on the channel with the reason when the leg is
     autonomous, has no `max_duration` (R-BTN-167), or its run has no session link Baton holds
     (R-BTN-113). Baton sets the condition's `url` to that link, `claim_legs.session_url`, and
     ignores any the runner sends. A run holds one open `interact` at a time: a new raise closes
