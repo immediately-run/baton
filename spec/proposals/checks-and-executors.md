@@ -12,8 +12,7 @@ the rule.
 
 ## 1. Checks (§10)
 
-Built, and stated in §10: the owners' `checks` map (R-BTN-114) and the `exit_status` an arrival at
-a mapped station carries (R-BTN-153). The rest of the design follows as it was written. The owner
+Built, and stated in §10: the owners' `checks` map (R-BTN-114). The rest of the design follows as it was written. The owner
 ruled on 2026-11-19 that the check-runner and the forge-check deliverer are not to be built as
 designed and that their built parts are to be removed.
 
@@ -134,7 +133,7 @@ print its way to `success`.
       `success` never overwrites a newer `failure`.
     - An entry for a superseded head is still delivered: the forge ties it to its sha.
   - **Read back.** The sync reads the change's check runs and posts them. A run by the check App
-    (the instance's `check_app_id`, §12.7, handed to the sync with its observation) on that head that matches its entry confirms it
+    on that head that matches its entry confirms it
     (R-BTN-171). A run by that App with no
     entry Baton issued, or whose conclusion differs from it, or a newest run of a name
     on a head that is not the highest-`seq` entry already marked `delivered` for it, is the

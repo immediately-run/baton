@@ -111,6 +111,26 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(await rows('SELECT * FROM human_keys ORDER BY fingerprint')).toEqual(keys);
   });
 
+  it('imports a legacy outbox.forge-check policy without rewriting its audit row', async () => {
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    await mirrorCall('/v1/sync/events?after=1000000');
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const { digest: _digest, ...backup } = (await keyCall(admin, '/v1/admin/export')).json;
+    const policies = backup.sections.repository_policies;
+    const row = policies.find((r: { repository_id: string }) => r.repository_id === 'docs');
+    const policy = JSON.parse(row.policy_json);
+    row.policy_json = canonicalJson({ ...policy, outbox: { ...policy.outbox, 'forge-check': { deliverers: [], trust: 'any' } } });
+    row.hash = sha256HexSync(row.policy_json);
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', withDigest(backup))).status).toBe(200);
+    const read = await keyCall(owner, '/v1/repositories/docs/policy');
+    expect(read.status).toBe(200);
+    expect(read.json).toMatchObject({ version: row.version, hash: row.hash });
+    expect(read.json.policy).toEqual(policy);
+    expect(await rows('SELECT * FROM repository_policies WHERE repository_id = ?', 'docs')).toEqual([row]);
+  });
+
   it.each(['first post', 'refresh', 'new head'])('restores a person-leg arrival across two moves on a stale placement at %s', async (when) => {
     const person = {
       ...roadmapPr,

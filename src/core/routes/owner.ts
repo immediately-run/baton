@@ -4,7 +4,7 @@ import { hasGrant } from '../grants';
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { SESSION_COOKIE } from '../admin';
-import { checkAttestation, checkNeedIndex, checkWorkAttestation, DECISION_TYPE_NAME } from '../validate';
+import { checkAttestation, checkConditionResolve, checkNeedIndex, checkWorkAttestation, DECISION_TYPE_NAME } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
 import { acceptsUnattestedHumanKey, type HumanKeyMinimum } from '../policy';
@@ -85,7 +85,7 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     const b = await body();
     const breakGlass = new Set((await core.humanBreakGlass()).keys());
     const admins = await core.admin.adminFingerprints();
-    const personAnswerStops = (minimum: HumanKeyMinimum) => acceptsUnattestedHumanKey(minimum) && core.admin.hasHumanDecisionWriter(breakGlass, admins) ? []
+    const personAnswerStops = (minimum: HumanKeyMinimum) => acceptsUnattestedHumanKey(minimum) && core.admin.hasHumanDecisionWriter(repo, breakGlass, admins) ? []
       : core.questions.answerableLegs(repo);
     return json(core.store.transaction(() => {
       const out = core.policies.put(repo, b, forge, { credential: fp, label: actor }, { breakGlass, personAnswerStops });
@@ -107,11 +107,11 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     return json(core.store.transaction(() => core.blocks.markNeedMet(ticket, index, actor)));
   }
   if (m === 'POST' && resolve) {
-    // An owner answers one of Baton's own decisions on a ticket of this repository.
-    // A local id is this repository's, as the repository reads take it (§11).
     const ticket = ticketOf(repo, resolve[1]);
     const b = await body();
-    return json(core.store.transaction(() => core.claims.resolveDecision(fp, ticket, b)));
+    return json(core.store.transaction(() => b && typeof b === 'object' && 'decision' in b && !('restart' in b)
+      ? core.claims.resolveDecision(fp, ticket, b)
+      : core.claims.resolveCondition(actor, ticket, checkConditionResolve(b))));
   }
   return null;
 }
@@ -164,13 +164,20 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
   const breakGlass = req.headers.has('X-Baton-Api-Key') ? undefined : await core.humanBreakGlass();
   const signed = await authenticated(core, req, (fp) => admins.get(fp) ?? core.admin.decisionKeyLine(fp) ?? breakGlass?.get(fp) ?? core.runners.publicKey(fp));
   const fp = signed.cred;
-  const human = !!breakGlass?.has(fp) || await core.admin.isHumanKey(fp);
   const body = await readJson(signed.req);
   let lapse: number | null = null;
   const result = core.store.transaction(() => {
+    if (id === undefined && (body as { type?: string } | null)?.type === DECISION_TYPE_NAME) {
+      const { writer, why } = core.admin.decisionAuthority(repo, fp, { administrator: admins.has(fp), breakGlass: !!breakGlass?.has(fp) });
+      if (why !== null) throw new BatonError('forbidden', why);
+      const b = checkAttestation(body, repo);
+      return core.questions.answer(repo, b.ticket, b.value, `${writer}:${fp}`);
+    }
     const policy = core.policies.current(repo)?.policy;
     if (admins.has(fp)) throw new BatonError('forbidden', 'an administrator’s key is never an owner key (R-BTN-57)');
+    const human = !!breakGlass?.has(fp) || !!core.admin.humanKeyLine(fp);
     const owner = core.admin.owns(fp, repo);
+    if (human && !owner && !breakGlass?.has(fp)) throw new BatonError('forbidden', `this key does not own ${repo}`);
     if (human && !acceptsUnattestedHumanKey(core.policies.effectiveHumanKey(policy?.human_key))) {
       throw new BatonError('forbidden', `${repo}'s policy requires an attested hardware key (R-BTN-185)`);
     }
@@ -187,14 +194,6 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
       const ticket = records.revoke(repo, Number(id), writer);
       core.blocks.write([ticket], ['attestation']);
       return { ok: true };
-    }
-    if ((body as { type?: string } | null)?.type === DECISION_TYPE_NAME) {
-      if (runner || service) throw new BatonError('forbidden', 'this credential cannot answer a person leg');
-      if (!human && policy?.inputs.answers === 'attestation') {
-        throw new BatonError('forbidden', `${repo}'s policy counts a person's answer from a human key alone (inputs.answers: attestation)`);
-      }
-      const b = checkAttestation(body, repo);
-      return core.questions.answer(repo, b.ticket, b.value, `${writer.kind}:${fp}`);
     }
     requireOwnerWrite(core.ownerState);
     const a = checkWorkAttestation(body, repo);

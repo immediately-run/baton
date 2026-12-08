@@ -145,6 +145,11 @@ export const STD = Object.freeze({
     ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ['ticket', 'evidence']),
     'x-baton-view': { title: 'Missing prerequisite {/ticket}', fields: [{ label: 'evidence', pointer: '/evidence', as: 'text' }] },
   },
+  'std:host-flaky@1': {
+    ...closed({ host: str(), files: { type: 'array', minItems: 1, maxItems: 5,
+      items: closed({ file: str(), seconds: { type: 'number', minimum: 0, maximum: 18_000 } }, ['file', 'seconds']) } }, ['host', 'files']),
+    'x-baton-view': { title: 'Passed on isolated reruns', summary: 'on {/host}', fields: [{ label: 'first file', pointer: '/files/0/file', as: 'text' }] },
+  },
   // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
   // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only
   // that subset's keywords (no `pattern`, no `format`) and a fraction in fixed point

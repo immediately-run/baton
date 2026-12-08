@@ -41,7 +41,8 @@ None: a checkout and a terminal.
 
 Today a ticket backs off as a whole on a fixed 1 h / 4 h schedule (`src/core/attempts.ts`), so a
 failing `review` spends `implement`'s attempts and a loop accumulates failures across passes.
-R-BTN-122 makes the retry policy per leg, the handler every `interrupt` condition falls to.
+R-BTN-122 makes the retry policy per leg, the handler every `interrupt` condition falls to but an
+`error.needs-person` that a leg's `needs_person` routes to a person's leg (R-BTN-160, R-BTN-195).
 
 ### What to build
 
@@ -72,7 +73,9 @@ R-BTN-122 makes the retry policy per leg, the handler every `interrupt` conditio
    unless the policy names `exhausted`, in which case it queues that leg (`next_source: retry`,
    held via B-38 until the station changes) and raises nothing. A non-retryable type still
    holds unless `exhausted_on` lists it. `contract-input` holds at once, is not an attempt and
-   raises `baton.contract`. `lease-lost` counts once per distinct runner.
+   raises `baton.contract`. An `error.needs-person` that R-BTN-195 routes to the leg's
+   `needs_person` (B-523) never reaches the policy: it is not an attempt, holds nothing, and
+   Baton queues that person's leg instead. `lease-lost` counts once per distinct runner.
 6. **Owners' bounds.** The owners' `retry` setting (`PUT /v1/owner/{repository}/settings`)
    holds R-BTN-122's table: the default policy; ceilings on `max_attempts`, `max_interval_s`,
    `in_claim`, an interrupting `start` or `first_attempt` timer and `max_refreshes`; the owners'
@@ -115,3 +118,11 @@ _(2026-11-20: the description and items 2, 3 and 6 still name the retry policy's
 _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: what joins the retry rule is part 4 of [the conditions proposal](../spec/proposals/conditions.md). S-BTN-83, S-BTN-86, G-BTN-105 and G-BTN-106 are no longer rows of the verification section: they are in [the proposals' scenarios](../spec/proposals/scenarios.md), under "Retries per leg". Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
 
 _(2026-11-27: R-BTN-205 ([B-351](B-351.mdx)) moves the choice of a ticket's next leg to the course's selector: readiness, the holder's `next`, posted next legs and `baton.missing-next` retire, and `next_source` is `selector`, `baton` or `owner`. Read this ticket's next-leg clauses against R-BTN-205 before claiming.)_
+
+_(2026-12-06: rules re-read: R-BTN-83, R-BTN-163)_
+
+_(2026-12-06: rules re-read: R-BTN-160)_
+
+_(2026-12-06: rules re-read: R-BTN-205, R-BTN-122)_
+
+_(2026-12-07: rules re-read: R-BTN-122, R-BTN-126 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: a provider at capacity ends the leg `released:provider-exhausted` (§9.4), no failed attempt and never a retry; where this ticket says `released:blocked` on the provider key or a blocked end, read `released:provider-exhausted`.)_

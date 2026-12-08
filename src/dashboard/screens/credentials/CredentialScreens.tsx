@@ -1,9 +1,9 @@
 // CredentialScreens.tsx — the credential screens of one repository (B-199; BATON_SPEC §11.4,
-// §12.1 R-BTN-179): `/grants`, `/owners`, `/tokens`, `/mcp-keys`, `/sync-keys` and
-// `/check-runners`, each one field of the ONE read `GET /v1/owner/{repository}/grants`
+// §12.1 R-BTN-179): `/grants`, `/owners`, `/tokens`, `/mcp-keys`, `/sync-keys`,
+// each one field of the ONE read `GET /v1/owner/{repository}/grants`
 // (`owner.grant.list`) — no second read. Read-only: no credential write admits a session, so
 // each screen names the command that changes it and draws no control. A kind Baton does not
-// hold yet (registration tokens, MCP keys, the check-runner) says so plainly and names what
+// hold yet (registration tokens and MCP keys) says so plainly and names what
 // builds it — the read's `not_built` — with no row invented. Every value is a read's text.
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
@@ -175,7 +175,7 @@ export function SyncKeysScreen({ params }: ScreenProps) {
   );
 }
 
-// ── the kinds that are not built: /tokens, /mcp-keys, /check-runners ─────────────────────
+// ── the kinds that are not built: /tokens, /mcp-keys ─────────────────────
 
 export function TokensScreen({ params }: ScreenProps) {
   const read = useGrants(params.repository);
@@ -202,22 +202,6 @@ export function McpKeysScreen({ params }: ScreenProps) {
         {(data) => (
           <NotBuiltBand lead="MCP keys are not built yet" by={builtBy(data, 'mcp_keys', 'B-124')}>
             <p>Baton serves no MCP endpoint and registers no delegated key, so there is none to list.</p>
-          </NotBuiltBand>
-        )}
-      </ReadGate>
-    </>
-  );
-}
-
-export function CheckRunnersScreen({ params }: ScreenProps) {
-  const read = useGrants(params.repository);
-  return (
-    <>
-      <PageHeader title="Check-runners" />
-      <ReadGate read={read} entity="repository" id={params.repository}>
-        {(data) => (
-          <NotBuiltBand lead="The check-runner is not built, and will not be" by={builtBy(data, 'check_runners', 'B-290')}>
-            <p>The owner cut the check-runner on 2026-11-19; the ticket named here removes what was built of it, this page included. There is nothing to list.</p>
           </NotBuiltBand>
         )}
       </ReadGate>

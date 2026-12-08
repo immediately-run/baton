@@ -1,0 +1,70 @@
+---
+title: "B-504 — A runner's host routes the CLI's forge requests: a REST origin and a token file read at each request"
+id: B-504
+project: baton
+status: available
+updated: 2026-12-05
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 146
+tier: judgement
+description: "R-BTN-369: the host may set BATON_<FORGE>_API_URL and BATON_<FORGE>_TOKEN_FILE; every credentialed REST request the CLI makes on the host for that forge's repositories goes to the origin with the file's token, read at each request, so Fieldhouse's forge gate can serve a runner's own reads with a reader grant it renews hourly."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-12-05 (in a Claude Code session), choosing how a runner's own forge reads reach Fieldhouse's forge gate, which holds the host's only forge credential: "Baton change (Recommended)": a host-set forge endpoint and a token file re-read at each request, over a host-local relay or a unix-socket read level. Fieldhouse renews the runner's `reader` grant before it expires and rewrites the file; Baton only reads it.
+
+**Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-369](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), new; [R-BTN-96](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) the fact adapter), [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-182](../spec/BATON_SPEC/12-security.md#sec-12-8): the trusted runner's reads use the same settings), [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4): neither variable reaches a leg). Scenario [S-BTN-386](../spec/BATON_SPEC/15-verification.md#scenarios). FIELDHOUSE_SPEC R-FH-90 and R-FH-91 (the gate; the `reader` grant).
+
+**Depends on:** none.
+
+**Related:** B-505 (the third variable, the git base), fieldhouse's forge-gate wiring tickets, whose runner `reader` grant writes the token file this ticket reads.
+
+### What to build
+
+1. **One resolver** for a forge's REST origin and credential, used everywhere the CLI sends a credential to a forge's REST API, on a runner's host and in a session's stubs: `forgeClient` in `src/defaults/forges/index.ts` (the fact adapter's reads included, line 320's `reader.github` call), `src/defaults/request.ts` (opening a request's PR), `src/defaults/forge.ts` and `cli/baton.mjs`'s `forgeApi` (reading a code repository's ids). With `BATON_<FORGE>_API_URL` set, the base URL is that value (https, no user, query or fragment; a path allowed, routes appended to it) for a repository on the forge's public host (`publicHost`), else today's. Either variable set without the other fails every credentialed request for that forge, naming both. A request sent with no credential (`src/runner/contracts.ts`'s `verifiedArtifactBase`) keeps the forge's origin.
+2. **The token file.** With `BATON_<FORGE>_TOKEN_FILE` set, read the file at each request (no cache); it must hold one line of 1 to 256 printable ASCII characters with no space (one trailing newline allowed). Send it as `<FORGE>_TOKEN` is sent today; ignore `<FORGE>_TOKEN` and `GH_TOKEN`. Any other file, or none, fails that request with an error naming the variable, never the content, and tries no other credential.
+3. **No forge CLI.** With either variable set, `forgeClient` never falls back to `gh` (its `cli` path).
+4. **The runner's values stay out of a leg** (R-BTN-144): remove both variables from the environment the runner hands its executor (this does not wait on B-299), and mask the file's content in a leg's output (class 4), read again each time the masker loads its values, since Fieldhouse rewrites the file before each grant expires (hourly) and a mask of the old token would miss the new one. A session's executor may set its own (Fieldhouse's does, pointing the session's stubs at its gate); the stub then reads them from its own environment like any CLI process.
+5. **Budget and pages.** Requests count against the forge host's budget (R-BTN-96), the base URL's rate headers read as the forge's, so a gate passing GitHub's 5,000-an-hour headers gives the 500-request budget. Pages are requested at the base URL as they are today; never follow a `Link` URL elsewhere.
+6. **Settings come from the process environment only**, never from `.baton/baton.json`, a ticket or a brief.
+
+### Tests
+
+- S-BTN-386 as `spec/BATON_SPEC/15-verification.md` states it, in the forge adapter's and the runner's tests with a fake fetch.
+- Move S-BTN-386 out of `spec/scenarios-pending.json` and set R-BTN-369's status to `built B-504`.
+
+### Do not
+
+- Set or read git's configuration: git's credential for the gate is the host's (a credential helper, Fieldhouse's); a remote naming the gate is B-505's.
+- Add a route list or anything gate-specific: the origin is an opaque REST origin.
+
+### Trust
+
+New input: two process environment variables, `BATON_<FORGE>_API_URL` and `BATON_<FORGE>_TOKEN_FILE`, and the
+file the second names. The runner's host sets them; a leg cannot, since the runner removes both from what it hands
+its executor. A session's executor may set its own for the session's stubs, with the session's credential. Nothing in
+a repository, a ticket or a brief is read for them. The file's content is checked for one line of printable ASCII,
+never printed, and masked in a leg's output.
+
+### Invariants
+
+- [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4): neither variable reaches a leg from the runner, and the token's current content is masked in a leg's output.
+- [R-BTN-96](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4): requests count against the forge host's budget, whichever base URL they go to.
+- [R-BTN-182](../spec/BATON_SPEC/12-security.md#sec-12-8): the trusted runner's reads send no credential to the push URL.
+- [R-BTN-92](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1): links drawn for people stay under the forge's `web_base`.
+
+### Exit criteria
+
+- [ ] `npm test` and `npm run typecheck` pass
+- [ ] `npm run check:spec` and `npm run check:wiki` pass
+
+## Status
+
+_filed 2026-12-05, with R-BTN-369, at the owner's choice above._

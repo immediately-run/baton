@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://github.com/immediately-run/baton/tickets/item.schema.json",
-  "title": "Baton ticket \u2014 entry frontmatter",
+  "title": "Baton ticket — entry frontmatter",
   "description": "A Baton ticket's frontmatter: the work-item keys Baton's ticket source reads (status, depends_on, order, tags, prs, repos, course). `status: done` is legal only in the archive. Tickets moved from the immediately.run docs roadmap keep their R3-NNNN ids; new tickets are B-n.",
   "type": "object",
   "definitions": {
@@ -39,7 +39,7 @@
     "course": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,39}$",
-      "description": "The course the ticket runs on (\u00a72f, R-BTN-48): the markdown source's `course:` field, read by every ticket and always written. A `baton request` ticket (B-98, R-BTN-131) names the course it starts."
+      "description": "The course the ticket runs on (§2f, R-BTN-48): the markdown source's `course:` field, read by every ticket and always written. A `baton request` ticket (B-98, R-BTN-131) names the course it starts."
     },
     "station": {
       "type": "string",
@@ -61,21 +61,26 @@
       "items": {
         "type": "string"
       },
-      "description": "Topic words the board groups by."
+      "description": "Topic words the board groups by.",
+      "default": [
+        "baton"
+      ]
     },
     "owns": {
       "type": [
         "object",
         "array"
       ],
-      "description": "What the ticket owns, for overlap checks: a map (the store's convention, usually `{}`) or a list of paths."
+      "description": "What the ticket owns, for overlap checks: a map (the store's convention, usually `{}`) or a list of paths.",
+      "default": {}
     },
     "prs": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "The pull requests that carry the ticket, one URL each."
+      "description": "The pull requests that carry the ticket, one URL each.",
+      "default": []
     },
     "needs": {
       "type": "array",
@@ -83,6 +88,16 @@
         "type": "string"
       },
       "description": "Outside prerequisites the ticket waits for: `release:package@version` or `person:text` (B-363)."
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Tags; Baton reads some of them (HOW-TICKETS-WORK.md, Tags Baton reads).",
+      "default": [
+        "roadmap-item"
+      ]
     }
   },
   "propertyNames": {

@@ -7,6 +7,7 @@ import { API_KEY, readCapped, verifyAccess, verifyOwner, verifyRequest, verifySy
 import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, errorResponse, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
 import { MAX_DELIVERY, pickDelivery, verifyDelivery } from './webhook';
 import { clientVersionOf, compareVersions, maxVersion, parseClientVersions } from '../shared/versions.mjs';
+import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
 import { ID_SEGMENT, isScreenPath } from './screens';
 import { keyReadable, sessionReadable } from './actions';
@@ -151,7 +152,15 @@ function forgeNotify(req: Request): Promise<Answer> {
 function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
   return under('private', async () => {
     if (req.method !== 'POST') throw new BatonError('not-found', 'no such route');
-    const body = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET);
+    const now = batonNow();
+    const { body, rotation, pendingUntil } = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET, now);
+    if (rotation) {
+      const headers = new Headers({ 'X-Baton-Webhook-Rotation': rotation, 'X-Baton-Webhook-Time': String(now) });
+      // Start the bound before the sink write, in the same clock that checks signatures.
+      const cutoff = rotation === 'ready' ? now + 24 * 60 * 60_000 : pendingUntil;
+      if (cutoff !== undefined) headers.set('X-Baton-Webhook-Pending-Until', String(cutoff));
+      return new Response(null, { status: 204, headers });
+    }
     let payload: unknown = null;
     try {
       payload = JSON.parse(new TextDecoder().decode(body));

@@ -28,7 +28,7 @@ import { ownRepositoryId, remoteSlug, remoteUrl } from './remote-slug';
 import { plainGitRemote, FETCH_TIMEOUT_MS } from './facts';
 import { readForgeFacts } from './forges/facts';
 import { FORGE_SHAPES } from '../core/forges';
-import { evidenceReader, prRepo, registration, witnessed } from './forges';
+import { evidenceReader, prRepo, registration } from './forges';
 import { fromRemote } from './forges/targets';
 import type { ForgeRepo } from './forges/types';
 import { cliSelf, cliVersion, courseFileText, defaultSkill, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sameRepo, sourceFileOfLegacyStation, type BatonJson, type CourseEntry } from './repo-source';
@@ -302,7 +302,6 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
   }
   const outputEvidence: PostedAttestation[] = [];
-  const ticketOutputEvidence: PostedAttestation[] = [];
   // B-100: the ticket is the record. One traversal of the repository's history groups every
   // `baton:close <id> <leg>` commit by ticket; each live ticket's closes — oldest first — are
   // attached to its opaque `course` blob, which the station functions read, with its
@@ -316,16 +315,6 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const localOrigin = origin != null && hostOf(origin) === null;
   const forgeHome = localOrigin ? undefined : record?.home;
   const plain = localOrigin || (forgeHome ? FORGE_SHAPES[forgeHome.forge].pr === null : origin != null && plainGitRemote(origin));
-  // R-BTN-82: a forge home's close outputs count only with a pusher's witness on the close
-  // commit, read by the home's forge adapter — on a forge whose adapter reads none, they do not.
-  let witnessHome = false;
-  if (!plain && origin != null) {
-    try {
-      witnessHome = witnessed(forgeHome ? prRepo(forgeHome) : fromRemote(origin));
-    } catch {
-      witnessHome = false;
-    }
-  }
   const closeCommits = closesByTicket((args) => gitText(root, ...args));
   const readCloses = (ticket: string, path: string, commits: { sha: string; leg: string }[], historicalItems?: string) => {
     const observed: string[] = [];
@@ -348,9 +337,9 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const commits = closeCommits.get(t.id) ?? [];
     const fm = existsSync(join(root, t.path)) ? parseFrontmatter(readFileSync(join(root, t.path), 'utf8')) : null;
     if (!commits.length && fm?.station === undefined) continue;
-    if (plain || witnessHome) for (const { sha, leg } of commits) {
+    if (plain) for (const { sha, leg } of commits) {
       const a = outputAttestation(gitText(root, 'show', '-s', '--format=%b', sha), sha);
-      if (a?.ticket === t.id && (a.value as { leg: string }).leg === leg) (plain ? outputEvidence : ticketOutputEvidence).push(a);
+      if (a?.ticket === t.id && (a.value as { leg: string }).leg === leg) outputEvidence.push(a);
     }
     const { closes, observed } = readCloses(t.id, t.path, commits);
     if (observed.length) workCloses.set(t.id, observed);
@@ -358,9 +347,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   }
 
   const mentionSince = outside ? args.backfillMentions ?? outside.head_accepted_at : null;
-  const facts: PrFact[] = args.factsFile ? (JSON.parse(readFileSync(args.factsFile, 'utf8')) as PrFact[]) : readsPrs || ticketOutputEvidence.length ? await readForgeFacts(root, log, owns, [...siblings.values()], {
-    ...record, home: forgeHome, outputEvidence, ticketOutputEvidence, readPrs: readsPrs, outside, mentionSince,
-    ownsOutput: (ticket, pr) => owners.some((o) => o.tickets.some((t) => t.id === ticket && ticketOwns(t, pr, o.patterns, repository))),
+  const facts: PrFact[] = args.factsFile ? (JSON.parse(readFileSync(args.factsFile, 'utf8')) as PrFact[]) : readsPrs ? await readForgeFacts(root, log, owns, [...siblings.values()], {
+    ...record, home: forgeHome, outside, mentionSince,
   }) : [];
   const commits: MentionCommit[] = [];
   if (outside && mentionSince != null) {

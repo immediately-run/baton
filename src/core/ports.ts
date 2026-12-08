@@ -108,6 +108,7 @@ export interface Config {
    *  array of `POST /v1/admin/repositories` bodies less their owner keys. Each binds its own
    *  sync and mirror workflow to its board (R-BTN-15). */
   BATON_REPOSITORIES?: string;
+  BATON_OWNER_SEED?: string;
   /** R-BTN-155: verify Access assertions at sign-in. OWNER_EMAILS applies only to the
    *  legacy Access-only dashboard path when there are no administrator keys. */
   ACCESS_TEAM_DOMAIN?: string;
@@ -163,6 +164,14 @@ export interface Gate {
   outside<T>(work: () => Promise<T>): Promise<T>;
 }
 
+export type BoardOutputFilter = {
+  leg: string; name: string; schema: string; since: number;
+};
+export type BoardProjection = (now: number, outputs: (filter: BoardOutputFilter) => {
+  rows: { ticket_id: string; run: number; recorded_at: number; value: unknown }[];
+  truncated: boolean;
+}) => Record<string, unknown>;
+
 /** What a host hands core (R-BTN-55). */
 export interface Ports {
   store: Store;
@@ -170,6 +179,8 @@ export interface Ports {
   /** Without a host-configured archive, event retention never deletes. */
   archiveEvents?: EventArchive;
   config: Config;
+  /** Locally the managed webhook binding can change without restarting the host. */
+  webhookSecret?: () => string | undefined;
   dispatch: Dispatch;
   adminKeys: AdminKeys;
   accessIdentities?: AccessIdentities;
@@ -178,6 +189,8 @@ export interface Ports {
   /** Absent on Cloudflare, where the input gate needs nothing. */
   gate?: Gate;
   clock?: Clock;
+  /** Optional display fields derived outside core from recorded inline outputs. */
+  boardProjection?: BoardProjection;
   /** The core's random source (B-185: a run id's random half); tests replace it as they
    *  replace the clock. Absent, the system's. */
   random?: (n: number) => Uint8Array;

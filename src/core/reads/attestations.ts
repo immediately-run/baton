@@ -22,11 +22,11 @@ export const ATTESTATION_READS: ReadRoute[] = [
     action: 'attestation.list',
     clock: true,
     etag: false,
-    run(cx, call) {
+    async run(cx, call) {
       const q = queryOf(call);
       const repository = call.repository!;
       if (q.live !== undefined && q.live !== '1') throw new BatonError('invalid-params', 'live: 1, or nothing');
-      const word = answerWord(cx, call.principal, repository);
+      const word = await answerWord(cx, call, repository);
       const { principal, req } = call;
       const policy = cx.core.policies.current(repository)?.policy.attestations;
       const writable = word.answerable ? [DECISION_TYPE_NAME] : [];
