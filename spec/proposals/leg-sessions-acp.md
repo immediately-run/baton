@@ -218,17 +218,12 @@ designs needed; which way in ships first is decision left 3.
 - **The link is a bearer capability** (R-BTN-113): whoever holds it can drive the agent, which runs
   code in the sandbox. The multiplexer's port accepts only `wss` with a valid join; its host is
   listed in `session_hosts`.
-- **A join names one person and one run — R-BTN-113 (proposed).** Attribution needs to know who is
-  connected, and one link per run, shared by everyone who holds it (as in Fieldhouse's leg page
-  today), cannot say. So Baton mints a join for each person who opens the session: a short-lived
-  token Baton signs, naming the person, the run and its claim, carried in the URL's fragment (which
-  never reaches a server's logs or a referrer). The multiplexer verifies it with Baton's public key
-  and checks the run is its own, and never calls Baton per message. A new action, `leg.join`, mints
-  it for the callers R-BTN-113 discloses the link to today; members join once their sessions are
-  built (R-BTN-204). Hardening's split adds a mode to the join.
-- **Baton records each join it mints — R-BTN-195 (proposed).** The person, the run and the time,
-  never a word said; today Baton "does not learn when the person joins". A join minted is not a
-  connection made: the multiplexer's log says who connected.
+- **A join names one person and one run.** Built (B-459): Baton signs it, the owner settled on
+  2026-12-01, and R-BTN-113 states the join, its format (Spotter's), the signing keys and
+  `leg.join`; the dashboard's Open leg page carries it in the link's fragment. Members join once
+  their sessions are built (R-BTN-204). The join carries `view` or `steer` already, `view` on an
+  autonomous leg; hardening's split decides who else gets `view`.
+- **Baton records each join it mints.** Built (B-459), in R-BTN-195.
 
 ## 6. Delegation inside a leg
 
@@ -390,9 +385,8 @@ subagent`.
 
 ## 7. What Baton would change
 
-- R-BTN-113 (proposed): per-person joins minted by `leg.join`, beside the stored link; the
-  dashboard's **Open leg page** mints one.
-- R-BTN-195 (proposed): the join record.
+- Built (B-459): per-person joins minted by `leg.join`, beside the stored link, and the
+  dashboard's **Open leg page** minting one (R-BTN-113); the join record (R-BTN-195).
 - The CLI's `baton leg join` (prints the web client's URL) and `baton leg attach` (the stdio
   bridge).
 - The standard courses' leg instructions: the guidance on what stays inside a leg (part 6).
