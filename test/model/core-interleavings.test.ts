@@ -43,10 +43,10 @@ async function play(list: Action[], admin: TestKey, owner?: TestKey) {
     });
     return { status: res.status, json: await res.json() };
   };
-  await rows(`UPDATE repositories SET required_bars = ? WHERE id = 'docs'`,
+  await rows(`UPDATE arenas SET required_bars = ? WHERE id = 'docs'`,
     JSON.stringify([{ course: 'roadmap-pr', leg: '*', except: ['implement', 'review', 'adjudicate'], tag_prefix: 'family:' }]));
   await rows(`INSERT INTO capability_capacity VALUES ('llm-call', 1, 'test', ?)`, now);
-  await rows(`UPDATE repositories SET retry = ? WHERE id = 'docs'`, JSON.stringify({ backoff_ms: [0], max_failed: 2 }));
+  await rows(`UPDATE arenas SET retry = ? WHERE id = 'docs'`, JSON.stringify({ backoff_ms: [0], max_failed: 2 }));
   const git = new Git();
   const paths = ids.map((): Leg[] => []);
   const station = (path: Leg[]) => path.length ? graph.legs[path.at(-1)!].to : graph.start;
