@@ -4968,3 +4968,16 @@ session's commands since 00:00 with this log and with GitHub.
   - B-537 (#747) and B-371 (#653), both held `non-retryable:blocked` at reviewed, were retried: each hunk needs the PR's edit merged into main's rewrite, which is a fix leg's work. Their merge legs meet the conflict and route to fix.
   - After the sync at fbd75332: B-540 `go-on` (condition 1137), B-531 `depend` (1138), B-430 `depend` (1148). B-531 and B-430 are now suspended on B-504 and B-524. B-540 is ready, with a `baton.unclaimable` condition on implement still open; watch it.
 - **Autonomous handling:** -
+
+## 2026-12-08 18:55 — Questions now raised but refused (no subject): fieldhouse#118; B-496 to fix
+
+- **Host:** bering
+- **Tickets:** B-225, B-496
+- **Why it was needed:**
+  - **B-225:** on the fdace8c executor, B-225's implement leg (r_01M9B7A06B…) asked a question. The executor raised it, which is #113 working, but the runner refused each raise: `a raise carries a subject (--subject, R-BTN-160)` (baton `claimRun.ts` `onChannel`). Ten refusals in the log, so no condition and no ntfy notification; the question waits on the leg page.
+  - **#696:** its rerun stopped at 18:17 with "unexpected conflict: docs/standard-courses.mdx". Main's arena rewrite also conflicts with its docs and BATON_SPEC 15 edits, beyond the saved resolutions.
+- **Resolution:**
+  - fieldhouse#118: the raise sends a fixed `subject` ("The leg asks a question: answer it on the leg page"), never the question's own text. `sandbox/e2b` npm test: 295 pass, 0 fail. It needs the owner's merge, then a rollout and restart.
+  - B-496 (held `non-retryable:blocked` at reviewed) was retried, so a fix leg merges main as with B-537 and B-371. #696 changes `.baton/`, so it is hand-landed after a fresh approval.
+  - Also: the many quick "suspended:fixed" ends after the restart are B-495's agent-less retests (the trees moved since their red runs), not failures. B-540's `baton.unclaimable` has cleared.
+- **Autonomous handling:** -
