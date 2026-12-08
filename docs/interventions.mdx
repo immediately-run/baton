@@ -5020,10 +5020,10 @@ session's commands since 00:00 with this log and with GitHub.
   - **ntfy:** the owner checked: `delivery.env`'s names are correct, and hand-sent messages, including one shaped like LAB-3's, reached the phone. So LAB-3's miss was on the phone's side.
   - **LAB-4:** filed with `bin/probe.sh` (leg-lab 6a02599). The notifier published its question at 21:51:22, and it reached the owner: the first real end-to-end delivery.
   - **Replay script:** `~/factory/bin/ntfy-replay.sh` sends every open question again through the service's own code, with a throwaway state file. The owner runs it.
-  - The #613 landing was rerun (`landq-1208d.sh`). It went red at 22:07 on main's own failures; see 23:30.
+  - The #613 landing was rerun (`landq-1208d.sh`). It went red at 22:07 on main's own failures; see 23:15.
 - **Autonomous handling:** -
 
-## 2026-12-08 23:30 — Main red on check:api and check:standalone; fix PR #782
+## 2026-12-08 23:15 — Main red on check:api and check:standalone; fix PR #782
 
 - **Host:** bering, vltava2
 - **Tickets:** B-521, B-394, B-400, B-534, B-580
@@ -5037,4 +5037,20 @@ session's commands since 00:00 with this log and with GitHub.
   - **Suite:** stopped the #758 landing, which was bound to go red, and started the full suite on #782.
   - **Waiting on the owner:** approval to merge #782, as a hand-built PR (CI green, then guard). After it merges: retry B-521, B-394 and B-400 (and B-534 on vltava2), then rerun the #613 and #758 landings.
   - **Note:** #782's commit trailer names the session as `…RjVz6gL158…`; it should be `…Rj6DL158…`. The PR body is correct.
+- **Autonomous handling:** -
+
+## 2026-12-09 00:50 — #782's first suite red on load timeouts; main merged in and rerun
+
+- **Host:** bering, vltava2
+- **Tickets:** B-371, B-452, B-427
+- **Why it was needed:**
+  - **#782's first full suite (0bb39b654):** red on 3 tests: `admin.test.ts` (1-A-7) and two in `S-BTN-56.sync-wants.test.ts`. All three were "Hook timed out in 10000ms", with 4 legs running. Rerun alone, both files pass (66 tests). GitHub CI passed (test job 26m36s).
+  - **Main moved:** #769 (B-543's spec) merged at 23:11.
+  - **vltava2-1208:** B-452's and B-371's run-tests also failed on main's check:api, and nothing else.
+- **Resolution:**
+  - Merged main 3d26ea74b into `fix/main-red-1208` (ecf756c09, clean; check:api and check:spec pass) and pushed. Started the full suite again.
+  - **After #782 merges, retry what is blocked:** B-521, B-394 and B-400 on bering; B-534 and B-452 on vltava2; B-371 if it ends up blocked.
+  - Main's red keeps sending tickets from run-tests to fix, which uses up attempts: B-537 run 5, B-504 run 5, B-514 run 9, B-515 run 6, B-371 run 17 of 30.
+  - B-427's fix leg asked a question; the notifier published it to ntfy at 23:52:05.
+  - The previous entry's time is corrected to 23:15.
 - **Autonomous handling:** -
