@@ -1,0 +1,54 @@
+---
+id: B-552
+status: available
+topics: [baton, runners, courses]
+owns: {}
+prs: []
+title: "B-552 — Required bars and holder bars go; runner labels"
+depends_on: []
+order: 1331
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "No arena uses required bars or holder bars; they go. The owner bar stays as the emergency lever. What a runner carries to be matched on becomes labels, folding in kind and model_id."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets", and on C5 chose "Drop bars".
+
+**Spec:** [R-BTN-60](../spec/BATON_SPEC/05-courses.md#sec-5-6) (tags), [R-BTN-67](../spec/BATON_SPEC/05-courses.md#sec-5-6) (owner bars and required bars), [R-BTN-142](../spec/BATON_SPEC/05-courses.md#sec-5-6) (bars and renames), [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat's `kind`, `model_id`, `tags`), [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6), [§13.5](../spec/BATON_SPEC/13-data-model.md#sec-13-5) (`claim_legs`).
+
+**Review:** C5, and C7's `kind` and `model_id`.
+
+**Depends on:** none. **Related:** B-553 (the other runner fields).
+
+### What happens now
+
+Negative matching is tags, barred tags, owner bars, required bars, holder `bars` and `no_chain_from`. No shipped course and no Fieldhouse configuration uses a tag or a bar. The live use is the owner bar, as an emergency lever. `kind` and `model_id` are heartbeat labels "no rule reads".
+
+### Plan
+
+1. **Delete required bars** (a course's `barred_tags`) and **holder `bars`**, from the validator, the matcher, the claim's stored legs and the heartbeat. A new numbered migration drops their columns.
+2. **Keep the owner bar** (R-BTN-67), unchanged.
+3. **Labels.** The runner's `tags`, `kind` and `model_id` become one `labels` list on the heartbeat, matched where a course requires a tag today. The old fields are refused after the release that is R-BTN-197's `min` for `labels`.
+
+Deletes: two of the six concepts, and two heartbeat fields.
+
+### Exit criteria
+
+- [ ] Before the removal merges, the PR gives the owner a read-only query showing no course on production declares `barred_tags` and no claim carries `bars`; the owner runs it and the PR records the answer.
+- [ ] Scenarios (S-BTN-n): a course file with `barred_tags` is refused at sync; an owner bar still keeps a runner from a leg; a leg requiring a tag is offered to a runner carrying that label.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+No new input carries authority: labels are the runner's own statement, as tags are (R-BTN-174). The owner bar stays an owner command, its callers unchanged.
+
+### Invariants
+
+- R-BTN-67: an owner bar keeps a runner from what it names until the owner lifts it.
+- R-BTN-174: a runner's statement is matched, never checked.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

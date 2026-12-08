@@ -1,0 +1,50 @@
+---
+id: B-562
+status: available
+topics: [baton, security]
+owns: {}
+prs: []
+title: "B-562 — Retire the host forge broker read"
+depends_on: []
+order: 1341
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Baton serves a host forge broker read (GET /v1/forge-scope/runner/{run} and /broker/{run}, with BATON_FORGE_BROKER_KEYS) that Fieldhouse's forge gate never calls. Delete both routes, the key setting and their test; the box is called the forge gate on both sides. Supersedes B-131."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets", and on G2 chose "Retire read": the read and its key retire, B-131 closes as superseded, and Fieldhouse's forge gate keeps reading its own file.
+
+**Spec:** [§12.9](../spec/BATON_SPEC/12-security.md#sec-12-9) (the host forge broker paragraph), [R-BTN-140](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [§14](../spec/BATON_SPEC/14-api.md#sec-14) (the two routes); FIELDHOUSE_SPEC R-FH-90 and R-FH-91 (the forge gate and its grants).
+
+**Review:** G2.
+
+**Depends on:** none. **Supersedes:** B-131.
+
+### What happens now
+
+Baton specifies and serves a host forge broker read: a runner proves a live leg with a signed `GET /v1/forge-scope/runner/{run}`, and a broker signs `GET /v1/forge-scope/broker/{run}` with a key whose public half is in `BATON_FORGE_BROKER_KEYS` (`src/core/routes/runner.ts`, `test/integration/B-131.forge-scope.test.ts`). Fieldhouse's spec never mentions a broker: its gate is scoped by the grant a runner registers (R-FH-91) and "does not ask Baton whether the claim exists". The same box is called the forge gate, the deployment gate and the host forge broker.
+
+### Plan
+
+1. **Delete** both routes, the `BATON_FORGE_BROKER_KEYS` setting and its port, the runner client's call, their test, and their rows in the API checks.
+2. **One name.** Baton's spec, docs and messages call the host box "the forge gate", as Fieldhouse does.
+
+### Exit criteria
+
+- [ ] `rg -n "forge-scope|FORGE_BROKER" src cli test scripts` finds nothing.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:api` green; merged under the review gate.
+
+### Trust
+
+Removes an input: a broker's signed read of a claim's repositories. No new input. Fieldhouse's gate keeps reading only its own file and the grants its runners register (R-FH-91); Baton hands no scope to any host.
+
+### Invariants
+
+- R-BTN-140: a ticket reaches only the code repositories its owners list; nothing here widens a leg's reach.
+- R-BTN-45: Baton's gates protect the lock; forge reach stays the host's to enforce.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

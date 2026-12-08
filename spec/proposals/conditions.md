@@ -2,14 +2,16 @@
 title: "Proposal — conditions: calls, cancellation, the outbox and leg events"
 description: "The parts of BATON_SPEC §7 that are designed and not built: calls, supersession and the cancel leg, the outbox and leg events; with the parts of §6 that depend on them."
 ---
-**Status:** proposal — not built; moves into BATON_SPEC §7 when built (tickets B-55, B-57, B-58, B-59, B-61, B-62, B-65, B-260 among them)
+**Status:** scheduled — [B-57](../../tickets/B-57.mdx), [B-61](../../tickets/B-61.mdx), [B-62](../../tickets/B-62.mdx), [B-65](../../tickets/B-65.mdx), [B-260](../../tickets/B-260.mdx), [B-563](../../tickets/B-563.mdx), [B-564](../../tickets/B-564.mdx)
+
+Its parts move into BATON_SPEC §7 when built.
 
 This page holds designs. Nothing here binds Baton as built. What is built is in
 [BATON_SPEC §7](../BATON_SPEC/07-conditions.md) and
 [§6](../BATON_SPEC/06-prerequisites-blocks-advice.md). Rule ids are labels for the text that would
 join the rule when built. A call's children and every other ticket a runner writes are written
 through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
-[Baton-born tickets](baton-born-tickets.md).
+[Baton-created tickets](baton-born-tickets.md).
 
 ## 1. Asking and telling a person
 
@@ -34,19 +36,17 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
 
 ## 3. Calls
 
-- R-BTN-165 (proposed): a call leg runs a course and waits for it.
-  - **The leg.** A call leg is `"kind": "call"` with a `spawns` declaration (R-BTN-111), whose
-    `course` names the course or courses it calls. The leg's `"to"` is a **completion table**
-    `{<station>: <completion>, …}`, checked in order. A question to a person is not a call: it is a
-    person's leg (§1).
-  - **What the script does.**
-    - The script runs as any leg's does and writes the children to the ticket source first,
-      through its `file` export, each child's id taken as R-BTN-131's allocator says. Each child names a course its `spawns` allows and `called_by: {leg, run}`. Where they land and when
-      they are claimable is the source's (§12.8).
-    - The script then returns `spawned` (R-BTN-86).
-    - The runner then ends the claim `released:blocked` on `{kind: "call", ref: <claim_legs
-      seq>}`, carrying `spawned` (R-BTN-86). A call never waits in its claim: Baton learns the
-      children only from that end. The block is not a failed attempt.
+- R-BTN-165 (proposed): a call leg waits for the children a runner leg filed.
+  - **The leg.** A call leg is `"kind": "call"` ([courses](courses.md#2-course-file-fields-the-validator-does-not-accept)):
+    no claim runs it. It waits, at the station it leaves, on the children filed by the run that
+    reached that station, and arrives, as a fact leg does, at the first entry of `call.settles`,
+    a **completion table** `{<station>: <completion>, …}` checked in order, that holds. Its `to`
+    lists exactly those stations. A question to a person is not a call: it is a person's leg (§1).
+  - **Filing the children.** The runner leg before it declares `spawns` (R-BTN-111), whose
+    `course` names the course or courses it may file. Its script writes the children to the
+    ticket source through its `file` export, each child's id taken as R-BTN-131's allocator says,
+    each naming a course its `spawns` allows and `called_by: {leg, run}`, and returns `spawned`
+    (R-BTN-86). Where they land and when they are claimable is the source's (§12.8).
   - **Completion.** A `<completion>` is `{"of": "all" | "any" | <n>, "at": [<station>…],
     "skip_withdrawn"?: <bool>, "next": <leg>}`.
     - `at` may be replaced by `"done": true` (closed at any end station), `"withdrawn": true`
@@ -54,41 +54,37 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
       course the call may spawn has; a call over `"*"` uses the other three.
     - `next` is the leg queued at the entry's station. It is required unless that station is an
       end (R-BTN-83).
-    - An entry may be `null`: its station is an outcome the script may report instead of
-      `spawned`, and no completion settles there. A call leg's outcomes are its table's
-      stations.
     - A completion ranges over the children this run spawned (R-BTN-86), and only a completion
       does: no `requires.tickets` entry selects them (R-BTN-120).
     - Examples: `{"of": 2, "at": ["approved"]}` is "2 of 3 reviewers approve".
       `{"of": "all", "at": ["merged"]}` followed by `{"of": "any", "at": ["failed"]}` is a
       fail-fast join. `{"of": "all", "closed": true}` waits for every child however it ends, as
       `Promise.allSettled` does.
-    - A completion over a call whose script filed no child never holds; a script that files none
-      returns one of the leg's outcomes instead of `spawned`.
-    - The table's last non-null entry is `{"of": "all", "closed": true, …}`, which holds once
+    - A run that files no child reports an outcome other than the call leg's station; a
+      `spawned` end that names no children is refused.
+    - The table's last entry is `{"of": "all", "closed": true, …}`, which holds once
       every child has closed, so a call always settles; the validator (R-BTN-69) and `baton
       course test` refuse a table without it.
   - **Settling.**
     - Baton evaluates the table, in table order, in each transaction that changes the station of
       one of the run's children. The first entry that holds settles the call.
-    - A `spawned` end that names no children is refused; a completion never holds over none.
     - Baton records the position (the entry's station and `next`), with `next_source: baton`,
-      and logs `call-settled {station, children}` — only while the ticket is still at the call
-      leg's station, which R-BTN-39's hold on a blocked ticket guarantees.
+      and logs `call-settled {station, children}`, only while the ticket is still at the call
+      leg's station.
     - The position stands (R-BTN-39). The CLI's station-function library exports
       `settleCall(course, leg, children)`, which applies the same table, for a course's implied
       station.
     - The children still open when the call settles are superseded (R-BTN-168).
   - **What the next leg reads.** The settled children's end outputs are the next leg's input
-    `called`, resolved as pointers (R-BTN-82). The call's `spawns` declaration (R-BTN-111) is its
-    contract. `baton course test` checks what the declaration provides against each called
+    `called`, resolved as pointers (R-BTN-82). The spawning leg's `spawns` declaration (R-BTN-111) is
+    the call's contract. `baton course test` checks what the declaration provides against each called
     course's input, and what each completion station requires against each called course's end
     outputs.
 
 ## 4. Cancellation
 
 - R-BTN-168 (proposed): supersession, lifetime and the cancel leg.
-  - **The cancel leg.** A course may name `"cancel": <leg>` (R-BTN-69): an ordinary leg that
+  - **The cancel leg.** A course may have one `kind: cancel` leg (R-BTN-69): a leg that
     undoes the course's work outside git — closes a PR, deletes a branch, retracts a message —
     leaving every station a ticket may be cancelled at and reaching one end station. Baton alone
     queues it (`next_source: baton`, held until the station changes, R-BTN-83), when a ticket is
@@ -355,15 +351,9 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
 
 ## 7. What joins §6
 
-- **Prerequisite and block kind `call` (R-BTN-120, R-BTN-75).**
-
-  | Kind | Declared by | Holds when | `ref` | Written | `why` when unmet |
-  |---|---|---|---|---|---|
-  | `call` | a `kind: call` leg's run (R-BTN-165) | the call settles | the run's `claim_legs` row `id` | by a `blocked` end | `open`, with the run's children |
-
-  It refuses a claim and an advance (rule 1). A `blocked` end on it needs no runner check: Baton
-  holds the fact (R-BTN-126). The children a call leg's run spawned are its completion table's range, never a
-  `requires.tickets` entry.
+- **Waiting (§6.2).** A queued call leg is `waiting`, as a fact leg is, until a completion holds;
+  `why` names the open children (R-BTN-165). They are its completion table's range, never a
+  `requires.tickets` entry, and no claim or block row stands for the wait.
 - **Gates (§6.6).** A `cancel` leg Baton queued is `ready` (rule 1). An advance into the course's
   `cancel` leg is refused `cancel-leg` (rule 1). A superseded completed-unconfirmed claim does not
   hold the ticket, and a ticket marked `cancelling` refuses every leg but its queued `cancel` leg

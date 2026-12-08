@@ -1,0 +1,53 @@
+---
+id: B-566
+status: available
+topics: [baton, adoption]
+owns: {}
+prs: []
+title: "B-566 — Delete the mirror, cutover and modes once docs has cut over"
+depends_on: []
+order: 1345
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "§16 says legacy, removed with its code, and the mirror, cutover and shadow/cut-over modes still thread through eleven sections, with named floors, owner-signed control, OWNER_EMAILS as a second Access mode, the legacy owner resolve and the next-free scan. Once docs has cut over (the owner's live act, not this ticket's), delete them in one change, spec and code together."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-28](../spec/BATON_SPEC/16-adoption.md#sec-16-1) (cutover), [R-BTN-17](../spec/BATON_SPEC/16-adoption.md#sec-16-3), [R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) (`baton.mirror-late`), [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the `mode` map), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) and [R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8) (named floors, migration text), [R-BTN-16](../spec/BATON_SPEC/12-security.md#sec-12-4) (Access), [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) (`owner resolve`, `tickets next --offline`), [R-BTN-199](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3).
+
+**Review:** H2.
+
+**Depends on:** the owner cutting docs over on production (R-BTN-28's one-way act). That cut-over is a live act on a running Baton and is not this ticket's to perform; a session that finds docs still in shadow mode stops and says so. **Related:** B-565.
+
+### What happens now
+
+The owner ruled on 2026-11-19 that docs has cut over; FLDH-70 says docs still runs in shadow mode. §16 says "legacy, removed with its code", and the mirror, cutover and modes still thread through eleven sections (80 mentions of "legacy"). Also on the surface: named floors beside the `floors` knob (`POST /v1/owner/{}/policy/floors`), owner-signed control (`signed_control`, `GET /v1/owner/{}/signing-keys`), `OWNER_EMAILS` as a second Access mode, the legacy `owner resolve`, the next-free scan, `markers.jsonl` in the standard-courses page, and `min_worker_version` in Fieldhouse's configuration.
+
+### Plan
+
+1. **Check first:** the owner reports the registry (`baton admin repos`) showing every registered arena cut over, and the PR quotes it. If one is not, stop.
+2. **Delete in one change, spec and code together:** the mirror and `baton.mirror-late`, cutover and the per-repository modes (the heartbeat answer's `mode` map included), named floors and their route, owner-signed control and its table and route, `OWNER_EMAILS`, `owner resolve`, and the next-free scan (`--offline` and the no-answer fallback of `tickets next`). New numbered migrations drop the tables.
+3. **Words:** the migration text in R-BTN-188 and R-BTN-189 moves to the history; `docs/standard-courses.mdx` drops `markers.jsonl`.
+
+`min_worker_version` in Fieldhouse's configuration is FLDH-127's.
+
+### Exit criteria
+
+- [ ] `rg -n -i "shadow|cut-over|cutover|mirror|OWNER_EMAILS|signed_control" src cli` finds nothing live.
+- [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:api` green; merged under the review gate.
+
+### Trust
+
+Removes inputs and an authentication mode; adds none. Access is then only the mode R-BTN-16 keeps. Losing the offline id scan means ids come only from Baton (R-BTN-199).
+
+### Invariants
+
+- R-BTN-199: Baton hands out every identifier concurrent branches write.
+- R-BTN-189: floors stay as the policy's `floors` knob.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

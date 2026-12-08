@@ -1,0 +1,52 @@
+---
+id: B-558
+status: available
+topics: [baton, tickets]
+owns: {}
+prs: []
+title: "B-558 — Dibber store settings belong to Dibber"
+depends_on: []
+order: 1337
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "The store's folder and prefix are in both .baton/baton.json and .dibber/config.json under different keys, and three checkers overlap. baton.json holds arena wiring only; Baton reads the store's settings from Dibber's config, and the frontmatter checks are dibber check's."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-51](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-1) (`.baton/baton.json`), [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (`items`, `ticket_prefix`), [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) (`tickets check`); Dibber's `SPEC.md` R-DIB-4.
+
+**Review:** E6.
+
+**Depends on:** none. **Related:** FLDH-127 (Fieldhouse's keys).
+
+### What happens now
+
+`items` and `ticket_prefix` in `.baton/baton.json` repeat `store` and `prefix` in `.dibber/config.json` (`ticket_prefix` is `B` in one repository and `FLDH-` in the other). `dibber check`, `baton tickets check` and `check:wiki` each check ticket files.
+
+### Plan
+
+1. **Read Dibber's.** Where `.dibber/config.json` exists, the sync's default source reads the store folder and prefix from it. Baton adds no new store setting.
+2. **Remove Baton's copies.** `items` and `ticket_prefix` are refused in `.baton/baton.json` once every registered arena has a `.dibber/config.json`; Baton's own file drops them in the same PR.
+3. **One checker per question.** Frontmatter and schema are `dibber check`'s. `baton tickets check` keeps what needs Baton's record or the spec (`### Trust`, `### Invariants`, the `_filed` line, rules re-read).
+
+### Exit criteria
+
+- [ ] Scenarios (S-BTN-n): an arena with only `.dibber/config.json` syncs its tickets; one naming `items` in `baton.json` is refused, naming the key.
+- [ ] `npm run check:tickets` and `dibber check` both pass on Baton's store, and neither repeats the other's findings.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+No new input: `.dibber/config.json` is a file on the default branch, a control input as `.baton/baton.json` is, landed by reviewed PR (R-BTN-184).
+
+### Invariants
+
+- R-BTN-1: one home per fact.
+- R-BTN-74: the ticket source decides which tickets exist.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

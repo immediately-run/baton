@@ -169,16 +169,16 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   Baton's advice is accepted and logged `advice-overridden`. Only the gates — §6's matching
   rules — refuse, at claim and `advance`. A gate is the lock's answer to a cooperating worker,
   never enforcement of the work, which Baton neither does, verifies nor confines. A rule every
-  runner must obey is a barred tag or a bar (R-BTN-60, R-BTN-67).
+  runner must obey is an owner bar (R-BTN-67).
 - **R-BTN-46 (gates bind cooperating runners).** `status: built B-46` Baton cannot refuse a push, comment or status
   write, and checks no commit or signature; fencing (§9) catches mistakes, not an uncooperative
   runner. What a repository's policy adds is R-BTN-66's. Every closing marker carries
   `claim=<nonce>`, so a person reading a PR can tell which claim wrote what; Baton reads markers
   only for the outputs they list (R-BTN-82), keeps no record of who else pushed to a ticket's
   branch and raises nothing about it.
-- **R-BTN-53 (instruments hold the secrets; Baton stores what they report).** `status: built` What a course
+- **R-BTN-53 (runners and probes hold the secrets; Baton stores what they report).** `status: built` What a course
   needs and cannot learn from git — a provider's remaining quota, a service's health — is
-  learned outside Baton by a runner or an instrument key with its own secrets and posted as
+  learned outside Baton by a runner or a probe key with its own secrets and posted as
   readings (R-BTN-101). Secrets never enter Baton. A reading nobody renews lapses to `unknown`,
   which blocks only a requirement with `missing: block` (R-BTN-76, R-BTN-181).
 - **R-BTN-50 (core acts only on its own vocabulary).** `status: partly B-352` `src/core/` may name only:
@@ -187,7 +187,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   |---|---|
   | repository, ticket, course id and version | registers, keys, matches declaring runners |
   | station, leg, a ticket's station and path, its selection verdict and `waiting_on`, run count; timer, call leg, person leg, cancel leg | validates course files, leases a run of legs, checks edges, recommends, arms, settles, fires |
-  | runner, capability, tag; lease, fence, reap, attempt, backoff, hold, expedite, suspension | the safety gates and the default order |
+  | runner, capability, label; lease, fence, reap, attempt, backoff, hold, expedite, suspension | the safety gates and the default order |
   | grant, owner, administrator, credential | who may do what |
   | block, `depends_at`, resource, instance, a reading's envelope | keeps rows, answers queries, gates or advises (R-BTN-75) |
   | condition (type, disposition, restart), supersession, outbox entry | records, routes, resumes (§7) |
@@ -202,7 +202,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
 - **R-BTN-66 (agents can change anything in git; what they must not change lives in Baton).** `status: built`
   An agent can change every byte of a registered repository — `.baton/`, the sync,
   requirements, computed bars and leg states, reviews. Baton does not
-  replace or fortify git's security model: whoever can push, or is in `pushers` (R-BTN-139), is a
+  replace or fortify git's security model: whoever can push, or is a pusher (R-BTN-139), is a
   legitimate user of this tenant (R-BTN-137). What is computed from git binds only as strongly as
   git, and so does a ticket's identity (R-BTN-12).
   - **What lives in Baton.** Every limit owners hold against agents is Baton state, set only by

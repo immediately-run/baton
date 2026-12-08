@@ -1,0 +1,53 @@
+---
+id: B-554
+status: available
+topics: [baton, courses]
+owns: {}
+prs: []
+title: "B-554 — One kind field for legs; a station's default next leg"
+depends_on: []
+order: 1333
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "A leg's kind is encoded five ways and which leg comes next is declared in about ten places. Give every leg one kind field with one sub-object per kind, and let a station declare its default next leg, which the default selector reads alone; start_leg, arrives.next, the values of reconciles.to and the meaning of file order go."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2) (the course file), [R-BTN-70](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-205](../spec/BATON_SPEC/05-courses.md#sec-5-3) (the selector), [R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4), [R-BTN-22](../spec/BATON_SPEC/05-courses.md#sec-5-7) (a course change).
+
+**Review:** D1 (the built kinds), D2.
+
+**Depends on:** none. **Related:** B-356 (the standard selectors; its exception is stated once, in R-BTN-205).
+
+### What happens now
+
+Person is an enum value of `kind`; fact is the presence of an `arrives` object; reconcile is a `reconciles` object that removes `to`; the proposed call and cancel are two more shapes. Each kind restates its own exclusions. "Which leg next" is declared by `start_leg`, `arrives.next`, `reconciles.to`, file order (twice), the selector, `needs_person`, a person leg's `expires` and the holder's interim `next`. In `create-pr` the same station-to-leg pairs are written twice, and reordering legs changes behaviour.
+
+### Plan
+
+1. **One `kind`.** Every leg has `kind`: `runner` (the default), `person`, `fact` or `reconcile`, with one sub-object per kind holding that kind's fields (`arrives` and `reconciles` move under theirs). The validator states each kind's fields once. One rule: only a runner leg is ever offered, named by a selector, a `next` or a station's default.
+2. **A station's default next leg.** A station declares `next`, the runner leg that follows when nothing else is selected. The default selector reads only that. `start_leg`, `arrives.next` and the values of `reconciles.to` go, and file order stops mattering.
+3. **Migration.** The shipped courses (`.baton/courses/*/course.json`, `src/defaults/`) move in the same PR at a new course version (R-BTN-22). The validator refuses the old shape from the release after every registered arena pins a course source in the new one; re-pinning an arena is its owner's act.
+
+### Exit criteria
+
+- [ ] Scenarios (S-BTN-n): a course with its legs in any order selects the same legs; a fact leg and a reconcile leg in the new shape are never offered; an old-shape course is refused, naming the fields to move.
+- [ ] `create-pr`'s course file states each station's next leg once.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+The course file is a control input, landed by reviewed PR under the policy's paths (R-BTN-184), as today. A leg's output still cannot name a leg the course does not let it reach (R-BTN-63).
+
+### Invariants
+
+- R-BTN-70: a ticket moves only along the course's edges.
+- R-BTN-205: the selector is a pure function of its handout.
+- R-BTN-64: in-flight tickets survive the course change.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

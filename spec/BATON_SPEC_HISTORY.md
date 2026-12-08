@@ -4882,6 +4882,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 | R-BTN-80 | notices: Baton queues requests for people; couriers deliver them | R-BTN-164 (2026-10-20) | conditions and handler courses (R-BTN-160–R-BTN-163, R-BTN-169); the forge-check notice lifecycle moved into R-BTN-114 and R-BTN-115 |
 | R-BTN-103 | worker couriers deliver from a pool | R-BTN-164 (2026-10-20) | a courier is a runner with a capability, running a handler course (R-BTN-161) |
 | R-BTN-118 | a running leg's output streams to its viewers and is never stored | R-BTN-128 (2026-10-21) | `baton leg log -f` follows the run's chunks in the owners' log location; the dashboard shows no live output |
+| R-BTN-162 | a suspended leg waits, then resumes with a restart | the complexity review's ruling 1 (2026-12-08), B-564 | nothing: a leg asks a person by ending into a person's leg or by `interact` (R-BTN-116); the built `short_waits` stays (R-BTN-90) |
 | R-BTN-164 | Baton queues no notices for people | this rewrite (2026-10-20) | one line in §7's introduction; `baton decision list` in R-BTN-163 |
 | R-BTN-170 | the window | this rewrite (2026-10-20) | **Migrations the implementation still carries**, below |
 | R-BTN-78 | posted decisions block, and are not resources | B-166 part 1 (2026-11-01, B-161 "One primitive") | the queued person leg's question, posted by the ticket source (R-BTN-116); `hitl.decision`, the `decision` block kind and `ticket_decisions` go with it |

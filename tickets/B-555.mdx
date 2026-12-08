@@ -1,0 +1,52 @@
+---
+id: B-555
+status: available
+topics: [baton, courses]
+owns: {}
+prs: []
+title: "B-555 — A course's settings in course.json; entry.json goes"
+depends_on: []
+order: 1334
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "A course's settings live in up to nine places. course.json holds everything that is the course's; entry.json goes; an arena's courses entry is an id, a source and explicit overrides, one override point; step_kinds is always derived and skill is dropped."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1) (a course's source and its entry fields), [R-BTN-51](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-1) (`.baton/baton.json`'s `courses[]`), [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2), [§13.1](../spec/BATON_SPEC/13-data-model.md#sec-13-1) (`courses`, `step_kinds`); the `agent_command` precedence in the [courses proposal](../spec/proposals/courses.md).
+
+**Review:** D5.
+
+**Depends on:** none. **Related:** FLDH-127 (Fieldhouse's own `courses[]` entry).
+
+### What happens now
+
+A course's settings live in `course.json`, `entry.json`, the `courses[]` entry and top level of `baton.json`, the leg's instructions, the leg script and its constants, host environment variables, and Fieldhouse's gate profile map. `step_kinds` repeats the leg list (the code derives it when absent). `skill` is required by the validator and given no meaning by the spec. A four-level `agent_command` precedence is proposed.
+
+### Plan
+
+1. **`course.json` holds the course's settings.** What `entry.json` carries moves into it; `entry.json` is no longer read, and the sync names it as unused when present.
+2. **An arena's `courses[]` entry** is an `id`, a `source` and explicit overrides: one override point. The four-level `agent_command` precedence is not built.
+3. **Derived, not declared.** `step_kinds` is always derived from the legs and the field is refused; `skill` is dropped from the validator and the stored row.
+
+### Exit criteria
+
+- [ ] Scenarios (S-BTN-n): a course whose source has no `entry.json` syncs with every setting from `course.json`; an entry naming `step_kinds` or `skill` is refused, naming the field.
+- [ ] Baton's own `.baton/baton.json` and course sources carry neither field.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+No new input: `course.json` and `baton.json` are control inputs landed by reviewed PR (R-BTN-184). Moving a setting between them changes no writer.
+
+### Invariants
+
+- R-BTN-134: a course is what its pinned source names.
+- R-BTN-64: in-flight tickets survive the change.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

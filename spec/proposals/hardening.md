@@ -55,17 +55,17 @@ From [people and dashboard §5](people-and-dashboard.md#5-people-identities-and-
   the person's channels and listed on their page. To close it: a first key attached from a forge
   session may be revoked from a later forge session until a session that key opened confirms it.
 - **Governance acts by key signature only.** A proof level that admits a request signed with a key
-  but not a bearer or OAuth token, which a policy may require for its `approvers.*` acts, so an
-  injected instruction holding a person's grant cannot add owners, mint keys or list notifiers.
+  but not a bearer or OAuth token, which a policy may require for its `approvers` acts, so an
+  injected instruction holding a person's MCP credential cannot add owners, mint keys or list
+  notifiers.
 - **Proof beyond a token.** Over MCP a human-driven act carries a token's proof: whose credential,
   never that the person was present. To raise it: MCP requests signed per act by the person's SSH
   key through `ssh-agent`, so a hardware key's touch reaches MCP as it reaches the CLI.
 
 ## Joining a leg's session
 
-From [leg conversations](leg-conversations.md), constraint 5 and *Decisions left for the owner* 2,
-and [leg sessions over ACP](leg-sessions-acp.md) (one leg agent process per sandbox and the children it
-delegates to, several people attached to them through a multiplexer).
+From [leg sessions over ACP](leg-sessions-acp.md), §3.3 (one leg agent process per sandbox and the
+children it delegates to, several people attached to them through a multiplexer).
 
 - **Whoever may join may steer.** Joining is planned for anyone with access to the arena, through
   the run's session link (R-BTN-113) from the dashboard or the CLI, and a joined session takes
@@ -108,21 +108,20 @@ anything yet".
   (`docs/security-model.mdx`, reach 3). A narrowing removes a channel, raises a threshold,
   lengthens an escalation, or binds issues to a course that does not notify. It can be made in an
   alert course, the binding or a grouping rule, and today it is only announced. To close it:
-  - a repository-policy knob (R-BTN-188), `approvers.alert-narrowing: any | human`, defaulting to
-    `human`;
+  - a repository-policy knob (R-BTN-188), `alert_narrowing: any | human`, defaulting to `human`;
   - at the sync, a narrowing whose commit R-BTN-194 does not record as landed by a human
     (`human: true`) leaves the previous effective policy in force, puts an item on Needs you, and is
     announced as held;
   - it amends R-BTN-194's "provenance is information, never a gate", as the issues proposal already
-    does for an edit to an issue ticket's file (its §5.4), and needs `human_identity` set in the
-    policy.
+    does for an edit to an issue ticket's file (its §5.4), and needs a `forge_identities` entry
+    of class `human` in the policy.
 
   The alternatives were the forge's own protection on `.baton/` (code owners, branch rules),
   which Baton cannot see or check, and announcing only, which is today's rule.
 
 ## The forge gate's shared quota
 
-From Fieldhouse's forge gate (`FIELDHOUSE_SPEC` §6, R-FH-92's budgets), a deployment gate that
+From Fieldhouse's forge gate (`FIELDHOUSE_SPEC` §6, R-FH-92's budgets), which
 holds the one forge identity's credential for every runner and leg on its host.
 
 - **One grant can spend the identity's whole forge quota.** The gate's budgets are per grant:

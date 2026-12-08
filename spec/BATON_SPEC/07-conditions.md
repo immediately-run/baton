@@ -166,6 +166,10 @@ finishing `advance` that queues one (R-BTN-63), or `needs_person` (R-BTN-195); t
 is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton waits on nothing
 (R-BTN-195). No condition a leg raises waits for an answer.
 
+- **R-BTN-161 (no handler course).** `status: built` Baton binds no condition to a course and
+  files no handler ticket: a condition is listed under Needs you and answered there (R-BTN-163);
+  a leg asks a person only as R-BTN-116 says.
+
 ### 7.3 Needs you and Baton's own conditions
 
 - **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-544 B-564`

@@ -201,8 +201,8 @@ courses `draft-doc`, `epic` and `branch`.
       default branch, `archive/` and the heads of the repository's open branches: every branch
       matching a listed course's `branch_pattern`, and every `baton-request/*` and
       `baton-ticket/*` branch (R-BTN-131), with a commit not reachable from the default branch
-      (R-BTN-96). Every allocator does the same: `baton ticket request`, `baton ticket new`
-      and the source's `file` export. A session without Baton — no key, none configured,
+      (R-BTN-96). Every allocator does the same: `baton ticket request`, `dibber new` through
+      Baton's coordinator id (R-BTN-74) and the source's `file` export. A session without Baton — no key, none configured,
       unreachable, `--offline` — scans instead (the next free id across the same branches) and
       says so; a collision that still happens is caught by the sync's duplicate-id refusal
       (R-BTN-74), and the owner renumbers;
@@ -219,7 +219,7 @@ courses `draft-doc`, `epic` and `branch`.
     (`item.schema.json` beside the tickets, read from the default branch) and the leg's own
     heading. A violation fails the leg, naming the rule. Their station functions post readiness
     from the ticket's facts on the branch's head (its sections, its children), finding the file
-    by its `id` wherever the branch holds it (under `archive/` once archived). `prs:` and the
+    by its `id` wherever the branch holds it. `prs:` and the
     ticket's other filter fields are read from the default branch only.
   - **The owner's merge is the approval.** `merged-by-hand` waits on the `owner` and arrives
     when they merge the PR, exactly as `create-pr`'s does (R-BTN-203). Which merge counts, the
@@ -233,13 +233,13 @@ courses `draft-doc`, `epic` and `branch`.
     unmerged and deletes the ticket's own branch, and succeeds when both are already gone. So a
     withdrawn, superseded or cancelled ticket leaves no PR whose merge would land its work. Deleting a ticket's own branch is not R-BTN-182's
     trusted branch deletion, which covers branches a runner does not hold.
-  - **Closing in git.** Until B-154 lands, the merge closing a ticket in git and the arrival it
-    carries are read in the same run; B-149 waits for it. The leg whose position queues
-    `merged-by-hand` sets the ticket's
-    `status:` to `done` and moves its file to `archive/` on the branch, so the owner's merge
-    closes it in git; a run reporting any other position leaves or restores the file live
-    where it was. How Baton sees the arrival of a ticket its own merge closed is
-    `merged-by-hand`'s rule (B-154).
+  - **Closing.** In a Dibber store that names Baton as its coordinator, the end station closes
+    the ticket and no leg writes its `status:` (R-BTN-74, B-557). In any other store, the leg
+    whose position queues `merged-by-hand` sets the ticket's `status:` to `done` on the branch,
+    so the owner's merge closes it in git, and a run reporting any other position leaves or
+    restores `status:` as it was. Until B-154 lands, the merge closing a ticket in git and the
+    arrival it carries are read in the same run; B-149 waits for it. How Baton sees the arrival
+    of a ticket its own merge closed is `merged-by-hand`'s rule (B-154).
   - **`decision`.**
     - `prepare` writes the packet on the branch and asks through Baton. A settled question
       goes straight to `carried`, queuing `merged-by-hand`.
@@ -291,8 +291,8 @@ courses `draft-doc`, `epic` and `branch`.
     options are `building`, to verify again once the owner has intervened (the answer starts
     `verify`'s run count again, R-BTN-63), and `stopped`.
   - **`report`** (`verified` → `reported`, `max_runs` 3) is the parent's one record leg: it
-    writes `VERIFY.md` beside the documents and closes the request (`status: done`, archived)
-    on the request's own branch, and `merged-by-hand` (`reported` → `shipped`) ends it. A
+    writes `VERIFY.md` beside the documents on the request's own branch, closing the request as
+    **Closing** says, and `merged-by-hand` (`reported` → `shipped`) ends it. A
     request that ends `abandoned` or `stopped` is listed under Needs you until the owner
     withdraws it in git.
 
@@ -329,7 +329,7 @@ courses `draft-doc`, `epic` and `branch`.
   fresh request. No marker or frontmatter records that a conversation is under way. `create-pr`'s `implement` leaves no marker: it is headless and
   opens its PR inside the claim, so it leaves the PR itself, which `verify: "pr"` refuses a claim
   without.
-- The standard courses declare `error.no-answer` (`interrupt`, `retryable: false`, R-BTN-162).
+- The standard courses declare `error.no-answer` (`interrupt`, `retryable: false`, R-BTN-160).
 
 ## 5. The planning course, `epic`
 

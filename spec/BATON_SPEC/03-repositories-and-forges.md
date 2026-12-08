@@ -175,7 +175,7 @@ Enterprise hosts.
   (R-BTN-12); (2) the arena's `weight` (default 100), higher first; (3) the
   candidate's place in its own group; (4) fewer legs to an end; (5) `ready_since`, when its leg was queued,
   oldest first; (6) ticket id. The matching query reads at most 50 candidates per group after posted
-  bars and, when owner bars or a runner's unmet `host` (R-BTN-174) leave a group short, the group's next page, at most 4
+  bars (which B-552 removes) and, when owner bars or a run's unmet requirements (R-BTN-174) leave a group short, the group's next page, at most 4
   pages per group per request. The answer is the one checking every candidate gives. `?limit=`
   applies after the merge. A ticket is offered only for its queued leg (R-BTN-83), named in
   `legs`, a list of one.
@@ -296,7 +296,7 @@ Enterprise hosts.
     A delivery that does not parse is not recorded. The delivery still records a want. The
     record lives 24 hours.
   - **Findings.** From the delivery's own fields, reading no repository content: a push by a
-    worker pusher of the owners' `runner_pushers` setting to a repository no open claim's scope
+    runner forge identity (R-BTN-188's `forge_identities`, class `runner`) to a repository no open claim's scope
     covers records an `unclaimed-write` finding (§12.9), an open claim being one still holding
     its ticket — active, completed and unconfirmed, or reaped fence-pending.
   - The default workflow's `schedule` answers the want without the App (R-BTN-94); no rule
@@ -319,7 +319,7 @@ Enterprise hosts.
 ### 3.4 Reading the forge
 
 - **R-BTN-96 (course facts come from an adapter per forge).** `status: built B-29` The CLI reads PR facts for every
-  course (R-BTN-203), not only one whose `entry.json` declares `facts: ["prs"]` (R-BTN-134),
+  course (R-BTN-203), not only one whose `entry.json` (which B-555 removes) declares `facts: ["prs"]` (R-BTN-134),
   through a **fact adapter** chosen
   by the forge of the repository it reads — the arena's by the arena's, each code repository's by
   its own (R-BTN-140) — mapped to one set of facts: a PR's head branch, state, head checks,
@@ -404,18 +404,17 @@ Enterprise hosts.
     one on a commit nor one on a PR: REST names no editor of it. An output reaches Baton there as
     the holder reports it, and a run whose record exists only in a comment is not recovered. The CLI posts no comment to
     witness an output, a ticket close's included (B-506).
-  - **A pusher**: an immutable forge user id in the owners' `pushers`, or someone the forge
-    reports can push to the PR's base, read on the base repository's own forge with that host's
-    token. A `pushers` entry is `{host?, id}`: without a host it is the arena's, and on a `git`
-    arena an entry without a host is refused (`invalid-params`). Every rule here applies per
-    host.
+  - **A pusher**: a forge identity of class `pusher` in the policy's `forge_identities`
+    (R-BTN-188), or someone the forge reports can push to the PR's base, read on the base
+    repository's own forge with that host's token. Every rule here applies per host. Built
+    today as the owners' `pushers` setting, `{host?, id}` entries (B-560).
   - **Failures.** A permission or editors read that errors aborts the sync run, which posts
     nothing and releases its number (R-BTN-150). Only a token known to lack the scope degrades:
-    permissions to `pushers` alone, raising `baton.pushers-degraded`; a text whose editors
+    permissions to the listed pushers alone, raising `baton.pushers-degraded`; a text whose editors
     cannot be read does not count. Permissions are cached per author per run and re-read every
     sync, so a verdict whose author lost push stops counting from the next snapshot on.
 
-- **R-BTN-140 (code repositories are the owners' list).** `status: built` The owner setting `code_repos` lists
+- **R-BTN-140 (code repositories are the owners' list).** `status: partly B-560` The policy's `code_repos` (R-BTN-188; built as an owner setting, B-560) lists
   forge repositories, each on the forge and host its entry names: an entry is `{path, forge?,
   host?}`, and omitted `forge` and `host` are the arena's — on a `git` arena both are required
   (`invalid-params`, naming the entry). Baton stores `{path, forge, host, repo_id, owner_id,
@@ -432,7 +431,7 @@ Enterprise hosts.
     no id, so nothing fences a re-created path and no consent is judged for it; a repository
     registered in the tenant is reached this way only while its own policy's `repos.unlisted` is
     `by-name` too. In every other case the list alone gives reach. While a code repository sits
-    on a host other than the arena's, the policy may name no `human_identity` and no floor may
+    on a host other than the arena's, the policy may name no human identity and no floor may
     stand (R-BTN-188).
   - **Consent.** The consent a registered repository of the tenant gives to being listed is not
     built: [the proposal](../proposals/data-model-and-api.md).
@@ -443,7 +442,7 @@ Enterprise hosts.
     (R-BTN-141); carry a person leg's question `url` (R-BTN-116). Any other entry is shown and
     filtered on only, and the ticket raises `baton.repo-not-listed`.
   - `POST /v1/sync/observation` hands the sync the effective `code_repos` (entries with their
-    ids), the policy's `repos.unlisted` (`repos_unlisted`) and `pushers`.
+    ids), the policy's `repos.unlisted` (`repos_unlisted`) and the pushers (R-BTN-139).
 
 - **R-BTN-141 (a branch pattern's grammar and reach).** `status: partly B-46 B-141`
   - `branch_pattern` and `previous_branch_pattern` (R-BTN-51): a literal prefix of 1–64
