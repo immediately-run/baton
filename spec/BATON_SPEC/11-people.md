@@ -78,7 +78,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
 
 ### 11.2 Administrators, owners and members
 
-- **R-BTN-57 (administrators: whoever controls the deployment).** `status: built`
+- **R-BTN-57 (administrators: whoever controls the deployment).** `status: partly B-580`
   - **The root of trust.** Whoever can deploy a Baton or set its secrets can replace its code,
     so that control is the root of trust (R-BTN-136). Where `ACCESS_IDENTITIES` binds an email
     (R-BTN-155), whoever can make the deployment's Cloudflare Access application assert that
@@ -94,8 +94,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     functions the entity reads use (R-BTN-179), with no session. Each act is an `admin` event.
   - **Grants and owners.** Making or changing a grant, setting a runner key's ceiling (in each
     arena the key is granted, R-BTN-58), changing a key's hostname and adding an owner are
-    `approvers` actions (R-BTN-188). An administrator sets any runner key's ceiling, `admin key
-    ceiling <fingerprint> <n>`, whichever arenas grant it. An administrator key's request is
+    `approvers` actions (R-BTN-188). An administrator sets the ceiling of any key a grant binds,
+    `admin key ceiling <fingerprint> <n>` or `--max-claims` on `admin grant`, whichever arenas
+    grant it, under the same lists as an owner's request (R-BTN-58). An administrator key's request is
     `forbidden` where that list is human-only, since an administrator key is never `human_only` (§12.1); an
     administrator's session that acts as `human` is a human (R-BTN-185).
   - **Revocation.** An administrator revokes any key at once but an administrator's. Revoking
@@ -135,14 +136,18 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     admitted like any other capability.
   - **A key's ceiling is the key's.** A runner key's ceiling (R-BTN-4) is one number, whatever
     arenas grant it. An owner sets it with `baton owner key ceiling <repository> <fingerprint>
-    <n>`, or with `--max-claims <n>` on a grant (the API-key form of a grant included), only
-    when the owner key making the request (a session's, its key's, R-BTN-155) owns every arena where the key holds a grant not
-    revoked, pending ones and the one being made included; otherwise the request is `forbidden`,
-    and an administrator sets it (R-BTN-57). Since the number bounds the key in all those arenas,
-    setting it is an `approvers` action (R-BTN-188) of each of them, and the request must satisfy
-    every one of their lists. Each change is an `admin` event in each of those arenas, carrying the
-    number before and after. An owner granting a key whose ceiling is already set takes it as it
-    is: the grant's reply and the grants read show it (R-BTN-179).
+    <n>` (proposed: B-580), naming a key with an unrevoked grant on `<repository>`, or with
+    `--max-claims <n>` on a grant there (the API-key form of a grant included). A key without
+    such a grant, an unknown key and a key no grant binds are answered alike, `not-found`. The
+    request is allowed only when the owner key making it (a session's, its key's, R-BTN-155)
+    owns every other arena where the key holds an accepted grant; otherwise it is `forbidden`,
+    naming no arena the grants read does not already name (R-BTN-179), and an administrator sets
+    it (R-BTN-57). It is an `approvers` action (R-BTN-188) of `<repository>` and of each of
+    those arenas, and must satisfy every one of their lists; where no one request can, the
+    ceiling changes only after the key's grant in an arena whose list it cannot satisfy is
+    revoked. Each change is an `admin` event in each of those arenas, carrying the number before
+    and after. An owner whose grant the key accepts later takes the ceiling as it is: the
+    grant's reply and the grants read show it.
   - **Re-grants change only what they name.** Updating a live grant keeps its capabilities,
     `deliver_interactions`, the key's `label` and the key's ceiling when omitted. `--capabilities`
     replaces the list (an empty list clears it); `--add-capabilities` and `--remove-capabilities`
@@ -322,7 +327,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `home list`, `home use <name>`, `home add [<name>] --repository <id> [--origin <url>] [--checkout <path>]`, `home remove <name>`, `home show` | local: the arenas the CLI knows (`~/.config/baton/homes.json`) | R-BTN-127 |
   | `server start --db <file> --admin-keys <file>` | local: starts the local host | R-BTN-56, R-BTN-158 |
   | `owner grants <repository>` | owners, grants, settings and bars | R-BTN-179, R-BTN-146 |
-  | `owner grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key; `--max-claims` sets the key's ceiling | R-BTN-58, R-BTN-146, R-BTN-4 |
+  | `owner grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key; `--max-claims` sets the key's ceiling (the grant's own until B-580) | R-BTN-58, R-BTN-146, R-BTN-4 |
   | `owner key ceiling <repository> <fingerprint> <n>` | sets a runner key's ceiling (proposed: B-580) | R-BTN-4, R-BTN-58 |
   | `owner grant <repository> --replace <fingerprint> --key <pub> [--runner-key-file <path> --new-runner-key <path>]` | replaces an arena-scoped runner credential; same approver as a grant | R-BTN-58 |
   | `owner revoke <repository> <fingerprint>` | revokes a grant | R-BTN-58 |
@@ -340,7 +345,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner consent add <repository> <arena>`, `owner consent withdraw <repository> <arena>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
   | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint>` | sync and mirror keys | R-BTN-93 |
   | `owner sync want <repository>` | records a sync want | R-BTN-105 |
-  | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl <d>] [--uses <n>] [--max-claims <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens; `--max-claims` is the ceiling of the keys it registers | R-BTN-117, R-BTN-4 |
+  | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl <d>] [--uses <n>] [--max-claims <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens; `--max-claims` is the ceiling of the keys it registers (proposed: B-580) | R-BTN-117, R-BTN-4 |
   | `admin repos` | the registry | R-BTN-179 |
   | `admin repo add <forge path> --owner-key <pub>`, `admin repo set <id>`, `admin repo retire <id>` | registers, changes or retires an arena | R-BTN-47, R-BTN-138 |
   | `admin claim reap <id>`, `admin claim fence-clear <id>`, `admin claim confirm <id>`, `admin claim release <id>` (each `[--yes]`) | force-reaps, clears a fence, or resolves an unconfirmed completion | R-BTN-19, R-BTN-10 |
@@ -350,7 +355,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `admin repo resync <repository>`, `owner repo resync <repository>` | dispatches the sync without forcing its post | R-BTN-73 |
   | `runner status <id>`, `runner wind-down <id>` (each `[--repository <id>]` for an owner key) | asks for a status report or requests a drain | §6.9 |
   | `admin repo resync <repository> --force [<sha>]` | forces a resync (proposed: [tickets and sources](../proposals/tickets-and-sources.md)) | R-BTN-11 |
-  | `admin grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key; `--max-claims` sets the key's ceiling | R-BTN-57, R-BTN-58, R-BTN-188 |
+  | `admin grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key; `--max-claims` sets the key's ceiling (the grant's own until B-580) | R-BTN-57, R-BTN-58, R-BTN-188 |
   | `admin key ceiling <fingerprint> <n>` | sets a runner key's ceiling (proposed: B-580) | R-BTN-4, R-BTN-57 |
   | `admin revoke <fingerprint>`, `admin key hostname <fingerprint> <hostname>` | revokes a key; changes its hostname | R-BTN-57 |
   | `admin keys set --file <path>`, `admin forge-secrets set --file <path>` | local: the secret sink | R-BTN-136 |

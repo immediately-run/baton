@@ -137,7 +137,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - A registration creates an SSH or API-key runner (R-BTN-159). Its grant is accepted on
     creation and takes its arena and capabilities from the token; it never
     includes `human-operator`. The key's ceiling (R-BTN-4) is the token's `max_claims`, set when
-    it is minted (`--max-claims`, 1 to 32), else R-BTN-4's default. A name already held by a live credential is a conflict. A
+    it is minted (`--max-claims`, within R-BTN-4's range), else 1. A name already held by a live credential is a conflict. A
     holder authenticating with the current key can re-key its own name under the same token
     without using another registration. The replacement carries the current grant on the token's
     arena, including any owner's narrowing, the key's ceiling and the original absolute expiry. A revoked
@@ -152,7 +152,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.3 The runner
 
-- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-549 B-552 B-559 B-582` `baton runner start` is a generic runner loop. It hosts the
+- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-549 B-552 B-559 B-581 B-582` `baton runner start` is a generic runner loop. It hosts the
   sidecar, heartbeats, claims up to R-BTN-4's bound, and runs each
   claim's legs one at a time, claims side by side, each leg by **the script for that leg**; then
   it advances, suspends or ends as the script's result, the course file, R-BTN-40 and the end
@@ -163,7 +163,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   refusal's rule code (or the refusal code if absent) and message, masked under R-BTN-144.
   With room for another claim — fewer claims than R-BTN-4's bound, and the host's own judgement
   that it can start one — it attempts an unnamed claim when a heartbeat carries `unblocked`, else
-  at its own interval (R-BTN-77). Each attempt is one claim request and reads no
+  at its own interval (R-BTN-77). When its host raises its concurrency (R-BTN-375) it attempts
+  at once, one claim after another, until it holds the new number or an attempt is refused or
+  finds nothing. Each attempt is one claim request and reads no
   recommendations, which are for a caller choosing work (§6.6). Before each unnamed claim
   attempt, and when a heartbeat answer's `selection_wants` count is above zero, it asks `POST
   /v1/runner/selections` for a selection want (R-BTN-205) and answers one before it claims. A claim that waits (R-BTN-40, R-BTN-195) holds only
@@ -600,39 +602,45 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 - **R-BTN-375 (a running runner's concurrency changes live).** `status: specified B-581 B-582` A
   CLI runner's host changes the runner's `concurrency` (R-BTN-4) while it runs, with no restart:
-  `baton runner concurrency <n> [--session <name>]` sets it, 0 to 32, and without `<n>` prints
-  it. An interactive runner's sidecar offers no such change.
+  `baton runner concurrency <n> [--session <name>]` sets it, within R-BTN-4's range, and
+  without `<n>` prints it. An interactive runner's sidecar offers no such change.
   - **The channel is a local socket.** The runner serves a Unix socket beside its state file
     (§8.1), `~/.cache/immediately-run/baton/<session>.sock`, mode `0600`, and only while that
-    directory is owned by the runner's OS user and neither group- nor world-accessible. When it
-    is not, or the path is longer than the platform allows, the runner serves no socket, logs why
-    once and runs on. The socket takes one request per connection, a JSON line of at most 1 KB
-    asking to read or to set the concurrency, answers it within 5 seconds and serves nothing
-    else. At start the runner removes a socket file of its session that no process answers, never
-    one that answers; at exit it removes its own. The command finds the runner by `--session`,
-    which may be omitted while the directory holds one socket; with several it lists their
-    sessions and changes nothing, and with none, or one the runner does not serve, it says no
-    runner offers the change.
+    directory is owned by the runner's OS user and neither group- nor world-accessible, and no
+    directory above it is writable by another user. When that does not hold, or the path is
+    longer than the platform allows, the runner serves no socket, logs why once and runs on.
+  - **One request, one answer.** The socket serves one connection at a time. A connection
+    carries one JSON line of at most 1 KB, `{"v": 1, "get": "concurrency"}` or `{"v": 1,
+    "set": {"concurrency": <n>}}`; the runner answers one JSON line and closes it, and closes
+    within 5 seconds a connection that has sent no complete line. Any other request, version or
+    value is answered with an error and changes nothing.
+  - **Finding the runner.** At start the runner removes a socket file of its session that no
+    process answers; one that answers belongs to another process of the session, and the runner
+    serves no socket and logs so. At exit it removes its own. The command finds the runner by
+    `--session`, which may be omitted while one socket in the directory answers. It exits 0
+    with the answer; 1, changing nothing, when several answer (listing their sessions) or none
+    does; and 2 for a malformed value.
   - **It adds no authority.** Whoever can act as the runner's OS user can use the socket and
     could restart the runner with another `--concurrency` anyway; under `builtin` that includes
     the runner's legs (R-BTN-107). A key's ceiling (R-BTN-4), which no runner sets, bounds the
     key's claims whatever its runners declare.
   - **Baton learns it from the heartbeat.** On a change the runner heartbeats at once with the
-    new value (§8.1), and R-BTN-4 applies to it as to any declared concurrency. Raised, the
-    runner attempts unnamed claims at once (R-BTN-72), one after another, until it holds the new
-    number or an attempt is refused or finds nothing. Lowered, its claims run on to their ends,
-    and it claims nothing new until it holds fewer than the new number.
+    new value (§8.1), at most once in 10 seconds, a later change riding the next beat, and
+    R-BTN-4 applies to it as to any declared concurrency. Raised, the runner claims as R-BTN-72
+    says. Lowered, its claims run on to their ends, and it claims nothing new until it holds
+    fewer than the new number.
   - **A pause keeps the set value.** While the runner declares zero for a placement or host
     check pause (R-BTN-107), a change sets the value it declares when the pause clears, and the
     answer says the runner is paused.
   - **It lasts until the runner exits.** Each start declares the start command's
     `--concurrency`, or R-BTN-4's default. `runner concurrency` writes no file a later start
-    reads, so the start command stays the one place a host's standing value is written; the
-    command's answer says the value lasts until the runner exits and names the start value.
+    reads; the command's answer says the value lasts until the runner exits and names the start
+    value.
   - **The runner says what bounds it.** It logs one line at start, at each change of its
-    concurrency and when its key's ceiling changes, from the last heartbeat answer (§8.1):
-    `concurrency 1; key ceiling 32, key holds 4`. The socket's answer carries the same: the value
-    set, the value declared, and the key's ceiling and claims.
+    concurrency and when its key's ceiling changes, with the key's ceiling and claims from the
+    last heartbeat answer's `key` (§8.1): `concurrency 1; key ceiling 32, key holds 4`. The
+    socket's answer carries the same: the value set, the value declared, and the key's ceiling
+    and claims.
 
 ### 8.4 Where and how a leg runs
 

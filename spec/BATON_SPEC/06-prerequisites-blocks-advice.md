@@ -134,8 +134,8 @@ Not built, each a design its rule below still states:
     `baton.unclaimable` if at least one live runner granted on the arena has asked and all
     asking runners were refused it. For each untargeted claim, Baton counts the exclusion code
     for each queued leg in scope. The condition's `detail.codes` lists codes and counts, most
-    frequent first; a `max-claims` entry also counts its refusals by the ceiling each was past,
-    `concurrency` or `key-ceiling` (R-BTN-4; not built, B-582). A claim, a departure from the queue, or an ask that passes for the leg clears
+    frequent first; a `max-claims` entry also counts its refusals by the ceiling each was past
+    (the refusal's `limits`, §14; not built, B-582). A claim, a departure from the queue, or an ask that passes for the leg clears
     that evidence and closes the condition. Queued work with no live granted runner for 15 minutes
     raises arena condition `baton.no-runner`; it closes when the queue empties or a granted
     runner is live. Both are reports (R-BTN-163), not prerequisites.

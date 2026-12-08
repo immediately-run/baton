@@ -326,7 +326,7 @@ told about everything else and verifies none of it:
 - a runner's `concurrency` and who changes it on its host (R-BTN-375): whatever can act as the
   runner's OS user can, a leg under `builtin` included. What bounds a key's claims, a stolen key's
   or those of every key a leaked registration token registers (R-BTN-117), is its ceiling
-  (R-BTN-4), which only owners and administrators set;
+  (R-BTN-4), which a runner never sets (R-BTN-58);
 - where runners and their credentials live, and how their CLI is installed; whether a grant that
   names a trusted leg's capability belongs to a runner that can perform the action under R-BTN-182,
   and whether its forge gate admits only that runner and enforces the allowed push shapes;
@@ -346,7 +346,7 @@ Outside every guarantee as well: a change, or a review's findings, that persuade
 `merge.reviews` requires; a compromised runner, or a compromised host of runners or of what
 confines a leg's credentials; a compromised forge; and a compromised Baton.
 
-- **R-BTN-188 (the arena policy).** `status: partly B-145 B-147 B-328` Every rule about authority and trust that an agent must
+- **R-BTN-188 (the arena policy).** `status: partly B-145 B-147 B-328 B-580` Every rule about authority and trust that an agent must
   not change, and that Baton, the forge or a trusted runner enforces, is one knob of the
   arena's policy. A rule none of the three can enforce is not policy: it is the
   deployment's (§12.8).
