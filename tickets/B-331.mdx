@@ -1,0 +1,101 @@
+---
+title: "B-331 — Session claims over MCP: an interactive grant's tools claim, advance, end, handoff and claim.renew, the operator-work read as a tool, the fresh-branch requeue, and the operator-work skill"
+id: B-331
+project: operator-work
+status: available
+updated: 2026-12-08
+repos:
+  - baton
+tags:
+  - roadmap-item
+description: "Build ticket ownership's session claim in its MCP form on POST /v1/mcp: for an interactive grant only, the claim actions a runner uses (claim, advance, end, handoff) and claim.renew as tools, Baton applying the checks it applies to a runner's; the operator-work read as a tool and the brief in claim's answer; a lapsed claim requeued onto a fresh branch, recorded per claim, the new holder checking its branch head before it closes; and skills/operator-work/SKILL.md shipped in the package. Requires: none."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-330
+  - B-423
+  - B-73
+---
+
+**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "taking an -otherwise
+unblocked- operator ticket and completing it in their agent session (MCP)". The owner, 2026-11-26
+(ticket ownership, decision 8): a session claim over MCP with an interactive grant, 15 minutes by
+default.
+
+**Spec:** [ticket ownership, *Session claims*](../spec/proposals/ticket-ownership.md#session-claims),
+as B-327 places it; [the operator-work proposal §6.A](../spec/proposals/operator-work.md#6-two-ways-to-work-one);
+[R-BTN-130](../spec/BATON_SPEC/11-people.md#sec-11-3) (MCP's closed allowlist),
+[R-BTN-26](../spec/BATON_SPEC/09-claims.md#sec-9-2), [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4);
+[people §2](../spec/proposals/people-and-dashboard.md#2-mcp).
+
+**Depends on:** B-330 (the read and the brief), B-423 (the MCP endpoint and its keys), B-73
+(OAuth for MCP clients, which issues the interactive grant).
+
+**Related:** B-328 (the CLI form), B-116 (a skill for person legs, the pattern this skill follows).
+
+_Rewritten 2026-12-08: this ticket was a local MCP server acting as the person's runner, which
+the owner's 2026-10-17 ruling (a remote endpoint, not a local `baton mcp`) and human intent
+(a runner is always agent-driven) withdrew; it now builds the MCP session claim._
+
+### Requires
+
+None. The tests run against the test bindings and B-423's test grants.
+
+### What to build
+
+1. **The tools**, for an interactive grant only (R-BTN-130's allowlist gains them for that grant
+   kind and no other): `operator_work` (B-330's read), `claim`, `advance`, `end`, `handoff` and
+   `claim_renew`. Each calls the registry action a runner's route calls, under a session claim,
+   and Baton applies the same checks: the edge, the run limit, the gates (B-328's for a session),
+   the outputs and entry requirements (R-BTN-108, R-BTN-109). The holder's report of where its leg
+   reached is an `std:arrival@1` written as `person`.
+2. **The lease.** Every call on the claim renews it, and so does `claim_renew`; every answer
+   carries the claim's state and pending messages (a release, a stop). 15 minutes by default,
+   within R-BTN-9's bounds.
+3. **The brief** in `claim`'s answer, as B-330 builds it.
+4. **The lapse**, since an MCP session runs no `pre-push` fence:
+   - a reaped session claim's leg is requeued onto a fresh branch, the next claim's answer naming
+     it (`<pattern>-2`), and Baton records which branch belongs to which claim;
+   - a push to another branch of the ticket is outside work the sync finds (R-BTN-203), weighed by
+     the course;
+   - `end` refuses a close whose branch head on the forge is not the claim's last reported push;
+   - the reap is not a failed attempt (R-BTN-122).
+5. **The skill.** `skills/operator-work/SKILL.md`: how an agent with the interactive grant reads
+   the work, claims one leg, follows the brief, returns the outputs and ends, renewing while it
+   works and stopping when an answer carries a release. Add it to `package.json`'s `files`.
+6. **Scenarios** from B-327: a tool call on a claim renews it; an `advance` the edge refuses is
+   refused as a runner's is; a lapsed MCP claim is requeued onto a fresh branch; a delegated
+   (non-interactive) MCP key sees none of the tools.
+
+### Do not
+
+- Run anything on the person's machine: the MCP surface is Baton's remote endpoint.
+- Give a delegated MCP key any claim action (R-BTN-186).
+- Store the brief or anything an agent says.
+
+### Trust
+
+- **The interactive grant** is human-driven: a person approved it through OAuth (B-73). Its
+  acts are the person's (human intent §1).
+- **The agent behind it** is the person's own and acts within the grant; Baton checks every
+  move it forwards as it checks a runner's.
+- **The skill** is guidance in the package, owner-approved by its PR.
+
+### Invariants
+
+- **R-BTN-130:** MCP's reach is a closed allowlist; only the interactive grant gains these tools.
+- **R-BTN-186:** no delegated key gains an action.
+- **Rule 3:** one holder per ticket.
+- **R-BTN-32:** the core reads time only through `this.now`.
+
+### Exit criteria
+
+- [ ] `npm test` green with the scenarios above, each named.
+- [ ] `npm run typecheck` and `npm run check:wiki` green; `npm pack --dry-run` lists the skill.
+- [ ] Merged under the review gate.
+
+## Status
+
+_filed 2026-11-24; rewritten 2026-12-08._

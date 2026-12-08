@@ -18,6 +18,137 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — The complexity review: the owner's eight rulings, and the review's findings that change no built code.**
+  Rules changed: R-BTN-1, R-BTN-4, R-BTN-6, R-BTN-9, R-BTN-11, R-BTN-12, R-BTN-20, R-BTN-26, R-BTN-28, R-BTN-29, R-BTN-31, R-BTN-35, R-BTN-39, R-BTN-40, R-BTN-47, R-BTN-50, R-BTN-51, R-BTN-53, R-BTN-55, R-BTN-57, R-BTN-58, R-BTN-60, R-BTN-61, R-BTN-63, R-BTN-64, R-BTN-66, R-BTN-67, R-BTN-69, R-BTN-71, R-BTN-72, R-BTN-74, R-BTN-75, R-BTN-76, R-BTN-77, R-BTN-79, R-BTN-83, R-BTN-85, R-BTN-88, R-BTN-90, R-BTN-92, R-BTN-94, R-BTN-96, R-BTN-105, R-BTN-106, R-BTN-107, R-BTN-108, R-BTN-109, R-BTN-110, R-BTN-116, R-BTN-117, R-BTN-121, R-BTN-122, R-BTN-126, R-BTN-127, R-BTN-129, R-BTN-130, R-BTN-131, R-BTN-134, R-BTN-137, R-BTN-138, R-BTN-139, R-BTN-140, R-BTN-141, R-BTN-143, R-BTN-144, R-BTN-149, R-BTN-155, R-BTN-158, R-BTN-159, R-BTN-160, R-BTN-161, R-BTN-162, R-BTN-163, R-BTN-167, R-BTN-174, R-BTN-179, R-BTN-180, R-BTN-181, R-BTN-182, R-BTN-183, R-BTN-185, R-BTN-186, R-BTN-187, R-BTN-188, R-BTN-189, R-BTN-190, R-BTN-193, R-BTN-194, R-BTN-195, R-BTN-199, R-BTN-202, R-BTN-203, R-BTN-204, R-BTN-205, R-BTN-369; §2's bindings, §6.2, §7.2 and §7.9, §8.1's heartbeat, §9.4's ends, §11.4's ticket states, §12.7, §12.9, §13's tables, §14's routes, §16's title; scenarios S-BTN-20, S-BTN-33, S-BTN-39, S-BTN-42, S-BTN-44, S-BTN-45, S-BTN-52, S-BTN-105, S-BTN-109, S-BTN-110, S-BTN-116, S-BTN-117, S-BTN-131, S-BTN-167, S-BTN-172, S-BTN-175, S-BTN-185, S-BTN-192, S-BTN-197, S-BTN-209, S-BTN-212, S-BTN-214, S-BTN-215, S-BTN-217, S-BTN-220, S-BTN-225, S-BTN-230, S-BTN-298, S-BTN-309, S-BTN-313, S-BTN-317, S-BTN-320, S-BTN-380, S-BTN-387, S-BTN-388, S-BTN-389, S-BTN-394; gates G-BTN-68, G-BTN-70, G-BTN-136, G-BTN-148, G-BTN-154.
+  The owner asked for a review of both specs for unnecessary complexity
+  ([docs/review/2026-12-08-complexity-review.mdx](../docs/review/2026-12-08-complexity-review.mdx)) and, in this session,
+  chose "Spec + tickets (Recommended)": amend now what changes nothing built, file a ticket (B-544 to B-572) for every
+  change that needs code. The owner's rulings on the review's eight questions, 2026-12-08:
+  1. A3, "Drop them (Recommended)": a leg asks a person in two ways, ending into a person's leg or `interact`. The
+     conditions proposal's handler chain (bindings, handler tickets, the `ask`, `deliver` and `announce` courses) and
+     the in-claim suspend wait go; R-BTN-162 retires; R-BTN-161 now says no condition has a handler course, which is
+     what is built; `hitl`, a course's own `suspend` types and `suspend_output` retire with B-564, the dependency
+     question becoming a person's leg with options `depend`, `go-on` and `park`. §7.9 (handler courses) is deleted and
+     §7.10 (leg events) is now §7.9. Decisions 91:108 to 91:111 retire.
+  2. E1, E2, "Baton closes (Recommended)": in a Dibber store that names Baton as its coordinator, Baton's end station
+     closes the ticket and the file stays put; the store writes only a withdrawal; no `status: done` push or archive
+     move follows a merge (B-557). `position-disagrees` applies only to a store without a coordinator.
+     Decision 91:40 is rewritten. Lost Baton state then re-imports a closed coordinated ticket as live, which is the
+     fail-closed re-review values 1 already chooses.
+  3. G7, "One cut (Recommended)": the `home` and `repository` to `arena` rename is one cut across Baton and
+     Fieldhouse, gated by the client-version floor, with no third name (B-358, narrowed). Prose says "arena" now.
+     B-358's stages 1 and 2 landed the same day (the entries below): the spec writes "arena", and the routes and
+     response fields have both names since stage 2 (R-BTN-371). The rest — the CLI's flags and variables, the
+     dashboard's screens, the stored names and Fieldhouse's identifiers — moves in the one cut, which also retires
+     the `/v1/repositories` routes and the `repository` field.
+  4. E7, "Pull only (Recommended)": the sync want is the one trigger (R-BTN-94, retitled); a webhook records it and
+     a runner, a cron job or a CI schedule answers it. Dispatch, its App key and trigger tokens go once runners poll
+     (B-559), after which Baton holds no acting credential (§12.7). Decisions 91:118 and 91:153 are rewritten.
+  5. C1, "Withdraw need (Recommended)": an account that cannot serve makes its runner stop declaring the capability,
+     with a reason and a probe; a leg in flight ends `released:blocked` on it; nobody-can is the capability block.
+     `released:provider-exhausted` and `provider-suspended` retire with B-549, and so does the provider use of
+     `cannot-finish:capability`; `error.capability` stays (R-BTN-160); that end stays for an unavailable course source and for leg scripts
+     (S-BTN-110), which the ruling's list did not foresee. The designed leg-level wait they would have written was never
+     built (R-BTN-75); it would have refused every runner, Fieldhouse's fallback included.
+  6. F1, F3, "Both (Recommended)": one `approvers` list replaces `approvers.members` and `approvers.policy`; the
+     trust settings become policy knobs: `forge_identities` (`[{host?, id, class}]`, class `pusher`, `runner` or
+     `human`, ids not logins) replaces `pushers`, `runner_pushers` and `human_identity`, beside `code_repos` and
+     `scope_policy` (R-BTN-188, B-560). Tighten or loosen survives for holds, bars and the owner settings outside the
+     policy (R-BTN-186); turning `api_keys` on stays a loosening. A stored policy whose two lists differ migrates to
+     the stricter one, refused for the owner when neither implies the other.
+  7. C5, "Drop bars; retire read (Recommended)", first half: required bars and holder bars go; owner bars, a
+     leg's `barred_tags` and `no_chain_from` stay; B-552 renames runners' tags to labels, which fold in `kind` and
+     `model_id` (R-BTN-60, R-BTN-67). Decision 91:55 is rewritten.
+  8. G2, same answer, second half: the host forge broker read and its key retire (B-562, superseding B-131); the box
+     is called the forge gate on both sides.
+  Changed without a ruling, nothing built changing: one requirement list per leg, `host.*` folded into `requires`
+  with "at least" capability types (C2, B-354); `deadline_s` is `max_duration`, as every course ships (D4); the
+  B-356 interim stated once, in §9.4 (D2); "claimed" for "holds a claim" (B4); §11.4 holds the ticket-state list the
+  code defines (B1); one name, the probe key (F7); `max_blocked` dropped before it was built, and `wait_s`, which only course
+  validation reads, retiring with B-564 (H6); the courier marked for removal (A4, B-563); "adopt" kept
+  for the owner's command (H10); §16 retitled "Cutover and the git mirror"; `baton tickets` spelled as the CLI takes
+  it (E3). Proposals: one Baton-created ticket replaces the "unwritten" and "Baton-born" tickets, with one overdue
+  condition, `baton.ticket-unwritten` (E4); `baton.ticket-dropped` goes, and a ticket gone from its store is
+  `baton.ticket-missing`, as built (E5, proposal only); one notifier is the deliverer of
+  "tell a person" (A4); an intervention request is a Needs-you entry (A8); one MCP credential record with a driver
+  and a transport replaces three shapes and the writer `person` (F4); one table of which identity gives which power
+  (F5); runner helpers as duties on a grant (F6, in the security proposal; the
+  built `service:<fingerprint>` writer and `deliver_interactions` stand); one `kind` field per leg (D1); one `agent_command` override and no
+  `entry.json` (D5); `leg-conversations.md` merged into `leg-sessions-acp.md` and the check-runner design deleted
+  (H7); version checks named for what they compare (C6); one status line per proposal (H7). Removed before they were built: the `changes` ticket source, the board's `check?` field and `selection_verdicts.host_json` (the check runner is not to be built, B-290; `host` became `requires`); the heartbeat's `host: {memory_mb}`. The proposal-only scenario and gate ids S-BTN-95, S-BTN-127, S-BTN-128, S-BTN-129, G-BTN-115 and G-BTN-147 went with the designs they tested (`max_blocked`, handlers and the suspend wait) and are not reused. R-BTN-53 is retitled for the probe key; S-BTN-131 is "Needs you lists conditions". Prose says "arena" where it said "home" (ruling 3), the words B-358's stage 1 also wrote.
+  Most of the prose changes in the rules listed above are that rename; the rest are cited to the ticket that builds or removes the thing.
+  Adversarial review, round 1 (two fresh-context reviewers, one on the sections and one on the proposals and docs;
+  every finding fixed): the loosening gate on the owner settings outside the policy stays (R-BTN-186), and a stored
+  policy whose two approver lists differ migrates to the stricter (R-BTN-188, B-560); duty classes went back to the
+  security proposal, leaving the built `service:<fingerprint>` writer and `deliver_interactions` (R-BTN-181,
+  R-BTN-192); the forge identity ids are fields the adapters read (§3, B-560); a ticket Baton closed in a coordinated
+  store stays closed when a post returns it (R-BTN-12, §4.4, B-557); `baton.ticket-missing` and R-BTN-147 are as
+  built; `barred_tags`, `no_chain_from` and R-BTN-106 stand, only required and holder bars retiring (R-BTN-63,
+  R-BTN-67). In the proposals: a person's MCP credential ends with the session that approved it and an owner can
+  revoke it; an intervention's OAuth credential is agent-driven; a member confirms with `member confirm` (B-423);
+  the notifier is a runner key with the notifier duty; only runner legs are named in routes, and `build-app` lost
+  its `fixed` station; the check-runner's `forge-check` kind and the proposal-only S-BTN-81, S-BTN-123 and G-BTN-143
+  went (not reused); `mcp_keys` has one home, the OAuth spec's §12.
+  Adversarial review, round 2 (three fresh-context reviewers; every finding fixed): the dependency question is
+  decided in R-BTN-71 (not built, B-564): a person leg `dependency` that asks the owner with `answer_source: person`,
+  outcomes `depend` (a `ticket` prerequisite, R-BTN-120) and `go-on`, and `park` from the Needs-you entry (B-544,
+  R-BTN-116), so no pusher answers it through git; `baton.dependency`'s row in R-BTN-163 is back, retiring with
+  B-564; a forge id appears in at most one `forge_identities` entry (R-BTN-188); R-BTN-186 lists every loosening the
+  code checks; `cannot-finish:capability` and `error.capability` stay, B-549 deleting only the provider writers; no
+  rule counts repeated blocked ends; the heartbeat's `withdrawn` entry carries a withdrawal (R-BTN-9, R-BTN-72, not
+  built, B-549); want-polling is not built (R-BTN-94, B-559): a runner answers the sync want with its
+  machine key and accepts the machine-key board, and an arena that needs `std:decision@1` or outside-work
+  attestations read from git keeps a CI or cron sync holding the sync key (R-BTN-93), never on a runner host;
+  B-559 deletes `unblocked_trigger`; `homes.json` entries are saved entries, "the entry in force"
+  (R-BTN-127, S-BTN-225). In the proposals: runners claim runner, reconcile and cancel legs, and fact and call legs
+  are never offered; channel legs are the notifier's; the gate fragment is `baton repo protect <arena>
+  --print-gate` (B-571); a PR in the arena's config repository is not called an "arena PR". The served
+  `not_built.handler` stays `R-BTN-161`, which code comments cite for handlers.
+  Adversarial review, round 3 (three fresh-context reviewers; every finding fixed): while dispatch lives, its limits
+  are stated again, since the App's Actions: write could start any workflow: Baton dispatches only the registered
+  repository's own target and a named default-branch `unblocked_trigger` with a `tickets` input, its credentials
+  host secrets (R-BTN-94); §12.7's "no Actions" is not built (B-559), the App requesting Actions: write today. A
+  runner answers the sync want through its executor and posts with its machine key, accepting the machine-key
+  board; an arena that needs `std:decision@1` or outside-work attestations from git keeps a CI or cron sync holding
+  the sync key, never on a runner host (R-BTN-72, R-BTN-203, B-559). `runner_pushers` logins move to forge ids only
+  by resolving each through the forge adapter, an unresolved one leaving its arena unmigrated and enforced (§13.1);
+  the two approver lists merge only where one implies the other, else both stay enforced and the owner is told
+  (R-BTN-188); two presets are not built (B-560); a `forge_identities` entry is unique by `(host, id)`. The
+  dependency question's `depend` needs a posted dependency, which the person adds to the ticket, and is refused
+  `invalid-params` without one (R-BTN-71). The closure switch is `coordinator.status` (§4.4, B-557). An executor
+  withdraws and again provides a name, and makes the `released:blocked` end for one (R-BTN-107, B-549). One home
+  each: the two ways to ask in §7.2, withdrawing the need in R-BTN-72. `error.capability` stays (ruling 5 above
+  corrected), and R-BTN-162's row keeps `short_waits` under R-BTN-72. In the tickets and proposals: a notifier's
+  host runs no legs, channel legs running on an alert runner that holds no notifier key; B-559 runs the sync's
+  repository code through the executor, signs the post outside it with the machine key and keeps the mirror's
+  dispatch until B-566; B-560's migrations fail closed; `depend` waits on the synced `depends_on`; B-543, B-64,
+  B-67 and B-563 name who owns the courier and the dependency question; ruling 7's notes reach B-48, B-199, B-200,
+  B-203 and the standard courses (`barred_tags` and `no_chain_from` stay).
+
+- **2026-12-08 — R-BTN-371: the API serves an arena under `/v1/arenas` and names it `arena` (B-358 stage 2).**
+  Rules changed: R-BTN-371 (added); §14's *Arena routes*; the front's terminology note; added S-BTN-412.
+  Every `/v1/repositories[/…]` route is also served as `/v1/arenas[/…]`, and every `repository`
+  in a response is also written `arena`. The front and the core route a request by its old form
+  through one function, so an alias reaches the same handler and the same authorization — never a
+  check of its own — while the request itself is left as sent, its signature over the path the
+  client signed. The old prefix is recorded as a `deprecated_fields` sighting once a day per
+  arena, not as an event: an event moves the state version, so a read by the old name would have
+  written state and expired every ETag. Only a served request records one, so a stranger's
+  guesses write no rows. Both names stay until the owner retires
+  the old ones; the CLI, the dashboard and the stored names follow in stages 3 and 4. MCP is not
+  built (R-BTN-130), so its `arena` parameters wait for B-423.
+
+- **2026-12-08 — Terminology: the spec writes "arena" (B-358 stage 1; no rule changed).**
+  Rules changed: none.
+  The rename the 2026-11-26 entry deferred starts with the text. The spec and the live docs pages
+  write **arena** for a registered repository and for a ticket's home, **the arena in force** for
+  the CLI's home in force, and **config repository** where they mean the git repository an arena's
+  `.baton/` lives in; "repository" alone now means a git repository. §3 is retitled "Arenas and
+  forges", and rule titles follow the words. The front's terminology note shrinks to the names
+  later stages change — the routes, flags, variables, screens and stored names, still written
+  `repository` and `home` — and ids, scenario titles, routes, fields and file names are unchanged.
+  Every rule says what it said: no behaviour changes, so no ticket's citations go stale.
+
 - **2026-12-07 — Leg joins: Baton signs the token a person opens a leg's Spotter session with (B-459).**
   Rules changed: R-BTN-113, R-BTN-195, R-BTN-33; §2's bindings, §8.1's heartbeat, §8.3's handle, §13's `claim_legs`
   and `leg_joins`, §14's `POST /v1/ui/claims/{id}/join` and `GET /v1/leg-join/keys` and the reads' `session_join`;
@@ -4882,6 +5013,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 | R-BTN-80 | notices: Baton queues requests for people; couriers deliver them | R-BTN-164 (2026-10-20) | conditions and handler courses (R-BTN-160–R-BTN-163, R-BTN-169); the forge-check notice lifecycle moved into R-BTN-114 and R-BTN-115 |
 | R-BTN-103 | worker couriers deliver from a pool | R-BTN-164 (2026-10-20) | a courier is a runner with a capability, running a handler course (R-BTN-161) |
 | R-BTN-118 | a running leg's output streams to its viewers and is never stored | R-BTN-128 (2026-10-21) | `baton leg log -f` follows the run's chunks in the owners' log location; the dashboard shows no live output |
+| R-BTN-162 | a suspended leg waits, then resumes with a restart | the complexity review's ruling 1 (2026-12-08), B-564 | nothing: a leg asks a person by ending into a person's leg or by `interact` (§7.2); the built `short_waits` stays (R-BTN-72) |
 | R-BTN-164 | Baton queues no notices for people | this rewrite (2026-10-20) | one line in §7's introduction; `baton decision list` in R-BTN-163 |
 | R-BTN-170 | the window | this rewrite (2026-10-20) | **Migrations the implementation still carries**, below |
 | R-BTN-78 | posted decisions block, and are not resources | B-166 part 1 (2026-11-01, B-161 "One primitive") | the queued person leg's question, posted by the ticket source (R-BTN-116); `hitl.decision`, the `decision` block kind and `ticket_decisions` go with it |

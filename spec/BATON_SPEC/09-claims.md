@@ -12,11 +12,11 @@ is `active` until it ends `completed`, `released` or `reaped`.
 
 - **R-BTN-4 (the lock).** `status: partly B-352` At most one `active` claim per ticket, enforced by a partial unique
   index. A claim holds one ticket through a run of its legs. A new claim must fit both ceilings,
-  each counting active claims across every repository:
+  each counting active claims across every arena:
   - the runner's **`concurrency`**, counting only claims held by that runner. Its heartbeat
     declares it (§8.1): an integer from 0 to 32, default
     1, the runner's own statement of what its host can run. Zero takes no new claims;
-  - the claiming repository's grant's **`max_claims`**, counting active claims held by all runners
+  - the claiming arena's grant's **`max_claims`**, counting active claims held by all runners
     of the claiming key. A claim still counts after its runner's lease times out until the claim
     ends or is reaped (§9.5): an unreaped session can still renew its lease, so elapsed time alone
     does not free room. This is the owner's ceiling, set with the grant
@@ -56,8 +56,8 @@ is `active` until it ends `completed`, `released` or `reaped`.
     `not_before` (R-BTN-89), `scope_exceeded` (§12.9), `session_url` (R-BTN-113) and
     `local_order` (R-BTN-202). A
     starting body carries `leg`, and after an arrival `verdict` (with its `answers` and
-    `ctx_digest`, R-BTN-205); for the run it starts, `bars` (the tags the holder bars from it),
-    `head_sha` and `run_inputs` (R-BTN-84). Either carries `course`, at most 4 KB, which Baton
+    `ctx_digest`, R-BTN-205); for the run it starts, `bars` (the tags the holder bars from it,
+    R-BTN-63), `head_sha` and `run_inputs` (R-BTN-84). Either carries `course`, at most 4 KB, which Baton
     accepts and never reads. Advance and end ignore unknown body fields, regardless of the
     client version once admitted by R-BTN-197.
   - A finishing reply carries the `ctx` for the arrival with its `answers` and `ctx_digest`
@@ -73,7 +73,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
 - **R-BTN-6 (fencing).** `status: built` The sidecar records `last_ok`, the time its last accepted heartbeat
   left. The lease is **lost** when `now − last_ok ≥ lease_timeout − 4 min`, and the sidecar then
   marks it lost in its state file. A lost lease, or a heartbeat response that no longer lists the
-  claim, means the session no longer holds the ticket. On reconnecting, a sidecar whose lease
+  claim, means the session no longer has the claim. On reconnecting, a sidecar whose lease
   was lost ends the claim `released:lease-lost` itself. A runner that starts does the same for
   its host's earlier sessions: every other state file that still names claims whose lease is
   lost by that file's own reading has each claim ended `released:lease-lost` with that
@@ -107,10 +107,10 @@ is `active` until it ends `completed`, `released` or `reaped`.
   The holder queries (this one and R-BTN-7's) answer `held_by_other` relative to the runner the
   request names; asked by the key alone, Baton counts every active claim as another's, since
   several runners may share one credential. Baton maps a branch to tickets through every
-  course's current or previous `branch_pattern`, among tickets whose home repository or `repos:`
-  entries reach that repository (R-BTN-140), naming only tickets of repositories granted to the
-  key and following former paths (R-BTN-141). A branch that maps to tickets of two repositories
-  sharing a local id is refused if either is held; a course whose ids may collide puts
+  course's current or previous `branch_pattern`, among tickets whose arena's config repository or
+  `repos:` entries reach that repository (R-BTN-140), naming only tickets of arenas granted to the
+  key and following former paths (R-BTN-141). A branch that maps to tickets of two arenas
+  sharing a local id is refused if either is claimed; a course whose ids may collide puts
   `{repository}` in its pattern.
 - **R-BTN-7 (status writes are fenced against holders).** `status: built` A tool that writes a ticket's status
   to git first asks `GET /v1/runner/tickets/{ticket}/holder` and is refused (`not-holder`, exit
@@ -124,7 +124,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
   evidence, ends `suspended:<station>` (R-BTN-71) — when a gate or `max_runs` refuses its
   `advance`, when advice says a line the next leg needs is short and it has no better evidence,
   when its selection verdict is not a `run` it may take and R-BTN-72 does not let it wait under
-  the claim, or when it must stop for its own reasons. The ticket then waits unheld
+  the claim, or when it must stop for its own reasons. The ticket then waits unclaimed
   and is recommended again, to any eligible runner. A suspension is a completed end, never a
   failed attempt.
 - **R-BTN-44 (the hand-off document).** `status: built` Every suspension or release — except a lost lease —
@@ -226,13 +226,13 @@ history row. R-BTN-122 governs a repeated host-side end.
 | `released:cannot-finish:blocked` | `released` | the leg reports a refusal it cannot remedy by retrying; held at once (R-BTN-122) | yes |
 | `released:cannot-finish:contract-input` | `released` | an input failed its schema; held at once, raises `baton.contract` (R-BTN-82) | no |
 | `released:lease-lost` | `released` | the holder's lease lapsed (R-BTN-6) | yes, once per distinct runner per ticket and leg |
-| `released:blocked` | `released` | a prerequisite failed during the leg (R-BTN-126) | no; counts toward `max_blocked` (R-BTN-126) |
+| `released:blocked` | `released` | a prerequisite failed during the leg, or the account behind a capability it uses cannot serve, the runner's or its executor's end (R-BTN-126, R-BTN-72, R-BTN-107; the account case not built, B-549) | no |
 | `released:leg-timeout` | `released` | the running leg's deadline passed (R-BTN-167, R-BTN-90) | yes |
 | `released:requested` | `released` | an owner's release message, Stop leg, the runner's own stop signal (R-BTN-119, R-BTN-72) | no |
 | `released:owner-cancel` | `released` | Cancel: hold plus release (§6) | no |
-| `released:floor` | `released` | a guarantee a floor names broke on a repository the ticket reaches, and Baton released the claim (R-BTN-189) | no |
-| `released:provider-suspended` | `released` | a release message reports that the leg's provider account was suspended | no |
-| `released:provider-exhausted` | `released` | the leg reports that its provider account was exhausted | no |
+| `released:floor` | `released` | a guarantee a floor names broke on an arena the ticket reaches, and Baton released the claim (R-BTN-189) | no |
+| `released:provider-suspended` | `released` | retiring (B-549): a release message reports that the leg's provider account was suspended | no |
+| `released:provider-exhausted` | `released` | retiring (B-549): the leg reports that its provider account was exhausted | no |
 | `released:<bar reason>` | `released` | an owner bar that releases holders, with that bar's `reason` (R-BTN-67) | no |
 | `released:course-changed` | `released` | the leg left the course under the claim: an `off-graph` refusal or a heartbeat `station: unknown` (R-BTN-64) | no |
 | `released:short-wait` | `released` | core ended a claim that neither started a leg nor ended 30 minutes after its last arrival (R-BTN-72); the arrival's selection becomes a want (R-BTN-205) | no |
@@ -245,15 +245,14 @@ history row. R-BTN-122 governs a repeated host-side end.
 - Baton writes `released:floor` directly when it releases a claim under R-BTN-189. Explicit
   acceptance as a runner end reason is not built ([B-299](../../tickets/B-299.mdx)). The
   parser classifies a runner's `released:floor` as an owner-bar reason, so the end route
-  rejects it unless the repository has a bar with reason `floor`.
+  rejects it unless the arena has a bar with reason `floor`.
 - The `cannot-finish` classes are core's built-in `interrupt` types `error.<class>` (R-BTN-160);
   a course's own `interrupt` type travels in `error`. What a failed attempt or a non-retryable
   class triggers is R-BTN-122's.
 - **A release** pushes the work done so far, then `close`, then `handoff` (R-BTN-72), except as
   R-BTN-119 and R-BTN-44 say. A holder told to release (a `release` message, §6) stops as
   R-BTN-119 describes, ends `released:<reason>` and acknowledges.
-- Every end requests a sync dispatch under R-BTN-94. This is not a persistent sync want
-  (not built, R-BTN-94; [B-57](../../tickets/B-57.mdx)).
+- Every end records a sync want (R-BTN-94).
 
 ### 9.5 Reaping and the fence
 
@@ -329,7 +328,7 @@ history row. R-BTN-122 governs a repeated host-side end.
   Baton sets `confirmed_at` and logs `confirmed`; the sync posts nothing extra.
   An observation lists `evidence` in `required_features` when its `unconfirmed` list is nonempty.
   The sync declares the protocol features it answers in the post's `sync_features`, beside its
-  version (`source.cli`). Missing or malformed declarations are read as none. The repository's
+  version (`source.cli`). Missing or malformed declarations are read as none. The arena's
   Sync screen shows the last recorded post's CLI version (or that it was not reported) beside
   Baton's recommendation (R-BTN-197). It warns if that post answered an observation requiring
   `evidence` without declaring it. The declaration never affects acceptance or confirmation.
@@ -440,9 +439,9 @@ history row. R-BTN-122 governs a repeated host-side end.
     unsupported end (R-BTN-163). A pointer for the runner's still-running matching run is
     deferred (`transcript-pending` in the heartbeat's `transcripts_refused`); the sidecar
     keeps that entry for the next beat. No other end gets the pointer.
-  - **Validation.** `repo` is in the claim's home repository's `transcript_repos` (owners'
+  - **Validation.** `repo` is in the claim's arena's `transcript_repos` (owners'
     setting, R-BTN-66): a GitHub `owner/name` or `<forge>:<web_base>` (`github`, `gitlab`,
-    `gitea`), never a registered repository (`invalid-params`). `path` matches
+    `gitea`), never an arena's config repository (`invalid-params`). `path` matches
     `^[A-Za-z0-9._/-]{1,256}$` with no `..` segment. Links are only the base followed by the
     forge's file path (`/blob/HEAD/`, `/-/blob/HEAD/`, `/src/branch/HEAD/`) under R-BTN-92's link
     rule. Baton holds pointers, never content; reading needs the viewer's own access. An archiver

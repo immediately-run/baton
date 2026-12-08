@@ -43,7 +43,7 @@ const links = (text) => [...text.matchAll(/\[(BATON_SPEC )?(§[\d.]+|[RSG]-BTN-\
 // Split historical fixture ids so they are test data, not citations by this code.
 const B150 = [
   '---', 'title: "B-150"', 'description: "D."', '---', '',
-  '**Spec:** `spec/BATON_SPEC.md` R-BTN-35, R-BTN-116, R-BTN-161, R-BTN-165, R-BTN-171, R-BTN-' + '173.',
+  '**Spec:** `spec/BATON_SPEC.md` R-BTN-35, R-BTN-116, R-BTN-163, R-BTN-165, R-BTN-171, R-BTN-' + '173.',
   '',
 ].join('\n');
 
@@ -120,7 +120,7 @@ describe('link-spec-refs (B-180)', () => {
   it("links B-150's rule ids to the section the index defines each in, and drops the dead code span", () => {
     const { text, linked, unmapped } = rewrite(B150, 'tickets/B-150.mdx', targets);
     const found = links(text);
-    expect(found.map((l) => l.ref)).toEqual(['R-BTN-35', 'R-BTN-116', 'R-BTN-161', 'R-BTN-165', 'R-BTN-171']);
+    expect(found.map((l) => l.ref)).toEqual(['R-BTN-35', 'R-BTN-116', 'R-BTN-163', 'R-BTN-165', 'R-BTN-171']);
     expect(linked.map((l) => l.ref)).toEqual(found.map((l) => l.ref));
     for (const l of found) {
       const rel = join('tickets', l.path).replace(/^spec/, 'spec');

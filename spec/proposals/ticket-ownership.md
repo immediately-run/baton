@@ -1,10 +1,12 @@
 ---
 title: "Proposal — who owns a ticket: Baton its course state, the store the work"
-description: "A recommendation, not built: one owner per ticket field across every ticket store, git-native or a tracker — Baton owns the ticket's id, its course state and its closure; the store owns what the work is; outside changes are adopted or weighed as evidence, never as an overwrite. Baton starts tickets before their store has them (course.start), a person's own session may claim the leg it starts, and an approval binds to the bytes approved."
+description: "A recommendation, not built: one owner per ticket field across every ticket store, git-native or a tracker — Baton owns the ticket's id, its course state and its closure; the store owns what the work is; outside changes are taken or weighed as evidence, never as an overwrite. Baton starts tickets before their store has them (course.start), a person's own session may claim the leg it starts, and an approval binds to the bytes approved."
 ---
 # Proposal — who owns a ticket: Baton its course state, the store the work
 
-**Status:** recommendation, not built and not scheduled. An **arena** is the unit Baton
+**Status:** unscheduled
+
+A recommendation. An **arena** is the unit Baton
 coordinates — one ticket source, its configuration and everything Baton owns about its tickets
 ([vocabulary](../../docs/context/vocabulary.mdx)); the spec and the API still write it
 `repository`, as the route below does. The owner settled its choices from
@@ -24,9 +26,9 @@ Two things the owner wants together, 2026-11-22:
   updated outside baton, but we should consider baton the ultimate owner of baton-specific ticket
   state (ticket position, retry count, who should be notified for interaction requests, etc)",
   applied alike to git-native tickets ([Dibber](https://github.com/immediately-run/dibber)) and to
-  Jira, Linear and GitHub Issues. Baton should not need a whole team to adopt it
+  Jira, Linear and GitHub Issues. Baton should not need a whole team to take it up
   ([values](../../docs/context/values.mdx) #13): what happens to a ticket outside Baton is
-  recognised and adopted, as outside work already is
+  recognised and taken, as outside work already is
   ([R-BTN-203](../BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)).
 
 Who may edit a ticket outside Baton is the store's concern — a tracker's own permissions, or for
@@ -88,9 +90,10 @@ Not reopened by a review.
    runs as a child a runner files in git today does. Who drives is the
    key's, never the channel's, and a runner is always agent-driven
    ([human intent](../../docs/context/human-intent.mdx)).
-10. **Baton holds an unwritten ticket's start text** (2026-11-26) — its title and description, at
-    most 1,024 Unicode code points — until the store has the ticket: a stated exception to R-BTN-33, which
-    ends with the store's first read. Baton never holds more of a ticket than that.
+10. **Baton holds the start text of a ticket it creates** (2026-11-26) — its title and description,
+    at most 1,024 Unicode code points — until the store has the ticket: a stated exception to
+    R-BTN-33 ([Baton-created tickets](baton-born-tickets.md#4-baton-created-tickets) §4.1). Baton
+    never holds more of a ticket than that.
 11. **The roster decides which people may start and hold session claims** (2026-11-26): read from
     the forge — the accounts that can push to the config repository, or the members of its forge
     organisation, as the arena chooses — and posted by the sync; Baton keeps no list of them. A
@@ -117,20 +120,22 @@ Traffic goes both ways; authority for a field never does.
 | its position: station, path, queued leg (R-BTN-39) | relations: `depends_on`, `parent` |
 | course history, runs, retries and backoff | course, `requires` |
 | claims, leases, holds, expedites | the assignee |
-| closure at an end station | withdrawal (adopted: below) |
+| closure at an end station | withdrawal (taken: below) |
 | attestations, approvals among them; conditions; an interaction request's recipients, derived from the assignee unless overridden | labels, tags, the store's own key |
 
 ## The evidence rule
 
-An outside change to a **store-owned** field is the new value: the next read adopts it, as a
+An outside change to a **store-owned** field is the new value: the next read takes it, as a
 sync does today.
 
 An outside change to a **Baton-owned** fact is evidence, weighed by the ticket's course, never an
 overwrite:
 
-- a Linear issue dragged to *Done*, or a `status: done` written into a ticket file, says the work
-  may be finished — the course places the ticket by a fact leg or its reconcile leg, as it places
-  a PR merged by hand (R-BTN-203);
+- a Linear issue dragged to *Done*, or a `done` someone writes over `orchestrator` in a Dibber file
+  (no tool does, R-DIB-6), says the work may be finished — the course places the ticket by a fact
+  leg or its reconcile leg, as it places a PR merged by hand (R-BTN-203). Where no edge of its
+  course from its station takes the change, Baton raises a condition on the ticket naming it,
+  never dropping it silently (the owner, 2026-12-05);
 - a `station:`, a claim or a retry count written into a file is not a fact anyone outside Baton
   can know, and is ignored; so are the Dibber statuses that say a ticket is held (`in-progress`,
   `in-review`), which describe Baton's claim, not the work.
@@ -140,40 +145,13 @@ open world, extended from the position to every Baton-owned fact.
 
 ## Where a ticket comes from
 
-- **Baton originates; the store materializes.** A ticket started through Baton
-  ([`course.start`](#starting-a-course)) exists in Baton from that moment, with its id, course,
-  start text and first leg queued, before any store holds it: it is **unwritten** (decision 10).
-  - **Its row survives posts that do not name it.** The `tickets` row carries `unwritten: true`,
-    and a board post that leaves it out neither drops nor closes it (R-BTN-35's "the next accepted
-    snapshot overwrites it" does not reach an unwritten row).
-  - **Its legs are handed the start text.** While it is unwritten, every claim answer for it
-    carries `start: {title, description}`; the leg's stub writes it as the ticket's text, and
-    `BATON_TICKET_FILE` names that copy, as for a ticket posted with no `path` (R-BTN-74). A claim of an unwritten ticket is
-    not refused `unknown-ticket` (§9.1), and the runner does not release it `stale-board` for a
-    missing file (R-BTN-5/34): there is no file yet.
-  - **The store makes it written.** For Dibber, the first leg writes the ticket file as part of its
-    work; for a tracker, a writer creates the issue (R-BTN-74's `file`,
-    [proposed](tickets-and-sources.md)). The first post that shows it clears `unwritten`, drops the
-    start text, and from then on the store's copy of every store-owned field wins.
-  - **A ticket never written is seen.** One unwritten with no claim active on it for a day raises
-    `baton.ticket-unwritten` on itself, closed when the store shows it or it is withdrawn.
-  - **Withdrawing it is Baton's while it is unwritten.** The store has no copy, so Baton owns the
-    whole ticket until it does: its starter or an owner withdraws it (`ticket.withdraw`, refused
-    once the store has it, when withdrawal is the store's again).
-  - **Its provenance is never a human's word.** An unwritten ticket's `last_written_by`
-    (R-BTN-194) carries no `human`; Baton records beside it who started it and who drove the start
-    (`started_by: {person | runner, driver}`), so a start never makes a `**Brief:**` line read as
-    the owner's. `started_by` stays with the ticket after its file is written and is served beside
-    `last_written_by`: a person's later change to the file does not make start text an
-    agent-driven credential wrote read as theirs.
-  - **The first leg writing its file creates no ticket.** The file is the started ticket's own
-    content, approved by hash where the policy wants approval. `tickets.created` (R-BTN-188) still
-    governs it: it speaks of tickets an agent-driven credential creates, and this one an
-    agent-driven `course.start` created (decision 9), or a human-driven one, which it does not
-    govern.
-  - **What Baton keeps** (§13): the `tickets` row's `unwritten` flag; the start text, until the
-    store has the ticket; and each caller's `request_id`s, for 24 hours, with the hash of the body
-    each filed.
+- **Baton originates.** A ticket started through Baton ([`course.start`](#starting-a-course)) is a
+  **Baton-created ticket**: it exists in Baton from that moment, with its id, course, start text
+  and first leg queued, before any store holds it. What such a ticket is — what its legs read,
+  whether its store gets a file and who writes it, the one overdue condition, withdrawal before
+  the file, its provenance and what Baton keeps — is the one design in the
+  [Baton-created tickets proposal](baton-born-tickets.md#4-baton-created-tickets) §4, which jobs
+  and episodes share.
 - **A ticket created in the store is imported.** One the sync finds that Baton has never seen is
   placed at its course's start, as a first post is today (R-BTN-39), under the id its Dibber file
   carries. A tracker's issue gets a new Baton id, written back to the issue once the tracker's
@@ -187,15 +165,21 @@ open world, extended from the position to every Baton-owned fact.
 and version, with four rules added:
 
 - **Import**, as above.
-- **Closure.** A withdrawal the store shows is adopted; a *done* is evidence
+- **Closure.** Baton's end station closes a ticket. In a Dibber store that names Baton as its
+  coordinator, the file says `status: orchestrator` while the ticket lives and after Baton closes
+  it, and stays where it is (R-DIB-2, R-DIB-6): nothing is written to the store when a ticket
+  closes, neither a `status: done` nor an archive move. The store writes only a withdrawal
+  (`withdrawn`, `superseded`, `deferred`), which the next sync takes and which closes the ticket
+  as withdrawn (not built, B-557). In a tracker, a *done* is evidence
   ([The evidence rule](#the-evidence-rule)).
 - **Baton-owned keys are not read**: the legacy `station`, `next_leg` and `claim`, and the held
   statuses.
-- **Absence.** An **unwritten** ticket missing from a post stays. A ticket Baton has already
-  closed may leave the store as it likes (a Dibber file is closed in place, by its `status`, and
-  never moves — [R-DIB-2](https://github.com/immediately-run/dibber/blob/main/SPEC.md) — but another
-  store may drop a closed ticket). Any
-  other ticket the store **had** and a post no longer shows raises the ticket condition
+- **Absence**, the one rule for a ticket a post leaves out. A Baton-created ticket whose file no
+  post has shown yet stays. A ticket Baton has already
+  closed may leave the store as it likes (a Dibber file never moves —
+  [R-DIB-2](https://github.com/immediately-run/dibber/blob/main/SPEC.md) — but another store may
+  drop a closed ticket). Any
+  other ticket the store **had** and a post no longer shows, without listing it in `closed`, raises the ticket condition
   `baton.ticket-missing`, which holds it — no runner works a ticket whose content has vanished, not
   even from the content it last read (the owner, 2026-11-26) — and a claim on it is released `stale-board`, as today (§9.4). Its one restart is `wait`: the
   hold lifts when the store shows the ticket again. A ticket that reappears at the version its
@@ -210,13 +194,12 @@ none (the architecture's one outbound path) — and only for what must go out:
 
 | What | Written by | Needed for |
 |---|---|---|
-| an unwritten ticket's first copy, on Dibber | its course's first leg, as part of the leg's work | `course.start` on Dibber: no new machinery |
-| an unwritten ticket's issue on a tracker, and Baton's id on the issue | a writer run by a deliverer ([R-BTN-171](../BATON_SPEC/07-conditions.md#sec-7-8), proposed) | `course.start` and import on a tracker |
-| edits to store-owned fields made through Baton | the same writer | nothing yet: edit the file or the issue |
-| Baton's state shown in the store (R-BTN-200's `show`) | the same writer | a tracker's display, optionally |
+| a Baton-created ticket's file or issue, and on a tracker Baton's id on the issue | the source's `file(ticket)`, run by a runner ([Baton-created tickets](baton-born-tickets.md#4-baton-created-tickets) §4.2) | `course.start` on a course whose `record` asks for a file; import on a tracker |
+| edits to store-owned fields made through Baton | the source's writer | nothing yet: edit the file or the issue |
+| Baton's state shown in the store (R-BTN-200's `show`) | the source's writer | a tracker's display, optionally |
 
-So the first version, on Dibber, needs nothing outbound beyond what a leg already does; tracker
-sources come with their writer.
+So the first version, on Dibber, needs the markdown source's `file(ticket)`
+([tickets and sources](tickets-and-sources.md) §1); tracker sources come with their writer.
 
 ## Approval under `protected`
 
@@ -224,9 +207,10 @@ sources come with their writer.
 the PR carrying it". Under this proposal:
 
 - **An approval binds to the bytes approved.** A `std:approval@1` is written by the approving
-  person (writer `human`, or `person` where the policy admits it) and names what they were shown:
+  person (writer `human`, or the writer the person's credential's role gives where the policy
+  admits it) and names what they were shown:
   for a written ticket, the version the sync posted — on Dibber its file's blob id, which is a hash
-  of its bytes — and for an unwritten ticket, the SHA-256 of its canonical `{course, title, description, fields}`, since the course
+  of its bytes — and for a Baton-created ticket no post has shown, the SHA-256 of its canonical `{course, title, description, fields}`, since the course
   decides what runs.
   Baton holds both without holding a written ticket's content (R-BTN-33). Before a leg that
   requires approval acts, the holder checks it: a runner's stub reads the ticket at that version;
@@ -238,7 +222,7 @@ the PR carrying it". Under this proposal:
   post's ticket source is the markdown source" becomes "the ticket source reads a ticket at a
   version" (`versions: "pinned"`): that, not git, is what lets the runner read the bytes that were
   approved. Dibber meets it; a tracker meets it when its source reads past revisions.
-- **An unwritten ticket is approved by its start text's hash.** Under `tickets-approved` no leg of
+- **A Baton-created ticket no post has shown is approved by its start text's hash.** Under `tickets-approved` no leg of
   it is offered, and no session claim of one is granted, until a writer the policy admits for
   `std:approval@1` — `human` alone, under that guarantee — approves the hash; `claim: true` on such
   a start is refused `invalid-params`, so the CLI approves and then claims.
@@ -257,16 +241,17 @@ the PR carrying it". Under this proposal:
   `human` for `std:approval@1`, it takes their `human_only` key, after the post, as any approval. Content
   an agent-driven leg wrote — a `describe-bug` agent's ticket body — is approved by a human-driven
   act on its hash: the person saying "that's right" on Baton's page, or in their own session with
-  their interactive grant, at the proof the policy names.
+  their MCP credential, at the proof the policy names.
 
 ## Starting a course
 
 **`course.start`** is a registry action (R-BTN-129): `POST
-/v1/repositories/{repository}/courses/{course}/start` with `{request_id, title, description?,
+/v1/repositories/{repository}/courses/{course}/start` with `{key, title, description?,
 fields?, claim?}`.
 
-- **The body.** `request_id`, the caller's own id for the request, so a retry files one ticket:
-  the same id with the same body answers the ticket it filed, with another body `conflict`.
+- **The body.** `key`, the caller's idempotency key, the one every request that creates a
+  ticket carries ([Baton-created tickets](baton-born-tickets.md#4-baton-created-tickets) §4.1), so
+  a retry files one ticket.
   `title` and `description`, at most 1,024 Unicode code points together (decision 10). `fields`,
   the store-owned fields it starts with: `depends_on` and `parent`; `requires` and the
   assignee only from a human-driven caller. `claim: true` claims the start leg in the same
@@ -274,26 +259,28 @@ fields?, claim?}`.
   the claim it holds; its `parent` must be that claim's ticket.
 - **What it does.** Baton allocates the id from the arena's sequence — never below the highest id
   any accepted post of the arena has shown, so a fresh or recovered Baton never reissues one
-  (R-BTN-199) — creates the ticket **unwritten** at the course's start with `start_leg` queued, and
+  (R-BTN-199) — creates a Baton-created ticket at the course's start with `start_leg` queued, and
   answers `{ticket, leg, claim?}`.
 - **Refusals.** `not-found` for a course the arena does not list; `invalid-params` for a
   top-level start on a course without `starts_from: request` (a child, with `parent`, may start on
   any course the arena lists), for text over the limit, or for `claim: true` where approval comes
   first; `forbidden` for a person who is not on the roster and holds no owner's or member's key
   of the arena (people §5), or an agent-driven caller outside its claim; `unavailable` while the
-  roster is stale, for a caller the roster gates; `conflict` as above; `rate-limited` for an
+  roster is stale, for a caller the roster gates; `key-conflict` for a key reused with another
+  body; `rate-limited` for an
   agent-driven caller past 60 starts per claim per UTC hour, as R-BTN-187 limits a sync
   credential. A human-driven caller has no such limit.
-- **The CLI.** `baton course start <course> "<title>"`; `baton ticket request` (R-BTN-131) becomes
-  its client and pushes nothing. With Baton unreachable it fails loudly, naming Baton and the
-  error, and exits non-zero: it never falls back to filing in git under a scanned id, the legacy
-  mechanics R-BTN-193 retires (the owner, 2026-11-26).
+- **The CLI.** `baton course start <course> "<title>"`. `baton ticket request` (R-BTN-131) is built
+  and files the request ticket in git; it becomes a client of `course.start` and pushes nothing.
+  Either, with Baton unreachable, fails loudly, naming Baton and the error, and exits non-zero:
+  it never falls back to filing in git under a scanned id, the legacy mechanics R-BTN-193 retires
+  (the owner, 2026-11-26).
 
 **Who may call it, by driver** ([human intent](../../docs/context/human-intent.mdx)):
 
 | Caller | May start | May claim what it started |
 |---|---|---|
-| human-driven: a person on the arena's roster, or holding an owner's or member's key of it — signed in to the dashboard, with their own key from the CLI, or with their interactive grant over MCP | any course the arena lists | yes, with `claim: true`, where the start leg admits session claims |
+| human-driven: a person on the arena's roster, or holding an owner's or member's key of it — signed in to the dashboard, with their own key from the CLI, or with their MCP credential over MCP | any course the arena lists | yes, with `claim: true`, where the start leg admits session claims |
 | agent-driven: a runner, an agent-driven key | only children of the ticket its claim holds (`parent`), never setting `requires` or the assignee; proposals where `tickets.created: proposed` | not in the same call; afterwards as any child is claimed today |
 
 **The three ways in:**
@@ -314,7 +301,8 @@ fields?, claim?}`.
 
 The first users are a reworked `bug-report` (its first leg `describe-bug`) and `new-feature`, a new
 course (its first leg `specify`): **interactive agent legs**, joinable, with a deadline, which raise
-`interact` when a runner holds them and are worked directly when a person's session does.
+`interact` when a runner holds them and are worked directly when a person's session does. Both
+declare `"record": "always"`, so the store holds each ticket they start.
 
 ## Session claims
 
@@ -323,6 +311,10 @@ human-driven: its acts are the person's ([human intent](../../docs/context/human
 
 - **A leg admits it, or not.** A leg takes session claims only where its course file says
   `sessions: allow`; no existing leg does. A leg marked `trusted` never does.
+- **Two ways for a person, and no others.** A session claim is how a person holds a leg; join
+  (`interact`, R-BTN-195) is how a person enters an agent's leg. When session claims land,
+  `requires: human-operator` (R-BTN-121) and the markdown reader's `OP` tag (R-BTN-74), which no
+  shipped course uses, retire.
 - **The gates, for a person.** Rule 1 (blocks) and rule 3 (one holder) bind it as any claim.
   Rule 4 binds as written: a session declares no capabilities, so a leg or a ticket whose
   `requires` names any refuses a session claim. Rule 7's grant does not apply; in its place, the
@@ -338,11 +330,12 @@ human-driven: its acts are the person's ([human intent](../../docs/context/human
     for that person's own session claims and *another's* for every other claim, so the person's
     pushes pass and a lapsed claim's are refused. It is no runner: it runs no queued legs, and
     nothing it runs reaches the person's keys.
-  - **Over MCP, with an interactive grant**, for an agent such as Claude Code. Its moves are the
+  - **Over MCP, with the person's MCP credential** (driver `person`), for an agent such as Claude Code. Its moves are the
     claim actions a runner uses — `claim`, `advance`, `end`, `handoff` — called as MCP tools with
-    the grant, and Baton applies the same checks it applies to a runner's: the edge, the run
+    the credential, and Baton applies the same checks it applies to a runner's: the edge, the run
     limit, the gates, and the outputs and entry requirements it holds (R-BTN-108, R-BTN-109). The
-    holder's report of where its leg reached is an `std:arrival@1` written as `person`. The lease
+    holder's report of where its leg reached is an `std:arrival@1` whose writer is the holder's,
+    with driver `person`. The lease
     is renewed by every call on the claim and by `claim.renew {claim_id}`; every reply
     carries the claim's state and its pending messages (a release, a stop), as a heartbeat's reply
     does. Its length is within R-BTN-9's bounds, 15 minutes by default (the owner, 2026-11-26).
@@ -374,18 +367,18 @@ The existing tickets keep their ids: a Dibber ticket's id is the `id` its file c
 named after. Tracker sources are not built, so no tracker ticket needs re-identifying. What
 changes is whom Baton believes, in three steps, each releasable alone:
 
-1. **Baton originates** (`course.start`, unwritten tickets, session claims, import as today).
+1. **Baton originates** (`course.start`, Baton-created tickets, session claims, import as today).
    Existing tickets are untouched.
-2. **Closure flips.** An end station closes a ticket; the store's *done* becomes evidence; a
-   ticket missing from its store raises `baton.ticket-missing`. Today the two almost always agree.
+2. **Baton closes** (B-557). An end station closes a ticket and nothing is written to the store
+   at close ([The sync](#the-sync-in-each-direction), *Closure*); a ticket missing from its store
+   raises `baton.ticket-missing`. The end legs stop writing `status: done` and moving files to an
+   archive, and the done ticket's archive push goes with them. Today the two almost always agree.
    The courses that commit to the default branch (`bug-report`, `draft-ticket`, `decision`,
-   `build-app`, `spec-to-tickets`) have no reconcile leg yet; each gains one ([R-BTN-203](../BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)), so a
-   hand-closed ticket on one of them is placed like one on a PR course rather than waiting (the
-   owner, 2026-11-26). Closure flips only once they have it.
+   `build-app`, `spec-to-tickets`) have no reconcile leg yet; each gains one ([R-BTN-203](../BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)), so
+   work finished by hand on one of them is placed as on a PR course rather than waiting (the
+   owner, 2026-11-26). Baton closes only once they have it.
 3. **Baton-owned keys stop being read**, and the git-lock commands that claim by pushing a status
-   (`baton tickets claim`, `set`) retire with them (R-BTN-193 already marks them legacy). How the
-   store shows a ticket closed stays the store's: a Dibber ticket's `status`, set in place (Dibber's
-   R-DIB-2), which the closing leg writes and Baton reads only as evidence.
+   (`baton tickets claim`, `set`) retire with them (R-BTN-193 already marks them legacy).
 
 ## When Baton's state is lost
 
@@ -401,11 +394,13 @@ issue kept (decision 3).
    originate it", and absence raises a condition (R-BTN-35, R-BTN-1).
 2. **Ids** become Baton's for every ticket, a store's own key recorded beside them (R-BTN-199,
    R-BTN-1's table).
-3. **Closure** moves from the store's `status: done` to Baton's end station; the store's withdrawal
-   is adopted (R-BTN-35, R-BTN-1's table, R-BTN-74's markdown reader, R-BTN-10, R-BTN-120; every
-   standard course's end leg, whose instructions tell the agent to write `status: done`).
+3. **Closure** moves from the store's `status: done` or archive to Baton's end station, the file
+   staying put; the store writes only a withdrawal, which Baton takes (R-BTN-35, R-BTN-1's table,
+   R-BTN-74's markdown reader and its `status` row, `position-disagrees`, R-BTN-10, R-BTN-120,
+   most of `baton tickets check --claimable`; every standard course's end leg, whose instructions
+   tell the agent to write `status: done`; the security proposal's archive push, deleted).
 4. **The evidence rule** covers every Baton-owned fact, not only the position.
-5. **A course change in the store** is adopted, so a ticket's position may be off the new course's
+5. **A course change in the store** is taken, so a ticket's position may be off the new course's
    graph; R-BTN-83's `course-changed` wait already covers it.
 6. **A claim may be held by a person's session**, not only by a runner.
 7. **Approval** binds to the bytes approved, from any store that reads a version.
@@ -416,42 +411,42 @@ issue kept (decision 3).
 - [values](../../docs/context/values.mdx) #1, [architecture](../../docs/context/architecture.mdx)
   (*The ledger and the cache*, *The server is the only allocator*, and *Verification at the
   boundary*, for session claims), [vocabulary](../../docs/context/vocabulary.mdx) (*Ticket*,
-  *Ticket source*, *Claim*, *Runner*; *Session claim* and *Unwritten ticket* are added),
+  *Ticket source*, *Claim*, *Runner*; *Session claim* and *Baton-created ticket* are added),
   [product](../../docs/context/product.mdx) (*What it is not*).
 - BATON_SPEC:
   - §1: [R-BTN-1](../BATON_SPEC/01-what-baton-is.md#sec-1)'s table,
     [R-BTN-33](../BATON_SPEC/01-what-baton-is.md#sec-1) (the start text's exception),
-    [R-BTN-35](../BATON_SPEC/01-what-baton-is.md#sec-1) (existence, closure, absence, unwritten
-    rows), R-BTN-39's start bullet;
+    [R-BTN-35](../BATON_SPEC/01-what-baton-is.md#sec-1) (existence, closure, absence,
+    Baton-created rows), R-BTN-39's start bullet;
   - §4: [R-BTN-74](../BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (the reader's closure and
-    absence, the writer's `file`), R-BTN-5/34 (an unwritten ticket's text), R-BTN-88 (what rebuilds
-    from where), R-BTN-199 (ids for every ticket, the server's floor), R-BTN-120 (`depends_on`
-    reads Baton's end), §4.4's post (`unwritten` rows);
+    absence, the writer's `file`), R-BTN-88 (what rebuilds from where), R-BTN-199 (ids for every
+    ticket, the server's floor), R-BTN-120 (`depends_on` reads Baton's end);
   - §5: [R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8) (`baton ticket request` as a client of
-    `course.start`), R-BTN-69 (`sessions: allow`), R-BTN-108 and R-BTN-109 (outputs and entry
-    requirements checked for a session claim);
+    `course.start`), R-BTN-69 (`sessions: allow`), R-BTN-121 (`human-operator` retires),
+    R-BTN-108 and R-BTN-109 (outputs and entry requirements checked for a session claim);
   - §4.2's `branch_pattern` and R-BTN-190 (a branch recorded per claim; pushes to another branch as
-    outside work), R-BTN-194 (an unwritten ticket's provenance, `started_by`);
+    outside work);
   - §6.6 (rules 4, 7 and 9, and `chain`, for a session claim) and R-BTN-106 (moves made over
     MCP);
-  - §9: §9.1 (`unknown-ticket` and unwritten tickets), R-BTN-4, R-BTN-9, R-BTN-19, R-BTN-26, §9.5
+  - §9: R-BTN-4, R-BTN-9, R-BTN-19, R-BTN-26, §9.5
     and §9.7 (session claims: the lease, reaping onto a fresh branch, not a failed attempt),
     R-BTN-10 (confirmation by end station), R-BTN-122;
   - §12: [R-BTN-189](../BATON_SPEC/12-security.md#sec-12-8) (`tickets-approved`: an approval of a
     hash; the pinned-source condition), R-BTN-187 (the agent-driven start limit), R-BTN-186 and R-BTN-188 (per
     [human intent](../../docs/context/human-intent.mdx));
-  - §7 and §11: R-BTN-129 and R-BTN-130 (`course.start`, `claim.renew`, the interactive grant),
-    R-BTN-163 and R-BTN-160's table (`baton.ticket-missing`, `baton.ticket-unwritten`);
-  - §9 and §12: R-BTN-26's `branch-holder` asked with a person's key; R-BTN-181's writer `person`;
-  - §13: the `unwritten` flag, the start text, `started_by`, `request_id` records, a claim's branch;
-  - §14: the claim answer's `start` and approval hash, `course.start`'s route, `claim.renew`,
-    `ticket.withdraw` for an unwritten ticket.
+  - §7 and §11: R-BTN-129 and R-BTN-130 (`course.start`, `claim.renew`, the person's MCP credential),
+    R-BTN-163 and R-BTN-160's table (`baton.ticket-missing`);
+  - §9 and §12: R-BTN-26's `branch-holder` asked with a person's key; R-BTN-181's driver beside the writer ([people](people-and-dashboard.md) §2);
+  - §13: a claim's branch;
+  - §14: the claim answer's approval hash, `course.start`'s route, `claim.renew`.
+- What a Baton-created ticket changes (§1, §4, §9.1, §13, §14 and R-BTN-194's `started_by`) is
+  listed by the [Baton-created tickets proposal](baton-born-tickets.md) §11.
 - The [security proposal](security.md): `std:approval@1`'s value gains a ticket's content hash.
-- [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md): session claims and `course.start` over an
-  interactive grant (as [people](people-and-dashboard.md#5-people-identities-and-the-roster)
+- [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md): session claims and `course.start` over a
+  person's MCP credential (as [people](people-and-dashboard.md#5-people-identities-and-the-roster)
   amends it).
-- Its home when built: one new rule in §1 beside R-BTN-35 for the field table and the evidence
-  rule; one in §4 for originating, importing and absence; one in §9 for session claims; and
+- Its place when built: one new rule in §1 beside R-BTN-35 for the field table and the evidence
+  rule; one in §4 for importing, closure and absence; one in §9 for session claims; and
   `course.start` with R-BTN-131.
 
 ## Not built yet

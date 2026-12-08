@@ -3,7 +3,7 @@ title: "B-493 — Remove cutover and shadow mode: cutover.ts, the shadow-report,
 id: B-493
 project: baton
 status: available
-updated: 2026-12-05
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -62,3 +62,7 @@ more widely than before; a stored value naming a removed kind or writer is read 
 ## Status
 
 _filed 2026-12-05, split from B-288._
+
+_(2026-12-08: the owner's ruling 4 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E7, "Pull only"; B-559): the sync want is the one trigger; a webhook records it and a runner, a cron job or a CI schedule answers it; workflow dispatch, its App key and trigger tokens go once runners poll (R-BTN-94). Item 3 widens dispatch to every repository with a target; if B-559 has removed dispatch by then, item 3 has nothing to widen, and no repository is newly dispatched to.)_
+
+_(2026-12-08: rules re-read: R-BTN-94)_

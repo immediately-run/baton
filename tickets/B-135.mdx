@@ -3,7 +3,7 @@ title: "B-135 — Baton's production deploy is a human act: a signed tag or a hu
 id: B-135
 project: baton
 status: available
-updated: 2026-11-02
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -74,3 +74,7 @@ _(2026-11-01: the dispatch credentials move out of Baton (BATON_SPEC [R-BTN-94](
 _(2026-11-02: the spec restructure's part 2 (B-166, the PR `baton-spec-restructure-p2`) reverses the note of 2026-11-01: the owner put a compromised Baton out of scope (B-160) and dropped the dispatch courier, so `BATON_GITHUB_APP_KEY` and the forge trigger tokens stay Worker secrets (R-BTN-94, §12.7); the recovery runbook (B-125) rotates them. This ticket's human-act deploy is unchanged and is the mitigation that remains for reach 0.)_
 
 _(2026-11-09: the staging deployment is retired — B-224, the owner: a home repository binds to one Baton, and every registered one binds to production, so staging held nothing and tested nothing. Item 1 no longer deploys staging from `main`; item 2 scopes one token to one Worker; the drill runs on a fork.)_
+
+_(2026-12-08: the owner's ruling 4 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E7, "Pull only"; B-559): the sync want is the one trigger; a webhook records it and a runner, a cron job or a CI schedule answers it; workflow dispatch, its App key and trigger tokens go once runners poll (R-BTN-94). Baton then holds no acting credential (§12.7): the notes' dispatch credentials go with B-559.)_
+
+_(2026-12-08: rules re-read: R-BTN-94)_
