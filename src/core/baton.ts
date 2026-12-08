@@ -11,6 +11,7 @@ import { Stations } from './stations';
 import { Questions } from './questions';
 import { OutsideWork, EVIDENCE_TYPE } from './outsideWork';
 import { Conditions } from './conditions';
+import { Waits } from './waits';
 import { RunnerFaults } from './runnerFaults';
 import { QueueHealth } from './queueHealth';
 import { Admin } from './admin';
@@ -96,6 +97,9 @@ export class BatonCore {
   /** §7.1 (R-BTN-160, R-BTN-195; B-234): the raised conditions — the report route, the
    *  Needs-you list, and the run's end closing its open `interact`. */
   readonly conditions: Conditions;
+  /** B-543 (R-BTN-370, R-BTN-163): waits, the urgency a dependency target inherits, and the
+   *  stuck ends a wait reaches Needs you through. */
+  readonly waits: Waits;
   readonly queueHealth: QueueHealth;
   /** §12.8 (B-145): the repository policies, their floors, their guarantees. */
   readonly policies: Policies;
@@ -218,6 +222,7 @@ export class BatonCore {
       linkBases: (ticket) => this.blocks.linkBases(ticket), conditionBlocks: (ticket) => this.blocks.write([ticket], ['condition']) });
     this.noProgress = new NoProgress(store, this.conditions, (repo, course) => this.stations.graph(repo, course), () => this.now());
     this.queueHealth = new QueueHealth(store);
+    this.waits = new Waits({ store, now: () => this.now() });
     this.claims = new Claims({ store, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
       schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course),
       dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) ,
@@ -250,6 +255,8 @@ export class BatonCore {
    *  they are — and the one alarm armed. The host runs this before it lets a request in. */
   async start(): Promise<void> {
     this.migrate();
+    // B-543: a migration's queued targets take their inheritance before the first request.
+    this.store.transaction(() => this.waits.settle());
     // B-91: the seed's owner keys (R-BTN-58) are parsed first — a malformed one stops the start
     // before any entry registers — and written after the registration and its sync keys, so a
     // rebuilt instance serves its owners without anyone re-adding them.
@@ -594,6 +601,9 @@ export class BatonCore {
         this.store.exec('INSERT INTO _baton_migrations (id, applied_at) VALUES (?, ?)', m.id, this.now());
       });
     }
+    // B-543: once per transaction, after its last row change (R-BTN-370, R-BTN-163) — from here
+    // on, when its tables exist.
+    this.store.beforeCommit(Waits.SOURCES, () => this.waits.settle());
     // B-237 (R-BTN-196): every write from here on moves the state version — its table exists now.
     this.store.track();
   }

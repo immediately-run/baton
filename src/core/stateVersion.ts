@@ -39,6 +39,10 @@ export interface VersionedStore extends Store {
    *  `rowsWritten`, or one for a statement whose host cannot say. The request's tail reads it
    *  into the day's usage counter, outside `liveness` so the counter's own writes never count. */
   takeWritten(): number;
+  /** B-543: `settle` runs once before the outermost transaction commits — after its last row
+   *  change — whenever a statement since the last run wrote one of `tables`; a write outside any
+   *  transaction settles right after it, in a transaction of its own. */
+  beforeCommit(tables: readonly string[], settle: () => void): void;
 }
 
 /** A drained write's rows, with the host's counts kept for whoever measures them. */
@@ -67,6 +71,21 @@ export function versionedStore(inner: Store): VersionedStore {
   let quiet = 0;
   // R-BTN-2: the rows written since the last `takeWritten()` — the day's usage counter's source.
   let written = 0;
+  // B-543: the before-commit settle, and whether a statement since its last run wants it.
+  let settleTables: ReadonlySet<string> | null = null;
+  let settler: (() => void) | null = null;
+  let settlePending = false;
+  let settling = false;
+  const runSettle = () => {
+    settling = true;
+    try {
+      // A settle's own writes may ask again; what they ask for is settled in the same pass.
+      for (let pass = 0; settlePending && pass < 4; pass++) {
+        settlePending = false;
+        settler!();
+      }
+    } finally { settling = false; }
+  };
   // Through `self`, so read/write measurements include the version update.
   const bump = () => {
     self.exec('UPDATE state_version SET v = v + 1, scheduling_v = scheduling_v + ?, board_v = board_v + ?, activity_v = activity_v + ? WHERE id = 1', Number(schedulingDirty), Number(boardDirty), Number(activityDirty));
@@ -90,6 +109,17 @@ export function versionedStore(inner: Store): VersionedStore {
   };
   const self: VersionedStore = {
     exec<T = Row>(query: string, ...params: unknown[]): Cursor<T> {
+      if (settleTables) {
+        const k = statementKind(query);
+        if (k.write && k.table && settleTables.has(k.table)) {
+          settlePending = true;
+          if (depth === 0 && !settling) {
+            let out!: Cursor<T>;
+            self.transaction(() => { out = self.exec<T>(query, ...params); });
+            return out;
+          }
+        }
+      }
       const kind = tracking && !quiet ? statementKind(query) : null;
       if (!kind?.write || (kind.table && UNVERSIONED.has(kind.table))) return inner.exec<T>(query, ...params);
       const cur = inner.exec<T>(query, ...params);
@@ -111,6 +141,7 @@ export function versionedStore(inner: Store): VersionedStore {
           const outer = depth++ === 0;
           try {
             const out = fn();
+            if (outer && settlePending && settler && !settling) runSettle();
             if (outer && dirty) bump();
             if (outer) reset();
             return out;
@@ -119,6 +150,8 @@ export function versionedStore(inner: Store): VersionedStore {
       } catch (e) {
         // A rolled-back savepoint must not dirty its parent or leave a cache at a future version.
         ({ dirty, schedulingDirty, boardDirty, activityDirty, written } = before);
+        // A rolled-back outermost transaction leaves nothing to settle: its queue rows went too.
+        if (depth === 0) settlePending = false;
         throw e;
       }
     },
@@ -148,6 +181,10 @@ export function versionedStore(inner: Store): VersionedStore {
     },
     track(): void {
       tracking = true;
+    },
+    beforeCommit(tables: readonly string[], settle: () => void): void {
+      settleTables = new Set(tables);
+      settler = settle;
     },
     takeWritten(): number {
       const n = written;

@@ -24,6 +24,7 @@ import { BatonError } from '../http';
 import { ACTIONS, admitsSession, keyCaller } from '../actions';
 import { canRead, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
 import type { Row } from '../ports';
+import { withWaiting } from '../waits';
 
 /** The tree path of a condition's Resolve page (B-191): what `resolve_url` carries. */
 export const resolvePath = (repository: string, id: number): string => `/repositories/${repository}/conditions/${id}`;
@@ -78,7 +79,7 @@ function conditionOf(r: ConditionRow, disclose: boolean, principal: ReadPrincipa
     ...conditionDiagnosis(r),
     outcome: r.outcome, closed_at: r.closed_at, closed_how: r.closed_how,
     resolve_url: resolvePath(r.repository_id, r.id),
-    allowed: r.outcome === 'open' && r.disposition === 'suspend' && r.ticket_id && restarts
+    allowed: r.outcome === 'open' && (r.disposition === 'suspend' || r.type === 'baton.dependents-on-hold') && r.ticket_id && restarts
       && (principal.kind === 'session' ? admitsSession(resolveAction, principal.role) : keyCaller(resolveAction, principal.role === 'admin' ? 'administrator' : principal.role))
       ? [resolveAction.id] : [],
   };
@@ -107,9 +108,9 @@ export async function answerWord(cx: ReadCtx, { principal, req }: ReadCall, repo
 
 /** The queued person legs of `repository` with their questions (R-BTN-116), most severe first,
  *  each saying whether this caller may answer it. */
-async function questionsOf(cx: ReadCtx, call: ReadCall, repository: string) {
+async function questionsOf(cx: ReadCtx, call: ReadCall, repository: string, waits = cx.core.waits.view()) {
   const word = await answerWord(cx, call, repository);
-  return cx.core.questions.needsYou(repository)
+  return withWaiting(waits, cx.core.questions.needsYou(repository))
     .sort((a, b) => severityRank(a.severity) - severityRank(b.severity) || (a.ticket_id < b.ticket_id ? -1 : a.ticket_id > b.ticket_id ? 1 : 0))
     .map((q) => ({ ...q, answerable: word.answerable, why: word.why, human_only: word.human_only }));
 }
@@ -206,16 +207,18 @@ export async function conditionsList(cx: ReadCtx, call: ReadCall) {
   const closes = new Map(cx.sql<{ id: number; outcome: string; closed_at: number | null }>(
     'SELECT id, outcome, closed_at FROM conditions WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(page.conditions.map((c) => c.condition_id)))
     .map((r) => [r.id, r]));
+  // R-BTN-163: each row on a stuck end carries `waiting`, the stuck ends computed once per read.
+  const waits = cx.core.waits.view();
   return {
     ok: true,
-    conditions: page.conditions.map((c) => ({
+    conditions: withWaiting(waits, page.conditions).map((c) => ({
       ...c,
       outcome: closes.get(c.condition_id)?.outcome ?? null,
       closed_at: closes.get(c.condition_id)?.closed_at ?? null,
       resolve_url: resolvePath(repository, c.condition_id),
     })),
     cursor: page.cursor,
-    ...(person && !q.has('cursor') && !q.has('type') ? { questions: (await questionsOf(cx, call, repository))
+    ...(person && !q.has('cursor') && !q.has('type') ? { questions: (await questionsOf(cx, call, repository, waits))
       .filter((row) => !q.has('ticket') || row.ticket_id === q.get('ticket') || row.ticket_id === `${repository}:${q.get('ticket')}`) } : {}),
   };
 }
@@ -267,13 +270,15 @@ export const CONDITION_READS: ReadRoute[] = [
         ids.push(ticket_id);
         waiting.set(target, ids);
       }
-      const conditions = cx.sql<ConditionRow>(
+      // R-BTN-163: an entry on a stuck end carries the tickets waiting on it; the listings do not.
+      const waits = cx.core.waits.view();
+      const conditions = withWaiting(waits, cx.sql<ConditionRow>(
         `SELECT ${CONDITION_COLUMNS} FROM conditions WHERE repository_id = ? AND outcome = 'open' ORDER BY ${SEVERITY_ORDER}, raised_at, id`, repository)
-        .map((r) => ({ ...conditionOf(r, call.showInteractionLinks, call.principal), unblocks: waiting.get(r.ticket_id ?? '') ?? [] }));
+        .map((r) => ({ ...conditionOf(r, call.showInteractionLinks, call.principal), unblocks: waiting.get(r.ticket_id ?? '') ?? [] })));
       return {
         repository,
         conditions,
-        questions: await questionsOf(cx, call, repository),
+        questions: await questionsOf(cx, call, repository, waits),
         retry_decisions: cx.core.claims.retryDecisions(repository),
         listings: listingsOf(cx, repository, now, isAdministrator(call.principal)),
         held_posts: cx.sql<{ n: number }>('SELECT COUNT(*) AS n FROM held_snapshots WHERE repository_id = ? AND accepted_at IS NULL', repository)[0].n,

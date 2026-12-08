@@ -4,11 +4,12 @@ import { headOf } from './sync';
 import { fileUrl, hiddenSessionLink } from './links';
 import { briefMark, writtenBy } from './provenance';
 import type { Repository } from './registry';
+import { withWaiting, type Inherited } from './waits';
 import type { BoardOutputFilter, SqlValue } from './ports';
 
 type StateViewCore = Pick<BatonCore, 'sql' | 'now' | 'capacityFigures' | 'registry' | 'courses' | 'queues'
   | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'cutover' | 'capacity'
-  | 'scope' | 'questions' | 'conditions' | 'history' | 'resources' | 'observations' | 'provenance' | 'syncNeedsYou'>;
+  | 'scope' | 'questions' | 'conditions' | 'waits' | 'history' | 'resources' | 'observations' | 'provenance' | 'syncNeedsYou'>;
 
 /** Needs you: a BATON_KEYS list that was refused, or that names a revoked key (R3-1239). */
 export function keysNotice(core: Pick<BatonCore, 'sql'>): { refused?: string; revoked_listed?: string[] } | null {
@@ -114,6 +115,14 @@ function boardOutputs(core: Pick<BatonCore, 'sql'>, repo: string, { leg, name, s
   return { truncated: rows.length > max, rows: rows.slice(0, max).map(({ value_json, ...row }) => ({ ...row, value: JSON.parse(value_json) as unknown })) };
 }
 
+/** R-BTN-370's `inherited?` from a row carrying `inherited_expedite`, `inherited_rank` and
+ *  `inherited_rank_from`. */
+function inheritedField(r: Record<string, SqlValue>): { inherited?: Inherited } {
+  const inherited: Inherited = { ...(r.inherited_expedite ? { expedite: r.inherited_expedite as string } : {}),
+    ...(r.inherited_rank != null && r.inherited_rank_from ? { rank: { rank: r.inherited_rank as number, from: r.inherited_rank_from as string } } : {}) };
+  return Object.keys(inherited).length ? { inherited } : {};
+}
+
 /** Ready: a ticket whose queued leg its sync posts ready (R-BTN-70), the interim post's
  *  included — it places each ready item at its course's start (round 2, 2-A-4). For one
  *  repository when `repository_id` is given (B-90's board), every one otherwise. */
@@ -121,12 +130,16 @@ function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof
   const byId = new Map(repositories.map((r) => [r.id, r]));
   const items = core.sql<Record<string, SqlValue>>(
     `SELECT t.id, t.repository_id, t.local_id, t.path, t.title, t.project, t.status, t.node, t.queue, t.tags, t.requires_clause, t.operator_only, t.ord, t.rank,
-            t.expedite, t.snapshot_sha, t.last_written_by, t.brief, s.station, s.next_leg, s.to_end
+            t.expedite, t.snapshot_sha, t.last_written_by, t.brief, s.station, s.next_leg, s.to_end,
+            u.expedite_from AS inherited_expedite, u.rank AS inherited_rank, u.rank_from AS inherited_rank_from
      FROM tickets t JOIN repositories p ON p.id = t.repository_id
      JOIN ticket_stations s ON s.ticket_id = t.id
      JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg AND a.state = 'ready'
      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
-     WHERE p.retired_at IS NULL${repository_id ? ' AND t.repository_id = ?' : ''} ORDER BY p.weight DESC, (t.expedite OR COALESCE(o.expedite, 0)) DESC, s.to_end, t.rank IS NULL, t.rank, a.ready_since, t.repository_id, t.id`,
+     LEFT JOIN inherited_urgency u ON u.ticket_id = t.id
+     WHERE p.retired_at IS NULL${repository_id ? ' AND t.repository_id = ?' : ''} ORDER BY p.weight DESC,
+       CASE WHEN t.expedite OR COALESCE(o.expedite, 0) THEN 2 WHEN u.expedite_from IS NOT NULL THEN 1 ELSE 0 END DESC, s.to_end,
+       COALESCE(u.rank, t.rank) IS NULL, COALESCE(u.rank, t.rank), a.ready_since, t.repository_id, t.id`,
     ...(repository_id ? [repository_id] : []));
   const requires = new Map<string, string[]>();
   for (const r of core.sql<{ ticket_id: string; name: string }>('SELECT ticket_id, name FROM ticket_requires WHERE ticket_id IN (SELECT value FROM json_each(?)) ORDER BY name', JSON.stringify(items.map((t) => t.id)))) {
@@ -155,6 +168,8 @@ function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof
     queue: r.queue,
     node: r.node,
     rank: r.rank,
+    // R-BTN-370: a dependency target's inherited keys, the rank marked as inherited.
+    ...inheritedField(r),
     // This section is the posted-ready set, not the Tickets state projection.
     posted_position: repositoryPosition(r.repository_id),
     station: r.station,
@@ -190,6 +205,8 @@ export function stateView(core: StateViewCore) {
   // B-142: `providers` and `suspensions` served here no more — the model tables they read are
   // gone; an unavailable provider is a reading (§6.3, R-BTN-76) and a peak preference a rule
   // in the course (§6.10), never a dashboard row.
+  // R-BTN-163: the stuck ends, once for the whole answer.
+  const waits = core.waits.view();
   return {
     server_time: now, repositories, ready, held, runners,
     running: core.claims.running(now), timeline: core.claims.timeline(now),
@@ -210,10 +227,10 @@ export function stateView(core: StateViewCore) {
       // push no open claim covers — until an owner resolves each.
       scope: core.scope.needsYou(),
       // B-133: the person legs' questions with each option's computed action (R-BTN-116).
-      questions: core.questions.needsYou(),
+      questions: withWaiting(waits, core.questions.needsYou()),
       // B-234 (R-BTN-163, R-BTN-195): the open conditions, an `interact` with the session
       // link Baton set — a person asked into the leg's session.
-      conditions: core.conditions.needsYou(),
+      conditions: withWaiting(waits, core.conditions.needsYou()),
       sync_lapses: core.observations.needsYou(now),
       sync_control_changes: core.provenance.needsYou(now),
       // B-127: the unsigned control changes a post moved the head onto while signed control is required.

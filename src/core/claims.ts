@@ -39,6 +39,7 @@ import type { Blocks } from './blocks';
 import { dependencyAnswerId, goOnLabel, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
 import type { NoProgress } from './noProgress';
 import { DEPENDENCY, NO_PROGRESS, type Conditions } from './conditions';
+import { DEPENDENTS_ON_HOLD } from './waits';
 import { countedRuns } from './runRestarts';
 import type { History } from './history';
 import type { RunnerFaults } from './runnerFaults';
@@ -737,12 +738,20 @@ export class Claims {
       .map((h) => `claim ${h.id} on ${h.ticket_id} by ${h.hostname}`);
   }
 
-  /** Rule 2's count (advice): active Baton claims on expedited tickets, not git in-progress. */
+  /** Rule 2's count (advice): active Baton claims on expedited tickets, not git in-progress — an
+   *  own expedite or one a dependency target inherits (R-BTN-370), which shares the lane. */
   private expediteActive(): number {
     return this.rows<{ n: number }>(
       `SELECT count(*) AS n FROM claims c LEFT JOIN tickets w ON w.id = c.ticket_id
        LEFT JOIN ticket_overrides o ON o.ticket_id = c.ticket_id
-       WHERE c.status = 'active' AND (w.expedite = 1 OR o.expedite = 1)`)[0].n;
+       LEFT JOIN inherited_urgency u ON u.ticket_id = c.ticket_id
+       WHERE c.status = 'active' AND (w.expedite = 1 OR o.expedite = 1 OR u.expedite_from IS NOT NULL)`)[0].n;
+  }
+
+  /** R-BTN-370: whether a dependency target inherits expedite — rule 2's lane and R-BTN-79's
+   *  closed intake read it as an expedite. */
+  private inheritsExpedite(id: string): boolean {
+    return this.rows('SELECT 1 FROM inherited_urgency WHERE ticket_id = ? AND expedite_from IS NOT NULL', id).length > 0;
   }
 
   /**
@@ -774,16 +783,21 @@ export class Claims {
   private referenceCandidates(w: RunnerFacts, page = 0, rule9 = true, only?: readonly string[], repository?: string): Candidate[] {
     const rows = this.named<Candidate>(
       `SELECT id, repository_id, course_id, weight, expedite, to_end, rank, ready_since, n FROM (
-         SELECT w.id, w.repository_id, w.course_id, p.weight, s.to_end, w.rank, a.ready_since,
-                CASE WHEN COALESCE(xo.expedite, 0) > w.expedite THEN xo.expedite ELSE w.expedite END AS expedite,
+         SELECT w.id, w.repository_id, w.course_id, p.weight, s.to_end, a.ready_since,
+                CASE WHEN xu.rank IS NOT NULL AND (w.rank IS NULL OR xu.rank < w.rank) THEN xu.rank ELSE w.rank END AS rank,
+                CASE WHEN COALESCE(xo.expedite, 0) > 0 OR w.expedite > 0 THEN 2 WHEN xu.expedite_from IS NOT NULL THEN 1 ELSE 0 END AS expedite,
                 ROW_NUMBER() OVER (PARTITION BY w.repository_id, w.course_id
-                                   ORDER BY CASE WHEN COALESCE(xo.expedite, 0) > w.expedite THEN xo.expedite ELSE w.expedite END DESC,
-                                            s.to_end, w.rank IS NULL, w.rank, a.ready_since, w.id) AS n
+                                   ORDER BY CASE WHEN COALESCE(xo.expedite, 0) > 0 OR w.expedite > 0 THEN 2 WHEN xu.expedite_from IS NOT NULL THEN 1 ELSE 0 END DESC,
+                                            s.to_end,
+                                            CASE WHEN xu.rank IS NOT NULL AND (w.rank IS NULL OR xu.rank < w.rank) THEN xu.rank ELSE w.rank END IS NULL,
+                                            CASE WHEN xu.rank IS NOT NULL AND (w.rank IS NULL OR xu.rank < w.rank) THEN xu.rank ELSE w.rank END,
+                                            a.ready_since, w.id) AS n
          FROM tickets w
          JOIN repositories p ON p.id = w.repository_id
          JOIN ticket_stations s ON s.ticket_id = w.id
          JOIN ticket_next_legs a ON a.ticket_id = w.id AND a.leg = s.next_leg AND a.state = 'ready'          -- rule 1
          LEFT JOIN ticket_overrides xo ON xo.ticket_id = w.id                                                 -- the owner's expedite beside the ticket's
+         LEFT JOIN inherited_urgency xu ON xu.ticket_id = w.id                                                -- R-BTN-370: a target's inherited keys
          WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL
            AND (:repository IS NULL OR w.repository_id = :repository)
            AND NOT EXISTS (SELECT 1 FROM ticket_bars b JOIN runner_tags t ON t.tag = b.tag
@@ -1079,7 +1093,8 @@ export class Claims {
       if (full) rows.sort(ordinaryOrder);
       return rows.map((r, place) => ({ ...r, place }));
     });
-    merged.sort((a, b) => Number(b.lane) - Number(a.lane) || b.weight - a.weight || a.place - b.place
+    // Within the lane an own expedite (2) orders before an inherited one (1) (R-BTN-370).
+    merged.sort((a, b) => (b.lane ? b.expedite : 0) - (a.lane ? a.expedite : 0) || b.weight - a.weight || a.place - b.place
       || a.to_end - b.to_end || (a.ready_since ?? 0) - (b.ready_since ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     return merged.slice(0, projected ? 1 : limit).map((r, i) => {
       const item = r.item ?? this.passingOffer(w, r.id, false);
@@ -1142,7 +1157,7 @@ export class Claims {
   /** R-BTN-79: whether `item` is a new ticket — at its course's start with an empty path — of a
    *  course whose intake is closed, and not expedited (R-BTN-12: the owner's say still counts). */
   private intakeClosed(item: ItemFacts): boolean {
-    if (item.expedite || !item.station || item.station.path.length) return false;
+    if (item.expedite || !item.station || item.station.path.length || this.inheritsExpedite(item.id)) return false;
     return this.isIntakeClosed(item, item.station.station);
   }
 
@@ -1198,7 +1213,7 @@ export class Claims {
     if (!v.ok) throw this.refusal(wanted, v, 'claim', w);
     // R-BTN-45: advice never refuses; a claim against it is accepted and recorded.
     const overridden = [
-      ...(item.expedite && this.expediteActive() >= EXPEDITE_BOUND ? [{ advice: 'expedite-bound', bound: EXPEDITE_BOUND }] : []),
+      ...((item.expedite || this.inheritsExpedite(item.id)) && this.expediteActive() >= EXPEDITE_BOUND ? [{ advice: 'expedite-bound', bound: EXPEDITE_BOUND }] : []),
       ...(this.intakeClosed(item) ? [{ advice: 'intake', course: item.course }] : []),
     ];
     return { item, advice: overridden.length ? { overridden } : null };
@@ -1276,7 +1291,7 @@ export class Claims {
       get seats() { return core.seatFacts(item, leg, null); },
     });
     if (!verdict.ok) return verdict.code;
-    if (!q.expedite && q.at_start && this.isIntakeClosed(item, q.station)) return 'intake';
+    if (!q.expedite && !q.candidate?.expedite && q.at_start && this.isIntakeClosed(item, q.station)) return 'intake';
     return null;
   }
 
@@ -1594,7 +1609,7 @@ export class Claims {
           const item = this.item(ticket_id);
           if (!item?.station || !this.canOffer(ticket_id) || !this.gate(null, item, leg, 'claim').ok) return [];
           return [{ ticket_id, station: item.station.station, legs: [leg], course: { id: item.course, data: opaque(item.courseFields) },
-            flags: item.expedite && full ? ['expedite-bound'] : [], handoff_url: item.station.handoff_url }];
+            flags: (item.expedite || this.inheritsExpedite(ticket_id)) && full ? ['expedite-bound'] : [], handoff_url: item.station.handoff_url }];
         }) })) };
     });
   }
@@ -3052,6 +3067,13 @@ export class Claims {
           const hold = this.override(id)?.hold_reason;
           if (hold !== 'owner' && (row.type === 'baton.contract' || hold !== 'non-retryable:contract-input')) this.liftHold(id, actor);
         } else if (!this.override(id)?.hold) this.hold(id, 'parked', actor);
+      } else if (row.type === DEPENDENTS_ON_HOLD) {
+        // R-BTN-163: `unhold` lifts the hold as R-BTN-12's does; `park` keeps it as `parked`.
+        if (restart === 'unhold') this.liftHold(id, actor);
+        else {
+          this.upsertOverride(id, actor, { hold: 1, hold_reason: 'parked' });
+          this.event('override', actor, { hold: 1, hold_reason: 'parked' }, id);
+        }
       } else if (row.type === 'baton.stalled') {
         if (restart === 'retry') {
           this.exec(`UPDATE ticket_next_legs SET waiting_since = ? WHERE ticket_id = ? AND leg = (SELECT next_leg FROM ticket_stations WHERE ticket_id = ?)`,

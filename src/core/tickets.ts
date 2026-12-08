@@ -12,6 +12,7 @@ import { CLAIM_LEASE_END_SQL, STALLED_MS, type Recommendation } from './claims';
 import { fileUrl, type Forge } from './links';
 import type { BatonCore } from './baton';
 import type { Row } from './ports';
+import type { Inherited } from './waits';
 
 /** §11.4's words, in precedence: the first that applies is the ticket's state. */
 export const TICKET_STATES = ['unconfirmed', 'running', 'waiting-person', 'held', 'blocked', 'backing-off', 'awaiting-sync', 'suspended', 'ready', 'closed'] as const;
@@ -99,6 +100,8 @@ export interface TicketRow {
   offer_order?: Recommendation['order'];
   parent: string | null;
   expedite: boolean;
+  /** R-BTN-370: a dependency target's inherited expedite and rank, and where each came from. */
+  inherited?: Inherited;
   /** R-BTN-83: where the head snapshot places it; null where it places it nowhere. */
   position: { station: string; path_len: number; next_leg: string | null } | null;
   state: TicketState;
@@ -140,15 +143,19 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
     id: string; title: string; course_id: string; tags: string; ord: string | null; rank: number | null; to_end: number | null; ready_since: number | null; parent: string | null; expedite: number; blocked_since: number | null;
     station: string | null; path_len: number | null; next_leg: string | null; leg_state: string | null; waiting_on: string | null; awaiting_sync: number;
     hold: number | null; hold_reason: string | null; retry_after: number | null; set_by: string | null; set_at: number | null; o_expedite: number | null;
+    u_expedite: string | null; u_rank: number | null; u_rank_from: string | null;
   }>(
     `SELECT t.id, t.title, t.course_id, t.tags, t.ord, t.rank, s.to_end, a.ready_since, t.parent, t.expedite, t.blocked_since,
             s.station, s.path_len, s.next_leg, a.state AS leg_state, a.waiting_on,
             ${awaitingSnapshotSql('t.id', 't.repository_id')} AS awaiting_sync,
-            o.hold, o.hold_reason, o.retry_after, o.set_by, o.set_at, o.expedite AS o_expedite
+            o.hold, o.hold_reason, o.retry_after, o.set_by, o.set_at, o.expedite AS o_expedite,
+            u.expedite_from AS u_expedite, u.rank AS u_rank, u.rank_from AS u_rank_from
      FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id
      LEFT JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg
      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
-     WHERE t.repository_id = ? ORDER BY (t.expedite OR COALESCE(o.expedite, 0)) DESC, s.to_end, t.rank IS NULL, t.rank, a.ready_since, t.id`, repo);
+     LEFT JOIN inherited_urgency u ON u.ticket_id = t.id
+     WHERE t.repository_id = ? ORDER BY CASE WHEN t.expedite OR COALESCE(o.expedite, 0) THEN 2 WHEN u.expedite_from IS NOT NULL THEN 1 ELSE 0 END DESC,
+       s.to_end, COALESCE(u.rank, t.rank) IS NULL, COALESCE(u.rank, t.rank), a.ready_since, t.id`, repo);
   const requires = new Map<string, string[]>();
   for (const r of cx.sql<{ ticket_id: string; name: string }>(
     'SELECT ticket_id, name FROM ticket_requires WHERE ticket_id >= ? AND ticket_id < ? ORDER BY ticket_id, name', lo, hi)) {
@@ -240,6 +247,9 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
     rows.push({
       ticket_id: t.id, title: t.title, course: t.course_id, requires: req, requires_unmet: req.filter((r) => !held.has(r)),
       tags: list(t.tags), order: t.ord, rank: t.rank, to_end: t.to_end, ready_since: t.ready_since, parent: t.parent, expedite: !!t.expedite || !!t.o_expedite,
+      ...(t.u_expedite || (t.u_rank != null && t.u_rank_from) ? { inherited: {
+        ...(t.u_expedite ? { expedite: t.u_expedite } : {}),
+        ...(t.u_rank != null && t.u_rank_from ? { rank: { rank: t.u_rank, from: t.u_rank_from } } : {}) } } : {}),
       position: t.station == null ? null : { station: t.station, path_len: t.path_len ?? 0, next_leg: t.next_leg },
       state, reasons, detail,
     });
@@ -370,6 +380,8 @@ export function ticketDetail(cx: TicketsCtx, repo: string, id: string, path: str
     },
     conditions,
     scope,
+    // R-BTN-370, R-BTN-163: computed when read, never stored.
+    ...((v) => ({ waits_on: v.waitsOn(id), waiting: v.waiting(id), stuck_on: v.stuckOn(id) }))(cx.core.waits.view()),
     /** R-BTN-19: a reaped claim whose fence is still pending — what `claim.fence-clear` clears. */
     fence: fenced ? { claim_id: fenced.id, runner_id: fenced.runner_id, hostname: fenced.hostname, since: fenced.ended_at } : null,
     resume: cx.core.claims.resumeOf(id),

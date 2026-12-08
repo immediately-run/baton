@@ -34,7 +34,7 @@ export const DEPENDENCY = 'baton.dependency';
 type BlockingSuspend = typeof NO_PROGRESS | typeof DEPENDENCY;
 export const CORE_SUSPENDS = ['baton.retries', 'baton.contract', 'baton.stalled'] as const;
 export type CoreSuspend = typeof CORE_SUSPENDS[number];
-const PERSON_FLOOR = `(type = 'hitl' OR type LIKE 'hitl.%' OR type IN ('baton.retries','baton.contract','baton.stalled','${NO_PROGRESS}','${DEPENDENCY}'))`;
+export const PERSON_FLOOR = `(type = 'hitl' OR type LIKE 'hitl.%' OR type IN ('baton.retries','baton.contract','baton.stalled','${NO_PROGRESS}','${DEPENDENCY}'))`;
 
 export interface Ctx {
   store: Store;
@@ -453,11 +453,12 @@ export class Conditions {
                         WHERE s.ticket_id = conditions.ticket_id AND n.state = 'waiting')`, this.c.now(), repo);
   }
 
-  /** Resolve exactly one open suspend, checking its offered restarts before any write. */
+  /** Resolve exactly one open suspend — or R-BTN-163's `baton.dependents-on-hold`, a `notify`
+   *  that offers restarts — checking its offered restarts before any write. */
   resolve(ticket: string | null, id: number | undefined, restart: string, actor: string) {
     const rows = this.rows<{ id: number; ticket_id: string; type: string; repository_id: string; restarts_json: string; ref: string | null; detail_json: string | null }>(
       `SELECT id, ticket_id, type, repository_id, restarts_json, ref, detail_json FROM conditions
-       WHERE disposition = 'suspend' AND outcome = 'open' AND ticket_id IS NOT NULL
+       WHERE (disposition = 'suspend' OR type = 'baton.dependents-on-hold') AND outcome = 'open' AND ticket_id IS NOT NULL
          AND (? IS NULL OR ticket_id = ?) AND (? IS NULL OR id = ?)
          AND (? IS NOT NULL OR restarts_json <> '{}') LIMIT 2`, ticket, ticket, id ?? null, id ?? null, id ?? null);
     if (rows.length > 1) throw new BatonError('invalid-params', 'condition_id is required when more than one condition offers a restart');
