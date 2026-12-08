@@ -4749,3 +4749,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-527's merge leg declined #735: it changes course launchers under .baton/courses/, which a human lands
 - **Resolution:** land.sh's second try: main b889763c merged in (497cc225, no conflicts), full suite green at 05:14, legs check passed, guard 0, merged 05:40 as 9beed80f. Opened #750 to archive B-527 as done with review rounds 1 and 2 and repoint the 2026-12-07 spec review's link; it merges under the guard once CI is green
 - **Autonomous handling:** -
+
+## 2026-12-08 06:09 — Spotter trial: interim results after 8 hours (reported by vltava2-1207)
+
+- **Host:** vltava2
+- **Tickets:** FLDH-82, B-538, B-394, B-505, B-515
+- **Why it was needed:** FLDH-82's host test on vltava2 (executor fieldhouse e505829b, sha256:04caa88b…; CLI f7a69036; session run-20261207-212250-r1)
+- **Resolution:** 10 legs archived spotter-journal.jsonl (4 review: B-538 twice, B-394, B-505; 6 run-tests), each from spotter.start to spotter.end with empty manifest notes (no chain refusal, no missing end). Review journals 203–310 lines; run-tests journals only start and end (no agent). No bearer or sk- token in a spot-checked review journal; no visible overhead (reviews 5–6 min); no Spotter-related failure in 8 hours. Not covered: implement and fix legs have no journal by design (create-pr marks them joinable, not autonomous; underSpotter() needs brief.autonomous and passes === 1), so they wait on FLDH-83; the leg page is unchecked (vltava2 has no E2B_LEG_PAGE_TLS or tailnet name). The runner keeps running until the owner says to drain it
+- **Autonomous handling:** -
