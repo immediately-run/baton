@@ -8,7 +8,7 @@ repos:
   - baton
 tags:
   - roadmap-item
-description: "POST …/tickets/{ticket}/legs/{leg}/join-request (registry action leg.request, CLI baton leg request, an MCP tool) records an open request on a queued operator leg from a caller who may mint its join, one per ticket, expiring unclaimed. While open, the default order puts the leg first after expedited tickets and launch-candidates marks it. A runner's claim naming the request meets human-operator for that claim, and the runner raises interact once the run's link is reported. The request's page shows the request, the claim, and Open leg page through leg.join. Requires: none."
+description: "POST /v1/ui/…/legs/{leg}/join-request (registry action leg.request, from an owner's or administrator's human dashboard session; the CLI prints its address) records an open request on a queued operator leg from a caller who may mint its join, one per ticket, expiring unclaimed. While open, the default order puts the leg first after expedited tickets and launch-candidates marks it. A runner's claim naming the request meets human-operator for that claim, and the runner raises interact once the run's link is reported. The request's page shows the request, the claim, and Open leg page through leg.join. Requires: none."
 topics:
   - baton
 owns: {}
@@ -48,11 +48,12 @@ None. The tests use the test bindings, a fake runner and a test signing key for 
 
 ### What to build
 
-1. **The request.** `POST /v1/repositories/{repository}/tickets/{ticket}/legs/{leg}/join-request`,
-   registry action `leg.request`, and `leg.request.withdraw`:
-   - allowed to a caller who may mint the leg's join (R-BTN-113: an owner's or administrator's
-     dashboard session today, as B-327 settles open decision 3), human-driven by B-340's proof;
-     anyone else is `forbidden`, with the dashboard form named;
+1. **The request.** `POST /v1/ui/repositories/{repository}/tickets/{ticket}/legs/{leg}/join-request`,
+   registry action `leg.request`, and `leg.request.withdraw` (the routes in the data model and API
+   proposal, as B-327 placed them):
+   - an owner's or administrator's dashboard session's that acts as `human` (R-BTN-185, B-340),
+     and no other caller's, the mechanical reason the registry names for the CLI and MCP
+     (R-BTN-186) — the owner's ruling of 2026-12-08 on open decision 3;
    - refused where the leg is not a queued operator leg, or a runner claim could not pass its
      gates (a block, a hold, a claim already on the ticket), with the refusal;
    - one open request per ticket (`conflict` naming it);
@@ -73,10 +74,9 @@ None. The tests use the test bindings, a fake runner and a test signing key for 
    and to its requester's dashboard session the claim's `session_link` and `session_join` as
    R-BTN-113 discloses them to that session; its other readers see the state only. The request's
    answer is the page's address, at once.
-5. **The CLI and MCP.** `baton leg request <ticket> [<leg>] [--wait]` prints the page's address;
-   `--wait` waits until the run reports its link, then prints the dashboard link that opens it. It
-   never prints a session link. An MCP tool `leg_request` does the same for an interactive grant,
-   refused as the route is.
+5. **The CLI.** `baton leg request <ticket> [<leg>]` is local: it prints the dashboard address
+   where the caller makes the request (R-BTN-127's row), and never a session link. MCP has no
+   such tool.
 6. **Scenarios** from B-327: a request puts its leg first after expedited tickets; a runner
    without `human-operator` claims it, raises `interact`, and the requester's page offers the
    join; an agent-driven request is refused; a request on a held ticket is refused; an unclaimed
@@ -114,3 +114,5 @@ None. The tests use the test bindings, a fake runner and a test signing key for 
 ## Status
 
 _filed 2026-11-24; rewritten 2026-12-08._
+
+_(2026-12-08: rules re-read: R-BTN-374, R-BTN-61, R-BTN-195, R-BTN-201; B-327 placed them, and items 1 and 5 now follow the owner's ruling on who may request.)_

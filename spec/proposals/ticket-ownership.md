@@ -318,55 +318,11 @@ course (its first leg `specify`): **interactive agent legs**, joinable, with a d
 
 ## Session claims
 
-A **session claim** is a claim held by a person's own session instead of a runner. It is
-human-driven: its acts are the person's ([human intent](../../docs/context/human-intent.mdx) §1).
-
-- **A leg admits it, or not.** A leg takes session claims only where its course file says
-  `sessions: allow`; no existing leg does. A leg marked `trusted` never does.
-- **The gates, for a person.** Rule 1 (blocks) and rule 3 (one holder) bind it as any claim.
-  Rule 4 binds as written: a session declares no capabilities, so a leg or a ticket whose
-  `requires` names any refuses a session claim. Rule 7's grant does not apply; in its place, the
-  person is on the roster or holds an owner's or member's key of the arena (people §5). Rule 9
-  (`stale-skills`) does not apply. The `chain` gate counts the person as one credential, so a person
-  never claims the review of work their own session wrote. (§6.6 and R-BTN-106 are amended for
-  this.)
-- **Two forms, one claim.**
-  - **From the person's CLI**, `baton session claim <ticket>`: signed with the person's own key, it
-    holds the lease with a small process that calls `claim.renew`, and installs the `pre-push`
-    fence in the person's checkout for the person's own interactive session to work in. The
-    fence's holder query (R-BTN-26's `branch-holder`) asked with a person's key answers *yours*
-    for that person's own session claims and *another's* for every other claim, so the person's
-    pushes pass and a lapsed claim's are refused. It is no runner: it runs no queued legs, and
-    nothing it runs reaches the person's keys.
-  - **Over MCP, with an interactive grant**, for an agent such as Claude Code. Its moves are the
-    claim actions a runner uses — `claim`, `advance`, `end`, `handoff` — called as MCP tools with
-    the grant, and Baton applies the same checks it applies to a runner's: the edge, the run
-    limit, the gates, and the outputs and entry requirements it holds (R-BTN-108, R-BTN-109). The
-    holder's report of where its leg reached is an `std:arrival@1` written as `person`. The lease
-    is renewed by every call on the claim and by `claim.renew {claim_id}`; every reply
-    carries the claim's state and its pending messages (a release, a stop), as a heartbeat's reply
-    does. Its length is within R-BTN-9's bounds, 15 minutes by default (the owner, 2026-11-26).
-- **A lapsed claim cannot collide unnoticed.** Either form's lapsed claim is reaped as any other,
-  and its leg requeued the same way. An MCP session runs no `pre-push` fence, so for it the design
-  makes a late push visible instead of impossible:
-  - when its lease lapses Baton reaps the claim and requeues the leg **onto a fresh branch**: the
-    next claim's answer names it (`claude/B-41-2`), and Baton records which branch belongs to which
-    claim (§4.2's branch pattern already admits a suffix);
-  - a push to any other branch of the ticket, the old session's included, is outside work the sync
-    finds (R-BTN-203), weighed by the course, never merged silently;
-  - the new holder checks before it closes that the remote head of its branch is its own last push;
-  - a reaped session claim is not a failed attempt: a person closing a window is not a failure
-    (R-BTN-122).
-
-  The old session still holds the person's forge credential and can push to the new branch; a
-  hook that fences it is in the [hardening proposal](hardening.md).
-- **Abandoned, it is requeued.** A runner claims the leg and raises `interact`, the ticket's
-  partial text its hand-off — content an agent-driven leg then treats as unapproved.
-- **The checks a stub makes move to the next reader.** A runner's stub checks the ticket's schema
-  and the leg's heading before its close; a session claim through MCP has no stub, so those fall
-  to the sync's schema check and the next leg, and the leg-end scope check (§12.9) runs on the
-  session's pushes from the sync's facts. That is a change to the architecture's *verification at
-  the boundary*, for session claims only, named in [Amends](#amends).
+Placed in BATON_SPEC on 2026-12-08 as [R-BTN-372](../BATON_SPEC/09-claims.md#sec-9-1) (B-327),
+with its gates in §6.6, its fence in R-BTN-26 and its reap in §9.4 and §9.5; the CLI form is
+B-328, the MCP form B-331. One change from this design, by the owner's ruling of 2026-12-08: rule
+4 does not bind as written here; a session claim meets `human-operator` and every capability of a
+type declared `"from": "executor"` (R-BTN-121), so a person may work an operator leg.
 
 ## Migration
 

@@ -307,8 +307,7 @@ Designs for this section that are not built are on the proposal page
       (§6.6 rule 1, `selection-pending`), and no claim withdraws it.
     - **A selection want** is made for every cause outside a claim: a new ticket, a fact
       arrival, Baton's own settlement, a course change (R-BTN-64), a `wait`'s time or trigger, a
-      session claim whose client ran no selector
-      ([ticket ownership](../proposals/ticket-ownership.md), proposed), a re-check release
+      session claim whose client ran no selector (R-BTN-372), a re-check release
       (above), and, when a claim ends, an arrival it left without a verdict that R-BTN-83 leaves to
       a selection or a cause deferred after its last one. A ticket has at most one open want: a new cause while one is open
       withdraws it and makes a new one with a new `ctx`, and a claim starting on the ticket

@@ -73,8 +73,8 @@ Not built, each a design its rule below still states:
     naming the tickets.
   - **Capabilities** are stored expanded through R-BTN-121's `capability_roles`; no role name is
     stored. `human-operator` is an ordinary capability in `ticket_requires`, which a runner
-    declares and a grant admits (R-BTN-121); a source translates its own word for it into the
-    clause. The ticket's clause and a leg's `requires.capabilities` join for that leg.
+    declares and a grant admits, or a session claim meets, counted only at the course's operator
+    legs (R-BTN-121, R-BTN-372); a source translates its own word for it into the clause. The ticket's clause and a leg's `requires.capabilities` join for that leg.
   - **`waiting_on`** names only a wait no kind covers: the failing `check` ids of a `wait`
     verdict (R-BTN-205) — an author's push, CI's `short_waits`, a forge effect — shown under
     `other`. A verdict naming `dependencies`, `children`, `owner` or `policy` as a check is a

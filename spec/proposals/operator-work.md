@@ -4,16 +4,15 @@ description: "Not built: OP scoped to a course's operator legs, which admit sess
 ---
 # Proposal — operator work
 
-**Status:** proposal, not built. Filed 2026-11-24 from the owner's request below; rewritten
-2026-12-08 onto the designs that landed since (the first version is in this file's history). The
-tickets that build it are the `operator-work` project's, B-327 to B-333; B-327 moves the parts
-below into the sections they extend and gives each new rule its id from Baton's sequences. Until
-then, a new rule here is named, not numbered, and every rule it changes is listed in
-[Amends](#amends).
-
-**Its home when built:** §5.6 (operator legs, beside R-BTN-121), §5.9 (`human-operator` met by
-a person, beside R-BTN-174), §6.6 (session claims at the gates), §8.3 (join requests, beside
-R-BTN-113 and R-BTN-195), §11.3 (the verbs), §11.4 (the screen).
+**Status:** placed in BATON_SPEC on 2026-12-08 by B-327, not built. The rules are
+[R-BTN-121](../BATON_SPEC/05-courses.md#sec-5-6) (operator legs, `human-operator` as the
+claimant's statement), [R-BTN-372](../BATON_SPEC/09-claims.md#sec-9-1) (session claims),
+[R-BTN-373](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the operator-work read) and
+[R-BTN-374](../BATON_SPEC/08-runners.md#sec-8-3) (join requests), with the routes and table in
+[the data model and API proposal](data-model-and-api.md#session-claims-operator-work-and-join-requests);
+B-328 to B-333 build them. Where this page and the spec differ, the spec is right. This page keeps
+the design's reasoning and its Fieldhouse notes; the owner's answers to its open decisions are
+below.
 
 ## The goal
 
@@ -271,23 +270,16 @@ Nothing in Fieldhouse has to change for the join request:
 5. A sandboxed session is asked for by a join request served by a running runner, and reached by
    R-BTN-113's leg page and join.
 
-## Open decisions
+## Open decisions, decided
 
-For the owner:
+The owner, 2026-12-08: "yes, go with your recommendations".
 
-1. **`human-operator` and session claims** (§4). Recommended: a session claim meets
-   `human-operator` and every `from: executor` capability, and values 12 reads "the claimant's
-   own statement". The alternative, ticket ownership as written, refuses every OP leg and
-   create-pr's `implement` and `fix` to a session claim, so operator work could only be done in a
-   sandbox (§6.B).
-2. **The default operator leg** (§3). Recommended: the start leg when it qualifies. The
-   alternative: none, so a course must name them, and OP binds every leg of a course that names
-   none.
-3. **Who may make a join request, and how long it lives** (§6.B). Recommended: owner and
-   administrator dashboard sessions, one hour. The alternative is anyone admitted for session
-   claims, which must wait for decision 7's enforcement.
-4. **Assignment.** The store's assignee (ticket ownership, decision 5) could filter §5's read to
-   the person's own tickets. Recommended: show the assignee, filter nothing.
+1. **`human-operator` and session claims** (§4): a session claim meets `human-operator` and every
+   `from: executor` capability, and values 12 reads "the claimant's own statement".
+2. **The default operator leg** (§3): the start leg when it qualifies.
+3. **Join requests** (§6.B): an owner's or administrator's dashboard session's, acting as
+   `human`, open for an hour unclaimed. The CLI prints the dashboard address; MCP has no such tool.
+4. **Assignment**: shown, never a filter.
 
 ## Amends
 

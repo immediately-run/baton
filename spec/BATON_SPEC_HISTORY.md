@@ -19,8 +19,8 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
-  Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-26, R-BTN-61, R-BTN-195, R-BTN-201, R-BTN-130,
-  R-BTN-127, R-BTN-155; §4.2's tag mapping, §6.6's rules 4, 7 and 9 and the default order, §9.4's end table,
+  Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,
+  R-BTN-201, R-BTN-130, R-BTN-127, R-BTN-155; §4.2's tag mapping, §6.6's rules 4, 7 and 9 and the default order, §9.4's end table,
   §9.5's reaping, §11.4's screens; added R-BTN-372, R-BTN-373, R-BTN-374 and S-BTN-413 to S-BTN-419, pending
   (B-328 to B-332). From [the operator-work proposal](proposals/operator-work.md), rewritten the same day onto
   the designs that landed after its first version of 2026-11-24, and [ticket ownership's *Session
