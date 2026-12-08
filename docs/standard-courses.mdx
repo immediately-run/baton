@@ -107,11 +107,12 @@ Two things in `create-pr` run without an agent (2026-10-24):
   On a shared red, `run-tests` and merge preflight finish at their current station and suspend.
   The verified marker records both runs, and the run detail names the default commit and the
   failures. Sync places `run-tests` behind `default-ci` until the default head moves and its
-  reported checks are all green. A new PR head can retest without waiting; a PR that repairs
+  reported checks are all green. A changed home candidate can retest without waiting; a PR that repairs
   the default branch passes the gate outright. The wait never authorizes a merge.
   A red sibling PR still queues `fix`. When the home red is shared, that fix must move the
   forge-reported head of a mapped sibling PR that had red CI before the agent ran; the home
-  preparation merge does not count.
+  preparation merge does not count. A sibling-only fix preserves the wait if the home
+  preparation leaves the tested tree unchanged.
   Setup failures are not verdicts: dependencies
   declared and none installed, a command the script names not found (exit 127) or not
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no

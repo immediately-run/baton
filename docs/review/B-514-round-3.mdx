@@ -1,0 +1,10 @@
+---
+title: B-514 review round 3
+description: A sibling-only fix must preserve the verified default-branch wait.
+---
+
+- Reviewed head: `c5743f8cc33b2febb40264be68f9f8f3ca37ae6b`.
+- Forge review: [PR #703, round 3](https://github.com/immediately-run/baton/pull/703#pullrequestreview-6233169992).
+- Verdict: changes requested. The blocker is fixed.
+
+1. [A successful sibling fix dropped the home wait](https://github.com/immediately-run/baton/pull/703#discussion_r4834993154). Placement and the default-check lookup now carry verified shared-red evidence across fixes whose recorded home heads leave the tested tree unchanged. S-BTN-385 verifies that the wait survives green sibling CI and releases only when the default head moves and reports green.

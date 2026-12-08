@@ -156,6 +156,24 @@ export function unchangedPreparations(commits: BranchCommit[], markers: GateMark
   return preparations;
 }
 
+/** S-BTN-385: a fix can move a sibling PR without changing the tested home tree.
+ * Look past only those fixes whose recorded home heads still belong to the shared-red
+ * marker's unchanged chain. A newer gate, review, or actual home fix supersedes the wait. */
+export function defaultRedWait(commits: BranchCommit[], counted: GateMarker[], journal: RecordedLeg[]):
+  { marker: GateMarker; unchanged: boolean } | undefined {
+  const gateIndex = journal.findIndex((r) => r.leg !== 'fix' || r.reached !== 'fixed');
+  const gate = journal[gateIndex];
+  if (!gate || (gate.leg !== 'run-tests' && gate.leg !== 'merge')) return;
+  const marker = counted.find((m) => m.defaultRed && m.sha === gate.evidence && m.claim === gate.claim_nonce);
+  const tip = commits.at(-1)?.sha;
+  if (!marker || !tip) return;
+  const preparations = unchangedPreparations(commits, counted);
+  const sameCandidate = (sha: string) => sha === marker.sha || preparations.get(sha)?.sha === marker.sha;
+  const unchanged = sameCandidate(tip);
+  if (gateIndex > 0 && (!unchanged || !journal.slice(0, gateIndex).every((r) => sameCandidate(r.evidence)))) return;
+  return { marker, unchanged };
+}
+
 /** Follow only counted markers and clean merges the fix stub verified on the remote. */
 export function contentHeads(commits: BranchCommit[], markers: GateMarker[], preparations?: ReadonlyMap<string, string>) {
   const unchanged = new Map<string, string>();

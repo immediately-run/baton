@@ -91,6 +91,19 @@ function unchangedPreparations(commits, markers, fixed) {
   }
   return preparations;
 }
+function defaultRedWait(commits, counted, journal) {
+  const gateIndex = journal.findIndex((r) => r.leg !== "fix" || r.reached !== "fixed");
+  const gate = journal[gateIndex];
+  if (!gate || gate.leg !== "run-tests" && gate.leg !== "merge") return;
+  const marker = counted.find((m) => m.defaultRed && m.sha === gate.evidence && m.claim === gate.claim_nonce);
+  const tip = commits.at(-1)?.sha;
+  if (!marker || !tip) return;
+  const preparations = unchangedPreparations(commits, counted);
+  const sameCandidate = (sha) => sha === marker.sha || preparations.get(sha)?.sha === marker.sha;
+  const unchanged = sameCandidate(tip);
+  if (gateIndex > 0 && (!unchanged || !journal.slice(0, gateIndex).every((r) => sameCandidate(r.evidence)))) return;
+  return { marker, unchanged };
+}
 function contentHeads(commits, markers, preparations) {
   const unchanged = /* @__PURE__ */ new Map();
   if (preparations?.size) {
@@ -887,11 +900,10 @@ function stationsPr(ctx) {
     };
     const fixedPlacement = position?.station !== "fixed" || fact.state !== "open" || pendingConflictReview ? void 0 : open.length === 1 && home.length === 1 && home[0].sameRepository !== false ? noPushPlacement(position.path, home[0], counted.get(home[0]), journal, input, bounds) : gate !== "red" && home.length === 1 && position.path.at(-1)?.leg === "fix" && journal[0]?.leg === "fix" && fixStart(journal[0]) ? at("fixed", position.path, [{ leg: "run-tests", state: "ready", waiting_on: null }]) : void 0;
     let placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
-    const tip = home.length === 1 ? home[0].commits?.at(-1)?.sha : void 0;
-    const waiting = tip && counted.get(home[0])?.find((m) => m.defaultRed && m.sha === journal[0]?.evidence);
+    const waiting = home.length === 1 && home[0].commits && defaultRedWait(home[0].commits, counted.get(home[0]), journal);
     if (waiting && ci !== "red" && fact.state === "open" && !questionPlacement && answers.get(UNREACHABLE) !== "skip") {
       const { station, path } = position ?? placed;
-      const ready = tip !== waiting.sha || ctx.defaultHead != null && waiting.base !== ctx.defaultHead && ctx.defaultChecks != null && siblingCiOf([{ checks: ctx.defaultChecks }]) === "green";
+      const ready = !waiting.unchanged || ctx.defaultHead != null && waiting.marker.base !== ctx.defaultHead && ctx.defaultChecks != null && siblingCiOf([{ checks: ctx.defaultChecks }]) === "green";
       placed = at(station, path, [{ leg: "run-tests", state: ready ? "ready" : "waiting", waiting_on: ready ? null : DEFAULT_CI }]);
     }
     const queued = position && recorded?.next_leg;

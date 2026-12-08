@@ -10,7 +10,7 @@ import { syncOnce } from '../shared/batonSync.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
-import { readHomePrCommits, verifiedMarkers } from './pr-markers';
+import { defaultRedWait, readHomePrCommits, verifiedMarkers, type RecordedLeg } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
 import type { BoardPayload } from '../core/board';
@@ -352,11 +352,22 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       log(`baton: ${f.head}'s commits could not be read from git (${e instanceof Error ? e.message.split('\n')[0] : String(e)}) — its gate reads as open`);
     }
   }
+  const journals = new Map<string, RecordedLeg[]>();
+  if (homeChecks) for (const run of record?.legs ?? []) {
+    if (!live.has(run.ticket)) continue;
+    const journal = journals.get(run.ticket);
+    if (journal) journal.push(run);
+    else journals.set(run.ticket, [run]);
+  }
   const needsDefaultChecks = homeChecks && facts.some((f) => {
-    const tip = f.commits?.at(-1);
-    if (!tip || f.state !== 'open' || f.repository == null || repository == null || !sameRepoName(f.repository, repository)) return false;
-    const run = record?.legs?.find((r) => r.evidence === tip.sha);
-    return run && verifiedMarkers([tip], run.ticket, [run]).some((m) => m.defaultRed && m.base !== at);
+    const commits = f.commits;
+    if (!commits?.length || f.state !== 'open' || f.repository == null || repository == null || !sameRepoName(f.repository, repository)) return false;
+    return owners.some(({ patterns, tickets }) => tickets.some((t) => {
+      const journal = journals.get(t.id);
+      if (!journal || !ticketOwns(t, f, patterns, repository)) return false;
+      const waiting = defaultRedWait(commits, verifiedMarkers(commits, t.id, journal), journal);
+      return waiting?.unchanged && waiting.marker.base !== at;
+    }));
   });
   const defaultChecks = needsDefaultChecks ? await homeChecks?.(at) : undefined;
 

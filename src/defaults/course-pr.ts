@@ -10,7 +10,7 @@ import type { ForgeRegistration } from './forges/types';
 import type { PostedDecision, PostedStation } from '../core/board';
 import type { SourceTicket } from './tickets-markdown';
 import type { Step } from '../core/graph';
-import { DEFAULT_CI, contentHeads, gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
+import { DEFAULT_CI, contentHeads, defaultRedWait, gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, fixQuestionDecision, recordedQuestion, reviewQuestionDecision } from './review-question';
 import { TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
 import type { ReviewQuestion } from '../core/validate';
@@ -1053,12 +1053,11 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
         : gate !== 'red' && home.length === 1 && position.path.at(-1)?.leg === 'fix' && journal[0]?.leg === 'fix' && fixStart(journal[0])
           ? at('fixed', position.path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]) : undefined;
     let placed = (fact.state === 'open' ? questionPlacement : undefined) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
-    const tip = home.length === 1 ? home[0].commits?.at(-1)?.sha : undefined;
-    const waiting = tip && counted.get(home[0])?.find((m) => m.defaultRed && m.sha === journal[0]?.evidence);
+    const waiting = home.length === 1 && home[0].commits && defaultRedWait(home[0].commits, counted.get(home[0])!, journal);
     // A reproduced home failure never excuses a red check on a sibling PR.
     if (waiting && ci !== 'red' && fact.state === 'open' && !questionPlacement && answers.get(UNREACHABLE) !== 'skip') {
       const { station, path } = position ?? placed;
-      const ready = tip !== waiting.sha || (ctx.defaultHead != null && waiting.base !== ctx.defaultHead
+      const ready = !waiting.unchanged || (ctx.defaultHead != null && waiting.marker.base !== ctx.defaultHead
         && ctx.defaultChecks != null && siblingCiOf([{ checks: ctx.defaultChecks }]) === 'green');
       placed = at(station, path, [{ leg: 'run-tests', state: ready ? 'ready' : 'waiting', waiting_on: ready ? null : DEFAULT_CI }]);
     }

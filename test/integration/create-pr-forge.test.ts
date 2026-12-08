@@ -1061,7 +1061,7 @@ if (failures.length) {
     sibling!.routes[`/repos/${siblingRepo}/commits/${originalSibling}/check-runs`] = { check_runs: sibling!.checks };
     await sync();
     expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
-    breakMain();
+    const base = breakMain();
     await sync();
     expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
     sibling!.checks[0].conclusion = 'failure';
@@ -1080,6 +1080,30 @@ if (failures.length) {
     }
     // The home branch receives only the stub's preparation merge, never an agent fix.
     expect(gitText(remote, 'show', '-s', '--format=%s', branch)).toMatch(/^Merge /);
+    if (push) {
+      readPrHead();
+      sibling!.routes[`/repos/${siblingRepo}/commits/${siblingHead()}/check-runs`] = { check_runs: [{ conclusion: 'success' }] };
+      const next = () => (board as { stations: Record<string, { next: unknown }> }).stations['T-1'].next;
+      const waiting = [{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }];
+      await sync();
+      expect(next()).toEqual(waiting);
+      defaultChecks(base, 'success');
+      await sync();
+      expect(next()).toEqual(waiting);
+      const moved = pushFiles('main', { broken: '' });
+      defaultChecks(moved, 'failure');
+      await sync();
+      expect(next()).toEqual(waiting);
+      defaultChecks(moved, 'success');
+      await sync();
+      expect(next()).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+      expect(await station()).toEqual({ station: 'fixed', next_leg: 'run-tests' });
+      expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
+      expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Tests: green');
+      readPrHead();
+      await sync();
+      expect(await station()).toEqual({ station: 'fixed', next_leg: 'review' });
+    }
   });
 });
 
