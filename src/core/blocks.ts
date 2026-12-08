@@ -283,9 +283,11 @@ export class Blocks {
     });
   }
 
-  markNeedMet(id: string, index: number, actor: string) {
+  markNeedMet(id: string, index: number, text: string, actor: string) {
     const need = this.outsideNeeds(id).find((n) => n.index === index);
-    if (need?.kind !== 'person') throw new BatonError('not-found', `no person need ${index} on ${id}`);
+    if (need?.kind !== 'person' || need.text !== text) {
+      throw new BatonError('conflict', `person need ${index} on ${id} no longer matches; read the current prerequisites`);
+    }
     if (!need.met) {
       this.exec('INSERT INTO person_needs_met (ticket_id, idx, text) VALUES (?, ?, ?)', id, index, need.text);
       logEvent(this.c.store, this.c.now(), 'admin', actor, { act: 'need-met', index, text: need.text }, id);

@@ -75,11 +75,15 @@ route, with the events and fields the table lists for it, is
 
   - **The seed.** `BATON_REPOSITORIES` seeds the registry at start, insert-only, through
     registration's validation: each entry is a registration's body, with or without its
-    `owner_keys`. It writes an entry's owner keys (`added_by: admin:seed`) only where that
+    `owner_keys`, with the same cut-over default (R-BTN-28). It writes an entry's owner keys (`added_by: admin:seed`) only where that
     repository has no owner. A malformed entry, or an owner key that holds another role
     (R-BTN-57), stops the start before any entry registers. A key an administrator revoked and an
     entry naming a retired id are skipped and logged; a repository a skipped key leaves with no
     owner is named in `seed_owners` (R-BTN-179).
+    The optional `BATON_OWNER_SEED` start input (R-BTN-55) is a JSON object mapping repository
+    ids to lists of public owner keys. An entry supersedes the embedded `owner_keys` for that
+    id and can seed owners on a live registration without an embedded seed entry. The overlay
+    never registers a repository or restores a removed owner. Its keys undergo the same validation.
   - **Home.** Every ticket belongs to one registered repository, its **home**. Baton's API,
     events and dashboard name a ticket by its qualified id `<repository id>:<local id>`; runners,
     branch names and git use the local id. Two repositories may share local ids.
@@ -245,15 +249,15 @@ route, with the events and fields the table lists for it, is
   - **Coalescing.** Dispatches of one workflow coalesce into one per repository and workflow per
     30 seconds; one wanted inside a window is sent at its end, the
     **trailing dispatch**, unless a post has answered the sync want. The sync window is
-    persisted in `webhook_dispatch` and shared by every sync producer; the unblocked trigger
+    persisted in `webhook_dispatch` (§13) and shared by every sync producer; the unblocked trigger
     has its own window.
   - **The backstop.** The alarm dispatches only for live repositories with a dispatch target.
     For one with a `webhook_syncs` row, a forge delivery has enrolled it: dispatch when that
-    stamp is more than 10 minutes old. Without a row, dispatch only while a want stands, a
+    row's `last_dispatch_at` stamp is more than 10 minutes old. Without a row, dispatch only while a want stands, a
     live ticket's queued leg waits on a post rather than a Baton-owned wait, or a live ticket
     with a ready leg needs a newer snapshot after a claim ends. At least 10 minutes must pass
     since both the newest accepted post (including refreshes and legacy held posts) and the
-    newest dispatch. Before the first post, use the want's request time in place of its post
+    newest dispatch (`webhook_dispatch.last_dispatch_at`). Before the first post, use the want's request time in place of its post
     time. The alarm is armed for the earliest deadline. It opens the shared coalescing window
     and stamps the attempt before sending, even if it fails; only forge deliveries enrol a
     repository in `webhook_syncs`.
@@ -336,9 +340,18 @@ route, with the events and fields the table lists for it, is
     budget **per host**. A `git` home is read by no adapter; its code repositories are read on
     their own forges. An unreadable or missing repository, or an answer carrying errors, fails
     the sync, naming the tickets; a partial reading is never posted.
-  - On GitHub the adapter reads over REST alone. A run makes at most 500 requests of a host that
-    reports a primary quota of at least 5,000 requests an hour, and at most 200 of a host that
-    reports less or none. A board that needs more fails the sync before it exceeds the limit.
+  - On GitHub the adapter lists PRs over REST and reads owned PRs' detail with only the fixed
+    `BatonPrDetail` and `BatonPrComments` GraphQL documents in `src/shared/githubSyncQueries.mjs`,
+    with variables checked against that module's bounds. It uses REST for reads the documents
+    do not cover. A GraphQL HTTP 4xx or 501 (Not Implemented) is a refusal unless it signals a
+    rate limit (429, or an answer with exhausted-quota or retry headers). On refusal, the adapter
+    reads the refused detail and the host's remaining PRs over REST. Outages, transport failures
+    and GraphQL errors still fail the sync, subject to the check-suite rule below. Both readers
+    produce the same facts.
+  - All GitHub requests, including refused GraphQL requests and their REST fallback, share the
+    per-sync budget: at most 500 per host that reports a primary quota of at least 5,000 requests
+    an hour, and at most 200 per host that reports less or none. A board that needs more fails the
+    sync before it exceeds the limit.
   - Where a token cannot read a repository's check suites, that repository's heads' checks are
     their Actions workflow runs (a completed run's conclusion, none while it runs); a token that
     cannot read those either fails the sync.
@@ -359,9 +372,8 @@ route, with the events and fields the table lists for it, is
     forge's origin. Pages are requested at the base URL as they are at the forge's. Requests
     count against the budget of the forge's host (R-BTN-96), and the rate headers the base URL
     answers are read as the forge's. Links drawn for people stay under `web_base` (R-BTN-92).
-    The CLI makes no such request through the forge's own command-line client. GitHub's sync reads its owned PRs' detail
-    with the fixed GraphQL documents of `src/shared/githubSyncQueries.mjs` (B-517), at `/graphql` beside the base URL
-    (`/api/graphql` for one ending `/api/v3`), and over REST where that endpoint answers 403 or 404 with requests left.
+    The CLI makes no such request through the forge's own command-line client. The sync's GitHub
+    GraphQL reads (R-BTN-96) use `/graphql` beside the base URL (`/api/graphql` for one ending `/api/v3`).
   - **The token file.** The CLI reads it at each request and sends its content as it would send
     `<FORGE>_TOKEN`, ignoring that variable and `GH_TOKEN`, so a token replaced in the file is
     used from the next request. The file holds one line of 1 to 256 printable ASCII characters
