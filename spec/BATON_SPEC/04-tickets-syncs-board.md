@@ -230,9 +230,10 @@ numbers.
   strictly gates the outside events at the forge or disables them. The sync
   (the CLI, for every ticket whatever its course's station function, never the server) finds that
   work and attests it; Baton applies it by its own rules (R-BTN-39). Only a board posted with a
-  sync key or the registered CI identity (R-BTN-93) carries these attestations. On a post with a
-  runner's machine key the CLI omits them, and Baton drops any it finds there without refusing the
-  board; a repository synced only by machine key detects no outside work.
+  sync key or the registered CI identity (R-BTN-93) carries these attestations or a person's
+  `std:decision@1` read from git (R-BTN-191). On a post with a runner's machine key the CLI omits
+  them, and Baton drops any it finds there without refusing the board; a repository synced
+  only by machine key detects no outside work and counts no answers from git.
   - **A leg done by hand is a fact leg.** A course names, as legs of their own, the hand acts it
     accepts: each a leg with `arrives` (R-BTN-69), one outcome, and its own `from`, so the course
     file says exactly where a hand act may move a ticket. The kinds, each read for the ticket's

@@ -651,9 +651,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     entry admitting `sync` is an answer in git, one admitting only `human`, `owner` or `member`
     is an answer in Baton (R-BTN-116). An attestation of a type Baton does not read is kept as evidence
     and recorded `arrival-unapplied` (R-BTN-39).
-  - The sync's `std:arrival@1` for a fact leg and its `std:evidence@1` are R-BTN-203's, admitted
-    only on a board a sync key or the CI identity posted. This also applies to the single
-    `std:work-head@1` used for head binding. The board may carry up to one such fact per
+  - R-BTN-203 decides which board credentials carry `std:decision@1`, `std:arrival@1` and
+    `std:evidence@1`. The same restriction applies to `std:work-head@1` used for head binding.
+    The board may carry up to one such fact per
     ticket and at most 10,000 for tickets not in `closed`, independently of the count and byte limits on
     other attestations. The default observer reports the unique open work PR head as
     `{head}`, or, with no matching open PR, its observed default-branch commit as
@@ -669,8 +669,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     posting credentials; a fact's reference, when present, is part of its subject. The
     `std:git.evidence@1` schema is `{claim, evidence, found}`: `evidence` is the exact
     string named by the end. `std:git.implied@1`, `std:git.readiness@1`, `std:git.output@1`
-    and `std:git.commit@1` also have standard schemas. Unified arrival and effect paths
-    remain [proposed](../proposals/security.md).
+    and `std:git.commit@1` also have standard schemas. The holder's `std:arrival@1` and a
+    deliverer's `std:effect@1` remain
+    [proposed](../proposals/security.md).
 - **R-BTN-192 (the fact reader).** `status: partly B-146 B-311` Where the policy admits no `sync` writer for `std:arrival@1`,
   a fact leg's arrival comes from the fact reader: a trusted runner whose `service:` key the
   policy names. [Proposed](../proposals/security.md) (B-140).

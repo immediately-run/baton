@@ -25,7 +25,7 @@ Not built, each a design its rule below still states:
   |---|---|---|---|---|
   | station | the leg's `from` (R-BTN-69) | the ticket is at one of them | no block: only legs leaving the ticket's station are offered | `not-at`, with where the ticket is |
   | `ticket` | the leg's `requires.tickets`; the ticket's posted `depends_at` | the selected tickets are where the entry says | `<ticket>@at:<station>,…`, `@reached:…`, `@done`, `@withdrawn` or `@closed` | `not-at`, `not-reached`, `not-done`, `not-closed` (with where the other ticket is), `withdrawn`, `no-parent`, `unknown-ticket` |
-  | `need` | the ticket source posts `outside_needs` (R-BTN-74) | the sync observed the exact release, or an owner acknowledged the person need | one-based index, kind and text | the unmet need text |
+  | `need` | the ticket source posts `outside_needs` (R-BTN-74) | the sync observed the exact release, or an admitted writer acknowledged the person need | one-based index, kind and text | the unmet need text |
   | `capability` | the leg's `requires.capabilities`; the ticket's posted `requires` clause (every leg) | the runner declares each and is granted it (rule 4, R-BTN-174) | the capability | `no-live-runner`; with `runner=me`, `not-declared` or `not-granted`; `full`, with the claims holding the seats where the asker may see them (R-BTN-178) |
   | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>`, or `provider-exhausted` for R-BTN-76's wait |
   | time | `not_before` (R-BTN-89) | Baton's clock passes it | no block: a stored `waiting` state | `time`, with `not_before`, under `other` |
@@ -59,9 +59,12 @@ Not built, each a design its rule below still states:
   - **Outside needs.** A ticket posts at most 32 ordered entries, each with `kind` and at most
     128 characters of nonempty plain `text`. For a `release` the text is an exact npm package
     and version, and the sync posts the boolean `met`. A `person` entry cannot post `met`.
-    `baton owner need met <repository> <ticket> <index>` acknowledges the current `person`
-    entry at a one-based index, using an owner credential of that repository. The command logs
-    the act and refreshes the block immediately. An accepted post which removes, moves or
+    `baton owner need met <repository> <ticket> <index> [--] <text>` acknowledges a current `person`
+    entry by its one-based index and exact text. Use `--` before the single text argument to
+    pass flag-shaped text literally. If that index no longer names a person need
+    with that text, Baton refuses `conflict`. The command uses the policy's writer admission for
+    a direct person's answer (R-BTN-181, R-BTN-188); it logs the act and refreshes the block
+    immediately. An accepted post which removes, moves or
     changes the entry clears the acknowledgement; a repeated identical post does not.
   - **Unmeetable entries fail closed.** A `parent` entry with no parent, a `posted` id Baton
     has not seen, or an entry a withdrawn ticket leaves unmet keeps its block and raises
