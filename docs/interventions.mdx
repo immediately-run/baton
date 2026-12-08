@@ -4845,3 +4845,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner asked for #109 merged and bering's gateway reinstalled. A reinstall from main's host-setup.sh would also bring FLDH-70's key service and database changes (bering's install is from 2026-11-24), a risk to a running 4-leg runner
 - **Resolution:** Merged fieldhouse#109 (checks green) as 43701524. Wrote ~/factory/bin/gateway-add-timeouts.sh for the owner to run with sudo: it backs up the installed config, adds only router_settings stream_timeout 600 and timeout 600 (the patched file parses), and restarts the LiteLLM container. A full reinstall from main is left for a planned window
 - **Autonomous handling:** -
+
+## 2026-12-08 08:08 — Gateway timeouts live; B-504 retried
+
+- **Host:** bering
+- **Tickets:** B-504, B-531
+- **Why it was needed:** The owner ran gateway-add-timeouts.sh. B-504's last three fix legs (2026-12-06 20:27, 2026-12-07 00:48, 04:32) each worked about a minute, then sat silent about 180 minutes: the stalled-stream pattern
+- **Resolution:** Confirmed router_settings stream_timeout/timeout 600 in the installed config (backup config.yaml.before-109), LiteLLM healthy and serving 200s after the restart. Retried B-504 with main's CLI; B-531 waits on it
+- **Autonomous handling:** -
