@@ -227,7 +227,7 @@ describe('R-BTN-103: the pool', () => {
     // A malformed entry is refused and reported, never the heartbeat; an over-long list is.
     const mixed = await w.beat({ couriers: [{ repository: 'docs', asks: [] }, { repository: 'docs', asks: ['owner'] }, { repository: 'docs', asks: ['legal'] }] });
     expect(mixed.status).toBe(200);
-    expect(mixed.json.refused_couriers).toEqual([{ repository: 'docs', code: 'invalid-params' }, { repository: 'docs', code: 'invalid-params' }]);
+    expect(mixed.json.refused_couriers).toEqual([{ repository: 'docs', arena: 'docs', code: 'invalid-params' }, { repository: 'docs', arena: 'docs', code: 'invalid-params' }]);
     expect(await rows('SELECT asks FROM runner_couriers')).toEqual([{ asks: 'owner' }]);
     expect((await w.beat({ couriers: Array.from({ length: 17 }, (_, i) => ({ repository: `r${i}`, asks: ['owner'] })) })).json.code).toBe('invalid-params');
   });
