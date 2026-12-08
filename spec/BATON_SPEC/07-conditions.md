@@ -170,7 +170,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 ### 7.3 Needs you and Baton's own conditions
 
-- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-564 B-487`
+- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-543 B-564 B-487`
   - **Needs you**, which the dashboard's Conditions screen draws (§11.4), lists, until each
     closes:
     - every open condition, with its type, restarts, default, detail and `url`;
@@ -178,6 +178,31 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
     Entries are ordered by severity, then by age. No rule outside §7 has its own Needs-you
     listing: a rule raises a condition `baton.<sub>`.
+  - **A wait reaches a person through its stuck end.** A ticket that waits on another (R-BTN-370)
+    is no Needs-you entry for that wait (R-BTN-120's `baton.prerequisite-*` aside): its block
+    shows it blocked on its target. A ticket's **entries** here are its open conditions and its
+    queued person's legs; the read's listings (§14) neither count as entries nor carry `waiting`.
+    A ticket is **stuck for a reason of its own** while it has a hold (R-BTN-12, any
+    `hold_reason`) or an entry other than `baton.dependents-on-hold`; such a ticket is a **stuck
+    end**, and a ticket is **stuck** while it is one or waits, through a chain R-BTN-370's walk
+    follows, on one. Nothing else makes a ticket stuck: an unmet outside need and another arena's
+    ticket are reported by R-BTN-120's prerequisites read, not here.
+    - **The waiting tickets go on the nearest stuck end.** Each entry on a stuck end carries
+      `waiting`: the tickets whose chain reaches it passing no other stuck end, with their count,
+      up to 50 ids, and `truncated` where R-BTN-370's walk stopped short (the count then a lower
+      bound). A ticket waiting on several targets is listed under each stuck end one of its chains
+      meets first, and on each of that end's entries. The ticket read names a waiting ticket's
+      nearest stuck ends in `stuck_on` (§14). Both are computed when read, the stuck ends once per
+      read, from the dependency index, the holds, the open conditions and the queued person's
+      legs, never stored.
+    - **A hold alone.** A stuck end with a hold, no other entry and a ticket in its `waiting` has
+      `baton.dependents-on-hold`, a `notify` on it, unless the hold is `parked` or was kept by an
+      owner's `park` on a condition of the ticket (the tables below) and no ticket in its `waiting`
+      started waiting — its block's `since` (R-BTN-75) — after that park; so a park answers for the
+      waiters it could have listed, and a later one is asked about. Its restarts are `unhold`, which lifts the hold as R-BTN-12's
+      does, and `park`, which sets `hold_reason: parked`. Baton evaluates it once per transaction,
+      after the last row change, in each transaction that changes the ticket's hold or entries or
+      a wait on a chain ending at it, and closes it when it no longer applies.
   - **Core's own conditions** (`baton.*`) are raised by Baton, with no leg, in the transaction
     that finds the cause. They sit on the ticket, arena or runner concerned, or on the tenant
     when none applies.
@@ -204,8 +229,8 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
       | Condition | Raised when | Restarts |
       |---|---|---|
-      | `baton.no-progress` | a ready queued runner leg has used its `max_runs` (R-BTN-63) | `grant` restarts that leg's count (R-BTN-63); `park` sets an owner hold |
-      | `baton.no-progress` | two consecutive ended claims suspend at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged suspension raises it again); `park` sets an owner hold |
+      | `baton.no-progress` | a ready queued runner leg has used its `max_runs` (R-BTN-63) | `grant` restarts that leg's count (R-BTN-63); `park` sets an owner hold `hold_reason: parked` |
+      | `baton.no-progress` | two consecutive ended claims suspend at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged suspension raises it again); `park` sets an owner hold `hold_reason: parked` |
       | `baton.dependency`, retiring (B-564) | a dependency suspension (R-BTN-71), its `ref` the target ticket; its cause ends when the target reaches an end station or its source shows it closed | `depend`, `go-on` and `park`, as R-BTN-71 says |
 
       A `baton.no-progress` names the station, the leg and, for a repeat, both claim ids. A
