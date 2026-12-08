@@ -142,7 +142,7 @@ a backoff, an open condition.
 target**, while an open dependency condition or a posted dependency holds it back, and a target
 takes the urgency of the tickets that wait on it (R-BTN-370). A ticket is **stuck** when it or a
 ticket it waits on needs a person; a dependency wait reaches Needs you through the ticket that
-needs the person, once, or as itself when its target stops moving (R-BTN-163).
+needs the person, once, or as itself when a chain that needs no one stops moving (R-BTN-163).
 
 **Ticket state.** The one word the dashboard draws a ticket under: `unconfirmed`, `running`,
 `waiting-person`, `held`, `blocked`, `backing-off`, `awaiting-sync`, `suspended`, `ready` or `closed`, in that

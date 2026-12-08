@@ -61,11 +61,15 @@ conditions and the course's outputs in `ctx`, [R-BTN-71](../spec/BATON_SPEC/05-c
 
 ### `confirm-dependency`: one agent's word does not park a ticket
 
-`confirm-dependency` leaves `dependency-claimed` for `filed`, and is the leg that declares the
+`confirm-dependency` leaves `dependency-claimed` for `filed`, or for `dependency-claimed` again on
+its last run (its `to` lists both), and is the leg that declares the
 course's dependency suspension (`suspend_output`, R-BTN-71); `implement` no longer does. It is an
 ordinary runner leg, not `autonomous`, requiring `inference:review`, at most 12 runs, with the
 default selector choosing it at `dependency-claimed` (no other runner leg leaves there). Each run
-first reads the ticket's dependency conditions in `ctx`, then does one of two things:
+first reads the ticket's dependency conditions in `ctx`, then does one of two things. The claim it
+checks is `implement`'s latest `dependency` output; a condition is for that claim when a run after
+that output raised it (`ctx` names each condition's run), so an older condition on the same target,
+however it closed, settles nothing:
 
 - **No condition for this claim yet: an agent checks it.** A fresh session, in the ticket's
   checkout at the default branch, gets `implement`'s claim and the target ticket's text as data
@@ -78,12 +82,13 @@ first reads the ticket's dependency conditions in `ctx`, then does one of two th
     (`create-pr:dependency-check@1`: `{ticket, verdict: "refuted", reason}`), and the selector's
     start leg, `implement`, runs again with every refutation in the ticket's outputs beside its
     instructions as a data file.
-  - `confirmed`: the stub first asks Baton whether it would accept a suspension on
-    `implement`'s recorded target (the holder's dependency read,
-    [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)). Accepted, it suspends with the
+  - `confirmed`: the stub first asks whether Baton would accept a suspension on
+    `implement`'s recorded target, with its channel's `dependency` verb
+    ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3)), which the runner answers with the
+    holder's dependency read ([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)). Accepted, it suspends with the
     dependency output it builds from that recorded claim, never from the agent's words, so the
     target is the one `implement` named; Baton raises `baton.dependency`, the ticket waits at
-    `dependency-claimed`, and no person is asked unless its target is stuck
+    `dependency-claimed`, and no person is asked unless its chain is stuck or stops moving
     ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)). Refused (a cycle, or a target
     closed or answered `go-on` since `implement` ran), it finishes at `filed`, its output a
     `dependency-check` with `verdict: "refused"` and Baton's reason, counted as a refutation.
@@ -107,7 +112,7 @@ first reads the ticket's dependency conditions in `ctx`, then does one of two th
 
 A ticket whose ticket source is not the markdown source (R-BTN-74), or whose PRs are only in
 `repos:` repositories, gets no `depends_on` record. `resume` is a person's leg from
-`dependency-claimed` (`asks: owner`, at most 3 runs) with two options: `filed`, back to
+`dependency-claimed` (`asks: owner`, at most 3 runs, its `to` both its options) with two options: `filed`, back to
 `implement`, and `dependency-claimed`, check again, which `grants` `confirm-dependency` 12 runs
 ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)). Besides the last run
 above, the default selector's `attention` queues it whenever `confirm-dependency` has no runs left

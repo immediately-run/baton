@@ -227,11 +227,14 @@ Not built either, each a design its rule below still states:
         it carrying that `waiting`, closed when the hold lifts or nothing waits on it.
       - **The waiting ticket points to it.** Each `baton.dependency` whose ticket waits on a stuck
         end carries those ends' ids in `detail.stuck_on`, up to 50.
-      - **A wait that does not move.** A `baton.dependency` is listed under Needs you as itself,
-        stuck or not, once the stalled time (R-BTN-167's length) has passed since the later of its
-        raise and its target's last station change, until the target moves again; so a target held
+      - **A wait that does not move.** A `baton.dependency` whose ticket is not stuck is listed
+        under Needs you as itself once the stalled time (R-BTN-167's length) has passed since the
+        later of its raise and the last station change of its chain's far end — the ticket its
+        waits, followed as R-BTN-370 says, end at — until that ticket moves again; so a chain held
         up by what makes no entry — a far `not_before`, an outside need, no runner — still reaches
-        a person.
+        a person, once per waiting ticket, and a stuck chain only through its stuck end. A far end
+        that keeps moving without ending is bounded by its own run limits and `baton.no-progress`,
+        which make it stuck.
 
       `waiting` and `stuck_on` are computed when Needs you or the condition is read, from the
       blocks index, the open conditions and the holds, never stored in `detail_json`; each is

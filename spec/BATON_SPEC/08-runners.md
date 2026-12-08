@@ -266,7 +266,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     its scripts from the claim's `snapshot_sha` (R-BTN-143), so a course change reaches every
     runner at its next claim without a restart. `min_runner_version` (R-BTN-65) covers harness
     skills; the runner's own features are gated by `runner:` capabilities (R-BTN-133).
-- **R-BTN-106 (a session reports to its runner; the runner checks every move).** `status: partly B-47 B-353`
+- **R-BTN-106 (a session reports to its runner; the runner checks every move).** `status: partly B-47 B-353 B-543`
   - **The leg's channel.** The runner serves one channel per leg and authenticates a call by the
     channel it arrived on; the leg's session finds its address in `BATON_SOCKET`. The interface
     names an address, not a transport: the transport is the executor's (R-BTN-107). It carries
@@ -276,7 +276,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `output <name> --value <json>` stages or replaces the named output using its declared schema.
     `done --reached <station>`, `suspend --reached <station>` and
     `release --reason <reason>` report one ending; a valid ending consumes the channel's result
-    slot. `raise` reports a condition (R-BTN-160). Raw `advance` and `end` are not channel verbs.
+    slot. `raise` reports a condition (R-BTN-160). `dependency --target <id>` returns
+    `{allowed, reason?}` for a dependency suspension of the leg's own ticket, which the runner asks
+    Baton with the holder's dependency read (R-BTN-71) and which writes nothing; it names no other
+    ticket as the suspending one. Raw `advance` and `end` are not channel verbs.
     A script may return its result directly instead. Further verbs are in
     [the proposal page](../proposals/checks-and-executors.md).
   - **A bounded run.** `baton runner start --legs <leg,…> [--max-legs <n>] [--until <instant>]`

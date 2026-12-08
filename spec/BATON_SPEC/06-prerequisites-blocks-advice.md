@@ -71,7 +71,9 @@ Not built, each a design its rule below still states:
     `baton.prerequisite-unmet`. When an accepted snapshot's ticket prerequisites form a cycle
     (selected tickets as edges), or its waits do (R-BTN-370, open `baton.dependency` conditions
     included), Baton keeps every block and raises `baton.prerequisite-cycle` on each ticket of the
-    cycle, naming the tickets.
+    cycle, naming the tickets. Since a wait also starts and ends without a snapshot (a raise, a
+    close, a change of queued leg), the check runs, raising and closing, in every transaction that
+    changes a wait — those §13's `ready_tickets` refresh names — as well as at each snapshot.
   - **Capabilities** are stored expanded through R-BTN-121's `capability_roles`; no role name is
     stored. `human-operator` is an ordinary capability in `ticket_requires`, which a runner
     declares and a grant admits (R-BTN-121); a source translates its own word for it into the
@@ -380,7 +382,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | Rule | Holds when | At | Refusal |
   |---|---|---|---|
   | 1 | Claim: a leg is queued (R-BTN-83: a `run` verdict, a route, Baton's own transition or a completed end's `next`), the runner meets its verdict's `host` (R-BTN-174), a snapshot was accepted after the ticket's last end (R-BTN-10), no selection want a re-check release made is open on the ticket (`selection-pending`, R-BTN-205), and no row that refuses (R-BTN-75) is on that leg or the whole ticket. Advance: the new leg is the ticket's queued leg or the `run` of the verdict the advance carries (R-BTN-63, R-BTN-205), and no person's leg is queued (R-BTN-116, else `not-selected`), an edge from the claim's station within its run limit, the runner meets that verdict's `host` (R-BTN-174), with no row that refuses on it or the whole ticket | claim, advance | `blocked` with the blocks; else rule 1 (`not-ready`, `not-selected`, `selection-pending`, or R-BTN-63's codes) |
-  | 2 | *(advice)* expedite lane: while 2 active claims hold expedited tickets, other expedited tickets lose their expedite place and carry `expedite-bound` | — | — |
+  | 2 | *(advice)* expedite lane: while 2 active claims hold tickets with their own expedite, other tickets with their own expedite lose their expedite place and carry `expedite-bound`; an expedite a dependency target inherits has the lane of its own R-BTN-370 gives | — | — |
   | 3 | No other active, completed-unconfirmed or fence-pending claim on the ticket; no hold (§6.8) | claim; advance: the hold only | `claimed`, `held` |
   | 4 | `capabilitiesOf(ticket.requires ∪ leg.requires.capabilities) ⊆ declared ∩ grant(repository)`, matched by name (R-BTN-174); `runner:` counts once declared (R-BTN-133); no clause is met by all | claim, advance | `missing-capability` |
   | 7 | The key holds a grant for the ticket's repository (R-BTN-58) | claim, advance | `not-granted` |
@@ -441,8 +443,10 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     theirs; `to_end`, `ready_since` and the id stay its own. Expedite then has three tiers, in
     this order: a ticket's own within rule 2's lane; an inherited one within a lane of its own, one
     active claim wide, so that while one claim holds a ticket expedited only by inheritance the
-    others lose that place; then none. An owner's expedite past rule 2's bound orders with the
-    inherited tier. A claim in the inherited lane never counts toward rule 2's. Inheritance writes
+    others lose that place and carry `expedite-bound`; then none. A ticket is in the inherited lane
+    only when it has no own expedite: an owner's expedite past rule 2's bound loses its place as
+    rule 2 says and is never ordered by the inherited tier, and a claim in either lane never counts
+    toward the other's. Inheritance writes
     no override, tag or ticket file, no gate reads it, and it orders nothing that is not a
     dependency target. The ticket reads (§14) show a target's waiting tickets and which ticket each
     inherited key came from.

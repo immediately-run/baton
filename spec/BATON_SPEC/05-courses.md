@@ -402,14 +402,14 @@ Designs for this section that are not built are on the proposal page
     does not wait (R-BTN-370) on the suspending ticket, and that the owner has not answered `go-on`
     for; the refusal names its reason (`self`, `not-live`, `closed`, `cycle`, `go-on`). The holder
     asks the same question first, writing nothing, with `GET
-    /v1/runner/tickets/{ticket}/dependency?target=<id>` (§14), so a leg settles a refusal as an
-    outcome of its own; a refusal at the end itself, the state having changed in between, is a
+    /v1/runner/tickets/{ticket}/dependency?target=<id>` (§14), which a leg's session reaches through
+    its channel's `dependency` verb (R-BTN-106), so a leg settles a refusal as an outcome of its own; a refusal at the end itself, the state having changed in between, is a
     failed attempt (R-BTN-82), and the retry asks again. It raises `baton.dependency` (R-BTN-163) without finishing the run,
     and offers no leg until an owner resolves it, or the target reaches an end station or its source shows it closed (R-BTN-163). `depend` requires the dependency already
     declared in the synced ticket; `go-on` allows retry and prevents another dependency suspension
     for that target; `park` holds the ticket until unparked. Neither the output nor an answer edits
     the ticket source. The ticket's `ctx` (R-BTN-205) carries its `baton.dependency` conditions,
-    open and closed, each with its target, its outcome, the restart that answered it and, for one
+    open and closed, each with its target, the run that raised it, its outcome, the restart that answered it and, for one
     whose cause ended, whether the target closed `done`, so a leg tells a target that ended from an
     owner's answer without reading git. A target closed `done` when it reached an end station of
     its course, which Baton records at once, or when its source shows it closed `done`; closed any

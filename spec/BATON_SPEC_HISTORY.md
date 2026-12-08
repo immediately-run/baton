@@ -19,8 +19,9 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-08 — A dependency wait settles without a person (B-543).**
-  Rules changed: R-BTN-61, R-BTN-69, R-BTN-71, R-BTN-120, R-BTN-131, R-BTN-163, R-BTN-205; added R-BTN-370 (§6.6);
-  §13's `ready_tickets`; §14's ticket, repository and Needs-you reads, and a new holder's dependency read;
+  Rules changed: R-BTN-61, R-BTN-69, R-BTN-71, R-BTN-106, R-BTN-120, R-BTN-131, R-BTN-163, R-BTN-205, rule 2 of §6.6's
+  gates; added R-BTN-370 (§6.6); §13's `ready_tickets`; §14's ticket, repository and Needs-you reads, and a new
+  holder's dependency read with its channel verb;
   G-BTN-149, S-BTN-254 and S-BTN-276 to R-BTN-163's Needs-you list; the `create-pr` contract
   ([the standard courses](../docs/standard-courses.mdx)); added S-BTN-408, S-BTN-409, S-BTN-410, S-BTN-411. Since
   B-527 a `baton.dependency` closed when its target ended, but every wait still sat under Needs you, a wait on a held
@@ -62,6 +63,21 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   `confirm-dependency` follows that ruling. Nits taken: the `depend` bullet names the `ticket` block, not a selector
   wait; R-BTN-131 cites the `create-pr` contract; S-BTN-408 states equal `to_end` and drops a case markdown
   `depends_on` cannot make; the ticket's plan.
+  Round 3, the last (one fresh reviewer on the whole diff): blocking — the last run's finish at `dependency-claimed`
+  was outside `confirm-dependency`'s `to`, which the runner refuses (now its `to`, and `resume`'s, list both
+  stations); the stub had no way to ask the holder's read, since a session never talks to Baton (now the channel verb
+  `dependency`, R-BTN-106, answered by the runner for its own claim's ticket only). Should-fix, taken: a cycle formed
+  by a change of queued leg went unseen until a snapshot (now the check runs, raising and closing, in every
+  transaction that changes a wait); the stalled listing duplicated a stuck end's entry and watched only the direct
+  target (now only a wait that is not stuck, from its chain's far end, with a far end that keeps moving bounded by
+  its own run limits); the live tickets B-56, B-195 and B-219 implied each wait on a stuck target was its own entry;
+  round 2's sentence ordering an owner's over-bound expedite with the inherited tier changed rule 2 for tickets that
+  wait on nothing (now rule 2 is unchanged for them, and the inherited lane, its membership and its
+  `expedite-bound` are defined); S-BTN-410 expected a raise R-BTN-370 makes no wait for; a condition was matched to a
+  claim by target alone, so an old `depend` could settle a new claim (now by the run that raised it, which `ctx`
+  carries); the root read's `needs_you` stays a count of open conditions. Not taken: limiting `done` to courses
+  that deliver work, since R-BTN-70 makes every end station done, the spec has no notion of a delivering end, and
+  the `done` record gates nothing.
 
 - **2026-12-07 — Leg joins: Baton signs the token a person opens a leg's Spotter session with (B-459).**
   Rules changed: R-BTN-113, R-BTN-195, R-BTN-33; §2's bindings, §8.1's heartbeat, §8.3's handle, §13's `claim_legs`
