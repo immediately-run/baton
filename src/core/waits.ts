@@ -17,6 +17,7 @@ const PRELOAD_AT = 64;
 
 type Edge = { waiter: string; target: string; since: number };
 type Facts = { id: string; rank: number | null; expedite: number; hold: number };
+type Prior = { expedite_from: string | null; rank: number | null; rank_from: string | null; truncated: number };
 export interface Walk { ids: string[]; truncated: boolean }
 export interface Waiting { count: number; ids: string[]; truncated?: true }
 export interface Inherited { expedite?: string; rank?: { rank: number; from: string } }
@@ -46,6 +47,8 @@ class Index {
   private down = new Map<string, Edge[]>();
   private facts = new Map<string, Facts>();
   private stuck = new Map<string, boolean>();
+  /** A preloaded arena's waits on integer ids, for a settle that walks up from every target. */
+  private compiled: { num: Map<string, number>; facts: Facts[]; start: Int32Array; list: Int32Array; stamp: Int32Array; gen: number } | null = null;
 
   constructor(private readonly store: Store, private readonly now: number) {}
 
@@ -69,6 +72,65 @@ class Index {
       }
       this.fact(ids.map((r) => r.id));
     }
+    this.compile();
+  }
+
+  /** Number every preloaded ticket and lay its waiters out flat. A wait never leaves its arena,
+   *  so a preloaded arena is closed under the walk. */
+  private compile() {
+    const num = new Map<string, number>();
+    const facts: Facts[] = [];
+    for (const id of this.up.keys()) {
+      const f = this.facts.get(id);
+      if (!f) continue;
+      num.set(id, facts.length);
+      facts.push(f);
+    }
+    const start = new Int32Array(facts.length + 1);
+    for (let i = 0; i < facts.length; i++) start[i + 1] = start[i] + (this.up.get(facts[i].id)?.length ?? 0);
+    const list = new Int32Array(start[facts.length]);
+    for (let i = 0; i < facts.length; i++) {
+      let k = start[i];
+      for (const e of this.up.get(facts[i].id) ?? []) {
+        const w = num.get(e.waiter);
+        if (w != null) list[k++] = w;
+      }
+      start[i + 1] = k;
+    }
+    this.compiled = { num, facts, start, list, stamp: new Int32Array(facts.length), gen: 0 };
+  }
+
+  /** `walk(start, 'up', held)`'s tickets, as their facts, over a compiled arena: the walk a
+   *  settle runs per target. Null where `start` was not preloaded. */
+  foldUp(start: string): { lenders: Facts[]; truncated: boolean } | null {
+    const c = this.compiled;
+    const s = c?.num.get(start);
+    if (!c || s == null) return null;
+    const gen = ++c.gen;
+    c.stamp[s] = gen;
+    const out: number[] = [];
+    let frontier = [s];
+    let truncated = false;
+    for (let depth = 1; frontier.length; depth++) {
+      let fresh: number[] = [];
+      for (const f of frontier) {
+        for (let k = c.start[f]; k < c.start[f + 1]; k++) {
+          const w = c.list[k];
+          if (c.stamp[w] !== gen) { c.stamp[w] = gen; fresh.push(w); }
+        }
+      }
+      if (!fresh.length) break;
+      if (depth > WAIT_EDGES) { truncated = true; break; }
+      const room = WAIT_VISITS - out.length;
+      if (fresh.length > room) {
+        fresh = fresh.sort((a, b) => byId(c.facts[a].id, c.facts[b].id)).slice(0, room);
+        truncated = true;
+      }
+      for (const w of fresh) out.push(w);
+      if (truncated) break;
+      frontier = fresh.filter((w) => !c.facts[w].hold);
+    }
+    return { lenders: out.map((w) => c.facts[w]), truncated };
   }
 
   private edges(ids: string[], dir: 'up' | 'down'): Edge[] {
@@ -195,29 +257,44 @@ export class Waits {
     const index = new Index(this.c.store, this.c.now());
     if (live.length >= PRELOAD_AT) index.preload(new Set(live.map((t) => t.repository_id)));
     this.exec('DELETE FROM inherited_urgency WHERE ticket_id IN (SELECT value FROM json_each(?)) AND ticket_id NOT IN (SELECT id FROM tickets)', list);
-    for (const { id } of live) this.inherit(index, id);
+    const prior = new Map(this.rows<Prior & { ticket_id: string }>(`SELECT ticket_id, expedite_from, rank, rank_from, truncated
+      FROM inherited_urgency WHERE ticket_id IN (SELECT value FROM json_each(?))`, JSON.stringify(live.map((t) => t.id))).map((r) => [r.ticket_id, r]));
+    for (const { id } of live) this.inherit(index, id, prior.get(id));
     this.dependentsOnHold(index, live.map((t) => t.id));
   }
 
   /** R-BTN-370: the lowest rank of every ticket that waits on `id` through a chain on which no
    *  ticket but `id` has a hold, and expedite where one of them has its own; each key's source
    *  the waiting ticket with the lowest rank, then the lowest id. A row only while it inherits. */
-  private inherit(index: Index, id: string) {
-    const walk = index.walk(id, 'up', (ids) => index.held(ids));
-    const facts = index.fact([id, ...walk.ids]);
-    const own = facts.get(id);
-    const lenders = walk.ids.map((w) => facts.get(w)!).filter((f) => f && !f.hold)
-      .sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || byId(a.id, b.id));
-    const ranked = lenders.find((f) => f.rank != null);
+  private inherit(index: Index, id: string, prior: Prior | undefined) {
+    const own = index.fact([id]).get(id);
+    let lenders: Facts[];
+    let truncated: boolean;
+    const folded = index.foldUp(id);
+    if (folded) ({ lenders, truncated } = folded);
+    else {
+      const walk = index.walk(id, 'up', (ids) => index.held(ids));
+      const facts = index.fact(walk.ids);
+      lenders = walk.ids.map((w) => facts.get(w)!).filter(Boolean);
+      truncated = walk.truncated;
+    }
+    // One pass: the lowest rank, then the lowest id, among the unheld lenders, and among those
+    // with their own expedite.
+    const before = (a: Facts, b: Facts | undefined) =>
+      !b || (a.rank ?? Infinity) < (b.rank ?? Infinity) || ((a.rank ?? Infinity) === (b.rank ?? Infinity) && a.id < b.id);
+    let ranked: Facts | undefined;
+    let expedite: Facts | undefined;
+    for (const f of lenders) {
+      if (f.hold) continue;
+      if (f.rank != null && before(f, ranked)) ranked = f;
+      if (f.expedite && before(f, expedite)) expedite = f;
+    }
     const rank = ranked && (own?.rank == null || ranked.rank! < own.rank) ? ranked : undefined;
-    const expedite = lenders.find((f) => f.expedite);
-    const prior = this.rows<{ expedite_from: string | null; rank: number | null; rank_from: string | null; truncated: number }>(
-      'SELECT expedite_from, rank, rank_from, truncated FROM inherited_urgency WHERE ticket_id = ?', id)[0];
     if (!rank && !expedite) {
       if (prior) this.exec('DELETE FROM inherited_urgency WHERE ticket_id = ?', id);
       return;
     }
-    const row = { expedite_from: expedite?.id ?? null, rank: rank?.rank ?? null, rank_from: rank?.id ?? null, truncated: Number(walk.truncated) };
+    const row = { expedite_from: expedite?.id ?? null, rank: rank?.rank ?? null, rank_from: rank?.id ?? null, truncated: Number(truncated) };
     if (prior && prior.expedite_from === row.expedite_from && prior.rank === row.rank && prior.rank_from === row.rank_from
       && prior.truncated === row.truncated) return;
     this.exec(`INSERT INTO inherited_urgency (ticket_id, expedite_from, rank, rank_from, truncated) VALUES (?, ?, ?, ?, ?)

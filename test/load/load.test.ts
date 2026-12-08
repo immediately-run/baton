@@ -6,7 +6,7 @@
 // envelope never refuses anything. Local only (vitest.config.ts's LOAD_TEST list): CI's job
 // wiring is the owner's; the Cloudflare budgets are read on production (B-224).
 import { describe, it, expect } from 'vitest';
-import { adminSession, call, keyCall, rows, setAdminKeys, setClock, syncCall, syncToken, tick, withCore, runnerCall, hbBody, sha256, placed, course } from '../helpers';
+import { adminSession, call, keyCall, rows, setAdminKeys, setClock, syncCall, syncToken, tick, withCore, runnerCall, hbBody, sha256, placed, course, sessionCall } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { adjustCounts } from '../../src/core/capacity';
 
@@ -197,5 +197,65 @@ describe('npm run test:load — the envelope mix on the local host (G-BTN-77)', 
     expect(counts.history_rows).toBeGreaterThanOrEqual(HISTORY_ROWS);
     expect(counts.live_tickets).toBeGreaterThanOrEqual(5_000); // at the envelope; the big board's own 5,000 stand beside the 20 boards'
     expect(ended).toBe(RUNNERS * 4);
+  });
+});
+
+/** B-543's dense graph (R-BTN-370, R-BTN-163): 50 layers of 100, each ticket waiting on six of
+ *  the next layer's (30,000 waits), so a walk up from the last layer runs its full 16 waits. The
+ *  graph's own first post is the setup; the budgets are the re-ranking post's and Needs you's. */
+const LAYERS = 50;
+const WIDTH = 100;
+const FAN = 6;
+function layered(github: string, rankOf: (i: number) => number) {
+  const tickets = Array.from({ length: LAYERS * WIDTH }, (_, i) => {
+    const layer = Math.floor(i / WIDTH);
+    const depends_at = layer + 1 < LAYERS
+      ? Array.from({ length: FAN }, (_, k) => ({ ticket: `W${(layer + 1) * WIDTH + ((i % WIDTH) + k) % WIDTH}`, reached: ['merged'] }))
+      : [];
+    return { id: `W${i}`, course_id: 'roadmap-pr', path: `tickets/W${i}.mdx`, title: `W${i}`, requires: [], operator_only: false, expedite: false,
+      depends_on: [], depends_at, blocked_by: [], repos: [github], rank: rankOf(i) };
+  });
+  const stations: Record<string, unknown> = {};
+  for (const t of tickets) stations[t.id] = placed('filed', [], [['implement', 'ready']]);
+  return { tickets, stations };
+}
+
+describe('npm run test:load — a dense graph of waits (B-543)', () => {
+  it('posts, re-ranks and reads Needs you on a 5,000-ticket layered graph within budget', { timeout: 10 * 60_000 }, async () => {
+    board = new Lane('waits: re-ranking post', BUDGETS.board);
+    const needs = new Lane('waits: needs-you read', BUDGETS.read);
+    const admin: TestKey = await makeKey('ssh-ed25519', 'admin');
+    const owner: TestKey = await makeKey('ssh-ed25519', 'waits-owner');
+    await setAdminKeys(admin);
+    const github = 'immediately-run/load-waits';
+    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'load-waits', github, default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [owner.publicKey], cut_over: true })).status).toBe(200);
+    const token = await tokenFor(github);
+    const first = 'a'.repeat(40);
+    const posted = await syncCall('/v1/sync/board', { registry: [course()], sha: first, parent_sha: null, closed: [], ...layered(github, (i) => i) }, token);
+    expect(posted.status, await posted.clone().text()).toBe(200);
+    // Every target of the last layer inherits the lowest rank of what waits on it.
+    const inherits = (await rows<{ n: number }>("SELECT COUNT(*) AS n FROM inherited_urgency WHERE ticket_id >= 'load-waits:' AND ticket_id < 'load-waits;'"))[0].n;
+    expect(inherits).toBeGreaterThan(LAYERS * WIDTH / 2);
+    // One re-ranking post: every rank reversed, so every inheritance moves.
+    advanceClock(1_000);
+    const second = await board.run(async () => syncCall('/v1/sync/board', { registry: [course()], sha: 'b'.repeat(40), parent_sha: first, closed: [], ...layered(github, (i) => LAYERS * WIDTH - i) }, token));
+    expect(second.status, await second.clone().text()).toBe(200);
+    // Holds on ten tickets of the last layer: each a stuck end whose waiting chains run 16 deep.
+    const session = await adminSession(admin);
+    for (let i = 0; i < 10; i++) {
+      const res = await sessionCall(session, `/v1/ui/overrides/${encodeURIComponent(`load-waits:W${(LAYERS - 1) * WIDTH + i * 10}`)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify({ hold: true }) });
+      expect(res.status).toBe(200);
+    }
+    const read = await needs.run(async () => keyCall(owner, '/v1/repositories/load-waits/needs-you', undefined, 'GET'));
+    expect(read.status).toBe(200);
+    const notices = (read.json.conditions as { type: string; waiting?: { count: number } }[]).filter((c) => c.type === 'baton.dependents-on-hold');
+    expect(notices).toHaveLength(10);
+    expect(notices.every((c) => (c.waiting?.count ?? 0) > 100)).toBe(true);
+    // The ticket read walks the same chains; its list-row half is the whole board's (§14), so it
+    // answers here and is timed by the envelope's read lane, not this one.
+    const target = await keyCall(owner, `/v1/repositories/load-waits/tickets/W${(LAYERS - 1) * WIDTH + 1}`, undefined, 'GET');
+    expect([target.status, target.json.waiting.count > 100, target.json.inherited?.rank != null]).toEqual([200, true, true]);
+    process.stdout.write(['baton: dense waits within budget', board.check(), needs.check()].join('\n') + '\n');
   });
 });

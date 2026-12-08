@@ -62,6 +62,8 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   reopens `baton.dependents-on-hold`, by its block's `since`); R-BTN-370 no longer restates R-BTN-79's intake; the
   Tickets list and the Board carry `rank` and `inherited`. Nits taken: walks go breadth-first, ties by id; "the
   tables below"; `baton.no-progress`'s `park` names `hold_reason: parked`, as built.
+  Built the same day: §13's `ready_tickets` `expedite` says what the built projection holds — 2 for a ticket's own,
+  1 for an inherited one, 0 for none — which the order and R-BTN-61's merge sort on.
 
 - **2026-12-08 — One claim ceiling per key, a runner's concurrency changed live, and both shown (B-580, B-581, B-582).**
   Rules changed: R-BTN-4, R-BTN-57, R-BTN-58, R-BTN-72, R-BTN-75, R-BTN-107, R-BTN-117, R-BTN-188, R-BTN-196, §8.1's heartbeat,
