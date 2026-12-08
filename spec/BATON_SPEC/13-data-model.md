@@ -61,7 +61,7 @@ here and is a policy knob (R-BTN-188), moved there by B-560; one marked *retirin
 | `code_repos` JSON `[{path, repo_id, former_paths}]` | `[]` | *moves* to `code_repos` (R-BTN-140) |
 | `scope_policy` (`report`\|`hold`) | `report` | *moves* to `scope_policy` (§12.9) |
 | `runner_pushers` JSON (forge logins) | NULL; NULL and `[]` both mean no pushers | *moves* to `forge_identities`, class `runner`, by forge user id (§12.9) |
-| `api_keys` | 1 | R-BTN-117, R-BTN-159; an `approvers` action (R-BTN-188; not built, B-560) |
+| `api_keys` | 1 | R-BTN-117, R-BTN-159 |
 | `leg_log_root` | NULL (off) | R-BTN-128 |
 
 ### 13.2 Credentials and sign-in

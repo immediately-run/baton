@@ -121,7 +121,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose to leave `refs/baton/*` outside every guarantee and to read nothing from it that a trusted leg acts on (R-BTN-180).
 - Chose a `plain-git` preset, the `cooperative` values without what needs a forge, as a new `git` repository's default (R-BTN-188).
 - Chose leg state in the forge's PR conversation where there is a forge and on a per-ticket side branch where there is none, with no knob (R-BTN-190).
-- Chose one approver list in the policy, `approvers`, for every policy change and every trust setting (forge identities, code repositories, scope policy), over classifying each change as a tightening or a loosening, which survives only for holds and bars (R-BTN-188, R-BTN-186).
+- Chose one approver list in the policy, `approvers`, for every policy change and every trust setting (forge identities, code repositories, scope policy), over classifying each change as a tightening or a loosening, which survives for holds, bars and the owner settings outside the policy (R-BTN-188, R-BTN-186).
 - Chose that Baton stops a repository whose floored guarantee breaks, over runners that refuse to claim when told so (R-BTN-189).
 - Chose to keep deployment duties Baton cannot observe out of the policy and out of Baton's guarantees (§12.8).
 - Chose three sources of a queued leg — the selector, Baton's own transitions and the owner — one retry policy under the owners' ceiling and floor, and two clocks on a leg with a person leg's `expires` (R-BTN-83, R-BTN-122, R-BTN-167, R-BTN-90).

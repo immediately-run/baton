@@ -33,7 +33,6 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   2. E1, E2, "Baton closes (Recommended)": in a Dibber store that names Baton as its coordinator, Baton's end station
      closes the ticket and the file stays put; the store writes only a withdrawal; no `status: done` push or archive
      move follows a merge (B-557). `position-disagrees` applies only to a store without a coordinator. A ticket gone
-     from its store without `closed` raises `baton.ticket-missing` and is held (R-BTN-35; before, its row was lost).
      Decision 91:40 is rewritten. Lost Baton state then re-imports a closed coordinated ticket as live, which is the
      fail-closed re-review values 1 already chooses.
   3. G7, "One cut (Recommended)": the `home` and `repository` to `arena` rename is one cut across Baton and
@@ -49,24 +48,27 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   6. F1, F3, "Both (Recommended)": one `approvers` list replaces `approvers.members` and `approvers.policy`; the
      trust settings become policy knobs: `forge_identities` (`[{host?, id, class}]`, class `pusher`, `runner` or
      `human`, ids not logins) replaces `pushers`, `runner_pushers` and `human_identity`, beside `code_repos` and
-     `scope_policy` (R-BTN-188, B-560). Tighten or loosen is asked only of holds and bars (R-BTN-186). Setting
-     `api_keys` is an `approvers` act in both directions: this PR's choice, for the owner's review.
-  7. C5, "Drop bars; retire read (Recommended)", first half: required bars and holder bars go, with `barred_tags`
-     posted by a course and `no_chain_from`, which nothing used; owner bars match runners' labels, which fold in
-     `kind` and `model_id` (R-BTN-60, R-BTN-67, B-552). Decision 91:55 is rewritten.
+     `scope_policy` (R-BTN-188, B-560). Tighten or loosen survives for holds, bars and the owner settings outside the
+     policy (R-BTN-186); turning `api_keys` on stays a loosening. A stored policy whose two lists differ migrates to
+     the stricter one, refused for the owner when neither implies the other.
+  7. C5, "Drop bars; retire read (Recommended)", first half: required bars and holder bars go; owner bars, a
+     leg's `barred_tags` and `no_chain_from` stay; B-552 renames runners' tags to labels, which fold in `kind` and
+     `model_id` (R-BTN-60, R-BTN-67). Decision 91:55 is rewritten.
   8. G2, same answer, second half: the host forge broker read and its key retire (B-562, superseding B-131); the box
      is called the forge gate on both sides.
   Changed without a ruling, nothing built changing: one requirement list per leg, `host.*` folded into `requires`
   with "at least" capability types (C2, B-354); `deadline_s` is `max_duration`, as every course ships (D4); the
   B-356 interim stated once, in §9.4 (D2); "claimed" for "holds a claim" (B4); §11.4 holds the ticket-state list the
-  code defines (B1); one name, the probe key (F7); `max_blocked` and `wait_s` dropped before they were built, repeated
-  blocked ends counted by `baton.no-progress` instead (H6); the courier marked for removal (A4, B-563); "adopt" kept
+  code defines (B1); one name, the probe key (F7); `max_blocked` and `wait_s` dropped before they were built; repeated
+  blocked ends, except on a capability, are to count toward `baton.no-progress` (H6, B-549); the courier marked for removal (A4, B-563); "adopt" kept
   for the owner's command (H10); §16 retitled "Cutover and the git mirror"; `baton tickets` spelled as the CLI takes
   it (E3). Proposals: one Baton-created ticket replaces the "unwritten" and "Baton-born" tickets, with one overdue
-  condition, `baton.ticket-unwritten` (E4); `baton.ticket-dropped` goes (E5); one notifier is the deliverer of
+  condition, `baton.ticket-unwritten` (E4); `baton.ticket-dropped` goes, and a ticket gone from its store is
+  `baton.ticket-missing`, as built (E5, proposal only); one notifier is the deliverer of
   "tell a person" (A4); an intervention request is a Needs-you entry (A8); one MCP credential record with a driver
   and a transport replaces three shapes and the writer `person` (F4); one table of which identity gives which power
-  (F5); runner helpers as duties on a grant (F6); one `kind` field per leg (D1); one `agent_command` override and no
+  (F5); runner helpers as duties on a grant (F6, in the security proposal; the
+  built `service:<fingerprint>` writer and `deliver_interactions` stand); one `kind` field per leg (D1); one `agent_command` override and no
   `entry.json` (D5); `leg-conversations.md` merged into `leg-sessions-acp.md` and the check-runner design deleted
   (H7); version checks named for what they compare (C6); one status line per proposal (H7). Removed before they were built: the `changes` ticket source, the board's `check?` field and `selection_verdicts.host_json` (the check runner is not to be built, B-290; `host` became `requires`); the heartbeat's `host: {memory_mb}`. The proposal-only scenario and gate ids S-BTN-95, S-BTN-127, S-BTN-128, S-BTN-129, G-BTN-115 and G-BTN-147 went with the designs they tested (`max_blocked`, handlers and the suspend wait) and are not reused. R-BTN-53 is retitled for the probe key; S-BTN-131 is "Needs you lists conditions". Prose says "arena" where it said "home" (ruling 3).
   Most of the prose changes in the rules listed above are that rename; the rest are cited to the ticket that builds or removes the thing.
