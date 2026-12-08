@@ -26,9 +26,7 @@ A tool a person runs, with their own credential, when they choose: the forge's s
 deployment owner's (§12.8), Baton stores no result, and no rule reads one.
 `baton repo protect --print <forge>` prints the forge setting §12.8's duty and the policy's
 `paths.control` need — the default branch and the tags admitting only the merge credential and
-the human identity, and, where the owners' `checks` names a course, the required status check by
-name and by the instance's `check_app_id` (R-BTN-115) — and `--check` reads it back and says
-where it differs, or that the required check names another App.
+the human identity — and `--check` reads it back and says where it differs.
 
 | Forge | What `--check` reads |
 |---|---|
@@ -38,7 +36,8 @@ where it differs, or that the required check names another App.
 | plain `git` | the server's `pre-receive` hook, which keeps a pusher log; never a client-side hook |
 
 On GitHub the read needs a credential that could also rewrite a ruleset: the person's own,
-never a runner's.
+never a runner's. No narrower permission is sought before B-140 (the owner, 2026-12-07); finding
+one is a later improvement.
 
 ## 3. Proposed tickets and the proposal merge (R-BTN-180, proposed)
 
@@ -325,8 +324,13 @@ Two classes:
   checks and the diff. A human lands it; the fact reader recognises the human's merge by reading
   the forge (the merge's actor equal to the policy's `human_identity`, R-BTN-188, or the pusher
   log) and attests it as the `pr-merged` arrival of `merged-by-hand`, which leaves `human-merge`
-  (R-BTN-131, R-BTN-192); Baton records a `pr-merged` whose merge commit is not the presented
-  `H` as a discrepancy (R-BTN-85), the arrival applied all the same. Under `approval`, the
+  (R-BTN-131, R-BTN-192). The leg shows the human a merge pinned to `H`: the forge's merge call
+  with its expected-head parameter (on GitHub, `PUT …/pulls/{n}/merge` with `sha` set to `H`),
+  which the human runs with their own credential and which the forge refuses once the head has
+  moved. A `pr-merged` whose merged head is not `H` is still applied as the arrival, and is
+  recorded as a discrepancy (R-BTN-85). It also raises `baton.unreviewed-merge`, a `notify` on the
+  ticket naming `H` and the merged head, which the owner closes. Nothing reverts a human's merge.
+  (The owner, 2026-12-07.) Under `approval`, the
   merge runner merges them with a `std:approval@1`; under `any`, they merge as any path does.
 - **Tickets and goals:** under `paths.tickets: approval`, merged by the merge runner with a
   `std:approval@1` (R-BTN-183), or by the human's own merge of a ticket's PR or a request PR

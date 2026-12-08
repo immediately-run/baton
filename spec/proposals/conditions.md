@@ -203,7 +203,8 @@ it, unless the binding says `"replaces": "retry"`: then the binding is a `suspen
 R-BTN-161 and R-BTN-162 — the handler asks through a person leg whose options are `retry`,
 `route:<leg>` and `park`, Baton forms the restart as R-BTN-162 says, and the restart decides in the
 policy's place, checked against the owners' bounds — and the leg ends blocked on the condition as
-a `suspend` would. Only the runner knows the binding, so it reports the raise with `replaces:
+a `suspend` would. An `error.needs-person` its leg routes to a person's leg (`needs_person`,
+R-BTN-195) is the exception: no binding replaces that routing. Only the runner knows the binding, so it reports the raise with `replaces:
 "retry"` and ends the claim `released:blocked` on the condition, never `cannot-finish`. A
 `suspend` wait in a claim lasts at most 900 s (R-BTN-162), a constant.
 

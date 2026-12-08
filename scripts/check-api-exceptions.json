@@ -27,6 +27,7 @@
       "human_challenges": "B-340",
       "leg_attempts": "B-277",
       "repository_members": "B-338",
+      "run_restarts": "B-527",
       "selection_handouts": "B-352",
       "selection_verdicts": "B-352",
       "selection_wants": "B-352",
@@ -36,23 +37,19 @@
     "builtOnly": {
       "adoptions": "B-277",
       "code_repos": "B-277",
-      "couriers": "B-277",
       "course_refusals": "B-277",
       "decision_answers": "B-277",
       "dependency_consents": "B-277",
       "deprecated_fields": "B-277",
-      "human_keys": "B-277",
       "notices": "B-277",
       "pending_transcripts": "B-277",
       "policy_conditions": "B-277",
-      "policy_floors": "B-277",
       "policy_pins": "B-277",
       "protection_reports": "B-277",
       "runner_couriers": "B-277",
       "signed_control": "B-277",
       "spawned_children": "B-277",
-      "ticket_decisions": "B-277",
-      "webhook_dispatch": "B-277"
+      "ticket_decisions": "B-277"
     }
   }
 }

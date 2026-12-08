@@ -111,10 +111,13 @@ delivery.
    - **`replaces: "retry"`** (R-BTN-161, R-BTN-122, adv-2 m5). An `error` type's binding may be
      `{"course": <id>, "replaces": "retry"}` in either scope: `.baton/baton.json`, the ticket's
      `conditions:` and the board validator (`src/core/board.ts`) accept it, and a non-`error`
-     prefix carrying it is refused. Without `replaces`, the handler is filed beside the retry
-     policy, which still routes the ticket. With it, the handler's restart (`retry`,
+     prefix carrying it is refused. Without `replaces`, the handler is filed beside whatever
+     routes the ticket: the retry policy, or, for an `error.needs-person` that R-BTN-195 routes
+     to a person's leg, that leg, which the policy never sees (R-BTN-122). With it, the handler's restart (`retry`,
      `route:<leg>` or `park`) decides in the policy's place, and the leg ends blocked on the
-     condition as a `suspend` would. That end is B-59's wait and the restart's check against the
+     condition as a `suspend` would. An `error.needs-person` its leg routes to a person's leg
+     (`needs_person`) is the exception: no binding replaces that routing, and the person's leg
+     is queued (R-BTN-195; the owner, 2026-12-06). That end is B-59's wait and the restart's check against the
      owners' bounds is B-11's: whichever of B-58, B-59 and B-11 lands last wires them, and until
      then a `replaces` binding is refused by `baton course test --bindings`, naming the missing
      piece.
@@ -165,3 +168,9 @@ _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC
 _(2026-11-24: the note of 2026-10-31's "a trusted-runner deliverer" reads "a `git` deliverer": B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24), on the owner's rulings of 2026-11-09 and 2026-11-24 (runners trusted, legs not) retires the trusted-runner role and role-based outbox deliverers; any runner declaring `git` writes the proposal (R-BTN-171, R-BTN-180).)_
 
 _(2026-11-24: rules re-read: R-BTN-171, R-BTN-180)_
+
+_(2026-12-06: rules re-read: R-BTN-160)_
+
+_(2026-12-06: rules re-read: R-BTN-122)_
+
+_(2026-12-06: rules re-read: R-BTN-110)_

@@ -6,7 +6,7 @@
 // are spent (a `cannot-finish:spec` end holds it at once), and another's queued leg waits 72 hours.
 // Must hold: the unmarked work is posted `inferred` and recorded as `git-moved`; tickets queued
 // for `merge` keep it; the ticket queued for the removed leg waits on `course-changed` under Needs
-// you; Baton raises `baton:retries` and `baton:stalled` (the latter only for a leg posted waiting
+// you; Baton raises `baton.retries` and `baton.stalled` (the latter only for a leg posted waiting
 // 72 hours, closing by itself when posted ready), each blocking its ticket with an `owner` notice,
 // listed by `blocked?on=decision:baton:*`; a posted `baton:x` is dropped; and `baton owner resolve
 // … retry` clears one and unblocks the ticket.
@@ -30,7 +30,8 @@ let git: Git;
 const queued = (local: string) => rows<{ next_leg: string | null; next_source: string }>('SELECT next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', `docs:${local}`);
 const nextLegs = (local: string) => rows<{ leg: string; state: string; waiting_on: string | null }>('SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? ORDER BY leg', `docs:${local}`);
 const history = async (local: string, as: TestKey = owner) => (await signed(as, `/v1/repositories/docs/tickets/${local}/history`, { method: 'GET' })).json;
-const decisions = (local: string) => rows<{ decision_id: string; source: string }>('SELECT decision_id, source FROM ticket_decisions WHERE ticket_id = ? ORDER BY decision_id', `docs:${local}`);
+const decisions = (local: string) => rows<{ decision_id: string; source: string }>(`SELECT decision_id, source FROM ticket_decisions WHERE ticket_id = ?
+  UNION ALL SELECT type AS decision_id, 'baton' AS source FROM conditions WHERE ticket_id = ? AND outcome = 'open' AND type IN ('baton.retries','baton.contract','baton.stalled') ORDER BY decision_id`, `docs:${local}`, `docs:${local}`);
 const needsYou = async () => ((await keyCall(admin, '/v1/admin/state')).json as { needs_you: Record<string, unknown[]> }).needs_you;
 
 beforeEach(async () => {
@@ -130,7 +131,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
       expect(renumbered).toMatchObject({ status: 200, renumbered: [expect.objectContaining({ from: 'R', to: id })] });
       expect(await decisions('R')).toEqual([]);
     }
-    const preview = await keyCall(owner, '/v1/owner/docs/resolve', { decision: 'baton:retries', answer: 'retry', dry_run: true });
+    const preview = await keyCall(owner, '/v1/owner/docs/resolve', { decision: 'baton.retries', answer: 'retry', dry_run: true });
     expect(preview.json.tickets).toEqual([{ ticket_id: ticket, station: 'filed', opened_at: T0 + MIN }]);
     const alarm = async () => {
       await setClock(T0 + 3 * MIN - 1);
@@ -169,7 +170,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     await tick();
     await fail(w, 'R', 'implement', 'contract-retry', 'contract-input');
     expect(await decisions('R')).toHaveLength(2);
-    const batch = await keyCall(owner, '/v1/owner/docs/resolve', { decision: 'baton:retries', answer: 'retry' });
+    const batch = await keyCall(owner, '/v1/owner/docs/resolve', { decision: 'baton.retries', answer: 'retry' });
     expect(batch.status).toBe(200);
     expect(await decisions('R')).toEqual([{ decision_id: 'baton.contract', source: 'baton' }]);
     expect(await rows(`SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 1, hold_reason: 'non-retryable:contract-input' }]);
@@ -253,7 +254,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     await setClock(T0 + MIN);
     await fail(w, 'A', 'review', 'fail-batch-a', 'spec');
     const path = '/v1/owner/docs/resolve';
-    const body = { decision: 'baton:retries', answer: 'retry' };
+    const body = { decision: 'baton.retries', answer: 'retry' };
     expect((await keyCall(cli, path, body)).status).toBeGreaterThanOrEqual(400);
     expect((await keyCall(owner, path, { ...body, since: '2026-02-30T00:00:00Z' })).json.code).toBe('invalid-params');
     const preview = await keyCall(owner, path, { ...body, station: 'pr-open', since: new Date(T0 + MIN).toISOString(), dry_run: true });
@@ -276,7 +277,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     const ui = '/v1/ui/repositories/docs/resolve';
     const adminPath = '/v1/admin/repositories/docs/resolve';
     const ownerPath = '/v1/owner/docs/resolve';
-    const body = { decision: 'baton:retries', answer: 'park' };
+    const body = { decision: 'baton.retries', answer: 'park' };
     expect((await keyCall(admin, ownerPath, body)).json.code).toBe('forbidden');
     expect((await keyCall(owner, adminPath, body)).json.code).toBe('forbidden');
     const adminPreview = await keyCall(admin, adminPath, { ...body, dry_run: true });
@@ -334,58 +335,32 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     expect((await needsYou()).course_changed).toEqual([]);
   });
 
-  it('retries spent raise baton:retries with an owner notice; a posted baton: id is dropped; resolve retry unblocks', async () => {
+  it('holds a non-retryable ticket, raises a condition without a block, and resolves it with retry', async () => {
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
-    const c = await w.call('/v1/runner/claim', { request_id: 'req-claim-r', ticket_id: 'docs:R' });
-    expect(c.status).toBe(200);
-    expect((await w.call('/v1/runner/claims/' + c.json.claim_id + '/advance', { leg: 'implement' })).status).toBe(200);
-    // `cannot-finish:spec` is non-retryable: the ticket is held at once and the hold is put to the owner.
-    expect((await w.call(`/v1/runner/claims/${c.json.claim_id}/end`, { end_reason: 'released:cannot-finish:spec' })).status).toBe(200);
+    await fail(w, 'R', 'implement', 'fail-resolve', 'spec');
     expect(await rows(`SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 1, hold_reason: 'non-retryable:spec' }]);
-    expect(await decisions('R')).toEqual([{ decision_id: 'baton:retries', source: 'baton' }]);
-    expect(await rows(`SELECT credential_id, ref, state FROM notices WHERE ticket_id = 'docs:R'`)).toEqual([{ credential_id: cli.fingerprint, ref: 'baton:retries', state: 'queued' }]);
-    const deadQueue = (await signed(owner, `/v1/repositories/docs/blocked?on=${encodeURIComponent('decision:*')}`, { method: 'GET' })).json;
-    expect(deadQueue.tickets.map((t: { ticket_id: string }) => t.ticket_id)).toEqual(['docs:R']);
-    // The history, newest first: the run, its end, the decision and the block it put on the ticket.
-    expect((await history('R')).rows.map((r: { kind: string }) => r.kind)).toEqual(['blocked', 'decision-opened', 'leg-abandoned', 'leg-started']);
-    expect((await history('R')).rows[2]).toMatchObject({ kind: 'leg-abandoned', leg: 'implement', run: 1, claim_id: c.json.claim_id, detail: { end_reason: 'released:cannot-finish:spec' } });
-
-    // A sync posting a decision under Baton's reserved prefix has it dropped; Baton's own stays.
-    git.place('R', placed('filed', [], [['implement', 'ready']], { decisions: [{ id: 'baton:x', asks: 'owner' }] }));
-    expect(((await git.post()) as { dropped?: string[] }).dropped).toEqual(['docs:R:decision:baton:x']);
-    expect(await decisions('R')).toEqual([{ decision_id: 'baton:retries', source: 'baton' }]);
-
-    // The owner answers retry: the hold lifts, the decision and its notice close, the ticket unblocks.
-    await setClock(T0 + 5 * MIN);
-    const r = await keyCall(owner, '/v1/owner/docs/tickets/docs%3AR/resolve', { decision: 'baton:retries', answer: 'retry' });
-    expect(r).toMatchObject({ status: 200, json: { ok: true } });
+    expect(await decisions('R')).toEqual([{ decision_id: 'baton.retries', source: 'baton' }]);
+    expect(await rows(`SELECT ref FROM ticket_blocks WHERE ticket_id = 'docs:R' AND kind = 'decision'`)).toEqual([]);
+    expect(await rows(`SELECT ref FROM notices WHERE ticket_id = 'docs:R'`)).toEqual([]);
+    expect((await history('R')).rows[0]).toMatchObject({ kind: 'condition', detail: { type: 'baton.retries' } });
+    const path = '/v1/owner/docs/tickets/docs%3AR/resolve';
+    expect(await keyCall(owner, path, { restart: 'retry' })).toMatchObject({ status: 200, json: { ok: true } });
     expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 0 }]);
     expect(await decisions('R')).toEqual([]);
-    expect(await rows(`SELECT state FROM notices WHERE ticket_id = 'docs:R'`)).toEqual([{ state: 'closed' }]);
-    const unblocked = await rows<{ detail_json: string }>(`SELECT detail_json FROM events WHERE ticket_id = 'docs:R' AND kind = 'unblocked'`);
-    expect(unblocked.map((e) => JSON.parse(e.detail_json))).toEqual([{ ticket: 'docs:R', cleared: [expect.objectContaining({ kind: 'decision', ref: 'baton:retries' })] }]);
-    expect((await history('R')).rows[0]).toMatchObject({ kind: 'unblocked' });
-    // Answered once: a second answer finds none.
-    expect((await keyCall(owner, '/v1/owner/docs/tickets/docs%3AR/resolve', { decision: 'baton:retries', answer: 'retry' })).json.code).toBe('not-found');
+    expect((await keyCall(owner, path, { restart: 'retry' })).json.code).toBe('not-found');
   });
 
-  it('a queued leg posted waiting for 72 hours raises baton:stalled, which closes when it is posted ready', async () => {
-    // S's review waits on ci from T0; 72 hours on, the alarm raises baton:stalled.
+  it('a queued wait raises baton.stalled after 72 hours and closes when posted ready', async () => {
     await setClock(T0 + 72 * H - MIN);
     await tick();
     expect(await decisions('S')).toEqual([]);
     await setClock(T0 + 72 * H);
     await tick();
-    expect(await decisions('S')).toEqual([{ decision_id: 'baton:stalled', source: 'baton' }]);
-    expect(await rows(`SELECT ref FROM notices WHERE ticket_id = 'docs:S' AND state = 'queued'`)).toEqual([{ ref: 'baton:stalled' }]);
-    expect((await signed(owner, `/v1/repositories/docs/blocked?on=${encodeURIComponent('decision:baton:stalled')}`, { method: 'GET' })).json.tickets
-      .map((t: { ticket_id: string }) => t.ticket_id)).toEqual(['docs:S']);
-    // A wait Baton stores itself raises none: J's course-changed (from the previous case) is not here,
-    // and a ticket an owner holds is skipped — covered in the unit tests.
+    expect(await decisions('S')).toEqual([{ decision_id: 'baton.stalled', source: 'baton' }]);
+    expect(await rows(`SELECT ref FROM ticket_blocks WHERE ticket_id = 'docs:S' AND kind = 'decision'`)).toEqual([]);
     git.place('S', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     expect((await git.post()).status).toBe(200);
     expect(await decisions('S')).toEqual([]);
-    expect(await rows(`SELECT state FROM notices WHERE ticket_id = 'docs:S'`)).toEqual([{ state: 'closed' }]);
   });
 
   // B-110 round 1 (findings 3, 5, 6, 16): a decision the sync posts is answered through Baton's

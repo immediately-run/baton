@@ -9,7 +9,7 @@ This page moved here from the README on 2026-12-01 unchanged, and parts of it ar
 specification differ, [`spec/BATON_SPEC/`](spec/BATON_SPEC/) wins.
 
 The design is `BATON_SPEC`: [`spec/BATON_SPEC/`](spec/BATON_SPEC/), one file per section, indexed
-by [`spec/BATON_SPEC.md`](spec/BATON_SPEC.md); the work is the tickets in [`tickets/`](tickets/).
+by [the spec front](spec/BATON_SPEC/00-front.md); the work is the tickets in [`tickets/`](tickets/).
 See [AGENTS.md](AGENTS.md) to work a ticket and [the deployment guide](docs/DEPLOY.md) to run
 Baton on Cloudflare. No other checkout is needed.
 
@@ -88,7 +88,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `src/core/sequences.ts` | The per-repository, per-kind sequences (§4.3 R-BTN-199): the next ticket, rule, scenario, gate or migration number, `max(stored, floor) + 1` in one transaction |
 | `src/core/stateVersion.ts` | `state_version` (§3 R-BTN-196): the `Store` wrapper for aggregate, scheduling and screen versions (R-BTN-196) |
 | `src/core/retention.ts` | Retention (R-BTN-149): the alarm's batched prunes of old events and board snapshots, unseen runners' rows and purged tickets' claims |
-| `src/core/instanceSettings.ts` | The administrators' instance settings (§13.1, R-BTN-57): `link_hosts`, `session_hosts` and `check_app_id` behind `PUT /v1/admin/settings`; `session_hosts` is what R-BTN-113's link rule reads |
+| `src/core/instanceSettings.ts` | The administrators' instance settings (§13.1, R-BTN-57): `link_hosts`, `session_hosts` and `recommended_client` behind `PUT /v1/admin/settings`; `session_hosts` is what R-BTN-113's link rule reads |
 | `src/core/mirror.ts` | What the git mirror reads and reports (§12, R-BTN-36): the event feed `GET /v1/sync/events`, the foreign-claim report, the workflows dispatched after a transition |
 | `src/core/links.ts` | Link shapes (§2k R-BTN-92): forge paths, `web_base`, pull-request URLs, transcript repositories and file pages, on the one link rule in `src/shared/links.mjs` |
 | `src/core/screens.ts` | The dashboard's one table of screens (§11.4): each path the front serves the shell at, its `ui.view` id (R-BTN-129) and the session role that may open it (R-BTN-155) |
@@ -150,7 +150,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
   The screens are a tree: `/` lists the repositories; under `/repositories/{repository}/` are
   `board`, `tickets` and `tickets/{ticket}`, `goals`, `courses` and `courses/{course}`,
   `conditions` and `conditions/{condition}`, `runners` and `runners/{runner}`, the credentials
-  (`grants`, `owners`, `tokens`, `mcp-keys`, `sync-keys`, `check-runners`), the governance screens
+  (`grants`, `owners`, `tokens`, `mcp-keys`, `sync-keys`), the governance screens
   (`policy`, `settings`, `bars`, `consents`, `attestations`) and `sync`; an administrator also has
   `/repositories`, `/instances`, `/resources`, `/capacities`, `/settings`, `/state` and
   `/sessions`. What a terminal reads in one request is `baton admin state`'s
@@ -230,9 +230,24 @@ lists them, and each folder's `immediately.run.json` opens it with the viewer it
   <https://immediately.run/present/github/immediately-run/baton/main/bundle/docs/home.mdx>.
 - **`spec/`**, the specification (B-180):
   <https://immediately.run/present/github/immediately-run/baton/main/bundle/spec/home.mdx>.
-  Its pages are `.md`: `spec/BATON_SPEC.md` (the generated index), `spec/BATON_SPEC/` (one file per
-  section), the history and the MCP OAuth companion. Tickets and docs link a section by a relative
+  Its tracked pages include `spec/BATON_SPEC/` (one file per section), the history and the MCP OAuth
+  companion. Tickets and docs link a section by a relative
   path to its file and heading (`node scripts/link-spec-refs.mjs` writes them).
+
+In a fresh clone or leg, `npm ci --ignore-scripts && npm run spec:index` writes the local
+`spec/BATON_SPEC.md`; with dependencies installed, rerun only `npm run spec:index` to refresh it.
+`npm run check:wiki` generates it before compiling the Grove bundles. Git-backed links point at
+tracked pages, not at the generated index. `npm run spec:frontmatter` refreshes section metadata
+if a section's title or description changes.
+
+On branches opened before B-413, merge main and take its deletion of the old
+`spec/BATON_SPEC.md` and `spec/scenarios-pending.json`. Replay only your pending-entry changes in
+`spec/scenarios-pending/` (delete retired files; add a file for each new entry with its ticket).
+Do not restore either aggregate. Regenerate the local index if you need it.
+
+Older test plans that still name the aggregate mean the files for the scenario IDs in that plan.
+For example, B-352 uses S-BTN-327 through S-BTN-330, S-BTN-332 and S-BTN-333, and B-353 uses
+S-BTN-331. Retire only the files for the scenarios your tests cover.
 
 Pages are MDX, so `<` and `{` in prose go in backticks or are escaped (`\<`, `\{`).
 

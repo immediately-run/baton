@@ -306,8 +306,8 @@ export class RunnerApi {
    *  claim, the messages, the stale courses and the mode. A `uses` a runner still sends is its
    *  retired declaration that it uses account instances (B-168): the heartbeat reads it as
    *  absent, logging `deprecated-field`. */
-  // @model heartbeat sha256:9f5d92c0ed76
-  // @model declare sha256:58fc7fdd9005
+  // @model heartbeat sha256:c156836bc828
+  // @model declare sha256:dd729a54aa5b
   async heartbeat(credentialId: string, secretHeader: string | null, body: unknown, clientVersion: string | null = null, legacyName = false): Promise<BeatAnswer> {
     // B-168 (R-BTN-76): `uses` is retired — a runner uses the repository's instances, never a set
     // it declares — and read as absent while the history's Migrations entry lasts.
@@ -515,6 +515,11 @@ export class RunnerApi {
     // messages — a `leg-timeout` release still pending for the finished run is withdrawn in
     // there, so the answer below carries it never; one already delivered stands.
     // B-188: by claim (`legs_finished`); the bare `leg_finished` is a lone claim's.
+    for (const { claim_id, seq, ready_at } of hb.legs_ready) {
+      if (!mine.has(claim_id)) continue;
+      this.exec(`UPDATE claim_legs SET ready_at = ? WHERE claim_id = ? AND seq = ?
+        AND finished_at IS NULL AND abandoned_at IS NULL AND ready_at IS NULL`, ready_at, claim_id, seq);
+    }
     const finished = [...hb.legs_finished];
     if (hb.leg_finished !== undefined && claims.length === 1) finished.push({ claim_id: claims[0].id, seq: hb.leg_finished });
     for (const f of finished) if (mine.has(f.claim_id)) this.c.legFinished(w.id, f.claim_id, f.seq);
@@ -724,7 +729,7 @@ export class RunnerApi {
 
   /** Delivery is the heartbeat (§9): pending messages become delivered; delivered ones not yet
    *  acknowledged are sent again, so a lost response loses nothing. */
-  // @model deliverTimeout sha256:f8e9deefddfc
+  // @model deliverTimeout sha256:2b0dc82667b1
   private deliver(runnerId: number, now: number) {
     const out = this.rows<{ id: number; kind: string; payload_json: string | null; sent_at: number }>(
       `SELECT id, kind, payload_json, sent_at FROM messages WHERE to_runner_id = ? AND status IN ('pending','delivered')

@@ -1,0 +1,64 @@
+---
+id: B-514
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-514 — A red that is main's waits for main, instead of going to fix"
+depends_on: []
+order: 1112
+tags: [roadmap-item]
+project: baton
+description: "When run-tests (or merge's preflight) finds the same failures on the default branch as on the candidate, the leg ends waiting on the default branch's gate, like the ci wait, instead of sending the ticket to fix; the sync reads the default branch's check runs and lifts the wait when they are green. The fourth part of green-fix routing, beside B-495, B-496 and B-497."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-06 (in a Claude Code session on bering), asked whether a repository's CI being green
+should be a leg prerequisite, to prevent cases like B-452; on the answer (a course wait, not a core prerequisite),
+"yes". On 2026-12-05 #683 merged an unlinked citation that failed `link-spec-refs --check` on `main`; for about 90
+minutes every run-tests on bering was red, and B-452's fix leg found every test green with the gate red on that check
+alone, pushed nothing and was held (B-231). [#686](https://github.com/immediately-run/baton/pull/686) fixed `main`;
+B-495 then retested B-452 without an agent. This ticket stops the legs in between from being spent.
+
+**Spec:** [the green-fix routing proposal](../spec/proposals/green-fix-routing.md);
+[BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the
+standard courses); [§5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2) ([R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2),
+`short_waits`).
+
+**Depends on:** none. Not on [B-351](B-351.mdx): the selector is unbuilt (none of its parts is done), and create-pr's
+`ci` wait already suspends a leg until the sync sees checks finish. Read B-496's merged result first if it has landed,
+since its "not the change's" evidence (the head tested, the default branch compared against, the suite on both) is
+the same comparison.
+
+**Related:** [B-495](archive/B-495.mdx), [B-496](B-496.mdx), [B-497](archive/B-497.mdx).
+
+## Plan
+
+1. **Compare before reporting red.** When run-tests (and merge's preflight) is red, run the failing files against
+   the default branch at the commit the candidate was merged with. If every failure also fails there, the red is
+   the default branch's: record both results and the commit.
+2. **Wait, do not fix.** That leg ends suspended waiting on the default branch's gate (a wait like `ci`, named in
+   create-pr's `short_waits`), not at next fix. The board shows it as waiting, with the commit and the failing checks.
+3. **The sync lifts it.** The sync reads the default branch head's check runs as it reads a PR head's
+   (`checksOf`, B-226's fallback included) and lifts the wait once the default branch has moved and its gate is
+   green; the ticket goes on to run-tests. A ticket whose own PR repairs the default branch is not caught: its suite
+   is green.
+4. **Scenario.** An `S-BTN-n` (R-BTN-31): a candidate red only on a failure the default branch shares waits, then
+   retests after a green default-branch push, with no fix leg run.
+
+### Trust
+
+New input: the default branch's check-run conclusions, read by the sync with the forge credential it already uses for
+PR checks. A red the change causes still goes to fix: only failures reproduced on the default branch at the same
+commit qualify, so a pusher cannot make a red the change's look like the default branch's.
+
+### Invariants
+
+- [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8): the standard course assumes no deployment; a repository
+  without checks on its default branch sees today's behaviour.
+- B-231's push rule stands: a fix leg that pushes nothing still blocks; this ticket keeps such legs from starting.
+- No wait outlives the default branch going green: the next sync after a green gate lifts it.
+
+## Status
+
+_filed 2026-12-06._

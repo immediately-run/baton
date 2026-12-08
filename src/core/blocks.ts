@@ -16,7 +16,7 @@ import type { PostedDecisionOption, PostedStation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
 import { TicketPrerequisites } from './ticketPrerequisites';
-import { BATON_DECISIONS, isImplementDependencyDecision, NO_PROGRESS, type BatonDecision } from './decisionTypes';
+import { isImplementDependencyDecision, NO_PROGRESS, type BatonDecision } from './decisionTypes';
 
 export const BLOCK_KINDS = ['ticket', 'capability', 'decision', 'need'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
@@ -62,7 +62,7 @@ export interface Ctx {
 }
 
 /** R-BTN-78: the decisions Baton raises itself, each `asks: owner` on the whole ticket, answered in
- *  Baton (`resolve`). `baton:contract` arrives with B-39. */
+ *  Baton (`resolve`). */
 /** B-133 (OWASP ASI09): the exact action each option of a decision takes, computed — what
  *  `Claims.resolveDecision` does when the owner answers with that option — beside the packet's
  *  own words, wherever a decision is shown (the dashboard's blocked view, `baton decision
@@ -81,16 +81,6 @@ export function decisionOptionActions(decision: string, options: readonly Posted
       : id === 'retry' ? 'closes this decision and allows one more claim if the other gates pass'
         : 'sets a parked hold and closes this decision',
   }));
-  if ((BATON_DECISIONS as readonly string[]).includes(decision)) {
-    return [
-      { id: 'retry', action: decision !== 'baton:stalled'
-        ? 'lifts the hold and clears its backoff — the failed-attempt count starts again and the ticket becomes claimable'
-        : 'closes this decision and restarts the queued leg’s 72-hour stall clock from now' },
-      { id: 'park', action: decision !== 'baton:stalled'
-        ? 'keeps the hold — the ticket stays parked until an owner lifts the hold'
-        : 'holds the ticket (parked) until an owner lifts the hold' },
-    ];
-  }
   // A posted decision's option: the answer is recorded, the decision and its notices close, the
   // ticket unblocks — and the option's grant, when it carries one, is applied by the answer
   // itself (the owner, 2026-11-03, "The answer carries the grant").
@@ -101,9 +91,9 @@ export function decisionOptionActions(decision: string, options: readonly Posted
     action: o.hold ? 'records this answer, closes the decision, and holds the ticket until an owner lifts the hold' : `records this answer, closes the decision and its notices, and unblocks the ticket${o.grants ? `, granting the leg ‘${o.grants.leg}’ ${o.grants.runs} more run${o.grants.runs === 1 ? '' : 's'} beyond the course’s max_runs` : ''}`,
   }));
 }
-/** R-BTN-78: a queued leg posted `waiting` this long without a break raises `baton:stalled`. */
+/** R-BTN-78: a queued leg posted `waiting` this long without a break raises `baton.stalled`. */
 export const STALLED_AFTER_MS = 72 * 3_600_000;
-/** The waits Baton stores itself, which raise no `baton:stalled`: each is under Needs you
+/** The waits Baton stores itself, which raise no `baton.stalled`: each is under Needs you
  *  already (`policy` R-BTN-67, `course-changed` R-BTN-83; `input-missing`, `input-version` and
  *  `not-before-invalid` arrive with B-39 and R3-1259), and `time` (R-BTN-89) is a wait by design. */
 export const BATON_WAITS = ['policy', 'course-changed', 'input-missing', 'input-version', 'not-before-invalid', 'time'] as const;
@@ -295,12 +285,7 @@ export class Blocks {
         `SELECT r.name, r.leg FROM (${CAPABILITY_NEEDS}) r LEFT JOIN fleet_capabilities f ON f.repository_id = ? AND f.capability = r.name
          WHERE r.ticket_id = ? AND COALESCE(f.runners, 0) = 0`, repo, id).map((r) => ({ kind, ref: r.name, leg: r.leg, until: null }));
     }
-    // The automatic retry leaves the question and its notices open, not the scheduling block.
-    return this.rows<{ decision_id: string; leg: string }>(`SELECT d.decision_id, d.leg FROM ticket_decisions d
-      LEFT JOIN ticket_overrides o ON o.ticket_id = d.ticket_id WHERE d.ticket_id = ?
-      AND NOT (d.source = 'baton' AND d.decision_id = 'baton:retries'
-        AND COALESCE(o.hold, 0) = 0 AND o.exhausted_retry_position IS NOT NULL
-        AND json_extract(o.exhausted_retry_position, '$.awaiting_alarm') IS NOT 1)`, id)
+    return this.rows<{ decision_id: string; leg: string }>(`SELECT decision_id, leg FROM ticket_decisions WHERE ticket_id = ?`, id)
       .map((d) => ({ kind, ref: d.decision_id, leg: d.leg, until: null }));
   }
 
@@ -314,9 +299,11 @@ export class Blocks {
     });
   }
 
-  markNeedMet(id: string, index: number, actor: string) {
+  markNeedMet(id: string, index: number, text: string, actor: string) {
     const need = this.outsideNeeds(id).find((n) => n.index === index);
-    if (need?.kind !== 'person') throw new BatonError('not-found', `no person need ${index} on ${id}`);
+    if (need?.kind !== 'person' || need.text !== text) {
+      throw new BatonError('conflict', `person need ${index} on ${id} no longer matches; read the current prerequisites`);
+    }
     if (!need.met) {
       this.exec('INSERT INTO person_needs_met (ticket_id, idx, text) VALUES (?, ?, ?)', id, index, need.text);
       logEvent(this.c.store, this.c.now(), 'admin', actor, { act: 'need-met', index, text: need.text }, id);
@@ -435,35 +422,7 @@ export class Blocks {
     this.write([ticket], ['decision']);
   }
 
-  /**
-   * The alarm (R-BTN-78): `baton:stalled` on a ticket no hold keeps whose queued leg has been
-   * posted `waiting` for 72 hours without a break. Only the waits a sync posts count: the ones
-   * Baton stores itself are under Needs you already, and `time` (R-BTN-89) is a wait by design.
-   */
-  raiseStalled(now: number) {
-    const stalled = this.rows<{ ticket_id: string }>(
-      `SELECT s.ticket_id FROM ticket_stations s JOIN ticket_next_legs n ON n.ticket_id = s.ticket_id AND n.leg = s.next_leg
-       WHERE n.state = 'waiting' AND n.waiting_since <= ? AND COALESCE(n.waiting_on, '') NOT IN (SELECT value FROM json_each(?))
-         AND NOT EXISTS (SELECT 1 FROM ticket_overrides o WHERE o.ticket_id = s.ticket_id AND o.hold = 1)
-         AND NOT EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = s.ticket_id AND d.decision_id = 'baton:stalled')
-       ORDER BY s.ticket_id`, now - STALLED_AFTER_MS, JSON.stringify(BATON_WAITS));
-    for (const t of stalled) this.raise(t.ticket_id, 'baton:stalled');
-    return stalled.length;
-  }
-
-  /** R-BTN-78: `baton:stalled` closes by itself once its ticket's queued leg is no longer posted
-   *  waiting — run in the transaction that accepts a repository's snapshot. */
-  settleStalled(repo: string) {
-    for (const t of this.rows<{ ticket_id: string }>(
-      `SELECT d.ticket_id FROM ticket_decisions d JOIN tickets t ON t.id = d.ticket_id
-       WHERE d.decision_id = 'baton:stalled' AND d.source = 'baton' AND t.repository_id = ?
-         AND NOT EXISTS (SELECT 1 FROM ticket_stations s JOIN ticket_next_legs n ON n.ticket_id = s.ticket_id AND n.leg = s.next_leg
-                         WHERE s.ticket_id = d.ticket_id AND n.state = 'waiting')`, repo)) {
-      this.answer(t.ticket_id, 'baton:stalled');
-    }
-  }
-
-  // Snapshot decisions (R-BTN-78): rewrite only changed causes, reporting dropped ids.
+  // Snapshot decisions: rewrite only changed causes, reporting dropped ids.
 
   posted(repo: string, stations: Map<string, PostedStation>, live: string[]): { changed: string[]; dropped: string[] } {
     const changed: string[] = [];

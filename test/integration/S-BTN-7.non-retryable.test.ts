@@ -19,6 +19,8 @@ describe('S-BTN-7 non-retryable failure', () => {
     await endClaim('vm-a', a.secret, c.claim_id, { end_reason: `released:cannot-finish:${cls}` });
     expect(await rows(`SELECT hold, hold_reason, retry_after FROM ticket_overrides WHERE ticket_id = 'docs:R3-9001'`)).toEqual([{ hold: 1, hold_reason: `non-retryable:${cls}`, retry_after: null }]);
     expect(await rows(`SELECT json_extract(detail_json, '$.hold_reason') AS r FROM events WHERE kind = 'held'`)).toEqual([{ r: `non-retryable:${cls}` }]);
+    expect(await rows("SELECT disposition, severity FROM conditions WHERE ticket_id = 'docs:R3-9001' AND type = 'baton.retries' AND outcome = 'open'"))
+      .toEqual([{ disposition: 'suspend', severity: 'normal' }]);
     expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:R3-9001' })).json).toMatchObject({ code: 'not-eligible', rule: 3 });
     expect((await claimItem('vm-b', b.secret)).json.ticket_id).toBe('docs:R3-9002');
   });

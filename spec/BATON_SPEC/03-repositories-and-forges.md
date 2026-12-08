@@ -74,11 +74,15 @@ Enterprise hosts.
 
   - **The seed.** `BATON_REPOSITORIES` seeds the registry at start, insert-only, through
     registration's validation: each entry is a registration's body, with or without its
-    `owner_keys`. It writes an entry's owner keys (`added_by: admin:seed`) only where that
+    `owner_keys`, with the same cut-over default (R-BTN-28). It writes an entry's owner keys (`added_by: admin:seed`) only where that
     repository has no owner. A malformed entry, or an owner key that holds another role
     (R-BTN-57), stops the start before any entry registers. A key an administrator revoked and an
     entry naming a retired id are skipped and logged; a repository a skipped key leaves with no
     owner is named in `seed_owners` (R-BTN-179).
+    The optional `BATON_OWNER_SEED` start input (R-BTN-55) is a JSON object mapping repository
+    ids to lists of public owner keys. An entry supersedes the embedded `owner_keys` for that
+    id and can seed owners on a live registration without an embedded seed entry. The overlay
+    never registers a repository or restores a removed owner. Its keys undergo the same validation.
   - **Home.** Every ticket belongs to one registered repository, its **home**. Baton's API,
     events and dashboard name a ticket by its qualified id `<repository id>:<local id>`; runners,
     branch names and git use the local id. Two repositories may share local ids.
@@ -244,15 +248,15 @@ Enterprise hosts.
   - **Coalescing.** Dispatches of one workflow coalesce into one per repository and workflow per
     30 seconds; one wanted inside a window is sent at its end, the
     **trailing dispatch**, unless a post has answered the sync want. The sync window is
-    persisted in `webhook_dispatch` and shared by every sync producer; the unblocked trigger
+    persisted in `webhook_dispatch` (§13) and shared by every sync producer; the unblocked trigger
     has its own window.
   - **The backstop.** The alarm dispatches only for live repositories with a dispatch target.
     For one with a `webhook_syncs` row, a forge delivery has enrolled it: dispatch when that
-    stamp is more than 10 minutes old. Without a row, dispatch only while a want stands, a
+    row's `last_dispatch_at` stamp is more than 10 minutes old. Without a row, dispatch only while a want stands, a
     live ticket's queued leg waits on a post rather than a Baton-owned wait, or a live ticket
     with a ready leg needs a newer snapshot after a claim ends. At least 10 minutes must pass
     since both the newest accepted post (including refreshes and legacy held posts) and the
-    newest dispatch. Before the first post, use the want's request time in place of its post
+    newest dispatch (`webhook_dispatch.last_dispatch_at`). Before the first post, use the want's request time in place of its post
     time. The alarm is armed for the earliest deadline. It opens the shared coalescing window
     and stamps the attempt before sending, even if it fails; only forge deliveries enrol a
     repository in `webhook_syncs`.
@@ -346,16 +350,61 @@ Enterprise hosts.
     budget **per host**. A `git` home is read by no adapter; its code repositories are read on
     their own forges. An unreadable or missing repository, or an answer carrying errors, fails
     the sync, naming the tickets; a partial reading is never posted.
-  - On GitHub the adapter reads over REST alone. A run makes at most 500 requests of a host that
-    reports a primary quota of at least 5,000 requests an hour, and at most 200 of a host that
-    reports less or none. A board that needs more fails the sync before it exceeds the limit.
+  - On GitHub the adapter lists PRs over REST and reads owned PRs' detail with only the fixed
+    `BatonPrDetail` and `BatonPrComments` GraphQL documents in `src/shared/githubSyncQueries.mjs`,
+    with variables checked against that module's bounds. It uses REST for reads the documents
+    do not cover. A GraphQL HTTP 4xx or 501 (Not Implemented) is a refusal unless it signals a
+    rate limit (429, or an answer with exhausted-quota or retry headers). On refusal, the adapter
+    reads the refused detail and the host's remaining PRs over REST. Outages, transport failures
+    and GraphQL errors still fail the sync, subject to the check-suite rule below. Both readers
+    produce the same facts.
+  - All GitHub requests, including refused GraphQL requests and their REST fallback, share the
+    per-sync budget: at most 500 per host that reports a primary quota of at least 5,000 requests
+    an hour, and at most 200 per host that reports less or none. A board that needs more fails the
+    sync before it exceeds the limit.
   - Where a token cannot read a repository's check suites, that repository's heads' checks are
     their Actions workflow runs (a completed run's conclusion, none while it runs); a token that
     cannot read those either fails the sync.
   - The `branch` course, which reads the home repository's git alone, is not built:
     [the proposal](../proposals/branch-course.md).
 
-- **R-BTN-139 (on a forge, only pushers' writes count).** `status: built B-46 B-119` The fact adapter marks every PR,
+- **R-BTN-369 (a runner's host may route the CLI's forge requests).** `status: specified B-504 B-505`
+  The CLI's environment may name, per forge, a REST base URL `BATON_<FORGE>_API_URL` and a
+  token file `BATON_<FORGE>_TOKEN_FILE`, and with them a git base URL `BATON_<FORGE>_GIT_URL`, `<FORGE>` being the forge's name in capitals
+  (`BATON_GITHUB_API_URL`). They apply to the repositories on that forge's public host, and
+  only together: with one set and not the other, every request the CLI would send with a
+  credential for that forge fails, naming both.
+  - **The base URL.** It is an `https` URL with no user, query or fragment, and may have a path
+    (a gate's `/api/v3`); the CLI appends a route to it as it appends one to the forge's API
+    origin. With it set, every REST request the CLI makes with a credential for such a
+    repository goes there: the fact adapter's (R-BTN-96), the trusted runner's reads
+    (R-BTN-182) and every other one. A request the CLI makes with no credential keeps the
+    forge's origin. Pages are requested at the base URL as they are at the forge's. Requests
+    count against the budget of the forge's host (R-BTN-96), and the rate headers the base URL
+    answers are read as the forge's. Links drawn for people stay under `web_base` (R-BTN-92).
+    The CLI makes no such request through the forge's own command-line client. The sync's GitHub
+    GraphQL reads (R-BTN-96) use `/graphql` beside the base URL (`/api/graphql` for one ending `/api/v3`).
+  - **The token file.** The CLI reads it at each request and sends its content as it would send
+    `<FORGE>_TOKEN`, ignoring that variable and `GH_TOKEN`, so a token replaced in the file is
+    used from the next request. The file holds one line of 1 to 256 printable ASCII characters
+    with no space; a missing, unreadable or other file fails that request, naming the variable
+    and never its content, and no other credential is tried.
+  - **Where they come from.** The CLI reads both from its own process environment: on a runner's
+    host, what the host set; in a session, what the runner's executor set there (R-BTN-107), so
+    a leg's stub reaches the forge as its host decided. It takes neither from repository content,
+    a ticket or a leg's output. What the runner hands a leg, and what is masked, is R-BTN-144's.
+  - **Git.** `BATON_<FORGE>_GIT_URL` is an `https` URL with no user, path, query or fragment (a
+    gate's origin), set only with the other two; with it set alone, or with a malformed value,
+    every credentialed request fails as above. With it set, a git remote URL
+    `<git base>/<owner>/<name>`, with or without `.git`, names that repository on the forge's
+    public host wherever the CLI reads a repository from a remote (a runner's home, a sync, a
+    request, a PR's close), and every git URL the CLI builds for such a repository is under it,
+    but a trusted write's, which uses R-BTN-182's push URL where one is set;
+    a remote on the forge's own host still names its repository as before. Git's credential and
+    its trust in the base's certificate are the host's git configuration's, which Baton neither
+    sets nor reads.
+
+- **R-BTN-139 (on a forge, only pushers' writes count).** `status: built B-46 B-119 B-506` The fact adapter marks every PR,
   comment, review and approval `pusher` or not, once per sync run. Standard station functions
   read only pushers' facts; the adapter exports `pusher` to a course's own `sync.mjs`; whatever
   station function runs, the CLI drops every posted marker and output whose author is not a
@@ -372,7 +421,8 @@ Enterprise hosts.
     body never counts as text; the review's state counts from its author alone.
   - **Outputs on GitHub.** A GitHub comment never vouches for a leg's output (R-BTN-82), neither
     one on a commit nor one on a PR: REST names no editor of it. An output reaches Baton there as
-    the holder reports it, and a run whose record exists only in a comment is not recovered.
+    the holder reports it, and a run whose record exists only in a comment is not recovered. The CLI posts no comment to
+    witness an output, a ticket close's included (B-506).
   - **A pusher**: an immutable forge user id in the owners' `pushers`, or someone the forge
     reports can push to the PR's base, read on the base repository's own forge with that host's
     token. A `pushers` entry is `{host?, id}`: without a host it is the home's, and on a `git`

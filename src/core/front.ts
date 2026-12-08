@@ -157,8 +157,15 @@ function forwardDelivery(req: Request, to: Forward, parsed: object | null): Prom
 function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
   return under('private', async () => {
     if (req.method !== 'POST') throw new BatonError('not-found', 'no such route');
-    const { body, rotation } = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET, batonNow());
-    if (rotation) return new Response(null, { status: 204, headers: { 'X-Baton-Webhook-Rotation': rotation } });
+    const now = batonNow();
+    const { body, rotation, pendingUntil } = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET, now);
+    if (rotation) {
+      const headers = new Headers({ 'X-Baton-Webhook-Rotation': rotation, 'X-Baton-Webhook-Time': String(now) });
+      // Start the bound before the sink write, in the same clock that checks signatures.
+      const cutoff = rotation === 'ready' ? now + 24 * 60 * 60_000 : pendingUntil;
+      if (cutoff !== undefined) headers.set('X-Baton-Webhook-Pending-Until', String(cutoff));
+      return new Response(null, { status: 204, headers });
+    }
     return forwardDelivery(req, to, pickDelivery(req.headers.get('X-GitHub-Event'), req.headers.get('X-GitHub-Delivery'), parseDeliveryBody(body)));
   });
 }

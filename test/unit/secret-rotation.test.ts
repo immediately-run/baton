@@ -10,9 +10,12 @@ import { expect, it } from 'vitest';
 import { appManifest, exchangeManifest } from '../../cli/githubApp.mjs';
 import { hashPrefix, secretSink } from '../../cli/secretSink.mjs';
 import { send } from '../../src/client/send.mjs';
-import { deliverySignature } from '../../src/core/webhook';
+import { deliverySignature, verifyDelivery, webhookRotation } from '../../src/core/webhook';
+import { LocalHost } from '../../src/local/host';
+import { openStore } from '../../src/local/store';
 import { BatonApi, envAuth } from '../../src/runner/api';
 import { hbBody } from '../helpers';
+import { makeKey, signedRequest } from '../lib/sshKeys';
 
 const exec = promisify(execFile);
 const appId = 123;
@@ -133,11 +136,16 @@ it('S-BTN-339 rotates local administrator, runner, webhook and seeded owner keys
       import { createHmac } from 'node:crypto';
       import { existsSync, readFileSync, writeFileSync } from 'node:fs';
       const request = fetch;
+      // Only the CLI is ahead. The verifier runs in a separate process.
+      const localNow = Date.now;
+      Date.now = () => localNow() + 30_000;
       const hook = ${JSON.stringify(hook)};
       const receipt = ${JSON.stringify(receipt)};
       const secrets = ${JSON.stringify([current, next, later])};
+      let probes = 0;
       globalThis.fetch = async (input, init) => {
         const url = String(input);
+        if (url === hook && ++probes === 2 && process.env.INTERRUPT_STAGING === '1') throw new Error('simulated lost staging probe');
         if (url.startsWith(${JSON.stringify(origin)} + '/')) return request(input, init);
         assert.equal(url, 'https://api.github.com/app/hook/config');
         assert.match(init.headers.Authorization, /^Bearer [^.]+\.[^.]+\.[^.]+$/);
@@ -155,22 +163,35 @@ it('S-BTN-339 rotates local administrator, runner, webhook and seeded owner keys
         return Response.json({});
       };
     `);
-    const rotate = ({ key = paths.nextAdmin, from = currentFile, to = nextFile, interrupt = false } = {}) => exec(process.execPath, ['--import', preload, 'cli/baton.mjs',
+    const rotate = ({ key = paths.nextAdmin, from = currentFile, to = nextFile, interrupt = false, interruptStaging = false } = {}) => exec(process.execPath, ['--import', preload, 'cli/baton.mjs',
       'admin', '--dev', '-i', key, '--url', origin, 'webhook-secret', 'rotate', '--app-id', String(appId), '--app-key', appKey,
-      '--current-file', from, '--file', to], { env: { ...env, INTERRUPT_CUTOVER: interrupt ? '1' : '0' }, timeout: 15_000 });
+      '--current-file', from, '--file', to], { env: { ...env, INTERRUPT_CUTOVER: interrupt ? '1' : '0', INTERRUPT_STAGING: interruptStaging ? '1' : '0' }, timeout: 15_000 });
     await expect(rotate({ key: paths.admin })).rejects.toThrow('did not confirm administrator access');
     await expect(stat(receipt)).rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(rotate({ interrupt: true })).rejects.toThrow('webhook cutover not confirmed');
-    expect(await readFile(receipt, 'utf8')).toBe('1');
+    const beforeStage = Date.now();
+    await expect(rotate({ interruptStaging: true })).rejects.toThrow('this attempt did not change GitHub, but staging may remain');
+    const afterStage = Date.now();
+    await expect(stat(receipt)).rejects.toMatchObject({ code: 'ENOENT' });
     const binding = join(sinkDir, 'BATON_GITHUB_WEBHOOK_SECRET');
     const staged = await readFile(binding, 'utf8');
+    const stage = webhookRotation(staged);
+    if (!stage || stage === 'invalid' || stage.until !== null) throw new Error('expected a staged rotation');
+    expect(stage.pendingUntil).toBeGreaterThanOrEqual(beforeStage + 86_400_000);
+    expect(stage.pendingUntil).toBeLessThanOrEqual(afterStage + 86_400_000);
+    await expect(rotate({ interrupt: true })).rejects.toThrow('webhook cutover not confirmed');
+    expect(await readFile(receipt, 'utf8')).toBe('1');
+    expect(await readFile(binding, 'utf8')).toBe(staged);
     await expect(rotate({ to: laterFile })).rejects.toThrow('did not verify the webhook key');
     await expect(rotate({ from: nextFile, to: laterFile })).rejects.toThrow('did not confirm the current webhook verifier');
     expect(await readFile(binding, 'utf8')).toBe(staged);
     expect(await ping(current)).toBe(204);
     expect(await ping(next)).toBe(204);
+    // Retry near the original cutoff: successful finalization must not extend old-key validity.
+    const nearCutoff = Date.now() + 120_000;
+    await sink.exclusive(() => sink.write({ BATON_GITHUB_WEBHOOK_SECRET: staged.replace(`"pendingUntil":${stage.pendingUntil}`, `"pendingUntil":${nearCutoff}`) }));
     expect((await rotate()).stdout.trim()).toBe('ok');
     const overlap = await readFile(binding, 'utf8');
+    expect(webhookRotation(overlap)).toMatchObject({ until: nearCutoff });
     await expect(rotate({ to: laterFile })).rejects.toThrow('webhook overlap is still active');
     await expect(rotate({ from: nextFile, to: laterFile })).rejects.toThrow('webhook overlap is still active');
     expect(await readFile(binding, 'utf8')).toBe(overlap);
@@ -184,7 +205,13 @@ it('S-BTN-339 rotates local administrator, runner, webhook and seeded owner keys
     await sink.exclusive(() => sink.write({ BATON_GITHUB_WEBHOOK_SECRET: expired }));
     expect(await ping(current)).toBe(401);
     expect(await ping(next)).toBe(204);
+    const beforeFinalRotation = Date.now();
     expect((await rotate({ from: nextFile, to: laterFile })).stdout.trim()).toBe('ok');
+    const afterFinalRotation = Date.now();
+    const finalized = webhookRotation(await readFile(binding, 'utf8'));
+    if (!finalized || finalized === 'invalid' || finalized.until === null) throw new Error('expected a finalized rotation');
+    expect(finalized.until).toBeGreaterThanOrEqual(beforeFinalRotation + 300_000);
+    expect(finalized.until).toBeLessThanOrEqual(afterFinalRotation + 300_000);
     expect(await readFile(receipt, 'utf8')).toBe('2');
     expect(await ping(next)).toBe(204);
     expect(await ping(later)).toBe(204);
@@ -199,6 +226,52 @@ it('S-BTN-339 rotates local administrator, runner, webhook and seeded owner keys
     await rm(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+it('S-BTN-339 expires the old verifier at the staged cutoff and raises one condition until repaired', async () => {
+  const origin = 'http://127.0.0.1';
+  const current = 'synthetic-old';
+  const alternate = 'synthetic-replacement';
+  const cutoff = Date.parse('2026-12-07T12:00:00Z');
+  const staged = (pendingUntil?: number) => `baton-rotation-v1:${JSON.stringify({ current, alternate, until: null, pendingUntil })}`;
+  const ping = async (secret: string) => new Request(`${origin}/v1/github/webhook`, {
+    method: 'POST', body: '{}', headers: { 'X-GitHub-Event': 'ping',
+      'X-Hub-Signature-256': await deliverySignature(secret, new TextEncoder().encode('{}')) },
+  });
+  let binding = current;
+  const { store, db } = openStore(':memory:');
+  const admin = await makeKey('ssh-ed25519', 'rotation-admin');
+  const host = new LocalHost({ store, alarm: 'manual', webhookSecret: () => binding,
+    adminKeys: { list: () => [admin.publicKey] }, config: {
+    BATON_ORIGIN: origin, OIDC_ISSUER: '', OIDC_JWKS_URL: '', ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', OWNER_EMAILS: '',
+    BATON_REPOSITORIES: JSON.stringify([{ id: 'ops', github: 'example/ops', forge: 'github', default_branch: 'main',
+      sync_workflow: '.github/workflows/sync.yml' }]),
+  } });
+  const conditions = () => host.core.conditions.needsYou().filter((c) => c.type === 'baton.webhook-rotation-expired');
+  try {
+    await host.start();
+    expect((await host.handle(await signedRequest(admin, `${origin}${adminRead.path}`, {}))).status).toBe(200);
+    let now = cutoff - 1;
+    host.core.now = () => now;
+    binding = staged(cutoff);
+    await expect(verifyDelivery(await ping(current), binding, now)).resolves.toMatchObject({ body: expect.any(Uint8Array) });
+    await expect(verifyDelivery(await ping(alternate), binding, now)).resolves.toMatchObject({ body: expect.any(Uint8Array) });
+    await host.tick();
+    expect(conditions()).toEqual([]);
+    now = cutoff;
+    await expect(verifyDelivery(await ping(current), binding, now)).rejects.toMatchObject({ code: 'unauthenticated' });
+    await expect(verifyDelivery(await ping(alternate), binding, now)).resolves.toMatchObject({ body: expect.any(Uint8Array) });
+    await expect(verifyDelivery(await ping(current), staged(), now)).rejects.toMatchObject({ code: 'unauthenticated' });
+    await host.tick();
+    await host.tick();
+    expect(conditions()).toEqual([expect.objectContaining({ disposition: 'notify', raised_at: cutoff })]);
+    binding = alternate;
+    await host.tick();
+    expect(conditions()).toEqual([]);
+  } finally {
+    await host.stop();
+    db.close();
+  }
+});
 
 it('S-BTN-339 inventories the legacy local-home admin file, host keys and sync token from outside a checkout', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'baton-legacy-inventory-'));

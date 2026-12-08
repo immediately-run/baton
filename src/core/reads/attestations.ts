@@ -6,8 +6,7 @@
 // Baton actually keeps: person answers, applied forge arrivals, and outside-work evidence.
 //
 // `writable_types` is the types the caller may write through `POST …/attestations` — the rule
-// that route judges by (`answerWord`): `std:decision@1` for an owner key of the repository
-// where the policy admits one, nothing for anyone else. No dashboard session writes one: an
+// that route judges by (`answerWord`), for callers that can read this list. No dashboard session writes one: an
 // administrator's is no owner (R-BTN-57), and an owner's session is B-76's.
 import { ARRIVAL_TYPE, EVIDENCE_TYPE } from '../outsideWork';
 import { BatonError } from '../http';
@@ -25,11 +24,11 @@ function writerOf(by: string): { credential: string | null; class: string } {
 export const ATTESTATION_READS: ReadRoute[] = [
   {
     action: 'attestation.list',
-    run(cx, call) {
+    async run(cx, call) {
       const q = queryOf(call);
       const repository = call.repository!;
       if (q.live !== undefined && q.live !== '1') throw new BatonError('invalid-params', 'live: 1, or nothing');
-      const word = answerWord(cx, call.principal, repository);
+      const word = await answerWord(cx, call, repository);
       const tail = {
         writable_types: word.answerable ? [DECISION_TYPE_NAME] : [],
         writable_why: word.why,
