@@ -41,7 +41,7 @@ The review leg asks the agent to start two blind reviewers "if you can start ind
 
    The other passes' files go to the run's record as the leg's outputs, never as a verdict.
 5. **Where a harness runs both models itself.** A harness that can run the two models as its own subagents (the executor's configuration naming both) may do so inside one pass instead. The stub still asks for the passes, and the executor decides how each runs (FLDH-78: one subprocess per pass through the sandbox's agent shim). Baton requires only the outputs and the single merge.
-6. **Instructions and spec.** The shipped and this home's `legs/review.md` gain a *Pass* and a *Merge* section, read by `BATON_REVIEW_MODE`, in place of "if you can start independent sub-agents". Amend R-BTN-107 (`passes` in the brief), §5.2 (the `passes` key) and R-BTN-131 (`create-pr`'s review). Regenerate the standard sources.
+6. **Instructions and spec.** The shipped and this arena's `legs/review.md` gain a *Pass* and a *Merge* section, read by `BATON_REVIEW_MODE`, in place of "if you can start independent sub-agents". Amend R-BTN-107 (`passes` in the brief), §5.2 (the `passes` key) and R-BTN-131 (`create-pr`'s review). Regenerate the standard sources.
 
 ### What not to do
 

@@ -361,7 +361,7 @@ describe('S-BTN-198 retirement', () => {
     await retire();
     expect(await blockingRows()).toEqual([]);
     // The reaps ended the run, so its open `interact` closed with it (`run-ended`); the
-    // `suspend` — which no run's end closes and nothing waits on yet (R-BTN-162 unbuilt) —
+    // `suspend` — which no run's end closes and which never waits (B-564 retires it) —
     // closes with the repository (`retired`), or Needs you would carry it forever. The route
     // answers `not-found` before the revoked grant (R-BTN-58) could refuse it.
     expect(await rows(`SELECT type, outcome, closed_at, closed_how FROM conditions WHERE repository_id = 'ops' ORDER BY id`))
