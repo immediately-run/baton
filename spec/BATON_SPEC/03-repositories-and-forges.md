@@ -116,7 +116,7 @@ Enterprise hosts.
   - **Both field names.** A JSON response's object that carries `repository` also carries
     `arena`, the same value, unless it already names one.
   - **The old prefix is logged.** A request served by its `/v1/repositories` path logs
-    `deprecated-field` (`route./v1/repositories`) once a day per arena, actor `api:<arena>`
+    `deprecated-field` (`route.repositories`) once a day per arena, actor `api:<arena>`
     (`api:tenant` for `/v1/repositories` itself), on that arena's events. A refused request
     logs nothing.
   - **Until the owner retires them.** The old prefix and field stay served and written until

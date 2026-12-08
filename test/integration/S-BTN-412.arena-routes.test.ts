@@ -129,7 +129,7 @@ describe('S-BTN-412 an arena\'s API names', () => {
 
   it('logs the old prefix once a day per arena, for a served request only', async () => {
     const logged = () => rows<{ actor: string; repository_id: string | null }>(
-      "SELECT actor, repository_id FROM events WHERE kind = 'deprecated-field' AND json_extract(detail_json, '$.field') = 'route./v1/repositories' ORDER BY at, rowid");
+      "SELECT actor, repository_id FROM events WHERE kind = 'deprecated-field' AND json_extract(detail_json, '$.field') = 'route.repositories' ORDER BY at, rowid");
     expect((await keyCall(owner, '/v1/arenas/docs/board')).status).toBe(200);
     expect(await logged()).toEqual([]);
     expect((await keyCall(stranger, '/v1/repositories/docs/board')).status).toBe(403);

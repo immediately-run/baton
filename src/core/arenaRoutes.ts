@@ -1,4 +1,4 @@
-// arenaRoutes.ts — an arena's routes by their new name (BATON_SPEC §14 *Arena routes*, B-358
+// arenaRoutes.ts — an arena's routes by their new name (BATON_SPEC §3.1 R-BTN-371, §14 *Arena routes*, B-358
 // stage 2, S-BTN-412). `/v1/arenas[/…]` is served by the `/v1/repositories[/…]` route of the same
 // rest of the path: the front and the core both route by `routedPath`, so an alias reaches the
 // one handler, and the one authorization, its old path reaches — it never has a check of its
