@@ -101,7 +101,7 @@ describe('S-BTN-295 the grants read, extended (B-199)', () => {
       { fingerprint: mirrorKey.fingerprint, role: 'mirror', added_by: `admin:${admin.fingerprint}`, added_at: T0 },
       { fingerprint: syncKey.fingerprint, role: 'sync', added_by: `admin:${admin.fingerprint}`, added_at: T0 },
     ]);
-    expect(json.dependency_consents).toEqual([{ repository: 'ops', granted_by: `owner:${docsOwner.fingerprint}`, granted_at: T0 }]);
+    expect(json.dependency_consents).toEqual([{ repository: 'ops', arena: 'ops', granted_by: `owner:${docsOwner.fingerprint}`, granted_at: T0 }]);
 
     // 3. What is not built is named, and no list stands in for it.
     expect(json.not_built).toEqual({ tokens: 'R-BTN-117', mcp_keys: 'B-124', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' });

@@ -20,6 +20,7 @@ import {
 } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
+import { withArena } from '../../src/core/arenaRoutes';
 
 const T0 = Date.parse('2026-11-15T12:00:00Z');
 const NEXT_BUCKET = T0 + CLOCK_BUCKET_MS + 60_000;
@@ -132,7 +133,7 @@ describe('S-BTN-252 the reads’ ETags (B-205)', () => {
     const body = (await board.json()) as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual(['arena', 'granted_capabilities', 'holders', 'ready', 'repository', 'server_time']);
     expect(body.server_time).toBe(T0);
-    const direct = await withCore((c) => JSON.stringify(c.boardView('docs', null)));
+    const direct = await withCore((c) => JSON.stringify(c.boardView('docs', null), withArena));
     expect(JSON.stringify(body)).toBe(direct);
     // `history` keeps `?before=&limit=` (the CLI reads `next_before`).
     const history = (await (await signed(owner, '/v1/repositories/docs/tickets/T-1/history?limit=1')).json()) as { rows: { id: number }[]; next_before?: number };
