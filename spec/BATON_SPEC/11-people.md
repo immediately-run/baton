@@ -246,8 +246,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     running leg, else the queued leg, else the most recent; `--run <n>` defaults to the latest.
   - **Inside a leg.** The channel verbs act on the leg whose socket `BATON_SOCKET` names and
     take no ticket; outside a leg they exit 2, "not inside a leg".
-  - **Help.** `baton help report soak` and `baton report soak --help` print the soak report's
-    usage. Generic help is proposed: `baton help [<noun> [<verb>]]`, `--help` on a noun or a
+  - **Help.** The shipped help commands are listed in the table. Generic help is proposed:
+    `baton help [<noun> [<verb>]]`, `--help` on a noun or a
     command, and an unknown verb print that level: a noun's verbs with their summaries, or one
     command's arguments, flags, summary and example. An unknown word suggests the nearest name.
     Every command that reads a route takes `--json` and prints the route's JSON as is; the
@@ -256,6 +256,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | Command | What it does | Rule |
   |---|---|---|
   | `help report soak` (also `report soak --help`) | local: soak report help | R-BTN-127 |
+  | `tickets help` (also `tickets --help`, `tickets -h`) | local: ticket command usage | R-BTN-127 |
   | `leg why <ticket> [<leg>]` | a leg's prerequisites | R-BTN-120 |
   | `leg log <ticket> [<leg>] [--run <n>] [-f] [--transcripts] [--json]` | `leg.runs`, then reads the log directory | R-BTN-128 |
   | `leg runs <ticket> [<leg>]` | a leg's runs | R-BTN-128 |
@@ -329,7 +330,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `admin keys rotate --file <path> --new-key <path>`, `admin webhook-secret rotate --current-file <path> --file <path> --app-id <id> --app-key <path>` | operator's secret sink and administrator probes; webhook rotation also uses the App's forge authority | R-BTN-136 |
   | `secrets list [--host]` | local: lists inventory metadata, never secret values | R-BTN-136 |
   | `admin github-app create --org <org>` | local: creates an App | R-BTN-57, §12.7 |
-  | `admin probe add --key <pub> --label <l>`, `admin resource add <name>`, `admin instance add <name>` | instruments, resources and instances | R-BTN-76, R-BTN-101 |
+  | `admin probe add --key <pub> --label <l>` | registers an instrument | R-BTN-101 |
+  | `admin resource add <name> --scope <account\|service> --schema <file-or-json>` | registers a resource | R-BTN-76 |
+  | `admin instance add <name> --serves <resource,…> [--repositories <repository,…>]` | registers or updates an instance | R-BTN-76 |
   | `admin resource set <instance> (--available \| --unavailable [--until <ISO>]) [--valid-for <duration>] [--detail <file-or-json>]` | posts an administrator's availability reading | R-BTN-76 |
   | `admin capacity set <capability> <n> \| --clear`, `admin capacity list` | sets or reads capability capacities | R-BTN-178 |
   | `admin settings set [--link-hosts …] [--session-hosts …] [--recommended-client <version>]` | the instance settings | R-BTN-112, R-BTN-113, R-BTN-197 |
