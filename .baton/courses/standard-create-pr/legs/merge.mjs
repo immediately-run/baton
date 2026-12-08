@@ -3472,11 +3472,6 @@ function forgeConnection(forge, host, env, ordinaryToken) {
   return { configured, routed, api, token: routed ? () => readToken(env[tokenName], tokenName) : ordinaryToken };
 }
 
-// src/defaults/forges/github-comment.ts
-function uneditedGithubComment(comment) {
-  return typeof comment.created_at === "string" && comment.created_at === comment.updated_at && Number.isFinite(Date.parse(comment.created_at));
-}
-
 // src/shared/mask.mjs
 var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
 var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
@@ -3591,6 +3586,11 @@ function verificationCause(error, extraSecrets = []) {
   if (maskEnv === null) return "diagnostic withheld: invalid masking metadata";
   const text = maskLegOutput(status2 + message, [...secretValues(process.env, maskEnv), ...extraSecrets]).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
   return text.length > 200 ? `${text.slice(0, 199)}\u2026` : text;
+}
+
+// src/defaults/forges/github-comment.ts
+function uneditedGithubComment(comment) {
+  return typeof comment.created_at === "string" && comment.created_at === comment.updated_at && Number.isFinite(Date.parse(comment.created_at));
 }
 
 // src/defaults/forges/rest.ts
@@ -3796,6 +3796,9 @@ fragment BatonComments on IssueCommentConnection { pageInfo { hasNextPage endCur
 `
 });
 var GITHUB_SYNC_QUERIES = Object.freeze([PR_DETAIL, PR_COMMENTS]);
+
+// src/defaults/forges/github-facts.ts
+var graphqlEndpoint = (rest2) => /\/api\/v3\/?$/.test(rest2) ? rest2.replace(/\/api\/v3\/?$/, "/api/graphql") : `${rest2.replace(/\/$/, "")}/graphql`;
 
 // src/defaults/forges/rest-facts.ts
 var time = (v) => Date.parse(String(v));
@@ -4092,11 +4095,21 @@ function forgeClient(repo, opts = {}, reader) {
           if (!head.draft) return;
           const id = field(raw, "node_id");
           if (typeof id !== "string" || !id) throw new Error("the forge answered no GitHub PR node id");
-          const graphql = connection.routed ? api : rest({ api: () => `${origin}/api`, token: connection.token }, repo.forge, opts.fetchImpl ?? fetch);
-          const result = await graphql.request("/graphql", {
-            query: "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { id isDraft } } }",
-            variables: { id }
-          });
+          const route = "/graphql";
+          const graphql = rest({ api: () => graphqlEndpoint(connection.api()).slice(0, -route.length), token: connection.token }, repo.forge, opts.fetchImpl ?? fetch);
+          let result;
+          try {
+            result = await graphql.request(route, {
+              query: "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { id isDraft } } }",
+              variables: { id }
+            });
+          } catch (e) {
+            const { status: status2, limited } = e;
+            if (connection.routed && !limited && (status2 === 404 || status2 === 405 || status2 === 501)) {
+              throw new Error(`the configured GitHub route does not support GraphQL draft readiness (HTTP ${status2}); the gate cannot promote the draft`);
+            }
+            throw e;
+          }
           const updated = field(result, "data", "markPullRequestReadyForReview", "pullRequest");
           if (field(result, "errors") !== void 0 || field(updated, "id") !== id || field(updated, "isDraft") !== false) {
             throw new Error("GitHub did not confirm marking the draft ready");
@@ -5215,22 +5228,22 @@ function positionOf(spec, answer, run2 = 1, reviewLimit = Infinity) {
 // src/defaults/test-rerun.ts
 var import_saxes = __toESM(require_saxes(), 1);
 import { spawn as spawn2 } from "node:child_process";
-import { closeSync, constants as constants2, fstatSync, openSync, readSync, realpathSync as realpathSync3, statSync as statSync2 } from "node:fs";
+import { closeSync as closeSync2, constants as constants3, fstatSync as fstatSync2, openSync as openSync2, readSync as readSync2, realpathSync as realpathSync3, statSync as statSync2 } from "node:fs";
 import { isAbsolute as isAbsolute2, relative as relative2, resolve as resolve3, sep as sep2 } from "node:path";
 var MAX_FILES = 5;
 var MAX_REPORT_BYTES = 16 * 1024 * 1024;
 function reportText(report) {
-  const fd = openSync(report, constants2.O_RDONLY | constants2.O_NOFOLLOW | constants2.O_NONBLOCK);
+  const fd = openSync2(report, constants3.O_RDONLY | constants3.O_NOFOLLOW | constants3.O_NONBLOCK);
   try {
-    const stat = fstatSync(fd);
+    const stat = fstatSync2(fd);
     if (!stat.isFile() || stat.size > MAX_REPORT_BYTES) throw new Error("not a bounded report file");
     const bytes = Buffer.alloc(stat.size + 1);
     let read = 0;
-    for (let n; read < bytes.length && (n = readSync(fd, bytes, read, bytes.length - read, null)); ) read += n;
+    for (let n; read < bytes.length && (n = readSync2(fd, bytes, read, bytes.length - read, null)); ) read += n;
     if (read !== stat.size) throw new Error("report changed while reading");
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes.subarray(0, read));
   } finally {
-    closeSync(fd);
+    closeSync2(fd);
   }
 }
 function inside(file) {
