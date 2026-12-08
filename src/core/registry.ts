@@ -82,7 +82,7 @@ const REGISTRATION_FIELDS = ['github', 'forge', 'remote', 'web_base', 'ci_identi
  *  start's three passes over the seed — the registration, its sync keys and its owner keys
  *  (`Admin.readSeedOwners`, B-91). A value that is not a JSON array, or any malformed entry,
  *  throws before anything is written, so a broken deploy is seen at once. */
-export function seedEntries(config: Config): { entry: unknown; r: Registration; at: string }[] {
+export function seedEntries(config: Pick<Config, 'BATON_REPOSITORIES'>): { entry: unknown; r: Registration; at: string }[] {
   const raw = config.BATON_REPOSITORIES;
   if (!raw) return [];
   let list: unknown;
@@ -96,7 +96,7 @@ export function seedEntries(config: Config): { entry: unknown; r: Registration; 
     const at = `BATON_REPOSITORIES[${i}]`;
     // Old environment seeds are not requests and may stay configured across restarts.
     const entry = rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry)
-      ? Object.fromEntries(Object.entries(rawEntry).filter(([k]) => k !== 'tiers')) : rawEntry;
+      ? { cut_over: true, ...Object.fromEntries(Object.entries(rawEntry).filter(([k]) => k !== 'tiers')) } : rawEntry;
     return { entry, r: checkRegistration(entry, at), at };
   });
 }
@@ -276,7 +276,7 @@ export class Registry {
    *  `owner_keys` (R-BTN-58) are its repository's first owners — read before this runs and
    *  written after it by `Admin.readSeedOwners` / `Admin.seedOwners`. R-BTN-47 (B-173): an
    *  entry naming a retired id is skipped and logged, never a stop, as a revoked owner key is. */
-  seed(config: Config): string[] {
+  seed(config: Pick<Config, 'BATON_REPOSITORIES'>): string[] {
     const added: string[] = [];
     for (const { entry, r } of seedEntries(config)) {
       const known = this.rows<{ retired_at: number | null }>('SELECT retired_at FROM repositories WHERE id = ?', r.id)[0];

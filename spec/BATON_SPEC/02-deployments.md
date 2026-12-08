@@ -69,6 +69,7 @@ process for development and CI. Nothing crosses a tenant.
   | `Clock` | `batonNow()` (R-BTN-32) | the same |
   | `Origin` | variable `BATON_ORIGIN` | `--origin` (default `http://127.0.0.1:<port>`) |
   | `AdminKeys` (R-BTN-57) | secret `BATON_ADMIN_KEYS` | `--admin-keys <file>` |
+  | Owner seed overlay (R-BTN-47) | secret `BATON_OWNER_SEED` | `BATON_OWNER_SEED` in `--config` |
   | `AccessIdentities` (R-BTN-155), read on every request like `AdminKeys` | secret `ACCESS_IDENTITIES`, with variables `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and secret `OWNER_EMAILS` | `--access-identities <file>` |
   | `HumanKeys` (R-BTN-185) | secret `BATON_HUMAN_KEYS` | `--human-keys <file>` |
   | Human-key floor (R-BTN-185) | variable `BATON_HUMAN_KEY` | `BATON_HUMAN_KEY` in `--config` |
@@ -147,9 +148,8 @@ process for development and CI. Nothing crosses a tenant.
     change with a platform write to `BATON_OWNER_SEED` using the committed public key list for that
     repository. Other entries come from the canonical seed document, which the command advances
     after publication. A source differing from the last recorded write is refused before the
-    signed change. This binding
-    supersedes embedded `owner_keys` for the entries it names; an existing removed key is never
-    revived by the seed. See the [rotation runbook](../../docs/runbooks/rotate-secrets.mdx).
+    signed change. R-BTN-47 defines how this binding is read at start. See the
+    [rotation runbook](../../docs/runbooks/rotate-secrets.mdx).
   - **Administrators belong to a tenant.** Nothing in a tenant's storage can add an
     administrator to it. An administrator's, a dashboard session's and every `instance`-scoped
     action's powers end at the tenant.

@@ -58,7 +58,7 @@ function wranglerVars(): Record<string, string> {
  *  own seed. */
 const TEST_SEED = [
   { id: 'docs', github: 'immediately-run/docs', default_branch: 'main',
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml',
+    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', cut_over: false,
     transcript_repos: ['immediately-run/claude-sessions', 'immediately-run-worker/session-transcripts'] },
   { id: 'baton', github: 'immediately-run/baton', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', cut_over: true },
 ];
