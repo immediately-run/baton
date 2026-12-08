@@ -7,6 +7,7 @@ import { COURSE_ID } from '../core/course';
 import { GIT_SHA } from '../core/validate';
 import { GIT_NONINTERACTIVE_ENV } from '../client/git-env.mjs';
 import type { CourseSource } from './course-source';
+import { FORGE_HOSTS, gitRepoUrl } from './forges/host-settings.mjs';
 
 const gitEnv = () => ({ ...process.env, ...GIT_NONINTERACTIVE_ENV, GIT_NO_REPLACE_OBJECTS: '1' });
 function isolatedGitEnv() {
@@ -60,7 +61,7 @@ export async function fetchCourse(src: CourseSource, cache: string, resolved?: s
   const env = src.pinned ? gitEnv() : isolatedGitEnv();
   const run = (cwd: string, ...args: string[]) => git(env, cwd, ...args);
   const slug = `${src.namespace}/${src.repository}`.toLowerCase();
-  const url = `https://github.com/${slug}.git`;
+  const url = gitRepoUrl('github', FORGE_HOSTS.github, slug);
   const repo = join(cache, ...slug.split('/'));
   if (!existsSync(repo)) {
     mkdirSync(dirname(repo), { recursive: true, mode: 0o700 });

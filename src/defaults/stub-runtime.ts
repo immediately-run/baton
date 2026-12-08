@@ -734,7 +734,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     if (reconcile) {
       try {
         const graph = JSON.parse(show(ctx.checkout, courseSha, `.baton/courses/${course}/course.json`));
-        return reconcileAnswer(out, { checkout: ctx.checkout, ticket: ctx.ticket, ticketText, repositories: ticketRepositories(ticketText, settings.repos), branchPatterns: patterns,
+        return await reconcileAnswer(out, { checkout: ctx.checkout, ticket: ctx.ticket, ticketText, repositories: ticketRepositories(ticketText, settings.repos), branchPatterns: patterns,
           branch: ticketsBranch(ctx.checkout, ctx.default_branch ?? null), from: ctx.claim?.station ?? '', displaced: ctx.displaced ?? '', to: graph.legs.reconcile.reconciles.to }, legRun);
       } catch (e) { throw failed(e); }
     }

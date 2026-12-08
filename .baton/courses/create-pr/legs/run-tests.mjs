@@ -1938,7 +1938,7 @@ var require_saxes = __commonJS({
 
 // src/defaults/stub-runtime.ts
 import { execFileSync as execFileSync3, spawn as spawn3 } from "node:child_process";
-import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync3, readFileSync as readFileSync3, realpathSync as canonicalPath, rmSync as rmSync4, symlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync3, readFileSync as readFileSync4, realpathSync as canonicalPath, rmSync as rmSync4, symlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
 import { hostname, tmpdir as tmpdir3 } from "node:os";
 import { basename as basename2, join as join6 } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -3724,6 +3724,44 @@ fragment BatonComments on IssueCommentConnection { pageInfo { hasNextPage endCur
 });
 var GITHUB_SYNC_QUERIES = Object.freeze([PR_DETAIL, PR_COMMENTS]);
 
+// src/defaults/forges/host-settings.mjs
+import { readFileSync as readFileSync3 } from "node:fs";
+var FORGE_HOSTS = Object.freeze({ github: "github.com", gitlab: "gitlab.com", gitea: "gitea.com" });
+var namesOf = (forge) => ["API_URL", "TOKEN_FILE", "GIT_URL"].map((suffix2) => `BATON_${forge.toUpperCase()}_${suffix2}`);
+function httpsBase(value, allowPath) {
+  if (!value || !/^https:\/\/[^/@\s?#\\]+(?:\/[^\s?#\\]*)?$/i.test(value)) return null;
+  if (!allowPath && !/^https:\/\/[^/]+\/?$/i.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return allowPath ? `${url.origin}${url.pathname.replace(/\/+$/, "")}` : url.origin;
+  } catch {
+    return null;
+  }
+}
+var forgeGitOrigin = (forge, env) => httpsBase(env[namesOf(forge)[2]], false);
+function forgeHostSettings(forge, host, env = process.env) {
+  if (!Object.hasOwn(FORGE_HOSTS, forge) || Reflect.get(FORGE_HOSTS, forge) !== host) return null;
+  const [apiName, tokenName, gitName] = namesOf(forge);
+  if (env[gitName] === void 0) return null;
+  const gitBase = forgeGitOrigin(forge, env);
+  const apiBase = httpsBase(env[apiName], true);
+  const tokenFile = env[tokenName];
+  if (!gitBase || !apiBase || !tokenFile) {
+    throw new Error(`${gitName} requires an HTTPS origin, ${apiName} an HTTPS base URL, and ${tokenName} a token file`);
+  }
+  return { gitBase, apiBase, token() {
+    try {
+      const value = readFileSync3(tokenFile, "utf8").replace(/\r?\n$/, "");
+      if (/^[!-~]{1,256}$/.test(value) && !/[^!-~]/.test(value)) return value;
+    } catch {
+    }
+    throw new Error(`${tokenName} must name a readable file with one line of 1 to 256 printable non-space ASCII characters`);
+  } };
+}
+function gitRepoUrl(forge, host, path) {
+  return `${forgeHostSettings(forge, host)?.gitBase ?? `https://${host}`}/${path}.git`;
+}
+
 // src/defaults/forges/rest-facts.ts
 var time = (v) => Date.parse(String(v));
 async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush) {
@@ -3830,7 +3868,6 @@ var readyTitle = (p) => {
 };
 var ADAPTERS = {
   github: {
-    publicHost: new URL(publicOrigin).host,
     api: (origin) => origin === publicOrigin ? publicApi : `${origin}/api/v3`,
     prs: pulls,
     comments: issues,
@@ -3843,7 +3880,6 @@ var ADAPTERS = {
     protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
   },
   gitlab: {
-    publicHost: "gitlab.com",
     api: (origin) => `${origin}/api/v4`,
     prs: mergeRequests,
     comments: (path, n) => `${mergeRequests(path)}/${n}/notes`,
@@ -3876,7 +3912,6 @@ var ADAPTERS = {
     }
   },
   gitea: {
-    publicHost: "gitea.com",
     api: (origin) => `${origin}/api/v1`,
     prs: pulls,
     comments: issues,
@@ -3924,7 +3959,7 @@ function status(v) {
   return null;
 }
 var tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
-var publicHost = (forge) => ADAPTERS[forge].publicHost;
+var publicHost = (forge) => FORGE_HOSTS[forge];
 var inferForge = (host) => PR_FORGES.find((f) => publicHost(f) === host) ?? null;
 function prRepo(r) {
   if (!hasPrs(r.forge)) return null;
@@ -3934,22 +3969,24 @@ function prRepo(r) {
 function forgeClient(repo, opts = {}, reader) {
   const adapter = ADAPTERS[repo.forge];
   const env = opts.env ?? process.env;
+  const { host, origin } = new URL(repo.webBase);
+  const routed = forgeHostSettings(repo.forge, host, env);
+  const base = routed?.apiBase ?? adapter.api(origin);
   const given = (adapter.cli ? env.GH_TOKEN : void 0) || env[tokenOf(repo.forge)];
   const token = () => {
+    if (routed) return routed.token();
     if (!given) throw new Error(`no ${tokenOf(repo.forge)} to read or write ${repo.path}`);
     return given;
   };
-  const origin = new URL(repo.webBase).origin;
   let requests = 0;
-  const api = rest(adapter.api(origin), repo.forge, token, opts.fetchImpl ?? fetch, adapter.auth, () => {
+  const api = rest(base, repo.forge, token, opts.fetchImpl ?? fetch, adapter.auth, () => {
     if (reader) reader.spend();
     else if (++requests > 200) throw new Error(`${repo.forge} exceeded its request budget for ${repo.path}`);
   });
   const path = repo.path;
   const pulls2 = adapter.prs(path);
   const all = (endpoint) => api.list(endpoint, adapter.pageSizeKey);
-  const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
-  const host = new URL(repo.webBase).host;
+  const cli = adapter.cli && !routed && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
   const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
   const openHead = (p) => {
     return { ...adapter.head(p), ...isDraft(repo.forge, p) ? { draft: true } : {} };
@@ -4004,6 +4041,7 @@ function forgeClient(repo, opts = {}, reader) {
       if (!current || current.sameRepository !== pr.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error("the tested PR is no longer current");
       if (!current.draft) return;
       if (repo.forge === "github") {
+        if (routed) throw new Error("GitHub draft promotion is not available with a routed REST base");
         if (!opts.run || !opts.checkout) throw new Error("no GitHub CLI to mark the draft ready");
         opts.run("gh", ["pr", "ready", `${repo.webBase}/pull/${pr.number}`], opts.checkout);
       } else {
@@ -4076,7 +4114,7 @@ function forgeClient(repo, opts = {}, reader) {
     },
     async facts(read) {
       if (!reader) throw new Error("no fact context");
-      if (!adapter.restFacts) return reader.github(repo, read, token(), adapter.api(origin));
+      if (!adapter.restFacts) return reader.github(repo, read, token, base);
       const shape = adapter.restFacts;
       const canPush = (id, login) => {
         if (!immutableId(id)) return Promise.resolve(false);
@@ -4164,7 +4202,9 @@ function commentUrl(prUrl, url) {
 }
 
 // src/defaults/forges/remote.ts
-function hostOf(url) {
+function hostOf(url, env) {
+  const routed = routedGitRemote(url, env);
+  if (routed) return routed.host;
   const u = url.trim();
   if (/^(file:|\/|\.{1,2}[\\/]|~)/.test(u) || /^[A-Za-z]:[\\/]/.test(u)) return null;
   try {
@@ -4177,7 +4217,24 @@ function hostOf(url) {
   const userLess = /^([a-z0-9][a-z0-9.-]*\.[a-z0-9-]+):/i.exec(u);
   return userLess ? userLess[1].toLowerCase() : null;
 }
-var slugOfUrl = (url) => url.replace(/^git@[^:]+:/, "").replace(/^https?:\/\/[^/]+\//, "").replace(/^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+:(?=[^/])/, "").replace(/\.git$/, "").replace(/^git\/(?=[^/]+\/[^/]+$)/, "");
+var slugOfUrl = (url, env) => routedGitRemote(url, env)?.path ?? url.replace(/^git@[^:]+:/, "").replace(/^https?:\/\/[^/]+\//, "").replace(/^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+:(?=[^/])/, "").replace(/\.git$/, "").replace(/^git\/(?=[^/]+\/[^/]+$)/, "");
+function routedGitRemote(url, env = process.env) {
+  const match = /^(https:\/\/[^/@\s?#\\]+)\/([^/]+\/[^/]+)$/i.exec(url.trim());
+  if (!match) return null;
+  let origin;
+  try {
+    origin = new URL(match[1]);
+  } catch {
+    return null;
+  }
+  const path = match[2].replace(/\.git$/, "");
+  for (const forge of PR_FORGES) {
+    const host = FORGE_HOSTS[forge];
+    if (origin.host !== host && Object.values(FORGE_HOSTS).some((publicHost2) => publicHost2 === origin.host)) continue;
+    if (isForgePath(forge, path) && forgeGitOrigin(forge, env) === origin.origin) return { host, path };
+  }
+  return null;
+}
 
 // src/defaults/forges/targets.ts
 function fromRemote(url, legacy = false) {
@@ -4597,17 +4654,21 @@ async function prClose(ctx, result, run2 = exec) {
     const blockers = ctx.leg === "review" && result.verdict === "changes" && Number.isSafeInteger(result.openBlockers) && result.openBlockers > 0 ? `Blocking findings: ${result.openBlockers}` : null;
     const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, blockers].filter(Boolean).join("\n");
     if (result?.pr != null && !(typeof result.pr === "string" && PR_URL.test(result.pr))) throw new LegError("error.contract-output", `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
-    const opts = { run: run2, checkout: ctx.checkout, ...!ctx.forge_home ? { env: {} } : {} };
+    const clientFor = (repo2) => forgeClient(repo2, {
+      run: run2,
+      checkout: ctx.checkout,
+      ...!ctx.forge_home && !forgeHostSettings(repo2.forge, new URL(repo2.webBase).host) ? { env: {} } : {}
+    });
     if (typeof result.pr === "string") {
       const ref = parsePrUrl(result.pr);
       const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;
       const named = legacy && ref ? { repo: legacy, number: Number(ref.number) } : targetPr(ctx, result.pr);
       if (!named) throw new LegError("error.contract-output", "the named PR does not belong to a registered forge repository");
-      return forgeClient(named.repo, opts).comment(named.number, body);
+      return clientFor(named.repo).comment(named.number, body);
     }
     const repo = ctx.forge_home ? targetOf(ctx) : fromRemote(run2("git", ["remote", "get-url", "origin"], ctx.checkout), true);
     if (!repo) throw new LegError("error.contract-output", "the checkout\u2019s repository has no PR conversation");
-    const client = forgeClient(repo, opts);
+    const client = clientFor(repo);
     const branch = run2("git", ["branch", "--show-current"], ctx.checkout);
     const prs = branch ? ctx.leg === "conclude" ? await client.listPrs(branch) : await client.listOpenPrs(branch) : [];
     const matches2 = prs.filter((p) => p.sameRepository !== false);
@@ -4651,7 +4712,7 @@ function mappedMerges(facts, repos, home) {
 }
 
 // src/defaults/pr-verify.ts
-function reconcileAnswer(out, ask, run2) {
+async function reconcileAnswer(out, ask, run2) {
   const line = out.trim().split("\n").at(-1)?.trim() ?? "";
   if (/^unchanged\s+\S/.test(line)) return { end: "done", reached: ask.from, next: ask.displaced };
   const home = originSlug(run2, ask.checkout);
@@ -4659,20 +4720,34 @@ function reconcileAnswer(out, ask, run2) {
   const prs = parseFrontmatter(ask.ticketText ?? "")?.prs;
   const ticket = { id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: Array.isArray(prs) ? prs : [] } };
   const owns2 = (number2, head, repository) => ticketOwns(ticket, { number: number2, head, repository }, matchPatterns(ask.branchPatterns), home);
-  const apiRun = (host, repo, path) => run2("gh", ["api", "--hostname", host, `repos/${repo}${path ? `/${path}` : ""}`], ask.checkout);
-  const list = (host, repo, path) => {
-    const pages = JSON.parse(run2("gh", ["api", "--hostname", host, "--paginate", "--slurp", `repos/${repo}/${path}`], ask.checkout));
-    if (!Array.isArray(pages) || pages.some((p) => !Array.isArray(p))) throw new Error("forge did not return a complete PR reading");
-    return pages.flat();
-  };
-  const readPr = (ref, owned) => {
+  let requests = 0;
+  const readPr = async (ref, owned) => {
     const m2 = /^https:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:#(issuecomment|pullrequestreview)-(\d+))?$/.exec(ref);
     if (!m2 || !repos.includes(m2[2].toLowerCase())) throw new LegError("error.contract-output", "name a PR in the ticket repositories");
     const remote = run2("git", ["remote", "get-url", "origin"], ask.checkout);
-    const host = /^(?:https?:\/\/|ssh:\/\/(?:[^@/]+@)?|[^@/]+@)([\w.-]+)[/:]/.exec(remote)?.[1];
+    const host = hostOf(remote);
     if (m2[1] !== host) throw new LegError("error.contract-output", "PR is not on the checkout forge");
-    const api2 = (path) => JSON.parse(apiRun(m2[1], m2[2], path));
-    const raw = api2(`pulls/${m2[3]}`);
+    const routed = forgeHostSettings("github", host);
+    const client = routed && rest(routed.apiBase, "github", routed.token, fetch, "Bearer", () => {
+      if (++requests > 200) throw new Error("github exceeded its request budget for reconciliation");
+    });
+    const repoEndpoint = (repository) => {
+      if (!isForgePath("github", repository)) throw new LegError("error.contract-output", "invalid GitHub repository path");
+      return `repos/${repository}`;
+    };
+    const request2 = async (repository, path = "") => {
+      const endpoint = `${repoEndpoint(repository)}${path ? `/${path}` : ""}`;
+      return client ? await client.request(`/${endpoint}`) : JSON.parse(run2("gh", ["api", "--hostname", m2[1], endpoint], ask.checkout));
+    };
+    const list2 = async (repository, path) => {
+      const endpoint = `${repoEndpoint(repository)}/${path}`;
+      if (client) return await client.list(`/${endpoint}`);
+      const pages = JSON.parse(run2("gh", ["api", "--hostname", m2[1], "--paginate", "--slurp", `${endpoint}${path.includes("?") ? "&" : "?"}per_page=100`], ask.checkout));
+      if (!Array.isArray(pages) || pages.some((p) => !Array.isArray(p))) throw new Error("forge did not return a complete PR reading");
+      return pages.flat();
+    };
+    const api2 = (path) => request2(m2[2], path);
+    const raw = await api2(`pulls/${m2[3]}`);
     const pr2 = {
       state: githubPrState(raw)?.toUpperCase(),
       headRefName: raw.head.ref,
@@ -4680,41 +4755,45 @@ function reconcileAnswer(out, ask, run2) {
       baseRefName: raw.base.ref,
       mergeCommit: { oid: raw.merge_commit_sha }
     };
-    if (pr2.baseRefName !== api2("").default_branch) throw new LegError("error.contract-output", "PR does not target the default branch");
+    if (pr2.baseRefName !== (await api2()).default_branch) throw new LegError("error.contract-output", "PR does not target the default branch");
     if (owned && !owns2(Number(m2[3]), pr2.headRefName, m2[2])) throw new LegError("error.contract-output", "PR is not mapped to this ticket");
-    return { pr: pr2, m: m2, api: api2 };
+    return { pr: pr2, m: m2, api: api2, request: request2, list: list2 };
   };
   const delivered = /^delivered\s+(\S+)\s+(\S.*)$/.exec(line);
   if (delivered && ask.to.delivered === "confirm") {
-    const shas = delivered[1].split(",").map((ref) => {
-      if (/^[a-f0-9]{7,40}$/i.test(ref)) return ref;
-      const { pr: pr2, m: m2 } = readPr(ref, false);
+    const shas = [];
+    for (const ref of delivered[1].split(",")) {
+      if (/^[a-f0-9]{7,40}$/i.test(ref)) {
+        shas.push(ref);
+        continue;
+      }
+      const { pr: pr2, m: m2 } = await readPr(ref, false);
       if (m2[4] || pr2.state !== "MERGED" || !pr2.mergeCommit?.oid) throw new LegError("error.contract-output", "delivered requires a merged PR or commit");
-      if (m2[2].toLowerCase() !== home?.toLowerCase()) return null;
-      return String(pr2.mergeCommit.oid);
-    }).filter((sha2) => sha2 != null);
+      if (m2[2].toLowerCase() === home?.toLowerCase()) shas.push(String(pr2.mergeCommit.oid));
+    }
     const checked = shas.length ? verifyDelivered({ checkout: ask.checkout, branch: ask.branch, shas }, run2) : [];
     return { end: "done", reached: "delivered", next: "confirm", detail: deliveredDetail(checked.length ? checked : delivered[1].split(","), delivered[2]) };
   }
   const at = /^at\s+(\S+)\s+(\S+)/.exec(line);
   if (!at || !Object.hasOwn(ask.to, at[1]) || at[1] === "delivered") throw new LegError("error.contract-output", "expected unchanged <reason>, at <station> <ref>, or delivered <refs> <evidence>");
   const station = at[1];
-  const { pr, m, api } = readPr(at[2], true);
+  const { pr, m, api, request, list } = await readPr(at[2], true);
   if (station === "merged" ? pr.state !== "MERGED" : station !== "concluded" && pr.state !== "OPEN") throw new LegError("error.contract-output", `PR does not support ${station}`);
   if (station === "concluded" && pr.state === "OPEN") throw new LegError("error.contract-output", "PR is still open");
   if (station === "merged") {
-    const mapped = [...new Set(repos.filter((r) => r != null))].flatMap((repository) => {
-      const defaultBranch2 = JSON.parse(apiRun(m[1], repository, "")).default_branch;
+    const mapped = [];
+    for (const repository of new Set(repos.filter((r) => r != null))) {
+      const { default_branch: defaultBranch2 } = await request(repository);
       if (typeof defaultBranch2 !== "string" || !defaultBranch2) throw new Error("cannot verify the default branch");
-      return list(m[1], repository, "pulls?state=all&per_page=100").filter((p) => owns2(p.number, p.head.ref, repository)).map((p) => ({
+      mapped.push(...(await list(repository, "pulls?state=all")).filter((p) => owns2(p.number, p.head.ref, repository)).map((p) => ({
         repository,
         state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
         base: p.base.ref,
         defaultBranch: defaultBranch2,
         mergeSha: p.merge_commit_sha,
         number: p.number
-      }));
-    });
+      })));
+    }
     const { complete, merged } = mappedMerges(mapped, ticket.repos, home);
     if (m[4] || !complete || !merged.some((p) => p.repository === m[2].toLowerCase() && p.number === Number(m[3]))) {
       throw new LegError("error.contract-output", "not all mapped repositories have merged PRs, or a mapped PR is still open");
@@ -4723,23 +4802,28 @@ function reconcileAnswer(out, ask, run2) {
   if (["reviewed", "approved", "changes-requested"].includes(station)) {
     if (m[4] !== "pullrequestreview") throw new LegError("error.contract-output", "name a review on the current PR head");
     const permissions = /* @__PURE__ */ new Map();
-    const counts = (r) => {
-      if (!verdictOf(r) || !/^[\w-]+$/.test(r.author)) return false;
-      if (!permissions.has(r.author)) {
-        permissions.set(r.author, ["write", "maintain", "admin"].includes(api(`collaborators/${r.author}/permission`).permission));
+    const trusted = async (reviews) => {
+      const counted = [];
+      for (const r of reviews) {
+        if (!verdictOf(r) || !/^[\w-]+$/.test(r.author)) continue;
+        if (!permissions.has(r.author)) {
+          const permission = await api(`collaborators/${r.author}/permission`);
+          permissions.set(r.author, ["write", "maintain", "admin"].includes(permission.permission));
+        }
+        if (permissions.get(r.author)) counted.push(r);
       }
-      return permissions.get(r.author);
+      return counted;
     };
-    const native = list(m[1], m[2], `pulls/${m[3]}/reviews?per_page=100`).map((r) => ({ author: r.user?.login ?? "", state: r.state, headSha: r.commit_id, submittedAt: Date.parse(r.submitted_at ?? ""), url: r.html_url })).filter(counts);
+    const native = await trusted((await list(m[2], `pulls/${m[3]}/reviews`)).map((r) => ({ author: r.user?.login ?? "", state: r.state, headSha: r.commit_id, submittedAt: Date.parse(r.submitted_at ?? ""), url: r.html_url })));
     const named = native.find((r) => r.url === at[2] && r.headSha === pr.headRefOid);
     if (!named) throw new LegError("error.contract-output", "review is not a qualifying verdict on the current PR head");
-    const comments = list(m[1], m[2], `issues/${m[3]}/comments?per_page=100`).flatMap((c) => uneditedGithubComment(c) ? [{
+    const comments = await trusted((await list(m[2], `issues/${m[3]}/comments`)).flatMap((c) => uneditedGithubComment(c) ? [{
       author: c.user?.login ?? "",
       state: "COMMENTED",
       body: c.body ?? void 0,
       submittedAt: Date.parse(c.created_at),
       url: c.html_url
-    }] : []).filter((r) => r.submittedAt >= named.submittedAt).filter(counts);
+    }] : []).filter((r) => r.submittedAt >= named.submittedAt));
     const latest = latestHeadVerdict({ headSha: pr.headRefOid, reviews: [...native, ...comments] }, named.submittedAt - 1);
     if (latest?.url !== at[2] || verdictOf(latest) !== (station === "changes-requested" ? "changes" : "approve")) {
       throw new LegError("error.contract-output", "review is not the latest qualifying verdict on the current PR head");
@@ -4811,7 +4895,7 @@ async function verifyNoDependencyWork(ask, before, startedAt, run2) {
   for (const repo of [null, ...siblings]) {
     const label = repo ?? home ?? "origin";
     const target = ask.forge_home ? targetOf(ask, repo ?? void 0) : repo && legacyHome ? fromRemote(`${new URL(legacyHome.webBase).origin}/${repo}`, true) : legacyHome;
-    const remote = repo ? target ? `${target.webBase}.git` : null : before.origin;
+    const remote = repo ? target ? gitRepoUrl(target.forge, new URL(target.webBase).host, target.path) : null : before.origin;
     if (!remote && (repo || ask.forge_home) || !target && ask.forge_home && ask.forge_home.forge !== "git") refuse(`cannot verify repository ${label}`);
     let remoteHeads;
     try {
@@ -4846,6 +4930,18 @@ function originSlug(run2, checkout) {
     return null;
   }
 }
+function routedPrTarget(ask, run2, path) {
+  if (ask.forge_home) return null;
+  let url;
+  try {
+    url = run2("git", ["remote", "get-url", "origin"], ask.checkout);
+  } catch {
+    return null;
+  }
+  const home = fromRemote(url, true);
+  if (!home || !forgeHostSettings(home.forge, new URL(home.webBase).host)) return null;
+  return path == null ? home : fromRemote(`${new URL(home.webBase).origin}/${path}`, true);
+}
 var known = (oid2, run2, checkout) => {
   try {
     run2("git", ["cat-file", "-e", oid2], checkout);
@@ -4871,7 +4967,7 @@ async function verifyPrOpen(ask, run2) {
   const siblings = (ask.repositories ?? []).filter((r, i, all) => all.indexOf(r) === i && (slug == null || r.toLowerCase() !== slug.toLowerCase()));
   const label = (repo) => repo ?? slug ?? "the checkout\u2019s repository";
   const of = async (repo) => {
-    const target = targetOf(ask, repo ?? void 0);
+    const target = targetOf(ask, repo ?? void 0) ?? routedPrTarget(ask, run2, repo);
     const prs = target ? await forgeClient(target, { run: run2, checkout: ask.checkout }).listOpenPrs() : ask.forge_home ? [] : listCli((args) => run2("gh", args, ask.checkout), repo ?? void 0);
     return prs.filter((p) => owns(ask, slug, repo, p));
   };
@@ -4974,7 +5070,7 @@ async function verifyPrsMerged(ask, run2) {
   const found = [];
   for (const repo of [null, ...siblings]) {
     try {
-      const target = targetOf(ask, repo ?? void 0);
+      const target = targetOf(ask, repo ?? void 0) ?? routedPrTarget(ask, run2, repo);
       const eligible = (prs) => prs.filter((pr) => owns(ask, slug, repo, pr));
       if (target || ask.forge_home) {
         const client = target ? forgeClient(target, { run: run2, checkout: ask.checkout }) : null;
@@ -4985,12 +5081,12 @@ async function verifyPrsMerged(ask, run2) {
           merged: prs.filter((p) => p.state === "merged"),
           error: null,
           defaultBranch: client?.defaultBranch,
-          remote: repo && target ? `${target.webBase}.git` : "origin"
+          remote: repo && target ? gitRepoUrl(target.forge, new URL(target.webBase).host, target.path) : "origin"
         });
       } else {
         const cli = (args) => run2("gh", args, ask.checkout);
         const list = (state) => eligible(listCli(cli, repo ?? void 0, state));
-        const remote = repo ? `https://${hostOf(run2("git", ["remote", "get-url", "origin"], ask.checkout)) ?? "github.com"}/${repo}.git` : "origin";
+        const remote = repo ? gitRepoUrl("github", hostOf(run2("git", ["remote", "get-url", "origin"], ask.checkout)) ?? FORGE_HOSTS.github, repo) : "origin";
         found.push({ repo, open: list("open"), merged: list("merged"), error: null, remote, defaultBranch: async () => cliDefaultBranch(cli, repo ?? void 0) });
       }
     } catch (e) {
@@ -5492,7 +5588,7 @@ function hasPath(checkout, sha2, rel) {
 }
 function ticketTextOf({ ticket, checkout }) {
   try {
-    return ticket.file ? readFileSync3(ticket.file, "utf8") : ticket.path ? readFileSync3(join6(checkout, ticket.path), "utf8") : null;
+    return ticket.file ? readFileSync4(ticket.file, "utf8") : ticket.path ? readFileSync4(join6(checkout, ticket.path), "utf8") : null;
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
     throw new LegError("error.spec", `the leg cannot read its ticket file: ${e.message}`);
@@ -5657,7 +5753,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
     reviewLimit = (limits2 instanceof Map ? limits2.get("review")?.maxRuns : limits2?.review?.max_runs) ?? (ctx.sourced_course === true ? void 0 : readReviewDefault(show(ctx.checkout, graphSha, REVIEW_DEFAULTS_PATH)));
   }
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
-  let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync3(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
+  let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync4(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
   if (course === "create-pr" && (leg === "review" || leg === "review-resolution")) {
     const note = recordedHostFlaky(ctx);
     if (note) text = `${text ?? ""}
@@ -5956,7 +6052,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         for (const [n, file] of files.entries()) {
           let ok = false;
           try {
-            ok = Array.isArray(JSON.parse(readFileSync3(file, "utf8")));
+            ok = Array.isArray(JSON.parse(readFileSync4(file, "utf8")));
           } catch {
             ok = false;
           }
@@ -6003,7 +6099,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     if (reconcile) {
       try {
         const graph = JSON.parse(show(ctx.checkout, courseSha, `.baton/courses/${course}/course.json`));
-        return reconcileAnswer(out, {
+        return await reconcileAnswer(out, {
           checkout: ctx.checkout,
           ticket: ctx.ticket,
           ticketText,
@@ -6142,7 +6238,7 @@ function lockfileChanged(home, tree, snapshot) {
   if (gitAt(tree, ["diff", "--name-only", snapshot, "HEAD", "--", ...names]).trim()) return true;
   const lock = (root, name) => {
     const path = join6(root, name);
-    return lstatSync2(path, { throwIfNoEntry: false })?.isFile() ? readFileSync3(path) : null;
+    return lstatSync2(path, { throwIfNoEntry: false })?.isFile() ? readFileSync4(path) : null;
   };
   return names.some((name) => {
     const a = lock(home, name);
@@ -6333,7 +6429,7 @@ ${tail}`);
   }
   let pkg = {};
   try {
-    pkg = JSON.parse(readFileSync3(join6(tree, "package.json"), "utf8"));
+    pkg = JSON.parse(readFileSync4(join6(tree, "package.json"), "utf8"));
   } catch {
   }
   const declared = [pkg?.dependencies, pkg?.devDependencies].some((deps) => deps !== null && typeof deps === "object" && Object.keys(deps).length > 0);

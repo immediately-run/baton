@@ -32,6 +32,7 @@ import { LegError } from '../runner/legClient.mjs';
 import { PR_URL, parsePrUrl } from '../core/forges';
 import { forgeClient } from './forges';
 import { fromRemote, targetOf, targetPr, type RegisteredTargets } from './forges/targets';
+import { forgeHostSettings } from './forges/host-settings.mjs';
 export { PR_URL };
 import { closeTicket, exec, type Exec } from './ticket-state';
 import { retryPush } from './push-failure';
@@ -106,17 +107,20 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
     const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? '?'}`, blockers].filter(Boolean).join('\n');
     // On the named PR, or the checkout branch's one eligible PR (B-29).
     if (result?.pr != null && !(typeof result.pr === 'string' && PR_URL.test(result.pr))) throw new LegError('error.contract-output', `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
-    const opts = { run, checkout: ctx.checkout, ...(!ctx.forge_home ? { env: {} } : {}) };
+    const clientFor = (repo: NonNullable<ReturnType<typeof fromRemote>>) => forgeClient(repo, {
+      run, checkout: ctx.checkout,
+      ...(!ctx.forge_home && !forgeHostSettings(repo.forge, new URL(repo.webBase).host) ? { env: {} } : {}),
+    });
     if (typeof result.pr === 'string') {
       const ref = parsePrUrl(result.pr);
       const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;
       const named = legacy && ref ? { repo: legacy, number: Number(ref.number) } : targetPr(ctx, result.pr);
       if (!named) throw new LegError('error.contract-output', 'the named PR does not belong to a registered forge repository');
-      return forgeClient(named.repo, opts).comment(named.number, body);
+      return clientFor(named.repo).comment(named.number, body);
     }
     const repo = ctx.forge_home ? targetOf(ctx) : fromRemote(run('git', ['remote', 'get-url', 'origin'], ctx.checkout), true);
     if (!repo) throw new LegError('error.contract-output', 'the checkout’s repository has no PR conversation');
-    const client = forgeClient(repo, opts);
+    const client = clientFor(repo);
     const branch = run('git', ['branch', '--show-current'], ctx.checkout);
     const prs = branch ? (ctx.leg === 'conclude' ? await client.listPrs(branch) : await client.listOpenPrs(branch)) : [];
     const matches = prs.filter((p) => p.sameRepository !== false);
