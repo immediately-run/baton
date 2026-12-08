@@ -75,11 +75,15 @@ route, with the events and fields the table lists for it, is
 
   - **The seed.** `BATON_REPOSITORIES` seeds the registry at start, insert-only, through
     registration's validation: each entry is a registration's body, with or without its
-    `owner_keys`. It writes an entry's owner keys (`added_by: admin:seed`) only where that
+    `owner_keys`, with the same cut-over default (R-BTN-28). It writes an entry's owner keys (`added_by: admin:seed`) only where that
     repository has no owner. A malformed entry, or an owner key that holds another role
     (R-BTN-57), stops the start before any entry registers. A key an administrator revoked and an
     entry naming a retired id are skipped and logged; a repository a skipped key leaves with no
     owner is named in `seed_owners` (R-BTN-179).
+    The optional `BATON_OWNER_SEED` start input (R-BTN-55) is a JSON object mapping repository
+    ids to lists of public owner keys. An entry supersedes the embedded `owner_keys` for that
+    id and can seed owners on a live registration without an embedded seed entry. The overlay
+    never registers a repository or restores a removed owner. Its keys undergo the same validation.
   - **Home.** Every ticket belongs to one registered repository, its **home**. Baton's API,
     events and dashboard name a ticket by its qualified id `<repository id>:<local id>`; runners,
     branch names and git use the local id. Two repositories may share local ids.
@@ -245,15 +249,15 @@ route, with the events and fields the table lists for it, is
   - **Coalescing.** Dispatches of one workflow coalesce into one per repository and workflow per
     30 seconds; one wanted inside a window is sent at its end, the
     **trailing dispatch**, unless a post has answered the sync want. The sync window is
-    persisted in `webhook_dispatch` and shared by every sync producer; the unblocked trigger
+    persisted in `webhook_dispatch` (§13) and shared by every sync producer; the unblocked trigger
     has its own window.
   - **The backstop.** The alarm dispatches only for live repositories with a dispatch target.
     For one with a `webhook_syncs` row, a forge delivery has enrolled it: dispatch when that
-    stamp is more than 10 minutes old. Without a row, dispatch only while a want stands, a
+    row's `last_dispatch_at` stamp is more than 10 minutes old. Without a row, dispatch only while a want stands, a
     live ticket's queued leg waits on a post rather than a Baton-owned wait, or a live ticket
     with a ready leg needs a newer snapshot after a claim ends. At least 10 minutes must pass
     since both the newest accepted post (including refreshes and legacy held posts) and the
-    newest dispatch. Before the first post, use the want's request time in place of its post
+    newest dispatch (`webhook_dispatch.last_dispatch_at`). Before the first post, use the want's request time in place of its post
     time. The alarm is armed for the earliest deadline. It opens the shared coalescing window
     and stamps the attempt before sending, even if it fails; only forge deliveries enrol a
     repository in `webhook_syncs`.
