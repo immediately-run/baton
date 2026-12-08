@@ -15,7 +15,7 @@ repos: [baton]
 
 **Brief:** [the 2026-12-04 handoff](../docs/plans/handoff-2026-12-04-fix-routing.mdx), written by the bering supervising session at the owner's request. It is a claim, not a signed brief: the owner decides [the proposal](../spec/proposals/green-fix-routing.md) before this is built.
 
-**Spec:** [the proposal](../spec/proposals/green-fix-routing.md), *Part 2*; [the standard courses](../docs/standard-courses.mdx); [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)); [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (`baton:no-progress`).
+**Spec:** [the proposal](../spec/proposals/green-fix-routing.md), *Part 2*; [the standard courses](../docs/standard-courses.mdx); [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)); [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (`baton.no-progress`).
 
 **Depends on:** B-495.
 
@@ -30,7 +30,7 @@ It reuses B-495's lookup of the red tree in Baton's record.
 1. **The end.** In *A red gate* of `fix.md`: when every failure the red named passes on the PR head, or fails the same way on the default branch, the agent pushes nothing. It comments on the PR as it does now, and ends with the last line `not-the-change <head> <base> <evidence URL>`.
 2. **The stub's checks.** `<head>` is the branch head after preparation, and `<base>` is the default branch it merged. The ticket is at `pr-open` or `fixed` after a red home gate. Baton's record (`previous_attempts`) shows no earlier `not-the-change` from this ticket's `fix` against the same red tree. When all hold, the leg reaches `fixed` with `run-tests` next. Wrong shas fail the leg `error.contract-output`. A second end against the same red tree ends `error.blocked`.
 3. **The record.** An inline output `fix-not-the-change` (`{head, base, red_tree, evidence}`, schema in `course.json`) and the end detail. The ticket page lists them.
-4. **No-progress.** The end does not feed `baton:no-progress`; its once-per-red-tree bound holds (the owner, 2026-12-05, D4 (a)).
+4. **No-progress.** The end does not feed `baton.no-progress` (a condition since B-527); its once-per-red-tree bound holds (the owner, 2026-12-05, D4 (a)).
 
 ### Exit criteria
 
@@ -55,3 +55,7 @@ One new input: the agent's last line, checked against two shas the stub reads it
 ## Status
 
 _filed 2026-12-05 by a Claude Code session working the 2026-12-04 handoff. The id is the next free number by the scan (`baton tickets next ticket --offline`): this session asked no Baton for one._
+
+_(2026-12-06: rules re-read: R-BTN-163, R-BTN-131)_
+
+_(2026-12-07: rules re-read: R-BTN-163 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: `baton:no-progress` is the condition `baton.no-progress`; item 4 renamed.)_

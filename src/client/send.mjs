@@ -1,4 +1,5 @@
 import { requestCredential, signHeaders } from './sign.mjs';
+import { checkBearerTransport } from './transport.mjs';
 import { clientVersion } from './version.mjs';
 import { compareVersions, parseClientVersions } from '../shared/versions.mjs';
 
@@ -26,13 +27,15 @@ let saidClientVersions = false;
  * @returns {Promise<{status: number, json: unknown, text: string}>}
  */
 export async function send(url, p, keyFile, fetchImpl = fetch, client = clientVersion()) {
-  const token = p.headers?.Authorization;
-  const target = new URL(p.path, url).toString();
+  const token = new Headers(p.headers).has('Authorization');
+  const destination = new URL(p.path, url);
+  const target = destination.href;
   // A GET carries no body; its digest is of the empty one.
   const body = p.method === 'GET' ? undefined : JSON.stringify(p.body ?? {});
   const cred = token ? null : requestCredential(keyFile);
   const auth = cred == null ? {} : cred.bearer !== undefined ? { Authorization: `Bearer ${cred.bearer}` } : signHeaders({ method: p.method, url: target, body, key: cred.key });
   const headers = { 'Baton-Client': client, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...auth, ...(p.runnerSecret ? { 'X-Runner-Secret': p.runnerSecret } : {}), ...p.headers };
+  checkBearerTransport(destination, new Headers(headers));
   // A Baton that does not answer in 30 seconds is reported, never waited on for ever (round 3, 3-A-5).
   let res;
   try {

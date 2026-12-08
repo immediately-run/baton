@@ -190,11 +190,17 @@ export function checkOutsideNeed(v: unknown): v is OutsideNeed {
     && Object.keys(n).every((k) => k === 'kind' || k === 'text' || k === 'met');
 }
 
-export function checkNeedIndex(v: unknown): number {
-  if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > OUTSIDE_NEEDS_MAX) {
-    bad('index', `must be an integer from 1 to ${OUTSIDE_NEEDS_MAX}`);
+export function checkNeedMet(v: unknown): { index: number; text: string } {
+  if (!isObj(v)) bad('body', 'must be an object');
+  const { index, text } = v as Record<string, unknown>;
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 1 || index > OUTSIDE_NEEDS_MAX) {
+    return bad('index', `must be an integer from 1 to ${OUTSIDE_NEEDS_MAX}`);
   }
-  return v as number;
+  const need = { kind: 'person', text };
+  if (!checkOutsideNeed(need)) {
+    return bad('text', 'must be valid person need text');
+  }
+  return { index, text: need.text };
 }
 
 const optional = <T>(v: unknown, check: (v: unknown) => T): T | undefined => (v === undefined || v === null ? undefined : check(v));
@@ -1261,19 +1267,24 @@ export function checkResolve(body: unknown): { action: 'confirm' | 'release' } {
   return { action: (body as Record<string, unknown>).action as 'confirm' | 'release' };
 }
 
-/** `POST /v1/owner/{repository}/tickets/{ticket}/resolve` (R-BTN-78, §11): `{decision, answer}`.
- *  `baton:contract` is raised from B-39 on, and the `route` answer arrives with the owner's
- *  re-route (B-38); until then each is refused by name rather than accepted and ignored. Any
- *  other decision id is one a sync posted on the ticket (B-110): its answer is one of the
- *  options the decision carries, checked against the stored decision by the route. */
+/** R-BTN-163: a restart, with an explicit id if the ticket has multiple conditions. */
+export function checkConditionResolve(body: unknown, condition?: number): { restart: string; condition_id?: number } {
+  if (!isObj(body)) bad('body', 'must be a JSON object');
+  const b = body as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (k !== 'restart' && (condition !== undefined || k !== 'condition_id')) bad(`body.${k}`, 'unknown field');
+  const restart = matches(RESTART_ID, 'restart')(b.restart);
+  const id = condition ?? b.condition_id;
+  if (id !== undefined && (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)) bad('condition_id', 'must be a positive integer');
+  return { restart, condition_id: id as number | undefined };
+}
+
+/** Legacy decision clients, until their separate decision producers are retired. */
 export function checkDecisionAnswer(body: unknown):
-  | { decision: 'baton:retries' | 'baton:stalled' | 'baton.contract'; answer: 'retry' | 'park' }
   | { decision: typeof NO_PROGRESS; answer: 'retry' | 'park' | 'grant' }
   | { decision: string; answer: string; posted: true } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
   for (const k of Object.keys(b)) if (!['decision', 'answer', 'leg'].includes(k)) bad(`body.${k}`, 'unknown field');
-  if (b.decision === 'baton:contract') bad('decision', 'baton:contract is raised with leg contracts (B-39), not yet');
   if (b.decision === NO_PROGRESS) {
     if (b.answer !== 'retry' && b.answer !== 'park' && b.answer !== 'grant') bad('answer', "must be 'retry', 'grant' or 'park'");
     if (b.leg !== undefined) bad('leg', 'only with the route answer');
@@ -1286,11 +1297,7 @@ export function checkDecisionAnswer(body: unknown):
     if (b.leg !== undefined) bad('leg', 'only with the route answer');
     return { decision: b.decision, answer: b.answer as string, posted: true };
   }
-  if (b.decision !== 'baton:retries' && b.decision !== 'baton:stalled' && b.decision !== 'baton.contract') bad('decision', "must name a Baton decision or a decision the ticket's sync posted");
-  if (b.answer === 'route') bad('answer', "route needs the owner's re-route (B-38), not yet: answer retry or park");
-  if (b.answer !== 'retry' && b.answer !== 'park') bad('answer', "must be 'retry' or 'park'");
-  if (b.leg !== undefined) bad('leg', 'only with the route answer');
-  return { decision: b.decision as 'baton:retries' | 'baton:stalled' | 'baton.contract', answer: b.answer as 'retry' | 'park' };
+  return bad('decision', 'must name a legacy decision');
 }
 
 /** B-360: repository-scoped filters on open retry decisions. */
@@ -1299,7 +1306,7 @@ export function checkRetryDecisions(body: unknown) {
   const b = body as Record<string, unknown>;
   for (const k of Object.keys(b)) if (!['decision', 'answer', 'station', 'since', 'dry_run', 'confirm'].includes(k)) bad(`body.${k}`, 'unknown field');
   const { decision, answer, station, since, dry_run, confirm } = b;
-  if (decision !== 'baton:retries') bad('decision', 'bulk resolve only answers baton:retries');
+  if (decision !== 'baton.retries') bad('decision', 'bulk resolve only answers baton.retries');
   if (answer !== 'retry' && answer !== 'park') bad('answer', 'must be retry or park');
   if (station !== undefined && (typeof station !== 'string' || !COURSE_ID.test(station))) bad('station', 'must be a station name');
   let cutoff: number | null = null;

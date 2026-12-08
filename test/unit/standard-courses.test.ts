@@ -17,7 +17,9 @@ import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testC
 import { APPROVAL_STAGES, BUILT_INS, DEFAULT_COURSE, SPEC_TO_TICKETS_COURSE, buildAppWaits, builtIn, scaffoldable } from '../../src/defaults/courses';
 import { CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
+import { stubBytes } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
+import { GitRepo } from '../lib/gitRepo';
 
 const instructionsDir = (id: string) => join(__dirname, '..', '..', 'src', 'defaults', 'courses', id);
 const tosOf = (to: string | string[]): string[] => (Array.isArray(to) ? to : [to]);
@@ -243,6 +245,60 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(text).toMatch(/Run the tests and checks your change touches\. Run the full suite only if the repository asks\s+for it/);
     expect(text).toMatch(/If your change still fails, commit and push it and open a \*\*draft\*\* PR/);
     expect(text).toContain('Under **Known failures**, name the failing tests');
+  });
+
+  it('B-421 tells implement to check implicit prerequisites before branching and keeps all copies equal', async () => {
+    const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
+    const legs = (id: string, file: string) => readFileSync(join(__dirname, '..', '..', '.baton', 'courses', id, 'legs', file), 'utf8');
+    expect(legs('create-pr', 'implement.md')).toBe(text);
+    expect(legs('standard-create-pr', 'implement.md')).toBe(text);
+    const course = builtIn('create-pr');
+    if (!course) throw new Error('create-pr is not registered');
+    const bundle = (await stubBytes(course, 'implement')).toString('utf8');
+    expect(legs('create-pr', 'implement.mjs')).toBe(bundle);
+    expect(legs('standard-create-pr', 'implement.mjs')).toBe(bundle);
+    const preflight = text.slice(text.indexOf('### Check that the exit criteria can be built'), text.indexOf('### Declare an outside prerequisite'));
+    expect(preflight).toContain('List the tickets the plan needs before making any change');
+    expect(preflight).toContain('`specified`\n  or `partly` rule');
+    expect(preflight).toContain('say whether the plan can be\n  met without it');
+    expect(preflight).toContain('dependency <local-ticket-id> <one line of evidence>');
+    expect(preflight).toContain("change only this ticket's `depends_on:` and matching **Depends on:** entry");
+    expect(preflight).toMatch(/Do not merge it, add it to\s+`prs:`/);
+    expect(preflight).toContain('instead of proposing a whole-ticket edge');
+  });
+
+  it('S-BTN-309 / B-421: a second dependency proposal pushes after a squash merge retains the first ref', () => {
+    const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
+    const template = text.match(/`(HEAD:refs\/heads\/baton-ticket\/depends-[^`]+)` without force/)?.[1];
+    if (!template) throw new Error('implement must specify a non-forced proposal refspec');
+    const refspec = (uuid: string) => template.replace('<ticket-id>', 'B-166').replace('<uuid>', uuid);
+    const repo = new GitRepo('baton-dependency-proposal-', { origin: true });
+    try {
+      const ticket = 'tickets/B-166.mdx';
+      const declare = (ids: string[]) => repo.write(ticket, `---\ndepends_on: [${ids.join(', ')}]\n---\n\n**Depends on:** ${ids.join(', ')}\n`);
+      declare([]);
+      const base = repo.commit('File ticket');
+      const first = refspec('10000000-0000-4000-8000-000000000001');
+      const second = refspec('10000000-0000-4000-8000-000000000002');
+      repo.git('switch', '--detach', base);
+      declare(['B-167']);
+      const proposed = repo.commit('Declare first prerequisite');
+      repo.git('push', 'origin', first);
+
+      repo.git('switch', 'main');
+      repo.git('merge', '--squash', proposed);
+      const landed = repo.commit('Squash merge first proposal');
+      repo.git('push', 'origin', 'main');
+
+      repo.git('switch', '--detach', landed);
+      declare(['B-167', 'B-168']);
+      const next = repo.commit('Declare second prerequisite');
+      repo.git('push', 'origin', second);
+      expect(repo.git('ls-remote', '--heads', 'origin', first.slice(5))).toBe(`${proposed}\t${first.slice(5)}`);
+      expect(repo.git('ls-remote', '--heads', 'origin', second.slice(5))).toBe(`${next}\t${second.slice(5)}`);
+    } finally {
+      repo.dispose();
+    }
   });
 
   it("the review legs' instructions name every added or upgraded dependency with its publisher and age (B-132)", () => {

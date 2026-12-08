@@ -6,7 +6,7 @@
 // the closed ones are asked for (`?open=0`). `?type=` and `?ticket=` are the URL's.
 //
 // The page decides nothing about who may act: a restart is a control only through the registry
-// and the read's `allowed` (none today: resolving is B-56's), and a person leg's options are
+// and the read's `allowed`, and a person leg's options are
 // text with the CLI line that answers them — no session writes an attestation. Every value is
 // a read's text (§12.3); a link to another origin passes the link rule or is text.
 import { useState, type ReactNode } from 'react';
@@ -16,7 +16,8 @@ import { Link, navigate, pathOrNull, useSearch } from '../../app/router';
 import { ExtLink } from '../../lib/links';
 import { useRead } from '../../lib/reads';
 import { Text, textOf } from '../../lib/Text';
-import { Band, Empty, NotBuiltNote, PageHeader, Pager, RelTime, Section, usePager, type Tone } from '../../lib/ui';
+import { Band, Empty, PageHeader, Pager, RelTime, Section, usePager, type Tone } from '../../lib/ui';
+import { RestartControls } from './RestartControls';
 import type { ScreenProps } from '../contract';
 import { CardTable, KindMark, kindOf, Options, QUESTION_KIND, QuestionLink, queryOf, Restarts, Severity, TicketLink, withQuery, type Kind, UnrankedDetail } from './kit';
 import type { Condition, ConditionsPage, ListingRow, NeedsYou, Question } from './types';
@@ -131,6 +132,7 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
         <div className="needs-detail">
           {kind.name !== null ? <Text mono value={condition.type} /> : null}
           <Severity value={condition.severity} />
+          {condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
           <span>raised <RelTime at={condition.raised_at} /></span>
           {condition.detail?.unsupported ? <span>Protocol entry not supported: <Text mono value={condition.detail.unsupported} />
             {condition.detail.client_version ? <> · runner build <Text mono value={condition.detail.client_version} /></> : null}</span> : null}
@@ -141,18 +143,16 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
         </div>
         <UnrankedDetail condition={condition} repository={repository} />
         <Restarts condition={condition} />
+        {condition.unblocks?.length ? <p>Waiting on its ticket: {condition.unblocks.map((id, i) => (
+          <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>
+        ))}</p> : null}
         {condition.detail?.codes?.length ? <ul>{condition.detail.codes.map(({ code, count }) =>
           <li key={code}><Text value={code} />: <Text value={count} /></li>)}</ul> : null}
       </div>
       <div className="needs-act">
         {/* R-BTN-195: the session link Baton holds for the run, a link only on an allowed host. */}
         {interact && condition.url ? <ExtLink href={condition.url} kind="session" showHost /> : null}
-        <Controls
-          view="repository/conditions/{condition}"
-          allowed={condition.allowed ?? []}
-          label="Restarts"
-          target={{ repository, ticket_id: condition.ticket_id, condition_id: condition.condition_id, condition: condition.condition_id }}
-        />
+        <RestartControls condition={condition} repository={repository} />
         {page ? <Link to={page}>Resolve page</Link> : null}
       </div>
     </li>
@@ -168,7 +168,7 @@ function RetryDecisions({ repository, decisions }: { repository: string; decisio
     <div className="needs-main">
       {decisions.length > 0 ? <>
         <p><strong>{decisions.length} open retry decisions</strong> — Retry lets the leg run again. Park leaves the ticket on hold.</p>
-        <Controls view="repository/conditions" target={{ repository, decision: 'baton:retries' }} allowed={['owner.resolve-all']}
+        <Controls view="repository/conditions" target={{ repository, decision: 'baton.retries' }} allowed={['owner.resolve-all']}
           onDone={(data) => setResult(data as typeof result)} />
         <details><summary>Tickets with open retry decisions</summary>
           <ul>{decisions.map((d) => <li key={d.ticket_id}><TicketLink id={d.ticket_id} repository={repository} /> · <Text value={d.station} /></li>)}</ul>
@@ -265,12 +265,11 @@ export function ConditionsScreen({ params, role }: ScreenProps) {
               {typeof data.held_posts === 'number' && data.held_posts > 0 && sync ? (
                 <Band tone="warn"><p>A rewritten history is held: <Link to={sync}><Text value={data.held_posts} /> held on Sync</Link>, where it is accepted.</p></Band>
               ) : null}
-              <Section title="Needs you" count={needs.length + (data.retry_decisions?.length ?? 0)} tone={needs.length || data.retry_decisions?.length ? 'warn' : 'mut'}>
+              <Section title="Needs you" count={needs.length} tone={needs.length ? 'warn' : 'mut'}>
                 {!type && !ticket ? <RetryDecisions key={repository} repository={repository} decisions={data.retry_decisions ?? []} /> : null}
-                {needs.length === 0 && (type || ticket || !data.retry_decisions?.length)
+                {needs.length === 0
                   ? <Empty>Nothing needs you right now.</Empty>
-                  : needs.length > 0 ? <ul className="needs-list">{needs.map((x) => <FragmentRow key={x.key}>{x.node}</FragmentRow>)}</ul> : null}
-                {conditions.some((c) => c.restarts && Object.keys(c.restarts).length > 0) ? <NotBuiltNote what="Resolving a condition by one of its restarts" ticket={data.not_built?.resolve ?? 'B-56'} /> : null}
+                  : <ul className="needs-list">{needs.map((x) => <FragmentRow key={x.key}>{x.node}</FragmentRow>)}</ul>}
               </Section>
               <Section title="Also waiting" count={others.length} tone={others.length ? 'warn' : 'mut'} hint="Listed by Baton, and not conditions yet.">
                 {others.length === 0

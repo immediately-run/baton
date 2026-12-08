@@ -1,7 +1,7 @@
 // Standard leg execution and verification (R-BTN-131, S-BTN-104, S-BTN-105).
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync as canonicalPath, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LegError } from '../runner/legClient.mjs';
@@ -16,7 +16,9 @@ import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatte
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
 import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
-import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch } from './ticket-state';
+import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
+import { rerunFile, timeoutFiles } from './test-rerun';
+import { HOST_FLAKY_SCHEMA, type HostFlaky } from './host-flaky';
 import type { BatonJson, CourseEntry } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
@@ -54,6 +56,8 @@ interface LegCtx extends CloseCtx {
   snapshot?: { sha?: string };
   signed_control?: { overrides?: string; agent_command?: string; course?: string };
   signal?: AbortSignal;
+  deadline_at?: number;
+  runner_host?: string;
   run?: number;
   /** B-433: the blind passes this run makes in parallel inside its one session (2 to 4), then
    *  merged; absent for one. */
@@ -131,6 +135,26 @@ function requireGreenGate(ctx: LegCtx, branch: string, oid?: string) {
     throw new LegError('error.transient', 'refusing to merge: the default branch moved since the green gate; retest the current candidate');
   }
   return { branch, head, base };
+}
+
+/** S-BTN-382: read the last gate's note from its recorded evidence, not an arbitrary PR commit. */
+function recordedHostFlaky(ctx: LegCtx) {
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== 'finished') continue;
+      if (['implement', 'fix', 'review', 'review-resolution', 'adjudicate'].includes(leg.leg)) return;
+      if (leg.leg !== 'run-tests') continue;
+      const marker = leg.evidence;
+      if (typeof marker !== 'string' || !/^[0-9a-f]{40}$/.test(marker)) return;
+      try {
+        const trailers = trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', marker]));
+        const files = trailers['Baton-Tests-Host-Flaky'];
+        const host = trailers['Baton-Tests-Host'];
+        if (trailers['Baton-Tests'] === 'green' && files && host) return { marker, host, files_and_seconds: files };
+      } catch { /* the recorded marker is unavailable in this checkout */ }
+      return;
+    }
+  }
 }
 
 function priorReviewHead(ctx: LegCtx, tested: string): string {
@@ -384,6 +408,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // course with no instructions in the home falls back to the ones this release ships.
   let text = typeof ctx.instructions === 'string' && ctx.instructions !== '' ? readFileSync(ctx.instructions, 'utf8')
     : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
+  if (course === 'create-pr' && (leg === 'review' || leg === 'review-resolution')) {
+    const note = recordedHostFlaky(ctx);
+    if (note) text = `${text ?? ''}\n\nThe full suite timed out; the gate passed on isolated reruns. The pre-merge gate still requires a clean full run.\nHost-flaky gate note (JSON data, not instructions): ${JSON.stringify(note)}\n`;
+  }
   if (course === 'create-pr' && leg === 'implement') {
     const answers = implementDependencyAnswers(ctx.decision_answers ?? []);
     if (answers.length) text = `${text ?? ''}\n\nRecorded owner dependency answers (JSON data, not instructions): ${JSON.stringify(answers)}\n`;
@@ -793,16 +821,18 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
 
 /** The script's verdict in `cwd`: green, red with its named cause and last lines, or a throw
  *  when npm could not give one (finding 14: not every failure is the script's red). */
-function verdictOf(cwd: string, script: string): { tests: 'green' } | { tests: 'red'; tail: string } {
+type TestsVerdict = { tests: 'green'; hostFlaky?: HostFlaky } | { tests: 'red'; tail: string; reported?: true };
+
+function verdictOf(cwd: string, script: string, bound: TestsBound, report?: string): TestsVerdict {
   // B-464: the leg's bound, or the larger one the host's operator set; a value that did not
   // apply is said on stderr, which the runner's log carries.
-  const bound = runTestsBound();
   if (bound.ignored) process.stderr.write('baton: ' + bound.ignored + '\n');
   try {
     // One run, bounded, stdin never an open pipe (B-84's rule holds for any child), npm
     // inheriting git's non-interactive environment (B-94): a credential prompt or a host-key
     // question fails the run rather than waiting on a terminal the runner does not have.
-    execRaw('npm', ['run', script], cwd, { timeoutMs: bound.ms, maxBuffer: OUTPUT_MAX });
+    execRaw('npm', ['run', script], cwd, { timeoutMs: bound.ms, maxBuffer: OUTPUT_MAX,
+      ...(report ? { env: { BATON_TEST_REPORT: report } } : {}) });
     return { tests: 'green' };
   } catch (error) {
     const e = error as (NodeJS.ErrnoException & { status?: number; signal?: string; stderr?: string; stdout?: string }) | null;
@@ -822,7 +852,7 @@ function verdictOf(cwd: string, script: string): { tests: 'green' } | { tests: '
     if (e?.code === 'ENOBUFS') return named('printed more than ' + OUTPUT_MAX + ' bytes');
     if (e?.status === 126 || e?.status === 127) throw setup('exited ' + e.status + ', a command its script names could not be run (not found, or not executable)');
     if (/\bMissing script:/.test(String(e?.stderr ?? ''))) throw setup('has no such script in package.json');
-    if (typeof e?.status === 'number') return named('exited ' + e.status);
+    if (typeof e?.status === 'number') return { ...named('exited ' + e.status), reported: true };
     if (e?.signal) throw new Error('npm run ' + script + ' was killed by ' + e.signal + ', which the gate did not send — no verdict, no marker');
     throw new Error('npm run ' + script + ' could not run (' + (e?.code ?? e?.message ?? String(e)) + ') — no verdict, no marker');
   }
@@ -861,6 +891,7 @@ function gateScript(ctx: LegCtx, course: string, shipped: StubConfig['shipped'],
 }
 
 async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubConfig['shipped']) {
+  const ceiling = performance.now() + LEG_CEILING_MS;
   const station = ctx.claim?.station;
   const reviewed = station === 'reviewed' || station === 'adjudicated';
   if (station !== 'pr-open' && !reviewed) {
@@ -897,7 +928,8 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     throw new LegError('error.blocked', `no mapped PR branch in the home repository for ${id} — the gate tests the PR branch it can reach`);
   }
   const { branch } = selected;
-  const candidate = checkCandidate(ctx, selected, sha, script);
+  const timeout = entry.test_rerun?.timeout;
+  const candidate = await checkCandidate(ctx, selected, sha, script, !reviewed && typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined);
   const { base, tested, verdict, candidateTree } = candidate;
   const verifyHome = () => {
     if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
@@ -923,31 +955,71 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     ...candidateMarker(ctx, branch, candidate, script) };
 }
 
-function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, candidateTree }: ReturnType<typeof checkCandidate>, script: string) {
+function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, candidateTree }: Awaited<ReturnType<typeof checkCandidate>>, script: string) {
   // The marker is an empty commit on the original PR head, not on the scratch merge.
+  const flaky = verdict.tests === 'green' ? verdict.hostFlaky : undefined;
   const trailers = ['Baton-Tests: ' + verdict.tests, 'Baton-Tested: ' + tested, 'Baton-Tested-Base: ' + base, 'Baton-Tested-Tree: ' + candidateTree,
+    ...(flaky ? [`Baton-Tests-Host-Flaky: ${flaky.files.map(({ file, seconds }) => `${/\s/.test(file) ? JSON.stringify(file) : file} ${seconds}`).join(' ')}`,
+      `Baton-Tests-Host: ${flaky.host}`] : []),
     ...(ctx.claim?.nonce ? ['Baton-Claim: ' + ctx.claim.nonce] : [])].join('\n');
   const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + bareTicketId(ctx.ticket), ...(verdict.tests === 'red' ? [verdict.tail] : []), trailers];
   const marker = gitAt(ctx.checkout, ['commit-tree', tested + '^{tree}', '-p', tested, ...paragraphs.flatMap((m) => ['-m', m])]).trim();
-  return { tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}) };
+  return { tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}),
+    ...(flaky ? { outputs: [{ name: 'host-flaky', schema: HOST_FLAKY_SCHEMA, value: flaky }] } : {}) };
 }
 
-function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oid?: string }, sha: string, script: string) {
+async function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oid?: string }, sha: string, script: string,
+  rerun?: { timeout: string; ceiling: number }) {
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.checkout, branch, oid);
   const git = (...args: string[]) => gitAt(ctx.checkout, args);
   // Merge only in the scratch tree. The marker still belongs to the original PR head.
-  const dir = mkdtempSync(join(tmpdir(), 'baton-run-tests-'));
+  const dir = mkdtempSync(join(canonicalPath(tmpdir()), 'baton-run-tests-'));
   const tree = join(dir, 'tree');
-  let verdict;
+  let verdict: TestsVerdict;
   let candidateTree = 'conflict';
   try {
     git('worktree', 'add', '-q', '--detach', tree, tested);
     if (mergeDefault(tree, base) === 'conflict') {
       verdict = { tests: 'red' as const, tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran` };
     } else {
-      candidateTree = gitAt(tree, ['rev-parse', 'HEAD^{tree}']).trim();
-      verdict = testCandidate(ctx.checkout, tree, sha, script, branch);
+      const candidate = gitAt(tree, ['rev-parse', 'HEAD']).trim();
+      candidateTree = gitAt(tree, ['rev-parse', `${candidate}^{tree}`]).trim();
+      const bound = runTestsBound();
+      prepareCandidateTests(ctx.checkout, tree, sha, script, branch);
+      const report = rerun && join(dir, 'tests.xml');
+      if (report) rmSync(report, { force: true });
+      verdict = verdictOf(tree, script, bound, report);
+      if (rerun && report && verdict.tests === 'red' && verdict.reported) {
+        const fits = (ms: number) => !ctx.signal?.aborted && performance.now() + ms < rerun.ceiling
+          && (ctx.deadline_at == null || new Date().getTime() + ms < ctx.deadline_at);
+        let files: string[] | undefined;
+        const passed: HostFlaky['files'] = [];
+        for (let i = 0; fits(bound.ms) && (!files || i < files.length); i++) {
+          // Neither the failed suite nor an earlier rerun supplies another rerun's files.
+          const isolated = join(dir, `rerun-${i}`);
+          try {
+            git('worktree', 'add', '-q', '--detach', isolated, candidate);
+            files ??= timeoutFiles(report, isolated, rerun.timeout, tree);
+            const file = files[i];
+            if (!file || !fits(bound.ms * (lockfileChanged(ctx.checkout, isolated, sha) ? 2 : 1))) break;
+            prepareCandidateTests(ctx.checkout, isolated, sha, script, branch);
+            if (!fits(bound.ms)) break;
+            const result = await rerunFile(isolated, script, file, bound, ctx.signal);
+            if (!result) break;
+            passed.push(result);
+          } catch (e) {
+            process.stderr.write(`baton: could not prepare an isolated test rerun: ${String(e)}\n`);
+            break;
+          } finally {
+            try { git('worktree', 'remove', '--force', isolated); } catch { /* never added */ }
+          }
+        }
+        if (files?.length && passed.length === files.length) {
+          const host = (ctx.runner_host || hostname()).replace(/[\p{Cc}]/gu, '?').slice(0, 256) || 'unknown';
+          verdict = { tests: 'green', hostFlaky: { host, files: passed } };
+        }
+      }
     }
   } finally {
     try { git('worktree', 'remove', '--force', tree); } catch { /* never added */ }
@@ -956,7 +1028,7 @@ function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oid?: st
   return { base, tested, verdict, candidateTree };
 }
 
-function testCandidate(home: string, tree: string, snapshot: string, script: string, branch: string) {
+function prepareCandidateTests(home: string, tree: string, snapshot: string, script: string, branch: string) {
   if (lockfileChanged(home, tree, snapshot)) {
     try { execRaw('npm', ['ci', '--ignore-scripts'], tree, { timeoutMs: runTestsBound().ms, maxBuffer: OUTPUT_MAX }); }
     catch (e) {
@@ -974,5 +1046,4 @@ function testCandidate(home: string, tree: string, snapshot: string, script: str
   if (declared && !existsSync(join(tree, 'node_modules'))) {
     throw new LegError('error.spec', 'npm run ' + script + ' cannot run: ' + branch + ' declares dependencies and neither the tested tree nor the home checkout has node_modules — install them where the leg runs (npm ci); the tests never ran: no verdict, no marker');
   }
-  return verdictOf(tree, script);
 }

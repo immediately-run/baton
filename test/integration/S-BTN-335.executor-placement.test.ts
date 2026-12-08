@@ -369,14 +369,19 @@ describe('S-BTN-373 repeated host checks', () => {
     expect(existsSync(starts[2].brief.paths[0])).toBe(false);
   });
 
-  it('recovers a broken source only after the fixed snapshot is posted', async () => {
+  it('executes a source probe in the claim-time source environment only after the fixed snapshot is posted', async () => {
     const r = await setup(builtinExecutor(), () => {}, "throw new Error('broken source');\n");
     expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
     expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
     expect(await r.runOnce()).toBeNull();
     const home = new GitRepo('unused', { dir: join(dir, 'home') });
     const parent = home.sha();
-    home.write('.baton/tickets.mjs', WORKING_SOURCE);
+    home.write('.baton/tickets.mjs', `
+      if (!process.env.BATON_PARENT || !process.env.BATON_STATE || process.env.BATON_SOCKET) {
+        throw new Error('source session needs the leg environment, without a claim channel');
+      }
+      ${WORKING_SOURCE}
+    `);
     const fixed = home.commit('fix source');
     await clock.set(T0 + 5_000);
     expect(await r.runOnce()).toBeNull();

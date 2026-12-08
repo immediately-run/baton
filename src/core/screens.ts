@@ -34,7 +34,6 @@ export const SCREENS: Screen[] = [
   { id: 'repository/tokens', path: '/repositories/{repository}/tokens', role: 'any' },
   { id: 'repository/mcp-keys', path: '/repositories/{repository}/mcp-keys', role: 'any' },
   { id: 'repository/sync-keys', path: '/repositories/{repository}/sync-keys', role: 'any' },
-  { id: 'repository/check-runners', path: '/repositories/{repository}/check-runners', role: 'any' },
   { id: 'repository/policy', path: '/repositories/{repository}/policy', role: 'any' },
   { id: 'repository/settings', path: '/repositories/{repository}/settings', role: 'any' },
   { id: 'repository/bars', path: '/repositories/{repository}/bars', role: 'any' },

@@ -42,7 +42,11 @@ to the checkout's original `origin`, without forcing or opening a PR. The leg st
 failure, naming the preserved branch and commit.
 
 Before creating a branch, `implement` checks the default branch for each exit criterion's
-prerequisites. If missing work belongs to another ticket in this repository, its last line may
+prerequisites. It looks for undeclared prerequisites in the ticket body and in the tickets
+owning `specified` or `partly` rules the plan builds on. It records which can be worked
+around and which exit criteria cannot be met. `baton tickets check` can suggest missing edges
+from prose, but the advice neither declares an edge nor fails the check. If missing work
+belongs to another ticket in this repository, its last line may
 be `dependency <local-ticket-id> <evidence>` (one line, at most 200 characters of evidence).
 Before returning the course's declared dependency suspension, the stub checks for unchanged
 local branch refs, mapped remote branches, PRs explicitly named in the ticket, and mapped
@@ -52,6 +56,15 @@ ends `error.transient` with the masked, bounded cause; a successful read showing
 work still ends `error.contract-output`
 ([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)). The ticket rests at `filed` with
 `implement` next once the owner question is answered and any remaining blockers clear.
+For a fully blocked plan with an undeclared edge, the agent proposes the matching `depends_on`
+and **Depends on:** entries in a ticket-only PR and links it in the verdict's evidence. It reuses
+a matching open proposal or gives a new one a fresh `baton-ticket/depends-<ticket-id>-<uuid>` ref,
+so branches retained after a squash merge do not block later proposals. It leaves local branch
+refs unchanged and does not add the PR to `prs:`. The reserved branch is not an implementation
+branch, and the proposal is not evidence of delivery. For a partially blocked plan, the hand-off
+says what can proceed and what cannot.
+If the owner chooses to declare the edge, it takes effect only after the declarations land and
+sync; neither the proposal nor the verdict edits the default branch.
 
 Two things in `create-pr` run without an agent (2026-10-24):
 
@@ -71,6 +84,18 @@ Two things in `create-pr` run without an agent (2026-10-24):
   PR head pass. Sync queues `run-tests` to recheck those heads using the leg's forge access and
   mark the drafts ready on a green gate. A fix goes straight to review (waiting on CI),
   even if the PR is still a draft.
+  A repository can opt in to isolated timeout reruns with `test_rerun: { timeout: "<pattern>" }`
+  in its `.baton/baton.json` course entry. Its script must accept a file argument and write
+  JUnit XML to the freshly cleared `BATON_TEST_REPORT` path when set, recording every failure
+  with a message and file. On a red with only matching timeouts in up to five distinct files
+  inside the candidate (relative paths or absolute paths in the full-run checkout), the gate
+  runs the same script separately for each file in a fresh checkout of the recorded merge
+  candidate. Every rerun must pass within the gate's bound, and the gate never starts one that
+  cannot fit within the leg's remaining time. If all pass, the green marker and `host-flaky` run
+  output record the host, files, and rerun times. Otherwise the gate remains red. The review
+  instructions surface the recorded marker's note;
+  the Board shows the latest recoveries and counts recovered runs by file over the last seven
+  days, capped at the latest 1,000 recoveries. The pre-merge gate requires a clean full run and does not rerun.
   Setup failures are not verdicts: dependencies
   declared and none installed, a command the script names not found (exit 127) or not
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no
@@ -87,7 +112,8 @@ Two things in `create-pr` run without an agent (2026-10-24):
   nothing the way a wasted review round does. A repository whose suite runs longer than the
   gate's bound raises it in its own copy of the leg script (`baton repo init --course create-pr
   --override run-tests`).
-- **The spent rounds are the owner's.** Each review that Baton recorded with a verdict spends
+- **The spent rounds are the owner's.** Each review that Baton recorded with a verdict since
+  `review`'s count last restarted ([R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3)) spends
   one round, even if the head did not move. Duplicate deliveries, standalone forge verdicts,
   and runs without a verdict do not spend a round. Replacing a PR, even across repositories,
   does not restore spent rounds. Reviews of retired PRs count as history, not as verdicts on
@@ -98,12 +124,14 @@ Two things in `create-pr` run without an agent (2026-10-24):
   as `review-rounds-3`, asking
   *"3 failed reviews — manual review or start a 4th round?"* and linking the PR — and no agent
   reproduces anything. The owner answers through Baton, with their owner key:
-  `baton owner -i <key> resolve <repository> <ticket> review-rounds-3 merge` (it merges),
+  `baton owner -i <key> resolve <repository> <ticket> review-rounds-3 merge` (it runs the pre-merge gate),
   `owner` (they take it over by hand; the ticket parks), or `round` (exactly one more review
   round — the answer itself grants its run). When findings are open at `reviewed`, that round
   starts with `fix` and then one `review` after CI. At `fixed` the push already did the
   fix, so the granted review reads that head directly. A fourth round still asking for changes
   asks again, as `review-rounds-4`.
+  A red pre-merge gate does not spend a review round. If the budget is already spent, its fix
+  asks the owner for a new review round or to take over by hand.
 
 Before the `fix` agent starts, the stub merges the current default branch into the home PR
 branch and pushes a clean merge. If the merge conflicts, the agent resolves it first, regenerates
@@ -118,14 +146,13 @@ remaining blocker needs the owner to decide. Its typed output contains the findi
 two to four options and the recommended option. Any ordinary blocker makes the verdict `changes`;
 `fix` addresses the ordinary blockers and leaves the owner-only findings alone.
 
-The verdict counts as one round and suspends the ticket at `reviewed`. Baton posts
-`review-question-<n>`; no leg starts and no further round is spent while it is open. Closing the
-PR without merging does not cancel the question on a live ticket. See the
-question and option text with `baton decision list --all`, then answer through
-`baton owner resolve <repository> <ticket> review-question-<n> <option-id>`. If no mapped PR is
-open, Baton keeps the answer and waits for one to open or reopen before starting `fix`.
-`fix` receives the option text and who answered; the normal test gate and review budget still
-apply. The answer grants nothing and is never an approval. A later review can ask a different
+The verdict counts as one round, reaches `reviewed` and queues `decide` with the review's
+question (below); no runner leg starts and no further round is spent while it is open. Closing the
+PR without merging does not cancel the question on a live ticket. If no mapped PR is open, Baton
+keeps the answer and waits for one to open or reopen before starting `fix`. `fix` receives the
+chosen option's text and who answered; the normal test gate and review budget still apply. A
+`fix-<i>` answer is never an approval, and restarts `review`'s count as `fix` does (above),
+whether or not the rounds were spent. A later review can ask a different
 question, but the same finding and question text after an answer are treated as `changes`.
 
 **No-push fix on a green head (B-449).** On a single home PR, when a completed `fix`
@@ -138,6 +165,49 @@ No gate or review runs while the question is open. Only an owner can answer: `fi
 fix gets a new question, without spending a review round. Unrelated ticket activity cannot
 age out a live wait or its answer. An unanswered owner-only review question takes precedence;
 its answered fix goes to review after CI.
+
+**The owner decides (`decide`, planned; B-521 through B-524).** `create-pr`'s second person leg
+([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)) asks the owner when a
+review or a fix finds only the owner's findings open, when a merge needs a person to land the
+change, and when the test gate cannot choose between PRs. No runner is offered it. A `review` that
+answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, above); a `fix` that
+pushes nothing on a green head names it at `fixed` (B-449, above), rather than ending with no
+next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
+runs before the question exists. A claim that ends after any other arrival at `pr-open`,
+`reviewed`, `fixed` or `adjudicated` with no next leg queued, no verdict and no `next` (a finished self-loop excepted, which leaves a
+selection want, [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4)) queues `decide` as well, asking "what next?"
+([R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3)), so the ticket never reads as closed
+there. `fix` declares `"needs_person": "decide"`: a fix that needs the owner's answer and cannot
+get it in its session ends with `error.needs-person`, the question as the error's message, rather
+than noting the question in the PR body and proceeding; Baton queues `decide` with that question
+([R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1)). B-231's no-push check still blocks a fix that had ordinary
+findings to address and addressed none. A `merge` that declines because a person must land
+the change returns a `merge-question` output (`std:owner-question@1`) naming the head it tested,
+reaches `adjudicated` and names `decide`, whose question is that output's text with its own
+options (B-456).
+
+```json
+"decide": { "kind": "person", "asks": "owner", "answer_source": "person",
+            "from": ["pr-open", "reviewed", "fixed", "adjudicated"],
+            "to": ["reviewed", "fixed", "adjudicated"],
+            "options": [ { "id": "fix", "reached": "reviewed", "grants": ["review"] },
+                         { "id": "retest", "reached": "fixed", "grants": ["review"] },
+                         { "id": "accept", "reached": "adjudicated" } ],
+            "question_from": [ { "output": "review-question", "option": "fix" },
+                               { "output": "merge-question" }, { "output": "gate-question" } ],
+            "label": "The owner decides" }
+```
+
+When the review that placed the ticket returned a `review-question` output, its two to four
+options replace `fix` in the question, as `fix-1` to `fix-4`. Each reaches `reviewed`, and `fix`
+runs next with the chosen option's text. `retest` reaches `fixed`, where `review` runs after CI without a fix. `accept` reaches
+`adjudicated`, where the pre-merge gate runs before `merge`. The answer applies to
+the head the question was asked about: the head of the last run
+Baton recorded before the answer (that run's `head_sha`), which a later push voids, asking again (B-456, B-465). With no such output, as after a fix that changed nothing, the question
+offers `fix`, `retest` and `accept` as they are. Only the owner answers, directly
+(`baton decision answer` or Needs you). An answer in git, or a comment on the PR, is not an
+answer. `decide` declares no expiry: an unanswered question waits under Needs you until the
+owner answers. There is no park option: the owner holds the ticket with `baton ticket hold`.
 
 **Later review rounds converge (B-432).** Round one reads the whole change. A later round reads
 the findings still open, their replies and the delta since the head the previous round reviewed
@@ -172,7 +242,7 @@ stub verifies a recorded green pre-merge marker at the exact live home head and 
 base; it does not rerun tests. A conflict at `reviewed` or `adjudicated` is red and queues
 `fix`. The resolution is a merge on the PR branch, and the fix records the prior review head
 and resolution commit. If the ordinary review budget is spent, a verified conflict earns a
-separate `review-resolution` run. Approval queues a new pre-merge gate. Nothing in git answers the
+separate `review-resolution` run; ordinary red test results do not earn one. Approval queues a new pre-merge gate. Nothing in git answers the
 owner's question either — no trailer, no comment line. The sync reads the branch's commits from
 the forge, or from the checkout's own git on a plain git repository. A PR in another repository
 (the ticket's `repos:` — every PR of a plain-git home's ticket) is gated by its own CI instead:
@@ -184,6 +254,10 @@ CI are both green. With no PR branch at home and a `repos:` naming another repos
 runs nothing and leaves no marker: it suspends with `review` next, and the sync places the ticket
 from that CI. Only a ticket with several PRs at home, which the gate cannot choose between,
 waits on the owner as `run-tests-unreachable`, whose `skip` permits review only. Baton cannot merge multiple home PRs without a green gate.
+In the planned `decide` route, `run-tests` names `decide` with a `gate-question` output
+(`std:owner-question@1`) listing the PRs. `retest` to that question waives the first-review
+gate only; `retest` to any other question waives nothing. `fix` reaches `reviewed` and runs
+a fix. `accept` admits no head when the gate tested none.
 
 **Review may run under the credential that wrote the change.** `review` names nothing in
 `no_chain_from` ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3)): each leg runs in its own
@@ -463,11 +537,11 @@ its harness, and with no command named, it is the command.
   a pusher's comment whose first line is
   `<!-- baton:verdict approve -->` or `<!-- baton:verdict changes -->`: approve queues `merge`,
   changes queue `fix`, and a push after it reaches `fixed`. `review` waits on `ci` until every
-  open PR's checks finish. `create-pr`'s adjudication
-  and `review-pr`'s conclusion are comment lines of the same kind. The leg's `close` writes each
+  open PR's checks finish. `review-pr`'s conclusion is a comment line of the same kind, as is
+  `create-pr`'s adjudication while `adjudicate` remains (B-524 removes it). The leg's `close` writes each
   of these lines from the agent's answer, so the agent never writes them itself. `create-pr`
   also reads its branch's commits for the run-tests gate's markers, each counted only as Baton
-  recorded it, and takes the owner's answer after the third round from Baton, never from a line
+  recorded it, and takes the owner's answer to `decide` from Baton, never from a line
   ([above](#create-prs-test-gate-and-its-owner-round)).
 - **`review-pr` reviews a PR named in `prs:`.** Each pusher's verdict is a round. After a
   `changes` verdict the next round waits on the `author` until a push. When the PR closes or the
@@ -495,7 +569,7 @@ its harness, and with no command named, it is the command.
 - **`decision` waits on the owner.** After `prepare` writes the packet into the ticket, the claim
   ends and `carry-out` waits until the owner sets the ticket's `answer:` to their letter. Nothing
   answers for them. `review-pr` waits the same way on the author after asking for changes,
-  `create-pr` on the owner after an `owner` adjudication, and `create-spec`'s two interactive
+  `create-pr` on the owner's `decide`, and `create-spec`'s two interactive
   legs — the design conversation and the one that answers a round's findings — from the moment
   their claims end until the PR they work on moves. Those two are PR courses' legs that still need
   a record, because nothing on the PR says a conversation is under way: each one's `close` pushes

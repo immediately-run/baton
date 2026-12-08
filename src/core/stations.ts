@@ -336,7 +336,7 @@ export class Stations {
       for (const t of this.rows<{ id: string }>(
         `SELECT t.id
          FROM ticket_overrides o JOIN tickets t ON t.id = o.ticket_id
-         JOIN ticket_decisions d ON d.ticket_id = t.id AND d.decision_id = 'baton:retries' AND d.source = 'baton'
+         JOIN conditions d ON d.ticket_id = t.id AND d.type = 'baton.retries' AND d.outcome = 'open'
          WHERE t.repository_id = ? AND t.course_id = ? AND o.hold = 1
            AND o.hold_reason = 'attempts-exhausted' AND o.exhausted_retry_position IS NULL`, repo, course)) {
         const held = legacyExhaustion(this.c.store, t.id);

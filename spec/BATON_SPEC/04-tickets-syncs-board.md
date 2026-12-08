@@ -190,8 +190,8 @@ numbers.
     Baton does not answer exits 2, unless `--offline`, which judges git's word alone and says so.
   - **Ticket files are Dibber's to write.** Baton's CLI files no ticket and writes no status:
     `baton ticket new | claim | set | done` are refused, each naming its `dibber` command. A
-    ticket is filed with `dibber new`, under the number Dibber's coordinator gives (R-BTN-199),
-    and its status written with `dibber claim | set | done`.
+    ticket is filed with `dibber new`, under the whole id Dibber's coordinator gives
+    (R-BTN-199), which Dibber takes as it is, and its status written with `dibber claim | set | done`.
     - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store` from
       `items`, `prefix` from `ticket_prefix`, and `coordinator.next`,
       `baton tickets next ticket-<prefix> --coordinator` run from the release's package. Over an existing file it adds what is
@@ -199,7 +199,8 @@ numbers.
     - A course leg that files or changes a ticket runs the `dibber` its stub pins, handed to its
       agent as `BATON_DIBBER`: the host's `BATON_DIBBER`, else the release version
       `.baton/baton.json`'s `dibber` names, else the release's own; never a command a ticket or a
-      branch names. The leg commits and pushes what Dibber wrote by its course's route: a
+      branch names. The release's own is a Dibber that takes the coordinator's whole id (0.6.0 or
+      later); `baton repo init` says so when `dibber` names an older one. The leg commits and pushes what Dibber wrote by its course's route: a
       `bug-report` filing alone, on `baton-ticket/<id>` — a reserved namespace no `branch_pattern`
       may match (R-BTN-190). A leg's close still writes its marker keys itself (R-BTN-83).
   - A post whose ticket is `available` in git while placed past its course's start is logged
@@ -229,9 +230,10 @@ numbers.
   strictly gates the outside events at the forge or disables them. The sync
   (the CLI, for every ticket whatever its course's station function, never the server) finds that
   work and attests it; Baton applies it by its own rules (R-BTN-39). Only a board posted with a
-  sync key or the registered CI identity (R-BTN-93) carries these attestations. On a post with a
-  runner's machine key the CLI omits them, and Baton drops any it finds there without refusing the
-  board; a repository synced only by machine key detects no outside work.
+  sync key or the registered CI identity (R-BTN-93) carries these attestations or a person's
+  `std:decision@1` read from git (R-BTN-191). On a post with a runner's machine key the CLI omits
+  them, and Baton drops any it finds there without refusing the board; a repository synced
+  only by machine key detects no outside work and counts no answers from git.
   - **A leg done by hand is a fact leg.** A course names, as legs of their own, the hand acts it
     accepts: each a leg with `arrives` (R-BTN-69), one outcome, and its own `from`, so the course
     file says exactly where a hand act may move a ticket. The kinds, each read for the ticket's
@@ -280,7 +282,7 @@ numbers.
 
 - **The sync run.** A run checks out with full history (ancestry needs it), then:
   1. `POST /v1/sync/observation` → `{sha, observation, bars, pushers, runner_pushers, verdict_refs, code_repos, repos_unlisted,
-     check_app_id, provisional, positions, versions, legs, unconfirmed}`, before it reads
+     provisional, positions, versions, legs, unconfirmed}`, before it reads
      anything else: Baton's head (null before the first post); a fresh observation number
      (R-BTN-62); the owner bars in force or scheduled (R-BTN-67); the trust inputs (R-BTN-139,
      R-BTN-140), and R-BTN-203's `runner_pushers`, `verdict_refs` (each live ticket's verdict
@@ -383,7 +385,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
     one too, with no number (§13.4 `sequences`).
   - **The CLI** names the kinds — `ticket-<prefix>` (one per allocating prefix), `rule`,
     `scenario`, `gate`, `migration` — and `baton ticket next <kind> [--for <ticket>]` prints the
-    next of one. With `--coordinator` it prints Baton's number alone, or refuses — no key, no
+    next of one. With `--coordinator` it prints Baton's id alone — for a ticket kind the whole id,
+    `<prefix>-<number>` with the prefix as the kind word spells it; for another kind the number —
+    or refuses — no key, no
     repository, an unanswered Baton — and never scans: Dibber's coordinator command (R-BTN-74),
     so only Dibber's own `new --offline` files from a scan. A remote the floor cannot read is an error, never a floor of 0: no number is
     printed or filed.
@@ -425,7 +429,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   closed:   [{ id, as: 'done' | 'withdrawn' }],                  -- tickets that left the board
   stations?: { <local ticket id>: {                             -- R-BTN-70
     station, path: [{ leg, reached }], handoff_url: <url> | null,
-    bars: { <leg>: [<tag>] }, decisions?: [{ id, asks, leg?, url?, question?, options? }] } },
+    bars: { <leg>: [<tag>] } } },
   attestations: [{ type, ticket, ref?, value }],                 -- the sync's attestations, this run's observation (R-BTN-191)
   course_data: { <course>: <opaque> } }
 ```
@@ -450,8 +454,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   paths naming the home or an entry with reach (R-BTN-92, R-BTN-140) — unique across the
   reach, whatever the host — resolved by the sync from short names under the home's owner.
 - Every ticket with a ready leg is ranked, a suspended one included.
-- A `question` is stored only for a ticket whose queued leg is a person leg (R-BTN-116); any
-  other is dropped and logged `question-dropped`.
+- A `question` is stored only where R-BTN-116 admits one; any other is dropped and logged
+  `question-dropped`. A sync's post names no condition and queues no person's leg (R-BTN-163): a post whose `stations` entry
+  carries `decisions` is refused `invalid-params`.
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
   board clears it and gets its kept owner state back (R-BTN-12).
 - A proposed check ticket whose `check.head_repo_id` is not the repository's `forge_repo_id`
@@ -484,6 +489,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   `last_written_by: {pusher, pusher_id?, commit, at, human}`: the pusher of the newest recorded
   commit that changed the file. `pusher_id` is the delivery's immutable `sender.id`, `pusher`
   its login — never the commit author — and `at` the delivery's arrival.
+  The GitHub App webhook secret authenticates those deliveries, and thus the pusher evidence for
+  `human` (R-BTN-73, R-BTN-136).
   - **Unknown, never assumed.** A ticket whose row the post changed with no recorded commit
     accounting for it, or whose newest recorded change is followed by a push past the recording
     bounds, is `pusher-unknown` at the accepted head. A first snapshot has no range and records

@@ -11,7 +11,8 @@ babysit skill's *Spec PRs*.
 
 ## Scope
 
-- `spec/BATON_SPEC/` whole — every section file; `spec/BATON_SPEC.md` is their index — against:
+- `spec/BATON_SPEC/` whole — every section file; `npm run spec:index` writes their local index,
+  `spec/BATON_SPEC.md` — against:
   - `docs/context/` (product, architecture, values, vocabulary, spec-writing);
   - `spec/BATON_SPEC_HISTORY.md`'s changelog since the previous review (`docs/review/*-spec-review.mdx`, the newest);
   - the live tickets in `tickets/` (not `archive/`) whose brief quotes an owner ruling.

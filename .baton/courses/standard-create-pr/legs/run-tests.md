@@ -13,6 +13,14 @@ touched. If the candidate's npm lockfile differs from the checkout's, the stub r
 Both `run-tests` and `fix` stop at `merged` without running tests or an agent if the forge
 reports every PR merged and Git confirms each merge commit is on its default branch.
 
+For the first-review gate, a course entry in `.baton/baton.json` may opt in with `"test_rerun": {"timeout": "<pattern>"}`.
+The test script must accept a file argument and write JUnit XML to `BATON_TEST_REPORT` when
+set. The gate clears the path first. If every failure message matches the timeout pattern and
+at most five files within the scratch tree failed, it runs `npm run <test_script> -- <file>`
+for each file separately in a fresh checkout of the recorded merge candidate. Each rerun has the gate's bound and must fit within the leg's
+remaining time. Only if they all pass does the red turn green, with `Baton-Tests-Host-Flaky`
+and `Baton-Tests-Host` trailers and a `host-flaky` run output. The pre-merge gate requires a clean full run and never reruns.
+
 What you will see of it:
 
 - **the marker** — an empty commit on the original PR head, never the scratch merge:
@@ -31,7 +39,7 @@ What you will see of it:
   the sync reads that CI. A ticket with PRs at home and elsewhere needs both green.
 - **several PRs at home** — the gate cannot choose one: the ticket is listed under Needs you
   (`run-tests-unreachable`) instead of looping; the owner answers `skip` through Baton to waive
-  the gate for that ticket.
+  the first-review gate only.
 - **no verdict** — npm that cannot start, or a kill the gate's own bound did not send, fails the
   leg without a marker; a timeout or output past the bound is red, named.
 

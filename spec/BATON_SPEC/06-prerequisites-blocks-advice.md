@@ -26,10 +26,11 @@ Not built, each a design its rule below still states:
   |---|---|---|---|---|
   | station | the leg's `from` (R-BTN-69) | the ticket is at one of them | no block: only legs leaving the ticket's station are offered | `not-at`, with where the ticket is |
   | `ticket` | the leg's `requires.tickets`; the ticket's posted `depends_at` | the selected tickets are where the entry says | `<ticket>@at:<station>,…`, `@reached:…`, `@done`, `@withdrawn` or `@closed` | `not-at`, `not-reached`, `not-done`, `not-closed` (with where the other ticket is), `withdrawn`, `no-parent`, `unknown-ticket` |
-  | `need` | the ticket source posts `outside_needs` (R-BTN-74) | the sync observed the exact release, or an owner acknowledged the person need | one-based index, kind and text | the unmet need text |
+  | `need` | the ticket source posts `outside_needs` (R-BTN-74) | the sync observed the exact release, or an admitted writer acknowledged the person need | one-based index, kind and text | the unmet need text |
   | `capability` | the leg's `requires.capabilities`; the ticket's posted `requires` clause (every leg) | the runner declares each and is granted it (rule 4, R-BTN-174) | the capability | `no-live-runner`; with `runner=me`, `not-declared` or `not-granted`; `full`, with the claims holding the seats where the asker may see them (R-BTN-178) |
-  | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>` |
+  | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>`, or `provider-exhausted` for R-BTN-76's wait |
   | time | `not_before` (R-BTN-89) | Baton's clock passes it | no block: a stored `waiting` state | `time`, with `not_before`, under `other` |
+  | `condition` | core, raising `baton.no-progress` or `baton.dependency` on the whole ticket (R-BTN-163) | an owner resolved it, or its cause ended | the condition's id | the condition's type, with its restarts |
 
   ```json
   "deploy": { "from": ["approved"], "to": "deployed",
@@ -58,9 +59,12 @@ Not built, each a design its rule below still states:
   - **Outside needs.** A ticket posts at most 32 ordered entries, each with `kind` and at most
     128 characters of nonempty plain `text`. For a `release` the text is an exact npm package
     and version, and the sync posts the boolean `met`. A `person` entry cannot post `met`.
-    `baton owner need met <repository> <ticket> <index>` acknowledges the current `person`
-    entry at a one-based index, using an owner credential of that repository. The command logs
-    the act and refreshes the block immediately. An accepted post which removes, moves or
+    `baton owner need met <repository> <ticket> <index> [--] <text>` acknowledges a current `person`
+    entry by its one-based index and exact text. Use `--` before the single text argument to
+    pass flag-shaped text literally. If that index no longer names a person need
+    with that text, Baton refuses `conflict`. The command uses the policy's writer admission for
+    a direct person's answer (R-BTN-181, R-BTN-188); it logs the act and refreshes the block
+    immediately. An accepted post which removes, moves or
     changes the entry clears the acknowledgement; a repeated identical post does not.
   - **Unmeetable entries fail closed.** A `parent` entry with no parent, a `posted` id Baton
     has not seen, or an entry a withdrawn ticket leaves unmet keeps its block and raises
@@ -92,14 +96,15 @@ Not built, each a design its rule below still states:
   `until`, `found`, `provisional`, `binds`) written in the transaction that causes it, so asking
   reads one repository-scoped index. The kinds and their `ref` are R-BTN-120's table.
   - **Where a row sits.** On its leg; on the whole ticket for a `depends_at` entry without `leg`
-    and for the ticket's `requires` clause and outside needs.
+    and for the ticket's `requires` clause, outside needs and a `condition` (R-BTN-163).
   - **What a row refuses.** Every row refuses a claim and an advance into its leg, and a
     whole-ticket row every leg (rule 1), with two differences: a `capability` row refuses only
     each runner lacking the capability (rule 4); a `retry` row refuses as `backing-off` (rule
     10).
   - **When rows are written.** A `ticket` row is rewritten when a referenced ticket's station or
     path, or an entry's selection, changes (index `ticket_dependents`); a `capability` row when
-    the fleet count crosses zero (below); a `retry` row by a failed attempt (R-BTN-122).
+    the fleet count crosses zero (below); a `retry` row by a failed attempt (R-BTN-122) or a `released:provider-exhausted` end (R-BTN-76); a `condition` row when its condition is raised, and
+    deleted when it closes.
   - **Held and blocked.** A ticket is **held** while it has an active claim, a completed claim
     not yet confirmed, or a fence-pending reap (rule 3's claim checks; R-BTN-79 uses the same
     definition). It is **blocked** when not held and it has a whole-ticket row or a row on its
@@ -196,7 +201,7 @@ Not built, each a design its rule below still states:
     blocks: [{kind, leg?, ref, since, until?, found}], other}`; `runner=me` makes `capability`
     blocks the asking runner's.
   - `GET /v1/repositories/{repository}/blocked?on=<kind>:<ref>[&transitive=1]`, `kind` one of
-    `ticket`, `capability` → the tickets blocked on it with their blocks; with no
+    `ticket`, `capability`, `condition` → the tickets blocked on it with their blocks; with no
     `on`, every blocked ticket grouped by kind and `ref`, 100 per page with a cursor.
     `transitive=1` follows `ticket` blocks up to 5 levels.
   - Any key granted on the repository, its owners and administrators may ask; CLI `baton
@@ -254,39 +259,69 @@ Not built, each a design its rule below still states:
     kinds from one instrument or all, logged.
   - **Advice only.** Baton stores readings and serves them (R-BTN-99) for a course's `rank.mjs`.
     A reading neither blocks a leg nor leaves it out of Baton's recommendations. Syncs do not
-    post resource `needs`. A leg whose account runs out ends as a failed attempt (R-BTN-122);
+    post resource `needs`. A leg whose account runs out ends `released:provider-exhausted`, no
+    failed attempt (§9.4), and the leg's `retry` prerequisite waits before it is offered again,
+    counting no attempt and raising nothing: the policy's `backoff_s` (R-BTN-122), doubled for
+    each consecutive such end of the leg on the ticket and capped at `exhausted_retry_s`, the
+    count starting over at any other end of the leg;
     the runner posts any reading separately through the readings endpoint, not on the end.
 
 ### 6.4 People
 
-- **R-BTN-116 (a person's leg: the one way a course waits on a person).** `status: partly B-352` A leg may be `"kind":
+- **R-BTN-116 (a person's leg: the one way a course waits on a person).** `status: partly B-352 B-521 B-522 B-523` A leg may be `"kind":
   "person"` with `"asks": <label>` (who answers; matches `^[a-z][a-z0-9-]{0,31}$`). No runner is
   offered it or may claim or advance into it (rule `person`), and no claim ever runs it: the ticket
   waits unheld while it is queued, and the leg may also arrive while another leg is queued
   (R-BTN-39), so a person's answer counts while a runner's leg waits. A leg that wants a person
   in its agent session, waiting on no answer, raises `interact` (R-BTN-195).
+  - **Queued by a leg's result.** A runner leg's finishing `advance` may name, as its `next`, a
+    person's leg leaving the station it reached (R-BTN-63). Baton queues it in the transaction
+    that accepts the arrival, `next_source: baton` (R-BTN-83), and never offers it to a runner.
+    No other leg a result names is queued (R-BTN-72), but a completed end's `next` (§9.4's interim).
   - **The question.** A queued person's leg is listed under **Needs you** from the moment it is
     queued (R-BTN-163). While it is queued, the ticket source may post its **question** with the
     ticket (§4.4): `{id, url?, severity?, options?: [{id, reached}]}` — an id for the question
     (§12.3's decision-id rule, not beginning `baton.`), where git holds its text (`url`, under
     R-BTN-92's link rule for a repository with reach, R-BTN-140), its severity (R-BTN-125) and
     its options, each naming the outcome in the leg's `to` it chooses. When no options are
-    posted, each outcome is an option under its own name. Baton stores the question in
-    `ticket_questions`, logs `question-posted` once per id, and shows it on the leg's Needs-you
-    entry; a question posted for a ticket whose queued leg is not a person's is dropped and
-    logged `question-dropped`. If the ticket loops back to the same leg, its previous answer
-    stays in history and does not close the new question.
+    posted, the leg's own `options` from the course file (`[{id, reached}]`, each `reached` in
+    its `to`) are the options; a leg that declares none offers each outcome under its own name.
+    Baton stores the question in `ticket_questions`, logs `question-posted` once per id, and
+    shows it on the leg's Needs-you entry; a question posted for a ticket whose queued leg is
+    not a person's is dropped and logged `question-dropped`. If the ticket loops back to the same
+    leg, its previous answer stays in history and does not close the new question.
+  - **A question from a leg's output.** A person's leg may declare `"question_from"`, a list of
+    `{"output": <name>, "option"?: <id>}`, each `option` one of its own `options`. When the leg
+    becomes the queued leg, Baton builds its question from the first entry whose output the run
+    whose arrival placed the ticket at its station returned inline (R-BTN-108), of schema
+    `std:review-question@1` for an entry with an `option` and `std:owner-question@1` for one
+    without. The output's `finding` and `question` are the question's text. An entry with an
+    `option` replaces that option with one option per entry of the output's `options`,
+    `<option>-<i>` (from 1), each reaching the named option's outcome, granting what it `grants`
+    (R-BTN-63), and shown with the entry's
+    text, the output's `recommended` entry marked; one without leaves the leg's own options. The
+    leg's text never adds an option or chooses an outcome: the course does. When that run
+    returned none of the named outputs inline in its schema, Baton builds no question from it.
+  - **Which question.** A queued person's leg has at most one question, the first that applies:
+    the `detail` of the end whose `error.needs-person` queued the leg (R-BTN-195); the one Baton
+    builds from an output (above); "what next?" for an arrival left with nothing queued or a
+    person's leg an `attention` queued (R-BTN-83); else the one the ticket source posts. Baton's own has the id `<leg>-<n>`, `n` counting the
+    times the leg has been queued on the ticket (§12.3's decision-id rule), no `url`, and the
+    leg's own options, the output replacing one only in the question built from it. Baton records it in `ticket_questions` with
+    its source and the run whose output or end holds its text, serves that text from the record,
+    drawn as text (§10.4), and stores no copy (R-BTN-33). A question the ticket source posts
+    while Baton's is in force is dropped and logged `question-dropped`.
   - **The answer** is a `std:decision@1` attestation (R-BTN-191), `{id, leg, option, reached,
     ref?, answered_by?, commit?}`: `leg` a `kind: person` leg leaving Baton's station, `option` one
     of its options, `reached` the outcome that option names, `id` the question's when one is
-    posted. It is written by a person R-BTN-181's *A person's answer* admits, through `baton
+    posted or built. It is written by a person R-BTN-181's *A person's answer* admits, through `baton
     decision answer` (R-BTN-127) or the dashboard's Needs-you entry — or attested by the sync from the answer the ticket shows (the markdown
     source's `answer:` field, R-BTN-74), where the policy's entry admits `sync` and the leg does
     not set `"answer_source": "person"`. A leg that sets it requires a direct answer and an
     answer from sync leaves the question open. Under
     `protected` the entry admits `human` alone, so an answer in git does not count there
     (R-BTN-191). An answer naming a leg that is not a person's, an `option` the leg does not
-    offer, a `reached` other than the option's, or an `id` other than the posted question's is
+    offer, a `reached` other than the option's, or an `id` other than the question's is
     refused `invalid-params`; the sync's is dropped and logged `answer-invalid`.
   - **Applied as an arrival.** The accepted answer is the leg's arrival under R-BTN-39's rules
     (writer admitted, the leg leaving Baton's station, the ticket not held, the `ref` new); it
@@ -296,7 +331,9 @@ Not built, each a design its rule below still states:
     `question-answered` with the option and `answered_by`, and the question is closed.
   - **Expiry.** A person's leg may carry `"expires": {"after_s": <n>, "reached": <outcome>}`
     (60 s–30 d). The instant is set when the person leg becomes the queued leg — at the verdict
-    that queues it (R-BTN-205), or at a route that queues it (R-BTN-83) — that moment, by Baton's clock, plus `after_s`; a person leg that is
+    that queues it (R-BTN-205), at the result that names it, at an end that leaves an arrival
+    with nothing queued (R-BTN-83), at an `error.needs-person` that queues it (R-BTN-195), or at a route that queues
+    it (R-BTN-83) — that moment, by Baton's clock, plus `after_s`; a person leg that is
     not the queued leg has no instant, and a route that queues another leg clears it. It restarts
     as R-BTN-167 says. At the instant, if the leg is still queued and unanswered, Baton applies
     the arrival at `reached` itself (R-BTN-83) under R-BTN-39's rules, a selection want following
@@ -341,7 +378,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 
   | Rule | Holds when | At | Refusal |
   |---|---|---|---|
-  | 1 | Claim: a leg is queued (R-BTN-83: a `run` verdict, a route or Baton's own transition), the runner meets its verdict's `host` (R-BTN-174), a snapshot was accepted after the ticket's last end (R-BTN-10), no selection want a re-check release made is open on the ticket (`selection-pending`, R-BTN-205), and no row that refuses (R-BTN-75) is on that leg or the whole ticket. Advance: the new leg is the ticket's queued leg or the `run` of the verdict the advance carries (R-BTN-63, R-BTN-205), an edge from the claim's station within its run limit, the runner meets that verdict's `host` (R-BTN-174), with no row that refuses on it or the whole ticket | claim, advance | `blocked` with the blocks; else rule 1 (`not-ready`, `not-selected`, `selection-pending`, or R-BTN-63's codes) |
+  | 1 | Claim: a leg is queued (R-BTN-83: a `run` verdict, a route, Baton's own transition or a completed end's `next`), the runner meets its verdict's `host` (R-BTN-174), a snapshot was accepted after the ticket's last end (R-BTN-10), no selection want a re-check release made is open on the ticket (`selection-pending`, R-BTN-205), and no row that refuses (R-BTN-75) is on that leg or the whole ticket. Advance: the new leg is the ticket's queued leg or the `run` of the verdict the advance carries (R-BTN-63, R-BTN-205), and no person's leg is queued (R-BTN-116, else `not-selected`), an edge from the claim's station within its run limit, the runner meets that verdict's `host` (R-BTN-174), with no row that refuses on it or the whole ticket | claim, advance | `blocked` with the blocks; else rule 1 (`not-ready`, `not-selected`, `selection-pending`, or R-BTN-63's codes) |
   | 2 | *(advice)* expedite lane: while 2 active claims hold expedited tickets, other expedited tickets lose their expedite place and carry `expedite-bound` | — | — |
   | 3 | No other active, completed-unconfirmed or fence-pending claim on the ticket; no hold (§6.8) | claim; advance: the hold only | `claimed`, `held` |
   | 4 | `capabilitiesOf(ticket.requires ∪ leg.requires.capabilities) ⊆ declared ∩ grant(repository)`, matched by name (R-BTN-174); `runner:` counts once declared (R-BTN-133); no clause is met by all | claim, advance | `missing-capability` |
@@ -456,7 +493,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     (R-BTN-122) and blocked-end counts.
   - Each change is logged `override`; each hold also `held` with its `hold_reason`.
   - An accepted snapshot that shows a source closure or places the ticket at an end station
-    lifts a non-owner hold and closes its decisions. The lift records the snapshot's SHA and
+    lifts a non-owner hold and closes its `baton.no-progress` and `baton.dependency` conditions. The lift records the snapshot's SHA and
     observation and queues no work. An `owner` hold stays until an owner or operator lifts it.
   - `ticket_overrides` also holds the queued leg Baton or the owner chose, until the station
     changes: an owner's route, a retry policy's `exhausted` leg, a person leg's expiry

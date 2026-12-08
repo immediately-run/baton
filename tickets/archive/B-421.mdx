@@ -2,8 +2,8 @@
 title: "B-421 — implement checks that the tickets its work needs are in depends_on before it starts"
 id: B-421
 project: baton
-status: available
-updated: 2026-11-29
+status: done
+updated: 2026-12-07
 repos:
   - baton
 tags:
@@ -13,15 +13,15 @@ description: "B-25 was built and reviewed for days although its cancellation nee
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/697]
 depends_on: []
 ---
 
 **Brief:** the owner, 2026-11-29 (in a Claude Code session on bering), answering the supervisor's proposal to file the `create-pr` split tickets: "yes". The proposal, item 5: "Before `implement`, check that every ticket the work names as a prerequisite is in `depends_on`", to be checked against B-363 first.
 
-**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), and `docs/standard-courses.mdx` ("`create-pr`’s test gate and its owner round").
+**Spec:** [BATON_SPEC §5.8](../../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../../spec/BATON_SPEC/05-courses.md#sec-5-8)), and `docs/standard-courses.mdx` ("`create-pr`’s test gate and its owner round").
 
-**Depends on:** none. **Related:** [B-363](B-363.mdx), which covers needs *outside* the repository and leaves "another ticket" to `depends_on`. This ticket is that other half.
+**Depends on:** none. **Related:** [B-363](../B-363.mdx), which covers needs *outside* the repository and leaves "another ticket" to `depends_on`. This ticket is that other half.
 
 ### What is wrong today
 
@@ -52,3 +52,9 @@ A new edge can only delay a ticket. A pusher can already do that by editing it.
 ## Status
 
 _filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_(2026-12-06: rules re-read: R-BTN-131)_
+
+_2026-12-06: available, https://github.com/immediately-run/baton/pull/697._
+
+_2026-12-07: done. #697 landed by hand as 510cf548 (round 3 approved; [review round 3](../../docs/review/B-421-round-3.mdx))._
