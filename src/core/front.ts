@@ -4,7 +4,8 @@
 // forwards the API to the core — through the Durable Object on Cloudflare, through the request
 // queue locally (R-BTN-55). Every response leaves with the security headers.
 import { API_KEY, readCapped, verifyAccess, verifyOwner, verifyRequest, verifySyncCredential, verifyRunner, checkStateChanging, withBody } from './auth';
-import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, errorResponse, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
+import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, errorResponse, json, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
+import { publicJoinKeys } from './legJoin';
 import { pickDelivery, verifyDelivery } from './webhook';
 import { FORGE_NOTIFY_ROUTE, pickForgeNotification, verifyForgeNotification } from './forgeNotify';
 import { forgeSecrets } from './forgeSecrets';
@@ -211,6 +212,16 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
     return under('private', async () => {
       if (!isSigned(req)) throw new BatonError('unauthenticated', 'sign with a probe key (R-BTN-13)');
       return forwardSigned(req, env, to);
+    });
+  }
+  if (pathname === '/v1/leg-join/keys') {
+    // R-BTN-113 (B-459): the public halves of the leg-join keys, for a runner host to copy into
+    // Spotter's `join_keys`. No credential: a public key is no secret, and a host reads it
+    // before it holds anything. The private halves never leave the binding.
+    return under('private', async () => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new BatonError('not-found', 'no such route');
+      const res = json(await publicJoinKeys(env.BATON_LEG_JOIN_KEYS));
+      return req.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
     });
   }
   if (pathname === '/v1/human-keys') {

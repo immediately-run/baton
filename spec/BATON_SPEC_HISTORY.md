@@ -18,6 +18,17 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-07 — Leg joins: Baton signs the token a person opens a leg's Spotter session with (B-459).**
+  Rules changed: R-BTN-113, R-BTN-195, R-BTN-33; §2's bindings, §8.1's heartbeat, §8.3's handle, §13's `claim_legs`
+  and `leg_joins`, §14's `POST /v1/ui/claims/{id}/join` and `GET /v1/leg-join/keys` and the reads' `session_join`;
+  gate G-BTN-101; added S-BTN-403, S-BTN-404, S-BTN-405, S-BTN-406, S-BTN-407. The owner settled on 2026-12-01 that
+  Baton, not the runner host, signs the join Spotter verifies (the [leg sessions proposal](proposals/leg-sessions-acp.md),
+  part 5): Baton already knows who the person is and whether the link is theirs to see, and a host-held key would have
+  to be trusted to name people. The format is Spotter's (`acp_spotter::join`, its R-SPT-9), so Baton's signer is
+  checked against Spotter's own test vector. Before, one link per run was shared by everyone who held it, and Spotter
+  could not say who sent an input; Baton recorded nothing of who opened a session. The record went to its own table
+  because `events.kind` is a closed set and a join minted is not a connection made.
+
 - **2026-12-07 — The 0.1 blockers of the 2026-12-07 spec review: run counts restart, an `attention` asks the person, core's owner decisions are conditions, an end may name the next leg.**
   Rules changed: R-BTN-12, R-BTN-63, R-BTN-69, R-BTN-70, R-BTN-71, R-BTN-75, R-BTN-76, R-BTN-83, R-BTN-116, R-BTN-120, R-BTN-163, R-BTN-182, R-BTN-199, R-BTN-368,
   R-BTN-195, R-BTN-205, R-BTN-369; §4.4's syncs, §8's result shape, §9.1's finishing body, §9.4's end body and
