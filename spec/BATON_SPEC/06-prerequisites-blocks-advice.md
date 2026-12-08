@@ -425,6 +425,17 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   `baton board` and the raw Board read instead expose `posted_position` in the posted-ready
   set, which can include a held or claimed ticket. Neither ordinal is an eligibility claim.
 
+- **R-BTN-370 (a dependency target takes its waiting tickets' urgency).** `status: specified B-543` A ticket
+  is a **dependency target** while a live ticket waits on it: through an open `baton.dependency`
+  naming it (R-BTN-71), or through an unmet posted `depends_at` entry of the same repository
+  (R-BTN-120), directly or through a chain of such waits. In the default order a target counts
+  as expedited when it or any ticket waiting on it is (and then takes an expedite place under
+  rule 2), and its `rank` is the lowest of its own and theirs; `to_end`, `ready_since` and the id
+  stay its own. Nothing else moves: the inherited keys add no override, tag or ticket-file change,
+  never take a ticket's own expedite away, and order nothing but dependency targets. The Board and
+  Tickets reads show each target's waiting tickets, and mark a key it inherited with the ticket it
+  came from.
+
 - **Recommendations.** `GET /v1/runner/recommendations[?limit=n]` returns the merged list
   without claiming; `GET /v1/runner/next` is its first entry. Each entry has the ticket, its
   queued leg in `legs` (a list of one), the course's opaque posted fields, the hand-off document

@@ -138,6 +138,12 @@ stands from the moment Baton records it.
 **Block.** Why a leg cannot start — another ticket, a missing capability, an unmet outside need,
 a backoff, an open condition.
 
+**Dependency target, stuck.** A ticket another live ticket waits on, through an open
+`baton.dependency` or an unmet posted `depends_at` entry, directly or through a chain; it takes the
+waiting tickets' expedite and rank in the default order (R-BTN-370). A ticket is **stuck** while it is
+held, has a Needs-you entry of its own, or waits on a stuck ticket: only then does a dependency
+wait reach Needs you, once, on the ticket that makes the chain stuck (R-BTN-163).
+
 **Ticket state.** The one word the dashboard draws a ticket under: `unconfirmed`, `running`,
 `waiting-person`, `held`, `blocked`, `backing-off`, `awaiting-sync`, `suspended`, `ready` or `closed`, in that
 precedence, every other that applies listed beside it as a reason; the Tickets screen's tabs —

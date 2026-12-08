@@ -379,7 +379,7 @@ Designs for this section that are not built are on the proposal page
   - Baton does not check a leg's state: which leg comes next is the selector's verdict
     (R-BTN-205), and which station a run reached is the holder's word. An `advance` is checked
     against the newest snapshot's course file.
-- **R-BTN-71 (a suspension rests at a station).** `status: partly B-352 B-353 B-522` A claim that stops ends
+- **R-BTN-71 (a suspension rests at a station).** `status: partly B-352 B-353 B-522 B-543` A claim that stops ends
   `suspended:<station>`: the outcome its running leg reached if that leg finished, else the
   station it started that run at; any other station is refused. Baton records the station as the
   ticket's position at once; the end is confirmed as R-BTN-10 says. A suspension at the run's
@@ -397,7 +397,9 @@ Designs for this section that are not built are on the proposal page
     `suspend_output: {name, schema: "std:ticket-dependency@1"}` (R-BTN-110). This is separate from
     its completed-run outputs. The running leg may suspend at its current station with itself next,
     no end evidence, and only the declared output. Baton checks that the target is another live
-    ticket in the same arena. It raises `baton.dependency` (R-BTN-163) without finishing the run,
+    ticket in the same arena that does not wait on the suspending ticket, directly or through other
+    tickets, by an open `baton.dependency` or an unmet posted `depends_at` entry (R-BTN-120), and
+    refuses the output `output-invalid` naming the cycle otherwise. It raises `baton.dependency` (R-BTN-163) without finishing the run,
     and offers no leg until an owner resolves it, or the target reaches an end station or its source shows it closed (R-BTN-163). `depend` requires the dependency already
     declared in the synced ticket; `go-on` allows retry and prevents another dependency suspension
     for that target; `park` holds the ticket until unparked. Neither the output nor an answer edits

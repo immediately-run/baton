@@ -169,10 +169,11 @@ Not built either, each a design its rule below still states:
 
 ### 7.3 The debugger and Baton's own conditions
 
-- **R-BTN-163 (the debugger: unhandled conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524`
+- **R-BTN-163 (the debugger: unhandled conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-543`
   - **Needs you is the debugger.** **Needs you**, which the dashboard's Conditions screen draws
     (§11.4), lists, until each closes:
-    - every open condition, with its type, restarts, default, detail and `url`;
+    - every open condition, with its type, restarts, default, detail and `url`, but a
+      `baton.dependency` whose target is not stuck (below);
     - every queued person's leg, with its question (R-BTN-116).
 
     Entries are ordered by severity, then by age. No rule outside §7 has its own Needs-you
@@ -212,6 +213,18 @@ Not built either, each a design its rule below still states:
       run or round and restarts no count. Unaccepted posts, runner explanations and changes outside Baton's
       record do not change the comparison. Both are listed under Needs you as every open
       condition is, and answered as *Resolving* says.
+    - **A dependency wait asks a person only through a stuck target.** An open
+      `baton.dependency` on a target that is not stuck is no Needs-you entry: its `condition`
+      block shows the ticket blocked on its target, and its restarts stay answerable on its
+      resolve page. A ticket is **stuck** while it is held (R-BTN-12), has a Needs-you entry of
+      its own other than a `baton.dependency`, or waits, by an open `baton.dependency` or an
+      unmet posted `depends_at` entry (R-BTN-120), on a stuck ticket. Each Needs-you entry of
+      the ticket that makes a chain stuck lists in `waiting` the tickets waiting on it, directly
+      or through the chain, with their count and up to 50 ids, and is the one entry for all of
+      them; each of those tickets' `baton.dependency` names that ticket in `detail.stuck_on` and
+      is listed under Needs you no further. A held ticket with no Needs-you entry of its own that
+      a ticket waits on has `baton.dependents-held`, a `notify` on it, its `waiting` as above,
+      closed when the hold lifts or nothing waits on it.
     - **Every other core condition** is a `notify` condition `baton.<sub>`, where `<sub>` is the
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.

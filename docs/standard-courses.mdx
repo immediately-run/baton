@@ -18,7 +18,7 @@ rely on it.
 
 | course | what it does | legs | where it ends |
 |---|---|---|---|
-| `create-pr` | builds a ticket in a PR, gates every review round behind a deterministic test run, reviews it in up to three rounds, fixes, hands the third round's blockers to the owner, merges | implement, run-tests, review, fix, adjudicate (until B-524), merge, the person legs confirm and decide, and archive | `merged`, `archived` |
+| `create-pr` | builds a ticket in a PR, gates every review round behind a deterministic test run, reviews it in up to three rounds, fixes, hands the third round's blockers to the owner, merges | implement, confirm-dependency, run-tests, review, fix, adjudicate (until B-524), merge, the person legs confirm and decide, and archive | `merged`, `archived` |
 | `review-pr` | reviews a PR someone else opened, in rounds, and concludes with a summary | review, conclude | `approved` or `concluded` |
 | `bug-report` | traces a reported bug to its cause and the artifact that seeded it, dedupes it by cause, files the fix ticket or folds the report into the one that covers it, weighs prevention | trace, origin, dedupe, file or fold, prevent | `closed` |
 | `draft-ticket` | researches, drafts and files a ticket that prescribes its architecture, tests and requirements | research, draft, check | `filed` |
@@ -48,23 +48,30 @@ around and which exit criteria cannot be met. `baton tickets check` can suggest 
 from prose, but the advice neither declares an edge nor fails the check. If missing work
 belongs to another ticket in this repository, its last line may
 be `dependency <local-ticket-id> <evidence>` (one line, at most 200 characters of evidence).
-Before returning the course's declared dependency suspension, the stub checks for unchanged
-local branch refs, mapped remote branches, PRs explicitly named in the ticket, and mapped
-PRs opened or updated during the leg (even if now closed) in the ticket's repositories. It
-refuses an incomplete reading rather than scanning unrelated PR history. A failed read
-ends `error.transient` with the masked, bounded cause; a successful read showing mapped
-work still ends `error.contract-output`
-([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)). The ticket rests at `filed` with
-`implement` next once the owner question is answered and any remaining blockers clear.
-For a fully blocked plan with an undeclared edge, the agent proposes the matching `depends_on`
-and **Depends on:** entries in a ticket-only PR and links it in the verdict's evidence. It reuses
-a matching open proposal or gives a new one a fresh `baton-ticket/depends-<ticket-id>-<uuid>` ref,
-so branches retained after a squash merge do not block later proposals. It leaves local branch
-refs unchanged and does not add the PR to `prs:`. The reserved branch is not an implementation
-branch, and the proposal is not evidence of delivery. For a partially blocked plan, the hand-off
-says what can proceed and what cannot.
-If the owner chooses to declare the edge, it takes effect only after the declarations land and
-sync; neither the proposal nor the verdict edits the default branch.
+`implement` then ends at `dependency-claimed`, the claim (`std:ticket-dependency@1`) its output.
+Before reporting it, the stub checks for unchanged local branch refs, mapped remote branches, PRs
+explicitly named in the ticket, and mapped PRs opened or updated during the leg (even if now
+closed) in the ticket's repositories. It refuses an incomplete reading rather than scanning
+unrelated PR history. A failed read ends `error.transient` with the masked, bounded cause; a
+successful read showing mapped work still ends `error.contract-output`
+([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)).
+
+One agent's word does not park a ticket (B-543). `confirm-dependency`, a `reads_only` leg
+([R-BTN-183](../spec/BATON_SPEC/12-security.md#sec-12-8)) in a session of its own, at most 6
+runs, checks the claim against the default branch and the target ticket:
+
+- **Refuted**, it returns the ticket to `filed` with the refutation as its output. `implement`
+  runs again with the refutation in its instructions, and its stub refuses a later `dependency`
+  line naming that target, as it refuses one the owner answered `go-on` for.
+- **Confirmed**, it is the course's declared dependency suspension (R-BTN-71): the ticket waits
+  at `dependency-claimed`, with no person asked while the target is not stuck
+  ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)), until the target ends or an owner
+  answers. `confirm-dependency` then runs again and returns the ticket to `filed`, settled.
+
+The fact legs and `reconcile` that leave `filed` leave `dependency-claimed` too. When `implement`
+runs after a settled dependency, it adds the target to the ticket's `depends_on` and its
+**Depends on:** line in the ticket's own PR, so the record lands with the work and no separate PR
+proposes it. For a partially blocked plan, the hand-off says what can proceed and what cannot.
 
 Two things in `create-pr` run without an agent (2026-10-24):
 
