@@ -1,0 +1,52 @@
+---
+id: B-573
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-573 — Owners list pushers by login, stored as the forge's immutable id
+depends_on: []
+project: baton
+repos: [baton]
+description: "baton owner settings --pushers takes numeric forge user ids only, so an owner must look up their own id on each forge before listing themselves. It also takes login[@host], resolved to the immutable id with the forge's token as --code-repos already does, shown before it is written; what is stored and how R-BTN-139 decides stay the same. Requires: none."
+---
+
+**Brief:** the owner, 2026-12-08 (in the owner-question routing session, a Claude Code cloud session), on owners
+listing pushers by immutable id: "that would complicate registration of these per-user values since you'd have to
+know your id", and "yes please" to filing this ticket. R-BTN-139 keeps deciding by id; only registering one changes.
+
+`baton owner settings REPO --pushers` takes `<forge user id>[@<host>]` entries alone (`pushersSpec`,
+`cli/baton.mjs`), so an owner first has to find their numeric id on each forge. `--code-repos` already solves the same
+problem for repositories: `resolveCodeRepos` reads the ids from the forge with `<FORGE>_TOKEN`, or takes them from
+`--forge-ids`.
+
+**Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4)
+([R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4): a pusher is an immutable forge user id in the
+owners' `pushers`).
+
+**Depends on:** none.
+
+### Plan
+
+1. `--pushers` also takes a login: `login[@host]`, beside `id[@host]`. A login entry is resolved to its immutable id
+   on that host before anything is sent, with `<FORGE>_TOKEN` as `--code-repos` does (GitHub: `GET /users/{login}`;
+   GitLab and Gitea: their user lookup). A login the forge does not know, or a host with no token, fails the command
+   naming the entry and the `id[@host]` form to use instead. A bot's login (`name[bot]`) resolves as GitHub names it.
+2. The command prints each resolved entry ("neumark → 481823 on github.com") and asks before writing, as the other
+   owner settings that read the forge do; `--yes` skips the question.
+3. What is stored is unchanged: `{host?, id}`, so a rename or a reused login never changes who counts.
+4. Reading the settings back shows each id with its current login where the forge answers, and the id alone where it
+   does not.
+5. The dashboard's command line for owner settings (`src/dashboard/screens/credentials/commands.ts`) shows the login
+   form.
+
+### Exit criteria
+
+- [ ] Unit tests: a login resolves to its id per forge; an unknown login, a missing token and a malformed entry fail
+  naming the entry; a mixed list of ids and logins stores ids only
+- [ ] `npm test` and `npm run check:wiki` green
+
+## Status
+
+_filed 2026-12-08._
