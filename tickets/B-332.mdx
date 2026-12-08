@@ -58,14 +58,14 @@ None. The tests use the test bindings, a fake runner and a test signing key for 
      2026-12-08 on open decision 3;
    - refused `invalid-params` where the leg is not the queued leg or not an operator leg, and
      with the gate's refusal where it fails a gate that does not depend on which runner claims
-     (all of §6.6's but rules 4, 7, 9, 11, `chain` and `isolation` and rule 1's `host`: a block,
+     (all of §6.6's but rules 4, 7, 9, 11, `chain` and `isolation`: a block,
      a hold, a claim already on the ticket);
    - at most one live request per ticket, `open`, `claimed` or `served` (`conflict` naming it);
    - a migration adds `join_requests`: id, arena, ticket, leg, the person, state (`open`,
      `claimed`, `served`, `withdrawn`, `expired`, `ended`), the claim, and times. Filter fields
      only (R-BTN-33);
    - it expires after an hour unclaimed, and ends with its claim; while open, it also ends when
-     its ticket closes, is held by a claim that does not name it, or its queued leg changes or
+     its ticket closes, is claimed without naming it, or its queued leg changes or
      stops being an operator leg.
 2. **The order and the candidates.** While a request is open, the default order puts its leg first
    in its group after expedited tickets: advice, never a gate. `GET /v1/runner/launch-candidates`

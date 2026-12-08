@@ -64,7 +64,7 @@ None. The tests run against the test bindings; no real key or forge is used.
    stop reaches a session claim; the call that delivers it ends the claim `released:requested`.
    At the leg's run deadline Baton ends it `released:leg-timeout`, a failed attempt (R-BTN-90).
    No reap of it is fence-pending (R-BTN-19). A claim after a lapse answers the head the lapsed
-   claim's last move reported; the holder process suspends the leg for a person when the
+   claim's last move reported; the holder process raises `error.needs-person` when the
    branch's head is elsewhere.
 3. **The holder query.** `branch-holder` takes an owner's or member's key, over the arenas it
    owns or belongs to, and answers *yours* for that person's own session claims and *another's*

@@ -1,0 +1,52 @@
+---
+id: B-569
+status: available
+topics: [baton, dashboard]
+owns: {}
+prs: []
+title: "B-569 — An Access screen and a Rules screen"
+depends_on: []
+order: 1348
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Thirty dashboard screens; nine of them are fields of one read (the arena's grants read). Replace those nine with an Access screen and a Rules screen, and drop Goals and the screens for unbuilt features until they are built: about sixteen screens."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4) (the dashboard), [§14](../spec/BATON_SPEC/14-api.md#sec-14) (`GET /v1/owner/{repository}/grants`); decision 91:184 (one entity per screen) stands: the entity is the read. Before the change, read [the UX rules](../docs/context/ux.mdx).
+
+**Review:** H8.
+
+**Depends on:** none.
+
+### What happens now
+
+Grants, owners, members, tokens, MCP keys, sync keys, settings, bars and consents are nine screens that all draw `GET /v1/owner/{repository}/grants`. Goals reads nothing. Three screens exist for unbuilt features.
+
+### Plan
+
+1. **Access**: who and what may act on the arena (owners, members, grants, tokens, MCP keys, sync keys), from the one read.
+2. **Rules**: what the arena enforces (settings, bars, consents), from the same read.
+3. **Drop** Goals and the three unbuilt-feature screens until their features are built. Old screen links redirect to Access or Rules.
+
+### Exit criteria
+
+- [ ] The dashboard's screen list in R-BTN-155 and the router agree, about sixteen screens; a test compares them.
+- [ ] Every action the nine screens offered is offered on Access or Rules, with the same confirmation (§12.2).
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+No new input. Each action keeps its route and authorization; the screens only regroup them. Text renders through `textContent`.
+
+### Invariants
+
+- Text, never markup (§10.4): no `innerHTML`.
+- §12.2: destructive actions stay confirmed.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

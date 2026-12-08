@@ -1,5 +1,5 @@
 ---
-title: "B-331 — Session claims over MCP: an interactive grant's tools claim, advance, end, handoff and claim.renew, the operator-work read as a tool, a lapse found as outside work, and the operator-work skill"
+title: "B-331 — Session claims over MCP: a person's MCP credential's tools claim, advance, end, handoff and claim.renew, the operator-work read as a tool, a lapse found as outside work, and the operator-work skill"
 id: B-331
 project: operator-work
 status: available
@@ -8,7 +8,7 @@ repos:
   - baton
 tags:
   - roadmap-item
-description: "Build ticket ownership's session claim in its MCP form on POST /v1/mcp: for an interactive grant only, the claim actions a runner uses (claim, advance, end, handoff) and claim.renew as tools, Baton applying the checks it applies to a runner's; the operator-work read as a tool and the brief in claim's answer; a lapsed claim requeued with the next claimant continuing its branch, a late push found as outside work; and skills/operator-work/SKILL.md shipped in the package. Requires: none."
+description: "Build ticket ownership's session claim in its MCP form on POST /v1/mcp: for a person's MCP credential only, the claim actions a runner uses (claim, advance, end, handoff) and claim.renew as tools, Baton applying the checks it applies to a runner's; the operator-work read as a tool and the brief in claim's answer; a lapsed claim requeued with the next claimant continuing its branch, a late push found as outside work; and skills/operator-work/SKILL.md shipped in the package. Requires: none."
 topics:
   - baton
 owns: {}
@@ -21,7 +21,7 @@ depends_on:
 
 **Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "taking an -otherwise
 unblocked- operator ticket and completing it in their agent session (MCP)". The owner, 2026-11-26
-(ticket ownership, decision 8): a session claim over MCP with an interactive grant, 15 minutes by
+(ticket ownership, decision 8): a session claim over MCP with a person's MCP credential, 15 minutes by
 default.
 
 **Spec:** [R-BTN-372](../spec/BATON_SPEC/09-claims.md#sec-9-1) (the session claim); [the operator-work proposal §6.A](../spec/proposals/operator-work.md#6-two-ways-to-work-one);
@@ -30,8 +30,8 @@ default.
 [people §2](../spec/proposals/people-and-dashboard.md#2-mcp).
 
 **Depends on:** B-330 (the read and the brief), B-423 (the MCP endpoint and its keys), B-73
-(OAuth for MCP clients). The interactive grant itself is proposed (people §5) and no ticket
-builds it yet: this ticket waits for one, which the owner files.
+(OAuth for MCP clients). B-423 builds the one MCP credential record, driver `person` included
+(the complexity review's F4); B-73 is its OAuth transport.
 
 **Related:** B-328 (the CLI form), B-116 (a skill for person legs, the pattern this skill follows).
 
@@ -45,7 +45,7 @@ None. The tests run against the test bindings and B-423's test grants.
 
 ### What to build
 
-1. **The tools**, for an interactive grant only (R-BTN-130's allowlist gains them for that grant
+1. **The tools**, for a person's MCP credential only (R-BTN-130's allowlist gains them for that grant
    kind and no other): `operator_work` (B-330's read), `claim`, `advance`, `end`, `handoff` and
    `claim_renew`. Each calls the registry action a runner's route calls, under a session claim,
    and Baton applies the same checks: the edge, the run limit, the gates (B-328's for a session),
@@ -59,11 +59,11 @@ None. The tests run against the test bindings and B-423's test grants.
    - a reaped session claim's leg is requeued, and the next claimant continues the ticket's
      branch (R-BTN-25); every claim answer after a lapse carries `lapsed_head`, the head the
      lapsed claim's last move reported, and the reference runner (`scripts/baton-run.mjs`), like
-     B-328's holder process, suspends the leg for a person when the branch's head is elsewhere;
+     B-328's holder process, raises `error.needs-person` (R-BTN-195) when the branch's head is elsewhere;
    - a push the lapsed session makes afterwards is not refused: the sync finds it as outside work
      (R-BTN-203), and the ticket is placed by it;
    - the reap is not a failed attempt (R-BTN-122).
-5. **The skill.** `skills/operator-work/SKILL.md`: how an agent with the interactive grant reads
+5. **The skill.** `skills/operator-work/SKILL.md`: how an agent with the person's MCP credential reads
    the work, claims one leg, follows the brief, returns the outputs and ends, renewing while it
    works and stopping when an answer carries a release. Add it to `package.json`'s `files`.
 6. **Scenarios** from B-327: a tool call on a claim renews it; an `advance` the edge refuses is
@@ -78,7 +78,7 @@ None. The tests run against the test bindings and B-423's test grants.
 
 ### Trust
 
-- **The interactive grant** is human-driven: a person approved it through OAuth (B-73). Its
+- **The person's MCP credential** is human-driven: a person approved it through OAuth (B-73). Its
   acts are the person's (human intent §1).
 - **The agent behind it** is the person's own and acts within the grant; Baton checks every
   move it forwards as it checks a runner's.
@@ -86,7 +86,7 @@ None. The tests run against the test bindings and B-423's test grants.
 
 ### Invariants
 
-- **R-BTN-130:** MCP's reach is a closed allowlist; only the interactive grant gains these tools.
+- **R-BTN-130:** MCP's reach is a closed allowlist; only the person's MCP credential gains these tools.
 - **R-BTN-186:** no delegated key gains an action.
 - **Rule 3:** one holder per ticket.
 - **R-BTN-32:** the core reads time only through `this.now`.

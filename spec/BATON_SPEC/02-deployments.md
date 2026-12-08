@@ -19,8 +19,8 @@ process for development and CI. Nothing crosses a tenant.
   - The Worker fetches CI identity key sets and verifies CI tokens, App deliveries and forge
     notifications before forwarding; every key's signature, a sync key's included (R-BTN-93),
     is verified inside the object.
-  - The object makes no outbound call. A workflow dispatch is the host shell's, after commit
-    (R-BTN-94), and no request awaits it. The outbox (R-BTN-171) and the doorbell (R-BTN-91)
+  - The object makes no outbound call. A workflow dispatch, which B-559 deletes, is the host
+    shell's, after commit (R-BTN-94), and no request awaits it. The outbox (R-BTN-171) and the doorbell (R-BTN-91)
     are not built.
   - A claim's repeated `request_id` returns the first request's committed result (G-BTN-2);
     `claims.request_id` is the only stored request id. Every other write is safe to retry by
@@ -33,7 +33,8 @@ process for development and CI. Nothing crosses a tenant.
   the interval that rule gives: reaps and unacknowledged releases (R-BTN-9, R-BTN-90, §9);
   unconfirmed completions (R-BTN-10); deadlines, expiries, `not_before` and `retry_after`
   (R-BTN-167, R-BTN-116, R-BTN-89, R-BTN-122); owner bars (R-BTN-67); readings (R-BTN-76); an
-  idle runner's liveness (R-BTN-75); coalescing windows (R-BTN-94, R-BTN-77); retention
+  idle runner's liveness (R-BTN-75); dispatch's coalescing windows and backstop, which B-559
+  deletes (R-BTN-94, R-BTN-77); retention
   (R-BTN-13, R-BTN-73, R-BTN-149); capacity crossings (R-BTN-87); and a fence-pending reap's
   seats (R-BTN-178).
 - **Code.** Schema migrations are numbered and append-only; the object refuses to serve until
@@ -65,7 +66,7 @@ process for development and CI. Nothing crosses a tenant.
   | serialization — one request at a time between awaits | the object's input gate | one in-process queue in front of the handler and the alarm, released only at the signature check |
   | `Scheduler` — the alarm | the object's alarm | a timer |
   | `Push` — the doorbell (not built, R-BTN-91) | hibernating WebSockets, by runner id | an HTTP upgrade, one socket per runner |
-  | `Dispatch` — a workflow dispatch with the tenant's dispatch credentials (R-BTN-94, §12.7) | the object class's wiring, after commit | the server process, after commit |
+  | `Dispatch` — a workflow dispatch with the tenant's dispatch credentials; B-559 deletes it (R-BTN-94, §12.7) | the object class's wiring, after commit | the server process, after commit |
   | `Clock` | `batonNow()` (R-BTN-32) | the same |
   | `Origin` | variable `BATON_ORIGIN` | `--origin` (default `http://127.0.0.1:<port>`) |
   | `AdminKeys` (R-BTN-57) | secret `BATON_ADMIN_KEYS` | `--admin-keys <file>` |
@@ -73,8 +74,8 @@ process for development and CI. Nothing crosses a tenant.
   | `AccessIdentities` (R-BTN-155), read on every request like `AdminKeys` | secret `ACCESS_IDENTITIES`, with variables `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and secret `OWNER_EMAILS` | `--access-identities <file>` |
   | `HumanKeys` (R-BTN-185) | secret `BATON_HUMAN_KEYS` | `--human-keys <file>` |
   | Human-key floor (R-BTN-185) | variable `BATON_HUMAN_KEY` | `BATON_HUMAN_KEY` in `--config` |
-  | `ForgeSecrets` — per-arena webhook secret and dispatch token (R-BTN-94, R-BTN-95) | secret `BATON_FORGE_SECRETS` | `--forge-secrets <file>` |
-  | `GitHubApp` (optional, §12.7) | `BATON_GITHUB_APP_ID`, secrets `BATON_GITHUB_WEBHOOK_SECRET` and `BATON_GITHUB_APP_KEY` | `--github-app-id`, `--github-webhook-secret`, `--github-app-key <file>` |
+  | `ForgeSecrets` — per-arena webhook secret, and the dispatch token B-559 deletes (R-BTN-94, R-BTN-95) | secret `BATON_FORGE_SECRETS` | `--forge-secrets <file>` |
+  | `GitHubApp` (optional, §12.7) — the webhook secret, and the App key, which only dispatches and B-559 deletes | `BATON_GITHUB_APP_ID`, secrets `BATON_GITHUB_WEBHOOK_SECRET` and `BATON_GITHUB_APP_KEY` | `--github-app-id`, `--github-webhook-secret`, `--github-app-key <file>` |
   | `LegJoinKeys` (R-BTN-113) | secret `BATON_LEG_JOIN_KEYS` | `BATON_LEG_JOIN_KEYS` in `--secret-dir` or `--config` |
   | `CursorKey` (not built, R-BTN-130) | secret `BATON_CURSOR_KEY` | `--cursor-key <file>` |
 
@@ -155,7 +156,7 @@ process for development and CI. Nothing crosses a tenant.
     administrator to it. An administrator's, a dashboard session's and every `instance`-scoped
     action's powers end at the tenant.
 - **R-BTN-137 (a credential is valid in one tenant; a key in two tenants is two keys).** `status: built`
-  - A signature verifies only at its origin; a bearer secret (API key, MCP key, registration
+  - A signature verifies only at its origin; a bearer secret (API key, MCP credential, registration
     token, pending sign-in, dashboard session) is stored hashed in one tenant and unknown in
     every other unless R-BTN-88 moved it; nonces, rate limits and revocations are per tenant.
   - Baton never refuses a key because another tenant holds it. The one-role rule (R-BTN-57,
@@ -267,4 +268,4 @@ process for development and CI. Nothing crosses a tenant.
     `retry_after_s`, and keeps its lease; a one-shot command waits at most 60 s, then exits
     non-zero naming the code. Neither marks a lease lost at once, but an unanswered heartbeat
     still runs the lease clock (G-BTN-4). `too-large` is reported, never retried. A capped forge
-    webhook is a lost trigger, covered by the sync's other triggers (R-BTN-94).
+    webhook records no want; a scheduled sync covers it (R-BTN-94).

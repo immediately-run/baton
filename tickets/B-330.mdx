@@ -45,7 +45,7 @@ None.
 
 1. **The read.** `GET /v1/repositories/{repository}/operator-work`, registry action
    `operator-work.list` (R-BTN-129, R-BTN-373), for an owner's or member's credential (key,
-   dashboard session, or interactive grant carrying one), and for an administrator:
+   dashboard session, or person's MCP credential carrying one), and for an administrator:
    - the queued operator legs of the arena's tickets that a session claim by the caller
      would pass every gate for, evaluated by `isEligible` with the caller as the claimant
      (B-328's session gates, B-329's rule 4), never a separate rule set; for an owner or an
