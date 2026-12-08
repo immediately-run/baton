@@ -88,15 +88,15 @@ B-186 (below).
 3. **The executor's source is the runner host's choice** — `runner.json` `executor`, or
    `baton runner start --executor <source>`; never a repository file:
    - `builtin` (default, no configuration): today's `process` mode, legs as child processes;
-   - `home`: the home's `.baton/executor.mjs` at the claim's snapshot;
+   - `home`: the arena's `.baton/executor.mjs` at the claim's snapshot;
    - ~~`home-signed`: the same, only at a commit an owner key signed (B-127's walk, the file added to
      its control inputs); refused at start until B-127 lands;~~
    - `pinned:<path>@sha256:<digest>`: a bundle on the host (a directory or archive whose digest
      covers every file in it, by a stated canonical listing), loaded only when it matches, with
      imports resolved only inside the bundle.
 
-   A home's `.baton/executor.mjs` is ignored by a runner configured `builtin` or `pinned`, and
-   that is logged once per claim, so a home author sees why their executor did not run.
+   An arena's `.baton/executor.mjs` is ignored by a runner configured `builtin` or `pinned`, and
+   that is logged once per claim, so an arena's author sees why their executor did not run.
 4. **Every call into repository code goes through the executor.** Wherever the runner runs code a
    repository names, it does so by `exec` in an executor session of the call's kind, never in its
    own process: `leg` (a leg script's `run`, today already a child process; its `close` and
@@ -123,7 +123,7 @@ B-186 (below).
 
    For `builtin` every kind is a child process, as close to today as makes no difference; a deployment's executor decides what each kind gets.
 5. **Executor data, opaque to Baton.** A course may give each leg an `executor` object in its
-   course file, and a home may set one in `.baton/baton.json` (`legs.<course>.<leg>.executor`); both
+   course file, and an arena may set one in `.baton/baton.json` (`legs.<course>.<leg>.executor`); both
    are passed to the executor as they are (`course`, `home`), and how they combine is the
    executor's.
    Baton defines no key in it and knows nothing of images, networks, tokens or isolation: it checks
@@ -141,7 +141,7 @@ B-186 (below).
    the executor's own check, never at once). Otherwise it is an ordinary failed attempt
    (`released:cannot-finish:transient`), as any leg that could not start. `builtin` ignores the
    data.
-6. **One way to start a leg.** `agent_command` becomes a per-leg course field (the home's
+6. **One way to start a leg.** `agent_command` becomes a per-leg course field (the arena's
    `.baton/baton.json` value stays accepted as the default for every leg, through a dual-read
    window), passed to every executor in `brief`; `agent_wrapper` and `BATON_AGENT_WRAPPER` stay what they are — words composed in front of
    the agent's argv inside the leg (B-95) — under every executor, so a repository's wrapper keeps
@@ -214,12 +214,12 @@ B-186 (below).
 
 ### Trust
 
-- **`.baton/executor.mjs`** — written by anyone who can push the home (reach 1). Runs at the
+- **`.baton/executor.mjs`** — written by anyone who can push the arena's config repository (reach 1). Runs at the
   runner's level, so only a host configured `home` (one trust domain with the repository: one
   person, one machine) or `home-signed` (B-127's owner signature) runs it. Under `builtin` and
   `pinned` it is never loaded.
 - **Executor data** (course file, `.baton/baton.json`) — written by pushers; opaque to Baton,
-  validated by the executor at start (and by the home's `executor_schema` at sync, if named). An
+  validated by the executor at start (and by the arena's `executor_schema` at sync, if named). An
   executor must treat it as untrusted input: what it may grant is bounded by the executor's own
   host configuration, never by the data.
 - **`runner.json` `executor`** — the runner host's own file, written by whoever administers that
@@ -270,7 +270,7 @@ B-186 (below).
 
 - `builtin` with no configuration: the full suite, unchanged; a scenario runs a create-pr leg
   end to end exactly as `process` mode does today.
-- `home`: a home's `.baton/executor.mjs` starts the leg; a runner configured `builtin` ignores the
+- `home`: an arena's `.baton/executor.mjs` starts the leg; a runner configured `builtin` ignores the
   same file and logs that it did.
 - ~~`home-signed`: refused at start with B-127 named while B-127 is unbuilt; once built, an unsigned
   change to `.baton/executor.mjs` keeps the last signed version in force.~~
@@ -281,7 +281,7 @@ B-186 (below).
   its result through the files).
 - The channel: every R-BTN-106 verb a leg sends today still works (the existing scenarios pass); a
   raw `advance` or a label sent through it is refused.
-- Executor data: a value that is not an object, or over the bound, fails the sync's check; a home's
+- Executor data: a value that is not an object, or over the bound, fails the sync's check; an arena's
   `executor_schema` is applied at sync; an executor refusing its data ends the leg `released:blocked` with kind
   `capability`, which counts as no failed attempt and leaves the ticket claimable by other runners.
 - Matching: a course requiring a `provides` name is never offered to a runner whose executor does

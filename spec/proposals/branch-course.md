@@ -1,6 +1,6 @@
 ---
 title: "Proposal — the branch course"
-description: "A course that reads the home repository's git alone: branches, verdict commits and merge trailers, with no forge."
+description: "A course that reads the arena's config repository's git alone: branches, verdict commits and merge trailers, with no forge."
 ---
 # Proposal — the branch course
 
@@ -9,7 +9,7 @@ description: "A course that reads the home repository's git alone: branches, ver
 It moves into BATON_SPEC §5 or `docs/standard-courses.mdx` when built.
 
 R-BTN-96 (proposed). **The `branch` course** (a course directory of the baton repository, `facts:
-["branches"]`; `baton repo init --course branch`) reads the home repository's git alone:
+["branches"]`; `baton repo init --course branch`) reads the arena's config repository's git alone:
 
 - stations `filed` → `pushed` → `reviewed` → `merged`, with `fixed` between `reviewed` and the
   next review; legs `implement`, `review` (`max_runs` 4), `fix` (`max_runs` 3), `merge`; no

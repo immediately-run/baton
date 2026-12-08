@@ -33,7 +33,7 @@ A course's person legs, posted decisions, `hitl` conditions and B-34's interacti
 
 1. **`assignee` on a ticket** (§4.4's posted fields), set in git by the ticket source. An identity is typed, `<provider>:user:<name>` or `<provider>:group:<name>`, so a person and a team never collide:
    - `github:user:joe`: a forge user;
-   - `github:group:wiki-editors`: a forge team, in the organization that owns the ticket's home repository, or `github:group:<org>/<team>` to name another;
+   - `github:group:wiki-editors`: a forge team, in the organization that owns the ticket's arena's config repository, or `github:group:<org>/<team>` to name another;
    - `baton:group:product`: a group recorded in git (2 below).
 
    Unset is the default and changes nothing: anyone with access to the repository may answer, and handlers deliver by the question's `asks` label as before.

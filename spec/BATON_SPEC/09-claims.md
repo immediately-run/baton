@@ -107,7 +107,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
   The holder queries (this one and R-BTN-7's) answer `held_by_other` relative to the runner the
   request names; asked by the key alone, Baton counts every active claim as another's, since
   several runners may share one credential. Baton maps a branch to tickets through every
-  course's current or previous `branch_pattern`, among tickets whose home repository or `repos:`
+  course's current or previous `branch_pattern`, among tickets whose arena's config repository or `repos:`
   entries reach that repository (R-BTN-140), naming only tickets of repositories granted to the
   key and following former paths (R-BTN-141). A branch that maps to tickets of two repositories
   sharing a local id is refused if either is claimed; a course whose ids may collide puts
@@ -439,7 +439,7 @@ history row. R-BTN-122 governs a repeated host-side end.
     unsupported end (R-BTN-163). A pointer for the runner's still-running matching run is
     deferred (`transcript-pending` in the heartbeat's `transcripts_refused`); the sidecar
     keeps that entry for the next beat. No other end gets the pointer.
-  - **Validation.** `repo` is in the claim's home repository's `transcript_repos` (owners'
+  - **Validation.** `repo` is in the claim's arena's `transcript_repos` (owners'
     setting, R-BTN-66): a GitHub `owner/name` or `<forge>:<web_base>` (`github`, `gitlab`,
     `gitea`), never a registered repository (`invalid-params`). `path` matches
     `^[A-Za-z0-9._/-]{1,256}$` with no `..` segment. Links are only the base followed by the

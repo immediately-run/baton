@@ -60,7 +60,7 @@ The §14 row first, then the code (`admin.ts`'s `grantsView`).
    ~~max_tier,~~ expires_at, uses_left, registered: [credential_id]}]` (R-BTN-117), `sync_keys:
    [{fingerprint, role: sync | mirror, added_by, added_at}]` (R-BTN-93), ~~`check_runners:
    [{fingerprint, name, capabilities, max_tier}]` (R-BTN-114),~~ `consents: [{home, consented,
-   by, at, withdrawn_at}]` (R-BTN-140: each home that lists this repository in `code_repos`),
+   by, at, withdrawn_at}]` (R-BTN-140: each arena that lists this repository in `code_repos`),
    and on each owner `kind` (ssh or api), `human_only`, `added_at`; on each grant `pending`
    (R-BTN-146), `sync`, `checker`. One read for the credential screens and B-200's `/consents`.
 2. **The six screens** (`src/dashboard/screens/credentials/`), each a `<table>` from one field,

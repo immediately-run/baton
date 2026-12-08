@@ -111,8 +111,8 @@ Every value below is validated on write; a value over its cap is refused `invali
 - **Activity `detail`** (§9.9): an object of at most 16 keys matching
   `^[a-z][a-z0-9_]{0,31}$`, whose values are numbers, booleans, free-text strings or a
   pull-request URL, plus under the one key `resume` a nested object under the same rules; at
-  most 2 KB. A pull-request URL is the `web_base` (R-BTN-92) of the ticket's home, or of a
-  `repos:` entry with reach (R-BTN-140) — on that repository's own forge, whatever the home's —
+  most 2 KB. A pull-request URL is the `web_base` (R-BTN-92) of the ticket's arena's config repository, or of a
+  `repos:` entry with reach (R-BTN-140) — on that repository's own forge, whatever the arena's —
   followed by the forge's path: `/pull/<n>` on GitHub, `/pulls/<n>` on Gitea,
   `/-/merge_requests/<n>` on GitLab, none on a plain `git` repository of its own.
 - **Identifiers.** A ticket's local id matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` and is
@@ -126,7 +126,7 @@ Every value below is validated on write; a value over its cap is refused `invali
   compares each for equality only (values 4), never orders two and never reads one as a time.
 - **Links.** Every link Baton accepts or draws passes R-BTN-92's link rule for one of the
   ticket's repositories with reach (R-BTN-140) — each by its own `web_base`, so a plain `git`
-  home draws its code repositories' links while none of its own — or names a host an
+  arena draws its code repositories' links while none of its own — or names a host an
   administrator allowed:
   `link_hosts` for a view's `link` (R-BTN-112), `session_hosts` for a session link
   (R-BTN-113). A person leg's question `url` (R-BTN-116), a condition's `url` (R-BTN-160) and a
@@ -138,7 +138,7 @@ Every value below is validated on write; a value over its cap is refused `invali
   - an `https://` URL under the repository's forge, checked as a decision's `url`;
   - `s3://<bucket>/<key>?versionId=…` with the bucket in the owners' `artifact_buckets`.
 
-  A `git:` or `https://` URI names the ticket's home or a `repos:` entry with reach
+  A `git:` or `https://` URI names the ticket's arena's config repository or a `repos:` entry with reach
   (R-BTN-140). A non-`git:` URI needs a `digest`. A URI is stored as text and drawn as a link
   only when `https://`.
 - **Markers** (§9): every field value is percent-encoded, RFC 3986 unreserved characters
@@ -310,7 +310,7 @@ which Baton cannot observe and checks nothing of (R-BTN-107):
   human identity** (R-BTN-188's `forge_identities`) to the default branch and the tags.
 
 Under the `builtin` executor (R-BTN-107), and any other that runs a leg in the runner's trust
-boundary (a home's own executor, one that hands legs to the session hosting the runner), the
+boundary (an arena's own executor, one that hands legs to the session hosting the runner), the
 first three are not kept, and Baton makes no security promise: a guarantee is then a statement about the policy's values, not a protection. The forge's
 setup is the deployment owner's; `baton repo protect --print | --check` is a tool a person runs to
 check it ([proposed](../proposals/security.md)), and nothing in Baton reads its result.
@@ -403,10 +403,10 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 
     | Knob | `cooperative` | `protected` | `protected-hardware` | Enforced by | Rule |
     |---|---|---|---|---|---|
-    | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys and setting a grant's capabilities; registering check-runners, sync and mirror keys; consenting to another home's `code_repos` entry; minting registration tokens and delegated keys; every loosening of an R-BTN-66 setting and lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
+    | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys and setting a grant's capabilities; registering check-runners, sync and mirror keys; consenting to another arena's `code_repos` entry; minting registration tokens and delegated keys; every loosening of an R-BTN-66 setting and lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
     | `human_key` — the minimum for a human-only key acting on this repository, `any` or `hardware`; the instance's is a floor under it | `any` | `any` | `hardware` | Baton | R-BTN-185 |
-    | `forge_identities` — `[{host?, id, class}]`: forge identities by immutable forge user id (R-BTN-138's kind; on `git`, the pusher identity the `pre-receive` hook logs), `host` defaulting to the home's and required on a `git` home; `class` is `pusher` (its words count as a pusher's, R-BTN-139), `runner` (its pushes are checked against the open claims, §12.9) or `human` (the **human identity**, at most one) | `[]` | no value | no value | Baton, the sync, trusted runners | R-BTN-139, R-BTN-184, R-BTN-192, §12.9 |
-    | `code_repos` — the code repositories the home's tickets reach | `[]` | no value | no value | Baton, the sync | R-BTN-140 |
+    | `forge_identities` — `[{host?, id, class}]`: forge identities by immutable forge user id (R-BTN-138's kind; on `git`, the pusher identity the `pre-receive` hook logs), `host` defaulting to the arena's and required on a `git` arena; `class` is `pusher` (its words count as a pusher's, R-BTN-139), `runner` (its pushes are checked against the open claims, §12.9) or `human` (the **human identity**, at most one) | `[]` | no value | no value | Baton, the sync, trusted runners | R-BTN-139, R-BTN-184, R-BTN-192, §12.9 |
+    | `code_repos` — the code repositories the arena's tickets reach | `[]` | no value | no value | Baton, the sync | R-BTN-140 |
     | `scope_policy` — `report`, or `hold`: a `scope-exceeded` finding also holds its ticket | `report` | no value | no value | Baton | §12.9 |
     | `paths.protected` — the owner's protected paths, beside the computed floor | `[]` | `[]` | | trusted runners, the forge | R-BTN-184 |
     | `paths.control` — who lands a control path: `any`, `approval` (the merge leg, with a human's approval as a ticket path needs) or `human` | `any` | `human` | | trusted runners, the forge | R-BTN-184 |
@@ -417,7 +417,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     | `merge.method` (proposed, B-267) — `merge` or `squash`; when absent, including in a stored policy predating the knob, the trusted CLI uses R-BTN-183's default | no value | no value | | trusted runners | R-BTN-183 |
     | `tickets.created` — how a ticket a runner's action creates, and a withdrawal, reach git: `filed` or `proposed` | `filed` | `proposed` | | Baton, trusted runners | R-BTN-165, R-BTN-171, R-BTN-180 |
     | `outbox.source` — `{deliverers}`: whether runners deliver the source kinds, `[runner]` or `[]` | `{deliverers: [runner]}` | `{deliverers: []}` | | Baton | R-BTN-171 |
-    | `repos.unlisted` — whether a home that lists no `code_repos` reaches its tickets' `repos:` entries by name: `by-name` or `none`; a stored version naming none reads as `by-name` | `by-name` | `none` | | Baton, the sync | R-BTN-140 |
+    | `repos.unlisted` — whether an arena that lists no `code_repos` reaches its tickets' `repos:` entries by name: `by-name` or `none`; a stored version naming none reads as `by-name` | `by-name` | `none` | | Baton, the sync | R-BTN-140 |
     | `attestations` — `{<type>: writers}`: whose attestations about work count; an absent type admits no writer, except `std:evidence@1`, which a policy stored before it existed admits from `sync` (R-BTN-203) | each `std:` type's standard writer (R-BTN-181), `runner` for the holder's `std:arrival@1` and a deliverer's `std:effect@1`, `sync` for the `std:git.*` types, `std:arrival@1`, `std:evidence@1` and `std:decision@1` (R-BTN-191), `member` for `std:decision@1` (R-BTN-204); no writer for `std:checks@1` (R-BTN-183) | as `cooperative`, except that `std:arrival@1` admits the fact reader's `service:` key once the owner names it (R-BTN-192) and never `sync`, and `std:decision@1` admits `human` alone | | Baton, trusted runners | R-BTN-181 |
     | `readings` — `{<resource> \| "*": {writers}}`: whose readings count for this repository; `*` covers every resource not listed; an absent entry admits no writer | `{"*": {writers: every writer R-BTN-76 lets report}}` | as `cooperative` | | Baton | R-BTN-76, R-BTN-181 |
     | `floors` — the guarantees no change to this policy may break | no value | no value | no value | Baton | R-BTN-189 |
@@ -443,7 +443,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     - `paths.control: human`, or an `attestations` entry admitting no `sync` for
       `std:arrival@1`, while `forge_identities` names no human identity;
     - a human identity, or any floor, while `code_repos` names an entry on a host other than
-      the home's: one identity cannot be told from a pusher's across hosts.
+      the arena's: one identity cannot be told from a pusher's across hosts.
       Adding such an entry is refused while either stands (R-BTN-140).
   - **Approvers.** `approvers` is a non-empty list; a credential is an approver when it matches
     an entry:
@@ -539,8 +539,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     admit a break-glass key that is not an owner, so `remove_by: owner` is not inherently
     redundant either. Do not clear a floor on the repository's behalf.
   - **A broken floor stops the repository, in Baton.** While a guarantee `floors` names is broken,
-    Baton offers and accepts no claim or advance on any ticket that reaches the repository, homed
-    there or naming it in a `repos:` entry with reach (rule `floor`, `floor-broken`), and sends
+    Baton offers and accepts no claim or advance on any ticket that reaches the repository, as
+    its arena's config repository or named in a `repos:` entry with reach (rule `floor`, `floor-broken`), and sends
     every running claim on such a ticket a `release` with reason `floor`, which ends it
     `released:floor`. Baton enforces this itself, never by asking runners.
   - **The read.** `GET /v1/repositories/{repository}/policy` answers owners, administrators and
@@ -664,7 +664,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     (no `readsOnly: true` export), and the shipped stub checks the pinned graph and refuses an
     opted-in leg when an older runner omits the read-only context. Deployment-owned course code selects the review commit
     through its snapshot override: pass `ctx.review_head`, an exact commit id already present in
-    the home object store, when calling `standard(ctx)`. The stub reads that store even when
+    the object store of the arena's checkout, when calling `standard(ctx)`. The stub reads that store even when
     the claim clone does not have the object. It never infers the head from a checkout or
     branch name. Replay does not run these legs until it records the review
     input. No standard course opts in.
@@ -799,14 +799,14 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 
 ### 12.9 A leg's scope
 
-A leg's scope is its ticket's home and the `repos:` entries that have reach (R-BTN-140), each by
+A leg's scope is its ticket's arena's config repository and the `repos:` entries that have reach (R-BTN-140), each by
 its whole forge path (a GitLab subgroup's `group/sub/repo` names its repository by all three
 segments). The claim answer carries it, and the executor receives it with the ticket's branches
 (R-BTN-107), so a deployment can confine the leg's forge reach to it (§12.8): a push outside the
 scope then never lands. Two reports say what a leg did outside it where one does:
 
 - **The runner's audit is a cooperative aid, not a control.** At each leg's end the runner reads
-  the refs the leg's window moved in the home checkout, after the leg's close and hand-off have
+  the refs the leg's window moved in the arena's checkout, after the leg's close and hand-off have
   run, so a push either of them made is the leg's too. A tracking ref that appeared or moved
   names a push only when the window's reflog entries say so (`update by push`); a fetch names
   nothing. Each push is mapped to the repository its remote's URL points at (the whole forge

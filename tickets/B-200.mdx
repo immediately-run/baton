@@ -62,9 +62,9 @@ owner bars and required bars), [§3.4](../spec/BATON_SPEC/03-repositories-and-fo
    grants read's `bars` and `settings`; `baton owner bar add …`, `baton owner bar lift
    <repository> <id>` and `baton owner bar follow <repository> <course>` as text — a lift is an
    approver's by key (R-BTN-186), not a session's.
-4. **`/repositories/{r}/consents`**: from the grants read's `consents` — each home listing this
+4. **`/repositories/{r}/consents`**: from the grants read's `consents` — each arena listing this
    repository, consented or not, by whom and when, withdrawn when; `baton owner consent add
-   <repository> <home>` and `… withdraw …` as text.
+   <repository> <arena>` and `… withdraw …` as text.
 5. **Phone.** Tables collapse to cards at 375 px; the policy document scrolls inside its box.
 
 ### What not to do
@@ -92,7 +92,7 @@ owner bars and required bars), [§3.4](../spec/BATON_SPEC/03-repositories-and-fo
 Under `test/ui/` with fixtures (a `protected` policy with two versions, a scheduled bar set over
 MCP, a required bar, one consent): the policy screen marks the floors and lists the log; the
 settings screen shows ~~`tiers` and~~ `weight` from `repo.list`; the bars screen draws `mcp:<id>` with
-its name; the consents screen lists the home; every command line matches R-BTN-127's tree (the
+its name; the consents screen lists the arena; every command line matches R-BTN-127's tree (the
 same test as B-199's); no control is drawn; a hostile reason is text.
 
 ### Exit criteria

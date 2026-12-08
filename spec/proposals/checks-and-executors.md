@@ -1,6 +1,6 @@
 ---
 title: "Proposal: checks, executors and the runner designs not built"
-description: "Unbuilt designs moved out of BATON_SPEC §8 and §9: the executor's Baton-side declaration, the home source, salvage and the shipped session executors; context refresh; the doorbell; grant acceptance and registration tokens; the launcher; leg trees; leg logs."
+description: "Unbuilt designs moved out of BATON_SPEC §8 and §9: the executor's Baton-side declaration, the `home` source, salvage and the shipped session executors; context refresh; the doorbell; grant acceptance and registration tokens; the launcher; leg trees; leg logs."
 ---
 **Status:** scheduled — [B-184](../../tickets/B-184.mdx), [B-186](../../tickets/B-186.mdx), [B-12](../../tickets/B-12.mdx), [B-8](../../tickets/B-8.mdx), [B-46](../../tickets/B-46.mdx), [B-47](../../tickets/B-47.mdx)
 
@@ -39,14 +39,14 @@ move.
 
 ### 2.2 The `home` source
 
-- **`home`**: the home's `.baton/executor.mjs` at the claim's `snapshot_sha` (R-BTN-143); for
+- **`home`**: the arena's `.baton/executor.mjs` at the claim's `snapshot_sha` (R-BTN-143); for
   a session with no claim (`rank`, `source`, `sync`), at the head of the default branch the
   runner verified, as `rank.mjs` is read (R-BTN-98). It runs at the runner's level, so a host
   chooses it only where the repository and the host are one trust domain.
 
 ### 2.3 The shipped `session` and `attached` executors
 
-A runner configured `builtin` or `pinned` never loads a home's `.baton/executor.mjs`, and
+A runner configured `builtin` or `pinned` never loads an arena's `.baton/executor.mjs`, and
 logs that it ignored one once per claim. Baton's release ships two executors, loadable as
 `pinned` from the release's own copy: **`session`**, which starts one cloud session per agent
 leg through a session provider (for Claude, the remote-session API) and reports the session's
@@ -62,11 +62,11 @@ with. Legs under `attached` are never refreshed (part 3).
 ### 2.4 Executor data
 
 - **Executor data, opaque to Baton.** A leg's `executor` in its course file (R-BTN-69) and the
-  home's `.baton/baton.json` `legs.<course>.<leg>.executor` (R-BTN-51) are each a JSON object
+  arena's `.baton/baton.json` `legs.<course>.<leg>.executor` (R-BTN-51) are each a JSON object
   of at most 4 KB as serialized; the runner passes both to `start` as `{course, home}`, and how
   they combine is the executor's. Baton defines no key in it. The sync refuses a value that is
   not an object or is over the bound, naming the leg, validates both against the JSON schema
-  the home's `executor_schema` names, if it names one (R-BTN-108's validator), and posts the
+  the arena's `executor_schema` names, if it names one (R-BTN-108's validator), and posts the
   course file without them, so Baton never holds executor data (R-BTN-33); the runner reads them
   at the claim's snapshot. An executor validates its own keys and treats the data as untrusted
   input: what it may grant is bounded by its host's configuration, never by the data.
@@ -226,14 +226,14 @@ leg's script is an `.mjs` file. The whole rule as designed:
 
 - R-BTN-133 (proposed): a leg runs in a read-only checkout of its commit. R-BTN-143 runs first; an
   off-branch sha is never checked out or installed.
-  - **Leg trees** are sparse, detached, non-cone git worktrees: the home repository at
+  - **Leg trees** are sparse, detached, non-cone git worktrees: the arena's config repository at
     `snapshot_sha` with only `/.baton/` (`ctx.snapshot.tree`), and, for a sourced course, the
     source repository at its commit with only the course directory (R-BTN-134). The course
     directory (`ctx.course.dir`) is the script's module root.
   - **Layout.** The runner writes `{"private": true}` to `<git dir>/baton/package.json` (and
     refuses to start if it cannot). A tree lives at `<git dir>/baton/trees/<provider>/<namespace>/
     <repository>/<commit>-<first 12 hex of SHA-256(path)>` with stamp `<path>.ready`; the runner
-    holding the home checkout lock (R-BTN-131) is its single writer. Trees are reused at the same
+    holding the lock on the arena's checkout (R-BTN-131) is its single writer. Trees are reused at the same
     key; the last 3 per repository are kept and the rest removed when a claim ends (restore write
     bits, `git worktree remove --force`, `git worktree prune`). Every runner git command passes
     `-c core.hooksPath=/dev/null -c core.fsmonitor=false`.
@@ -242,7 +242,7 @@ leg's script is an `.mjs` file. The whole rule as designed:
     the install roots' `node_modules` links. A failing tree is removed and remade; a tree
     without its stamp is never used. A symlink resolving outside the tree (other than those
     links) or a submodule entry ends `released:cannot-finish:spec` naming it.
-  - **Install roots** are the course directory and the home tree's `.baton/`; one whose
+  - **Install roots** are the course directory and the arena tree's `.baton/`; one whose
     `package.json` declares `dependencies` is installed with `npm ci --omit=dev --no-audit
     --no-fund`, run by the executor's `exec` in an `install` session (R-BTN-107), and needs `package-lock.json` or `npm-shrinkwrap.json`; no `workspaces`; the
     repository root is never one. `pnpm-lock.yaml`/`yarn.lock`, dependencies without a lockfile,

@@ -16,7 +16,7 @@ Designs for this section that are not built are on the proposal page
 
 - **R-BTN-134 (a course is what its source names).** `status: partly B-43 B-353` The CLI holds the machinery that reads any
   course; a course is files in a repository.
-  - **The course directory** is the home's `.baton/courses/<course>/`: `course.json` (R-BTN-69),
+  - **The course directory** is the arena's `.baton/courses/<course>/`: `course.json` (R-BTN-69),
     a script and an instruction file `legs/<leg>.md` for each leg (R-BTN-133), and optionally
     its station function `sync.mjs` (R-BTN-74), its selector `select.mjs` (R-BTN-205; absent,
     the default selector), `rank.mjs` (R-BTN-98), `schemas/<name>@<n>.json`
@@ -42,17 +42,17 @@ Designs for this section that are not built are on the proposal page
     workflow annotates the sync's line. Each sync fetches that exact branch, uses the commit
     returned by that fetch, and posts nothing if the branch cannot be resolved. The snapshot records `{branch, sha}` per unpinned course in
     `course_sources`. A refresh that does not apply the registry refuses branch-derived placements
-    whose registry differs from the one in force; only a refresh read at the current home head
+    whose registry differs from the one in force; only a refresh read at the arena's current head
     may update its resolutions. A claim retains its own `course_source: {branch, sha}` from the
     snapshot at allocation. Readers of that claim use only that commit, checked against the
     named branch's ancestry, or fail without falling back to another commit. The Sync read
     shows each course's `{branch, sha}` with the same warning. A pin keeps every rule of the
     bullet above.
-  - **A sourced course keeps its graph.** The sync reads the source's files, with the home's
+  - **A sourced course keeps its graph.** The sync reads the source's files, with the arena's
     entry fields taking precedence over defaults in `.baton/courses/<course>/entry.json` in the
-    source repository (B-555 moves these into `course.json`). The home changes a sourced course only through its leg instructions and
+    source repository (B-555 moves these into `course.json`). The arena changes a sourced course only through its leg instructions and
     leg overrides (R-BTN-131). Any
-    other file in the home's sourced course directory fails the sync, naming the path.
+    other file in the arena's sourced course directory fails the sync, naming the path.
   - **Every reader goes through the snapshot.** The sync reads `.baton/` at the commit it posts
     (R-BTN-105), the runner at the claim's `snapshot_sha` (see R-BTN-143), and
     re-verification at the commit it verifies (R-BTN-5), so all three use the same bytes.
@@ -63,11 +63,11 @@ Designs for this section that are not built are on the proposal page
     `--course <id> --source-branch <branch>` instead follows that branch without changing the
     workflow pin. Re-run with
     a newer CLI it moves the pin and each pinned source together, never a branch source, and rewrites none of a sourced
-    course's files in the home: the newer course arrives through its source. It writes a home override only when
+    course's files in the arena: the newer course arrives through its source. It writes an arena override only when
     requested (`--override` or `--instructions`), never overwriting one. `--prune` compares
     existing files against the current pins, removes identical copies and reports differing
     files without changing the pins. `--check` writes and runs nothing: it reports each file in a
-    sourced standard course's home directory that is not a leg override — against the pinned
+    sourced standard course's directory in the arena that is not a leg override — against the pinned
     source, with the CLI at that pin — and each committed `.baton/courses/standard-<id>/` source
     tree that differs from what the checkout builds, and exits nonzero on any finding or a pin
     it cannot check. With no `--course` it takes `default_course`, else `create-pr`.
@@ -652,11 +652,11 @@ Designs for this section that are not built are on the proposal page
   - **`min_runner_version`** is raised only when a runner on an older version would misbehave;
     a change to `rank.mjs` raises it only when the course needs every runner to rank alike
     (R-BTN-98).
-  - **Rule 9.** The runner reads each course's `version` from its home checkout at startup and
-    whenever it brings the home to a snapshot: for a claim (R-BTN-34), or after a bounded fetch
+  - **Rule 9.** The runner reads each course's `version` from the arena's checkout at startup and
+    whenever it brings that checkout to a snapshot: for a claim (R-BTN-34), or after a bounded fetch
     of the default branch with no claim held. The next heartbeat declares the refreshed list
-    (`courses`, §14), omitting courses the home no longer declares. An ahead, diverged or
-    edited home is left alone; the runner logs why and keeps its last good list. A runner declaring
+    (`courses`, §14), omitting courses the arena no longer declares. An ahead, diverged or
+    edited checkout is left alone; the runner logs why and keeps its last good list. A runner declaring
     a ticket's course below `min_runner_version` gets no new claim on it (`stale-skills`).
     Rule 9 is checked at a claim, never at an `advance`, so a
     held claim finishes under its protocol. It gates a course's protocol, never runner features,
@@ -690,8 +690,8 @@ Designs for this section that are not built are on the proposal page
     until the owner adopts it (R-BTN-39). A leg added later changes no queued leg. A selection
     want open when the new file is accepted is withdrawn, and a new one made under the new
     course; a verdict answering the withdrawn want is refused `not-open`.
-- **The test kit.** `baton course test <repository root> <course>` (R-BTN-127), run by a home
-  repository's CI on a PR that changes `.baton/` (R-BTN-133), starts a local Baton, posts the
+- **The test kit.** `baton course test <repository root> <course>` (R-BTN-127), run by the CI of an
+  arena's config repository on a PR that changes `.baton/` (R-BTN-133), starts a local Baton, posts the
   PR's board with the proposed `.baton/` and needs no production access. It fails when:
   - the file fails R-BTN-69's validation, or a field's own rule;
   - a live ticket's position no longer stands on the graph and no `renamed_from` maps it, or a
@@ -739,7 +739,7 @@ Designs for this section that are not built are on the proposal page
     commit to `baton-request/<ID>` (R-BTN-190) and opens a PR from it with the caller's forge
     credential; with no credential, on a `git` forge, or on any other refusal it reports git's
     own words and exits non-zero. It refuses a course `.baton/baton.json` does not list.
-  - **The agent command.** A leg's stub runs the home's `.baton/baton.json` `agent_command`,
+  - **The agent command.** A leg's stub runs the arena's `.baton/baton.json` `agent_command`,
     else the command of the harness `baton runner start --harness` names. The runner passes it
     to every executor in `brief` (R-BTN-107). The command names the harness and its arguments,
     not a model: the course chooses a leg's inference needs (R-BTN-121), and the runner's
@@ -796,19 +796,19 @@ Designs for this section that are not built are on the proposal page
     banner. A run that outlives its bound names the bound and its source, the leg or the host.
     The bound only lengthens a wait: it never skips a test or changes a verdict.
     The same bound applies to each isolated rerun of the test gate.
-  - **Overrides replace `run`, never `close`.** A home's `legs/<leg>.run.<ext>` exports
+  - **Overrides replace `run`, never `close`.** An arena's `legs/<leg>.run.<ext>` exports
     `run(ctx, standard)`; the leg script loads it at the claim's snapshot and calls it instead
     of its own `run`, keeping its own `close`. Its position must be an edge. An override keeps
     the leg's contract `version`; `snapshot_sha` names the bytes that ran.
-  - **A runner serves every course its home declares**, each at its version (rule 9 per
-    course); `--course <id>` narrows that to one, and a course the home does not declare is
-    refused at startup. So is a home held by another live runner. The claim answer's
+  - **A runner serves every course its arena declares**, each at its version (rule 9 per
+    course); `--course <id>` narrows that to one, and a course the arena does not declare is
+    refused at startup. So is an arena held by another live runner. The claim answer's
     `course_id` names the ticket's course, which the runner loads from the claim's
     `snapshot_sha`. A claim runs one leg at a time.
 - **R-BTN-190 (leg state).** `status: built B-101 B-149` State one leg hands the next that must never reach the default
   branch, such as review rounds and their answers, goes where the PRs the course reads live.
   Every claim response says where, as `leg_state`, and no policy knob chooses it: `forge` when
-  the home is on a forge or the claimed ticket's course reads PR facts, and `branch` otherwise.
+  the arena's config repository is on a forge or the claimed ticket's course reads PR facts, and `branch` otherwise.
   - Under `forge` the rounds are the PR's conversation, on whichever forge holds the PR.
   - The branch namespaces `baton-legs/*`, `baton-request/*` and `baton-ticket/*` are reserved:
     the course validator refuses a `branch_pattern` that matches one, so no reader of

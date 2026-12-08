@@ -14,7 +14,7 @@ would join the rule when built.
 ## 1. Course sources and course directories
 
 R-BTN-134 (proposed). Today a `source` names only the CLI's own repository, a scaffolded course's
-files live in the home's `.baton/courses/<course>/`, and the sync holds its course file to the
+files live in the arena's `.baton/courses/<course>/`, and the sync holds its course file to the
 source's. The design below reads a course from a course directory in any repository.
 
 - R-BTN-134 (proposed; a course is what its source names). Every reader — the sync, the runner, the
@@ -49,20 +49,20 @@ source's. The design below reads a course from a course directory in any reposit
     `git ls-remote --symref <url> HEAD`; `git fetch --filter=blob:none` of the default branch; the
     commit must be an ancestor of the fetched head — **a commit is never fetched by its id**; then
     R-BTN-133's sparse, read-only, verified tree with its install root installed, ancestry and
-    cleanliness re-checked on every reuse. A runner's clones live under its home git directory;
+    cleanliness re-checked on every reuse. A runner's clones live under the git directory of the arena's checkout;
     the sync's and the kit's in their own run's cache. A private source in another repository is
     read with the CI secret `BATON_SOURCE_TOKEN`, which `baton repo init` wires in with a CI cache
     keyed by the sources' commits and lockfile digests (never skipping the ancestry check). An
     unfetchable source fails the sync (posting nothing) or ends the claim
     `released:cannot-finish:transient`; a commit off the default branch, or a directory without
     `course.json` or `sync.mjs`, is a course fault (`spec`).
-  - **The home of a sourced course** holds its entry (`id`, `source`, and only other fields it
+  - **The arena of a sourced course** holds its entry (`id`, `source`, and only other fields it
     sets on purpose) and only overrides under `.baton/courses/<course>/`: `legs/<leg>.run.<ext>`
     (R-BTN-131) and `legs/<leg>.md`. Any other course file there beside a `source` fails the
     sync, naming the file.
   - **The entry is merged at read time, never copied:** the course file's defaults (any
-    `courses[]` field of R-BTN-51 but `id` and `source`, which are the home's alone), then the
-    home's fields over them. A runner re-reads them at startup and after each fetch of its home's
+    `courses[]` field of R-BTN-51 but `id` and `source`, which are the arena's alone), then the
+    arena's fields over them. A runner re-reads them at startup and after each fetch of the arena's
     default branch. The defaults may name `min_cli`, the leg-module version the course's code
     needs: the sync and init refuse a source above the running CLI's version, naming both. A
     runner too old for a leg is kept off it by its protocol capabilities
@@ -82,7 +82,7 @@ source's. The design below reads a course from a course directory in any reposit
     pins). `--override <leg>` seeds `legs/<leg>.run.mjs`; `--instructions <leg>` copies the
     source's `legs/<leg>.md`; `--force` rewrites that course's entry only; with no `--course` it
     takes `default_course`, else `create-pr`. Its commit message carries `Baton-Source: <id>
-    <old>..<new> <compare URL>` per source moved, and the sync logs the same line. The home's
+    <old>..<new> <compare URL>` per source moved, and the sync logs the same line. The arena's
     files are written only when missing.
   - **The CLI is pinned by its own version** (`npx --yes @immediately-run/baton@<version> repo
     sync`, written by init). A CLI release changes no course; a course commit needs no CLI
@@ -90,7 +90,7 @@ source's. The design below reads a course from a course directory in any reposit
   - **`--defaults-only`** (R-BTN-97) loads only the CLI's markdown ticket source and station
     functions of `course_sources` (`baton repo sync --config`, default
     `~/.config/baton/sync.json`, outside the checkout, no default list; by repository, any
-    commit reachable from its default branch); it installs nothing of `.baton/`, refuses a home
+    commit reachable from its default branch); it installs nothing of `.baton/`, refuses an arena's
     `tickets.mjs`, fails a ticket on any other course, and refuses to start when the CLI or any
     module it loads lies inside the checkout.
   - **Trust.** Naming a source adopts its code with the rights of where it runs: `sync.mjs` and
@@ -212,7 +212,7 @@ courses `draft-doc`, `epic` and `branch`.
 
     A leg never edits another ticket's file. `bug-report`'s `fold` records the duplicate as
     `duplicate_of:` (the existing ticket's id) in its own ticket. `duplicate_of:` and
-    `document:` are fields the standard item schema carries; a home whose own schema omits them
+    `document:` are fields the standard item schema carries; an arena whose own schema omits them
     adds them with the course. No record leg writes `answer:` on the branch.
 
     Where the ticket is, is Baton's (R-BTN-39): `close` writes no machine state into the
@@ -252,7 +252,7 @@ courses `draft-doc`, `epic` and `branch`.
     - Where the policy admits `sync` for `std:decision@1`, a re-ask is answered by a changed
       `answer:`, since an unchanged one is the same `ref` and moves nothing.
   - **Plain git** (`forge: git`). The ticket's branch stands for the PR, and the CLI picks the
-    facts adapter by the forge of the repository it reads (R-BTN-96): the home's own is
+    facts adapter by the forge of the repository it reads (R-BTN-96): the arena's own is
     `branches` there, and a `code_repos` entry's is its own forge, `prs` elsewhere. What
     counts as `pr-merged` on plain git is B-154's.
 - **The PR courses' facts** below say what each course reads. Under R-BTN-39 they make legs

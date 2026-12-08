@@ -21,8 +21,8 @@ in [`spec/BATON_SPEC_HISTORY.md`](../BATON_SPEC_HISTORY.md).
 > **Terminology: arena.** The unit Baton coordinates — one ticket source, its configuration and
 > everything Baton owns about its tickets — is an **arena** in the
 > [vocabulary](../../docs/context/vocabulary.mdx). Some sections still write it a **registered
-> repository**, and a ticket's arena its **home**; built identifiers (routes, fields, flags,
-> the CLI's "home in force") spell it `repository` or `home`. Where the spec names an arena's path,
+> repository**; built identifiers (routes, fields, flags, the CLI's "home in force") spell it
+> `repository` or `home`. Where the spec names an arena's path,
 > forge, host, commits, branches, files or checkout, it means the arena's **config repository**,
 > the git repository its `.baton/` lives in; a code repository it names as one. The identifiers
 > are renamed in one cut across Baton and Fieldhouse, gated by the client-version floor, with no

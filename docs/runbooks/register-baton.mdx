@@ -19,7 +19,7 @@ writing: it predates these commands (its `admin state`, `board`, `repo sync --sy
 `repo init --agent` do not exist, and its `run` reads the transition's `IR_BATON_*` credential
 names) — until 0.1.3 publishes, the pinned commands refuse loudly rather than run stale code.
 Every step runs on production, the one deployment there is (B-224 retired the staging instance:
-a home repository binds to one Baton, and all of them bind to production).
+an arena's config repository binds to one Baton, and all of them bind to production).
 
 ## What can be done today, and what waits
 
@@ -335,10 +335,10 @@ BATON_KEY_FILE=~/.ssh/baton_worker BATON_REPOSITORY=baton \
 Check: the dashboard's Workers view shows the machine heartbeating, and the log's first lines say
 what it declares (`baton: declaring … — the grant's capabilities`).
 
-**Course updates do not require a restart.** Between claims the runner fetches the home's
-default branch and fast-forwards a clean home. It declares the new versions on the next
+**Course updates do not require a restart.** Between claims the runner fetches the arena's
+default branch and fast-forwards a clean checkout. It declares the new versions on the next
 heartbeat, before claiming again; a held claim finishes under its original protocol. If the
-runner logs that the home is ahead, diverged, on another branch, or has tracked changes, fix
+runner logs that the checkout is ahead, diverged, on another branch, or has tracked changes, fix
 the checkout before expecting it to declare the new versions.
 
 **CLI updates are separate.** For a host-managed CLI checkout, `baton runner start

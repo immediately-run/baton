@@ -40,7 +40,7 @@ what was built, is in the [tickets wiki](https://immediately.run/present/github/
   Kudryavtsev's Forgejo homelab, from persistent agent sessions to the gates that decide what lands.
 - [Self-hosting](plans/self-hosting.mdx): the plan by which Baton's tickets, history and
   workflow moved into this repository.
-- [Security model](security-model.mdx): push access to a home repository is the perimeter —
+- [Security model](security-model.mdx): push access to an arena's config repository is the perimeter —
   what a push can reach, the blast radius of a compromised worker, and the mitigations.
 - [Review findings](review/pr-findings.mdx): every finding the review gate posted on a Baton
   pull request.
@@ -50,10 +50,10 @@ what was built, is in the [tickets wiki](https://immediately.run/present/github/
   the runners could go on — why, what was done, and what Baton needs to handle it alone.
 - [Runbook: the baton repository on baton.immediately.run](runbooks/register-baton.mdx):
   registering this repository with the production Baton, up to the cutover.
-- [Runbook: a plain-git home on one machine](runbooks/local-home.mdx): one operator's local
-  Baton, a home that is plain git, and tickets whose PRs open on a GitHub repository (B-182).
+- [Runbook: a plain-git arena on one machine](runbooks/local-home.mdx): one operator's local
+  Baton, an arena that is plain git, and tickets whose PRs open on a GitHub repository (B-182).
 - [Runbook: owner-signed control inputs](runbooks/owner-signed-control.mdx): retired with the
-  mechanism on 2026-11-19 (the spec verifies no commit signature); kept for a home that still
+  mechanism on 2026-11-19 (the spec verifies no commit signature); kept for an arena that still
   has `require_signed_control` on, until B-263 removes the code.
 
 ## The code

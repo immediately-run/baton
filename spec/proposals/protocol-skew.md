@@ -59,8 +59,8 @@ compares (B-553 renames the built names). None caught this, and two could not ha
 - **`course-too-old`: the course version the runner's checkout names against the course's floor**
   (rule 9, [R-BTN-22](../BATON_SPEC/05-courses.md#sec-5-7); built as `min_runner_version` and the
   refusal `stale-skills`). The runner declares the `version` its
-  **home checkout** names (`src/runner/main.ts`, `explicitCourses`), not anything about its own
-  code. Bering refreshes its home at every claim, so it would have declared create-pr's newest
+  **arena's checkout** names (`src/runner/main.ts`, `explicitCourses`), not anything about its own
+  code. Bering refreshes its checkout of the arena at every claim, so it would have declared create-pr's newest
   version even if B-437 had raised `min_runner_version`. The rule says so itself: "It gates a
   course's protocol, never runner features, which are `runner:` capabilities (R-BTN-133)."
 - **`client-too-old`: the client's package version against Baton's `min`**
@@ -126,10 +126,10 @@ know yet, falls back in place (part 4).
   course pattern (`src/core/course.ts`) refuses `@` and `_`; a test checks every entry's name
   against it and the heartbeat's (`src/core/validate.ts`).
 - **A runner declares every non-baseline entry its code speaks** (decision D4). The list comes
-  from the manifest the runner was built with and from nothing else: no course file, no home
-  refresh, no pinned source. Reading the home's course files instead would fail for an arena
+  from the manifest the runner was built with and from nothing else: no course file, no refresh of
+  the arena's checkout, no pinned source. Reading the arena's course files instead would fail for an arena
   whose course is a pinned `source:`, since the runner resolves those only when the pin is its
-  own commit (`builtInSource`, `src/defaults/sync.ts`), and a busy runner refreshes its home
+  own commit (`builtInSource`, `src/defaults/sync.ts`), and a busy runner refreshes its checkout
   only when idle. The list grows by one capability per protocol change; a test fails once the
   manifest holds more than 32 non-baseline entries, and folding them into a new baseline is then
   an owner decision with its own ticket. Baton's API does not change.
@@ -155,13 +155,13 @@ know yet, falls back in place (part 4).
   (`src/defaults/stubs.ts`) stamps each bundle's first line with its leg's entries
   (`// baton-protocol: …`). The capabilities go into the TypeScript built-in course graphs
   (`src/defaults/course-pr.ts` and its siblings, where `runner:claim-evidence` is typed today),
-  from which the `standard-*` trees are rendered, and into the home's hand-kept
+  from which the `standard-*` trees are rendered, and into the arena's hand-kept
   `.baton/courses/create-pr`. The rebuild of that copy overlaps B-473 (#613), which proposes the
   same command; whichever lands second uses the other's.
 - **Any course is checked.** `baton course test` reads each leg script's stamp, adds the `std:`
   schemas the course file declares together with their bases (`x-baton-base`, followed through
   `baseChain`), and fails when the course file lacks a capability for a non-baseline entry. A
-  script with no stamp, and a home override that the runtime hands `ctx` whole
+  script with no stamp, and an arena override that the runtime hands `ctx` whole
   (`<leg>.run.mjs`), is reported as unchecked, by name; that is a warning, since an arena's own
   scripts may never use the standard runtime.
 - **The CLI says which build it is.** A working-tree build sends
@@ -241,7 +241,7 @@ B-553 folds the built names `released:unsupported`, its `unsupported` field and
   runner's client build and the protocol capabilities it declares, and mark a runner that lacks
   one a ready ticket needs. Today a runner's `client_version` shows only on Needs you, and only
   below `recommended`.
-- **No folding step yet.** A runner declares every non-baseline entry it speaks, so a home
+- **No folding step yet.** A runner declares every non-baseline entry it speaks, so an arena
   pinned to an older Baton commit keeps working, and nothing needs folding until the list nears
   part 2's bound. A requirement that lands while a claim is held is met at the next `advance`:
   rule 4 refuses it, and the claim suspends rather than fails.
@@ -261,7 +261,7 @@ All of these run offline, with no production access and no credential in CI (dec
   test nothing: the runner imports `src/shared`, where B-437's schema lived. It bundles that old
   tree as its own bundle against the current `node_modules`, as S-BTN-41 bundles the runner
   today, and runs it against this commit's Baton and this commit's `create-pr` bundles, with the
-  home's course over plain git. It is never offered, and never advances into, a leg that needs
+  arena's course over plain git. It is never offered, and never advances into, a leg that needs
   an entry it does not declare, and none of its claims ends `contract-output` for a message it
   does not know. On a PR that adds an entry, this is the test
   that same-commit tests cannot be; where nothing is added, it still guards the runtime against
@@ -279,7 +279,7 @@ A runner proves the protocol paths at start and daily with a Baton-created ticke
 ([#610](https://github.com/immediately-run/baton/pull/610)) before it takes real work. Nothing
 else here sees a **change of meaning** that keeps a message's shape. Until the canary exists,
 such a change needs a hand-declared `runner:` feature, as `runner:claim-evidence` is. Rule 9
-could not carry it: it reads the home, not the runner's code.
+could not carry it: it reads the arena's checkout, not the runner's code.
 The canary is not ticketed here: it waits for Baton-created tickets.
 
 ## What changes in the spec
@@ -333,7 +333,7 @@ only the ticket named.
 - **D4 — what a runner declares** (B-477). **(a, decided)** Every non-baseline entry its
   code speaks, bounded by a test at 32 and folded by an owner decision when it nears that: no
   API change, no course reading, and it works for pinned sources and busy runners. (b) Only the
-  entries its home's course files require, as the first draft had it: a shorter list, but a
+  entries its arena's course files require, as the first draft had it: a shorter list, but a
   runner resolves a pinned `source:` course only at its own commit, so arenas on pinned sources
   would never be offered the legs. (c) The heartbeat answer lists what the arena's courses
   require: correct, but an API change. Reversible.
@@ -365,7 +365,7 @@ only the ticket named.
    `offered_leg` through `protocolCtx('fix', …)`. Each throws in every test that
    reaches it until the table lists the entry. The generator then stamps the bundles and writes
    `runner:std:review-question.1` into `review`'s requirements and
-   `runner:ctx:claim-offered-leg.1` into `fix`'s, in the built-in graph and the home's
+   `runner:ctx:claim-offered-leg.1` into `fix`'s, in the built-in graph and the arena's
    `create-pr`. Had the generator not run, B-477's test that the course files match the computed
    needs would have failed the PR's `npm test`.
 3. The previous-runner scenario runs the runner from the commit before B-437's, which does not declare the

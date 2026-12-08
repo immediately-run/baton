@@ -61,7 +61,7 @@ This part comes first because it moves B-380 and B-392 today, without the owner.
 `run-tests` paragraph's B-231 sentence, and in `fix.md`. It amends B-231's check rather than
 adding to it:
 
-> A `fix` claimed at `pr-open` or `fixed`, whose last recorded verdict is a red home gate, first
+> A `fix` claimed at `pr-open` or `fixed`, whose last recorded verdict is a red arena gate, first
 > prepares the branch as now. It then compares the candidate (the prepared head, with the default
 > branch merged in) with the tree that red tested: the `Baton-Tested-Tree` of the red marker that
 > Baton's record names. If they differ, the stub starts no agent. It reaches `fixed`, with
@@ -280,7 +280,7 @@ is a failure. Record which rule did not fire, and why, before changing anything.
 
 **Deploying it.** All three parts are leg code in `src/defaults/` with the course's files.
 Nothing changes in `src/core/` or on the server, so a merge alone does not deploy them. They reach
-bering's legs in two steps. The home's `.baton/courses/create-pr/legs/` must be resynced from the
+bering's legs in two steps. The arena's `.baton/courses/create-pr/legs/` must be resynced from the
 shipped legs: a `.baton/` PR, which is the owner's, signed where control requires it (B-127). The
 runner's CLI pin must also be moved where the runner runs the shipped legs, and the owner approves
 that. Part 1 also needs Baton's own `vitest.config.ts` change, which merges as ordinary code.

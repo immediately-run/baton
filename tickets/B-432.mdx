@@ -47,7 +47,7 @@ Of the 182 blocking findings posted after round one, only 51 say an earlier find
 
 ### What to build
 
-0. **Already done, in this ticket's own PR:** this home's `.baton/courses/create-pr/legs/review.md` no longer tells a later round to read the whole change. Round one reads the whole change. A later round reads the open findings and `git diff <last reviewed head>..HEAD`, taking the last reviewed head from the previous review's commit on the forge, and item 2's blocking rule applies. The items below make Baton supply that scope itself, and carry the fix to every home.
+0. **Already done, in this ticket's own PR:** this arena's `.baton/courses/create-pr/legs/review.md` no longer tells a later round to read the whole change. Round one reads the whole change. A later round reads the open findings and `git diff <last reviewed head>..HEAD`, taking the last reviewed head from the previous review's commit on the forge, and item 2's blocking rule applies. The items below make Baton supply that scope itself, and carry the fix to every home.
 1. **A later round is given its scope.** For run 2 and later, the review stub hands the reviewer three things, so it does not have to reconstruct them:
    - the head it last reviewed (`BATON_REVIEW_SINCE`, from Baton's record of the previous review run's head on the ticket);
    - the delta since that head, for every PR of the ticket (`git diff <since>..<head>`), as a file;

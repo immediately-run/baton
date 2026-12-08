@@ -85,7 +85,7 @@ today and an interface change or a broken promise later.
      replacing today's `https://baton.immediately.run` default (`cli/baton.mjs`,
      `src/runner/main.ts`, `docs/runbooks/register-baton.mdx`, `README.md`). `baton repo *` in
      a checkout takes `.baton/baton.json`'s `baton_url`.
-   - The `baton_url` refusal applies to the ticket's home checkout only.
+   - The `baton_url` refusal applies to the checkout of the ticket's arena only.
 6. **The secret sink** (R-BTN-136) — moved to [B-369](archive/B-369.mdx) (the owner, 2026-12-05, answering B-369's dependency stop: B-369 builds it). `baton admin github-app create`, `baton admin keys set
    --file` and `baton admin forge-secrets set --file` write whole values through a sink chosen
    by configuration: `wrangler` or `file`.
@@ -117,7 +117,7 @@ today and an interface change or a broken promise later.
      - a verified rename updates the path, `web_base` and a derived `remote` (`repo-renamed`);
      - a rename onto a live repository's path keeps the old path and raises
        `baton.rename-held`; §6.6 rule 13 (`not-eligible`, rule `rename-held`) refuses claims on tickets whose
-       home or `repos:` has a held rename, and their active claims are sent a `requested`
+       arena's config repository or `repos:` has a held rename, and their active claims are sent a `requested`
        release, until an administrator's `confirm`ed path change applies the same rewrite or
        a later rename no longer collides;
      - for the fence only, `?repo=` and tickets' `repos:` match current and former paths

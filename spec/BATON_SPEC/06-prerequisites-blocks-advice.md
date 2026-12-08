@@ -389,9 +389,9 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | 9 | The runner declares the course at `min_runner_version` or later (R-BTN-22, R-BTN-65) | claim | `stale-skills` |
   | 10 | No `retry` block on the leg | claim, advance | `backing-off` with `until` |
   | 11 | Every capability with a capacity in rule 4's set for the leg has a seat no other claim holds (R-BTN-178) | claim, advance | `capacity-full`, naming the holders where the caller may see them |
-  | 13 | No repository of the ticket (home, or a `repos:` entry with reach, R-BTN-140) has a held rename (R-BTN-138) | claim | `rename-held` |
+  | 13 | No repository of the ticket (the arena's config repository, or a `repos:` entry with reach, R-BTN-140) has a held rename (R-BTN-138) | claim | `rename-held` |
   | `person` | The leg is not a person's (R-BTN-116) | claim, advance | `person` |
-  | `floor` | Every guarantee a floor names holds on every repository the ticket reaches: its home and each `repos:` entry with reach (R-BTN-140, R-BTN-189) | claim, advance | `floor-broken` |
+  | `floor` | Every guarantee a floor names holds on every repository the ticket reaches: its arena's config repository and each `repos:` entry with reach (R-BTN-140, R-BTN-189) | claim, advance | `floor-broken` |
   - **Ready list.** The read names the refusal of the runner that reached furthest in the
     claim gates, including rule 1's final `awaiting-sync` check. The list of eligible runners
     also applies the offer filters (including closed intake and stopped repositories).

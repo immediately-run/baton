@@ -9,7 +9,7 @@ depends_on: [B-521]
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: question_from names the producing leg; the test-gate waiver gets its own option id bound to the heads the question named, applying only while several home PRs are open.
+description: question_from names the producing leg; the test-gate waiver gets its own option id bound to the heads the question named, applying only while several arena PRs are open.
 order: 11
 ---
 
@@ -24,7 +24,7 @@ The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s row 13
 ## What to build
 
 1. Each `question_from` entry names the leg whose output it may be built from; an output from any other leg builds no question (R-BTN-116, `create-pr`'s `decide`).
-2. The waiver is its own option (`waive-tests`), recorded with the heads the question named, and applies only to those heads and only while the ticket has several open home PRs; a push or a single PR ends it.
+2. The waiver is its own option (`waive-tests`), recorded with the heads the question named, and applies only to those heads and only while the ticket has several open arena PRs; a push or a single PR ends it.
 3. `retest` re-runs the gate and waives nothing. Update `docs/standard-courses.mdx`.
 
 ### Exit criteria

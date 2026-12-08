@@ -344,12 +344,12 @@ kind of its own: what sets it apart is its scope.
   other the entry names the CLI command and the request id for a `human_only` key; the command
   prints the same effect statement and pins.
 - **A merge is informational.** `action: "pr.merge"` names no registry action: its `targets` name
-  one PR of the subject's own — its head repository the home, its head branch matching the
+  one PR of the subject's own — its head repository the arena's config repository, its head branch matching the
   repository's branch pattern for the subject ticket — pinned to its head SHA. An owner's or
   administrator's session **acknowledges** it, answering its entry `confirm`; the acknowledgement
   is recorded and links the PR. It
   writes no attestation, and nothing the merge runner reads takes it. The merge is a person's at
-  the forge, or, in a Fieldhouse stage-2 home, the merge runner's through the subject's own merge
+  the forge, or, in a Fieldhouse stage-2 arena, the merge runner's through the subject's own merge
   leg (R-FH-94) once the subject moves on. The key never merges.
 
 ### The leg form
@@ -623,7 +623,7 @@ intervention; requests are entries).
   pinned state; bounded (10 open, 30 an hour, duplicates `conflict`); refused on a target with a security finding or hold; `conflict`
   at confirm on a moved state or a stale `pins_hash`; confirmed only by a caller the requested
   action admits; closed unanswered at the end; `pr.merge` refused for a PR outside the
-  home or the subject's branch pattern, and writing no attestation.
+  arena's config repository or the subject's branch pattern, and writing no attestation.
 - **Batches**: nothing ticked by default; the code always taken and bound to the ticked set; a moved target refused
   alone; reads limited to listed tickets; no batch from a runner entry.
 - **Diagnose-only entries**: a person-leg, finding or security entry's intervention files no

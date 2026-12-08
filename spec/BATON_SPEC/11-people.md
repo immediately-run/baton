@@ -224,28 +224,28 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     to the role for the origin called. A human-only key is mapped only where its custody allows
     (R-BTN-185), else given as `-i`. A command whose caller is an approver list tries the roles
     the list in force names (R-BTN-188). No key for the role exits 2, naming the role.
-  - **Homes.** `~/.config/baton/homes.json` names the CLI's homes:
+  - **Arenas in the CLI.** `~/.config/baton/homes.json` names the CLI's arenas:
     `{default?: <name>, homes: {<name>: {origin, repository, checkout?}}}`, the name matching a
-    repository id's pattern (R-BTN-47) and defaulting to the repository id. A home grants
+    repository id's pattern (R-BTN-47) and defaulting to the repository id. An entry grants
     nothing: every request is signed and checked as without it.
-    - The home in force is `--home <name|path>` (a value containing `/` or naming an existing
+    - The arena in force is `--home <name|path>` (a value containing `/` or naming an existing
       directory is a path, read as its checkout), then `BATON_HOME`, then the file's `default`.
     - It supplies the repository an omitted `<repository>` names, the repository a bare ticket
       id is read in, and the origin where `--url` and `BATON_URL` are absent. A `<repository>`
       positional or a qualified ticket id always wins.
-    - The CLI exits 2 where the home's origin differs from `--url` or `BATON_URL`, naming both,
-      and where homes exist, none is in force and the command needs a repository, listing them.
+    - The CLI exits 2 where the arena's origin differs from `--url` or `BATON_URL`, naming both,
+      and where entries exist, none is in force and the command needs a repository, listing them.
     - `home add` with `--checkout` reads the origin from the checkout's `.baton/baton.json`
       `baton_url` (R-BTN-56) and refuses an `--origin` that differs; without `--checkout`,
       `--origin` is required. `home use` refuses an unknown name.
     - `baton run` and `baton runner start` take `--home` as a checkout: a name resolves to its
-      home's `checkout`, and a home with none exits 2.
+      entry's `checkout`, and an entry with none exits 2.
     - B-358 renames these in one cut, gated by the client-version floor (R-BTN-197), with no
-      alias: a home becomes a profile, its `repository` an arena, and `--home` and `--repo` each
+      alias: an entry (a `home`) becomes a profile, its `repository` an arena, and `--home` and `--repo` each
       become the one flag for what it names (an arena, a checkout or a forge path).
   - **Naming a repository and a leg.** `<repository>` is omitted where the key file maps one
-    repository, the home in force names one, or the ticket names it. `<ticket>` is a qualified
-    id, or a local id unique among the signing key's repositories where no home is in force;
+    repository, the arena in force names one, or the ticket names it. `<ticket>` is a qualified
+    id, or a local id unique among the signing key's repositories where no arena is in force;
     one matching several exits 2, listing the qualified matches. `<leg>` defaults to the
     running leg, else the queued leg, else the most recent; `--run <n>` defaults to the latest.
   - **Inside a leg.** The channel verbs act on the leg whose socket `BATON_SOCKET` names and
@@ -297,7 +297,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `runner register --token <t> --name <name> [--key ssh\|api] [--out <file>]` | registers with a token; `-i <current-key>` re-keys | R-BTN-117 |
   | `runner accept-grant <repository> [--confirm]`, `runner decline-grant <repository>` | accepts or declines a grant | R-BTN-146 |
   | `key create <file>` | local: makes an API key | R-BTN-159 |
-  | `home list`, `home use <name>`, `home add [<name>] --repository <id> [--origin <url>] [--checkout <path>]`, `home remove <name>`, `home show` | local: the homes file | R-BTN-127 |
+  | `home list`, `home use <name>`, `home add [<name>] --repository <id> [--origin <url>] [--checkout <path>]`, `home remove <name>`, `home show` | local: `~/.config/baton/homes.json` | R-BTN-127 |
   | `server start --db <file> --admin-keys <file>` | local: starts the local host | R-BTN-56, R-BTN-158 |
   | `owner grants <repository>` | owners, grants, settings and bars | R-BTN-179, R-BTN-146 |
   | `owner grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key | R-BTN-58, R-BTN-146 |
@@ -314,7 +314,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner need met <repository> <ticket> <index> [--] <text>` | acknowledges a person need (`owner.need-met`) | R-BTN-120 |
   | `owner policy show <repository>`, `owner policy diff <repository> [<version>]`, `owner policy log <repository>`, `owner policy set <repository> <file>`, `owner policy apply <repository> <preset>` | reads (`repo.policy`, `owner.policy.log`) or sets the policy | R-BTN-188 |
   | `owner policy floor add <repository> <name> --guarantees <list> [--remove-by <class>]`, `owner policy floor remove <repository> <name>` | adds or removes a policy floor | R-BTN-189 |
-  | `owner consent add <repository> <home>`, `owner consent withdraw <repository> <home>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
+  | `owner consent add <repository> <arena>`, `owner consent withdraw <repository> <arena>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
   | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint>` | sync and mirror keys | R-BTN-93 |
   | `owner sync want <repository>` | records a sync want | R-BTN-105 |
   | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl <d>] [--uses <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens | R-BTN-117 |

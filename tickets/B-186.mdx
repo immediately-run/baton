@@ -10,7 +10,7 @@ tags:
   - roadmap-item
 order: 1185
 tier: judgement
-description: "§9.4 says a release pushes the work done so far, but only the agent does, and the legs that fail — a crash, a full context, a timeout — are the ones whose agent cannot. Their nearly finished work stays as uncommitted changes in the runner's one home checkout, reachable only by a retry that lands on the same runner, and leaking into the next ticket's leg on it meanwhile. At every leg end where the checkout still exists, the runner commits the tree (untracked files included, ignored ones not) from a temporary index into a draft commit, pushes it to refs/baton/wip/<tenant>/<ticket>/<run_id>, records it in the activity's resume detail, then resets the checkout clean; create-pr applies the newest draft as uncommitted changes at the next writing leg of that ticket. Requires: B-185."
+description: "§9.4 says a release pushes the work done so far, but only the agent does, and the legs that fail — a crash, a full context, a timeout — are the ones whose agent cannot. Their nearly finished work stays as uncommitted changes in the runner's one checkout of the arena, reachable only by a retry that lands on the same runner, and leaking into the next ticket's leg on it meanwhile. At every leg end where the checkout still exists, the runner commits the tree (untracked files included, ignored ones not) from a temporary index into a draft commit, pushes it to refs/baton/wip/<tenant>/<ticket>/<run_id>, records it in the activity's resume detail, then resets the checkout clean; create-pr applies the newest draft as uncommitted changes at the next writing leg of that ticket. Requires: B-185."
 topics:
   - baton
 owns: {}
@@ -30,7 +30,7 @@ it can continue from there."
 ([R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3), [R-BTN-123](../spec/BATON_SPEC/08-runners.md#sec-8-3)),
 [§8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-119](../spec/BATON_SPEC/08-runners.md#sec-8-4),
 [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4)), [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8)
-([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), one runner per home checkout),
+([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), one runner per checkout of the arena),
 [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-183](../spec/BATON_SPEC/12-security.md#sec-12-8);
 `refs/baton/*` outside every guarantee, Decisions 2026-10-30), [§12.9](../spec/BATON_SPEC/12-security.md#sec-12-9)
 (a leg's scope).
@@ -39,7 +39,7 @@ it can continue from there."
 
 ### Why
 
-- Every leg runs in the runner's one home checkout (R-BTN-131, `src/runner/home.ts`); the runner
+- Every leg runs in the runner's one checkout of the arena (R-BTN-131, `src/runner/home.ts`); the runner
   neither cleans nor preserves it between legs. A retry on the same runner may find the previous
   attempt's changes; a retry anywhere else finds nothing.
 - The leftovers leak: the next leg on that runner may be another ticket's, and starts in a dirty
@@ -55,7 +55,7 @@ it can continue from there."
    window (§12.9) and is reported as the runner's own push; and at runner start for a checkout left
    dirty by a runner that died (its lock names the last claim and run id), unless that leg is still
    running and reattachable (B-188). Every checkout the runner prepared for the leg is captured,
-   the home's and those of the ticket's other `repos:`. Not at a context refresh (R-BTN-123): the
+   the arena's and those of the ticket's other `repos:`. Not at a context refresh (R-BTN-123): the
    fresh session continues in the same checkout, so its work is neither captured nor reset there
    (B-12 overlaps).
    Not after a leg that finished cleanly with nothing uncommitted. The runner, never the agent:
@@ -77,8 +77,8 @@ it can continue from there."
    never deletes it. A binary file is captured within the bounds.
 3. **Pushed to a draft ref, never a branch:** each checkout's capture to its own repository's
    remote, at `refs/baton/wip/<tenant host>/<local ticket id>/<run_id>` (B-185 item 5) — never one
-   repository's tree to another's remote, so a private repository's work never lands in a home
-   that may be public — with the runner's own credential and a 60-second bound. A
+   repository's tree to another's remote, so a private repository's work never lands in an arena's
+   config repository that may be public — with the runner's own credential and a 60-second bound. A
    failed push keeps the commit in the local git dir under the same ref name and records
    `salvage-push-failed`; the next salvage on that runner retries it.
 4. **Recorded as resume data — a core change, larger than one kind.** Activity kinds and their
@@ -131,7 +131,7 @@ it can continue from there."
 - **The draft** — written by a leg that failed, which may be a compromised one. It reaches only
   the next writing leg of the same ticket, which runs that branch's code anyway (R-BTN-183: no new
   taint), as uncommitted changes the agent is told to review. It never reaches a review leg.
-- **`refs/baton/wip/*`** — writable by anyone who can push the home; outside every guarantee, and
+- **`refs/baton/wip/*`** — writable by anyone who can push the arena's config repository; outside every guarantee, and
   nothing a trusted leg acts on is read from it (Decisions 2026-10-30). A forged draft under a
   ticket's prefix is at worst bad starting work offered to an implementer, as a forged branch
   commit is today. On a public repository a draft is publicly readable, which is why item 2 drops
@@ -151,7 +151,7 @@ it can continue from there."
   finds it; nothing travels through a session's context.
 - **Idempotent side effects** (R-BTN-25): a ref per run id; re-running capture for one run
   rewrites nothing that differs.
-- **One runner per home checkout** (R-BTN-131) holds; the reset makes it also one ticket's tree.
+- **One runner per checkout of the arena** (R-BTN-131) holds; the reset makes it also one ticket's tree.
 
 ### Tests
 

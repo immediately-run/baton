@@ -172,11 +172,11 @@ Design: R-BTN-140's consent (proposed). `POST /v1/admin/repositories` also takes
 
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
-| `code_repo_consents` | `(home_id, repo_id)` | `consented_by` (`owner:<fp>` of `repo_id`'s owner, or `admin:<fp>`), `consented_at` | A registered repository's consent to a home's `code_repos` entry; written only by the route below or an administrator, never by the home's settings |
+| `code_repo_consents` | `(home_id, repo_id)` | `consented_by` (`owner:<fp>` of `repo_id`'s owner, or `admin:<fp>`), `consented_at` | A registered repository's consent to an arena's `code_repos` entry; written only by the route below or an administrator, never by the arena's settings |
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
-| `POST /v1/owner/{repository}/code-repo-consents` | owner | `{repository: <home listing it>, confirm: true}` or `{repository, withdraw: true}` | `{ok: true}` | R-BTN-140 |
+| `POST /v1/owner/{repository}/code-repo-consents` | owner | `{repository: <arena listing it>, confirm: true}` or `{repository, withdraw: true}` | `{ok: true}` | R-BTN-140 |
 
 ## Sync wants, sync keys and Resync
 

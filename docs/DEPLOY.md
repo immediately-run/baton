@@ -73,8 +73,8 @@ claims first. Verify the screen shows that Baton allocates work before trying to
 
 Grant a separate runner key with the required course capabilities. From a runner host, follow
 [AGENTS.md](../AGENTS.md) with a designated trial ticket; watch the board and confirm the final
-station after the merge and sync. A home binds to one Baton: use a disposable repository for a
-local rehearsal rather than pointing an existing production home at a second service.
+station after the merge and sync. An arena binds to one Baton: use a disposable repository for a
+local rehearsal rather than pointing an existing production arena at a second service.
 
 ## Upgrade and recover
 

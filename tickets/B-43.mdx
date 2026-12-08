@@ -8,7 +8,7 @@ repos:
   - baton
 tags:
   - roadmap-item
-description: "Build BATON_SPEC §5.1 (R-BTN-134): a course is a course directory at a full commit reachable from its repository's default branch, its schemas at schemas/<name>@<n>.json; sync, runner and kit read it from there; the standard courses that exist today move to course directories in the baton repository (no pr directory: --course pr is refused naming create-pr); the home holds only overrides; the CLI's registry and its own-commit checks go; the workflow pins the CLI's npm version. S-BTN-110, G-BTN-129. Requires: none."
+description: "Build BATON_SPEC §5.1 (R-BTN-134): a course is a course directory at a full commit reachable from its repository's default branch, its schemas at schemas/<name>@<n>.json; sync, runner and kit read it from there; the standard courses that exist today move to course directories in the baton repository (no pr directory: --course pr is refused naming create-pr); the arena holds only overrides; the CLI's registry and its own-commit checks go; the workflow pins the CLI's npm version. S-BTN-110, G-BTN-129. Requires: none."
 topics:
   - baton
 owns: {}
@@ -71,14 +71,14 @@ cannot tell, so `repo sync` and `repo init` fail from the npm package.
    - Run the ticket source and station functions through the wrapper in a whole-commit tree.
    - Read `entry.json` and merge it at read time.
    - Facts by `facts`; `imports` for own courses.
-   - Refuse a home `course.json`, `sync.mjs`, `rank.mjs` or leg script beside a `source`.
+   - Refuse an arena's `course.json`, `sync.mjs`, `rank.mjs` or leg script beside a `source`.
    - Enforce `runner:leg-trees` and `min_cli`.
    - Log a `Baton-Source` line for each moved source.
    - Under `--defaults-only`, use `trusted_sources` from the sync's `--config`.
 5. **Runner:**
-   - Course directories from sources, overrides from the home tree.
+   - Course directories from sources, overrides from the arena's tree.
    - A course still in B-33's form gets no `version` declaration, plus a one-time log line.
-   - The merged `version`, read at startup and after each home fetch.
+   - The merged `version`, read at startup and after each fetch of the arena's checkout.
 6. **`baton repo init`:**
    - Flags `--course`, `--source`, `--at`, `--override` and `--instructions`.
    - Reads sources as data only, never through a symlink, and writes no course file.

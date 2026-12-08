@@ -17,7 +17,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose human-only credentials or a person's dashboard session for every human gate (under `any`, only a session Cloudflare Access or a `human_only` key's code opened, over every session however opened), the credentials used for nothing else and kept from agent sessions, a session's human act under `hardware` carrying a security key's touch; `human-gates` is claimed on human-only lists, resting on that custody, and `human-gates-hardware` only where a verified key meets `hardware` (R-BTN-185, R-BTN-189, R-BTN-155).
 - Chose two forge identities, a human-only one that administers protected repositories and an everyday one for the owner's agent sessions (the policy's `forge_identities` entry of class `human`, R-BTN-188; keeping the two apart is the deployment's, §12.8).
 - Chose authority by credential, not channel: a delegated key may tighten and undo its own tightenings, and only loosening a limit needs a human (R-BTN-186).
-- Chose to run a sourced course's code from its source, the home referring to Baton's legs rather than copying them (R-BTN-134).
+- Chose to run a sourced course's code from its source, the arena referring to Baton's legs rather than copying them (R-BTN-134).
 - Chose that a claim's branch appends its leg's progress to its own ticket's `## Status` section without a human approval (R-BTN-184).
 - Chose attestations, typed facts a trusted writer makes, as a kind of leg prerequisite, bound by subject and authenticated by the request that posts them (R-BTN-181).
 - Chose continuity, one unbroken chain of attested commit ranges, as the whole of authorship, with no signed authorship (R-BTN-183).
@@ -29,7 +29,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose provenance alone, each ticket served with who last pushed its body, over a `control-changed` notice (R-BTN-194, R-BTN-66).
 - Chose to verify no commit signature anywhere: who may land a path is the policy's, and who wrote one is the forge's pusher record (R-BTN-66, R-BTN-133, R-BTN-194, R-BTN-107).
 - Chose to make a break-glass change visible as an `out-of-course` finding, refusing nothing, and only where the policy protects control paths (§12.9).
-- Chose the policy knob `repos.unlisted` over one rule for every repository: a `cooperative` home resolves `repos:` by name, a `protected` one reaches only its list (R-BTN-140, R-BTN-188).
+- Chose the policy knob `repos.unlisted` over one rule for every repository: a `cooperative` arena resolves `repos:` by name, a `protected` one reaches only its list (R-BTN-140, R-BTN-188).
 - Chose to run checks only on the repository's own branches over a sandbox for forks' code (R-BTN-114).
 - Chose to answer a `baton.*` condition only through Baton's own authenticated surfaces, never a delegated key, and to count from Baton's own traversal record (R-BTN-163, R-BTN-63).
 - Chose no core default timers: timers are the course's (R-BTN-167).
@@ -46,7 +46,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 
 **Baton and courses**
 
-- Chose a minimal core that acts only on its own vocabulary, with course logic in each home repository, over core interpreting courses (R-BTN-50).
+- Chose a minimal core that acts only on its own vocabulary, with course logic in each arena's config repository, over core interpreting courses (R-BTN-50).
 - Chose Baton as an advisor that gates only correctness and the owner's explicit say, over a gatekeeper of capacity (R-BTN-45, R-BTN-178).
 - Chose that Baton runs no repository code and runners rank, over hooks sandboxed in Baton or hosted (R-BTN-98).
 - Chose provider usage, forecasts and model advice as course logic, sharing only measured readings and the claims' own reports (R-BTN-60, R-BTN-100, R-BTN-101, R-BTN-178).
@@ -66,7 +66,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose capability types declared in each course file, checked by the runner, over a vocabulary in core (R-BTN-121).
 - Chose replaceable per-repository ticket sources, with default sources in the CLI, over a ticket format in core (R-BTN-74).
 - Chose a course pinned to a source commit reachable from its default branch, `sync.mjs` trusted as a pinned action is; the CLI ships no course (R-BTN-134).
-- Chose a read-only worktree per commit, installed from the course directory or `.baton/` and cached by lockfile digest, over bundling, the home working tree or loaders (R-BTN-133).
+- Chose a read-only worktree per commit, installed from the course directory or `.baton/` and cached by lockfile digest, over bundling, the arena's working tree or loaders (R-BTN-133).
 - Chose planning as an ordinary course (`epic`), and no merge queue, steps inside a leg, federation or agents supervising agents (R-BTN-124).
 
 **Tickets, time and parallelism**
@@ -133,7 +133,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose sessions that report moves to their runner over sessions holding a claim credential (R-BTN-106).
 - Chose one executor seam, a versioned module the runner's host picks, over a closed list of isolation modes or a repository-selected hook (R-BTN-107).
 - Chose a check leg's withheld credentials as the capability `checks:withheld-credentials`, which only an executor's `provides` can declare (R-BTN-114, R-BTN-121, R-BTN-107).
-- Chose a leg's agent command as the first present of the home's per-leg setting, the course's per-leg `agent_command`, the home's top-level `agent_command` and the `--harness` fill (R-BTN-131).
+- Chose a leg's agent command as the first present of the arena's per-leg setting, the course's per-leg `agent_command`, the arena's top-level `agent_command` and the `--harness` fill (R-BTN-131).
 - Chose a runner that refreshes a filling session under the same claim over losing the lease (R-BTN-123).
 - Chose stopping a leg through the authenticated release path over control from a viewer's stream (R-BTN-119).
 - Chose a noun-verb CLI renamed outright over aliases, in one tree whose help is generated from the registry's command table (R-BTN-127).
