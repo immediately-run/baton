@@ -972,6 +972,20 @@ describe('merge preflight against a fake home forge', () => {
 });
 
 describe('S-BTN-385: a red shared by the default branch waits for its CI', () => {
+  function addUnrelatedTicket() {
+    pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Unrelated ticket\nstatus: available\n---\n' });
+  }
+
+  async function rollJournal() {
+    const [runner] = await rows<{ runner_id: number }>('SELECT runner_id FROM claims WHERE ticket_id = ? LIMIT 1', ticket);
+    const other = await seedClaim({ ticket_id: 'home:T-2', runner_id: runner.runner_id, request_id: 'journal-turnover',
+      nonce: 'unrelated', snapshot_sha: '', claimed_at: time, status: 'released', ended_at: time });
+    await seedSyncJournal('legs', other, 'home:T-2', time, 2000);
+    const recent = await withCore((core) => core.claims.syncRecord('home').legs.slice(0, 2000));
+    expect(recent).toHaveLength(2000);
+    expect(recent.every(({ ticket }) => ticket === 'T-2')).toBe(true);
+  }
+
   function defaultChecks(sha: string, ...conclusions: (string | null)[]) {
     forge!.routes[`/repos/${CODE_REPO}/commits/${sha}/check-runs`] = { check_runs: conclusions.map((conclusion) => ({ conclusion })) };
   }
@@ -996,6 +1010,7 @@ if (failures.length) {
 
   it.each(['run-tests', 'merge'] as const)('%s suspends, and sync queues a fresh test only after moved green CI', async (leg) => {
     await setup(true, 3);
+    addUnrelatedTicket();
     if (leg === 'merge') await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
     else {
       readPrHead();
@@ -1013,10 +1028,15 @@ if (failures.length) {
     expect(marker).toContain('Baton-Default-Red: yes');
     expect(forge!.merge.attempts).toBe(0);
     readPrHead();
+    const next = () => (board as { stations: Record<string, { next: unknown }> }).stations['T-1'].next;
+    const waiting = [{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }];
+    // Churn before the first sync of the suspension, while the tested default head is still red.
+    await rollJournal();
+    await sync();
+    expect(next()).toEqual(waiting);
     defaultChecks(base, 'success');
     await sync();
-    const next = () => (board as { stations: Record<string, { next: unknown }> }).stations['T-1'].next;
-    expect(next()).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }]);
+    expect(next()).toEqual(waiting);
     const moved = pushFiles('main', { 'broken': '' });
     defaultChecks(moved, 'failure');
     await sync();
@@ -1065,7 +1085,7 @@ if (failures.length) {
     sibling!.routes[`/repos/${siblingRepo}/commits/${originalSibling}/check-runs`] = { check_runs: sibling!.checks };
     const rest = gateLeg === 'merge' ? 'reviewed' : 'pr-open';
     if (gateLeg === 'merge') {
-      pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Unrelated ticket\nstatus: available\n---\n' });
+      addUnrelatedTicket();
       readPrHead();
       await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
     } else {
@@ -1099,13 +1119,7 @@ if (failures.length) {
       await sync();
       expect(next()).toEqual(waiting);
       if (gateLeg === 'merge') {
-        const [runner] = await rows<{ runner_id: number }>('SELECT runner_id FROM claims WHERE ticket_id = ? LIMIT 1', ticket);
-        const other = await seedClaim({ ticket_id: 'home:T-2', runner_id: runner.runner_id, request_id: 'journal-turnover',
-          nonce: 'unrelated', snapshot_sha: '', claimed_at: time, status: 'released', ended_at: time });
-        await seedSyncJournal('legs', other, 'home:T-2', time, 2000);
-        const recent = await withCore((core) => core.claims.syncRecord('home').legs.slice(0, 2000));
-        expect(recent).toHaveLength(2000);
-        expect(recent.every(({ ticket }) => ticket === 'T-2')).toBe(true);
+        await rollJournal();
         await sync();
         expect(next()).toEqual(waiting);
       }
