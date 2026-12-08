@@ -40,7 +40,7 @@ description: "BATON_SPEC — Open questions."
 - **Members' Access lines (R-BTN-155, R-BTN-204).** Only whoever controls the deployment writes
   `ACCESS_IDENTITIES`, so a member who signs in through Access needs an administrator as well as
   an owner. Should an owner bind a member's email to the member's key in Baton's state, for that
-  repository only? It widens the second root of trust (R-BTN-57) from the Access configuration to
+  arena only? It widens the second root of trust (R-BTN-57) from the Access configuration to
   an owner's word about an email, within what a member may do.
 - **MCP for administrators and members (R-BTN-130, R-BTN-186).** An MCP key is an owner's
   delegated key, so MCP carries no administrator's and no member's role, and R-BTN-186 makes that
