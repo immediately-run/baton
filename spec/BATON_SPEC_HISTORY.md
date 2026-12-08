@@ -19,7 +19,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-08 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you only through a stuck end (B-543).**
-  Rules changed: R-BTN-61, R-BTN-79, R-BTN-163, rule 2 of §6.6's gates and §6.6's default order; added R-BTN-370
+  Rules changed: R-BTN-61, R-BTN-79, R-BTN-163, §6.6's default order and its Board and Tickets rank; added R-BTN-370
   (§6.6); §13's `ready_tickets`; §14's ticket, conditions and Needs-you reads; added S-BTN-408, S-BTN-409. A ticket
   blocked on a posted dependency waited with nothing to speed its target, and a target that needed a person told no
   one that others waited on it: B-531 waited on B-504, held after repeated fix timeouts, with no entry saying so.
@@ -42,6 +42,17 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   and a waiting ticket is listed under the first one its chain meets; entries are conditions and person's legs, not
   listings; `baton.dependents-on-hold` follows a `park` and has `unhold` and `dismiss`; caps and `truncated` on
   `waiting` and `waits_on`, and `waiting` on the conditions list; S-BTN-408 and S-BTN-409 cases.
+  Round 2 (one fresh reviewer): blocking — rank was inherited only from expedited waiters, against the scenario
+  (now from every waiter whose chain carries no hold); the inherited lane's count contradicted rule 2 and had no home
+  in the data model (now inherited expedite is an ordering key with no lane or bound, rule 2 is main's text again,
+  and `ready_tickets` keeps own and inherited expedite apart, the place computed at read). Should-fix, all taken but
+  one: no claim that a chain has no cycle (walks skip visited tickets); chains counted in edges, "some chain" for a
+  diamond, and every walk capped at 1,000 tickets with `truncated` and a lower-bound count; a ticket waiting on
+  several targets listed under each nearest stuck end; no new entry after an owner's `park` (`dismiss` dropped,
+  `baton.dependents-on-hold` answered by `unhold` or `park`); `stuck_on` in the ticket read and the inherited rank
+  marked on Board and Tickets; field shapes; independent scenario cases, depth, caps and a withdrawn target. Not
+  taken: making an unmet `person` outside need a stuck end, since R-BTN-120's prerequisites read reports it and
+  B-543's case was a held target.
 
 - **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
   Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,

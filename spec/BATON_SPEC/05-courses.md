@@ -427,7 +427,7 @@ Designs for this section that are not built are on the proposal page
     and `open` otherwise (logged `course-closed`, `course-opened`). While closed,
     recommendations leave out its new tickets (at `start` with an empty path). This is advice
     (R-BTN-45): a claim of a new ticket by id is accepted and recorded `advice-overridden`, and
-    an expedited ticket (R-BTN-12), or a target in R-BTN-370's inherited lane, is still
+    an expedited ticket (R-BTN-12), or a target that inherits expedite (R-BTN-370), is still
     recommended.
   - Every leg's depth, bound and the intake state are in the fleet view (R-BTN-99), the
     dashboard's **Courses** view (§11) and the arena's stats (§5.7).

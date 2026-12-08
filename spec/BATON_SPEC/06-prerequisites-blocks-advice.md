@@ -377,7 +377,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | Rule | Holds when | At | Refusal |
   |---|---|---|---|
   | 1 | Claim: a leg is queued (R-BTN-83: a `run` verdict, a route, Baton's own transition or a completed end's `next`), a snapshot was accepted after the ticket's last end (R-BTN-10), no selection want a re-check release made is open on the ticket (`selection-pending`, R-BTN-205), and no row that refuses (R-BTN-75) is on that leg or the whole ticket. Advance: the new leg is the ticket's queued leg or the `run` of the verdict the advance carries (R-BTN-63, R-BTN-205), and no person's leg is queued (R-BTN-116, else `not-selected`), an edge from the claim's station within its run limit, with no row that refuses on it or the whole ticket | claim, advance | `blocked` with the blocks; else rule 1 (`not-ready`, `not-selected`, `selection-pending`, or R-BTN-63's codes) |
-  | 2 | *(advice)* expedite lane: while 2 active claims hold tickets with their own expedite, other tickets with their own expedite lose their expedite place and carry `expedite-bound`; an expedite a dependency target inherits has the lane of its own R-BTN-370 gives | — | — |
+  | 2 | *(advice)* expedite lane: while 2 active claims hold expedited tickets, other expedited tickets lose their expedite place and carry `expedite-bound` | — | — |
   | 3 | No other active, completed-unconfirmed or fence-pending claim on the ticket; no hold (§6.8) | claim; advance: the hold only | `claimed`, `held` |
   | 4 | `capabilitiesOf(ticket.requires ∪ leg.requires.capabilities ∪ verdict.requires) ⊆ declared ∩ grant(repository)`, matched by name or, for an at-least type, by value (R-BTN-174); `runner:` counts once declared (R-BTN-133); the ticket's `human-operator` only where R-BTN-121 counts it; a session claim's set is R-BTN-372's, and a runner's claim naming an open join request meets `human-operator` for the requested leg's run where its grant admits it, as recommendations and `launch-candidates` count it while the request is open (R-BTN-374); no clause is met by all | claim, advance | `missing-capability` |
   | 7 | The key holds a grant for the ticket's arena (R-BTN-58); a session claim's caller is admitted by R-BTN-372 instead | claim, advance | `not-granted` |
@@ -415,7 +415,8 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   (`to_end`, R-BTN-69); (4) the sync's `rank`, or the lower one a dependency target inherits
   (R-BTN-370); (5) the queued leg's `ready_since`, oldest first; (6) ticket id. `baton tickets order --ready`
   prints the authenticated runner's `recommendations?all=1` in the served order, with each key and
-  the R-BTN-61 weight and group place. The Board and Tickets reads show the rank and, for ready
+  the R-BTN-61 weight and group place. The Board and Tickets reads show the rank (the inherited one
+  where R-BTN-370 gives one, marked as inherited) and, for ready
   tickets, the offered position when a runner session is proved. A dashboard session may
   select a live runner visible in its arena (`offer_runner`): administrators see the
   actual merged positions of this arena's tickets, while scoped sessions see a separate
@@ -432,23 +433,22 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     `select: "posted"` (R-BTN-120; `ticket_dependents` rows with selector `''` or `posted:<n>`,
     §13) names it and its block is in force on the whole ticket or on its queued leg (R-BTN-75);
     a provisional row (R-BTN-126) makes no wait until a snapshot posts its entry, and another
-    arena's ticket (§3.1) makes none. The other ticket is a **dependency target**. A ticket waits
-    on a target through a chain of waits too; Baton follows a chain at most 16 tickets deep. §4.4
-    refuses a post whose edges form a cycle, so a chain has no cycle.
-  - **Urgency.** A target **inherits** expedite when a ticket that waits on it has its own
-    expedite (R-BTN-12) and no ticket from that one to the target, the target aside, has a hold;
-    it inherits the lowest `rank` of such tickets and its own. `to_end`, `ready_since` and the id
-    stay its own. Where the order reads expedite — the default order (above), R-BTN-61's merge and
-    R-BTN-79's intake — expedite has three tiers, in this order: a ticket's own within rule 2's
-    lane; inherited, for a target not in that lane (an owner's expedite past rule 2's bound
-    included), within a lane of its own one active claim wide; then none. The lanes are counted
-    as rule 2's is, over active claims by the tier each claim recorded when it was granted; while
-    the inherited lane is full the other inherited targets lose that place and carry
-    `expedite-bound`, and a claim against it records `advice-overridden`, as one against rule 2's does. An owner's
-    expedite past rule 2's bound with nothing to inherit loses its place as rule 2 says.
-    Inheritance writes no override, tag or ticket file, no gate reads it, and it orders nothing
-    that is not a dependency target. The ticket read (§14) shows a target's waiting tickets and
-    which ticket each inherited key came from: the one with the lowest `rank`, then the lowest id.
+    arena's ticket (§3.1) makes none. The other ticket is a **dependency target**.
+  - **Chains.** A ticket waits on a target through a chain of waits too. Every walk over waits
+    (here and in R-BTN-163) follows chains of at most 16 waits, counted as edges, skips a ticket it
+    has already visited, and visits at most 1,000 tickets; where it stops short it reports
+    `truncated`, and what it did not visit lends and lists nothing.
+  - **Urgency.** A target takes the lowest `rank` of its own and that of every ticket that waits
+    on it through some chain on which no ticket but the target has a hold (R-BTN-12), and it
+    **inherits expedite** when one of those has its own expedite. `to_end`, `ready_since` and the
+    id stay its own. Where an order reads expedite — the default order (above), R-BTN-61's merge
+    and R-BTN-79's intake — a ticket's own expedite within rule 2's lane comes first, inherited
+    expedite next (an owner's expedite past rule 2's bound included, when the ticket inherits),
+    then none. Inherited expedite is an ordering key only: it has no lane and no bound, carries
+    no `expedite-bound`, counts toward no lane, and whoever can post the waiting ticket's `EXPEDITE`
+    and `depends_on` could already tag the target itself. Inheritance writes no override, tag or ticket file, no gate reads it, and it
+    orders nothing that is not a dependency target. Where a key came from is the waiting ticket
+    with the lowest `rank`, then the lowest id.
 
 - **Recommendations.** `GET /v1/runner/recommendations[?limit=n]` returns the merged list
   without claiming; `GET /v1/runner/next` is its first entry. Each entry has the ticket, its

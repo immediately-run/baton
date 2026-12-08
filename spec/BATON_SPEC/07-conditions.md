@@ -182,24 +182,26 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     is no Needs-you entry for that wait (R-BTN-120's `baton.prerequisite-*` aside): its block
     shows it blocked on its target. A ticket's **entries** here are its open conditions and its
     queued person's legs; the read's listings (§14) neither count as entries nor carry `waiting`.
-    A ticket is **stuck** while it has a hold (R-BTN-12, any `hold_reason`) or an entry other than
-    `baton.dependents-on-hold`, or while it waits on a stuck ticket; nothing else makes a ticket
-    stuck — an unmet outside need and another arena's ticket included, which R-BTN-120 reports. A
-    ticket stuck for a reason of its own is a **stuck end**.
+    A ticket is **stuck for a reason of its own** while it has a hold (R-BTN-12, any
+    `hold_reason`) or an entry other than `baton.dependents-on-hold`; such a ticket is a **stuck
+    end**, and a ticket is **stuck** while it is one or waits, through a chain R-BTN-370's walk
+    follows, on one. Nothing else makes a ticket stuck: an unmet outside need and another arena's
+    ticket are reported by R-BTN-120's prerequisites read, not here.
     - **The waiting tickets go on the nearest stuck end.** Each entry on a stuck end carries
-      `waiting`: the tickets that wait on it, directly or through a chain that passes no other
-      stuck end, with their count, up to 50 ids, and `truncated` where a chain reached R-BTN-370's
-      depth. So a waiting ticket is listed once, under the first stuck end its chain meets, and a
-      stuck end that waits on a later one is listed in that one's `waiting`. `waiting` is computed
-      when read, from the dependency index, the holds, the open conditions and the queued person's
+      `waiting`: the tickets whose chain reaches it passing no other stuck end, with their count,
+      up to 50 ids, and `truncated` where R-BTN-370's walk stopped short (the count then a lower
+      bound). A ticket waiting on several targets is listed under each stuck end one of its chains
+      meets first, and on each of that end's entries. The ticket read names a waiting ticket's
+      nearest stuck ends in `stuck_on` (§14). Both are computed when read, the stuck ends once per
+      read, from the dependency index, the holds, the open conditions and the queued person's
       legs, never stored.
     - **A hold alone.** A stuck end with a hold, no other entry and a ticket in its `waiting` has
-      `baton.dependents-on-hold`, a `notify` on it, also after an owner's `park` closed the
-      condition that held it. Its restarts are `unhold`, which lifts the hold as R-BTN-12's does,
-      and `dismiss`, which closes it until the set of waiting tickets changes. Baton evaluates it
-      once per transaction, after the last row change, in each transaction that changes the
-      ticket's hold or entries or a wait on it, and closes it when the hold lifts, another entry
-      opens on it or nothing waits on it.
+      `baton.dependents-on-hold`, a `notify` on it, unless the hold is `parked` or was kept by an
+      owner's `park` on a condition of the ticket (the table above), whose entry listed its
+      `waiting` when it was answered. Its restarts are `unhold`, which lifts the hold as R-BTN-12's
+      does, and `park`, which sets `hold_reason: parked`. Baton evaluates it once per transaction,
+      after the last row change, in each transaction that changes the ticket's hold or entries or
+      a wait on a chain ending at it, and closes it when it no longer applies.
   - **Core's own conditions** (`baton.*`) are raised by Baton, with no leg, in the transaction
     that finds the cause. They sit on the ticket, arena or runner concerned, or on the tenant
     when none applies.
@@ -213,7 +215,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
       | Condition | Raised when | `retry` | `park` |
       |---|---|---|---|
-      | `baton.retries` | the retry policy holds the ticket (R-BTN-122) | clears the hold and the backoff | closes the condition and keeps the hold; nothing is raised again while it stands but `baton.dependents-on-hold` |
+      | `baton.retries` | the retry policy holds the ticket (R-BTN-122) | clears the hold and the backoff | closes the condition and keeps the hold; nothing is raised again while it stands |
       | `baton.contract` | a leg's input fails its schema, holding the ticket `non-retryable:contract-input` (R-BTN-82); its producer is re-run in git, then `retry` | as above | as above |
       | `baton.stalled` | a ticket's selection has waited (a `wait` verdict, R-BTN-205) for the stalled time (R-BTN-167); it closes by itself when a verdict queues a leg | closes it and restarts the clock | sets an owner hold `hold_reason: parked` and closes it |
 
