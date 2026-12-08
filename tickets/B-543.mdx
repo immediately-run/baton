@@ -1,0 +1,59 @@
+---
+id: B-543
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-543 — A dependency suspension settles itself: the target inherits the wait's urgency, a held target names its dependents, cycles and weak claims are refused, and the dependency is recorded by PR"
+depends_on: []
+order: 1322
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "An implement agent that finds its ticket cannot be built yet suspends on a dependency (R-BTN-71). Since B-527 the baton.dependency condition closes by itself when the target ends, but a wait on a held target never ends, a wrong claim parks a ticket for long, and the dependency is not written in the ticket. Make the course settle these without a supervising person or agent."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in the bering supervising session, asked how a valid dependency request from an implement agent can be handled within the course "without requiring intervention by a supervisory human or agent", and said yes to filing this. On 2026-12-07 and 2026-12-08 three implement legs suspended on a dependency and waited on the owner: B-531 on B-504, B-540 on B-11, B-430 on B-524 (PR #751).
+
+**Spec:** [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3) (dependency suspensions; `depend`, `go-on`, `park`), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (`baton.dependency`, closed when the target reaches an end station or its source shows it closed), [R-BTN-205](../spec/BATON_SPEC/05-courses.md#sec-5-3) (the selector), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (the `condition` block).
+
+**Depends on:** none. B-524 retires the posted owner decisions the three stops above were raised as (`implement-dependency-1`); this ticket is about suspensions raised as conditions.
+
+**Related:** B-527 (dependency suspensions as conditions, landed 2026-12-08 as #735), B-442 (the dependency output), B-524, B-11.
+
+### What happens now
+
+- A runner leg that declares `suspend_output` with `std:ticket-dependency@1` names a target and evidence. Baton checks the target is another live ticket in the same arena and raises `baton.dependency`; the ticket gets no leg until the target ends or an owner answers.
+- Since B-527 that wait ends by itself when the target ends. Three cases still need a person:
+  1. **The target is stuck.** B-531 waits on B-504, which is held after repeated fix timeouts, so the wait has no end; nothing tells anyone that B-504 now blocks B-531 too.
+  2. **The claim is wrong.** An agent that misjudges parks its ticket until the target ends, possibly much later; only an owner's `go-on` undoes it. A cycle (A waits on B, B on A) waits forever.
+  3. **The dependency is not on record.** Neither the output nor an answer edits the ticket, so its `depends_on` and the board disagree until someone writes it.
+
+### Plan
+
+1. **Urgency passes to the target.** While a live ticket waits on a target under `baton.dependency`, the selector ranks the target at least as high as its highest-ranked dependent (expedite included), and the board shows the target's dependents. No ticket file changes.
+2. **A stuck target names its dependents.** When the target is held, blocked or parked, its Needs you entry lists the tickets waiting on it, and the dependents' entries point to it: one decision, on the target, instead of one per dependent.
+3. **Refuse a cycle and a weak claim.** Baton refuses a dependency suspension that would close a cycle through other `baton.dependency` waits or synced `depends_on` (the leg retries, as a refused output does today). A claim whose evidence names no missing behaviour on the default branch is refused the same way; say in the spec what the evidence must carry.
+4. **Record it by PR.** The course opens or updates a small PR adding the target to the ticket's `depends_on`, so the dependency is reviewed and visible in the ticket; once it merges, the synced `depends_on` carries it and `depend` is implied. Closing the condition early (the target ended) closes that PR unmerged.
+5. **Scenarios** for each: a target outranked by its dependent is offered first; a held target's Needs you entry lists its dependents; a cycle is refused; the record PR opens and the condition closes when the target ends.
+
+### Exit criteria
+
+- [ ] The spec says each of steps 1–4 once, in the rule that owns it.
+- [ ] Scenarios for step 5, `npm test` green.
+- [ ] On baton, a dependency suspension on a live target settles without an owner answer, observed once.
+
+### Trust
+
+The suspending leg's output is untrusted (R-BTN-110): it can only name a target in the same arena and evidence text, and steps 1–3 read Baton's own records. Step 4's PR is an agent-written change reviewed like any other; it edits only the ticket's `depends_on`, and an owner's `go-on` or `park` still overrides.
+
+### Invariants
+
+- R-BTN-71: a dependency suspension finishes no run and offers no leg until it settles.
+- Raising urgency never lowers another ticket's expedite or reorders tickets that are not dependency targets.
+- An owner's `go-on`, `depend` and `park` keep their meaning.
+
+## Status
+
+_filed 2026-12-08 by the bering supervising session, on the owner's yes._

@@ -60,7 +60,7 @@ function RunningRow({ row, repository }: { row: TicketRow; repository: string })
       <td data-label="Runner"><RunnerLink runner={{ runner_id: d.runner_id as number, hostname: d.hostname as string, session_name: d.session_name as string }} repository={repository} /></td>
       <td data-label="Leg">{d.leg != null ? <Text mono value={d.leg} /> : <span className="mut">—</span>}</td>
       <td data-label="Leg page">{d.session_url
-        ? <ExtLink kind="session" href={d.session_url} showHost />
+        ? <ExtLink kind="session" href={d.session_url} showHost join={d.session_join === true ? num(d.claim_id) : null} />
         : <span className="mut">{d.session_link === true ? 'Link unavailable' : 'No leg page reported'}</span>}</td>
       <td data-label="Running for">{since !== null ? span(Math.max(0, now - since)) : <span className="mut">—</span>}</td>
       <td data-label="Lease"><LeaseBar from={d.since} to={d.lease_ends_at} /></td>

@@ -115,7 +115,7 @@ function registry(cx: ReadCtx, withRetired: boolean) {
   }
   const extras = (id: string) => {
     const r = cx.core.registry.get(id);
-    return { sync_keys: keys.get(id) ?? [], ci_identity: r?.ci_identity ?? null, retired_at: r?.retired_at ?? null };
+    return { sync_keys: keys.get(id) ?? [], ci_identity: r?.ci_identity ?? null, mirror_pusher: r?.mirror_pusher ?? null, forge_repo_id: r?.forge_repo_id ?? null, retired_at: r?.retired_at ?? null };
   };
   const live = cx.core.adminView().repositories.map((row) => ({ ...row, ...extras(row.id) }));
   const retired = !withRetired ? [] : cx.sql<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NOT NULL ORDER BY id').flatMap(({ id }) => {

@@ -11,9 +11,9 @@
 // (R-BTN-163). A `suspend` raise is recorded and listed; nothing waits on it yet.
 import { BatonError } from './http';
 import { logEvent } from './db';
-import { checkConditionReport, repositoryOf, type ConditionReport } from './validate';
+import { checkConditionReport, localOf, repositoryOf, type ConditionReport } from './validate';
 import { dispositionOf, type ConditionDeclaration } from './conditionTypes';
-import type { Graph } from './graph';
+import { resolveStation, type Graph } from './graph';
 import type { History } from './history';
 import type { Store } from './ports';
 import { BATON_WAITS, STALLED_AFTER_MS } from './blocks';
@@ -29,15 +29,19 @@ const UNRANKED = 'baton.unranked';
 export const UNSUPPORTED = 'baton.unsupported';
 const UNCONFIRMED = 'baton.unconfirmed';
 const HOUR = 3_600_000;
+export const NO_PROGRESS = 'baton.no-progress';
+export const DEPENDENCY = 'baton.dependency';
+type BlockingSuspend = typeof NO_PROGRESS | typeof DEPENDENCY;
 export const CORE_SUSPENDS = ['baton.retries', 'baton.contract', 'baton.stalled'] as const;
 export type CoreSuspend = typeof CORE_SUSPENDS[number];
-const PERSON_FLOOR = `(type = 'hitl' OR type LIKE 'hitl.%' OR type IN ('baton.retries','baton.contract','baton.stalled'))`;
+const PERSON_FLOOR = `(type = 'hitl' OR type LIKE 'hitl.%' OR type IN ('baton.retries','baton.contract','baton.stalled','${NO_PROGRESS}','${DEPENDENCY}'))`;
 
 export interface Ctx {
   store: Store;
   now: () => number;
   /** The course file's graph, as the registry holds it (Stations.graph, cached per post). */
   graph: (repo: string, course: string) => Graph | null;
+  conditionBlocks?: (ticket: string) => void;
   history: Pick<History, 'record'>;
   /** R-BTN-92's link bases for a ticket: a `suspend` raise's `url` is kept only under one of
    *  them, as a question's is. */
@@ -79,16 +83,24 @@ export interface ConditionEntry {
   session_link?: boolean;
   restarts: Record<string, string> | null;
   default: string | null;
-  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string };
+  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string; station?: string; leg?: string; claims?: number[]; target?: string };
   unblocks?: string[];
   runner_id?: number;
 }
 
 export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
-  const served = r.type === UNSUPPORTED || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.unclaimable' || r.type === 'baton.runner-starved' || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
-  const detail = { ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
+  const served = r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === UNSUPPORTED || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.unclaimable' || r.type === 'baton.runner-starved' || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
+  const detail: NonNullable<ConditionEntry['detail']> = { ...(r.type === DEPENDENCY && r.ref ? { target: r.ref } : {}), ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
     ...(r.reraised ? { reraised: r.reraised } : {}) };
+  if (r.type === NO_PROGRESS && !detail.reason && detail.station && detail.leg) {
+    detail.reason = detail.claims
+      ? `${detail.station}: ${detail.leg} made no progress in suspensions of claims ${detail.claims.join(' and ')}.`
+      : `${detail.station}: ${detail.leg} has no runs left.`;
+  }
+  if (r.type === DEPENDENCY && detail.target) {
+    detail.reason = `Dependency on ${detail.target}${detail.reason ? `: ${detail.reason}` : '.'}`;
+  }
   return { ...(Object.keys(detail).length ? { detail } : {}),
     ...((r.type === 'baton.runner-starved' || r.type === UNSUPPORTED) && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
 }
@@ -302,9 +314,12 @@ export class Conditions {
     if (!open.length) return;
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'retired'
                WHERE repository_id = ? AND outcome = 'open'`, now, repository);
+    const blocked = new Set<string>();
     for (const o of open) {
       logEvent(this.c.store, now, 'condition', 'baton', { ticket: o.ticket_id, condition: o.id, type: o.type, closed: 'retired' }, o.ticket_id, o.claim_id, repository);
+      if (o.ticket_id && (o.type === NO_PROGRESS || o.type === DEPENDENCY)) blocked.add(o.ticket_id);
     }
+    for (const ticket of blocked) this.c.conditionBlocks?.(ticket);
   }
 
   /** R-BTN-10: one notification for an end whose evidence is still missing. */
@@ -364,6 +379,46 @@ export class Conditions {
       WHERE repository_id = ? AND type = ? AND COALESCE(ticket_id, '') = ? AND COALESCE(ref, '') = ? AND outcome = 'open'`, this.c.now(), repo, type, ticket ?? '', ref ?? '');
   }
 
+  /** S-BTN-394: a whole-ticket suspend and its block share the caller's transaction. */
+  raiseBlocking(type: BlockingSuspend, ticket: string, restarts: Record<string, string>, detail: NonNullable<ConditionEntry['detail']>, ref: string | null = null) {
+    const repo = repositoryOf(ticket);
+    const at = this.c.now();
+    const row = this.rows<{ id: number }>(`INSERT INTO conditions (repository_id, ticket_id, type, ref,
+      disposition, raised_at, detail_json, restarts_json) VALUES (?, ?, ?, ?, 'suspend', ?, ?, ?)
+      ON CONFLICT DO NOTHING RETURNING id`, repo, ticket, type, ref, at, JSON.stringify(detail), JSON.stringify(restarts))[0];
+    if (!row) return false;
+    const event = { condition_id: row.id, type, disposition: 'suspend', ref };
+    logEvent(this.c.store, at, 'condition', 'baton', event, ticket, null, repo);
+    this.c.history.record(ticket, { kind: 'condition', detail: event }, at);
+    this.c.conditionBlocks?.(ticket);
+    return true;
+  }
+
+  closeBlocking(ticket: string, type: BlockingSuspend, id?: number) {
+    const rows = this.rows<{ id: number }>(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+      WHERE ticket_id = ? AND type = ? AND outcome = 'open' AND (? IS NULL OR id = ?) RETURNING id`, this.c.now(), ticket, type, id ?? null, id ?? null);
+    for (const row of rows) this.c.history.record(ticket, { kind: 'condition', detail: { condition_id: row.id, type, reason: 'cause-ended' } });
+    if (rows.length) this.c.conditionBlocks?.(ticket);
+  }
+
+  dependencyEnded(ticket: string): boolean {
+    if (this.rows('SELECT 1 FROM closed_tickets WHERE ticket_id = ?', ticket).length) return true;
+    const t = this.rows<{ course_id: string; station: string | null; status: string }>(`SELECT t.course_id, t.status, s.station FROM tickets t
+      LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, ticket)[0];
+    if (!t) return false;
+    if (['done', 'withdrawn', 'superseded'].includes(t.status)) return true;
+    const graph = t.station && this.c.graph(repositoryOf(ticket), t.course_id);
+    return !!(graph && graph.ends.has(resolveStation(graph, t.station!) ?? t.station!));
+  }
+
+  settleDependencies(repo: string, changed?: string) {
+    for (const row of this.rows<{ id: number; ticket_id: string; ref: string }>(`SELECT id, ticket_id, ref FROM conditions
+      WHERE repository_id = ? AND type = ? AND outcome = 'open' AND (? IS NULL OR ref = ? OR ticket_id = ?)`,
+    repo, DEPENDENCY, changed ?? null, changed ?? null, changed ?? null)) {
+      if (this.dependencyEnded(row.ref) || this.dependencyEnded(row.ticket_id)) this.closeBlocking(row.ticket_id, DEPENDENCY, row.id);
+    }
+  }
+
   /** S-BTN-131: core suspends sit on the ticket, but do not gate it. */
   raiseCore(type: CoreSuspend, { ticket, ref = null, reason, at = this.c.now() }: { ticket: string; ref?: string | null; reason?: string; at?: number }) {
     const repo = repositoryOf(ticket);
@@ -400,8 +455,8 @@ export class Conditions {
 
   /** Resolve exactly one open suspend, checking its offered restarts before any write. */
   resolve(ticket: string | null, id: number | undefined, restart: string, actor: string) {
-    const rows = this.rows<{ id: number; ticket_id: string; type: string; repository_id: string; restarts_json: string }>(
-      `SELECT id, ticket_id, type, repository_id, restarts_json FROM conditions
+    const rows = this.rows<{ id: number; ticket_id: string; type: string; repository_id: string; restarts_json: string; ref: string | null; detail_json: string | null }>(
+      `SELECT id, ticket_id, type, repository_id, restarts_json, ref, detail_json FROM conditions
        WHERE disposition = 'suspend' AND outcome = 'open' AND ticket_id IS NOT NULL
          AND (? IS NULL OR ticket_id = ?) AND (? IS NULL OR id = ?)
          AND (? IS NOT NULL OR restarts_json <> '{}') LIMIT 2`, ticket, ticket, id ?? null, id ?? null, id ?? null);
@@ -409,9 +464,18 @@ export class Conditions {
     const row = rows[0];
     if (!row) throw new BatonError('not-found', 'no open condition taking a restart');
     if (!Object.hasOwn(JSON.parse(row.restarts_json), restart)) throw new BatonError('invalid-params', 'the condition does not offer that restart');
+    if (row.type === DEPENDENCY && restart === 'depend') {
+      const deps = this.rows<{ depends_on: string }>('SELECT depends_on FROM tickets WHERE id = ?', row.ticket_id)[0]?.depends_on;
+      if (!(JSON.parse(deps ?? '[]') as string[]).some((id) => id === row.ref || (!id.includes(':') && row.ref === `${row.repository_id}:${id}`))) {
+        throw new BatonError('conflict', `land and sync ${localOf(row.ref!)} in depends_on before answering depend`);
+      }
+    }
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'resolved', restart = ?, answered_by = ? WHERE id = ?`,
       this.c.now(), restart, actor, row.id);
-    this.c.history.record(row.ticket_id, { kind: 'condition', detail: { condition_id: row.id, type: row.type, restart, reason: 'resolved', answered_by: actor } });
+    const boundary = row.type === NO_PROGRESS && restart === 'grant' ? this.rows<{ path_len: number; last_claim: number }>(`SELECT
+      COALESCE((SELECT path_len FROM ticket_stations WHERE ticket_id = ?), 0) AS path_len,
+      COALESCE((SELECT MAX(id) FROM claims WHERE ticket_id = ?), 0) AS last_claim`, row.ticket_id, row.ticket_id)[0] : {};
+    this.c.history.record(row.ticket_id, { kind: 'condition', detail: { condition_id: row.id, type: row.type, restart, reason: 'resolved', answered_by: actor, ...boundary } });
     return row;
   }
 

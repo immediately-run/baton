@@ -392,7 +392,7 @@ describe('B-133: a decision shows its options’ computed actions', () => {
   it('Baton’s own decisions spell what retry and park each do; a posted one spells its options, grants included', () => {
     // The actions are what `resolveDecision` does — computed, so the dashboard, `baton decision
     // list` and this test cannot disagree with the answer’s effect.
-    expect(decisionOptionActions('review-rounds-3', [
+    expect(decisionOptionActions([
       { id: 'merge' },
       { id: 'owner' },
       { id: 'round', grants: { leg: 'review', runs: 1 } },
