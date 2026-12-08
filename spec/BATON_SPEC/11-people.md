@@ -292,7 +292,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `repo sync [--if-wanted] [--defaults-only]`, `repo mirror [--if-wanted]` | runs a sync, or the mirror | R-BTN-93, R-BTN-102 |
   | `repo spool <repository>` | local | R-BTN-105 |
   | `course test <root> <course> [--base <ref>] [--board <file>]` (also `test-course`), `course show` | local: tests or shows a course | R-BTN-69 |
-  | `runner start [--delivers git,forge-check,source]` (also `run`) | runs a runner | R-BTN-72, R-BTN-171 |
+  | `runner start` (also `run`) | runs a runner; what it delivers is a duty on its grant (R-BTN-58), and outbox delivery is not built (R-BTN-171) | R-BTN-72, R-BTN-171 |
   | `archive-refused <state-view> <run-id> <tenant-host> <transcript-repo> <git-remote>` | archives a refused run's masked outputs | R-BTN-20 |
   | `runner register --token <t> --name <name> [--key ssh\|api] [--out <file>]` | registers with a token; `-i <current-key>` re-keys | R-BTN-117 |
   | `runner accept-grant <repository> [--confirm]`, `runner decline-grant <repository>` | accepts or declines a grant | R-BTN-146 |
@@ -318,7 +318,6 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint>` | sync and mirror keys | R-BTN-93 |
   | `owner sync want <repository>` | records a sync want | R-BTN-105 |
   | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl <d>] [--uses <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens | R-BTN-117 |
-  | `owner check-runner add <repository> <pub> --name <hostname> [--capabilities …]`, `owner check-runner revoke <repository> <fingerprint>` | check-runners (proposed: [checks and executors](../proposals/checks-and-executors.md)) | R-BTN-114 |
   | `admin repos` | the registry | R-BTN-179 |
   | `admin repo add <forge path> --owner-key <pub>`, `admin repo set <id>`, `admin repo retire <id>` | registers, changes or retires a repository | R-BTN-47, R-BTN-138 |
   | `admin claim reap <id>`, `admin claim fence-clear <id>`, `admin claim confirm <id>`, `admin claim release <id>` (each `[--yes]`) | force-reaps, clears a fence, or resolves an unconfirmed completion | R-BTN-19, R-BTN-10 |
@@ -344,7 +343,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `admin state` | the state in one request | R-BTN-57, R-BTN-179 |
   | `admin open` | an administrator's dashboard sign-in | R-BTN-155 |
   | `owner open`, `member open`, `admin confirm <code>`, `owner confirm <code>`, `admin sessions revoke --all`, `owner sessions revoke` | sign-in by code, confirmations and session revocation (proposed: [people and dashboard](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions)) | R-BTN-155 |
-  | `owner mcp-key create <repository> --name <name> [--actions read \| <id>,…] [--ttl <days>]`, `owner mcp-key revoke <repository> <name>` | MCP keys (proposed: [people and dashboard](../proposals/people-and-dashboard.md#2-mcp)) | R-BTN-130 |
+  | `owner mcp-key create <repository> --name <name> [--actions read \| <id>,…] [--ttl <days>]`, `owner mcp-key revoke <repository> <name>` | delegated keys (proposed: [people and dashboard](../proposals/people-and-dashboard.md#2-mcp)) | R-BTN-130 |
 
 - **R-BTN-197 (Baton states the client versions it serves).** `status: built`
   - **The client says what it is.** Every request the CLI sends carries `Baton-Client:
@@ -375,7 +374,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
 
 - **R-BTN-130 (MCP and delegated keys).** `status: specified B-423` Baton serves no MCP endpoint and registers no
   delegated key (B-423, B-124). What a delegated key may do is R-BTN-186's. The design of
-  `POST /v1/mcp` and the MCP key is
+  `POST /v1/mcp` and the MCP credential is
   [the proposal, §2](../proposals/people-and-dashboard.md#2-mcp); OAuth for MCP clients that
   cannot send a bearer is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) (B-73).
 

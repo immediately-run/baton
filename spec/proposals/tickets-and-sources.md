@@ -13,7 +13,8 @@ The ticket source is a reader and, optionally, a **writer** of one ticket store.
 
 
 - **The writer** is the exports that change the store, each optional: `file(ticket)` writes
-  a new ticket (handler tickets, R-BTN-161; call children, R-BTN-165); `withdraw(ticket,
+  a new ticket (call children, R-BTN-165; the file of a
+  [Baton-created ticket](baton-born-tickets.md#4-baton-created-tickets), its §4.2); `withdraw(ticket,
   reason)` writes a withdrawal (R-BTN-168, R-BTN-171); `show(ticket, value)` sets the status
   the store shows people to a station's `display_status` (R-BTN-69, R-BTN-200); and
   `note(ticket, {entry, reason, station})` adds a note for people, its text the source's own,
@@ -174,7 +175,7 @@ it holds) is deleted once runners poll, in that order (B-559); Baton then holds 
 credential.
 
 - **A want.** Baton records one in the transaction that causes it: a claim, an `advance`, an
-  end, a fact arrival, a raise that names a handler (R-BTN-161), a person's answer held in
+  end, a fact arrival, a person's answer held in
   Baton, an owner bar set or lifted, an unblocked ticket, a forge notification, a forced Resync
   (R-BTN-11, §5 above), the dashboard's **Resync**, `POST /v1/sync/want` (sync credential) or
   `POST /v1/owner/{repository}/sync-want`. How a post clears it and how it is read are

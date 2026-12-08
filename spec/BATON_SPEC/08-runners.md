@@ -39,7 +39,6 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `harness` | a name the runner declares, `^[a-z0-9][a-z0-9-]{0,63}$`; Baton records it as a label and derives no capabilities or behavior from it |
   | `executor` | optional, a CLI runner's: `{provides: [<capability>…]}` (R-BTN-107) |
   | `capabilities` | the declared capabilities, roles and holdings (R-BTN-121, R-BTN-174) |
-  | `host` | optional: `{memory_mb?}`, the numeric dimensions the runner declares for a verdict's `host` (R-BTN-174); a dimension left out meets no requirement on it |
   | `labels` | optional: what the runner says it is, which owner bars match (R-BTN-60, R-BTN-67). Not built (B-552): the heartbeat sends them as `tags`, beside a `kind` (`vm`, `local` or `cloud`) and an optional `model_id` that no rule reads |
   | `lease_timeout_s` | R-BTN-9 |
   | `concurrency` | R-BTN-4 |
@@ -126,7 +125,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   revoked. `GET /v1/owner/{repository}/grants` lists the grants in force on the repository. The
   holder's acceptance of a grant is not built
   ([proposal](../proposals/checks-and-executors.md)).
-- **R-BTN-117 (registration tokens).** `status: built` An owner on `approvers.members` (R-BTN-188) mints a
+- **R-BTN-117 (registration tokens).** `status: built` An approver on `approvers` (R-BTN-188) mints a
   repository-scoped token in their tenant. Its only role is `runner`. It has at most 100 uses
   (default 1), and a lifetime of at most 30 days (default 7). It is returned once as
   `brt_<id>_<secret>` with a 256-bit secret; Baton keeps only its SHA-256 and scope.
@@ -214,7 +213,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     or the default selector (R-BTN-205) — through the wrapper over the `ctx` the finishing
     `advance` answered with (R-BTN-63), and sends the verdict itself: the next leg is never left
     to a want while the claim is active. A `run` it may take — within its bounds, every gate and
-    the verdict's `host` met — is started with `advance {leg, verdict}`; any other `run`, an
+    the verdict's `requires` met (R-BTN-174) — is started with `advance {leg, verdict}`; any other `run`, an
     `attention`, or a `wait` it does not wait out goes with the suspension or release at
     `reached`, in the end body (§9.4).
   - **Waiting under the claim.** A holder waits under its claim, rather than suspending
@@ -274,7 +273,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     its scripts from the claim's `snapshot_sha` (R-BTN-143), so a course change reaches every
     runner at its next claim without a restart. `min_runner_version` (R-BTN-65) covers harness
     skills; the runner's own features are gated by `runner:` capabilities (R-BTN-133).
-- **R-BTN-106 (a session reports to its runner; the runner checks every move).** `status: partly B-47 B-353`
+- **R-BTN-106 (a session reports to its runner; the runner checks every move).** `status: partly B-47 B-353 B-552`
   - **The leg's channel.** The runner serves one channel per leg and authenticates a call by the
     channel it arrived on; the leg's session finds its address in `BATON_SOCKET`. The interface
     names an address, not a transport: the transport is the executor's (R-BTN-107). It carries
@@ -309,7 +308,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     to the repository its remote points at (the whole forge path), and the pushes outside the
     claim answer's `scope` are reported with the `advance` or `end` that finishes the leg. Baton
     judges them against the scope, never the runner.
-  - **`no_chain_from: [<leg>…]`** on a leg (course file): Baton refuses a claim or `advance` into
+  - **`no_chain_from: [<leg>…]`** on a leg (course file; retiring, B-552): Baton refuses a claim or `advance` into
     it, `not-eligible`, rule `chain`, by a **credential** that has run any named leg on this
     ticket, in this claim or another (`claim_legs` → claim → runner → credential; a run with no
     claim is skipped; runners sharing one credential count as one). The runner suspends instead.
@@ -628,8 +627,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     4. the git and forge tokens the runner holds, the content of the file `BATON_<FORGE>_TOKEN_FILE`
        names (R-BTN-369) among them — dedicated masking not built ([B-504](../../tickets/B-504.mdx));
     5. by pattern, every bearer prefix Baton issues or reserves — `brt_`, `bak_`, `bmcp_`, `bps_` and `bds_`
-       (§12.1), and `bmo_`, `bmr_` and `bor_` (`BATON_MCP_OAUTH_SPEC` §12) — followed by
-       `[A-Za-z0-9_-]*`;
+       (§12.1), and `bor_` (`BATON_MCP_OAUTH_SPEC` §12), and the retired `bmo_` and `bmr_` until
+       B-73 — followed by `[A-Za-z0-9_-]*`;
     6. by pattern, every `-----BEGIN … PRIVATE KEY-----` … `-----END … -----` block, replaced
        whole: after a `BEGIN` line output is held until the `END` line or 16 KB, then the whole
        held run is masked;

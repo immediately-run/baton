@@ -100,8 +100,8 @@ numbers.
     time to wait: which leg runs next, and when, is the course's selector's (R-BTN-205), over
     what the sync attested.
   - **CLI default ticket sources** (`src/defaults/`), used when the repository has no
-    `tickets.mjs`: **markdown** (below) and **`changes`**, one check ticket per open change
-    (R-BTN-114). `baton repo init --eject tickets` copies the markdown source into `.baton/`.
+    `tickets.mjs`: **markdown** (below). `baton repo init --eject tickets` copies it into
+    `.baton/`.
     Defaults are CLI code run in the sync, never core: `src/core/` may not import
     `src/defaults/`.
   - **The markdown source.** Every `*.md` or `*.mdx` under `items` (default `tickets/`) whose
@@ -250,14 +250,14 @@ numbers.
 
     | Kind | The fact | `ref` |
     |---|---|---|
-    | `pr-opened` | a PR of the ticket's, open, that no claim of the ticket opened (no PR its implement or create legs reported, served as `claim_prs`, §4.3) and no `runner_pushers` login authored | the PR's URL |
-    | `pr-verdict` | the latest verdict on a PR's head — of the kind `arrives.verdict` names, if it names one — when it is a hand verdict: by a pusher (R-BTN-139) who is none of the repository's `runner_pushers`, not the PR's author and not a pusher of its head, on no comment or review a claim of the ticket posted (`verdict_refs`, §4.3), and newer than Baton's last change of the ticket's position. A runner's verdict counts as the latest when it is newer. On a ticket with several PRs, every PR's latest verdict, one per head | the review's or comment's URL |
-    | `pr-pushed` | a push to the PR after its latest changes verdict, by no `runner_pushers` login and of no commit a claim of the ticket reported (`claim_shas`, §4.3), that changes more than the base merged in; none while the PR has no changes verdict | the head sha |
+    | `pr-opened` | a PR of the ticket's, open, that no claim of the ticket opened (no PR its implement or create legs reported, served as `claim_prs`, §4.3) and no runner forge identity (R-BTN-188) authored | the PR's URL |
+    | `pr-verdict` | the latest verdict on a PR's head — of the kind `arrives.verdict` names, if it names one — when it is a hand verdict: by a pusher (R-BTN-139) who is no runner forge identity, not the PR's author and not a pusher of its head, on no comment or review a claim of the ticket posted (`verdict_refs`, §4.3), and newer than Baton's last change of the ticket's position. A runner's verdict counts as the latest when it is newer. On a ticket with several PRs, every PR's latest verdict, one per head | the review's or comment's URL |
+    | `pr-pushed` | a push to the PR after its latest changes verdict, by no runner forge identity and of no commit a claim of the ticket reported (`claim_shas`, §4.3), that changes more than the base merged in; none while the PR has no changes verdict | the head sha |
     | `pr-merged` | in each repository the ticket's PRs map (its `prs:` and `repos:`), at least one PR merged and none open, PRs closed unmerged ignored, none merged by a `merge` leg; a merge in some but not all of them is `merged-early` evidence | the last merge commit |
 
-    While `runner_pushers` is NULL or `[]`, no `pr-opened`, `pr-verdict` or `pr-pushed` is found:
-    a runner's act cannot be told from a person's (Baton serves the logins with `positions`,
-    §4.3). The sync posts one
+    While the policy names no runner forge identity, no `pr-opened`, `pr-verdict` or `pr-pushed`
+    is found: a runner's act cannot be told from a person's (Baton serves the identities with
+    `positions`, §4.3). The sync posts one
     `std:arrival@1` as writer `sync` per fact that a fact leg leaving Baton's station takes, with
     that `ref`; it names no next leg, which is the course file's `arrives.next` as the default
     selector reads it (R-BTN-205). A `pr-merged` no fact leg leaving the station takes is
@@ -294,7 +294,8 @@ numbers.
      provisional, positions, versions, legs, unconfirmed}`, before it reads
      anything else: Baton's head (null before the first post); a fresh observation number
      (R-BTN-62); the owner bars in force or scheduled (R-BTN-67); the trust inputs (R-BTN-139,
-     R-BTN-140), and R-BTN-203's `runner_pushers`, `verdict_refs` (each live ticket's verdict
+     R-BTN-140; the forge identities, served as `pushers` and `runner_pushers` until B-560),
+     and R-BTN-203's `verdict_refs` (each live ticket's verdict
      URLs its claims posted, from their evidence, R-BTN-8), `claim_prs` and `claim_shas` (the PRs
      and commits its claims reported) among them; `positions` also carry each ticket's
      `changed_at`, when Baton last changed its position; the commits provisional block rows wait for (R-BTN-126); `positions`, every
@@ -430,16 +431,15 @@ The fingerprint stores no ticket content and is an optimization, never authority
                parent?, not_before?,                             -- R-BTN-86, R-BTN-89
                depends_at?: [{ ticket, at | reached | done, leg? }],   -- R-BTN-120
                outside_needs?: [{ kind: person, text } | { kind: release, text, met }], -- R-BTN-120
-               check?: { sha, head_repo_id, head_ref },          -- check tickets (proposed)
                display: { status?, group?, project? },           -- shown; core reads project and status only (R-BTN-33)
                handoff_url?,                                     -- R-BTN-24
                question?: { id, url?, severity?, options?: [{ id, reached }] },  -- the queued person leg's, R-BTN-116
-               bars: { <leg>: [<tag>] },                         -- R-BTN-60
+               bars: { <leg>: [<tag>] },                         -- barred tags; retiring (B-552)
                course: <opaque> }],
   closed:   [{ id, as: 'done' | 'withdrawn' }],                  -- tickets that left the board
   stations?: { <local ticket id>: {                             -- R-BTN-70
     station, path: [{ leg, reached }], handoff_url: <url> | null,
-    bars: { <leg>: [<tag>] } } },
+    bars: { <leg>: [<tag>] } } },                               -- the holder's bars; retiring (B-552)
   attestations: [{ type, ticket, ref?, value }],                 -- the sync's attestations, this run's observation (R-BTN-191)
   course_data: { <course>: <opaque> } }
 ```
@@ -469,8 +469,6 @@ The fingerprint stores no ticket content and is an optimization, never authority
   carries `decisions` is refused `invalid-params`.
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
   board clears it and gets its kept owner state back (R-BTN-12).
-- A proposed check ticket whose `check.head_repo_id` is not the repository's `forge_repo_id`
-  is dropped (see the [check ticket design](../proposals/checks-and-executors.md)).
 - **Dependencies.** A `depends_on` entry is a local id or another repository's qualified id
   (§3.1); this repository's own id spelled qualified is read as the local id. `blocked_by`
   and `parent` stay local. Judged in the transaction that accepts the post, before anything is
@@ -506,7 +504,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
     bounds, is `pusher-unknown` at the accepted head. A first snapshot has no range and records
     nothing.
   - **`human`** is decided once, in the recording transaction, against the policy then in
-    force: `true` only when `pusher_id` is recorded and equals the `human_identity` that policy
+    force: `true` only when `pusher_id` is recorded and equals the human identity that policy
     names (R-BTN-188). It says a human landed the file's last change, by a push or by merging a
     pull request that carried it. A reader that would act on an owner's quote in a ticket for
     a privileged action takes the quote as the owner's only where `human` is `true`.
@@ -604,7 +602,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   | sub | when |
   |---|---|
   | `position-disagrees` | Legacy, removed with its code (R-BTN-193). A posted ticket whose `status` is `available` while Baton holds a non-empty path for it (R-BTN-74), in a store that does not name Baton as its coordinator (not built, B-557); once per station; both values are positions (R-BTN-33); listed on the dashboard's Sync screen (§11.4), nothing taken, never on Needs you |
-  | `bars-mismatch` | posted bars lack a tag the holder declared (R-BTN-63) |
+  | `bars-mismatch` | posted bars lack a tag the holder declared (R-BTN-63); retiring with holder bars (B-552) |
   | `closed-under-claim` | a ticket closed while a claim is active on it |
   | `spawned-unposted` | a reported child the first snapshot after the end does not post (R-BTN-86) |
   | `output-invalid` | a posted output pointer failed its schema or digest (R-BTN-109): logged and raised, nothing taken |
@@ -630,7 +628,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `repositories`, `repository_owners`, `registration_tokens`, `token_registrations`,
     `credentials`, `sync_keys`, `runner_grants`,
     `runners`, `owner_bars`, `ticket_overrides`, `closed_tickets`, `external_resources`,
-    `resource_instances`, `instance_serves`, `couriers`, `instance_readings`,
+    `resource_instances`, `instance_serves`, `couriers` (until B-563), `instance_readings`,
     `repository_policies`, `policy_floors`, `human_keys`, `capability_capacity`,
     `instance_settings`, `ticket_stations`, `person_needs_met`.
     Policy versions and floors are for live repositories (R-BTN-188, R-BTN-189); the human key

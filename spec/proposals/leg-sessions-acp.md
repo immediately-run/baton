@@ -298,7 +298,7 @@ subagent`.
 - **The delegate configuration is the deployment's**: which harnesses and models a child may run,
   keyed by the brief's course and leg; its permission policy; and its bounds — at most a
   configured number of children per leg run and at once, a turn timeout below the time left
-  before the claim's `deadline_at` where the leg has a `deadline_s` (R-BTN-167) and a configured
+  before the claim's `deadline_at` where the leg has a `max_duration` (R-BTN-167) and a configured
   bound where it has none, and a token ceiling per child; and a fixed preamble the multiplexer puts
   before every child's first prompt, telling it to raise no condition, post nothing on the leg's
   channel and push nothing, and to ask its questions by ending its turn. The executor bundle and the host fix it, pinned with them; it is never a tool

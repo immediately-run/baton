@@ -140,7 +140,7 @@ Not built, each a design its rule below still states:
     present at the claim's start, is `before-start`.
   - Rows and the messages they cause count against the write budget (§2).
 
-- **R-BTN-77 (blocked and unblocked are events; unblocking wakes work).** `status: built B-26 B-49`
+- **R-BTN-77 (blocked and unblocked are events; unblocking wakes work).** `status: partly B-26 B-49 B-559`
   - Setting `blocked_since` logs `blocked`; clearing it other than by a claim starting logs
     `unblocked` `{ticket, cleared: [{kind, ref}]}`, the rows whose removal cleared it, in the
     same transaction. A claim's end is never an unblocking; an end leaving the ticket blocked
@@ -149,8 +149,10 @@ Not built, each a design its rule below still states:
   - **On `unblocked`** Baton queues, for each live idle runner granted on the repository that the
     ticket would now pass the gates for, one `unblocked` message (§6.9), updated in place while
     pending, at most 20 tickets (oldest dropped), expired by the alarm when the runner stops
-    being live; an idle `baton runner start` then attempts a claim (R-BTN-72). Baton
-    also dispatches the repository's `unblocked_trigger` (R-BTN-94) when set, with one input
+    being live; an idle `baton runner start` then attempts a claim (R-BTN-72). Baton records a
+    sync want (R-BTN-94).
+  - **The unblocked trigger** goes with workflow dispatch (B-559). Built today, Baton also
+    dispatches the repository's `unblocked_trigger` (R-BTN-94) when set, with one input
     `tickets`, a JSON array of `{ticket, cleared}`: one dispatch per 30 seconds per repository
     plus a trailing one, at most 100 entries then `{truncated: n}`. Every id and `ref` in it has
     passed §12.3's untrusted-text rules.

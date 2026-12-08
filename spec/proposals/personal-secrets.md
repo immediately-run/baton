@@ -97,8 +97,8 @@ person is on (or the one `--repo` names):
    ASCII-armoured.
 4. **Uploads** `{name, purpose, version, recipients, inner_hash, ciphertext}`, `inner_hash` the
    SHA-256 of the signed bundle, the request signed with the person's SSH key as every request is
-   (R-BTN-13). Secrets are set only by a person's SSH key, never by an interactive grant or any
-   delegated credential.
+   (R-BTN-13). Secrets are set only by a person's SSH key, never by an MCP credential of either
+   driver.
 
 Baton refuses an upload whose `version` is not greater than every version it has held for that
 name, and one whose `recipients` are not exactly the arena's current notifier keys; it stores the

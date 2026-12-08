@@ -21,24 +21,27 @@ Every route of §14 becomes a registry entry (R-BTN-129, proposed); the router, 
 the MCP tools are generated from the registry, and `npm run check:actions` keeps the registry
 and §14's table equal.
 
-- Caller *delegated*: an MCP key, as `owner` within R-BTN-186 (R-BTN-130, proposed). An *owner*
+- Caller *delegated*: a delegated key, an MCP credential of driver `agent`, as `owner` within
+  R-BTN-186 (R-BTN-130, proposed). An *owner*
   row admits one wherever the action's `delegated` value is `true` or `own`.
-- An actor column also holds `mcp:<id>`, an MCP key's immutable id, never its reusable name.
+- An actor column also holds `mcp:<id>`, an MCP credential's immutable id, never its reusable name.
   `ticket_overrides.hold_reason` also holds `mcp:<name>`.
 - `GET /v1/owner/{repository}/grants` also answers
-  `mcp_keys: [{name, minted_by, actions, expires_at, last_used_at, client_host?, client_addr?}]`.
+  `mcp_keys: [{name, driver, transport, minted_by, actions, expires_at, last_used_at, client_host?,
+  client_addr?}]`.
 - `too-large` also covers R-BTN-130's oversize item.
-- `GET /v1/actions` also answers a key, never an MCP key, its own registry entries with their
+- `GET /v1/actions` also answers a key, never an MCP credential, its own registry entries with their
   `input` schemas, without `ui`.
 
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
-| `mcp_keys` | `id` (random, never reused) | `repository_id`, `name` (unique among live rows of the repository), `key_hash` (unique; NULL for an OAuth grant), `minted_by` (owner fingerprint), `actions` JSON (ids resolved at minting), `expires_at`, `last_used_at`, `revoked_at` | R-BTN-130 (proposed) |
+| `mcp_keys` | `id` (random, never reused) | `repository_id`, `name` (unique among live rows of the repository), `driver` (`agent` \| `person`), `transport` (`bearer` \| `oauth`), `minted_by` (owner fingerprint), `actions` JSON (ids resolved at minting), `expires_at`, `last_used_at`, `revoked_at` | R-BTN-130 (proposed) |
+| `mcp_tokens` | `id` (of `bmcp_<id>_<secret>`) | as [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) §12 gives it: every token of an MCP credential, hashed | R-BTN-130 (proposed) |
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
 | `POST /v1/owner/{repository}/mcp-keys`, `…/mcp-keys/{name}/revoke` | owner | `{name, actions, ttl}`; revoke `{confirm: true}` | the key once; `{ok: true}`; `invalid-params` for an id R-BTN-186 does not admit | R-BTN-130 |
-| `POST /v1/mcp` | an MCP key, as a bearer | JSON-RPC `initialize`, `ping`, `tools/list`, `tools/call`; the tools are the key's ids within R-BTN-186 | streamable HTTP, JSON only; `GET` answers `405` | R-BTN-130, R-BTN-186 |
+| `POST /v1/mcp` | an MCP credential's token | JSON-RPC `initialize`, `ping`, `tools/list`, `tools/call`; the tools are the key's ids within R-BTN-186 | streamable HTTP, JSON only; `GET` answers `405` | R-BTN-130, R-BTN-186 |
 
 ## Sign-in by code, owners' sessions and confirmed actions
 

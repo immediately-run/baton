@@ -43,7 +43,7 @@ one is a later improvement.
 
 Under `tickets.created: proposed`:
 
-- nothing writes a ticket file on the default branch directly. A ticket a runner's action would create (a condition's handler ticket, R-BTN-161; a
+- nothing writes a ticket file on the default branch directly. A ticket a runner's action would create (a
   call leg's child, R-BTN-165; a supersession's replacement;
   not a ticket file a leg writes on its own ticket's branch, which the human's merge of that
   PR files, R-BTN-131),
@@ -175,7 +175,7 @@ reads the forge through the CLI's own fact adapters (R-BTN-96) and runs no repos
   change. The duty class replaces the built `service:<fingerprint>` writer (R-BTN-181).
 - **The kinds** are R-BTN-203's, read the same way, except `pr-verdict`: under a policy that
   admits no `sync` writer for `std:arrival@1`, only the human-only identity's verdict counts, the
-  forge user the policy's `human_identity` names (R-BTN-188, R-BTN-185), since runners push their
+  forge user the policy's `forge_identities` entry of class `human` names (R-BTN-188, R-BTN-185), since runners push their
   own branches.
 
 - **What it reads.** Baton tells it which tickets wait: `GET /v1/repositories/{repository}/
@@ -242,9 +242,7 @@ R-BTN-183 (proposed) — what the merge runner merges. At the PR's exact head `H
   be gathered by running a review again over an unchanged head. Every leg starts afresh (§12.8):
   a review run starts from the checkout at `H` and its inputs, never from a writer's session or
   environment, so Baton compares no runner, key or
-  domain between a change's writers and its reviewers. A course that wants another credential to
-  review as well names the writing legs in the review leg's `no_chain_from` (R-BTN-106), which no
-  guarantee requires.
+  domain between a change's writers and its reviewers.
 - **Checks**, under `merge.checks: required` (R-BTN-188). The merge runner counts check runs
   whose workflow file is on the protected default branch with the same blob as at merge time,
   concluded `success` at `H` (never `neutral` or `skipped`). No `std:checks@1` writer is specified
@@ -326,7 +324,7 @@ Two classes:
 - **Control paths** (all but tickets and goals): landed as `paths.control` says. Under `human`
   they are never merged by a trusted runner: the leg ends at `human-merge`, showing the human the computed view of `H`: the chain, the reviews, the
   checks and the diff. A human lands it; the fact reader recognises the human's merge by reading
-  the forge (the merge's actor equal to the policy's `human_identity`, R-BTN-188, or the pusher
+  the forge (the merge's actor equal to the policy's `forge_identities` human identity, R-BTN-188, or the pusher
   log) and attests it as the `pr-merged` arrival of `merged-by-hand`, which leaves `human-merge`
   (R-BTN-131, R-BTN-192). The leg shows the human a merge pinned to `H`: the forge's merge call
   with its expected-head parameter (on GitHub, `PUT …/pulls/{n}/merge` with `sha` set to `H`),

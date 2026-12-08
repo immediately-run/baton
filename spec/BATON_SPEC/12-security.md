@@ -24,7 +24,7 @@ stated once, in the rule it cites.
 | Runner (machine key) | `/v1/runner/*`, `/v1/sync/*` (R-BTN-102) | SSH-signed (R-BTN-13) or API key (R-BTN-159), plus the runner secret (R-BTN-14); see R-BTN-102 for secret-free SSH sync | heartbeat as its name; claim and act where it holds an active grant (R-BTN-58, R-BTN-146); post readings (R-BTN-101); ask blocks (R-BTN-75); accept or decline its grants, key alone (R-BTN-146); as a signed key, sync a granted repository (R-BTN-102) and deliver outbox entries (R-BTN-171; source entries where the policy's `outbox.source` admits `runner`) |
 | Trusted runner | `/v1/runner/*` | a runner's SSH key, on a grant that names the capability a trusted leg requires exactly (rule `trusted`, R-BTN-182) | a runner's powers; claim, advance and end the trusted legs it is routed (R-BTN-182) |
 | Owner's agent | the owner's routes | an owner key not registered `human_only`, without a session | an owner's actions, as `owner`; never a `human` attestation or a human gate (R-BTN-185) |
-| Check-runner | `/v1/runner/*`; `POST …/attestations` as a `service:` key the policy names | SSH-signed, plus the runner secret | heartbeat as its name; claim, advance and end check tickets; report activities and transcripts, write leg logs; where the policy's `attestations` names its key for `std:checks@1`, post that attestation (R-BTN-115); nothing else (R-BTN-114) |
+| Check-runner (retiring with the checks, B-290) | `/v1/runner/*`; `POST …/attestations` as a `service:` key the policy names | SSH-signed, plus the runner secret | heartbeat as its name; claim, advance and end check tickets; report activities and transcripts, write leg logs; where the policy's `attestations` names its key for `std:checks@1`, post that attestation (R-BTN-115); nothing else (R-BTN-114) |
 | Board sync, mirror | `/v1/sync/*` | the repository's sync or mirror key, or a CI identity token (R-BTN-93, R-BTN-156) | sync: observation numbers and board posts; mirror: read events; both: sync wants (R-BTN-94) |
 | Forge notification | `POST /v1/forges/{repository}/notify` | the forge's verifier under `BATON_FORGE_SECRETS` (R-BTN-95) | record a sync want for its own repository (R-BTN-156) |
 | GitHub App webhook | `POST /v1/github/webhook` | `X-Hub-Signature-256` by the App's webhook secret (R-BTN-73) | record a sync want (R-BTN-94; its dispatch retires, B-559); Baton reads only R-BTN-73's fields |
@@ -35,7 +35,7 @@ stated once, in the rule it cites.
 | Repository member | the repository's reads; `POST …/attestations` as writer `member` | a member key, SSH-signed or API key | R-BTN-204 |
 | Repository owner | `/v1/owner/{repository}/*`; the repository's reads and leg runs | an owner key, SSH-signed or API key | R-BTN-58 |
 | Human-only key | `POST /v1/human-keys`; `POST`, `DELETE …/attestations` as writer `human` on a repository it is an owner of, or as a break-glass line (R-BTN-181); as an owner, the owner's routes; as a break-glass line, the routes R-BTN-188 admits | an SSH key registered `human_only` (R-BTN-185), on an owner key or a key of no other role | open human gates (R-BTN-185), `human-key.add` and `human-key.revoke` among them; as an owner, R-BTN-58; its session is a human, as one a `human_only` key opens always is (R-BTN-185) |
-| MCP key (a delegated key; proposed, [people and dashboard, §2](../proposals/people-and-dashboard.md#2-mcp)) | `POST /v1/mcp` only | bearer `bmcp_…` | as `owner` on one repository, narrowed to the ids listed at minting: R-BTN-186, R-BTN-130 |
+| MCP credential (proposed, [people and dashboard, §2](../proposals/people-and-dashboard.md#2-mcp)) | `POST /v1/mcp` only | a `bmcp_…` token | within the ids listed when it is made (R-BTN-130): a delegated key (driver `agent`) as `owner` on one repository, R-BTN-186; a person's, as the session that approved it |
 | Public | `POST /v1/login`, the dashboard shell's three assets — its page, its one script, its one stylesheet | none, or on `POST /v1/login` a verified Cloudflare Access assertion (R-BTN-155) | start a sign-in |
 
 The repository reads (`GET /v1/repositories/{repository}/…`) are open to any key granted on the
@@ -71,11 +71,10 @@ repository, its owners, its members and administrators, except where a route's r
   are compared over their full digests in constant time; so is every forge and webhook MAC. A
   one-time sign-in link's token and the dashboard cookie's value (64 hexadecimal characters
   each, no prefix; R-BTN-155) are stored only as hashes and found by their hash; a session's
-  `session_id` is no secret, and authenticates nothing without the cookie. The prefixed
-  secrets of designs not built — registration tokens (`brt_`), MCP keys (`bmcp_`), pending
-  sign-ins (`bps_`) and prefixed sessions (`bds_`) — are proposed
-  ([people and dashboard](../proposals/people-and-dashboard.md),
-  [checks and executors](../proposals/checks-and-executors.md)).
+  `session_id` is no secret, and authenticates nothing without the cookie. A registration
+  token (`brt_`, R-BTN-117) is stored only as its hash. The prefixed secrets of designs not
+  built — MCP credentials (`bmcp_`), pending sign-ins (`bps_`) and prefixed sessions (`bds_`) —
+  are proposed ([people and dashboard](../proposals/people-and-dashboard.md)).
 
 ### 12.2 Destructive actions
 
@@ -93,8 +92,8 @@ Not built: `ticket.cancel` (R-BTN-12), `owner.sync-key.revoke` (B-301), `owner.m
 (B-338), and an administrator's change of a repository's path (R-BTN-138, B-45). Each takes the same confirmation when built.
 
 Proposed, each with the design that brings its action: a `code_repos` consent (R-BTN-140;
-[data model and API](../proposals/data-model-and-api.md)), `owner.check-runner.revoke` and
-`owner.token.revoke` ([checks and executors](../proposals/checks-and-executors.md)),
+[data model and API](../proposals/data-model-and-api.md)), `owner.token.revoke`
+([checks and executors](../proposals/checks-and-executors.md)),
 `attestation.revoke` ([security](../proposals/security.md)), `admin.repo.resync`
 ([tickets and sources](../proposals/tickets-and-sources.md)), `owner.mcp-key.revoke` and
 `confirm` over MCP as a schema check only ([people and dashboard, §2](../proposals/people-and-dashboard.md#2-mcp)),
@@ -399,7 +398,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 
     | Knob | `cooperative` | `protected` | `protected-hardware` | Enforced by | Rule |
     |---|---|---|---|---|---|
-    | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys and setting a grant's capabilities; registering check-runners, sync and mirror keys; consenting to another home's `code_repos` entry; minting registration tokens and MCP keys; setting `api_keys` (R-BTN-159); lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
+    | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys and setting a grant's capabilities; registering check-runners, sync and mirror keys; consenting to another home's `code_repos` entry; minting registration tokens and delegated keys; setting `api_keys` (R-BTN-159); lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
     | `human_key` — the minimum for a human-only key acting on this repository, `any` or `hardware`; the instance's is a floor under it | `any` | `any` | `hardware` | Baton | R-BTN-185 |
     | `forge_identities` — `[{host?, id, class}]`: forge identities by immutable forge user id (R-BTN-138's kind; on `git`, the pusher identity the `pre-receive` hook logs), `host` defaulting to the home's and required on a `git` home; `class` is `pusher` (its words count as a pusher's, R-BTN-139), `runner` (its pushes are checked against the open claims, §12.9) or `human` (the **human identity**, at most one) | `[]` | no value | no value | Baton, the sync, trusted runners | R-BTN-139, R-BTN-184, R-BTN-192, §12.9 |
     | `code_repos` — the code repositories the home's tickets reach | `[]` | no value | no value | Baton, the sync | R-BTN-140 |
@@ -411,10 +410,10 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     | `merge.reviews` — `{count}`: the `std:review@1` a merge needs at its exact head, each from its own run of a `reads_only` review leg | `{count: 0}` | `{count: 2}` | | trusted runners | R-BTN-183 |
     | `merge.checks` — `optional` or `required`; enforcement waits on [B-140](../../tickets/B-140.mdx) | `optional` | `required` | | trusted runners | R-BTN-183 |
     | `merge.method` (proposed, B-267) — `merge` or `squash`; when absent, including in a stored policy predating the knob, the trusted CLI uses R-BTN-183's default | no value | no value | | trusted runners | R-BTN-183 |
-    | `tickets.created` — how a ticket a runner's action creates, and a withdrawal, reach git: `filed` or `proposed` | `filed` | `proposed` | | Baton, trusted runners | R-BTN-161, R-BTN-165, R-BTN-171, R-BTN-180 |
+    | `tickets.created` — how a ticket a runner's action creates, and a withdrawal, reach git: `filed` or `proposed` | `filed` | `proposed` | | Baton, trusted runners | R-BTN-165, R-BTN-171, R-BTN-180 |
     | `outbox.source` — `{deliverers}`: whether runners deliver the source kinds, `[runner]` or `[]` | `{deliverers: [runner]}` | `{deliverers: []}` | | Baton | R-BTN-171 |
     | `repos.unlisted` — whether a home that lists no `code_repos` reaches its tickets' `repos:` entries by name: `by-name` or `none`; a stored version naming none reads as `by-name` | `by-name` | `none` | | Baton, the sync | R-BTN-140 |
-    | `attestations` — `{<type>: writers}`: whose attestations about work count; an absent type admits no writer, except `std:evidence@1`, which a policy stored before it existed admits from `sync` (R-BTN-203) | each `std:` type's standard writer (R-BTN-181), `runner` for the holder's `std:arrival@1` and a deliverer's `std:effect@1`, `sync` for the `std:git.*` types, `std:arrival@1`, `std:evidence@1` and `std:decision@1` (R-BTN-191), `member` for `std:decision@1` (R-BTN-204); no writer for `std:checks@1` (R-BTN-183) | as `cooperative`, except that `std:arrival@1` admits the fact reader's `service:` key once the owner names it (R-BTN-192) and never `sync`, and `std:decision@1` admits `human` alone | | Baton, trusted runners | R-BTN-181 |
+    | `attestations` — `{<type>: writers}`: whose attestations about work count; an absent type admits no writer, except `std:evidence@1`, which a policy stored before it existed admits from `sync` (R-BTN-203) | each `std:` type's standard writer (R-BTN-181), `runner` for the holder's `std:arrival@1` and a deliverer's `std:effect@1`, `sync` for the `std:git.*` types, `std:arrival@1`, `std:evidence@1` and `std:decision@1` (R-BTN-191), `member` for `std:decision@1` (R-BTN-204); no writer for `std:checks@1` (R-BTN-183) | as `cooperative`, except that `std:arrival@1` admits the fact reader (R-BTN-192) and never `sync`, and `std:decision@1` admits `human` alone | | Baton, trusted runners | R-BTN-181 |
     | `readings` — `{<resource> \| "*": {writers}}`: whose readings count for this repository; `*` covers every resource not listed; an absent entry admits no writer | `{"*": {writers: every writer R-BTN-76 lets report}}` | as `cooperative` | | Baton | R-BTN-76, R-BTN-181 |
     | `floors` — the guarantees no change to this policy may break | no value | no value | no value | Baton | R-BTN-189 |
 
@@ -422,8 +421,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     change to one tightens or loosens, and setting `api_keys` is an `approvers` action.
   - **Applying a preset** preserves `floors`, `forge_identities`, `code_repos` and
     `scope_policy`, and writes the other knobs the preset has a value for. In `attestations` it
-    keeps every `service:<fingerprint>` entry the document already names for a type the preset
-    admits a `service:` key for (`std:arrival@1`). The stored document never
+    keeps every duty class the document already names for a type the preset admits one for
+    (`std:arrival@1`). The stored document never
     names a preset, and no rule reads one.
   - **`plain-git`** is the `cooperative` column under the name a `git` repository applies
     (R-BTN-92), which may apply `protected` or `protected-hardware` instead.
@@ -558,13 +557,13 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     policy (R-BTN-131). Under `merge.trusted`, no course commits to the default branch and
     `merge` legs are trusted legs (R-BTN-182). Under `tickets.created: proposed`, nothing writes
     a ticket file on the default branch directly: a ticket a runner's action would create
-    (R-BTN-161, R-BTN-165) and a withdrawal (R-BTN-171) are proposed on a branch and land by a
+    (R-BTN-165) and a withdrawal (R-BTN-171) are proposed on a branch and land by a
     human's approval ([proposed](../proposals/security.md)). So the forge can admit only the
     merge credential and the human identity to the default branch and the tags (§12.8).
   - **Baton's refs.** `refs/baton/*` is open to every writer, and Baton reads nothing from it
     that a trusted leg acts on; `baton-legs/*` is open to every runner and the human
     (R-BTN-190).
-- **R-BTN-181 (attestations: typed statements about work or about a resource).** `status: built` A typed
+- **R-BTN-181 (attestations: typed statements about work or about a resource).** `status: partly B-560` A typed
   statement Baton stores, which a leg may require: a review, a check run, a human's approval, a
   provider's remaining quota. Attestations differ only in their subject and their writer; an
   attestation about a resource instance is a **reading** (R-BTN-76).
@@ -578,8 +577,11 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
       `admin`: an administrator;
     - `sync` (R-BTN-191).
 
-    Any of them is also `service:<fingerprint>` for its own key, so a policy entry can name one
-    key (a trusted runner, a check-runner, one probe key).
+    A runner helper (a delivery runner, the fact reader) is a runner key with a duty on its
+    grant (R-BTN-58), and a policy entry admits it by its **duty class**, `duty:<duty>`, never by
+    a key: a helper given a new key is granted the duty again and the policy does not change
+    (not built, B-560; [security](../proposals/security.md)). Built today, each writer is also
+    `service:<fingerprint>` for its own key, and a policy entry names one key that way.
   - **Authenticated by the request.** An attestation is a statement by the credential that posted
     it (R-BTN-13, R-BTN-159; the sync's by its board post's authentication, R-BTN-191) and
     carries no signature of its own. It counts only while its writer's key, and for a `baton`
@@ -593,7 +595,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     administrator's key or session and a delegated key write none (R-BTN-57, R-BTN-130).
   - **Whose attestations count is the policy's to say** (R-BTN-188), never the course's. Baton
     admits, for a type `merge` or a trusted leg acts on, only `human`, `baton` and
-    `service:<fingerprint>` keys the owner names — never an owner key or a runner grant as such. Readings are advice (R-BTN-76). It checks this both ways: a policy change is
+    the duty classes the owner names — never an owner key or a runner grant as such. Readings are advice (R-BTN-76). It checks this both ways: a policy change is
     refused when it would admit another writer for a type a current course's trusted leg
     requires, and a course whose trusted leg requires a type the policy admits another writer for
     is refused at the snapshot that posts it, the previous course version staying in force.
@@ -620,9 +622,10 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     `std:evidence@1`. The other
     types, the holder's `std:arrival@1` and a deliverer's `std:effect@1` are
     [proposed](../proposals/security.md).
-- **R-BTN-192 (the fact reader).** `status: partly B-146 B-311` Where the policy admits no `sync` writer for `std:arrival@1`,
-  a fact leg's arrival comes from the fact reader: a trusted runner whose `service:` key the
-  policy names. [Proposed](../proposals/security.md) (B-140).
+- **R-BTN-192 (the fact reader).** `status: partly B-146 B-311 B-560` Where the policy admits no `sync` writer for `std:arrival@1`,
+  a fact leg's arrival comes from the fact reader: a duty on the grant of a trusted runner,
+  which the policy admits as `duty:fact-reader` (R-BTN-181). [Proposed](../proposals/security.md)
+  (B-140, B-560).
 - **R-BTN-182 (trusted runners).** `status: specified B-140 B-189 B-266` A trusted runner's grant
   names the capability a leg marked `trusted: true` requires exactly (rule `trusted`). The only
   non-human credential able to perform that leg's action is held by the runner's host or by a
@@ -756,19 +759,19 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   - **Key-only acts.** Four kinds of act are taken with the key itself, never through a session,
     and the registry names them as it names a mechanical reason: opening or extending a session
     (a login link, binding a sign-in code); confirming a session's act; minting a bearer
-    credential (an API key, a registration token, an MCP key by `owner mcp-key create`); and the
+    credential (an API key, a registration token, a delegated key by `owner mcp-key create`); and the
     tenant's export and import. An MCP client's OAuth approval in a session is R-BTN-130's, and
     is confirmed by the key (R-BTN-155). A session that could take them would outlive its key's role, its Access line and its
     confirmation.
-  - **A delegated key** (an MCP key, R-BTN-130) acts as an owner of its repository, never as
+  - **A delegated key** (an agent-driven MCP credential, R-BTN-130) acts as an owner of its repository, never as
     `human`, for the actions listed at its minting, and may **tighten, and undo its own
     tightenings**: add a hold or a bar, stop a leg, cancel a ticket; and lift a hold it set or a
     bar it added. Everything else stays the owner's. In particular it never loosens what
     another credential set; never routes, adopts or expedites; never resolves a
     condition, whose restart may end what another set or (`park` on `baton.stalled`) set a hold
     it could not lift (R-BTN-163); never writes an attestation or answers a person's leg; never
-    holds credential management (`check_runners`, `api_keys`); never sets
-    or changes `unblocked_trigger`, in either direction; and never performs an action
+    holds credential management (`api_keys`, and `check_runners` until B-290); never sets
+    or changes `unblocked_trigger` (until B-559), in either direction; and never performs an action
     `approvers` governs. This is the one rule of what a delegated key may do; each
     registry entry's `delegated` value derives from it, and R-BTN-130 exposes over MCP exactly
     what those values admit (R-BTN-129).

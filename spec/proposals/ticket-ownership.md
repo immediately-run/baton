@@ -238,7 +238,7 @@ the PR carrying it". Under this proposal:
   `human` for `std:approval@1`, it takes their `human_only` key, after the post, as any approval. Content
   an agent-driven leg wrote — a `describe-bug` agent's ticket body — is approved by a human-driven
   act on its hash: the person saying "that's right" on Baton's page, or in their own session with
-  their interactive grant, at the proof the policy names.
+  their MCP credential, at the proof the policy names.
 
 ## Starting a course
 
@@ -277,7 +277,7 @@ fields?, claim?}`.
 
 | Caller | May start | May claim what it started |
 |---|---|---|
-| human-driven: a person on the arena's roster, or holding an owner's or member's key of it — signed in to the dashboard, with their own key from the CLI, or with their interactive grant over MCP | any course the arena lists | yes, with `claim: true`, where the start leg admits session claims |
+| human-driven: a person on the arena's roster, or holding an owner's or member's key of it — signed in to the dashboard, with their own key from the CLI, or with their MCP credential over MCP | any course the arena lists | yes, with `claim: true`, where the start leg admits session claims |
 | agent-driven: a runner, an agent-driven key | only children of the ticket its claim holds (`parent`), never setting `requires` or the assignee; proposals where `tickets.created: proposed` | not in the same call; afterwards as any child is claimed today |
 
 **The three ways in:**
@@ -327,11 +327,12 @@ human-driven: its acts are the person's ([human intent](../../docs/context/human
     for that person's own session claims and *another's* for every other claim, so the person's
     pushes pass and a lapsed claim's are refused. It is no runner: it runs no queued legs, and
     nothing it runs reaches the person's keys.
-  - **Over MCP, with an interactive grant**, for an agent such as Claude Code. Its moves are the
+  - **Over MCP, with the person's MCP credential** (driver `person`), for an agent such as Claude Code. Its moves are the
     claim actions a runner uses — `claim`, `advance`, `end`, `handoff` — called as MCP tools with
-    the grant, and Baton applies the same checks it applies to a runner's: the edge, the run
+    the credential, and Baton applies the same checks it applies to a runner's: the edge, the run
     limit, the gates, and the outputs and entry requirements it holds (R-BTN-108, R-BTN-109). The
-    holder's report of where its leg reached is an `std:arrival@1` written as `person`. The lease
+    holder's report of where its leg reached is an `std:arrival@1` whose writer is the holder's,
+    with driver `person`. The lease
     is renewed by every call on the claim and by `claim.renew {claim_id}`; every reply
     carries the claim's state and its pending messages (a release, a stop), as a heartbeat's reply
     does. Its length is within R-BTN-9's bounds, 15 minutes by default (the owner, 2026-11-26).
@@ -430,16 +431,16 @@ issue kept (decision 3).
   - §12: [R-BTN-189](../BATON_SPEC/12-security.md#sec-12-8) (`tickets-approved`: an approval of a
     hash; the pinned-source condition), R-BTN-187 (the agent-driven start limit), R-BTN-186 and R-BTN-188 (per
     [human intent](../../docs/context/human-intent.mdx));
-  - §7 and §11: R-BTN-129 and R-BTN-130 (`course.start`, `claim.renew`, the interactive grant),
+  - §7 and §11: R-BTN-129 and R-BTN-130 (`course.start`, `claim.renew`, the person's MCP credential),
     R-BTN-163 and R-BTN-160's table (`baton.ticket-missing`);
-  - §9 and §12: R-BTN-26's `branch-holder` asked with a person's key; R-BTN-181's writer `person`;
+  - §9 and §12: R-BTN-26's `branch-holder` asked with a person's key; R-BTN-181's driver beside the writer ([people](people-and-dashboard.md) §2);
   - §13: a claim's branch;
   - §14: the claim answer's approval hash, `course.start`'s route, `claim.renew`.
 - What a Baton-created ticket changes (§1, §4, §9.1, §13, §14 and R-BTN-194's `started_by`) is
   listed by the [Baton-created tickets proposal](baton-born-tickets.md) §11.
 - The [security proposal](security.md): `std:approval@1`'s value gains a ticket's content hash.
-- [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md): session claims and `course.start` over an
-  interactive grant (as [people](people-and-dashboard.md#5-people-identities-and-the-roster)
+- [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md): session claims and `course.start` over a
+  person's MCP credential (as [people](people-and-dashboard.md#5-people-identities-and-the-roster)
   amends it).
 - Its place when built: one new rule in §1 beside R-BTN-35 for the field table and the evidence
   rule; one in §4 for importing, closure and absence; one in §9 for session claims; and

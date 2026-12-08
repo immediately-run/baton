@@ -235,17 +235,16 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     finds the id among the session's repositories; otherwise it serves the shell, which shows
     sign-in to the signed-out and `not-found` for no such id and for another repository's alike.
     Nothing in git is read for a `baton.*` condition, and Baton files no ticket for it.
-  - **Delivery runners.** How a person learns of an entry is a delivery runner's: any runner, or
-    a process with a key granted on the repository, that polls the list and sends each entry it
-    has not yet sent by whatever channel it has, outside Baton. An `interact` entry is sent as its
-    ticket, leg and `url`, and nothing the leg wrote. Core names no channel and records no
-    delivery. The delivery poll for session capabilities (R-BTN-113) is
-    `GET …/conditions?open=1&type=interact`, which includes open interaction subtypes. Only a
-    runner key explicitly authorized for delivery on that repository by its grant approver
-    (R-BTN-188) gets the capabilities in this poll. Set `deliver_interactions: true` when
-    writing the grant (R-BTN-58); `false` means no delivery authority. General reader access and
-    runner-declared capabilities never authorize delivery. A repository with no delivery
-    runner has the dashboard and the CLI.
+  - **Delivery runners.** How a person learns of an entry is a delivery runner's: a runner key
+    whose grant carries the delivery duty, `deliver_interactions: true` (R-BTN-58), set by its
+    grant approver (R-BTN-188). It polls the list and sends each entry it has not yet sent by
+    whatever channel it has, outside Baton. An `interact` entry is sent as its ticket, leg and
+    `url`, and nothing the leg wrote. Core names no channel and records no delivery. The poll
+    is `GET …/conditions?open=1&type=interact`, which includes open interaction subtypes; only
+    the duty's holder gets the session capabilities (R-BTN-113) in it, never a reader or a
+    runner by what it declares. A repository with no delivery runner has the dashboard and the
+    CLI. The proposed notifier takes this duty over
+    ([personal secrets](../proposals/personal-secrets.md#delivering)).
   - **Reading the list.** `GET /v1/repositories/{repository}/conditions` lists the repository's
     conditions, filtered by `open=1`, a `type` prefix and `ticket`, 100 per page with a cursor.
     Any key granted on the repository, an owner of it or an administrator may read it. The

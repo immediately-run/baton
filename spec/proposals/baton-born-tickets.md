@@ -189,8 +189,7 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
   proposal's *Approval*).
 - **One overdue condition.** A ticket whose `record` calls for a file that no post has shown 6
   hours after it was due raises `baton.ticket-unwritten` on itself, closed when a post shows the
-  file or the ticket is withdrawn (§9, row 12). It is the only one: an issue ticket raises it too,
-  in place of the issues proposal's `alert.store-late`.
+  file or the ticket is withdrawn (§9, row 12). It is the only one: an issue ticket raises it too.
 - **An exception for canaries.** A canary episode (the issues proposal, §10.1) is never written,
   whatever its course's `record` says, so it never reaches row 12 (the issues proposal, §5.4).
 - **After it is written.** The file is the ticket source's. A later change there to a field the

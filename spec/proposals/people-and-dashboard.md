@@ -30,7 +30,7 @@ BATON_SPEC's sections are named with a rule or as `§11.3`, `§12.2`.
       (`/v1/runner/push`) is an action,
       authorized at the upgrade. `match` tells apart the actions of one route by body field:
       `POST …/overrides/{ticket}` serves `ticket.expedite`, `ticket.hold` (`hold: true`),
-      `ticket.unhold` (`hold: false`: an approver on `approvers.policy`, a session of one, or the
+      `ticket.unhold` (`hold: false`: an approver on `approvers`, a session of one, or the
       delegated key that set the hold, R-BTN-186) and `ticket.cancel`, and a body matching none or
       several is `invalid-params`.
     - `ui` is `{view: [<screen id>…], route?}` — the screens of §11.4 that draw the action as a
@@ -104,7 +104,7 @@ BATON_SPEC's sections are named with a rule or as `§11.3`, `§12.2`.
     attestation it writes carries the writer its role gives (R-BTN-181) and its driver beside it;
     a session claim's arrival is the holder's ([ticket ownership](ticket-ownership.md#session-claims)).
     The policy matches writers and proofs, never the driver.
-  - **Minting a delegated key.** An approver on the repository's `approvers.members` (R-BTN-188)
+  - **Minting a delegated key.** An approver on the repository's `approvers` list (R-BTN-188)
     mints one: `baton owner mcp-key create <repository> --name <name> [--actions read | <id>,…]
     [--ttl <days>]` (`POST /v1/owner/{repository}/mcp-keys`), driver `agent`, transport
     `bearer`. A hold or bar it sets records `mcp:<id>` in its `set_by` (§13) beside `hold_reason:
@@ -230,7 +230,7 @@ authentication; and the confirmed acts R-BTN-155 names.
     |---|---|---|
     | cut over (`POST /v1/ui/cutover`, R-BTN-28); force-reap (`POST /v1/ui/claims/{id}/reap`); clear a fence (`POST /v1/ui/claims/{id}/fence-clear`, R-BTN-19); force a resync onto a rewritten default branch's head (`POST /v1/ui/resync` with `force: true` and `sha`, R-BTN-11); confirm or release an unconfirmed completion (`POST /v1/ui/claims/{id}/confirm`, `…/release`); confirm an adoption (`POST /v1/ui/adoptions/{claim}/confirm`) | an administrator's | the code |
     | lift a hold, set or clear expedite (`POST /v1/ui/overrides/{ticket}` with `hold: false` or `expedite`) | either | the code |
-    | any act an `approvers.*` list governs, or that adds, changes or removes an owner, a member, a grant or another credential (R-BTN-155) | an administrator's or an owner's | the code |
+    | any act the `approvers` list governs, or that adds, changes or removes an owner, a member, a grant or another credential (R-BTN-155) | an administrator's or an owner's | the code |
     | approve the session's own MCP credential (`mcp.approve`, `BATON_MCP_OAUTH_SPEC` §5), whatever it names (R-BTN-186) | an owner's or a member's | the code |
     | Stop (`leg.stop`: `POST /v1/ui/messages` `{kind: "release", payload: {ticket_id, reason: "requested"}, confirm: true}`, R-BTN-119) | either | §12.2 confirmation dialog; no code |
     | any other destructive action (§12.2), cancel among them | either | its dialog, which sends `confirm: true` |
@@ -353,7 +353,7 @@ and Baton does not do access control the forge already does (the owner, 2026-11-
   | Identity | Acts through | What it gives | Never | Rule |
   |---|---|---|---|---|
   | administrator key | the CLI; a session it opens | the actions listed for an administrator, on every repository | a person leg's answer; an owner route | R-BTN-57, §12.1 |
-  | owner key | the CLI; a session it opens | its repository's owner actions; the acts an `approvers.*` list admits `owner` for; a person leg's answer where the policy admits `owner` | another repository | R-BTN-58, R-BTN-188 |
+  | owner key | the CLI; a session it opens | its repository's owner actions; the acts the `approvers` list admits `owner` for; a person leg's answer where the policy admits `owner` | another repository | R-BTN-58, R-BTN-188 |
   | member key | the CLI; a session it opens | its repository's reads; the answer to a person leg whose `asks` label it holds | any other act | R-BTN-204 |
   | `human_only` key | the CLI; a session it opens | the human gates, beside any role the key holds | — | R-BTN-185 |
   | roster entry | a forge sign-in's session | on the arenas whose roster holds the person: `course.start`, session claims, the board and tickets they need, the Needs-you entries for the tickets the person started or is assigned | an owner's, member's or administrator's act; `human` (a forge cannot tell a person from their agent) | below |
@@ -368,7 +368,7 @@ and Baton does not do access control the forge already does (the owner, 2026-11-
     the forge vouched for, verified in that one step, and creates a person only for an account on
     some arena's roster or one an owner names; any other sign-in is refused. One forge account
     belongs to at most one person, and an account Baton knows as a runner's, the sync's or a
-    deliverer's identity (the owners' `runner_pushers`, §3, or the sync's) is refused.
+    deliverer's identity (the policy's `forge_identities` of class `runner`, R-BTN-188, or the sync's) is refused.
   - **A forge sign-in's session carries no key's role**: it is human-driven and acts as the
     table's roster row says, so a keyless person's way in is the forge (a keyless person's forge
     session may also attach their first key, below, announced like every other). It approves no
@@ -384,7 +384,7 @@ and Baton does not do access control the forge already does (the owner, 2026-11-
     a notifier's or a delegated key is refused `conflict`, and a person's key is refused in any of
     those roles the same way, so no key is both a person's and an agent's. Attaching
     confers nothing: a key attached to a person is an owner of an arena only by that arena's
-    `approvers.members` act, as today.
+    `approvers` act, as today.
   - **The person's MCP credential** is §2's, driver `person`. A session claim is bound to the
     person, not to one credential: any live MCP credential of theirs whose ids cover the claim
     actions renews it and moves it, so a credential that hits its cap and a fresh one continue
@@ -392,8 +392,8 @@ and Baton does not do access control the forge already does (the owner, 2026-11-
 - **Linked identities** — forge accounts by their immutable ids, Access emails, tracker accounts,
   contact identifiers — say who a person is elsewhere: for attributing an act, resolving a
   ticket's assignee, and reaching them. A linked forge account never says that a person rather
-  than their agent acted: a forge cannot tell. The policy's `human_identity` (R-BTN-188) stays as
-  the spec has it. A linked identity is used only once verified as the person's — a forge account
+  than their agent acted: a forge cannot tell. The policy's human identity (`forge_identities`, class `human`, R-BTN-188)
+  stays as the spec has it. A linked identity is used only once verified as the person's — a forge account
   by signing in with the forge, a channel by a code ([personal secrets](personal-secrets.md)) —
   and an unverified one receives nothing.
   - **A tracker account** is verified by the person signing in with the tracker's own OAuth, where
@@ -443,7 +443,7 @@ and Baton does not do access control the forge already does (the owner, 2026-11-
   (`baton.roster-stale`); R-BTN-13 and R-BTN-159 (a key attached to a person), R-BTN-58 (unchanged
   in substance: roles stay on keys), R-BTN-129 and §12.1 (the person as the actor recorded beside
   the key; attach codes; one MCP credential row), R-BTN-130 and R-BTN-186 (one MCP credential
-  record; a delegated key is its agent-driven kind), R-BTN-188 (`approvers.members` mints
+  record; a delegated key is its agent-driven kind), R-BTN-188 (an `approvers` act mints
   delegated keys, not a person's own credential), R-BTN-139 (the roster asks the forge as pushers
   do), R-BTN-194 (`last_written_by` may name the person whose linked account pushed, never
   whether a person or their agent did), §13 (the people tables), and the vocabulary (*Person,

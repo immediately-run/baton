@@ -38,8 +38,8 @@ On 2026-12-04, B-380 (#617) and B-392 (#628) were stuck the same way.
 **Why neither ticket reached the gate.** Two mechanisms come close, and neither applies:
 
 - **The `fixed-by-hand` fact leg** takes `pr-pushed`. That needs a push after the latest
-  *changes verdict*, by a login that is not in `runner_pushers`
-  ([R-BTN-203](../BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)). Here there was no changes
+  *changes verdict*, by a forge identity the policy's `forge_identities` does not class `runner` (R-BTN-188, B-560;
+  [R-BTN-203](../BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)). Here there was no changes
   verdict, only a red gate, and the supervisor pushes with a runner's login.
 - **B-449's no-push fix question** covers only a head last tested *green*. "Red heads … keep
   their existing gate behavior."
@@ -86,8 +86,8 @@ adding to it:
 
 - **A core rule** that "a commit after the last verdict queues `run-tests`" would make core know
   a course (values #3).
-- **Widening `pr-pushed`** to count a push after a red verdict still drops a `runner_pushers`
-  login and a claim's own commits. Neither stuck case would be seen. The owner kept `pr-pushed`
+- **Widening `pr-pushed`** to count a push after a red verdict still drops a `runner`-class
+  identity's push and a claim's own commits. Neither stuck case would be seen. The owner kept `pr-pushed`
   as it is (D3).
 - **The reconcile leg** weighs evidence the sync keeps
   ([R-BTN-39](../BATON_SPEC/01-what-baton-is.md#sec-1),
@@ -205,7 +205,7 @@ building. Its value is the highest.
   removes that.
 - **The bound.** Each rerun is bounded as the suite is, by B-464's bound: the leg's own, or the
   host's when larger. The reruns run inside the leg's five-hour ceiling. `run-tests` carries no
-  `deadline_s` ([R-BTN-167](../BATON_SPEC/07-conditions.md#sec-7-5)). Where a repository sets one,
+  `max_duration` ([R-BTN-167](../BATON_SPEC/07-conditions.md#sec-7-5)). Where a repository sets one,
   a rerun that would outlive it is not started, and the verdict stays red. A rerun that outlives
   its bound is red, never a setup failure: the suite has already reached its tests (B-230).
 - **The script is the same.** The rerun runs the gate's own script on one file, so the gate's
@@ -299,7 +299,7 @@ which is (b).
   bug. (b) Any failure whose file passes alone. **Decided: (a).**
 - **D3. People's pushes after a red.** (a) Leave `pr-pushed` as it is; part 3 covers these pushes
   at the next fix claim. *Recommended.* (b) Also widen `pr-pushed` to a push after a red gate, by
-  a login not in `runner_pushers`, so a person's push queues `run-tests` without a fix claim.
+  an identity not of class `runner`, so a person's push queues `run-tests` without a fix claim.
   **Decided: (a).**
 - **D4. A `not-the-change` end and no-progress.** (a) It does not feed `baton:no-progress`; its
   own once-per-tree bound holds. *Recommended:* this needs no core change. (b) It counts as an

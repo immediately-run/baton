@@ -52,9 +52,9 @@ Not built (B-46): the Worker forwards every request that passes its route's firs
 - **Authenticated calls** are limited to 600 a minute per credential, keyed by origin and
   credential, counting only requests the object verified.
 - **Failed verifications** count in two buckets: (origin, credential id, client IP) and (origin,
-  client IP). A credential id is an SSH keyid or the `<id>` of a `bak_` or `brt_` bearer, a
-  session cookie `bds_<id>_<secret>` or a pending sign-in `bps_<id>_<secret>`; an MCP key
-  (`bmcp_`), which has no id part, counts only in (origin, client IP); CI tokens, App deliveries
+  client IP). A credential id is an SSH keyid or the `<id>` of a `bak_` or `brt_` bearer, an MCP
+  token `bmcp_<id>_<secret>`, a session cookie `bds_<id>_<secret>` or a pending sign-in
+  `bps_<id>_<secret>`; CI tokens, App deliveries
   and forge notifications count in none. Beyond 60 failures a minute in a bucket, the Worker
   checks that bucket's requests for the rest of the minute against a snapshot of the tenant's
   whole active credential set, fetched at most once a minute and again at most once every 5 s on

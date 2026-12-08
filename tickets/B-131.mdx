@@ -2,8 +2,8 @@
 title: "B-131 — Per-claim forge credentials: a host-level broker mints a token scoped to the claim's repositories; no long-lived forge credential in a VM"
 id: B-131
 project: baton
-status: available
-updated: 2026-10-27
+status: superseded
+updated: 2026-12-08
 repos:
   - baton
   - fieldhouse
@@ -72,3 +72,17 @@ R-FH-11 (what a VM holds) and Axiom 6; `docs/security-model.mdx` (OWASP mapping,
 
 - [ ] the broker running on irfldhv1's first host; no long-lived forge credential in any VM
 - [ ] R-FH-11 amended; the scenario passes
+
+## Status
+
+_(2026-12-08: superseded by B-562. The owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx) (finding G2), chose "Retire read": Baton's host forge broker read and its key retire, this ticket closes as superseded, and Fieldhouse's forge gate keeps reading its own file. Where each item went:_
+
+- _Item 1, a credential broker at host level: Fieldhouse's forge gate, one per host, holding the host's only forge credential (FIELDHOUSE_SPEC R-FH-90)._
+- _Item 2, per-claim tokens: the gate's grant, registered by the runner and scoped to its claim, with no question to Baton (R-FH-91). The Baton read it would have asked goes in B-562._
+- _Item 3, no standing token in the VM: R-FH-11 (what a leg's sandbox holds) and R-FH-95 (a leg's branch runs with no secret)._
+- _Item 4, Baton's endpoint for the broker and its key: nowhere: retired by ruling 8; B-562 deletes `GET /v1/forge-scope/runner/{run}`, `GET /v1/forge-scope/broker/{run}` and `BATON_FORGE_BROKER_KEYS`._
+- _Item 5, revocation when a claim ends: R-FH-91 (the runner revokes the grant when the session stops or its claim is released; a gate restart ends every grant)._
+- _The two-Apps note: already dropped by B-140 (2026-10-28)._
+- _Tests: S-BTN-210 is repository code through `exec`, unchanged and not this ticket's; the proposed broker scenario: nowhere: retired by ruling 8, the gate's own tests in `forge-gate/tests/` cover claim scope._
+- _Exit criterion "the broker running on irfldhv1's first host; no long-lived forge credential in any VM": the forge gate on the host, which FLDH-62 deploys._
+- _Exit criterion "R-FH-11 amended; the scenario passes": R-FH-11 already states it; the scenario: nowhere: retired by ruling 8._

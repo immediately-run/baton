@@ -50,7 +50,7 @@ Designs for this section that are not built are on the proposal page
     bullet above.
   - **A sourced course keeps its graph.** The sync reads the source's files, with the home's
     entry fields taking precedence over defaults in `.baton/courses/<course>/entry.json` in the
-    source repository. The home changes a sourced course only through its leg instructions and
+    source repository (B-555 moves these into `course.json`). The home changes a sourced course only through its leg instructions and
     leg overrides (R-BTN-131). Any
     other file in the home's sourced course directory fails the sync, naming the path.
   - **Every reader goes through the snapshot.** The sync reads `.baton/` at the commit it posts
@@ -582,7 +582,7 @@ Designs for this section that are not built are on the proposal page
     when the bar starts the alarm sends `release` to every holder whose runner carries the label
     and whose claim is running or about to run a matching leg. The heartbeat response, the
     sync's observation and the fleet view (R-BTN-99) carry the bars in force. Setting or lifting
-    one is an `admin` event and dispatches a sync.
+    one is an `admin` event and records a sync want (R-BTN-94).
 - **R-BTN-142 (bars and renames).** `status: built` Bars name legs literally, as stored.
   - **Refused files** (R-BTN-69): two stations, or two legs, with the same `renamed_from`; a
     `renamed_from` naming a name the file still uses; and a leg's `renamed_from` naming a station
@@ -714,7 +714,7 @@ Designs for this section that are not built are on the proposal page
     own `select.mjs` (R-BTN-205), choosing over the inline outputs its legs return and the
     facts the sync attests; the others use the default selector.
   - **Request courses.** A course whose file carries `starts_from: request` is entered by
-    `baton ticket request "<one sentence>" --course <course>` (R-BTN-127); no other course is.
+    `baton request "<one sentence>" --course <course>` (R-BTN-127); no other course is.
     The command files one ticket (R-BTN-74's source): the id from R-BTN-199's allocator, the
     sentence as `title` and `description`, `status: available` and `tags: [request]`. It pushes
     it as one commit to the default branch, from a throwaway worktree, retrying on a moved

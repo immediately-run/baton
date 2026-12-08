@@ -275,12 +275,12 @@ All of these run offline, with no production access and no credential in CI (dec
 
 ### 7. Later: a protocol canary
 
-A runner proves the protocol paths at start and daily with a Baton-born ticket
+A runner proves the protocol paths at start and daily with a Baton-created ticket
 ([#610](https://github.com/immediately-run/baton/pull/610)) before it takes real work. Nothing
 else here sees a **change of meaning** that keeps a message's shape. Until the canary exists,
 such a change needs a hand-declared `runner:` feature, as `runner:claim-evidence` is. Rule 9
 could not carry it: it reads the home, not the runner's code.
-The canary is not ticketed here: it waits for Baton-born tickets.
+The canary is not ticketed here: it waits for Baton-created tickets.
 
 ## What changes in the spec
 

@@ -57,7 +57,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
     `local_order` (R-BTN-202). A
     starting body carries `leg`, and after an arrival `verdict` (with its `answers` and
     `ctx_digest`, R-BTN-205); for the run it starts, `head_sha` and `run_inputs` (R-BTN-84), and
-    `bars`, the tags the holder bars from it, which retire with required bars (B-552). Either carries `course`, at most 4 KB, which Baton
+    `bars`, the tags the holder bars from it, which retire (B-552). Either carries `course`, at most 4 KB, which Baton
     accepts and never reads. Advance and end ignore unknown body fields, regardless of the
     client version once admitted by R-BTN-197.
   - A finishing reply carries the `ctx` for the arrival with its `answers` and `ctx_digest`

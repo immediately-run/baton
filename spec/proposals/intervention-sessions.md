@@ -53,7 +53,7 @@ Settled 2026-11-21; not reopened by a review.
    ([R-BTN-188](../BATON_SPEC/12-security.md#sec-12-8)) answers as a Needs-you entry with the
    options `confirm` and `deny` (B-544), reached from Needs you or a notifier's channel (ntfy,
    Slack) — never by a code handed to the agent. A **human-driven** session — a person's own
-   agent, over MCP with their interactive grant, or their own CLI — **acts directly**, within what
+   agent, over MCP with their MCP credential, or their own CLI — **acts directly**, within what
    the person's role admits at the proof the credential carries: no request, no confirmation
    step, every act recorded against the intervention
    ([Who drives](#who-drives-two-kinds-of-intervention)). For the agent-driven kind, the key is an
@@ -61,7 +61,7 @@ Settled 2026-11-21; not reopened by a review.
    [R-BTN-186](../BATON_SPEC/12-security.md#sec-12-8)'s, and a confirmation is the approver's own
    act under R-BTN-188, so neither rule's powers change, nor Fieldhouse's R-FH-92–94.
 2. **Record: a ticket** (2026-11-21; amended 2026-11-26). An intervention is a Baton-created
-   ticket ([Baton-born tickets](baton-born-tickets.md)) on a course the arena adopts — never a
+   ticket ([Baton-created tickets](baton-born-tickets.md)) on a course the arena adopts — never a
    course core ships (values #3). An agent-driven intervention is claimed by a runner like any
    ticket; a human-driven one is held by the person's own session, a session claim
    ([ticket ownership](ticket-ownership.md#session-claims)): a claim like any other, held by a
@@ -128,7 +128,7 @@ kinds.
 
 | | Agent-driven | Human-driven |
 |---|---|---|
-| **Its session** | the leg form; or an agent over MCP with an agent-driven key | a person's own agent over MCP, with the person's interactive grant, or the person's own CLI |
+| **Its session** | the leg form; or an agent over MCP with an agent-driven key | a person's own agent over MCP, with the person's MCP credential, or the person's own CLI |
 | **Its key** | the intervention key below, minted for the intervention, scoped to its subject, dying with it | the person's own credential; Baton mints nothing for the intervention |
 | **What it may do** | read and tighten; everything else is a [request](#requests) | whatever the person's role admits at the proof the credential carries, directly |
 | **Its acts are recorded** | as its key's, each tagged with the intervention's id | as the person's, each tagged with the intervention's id, so the intervention's record and the subject's history list them together |
@@ -234,7 +234,7 @@ else is a request.
 
 ### The intervention ticket
 
-- **A Baton-created ticket** ([Baton-born tickets](baton-born-tickets.md)). Baton creates it in
+- **A Baton-created ticket** ([Baton-created tickets](baton-born-tickets.md)). Baton creates it in
   the start's transaction, on the course for its form, and a runner reads it from Baton's
   record. Whether it also has a file in the ticket source is its course's `record`; a file never
   changes who claims it or what its leg reads.
@@ -551,7 +551,7 @@ What building this changes, each in its owning place:
 
 - **[Human intent and autonomy](../../docs/context/human-intent.mdx)** (2026-11-26) is the
   ground for the split by driver: R-BTN-186's tighten-only powers bind agent-driven delegated keys,
-  the intervention key among them, and not a person's interactive grant.
+  the intervention key among them, and not a person's MCP credential (driver `person`).
 - **A new R-BTN-n (interventions), §7.3**: the whole of [The design](#the-design), with
   `baton.intervention-emergency`.
 - **People and dashboard §1**: `check:actions`' two checks on a key of scope `subject`. **The
@@ -578,7 +578,7 @@ What building this changes, each in its owning place:
   (`oauth_requests.intervention`).
 - **R-BTN-163 (§7.3)**: a Needs-you entry carries its open intervention; an intervention's
   requests are Needs-you entries (B-544).
-- **The Baton-created ticket** ([Baton-born tickets](baton-born-tickets.md)): the intervention
+- **The Baton-created ticket** ([Baton-created tickets](baton-born-tickets.md)): the intervention
   ticket is one. **R-BTN-168** ([conditions §4](conditions.md#4-cancellation)): "its intervention
   ended" as a supersession cause.
 - **R-BTN-160's close table (§7.1)**: a row for `baton.intervention-emergency` (closes at an
@@ -654,7 +654,7 @@ intervention; requests are entries).
 ## Where to start when this is picked up
 
 - Read R-BTN-160–163 and R-BTN-167 (§7), R-BTN-75 (§6.2), R-BTN-129/130 (§11.3),
-  R-BTN-185/186/188 (§12.8), §12.9, people and dashboard §1–§4, the conditions proposal §4, Baton-born tickets,
+  R-BTN-185/186/188 (§12.8), §12.9, people and dashboard §1–§4, the conditions proposal §4, Baton-created tickets,
   BATON_MCP_OAUTH_SPEC §4–§8 and §12, B-312, values #3, #12 and #13, and Fieldhouse's R-FH-80,
   R-FH-82 and R-FH-90–94.
 - The pieces it needs, roughly in order: B-312; the registry (B-25, B-124); owners' sessions and

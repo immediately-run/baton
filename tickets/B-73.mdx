@@ -3,7 +3,7 @@ title: "B-73 — OAuth 2.1 for MCP clients: Baton issues owner-approved MCP keys
 id: B-73
 project: baton
 status: available
-updated: 2026-11-03
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -99,7 +99,9 @@ device-code phishing kit, so consent is now the standard OAuth shape: spec Decis
    successful exchange writes the `mcp_keys` row (immutable `id`, `key_hash` NULL, `client_id`,
    `client_addr`, approving session and time) and the first tokens in one transaction;
    `authorize` treats an access token exactly as the row's MCP key — reuse B-423's `mcp`
-   principal, do not add a principal.
+   principal, do not add a principal. The row is B-423's one credential record, with its driver
+   (a person, for a grant approved on the dashboard) and its transport (`oauth`); there is no
+   separate interactive-grant record and no writer class `person`.
 7. **Tokens** (R-BTN-172 §8): `POST /v1/oauth/token` parsing `application/x-www-form-urlencoded`;
    the code consumed only by success, three wrong verifiers killing it, reuse with the right
    verifier revoking; `S256` verification; refresh families with generations and up to three
@@ -194,3 +196,5 @@ session; R-BTN-188's entries now say which a session matches, `human` included.)
 _(2026-11-23: rules re-read: R-BTN-185, R-BTN-188)_
 
 _(2026-11-29: B-25 is split at the owner's word; this ticket depends on B-423 now, which holds the part it needs.)_
+
+_(2026-12-08: the complexity review's F4 (the owner chose "Spec + tickets" that day): an MCP credential is one record with a driver (person or agent) and a transport (key or OAuth), whatever issued it; the driver is recorded beside the role on an attestation rather than as a new writer class `person`. Item 6 is rewritten to say so; the people-and-dashboard proposal's "an interactive grant is not a delegated key" no longer stands, and the proposal and `spec/BATON_MCP_OAUTH_SPEC.md` are read as amended that day before this ticket is claimed.)_
