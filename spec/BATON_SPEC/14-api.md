@@ -65,8 +65,8 @@ here; every other cause is its rule's.
 | `quota` | | R-BTN-135, R-BTN-149, R-BTN-160 |
 | `too-large` | | R-BTN-73, R-BTN-149 |
 | `session-taken`, `runner-reaped` | | §8 |
-| `not-eligible` | `rule`, `rule_code` (`max-claims` for R-BTN-4's limit; `not-selected` for an `advance` into a leg neither queued nor the verdict's `run`, R-BTN-63); an `output-invalid` refusal for an unknown `std:` output schema adds `unsupported: "<id>"` (see §9.4) | §6.6, R-BTN-4, R-BTN-63 |
-| `stale-selection`, `not-open`, `duplicate`, `lease-lost` | | a verdict refused (R-BTN-205) |
+| `not-eligible` | `rule`, `rule_code` (`max-claims` for R-BTN-4's limit and R-BTN-372's ceiling; `not-selected` for an `advance` into a leg neither queued nor the verdict's `run`, R-BTN-63); an `output-invalid` refusal for an unknown `std:` output schema adds `unsupported: "<id>"` (see §9.4) | §6.6, R-BTN-4, R-BTN-63 |
+| `stale-selection`, `not-open`, `duplicate`, `lease-lost` | | a verdict refused (R-BTN-205); `not-open` also a claim naming a join request not open for its leg (R-BTN-374) |
 | `blocked` | | R-BTN-75 |
 | `backing-off` | `until` | R-BTN-122 |
 | `runner-backing-off` | `until` | R-BTN-122 |
@@ -121,7 +121,7 @@ here; every other cause is its rule's.
 | `GET /v1/runner/recommendations` | machine | `?limit=` (10), `?all=1` (≤ 500) | `{recommendations: [{ticket_id, station, legs, flags[], course, handoff_url?}], truncated?}` | R-BTN-45, R-BTN-61, R-BTN-99 |
 | `GET /v1/runner/next` | machine | — | the first recommendation, or `no-eligible-ticket` | R-BTN-45 |
 | `GET /v1/runner/tickets/{ticket}/holder` | machine, or machine alone | `?session_name=` with the runner secret, when the caller has them | `{held_by_other, fence_pending}` | R-BTN-7 |
-| `GET /v1/runner/branch-holder` | machine, or machine alone | `?repo=<forge path>&branch=`, and `session_name` with the runner secret when the caller has them | `{tickets[], held_by_other, fence_pending}`, granted arenas' tickets only; a key alone counts every active claim as another's | R-BTN-7, R-BTN-141 |
+| `GET /v1/runner/branch-holder` | machine, or machine alone; an owner or member key (R-BTN-372) | `?repo=<forge path>&branch=`, and `session_name` with the runner secret when the caller has them | `{tickets[], held_by_other, fence_pending}`, granted arenas' tickets only, or an owner or member key's own arenas'; a machine key alone counts every active claim as another's, a person's key its own session claims as its own | R-BTN-7, R-BTN-141 |
 | **Arena reads** | | | | |
 | `GET/HEAD /v1/repositories` | admin, owner, member, session | — | `{repositories: [{id, github, forge, web_base, default_branch, weight, courses: [{id, version}], head: {sha, received_at, observation} \| null, mode: "shadow" \| "cut-over", running, ready, needs_you, runners_alive, runners_total, discrepancies_7d, exclusive_goal: null}], session: {role} \| null, link_hosts[], session_hosts[], seed_owners?, server_time}`: the caller's arenas — every live one for an administrator, an owner or member key's own; `needs_you` counts open conditions, `runners_total` the runners of keys granted there; `seed_owners` for an administrator | R-BTN-179, R-BTN-58 |
 | `GET/HEAD /v1/actions` | session | — | `{actions: [{id, summary, effect, http: {method, path, match?}, callers: [the caller's], input, ui?: {view: [screen id]}}], session: {role}}`: the actions the session may call; a key is `forbidden` | R-BTN-129 |

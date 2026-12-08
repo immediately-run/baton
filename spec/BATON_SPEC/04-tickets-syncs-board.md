@@ -117,7 +117,7 @@ numbers.
     | `status` | `done` → `closed` as done; `withdrawn`, `superseded`, `deferred` → `closed` as withdrawn; any other → live, in `display.status` |
     | `course` | `course_id` (default `default_course`, else `create-pr`) |
     | `requires` | capability names, expanded |
-    | `tags` | `EXPEDITE` → `expedite`; `OP` → `human-operator` in `requires` |
+    | `tags` | `EXPEDITE` → `expedite`; `OP` → `human-operator` in `requires`, counted where R-BTN-121 counts it |
     | `depends_on` | `depends_at: {ticket, done: true, leg: <the course's start_leg>}` per id (R-BTN-120); a qualified id (§3.1) is posted as written |
     | `needs` | `outside_needs` (R-BTN-120); one entry per `release:package@version` or `person:text` in the frontmatter list |
     | `repos` | forge paths, short names resolved through the `repos` setting (`owner/name` stands) |

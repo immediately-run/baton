@@ -153,7 +153,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     symlink after Baton confirms the replacement. The idle runner uses the new local key at its
     next heartbeat; the private half never leaves the host.
 
-- **R-BTN-204 (arena members).** `status: specified B-338`
+- **R-BTN-204 (arena members).** `status: specified B-338 B-328`
   - **Members read and answer for one arena.** An arena's members
     (`repository_members`) are keys its owners add with `baton owner member add <repository>
     <pub> --answers <label,…>` (`POST /v1/owner/{repository}/members`), change with `owner member
@@ -164,7 +164,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **What a member may do.** A member calls the reads §14 lists for a *reader* of its arena
     and for a member (the board and a leg's runs among them; not the owners' grants and policy
     log, which list the arena's credentials and the policy's history), and answers a person leg whose `asks` label (R-BTN-116) is one of its `answers`,
-    as writer `member` (R-BTN-181). It holds no other action: no grant, owner, hold, bar,
+    as writer `member` (R-BTN-181). It may hold a session claim (R-BTN-372) and read the
+    operator work (R-BTN-373). It holds no other action: no grant, owner, hold, bar,
     override, resolve, route, sync, setting, policy or credential.
   - **The label is the course's.** A leg's `asks` label is written in its course file, so which
     member's answer counts is as strong as that file: where courses are a control path that lands
@@ -202,7 +203,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     [the proposal, §1](../proposals/people-and-dashboard.md#1-the-action-registry). Until it
     is, §14 lists each route with its callers and R-BTN-127's table each command.
 
-- **R-BTN-127 (the CLI is a tree of nouns and verbs).** `status: partly B-22 B-23 B-353 B-355`
+- **R-BTN-127 (the CLI is a tree of nouns and verbs).** `status: partly B-22 B-23 B-353 B-355 B-328 B-330 B-332`
   - **Grammar.** Every command is `baton <noun> <verb> [<arguments>] [<flags>]`; the only
     top-level verbs are `help` and `version`. Under `owner` and `admin`, a verb that acts on a
     kind of thing is two words, `<thing> <act>`, the thing singular (`owner policy apply`,
@@ -270,6 +271,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `leg runs <ticket> [<leg>]` | a leg's runs | R-BTN-128 |
   | `leg replay <ticket> <leg> [--run <n>] [--against <sha>]` | `leg.runs`, then replays locally | R-BTN-84 |
   | `leg stop <ticket> [--admin] [--yes]` | asks the current holder to release the ticket | R-BTN-119 |
+  | `leg request <ticket> [<leg>]` | local: prints the dashboard address where the caller asks for the leg to be run for them to join (not built: B-332) | R-BTN-374 |
+  | `session work [<repository>] [--blocked]` | `operator-work.list`: the operator legs the caller could take now (not built: B-330) | R-BTN-373 |
+  | `session claim <ticket> [--leg <leg>]`, `session status`, `session release` | `session.claim`: a session claim held from the checkout, its state, and its release (not built: B-328) | R-BTN-372 |
   | `leg status`, `output`, `done`, `suspend`, `release`, `yield`, `raise` | the local channel, inside a leg; `leg events` and `leg ticket` are proposed ([conditions](../proposals/conditions.md)) | R-BTN-106, R-BTN-160 |
   | `blocked [<ticket>] [--repository <id> --on <kind>:<ref> [--transitive]]` | a ticket's or the arena's blocks (`repo.blocked`) | R-BTN-75 |
   | `ticket show <ticket>` | reads one ticket | R-BTN-194 |
@@ -376,11 +380,14 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
 
-- **R-BTN-130 (MCP and delegated keys).** `status: specified B-423` Baton serves no MCP endpoint and registers no
+- **R-BTN-130 (MCP and delegated keys).** `status: specified B-423 B-331` Baton serves no MCP endpoint and registers no
   delegated key (B-423, B-124). What a delegated key may do is R-BTN-186's. The design of
   `POST /v1/mcp` and the MCP credential is
   [the proposal, §2](../proposals/people-and-dashboard.md#2-mcp); OAuth for MCP clients that
-  cannot send a bearer is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) (B-73).
+  cannot send a bearer is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) (B-73). A person's
+  MCP credential (driver `person`, proposed: [people §2](../proposals/people-and-dashboard.md#2-mcp))
+  reaches taking a session claim, its moves and `claim.renew` (R-BTN-372) and `operator-work.list`
+  (R-BTN-373) as tools; no delegated key reaches them (B-331).
 
 ### 11.4 The dashboard
 
@@ -418,7 +425,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     thresholds default to 5 percent idle and 24 hours stale. Text output ends with `PASS` or
     `FAIL` with the failing measures; JSON carries `verdict` and `failing` in the baton.soak/v1 format.
 
-- **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338`
+- **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338 B-333`
   - **Every person signs in, and a session is one key's.** An administrator (R-BTN-57), an owner
     (R-BTN-58) and a member (R-BTN-204) each sign in to the dashboard. A session is one key's and
     carries that key's role: it may call every action the key may call through the CLI, on the
@@ -547,7 +554,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - Under `/repositories/{repository}`: `/board`, `/tickets`, `/tickets/{ticket}`, `/goals`,
     `/courses`, `/courses/{course}`, `/conditions`, `/conditions/{condition}`, `/runners`,
     `/runners/{runner}`, `/grants`, `/owners`, `/members`, `/tokens`, `/mcp-keys`, `/sync-keys`,
-    `/policy`, `/settings`, `/bars`, `/consents`, `/attestations`, `/sync`.
+    `/policy`, `/settings`, `/bars`, `/consents`, `/attestations`, `/sync`; not built,
+    `/operator-work` (R-BTN-373, for R-BTN-373's callers) and
+    `/operator-work/requests/{request}` (R-BTN-374), B-333.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 

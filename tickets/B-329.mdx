@@ -8,7 +8,7 @@ repos:
   - baton
 tags:
   - roadmap-item
-description: "The course file gains operator_legs and sessions; the validator refuses an operator leg that is autonomous, trusted, a person's leg, lacks max_duration or does not allow sessions; the default is the start leg when it qualifies. Rule 4 leaves a ticket's human-operator out at every other leg, so an OP ticket's review and merge legs run on any runner. A session claim meets human-operator and every from-executor capability, and a runner's claim made for a join request meets human-operator, in both mirrors of rule 4. create-pr names implement and fix. Requires: none."
+description: "The course file gains operator_legs and sessions; the validator refuses an operator leg that is autonomous, trusted, a person's leg, lacks a run deadline (max_duration) or does not allow sessions; the default is the start leg when it qualifies. Rule 4 leaves a ticket's human-operator out at every other leg, so an OP ticket's review and merge legs run on any runner. A session claim meets human-operator and every from-executor capability, and a runner's claim made for a join request meets human-operator, in both mirrors of rule 4. create-pr names implement and fix. Requires: none."
 topics:
   - baton
 owns: {}
@@ -25,7 +25,7 @@ runner that declares `human-operator`, though no person need be in them.
 **Spec:** [the operator-work proposal §3 and §4](../spec/proposals/operator-work.md#3-operator-legs-op-applies-to-the-legs-a-person-works),
 as B-327 places them in [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2),
 [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6),
-[R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9), the standard courses
+[R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9), [R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (no `human-operator` capability row), the standard courses
 ([§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8)) and rule 4 of
 [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6).
 
@@ -47,22 +47,25 @@ None.
    - `"operator_legs": [<leg>, …]`, each a runner leg of the course; and a leg's
      `"sessions": "allow"`.
    - The validator refuses an operator leg that is unknown, a person's leg, `autonomous`,
-     `trusted`, or lacks `max_duration`, and one without `"sessions": "allow"`; and `sessions` on a
-     `trusted` leg.
-   - With no `operator_legs`, the course's operator legs are as B-327 settles open decision 2
-     (recommended: its start leg when that leg qualifies, else none).
+     `trusted`, or lacks a run deadline (`max_duration`, R-BTN-167), one without
+     `"sessions": "allow"`, and one whose narrowed `conditions` (R-BTN-160) do not admit
+     `interact`; and `sessions` on a `trusted` leg or one with `"isolation": "session"`.
+   - With no `operator_legs`, the course's operator leg is its start leg when that leg qualifies,
+     else none (the owner's ruling of 2026-12-08); `"operator_legs": []` names none.
 2. **Rule 4, scoped.** At a leg that is not one of its course's operator legs, rule 4 leaves the
    ticket's `human-operator` out of the set it matches, whether it came from `OP` or from
    `requires`; where the course has no operator legs at all, it binds at every leg as today. Both
    mirrors: `isEligible` in `src/shared/baton.mjs` and the claim and recommendation SQL in
    `src/core/claims.ts` and `src/core/runnerViews.ts` (`ready_tickets` filters candidates only;
-   G-BTN-40). The blocks writer and the ready list's reasons name `human-operator` only where it
-   binds.
-3. **`human-operator` met by a person**, as B-327 settles open decision 1:
+   G-BTN-40). `ready_tickets.required_caps` leaves `human-operator` out where R-BTN-121 does not
+   count it at the queued leg (§13). On a course with operator legs, `human-operator` writes no
+   capability row and no `baton.capability-missing` (R-BTN-75); on a course with none it blocks
+   as any capability. The ready list's reasons name it only where it binds.
+3. **`human-operator` met by a person** (the owner's ruling of 2026-12-08 on open decision 1):
    - a session claim (B-328) meets `human-operator` and every capability whose type is declared
      `"from": "executor"`; every other capability still refuses it `missing-capability`;
    - a runner's claim that names an open join request (B-332) meets `human-operator` for that
-     claim alone. Until B-332 lands no claim names one; build the parameter in the gate here, with
+     claim's run of the requested leg alone, and not at an advance into another leg. Until B-332 lands no claim names one; build the parameter in the gate here, with
      its tests.
 4. **The standard courses:** create-pr's `operator_legs` are `["implement", "fix"]`, each with
    `"sessions": "allow"` (`src/defaults/course-pr.ts`). Regenerate `.baton/courses/*` and the
