@@ -513,13 +513,18 @@ The fingerprint stores no ticket content and is an optimization, never authority
     the ticket is: the board read (§11), the dashboard's ready rows, recommendations, the claim
     answer, each heartbeat's claims and the ticket read
     (`GET /v1/repositories/{repository}/tickets/{ticket}`, `baton ticket show`).
-  - **Owner briefs.** A reader takes a `**Brief:** the owner …` quote as the owner's only with
-    B-127's owner-signed brief record. The sync verifies the commit that last changed the brief
-    paragraph against the repository's owner keys and posts its `brief: {signed, signer?, commit}`
-    mark beside the provenance. Only `signed: true` attests the text; unsigned and unmarked
-    quotes are claims, not authority. Neither a human merging a PR nor a later edit elsewhere
-    in the ticket grants authority to an unsigned brief. The mark is independent of the
-    signed-control setting and is not a work attestation (R-BTN-181).
+  - **Owner briefs.** The sync posts B-127's advisory `brief: {signed, signer?, commit}` mark
+    beside the provenance. Baton checks its shape, not the signature. A reader takes a
+    `**Brief:** the owner …` quote as the owner's only after independently verifying that the
+    commit that last changed that paragraph in the first-parent history of the ticket version
+    being read is signed by a human-only SSH key eligible to sign for the arena (R-BTN-185),
+    and that the exact paragraph at that ticket path matches the paragraph in the signed tree.
+    The reader uses the arena's signing-key register in Baton, not keys supplied by the post or
+    the ticket. If the history, text, signature or key eligibility cannot be verified or does
+    not match, the quote is a claim, not authority, even with `signed: true`. Neither a human
+    merge nor a later edit elsewhere in the ticket grants authority to an unsigned brief.
+    This proof is independent of the signed-control setting and is not a work attestation
+    (R-BTN-181).
 
 ### 4.5 Reading the ticket
 

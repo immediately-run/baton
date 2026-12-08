@@ -17,6 +17,8 @@ import { call as hostCall } from '#host';
 import { testRunner } from '../lib/runnerRig';
 import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
 import { initMain, parseSyncArgs, syncMain, type SyncArgs } from '../../src/defaults/cli';
+import { briefOf, marksOf } from '../../src/defaults/signed-control';
+import { nodeKeygen } from '../../src/shared/commitSign.mjs';
 import { COOPERATIVE } from '../../src/core/policy';
 import {
   cutover, keyCall, ORIGIN, rows, setAdminKeys, setClock, syncToken, replaceSignedControl, seedHumanKey,
@@ -162,9 +164,21 @@ describe('S-BTN-219 require_signed_control', () => {
     await tick();
     expect((await sync()).code).toBe(0);
     const show = () => keyCall(ownerHttp, '/v1/repositories/docs/tickets/B-9001');
-    expect(await show()).toMatchObject({ status: 200, json: { brief: { signed: true, signer: ownerFp, commit: signed } } });
+    const posted = await show();
+    const mark = { signed: true, signer: ownerFp, commit: signed };
+    expect(posted).toMatchObject({ status: 200, json: { brief: mark } });
 
-    const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' });
+    // A reader checks its pinned ticket version with Baton's key register and local git,
+    // not with a fingerprint or verdict from the board post.
+    const keyRead = await keyCall(ownerHttp, '/v1/owner/docs/signing-keys');
+    expect(keyRead).toMatchObject({ status: 200, json: { keys: [{ fingerprint: ownerFp }] } });
+    const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: 'pipe' });
+    const checkedAt = (sha: string) => marksOf(sha, keyRead.json.keys, [path], git, nodeKeygen).briefs.get(path);
+    const paragraphAt = (sha: string) => briefOf(git('show', `${sha}:${path}`));
+    expect(checkedAt(signed)).toEqual(mark);
+    expect(paragraphAt(signed)).toContain('use the blue heading.');
+    expect(marksOf(signed, [], [path], git, nodeKeygen).briefs.get(path)).toBeUndefined();
+
     git('switch', '-qc', 'runner-pr');
     write(path, readFileSync(join(dir, path), 'utf8').replace('use the blue heading.', 'use the green heading.'));
     commit(null, 'runner proposes a different brief');
@@ -186,6 +200,10 @@ describe('S-BTN-219 require_signed_control', () => {
       last_written_by: { pusher: 'human-merger', pusher_id: human, commit: merged },
     } });
     expect(shown.json.brief).toEqual({ signed: false, commit: merged });
+    // Even the authentic signed mark served earlier cannot vouch for a different version.
+    expect(checkedAt(merged)).toEqual({ signed: false, commit: merged });
+    expect(paragraphAt(merged)).toContain('use the green heading.');
+    expect(paragraphAt(merged)).not.toEqual(paragraphAt(posted.json.brief.commit));
   }, 120_000);
 
   it('an unsigned change to agent_command leaves the runner running the signed one, and the notice is raised', async () => {
