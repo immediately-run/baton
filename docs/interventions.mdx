@@ -4781,3 +4781,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-515's fix leg ran 95 minutes and ended released:host-check at fixed (05:24Z): sandbox ilt23mmuxtppnko1b6j5z stopped answering (health probe timed out) and the archive pull hit its deadline, so nothing was archived. The gateway saw no model request from it after 04:14Z while firecracker ran at about 300% CPU: probably the 40-minute suite on vltava2's 2 cores. No OOM; swap 1.4 GiB. A fix leg is joinable, so it had no Spotter journal: the case fieldhouse#108 covers
 - **Resolution:** No retry needed: B-515 is not held but awaiting-sync at fixed (next fix) with no counted attempt, so it returns to ready after a sync and a runner reclaims it. vltava2's runner continues (claimed B-430's implement)
 - **Autonomous handling:** -
+
+## 2026-12-08 06:38 — Spotter trial ends; vltava2 stays in regular service (reported by vltava2-1207)
+
+- **Host:** vltava2
+- **Tickets:** FLDH-82, FLDH-83, B-430, B-524, B-444
+- **Why it was needed:** The owner decided to keep vltava2's runner processing tickets
+- **Resolution:** vltava2 stays on the trial's configuration: CLI f7a69036, fieldhouse e505829b (executor sha256:04caa88b6516771622af6eefec85db1942a8f312bc88f9633d9a1a221f4b216d), E2B_LEG_SESSIONS=spotter, concurrency 1, BATON_RUN_TESTS_TIMEOUT_S=3600, session run-20261207-212250-r1. Trial result: 10 autonomous legs archived complete chain-checked journals, no Spotter failure in about 8 hours; joinable implement and fix legs have none until FLDH-83 (amended by fieldhouse#108). B-442's dependency output works on f7a69036: B-430 suspended on B-524 (PR #751); the dependency decision is the owner's. Bering moves onto Spotter only once Spotter legs are joinable from the dashboard (the owner, 2026-12-08)
+- **Autonomous handling:** -
