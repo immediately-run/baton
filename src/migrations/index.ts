@@ -1,3 +1,4 @@
+import ownerConditions from './0178_owner_conditions.sql';
 import { DROP_TIERS_MIGRATION } from '../core/deprecated';
 import dropTiers from './0142_drop_tiers.sql';
 // The numbered schema migrations, applied in order before the object serves (BATON_SPEC §3).
@@ -78,9 +79,10 @@ import snapshotPosters from './0169_snapshot_posters.sql';
 import executorReady from './0171_executor_ready.sql';
 import retireCheckSettings from './0174_retire_check_settings.sql';
 import retireResourceBlocks from './0170_retire_resource_blocks.sql';
-import workAttestations from './0172_work_attestations.sql';
+import attestationBlocks from './0172_attestation_blocks.sql';
 import pendingWorkWrites from './0173_pending_work_writes.sql';
 import retryConditions from './0175_retry_conditions.sql';
+import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
 import retention from './0053_retention.sql';
@@ -329,13 +331,16 @@ export const MIGRATIONS: Migration[] = [
     FROM live WHERE c.id = live.id`, now());
   } },
   { id: 171, sql: executorReady },
-  { id: 172, sql: workAttestations },
-  { id: 173, sql: pendingWorkWrites },
   { id: 175, sql: retryConditions },
+  { id: 178, sql: ownerConditions },
   { id: 86, sql: registrationTokens, backfill: (store, _random, now) => {
     const at = now();
     store.exec(`UPDATE credentials SET expires_at = ?, last_used_at = ?
       WHERE kind = 'runner' AND revoked_at IS NULL AND public_key GLOB 'bak_* sha256:*'`, at + 90 * DAY_MS, at);
   } },
   { id: 174, sql: retireCheckSettings },
+  { id: 181, sql: forgeNotifications },
+  // B-452 extends the condition-aware ticket_blocks installed by 0178.
+  { id: 172, sql: attestationBlocks },
+  { id: 173, sql: pendingWorkWrites },
 ];

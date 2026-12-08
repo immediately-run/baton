@@ -7108,6 +7108,9 @@ var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-
 // src/shared/schema.mjs
 var SCHEMA_MAX_BYTES = 32 * 1024;
 
+// src/core/decisionTypes.ts
+var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
+
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;

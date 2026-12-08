@@ -1,9 +1,9 @@
 ---
 id: B-527
-status: available
+status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/735]
 title: B-527 — Core's owner decisions become conditions, answered with ticket resolve
 depends_on: []
 tags: [roadmap-item]
@@ -13,9 +13,9 @@ description: baton:no-progress and implement-dependency-<n> become the suspend c
 order: 5
 ---
 
-**Brief:** the owner, 2026-12-07, answering the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s row 9: "Make them conditions (Recommended)".
+**Brief:** the owner, 2026-12-07, answering the [2026-12-07 spec review](../../docs/review/2026-12-07-spec-review.mdx)'s row 9: "Make them conditions (Recommended)".
 
-**Spec:** [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (`baton.no-progress` and `baton.dependency`), [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3) (dependency suspensions), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1)'s `condition` block kind, [R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3) (`grant` restarts the leg's count, [§13](../spec/BATON_SPEC/13-data-model.md#sec-13)'s `run_restarts`).
+**Spec:** [R-BTN-163](../../spec/BATON_SPEC/07-conditions.md#sec-7-3) (`baton.no-progress` and `baton.dependency`), [R-BTN-71](../../spec/BATON_SPEC/05-courses.md#sec-5-3) (dependency suspensions), [R-BTN-120](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1)'s `condition` block kind, [R-BTN-63](../../spec/BATON_SPEC/05-courses.md#sec-5-3) (`grant` restarts the leg's count, [§13](../../spec/BATON_SPEC/13-data-model.md#sec-13)'s `run_restarts`).
 
 **Depends on:** none. B-521 adds `run_restarts`; whichever lands second reads it. B-56 and B-524 move the other kinds out of `ticket_decisions`; the last of the three drops it.
 
@@ -51,3 +51,7 @@ The only new input is a restart name on the existing resolve route, from an owne
 ## Status
 
 _filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
+
+_2026-12-07: available, https://github.com/immediately-run/baton/pull/735._
+
+_2026-12-08: done. #735 landed by hand as 9beed80f ([review round 2](../../docs/review/B-527-round-2.mdx))._

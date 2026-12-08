@@ -1,39 +1,27 @@
 // B-435 (S-BTN-371): compare accepted position and gate facts, not a runner's explanation
 // or the observation and timestamps that change on an otherwise identical sync.
-import type { Blocks } from './blocks';
-import { IMPLEMENT_DEPENDENCY, NO_PROGRESS } from './decisionTypes';
-import { resolveLeg, runsOf, type Graph, type Step } from './graph';
+import { DEPENDENCY, NO_PROGRESS, type Conditions } from './conditions';
+import { resolveLeg, type Graph, type Step } from './graph';
 import type { Store } from './ports';
 import { repositoryOf } from './registry';
-
-export function atRunLimit(graph: Graph, leg: string, ran: string[], grants: number): boolean {
-  const max = graph.legs.get(leg)?.maxRuns;
-  return max != null && runsOf(graph, leg, ran) >= max + grants;
-}
-
-/** S-BTN-378: unsupported runs use allowance without joining the completed path. */
-export function countedLegs(store: Store, ticket: string, path: Step[], claim: number | null = null): string[] {
-  const runs = store.exec<{ leg: string }>(`SELECT l.leg FROM claims c JOIN claim_legs l ON l.claim_id = c.id
-    WHERE c.ticket_id = ? AND (c.id = ? OR (c.end_reason = 'released:unsupported' AND l.abandoned_at IS NOT NULL))`, ticket, claim).toArray();
-  return [...path.map((s) => s.leg), ...runs.map((r) => r.leg)];
-}
+import { countedRuns } from './runRestarts';
 
 type Position = { course: string; station: string; path: string; leg: string; ready: number; grants: string | null };
 type SampleState = { at: number; facts: string };
 
 export class NoProgress {
-  constructor(private store: Store, private blocks: Pick<Blocks, 'raise' | 'answer' | 'hasDecision' | 'batonOptions'>,
+  constructor(private store: Store, private conditions: Pick<Conditions, 'raiseBlocking' | 'closeBlocking'>,
     private graph: (repo: string, course: string) => Graph | null, private now: () => number) {}
 
   private position(ticket: string) {
     return this.store.exec<Position>(`SELECT t.course_id AS course, s.station, s.path, s.next_leg AS leg,
-      COALESCE(n.state = 'ready', 0) AND NOT EXISTS (SELECT 1 FROM ticket_decisions d
-        WHERE d.ticket_id = t.id AND d.source = 'baton' AND d.decision_id GLOB ?) AS ready, o.runs_json AS grants
+      COALESCE(n.state = 'ready', 0) AND NOT EXISTS (SELECT 1 FROM conditions d
+        WHERE d.ticket_id = t.id AND d.outcome = 'open' AND d.type = ?) AS ready, o.runs_json AS grants
       FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
       LEFT JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg
       LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
       WHERE t.id = ? AND s.next_leg IS NOT NULL AND t.status NOT IN ('done', 'withdrawn', 'superseded')
-        AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)`, `${IMPLEMENT_DEPENDENCY}*`, ticket).toArray()[0];
+        AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)`, DEPENDENCY, ticket).toArray()[0];
   }
 
   private matchingBars<T extends { legs: string }>(ticket: string, p: Position, bars: T[]): T[] {
@@ -51,14 +39,20 @@ export class NoProgress {
       `SELECT tag, legs, applies FROM owner_bars WHERE repository_id = ? AND course IN ('*', ?)
       AND lifted_at IS NULL AND starts_at <= ? AND (ends_at IS NULL OR ends_at > ?) ORDER BY tag, legs, applies`,
       repo, p.course, now, now).toArray());
-    return JSON.stringify([p.course, p.station, p.path, p.leg, p.grants, ownerBars,
+    const facts = [p.course, p.station, p.path, p.leg, p.grants, ownerBars,
       read('SELECT required_bars FROM repositories WHERE id = ?', repo),
       read('SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? ORDER BY leg', ticket),
       read('SELECT leg, tag FROM ticket_bars WHERE ticket_id = ? ORDER BY leg, tag', ticket),
-      read('SELECT * FROM ticket_decisions WHERE ticket_id = ? AND decision_id <> ? ORDER BY decision_id', ticket, NO_PROGRESS),
+      read('SELECT * FROM ticket_decisions WHERE ticket_id = ? ORDER BY decision_id', ticket),
       read('SELECT * FROM decision_answers WHERE ticket_id = ? ORDER BY decision_id', ticket),
       read('SELECT * FROM ticket_questions WHERE ticket_id = ? ORDER BY leg', ticket),
-    ]);
+      read(`SELECT id, outcome, restart FROM conditions WHERE ticket_id = ? AND type <> ?
+        AND (outcome = 'open' OR restart IS NOT NULL) ORDER BY id`, ticket, NO_PROGRESS),
+      read('SELECT leg, history_id FROM run_restarts WHERE ticket_id = ? ORDER BY leg', ticket),
+    ];
+    // Omit empty condition/restart facts, but retain all 12 slots in a pre-migration sample.
+    while (facts.length > 12 && Array.isArray(facts.at(-1)) && (facts.at(-1) as unknown[]).length === 0) facts.pop();
+    return JSON.stringify(facts);
   }
 
   private sample(ticket: string) {
@@ -81,8 +75,10 @@ export class NoProgress {
     this.store.exec('DELETE FROM suspension_samples WHERE ticket_id = ?', ticket);
   }
 
-  option(ticket: string, answer: string) {
-    return this.blocks.batonOptions(ticket, NO_PROGRESS)?.find((o) => o.id === answer);
+  private open(ticket: string) {
+    return this.store.exec<{ leg: string | null; station: string | null; grant: number }>(`SELECT detail_json->>'$.leg' AS leg,
+      detail_json->>'$.station' AS station, json_type(restarts_json, '$.grant') IS NOT NULL AS grant
+      FROM conditions WHERE ticket_id = ? AND type = ? AND outcome = 'open'`, ticket, NO_PROGRESS).toArray()[0];
   }
 
   ended(ticket: string, claim: number, reason: string, station: string, next: string | null) {
@@ -97,14 +93,14 @@ export class NoProgress {
       const state = { at, facts: this.state(ticket, p, at) };
       const repeats = previous && this.unchanged(ticket, p, previous.state, state);
       // Discard any old suspension question before replacing its sample.
-      if (previous && !repeats && !this.blocks.batonOptions(ticket, NO_PROGRESS)?.some((o) => o.id === 'grant')) {
-        this.blocks.answer(ticket, NO_PROGRESS);
+      if (previous && !repeats && !this.open(ticket)?.grant) {
+        this.conditions.closeBlocking(ticket, NO_PROGRESS);
       }
       this.store.exec(`INSERT INTO suspension_samples (ticket_id, claim_id, state) VALUES (?, ?, ?)
         ON CONFLICT(ticket_id) DO UPDATE SET claim_id = excluded.claim_id, state = excluded.state`, ticket, claim, JSON.stringify(state));
-      if (repeats && !this.blocks.hasDecision(ticket, NO_PROGRESS)) {
-        this.blocks.raise(ticket, NO_PROGRESS, `${p.station}: ${p.leg} made no progress in suspensions of claims ${previous.claim_id} and ${claim}.`,
-          undefined, [{ id: 'retry' }, { id: 'park' }]);
+      if (repeats && !this.open(ticket)) {
+        this.conditions.raiseBlocking(NO_PROGRESS, ticket, { retry: 'Allow one more claim', park: 'Hold the ticket' },
+          { station: p.station, leg: p.leg, claims: [previous.claim_id, claim] });
       }
     }
     this.settle(ticket, p);
@@ -117,32 +113,26 @@ export class NoProgress {
     const at = this.now();
     const changed = sample != null && (!p || !this.unchanged(ticket, p, sample.state, { at, facts: this.state(ticket, p, at) }));
     if (changed) this.clearSample(ticket);
-    const options = this.blocks.batonOptions(ticket, NO_PROGRESS);
-    const grant = options?.find((o) => o.id === 'grant')?.grants;
-    if (options && !grant && (changed || !sample)) this.blocks.answer(ticket, NO_PROGRESS);
+    const open = this.open(ticket);
+    if (open && !open.grant && (changed || !sample)) this.conditions.closeBlocking(ticket, NO_PROGRESS);
 
     const graph = p?.ready ? this.graph(repositoryOf(ticket), p.course) : null;
     const def = p && graph?.legs.get(p.leg);
     const grants = p?.grants ? JSON.parse(p.grants) as Record<string, number> : {};
     const exhausted = p?.ready && graph && def?.maxRuns != null && !def.person && !def.arrives
-      && atRunLimit(graph, p.leg, countedLegs(this.store, ticket, JSON.parse(p.path) as Step[]), grants[p.leg] ?? 0);
-    if (grant && (!exhausted || grant.leg !== p?.leg)) this.blocks.answer(ticket, NO_PROGRESS);
-    if (!exhausted || !p) return;
-    const question = `${p.station}: ${p.leg} has no runs left.`;
-    if (grant?.leg === p.leg) {
-      this.store.exec(`UPDATE ticket_decisions SET question = ?
-        WHERE ticket_id = ? AND decision_id = ? AND source = 'baton' AND question IS NOT ?`, question, ticket, NO_PROGRESS, question);
-      return;
-    }
+      && countedRuns(this.store, graph, ticket, p.leg, JSON.parse(p.path) as Step[]) >= def.maxRuns + (grants[p.leg] ?? 0);
+    const sameLimit = open?.grant && open.leg === p?.leg && open.station === p?.station;
+    if (open?.grant && (!exhausted || !sameLimit)) this.conditions.closeBlocking(ticket, NO_PROGRESS);
+    if (!exhausted || !p || sameLimit) return;
     if (this.store.exec("SELECT 1 FROM ticket_overrides WHERE ticket_id = ? AND hold_reason = 'parked'", ticket).toArray().length) return;
-    this.blocks.answer(ticket, NO_PROGRESS);
-    this.blocks.raise(ticket, NO_PROGRESS, question, undefined,
-      [{ id: 'grant', grants: { leg: p.leg, runs: 1 } }, { id: 'park' }]);
+    this.conditions.closeBlocking(ticket, NO_PROGRESS);
+    this.conditions.raiseBlocking(NO_PROGRESS, ticket, { grant: 'Restart the leg count', park: 'Hold the ticket' },
+      { station: p.station, leg: p.leg });
   }
 
   settleRepository(repo?: string, includeReady = false) {
     const known = this.store.exec<{ ticket_id: string }>(`SELECT ticket_id FROM suspension_samples
-      UNION SELECT ticket_id FROM ticket_decisions WHERE decision_id = ?`, NO_PROGRESS).toArray();
+      UNION SELECT ticket_id FROM conditions WHERE type = ? AND outcome = 'open'`, NO_PROGRESS).toArray();
     const ids = new Set(known.map((r) => r.ticket_id).filter((id) => !repo || repositoryOf(id) === repo));
     if (includeReady && repo) {
       for (const { id } of this.store.exec<{ id: string }>(`SELECT t.id FROM tickets t

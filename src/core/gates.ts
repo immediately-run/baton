@@ -136,7 +136,7 @@ export function gatesFor(runner: GateRunner | null, ticket: GateTicket, leg: Gat
   // Rule 1's blocks (R-BTN-75, R-BTN-78): an open dependency refuses a claim; an open decision on
   // the whole ticket or on the leg refuses a claim of it and an advance into it — never fails open.
   const blocks = facts.blocks ?? [];
-  const decided = blocks.some((b) => b.kind === 'decision' && (b.leg === '' || b.leg === leg.name));
+  const decided = blocks.some((b) => (b.kind === 'decision' || b.kind === 'condition') && (b.leg === '' || b.leg === leg.name));
   const dependency = blocks.some((b) => (b.kind === 'ticket' || b.kind === 'need') && (b.leg === '' || b.leg === leg.name));
   const attestation = facts.attestationBlocks?.filter((b) => b.binds === 'gate') ?? [];
   if (attestation.length) return { ok: false, rule: 1, code: 'blocked', blocks: attestation };

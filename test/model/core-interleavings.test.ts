@@ -171,7 +171,7 @@ async function play(list: Action[], admin: TestKey, owner?: TestKey) {
         case 'withdraw': if (a.choice === 0 && git.tickets.has(id)) git.close(id, 'withdrawn'); break;
         case 'hold': case 'lift': ({ status, json: reply } = await ui(`overrides/${encodeURIComponent(ticket)}`, { hold: a.kind === 'hold' })); break;
         case 'retry-progress':
-          ({ status, json: reply } = await keyCall(owner!, `/v1/owner/docs/tickets/${id}/resolve`, { decision: 'baton:no-progress', answer: 'retry' }));
+          ({ status, json: reply } = await keyCall(owner!, `/v1/owner/docs/tickets/${id}/resolve`, { restart: 'retry' }));
           expect(status, JSON.stringify(reply)).toBe(200);
           break;
         case 'confirm': case 'release':

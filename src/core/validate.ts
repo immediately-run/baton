@@ -11,9 +11,19 @@ import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
 import { CLIENT_VERSION_MAX, compareVersions, parseVersion } from '../shared/versions.mjs';
 import { ROLES } from '../shared/vocabulary.mjs';
 import type { ForgeDispatch } from './ports';
-import { NO_PROGRESS } from './decisionTypes';
+import { isDependencyAnswerId } from './decisionTypes';
 
 export const MAX_FAULT_WINDOW_S = 86_400;
+
+export const MAX_WEBHOOK_PUSHER = 100;
+
+export function checkMirrorPusher(value: unknown, field: string): string | null {
+  if (value == null) return null;
+  if (typeof value !== 'string' || value.length > MAX_WEBHOOK_PUSHER || !/^[A-Za-z0-9_.\-[\]]+$/.test(value)) {
+    return bad(field, 'must be a forge login or null');
+  }
+  return value;
+}
 
 export function checkRunnerFaults(value: unknown) {
   const field = 'runner_faults';
@@ -63,6 +73,9 @@ export const FORGE_HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[
 export const ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(?::[1-9][0-9]{0,4})?$/;
 /** R-BTN-138's id kind, as a `code_repos` entry stores it: a decimal string. */
 export const FORGE_ID = /^[1-9][0-9]{0,19}$/;
+export function checkForgeRepositoryId(value: unknown, field: string): string {
+  return typeof value === 'string' && FORGE_ID.test(value) ? value : bad(field, 'must be a decimal forge repository id');
+}
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
 export const KEY_FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
 export const API_KEY_FINGERPRINT = /^bak_[0-9a-f]{16}$/;
@@ -1280,23 +1293,16 @@ export function checkConditionResolve(body: unknown, condition?: number): { rest
 }
 
 /** Legacy decision clients, until their separate decision producers are retired. */
-export function checkDecisionAnswer(body: unknown):
-  | { decision: typeof NO_PROGRESS; answer: 'retry' | 'park' | 'grant' }
-  | { decision: string; answer: string; posted: true } {
+export function checkDecisionAnswer(body: unknown) {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
   for (const k of Object.keys(b)) if (!['decision', 'answer', 'leg'].includes(k)) bad(`body.${k}`, 'unknown field');
-  if (b.decision === NO_PROGRESS) {
-    if (b.answer !== 'retry' && b.answer !== 'park' && b.answer !== 'grant') bad('answer', "must be 'retry', 'grant' or 'park'");
-    if (b.leg !== undefined) bad('leg', 'only with the route answer');
-    return { decision: NO_PROGRESS, answer: b.answer as 'retry' | 'park' | 'grant' };
-  }
-  if (typeof b.decision === 'string' && b.decision !== 'baton.contract' && !b.decision.startsWith('baton:') && DECISION_ID.test(b.decision)) {
+  if (typeof b.decision === 'string' && !/^baton[.:]/.test(b.decision) && !isDependencyAnswerId(b.decision) && DECISION_ID.test(b.decision)) {
     // B-110: a decision the ticket's sync posted — the owner's answer to the course's own
     // question (create-pr's third failed review round), one of the decision's options.
     if (typeof b.answer !== 'string' || !DECISION_OPTION.test(b.answer)) bad('answer', `must be one of the decision's options (${DECISION_OPTION})`);
     if (b.leg !== undefined) bad('leg', 'only with the route answer');
-    return { decision: b.decision, answer: b.answer as string, posted: true };
+    return { decision: b.decision, answer: b.answer as string };
   }
   return bad('decision', 'must name a legacy decision');
 }
