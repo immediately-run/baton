@@ -2,20 +2,19 @@
 title: "B-328 — Session claims from the CLI: baton session claim holds a person's claim with claim.renew, fences the person's checkout, and serves the leg's channel"
 id: B-328
 project: operator-work
-status: available
+status: in-progress
 updated: 2026-12-08
 repos:
   - baton
 tags:
   - roadmap-item
-description: "Build ticket ownership's session claim in its CLI form: a claim made with a person's own key on a leg that admits sessions, admitted by an owner's or member's key (the roster once built) instead of rule 7's grant, at most 2 per person; claim.renew with the lease the claim names; messages addressed to the claim; the arrival carried by its move with writer session; a condition raised on the claim; the leg-timeout end; branch-holder answering 'yours' for the person's own session claims, over the arenas the key owns or belongs to; baton session claim, which holds the lease with a small process, installs the pre-push fence in the checkout, serves the leg's channel so baton leg done/suspend/release work, and prints the brief; a lapsed claim reaped and requeued without a failed attempt. Requires: none."
+description: "Build ticket ownership's session claim in its CLI form: a claim made with a person's own key on a leg that admits sessions, admitted by an owner's key (a member's once B-338 builds members; the roster once built) instead of rule 7's grant, at most 2 per person; claim.renew with the lease the claim names; messages addressed to the claim; the arrival carried by its move with writer session; a condition raised on the claim; the leg-timeout end; branch-holder answering 'yours' for the person's own session claims, over the arenas the key owns; baton session claim, which holds the lease with a small process, installs the pre-push fence in the checkout, serves the leg's channel so baton leg done/suspend/release work, and prints the brief; a lapsed claim reaped and requeued without a failed attempt. Requires: none."
 topics:
   - baton
 owns: {}
 prs: []
 depends_on:
   - B-327
-  - B-338
 ---
 
 **Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "taking an -otherwise
@@ -30,7 +29,8 @@ their CLI or over MCP.
 attempt), [R-BTN-204](../spec/BATON_SPEC/11-people.md#sec-11-2) (members),
 [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the gates).
 
-**Depends on:** B-327 (the rules).
+**Depends on:** B-327 (the rules). B-338 (members) is not a dependency: this ticket admits
+owner keys, and B-338 extends the claim and `branch-holder` to member keys.
 
 **Related:** B-331 (the MCP form of the same claim), B-129 (a pickup asks Baton first).
 
@@ -122,5 +122,10 @@ None. The tests run against the test bindings; no real key or forge is used.
 ## Status
 
 _filed 2026-11-24; rewritten 2026-12-08._
+
+_(2026-12-08: scoped to owner keys. The owner chose "B-328 first", whose option read "Build B-328
+next, limited to owner keys, and leave member keys for B-338." Every member clause below (the
+member's key at the claim, R-BTN-204's and §12.1's lists, `branch-holder` over the arenas a key
+belongs to) moves to B-338, and B-338 leaves `depends_on`.)_
 
 _(2026-12-08: rules re-read: R-BTN-4. Still true: R-BTN-372's ceiling of 2 session claims a person is untouched; R-BTN-4's ceilings, now a runner's concurrency and its key's ceiling (B-580), bind runners only.)_
