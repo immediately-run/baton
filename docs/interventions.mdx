@@ -4757,3 +4757,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** FLDH-82's host test on vltava2 (executor fieldhouse e505829b, sha256:04caa88b…; CLI f7a69036; session run-20261207-212250-r1)
 - **Resolution:** 10 legs archived spotter-journal.jsonl (4 review: B-538 twice, B-394, B-505; 6 run-tests), each from spotter.start to spotter.end with empty manifest notes (no chain refusal, no missing end). Review journals 203–310 lines; run-tests journals only start and end (no agent). No bearer or sk- token in a spot-checked review journal; no visible overhead (reviews 5–6 min); no Spotter-related failure in 8 hours. Not covered: implement and fix legs have no journal by design (create-pr marks them joinable, not autonomous; underSpotter() needs brief.autonomous and passes === 1), so they wait on FLDH-83; the leg page is unchecked (vltava2 has no E2B_LEG_PAGE_TLS or tailnet name). The runner keeps running until the owner says to drain it
 - **Autonomous handling:** -
+
+## 2026-12-08 06:19 — B-527 closed: #750 merged
+
+- **Host:** bering
+- **Tickets:** B-527
+- **Why it was needed:** #735 landed by hand at 05:40 without closing its ticket
+- **Resolution:** #750 (B-527 archived as done, review rounds 1 and 2) merged under the guard at 06:19 as 7218e693, CI green
+- **Autonomous handling:** -
