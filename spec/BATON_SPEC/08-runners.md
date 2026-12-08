@@ -44,7 +44,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `withdrawn` | not built (B-549): `[{capability, reason, probe_at}]`, each capability the runner stopped declaring because the account behind it cannot serve, `reason` untrusted text (§12.3) (R-BTN-72) |
   | `tags` | optional (R-BTN-60) |
   | `lease_timeout_s` | R-BTN-9 |
-  | `concurrency` | R-BTN-4 |
+  | `concurrency` | R-BTN-4, R-BTN-375 |
   | `courses` | `[{repository, course, version}]`, declared under [R-BTN-22, Rule 9](05-courses.md#sec-5-7) |
   | `isolation` | optional: `attached`, `process` (the default) or `session`. Retiring with its rule (B-553), the one place Baton reads how a leg is kept apart (R-BTN-107): a claim or `advance` into a leg whose course file sets `"isolation": "session"` by a runner declaring anything else is refused `not-eligible`, rule `isolation` |
   | `profile` | optional: a JSON object of at most 4096 characters serialized, stored and never read (R-BTN-72) |
@@ -67,7 +67,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `invalid-params`.
   - **The answer** carries `runner_id`, `incarnation`, `lease_timeout_s` (as clamped),
     `grant: {capabilities}` (R-BTN-72), `claims`, `messages`, `bars` (the owner bars in force,
-    R-BTN-67), `stale_courses` (R-BTN-22), `selection_wants` (how many open selection wants it may take, R-BTN-205) and `server_time`.
+    R-BTN-67), `stale_courses` (R-BTN-22), `selection_wants` (how many open selection wants it may take, R-BTN-205),
+    `key: {max_claims, held}` (its key's ceiling and the active claims all the key's runners hold in
+    every arena, R-BTN-4; not built, B-582) and `server_time`.
     - The server still emits the legacy `mode` map (per arena `shadow` or `cut-over`);
       the runner ignores it (R-BTN-28), and it goes with the mirror (B-566).
     - `claims` lists the runner's active claims, empty when it holds none — each with its id,
@@ -128,16 +130,17 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   is revoked. `GET /v1/owner/{repository}/grants` lists the grants in force on the arena. The
   holder's acceptance of a grant is not built
   ([proposal](../proposals/checks-and-executors.md)).
-- **R-BTN-117 (registration tokens).** `status: built` An approver on `approvers` (R-BTN-188) mints an
+- **R-BTN-117 (registration tokens).** `status: partly B-580` An approver on `approvers` (R-BTN-188) mints an
   arena-scoped token in their tenant. Its only role is `runner`. It has at most 100 uses
   (default 1), and a lifetime of at most 30 days (default 7). It is returned once as
   `brt_<id>_<secret>` with a 256-bit secret; Baton keeps only its SHA-256 and scope.
   - A registration creates an SSH or API-key runner (R-BTN-159). Its grant is accepted on
     creation and takes its arena and capabilities from the token; it never
-    includes `human-operator`. A name already held by a live credential is a conflict. A
+    includes `human-operator`. The key's ceiling (R-BTN-4) is the token's `max_claims`, set when
+    it is minted (`--max-claims`, within R-BTN-4's range), else 1. A name already held by a live credential is a conflict. A
     holder authenticating with the current key can re-key its own name under the same token
     without using another registration. The replacement carries the current grant on the token's
-    arena, including any owner's narrowing, and the original absolute expiry. A revoked
+    arena, including any owner's narrowing, the key's ceiling and the original absolute expiry. A revoked
     grant cannot be restored by re-keying.
   - The registered key expires after its `grant_ttl` measured from initial registration (default:
     the token TTL, at most 90 days), seven days without an authenticated call, or revocation of
@@ -149,7 +152,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.3 The runner
 
-- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-549 B-552 B-559` `baton runner start` is a generic runner loop. It hosts the
+- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-549 B-552 B-559 B-581 B-582` `baton runner start` is a generic runner loop. It hosts the
   sidecar, heartbeats, claims up to R-BTN-4's bound, and runs each
   claim's legs one at a time, claims side by side, each leg by **the script for that leg**; then
   it advances, suspends or ends as the script's result, the course file, R-BTN-40 and the end
@@ -160,14 +163,19 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   refusal's rule code (or the refusal code if absent) and message, masked under R-BTN-144.
   With room for another claim — fewer claims than R-BTN-4's bound, and the host's own judgement
   that it can start one — it attempts an unnamed claim when a heartbeat carries `unblocked`, else
-  at its own interval (R-BTN-77). Each attempt is one claim request and reads no
+  at its own interval (R-BTN-77). When its host raises its concurrency (R-BTN-375) it attempts
+  as soon as the heartbeat declaring the new value is answered, one claim after another, until it
+  holds the new number or an attempt is refused or finds nothing. Each attempt is one claim request and reads no
   recommendations, which are for a caller choosing work (§6.6). Before each unnamed claim
   attempt, and when a heartbeat answer's `selection_wants` count is above zero, it asks `POST
   /v1/runner/selections` for a selection want (R-BTN-205) and answers one before it claims. A claim that waits (R-BTN-40, R-BTN-195) holds only
   its own place, never the runner's other claims.
   - **Starved runner.** A live runner whose claims receive only refusals for 15 minutes while
     granted arenas have queued legs raises `baton.runner-starved` (R-BTN-163), visible
-    in the affected arenas. Its `detail.codes` lists the refusal codes and counts.
+    in the affected arenas. Its `detail.codes` lists the refusal codes and counts; a `max-claims`
+    entry also counts its refusals by the ceiling each was past (§14's `limits`) and carries the
+    latest one's `concurrency` and `max_claims`, never a count of claims, which spans every arena
+    (not built, B-582).
     A successful claim, loss of liveness or the end of the work in scope clears the streak and
     closes the condition. This does not gate claims.
   - **Restart requested.** With `--restart-when-behind`, at a claim boundary with no claims
@@ -320,7 +328,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     it, `not-eligible`, rule `chain`, by a **credential** that has run any named leg on this
     ticket, in this claim or another (`claim_legs` → claim → runner → credential; a run with no
     claim is skipped; runners sharing one credential count as one). The runner suspends instead.
-- **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: partly B-549` A CLI runner starts
+- **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: partly B-549 B-581` A CLI runner starts
   every leg, and runs every call into repository code, through its **executor**: a module with a
   versioned interface whose code the runner's host chooses. Baton is agnostic about isolation: it
   names no sandbox, VM, container or cgroup, defines no key an executor reads, keeps no ranking of
@@ -407,7 +415,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     Only for API 1 does the runner read the executor's start error, including a structured error's
     string `message`, never session output.
     The runner logs the pause once, declares zero concurrency (R-BTN-4), and probes on backoff
-    until the failed checks recover. A fresh `placementHealth` check, when supplied, covers API 2
+    until the failed checks recover, then declares the value its host last set (R-BTN-375). A fresh `placementHealth` check, when supplied, covers API 2
     failures before placement. For other API 2 host-side lifecycle failures, including placement
     failures without the hook, the runner starts a probe session of the failed kind to `ready`
     and stops it. API 1 placement recovery still requires a start and stop for each refused kind,
@@ -592,6 +600,44 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     recorded on its event and deciding nothing, and the course goes on. A claim offered another
      leg runs that leg and reports nothing of the offline one; a refusal of the ticket drops
      the kept result. Whatever the offline leg pushed stays in git.
+
+- **R-BTN-375 (a running runner's concurrency changes live).** `status: specified B-581 B-582` A
+  CLI runner's host changes the runner's `concurrency` (R-BTN-4) while it runs, with no restart:
+  `baton runner concurrency <n> [--session <name>]` sets it, within R-BTN-4's range, and
+  without `<n>` prints it. An interactive runner's sidecar offers no such change.
+  - **The channel is a local socket.** The runner serves a Unix socket beside its state file
+    (§8.1), `~/.cache/immediately-run/baton/<session>.sock`, mode `0600`, and only while that
+    directory is owned by the runner's OS user and neither group- nor world-accessible, and no
+    directory above it is writable by a user other than that one or root. Who can use it is
+    §12.8's. When that does not hold, or the path is
+    longer than the platform allows, the runner serves no socket, logs why once and runs on.
+  - **One request, one answer.** The socket serves one connection at a time. A connection
+    carries one JSON line of at most 1 KB, `{"v": 1, "get": "concurrency"}` or `{"v": 1,
+    "set": {"concurrency": <n>}}`; the runner answers one JSON line and closes it, and closes
+    within 5 seconds a connection that has sent no complete line. Any other request, version or
+    value is answered with an error and changes nothing.
+  - **Finding the runner.** At start the runner removes a socket file of its session that no
+    process answers; one that answers belongs to another process of the session, and the runner
+    serves no socket and logs so. At exit it removes its own. The command finds the runner by
+    `--session`, which may be omitted while one socket in the directory answers. It exits 0
+    with the answer; 1, changing nothing, when several answer (listing their sessions) or none
+    does; and 2 for a malformed value.
+  - **Baton learns it from the heartbeat.** On a change the runner heartbeats at once with the
+    new value (§8.1), at most once in 10 seconds, a later change riding the next beat, and
+    R-BTN-4 applies to it as to any declared concurrency, a lowered one included. Raised, the
+    runner claims as R-BTN-72 says.
+  - **A pause keeps the set value.** While the runner declares zero for a placement or host
+    check pause (R-BTN-107), a change sets the value it declares when the pause clears, and the
+    answer says the runner is paused.
+  - **It lasts until the runner exits.** Each start declares the start command's
+    `--concurrency`, or R-BTN-4's default. `runner concurrency` writes no file a later start
+    reads; the command's answer says the value lasts until the runner exits and names the start
+    value.
+  - **The runner says what bounds it.** It logs one line at start, at each change of its
+    concurrency and when its key's ceiling changes, with the key's ceiling and claims from the
+    last heartbeat answer's `key` (§8.1): `concurrency 1; key ceiling 32, key holds 4`. The
+    socket's answer carries the same: the value set, the value declared, and the key's ceiling
+    and claims.
 
 ### 8.4 Where and how a leg runs
 
