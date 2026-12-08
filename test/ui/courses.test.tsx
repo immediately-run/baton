@@ -32,7 +32,7 @@ const FILE = {
   start: STATIONS[0], end: [STATIONS[3]],
   stations: Object.fromEntries(STATIONS.map((s) => [s, {}])),
   legs: {
-    [LEGS[0]]: { from: [STATIONS[0]], to: STATIONS[1], max_queue: 2, requires: { capabilities: ['cap-make'] }, max_runs: 3, max_duration: 5400, outputs: [{ name: 'out-result' }] },
+    [LEGS[0]]: { from: [STATIONS[0]], to: STATIONS[1], max_queue: 2, requires: { capabilities: ['cap-make'] }, max_runs: 3, deadline_s: 5400, outputs: [{ name: 'out-result' }] },
     [LEGS[1]]: { from: [STATIONS[1]], to: STATIONS[2], kind: 'person' },
     [LEGS[2]]: { from: [STATIONS[2]], to: STATIONS[1], max_runs: 2 },
     [LEGS[3]]: { from: [STATIONS[2]], to: STATIONS[3] },

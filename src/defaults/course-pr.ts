@@ -86,7 +86,7 @@ export function readReviewDefault(text: string): number {
 }
 
 // B-325 (S-BTN-222): leave time for release before the default four-hour E2B timeout.
-// The on-disk key for R-BTN-167's deadline_s is max_duration (BATON_SPEC §7).
+// Keep emitting the compatibility alias until deployed servers and pinned runners read deadline_s (B-295).
 const CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
 
 /** The `create-pr` course's graph (R-BTN-131), the docs workflow's: filed → pr-open → reviewed,

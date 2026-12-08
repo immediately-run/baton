@@ -15,7 +15,7 @@ topics:
   - baton
   - courses
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/773]
 depends_on: []
 ---
 
@@ -102,3 +102,11 @@ code disagree* (PR #299). Related: B-60 and B-67 (written when `max_duration` wa
 a timer and then refused), B-70 (the leg's `isolation` field).
 
 _(2026-12-06: rules re-read: R-BTN-116, R-BTN-69)_
+
+_(2026-12-08: courses on registered default branches still use the old key, so the
+implementation takes the one-release compatibility path. Follow-up: migrate the remaining
+course files to `deadline_s` once deployed servers and pinned runners support it, then remove
+the `max_duration` alias and its deprecation logging. Dibber could not allocate the follow-up id
+from this leg.)_
+
+_2026-12-08: available, https://github.com/immediately-run/baton/pull/773._

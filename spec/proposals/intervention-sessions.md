@@ -416,7 +416,7 @@ A delegated key in R-BTN-186's sense, minted per intervention and dying with it.
   decision](#open-decisions). A fix under `.github/` cannot be pushed through the gate at all
   (R-FH-92): the session puts the diff in a report for a person.
 - **A joinable session.** The leg is joinable (R-FH-80), so it needs a deadline on its run
-  (R-BTN-167, R-BTN-195; the course file's key is `max_duration`), at most the intervention's
+  (R-BTN-167, R-BTN-195), at most the intervention's
   remaining lifetime; a start whose course leg has none is refused, and so is a claim: the row
   pins the course's version at start (`course_version`), and rule `intervention` refuses a claim
   of a ticket whose posted course version differs or whose leg lost its deadline. Its session link is served as

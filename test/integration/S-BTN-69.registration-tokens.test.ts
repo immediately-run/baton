@@ -295,7 +295,7 @@ describe('S-BTN-69 registration and API keys', () => {
     expect((await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
     const git = new Git().add('A');
     git.registry = [course(3, 3, { course: {
-      ...roadmapPr, legs: { ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, max_duration: 1800 } },
+      ...roadmapPr, legs: { ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, deadline_s: 1800 } },
     } })];
     expect((await git.post()).status).toBe(200);
     await cutover();

@@ -54,7 +54,7 @@ export interface Leg {
    *  `baton leg replay` refuses it. True unless the course file marks `"replay_safe": false`. */
   replaySafe: boolean;
   /** R-BTN-167: how long one run may take (the spec's `deadline_s`), null with none. */
-  maxDuration: number | null;
+  deadlineS: number | null;
   /** R-BTN-160: the condition types the leg may raise, when it narrows them; null when it
    *  narrows nothing (every standard and declared type). */
   conditionTypes: string[] | null;
@@ -135,7 +135,7 @@ export function graphOf(json: unknown): Graph {
     capability_roles?: Record<string, string[]>;
     stations: Record<string, { renamed_from?: string | string[]; entry?: { output: string; schema: string }[] }>;
     legs: Record<string, { from: string[]; to: string | string[]; max_runs?: number; max_queue?: number; renamed_from?: string | string[]; no_chain_from?: string[]; isolation?: 'session'; requires?: { capabilities?: string[] };
-      kind?: 'person'; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; passes?: { count: number; on: 'first-run' | 'every-run' };
+      kind?: 'person'; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; deadline_s?: number; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; passes?: { count: number; on: 'first-run' | 'every-run' };
       trusted?: boolean; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; suspend_output?: Leg['suspendOutput'] } & ContractFields>;
   };
   const legs = new Map<string, Leg>();
@@ -149,7 +149,7 @@ export function graphOf(json: unknown): Graph {
       noChainFrom: [...new Set(l.no_chain_from ?? [])], isolation: l.isolation ?? null, requires: legCapabilities(l.requires, f.capability_roles),
       person: l.kind === 'person', asks: l.kind === 'person' ? l.asks ?? null : null, expires: l.kind === 'person' && l.expires ? { afterS: l.expires.after_s, reached: l.expires.reached } : null,
       ...(l.answer_source === 'person' ? { answerSource: 'person' as const } : {}),
-      replaySafe: l.replay_safe !== false, maxDuration: l.max_duration ?? null,
+      replaySafe: l.replay_safe !== false, deadlineS: l.deadline_s ?? l.max_duration ?? null,
       conditionTypes: Array.isArray(l.conditions) ? [...new Set(l.conditions)] : null, autonomous: l.autonomous === true, readsOnly: l.reads_only === true, trusted: l.trusted === true,
       passes: l.passes ? { count: l.passes.count, on: l.passes.on } : null });
     for (const old of names(l.renamed_from)) legRenames.set(old, id);

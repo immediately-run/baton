@@ -3,6 +3,7 @@
 // course): its version, the version a runner must declare (rule 9), its skill and its course
 // file. A posted file that fails `validateCourse` keeps the previous one in force and is listed
 // under Needs you; with no previous one there is nothing to keep, so the post is refused.
+import type { Deprecated } from './deprecated';
 import { executorTypesOf } from './executorCaps';
 import { validateCourse, type CourseViolation } from './course';
 import { graphOf, legNeedsOf, personLegsOf, resolveLeg } from './graph';
@@ -256,7 +257,7 @@ export interface CourseRow {
 }
 
 export class Courses {
-  constructor(private readonly c: { store: Store; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift'> }) {}
+  constructor(private readonly c: { store: Store; deprecated: Pick<Deprecated, 'note'>; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift'> }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -333,6 +334,10 @@ export class Courses {
           repo, e.id, e.version, sha, now, JSON.stringify(storedViolations(violations)));
         refused.push(e.id);
         continue;
+      }
+      const file = e.course as { legs: Record<string, object> };
+      if (Object.values(file.legs).some((leg) => Object.hasOwn(leg, 'max_duration'))) {
+        this.c.deprecated.note(now, `sync:${repo}`, `course.${e.id}.legs.max_duration`, 'course: use deadline_s', repo);
       }
       this.c.store.exec(
         `INSERT INTO courses (repository_id, id, version, skill, course_json, leg_capabilities_json, person_legs_json, executor_types, step_kinds, min_runner_version, branch_pattern, previous_branch_pattern, facts)

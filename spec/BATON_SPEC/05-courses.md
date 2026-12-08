@@ -151,6 +151,8 @@ Designs for this section that are not built are on the proposal page
     An unknown field is refused. A file that fails keeps the previous one in force, and the
     refusal is shown to the owner with its violations; with no earlier file in force the post
     is refused.
+    For one release, `max_duration` is accepted as a deprecated alias of `deadline_s`, with one
+    `deprecated-field` event per repository, course and day; a course file using both names is refused.
   - **Edges carry no conditions.** Which outcome a leg reached is a git fact the station
     function evaluates (R-BTN-39), never part of the file. Parallel work inside a leg is the
     leg's own business; parallel tickets are children (R-BTN-86).

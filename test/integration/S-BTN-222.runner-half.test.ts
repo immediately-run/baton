@@ -42,16 +42,16 @@ const COURSE = {
   conditions: { 'ask.owner': { disposition: 'suspend', restarts: { retry: 'again' } } },
   legs: {
     ...roadmapPr.legs,
-    implement: { from: ['filed'], to: 'pr-open', max_duration: 600 },
+    implement: { from: ['filed'], to: 'pr-open', deadline_s: 600 },
     review: { from: ['pr-open', 'fixed'], to: 'reviewed' },
-    merge: { from: ['reviewed', 'adjudicated'], to: 'merged', max_duration: 600 },
-    'auto-review': { from: ['pr-open'], to: 'reviewed', autonomous: true, max_duration: 600 },
+    merge: { from: ['reviewed', 'adjudicated'], to: 'merged', deadline_s: 600 },
+    'auto-review': { from: ['pr-open'], to: 'reviewed', autonomous: true, deadline_s: 600 },
   },
 } as Record<string, unknown>;
 const TIMEOUT_COURSE = {
   start: 'filed', start_leg: 'linger', end: ['merged'],
   stations: { filed: {}, merged: {} },
-  legs: { linger: { from: ['filed'], to: 'merged', max_duration: 60 } },
+  legs: { linger: { from: ['filed'], to: 'merged', deadline_s: 60 } },
 } as Record<string, unknown>;
 
 /** An executor whose leg sessions name a session link and a Spotter target (R-BTN-113: the

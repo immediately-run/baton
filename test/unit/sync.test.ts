@@ -132,6 +132,21 @@ describe('the course registry on a board post (R-BTN-48, R-BTN-69)', () => {
   const runbook = { start: 'a', start_leg: 'go', end: ['b'], stations: { a: { label: 'A' }, b: { label: 'B' } }, legs: { go: { from: ['a'], to: 'b' } } };
   const extra = course(1, 1, { id: 'runbook', skill: 'run-runbook', course: runbook, step_kinds: ['orient'] });
 
+  it('S-BTN-52: legacy course deadlines are accepted and logged once per course per day', async () => {
+    const now = Date.parse('2026-11-20T10:00:00Z');
+    await setClock(now);
+    const legacy = { ...extra, course: { ...runbook, legs: { go: { ...runbook.legs.go, max_duration: 60 } } } };
+    const p = { registry: [course(3), legacy, { ...legacy, id: 'other' }] };
+    const logged = () => rows(`SELECT json_extract(detail_json, '$.field') AS field FROM events WHERE kind = 'deprecated-field' ORDER BY seq`);
+    expect(await body(await post(A, null, 'A', p))).toMatchObject({ ok: true });
+    expect(await body(await post(B, A, 'B', p))).toMatchObject({ ok: true });
+    const sightings = [{ field: 'course.runbook.legs.max_duration' }, { field: 'course.other.legs.max_duration' }];
+    expect(await logged()).toEqual(sightings);
+    await setClock(now + 86_400_000);
+    expect(await body(await post(C, B, 'C', p))).toMatchObject({ ok: true });
+    expect(await logged()).toEqual([...sightings, ...sightings]);
+  });
+
   it('a repeat of the head does not apply its registry: its body may be built at an ancestor (round 2, 2-A-0)', async () => {
     await syncCall('/v1/sync/board', payload(A, null, board.states.A, { registry: [course(5)] }));
     const res = await syncCall('/v1/sync/board', payload(A, null, board.states.A, { registry: [course(3)] }));

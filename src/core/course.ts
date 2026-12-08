@@ -66,7 +66,7 @@ const TOP_KEYS = new Set(['start', 'start_leg', 'end', 'short_waits', 'stations'
 const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
-const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
+const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'deadline_s', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
   'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
@@ -280,6 +280,8 @@ export function validateCourse(json: unknown): CourseViolation[] {
   const special = new Set<string>();
   const reconcilerByStation = new Map<string, string>();
   const continuations: { station: string; leg: unknown; path: string; nullable?: boolean }[] = [];
+  let usesDeadline = false;
+  let legacyDeadlinePath: string | undefined;
   for (const id of legIds) {
     const at = `legs.${id}`;
     if (!ID.test(id)) add('id', at, `leg id "${id}" must match ${ID.source}`);
@@ -345,7 +347,16 @@ export function validateCourse(json: unknown): CourseViolation[] {
     edges.set(id, { from, to, bounded: 'max_runs' in l });
 
     if ('max_runs' in l && !(isInt(l.max_runs) && l.max_runs >= 1)) add('bound', `${at}.max_runs`, 'max_runs is an integer of at least 1');
-    if ('max_duration' in l && !(isInt(l.max_duration) && l.max_duration >= 60 && l.max_duration <= 604_800)) add('bound', `${at}.max_duration`, 'max_duration is an integer from 60 to 604800 seconds');
+    // R-BTN-69: one release to move the whole file to the R-BTN-167 spelling.
+    const hasDeadline = own(l, 'deadline_s');
+    const hasLegacyDeadline = own(l, 'max_duration');
+    usesDeadline ||= hasDeadline;
+    if (hasLegacyDeadline) legacyDeadlinePath ??= `${at}.max_duration`;
+    const deadlineKey = hasDeadline ? 'deadline_s' : hasLegacyDeadline ? 'max_duration' : undefined;
+    if (deadlineKey) {
+      const deadline = l[deadlineKey];
+      if (!(isInt(deadline) && deadline >= 60 && deadline <= 604_800)) add('bound', `${at}.${deadlineKey}`, 'deadline_s is an integer from 60 to 604800 seconds');
+    }
     if ('max_queue' in l && !(isInt(l.max_queue) && l.max_queue >= 1 && l.max_queue <= 10_000)) add('bound', `${at}.max_queue`, 'max_queue is an integer from 1 to 10000');
     if ('version' in l && !(isInt(l.version) && l.version >= 0)) add('bound', `${at}.version`, 'a contract version is an integer of at least 0');
     if ('replay_safe' in l && typeof l.replay_safe !== 'boolean') add('bound', `${at}.replay_safe`, 'replay_safe is true or false');
@@ -441,7 +452,7 @@ export function validateCourse(json: unknown): CourseViolation[] {
     }
     // R-BTN-167: a person leg has no deadline — its clock is its `expires`, and no claim ever
     // runs it to time out.
-    if (person && 'max_duration' in l) add('bound', `${at}.max_duration`, 'a person leg carries no deadline: its clock is its expires (R-BTN-167, R-BTN-116)');
+    if (person && deadlineKey) add('bound', `${at}.${deadlineKey}`, 'a person leg carries no deadline: its clock is its expires (R-BTN-167, R-BTN-116)');
     // R-BTN-160 (B-234): a leg may narrow the condition types it may raise — a list of the
     // course's declared types and the standard ones (`[]`: none). Each name must be one a leg
     // may raise at all: standard, or declared by this course.
@@ -520,6 +531,8 @@ export function validateCourse(json: unknown): CourseViolation[] {
       }
     }
   }
+
+  if (usesDeadline && legacyDeadlinePath) add('shape', legacyDeadlinePath, 'use only deadline_s; a course cannot use both deadline_s and max_duration');
 
   /** A non-empty list of capability names, deduplicated; `what` names where it sits for the
    *  message ("a leg", a capability role). Bounded like every list a file holds. */

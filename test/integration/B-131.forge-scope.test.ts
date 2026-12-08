@@ -28,7 +28,7 @@ async function checkScope(armed: boolean) {
     const snapshot = structuredClone(board.states.A);
     Object.assign(snapshot.state.items[0] as Record<string, unknown>, { repos: ['fieldhouse', 'baton'] });
     const registry = armed ? [course(3, 3, { course: {
-      ...roadmapPr, legs: { ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, max_duration: 300 } },
+      ...roadmapPr, legs: { ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, deadline_s: 300 } },
     } })] : [course()];
     expect((await syncCall('/v1/sync/board', payload(board.shas.A, null, snapshot, { registry }))).status).toBe(200);
     await cutover(1, 'docs');

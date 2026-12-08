@@ -4161,6 +4161,7 @@ describe('course sources and leg overrides (B-33)', () => {
     writeFileSync(stub, '// an older release\n');
     const legacy = JSON.parse(before[1]);
     for (const leg of Object.values(legacy.legs) as Record<string, unknown>[]) {
+      delete leg.deadline_s;
       delete leg.max_duration;
       delete leg.autonomous;
     }

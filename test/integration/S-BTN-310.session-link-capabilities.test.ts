@@ -20,7 +20,7 @@ let claim: number;
 beforeEach(async () => {
   f = await fleet(AT);
   f.git.registry = [course(3, 3, { course: { ...roadmapPr, legs: {
-    ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, max_duration: 600 },
+    ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, deadline_s: 600 },
   } } })];
   expect((await f.git.refresh()).status).toBe(200);
   const grant = [{ repository: 'docs', owner: f.docsOwner }];

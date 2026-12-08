@@ -115,7 +115,7 @@ export function fileLeg(file: unknown, leg: string): FileLeg {
     kind: typeof def.kind === 'string' ? def.kind : null,
     requires: isObj(def.requires) ? strings(def.requires.capabilities) : [],
     maxRuns: num(def.max_runs), maxQueue: num(def.max_queue),
-    timeoutS: num(def.max_duration) ?? num(def.timeout) ?? num(def.deadline_s),
+    timeoutS: num(def.deadline_s) ?? num(def.max_duration) ?? num(def.timeout),
     outputs,
   };
 }

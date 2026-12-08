@@ -20,11 +20,31 @@ describe('validateCourse (R-BTN-69)', () => {
     expect(validateCourse(roadmapPr)).toEqual([]);
   });
 
+  it.each([60, 604_800])('S-BTN-52: accepts deadline_s=%i seconds', (seconds) => {
+    const c = copy();
+    c.legs.merge.deadline_s = seconds;
+    expect(validateCourse(c)).toEqual([]);
+  });
+
+  it.each([59, 604_801])('S-BTN-52: refuses deadline_s=%i seconds', (seconds) => {
+    const c = copy();
+    c.legs.merge.deadline_s = seconds;
+    expect(rules(c)).toEqual(['bound legs.merge.deadline_s']);
+  });
+
+  it.each(['merge', 'implement'])('S-BTN-52: refuses a file mixing deadline_s on %s and max_duration on merge', (leg) => {
+    const c = copy();
+    c.legs.merge.max_duration = 60;
+    expect(validateCourse(c)).toEqual([]);
+    c.legs[leg].deadline_s = 60;
+    expect(validateCourse(c)).toEqual([expect.objectContaining({ path: 'legs.merge.max_duration', message: expect.stringContaining('use only deadline_s') })]);
+  });
+
   it('passes a leg with outcomes, a contract, bounds and renames', () => {
     const c = copy();
     c.stations['changes-requested'] = { label: 'Changes requested' };
     c.stations.approved = { label: 'Approved', renamed_from: 'okayed' };
-    c.legs.review = { from: ['pr-open', 'fixed'], to: ['changes-requested', 'approved'], max_runs: 3, max_duration: 3600, max_queue: 50, version: 2, outputs: { findings: { schema: 'roadmap-pr:findings@2' } } };
+    c.legs.review = { from: ['pr-open', 'fixed'], to: ['changes-requested', 'approved'], max_runs: 3, deadline_s: 3600, max_queue: 50, version: 2, outputs: { findings: { schema: 'roadmap-pr:findings@2' } } };
     c.legs.fix = { from: ['changes-requested'], to: 'fixed', max_runs: 2, inputs: { findings: { from: 'review.findings', accepts: [2], required: true } }, renamed_from: ['patch'] };
     c.legs.merge = { from: ['approved', 'adjudicated'], to: 'merged', replay_safe: false };
     c.legs.adjudicate = { from: ['changes-requested'], to: 'adjudicated' };
@@ -297,8 +317,8 @@ describe('validateCourse (R-BTN-69)', () => {
     key.legs.review.max_run = 3;
     expect(only(key, 'unknown-key').map((v) => v.path)).toEqual(['legs.review.max_run']);
     const bound = copy();
-    bound.legs.merge.max_duration = 30;
-    expect(only(bound, 'bound').map((v) => v.path)).toEqual(['legs.merge.max_duration']);
+    bound.legs.merge.deadline_s = 30;
+    expect(only(bound, 'bound').map((v) => v.path)).toEqual(['legs.merge.deadline_s']);
     const shape = copy();
     shape.end = [];
     expect(only(shape, 'shape').map((v) => v.path)).toEqual(['end']);
@@ -393,11 +413,11 @@ describe('validateCourse (R-BTN-69)', () => {
     c.legs.leave = { from: ['Bad_Id'], to: 'merged' };
     c.legs.review.max_run = 3; // a typo must not silently drop the bound
     c.legs.fix.max_runs = 0;
-    c.legs.merge.max_duration = 30;
+    c.legs.merge.deadline_s = 30;
     expect(rules(c)).toContain('id stations.Bad_Id');
     expect(rules(c)).toContain('unknown-key legs.review.max_run');
     expect(rules(c)).toContain('bound legs.fix.max_runs');
-    expect(rules(c)).toContain('bound legs.merge.max_duration');
+    expect(rules(c)).toContain('bound legs.merge.deadline_s');
   });
 
   it('renamed_from may not name a current id nor be claimed twice', () => {
@@ -493,7 +513,7 @@ describe('person legs (R-BTN-116)', () => {
 
   it('a person leg carries no deadline: its clock is its expires (R-BTN-167)', () => {
     const deadline = personCourse();
-    deadline.legs.decide = { ...deadline.legs.decide, max_duration: 3600 };
-    expect(rules(deadline)).toEqual(['bound legs.decide.max_duration']);
+    deadline.legs.decide = { ...deadline.legs.decide, deadline_s: 3600 };
+    expect(rules(deadline)).toEqual(['bound legs.decide.deadline_s']);
   });
 });

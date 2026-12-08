@@ -1128,7 +1128,7 @@ export class ClaimRun {
       return { outcome: { kind: 'contract-input', detail: failureDetail(msg(e), this.legSecrets) }, pre: null, ctx: {}, script: null, run };
     }
     const ordinaryFile = course.graph.legs.get(legName)?.readsOnly ? null : ticketFile;
-    const duration = course.graph.legs.get(legName)?.maxDuration;
+    const duration = course.graph.legs.get(legName)?.deadlineS;
     const ctx: Record<string, unknown> = resuming ? resuming.ctx : {
       inputs,
       ticket: { id: ticket, path: claim.path ?? null, home: this.o.repository, ...(typeof claim.version === 'string' && claim.version !== '' ? { version: claim.version } : {}), ...(ordinaryFile != null ? { file: ordinaryFile } : {}) },
@@ -1138,7 +1138,7 @@ export class ClaimRun {
       leg: legName, run, ...(runId ? { run_id: runId } : {}),
       runner_host: this.o.hostname,
       // Conservative budget for a stub about to start optional work: the server arms
-      // max_duration no earlier than the advance request, not when the stub starts.
+      // deadline_s no earlier than the advance request, not when the stub starts.
       ...(this.advanceSentAt != null && duration != null ? { deadline_at: this.advanceSentAt + duration * 1000 } : {}),
       // B-433: the blind passes this run makes in parallel inside its one session, when several.
       ...(passesOf(course.graph.legs.get(legName), run) > 1 ? { passes: passesOf(course.graph.legs.get(legName), run) } : {}),
@@ -1876,7 +1876,7 @@ export class ClaimRun {
     return {
       conditions: def?.conditionTypes ?? null,
       autonomous: def?.autonomous === true,
-      deadlineS: def?.maxDuration ?? null,
+      deadlineS: def?.deadlineS ?? null,
       sessionUrl,
     };
   }
@@ -1899,7 +1899,7 @@ export class ClaimRun {
       if (this.abortSignal() || this.claimLost()) return { ok: false, error: 'the leg is stopping' };
       if (req.op === 'raise') return this.onChannel(req, course, leg, ctx);
       if (req.op === 'status') {
-        const duration = course.graph.legs.get(leg)?.maxDuration;
+        const duration = course.graph.legs.get(leg)?.deadlineS;
         const deadline = duration != null && this.inflight ? this.inflight.legAt + duration * 1000 : null;
         return { ok: true, leg, station: from, deadline, grant: this.state.get().declared ?? [], refresh: false, outputs: [...staged.keys()] };
       }
