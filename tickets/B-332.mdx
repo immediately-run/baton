@@ -56,7 +56,7 @@ None. The tests use the test bindings, a fake runner and a test signing key for 
    - refused where the leg is not a queued operator leg, or a runner claim could not pass its
      gates (a block, a hold, a claim already on the ticket), with the refusal;
    - one open request per ticket (`conflict` naming it);
-   - a migration adds `join_requests`: id, repository, ticket, leg, the person, state (`open`,
+   - a migration adds `join_requests`: id, arena, ticket, leg, the person, state (`open`,
      `claimed`, `served`, `withdrawn`, `expired`, `ended`), the claim, and times. Filter fields
      only (R-BTN-33);
    - it expires after the settled time (recommended one hour) unclaimed, and ends with its run.

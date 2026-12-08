@@ -49,7 +49,7 @@ None. The UI tests run in `test/ui/`.
    administrator). It draws `operator-work.list`.
    - **Each row:** the ticket, its title, the leg, how long it has waited, expedited or not, and
      an open request's state.
-   - **Take into my session:** the `baton session claim <repository>:<ticket>` command and the line
+   - **Take into my session:** the `baton session claim <arena>:<ticket>` command and the line
      to give an agent with an interactive grant (B-331), each copyable. A browser holds no
      checkout, so the screen claims nothing itself.
    - **Start and join:** the `leg.request` control, which B-207 builds from the registry entry,
@@ -64,7 +64,7 @@ None. The UI tests run in `test/ui/`.
      one (a Fieldhouse leg page on a tailnet), a line says it opens from a tailnet device only.
    - **Withdraw:** the `leg.request.withdraw` control, for the requester and owners.
    - **Polling** with the read's ETag (B-205) while the request is open.
-3. **Navigation.** The repository's nav lists Operator work for a person admitted for session
+3. **Navigation.** The arena's nav lists Operator work for a person admitted for session
    claims; the Board marks operator legs and open requests.
 
 ### Trust

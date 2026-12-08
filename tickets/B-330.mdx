@@ -45,7 +45,7 @@ None.
 1. **The read.** `GET /v1/repositories/{repository}/operator-work`, registry action
    `operator-work.list` (R-BTN-129), for a person's credential (key, dashboard session, or
    interactive grant):
-   - the queued operator legs of the repository's tickets that a session claim by the caller
+   - the queued operator legs of the arena's tickets that a session claim by the caller
      would pass every gate for, evaluated by `isEligible` with the caller as the claimant
      (B-328's session gates, B-329's rule 4), never a separate rule set;
    - in the default order (§6.6); each entry: ticket, title, leg, station, `ready_since`,
@@ -60,7 +60,7 @@ None.
    leg's instructions as the course posts them, the hand-off (R-BTN-24), the outputs the leg must
    return with their schemas, and the branch. Everything in it is read from git or the course at
    the call; nothing new is stored.
-3. **The CLI.** `baton session work [<repository>] [--blocked] [--json]` prints the read;
+3. **The CLI.** `baton session work [<arena>] [--blocked] [--json]` prints the read;
    `baton session claim` (B-328) prints the brief, and `--json` gives it whole for an agent to
    read.
 4. **Scenarios** from B-327: the read lists an unblocked operator leg and leaves out a blocked
