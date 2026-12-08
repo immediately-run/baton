@@ -187,9 +187,9 @@ Enterprise hosts.
     The unbuilt administrative changes would record `repo-path-changed` or `repo-identified`
     (actor the administrator) for manual path changes and re-identifications, respectively.
 
-- **R-BTN-61 (merging courses and arenas).** `status: partly B-352 B-332` Recommendations order each (arena,
-  course) group by the default order (§6), then merge the groups by: (1) expedited first
-  (R-BTN-12); (2) an open join request (R-BTN-374); (3) the arena's `weight` (default 100), higher
+- **R-BTN-61 (merging courses and arenas).** `status: partly B-352 B-332 B-543` Recommendations order each (arena,
+  course) group by the default order (§6), then merge the groups by: (1) expedite, own before inherited
+  (R-BTN-12, R-BTN-370); (2) an open join request (R-BTN-374); (3) the arena's `weight` (default 100), higher
   first; (4) the candidate's place in its own group; (5) fewer legs to an end; (6) `ready_since`,
   when its leg was queued, oldest first; (7) ticket id. The matching query reads at most 50 candidates per group after posted
   bars and, when owner bars or a run's unmet requirements (R-BTN-174) leave a group short, the group's next page, at most 4
