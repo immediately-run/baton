@@ -4953,3 +4953,18 @@ session's commands since 00:00 with this log and with GitHub.
   - Runner `run-20261208-171510-r1`, PID 3184259, executor `sha256:3889fa35…`. It claimed B-521 (fix) and B-394 (fix) at once.
   - Handoff and the two-hourly check now name the new PID and log.
 - **Autonomous handling:** -
+
+## 2026-12-08 18:30 — Landing queue results; B-537 and B-371 to fix; the dependency answers
+
+- **Host:** bering
+- **Tickets:** B-496, B-537, B-371, B-540, B-531, B-430
+- **Why it was needed:** The 16:55 queue ended as follows:
+  - **#696:** red at 18:14 on main d547cda8. The ticket check had 2 transient findings there (S-BTN-172 and S-BTN-189 "this repository's tickets pass"); main fbd75332 has none. S-BTN-21 capacity was a hook timeout under load.
+  - **#751 and #755:** merged at 18:15 (d9c96375, fbd75332).
+  - **#747 and #653:** stopped "conflict beyond table rows". Main's B-358 "home → arena" rewrite and new spec rows (R-BTN-114 checks, check-runners) conflict with each PR's own spec edits: 9 hunks each, across BATON_SPEC 01, 04, 06, 11, 12, 15 and 91.
+  - **#613 and #758:** land.sh found no worktree (hm613, hm758).
+- **Resolution:**
+  - #696 rerun, then #613 and #758, with worktrees made (landq-1208c).
+  - B-537 (#747) and B-371 (#653), both held `non-retryable:blocked` at reviewed, were retried: each hunk needs the PR's edit merged into main's rewrite, which is a fix leg's work. Their merge legs meet the conflict and route to fix.
+  - After the sync at fbd75332: B-540 `go-on` (condition 1137), B-531 `depend` (1138), B-430 `depend` (1148). B-531 and B-430 are now suspended on B-504 and B-524. B-540 is ready, with a `baton.unclaimable` condition on implement still open; watch it.
+- **Autonomous handling:** -
