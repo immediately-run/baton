@@ -18,6 +18,17 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — Terminology: the spec writes "arena" (B-358 stage 1; no rule changed).**
+  Rules changed: none.
+  The rename the 2026-11-26 entry deferred starts with the text. The spec and the live docs pages
+  write **arena** for a registered repository and for a ticket's home, **the arena in force** for
+  the CLI's home in force, and **config repository** where they mean the git repository an arena's
+  `.baton/` lives in; "repository" alone now means a git repository. §3 is retitled "Arenas and
+  forges", and rule titles follow the words. The front's terminology note shrinks to the names
+  later stages change — the routes, flags, variables, screens and stored names, still written
+  `repository` and `home` — and ids, scenario titles, routes, fields and file names are unchanged.
+  Every rule says what it said: no behaviour changes, so no ticket's citations go stale.
+
 - **2026-12-07 — Leg joins: Baton signs the token a person opens a leg's Spotter session with (B-459).**
   Rules changed: R-BTN-113, R-BTN-195, R-BTN-33; §2's bindings, §8.1's heartbeat, §8.3's handle, §13's `claim_legs`
   and `leg_joins`, §14's `POST /v1/ui/claims/{id}/join` and `GET /v1/leg-join/keys` and the reads' `session_join`;
