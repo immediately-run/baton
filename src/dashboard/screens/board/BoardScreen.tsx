@@ -1,7 +1,7 @@
 // BoardScreen.tsx — `/repositories/{r}/board` (B-209 item 1): the repository as it stands. Two
 // sections, each one filtered `repo.tickets` read followed to its end by cursor: Ready — in
 // Baton's matching order (R-BTN-61), each row its requirements, the eligible live runners by
-// name, and for a ticket none can take the failed rule as text — and Running — the live claims
+// name, and for a ticket none can take why it waits — and Running — the live claims
 // as holders: runner, leg, running for, the lease as a bar with now marked, `stalled` and the
 // condition a leg waits on, as the read says them. Above Ready, `GET …/board`'s
 // The capabilities the read names as granted. No control
@@ -15,7 +15,7 @@ import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { Empty, ErrorNote, Loading, PageHeader, Section, StatusMark, useClock } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { Chips, LeaseBar, OfferRunnerPicker, RunnerLink, TicketLink, offerViewLabel, useTicketPages, type Pages } from '../tickets/parts';
+import { Chips, LeaseBar, OfferRunnerPicker, RunnerLink, TicketLink, offerViewLabel, readyRefusal, useTicketPages, type Pages } from '../tickets/parts';
 import type { BoardAnswer, TicketRow, TicketsAnswer } from '../tickets/types';
 import { SoakPanel } from './SoakReport';
 import '../tickets/tickets.css';
@@ -33,6 +33,7 @@ function TicketCell({ row, repository }: { row: TicketRow; repository: string })
 
 function ReadyRow({ row, repository, runner }: { row: TicketRow; repository: string; runner: string }) {
   const runners = Array.isArray(row.eligible_runners) ? row.eligible_runners : null;
+  const refusal = runners?.length === 0 ? readyRefusal(row.failed_rule) : null;
   return (
     <tr className="tk-row">
       <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} />{row.expedite ? <span className="chip tk-flag">expedite</span> : null}</th>
@@ -40,7 +41,7 @@ function ReadyRow({ row, repository, runner }: { row: TicketRow; repository: str
       <td data-label="Requires"><Chips names={row.requires ?? []} unmet={row.requires_unmet} empty="none" /></td>
       <td data-label="Who can take it">
         {runners === null ? <span className="mut">—</span>
-          : runners.length === 0 ? <StatusMark tone="warn" label={<>nobody can take it — <Text mono value={row.failed_rule ?? 'no rule named'} /></>} />
+          : refusal ? <StatusMark {...refusal} />
             : runners.map((w, i) => <span key={w.runner_id}>{i ? ', ' : ''}<RunnerLink runner={w} repository={repository} /></span>)}
       </td>
     </tr>
