@@ -2,8 +2,8 @@
 title: "B-66 — Standard handler courses ask, deliver and announce, and the standard courses' error.no-answer (R-BTN-169)"
 id: B-66
 project: baton
-status: available
-updated: 2026-11-01
+status: superseded
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -127,3 +127,11 @@ _(2026-12-06: rules re-read: R-BTN-116, R-BTN-163, R-BTN-131)_
 _(2026-12-06: rules re-read: R-BTN-160)_
 
 _(2026-12-06: rules re-read: R-BTN-122)_
+
+_(2026-12-08: superseded by B-564. The owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx) (finding A3), chose "Drop them" (ruling 1): the conditions proposal's `ask` handler chain and in-claim `suspend` wait are dropped in favour of the built `needs_person` and person legs; a leg asks a person by ending into a person's leg or by `interact` (R-BTN-116, R-BTN-195). R-BTN-161 now says no condition has a handler course; R-BTN-162 retires. The `ask`, `deliver` and `announce` courses go with it. Where each item went:_
+
+- _Items 1 to 3, the `ask`, `deliver` and `announce` courses: nowhere: retired by ruling 1. A question is a person's leg listed under Needs you (R-BTN-116, R-BTN-163, B-544); how a person learns of an entry is a delivery runner's duty (R-BTN-163) and, proposed, the one notifier ([personal secrets](../spec/proposals/personal-secrets.md#delivering))._
+- _Item 4, `baton repo init --bind-conditions`: nowhere: retired by ruling 1 (R-BTN-161: no bindings)._
+- _Item 5, `error.no-answer` in the standard courses: nowhere: retired by ruling 1, since no handler answers `restart: null`. The courses proposal still declares it (part 4); reported for the spec's owner to delete._
+- _Item 6, the kit's `suspend`-binding check: nowhere: retired by ruling 1._
+- _Tests and exit criteria (S-BTN-127, S-BTN-128, S-BTN-129, S-BTN-131's `announce` case): nowhere: retired by ruling 1. The generic checks and the review gate are every PR's._)_

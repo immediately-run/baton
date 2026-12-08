@@ -3,7 +3,7 @@ title: "B-139 — Sourced courses run from their source: homes refer to Baton's 
 id: B-139
 project: baton
 status: available
-updated: 2026-10-28
+updated: 2026-12-08
 repos:
   - baton
   - docs
@@ -62,9 +62,9 @@ at the next leg, and nothing reports it. The pin to a reviewed Baton commit prot
    which the owners turn into overrides or drop.
 3. **Runners load a sourced course from its source, never from the home**:
    - **first step**: when the source names `immediately-run/baton` at the runner's own CLI commit,
-     the runner uses its built-in copy of the standard course (what `init` copied from). A source
+     the runner uses its built-in copy of the standard course (what `init` copied from). ~~A source
      at any other commit ends the claim `released:cannot-finish:capability`, naming both commits,
-     so a runner never runs a course it cannot verify;
+     so a runner never runs a course it cannot verify;~~
    - **then**: R-BTN-134's fetch, for every reader: one cache clone per source repository, the
      commit an ancestor of the fetched default branch (never fetched by id), R-BTN-133's read-only
      verified tree, re-checked on reuse. The built-in shortcut stays as a cache.
@@ -80,8 +80,8 @@ at the next leg, and nothing reports it. The pin to a reviewed Baton commit prot
 - A scenario (the next free S-BTN number): a home whose `legs/implement.mjs` differs from the
   source's fails the sync naming the file; a runner given a snapshot that carries such a file runs
   the source's script, not the home's; a home with only its entry runs the standard course; an
-  override and an instructions file still apply; a source at a commit the runner cannot verify ends
-  the claim `cannot-finish:capability`.
+  override and an instructions file still apply; ~~a source at a commit the runner cannot verify ends
+  the claim `cannot-finish:capability`.~~
 - `baton repo init` on a fresh repository writes no file under `.baton/courses/<sourced course>/`;
   `--prune` on a home with byte-identical copies deletes them all.
 
@@ -93,3 +93,7 @@ at the next leg, and nothing reports it. The pin to a reviewed Baton commit prot
 ## Status
 
 _(2026-12-06: rules re-read: R-BTN-131)_
+
+_(2026-12-08: `released:cannot-finish:capability` retires with the owner's ruling 5 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C1; B-549), so the end item 3 and the scenario give a source the runner cannot verify is struck. Still open, for the claim to settle against R-BTN-126 and §9.4: which surviving end such a claim takes (a runner must still never run a course it cannot verify).)_
+
+_(2026-12-08: rules re-read: R-BTN-122, R-BTN-126, R-BTN-134)_

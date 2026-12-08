@@ -81,7 +81,7 @@ _(2026-12-08: superseded by B-562. The owner, 2026-12-08, in a Claude Code sessi
 - _Item 2, per-claim tokens: the gate's grant, registered by the runner and scoped to its claim, with no question to Baton (R-FH-91). The Baton read it would have asked goes in B-562._
 - _Item 3, no standing token in the VM: R-FH-11 (what a leg's sandbox holds) and R-FH-95 (a leg's branch runs with no secret)._
 - _Item 4, Baton's endpoint for the broker and its key: nowhere: retired by ruling 8; B-562 deletes `GET /v1/forge-scope/runner/{run}`, `GET /v1/forge-scope/broker/{run}` and `BATON_FORGE_BROKER_KEYS`._
-- _Item 5, revocation when a claim ends: R-FH-91 (the runner revokes the grant when the session stops or its claim is released; a gate restart ends every grant)._
+- _Item 5, revocation when a claim ends: R-FH-91 (the runner revokes the grant when the session stops or its claim is released; the grant store survives a restart, so no restart ends a grant, R-FH-14 and FLDH-124)._
 - _The two-Apps note: already dropped by B-140 (2026-10-28)._
 - _Tests: S-BTN-210 is repository code through `exec`, unchanged and not this ticket's; the proposed broker scenario: nowhere: retired by ruling 8, the gate's own tests in `forge-gate/tests/` cover claim scope._
 - _Exit criterion "the broker running on irfldhv1's first host; no long-lived forge credential in any VM": the forge gate on the host, which FLDH-62 deploys._

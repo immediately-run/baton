@@ -2,8 +2,8 @@
 title: "B-268 — Where the done ticket's archive change is made: a commit of its own after the merge"
 id: B-268
 project: baton
-status: available
-updated: 2026-11-19
+status: superseded
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -57,3 +57,11 @@ _(2026-11-29: ranked 144 in [Baton 0.1](../docs/plans/baton-0-1.mdx), phase C, b
 _(2026-12-01: put behind B-140 and its amendment (item 1 and item 2) split out of PR #517 into a spec PR of its own, at the owner's word (in a Claude Code session on bering), "yes to all", to "land the spec part on its own branch, close #516 and #517, and leave both tickets behind B-140". #517's reservation of the default branch is not in it: the owner, asked the same day, chose the "simpler rule". Item 1's parent is the merge result unless another push lands first, when it is the new tip. The CLI and the executable scenario wait for B-140.)_
 
 _(2026-12-01: rules re-read: R-BTN-182, R-BTN-183, R-BTN-184)_
+
+_(2026-12-08: superseded by B-557. The owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx) (findings E1, E2), chose "Baton closes" (ruling 2): in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and its file stays where it is; no archive move and no `status: done` push follow a merge, and the archive push and its landing-gate shape are deleted. Where each item went:_
+
+- _Item 1, the archive change as a commit of its own (done, in R-BTN-184): nowhere: retired by ruling 2; B-557 deletes the archive move and its `status: done` push, and FLDH-127 drops the landing gate's shape for it._
+- _Item 2, §12.9's accounting of the archive push (done): nowhere: retired by ruling 2 with the push it accounted for; `ended_at_sha` stays the merge result (R-BTN-183)._
+- _Item 3, the CLI's archive push and its retry: nowhere: retired by ruling 2; B-557 item 4 deletes the merge course's archive step and its retry loop._
+- _Exit criterion "R-BTN-184 amended; a scenario asserting the two commits": the amendment is withdrawn with the archive change; B-557's scenario asserts that a merged ticket closes with no push to the default branch._
+- _Exit criterion "`npm test` green": every PR's._)_

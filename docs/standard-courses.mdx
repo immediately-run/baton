@@ -267,7 +267,7 @@ none, so `merge` merges nothing and asks again; with several PRs open, the owner
 extra ones and answers `retest`, or answers `fix`.
 
 **Review may run under the credential that wrote the change.** `review` names nothing in
-`no_chain_from` ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3)): each leg runs in its own
+`no_chain_from` ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3); the field goes, B-552): each leg runs in its own
 sandbox, isolated from the others, so a different credential adds no independence, and a
 deployment with one runner must still be able to review (the owner, 2026-11-25; B-30 had set
 `implement` and `fix` there). The review instructions require a different model when the runner
@@ -294,6 +294,8 @@ or a rewritten link loses its existing target, it ends `error.spec` without push
 finds a ticket by its canonical name (`<id>.md` or `<id>.mdx`), so a file named otherwise is
 refused unwritten. The commit names the
 latest delivery's commits, and the next sync observes the closure without another person step.
+In a Dibber store that names Baton as its coordinator the `archive` leg goes: Baton's end station
+closes the ticket and its file stays where it is (R-BTN-74, B-557).
 On upgrade, a legacy git confirmation reopens the owner's question rather than queuing archive.
 If a legacy end truncated its commit list, the archive lists only the complete recorded commit
 ids and explicitly notes that the evidence is incomplete.

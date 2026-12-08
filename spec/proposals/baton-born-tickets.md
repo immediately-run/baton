@@ -15,7 +15,7 @@ The owner decided §12 on 2026-12-04. When built, its parts join:
   [§9.1](../BATON_SPEC/09-claims.md#sec-9-1), [§11](../BATON_SPEC/11-people.md#sec-11), and the data
   model ([§13](../BATON_SPEC/13-data-model.md#sec-13)) and API ([§14](../BATON_SPEC/14-api.md#sec-14)).
 
-It replaces the series in the [conditions proposal](conditions.md) §12, and holds the one design
+It replaces the recurring series (R-BTN-89) the conditions proposal once held, and holds the one design
 for a ticket Baton creates: the [ticket-ownership proposal](ticket-ownership.md)'s `course.start`
 creates one too, and cites §4 for it. Tickets: R3-1259 (to be
 re-scoped) and B-50. The issues proposal (`spec/proposals/issues.md`) is amended to match (§11), in
@@ -68,7 +68,7 @@ of truth, and a newer change in the ticket source or git updates it at the next 
 
 ## 1. Why
 
-- **Frequency.** The series design (conditions proposal §12) writes each run's ticket file to the
+- **Frequency.** The series design (R-BTN-89) writes each run's ticket file to the
   default branch. An hourly canary is 24 commits a day per repository, each a sync and a CI run.
 - **Tickets Baton must start itself.** The issues proposal's episodes start when an error happens,
   which may be when the ticket source cannot be reached.
@@ -174,7 +174,7 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
   `n` starts at 1 and rises in the transaction that changes a field Baton holds for the ticket. An
   episode's counts are not fields, so a report never moves its version (the issues proposal, §5.4).
   Until the file, R-BTN-34's re-verification checks it against Baton's record.
-- **`ticket.changed`** (the conditions proposal, §10, R-BTN-198). A Baton-created ticket with no file
+- **`ticket.changed`** (the [conditions proposal](conditions.md#6-leg-events), §6, R-BTN-198). A Baton-created ticket with no file
   has none: only Baton changes it. Once it has a file, it is told as any ticket is (§4.2, decision
   8): a snapshot that moves its version under a claim logs and rings `ticket.changed` to the holder.
 
@@ -629,7 +629,7 @@ The parent's page always shows:
 - **R-BTN-205**: a parent course's verdict carries `jobs` beside `wait`, and its `ctx` carries
   `jobs` (§5.4).
 - **R-BTN-167**: a parent's wait raises no `baton.stalled` (§5.4).
-- **R-BTN-89** and the conditions proposal §12: a series becomes a schedule parent, whose jobs
+- **R-BTN-89**: a series becomes a schedule parent, whose jobs
   are Baton-created. S-BTN-51 and G-BTN-79 ("`not_before` comes only from git") and the Decisions
   entry that chose `not_before` in git change with it; a fire time is not a `not_before`.
   `writeSuccessor` is not built; `nextFire` stays, in the selector. R3-1259 is re-scoped to this.
