@@ -443,7 +443,7 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
       // returned) — each once, and never one for a leg that did not run.
       expect(beats.filter((b) => b.leg_finished !== undefined).map((b) => b.leg_finished)).toEqual([1, 2, 3]);
 
-      // B-459 (R-BTN-113, S-BTN-401's runner half): the beats carried each run's Spotter target
+      // B-459 (R-BTN-113, S-BTN-407's runner half): the beats carried each run's Spotter target
       // beside its link, and Baton kept it on the run's row.
       expect(beats.some((b) => b.session_url === LINK && JSON.stringify(b.session_join) === JSON.stringify(JOIN)
         && b.session_joins?.length === 1 && JSON.stringify(b.session_joins[0]) === JSON.stringify({ claim_id: b.session_urls[0].claim_id, ...JOIN }))).toBe(true);

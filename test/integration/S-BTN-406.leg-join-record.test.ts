@@ -1,4 +1,4 @@
-// S-BTN-400 the join record (B-459; BATON_SPEC §7.1 R-BTN-195): each join minted is recorded —
+// S-BTN-406 the join record (B-459; BATON_SPEC §7.1 R-BTN-195): each join minted is recorded —
 // the person, the run, the mode and the time — in the transaction that hands it out, one row per
 // join; Baton stores no part of the join beyond that record, and the join is in no event, ticket
 // history, discrepancy or the administrator's state read. Runs on both hosts.
@@ -8,7 +8,7 @@ import { mint, report, runningLeg } from '../lib/legJoin';
 
 const AT = Date.parse('2026-12-07T12:00:00Z');
 
-describe('S-BTN-400 the join record', () => {
+describe('S-BTN-406 the join record', () => {
   it('records the person, the run, the mode and the time — and nothing of the join', async () => {
     const { f, runner, claim } = await runningLeg(AT);
     await report(runner);

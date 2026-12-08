@@ -1,4 +1,4 @@
-// S-BTN-399 no join for a caller the link is not disclosed to (B-459; BATON_SPEC §8.3
+// S-BTN-405 no join for a caller the link is not disclosed to (B-459; BATON_SPEC §8.3
 // R-BTN-113): `leg.join` answers a dashboard session alone — a runner's key (even the reporting
 // incarnation's), an owner's key, an administrator's key and a request with no session are
 // refused, and no join or record results; for a session, a leg that reported no target is
@@ -11,7 +11,7 @@ import { LINK, mint, report, runningLeg } from '../lib/legJoin';
 
 const AT = Date.parse('2026-12-07T12:00:00Z');
 
-describe('S-BTN-399 no join for a caller the link is not disclosed to', () => {
+describe('S-BTN-405 no join for a caller the link is not disclosed to', () => {
   it('refuses every key and a request without a session, recording nothing', async () => {
     const { f, runner, claim } = await runningLeg(AT);
     await report(runner);

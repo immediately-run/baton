@@ -1,4 +1,4 @@
-// legJoin.ts — what the leg-join scenarios (S-BTN-398 to -402, B-459) share: a running leg that
+// legJoin.ts — what the leg-join scenarios (S-BTN-403 to -407, B-459) share: a running leg that
 // reported a session link and a Spotter target, `leg.join` as the dashboard calls it, and a
 // join read as Spotter reads it (R-SPT-9), its signature checked against the served key with
 // WebCrypto, on both hosts.

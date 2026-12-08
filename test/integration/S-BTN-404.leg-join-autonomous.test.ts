@@ -1,4 +1,4 @@
-// S-BTN-398 an autonomous leg's join is view (B-459; BATON_SPEC §7.1 R-BTN-195, §8.3 R-BTN-113):
+// S-BTN-404 an autonomous leg's join is view (B-459; BATON_SPEC §7.1 R-BTN-195, §8.3 R-BTN-113):
 // a join minted for a running leg its course declares `autonomous` carries `mode: view`, which
 // Spotter enforces whatever the person's role; the same leg undeclared is `steer`. Runs on both
 // hosts.
@@ -8,7 +8,7 @@ import { rows } from '../helpers';
 
 const AT = Date.parse('2026-12-07T12:00:00Z');
 
-describe('S-BTN-398 an autonomous leg’s join is view', () => {
+describe('S-BTN-404 an autonomous leg’s join is view', () => {
   it('mints view on an autonomous leg', async () => {
     const { f, runner, claim } = await runningLeg(AT, { autonomous: true });
     await report(runner);

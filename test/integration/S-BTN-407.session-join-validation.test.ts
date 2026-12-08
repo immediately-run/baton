@@ -1,4 +1,4 @@
-// S-BTN-401 a run's Spotter target is validated (B-459; BATON_SPEC §8.1, §8.3 R-BTN-113): a
+// S-BTN-407 a run's Spotter target is validated (B-459; BATON_SPEC §8.1, §8.3 R-BTN-113): a
 // heartbeat's `session_join` (a lone claim's) or `session_joins` entry is stored on the claim's
 // running leg only as `{mux, aud}` in Spotter's shapes — `mux` at most 128 of [A-Za-z0-9._-],
 // `aud` 64 lowercase hex — latest winning while the run runs; a malformed one is dropped, never
@@ -13,7 +13,7 @@ import { report, runningLeg, TARGET } from '../lib/legJoin';
 const AT = Date.parse('2026-12-07T12:00:00Z');
 const stored = (claim: number) => rows('SELECT session_mux AS mux, session_aud AS aud FROM claim_legs WHERE claim_id = ? AND finished_at IS NULL', claim);
 
-describe('S-BTN-401 a run’s Spotter target is validated', () => {
+describe('S-BTN-407 a run’s Spotter target is validated', () => {
   it('drops a malformed target without refusing the beat, and keeps a well-formed one, latest winning', async () => {
     const { runner, claim } = await runningLeg(AT);
     const bad = [
