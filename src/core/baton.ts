@@ -666,7 +666,7 @@ export class BatonCore {
   private noteRepositoryPrefix(pathname: string): void {
     const arena = /^\/v1\/repositories\/([^/]+)/.exec(pathname)?.[1];
     const id = arena !== undefined && REPOSITORY_ID.test(arena) ? arena : null;
-    this.deprecated.sighting(this.now(), `api:${id ?? 'tenant'}`, 'route.repositories');
+    this.deprecated.sighting(this.now(), `api:${id ?? 'registry'}`, 'route.repositories');
   }
 
   private recordUsage(polling: boolean): void {

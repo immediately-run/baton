@@ -114,10 +114,11 @@ Enterprise hosts.
     authorization, and answer the same status, body and `ETag`. The request is not rewritten:
     its signature covers the path it was sent to (R-BTN-13).
   - **Both field names.** A JSON response's object that carries `repository` also carries
-    `arena`, the same value, unless it already names one.
+    `arena`, the same value, unless it already names one. A JSON Schema's `properties` map (an
+    action's `input`, §11.3) is not such an object: it names the inputs a route takes.
   - **The old prefix is recorded.** A request served by its `/v1/repositories` path records a
     `deprecated_fields` sighting (`route.repositories`) once a day per arena, actor
-    `api:<arena>` (`api:tenant` for `/v1/repositories` itself): bookkeeping that moves no
+    `api:<arena>` (`api:registry` for `/v1/repositories` itself): bookkeeping that moves no
     version (R-BTN-196), so a read stays a read and keeps its `ETag`. A refused request records
     nothing.
   - **Until the owner retires them.** The old prefix and field stay served and written until

@@ -22,9 +22,11 @@ export function usesRepositoryPrefix(pathname: string): boolean {
 }
 
 /** A `JSON.stringify` replacer: an object with a `repository` and no `arena` also names its
- *  `arena`, the same value. Objects only — an array or a scalar passes as it is. */
-export function withArena(_key: string, value: unknown): unknown {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+ *  `arena`, the same value. Objects only — an array or a scalar passes as it is — and never a
+ *  JSON Schema's `properties` map (an action's `input`, `GET /v1/actions`): its keys name the
+ *  inputs a route takes, and no input is named `arena` until a route reads one. */
+export function withArena(key: string, value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value) || key === 'properties') return value;
   if (!Object.prototype.hasOwnProperty.call(value, 'repository') || Object.prototype.hasOwnProperty.call(value, 'arena')) return value;
   return { ...(value as Record<string, unknown>), arena: (value as { repository: unknown }).repository };
 }

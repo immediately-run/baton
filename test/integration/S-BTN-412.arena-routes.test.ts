@@ -126,6 +126,9 @@ describe('S-BTN-412 an arena\'s API names', () => {
     // An object that already names its arena keeps it; arrays and scalars pass as they are.
     expect(JSON.parse(JSON.stringify({ repository: 'a', arena: 'b', xs: [{ repository: 'c' }] }, withArena)))
       .toEqual({ repository: 'a', arena: 'b', xs: [{ repository: 'c', arena: 'c' }] });
+    // A schema's `properties` names inputs, not an arena: it gains none.
+    expect(JSON.parse(JSON.stringify({ input: { properties: { repository: { type: 'string' } } } }, withArena)))
+      .toEqual({ input: { properties: { repository: { type: 'string' } } } });
   });
 
   it('records the old prefix once a day per arena, for a served request only, and logs no event', async () => {
@@ -141,10 +144,10 @@ describe('S-BTN-412 an arena\'s API names', () => {
     expect((await keyCall(owner, '/v1/repositories/docs/stats')).status).toBe(200);
     expect(await seen()).toEqual([{ actor: 'api:docs', day }]);
     expect((await keyCall(admin, '/v1/repositories')).status).toBe(200);
-    expect(await seen()).toEqual([{ actor: 'api:docs', day }, { actor: 'api:tenant', day }]);
+    expect(await seen()).toEqual([{ actor: 'api:docs', day }, { actor: 'api:registry', day }]);
     await setClock(T0 + 86_400_000);
     expect((await keyCall(owner, '/v1/repositories/docs/board')).status).toBe(200);
-    expect(await seen()).toEqual([{ actor: 'api:docs', day }, { actor: 'api:tenant', day }, { actor: 'api:docs', day: day + 1 }]);
+    expect(await seen()).toEqual([{ actor: 'api:docs', day }, { actor: 'api:registry', day }, { actor: 'api:docs', day: day + 1 }]);
     expect(await events()).toEqual([]);
   });
 

@@ -81,7 +81,7 @@ describe('S-BTN-295 the grants read, extended (B-199)', () => {
     (before.grants as Row[]).forEach((g, i) => expect(json.grants[i]).toMatchObject(JSON.parse(JSON.stringify(g))));
     (before.owners as Row[]).forEach((o) => expect((json.owners as Row[]).find((x) => x.fingerprint === o.fingerprint)).toMatchObject(JSON.parse(JSON.stringify(o))));
     (before.bars as Row[]).forEach((b, i) => expect(json.bars[i]).toMatchObject(JSON.parse(JSON.stringify(b))));
-    expect(Object.keys(json).sort()).toEqual(['bars', 'dependency_consents', 'grants', 'not_built', 'owners', 'repository', 'server_time', 'settings', 'sync_keys']);
+    expect(Object.keys(json).sort()).toEqual(['arena', 'bars', 'dependency_consents', 'grants', 'not_built', 'owners', 'repository', 'server_time', 'settings', 'sync_keys']);
 
     // 2. The new fields.
     const owners = json.owners as Row[];

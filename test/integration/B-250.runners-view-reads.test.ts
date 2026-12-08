@@ -25,6 +25,7 @@ import {
 import { readSession } from '../lib/needsYouFixture';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { transcriptUrl } from '../../src/core/links';
+import { withArena } from '../../src/core/arenaRoutes';
 
 const T0 = Date.parse('2026-11-15T12:00:00Z');
 const H = 3_600_000;
@@ -116,7 +117,8 @@ async function oldRunnersView(now: number) {
   return out;
 }
 
-const served = (x: unknown) => JSON.parse(JSON.stringify(x));
+/** As the API serves it: JSON, with `arena` beside every `repository` (R-BTN-371). */
+const served = (x: unknown) => JSON.parse(JSON.stringify(x, withArena));
 
 async function sameAsBefore(session: string, now: number) {
   const { state: s } = await state(session);
