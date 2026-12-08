@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { course, cutover, Git, keyCall, placed, rows, setAdminKeys, setClock, syncToken } from '../helpers';
+import { course, cutover, Git, keyCall, placed, rows, setAdminKeys, setClock, setHumanKeys, syncToken } from '../helpers';
 import { grantedRunner, signed } from '../lib/fleet';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
@@ -200,8 +200,9 @@ it('S-BTN-72: a registry observation blocks and later offers a ticket at the sam
   expect(read).toHaveBeenCalledWith('https://registry.npmjs.org/%40immediately-run%2Fdibber/9.9.9', expect.objectContaining({ redirect: 'error' }));
 });
 
-it('S-BTN-72: only an owner can acknowledge the current person need; a changed entry is unmet', async () => {
+it('S-BTN-72: refuses stale need text after a reorder and clears an acknowledgement on change', async () => {
   const need = { kind: 'person', text: 'Approve the release' };
+  const other = { kind: 'person', text: 'Verify the release' };
   const git = new Git().add('T', { outside_needs: [{ ...need, met: true }] });
   expect((await git.post()).status).toBe(400);
   git.add('T', { outside_needs: [need] });
@@ -209,17 +210,45 @@ it('S-BTN-72: only an owner can acknowledge the current person need; a changed e
   await cutover(now);
   const runner = await grantedRunner(owner, 'docs', 'runner', []);
   const route = '/v1/owner/docs/tickets/T/needs/met';
-  expect((await runner.call(route, { index: 1 })).status).not.toBe(200);
+  const ack = { index: 1, text: need.text };
+  expect((await runner.call(route, ack)).status).not.toBe(200);
   expect((await why('T')).json.ready).toBe(false);
   expect((await runner.call('/v1/runner/claim', { request_id: 'person-need-blocked', ticket_id: 'docs:T' })).json).toMatchObject({ code: 'blocked' });
-  expect((await keyCall(owner, route, { index: 0 })).status).toBe(400);
-  expect((await keyCall(owner, route, { index: 1 })).status).toBe(200);
+  expect((await keyCall(owner, route, { ...ack, index: 0 })).status).toBe(400);
+  expect((await keyCall(owner, route, { index: 1 })).status).toBe(400);
+  git.add('T', { outside_needs: [other, need] });
+  expect((await git.post()).status).toBe(200);
+  expect(await keyCall(owner, route, ack)).toMatchObject({ status: 409, json: { code: 'conflict' } });
+  expect(await rows('SELECT idx FROM person_needs_met WHERE ticket_id = ?', 'docs:T')).toEqual([]);
+  expect((await why('T')).json.ready).toBe(false);
+  git.add('T', { outside_needs: [need] });
+  expect((await git.post()).status).toBe(200);
+  expect((await keyCall(owner, route, ack)).status).toBe(200);
   expect((await git.refresh()).status).toBe(200);
   expect((await why('T')).json.ready).toBe(true);
   expect((await runner.call('/v1/runner/recommendations')).json.recommendations).toContainEqual(expect.objectContaining({ ticket_id: 'docs:T' }));
-  git.add('T', { outside_needs: [{ ...need, text: 'Verify the release' }] });
+  git.add('T', { outside_needs: [other] });
   expect((await git.post()).status).toBe(200);
   git.add('T', { outside_needs: [need] });
   expect((await git.post()).status).toBe(200);
   expect((await why('T')).json.ready).toBe(false);
+});
+
+it('S-BTN-72: attestation-only policy refuses ordinary owners and admits signed human answers', async () => {
+  const text = 'Approve the release';
+  const git = new Git().add('T', { outside_needs: [{ kind: 'person', text }] });
+  expect((await git.post()).status).toBe(200);
+  await cutover(now);
+  const human = await makeKey('ssh-ed25519', 'break-glass');
+  await setHumanKeys(human);
+  const { json: { version, policy } } = await keyCall(owner, '/v1/repositories/docs/policy', undefined, 'GET');
+  expect((await keyCall(owner, '/v1/owner/docs/policy', {
+    base_version: version, policy: { ...policy, inputs: { ...policy.inputs, answers: 'attestation' } },
+  }, 'PUT')).status).toBe(200);
+  const route = '/v1/owner/docs/tickets/T/needs/met';
+  const ack = { index: 1, text };
+  expect(await keyCall(owner, route, ack)).toMatchObject({ status: 403, json: { code: 'forbidden' } });
+  expect((await why('T')).json.ready).toBe(false);
+  expect((await keyCall(human, route, ack)).status).toBe(200);
+  expect((await why('T')).json.ready).toBe(true);
 });

@@ -1,11 +1,23 @@
 // S-BTN-2 (§9.5): a service gap is not runner silence; the recovery grace is finite.
 import { beforeEach, expect, inject, it } from 'vitest';
-import { adminSession, beat, claimItem, claimRow, cutover, endClaim, keyCall, payload, register, rows, seedClaim, sessionCall, setAdminKeys, setClock, syncCall, tick, withCore } from '../helpers';
+import { BatonCore } from '../../src/core/baton';
+import { front } from '../../src/core/front';
+import { RECOMMENDED_CLIENT } from '../../src/core/http';
+import { adminSession, beat, claimItem, claimRow, cutover, endClaim, keyCall, ORIGIN, payload, register, rows, seedClaim, sessionCall, setAdminKeys, setClock, syncCall, tick, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
 const board = inject('board');
 const LEASE = 900_000;
 const T0 = Date.now() + 3_600_000; // Only explicit ticks run: the host's real alarm is in the future.
+
+// Recreate the core on the host's existing ports: no sampling state survives in memory.
+function afterRestart<T>(fn: (core: BatonCore) => Promise<T>): Promise<T> {
+  return withCore((previous) => {
+    const cold = new BatonCore(previous['ports']);
+    cold.now = previous.now;
+    return fn(cold);
+  });
+}
 
 beforeEach(async () => {
   await setClock(T0);
@@ -81,14 +93,86 @@ it.each(['force-reap', 'retirement'])('keeps a sibling claim usable after %s dur
   expect(end.status, JSON.stringify(end.json)).toBe(200);
 });
 
-it('does not infer a full-lease outage from a sampled stamp alone', async () => {
+// A 14m02s gap after service at T0+59s. Warm, the exact last service is known and the claim is
+// reaped. Cold, the sample is uncertain: the gap may be over one lease or under it, and the
+// owner's rule (#617, b) caps the grace at one sampling period from recovery.
+it.each(['warm', 'cold'])('caps the grace for a gap that may be under one lease (%s)', async (mode) => {
   const w = await register('vm-a');
   const { json: claim } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:R3-9001' });
   await setClock(T0 + 59_000);
   expect((await syncCall('/v1/sync/head')).status).toBe(200);
-  await setClock(T0 + LEASE + 1_000);
+  expect(await rows("SELECT value FROM baton_settings WHERE key = 'last_served_at'")).toEqual([{ value: String(T0) }]);
+  const recovery = T0 + LEASE + 1_000;
+  await setClock(recovery);
+  await (mode === 'cold' ? afterRestart((core) => core.alarm()) : tick());
+  if (mode === 'warm') {
+    expect(await claimRow(claim.claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:silent' });
+    return;
+  }
+  expect((await claimRow(claim.claim_id)).status).toBe('active');
+  await setClock(recovery + 60_000 - 1);
+  await tick();
+  expect((await claimRow(claim.claim_id)).status).toBe('active');
+  await setClock(recovery + 60_000);
   await tick();
   expect(await claimRow(claim.claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:silent' });
+});
+
+// Cold, from an uncertain sample, a gap over one lease even counting the whole sampling period
+// is certain: the full lease from recovery.
+it('gives the full grace after a restart when the gap is certainly over one lease', async () => {
+  const w = await register('vm-a');
+  const { json: claim } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:R3-9001' });
+  await setClock(T0 + 1_000);
+  expect((await syncCall('/v1/sync/head')).status).toBe(200);
+  expect(await rows("SELECT value FROM baton_settings WHERE key = 'last_served_at'")).toEqual([{ value: String(T0) }]);
+  const recovery = T0 + LEASE + 120_000;
+  await setClock(recovery);
+  await afterRestart((core) => core.alarm());
+  await setClock(recovery + LEASE - 1);
+  await tick();
+  expect((await claimRow(claim.claim_id)).status).toBe('active');
+  await setClock(recovery + LEASE);
+  await tick();
+  expect(await claimRow(claim.claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:silent' });
+});
+
+// An exact sample bounds the gap on both hosts: under one lease, no grace.
+it.each(['warm', 'cold'])('reaps after a sub-lease gap from an exact sample (%s)', async (mode) => {
+  const w = await register('vm-a');
+  const { json: claim } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:R3-9001' });
+  await setClock(T0 + 60_000);
+  await tick();
+  expect(await rows("SELECT value FROM baton_settings WHERE key = 'last_served_at'")).toEqual([{ value: `+${T0 + 60_000}` }]);
+  await setClock(T0 + 60_000 + LEASE - 1_000);
+  await (mode === 'cold' ? afterRestart((core) => core.alarm()) : tick());
+  expect(await claimRow(claim.claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:silent' });
+});
+
+// The review's counterexample (#617, round 2): service at T0+1s invalidates the T0 sample, then a
+// 15m30s outage. Cold, the gap may be under one lease, so the end must land within the capped
+// grace of one sampling period.
+it.each(['warm', 'cold'])('lets a queued end land after a gap just over one lease from an uncertain sample (%s)', async (mode) => {
+  const w = await register('vm-a');
+  const { json: claim } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:R3-9001' });
+  await setClock(T0 + 1_000);
+  expect((await syncCall('/v1/sync/head')).status).toBe(200);
+  expect(await rows("SELECT value FROM baton_settings WHERE key = 'last_served_at'")).toEqual([{ value: String(T0) }]);
+  await setClock(T0 + 1_000 + LEASE + 30_000);
+  await (mode === 'cold' ? afterRestart((core) => core.alarm()) : tick());
+  const end = await endClaim('vm-a', w.secret, claim.claim_id, { end_reason: 'done', ended_at_sha: board.shas.A });
+  expect(end.status, JSON.stringify(end.json)).toBe(200);
+  expect(await claimRow(claim.claim_id)).toMatchObject({ status: 'completed' });
+});
+
+it.each(['warm', 'cold'])('lets a queued end land after a gap just over one lease (%s)', async (mode) => {
+  const w = await register('vm-a');
+  const { json: claim } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:R3-9001' });
+  await setClock(T0 + LEASE + 30_000);
+  await (mode === 'cold' ? afterRestart((core) => core.alarm()) : tick());
+  const end = await endClaim('vm-a', w.secret, claim.claim_id, { end_reason: 'done', ended_at_sha: board.shas.A });
+  expect(end.status, JSON.stringify(end.json)).toBe(200);
+  expect(await claimRow(claim.claim_id)).toMatchObject({ status: 'completed' });
 });
 
 it('counts conditional reads as service even without an alarm tick', async () => {
@@ -109,17 +193,22 @@ it('counts conditional reads as service even without an alarm tick', async () =>
   expect(await claimRow(claim.claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:silent' });
 });
 
-it('reports the effective claim deadline without refreshing runner liveness', async () => {
+it.each(['warm', 'cold'])('reports the effective claim deadline on the first read without refreshing runner liveness (%s)', async (mode) => {
   const admin = await makeKey('ssh-ed25519', 'recovery-admin');
   await setAdminKeys(admin);
   const w = await register('vm-a');
   const { json: claim } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:R3-9001' });
-  const recovery = T0 + 10 * 3_600_000;
-  await setClock(recovery);
-  await tick();
   const cookie = await adminSession(admin);
+  const recovery = T0 + LEASE + 30_000;
+  await setClock(recovery);
   const read = async (path: string) => {
-    const res = await sessionCall(cookie, `/v1/repositories/docs/${path}`);
+    const route = `/v1/repositories/docs/${path}`;
+    const res = mode === 'cold' && path === 'board'
+      ? await afterRestart((core) => front(new Request(ORIGIN + route, {
+        headers: { Cookie: cookie, 'Baton-Client': `baton/${RECOMMENDED_CLIENT}` },
+      }), core.config,
+        (req) => core.fetch(req), async () => true))
+      : await sessionCall(cookie, route);
     expect(res.status).toBe(200);
     return (await res.json()) as Record<string, any>;
   };

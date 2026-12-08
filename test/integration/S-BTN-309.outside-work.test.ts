@@ -1,7 +1,7 @@
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
 import homeCreatePr from '../../.baton/courses/create-pr/course.json';
-import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed, keyCall, putRunnerGrant, SSH_KEYS } from '../helpers';
+import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed, keyCall, putRunnerGrant, SSH_KEYS, tick } from '../helpers';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
 import { validateCourse } from '../../src/core/course';
@@ -29,6 +29,12 @@ const setup = async (graph = CREATE_PR_COURSE as object) => {
   await cutover();
   return git;
 };
+
+it('B-421: a merged dependency-only proposal is not evidence of outside implementation', () => {
+  const proposal = pr(1, { head: 'baton-ticket/depends-B-166-10000000-0000-4000-8000-000000000001', title: 'Declare the missing prerequisite' });
+  const commits = [{ sha: proposal.mergeSha!, message: 'Declare prerequisite for B-166', paths: ['tickets/B-166.mdx'] }];
+  expect(classify([proposal], { commits })).toEqual([]);
+});
 
 it('accepts machine-key boards but drops outside-work attestations on head advance and refresh', async () => {
   const git = await setup();
@@ -143,7 +149,7 @@ const startDependencyCheck = async (graph = CREATE_PR_COURSE as object, outputNa
     reached: station, end_reason: `suspended:${station}`, next: leg,
     outputs: [{ name: outputName, schema: 'std:ticket-dependency@1', value: { ticket, evidence } }],
   });
-  const answer = (n: number, option: string) => withCore((core) => core.claims.resolveDecision('owner', 'docs:B-166', { decision: `implement-dependency-${n}`, answer: option }));
+  const answer = (restart: string) => withCore((core) => core.store.transaction(() => core.claims.resolveCondition('owner:owner', 'docs:B-166', { restart })));
   return { git, runner, claim, start, verdict, answer };
 };
 
@@ -156,7 +162,7 @@ it('B-442: a differently named leg may suspend on its declared dependency output
   const { git, start, verdict, answer } = await startDependencyCheck(graph, 'missing-input');
   expect(await verdict((await start()).claim_id)).toMatchObject({ status: 200 });
   expect(await placement()).toEqual([{ station: 'planned', next_leg: 'build' }]);
-  expect(await answer(1, 'go-on')).toEqual({ ok: true });
+  expect(await answer('go-on')).toEqual({ ok: true });
   expect(await git.refresh()).toMatchObject({ status: 200 });
   expect(await start()).toMatchObject({ legs: ['build'] });
 });
@@ -167,7 +173,7 @@ it('B-442: a leg with the usual names cannot open the question without opting in
   expect(suspend_output.schema).toBe('std:ticket-dependency@1');
   const { start, verdict } = await startDependencyCheck({ ...graph, legs: { ...graph.legs, implement } });
   expect(await verdict((await start()).claim_id)).toMatchObject({ status: 409, json: { rule_code: 'output-invalid' } });
-  expect(await rows('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+  expect(await rows('SELECT id FROM conditions WHERE ticket_id = ? AND type = \'baton.dependency\'', 'docs:B-166')).toEqual([]);
 });
 
 it('B-442: waits at filed without spending a run, carries go on, and refuses the same dependency again', async () => {
@@ -182,16 +188,16 @@ it('B-442: waits at filed without spending a run, carries go on, and refuses the
     .toEqual([{ end_reason: 'suspended:filed', failed_attempt: 0, ended_at_sha: '' }]);
   expect(await rows('SELECT leg FROM claim_legs WHERE claim_id = ? AND finished_at IS NOT NULL', first.claim_id)).toEqual([]);
   expect(await rows('SELECT 1 FROM suspension_samples WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
-  const [decision] = await rows<{ decision_id: string; question: string; options_json: string }>('SELECT decision_id, question, options_json FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166');
-  expect(decision).toMatchObject({ decision_id: 'implement-dependency-1', question: expect.stringContaining('Default branch does not export the parser') });
-  expect(JSON.parse(decision.options_json)).toMatchObject([{ id: 'depend', recommended: true }, { id: 'go-on' }, { id: 'park' }]);
+  const [condition] = await rows<{ id: number; ref: string; restarts_json: string }>("SELECT id, ref, restarts_json FROM conditions WHERE ticket_id = ? AND type = 'baton.dependency'", 'docs:B-166');
+  expect(condition.ref).toBe('docs:B-167');
+  expect(Object.keys(JSON.parse(condition.restarts_json))).toEqual(['depend', 'go-on', 'park']);
 
-  expect(await answer(1, 'go-on')).toEqual({ ok: true });
+  expect(await answer('go-on')).toEqual({ ok: true });
   const next = await start();
-  expect(next.decision_answers).toMatchObject([{ decision: decision.decision_id, answer: 'go-on', label: 'Go on without B-167', answered_by: 'owner' }]);
+  expect(next.decision_answers).toMatchObject([{ decision: `implement-dependency-${condition.id}`, answer: 'go-on', label: 'Go on without B-167', answered_by: 'owner' }]);
   expect(await verdict(next.claim_id, 'B-167', 'Different evidence does not make it a new dependency')).toMatchObject({ status: 409, json: { rule_code: 'output-invalid' } });
   expect(await verdict(next.claim_id, 'B-168')).toMatchObject({ status: 200 });
-  expect(await answer(2, 'park')).toEqual({ ok: true });
+  expect(await answer('park')).toEqual({ ok: true });
   expect(await git.refresh()).toMatchObject({ status: 200 });
   expect((await claim()).status).not.toBe(200);
   await withCore((core) => core.claims.setOverride('owner', 'docs:B-166', { hold: false }));
@@ -204,12 +210,47 @@ it('B-442: refuses closed, unknown and cross-repository targets; depend requires
   for (const id of ['B-169', 'B-999', 'elsewhere:B-167', 'B-166']) {
     expect(await verdict(active.claim_id, id)).toMatchObject({ status: 409, json: { rule_code: 'output-invalid' } });
   }
-  expect(await rows('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+  expect(await rows('SELECT id FROM conditions WHERE ticket_id = ? AND type = \'baton.dependency\'', 'docs:B-166')).toEqual([]);
   expect(await verdict(active.claim_id)).toMatchObject({ status: 200 });
-  await expect(answer(1, 'depend')).rejects.toThrow('land and sync the dependency');
+  await expect(answer('depend')).rejects.toThrow('land and sync B-167');
   expect(await git.add('B-166', { depends_on: ['B-167'], depends_at: [{ ticket: 'B-167', done: true }] }).post()).toMatchObject({ status: 200 });
-  expect(await answer(1, 'depend')).toEqual({ ok: true });
+  expect(await answer('depend')).toEqual({ ok: true });
   expect((await claim()).status).not.toBe(200);
+});
+
+it.each(['end station', 'source closure'])('S-BTN-394: the target reaching %s lifts the dependency block', async (kind) => {
+  const graph = { start: 'planned', start_leg: 'build', end: ['shipped'], stations: { planned: {}, shipped: {} },
+    legs: { build: { from: ['planned'], to: ['shipped'], suspend_output: { name: 'missing-input', schema: 'std:ticket-dependency@1' } } } };
+  const { git, start, verdict } = await startDependencyCheck(graph, 'missing-input');
+  expect(await verdict((await start()).claim_id)).toMatchObject({ status: 200 });
+  if (kind === 'end station') git.place('B-167', placed('shipped', [['build', 'shipped']], []));
+  else git.close('B-167', 'done');
+  expect(await git.post()).toMatchObject({ status: 200 });
+  expect(await rows("SELECT outcome, closed_how FROM conditions WHERE ticket_id = 'docs:B-166' AND type = 'baton.dependency'"))
+    .toEqual([{ outcome: 'closed', closed_how: 'cause-ended' }]);
+  expect(await start()).toMatchObject({ legs: ['build'] });
+});
+
+it('S-BTN-394: a target reaching an end by person-leg expiry unblocks its dependent without a sync', async () => {
+  const at = Date.parse('2026-12-01T00:00:00Z');
+  await setClock(at);
+  const graph = { start: 'planned', start_leg: 'build', end: ['shipped'], stations: { planned: {}, built: {}, shipped: {} },
+    legs: {
+      build: { from: ['planned'], to: ['built'], suspend_output: { name: 'missing-input', schema: 'std:ticket-dependency@1' } },
+      decide: { from: ['built'], to: ['shipped'], kind: 'person', asks: 'owner', expires: { after_s: 60, reached: 'shipped' } },
+    } };
+  const { git, start, verdict, claim } = await startDependencyCheck(graph, 'missing-input');
+  git.place('B-167', placed('built', [['build', 'built']], [['decide', 'ready']]));
+  expect(await git.post()).toMatchObject({ status: 200 });
+  expect(await verdict((await start()).claim_id)).toMatchObject({ status: 200 });
+  expect(await git.post()).toMatchObject({ status: 200 });
+  expect((await claim()).json.rule_code).toBe('blocked');
+  await setClock(at + 60_000);
+  await tick();
+  expect(await rows("SELECT station FROM ticket_stations WHERE ticket_id = 'docs:B-167'")).toEqual([{ station: 'shipped' }]);
+  expect(await rows("SELECT outcome, closed_how FROM conditions WHERE ticket_id = 'docs:B-166' AND type = 'baton.dependency'"))
+    .toEqual([{ outcome: 'closed', closed_how: 'cause-ended' }]);
+  expect(await start()).toMatchObject({ legs: ['build'] });
 });
 
 it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red sibling', 'owner question'])(

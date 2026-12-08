@@ -51,7 +51,7 @@ export const COMMANDS = {
   keyRevoke: { line: 'baton admin revoke <fingerprint>', role: 'admin', argv: ['revoke', 'SHA256:abc'] },
   capacitySet: { line: 'baton admin capacity set <capability> <n>', role: 'admin', argv: ['capacity', 'set', 'capability:x', '2'] },
   capacityClear: { line: 'baton admin capacity set <capability> --clear', role: 'admin', argv: ['capacity', 'set', 'capability:x', '--clear'] },
-  instanceSettingsSet: { line: 'baton admin settings set [--link-hosts <a,b>] [--session-hosts <a,b>] [--check-app-id <id>] [--recommended-client <version>]', role: 'admin', argv: ['settings', 'set', '--link-hosts', 'a.example', '--session-hosts', 'b.example', '--check-app-id', '123', '--recommended-client', '1.2.3'] },
+  instanceSettingsSet: { line: 'baton admin settings set [--link-hosts <a,b>] [--session-hosts <a,b>] [--recommended-client <version>]', role: 'admin', argv: ['settings', 'set', '--link-hosts', 'a.example', '--session-hosts', 'b.example', '--recommended-client', '1.2.3'] },
   exportState: { line: 'baton admin export [--with-history]', role: 'admin', argv: ['export', '--with-history'] },
   importState: { line: 'baton admin import <file>', role: 'admin', argv: ['import', 'state.json'] },
   freeze: { line: 'baton admin freeze', role: 'admin', argv: ['freeze'] },

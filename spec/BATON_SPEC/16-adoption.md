@@ -13,9 +13,9 @@ elsewhere that serves only it, is deleted when the code is removed.
 
 - **R-BTN-28 (cutover is one-way server state).** `status: retiring B-289` Legacy, removed with its code (R-BTN-193).
   Cutover is per repository: `repositories.cutover_at`, set once; no call clears it.
-  `POST /v1/admin/repositories` registers a new repository cut over by default; the CLI sends
-  no `cut_over` field. The server still accepts `cut_over: false` for legacy clients, and an
-  entry in the deployment seed starts in shadow unless it sets `cut_over: true`.
+  New registrations, by `POST /v1/admin/repositories` or the deployment seed (R-BTN-47),
+  start cut over by default. `cut_over: false` opts into legacy shadow mode; the CLI sends no
+  `cut_over` field. The seed does not change an existing registration's mode.
   - **Before cutover** Baton shadows git. Runner claim calls return `not-cut-over`; a git claim
     tool reports each transition to `POST /v1/runner/shadow-report` (`{transition: claim | set,
     ticket_id, status, nonce, at}`). Baton records and decides nothing; a report its

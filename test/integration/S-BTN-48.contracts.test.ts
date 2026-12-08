@@ -54,7 +54,7 @@ describe('S-BTN-48 core contracts', () => {
     expect((await endClaim('vm-a', secret, claim, { end_reason: 'released:cannot-finish:contract-input', detail: 'input plan failed std:git.commit@1 from plan version 2' })).status).toBe(200);
     expect(await rows('SELECT failed_attempt FROM claims')).toEqual([{ failed_attempt: 0 }]);
     expect(await rows('SELECT hold_reason FROM ticket_overrides')).toEqual([{ hold_reason: 'non-retryable:contract-input' }]);
-    expect(await rows('SELECT decision_id, question FROM ticket_decisions')).toEqual([{ decision_id: 'baton.contract', question: 'input plan failed std:git.commit@1 from plan version 2' }]);
+    expect(await rows("SELECT type, severity FROM conditions WHERE type = 'baton.contract' AND outcome = 'open'")).toEqual([{ type: 'baton.contract', severity: 'high' }]);
     const attest = (nonce: string) => git.post({ attestations: [{ type: 'std:git.output@1', ticket: 'T-1', ref: sha,
       value: { claim_nonce: nonce, leg: 'plan', outputs: [{ name: 'plan', schema, uri }] } }] });
     expect((await attest('foreign')).status).toBe(200);

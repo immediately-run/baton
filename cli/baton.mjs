@@ -29,7 +29,7 @@
 //   baton admin -i KEY capacity set <capability> <n> [--yes]                 (R-BTN-178)
 //   baton admin -i KEY capacity set <capability> --clear [--yes]             (R-BTN-178)
 //   baton admin -i KEY capacity list
-//   baton admin -i KEY settings set [--link-hosts a,b|none] [--session-hosts a,b|none] [--check-app-id ID|none]
+//   baton admin -i KEY settings set [--link-hosts a,b|none] [--session-hosts a,b|none]
 //   baton admin -i KEY freeze | unfreeze | seal                          (R-BTN-88, §4.8: the move)
 //   baton admin -i KEY export [--with-history]                           the owner state, written mode 0600
 //   baton admin -i KEY import FILE                                       into an empty Baton, from an export
@@ -80,10 +80,11 @@
 //                an approvers.policy approver)
 //   baton owner -i KEY courier add REPO --key PUB --asks owner[,…]      (R-BTN-80: a personal courier)
 //   baton owner -i KEY courier revoke REPO FINGERPRINT
-//   baton owner -i KEY resolve REPO TICKET baton:retries|baton:stalled retry|park   (R-BTN-78)
+//   baton ticket resolve -i KEY TICKET RESTART [--condition ID]                (R-BTN-163)
 //   baton owner -i KEY resolve REPO TICKET DECISION OPTION   — a sync-posted decision's answer (B-110: review-rounds-3 round)
-//   baton owner -i KEY need met REPO TICKET INDEX             — acknowledge a person need (one-based)
-//   baton owner -i KEY resolve REPO --decision baton:retries --all [--station S] [--since ISO-UTC] [--dry-run] retry|park
+//   baton owner -i KEY need met REPO TICKET INDEX [--] TEXT   — acknowledge a person need (one-based)
+//                Use -- before one quoted TEXT argument to pass flag-shaped text literally.
+//   baton owner -i KEY resolve REPO --decision baton.retries --all [--station S] [--since ISO-UTC] [--dry-run] retry|park
 //   baton admin -i KEY repos                                         (B-90: the registry — one signed request, one JSON answer)
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
 //   baton tickets order [REPO | --ready] [-i KEY] [--runner-state FILE]
@@ -107,7 +108,7 @@
 //   baton ticket -i KEY history TICKET [--before ID] [--limit N]                    (R-BTN-81)
 //   baton ticket -i KEY show TICKET                        — the ticket as Baton holds it (B-126): who
 //                last pushed it and its brief's mark (B-127) printed first, then the ticket as JSON
-//   baton decision list -i KEY [--watch | --all]
+//   baton decision list -i KEY [REPOSITORY] [--watch | --all]
 //                — the CLI courier (R-BTN-80): claims the key's notices, prints them as text and
 //                marks them sent; --watch asks once a minute; --all lists every open decision it delivers
 //   baton decision answer -i KEY <repository>:<id> <option> [--ref REF]
@@ -329,6 +330,13 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     if (!/^[1-9]\d*$/.test(value ?? '') || !Number.isSafeInteger(Number(value))) throw new Error(`${label} must be a positive integer`);
     return Number(value);
   };
+  if (role === 'ticket' && cmd === 'resolve') {
+    const { flags, positional } = parseArgs(rest, ['json'], ['condition'], 2);
+    const { repository, local } = ticketArg(need(positional[0], 'the ticket'), home);
+    return { method: 'POST', path: `${owner(repository)}/tickets/${enc(`${repository}:${local}`)}/resolve`, body: {
+      restart: need(positional[1], 'the restart'), ...(flags.condition == null ? {} : { condition_id: numericId(flags.condition, '--condition') }),
+    } };
+  }
   if ((role === 'ticket' && ['hold', 'unhold', 'expedite'].includes(cmd)) || (role === 'leg' && cmd === 'stop')) {
     const stop = role === 'leg';
     const { flags, positional } = parseArgs(rest, ['json', 'admin', ...(stop ? ['yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
@@ -349,10 +357,13 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
   }
   const [verb, ...targets] = rest;
   if (role === 'owner' && cmd === 'need' && verb === 'met') {
-    const { positional } = parseArgs(targets, ['json'], [], 3);
-    const [repo, ticket, index] = positional;
+    const end = targets.indexOf('--');
+    const { positional } = parseArgs(end < 0 ? targets : targets.slice(0, end), ['json'], [], end < 0 ? 4 : 3);
+    if (end >= 0 && targets.length > end + 2) throw new Error('pass one exact need text argument after --');
+    const [repo, ticket, index, plainText] = positional;
+    const text = end < 0 ? plainText : targets[end + 1];
     return { method: 'POST', path: `${owner(need(repo, 'the repository'))}/tickets/${enc(need(ticket, 'the ticket'))}/needs/met`,
-      body: { index: numericId(index, 'need index') } };
+      body: { index: numericId(index, 'need index'), text: need(text, 'the exact need text') } };
   }
   if (role === 'admin' && cmd === 'claim' && ['reap', 'fence-clear', 'confirm', 'release'].includes(verb)) {
     const { flags, positional } = parseArgs(targets, ['json', 'yes'], [], 1);
@@ -582,6 +593,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     // (R-BTN-197): `--recommended-client` raises the recommendation this instance serves, at or
     // above the code's own; `none` clears it back to the code's.
     if (cmd === 'settings' && rest[0] === 'set') {
+      // Keep --check-app-id for older servers until the CLI surface changes in a new version.
       const { flags } = parseArgs(rest.slice(1), [], ['link-hosts', 'session-hosts', 'check-app-id', 'recommended-client'], 0);
       const hosts = (v) => (v === 'none' ? null : list(v));
       const body = {
@@ -591,7 +603,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         ...(flags['recommended-client'] !== undefined ? { recommended_client: flags['recommended-client'] === 'none' ? null : flags['recommended-client'] } : {}),
       };
       if (!Object.keys(body).length) {
-        throw new Error('baton admin settings set names at least one setting (--link-hosts, --session-hosts, --check-app-id, --recommended-client; none clears one)');
+        throw new Error('baton admin settings set names at least one setting (--link-hosts, --session-hosts, --recommended-client; none clears one)');
       }
       return { method: 'PUT', path: '/v1/admin/settings', body };
     }
@@ -750,7 +762,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       const { flags, positional } = parseArgs(rest, ['all', 'dry-run', 'json'], ['decision', 'station', 'since'], rest.includes('--all') ? 2 : 4);
       if (flags.all) {
         const [repo, answer] = home?.repository != null && positional.length === 1 ? [home.repository, ...positional] : positional;
-        if (flags.decision !== 'baton:retries') throw new Error('--all requires --decision baton:retries');
+        if (flags.decision !== 'baton.retries') throw new Error('--all requires --decision baton.retries');
         if (answer !== 'retry' && answer !== 'park') throw new Error('the answer must be retry or park');
         return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repoOrHome(repo, home))}/resolve`, body: {
           decision: flags.decision, answer, ...(flags.station !== undefined ? { station: flags.station } : {}),
@@ -1086,19 +1098,20 @@ async function testCourse(argv) {
   return violations.length ? 1 : 0;
 }
 
-/** `baton decision list` (R-BTN-80): the CLI courier, each request signed with the key `-i` names. */
+/** `baton decision list` (R-BTN-163): the person floor, each request signed with the key `-i` names. */
 async function decisionList(argv) {
-  const { flags } = parseArgs(argv, ['watch', 'all'], ['identity', 'url', 'home'], 0);
-  if (flags.watch && flags.all) throw new Error('--watch claims notices as they come; --all lists the open decisions once: name one');
+  const { flags, positional } = parseArgs(argv, ['watch', 'all'], ['identity', 'url', 'home'], 1);
   // B-121: the home in force supplies the origin a missing --url/BATON_URL calls.
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
-  const keyFile = need(flags.identity, '-i KEY (your courier key file)');
-  const request = (method, path, body) => send(url, { method, path, body }, keyFile);
+  const repository = need(positional[0] ?? homes.inForce?.home.repository, 'the repository or a home in force');
+  const keyFile = need(flags.identity, '-i KEY (a key with read access to the repository)');
+  const request = (path) => send(url, { method: 'GET', path }, keyFile);
   const write = (text) => process.stdout.write(`${text}\n`);
-  const { listOnce, watch } = await import('./decisions.mjs');
-  if (flags.watch) await watch(request, write, { warn: (text) => process.stderr.write(`${text}\n`) });
-  else await listOnce(request, write, { all: !!flags.all });
+  const { listFloor, watch } = await import('./decisions.mjs');
+  const pass = () => listFloor(request, write, repository);
+  if (flags.watch) await watch(null, write, { pass, warn: (text) => process.stderr.write(`${text}\n`) });
+  else await pass();
   return 0;
 }
 
@@ -1129,7 +1142,7 @@ async function decisionAnswer(argv) {
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const p = answerPlan(need(positional[0], 'the ticket, <repository>:<id>'), need(positional[1], 'the option the person chose'), flags.ref, homes.inForce?.home.repository ?? null);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
-  const keyFile = need(flags.identity, '-i KEY (an owner key of the repository, or a human-only key)');
+  const keyFile = need(flags.identity, '-i KEY (an owner key of the repository, or a break-glass key; policy may require human-only proof)');
   const { status, json } = await send(url, p, keyFile);
   if (!(status >= 200 && status < 300)) throw new Error(`${json?.code ?? status}: ${json?.message ?? 'refused'}`);
   process.stdout.write(`${json.ticket ?? positional[0]}: ${p.body.value.option} → ${json.reached}${json.deferred ? ' (a claim holds the ticket; applied when it ends)' : ''}\n`);
@@ -1363,7 +1376,7 @@ Example: baton report soak docs --max-idle-share 10 --json
   if (argv[0] === 'decision') {
     // R-BTN-116, R-BTN-127: a person's answer to a queued person leg, or the courier's list.
     if (argv[1] === 'answer') return decisionAnswer(argv.slice(2));
-    if (argv[1] !== 'list') throw new Error('baton decision list -i KEY [--watch | --all] | baton decision answer -i KEY <repository>:<id> <option>');
+    if (argv[1] !== 'list') throw new Error('baton decision list -i KEY [REPOSITORY] [--watch | --all] | baton decision answer -i KEY <repository>:<id> <option>');
     return decisionList(argv.slice(2));
   }
   if (argv[0] === 'owner') {
@@ -1513,11 +1526,12 @@ Example: baton report soak docs --max-idle-share 10 --json
   // positional REPO or a qualified ticket id always wins over all three sources; --url and
   // BATON_URL win for the origin, and a home whose origin differs from the one they name
   // refuses, both named (R-BTN-56: never guess across origins).
-  const { flags } = parseArgs(rest.filter(isConnectionArg));
-  const args = rest.filter((x, i, a) => !isConnectionArg(x, i, a));
-  for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === '--home' && rest[i + 1] === undefined) throw new Error('--home needs a value');
-  }
+  // Leave the delimiter and literal arguments to the planner, not the connection-option parser.
+  const end = rest.indexOf('--');
+  const options = end < 0 ? rest : rest.slice(0, end);
+  const { flags } = parseArgs(options.filter(isConnectionArg));
+  const args = options.filter((x, i, a) => !isConnectionArg(x, i, a));
+  if (end >= 0) args.push(...rest.slice(end));
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const home = homes.inForce ? { repository: homes.inForce.home.repository, names: homes.names } : (homes.names.length ? { repository: null, names: homes.names } : null);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;

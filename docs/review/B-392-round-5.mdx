@@ -1,0 +1,9 @@
+---
+title: B-392 review round 5
+description: Verification of the replay fix and the remaining history blocker.
+---
+
+Reviewed `8fda11025befe7e61c24b93c3e34f5062f55b0ec` ([forge review](https://github.com/immediately-run/baton/pull/628#pullrequestreview-6189021113)). Verdict: [changes requested](https://github.com/immediately-run/baton/pull/628#issuecomment-7411688641).
+
+- [Blocking: B-300 history still omitted R-BTN-138](https://github.com/immediately-run/baton/pull/628#discussion_r4799877363). Fixed by the later `3604d402` correction and verified in round 7.
+- The [round 4 replay finding](https://github.com/immediately-run/baton/pull/628#discussion_r4798524050) was closed: `80cac4a4` added the shared transport check and disabled redirects for bearer requests. S-BTN-125 verified refusal before dispatch and the permitted transports.

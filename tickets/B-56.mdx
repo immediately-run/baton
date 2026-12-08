@@ -14,7 +14,7 @@ description: "Build BATON_SPEC §7.3 R-BTN-163's debugger: Needs you lists open 
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/655]
 depends_on:
   - B-55
 ---
@@ -73,10 +73,12 @@ the list of what nothing else handles.
    - These conditions block nothing. Remove rule 3's `decision`-block exception in
      `src/core/claims.ts`.
 3. **Migration** (a new numbered file):
-   - Convert each open `ticket_decisions` row with `source = 'baton'` into an open `conditions`
-     row (`baton:retries` becomes `baton.retries`, `baton:stalled` becomes `baton.stalled`), and
-     delete the `decision` blocks those rows made.
-   - Drop `ticket_decisions.source` (posted decisions only remain).
+   - Convert each open `baton:retries` and `baton:stalled` row of `ticket_decisions` into an
+     open `conditions` row (`baton:retries` becomes `baton.retries`, `baton:stalled` becomes
+     `baton.stalled`), and delete the `decision` blocks those rows made.
+   - ~~Keep core's own decisions, `baton:no-progress` and `implement-dependency-<n>`, in
+     `ticket_decisions`: they are the only owner decisions (R-BTN-163), and B-524 drops the
+     posted ones.~~ They become the conditions `baton.no-progress` and `baton.dependency`: B-527.
    - If R3-1258 has created `pending_owner_state`, its `kind` becomes
      `override|condition|timer|outbox` as §13.6 says. Otherwise R3-1258 creates it with those
      kinds.
@@ -96,11 +98,9 @@ the list of what nothing else handles.
      handler links to is B-75's.
    - A leg-raised `suspend` closed this way records `{restart, reason: "resolved", answered_by}`
      for B-59's resume.
-5. **`hitl.decision`.** In the transaction that stores posted decisions (`src/core/blocks.ts`,
-   the `source = 'sync'` write):
-   - raise one `hitl.decision` per open posted decision on its ticket (`ref` the decision id,
-     severity the decision's own), and close it when the decision closes;
-   - no leg waits on it.
+5. **No `hitl.decision`.** A sync opens no owner decision (R-BTN-163, §4.4): a course asks a
+   person through a person's leg (R-BTN-116), which Needs you lists with its question. No
+   condition is raised for a posted decision, which B-524 retires.
 6. **The debugger.** `GET /v1/ui/state`'s `needs_you` gains `conditions`:
    - every open condition with no `handler`, plus the floor;
    - ordered by severity, then age;
@@ -111,12 +111,12 @@ the list of what nothing else handles.
 7. **The floor**, which no binding removes:
    - every open `hitl` and `hitl.*` condition;
    - every open `baton.retries`, `baton.contract` and `baton.stalled` condition;
-   - every open posted decision;
+   - every queued person leg, with its question (R-BTN-116);
    - any `suspend` condition whose handler ticket has had no leg run for 24 hours (none can exist
      before B-58).
 8. **Reading the floor.**
    - `GET /v1/repositories/{repository}/conditions?open=1&person=1` returns the floor's
-     conditions and posted decisions with their links.
+     conditions and queued person legs with their links.
    - `cli/decisions.mjs` (`baton decision list`, `--all`, `--watch` once a minute) reads it in
      place of `GET /v1/courier/decisions`. The courier route stays for B-67 to delete.
 9. **The model** (R-BTN-68): Baton-raised decisions become conditions in `model/baton.qnt`, with
@@ -143,7 +143,7 @@ the list of what nothing else handles.
     `owner resolve … retry`.
   - `S-BTN-47.positions-decisions.test.ts`: spent retries and `baton.stalled` resolved with
     `retry`.
-  - `S-BTN-44.blocks.test.ts`: a posted decision raises `hitl.decision` and still blocks its leg.
+  - `S-BTN-44.blocks.test.ts`: a posted decision raises no condition (B-524 retires it).
 - `test/integration/S-BTN-131.debugger.test.ts`, with no bindings:
   - a `hitl` raise listed by severity and age with its restarts;
   - `baton.retries` offering `retry`, `route:<leg>` and `park`;
@@ -162,6 +162,7 @@ the list of what nothing else handles.
 - [ ] the scenarios above pass on both hosts; G-BTN-149 holds
 - [ ] no `baton:` decision id remains in `src/` or `cli/`
 - [ ] `model/` changed in the same PR, with its `npm run model:pr` report (R-BTN-68)
+  **Owner answer (2026-12-06, in the bering supervising session):** the `npm run model:pr` report criterion is dropped under B-271's retirement of the model; the report exits 1 identically on this PR and on a clean main (29 replay failures, 4 timeouts). `model/` changes still keep `npm run model:links` green.
 - [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:wiki` green
 - [ ] merged under the review gate
 
@@ -174,3 +175,15 @@ _(2026-10-20: text corrected to the current spec — a dashboard resolve is one 
 _(2026-11-01: the spec restructure's part 1 (B-166, the PR `baton-spec-restructure-p1`): there are no posted decisions and no `hitl.decision`; Needs you and `baton decision list` list every queued person leg with its question instead (R-BTN-116, R-BTN-163), and a `baton.*` condition files no handler ticket: a delivery runner polling `GET …/conditions?open=1&person=1` sends the resolve link (B-155's ruling).)_
 
 _(2026-11-02: the spec restructure's part 3 (B-166, the PR `spec-restructure-handoff`, [#163](https://github.com/immediately-run/baton/pull/163)): the action `owner.resolve` is `ticket.resolve`, the command `baton ticket resolve`; never a delegated key (R-BTN-130, R-BTN-163; part 3's round one took `park` out of the delegated set).)_
+
+_2026-12-04: available, https://github.com/immediately-run/baton/pull/655._
+
+_2026-12-06: the owner dropped the model:pr report criterion; pushed to send the ticket back to the gate._
+
+_(2026-12-06: rules re-read: R-BTN-116, R-BTN-83, R-BTN-163)_
+
+_(2026-12-06: rules re-read: R-BTN-160)_
+
+_(2026-12-06: rules re-read: R-BTN-122)_
+
+_(2026-12-07: rules re-read: R-BTN-163 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: core's own owner decisions become conditions (B-527); item 3's clause keeping them in `ticket_decisions` struck.)_
