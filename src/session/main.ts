@@ -1,4 +1,4 @@
-// main.ts — `baton session …` (BATON_SPEC §9 R-BTN-372, §6.3 R-BTN-26, R-BTN-127; B-328): a
+// main.ts — `baton session …` (BATON_SPEC §9 R-BTN-372, §9.2 R-BTN-26, §11 R-BTN-127; B-328): a
 // person takes a ticket's leg in their own checkout, with their own key, and no runner. `claim`
 // takes the session claim, checks out the ticket's branch, installs the `pre-push` fence and
 // starts the holder; `status` reads the claims this checkout holds; `release` ends one. The

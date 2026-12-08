@@ -1,4 +1,4 @@
-// pure.ts — the decisions of a person's session claim client (BATON_SPEC §9 R-BTN-372, §6.3
+// pure.ts — the decisions of a person's session claim client (BATON_SPEC §9 R-BTN-372, §9.2
 // R-BTN-26; B-328) that need no network, git or clock: the forge path a remote names, the branch
 // a claim continues or starts, whether the pre-push fence lets a push through, and how a session
 // claim's renewal is paced. Unit-tested in test/unit/session-pure.test.ts.

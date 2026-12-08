@@ -19,7 +19,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-08 — Operator legs, and `human-operator` met by a person (B-329).**
-  No rule's text changed: B-327 wrote them. Built: R-BTN-69's `operator_legs` and the validator's
+  Rules changed: none. B-327 wrote them. Built: R-BTN-69's `operator_legs` and the validator's
   refusals, R-BTN-121's scope (a ticket's `human-operator` counts at rule 4 only at its course's
   operator legs, its start leg by default where it qualifies), R-BTN-75's no-row clause, §13's
   `ready_tickets.required_caps`, R-BTN-372's rule-4 set (`human-operator` beside the executor
@@ -36,8 +36,8 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   R-BTN-19, R-BTN-26, R-BTN-127, R-BTN-160, R-BTN-181, R-BTN-188, R-BTN-204 and R-BTN-372. The
   owner chose to build B-328 for owner keys first and leave member keys to B-338 (2026-12-08), so
   R-BTN-372, R-BTN-26 and R-BTN-181 stay partly built under B-338, and R-BTN-372 under B-329
-  (`human-operator`) and B-331 (MCP) too. S-BTN-414 and S-BTN-418 are built for owner keys and stay
-  pending under B-338 for a member's.
+  (`human-operator`) and B-331 (MCP) too. S-BTN-414 and S-BTN-418 are built for owner keys; B-338's
+  exit criteria add a member's.
 - **2026-12-08 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you only through a stuck end (B-543).**
   Rules changed: R-BTN-61, R-BTN-79, R-BTN-163 (and its `baton.no-progress` `park`'s `hold_reason`), rule 2 of §6.6's
   gates, §6.6's default order and its Board and Tickets rank; added R-BTN-370 (§6.6); §13's `ready_tickets` and new
