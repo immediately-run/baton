@@ -1,0 +1,113 @@
+---
+id: B-581
+status: available
+topics: [baton, runners]
+owns: {}
+prs: []
+title: B-581 — Change a running runner's concurrency without a restart
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "baton runner concurrency <n> [--session <name>] changes a running CLI runner's concurrency through a 0600 Unix socket beside its state file. The runner heartbeats with the new value, claims up to it once that beat is answered, lets running legs finish when it is lowered, keeps the value through a placement pause, and forgets it at exit."
+---
+
+**Brief:** the owner, 2026-12-08: "The baton CLI should be able to dynamically change the parallelism level for a
+local runner without the runner restarting. Is there any reason we can't securely do it this way?", and on the
+plan: "I like this plan." The plan is [the handoff](../docs/plans/handoff-2026-12-08-runner-claim-ceiling.mdx).
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) [R-BTN-375](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the rule), [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3) (claiming when raised), [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the placement pause
+returns to the value set), [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1) [R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1) (`concurrency`, lowering), [BATON_SPEC §8.1](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat,
+the state file), [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) (*Not observed by Baton*: who can use the socket), [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3)
+(`runner concurrency`).
+
+**Depends on:** none. **Blocks:** B-582, which adds the key's ceiling and claims to this ticket's log line and
+socket answer.
+
+## Why
+
+A runner's concurrency is fixed by `--concurrency` at start (`src/runner/main.ts`), so a host that can take more
+work, or must take less, restarts its runner, which ends nothing in flight only if it drains first. The value is
+the host's own statement (R-BTN-4), so the host's user changes it in place.
+
+## What to build
+
+1. **Concurrency is mutable in the runner.** `Runner.concurrency` and the sidecar's copy (`src/runner/runner.ts`,
+   `src/runner/sidecar.ts`) become one current value with its start value beside it. Zero is allowed live
+   (R-BTN-4's range); the start flag keeps its own range. Six places read "concurrency is 1" today and each must
+   follow a change at the next claim boundary without stopping a leg in flight:
+   - `work()`'s separate one-claim loop (`runner.ts`, `this.concurrency === 1`);
+   - where a claim runs: the home checkout at 1, a clone with `clonesBusy` bookkeeping above (`makeRun`), so a
+     claim begun at 1, or resumed at 1 after a restart, is marked busy before a raise lets another claim start,
+     and no two claims ever share a checkout;
+   - resume of claims after a restart (`resumed`, at both of its uses);
+   - offline orders (R-BTN-202), which run only at one claim: an offline leg in flight finishes; a raise takes
+     effect for claims once Baton answers;
+   - `legPlaced`'s room signal above 1;
+   - the sidecar's single-claim beat shapes (`sidecar.ts`, `one`), which switch with the value declared.
+   Merging the one-claim path into the general one is the simplest way to meet all six; either way, say which in
+   the PR.
+2. **The socket.** A module under `src/runner/` serves `~/.cache/immediately-run/baton/<session>.sock` as
+   R-BTN-375 says: the directory checks (owner, mode, no directory above it writable by anyone but its user or
+   root), `0600`, the path-length check, one connection at a time, one JSON line of at most 1 KB (`{"v": 1, "get":
+   "concurrency"}` or `{"v": 1, "set": {"concurrency": <n>}}`), the 5-second close of a silent connection, an error
+   answer for anything else, the stale-socket removal at start that never removes one that answers (another
+   process of the session: serve none, log it), and removal at exit. Every refusal to serve is logged once and the
+   runner runs on.
+3. **The change.** A set heartbeats at once with the new value, at most once in 10 seconds (a later change rides
+   the next beat). Raised: once that beat is answered, unnamed claim attempts one after another until the runner
+   holds the new number, an attempt is refused, or nothing is offered (R-BTN-72). Lowered: nothing in flight is
+   stopped. During a placement or host-check pause (R-BTN-107) the set value is kept and declared when the pause
+   clears; the answer says the runner is paused. Log one line at start and at each change with the concurrency
+   set and declared.
+4. **The command.** `baton runner concurrency [<n>] [--session <name>]` in `cli/baton.mjs`: finds the sockets that
+   answer, omits `--session` only when one does, prints the answer (the value set, the value declared, that it
+   lasts until the runner exits, and the start value), exits 0, 1 (several or none answer; changes nothing) or 2
+   (a malformed value); with several it lists the sessions that answered. It writes no file. An interactive
+   runner's sidecar serves no socket.
+5. **Docs.** The runner's `--help`, the operator docs that say to restart a runner to change its concurrency (grep
+   `--concurrency`), the status markers of R-BTN-375, R-BTN-107 and R-BTN-72, and every note in the spec naming this
+   ticket (`grep -n B-581 spec/BATON_SPEC/`, §11.3's "proposed" included). Retire S-BTN-423 and S-BTN-424 from
+   `spec/scenarios-pending/` when their tests land.
+
+### Exit criteria
+
+- [ ] S-BTN-423 (concurrency changed live): raised, the runner heartbeats, then claims up to the new number with no
+  restart, from 1 as well as from more; lowered, legs in flight finish and nothing new is claimed until it holds
+  fewer; a change during a placement pause is declared when it clears; a restart declares the start value; changes
+  within 10 seconds ride one beat; raising and lowering with claims in flight, from a resumed claim at 1 included,
+  never puts two claims in one checkout; an offline order in flight is not disturbed.
+- [ ] S-BTN-424 (the socket): another OS user's connection is refused (a test run as a second user where CI
+  can; the directory checks tested apart in any case); a group- or world-accessible directory, one under a
+  directory another user can write and an over-long path serve no socket; other requests, an unknown version, an
+  oversize or silent connection and a value outside the range change nothing; several answering sockets and no
+  `--session` exit 1; a stale socket is replaced, a live one never.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+- **The socket request** is the one new input. It is written by whatever can act as the runner's OS user: the
+  host's user, and under `builtin` the runner's own legs, which can already read its key and state (R-BTN-107);
+  §12.8 lists it as not observed by Baton. The runner reads at most 1 KB, parses one JSON line, accepts only the
+  two shapes and an integer within R-BTN-4's range, and answers anything else with an error, changing nothing.
+  The directory checks keep other OS users out; the socket file's mode alone is not relied on, since some
+  platforms ignore it.
+- **Baton** receives only the heartbeat's `concurrency`, validated as it is now; a key's ceiling (R-BTN-4, B-580),
+  which no runner sets, bounds what any declared value can claim.
+
+### Invariants
+
+- **R-BTN-4.** Lowering ends no claim; a claim past the declared value is refused by Baton, never assumed by the
+  runner, so claiming waits for the beat that declares a raise.
+- **R-BTN-107.** The placement pause still declares zero and takes no claim; the set value only waits for it.
+- **R-BTN-9 and the fence.** A change never delays a heartbeat or a lease renewal: the change's beat is an extra
+  beat, coalesced, never a replacement for the scheduled one.
+- **§12.8 (no repository code runs in a runner's trust boundary).** The socket runs no repository code and
+  opens nothing outside the runner's state directory.
+- **One clock.** The runner's 10-second coalescing and 5-second close read time as the runner does now, never
+  `Date.now()` in `src/core/`.
+
+## Status
+
+_filed 2026-12-08 with the spec PR for live concurrency (the handoff's ticket 2); the id is Baton's sequence.
+Written by hand: `dibber` could not be installed in the filing session._
