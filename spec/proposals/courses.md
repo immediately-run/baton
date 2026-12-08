@@ -104,9 +104,10 @@ R-BTN-69 (proposed). Each of these is refused as an unknown field today.
 
 **Leg kinds.** A leg's `kind` is `runner` (the default), `person`, `fact`, `reconcile`, `call` or
 `cancel`, and the fields only one kind has sit in one sub-object named for it. One rule replaces
-each kind's own exclusions: only a runner leg is named in a course's routes (a selector, a `next`
-— a holder's, a completion's or an owner's route — or `start_leg`); Baton queues the rest, and
-runners run `reconcile` and `cancel` legs once queued. Every leg has `from` and a `to` list. Moving the built kinds' fields (`asks`, `options`
+each kind's own exclusions: runners claim runner, reconcile and cancel legs, and fact and call
+legs are never offered. A selector's `run`, a course file's or an end's `next`, `exhausted` and
+`start_leg` name a runner leg; a finishing `advance`'s `next` names a person leg (R-BTN-63,
+R-BTN-116); Baton queues reconcile and cancel legs itself. Every leg has `from` and a `to` list. Moving the built kinds' fields (`asks`, `options`
 and the rest; `arrives`; `reconciles`) into their sub-objects is B-554.
 
 | Field | On | Meaning | Rule |
@@ -130,7 +131,7 @@ The validation these fields would add, with the field names an earlier schema us
   reachable from every station, the `cancel` leg not counted; every cycle contains a leg with
   `max_runs`; every leg with `on_ticket_changed: "restart"` has `max_runs` (R-BTN-198); `start_leg` names a leg whose `from` includes `start`; every `inputs.from` names
   a leg and one of its outputs; a sub-object sits only on the leg of its kind; `start_leg`, every
-  `next` and `exhausted` name a runner leg; a `kind: cancel` leg's `to` is one end station; a
+  `next` the file holds and `exhausted` name a runner leg; a `kind: cancel` leg's `to` is one end station; a
   `call.settles` ends with `{"of": "all", "closed": true}` (R-BTN-165); every `requires.tickets` entry selects `parent` or `posted` (R-BTN-120);
   `expires` sits only on a `kind: person` leg and names one of its outcomes, and `max_duration`
   and `stalled_s` sit on no `kind: person` leg (R-BTN-167); `max_duration`, `stalled_s` and

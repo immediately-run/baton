@@ -1,3 +1,6 @@
+// Models a retired design: the in-claim suspend wait and the handler chain
+// went with the owner's ruling of 2026-12-08; B-564 deletes this model.
+//
 // A light question (R-BTN-173): a `suspend` condition marked `light` whose handler lives in
 // Baton's database alone, answered from a channel while the parent waits in its claim, or
 // promoted to an ask file in git through the outbox (R-BTN-171) once the parent stops waiting.
@@ -185,7 +188,7 @@ module lightQuestion {
     known.keys().filter(q => known.get(q) == "").fold(1000, (a, q) => if (q < a) q else a)
 
   // ---- the parent ----
-  // the claim's `resume`: R4 carries every settled, unused condition; without it, the retired suspend wait's (B-564)
+  // the claim's `resume`: R4 carries every settled, unused condition; without it, the retired suspend wait's
   // resume alone — the claim that clears a `condition` block, or the claim after a blocked end
   // whose condition had already settled (no row written)
   def resumeSet: Set[int] =

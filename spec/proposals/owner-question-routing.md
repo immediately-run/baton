@@ -152,9 +152,8 @@ the answer as its input, as B-437's answer does today. **retest** reaches `fixed
 `run-tests`, then `review`, granting one review run where the rounds are spent (it replaces
 `review-rounds`' `round` and the fix question's `review`). **accept** reaches `adjudicated` and
 queues `merge` with the findings answered as they stand (it replaces `review-rounds`' `merge` and
-needs no new approval rule). There is no park option: "park" is one option on Baton's own
-questions, decided once in B-544, and an unanswered `decide` already waits in Needs you; to stop
-a ticket the owner uses `baton ticket hold`. Expiry (D2): none by default.
+needs no new approval rule). There is no park option: park is an action on every Needs-you entry, this one
+included (B-544). Expiry (D2): none by default.
 
 ### Part 2 — route at the arrival, never by the sync
 

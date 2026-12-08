@@ -802,7 +802,7 @@ Designs for this section that are not built are on the proposal page
     the leg's contract `version`; `snapshot_sha` names the bytes that ran.
   - **A runner serves every course its arena declares**, each at its version (rule 9 per
     course); `--course <id>` narrows that to one, and a course the arena does not declare is
-    refused at startup. So is an arena held by another live runner. The claim answer's
+    refused at startup. So is a checkout held by another live runner. The claim answer's
     `course_id` names the ticket's course, which the runner loads from the claim's
     `snapshot_sha`. A claim runs one leg at a time.
 - **R-BTN-190 (leg state).** `status: built B-101 B-149` State one leg hands the next that must never reach the default

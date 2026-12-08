@@ -5,7 +5,7 @@
 // the raise check the runner answers on the leg's channel (R-BTN-160, R-BTN-195). Pure, like
 // course.ts: the validator, the graph, the runner and the course test kit all import it, so it
 // names no store and no platform. What a raise means for the ticket is conditions.ts's, and a
-// disposition's full life (bindings, waits, restarts — retired, B-564) is not built here:
+// disposition's full life (bindings, waits, restarts — none, R-BTN-161; the wait retired, B-564) is not built here:
 // this table only names types.
 
 import { isFreeText } from './text';

@@ -405,7 +405,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     |---|---|---|---|---|---|
     | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys and setting a grant's capabilities; registering check-runners, sync and mirror keys; consenting to another arena's `code_repos` entry; minting registration tokens and delegated keys; every loosening of an R-BTN-66 setting and lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
     | `human_key` — the minimum for a human-only key acting on this repository, `any` or `hardware`; the instance's is a floor under it | `any` | `any` | `hardware` | Baton | R-BTN-185 |
-    | `forge_identities` — `[{host?, id, class}]`: forge identities by immutable forge user id (R-BTN-138's kind; on `git`, the pusher identity the `pre-receive` hook logs), `host` defaulting to the arena's and required on a `git` arena; `class` is `pusher` (its words count as a pusher's, R-BTN-139), `runner` (its pushes are checked against the open claims, §12.9) or `human` (the **human identity**, at most one) | `[]` | no value | no value | Baton, the sync, trusted runners | R-BTN-139, R-BTN-184, R-BTN-192, §12.9 |
+    | `forge_identities` — `[{host?, id, class}]`: forge identities by immutable forge user id (R-BTN-138's kind; on `git`, the pusher identity the `pre-receive` hook logs), `host` defaulting to the arena's and required on a `git` arena; `class` is `pusher` (its words count as a pusher's, R-BTN-139), `runner` (its pushes are checked against the open claims, §12.9) or `human` (the **human identity**, at most one); a forge id appears in at most one entry, else `invalid-params` | `[]` | no value | no value | Baton, the sync, trusted runners | R-BTN-139, R-BTN-184, R-BTN-192, §12.9 |
     | `code_repos` — the code repositories the arena's tickets reach | `[]` | no value | no value | Baton, the sync | R-BTN-140 |
     | `scope_policy` — `report`, or `hold`: a `scope-exceeded` finding also holds its ticket | `report` | no value | no value | Baton | §12.9 |
     | `paths.protected` — the owner's protected paths, beside the computed floor | `[]` | `[]` | | trusted runners, the forge | R-BTN-184 |
@@ -780,8 +780,11 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     another's bar, any change that loosens an R-BTN-66 setting — is an `approvers` approver's
     (R-BTN-188): an owner's under `[owner]`, a human's under a human-only list. A setting
     loosens when a change sets or changes `retry`, `runner_faults`, `transcript_repos`,
-    `artifact_buckets` or `unblocked_trigger`, lowers `exhausted_retry_s` or turns `api_keys` on.
-    Tightening is open to any owner credential.
+    `artifact_buckets` or `unblocked_trigger`, lowers `exhausted_retry_s`, turns `api_keys` on,
+    turns `require_signed_control` off (until B-263 removes it), or removes or narrows a
+    `required_bars` entry (until B-552); and, until B-560 moves them into the policy, when it
+    turns `scope_policy` from `hold` to `report`, removes a `runner_pushers` login, or adds a
+    `pushers` or `code_repos` entry. Tightening is open to any owner credential.
 - **R-BTN-187 (what Baton trusts from a board post).** `status: partly B-137` Who may post the board is R-BTN-93's,
   and whether what a post read from git counts is its `attestations` entries
   (R-BTN-188, R-BTN-191). A sync credential is limited to 60 observation

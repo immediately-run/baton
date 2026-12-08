@@ -7,7 +7,7 @@
 // What stands behind them today, and what does not:
 //   - a condition's row is B-234's (`conditions`, migration 0048): type, disposition, severity,
 //     restarts, the session link of an `interact`, and the core notice's re-raise count. No
-//     leg-supplied `detail` or `handler` is stored (B-55, B-564), and no resolve exists (B-56) — so
+//     leg-supplied `detail` or `handler` is stored (B-55, R-BTN-161), and no resolve exists (B-56) — so
 //     `allowed` is empty for every caller and `not_built` names what is missing;
 //   - a queued person leg is `questions.ts`'s (`ticket_questions`, the course's graph). Whether
 //     the caller may answer it is `answerWord`: the same rule `POST …/attestations` judges by
@@ -29,7 +29,7 @@ import type { Row } from '../ports';
 export const resolvePath = (repository: string, id: number): string => `/repositories/${repository}/conditions/${id}`;
 
 /** What a condition row cannot carry yet, by the ticket or rule that builds it. */
-const CONDITION_NOT_BUILT = { detail: 'B-55', handler: 'B-564' } as const;
+const CONDITION_NOT_BUILT = { detail: 'B-55', handler: 'R-BTN-161' } as const;
 const resolveAction = ACTIONS.find((a) => a.id === 'ticket.resolve')!;
 
 /** V1's Needs-you listings that are the instance's, not one repository's — the tenant screens'. */

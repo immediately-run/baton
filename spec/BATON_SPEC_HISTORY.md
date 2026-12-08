@@ -32,7 +32,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
      §7.10 (leg events) is now §7.9. Decisions 91:108 to 91:111 retire.
   2. E1, E2, "Baton closes (Recommended)": in a Dibber store that names Baton as its coordinator, Baton's end station
      closes the ticket and the file stays put; the store writes only a withdrawal; no `status: done` push or archive
-     move follows a merge (B-557). `position-disagrees` applies only to a store without a coordinator. A ticket gone
+     move follows a merge (B-557). `position-disagrees` applies only to a store without a coordinator.
      Decision 91:40 is rewritten. Lost Baton state then re-imports a closed coordinated ticket as live, which is the
      fail-closed re-review values 1 already chooses.
   3. G7, "One cut (Recommended)": the `home` and `repository` to `arena` rename is one cut across Baton and
@@ -42,9 +42,10 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
      (B-559), after which Baton holds no acting credential (§12.7). Decisions 91:118 and 91:153 are rewritten.
   5. C1, "Withdraw need (Recommended)": an account that cannot serve makes its runner stop declaring the capability,
      with a reason and a probe; a leg in flight ends `released:blocked` on it; nobody-can is the capability block.
-     `released:provider-exhausted`, `provider-suspended`, `cannot-finish:capability`, `error.capability` and the
-     leg-level wait they wrote retire with B-549. Before, that wait refused every runner, Fieldhouse's fallback
-     included.
+     `released:provider-exhausted`, `provider-suspended` and `error.capability` retire with B-549, and so does the
+     provider use of `cannot-finish:capability`; that end stays for an unavailable course source and for leg scripts
+     (S-BTN-110), which the ruling's list did not foresee. The designed leg-level wait they would have written was never
+     built (R-BTN-75); it would have refused every runner, Fieldhouse's fallback included.
   6. F1, F3, "Both (Recommended)": one `approvers` list replaces `approvers.members` and `approvers.policy`; the
      trust settings become policy knobs: `forge_identities` (`[{host?, id, class}]`, class `pusher`, `runner` or
      `human`, ids not logins) replaces `pushers`, `runner_pushers` and `human_identity`, beside `code_repos` and
@@ -59,8 +60,8 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   Changed without a ruling, nothing built changing: one requirement list per leg, `host.*` folded into `requires`
   with "at least" capability types (C2, B-354); `deadline_s` is `max_duration`, as every course ships (D4); the
   B-356 interim stated once, in §9.4 (D2); "claimed" for "holds a claim" (B4); §11.4 holds the ticket-state list the
-  code defines (B1); one name, the probe key (F7); `max_blocked` and `wait_s` dropped before they were built; repeated
-  blocked ends, except on a capability, are to count toward `baton.no-progress` (H6, B-549); the courier marked for removal (A4, B-563); "adopt" kept
+  code defines (B1); one name, the probe key (F7); `max_blocked` dropped before it was built, and `wait_s`, which only course
+  validation reads, retiring with B-564 (H6); the courier marked for removal (A4, B-563); "adopt" kept
   for the owner's command (H10); §16 retitled "Cutover and the git mirror"; `baton tickets` spelled as the CLI takes
   it (E3). Proposals: one Baton-created ticket replaces the "unwritten" and "Baton-born" tickets, with one overdue
   condition, `baton.ticket-unwritten` (E4); `baton.ticket-dropped` goes, and a ticket gone from its store is
@@ -78,8 +79,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   security proposal, leaving the built `service:<fingerprint>` writer and `deliver_interactions` (R-BTN-181,
   R-BTN-192); the forge identity ids are fields the adapters read (§3, B-560); a ticket Baton closed in a coordinated
   store stays closed when a post returns it (R-BTN-12, §4.4, B-557); `baton.ticket-missing` and R-BTN-147 are as
-  built; repeated blocked ends other than on a capability count toward `baton.no-progress` once B-549 lands
-  (R-BTN-126); `barred_tags`, `no_chain_from` and R-BTN-106 stand, only required and holder bars retiring (R-BTN-63,
+  built; `barred_tags`, `no_chain_from` and R-BTN-106 stand, only required and holder bars retiring (R-BTN-63,
   R-BTN-67). In the proposals: a person's MCP credential ends with the session that approved it and an owner can
   revoke it; an intervention's OAuth credential is agent-driven; a member confirms with `member confirm` (B-423);
   the notifier is a runner key with the notifier duty; only runner legs are named in routes, and `build-app` lost

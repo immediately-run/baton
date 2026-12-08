@@ -36,7 +36,7 @@ describe('S-BTN-275 one condition (B-195)', () => {
       type: 'ask.owner', disposition: 'suspend', severity: 'critical', url: null,
       restarts: { retry: 'run it again', park: 'hold it' }, default: 'retry',
       outcome: 'open', closed_at: null, resolve_url: `/repositories/docs/conditions/${id}`,
-      allowed: ['ticket.resolve'], not_built: { detail: 'B-55', handler: 'B-564' },
+      allowed: ['ticket.resolve'], not_built: { detail: 'B-55', handler: 'R-BTN-161' },
     });
     expect(session.json.ticket).toMatchObject({ ticket_id: 'docs:A', course_id: 'roadmap-pr', station: 'filed' });
     // R-BTN-33: no body, note or leg text — the fields above are all there is.
