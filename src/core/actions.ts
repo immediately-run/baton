@@ -174,6 +174,7 @@ export const ACTIONS: Action[] = [
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
       open: { type: 'string', enum: ['1', 'true'], description: 'Only the open ones.' },
+      person: { type: 'string', enum: ['1'], description: 'The conditions and questions waiting on a person.' },
       type: { type: 'string', description: 'One condition type.' },
       ticket: { type: 'string', description: 'One ticket’s.' },
       cursor: { type: 'string', description: 'The next_cursor a page gave.' },
@@ -305,8 +306,18 @@ export const ACTIONS: Action[] = [
   {
     id: 'owner.need-met', summary: 'Mark one declared person need met (one-based index).',
     effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/tickets/{ticket}/needs/met' },
-    callers: [OWNER],
-    input: { type: 'object', required: ['index'], properties: { index: { type: 'integer' } } },
+    // Break-glass keys need not own the repository; the route checks policy and proof.
+    callers: [OWNER, { principal: 'human', scope: 'instance' }],
+    input: { type: 'object', required: ['index', 'text'], properties: { index: { type: 'integer' }, text: { type: 'string' } } },
+  },
+  {
+    id: 'ticket.resolve', summary: 'Resolve one open condition with a restart it offers.',
+    effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/tickets/{ticket}/resolve' },
+    callers: [OWNER, SESSION_ADMIN],
+    input: { type: 'object', required: ['restart'], properties: {
+      restart: { type: 'string' },
+    } },
+    ui: { route: { method: 'POST', path: '/v1/ui/conditions/{condition}/resolve' }, view: ['repository/conditions/{condition}'] },
   },
   {
     id: 'owner.resolve-all', summary: 'Answer retry decisions: retry or park the matching tickets together.',
@@ -314,7 +325,7 @@ export const ACTIONS: Action[] = [
     ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/resolve' },
     callers: [ADMIN, OWNER, SESSION_ADMIN],
     input: { type: 'object', required: ['decision', 'answer'], properties: {
-      decision: { type: 'string', const: 'baton:retries' }, answer: { type: 'string', enum: ['retry', 'park'] },
+      decision: { type: 'string', const: 'baton.retries' }, answer: { type: 'string', enum: ['retry', 'park'] },
       station: { type: 'string', description: 'Only tickets at this station.' },
       since: { type: 'string', description: 'Only decisions opened at or after this ISO 8601 UTC time.' },
       dry_run: { type: 'boolean', description: 'List matching tickets without answering.' }, confirm: CONFIRM,
@@ -497,6 +508,17 @@ export const ACTIONS: Action[] = [
       live: { type: 'string', enum: ['1'], description: 'Only those neither lapsed nor revoked.' },
       cursor: { type: 'string', description: 'The next_cursor a page gave.' },
     } },
+  },
+  // legs: a person's way into a running leg's session (B-459)
+  {
+    // R-BTN-113: open to the callers the session link is disclosed to — owner and administrator
+    // dashboard sessions — and to no key. The dashboard's Open leg page calls it (R-BTN-195).
+    id: 'leg.join', summary: 'Mint a join: a ten-minute token that opens the running leg’s Spotter session as the caller.',
+    effect: 'write', http: { method: 'POST', path: '/v1/ui/claims/{claim}/join' },
+    callers: [SESSION_ANY], input: NONE,
+    // No `ui.view`: it is no control. Open leg page calls it on a click, where the read's
+    // `session_join` says the running leg has a target (the Board, a ticket's page, a runner's card).
+    sessionOnly: 'A join names the person a dashboard session signed in as, and R-BTN-113 discloses a leg’s session link to sessions alone.',
   },
   // session: ui.logout
   {

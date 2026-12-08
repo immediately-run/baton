@@ -83,7 +83,7 @@ function unchangedPreparations(commits, markers, fixed) {
 function contentHeads(commits, markers, preparations) {
   const unchanged = /* @__PURE__ */ new Map();
   if (preparations?.size) {
-    for (const { sha: sha2, parent } of commits) if (parent && preparations.get(sha2) === parent) unchanged.set(sha2, parent);
+    for (const { sha, parent } of commits) if (parent && preparations.get(sha) === parent) unchanged.set(sha, parent);
   }
   for (const m of markers) unchanged.set(m.sha, m.tested);
   return (head) => {
@@ -157,6 +157,7 @@ var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-
 
 // src/core/decisionTypes.ts
 var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
+var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
 
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
@@ -173,8 +174,8 @@ var NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 var HOLDING_TYPE = "[a-z][a-z0-9-]{0,31}";
 var HOLDING_VALUE = "[A-Za-z0-9:._/@-]{1,128}";
 var HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
-var bad = (field2, why) => {
-  throw new BatonError("invalid-params", `${field2}: ${why}`);
+var bad = (field, why) => {
+  throw new BatonError("invalid-params", `${field}: ${why}`);
 };
 var REPORT_HORIZON_MS = 6 * 36e5;
 var NUM = "number";
@@ -221,7 +222,7 @@ var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600
 function registrationObject(value, fields) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return bad("body", "must be a JSON object");
   const b = value;
-  for (const field2 of Object.keys(b)) if (!fields.includes(field2)) bad(field2, "unknown field");
+  for (const field of Object.keys(b)) if (!fields.includes(field)) bad(field, "unknown field");
   return b;
 }
 
@@ -292,7 +293,7 @@ var CREATE_PR_COURSE = {
     archived: { label: "Confirmed ticket archived" }
   },
   legs: {
-    implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA } },
+    implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
     "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
     // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
     // findings goes through fix and the gate first; the answer itself grants its one review.
@@ -452,24 +453,24 @@ function timelineOf(f, legs = CREATE_PR_LEGS, input) {
   let red = false;
   let run = false;
   for (const ev of events) {
-    const rest2 = path.at(-1).reached;
+    const rest = path.at(-1).reached;
     if (ev.kind === "answer") {
-      if (rest2 !== "reviewed" && rest2 !== "fixed" || path.filter((s) => isReviewRound(s.leg)).length !== ev.a.rounds) continue;
+      if (rest !== "reviewed" && rest !== "fixed" || path.filter((s) => isReviewRound(s.leg)).length !== ev.a.rounds) continue;
       if (ev.a.answer === "round") granted = true;
       else path.push({ leg: "adjudicate", reached: "adjudicated" });
     } else if (ev.kind === "verdict" || ev.kind === "owner") {
-      if (rest2 === "adjudicated") continue;
+      if (rest === "adjudicated") continue;
       path.push({ leg: ev.leg, reached: "reviewed" });
       granted = false;
       owner = ev.kind === "owner";
       red = false;
       run = false;
     } else if (ev.kind === "fixed" || ev.kind === "owner-fixed") {
-      if ((ev.kind === "owner-fixed" ? owner : granted && !owner) && rest2 === "reviewed" && !red) path.push({ leg: legs.back, reached: legs.backTo });
+      if ((ev.kind === "owner-fixed" ? owner : granted && !owner) && rest === "reviewed" && !red) path.push({ leg: legs.back, reached: legs.backTo });
       if (ev.kind === "owner-fixed") owner = false;
     } else if (ev.kind === "push") {
       if (run || owner) continue;
-      if (rest2 === "reviewed" || rest2 === "adjudicated" || (rest2 === legs.backTo || rest2 === legs.opened) && red) {
+      if (rest === "reviewed" || rest === "adjudicated" || (rest === legs.backTo || rest === legs.opened) && red) {
         path.push({ leg: legs.back, reached: legs.backTo });
         red = false;
         run = true;
@@ -478,7 +479,7 @@ function timelineOf(f, legs = CREATE_PR_LEGS, input) {
       if (owner) continue;
       red = ev.m.tests === "red";
       run = false;
-      if (!ev.m.leg || rest2 === ev.m.reached) path.push({ leg: ev.m.leg ?? "run-tests", reached: rest2 });
+      if (!ev.m.leg || rest === ev.m.reached) path.push({ leg: ev.m.leg ?? "run-tests", reached: rest });
     }
   }
   return path;
@@ -639,12 +640,12 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   if ((last === "reviewed" || last === "fixed") && adjudication) path.push({ leg: "adjudicate", reached: "adjudicated" });
   const approved = last === "reviewed" && verdict && verdictOf(verdict) === "approve";
   if (bounds.gate && (adjudication === "merge" || adjudication === null && approved)) {
-    const rest2 = adjudication ? "adjudicated" : "reviewed";
-    if (input.gate === "open") return at(rest2, path, [{ leg: "run-tests", state: "ready", waiting_on: null }]);
-    if (input.gate === "red") return at(rest2, path, [{ leg: bounds.back, state: "ready", waiting_on: null }]);
-    if (input.gate === "ci") return at(rest2, path, [{ leg: "merge", state: "waiting", waiting_on: "ci" }]);
+    const rest = adjudication ? "adjudicated" : "reviewed";
+    if (input.gate === "open") return at(rest, path, [{ leg: "run-tests", state: "ready", waiting_on: null }]);
+    if (input.gate === "red") return at(rest, path, [{ leg: bounds.back, state: "ready", waiting_on: null }]);
+    if (input.gate === "ci") return at(rest, path, [{ leg: "merge", state: "waiting", waiting_on: "ci" }]);
     if (input.gate === "unreachable") {
-      return { ...at(rest2, path, [{ leg: "run-tests", state: "waiting", waiting_on: "owner" }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
+      return { ...at(rest, path, [{ leg: "run-tests", state: "waiting", waiting_on: "owner" }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
     }
   }
   if (adjudication) return at("adjudicated", path, [{ leg: "merge", state: adjudication === "merge" ? "ready" : "waiting", waiting_on: adjudication === "merge" ? null : "owner" }]);
@@ -968,16 +969,6 @@ function stationsReviewPr(ctx) {
 // src/defaults/output-evidence.ts
 var MAX = 256 * 1024;
 
-// src/defaults/forges/connection.mjs
-var tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
-var apiName = (forge) => `BATON_${forge.toUpperCase()}_API_URL`;
-var fileName = (forge) => `BATON_${tokenOf(forge)}_FILE`;
-var forges = ["github", "gitlab", "gitea"];
-var routeNames = new Set(forges.flatMap((forge) => [apiName(forge), fileName(forge)]));
-
-// src/shared/mask.mjs
-var KEY_HOLD = 16 * 1024;
-
 // src/client/git-env.mjs
 var GIT_NONINTERACTIVE_ENV = {
   GIT_TERMINAL_PROMPT: "0",
@@ -988,6 +979,9 @@ var GIT_NONINTERACTIVE_ENV = {
 
 // src/defaults/git.mjs
 var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
+
+// src/shared/mask.mjs
+var KEY_HOLD = 16 * 1024;
 
 // src/defaults/ticket-state.ts
 function machineOf(fm) {

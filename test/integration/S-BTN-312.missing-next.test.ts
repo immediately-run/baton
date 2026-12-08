@@ -151,6 +151,10 @@ describe('S-BTN-312 a board post missing a queued leg', () => {
       });
       expect(store.exec('SELECT digest FROM sync_fingerprints WHERE repository_id = ?', 'docs').toArray()).toHaveLength(1);
       core.migrate();
+      // Migration 0085 is already marked applied in this partial rewind. Restore the
+      // columns read by the current refresh path without replaying its other table changes.
+      store.exec('ALTER TABLE conditions ADD COLUMN ref TEXT');
+      store.exec('ALTER TABLE conditions ADD COLUMN detail_json TEXT');
     });
     expect(await rows('SELECT digest FROM sync_fingerprints WHERE repository_id = ?', 'docs')).toEqual([]);
     const plan = await rows<{ detail: string }>('EXPLAIN QUERY PLAN SELECT 1 FROM conditions WHERE claim_id = ?', 1);

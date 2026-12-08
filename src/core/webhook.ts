@@ -12,7 +12,8 @@ import { DEFAULT_FORGE, FORGE_SHAPES } from './forges';
 // per 30 seconds, plus one trailing dispatch when a window that suppressed a delivery closes.
 import { BatonError } from './http';
 import { equalBytes, readCapped } from './auth';
-import { GIT_REPO } from './validate';
+import { GIT_REPO, MAX_WEBHOOK_PUSHER } from './validate';
+import type { ForgeNotification } from './forgeNotify';
 import { BATON_WAITS } from './blocks';
 import { awaitingSnapshotSql } from './tickets';
 import type { Store } from './ports';
@@ -30,7 +31,10 @@ export const DELIVERY_TTL_MS = 24 * 3_600_000;
 export const SYNC_STALE_MS = 10 * 60_000;
 /** The mirror's commit identity (§12): its pushes are Baton's own work. */
 export const MIRROR_EMAIL = 'baton-mirror@immediately.run';
-export const ACTIONS_BOT = 'github-actions[bot]';
+
+export function isMirrorPush(d: Pick<Delivery, 'event' | 'pusher' | 'author_email'>, mirrorPusher: string | null): boolean {
+  return d.event === 'push' && !!mirrorPusher && d.pusher === mirrorPusher && d.author_email === MIRROR_EMAIL;
+}
 
 /** A send's stamp. */
 const STAMP_UPSERT = `INSERT INTO webhook_syncs (repository_id, last_dispatch_at) VALUES (?, ?)
@@ -78,10 +82,9 @@ export interface PushDelivery {
 
 // Bounds on the fields forwarded in X-Baton-Webhook: generous for what GitHub sends, small
 // enough that a hostile value cannot bloat the header or the stored row.
-const DELIVERY_ID = /^[A-Za-z0-9-]{1,64}$/; // a GUID
+export const DELIVERY_ID = /^[A-Za-z0-9-]{1,64}$/; // a GUID
 const MAX_WORKFLOW_PATH = 300;
-const MAX_PUSHER = 100; // a login, or `github-actions[bot]`
-const MAX_EMAIL = 320; // RFC 5321's limit
+export const MAX_EMAIL = 320; // RFC 5321's limit
 const enc = new TextEncoder();
 
 // B-126: a push's recorded half is bounded by what the header and the row can carry — commits
@@ -107,30 +110,31 @@ export async function deliverySignature(secret: string, body: Uint8Array): Promi
  *  that many bytes are read, so no digest is computed over one. */
 export async function verifyDelivery(req: Request, secret: string | undefined, now = Infinity): Promise<{
   body: Uint8Array; rotation?: 'ready' | 'overlap' | 'pending-current' | 'pending-alternate';
+  pendingUntil?: number;
 }> {
   const body = await readCapped(req, MAX_DELIVERY, 'too-large');
   if (!secret) throw new BatonError('forbidden', 'the GitHub App webhook secret is not configured');
   const presented = req.headers.get('X-Hub-Signature-256') ?? '';
   if (!/^sha256=[0-9a-f]{64}$/.test(presented)) throw new BatonError('unauthenticated', 'X-Hub-Signature-256 is required');
   let candidates = [secret];
-  let pending = false;
-  if (secret.startsWith('baton-rotation-v1:')) {
-    try {
-      const { current, alternate, until } = JSON.parse(secret.slice('baton-rotation-v1:'.length));
-      if (typeof current !== 'string' || !current || typeof alternate !== 'string' || !alternate ||
-          (until !== null && !Number.isSafeInteger(until))) throw new Error();
-      pending = until === null;
-      candidates = pending || now < until ? [current, alternate] : [current];
-    } catch {
-      throw new BatonError('forbidden', 'the GitHub App webhook rotation is not configured correctly');
-    }
+  const setting = webhookRotation(secret);
+  if (setting === 'invalid') throw new BatonError('forbidden', 'the GitHub App webhook rotation is not configured correctly');
+  let pendingUntil: number | undefined;
+  if (setting) {
+    const { current, alternate, until } = setting;
+    if (until === null) {
+      pendingUntil = setting.pendingUntil;
+      candidates = now < setting.pendingUntil ? [current, alternate] : [alternate];
+    } else candidates = now < until ? [current, alternate] : [current];
   }
   for (const [index, candidate] of candidates.entries()) {
     if (!equalBytes(enc.encode(presented), enc.encode(await deliverySignature(candidate, body)))) continue;
     // The rotation probe is a signed, domain-separated ping, never a delivery to forward.
     if (req.headers.get('X-GitHub-Event') === 'ping' && body.length <= 64 &&
-        /^baton-rotate-v1:[0-9a-f]{32}$/.test(new TextDecoder().decode(body))) {
-      return { body, rotation: pending ? (index === 0 ? 'pending-current' : 'pending-alternate') :
+        /^baton-rotate-v3:[0-9a-f]{32}$/.test(new TextDecoder().decode(body))) {
+      // An expired stage still needs repair, not another rotation.
+      return { body, pendingUntil, rotation: pendingUntil !== undefined ?
+        (candidates.length === 2 && index === 0 ? 'pending-current' : 'pending-alternate') :
         candidates.length === 2 ? 'overlap' : 'ready' };
     }
     return { body };
@@ -138,10 +142,36 @@ export async function verifyDelivery(req: Request, secret: string | undefined, n
   throw new BatonError('unauthenticated', 'the delivery signature does not verify');
 }
 
+export async function verifyDeliveryHmac(headers: Headers, body: Uint8Array, secret: string, header: 'X-Hub-Signature-256' | 'X-Gitea-Signature'): Promise<void> {
+  const raw = headers.get(header) ?? '';
+  const presented = header === 'X-Gitea-Signature' ? `sha256=${raw}` : raw;
+  if (!/^sha256=[0-9a-f]{64}$/.test(presented)) throw new BatonError('unauthenticated', `${header} is required`);
+  const want = await deliverySignature(secret, body);
+  if (!equalBytes(enc.encode(presented), enc.encode(want))) throw new BatonError('unauthenticated', 'the delivery signature does not verify');
+}
+
+const ROTATION_PREFIX = 'baton-rotation-v1:';
+
+/** R-BTN-136: legacy stages had no deadline. The age is unknown, so retire the old verifier. */
+export function webhookRotation(secret?: string):
+  { current: string; alternate: string } & ({ until: number; pendingUntil?: never } | { until: null; pendingUntil: number }) | 'invalid' | null {
+  if (!secret?.startsWith(ROTATION_PREFIX)) return null;
+  try {
+    const { current, alternate, until, pendingUntil } = JSON.parse(secret.slice(ROTATION_PREFIX.length));
+    if (typeof current !== 'string' || !current || typeof alternate !== 'string' || !alternate || current === alternate) return 'invalid';
+    if (until === null && (pendingUntil === undefined || Number.isSafeInteger(pendingUntil))) {
+      return { current, alternate, until, pendingUntil: pendingUntil ?? 0 };
+    }
+    if (Number.isSafeInteger(until)) return { current, alternate, until };
+  } catch { /* malformed binding */ }
+  return 'invalid';
+}
+
 /** A string at `v`, or undefined. */
-const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+export const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 /** `o[k]` when `o` is an object (never an array), else undefined — one read per call. */
-const at = (o: unknown, k: string): unknown => (o !== null && typeof o === 'object' && !Array.isArray(o) ? (o as Record<string, unknown>)[k] : undefined);
+export const at = (o: unknown, k: string): unknown => (o !== null && typeof o === 'object' && !Array.isArray(o) ? (o as Record<string, unknown>)[k] : undefined);
+export const numericForgeId = (v: unknown): string | undefined => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? String(v) : undefined;
 
 /**
  * The one parser: R-BTN-73's fields of a verified delivery, or null for one to drop — an event
@@ -154,14 +184,15 @@ const at = (o: unknown, k: string): unknown => (o !== null && typeof o === 'obje
  * and a push past the bounds a `truncated` record with no paths — either way what it changed
  * reads as `pusher-unknown` (B-126), and the delivery still triggers its syncs.
  */
-export function pickDelivery(event: string | null, id: string | null, payload: unknown): Delivery | null {
+export function pickDelivery(event: string | null, id: string | null, payload: unknown, source: 'app' | 'repository' = 'app'): Delivery | null {
   if (!event || !(WEBHOOK_EVENTS as readonly string[]).includes(event)) return null;
   if (!id || !DELIVERY_ID.test(id)) return null;
   const repository = str(at(at(payload, 'repository'), 'full_name'));
   if (!repository || !GIT_REPO.test(repository)) return null;
-  const repoId = at(at(payload, 'repository'), 'id');
+  const repoId = numericForgeId(at(at(payload, 'repository'), 'id'));
   const d: Delivery = { event: event as WebhookEvent, id, repository,
-    ...(typeof repoId === 'number' && Number.isSafeInteger(repoId) && repoId > 0 ? { repository_id: String(repoId) } : {}) };
+    ...(repoId !== undefined ? { repository_id: repoId } : {}) };
+  if (source === 'repository' && !repoId) return null;
   if (event === 'workflow_run') {
     const path = str(at(at(payload, 'workflow_run'), 'path'));
     if (!path || path.length > MAX_WORKFLOW_PATH) return null;
@@ -169,7 +200,7 @@ export function pickDelivery(event: string | null, id: string | null, payload: u
   }
   if (event === 'push') {
     const pusher = str(at(at(payload, 'pusher'), 'name'));
-    if (!pusher || pusher.length > MAX_PUSHER) return null;
+    if (!pusher || pusher.length > MAX_WEBHOOK_PUSHER) return null;
     d.pusher = pusher;
     const head = at(payload, 'head_commit');
     const email = head === null ? null : str(at(at(head, 'author'), 'email'));
@@ -177,7 +208,7 @@ export function pickDelivery(event: string | null, id: string | null, payload: u
     d.author_email = email;
     // B-126: the recorded half only when it parsed — an undefined assignment would still leave
     // the key present, which the core's own `d.push` read would take for a record.
-    const push = pickPush(payload);
+    const push = source === 'app' ? pickPush(payload) : undefined;
     if (push !== undefined) d.push = push;
   }
   if (event === 'pull_request') {
@@ -235,7 +266,14 @@ function pickPush(payload: unknown): PushDelivery | undefined {
   return { ...base, commits: out, ...(incomplete || !out.some((c) => c.sha === after) ? { truncated: true } : {}) };
 }
 
-interface Registered { id: string; github: string; sync_workflow: string; mirror_workflow: string | null }
+interface Registered { id: string; github: string; sync_workflow: string; mirror_workflow: string | null; mirror_pusher: string | null; forge_repo_id: string | null }
+
+function namesHome(d: Delivery, r: Pick<Registered, 'github' | 'forge_repo_id'>): boolean {
+  return r.forge_repo_id != null ? d.repository_id === r.forge_repo_id : d.repository.toLowerCase() === r.github.toLowerCase();
+}
+
+// Match by HTTPS authority, including for stored code_repos that spell out :443.
+const httpsAuthority = (host: string) => URL.parse(`https://${host}`)?.host;
 
 /** What the core does with a delivery. */
 export type DeliveryOutcome =
@@ -254,6 +292,34 @@ export class Webhooks {
     return this.c.store.exec(q, ...p).toArray() as T[];
   }
 
+  private rememberDelivery(id: string, now: number): boolean {
+    this.c.store.exec('DELETE FROM webhook_deliveries WHERE received_at < ?', now - DELIVERY_TTL_MS);
+    if (this.rows('SELECT 1 FROM webhook_deliveries WHERE delivery_id = ?', id).length) return false;
+    this.c.store.exec('INSERT INTO webhook_deliveries (delivery_id, received_at) VALUES (?, ?)', id, now);
+    return true;
+  }
+
+  /** R-BTN-95 (S-BTN-56): a verified source can want only the home named in the route. */
+  receiveNotification(repository: string, { forge, host, delivery: d }: ForgeNotification): void {
+    const r = this.rows<Registered & { forge: string; web_base: string; legacy_webhook_path: number }>(
+      `SELECT github, forge, forge_repo_id, web_base, mirror_pusher, sync_workflow, mirror_workflow, legacy_webhook_path
+       FROM repositories WHERE id = ? AND retired_at IS NULL AND web_base IS NOT NULL`, repository)[0];
+    if (!r) return;
+    const homeHost = new URL(r.web_base).host;
+    const sourceHost = host === null ? homeHost : httpsAuthority(host);
+    if (!sourceHost) return;
+    const homeOrigin = forge === r.forge && sourceHost === homeHost;
+    if (host === null && !homeOrigin) return;
+    const home = homeOrigin && (r.forge_repo_id !== null || r.legacy_webhook_path === 1) && namesHome(d, r);
+    if (!home && !this.rows<{ host: string }>(`SELECT host FROM code_repos WHERE repository_id = ? AND forge = ? AND repo_id = ?`,
+      repository, forge, d.repository_id).some((entry) => httpsAuthority(entry.host) === sourceHost)) return;
+    // Namespace receipts by route and source; forge hosts can issue the same delivery id.
+    if (!this.rememberDelivery(JSON.stringify([repository, forge, sourceHost, d.id]), this.c.now())) return;
+    if ((homeOrigin && isMirrorPush(d, r.mirror_pusher)) || (home && this.ownWorkflow(d, r))) return;
+    if (forge === 'github' && d.event === 'pull_request' && d.merged !== true) return;
+    this.c.want(repository);
+  }
+
   /** R-BTN-73, in one transaction: drop a repeat and Baton's own feedback, then for each
    *  repository whose tickets name the delivery's, dispatch now or mark the window's trailing
    *  dispatch. Returns which repositories' syncs to dispatch now and which wait for a trailing
@@ -261,9 +327,7 @@ export class Webhooks {
    *  (B-89) marks itself and dispatches nothing. */
   receive(d: Delivery): DeliveryOutcome {
     const now = this.c.now();
-    this.c.store.exec('DELETE FROM webhook_deliveries WHERE received_at < ?', now - DELIVERY_TTL_MS);
-    if (this.rows('SELECT 1 FROM webhook_deliveries WHERE delivery_id = ?', d.id).length) return { outcome: 'duplicate' };
-    this.c.store.exec('INSERT INTO webhook_deliveries (delivery_id, received_at) VALUES (?, ?)', d.id, now);
+    if (!this.rememberDelivery(d.id, now)) return { outcome: 'duplicate' };
     // B-126 (R-BTN-194): the push's own record, kept for the 24 hours a sync needs to accept the
     // head it moved — before anything drops the delivery as a duplicate of Baton's own work: a
     // mirror push moves the default branch too, and its pusher is recorded like any other.
@@ -279,9 +343,9 @@ export class Webhooks {
     }
     const full = d.repository.toLowerCase();
     // The App serves github.com repositories alone (R-BTN-92, round 1 of R3-1262).
-    const registered = this.rows<Registered>(`SELECT id, github, sync_workflow, mirror_workflow FROM repositories
+    const registered = this.rows<Registered>(`SELECT id, github, forge_repo_id, mirror_pusher, sync_workflow, mirror_workflow FROM repositories
        WHERE retired_at IS NULL AND forge = ? AND lower(web_base) = ? || '/' || lower(github)`, DEFAULT_FORGE, FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin);
-    if (this.ownWork(d, full, registered)) return { outcome: 'own-work' };
+    if (registered.some((r) => namesHome(d, r) && (this.ownWorkflow(d, r) || isMirrorPush(d, r.mirror_pusher)))) return { outcome: 'own-work' };
     // B-134's control: every push delivery — a duplicate was dropped above, Baton's own work
     // just before — is cross-checked against the claims open now, whatever repositories the
     // delivery's want ends up dispatching.
@@ -289,11 +353,10 @@ export class Webhooks {
     // B-89: a merge is the trigger; a pull_request the App sends for an opened, synchronised or
     // closed-without-merging PR moves the default branch nowhere, so the board owes nothing.
     if (d.event === 'pull_request' && d.merged !== true) return { outcome: 'not-a-merge' };
-    const targets = this.targets(full, registered, d.repository_id);
-    const own = d.event === 'pull_request' ? registered.find((r) => r.github.toLowerCase() === full)?.id : undefined;
+    const targets = this.targets(d, full, registered);
     const nowDue: string[] = [];
     const trailing: string[] = [];
-    for (const repository of new Set(own ? [own, ...targets] : targets)) {
+    for (const repository of targets) {
       this.c.want(repository);
       const decision = this.queueSync(repository);
       if (decision === 'now') this.stamp([repository], now);
@@ -397,36 +460,30 @@ export class Webhooks {
     return at == null ? null : at + SYNC_STALE_MS + 1;
   }
 
-  /** A workflow_run of a registered repository's own sync or mirror workflow, or a push by the
-   *  Actions bot whose head commit is the mirror's: Baton's own work, so a sync never
-   *  triggers the next. */
-  private ownWork(d: Delivery, full: string, registered: Registered[]): boolean {
-    if (d.event === 'workflow_run') {
-      return registered.some((r) => r.github.toLowerCase() === full && (d.workflow_path === r.sync_workflow || d.workflow_path === r.mirror_workflow));
-    }
-    if (d.event === 'push') return d.pusher === ACTIONS_BOT && d.author_email === MIRROR_EMAIL;
-    return false;
+  private ownWorkflow(d: Delivery, r: Pick<Registered, 'sync_workflow' | 'mirror_workflow'>): boolean {
+    return d.event === 'workflow_run' && (d.workflow_path === r.sync_workflow || d.workflow_path === r.mirror_workflow);
   }
 
   /** The registered repositories whose tickets name `full` — their home, or their `repos:`:
    *  owner/name once the sync resolves them, and meanwhile docs' interim short names, read as
    *  that name under the home repository's own owner — so another owner's repository of the
    *  same name names nothing (round 1, 1-B-1). */
-  private targets(full: string, registered: Registered[], id?: string): string[] {
+  private targets(d: Delivery, full: string, registered: Registered[]): string[] {
     const slash = full.indexOf('/');
     const owner = full.slice(0, slash);
     const name = full.slice(slash + 1);
     const out = new Set(registered.filter((r) => {
       const home = r.github.toLowerCase();
-      if (home === full) return true;
+      if (namesHome(d, r)) return true;
+      if (home === full) return false;
       const short = !name.includes('/') && home.startsWith(`${owner}/`) ? name : full;
       return this.rows(`SELECT 1 FROM ticket_repositories INDEXED BY ticket_repositories_reverse
         WHERE repository_key IN (?, ?) AND repository_id = ? LIMIT 1`, full, short, r.id).length > 0;
     }).map((r) => r.id));
-    if (id !== undefined) {
+    if (d.repository_id !== undefined) {
       for (const r of this.rows<{ repository_id: string }>(`SELECT c.repository_id FROM code_repos c
         JOIN repositories r ON r.id = c.repository_id AND r.retired_at IS NULL
-        WHERE c.forge = 'github' AND c.host = 'github.com' AND c.repo_id = ?`, id)) out.add(r.repository_id);
+        WHERE c.forge = 'github' AND c.host = 'github.com' AND c.repo_id = ?`, d.repository_id)) out.add(r.repository_id);
     }
     return [...out].sort();
   }

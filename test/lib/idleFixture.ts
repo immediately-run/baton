@@ -33,6 +33,6 @@ export async function idleFixture() {
 
   const sent: Workflow[] = [];
   await withCore((c) => { c.dispatcher = async (wf) => { if (wf.kind === 'unblocked') sent.push(wf); return true; }; });
-  const retry = () => keyCall(owner, '/v1/owner/docs/tickets/RETRY/resolve', { decision: 'baton:retries', answer: 'retry' });
+  const retry = () => keyCall(owner, '/v1/owner/docs/tickets/RETRY/resolve', { restart: 'retry' });
   return { start, w, take, sent, retry };
 }

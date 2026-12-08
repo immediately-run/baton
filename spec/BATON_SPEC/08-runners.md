@@ -50,6 +50,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `profile` | optional: a JSON object of at most 4096 characters serialized, stored and never read (R-BTN-72) |
   | `last_activity_at` | optional: the time of the runner's newest activity signal |
   | `session_urls` | `[{claim_id, url}]` (R-BTN-113) |
+  | `session_joins` | `[{claim_id, mux, aud}]`, each running leg's Spotter target (R-BTN-113) |
   | `legs_ready` | `[{claim_id, seq, ready_at}]` (R-BTN-107) |
   | `legs_finished` | `[{claim_id, seq}]` (R-BTN-90) |
   | `fenced` | `[{claim_id, terminated: true}]`, one entry per fenced claim (R-BTN-19) |
@@ -57,9 +58,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `couriers` | the repositories and `asks` it delivers notices for |
   | `test_harness` | R-BTN-32 |
 
-  - A runner holding one claim may send `session_url`, `leg_finished` and one `fenced` object in
-    place of the three lists. Spooled activities go in their own call before the beat (§9.9).
-  - A refused `transcripts` or `couriers` entry and a dropped session link
+  - A runner holding one claim may send `session_url`, `session_join`, `leg_finished` and one
+    `fenced` object in place of the four lists. Spooled activities go in their own call before the beat (§9.9).
+  - A refused `transcripts` or `couriers` entry and a dropped session link or Spotter target
     (R-BTN-113) are named in the answer and never refuse the heartbeat, since a refused heartbeat
     would get a live runner reaped. A malformed `session_urls`, `legs_ready` or `legs_finished` entry is dropped
     unnamed. A `transcripts` or `couriers` list over its bound, and a malformed `fenced`, is
@@ -135,9 +136,12 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     creation and takes its repository and capabilities from the token; it never
     includes `human-operator`. A name already held by a live credential is a conflict. A
     holder authenticating with the current key can re-key its own name under the same token
-    without using another registration.
-  - The registered key expires after its `grant_ttl` (default: the token TTL), seven days
-    without an authenticated call, or revocation of the token, whichever comes first.
+    without using another registration. The replacement carries the current grant on the token's
+    repository, including any owner's narrowing, and the original absolute expiry. A revoked
+    grant cannot be restored by re-keying.
+  - The registered key expires after its `grant_ttl` measured from initial registration (default:
+    the token TTL, at most 90 days), seven days without an authenticated call, or revocation of
+    the token, whichever comes first.
     Retirement exhausts the repository's tokens without revoking the keys they registered
     (R-BTN-47).
   - Each registration is an `admin` event. The eleventh registration for a token within a
@@ -145,7 +149,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.3 The runner
 
-- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353` `baton runner start` is a generic runner loop. It hosts the
+- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521` `baton runner start` is a generic runner loop. It hosts the
   sidecar, heartbeats, claims up to R-BTN-4's bound, and runs each
   claim's legs one at a time, claims side by side, each leg by **the script for that leg**; then
   it advances, suspends or ends as the script's result, the course file, R-BTN-40 and the end
@@ -201,12 +205,14 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `advance`; a first `advance` into any other leg is refused `not-eligible`, `rule_code`
     `not-selected` (R-BTN-63).
   - **The result** always carries where the leg rests: `{reached, not_before?, outputs?,
-    session?, bars?}`, `{suspend: true, reached, detail?}`, `{end: 'done', reached, detail?}` or
+    session?, bars?, next?}`, `{suspend: true, reached, detail?, next?}`, `{end: 'done', reached, detail?}` or
     `{release: <reason>, reached}`. `reached` is an outcome station of the leg, or its `from`
-    when given up; the script names any `bars` it chose (R-BTN-63) and no next leg: a `next` a
-    result carries is ignored and logged. A `reached` that is not an outcome of the leg is a
+    when given up; the script names any `bars` it chose (R-BTN-63) and, as its next leg, at most a
+    person's leg leaving `reached` (R-BTN-116), which it sends on the finishing `advance`
+    (R-BTN-63); a suspension's `next` is §9.4's interim; any other `next` a result carries is
+    ignored and logged. A `reached` that is not an outcome of the leg is a
     script bug: the runner suspends at the leg's `from`.
-  - **Selecting.** After each arrival the runner runs the course's selector — its `select.mjs`,
+  - **Selecting.** After each arrival whose `advance` queued no person's leg (R-BTN-63), the runner runs the course's selector — its `select.mjs`,
     or the default selector (R-BTN-205) — through the wrapper over the `ctx` the finishing
     `advance` answered with (R-BTN-63), and sends the verdict itself: the next leg is never left
     to a want while the claim is active. A `run` it may take — within its bounds, every gate and
@@ -321,9 +327,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       each pass's model by its ordinal (B-433); Baton names no model or harness for a pass.
       A claimed session's `course` is the id of the loaded course, and its `scope` is the list
       of forge paths from the claim answer, unchanged. For a claimed leg, `trusted` and
-      `reads_only` are booleans from the loaded course's leg declaration (R-BTN-182, R-BTN-183),
-      and `check` is the claim answer's boolean for whether the owners' `checks` map names
-      that course (R-BTN-114). A session without a claim carries only the home's forge path
+      `reads_only` are booleans from the loaded course's leg declaration (R-BTN-182, R-BTN-183).
+      A session without a claim carries only the home's forge path
       in `scope` (an empty list if the home has no forge path). For offline orders, the runner
       keeps the last heartbeat's registered home identity, including an explicit plain-git home,
       across sessions on the same checkout and uses it only for the same Baton instance and
@@ -333,7 +338,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       them back to the runner. The claim id, runner secret and Baton credentials are not brief fields;
       credential inheritance is governed by R-BTN-144. `channel` is the address of the leg's
       channel (R-BTN-106). A handle may name
-      the session's link, which the runner reports as R-BTN-113 says.
+      the session's link and its Spotter target, `join: {mux, aud}`, which the runner reports as
+      R-BTN-113 says.
     - Only API 2 receives `onEvent`. The executor's code on the runner host calls it with
       its own observations, never a message from code in the session. Events carry `kind`,
       `at` (epoch milliseconds) and an optional short `step` label. `placing` begins resource
@@ -390,8 +396,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     failures before placement. For other API 2 host-side lifecycle failures, including placement
     failures without the hook, the runner starts a probe session of the failed kind to `ready`
     and stops it. API 1 placement recovery still requires a start and stop for each refused kind,
-    in addition to the capacity check when supplied. A probe runs no repository code and passes
-    no leg environment, channel or forge proof.
+    in addition to the capacity check when supplied. Placement and start probes run no repository
+    code and pass no leg environment, channel or forge proof.
     Each capacity, start and stop wait has a 30-second bound and ends immediately when the runner
     drains or stops, including on a signal. If a probe start returns a handle after the runner has
     stopped waiting for it, the runner calls `stop` on that handle. Other held claims are not stopped.
@@ -399,7 +405,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     (source execution, wrapper startup, executor start or executor authentication) pause claims
     using the placement backoff and heartbeat above. The pause clears only after the failed
     check passes without a claim. A source execution probe reads through the source at the
-    arena's latest posted snapshot; claim-time verification stays pinned under R-BTN-74. A
+    arena's latest posted snapshot in the same R-BTN-144 environment as the claim-time source
+    session, without a claim or channel. Claim-time verification stays pinned under R-BTN-74. A
     start probe carries the failed kind's snapshot and fresh scratch paths, and a wrapper probe
     loads only the runner wrapper. Probe starts use only the home's scope, with no claim proof
     or leg channel. A failed probe stop is retried on the same handle before another allocation
@@ -448,7 +455,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 - **R-BTN-123 (a run's session id).** `status: built` A leg run's session id is `<run_id>.r<n>` (R-BTN-63), `n`
   counting the run's context refreshes from 0. Refreshing a leg into a fresh session when its
   context fills is not built ([proposal](../proposals/checks-and-executors.md)), so `n` is 0.
-- **R-BTN-113 (a leg run carries its session's link).** `status: built` A heartbeat may carry `session_urls`,
+- **R-BTN-113 (a leg run carries its session's link).** `status: built B-459` A heartbeat may carry `session_urls`,
   one link for each claim's running leg, and `advance` or `end` a `session_url` for the leg it
   finishes. A link must be `https`, at most 512 characters, without userinfo, with its host in
   the instance's `session_hosts` (an administrator's setting, default `claude.ai`, §12.7), else
@@ -466,6 +473,38 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - The link never goes into events, ticket history, logs, error messages or the admin state
     export. The dashboard labels it **Open leg page**, validates it by its link rule, and opens
     it with `rel="noreferrer"` and the referrer policy of R-BTN-16.
+  - **A run reports its Spotter target.** A heartbeat may carry, beside the links,
+    `session_joins: [{claim_id, mux, aud}]`: the target of a leg served by Spotter, the leg's ACP
+    multiplexer, its `mux` Spotter's `mux_id` (at most 128 of `[A-Za-z0-9._-]`) and its `aud` the
+    run's nonce (64 lowercase hex). A malformed target is dropped and named in
+    `session_join_dropped`, never a refused call; a valid one on one of the reporter's own claims
+    is stored on `claim_legs.session_mux` and `session_aud` (latest wins while running). The
+    target is a pointer (R-BTN-33), and a claim: a lying runner gets joins its own Spotter
+    accepts, for its own run.
+  - **A person opens the session with a join, which names them.** `leg.join`
+    (`POST /v1/ui/claims/{claim}/join`, a dashboard session's alone) mints a join for the
+    claim's running leg, which a caller may mint only if the link above is disclosed to them. A
+    join is a compact JWS in Spotter's format: the header is exactly `{"alg":"EdDSA","kid":…}`;
+    the claims, serialized with their keys sorted, are `sub` (the session's person,
+    `admin:<key fingerprint>` for an administrator's, at most 256 bytes), `mux` and `aud` as
+    reported, `mode` (`view` on a leg its course declares `autonomous`, R-BTN-195, else
+    `steer`), `iat` from Baton's clock (R-BTN-32), `exp` (`iat` plus 600) and `jti` (128 random
+    bits in hex). The answer is `{ok, url, join, mode, expires_at}`. A claim with no running leg
+    the caller may read is `not-found`, a leg that reported no target `conflict`, and an instance
+    with no signing key `unavailable`.
+  - **The signing keys** are the secret `BATON_LEG_JOIN_KEYS` (§2): a JSON array of one or two
+    Ed25519 private JWKs `{kty: "OKP", crv: "Ed25519", kid, d, x}`, the first signing and a second
+    still served through a rotation. A malformed value is `unavailable` and never quoted.
+    `GET /v1/leg-join/keys`, with no credential, serves their public halves as
+    `{keys: [{kid, x}]}`; a runner host copies them into Spotter's `join_keys`, and Spotter
+    verifies a join locally, never calling Baton.
+  - **A join is a bearer capability for ten minutes and one connection** (Spotter spends its
+    `jti`). It goes nowhere the link may not, and Baton keeps no part of it, only R-BTN-195's
+    record. A read that discloses a running leg's link to a dashboard session carries
+    `session_join: true` when the leg reported a target (`false` to every other reader). Open leg
+    page then mints a join on a click and opens the link with the join in its fragment,
+    `#spotter-join=<jws>` (after an `&` when the link has a fragment), which no server or
+    referrer sees; a leg with no target, or a refused mint, opens the link alone.
 - **R-BTN-201 (a launcher starts sessions; Baton reserves nothing for them).** `status: partly` A **launcher** is
   a process outside Baton, run by the deployment, that starts runner sessions when there is work
   for them. Baton records no launch and reserves nothing for one: a started session claims as

@@ -306,8 +306,8 @@ export class RunnerApi {
    *  claim, the messages, the stale courses and the mode. A `uses` a runner still sends is its
    *  retired declaration that it uses account instances (B-168): the heartbeat reads it as
    *  absent, logging `deprecated-field`. */
-  // @model heartbeat sha256:9f5d92c0ed76
-  // @model declare sha256:58fc7fdd9005
+  // @model heartbeat sha256:c156836bc828
+  // @model declare sha256:dd729a54aa5b
   async heartbeat(credentialId: string, secretHeader: string | null, body: unknown, clientVersion: string | null = null, legacyName = false): Promise<BeatAnswer> {
     // B-168 (R-BTN-76): `uses` is retired — a runner uses the repository's instances, never a set
     // it declares — and read as absent while the history's Migrations entry lasts.
@@ -511,6 +511,21 @@ export class RunnerApi {
           link.url, fresh.incarnation, claim.id, link.url, fresh.incarnation);
       }
     }
+    // R-BTN-113 (B-459): each running leg's Spotter target, stored beside its link (latest wins
+    // while the run is live) for `leg.join` to sign against. A claim's own runner's word, and a
+    // claim: the worst a lying runner does is have Baton sign joins its own Spotter accepts.
+    // The bare `session_join` is a lone claim's, as `session_url` is.
+    const joins = [...hb.session_joins];
+    let sessionJoinDropped = hb.session_join_dropped ?? null;
+    if (hb.session_join !== undefined && claims.length === 1) joins.push({ claim_id: claims[0].id, ...hb.session_join });
+    else if (hb.session_join !== undefined && claims.length > 1) sessionJoinDropped = 'session_join names no claim while this runner holds several; send session_joins';
+    for (const j of joins) {
+      if (!mine.has(j.claim_id)) continue;
+      this.exec(`UPDATE claim_legs SET session_mux = ?, session_aud = ?
+                 WHERE claim_id = ? AND finished_at IS NULL AND abandoned_at IS NULL
+                   AND (session_mux IS NOT ? OR session_aud IS NOT ?)`,
+        j.mux, j.aud, j.claim_id, j.mux, j.aud);
+    }
     // §7.5 R-BTN-90 (B-234): `leg_finished` is processed before this beat delivers its
     // messages — a `leg-timeout` release still pending for the finished run is withdrawn in
     // there, so the answer below carries it never; one already delivered stands.
@@ -555,6 +570,7 @@ export class RunnerApi {
       server_time: now,
       ...(protectionRefused.length ? { protection_refused: protectionRefused } : {}),
       ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}),
+      ...(sessionJoinDropped != null ? { session_join_dropped: sessionJoinDropped } : {}),
       ...(refused.length ? { transcripts_refused: refused } : {}),
       ...(refusedCouriers.length ? { refused_couriers: refusedCouriers } : {}),
       ...(unlinked.length ? { transcripts_unlinked: unlinked } : {}),
@@ -729,7 +745,7 @@ export class RunnerApi {
 
   /** Delivery is the heartbeat (§9): pending messages become delivered; delivered ones not yet
    *  acknowledged are sent again, so a lost response loses nothing. */
-  // @model deliverTimeout sha256:f8e9deefddfc
+  // @model deliverTimeout sha256:2b0dc82667b1
   private deliver(runnerId: number, now: number) {
     const out = this.rows<{ id: number; kind: string; payload_json: string | null; sent_at: number }>(
       `SELECT id, kind, payload_json, sent_at FROM messages WHERE to_runner_id = ? AND status IN ('pending','delivered')

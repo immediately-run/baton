@@ -60,7 +60,7 @@ function RunningRow({ row, repository }: { row: TicketRow; repository: string })
       <td data-label="Runner"><RunnerLink runner={{ runner_id: d.runner_id as number, hostname: d.hostname as string, session_name: d.session_name as string }} repository={repository} /></td>
       <td data-label="Leg">{d.leg != null ? <Text mono value={d.leg} /> : <span className="mut">—</span>}</td>
       <td data-label="Leg page">{d.session_url
-        ? <ExtLink kind="session" href={d.session_url} showHost />
+        ? <ExtLink kind="session" href={d.session_url} showHost join={d.session_join === true ? num(d.claim_id) : null} />
         : <span className="mut">{d.session_link === true ? 'Link unavailable' : 'No leg page reported'}</span>}</td>
       <td data-label="Running for">{since !== null ? span(Math.max(0, now - since)) : <span className="mut">—</span>}</td>
       <td data-label="Lease"><LeaseBar from={d.since} to={d.lease_ends_at} /></td>
@@ -76,6 +76,19 @@ function RunningRow({ row, repository }: { row: TicketRow; repository: string })
 
 function Gate({ pages, children }: { pages: Pages; children: (first: TicketsAnswer) => ReactNode }) {
   return <ReadGate<TicketsAnswer> read={pages.first} entity="ticket list">{children}</ReadGate>;
+}
+
+function HostFlaky({ report, repository }: { report: NonNullable<BoardAnswer['host_flaky']>; repository: string }) {
+  return <Section title="Tests that passed on rerun" hint="The full suite timed out, but each affected file passed alone. Merge still requires a clean full run.">
+    <h3>Recovered runs by file (last 7 days)</h3>
+    {report.truncated ? <p>Counts include only the latest 1,000 recoveries in this window.</p> : null}
+    <ul>{report.counts.map(({ file, runs }) => <li key={file}><Text mono value={file} />: {runs} {runs === 1 ? 'run' : 'runs'}</li>)}</ul>
+    <h3>Latest recovered runs (up to 20)</h3>
+    <ul>{report.recent.map(({ ticket_id, run, value }) => <li key={`${ticket_id}:${run}`}>
+      <TicketLink id={ticket_id} repository={repository} />: run {run} on <Text value={value.host} />
+      <ul>{value.files.map(({ file, seconds }, i) => <li key={i}><Text mono value={file} />: {seconds} s</li>)}</ul>
+    </li>)}</ul>
+  </Section>;
 }
 
 export function BoardScreen({ params }: ScreenProps) {
@@ -119,6 +132,7 @@ export function BoardScreen({ params }: ScreenProps) {
         </Gate>
         {running.loading ? <Loading what="more claims" /> : null}
       </Section>
+      {board.data?.host_flaky ? <HostFlaky report={board.data.host_flaky} repository={repo} /> : null}
       <Section title="Granted capabilities" hint="As the board read names them for its caller">
         {Array.isArray(granted)
           ? <Chips names={granted} empty="none" />

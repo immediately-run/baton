@@ -1598,6 +1598,9 @@ it('S-BTN-229: a finishing heartbeat fences only the omitted claim and skips its
     };
     const a = make(1);
     const b = make(2);
+    // B-459 (R-BTN-113): a run's Spotter target goes by claim, and with several claims held
+    // never as the bare `session_join` (a lone claim's).
+    b.run.legSessionJoin = { mux: 'run-2', aud: 'ab'.repeat(32) };
 
     a.run.legSeq = 1;
     await a.run['reportLegFinished']();
@@ -1605,7 +1608,9 @@ it('S-BTN-229: a finishing heartbeat fences only the omitted claim and skips its
     expect(heartbeat).toHaveBeenCalledWith(expect.objectContaining({
       legs_finished: [{ claim_id: 1, seq: 1 }],
       session_urls: [{ claim_id: 1, url: a.run.legSessionUrl }, { claim_id: 2, url: b.run.legSessionUrl }],
+      session_joins: [{ claim_id: 2, mux: 'run-2', aud: 'ab'.repeat(32) }],
     }));
+    expect(heartbeat.mock.calls.every(([body]) => !('session_join' in (body as object)))).toBe(true);
     expect(a.kill).toHaveBeenCalledOnce();
     expect(a.run.lost).toBe(true);
     expect(stop.mock.calls).toEqual([[a.handle, 'lease-lost']]);
@@ -1913,14 +1918,14 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       await beat('vm-a', secret);
     }
     expect((await claim()).json.rule_code).toBe('blocked');
-    const grant = await keyCall(owner, '/v1/owner/docs/tickets/T-1/resolve', { decision: 'baton:no-progress', answer: 'grant' });
+    const grant = await keyCall(owner, '/v1/owner/docs/tickets/T-1/resolve', { restart: 'grant' });
     expect(grant.status, JSON.stringify(grant.json)).toBe(200);
     const recovery = await claim();
     expect(recovery.json).toHaveProperty('claim_id');
-    expect((await api.advance(recovery.json.claim_id, { leg: 'plan' })).run).toBe(used + 1);
+    expect((await api.advance(recovery.json.claim_id, { leg: 'plan' })).run).toBe(1);
     await api.end(recovery.json.claim_id, { end_reason: 'released:unsupported', unsupported: schema });
-    expect(await rows("SELECT question FROM ticket_decisions WHERE decision_id = 'baton:no-progress'"))
-      .toEqual([{ question: 'filed: plan has no runs left.' }]);
+    expect(await rows("SELECT detail_json FROM conditions WHERE type = 'baton.no-progress' AND outcome = 'open'"))
+      .toEqual([{ detail_json: JSON.stringify({ station: 'filed', leg: 'plan' }) }]);
   });
 
   it('settles a dropped finishing end after retirement, without resending the outputs if the replacement drops too', async () => {

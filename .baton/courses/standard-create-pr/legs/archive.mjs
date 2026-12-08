@@ -6845,7 +6845,7 @@ function splitWords(command) {
 }
 
 // src/defaults/dibber.ts
-var DIBBER_VERSION = "0.7.0";
+var DIBBER_VERSION = "0.7.1";
 var DIBBER_PACKAGE = "@immediately-run/dibber";
 var VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,32})?$/;
 function dibberVersion(settings) {
@@ -6920,8 +6920,8 @@ function portableSsh(root3, args, opts, probe) {
     const configEnv = { ...env2 };
     delete configEnv.GIT_CONFIG;
     const result = probe(argv(root3, [...args.slice(0, i2), "config", "--includes", "--get", "core.sshCommand"]), opts.cwd, configEnv, false);
-    const useDefaultIfMissing = ({ status }) => {
-      if (status === 1) env2.GIT_SSH_COMMAND = defaultSsh;
+    const useDefaultIfMissing = ({ status: status2 }) => {
+      if (status2 === 1) env2.GIT_SSH_COMMAND = defaultSsh;
       return noCleanup;
     };
     return typeof result?.then === "function" ? result.then(useDefaultIfMissing) : useDefaultIfMissing(result);
@@ -6932,8 +6932,8 @@ function portableSsh(root3, args, opts, probe) {
   } else if (env2.GIT_CONFIG_SYSTEM != null) {
     if (env2.GIT_CONFIG_SYSTEM) system = resolve(cwd, env2.GIT_CONFIG_SYSTEM);
   } else {
-    const fromProbe = ({ status, stdout, stderr }) => {
-      const origin = parseSystemOrigin(status, stdout, stderr);
+    const fromProbe = ({ status: status2, stdout, stderr }) => {
+      const origin = parseSystemOrigin(status2, stdout, stderr);
       return origin == null ? noCleanup : writePortableConfig(env2, origin && resolve(cwd, origin));
     };
     const result = probe(SYSTEM_ORIGIN, cwd, env2, true);
@@ -6962,8 +6962,8 @@ ${include}`, { mode: 384 });
   }
 }
 var SYSTEM_ORIGIN = ["config", "--system", "--no-includes", "--null", "--show-origin", "--name-only", "--list"];
-function parseSystemOrigin(status, stdout, stderr) {
-  if (status !== 0) return status === 128 && stderr?.includes("No such file or directory") ? "" : null;
+function parseSystemOrigin(status2, stdout, stderr) {
+  if (status2 !== 0) return status2 === 128 && stderr?.includes("No such file or directory") ? "" : null;
   const origin = stdout.split("\0", 1)[0];
   return !origin ? "" : origin.startsWith("file:") ? origin.slice("file:".length) : null;
 }
@@ -7108,6 +7108,9 @@ var RESOURCES = [
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
 
+// src/core/decisionTypes.ts
+var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
+
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;
@@ -7156,49 +7159,6 @@ var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600
 // src/defaults/course-pr.ts
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
 
-// src/defaults/forges/connection.mjs
-import { closeSync, constants as constants2, fstatSync, openSync, readSync } from "node:fs";
-var tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
-var apiName = (forge) => `BATON_${forge.toUpperCase()}_API_URL`;
-var fileName = (forge) => `BATON_${tokenOf(forge)}_FILE`;
-var forges = ["github", "gitlab", "gitea"];
-var routeNames = new Set(forges.flatMap((forge) => [apiName(forge), fileName(forge)]));
-var ForgeRouteError = class extends Error {
-};
-function readToken(file, name2) {
-  try {
-    const fd = openSync(file, constants2.O_RDONLY | constants2.O_NONBLOCK);
-    try {
-      if (fstatSync(fd).isFile()) {
-        const bytes = Buffer.alloc(258);
-        let length = 0;
-        while (length < bytes.length) {
-          const n = readSync(fd, bytes, length, bytes.length - length, null);
-          if (!n) break;
-          length += n;
-        }
-        const token = bytes.subarray(0, length).toString("latin1").replace(/\n$/, "");
-        if (token.length >= 1 && token.length <= 256 && !/[^!-~]/.test(token)) return token;
-      }
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-  }
-  throw new ForgeRouteError(`${name2} must name a readable file with one line of 1 to 256 printable ASCII characters without spaces`);
-}
-function forgeFileSecrets(env2) {
-  return forges.flatMap((forge) => {
-    const name2 = fileName(forge);
-    if (env2[name2] === void 0) return [];
-    try {
-      return [readToken(env2[name2], name2)];
-    } catch {
-      return [];
-    }
-  });
-}
-
 // src/shared/mask.mjs
 var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
 var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
@@ -7241,7 +7201,7 @@ function legMaskEnv(env2) {
 var namesASecret = (name2) => name2 === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name2.endsWith(suffix2));
 function secretValues(env2, maskEnv = []) {
   const named = new Set(maskEnv);
-  const out = new Set(forgeFileSecrets(env2));
+  const out = /* @__PURE__ */ new Set();
   for (const [name2, value] of Object.entries(env2)) {
     if (typeof value !== "string" || !(named.has(name2) || namesASecret(name2))) continue;
     if (Buffer.byteLength(value, "utf8") >= MIN_SECRET_BYTES) out.add(value);
@@ -7307,11 +7267,206 @@ var maskLiteralsAndBearers = (text5, secrets) => maskLiterals(text5, secrets).re
 function verificationCause(error, extraSecrets = []) {
   const command = error;
   const message = typeof command?.stderr === "string" && command.stderr.trim() ? command.stderr : error instanceof Error ? error.message : String(error);
-  const status = command?.status != null && typeof command.stderr === "string" ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
+  const status2 = command?.status != null && typeof command.stderr === "string" ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
   const maskEnv = legMaskEnv(process.env);
   if (maskEnv === null) return "diagnostic withheld: invalid masking metadata";
-  const text5 = maskLegOutput(status + message, [...secretValues(process.env, maskEnv), ...extraSecrets]).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
+  const text5 = maskLegOutput(status2 + message, [...secretValues(process.env, maskEnv), ...extraSecrets]).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
   return text5.length > 200 ? `${text5.slice(0, 199)}\u2026` : text5;
+}
+
+// src/defaults/forges/rest.ts
+var sha = (v) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
+var prNumber = (v) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 999999999;
+var immutableId = (id) => typeof id === "number" && Number.isSafeInteger(id) && id > 0;
+var sameRepository = (head, base) => immutableId(head) && head === base;
+function field(v, ...keys2) {
+  let at2 = v;
+  for (const key of keys2) {
+    if (typeof at2 !== "object" || at2 === null) return void 0;
+    at2 = at2[key];
+  }
+  return at2;
+}
+function openRef(number3, branch, oid) {
+  if (!prNumber(number3) || typeof branch !== "string" || !branch || branch.length > 1024 || !sha(oid)) throw new Error("malformed PR head");
+  return { number: number3, headRefName: branch, headRefOid: oid };
+}
+
+// src/shared/githubSyncQueries.mjs
+var PR_DETAIL = Object.freeze({
+  name: "BatonPrDetail",
+  id: "20c84bf24a559b8f81bb779837b5e0de94420e33e7476ac2a47a85b0b167be42",
+  variables: Object.freeze({ owner: "owner", name: "name", n0: "number", i0: "boolean", n1: "number", i1: "boolean", n2: "number", i2: "boolean", n3: "number", i3: "boolean", n4: "number", i4: "boolean", n5: "number", i5: "boolean", n6: "number", i6: "boolean", n7: "number", i7: "boolean", n8: "number", i8: "boolean", n9: "number", i9: "boolean", n10: "number", i10: "boolean", n11: "number", i11: "boolean", n12: "number", i12: "boolean", n13: "number", i13: "boolean", n14: "number", i14: "boolean", n15: "number", i15: "boolean", n16: "number", i16: "boolean", n17: "number", i17: "boolean", n18: "number", i18: "boolean", n19: "number", i19: "boolean", n20: "number", i20: "boolean", n21: "number", i21: "boolean", n22: "number", i22: "boolean", n23: "number", i23: "boolean", n24: "number", i24: "boolean" }),
+  document: `query BatonPrDetail($owner: String!, $name: String!, $n0: Int!, $i0: Boolean!, $n1: Int!, $i1: Boolean!, $n2: Int!, $i2: Boolean!, $n3: Int!, $i3: Boolean!, $n4: Int!, $i4: Boolean!, $n5: Int!, $i5: Boolean!, $n6: Int!, $i6: Boolean!, $n7: Int!, $i7: Boolean!, $n8: Int!, $i8: Boolean!, $n9: Int!, $i9: Boolean!, $n10: Int!, $i10: Boolean!, $n11: Int!, $i11: Boolean!, $n12: Int!, $i12: Boolean!, $n13: Int!, $i13: Boolean!, $n14: Int!, $i14: Boolean!, $n15: Int!, $i15: Boolean!, $n16: Int!, $i16: Boolean!, $n17: Int!, $i17: Boolean!, $n18: Int!, $i18: Boolean!, $n19: Int!, $i19: Boolean!, $n20: Int!, $i20: Boolean!, $n21: Int!, $i21: Boolean!, $n22: Int!, $i22: Boolean!, $n23: Int!, $i23: Boolean!, $n24: Int!, $i24: Boolean!) {
+  repository(owner: $owner, name: $name) {
+    p0: pullRequest(number: $n0) @include(if: $i0) { ...BatonPr }
+    p1: pullRequest(number: $n1) @include(if: $i1) { ...BatonPr }
+    p2: pullRequest(number: $n2) @include(if: $i2) { ...BatonPr }
+    p3: pullRequest(number: $n3) @include(if: $i3) { ...BatonPr }
+    p4: pullRequest(number: $n4) @include(if: $i4) { ...BatonPr }
+    p5: pullRequest(number: $n5) @include(if: $i5) { ...BatonPr }
+    p6: pullRequest(number: $n6) @include(if: $i6) { ...BatonPr }
+    p7: pullRequest(number: $n7) @include(if: $i7) { ...BatonPr }
+    p8: pullRequest(number: $n8) @include(if: $i8) { ...BatonPr }
+    p9: pullRequest(number: $n9) @include(if: $i9) { ...BatonPr }
+    p10: pullRequest(number: $n10) @include(if: $i10) { ...BatonPr }
+    p11: pullRequest(number: $n11) @include(if: $i11) { ...BatonPr }
+    p12: pullRequest(number: $n12) @include(if: $i12) { ...BatonPr }
+    p13: pullRequest(number: $n13) @include(if: $i13) { ...BatonPr }
+    p14: pullRequest(number: $n14) @include(if: $i14) { ...BatonPr }
+    p15: pullRequest(number: $n15) @include(if: $i15) { ...BatonPr }
+    p16: pullRequest(number: $n16) @include(if: $i16) { ...BatonPr }
+    p17: pullRequest(number: $n17) @include(if: $i17) { ...BatonPr }
+    p18: pullRequest(number: $n18) @include(if: $i18) { ...BatonPr }
+    p19: pullRequest(number: $n19) @include(if: $i19) { ...BatonPr }
+    p20: pullRequest(number: $n20) @include(if: $i20) { ...BatonPr }
+    p21: pullRequest(number: $n21) @include(if: $i21) { ...BatonPr }
+    p22: pullRequest(number: $n22) @include(if: $i22) { ...BatonPr }
+    p23: pullRequest(number: $n23) @include(if: $i23) { ...BatonPr }
+    p24: pullRequest(number: $n24) @include(if: $i24) { ...BatonPr }
+  }
+}
+fragment BatonPr on PullRequest {
+  head: commits(last: 1) { nodes { commit { oid checkSuites(first: 10) { pageInfo { hasNextPage } nodes { checkRuns(first: 100, filterBy: { checkType: LATEST }) { pageInfo { hasNextPage } nodes { status conclusion } } } } } } }
+  commits(first: 100) { pageInfo { hasNextPage } nodes { commit { oid committedDate message tree { oid } parents(first: 1) { nodes { oid tree { oid } } } } } }
+  reviews(first: 100) { pageInfo { hasNextPage } nodes { author { ...BatonActor } authorAssociation state submittedAt url commit { oid } } }
+  comments(first: 100) { ...BatonComments }
+}
+fragment BatonActor on Actor { __typename login ... on User { databaseId } ... on Bot { databaseId } ... on Organization { databaseId } ... on Mannequin { databaseId } }
+fragment BatonComments on IssueCommentConnection { pageInfo { hasNextPage endCursor } nodes { author { ...BatonActor } authorAssociation body createdAt updatedAt url } }
+`
+});
+var PR_COMMENTS = Object.freeze({
+  name: "BatonPrComments",
+  id: "3700b51cdac4b00cc28ea2d9262fddfd9f93ec53d507e895feb1314aa082203f",
+  variables: Object.freeze({ owner: "owner", name: "name", number: "number", after: "cursor" }),
+  document: `query BatonPrComments($owner: String!, $name: String!, $number: Int!, $after: String!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { comments(first: 100, after: $after) { ...BatonComments } } }
+}
+fragment BatonActor on Actor { __typename login ... on User { databaseId } ... on Bot { databaseId } ... on Organization { databaseId } ... on Mannequin { databaseId } }
+fragment BatonComments on IssueCommentConnection { pageInfo { hasNextPage endCursor } nodes { author { ...BatonActor } authorAssociation body createdAt updatedAt url } }
+`
+});
+var GITHUB_SYNC_QUERIES = Object.freeze([PR_DETAIL, PR_COMMENTS]);
+
+// src/defaults/forges/index.ts
+function githubEvidence(url) {
+  const m = /^\/([^/]+)\/([^/]+)\/(pull|issues|commit)\/([^/]+)\/?$/.exec(url.pathname);
+  if (!m) return null;
+  const [, owner, name2, kind, id] = m;
+  const at2 = (api) => ({ repo: `${owner}/${name2}`, api: `/repos/${owner}/${name2}${api}` });
+  const hash = url.hash.slice(1);
+  if (kind === "commit") return /^[0-9a-f]{7,40}$/.test(id) ? at2(`/commits/${id}`) : null;
+  if (!/^\d+$/.test(id)) return null;
+  let f;
+  if (f = /^issuecomment-(\d+)$/.exec(hash)) return at2(`/issues/comments/${f[1]}`);
+  if (kind === "issues") return hash === "" ? at2(`/issues/${id}`) : null;
+  if (f = /^pullrequestreview-(\d+)$/.exec(hash)) return at2(`/pulls/${id}/reviews/${f[1]}`);
+  if (f = /^discussion_r(\d+)$/.exec(hash)) return at2(`/pulls/comments/${f[1]}`);
+  return hash === "" ? at2(`/pulls/${id}`) : null;
+}
+var pulls = (path) => `/repos/${path}/pulls`;
+var issues = (path, n) => `/repos/${path}/issues/${n}/comments`;
+var pullHead = (p, branch = field(p, "head", "ref")) => ({ ...openRef(field(p, "number"), branch, field(p, "head", "sha")), sameRepository: sameRepository(field(p, "head", "repo", "id"), field(p, "base", "repo", "id")) });
+var pullBody = ({ title, head, base, body }) => ({ title, head, base, body });
+var project = (path) => `/projects/${encodeURIComponent(path)}`;
+var mergeRequests = (path) => `${project(path)}/merge_requests`;
+var publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
+var publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
+var ADAPTERS = {
+  github: {
+    publicHost: new URL(publicOrigin).host,
+    api: (origin) => origin === publicOrigin ? publicApi : `${origin}/api/v3`,
+    prs: pulls,
+    comments: issues,
+    openBody: pullBody,
+    url: "html_url",
+    head: (p) => pullHead(p),
+    openQuery: "state=open",
+    cli: true,
+    attest: { commit: (path, sha2) => `/repos/${path}/commits/${sha2}`, evidence: githubEvidence },
+    protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
+  },
+  gitlab: {
+    publicHost: "gitlab.com",
+    api: (origin) => `${origin}/api/v4`,
+    prs: mergeRequests,
+    comments: (path, n) => `${mergeRequests(path)}/${n}/notes`,
+    openBody: ({ title, head, base, body }) => ({ title, source_branch: head, target_branch: base, description: body }),
+    url: "web_url",
+    head: (p) => ({ ...openRef(field(p, "iid"), field(p, "source_branch"), field(p, "sha")), sameRepository: sameRepository(field(p, "source_project_id"), field(p, "target_project_id")) }),
+    openQuery: "state=opened",
+    protectedRefusal: (s) => /not allowed to push code to protected branches/i.test(s),
+    restFacts: {
+      state: (p) => {
+        const s = field(p, "state");
+        return s === "merged" ? "merged" : s === "opened" ? "open" : s === "closed" ? "closed" : null;
+      },
+      identity: (path) => project(path),
+      ownerId: (p) => field(p, "namespace", "id"),
+      commits: (path, n) => `${mergeRequests(path)}/${n}/commits`,
+      commit: (c) => ({ oid: field(c, "id"), date: field(c, "committed_date"), message: field(c, "message"), parent: field(c, "parent_ids", 0) }),
+      checks: (path, oid) => `${project(path)}/repository/commits/${oid}/statuses`,
+      conclusion: (c) => status(field(c, "status")),
+      user: (note) => field(note, "system") === true ? null : field(note, "author"),
+      author: (u) => field(u, "username"),
+      reviewDate: (n) => field(n, "created_at"),
+      permission: (path, id) => `${project(path)}/members/all/${id}`,
+      canPush: (p, id) => {
+        const level = field(p, "access_level");
+        return field(p, "id") === id && typeof level === "number" && Number.isSafeInteger(level) && level >= 30;
+      },
+      scopeRefusal: (msg) => /insufficient_scope/i.test(msg),
+      gitTrees: true
+    }
+  },
+  gitea: {
+    publicHost: "gitea.com",
+    api: (origin) => `${origin}/api/v1`,
+    prs: pulls,
+    comments: issues,
+    openBody: pullBody,
+    url: "html_url",
+    // `label` is the source branch; `ref` may become the synthetic PR ref after deletion.
+    head: (p) => ({ ...openRef(field(p, "number"), field(p, "head", "label") || field(p, "head", "ref"), field(p, "head", "sha")), sameRepository: sameRepository(field(p, "head", "repo_id"), field(p, "base", "repo_id")) }),
+    openQuery: "state=open",
+    allQuery: "state=all",
+    auth: "token",
+    pageSizeKey: "limit",
+    protectedRefusal: (s) => /not allowed to push to protected branch/i.test(s),
+    restFacts: {
+      listQuery: "state=all",
+      state: (p) => {
+        const s = field(p, "state");
+        return field(p, "merged") === true || field(p, "merged_at") ? "merged" : s === "open" || s === "closed" ? s : null;
+      },
+      identity: (path) => `/repos/${path}`,
+      ownerId: (p) => field(p, "owner", "id"),
+      commits: (path, n) => `${pulls(path)}/${n}/commits`,
+      commit: (c) => ({ oid: field(c, "sha"), date: field(c, "commit", "committer", "date"), message: field(c, "commit", "message"), parent: field(c, "parents", 0, "sha"), tree: field(c, "commit", "tree", "sha") }),
+      newestCommitFirst: true,
+      treeOf: (path, oid) => `/repos/${path}/git/commits/${oid}`,
+      checks: (path, oid) => `/repos/${path}/commits/${oid}/status`,
+      checkItems: (p) => field(p, "statuses") ?? (p && (field(p, "total_count") === 0 || Object.keys(p).length === 0) ? [] : void 0),
+      conclusion: (c) => status(field(c, "status")),
+      user: (c) => field(c, "user"),
+      author: (u) => field(u, "login"),
+      reviewDate: (c) => field(c, "submitted_at") ?? field(c, "created_at"),
+      reviews: (path, n) => `${pulls(path)}/${n}/reviews`,
+      unpagedComments: true,
+      permission: (path, _id, login) => `/repos/${path}/collaborators/${encodeURIComponent(login)}/permission`,
+      canPush: (p, id) => {
+        const permission = field(p, "permission");
+        return field(p, "user", "id") === id && typeof permission === "string" && ["write", "admin", "owner"].includes(permission);
+      },
+      scopeRefusal: (msg) => /token.*scope|Only admins can query all permissions/i.test(msg)
+    }
+  }
+};
+function status(v) {
+  if (v === "success" || v === "skipped" || v === "neutral") return v;
+  if (v === "failed" || v === "failure" || v === "error" || v === "canceled" || v === "cancelled") return "failure";
+  return null;
 }
 
 // src/defaults/tickets-markdown.ts
@@ -7478,14 +7633,14 @@ function readTicketSettings(root3, where = root3) {
   }
   const texts = (v) => (Array.isArray(v) ? v : typeof v === "string" && v !== "" ? [v] : []).filter((x) => typeof x === "string" && x.trim() !== "").map((x) => x.trim());
   const str = (v) => typeof v === "string" && v.trim() !== "" ? v.trim() : void 0;
-  const project = str(json.project);
-  if (json.project != null && project === void 0) throw new Error(".baton/baton.json: project is a project id, not an empty value");
+  const project2 = str(json.project);
+  if (json.project != null && project2 === void 0) throw new Error(".baton/baton.json: project is a project id, not an empty value");
   const legacy_ids = texts(json.legacy_ids);
   return {
     items: str(json.items),
     ticket_prefix: str(json.ticket_prefix),
     legacy_ids,
-    project,
+    project: project2,
     prefixes: prefixesOf(json.prefixes, legacy_ids, str(json.ticket_prefix)),
     tags: tagsOf(json),
     projects: str(json.projects) ?? "projects"

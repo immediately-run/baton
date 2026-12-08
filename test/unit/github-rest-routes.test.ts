@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { forgeClient, forgeReader } from '../../src/defaults/forges';
 import routes from '../../src/defaults/forges/github-rest-routes.json';
+import { GITHUB_SYNC_QUERIES } from '../../src/shared/githubSyncQueries.mjs';
 import type { ForgeExec, ForgeRepo } from '../../src/defaults/forges/types';
 
 // S-BTN-106, S-BTN-216, S-BTN-309: record requests at both transports, not at path builders.
@@ -48,7 +49,17 @@ it('matches the forge gate route manifest to the GitHub fact reader and standard
     return Response.json(pull);
   };
   const env = { GITHUB_TOKEN: 'fixture' };
-  const fetchImpl: typeof fetch = async (input, init) => respond(init?.method ?? 'GET', new URL(String(input)));
+  // B-517: /graphql is no REST route. The gate answers it as today's does (403, R-FH-92), so the
+  // reader reads the same facts over REST, through the routes above; what it sent there is kept.
+  const graphql: string[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/graphql') {
+      graphql.push(JSON.parse(String(init?.body)).query);
+      return Response.json({ message: 'R-FH-92 graphql' }, { status: 403 });
+    }
+    return respond(init?.method ?? 'GET', url);
+  };
   const run: ForgeExec = (cmd, args) => {
     expect([cmd, ...args.slice(0, 3)]).toEqual(['gh', 'api', '--hostname', 'github.com']);
     const endpoint = args.find((arg) => arg.startsWith(`repos/${repo.path}`));
@@ -64,7 +75,6 @@ it('matches the forge gate route manifest to the GitHub fact reader and standard
   expect(await client.openPr({ head: branch, base: 'main', title: 'A-1' })).toBe(pull.html_url);
   expect(await client.listOpenPrs(branch)).toMatchObject([{ headRefOid: oid, sameRepository: true }]);
   expect(await client.comment(7, comment.body)).toBe(comment.html_url);
-  expect(await client.witness(oid, 'output')).toBe(true);
   expect(await client.defaultBranch()).toBe('main');
   // Exercise the standalone entry points as a runner would. The fake gh records even a
   // command that it cannot answer, so a newly added route cannot silently pass this test.
@@ -188,4 +198,7 @@ assert.deepEqual(calls, ${JSON.stringify([`/api/v3${base}/pulls/7`, `/api/v3${ba
     vi.unstubAllGlobals();
   }
   expect([...actual].sort()).toEqual(routes.slice().sort());
+  // Each sync tried /graphql once, with a shared document, and nothing else.
+  expect(graphql.length).toBeGreaterThan(0);
+  for (const query of graphql) expect(GITHUB_SYNC_QUERIES.map((q) => q.document)).toContain(query);
 });

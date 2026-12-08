@@ -143,6 +143,10 @@ export interface Config {
    *  100,000 each. The dashboard draws the day's usage against them; nothing is refused at a
    *  limit. */
   BATON_PLAN_LIMITS?: string;
+  /** R-BTN-113 (B-459): the leg-join signing keys — a Worker secret the owner provisions, never
+   *  in `wrangler.toml` or the repository: a JSON array of one or two Ed25519 private JWKs
+   *  `{kty: "OKP", crv: "Ed25519", kid, d, x}`, the first signing (src/core/legJoin.ts). */
+  BATON_LEG_JOIN_KEYS?: string;
   /** Test bindings only (vitest.config.ts, §13a): never set by a deploy or a local start. */
   BATON_TEST_BINDINGS?: string;
   TEST_OIDC_JWKS?: string;
@@ -164,6 +168,14 @@ export interface Gate {
   outside<T>(work: () => Promise<T>): Promise<T>;
 }
 
+export type BoardOutputFilter = {
+  leg: string; name: string; schema: string; since: number;
+};
+export type BoardProjection = (now: number, outputs: (filter: BoardOutputFilter) => {
+  rows: { ticket_id: string; run: number; recorded_at: number; value: unknown }[];
+  truncated: boolean;
+}) => Record<string, unknown>;
+
 /** What a host hands core (R-BTN-55). */
 export interface Ports {
   store: Store;
@@ -171,6 +183,8 @@ export interface Ports {
   /** Without a host-configured archive, event retention never deletes. */
   archiveEvents?: EventArchive;
   config: Config;
+  /** Locally the managed webhook binding can change without restarting the host. */
+  webhookSecret?: () => string | undefined;
   dispatch: Dispatch;
   adminKeys: AdminKeys;
   accessIdentities?: AccessIdentities;
@@ -179,6 +193,8 @@ export interface Ports {
   /** Absent on Cloudflare, where the input gate needs nothing. */
   gate?: Gate;
   clock?: Clock;
+  /** Optional display fields derived outside core from recorded inline outputs. */
+  boardProjection?: BoardProjection;
   /** The core's random source (B-185: a run id's random half); tests replace it as they
    *  replace the clock. Absent, the system's. */
   random?: (n: number) => Uint8Array;

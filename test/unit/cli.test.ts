@@ -96,10 +96,16 @@ const fakeIn = (line?: string) => {
 
 describe('plan: one request per command', () => {
   it('S-BTN-72: acknowledges a person need through the scoped owner route', () => {
-    const p = plan('owner', ['need', 'met', 'docs', 'B-1', '2']);
-    expect(p).toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/B-1/needs/met', body: { index: 2 } });
-    expect(matchAction(p.method, p.path, p.body)?.action.id).toBe('owner.need-met');
-    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '0'])).toThrow('positive integer');
+    const text = 'Approve the release';
+    const p = plan('owner', ['need', 'met', 'docs', 'B-1', '2', text]);
+    expect(p).toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/B-1/needs/met', body: { index: 2, text } });
+    expect(matchAction(p.method, p.path, p.body)?.action).toMatchObject({
+      id: 'owner.need-met', callers: [{ principal: 'owner', scope: 'repository' }, { principal: 'human', scope: 'instance' }],
+    });
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '0', text])).toThrow('positive integer');
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2'])).toThrow('exact need text');
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2', '--'])).toThrow('exact need text');
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2', '--', '--approve', 'release'])).toThrow('one exact need text');
   });
   it('S-BTN-323: every operator CLI write selects its key route and body', () => {
     const commands = [
@@ -113,7 +119,8 @@ describe('plan: one request per command', () => {
       ['repo.accept-post', 'admin', 'repo', 'accept-post', 'docs', 'a'.repeat(40)],
       ['repo.resync', 'admin', 'repo', 'resync', 'docs'],
       ['repo.resync', 'owner', 'repo', 'resync', 'docs'],
-      ['owner.resolve-all', 'owner', 'resolve', 'docs', '--decision', 'baton:retries', '--all', 'retry'],
+      ['ticket.resolve', 'ticket', 'resolve', 'docs:R3-1', 'retry'],
+      ['owner.resolve-all', 'owner', 'resolve', 'docs', '--decision', 'baton.retries', '--all', 'retry'],
       ['runner.status-request', 'runner', 'status', '7'],
       ['runner.wind-down', 'runner', 'wind-down', '7', '--repository', 'docs'],
       ['leg.stop', 'leg', 'stop', 'docs:A', '--yes'],
@@ -177,12 +184,14 @@ describe('plan: one request per command', () => {
     expect(() => plan('admin', ['capacity', 'raise', 'capability:rdp-lab', '2'], key)).toThrow('baton admin repos');
     // B-4 (R-BTN-113, §13.1): the instance settings — each flag replaces its own whole, `none`
     // clears one to what stands without it.
-    expect(plan('admin', ['settings', 'set', '--session-hosts', 'claude.ai,sessions.example', '--link-hosts', 'links.example', '--check-app-id', '123456'], key)).toEqual({
+    expect(plan('admin', ['settings', 'set', '--session-hosts', 'claude.ai,sessions.example', '--link-hosts', 'links.example'], key)).toEqual({
       method: 'PUT', path: '/v1/admin/settings',
-      body: { session_hosts: ['claude.ai', 'sessions.example'], link_hosts: ['links.example'], check_app_id: '123456' },
+      body: { session_hosts: ['claude.ai', 'sessions.example'], link_hosts: ['links.example'] },
     });
     expect(plan('admin', ['settings', 'set', '--session-hosts', 'none'], key).body).toEqual({ session_hosts: null });
-    expect(plan('admin', ['settings', 'set', '--check-app-id', 'abc'], key).body).toEqual({ check_app_id: 'abc' }); // Baton refuses the shape, not the CLI
+    // Older servers still accept the legacy option; new servers reject it atomically (S-BTN-393).
+    expect(plan('admin', ['settings', 'set', '--check-app-id', '123456'], key).body).toEqual({ check_app_id: '123456' });
+    expect(plan('admin', ['settings', 'set', '--check-app-id', 'none'], key).body).toEqual({ check_app_id: null });
     expect(() => plan('admin', ['settings', 'set'], key)).toThrow('at least one setting');
     expect(() => plan('admin', ['settings', 'set', '--sessions-hosts', 'a'], key)).toThrow('not a flag');
     expect(() => plan('admin', ['state', 'docs'], key)).toThrow('takes no further argument');
@@ -327,15 +336,15 @@ describe('plan: one request per command', () => {
   });
 
   it('owner resolve and ticket history (R-BTN-78, R-BTN-81)', () => {
-    expect(plan('owner', ['resolve', 'docs', 'R3-1', 'baton:retries', 'retry'], key))
-      .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { decision: 'baton:retries', answer: 'retry' } });
-    expect(plan('owner', ['resolve', 'docs', 'R3-1', 'baton:no-progress', 'grant'], key))
-      .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { decision: 'baton:no-progress', answer: 'grant' } });
-    expect(plan('owner', ['resolve', 'docs', '--decision', 'baton:retries', '--all', '--station', 'filed', '--since', '2026-11-27T00:00:00Z', '--dry-run', 'park'], key))
-      .toEqual({ method: 'POST', path: '/v1/owner/docs/resolve', body: { decision: 'baton:retries', answer: 'park', station: 'filed', since: '2026-11-27T00:00:00Z', dry_run: true } });
+    expect(plan('ticket', ['resolve', 'docs:R3-1', 'retry'], key))
+      .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { restart: 'retry' } });
+    expect(plan('ticket', ['resolve', 'docs:R3-1', 'grant'], key))
+      .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { restart: 'grant' } });
+    expect(plan('owner', ['resolve', 'docs', '--decision', 'baton.retries', '--all', '--station', 'filed', '--since', '2026-11-27T00:00:00Z', '--dry-run', 'park'], key))
+      .toEqual({ method: 'POST', path: '/v1/owner/docs/resolve', body: { decision: 'baton.retries', answer: 'park', station: 'filed', since: '2026-11-27T00:00:00Z', dry_run: true } });
     expect(plan('owner', ['resolve', 'docs', 'docs:R3-1', 'baton:stalled', 'park'], key).path).toBe('/v1/owner/docs/tickets/docs%3AR3-1/resolve');
-    expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton:retries'], key)).toThrow("one of the decision's options is required");
-    expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton:retries', 'retry', 'extra'], key)).toThrow('no further argument');
+    expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries'], key)).toThrow("one of the decision's options is required");
+    expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries', 'retry', 'extra'], key)).toThrow('no further argument');
     expect(plan('ticket', ['history', 'docs:R3-1'], key)).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1/history' });
     expect(plan('ticket', ['history', 'docs:R3-1', '--before', '40', '--limit', '20'], key).path).toBe('/v1/repositories/docs/tickets/R3-1/history?before=40&limit=20');
     expect(() => plan('ticket', ['history', 'R3-1'], key)).toThrow('<repository>:<id>');
@@ -696,6 +705,27 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     } finally {
       globalThis.fetch = was;
       process.stdout.write = outWrite;
+    }
+  });
+
+  it('S-BTN-72: sends literal need text unchanged through the owner CLI', async () => {
+    const file = join(dir, 'owner.key');
+    createApiKey(file);
+    const args = ['-i', file, '--url', ORIGIN, 'need', 'met', 'docs', 'B-1', '2', '--'];
+    const sent = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ok: true }));
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      await expect(main(['owner', ...args, '--dev'])).rejects.toThrow(/working tree/);
+      expect(sent).not.toHaveBeenCalled();
+      for (const text of ['--json', '--approve release  ', '--url', '--home', '-i', '--dev', '--']) {
+        await expect(main(['owner', '--dev', ...args, text])).resolves.toBe(0);
+        expect(sent).toHaveBeenLastCalledWith(`${ORIGIN}/v1/owner/docs/tickets/B-1/needs/met`, expect.objectContaining({
+          method: 'POST', body: JSON.stringify({ index: 2, text }),
+        }));
+      }
+    } finally {
+      sent.mockRestore();
+      out.mockRestore();
     }
   });
 });

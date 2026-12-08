@@ -35,16 +35,16 @@ On 2026-11-30 the owner answered "yes, your proposed order is good" to item 4 be
 ### What to build
 
 1. A round is a review that ran and gave a verdict, whether or not its head moved. Count Baton's recorded runs; a verdict with no recorded run, or a run that gave none (an environment failure), is no round. Redelivering one run's verdict counts once.
-2. `round`, with findings open, runs `fix`, then `run-tests`, then exactly one `review`. With none open it reviews, as today. A `fix` run granted this way that pushes nothing is B-412's case.
-3. With the rounds spent (item 1's count), a ticket at `fixed` whose gate is green asks `review-rounds-<n>` there too, with the same three options; `round` grants one `review` of the pushed head (no `fix` first: a push is the fix). `adjudicate` and the answers `merge` and `owner` take `fixed` as they take `reviewed`. No leg is ready meanwhile, so no runner is offered the ticket.
+2. `decide`'s `fix` ([the standard courses](../docs/standard-courses.mdx), B-521) runs `fix`, then `run-tests`, then exactly one `review`; its `retest` reviews, as `round` does today. A `fix` run granted this way that pushes nothing is B-412's case.
+3. With the rounds spent (item 1's count), a ticket at `fixed` whose gate is green waits on `decide` there too, with the same options; `retest` grants one `review` of the pushed head (no `fix` first: a push is the fix), and `accept` merges. No runner leg is ready meanwhile, so no runner is offered the ticket.
 4. The gate runs at most once on a head at `fixed` whose rounds are spent. A verdict already recorded for that head and merge base is read, not repeated.
 5. A ticket already past its rounds under the new count asks the owner once, at its next review's end; nothing that ran is undone.
 
 ### Exit criteria
 
 - [ ] A scenario: reviews asking for changes with nothing pushed between them reach `adjudicate` at the course's limit.
-- [ ] A scenario: `round` with open findings runs `fix`, `run-tests` and one `review`, and a further `changes` asks again.
-- [ ] A scenario: at the course's limit, a push after a refused review, with a green gate, asks `review-rounds-<n>` at `fixed`, with no leg ready; the ticket is not offered again before the answer; `round` runs one `review` of that head.
+- [ ] A scenario: `decide`'s `fix` with open findings runs `fix`, `run-tests` and one `review`, and a further `changes` asks again.
+- [ ] A scenario: at the course's limit, a push after a refused review, with a green gate, queues `decide` at `fixed`, with no runner leg ready; the ticket is not offered again before the answer; `retest` runs one `review` of that head.
 - [ ] Every existing round scenario stays, or the PR says why it changes. `docs/standard-courses.mdx` amended; `npm test` and `npm run typecheck` green.
 
 ### Trust
@@ -65,3 +65,5 @@ _2026-11-30: items 3 and 4 and their scenario added after B-8's and B-361's loop
 _filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _2026-11-30: available, https://github.com/immediately-run/baton/pull/515._
+
+_(2026-12-06: rules re-read: R-BTN-131)_

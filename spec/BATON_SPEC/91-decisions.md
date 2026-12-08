@@ -57,7 +57,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a `version` per course, with `min_runner_version` and a test kit, over a fleet-wide skills version (R-BTN-22, R-BTN-65).
 - Chose a runner that runs one script per leg in a worktree at the claim's commit over one per-course runner module (R-BTN-72, R-BTN-133).
 - Chose one runner per checkout serving every course it declares over one runner and one clone per course (R-BTN-72).
-- Chose a leg that names the station it reached, and the course's selector that names the leg it queues, over inferring the next leg from the station (R-BTN-81, R-BTN-83, R-BTN-205).
+- Chose a leg that names the station it reached, and the course's selector that names the leg it queues, over inferring the next leg from the station, but for the person's leg an arrival left with nothing queued gets (R-BTN-81, R-BTN-83, R-BTN-205).
 - Chose pointers and digests of leg inputs and outputs, validated by the runner, over Baton storing or validating content (R-BTN-82, R-BTN-84).
 - Chose validation against a schema and its base, with a conservative static refinement check, over full JSON Schema (R-BTN-108).
 - Chose entry requirements on stations over requirements on legs (R-BTN-109).
@@ -83,6 +83,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a closed world, a ticket claimable only after a post names it, over open-world claims settled by a later post (R-BTN-5, R-BTN-73, R-BTN-105).
 - Chose stored, indexed block rows and an `unblocked` event over computing blocks on read or re-deriving dependencies (R-BTN-75, R-BTN-77).
 - Chose one way to ask a person, a person's leg answered by a `std:decision@1`, over posted decisions as a block kind, light questions and choice stations (R-BTN-116, R-BTN-161).
+- Chose a person's leg whose question Baton builds from the asking leg's output, queued by that leg's result at the arrival, over questions the sync posts after it (R-BTN-116, R-BTN-83).
 - Chose readings posted by instruments that lapse to `unknown` and fail open over Baton running checks (R-BTN-76, R-BTN-101).
 - Chose runners seeing their peers' claims and shared account readings per Baton over per-repository isolation of capacity data (R-BTN-99, R-BTN-101).
 - Chose first come, first served for an account's room over weighting it by repository (R-BTN-61).
@@ -190,9 +191,10 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose leg events, typed events Baton tells a running leg, over reusing conditions for the inbound direction or letting every edit end the claim (R-BTN-198, R-BTN-35, R-BTN-119).
 - Chose a launcher outside Baton that ranks `launch-candidates` and starts sessions by its host's own means, over launches queued in Baton's outbox (R-BTN-201, R-BTN-45, R-BTN-98, R-BTN-107).
 - Chose a runner-side queue of the host user's orders, run without a claim only while Baton is unreachable and reported through an ordinary claim on its return, over a git lock beside it or runners idle through an outage (R-BTN-202, R-BTN-193, R-BTN-72).
-- Chose one selector per course, a pure function a runner runs over Baton's record, as what chooses a ticket's next leg, over the holder's `next` and the station function's readiness, the gates staying the only refusal (R-BTN-205).
+- Chose one selector per course, a pure function a runner runs over Baton's record, as what chooses a ticket's next leg, over the holder's `next` (but a person's leg, R-BTN-116, and until B-356 a completed end's `next`, §9.4) and the station function's readiness, the gates staying the only refusal (R-BTN-205).
 - Chose inference needs in the course, which the runner's executor resolves to a model, with `builtin` providing every need and running `agent_command` as written, over the repository's `agent_command` as the course's choice of model (R-BTN-131, R-BTN-121, R-BTN-107).
 - Chose proposal pages for unbuilt designs, the course's own pages for a shipped course's contract, and this specification for the reference runner and the CLI ([the simplification review](../../docs/review/spec-simplification-review-2026-11-19.mdx)).
 - Chose a Cloudflare Access sign-in by an explicit click, bound per email to one or more keys of any person role by the deployment's secret, over a terminal-minted link for every sign-in, accepting the Access configuration as a second root of trust and the risk of an agent driving a signed-in browser (R-BTN-155, R-BTN-57).
 - Chose repository members — keys an owner adds, which read one repository and answer the person legs whose `asks` labels they hold — as the dashboard's everyday users, over read-only viewers, forge read access and runner operators (R-BTN-204).
 - Chose an open world: Baton detects moves made outside it and places the ticket, gating only its own state, with strictness left to the forge — each course modelling outside moves as fact legs and a reconcile leg in its own graph, found by the sync on its own key's board and applied by Baton — over Baton trying to keep tickets on the course, a separate reconciliation course, or the server inferring progress (R-BTN-203, R-BTN-39, R-BTN-69, R-BTN-35).
+- Chose Baton to sign the join a person opens a leg's Spotter session with — an Ed25519 key whose public half hosts copy, minted per person and run for ten minutes — over a key held by each runner host and over one shared link per run (R-BTN-113, R-BTN-195)

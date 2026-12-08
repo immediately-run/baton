@@ -5,9 +5,10 @@
 // wrangler.toml has no BATON_TEST_BINDINGS, so the deployed Worker never trusts them, and a
 // local start refuses them (src/local/main.ts).
 import { configDefaults, defineConfig, type Plugin } from 'vitest/config';
+import { JUnitReporter, type Reporter } from 'vitest/node';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { exportJWK, generateKeyPair } from 'jose';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { makeKey } from './test/lib/sshKeys.ts';
@@ -56,7 +57,7 @@ function wranglerVars(): Record<string, string> {
  *  own seed. */
 const TEST_SEED = [
   { id: 'docs', github: 'immediately-run/docs', default_branch: 'main',
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml',
+    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', cut_over: false,
     transcript_repos: ['immediately-run/claude-sessions', 'immediately-run-worker/session-transcripts'] },
   { id: 'baton', github: 'immediately-run/baton', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', cut_over: true },
 ];
@@ -129,6 +130,10 @@ const sshKeys = await Promise.all([
 ]);
 
 const keys = await testKeys();
+/** R-BTN-113 (B-459): a leg-join signing key made per run, in BATON_LEG_JOIN_KEYS's shape — the
+ *  binding a deployment's owner sets as a Worker secret. It exists only in these bindings;
+ *  wrangler.toml names no such key. */
+const legJoinKey = { ...generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }), kid: 'baton-test-join' };
 const bindings = {
   BATON_TEST_BINDINGS: 'true',
   // B-254 (R-BTN-197, S-BTN-227): under the test bindings this run's Baton plays one whose code
@@ -140,6 +145,7 @@ const bindings = {
   TEST_OIDC_JWKS: keys.jwks,
   TEST_ACCESS_JWKS: keys.jwks,
   TEST_SIGNING_JWK: keys.priv,
+  BATON_LEG_JOIN_KEYS: JSON.stringify([legJoinKey]),
   ACCESS_TEAM_DOMAIN: 'baton-test.cloudflareaccess.com',
   ACCESS_AUD: 'baton-test-aud',
   OWNER_EMAILS: 'owner@example.com',
@@ -149,7 +155,15 @@ const bindings = {
   TEST_SSH_KEYS: JSON.stringify(sshKeys),
   // R-BTN-73: the GitHub App's webhook secret, the run's own.
   // R-BTN-93/94 (R3-1262): the GitLab issuer the deployment trusts, and its key set under the test bindings.
-  BATON_FORGE_SECRETS: JSON.stringify({ lab: { forge: 'gitlab', gitlab_issuer: 'https://gitlab.test' } }),
+  BATON_FORGE_SECRETS: JSON.stringify({
+    lab: { forge: 'gitlab', gitlab_issuer: 'https://gitlab.test' },
+    'hook-lab': { forge: 'gitlab', webhook: 'hook-lab-test-secret' },
+    'hook-tea': { forge: 'gitea', webhook: 'hook-tea-test-secret' },
+    'hook-gh': { forge: 'github', webhook: 'hook-gh-test-secret', webhook_sources: [
+      { forge: 'github', host: 'code.test:443', webhook: 'code-test-secret' },
+      { forge: 'gitea', host: 'tea.test', webhook: 'other-forge-test-secret' },
+    ] },
+  }),
   TEST_GITLAB_JWKS: keys.jwks,
   BATON_GITHUB_WEBHOOK_SECRET: `test-webhook-${createHash('sha256').update(String(Math.random())).digest('hex').slice(0, 16)}`,
 };
@@ -159,8 +173,25 @@ const bindings = {
  *  assertion reads this: a hung test fails later, not never. */
 const testTimeout = 30_000;
 
+const reportFile = process.env.BATON_TEST_REPORT;
+// Vitest's JUnit report only enumerates test cases. Do not offer a partial verdict on a
+// run with an unhandled error as well as a reported timeout.
+function gateReport(outputFile: string): Reporter {
+  const junit = new JUnitReporter({ outputFile, addFileAttribute: true, includeConsoleOutput: false });
+  let context: Parameters<JUnitReporter['onInit']>[0];
+  return {
+    async onTestRunEnd(modules, errors, reason) {
+      if (errors.length || reason === 'interrupted') return;
+      await junit.onInit(context);
+      await junit.onTestRunEnd(modules);
+    },
+    onInit(ctx) { context = ctx; },
+  };
+}
+
 export default defineConfig({
   test: {
+    ...(reportFile ? { reporters: ['default', gateReport(reportFile)] } : {}),
     projects: [
       {
         // B-91: `testVars` — the same vars, no seeded owner keys, and the test Access audience

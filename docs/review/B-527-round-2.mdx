@@ -1,0 +1,9 @@
+---
+title: B-527 review round 2
+description: Approved; landed by hand because the PR changes course launchers under .baton/courses/.
+---
+
+- Reviewed head: `cdbeaa66cc293f122de060f4e445184b1550ce06`.
+- Forge review: [PR #735, round 2](https://github.com/immediately-run/baton/pull/735#pullrequestreview-6227920414).
+- Verdict: no open findings.
+- The merge leg declined it: the PR changes course launchers under `.baton/courses/`, which a human lands. The supervisor merged `main` in (`497cc225`, no conflicts), ran the full `npm test` with the gate's report path (green), checked the create-pr legs against the standard ones, and merged under the guard as `9beed80f` (2026-12-08).
