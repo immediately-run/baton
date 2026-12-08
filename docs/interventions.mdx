@@ -4901,3 +4901,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** vltava2's session reported B-436 released cannot-finish:blocked at pr-open (about 11:47Z): check:api's leg-join keys on the PR and main; 77 targeted tests green; nothing pushed (handoff on #761)
 - **Resolution:** Retried once #759 is on main, with B-394, B-434, B-400, B-504, B-514, B-444, B-439 and B-515
 - **Autonomous handling:** -
+
+## 2026-12-08 14:34 — #759 hand-landed; the check:api-blocked tickets retried
+
+- **Host:** bering
+- **Tickets:** B-434, B-400, B-504, B-514, B-444, B-439, B-515, B-394, B-436, B-428, B-441, B-417
+- **Why it was needed:** check:api was red on main (leg-join keys, see 10:47), blocking every run-tests gate and hand landing. Between 12:30 and 14:30 B-428 (#698), B-441 (#762) and B-417 (#763) also released cannot-finish:blocked at their fix legs, each reporting the same failure and pushing nothing
+- **Resolution:** On the owner's approval, #759 landed under the hand rule: the full suite was green on e751813b, which contained main 0ddc597a; then the guard ran and the PR merged at 14:34 (0629a101). At 14:38 the nine tickets held for it were retried; B-428, B-441 and B-417 were retried at 14:45. B-534 stays held for the owner's brief-authority ruling. #696's hand landing restarted at 14:38, with #747 and #653 to follow
+- **Autonomous handling:** -
