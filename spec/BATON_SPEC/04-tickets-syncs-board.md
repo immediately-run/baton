@@ -138,7 +138,7 @@ numbers.
     An accepted reading that reports missing ranks raises one repository `baton.unranked` notice
     (R-BTN-163), with their count and up to 50 local ids; it closes when none remain. This never
     changes eligibility or order.
-  - **`baton ticket check [--repo DIR] [--quiet]`** (R-BTN-127) reads the source as a sync does
+  - **`baton tickets check [--repo DIR] [--quiet]`** (R-BTN-127) reads the source as a sync does
     and checks what it would post. It never posts or writes. Exit 1 with one `path: message`
     line per finding, 0 with none, 2 for an unreadable root or a malformed `baton.json`. The
     `check` settings are in `.baton/baton.json`, each off by default. Findings:
@@ -174,7 +174,7 @@ numbers.
     `dibber set <id> --note "rules re-read: <ids>"` writes, `_YYYY-MM-DD: rules re-read: <ids>._`.
     The `_filed` line, `tags: [request]` and the `rules re-read` notes are claims anyone who
     can push can write; the check verifies their form alone.
-  - **`baton ticket check <id> --claimable [-i KEY] [--url URL] [--offline]`** reads what a
+  - **`baton tickets check <id> --claimable [-i KEY] [--url URL] [--offline]`** reads what a
     claim must know before Dibber writes it, and writes nothing. It reads the ticket at the
     fetched default head and Baton's position of it (the board's station, ready leg and holders,
     the history's `resume`, the branch-holder query). It is not claimable, exit 1 naming why,
@@ -188,8 +188,11 @@ numbers.
     its start, the takeover: the station, the ready leg, every PR Baton's record holds (each one
     the file lacks with its `dibber set <id> --pr <url>`), and each branch to continue on. A read
     Baton does not answer exits 2, unless `--offline`, which judges git's word alone and says so.
+    In a store that names Baton as its coordinator (below) git's `status` is not read: whether the
+    ticket and each dependency are open, held or closed is Baton's record alone, and `--offline`
+    cannot judge it (not built, B-557).
   - **Ticket files are Dibber's to write.** Baton's CLI files no ticket and writes no status:
-    `baton ticket new | claim | set | done` are refused, each naming its `dibber` command. A
+    `baton tickets new | claim | set | done` are refused, each naming its `dibber` command. A
     ticket is filed with `dibber new`, under the whole id Dibber's coordinator gives
     (R-BTN-199), which Dibber takes as it is, and its status written with `dibber claim | set | done`.
     - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store` from
@@ -203,8 +206,6 @@ numbers.
       later); `baton repo init` says so when `dibber` names an older one. The leg commits and pushes what Dibber wrote by its course's route: a
       `bug-report` filing alone, on `baton-ticket/<id>` — a reserved namespace no `branch_pattern`
       may match (R-BTN-190). A leg's close still writes its marker keys itself (R-BTN-83).
-  - A post whose ticket is `available` in git while placed past its course's start is logged
-      `position-disagrees` (R-BTN-85).
   - **The "How tickets work" page.** `baton repo init` writes `HOW-TICKETS-WORK.md` into the
     items folder, the same text in every repository but for the id prefix, legacy patterns and
     default project read from its `.baton/baton.json`, and writes it again when it differs.
@@ -273,10 +274,17 @@ numbers.
     commits in the window above. A first snapshot has no window and reads no `mention`; outside
     work merged before it is found only by `baton repo sync --backfill-mentions <since>`, which
     widens one run's window to that date.
-  - **Closure is unchanged.** An archived file or `status: done` closes a ticket as the table
-    above says, claimed or not. A hand merge closes one through a fact leg or a reconcile leg the
-    course lets reach an end, whatever station it is merged from and whatever the verdict on the
-    merged head: Baton records what happened, and preventing it is the forge's job.
+  - **Closure.** In a Dibber store that names Baton as its coordinator (`coordinator` in
+    `.dibber/config.json`, which `baton repo init` writes), Baton's end station closes the ticket
+    (not built, B-557): a ticket that reaches an end station of its course is closed as done in
+    Baton's record, and nothing is written to the store. The file stays where it is and keeps its
+    `status`; no `status: done` and no move are pushed after a merge. The store writes only a
+    withdrawal, which the source posts as `closed`, and a live post of a ticket Baton closed does
+    not reopen it. Any other store closes a ticket by what its source posts: the markdown source
+    by `status`, as the table above says. Either way a hand merge closes a ticket through a fact leg or a reconcile leg the
+    course lets reach an end, claimed or not, whatever station it is merged from and whatever the
+    verdict on the merged head: Baton records what happened, and preventing it is the forge's
+    job.
 
 ### 4.3 The sync run and the head
 
@@ -384,7 +392,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `sequence` event naming the caller, the kind, the number and the floor; a refused floor is
     one too, with no number (§13.4 `sequences`).
   - **The CLI** names the kinds — `ticket-<prefix>` (one per allocating prefix), `rule`,
-    `scenario`, `gate`, `migration` — and `baton ticket next <kind> [--for <ticket>]` prints the
+    `scenario`, `gate`, `migration` — and `baton tickets next <kind> [--for <ticket>]` prints the
     next of one. With `--coordinator` it prints Baton's id alone — for a ticket kind the whole id,
     `<prefix>-<number>` with the prefix as the kind word spells it; for another kind the number —
     or refuses — no key, no
@@ -593,7 +601,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
 
   | sub | when |
   |---|---|
-  | `position-disagrees` | Legacy, removed with its code (R-BTN-193). A posted ticket whose `status` is `available` while Baton holds a non-empty path for it (R-BTN-74); once per station; both values are positions (R-BTN-33); listed on the dashboard's Sync screen (§11.4), nothing adopted, never on Needs you |
+  | `position-disagrees` | Legacy, removed with its code (R-BTN-193). A posted ticket whose `status` is `available` while Baton holds a non-empty path for it (R-BTN-74), in a store that does not name Baton as its coordinator (not built, B-557); once per station; both values are positions (R-BTN-33); listed on the dashboard's Sync screen (§11.4), nothing taken, never on Needs you |
   | `bars-mismatch` | posted bars lack a tag the holder declared (R-BTN-63) |
   | `closed-under-claim` | a ticket closed while a claim is active on it |
   | `spawned-unposted` | a reported child the first snapshot after the end does not post (R-BTN-86) |

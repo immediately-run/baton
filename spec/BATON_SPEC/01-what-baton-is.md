@@ -29,7 +29,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
 
   | The ticket source (R-BTN-74) and git: the home repository, and the repositories and PRs its course reads | Baton |
   |---|---|
-  | tickets: bodies, Status notes, ids, statuses, closure, tags | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39) |
+  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74, not built B-557) |
   | leg evidence: commits, branches, PRs, checks, reviews, closing markers, hand-off documents, a person's answer in git | claims, leases, activities, history, events; attestations (R-BTN-181) |
   | `.baton/`: courses, ticket source, station functions, ranking code, condition bindings; course data | the course registry and each course's opaque data, as posted |
   | transcripts | pointers to them |
@@ -69,20 +69,23 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     runner that puts ticket content there breaks this rule as an opaque blob's prose does.
 - **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: built` Baton
   owns each ticket's course history and position (R-BTN-39), claims and leases, attestations
-  (R-BTN-181) and owner state (R-BTN-66). Every other ticket fact it holds (existence, filter
-  fields, version, closure) is a cache of what the source last posted, which Baton never edits:
+  (R-BTN-181), owner state (R-BTN-66), and a ticket's closure in a store that names Baton as its
+  coordinator (R-BTN-74, not built B-557). Every other ticket fact it holds (existence, filter
+  fields, version, a withdrawal) is a cache of what the source last posted, which Baton never edits:
   the next accepted snapshot overwrites it (a **Resync** that forces one is
   [proposed](../proposals/tickets-and-sources.md)). Where git states a value
-  Baton also holds, Baton adopts it and logs the discrepancy (R-BTN-85). A runner acts on the
+  Baton also holds, Baton takes it and logs the discrepancy (R-BTN-85). A runner acts on the
   ticket as its source has it (R-BTN-5, R-BTN-34).
   - **Staleness.** A snapshot observed after a claim's latest claim or `advance` (R-BTN-62) that
     shows the held ticket `closed` as `withdrawn` ends the claim `released:stale-board` with a
-    `release` to the holder. A held ticket dropped without `closed` is R-BTN-147's.
+    `release` to the holder.
   - **Progress is not staleness.** Facts lagging the holder, a verdict over facts the latest snapshot has
     not caught up with, a station or leg the course file lacks (R-BTN-64) and a new version of a held
     ticket (R-BTN-198) leave the claim alone.
-  - A ticket gone from its source loses its `tickets` row; its claims, events and course history
-    stay.
+  - **A ticket gone from its source** without `closed` raises `baton.ticket-missing`, which holds
+    it until the store shows it again, and a claim on it is released `stale-board`; its claims,
+    events and course history stay (not built, B-557;
+    [ticket ownership](../proposals/ticket-ownership.md)).
 - **R-BTN-39 (where a ticket is: Baton's course history).** `status: partly B-352` Baton is the one authority on a
   ticket's course history (R-BTN-81) and on its position: its station, its path (the legs run,
   each with the station it reached) and its queued leg (R-BTN-83). No ticket file, marker, PR or
