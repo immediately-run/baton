@@ -54,6 +54,8 @@ export type RunnerClaim = {
   next_backoff_until: number | null;
   session_url: string | null;
   session_link: boolean;
+  /** B-459: a dashboard session may mint a join to the running leg (`leg.join`). */
+  session_join?: boolean;
   log_dir: string | null;
   activity: { kind: string; label: string | null; started_at: number } | null;
 };
@@ -176,6 +178,11 @@ export function runnerRows(cx: ReadCtx, repo: string, sessionLink: SessionLinkVi
        AND l.seq = (SELECT MAX(m.seq) FROM claim_legs m WHERE m.claim_id = c.id AND m.finished_at IS NULL AND m.abandoned_at IS NULL)
      LEFT JOIN ticket_overrides o ON o.ticket_id = c.ticket_id
      WHERE c.status = 'active' AND c.runner_id IN (SELECT value FROM json_each(?)) ORDER BY c.claimed_at, c.id`, ids));
+  // B-459 (R-BTN-113): the claims whose running leg reported a Spotter target — one statement.
+  const joins = new Set(of<{ claim_id: number }>(
+    `SELECT l.claim_id FROM claim_legs l JOIN claims c ON c.id = l.claim_id
+     WHERE c.status = 'active' AND l.session_mux IS NOT NULL AND l.finished_at IS NULL AND l.abandoned_at IS NULL
+       AND c.runner_id IN (SELECT value FROM json_each(?))`, ids).map((r) => r.claim_id));
   // §9.9: the newest open activity of each claim — `received_at` breaks a tie.
   const activity = new Map<number, { kind: string; label: string | null; started_at: number; received_at: number }>();
   for (const a of of<{ claim_id: number | null; kind: string; label: string | null; started_at: number; received_at: number }>(
@@ -222,7 +229,7 @@ export function runnerRows(cx: ReadCtx, repo: string, sessionLink: SessionLinkVi
         attempt: c.leg == null ? null : c.attempt,
         max_runs: c.leg != null && c.course_id != null ? graphs.get(c.course_id)?.legs.get(c.leg)?.maxRuns ?? null : null,
         next_backoff_until: c.retry_after != null && c.retry_after > now ? c.retry_after : null,
-        ...sessionLink(c.session_url, c.runner_id, c.session_incarnation), log_dir: c.leg_log_dir,
+        ...sessionLink(c.session_url, c.runner_id, c.session_incarnation, joins.has(c.id)), log_dir: c.leg_log_dir,
         activity: a ? { kind: a.kind, label: a.label, started_at: a.started_at } : null,
       };
     });

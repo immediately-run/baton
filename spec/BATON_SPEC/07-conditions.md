@@ -117,7 +117,7 @@ Not built either, each a design its rule below still states:
     - Core conditions are `normal`, except `baton.contract`, which is `high`.
   - **What it does.** Severity is data for the order of the Needs-you list (R-BTN-163). It routes
     nothing and gates nothing.
-- **R-BTN-195 (an interaction request asks a person into the leg's session).** `status: partly B-234 B-523` A leg that wants
+- **R-BTN-195 (an interaction request asks a person into the leg's session).** `status: partly B-234 B-523 B-459` A leg that wants
   a person raises `interact`; the person joins the leg's agent session in its harness's own UI,
   and everything they and the agent say passes there, never through Baton.
   - **Autonomous legs.** A leg declared `"autonomous": true` (R-BTN-69) never asks for a person:
@@ -125,7 +125,7 @@ Not built either, each a design its rule below still states:
     validator refuses `autonomous` beside a `conditions` list naming any of them, and on a person
     leg. When the leg cannot go on without a person, it raises `error.needs-person` (R-BTN-160),
     its trace in the leg log (R-BTN-128). The executor's brief carries the flag as a hint
-    (R-BTN-107).
+    (R-BTN-107). An autonomous leg is view only: a join to its session is `view` (R-BTN-113).
   - **A leg that needs a person routes to one.** A leg may declare `"needs_person": <leg>`, a
     person's leg (R-BTN-116) of the same course. Its `error.needs-person`, raised in a run that
     started where that person's leg leaves, ends the claim `released:cannot-finish:spec` as
@@ -145,7 +145,10 @@ Not built either, each a design its rule below still states:
   - **Delivery.** No handler ticket is filed. The condition is listed under Needs you with its
     link until it closes, and a delivery runner sends it from Baton's list (R-BTN-163).
   - **Baton tracks nothing of the interaction itself.** The raise returns at once and the leg
-    goes on. Baton does not learn when the person joins, answers or leaves. The person may close
+    goes on. Baton does not learn when the person joins, answers or leaves. It records each join
+    it mints (R-BTN-113) in `leg_joins`: the person, the claim, its run and leg, the mode and the
+    time, never any part of the join or a word said. A join minted is not a connection made;
+    Spotter's log says who connected. The person may close
     the harness's UI at any time; the leg runs on, and may raise `interact` again later in the
     same run. A refresh (R-BTN-123) starts a new session, whose link the next heartbeat reports,
     and ends the person's conversation in the old one.

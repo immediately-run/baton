@@ -1,7 +1,6 @@
 {
   "routes": {
     "specifiedOnly": {
-      "POST /v1/forges/{}/notify": "B-277",
       "POST /v1/owner/{}/members": "B-338",
       "POST /v1/runner/claims/{}/reselect": "B-352",
       "POST /v1/runner/selections": "B-352",
@@ -28,7 +27,6 @@
       "human_challenges": "B-340",
       "leg_attempts": "B-277",
       "repository_members": "B-338",
-      "run_restarts": "B-527",
       "selection_handouts": "B-352",
       "selection_verdicts": "B-352",
       "selection_wants": "B-352",

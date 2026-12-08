@@ -4,7 +4,7 @@
 //   1. the key's answer keeps the registry fields other than retired tiers and `seed_owners`, and
 //      a row is still `GET /v1/admin/state`'s repository row beside the new fields;
 //   2. each row carries `sync_keys: [{fingerprint, role}]` (unrevoked), `ci_identity`
-//      and `retired_at` (null while live);
+//      and `retired_at` (null while live), plus `mirror_pusher` and `forge_repo_id`;
 //   3. a retired repository is listed only with `?retired=1`, marked by `retired_at`;
 //   4. an administrator's session reads what the key reads;
 //   5. NO SECRET leaves: no key line, no `remote` (a URL may carry a credential).
@@ -41,7 +41,10 @@ beforeEach(async () => {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
     sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey], tiers: 'invalid-old-ladder',
   })).status).toBe(200);
-  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey], sync_keys_add: [{ public_key: syncKey.publicKey, role: 'sync' }] })).status).toBe(200);
+  expect((await keyCall(admin, '/v1/admin/repositories', {
+    id: 'docs', owner_keys_add: [docsOwner.publicKey], sync_keys_add: [{ public_key: syncKey.publicKey, role: 'sync' }],
+    mirror_pusher: 'mirror-bot', forge_repo_id: '42',
+  })).status).toBe(200);
   expect((await new Git().add('T-1').post()).status).toBe(200);
   await cutover(T0);
   cookie = await adminSession(admin);
@@ -61,13 +64,14 @@ describe('S-BTN-296 the registry read (B-202)', () => {
       expect(row).not.toHaveProperty('tiers');
       expect(row).toMatchObject(old);
       expect(row).toMatchObject(rowOf(state, old.id));
-      expect(Object.keys(row).sort()).toEqual([...Object.keys(old), 'ci_identity', 'retired_at', 'sync_keys'].sort());
+      expect(Object.keys(row).sort()).toEqual([...Object.keys(old), 'ci_identity', 'forge_repo_id', 'mirror_pusher', 'retired_at', 'sync_keys'].sort());
     }
     const docs = rowOf(json, 'docs');
     expect(docs.sync_keys).toEqual([{ fingerprint: syncKey.fingerprint, role: 'sync' }]);
     expect(docs.retired_at).toBeNull();
     expect(docs.ci_identity).toEqual((await withCore((c) => c.registry.get('docs')))!.ci_identity);
-    expect(rowOf(json, 'ops').sync_keys).toEqual([]);
+    expect(docs).toMatchObject({ mirror_pusher: 'mirror-bot', forge_repo_id: '42' });
+    expect(rowOf(json, 'ops')).toMatchObject({ sync_keys: [], mirror_pusher: null, forge_repo_id: null });
 
     // 4. The session's JSON is the key's.
     const res = await sessionCall(cookie, '/v1/admin/repositories');

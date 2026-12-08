@@ -156,6 +156,11 @@ condition carrying its run's session link, which a delivery runner sends to a pe
 the session in its harness's own UI; what they say there never passes through Baton
 (R-BTN-195).
 
+**Join.** A ten-minute token Baton signs for one person and one leg run, which opens that run's
+session in Spotter, the leg's ACP multiplexer, as that person: `view` on an autonomous leg,
+`steer` otherwise. The dashboard's Open leg page mints one and Baton records that it did, never
+the token (R-BTN-113, R-BTN-195).
+
 **Condition, leg event.** A condition is what a running leg tells Baton (it needs a person, it
 hit an error, it has something to report), or what Baton raises of its own; a binding chooses the
 course that handles a leg's condition (R-BTN-160, R-BTN-161). A **leg event** goes the other way: what Baton tells a running leg, that its ticket changed
