@@ -49,11 +49,12 @@ The article shows the daily operating loop in use, including deployment and inci
 Fieldhouse documents working per-leg sandboxes; its full lifecycle is the product scope, and
 trusted merge enforcement and much of the quality process are still proposed.
 
-The specs also differ on what counts as independent review. Fieldhouse's host rules
+Independent review means the same thing in both. Baton's `independent-review` guarantee
+([R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8)) requires two separate read-only runs of the
+exact head, and Fieldhouse's host rules
 ([R-FH-3](https://github.com/immediately-run/fieldhouse/blob/main/spec/FIELDHOUSE_SPEC.md#1-hosts-and-what-runs-on-them--proposal))
-require reviewers in trust domains separate from the writer and each other. Baton's current
-`independent-review` guarantee ([R-BTN-189](../spec/BATON_SPEC/12-security.md)) requires separate
-read-only runs of the exact head. Separate runs do not establish separate trust domains.
+rest on that guarantee and compare no runner, key or domain between writers and reviewers.
+Separate runs do not establish separate trust domains.
 
 The homelab is a concrete design for a solo developer who wants to automate the daily loop while
 keeping direct control from the forge. Baton and Fieldhouse target a different bottleneck: how a
