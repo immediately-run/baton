@@ -78,7 +78,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
 
 ### 11.2 Administrators, owners and members
 
-- **R-BTN-57 (administrators: whoever controls the deployment).** `status: built`
+- **R-BTN-57 (administrators: whoever controls the deployment).** `status: partly B-580`
   - **The root of trust.** Whoever can deploy a Baton or set its secrets can replace its code,
     so that control is the root of trust (R-BTN-136). Where `ACCESS_IDENTITIES` binds an email
     (R-BTN-155), whoever can make the deployment's Cloudflare Access application assert that
@@ -92,8 +92,12 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     each owned by the rule its row cites. It reads everything, any claim's leg runs included
     (R-BTN-128), and the whole state in one request, `GET /v1/admin/state`, built of the
     functions the entity reads use (R-BTN-179), with no session. Each act is an `admin` event.
-  - **Grants and owners.** Making or changing a grant, changing a key's hostname and adding an
-    owner are `approvers` actions (R-BTN-188). An administrator key's request is
+  - **Grants and owners.** Making or changing a grant, setting a runner key's ceiling (R-BTN-58),
+    changing a key's hostname and adding an owner are
+    `approvers` actions (R-BTN-188). An administrator sets the ceiling of any key a grant binds,
+    `admin key ceiling <fingerprint> <n>` or `--max-claims` on `admin grant`, whichever arenas
+    grant it, under the same lists as an owner's request (R-BTN-58); a key no grant binds is
+    `not-found`. An administrator key's request is
     `forbidden` where that list is human-only, since an administrator key is never `human_only` (§12.1); an
     administrator's session that acts as `human` is a human (R-BTN-185).
   - **Revocation.** An administrator revokes any key at once but an administrator's. Revoking
@@ -117,7 +121,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
       the installation link. An organisation
       owner installs the App; no Baton key can.
 
-- **R-BTN-58 (arena owners).** `status: built`
+- **R-BTN-58 (arena owners).** `status: partly B-580`
   - **Owners act for one arena.** Each arena has owner keys
     (`repository_owners`), SSH or API (R-BTN-159). An owner calls `/v1/owner/{repository}/*`
     and acts for that arena only; owning one arena confers nothing on another. Its
@@ -125,13 +129,28 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     each owned by the rule its row cites. The last owner is never removed by an owner.
   - **Grants carry the power.** A grant (`runner_grants`) gives one runner key access to one
     arena: the capabilities it may use there (a capability, or a whole type `<type>:*`,
-    R-BTN-121; never a role name, R-BTN-157) and its `max_claims` (R-BTN-4). A
+    R-BTN-121; never a role name, R-BTN-157) and whether interactions are delivered to it
+    (R-BTN-163). A
     key's capabilities live in each grant, not on the key, so what one arena's owners
     grant reaches only that arena's tickets (rules 4 and 7, R-BTN-45). A grant bounds
     which statements count for an arena; it confers no ability, and `human-operator` is
     admitted like any other capability.
+  - **A key's ceiling is the key's.** A runner key's ceiling (R-BTN-4) is one number, whatever
+    arenas grant it. An owner sets it with `baton owner key ceiling <repository> <fingerprint>
+    <n>` (proposed: B-580), naming a key with an unrevoked grant on `<repository>`, or with
+    `--max-claims <n>` on a grant there (the API-key form of a grant included). A key without
+    such a grant, an unknown key and a key no grant binds are answered alike, `not-found`. The
+    request is allowed only when the owner key making it (a session's, its key's, R-BTN-155)
+    owns every other arena where the key holds a grant in force (R-BTN-146); otherwise it is `forbidden`,
+    naming no arena the grants read does not already name (R-BTN-179), and an administrator sets
+    it (R-BTN-57). It is an `approvers` action (R-BTN-188) of `<repository>` and of each of
+    those arenas, and must satisfy every one of their lists; where no one request can, the
+    ceiling changes only after the key's grant in an arena whose list it cannot satisfy is
+    revoked. A grant whose `--max-claims` is refused is refused whole, writing nothing. Each
+    change is an `admin` event in each of those arenas, carrying the number before and after. An owner granting a key whose ceiling is set takes it as it is: the grant's
+    reply and the grants read show it.
   - **Re-grants change only what they name.** Updating a live grant keeps its capabilities,
-    `max_claims`, `deliver_interactions` and the key's `label` when omitted. `--capabilities`
+    `deliver_interactions`, the key's `label` and the key's ceiling when omitted. `--capabilities`
     replaces the list (an empty list clears it); `--add-capabilities` and `--remove-capabilities`
     edit the list by capability name, may be used together for distinct capabilities, and
     cannot be combined with replacement. `--deliver-interactions` and `--no-deliver-interactions`
@@ -144,8 +163,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     naming another hostname for the key is refused `conflict`; only an administrator changes
     it.
   - **Runner key replacement.** `baton owner grant --replace <fingerprint> --key <pub>` moves a
-    live grant to a fresh key in one transaction, preserving hostname, label, capabilities, claim
-    limit and interaction delivery. It uses `POST /v1/owner/{repository}/grants` and the
+    live grant to a fresh key in one transaction, preserving hostname, label, capabilities, the
+    key's ceiling and interaction delivery. It uses `POST /v1/owner/{repository}/grants` and the
     arena's `approvers` list (R-BTN-188), like an ordinary grant. It retires the
     old credential. An owner cannot use this to
     replace a seeded, token-issued or shared key; the old key must be scoped to this arena.
@@ -153,7 +172,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     symlink after Baton confirms the replacement. The idle runner uses the new local key at its
     next heartbeat; the private half never leaves the host.
 
-- **R-BTN-204 (arena members).** `status: specified B-338`
+- **R-BTN-204 (arena members).** `status: specified B-338 B-328`
   - **Members read and answer for one arena.** An arena's members
     (`repository_members`) are keys its owners add with `baton owner member add <repository>
     <pub> --answers <label,…>` (`POST /v1/owner/{repository}/members`), change with `owner member
@@ -164,7 +183,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **What a member may do.** A member calls the reads §14 lists for a *reader* of its arena
     and for a member (the board and a leg's runs among them; not the owners' grants and policy
     log, which list the arena's credentials and the policy's history), and answers a person leg whose `asks` label (R-BTN-116) is one of its `answers`,
-    as writer `member` (R-BTN-181). It holds no other action: no grant, owner, hold, bar,
+    as writer `member` (R-BTN-181). It may hold a session claim (R-BTN-372) and read the
+    operator work (R-BTN-373). It holds no other action: no grant, owner, hold, bar,
     override, resolve, route, sync, setting, policy or credential.
   - **The label is the course's.** A leg's `asks` label is written in its course file, so which
     member's answer counts is as strong as that file: where courses are a control path that lands
@@ -202,7 +222,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     [the proposal, §1](../proposals/people-and-dashboard.md#1-the-action-registry). Until it
     is, §14 lists each route with its callers and R-BTN-127's table each command.
 
-- **R-BTN-127 (the CLI is a tree of nouns and verbs).** `status: partly B-22 B-23 B-353 B-355`
+- **R-BTN-127 (the CLI is a tree of nouns and verbs).** `status: partly B-22 B-23 B-353 B-355 B-328 B-330 B-332`
   - **Grammar.** Every command is `baton <noun> <verb> [<arguments>] [<flags>]`; the only
     top-level verbs are `help` and `version`. Under `owner` and `admin`, a verb that acts on a
     kind of thing is two words, `<thing> <act>`, the thing singular (`owner policy apply`,
@@ -270,6 +290,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `leg runs <ticket> [<leg>]` | a leg's runs | R-BTN-128 |
   | `leg replay <ticket> <leg> [--run <n>] [--against <sha>]` | `leg.runs`, then replays locally | R-BTN-84 |
   | `leg stop <ticket> [--admin] [--yes]` | asks the current holder to release the ticket | R-BTN-119 |
+  | `leg request <ticket> [<leg>]` | local: prints the dashboard address where the caller asks for the leg to be run for them to join (not built: B-332) | R-BTN-374 |
+  | `session work [<repository>] [--blocked]` | `operator-work.list`: the operator legs the caller could take now (not built: B-330) | R-BTN-373 |
+  | `session claim <ticket> [--leg <leg>]`, `session status`, `session release` | `session.claim`: a session claim held from the checkout, its state, and its release (not built: B-328) | R-BTN-372 |
   | `leg status`, `output`, `done`, `suspend`, `release`, `yield`, `raise` | the local channel, inside a leg; `leg events` and `leg ticket` are proposed ([conditions](../proposals/conditions.md)) | R-BTN-106, R-BTN-160 |
   | `blocked [<ticket>] [--repository <id> --on <kind>:<ref> [--transitive]]` | a ticket's or the arena's blocks (`repo.blocked`) | R-BTN-75 |
   | `ticket show <ticket>` | reads one ticket | R-BTN-194 |
@@ -297,6 +320,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `repo spool <repository>` | local | R-BTN-105 |
   | `course test <root> <course> [--base <ref>] [--board <file>]` (also `test-course`), `course show` | local: tests or shows a course | R-BTN-69 |
   | `runner start [--delivers git,forge-check,source]` (also `run`) | runs a runner | R-BTN-72, R-BTN-171 |
+  | `runner concurrency [<n>] [--session <name>]` | local: sets or prints a running runner's concurrency (proposed: B-581) | R-BTN-375 |
   | `archive-refused <state-view> <run-id> <tenant-host> <transcript-repo> <git-remote>` | archives a refused run's masked outputs | R-BTN-20 |
   | `runner register --token <t> --name <name> [--key ssh\|api] [--out <file>]` | registers with a token; `-i <current-key>` re-keys | R-BTN-117 |
   | `runner accept-grant <repository> [--confirm]`, `runner decline-grant <repository>` | accepts or declines a grant | R-BTN-146 |
@@ -304,7 +328,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `home list`, `home use <name>`, `home add [<name>] --repository <id> [--origin <url>] [--checkout <path>]`, `home remove <name>`, `home show` | local: the arenas the CLI knows (`~/.config/baton/homes.json`) | R-BTN-127 |
   | `server start --db <file> --admin-keys <file>` | local: starts the local host | R-BTN-56, R-BTN-158 |
   | `owner grants <repository>` | owners, grants, settings and bars | R-BTN-179, R-BTN-146 |
-  | `owner grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key | R-BTN-58, R-BTN-146 |
+  | `owner grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key; `--max-claims` sets the key's ceiling (the grant's own until B-580) | R-BTN-58, R-BTN-146, R-BTN-4 |
+  | `owner key ceiling <repository> <fingerprint> <n>` | sets a runner key's ceiling (proposed: B-580) | R-BTN-4, R-BTN-58 |
   | `owner grant <repository> --replace <fingerprint> --key <pub> [--runner-key-file <path> --new-runner-key <path>]` | replaces an arena-scoped runner credential; same approver as a grant | R-BTN-58 |
   | `owner revoke <repository> <fingerprint>` | revokes a grant | R-BTN-58 |
   | `owner owners <repository> --add <pub>` or `--remove <fingerprint>` (each `[--seed-file <path>]`) | adds or removes an owner; with a seed file, publishes the resulting owner seed through the operator's sink | R-BTN-58, R-BTN-47, R-BTN-136 |
@@ -321,7 +346,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner consent add <repository> <arena>`, `owner consent withdraw <repository> <arena>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
   | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint>` | sync and mirror keys | R-BTN-93 |
   | `owner sync want <repository>` | records a sync want | R-BTN-105 |
-  | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl <d>] [--uses <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens | R-BTN-117 |
+  | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl <d>] [--uses <n>] [--max-claims <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens; `--max-claims` is the ceiling of the keys it registers (proposed: B-580) | R-BTN-117, R-BTN-4 |
   | `admin repos` | the registry | R-BTN-179 |
   | `admin repo add <forge path> --owner-key <pub>`, `admin repo set <id>`, `admin repo retire <id>` | registers, changes or retires an arena | R-BTN-47, R-BTN-138 |
   | `admin claim reap <id>`, `admin claim fence-clear <id>`, `admin claim confirm <id>`, `admin claim release <id>` (each `[--yes]`) | force-reaps, clears a fence, or resolves an unconfirmed completion | R-BTN-19, R-BTN-10 |
@@ -331,7 +356,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `admin repo resync <repository>`, `owner repo resync <repository>` | dispatches the sync without forcing its post | R-BTN-73 |
   | `runner status <id>`, `runner wind-down <id>` (each `[--repository <id>]` for an owner key) | asks for a status report or requests a drain | §6.9 |
   | `admin repo resync <repository> --force [<sha>]` | forces a resync (proposed: [tickets and sources](../proposals/tickets-and-sources.md)) | R-BTN-11 |
-  | `admin grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key | R-BTN-57, R-BTN-58, R-BTN-188 |
+  | `admin grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key; `--max-claims` sets the key's ceiling (the grant's own until B-580) | R-BTN-57, R-BTN-58, R-BTN-188 |
+  | `admin key ceiling <fingerprint> <n>` | sets a runner key's ceiling (proposed: B-580) | R-BTN-4, R-BTN-57 |
   | `admin revoke <fingerprint>`, `admin key hostname <fingerprint> <hostname>` | revokes a key; changes its hostname | R-BTN-57 |
   | `admin keys set --file <path>`, `admin forge-secrets set --file <path>` | local: the secret sink | R-BTN-136 |
   | `admin keys rotate --file <path> --new-key <path>`, `admin webhook-secret rotate --current-file <path> --file <path> --app-id <id> --app-key <path>` | operator's secret sink and administrator probes; webhook rotation also uses the App's forge authority | R-BTN-136 |
@@ -376,11 +402,14 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
 
-- **R-BTN-130 (MCP and delegated keys).** `status: specified B-423` Baton serves no MCP endpoint and registers no
+- **R-BTN-130 (MCP and delegated keys).** `status: specified B-423 B-331` Baton serves no MCP endpoint and registers no
   delegated key (B-423, B-124). What a delegated key may do is R-BTN-186's. The design of
   `POST /v1/mcp` and the MCP credential is
   [the proposal, §2](../proposals/people-and-dashboard.md#2-mcp); OAuth for MCP clients that
-  cannot send a bearer is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) (B-73).
+  cannot send a bearer is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) (B-73). A person's
+  MCP credential (driver `person`, proposed: [people §2](../proposals/people-and-dashboard.md#2-mcp))
+  reaches taking a session claim, its moves and `claim.renew` (R-BTN-372) and `operator-work.list`
+  (R-BTN-373) as tools; no delegated key reaches them (B-331).
 
 ### 11.4 The dashboard
 
@@ -418,7 +447,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     thresholds default to 5 percent idle and 24 hours stale. Text output ends with `PASS` or
     `FAIL` with the failing measures; JSON carries `verdict` and `failing` in the baton.soak/v1 format.
 
-- **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338`
+- **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338 B-333`
   - **Every person signs in, and a session is one key's.** An administrator (R-BTN-57), an owner
     (R-BTN-58) and a member (R-BTN-204) each sign in to the dashboard. A session is one key's and
     carries that key's role: it may call every action the key may call through the CLI, on the
@@ -547,7 +576,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - Under `/repositories/{repository}`: `/board`, `/tickets`, `/tickets/{ticket}`, `/goals`,
     `/courses`, `/courses/{course}`, `/conditions`, `/conditions/{condition}`, `/runners`,
     `/runners/{runner}`, `/grants`, `/owners`, `/members`, `/tokens`, `/mcp-keys`, `/sync-keys`,
-    `/policy`, `/settings`, `/bars`, `/consents`, `/attestations`, `/sync`.
+    `/policy`, `/settings`, `/bars`, `/consents`, `/attestations`, `/sync`; not built,
+    `/operator-work` (R-BTN-373, for R-BTN-373's callers) and
+    `/operator-work/requests/{request}` (R-BTN-374), B-333.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 

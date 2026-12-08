@@ -18,6 +18,231 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you only through a stuck end (B-543).**
+  Rules changed: R-BTN-61, R-BTN-79, R-BTN-163 (and its `baton.no-progress` `park`'s `hold_reason`), rule 2 of §6.6's
+  gates, §6.6's default order and its Board and Tickets rank; added R-BTN-370 (§6.6); §13's `ready_tickets` and new
+  `inherited_urgency`; §14's ticket, Tickets, Board, conditions and Needs-you reads; added S-BTN-408, S-BTN-409. A ticket
+  blocked on a posted dependency waited with nothing to speed its target, and a target that needed a person told no
+  one that others waited on it: B-531 waited on B-504, held after repeated fix timeouts, with no entry saying so.
+  The owner chose, on 2026-12-08, "Both kinds; expedite+rank" and "Only when stuck", so a target takes the expedite
+  and rank of the tickets that wait on it, and a wait is listed only under the nearest ticket that needs a person,
+  with `baton.dependents-on-hold` for a held one that has no entry of its own. The same session first specified
+  B-543 on the dependency suspension, with a `create-pr` confirm leg, the record in the ticket's own PR ("Ticket's
+  own PR", "Confirm leg") and a refusal of cycles, through three rounds of adversarial review; the complexity review
+  (B-564) then retired the suspension and `baton.dependency` for a person leg that asks the owner, and the owner
+  chose "Rework on B-564": what needed the suspension was dropped, and the record is the person's `depends_on` edit
+  B-564 already asks for. The open question lends no urgency: its target is the leg's untrusted `detail`, and the
+  wait it leads to is the posted one.
+  Adversarial review of the rework, round 1 (two fresh reviewers): blocking — a `depend` refused on a cycle could
+  never happen, since §4.4 refuses a post whose edges form one (dropped, with its scenario). Should-fix, all taken:
+  a wait now read from `ticket_dependents` by selector (a posted entry or a leg's `select: "posted"`, not a
+  parent's), with a provisional row making none; another arena's ticket, not a qualified id, makes no wait; a hold
+  anywhere on the chain lends nothing; an owner's expedite past rule 2's bound keeps an inherited tier rather than
+  lowering a target; the inherited lane counted as rule 2's, by the tier a claim recorded, with `advice-overridden`;
+  R-BTN-79 amended; inheritance evaluated once per transaction; a stuck end is any ticket stuck for its own reason,
+  and a waiting ticket is listed under the first one its chain meets; entries are conditions and person's legs, not
+  listings; `baton.dependents-on-hold` follows a `park` and has `unhold` and `dismiss`; caps and `truncated` on
+  `waiting` and `waits_on`, and `waiting` on the conditions list; S-BTN-408 and S-BTN-409 cases.
+  Round 2 (one fresh reviewer): blocking — rank was inherited only from expedited waiters, against the scenario
+  (now from every waiter whose chain carries no hold); the inherited lane's count contradicted rule 2 and had no home
+  in the data model (now inherited expedite is an ordering key with no lane or bound, rule 2 is main's text again,
+  and `ready_tickets` keeps own and inherited expedite apart, the place computed at read). Should-fix, all taken but
+  one: no claim that a chain has no cycle (walks skip visited tickets); chains counted in edges, "some chain" for a
+  diamond, and every walk capped at 1,000 tickets with `truncated` and a lower-bound count; a ticket waiting on
+  several targets listed under each nearest stuck end; no new entry after an owner's `park` (`dismiss` dropped,
+  `baton.dependents-on-hold` answered by `unhold` or `park`); `stuck_on` in the ticket read and the inherited rank
+  marked on Board and Tickets; field shapes; independent scenario cases, depth, caps and a withdrawn target. Not
+  taken: making an unmet `person` outside need a stuck end, since R-BTN-120's prerequisites read reports it and
+  B-543's case was a held target.
+  Round 3, the last (one fresh reviewer): nothing blocking. Should-fix, all taken: inheritance kept in the projection
+  was lost whenever a claim, a release or a rebuild rewrote the row from its view (now `inherited_urgency`, a table
+  of its own the order joins); inherited expedite with no bound let one tagged ticket put any number of targets
+  ahead of every arena's work (now it shares rule 2's lane and bound, an own expedite first, which the new table
+  gives a count to); a ticket that starts waiting on a parked ticket after the park was never asked about (now it
+  reopens `baton.dependents-on-hold`, by its block's `since`); R-BTN-370 no longer restates R-BTN-79's intake; the
+  Tickets list and the Board carry `rank` and `inherited`. Nits taken: walks go breadth-first, ties by id; "the
+  tables below"; `baton.no-progress`'s `park` names `hold_reason: parked`, as built.
+
+- **2026-12-08 — One claim ceiling per key, a runner's concurrency changed live, and both shown (B-580, B-581, B-582).**
+  Rules changed: R-BTN-4, R-BTN-57, R-BTN-58, R-BTN-72, R-BTN-75, R-BTN-107, R-BTN-117, R-BTN-188, R-BTN-196, §8.1's heartbeat,
+  §11.3's command table, §12.1's runner row, §12.8's *Not observed by Baton*, §13.2's `credentials`,
+  `registration_tokens` and `runner_grants`, §13's `runner_starvation` and `queue_refusals`, §14's `not-eligible` detail, grants, tokens and runners reads and the
+  ceiling routes, S-BTN-229, S-BTN-285, S-BTN-334; added R-BTN-375 and S-BTN-420 to S-BTN-425, pending (B-580 to B-582), two Decisions
+  entries and the vocabulary's *Concurrency, key ceiling*; `docs/security-model.mdx`'s claim ceiling. From [the handoff of
+  2026-12-08](../docs/plans/handoff-2026-12-08-runner-claim-ceiling.mdx).
+  - **What happened.** The owner set up `leg-lab`, a test arena, with its own runner on bering at concurrency 1,
+    under bering's existing runner key, whose `baton` grant had `max_claims` 4. The new grant got the default
+    `max_claims` 1, which counted the key's 3 claims in `baton` (R-BTN-4 after B-535, #745), so no probe was ever
+    claimed; `baton.unclaimable` and `baton.runner-starved` said only `max-claims`, and the dashboard said nothing.
+  - **The owner**, 2026-12-08: "I feel the max-claims mechanism is deeply unintuitive. Can we simplify this?
+    Ideally, the runner declares how many parallel claims it can handle and queries the baton server until it
+    gets the necessary number of pending legs to execute (or runs out of work). The baton CLI should be able to
+    dynamically change the parallelism level for a local runner without the runner restarting. Is there any
+    reason we can't securely do it this way?" On the supervising session's plan: "I like this
+    plan. Please start a new PR with this plan in a handoff doc for a new claude code cloud session to build into
+    a reviewed spec (and generate tickets for implementation in the pr)."
+  - **Why an owner's ceiling stays.** A runner's `concurrency` is its own statement and bounds nothing against a
+    stolen or misbehaving key; every new `session_name` is a new runner, so only a count over the key bounds it
+    (B-535). Runners are trusted (§12.8), so the ceiling bounds how much one key hoards — claims, sandboxes,
+    model spend — and is not a security boundary of its own.
+  - **One ceiling per key (R-BTN-4, R-BTN-58).** It was set on each arena's grant but counted the key's claims in
+    every arena, so a grant's number said nothing about its arena, and a new grant's default of 1 shut out a key
+    already busy elsewhere. The ceiling moves to the credential, default 32 (R-BTN-4's maximum), and a grant keeps
+    only what the key may do in its arena. **Who sets it**, the question the plan left open: an owner key that owns
+    every arena where the key holds a grant in force, under each of those arenas' `approvers`, or an
+    administrator — as only an administrator changes a hostname, or a label shared across arenas, today. An owner
+    of only some of those arenas no longer bounds the key there by a number of their own; they keep revoking its
+    grant, bars (R-BTN-67) and seats (R-BTN-178), or ask an administrator. The converse holds too: an owner who
+    grants a key in their arena makes every other arena's owner need them, or an administrator, to change its
+    ceiling; that is the cost of one number. The command is `owner key ceiling <repository> <fingerprint> <n>`, not
+    the plan's `<key.pub> <n>`: an owner's route is one arena's, and a granted key is named by its fingerprint, as
+    `owner revoke` names it. Its `forbidden` for a key granted in an arena the caller does not own tells the
+    caller no more than granting the key and reading `other_repositories` would (R-BTN-179). Rejected: the lowest of each arena's
+    owners' settings, which keeps a number on every grant and lets one arena's owners stop a key's work in
+    arenas they do not own; and administrators alone, which sends an owner of every arena a key serves to an
+    administrator for their own key. A registration token gains `max_claims` for the keys it registers,
+    **default 1**, not the plan's 32: anyone holding a token registers up to its uses in keys (at most 100), so a
+    leaked token's keys start at the least, as its grants did, and the minter names more (§12.8); a re-key and a
+    replacement carry the key's. **Migration:** a key's ceiling is the largest of its unrevoked grants'
+    `max_claims`, keeping every key's present bound where it does most of its work (leg-lab shows the smallest
+    would be wrong); a key with none gets 1, as a re-grant of a revoked one does today; the grant column is
+    dropped in the same migration, and an older export imports through the same mapping.
+  - **Live concurrency (R-BTN-375).** `baton runner concurrency <n>` changes a running CLI runner's concurrency
+    through a Unix socket beside its state file, `0600` in a directory only its OS user reaches. Whoever can use it
+    could restart the runner with another `--concurrency`, so it adds no authority; under `builtin` a leg can use
+    it, as it can already read the runner's key (R-BTN-107), and the key's ceiling still bounds the result. The
+    runner heartbeats at once with the new value, so raising it claims at once and lowering it lets running legs
+    finish (R-BTN-4's "Lowering a ceiling does not end existing claims"). **Decided:** the change lasts until the
+    runner exits and writes no file the next start reads, so the start command stays the one place a host's
+    standing value is written; a second file would silently override the flag its operator reads. Rejected too:
+    a call to Baton, which would make a host's own statement Baton's to change and needs a credential beside the
+    runner's. A placement pause still declares zero and returns to the value last set.
+  - **Visibility.** The heartbeat answer carries the key's ceiling and claims, which the runner logs at start and
+    at each change; a `max-claims` refusal names which ceiling refused it, `limits`; `baton.unclaimable` and
+    `baton.runner-starved` count their `max-claims` refusals by ceiling; the arena's runner read shows each
+    runner's concurrency and its key's claims there and, to owners and administrators only, one count elsewhere,
+    never naming another arena (`busy_elsewhere` already says whether there are any). The plan's "the key's claims
+    per arena" is served per arena by each arena's read, not as one breakdown: no read names a key's other arenas
+    to a reader of one.
+  - **Tickets kept in step.** B-550's plan kept `max_claims` on the grant, defaulting to what the runner
+    declares; its item 2, exit criterion and invariant are rewritten onto the key's ceiling.
+  - **Review, round 1** (two fresh reviewers, 27 findings between them; every one checked against the text). Fixed:
+    the ceiling route set a key no arena of the caller's grants, by an empty "owns every arena", and told unknown,
+    ungranted and foreign keys apart (now the key must be granted on the route's arena, else `not-found`); another
+    arena's pending grant could lock an arena's owner out (now accepted grants count); where no request satisfies
+    every arena's `approvers`, nothing said how the ceiling changes (now after a revocation); the token default
+    (above); the migration gave seed keys 32 and kept a grant column a reverted deploy would read wrongly (now 1,
+    unread, and the column dropped); R-BTN-375's request shape, idle connections, version, exit codes, a second
+    process of one session, parent directories and heartbeat coalescing; R-BTN-72's claim triggers, restated in
+    R-BTN-375 instead of amended; the count elsewhere served to every reader (now owners and administrators);
+    `runner_starvation` and `queue_refusals` with nowhere to keep counts by ceiling; status markers on R-BTN-57
+    and R-BTN-188; restated ranges, enums and read shapes (one home); unbuilt fields and flags left unmarked;
+    S-BTN-285, S-BTN-421 to S-BTN-425 against the rules; rationale in R-BTN-4's body. Not changed: the missing
+    tickets and B-550's rewrite, which this PR files after the review, as the session was asked.
+  - **Review, round 2** (one fresh reviewer, 14 findings, none blocking; every one fixed): `baton.runner-starved`,
+    open to any reader of an arena, carried the key's claims in every arena (now the runner's numbers and the
+    ceiling only); a raise claimed before Baton had the new value, refused by the old one (now once the beat
+    declaring it is answered); "accepted grant" named a state R-BTN-146 does not build (now a grant in force);
+    who sets the ceiling restated four ways (now each cites R-BTN-58); a seed key's ceiling at its first grant;
+    `docs/security-model.mdx`'s per-grant ceiling; rationale and a restated R-BTN-4 clause in R-BTN-375; how a
+    refusal past both ceilings counts; `root` above the socket's directory; unbuilt markers on the grants read;
+    S-BTN-422's citation; this entry's rules list; the command's spelling and the `forbidden`'s disclosure (above).
+  - **Review, round 3** (one fresh reviewer, of the round-2 fixes and the tickets; 11 findings, none blocking; every
+    one fixed): `baton.runner-starved`'s `held` still counted a runner's claims in every arena (now the two ceilings
+    only); S-BTN-420 asserted B-582's `limits` (moved to S-BTN-425); "accepted grant" left in S-BTN-421; B-535's
+    item 3 and B-550's item 1 noted but not rewritten; B-581 named one of the six places that read concurrency 1;
+    the tickets' marker lists, a seed key's first grant, the admin route for an unbound key, a refused grant's
+    atomicity, the re-key and import paths, and the sidecar's and the socket's clauses. Known and accepted: a
+    `key-ceiling` refusal and the public count here bound the key's claims elsewhere from below.
+
+- **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
+  Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,
+  R-BTN-201, R-BTN-130, R-BTN-127, R-BTN-155, R-BTN-75, R-BTN-204, R-BTN-188, R-BTN-4, R-BTN-19, R-BTN-178, R-BTN-181, R-BTN-160, §9.1's claim;
+  §4.2's tag mapping, §6.6's rules 4, 7
+  and 9, its new `sessions` gate and the default order, §9.4's end table, §9.5's reaping, §11.4's screens, §12.1's
+  member and owner rows, §13's `ready_tickets.required_caps`, §14's `branch-holder` callers, §5.9's title; added R-BTN-372, R-BTN-373, R-BTN-374 and S-BTN-413 to S-BTN-419, pending
+  (B-328 to B-332). From [the operator-work proposal](proposals/operator-work.md), rewritten the same day onto
+  the designs that landed after its first version of 2026-11-24, and [ticket ownership's *Session
+  claims*](proposals/ticket-ownership.md#session-claims) (the owner's decisions 8 and 11, 2026-11-25 and
+  2026-11-26). The owner's brief, 2026-11-24: "It should be possible for a user to sign in to Baton (via CLI,
+  web UI or MCP) for interactive operator work, taking an -otherwise unblocked- operator ticket and completing
+  it in their agent session (MCP) or triggering a sandboxed opencode leg which they immediately get a link to".
+  The owner's ruling, 2026-12-08, on the proposal's four open decisions: "yes, go with your recommendations" —
+  (1) a session claim meets `human-operator` and every `from: executor` capability, and values 12 reads "the
+  claimant's own statement"; (2) a course naming no operator legs has its start leg, when it qualifies; (3) a
+  join request is an owner's or administrator's dashboard session's, open for an hour; (4) the assignee is
+  shown, never a filter.
+  - **Session claims (R-BTN-372).** Ticket ownership's design, placed: who may hold one, which legs, the gates,
+    the moves, the lease, the CLI and MCP forms and the lapse. It amends ticket ownership's "rule 4 binds as
+    written" by the ruling's (1); before, a session claim was refused every leg whose `requires` named a
+    capability, so no `OP` leg and neither of `create-pr`'s `implement` and `fix` could be worked in a person's
+    session. R-BTN-26's holder query answers a person's key for its own session claims; §9.4 gains the
+    `alarm:session` reap, no failed attempt; §9.5 times a session claim's lease from its last call.
+  - **Operator legs (R-BTN-121, R-BTN-69).** `operator_legs` and a leg's `sessions`; `OP`'s `human-operator`
+    counts only at a course's operator legs; before, it held an `OP` ticket's review and merge legs for a runner
+    stating a person was there. `human-operator` became the claimant's statement (R-BTN-174 cites R-BTN-372).
+  - **The operator-work read (R-BTN-373)** and **join requests (R-BTN-374)**: a request is advice (the default
+    order and R-BTN-61's merge place it after expedite), meets `human-operator` for the one claim that serves it,
+    has its runner raise `interact` (R-BTN-195), and leads its requester to Open leg page through R-BTN-113;
+    `launch-candidates` marks it (R-BTN-201). Rejected, with the first version: operators as runner keys owners
+    name (a runner is always agent-driven: human intent), a local MCP server as the person's runner (the owner's
+    2026-10-17 ruling for a remote endpoint), owner-kept operator lists with hashed emails (a third root of
+    identity beside keys and the forge roster), and orders a launcher fills (the word is R-BTN-202's; Fieldhouse
+    runs no launcher, and a running runner serves a request).
+  - The routes and the `join_requests` table are in [the data model and API
+    proposal](proposals/data-model-and-api.md#session-claims-operator-work-and-join-requests) until built.
+  - **Review, round 1** (two fresh reviewers, 26 findings between them, overlapping; every one fixed): the
+    arrival's writer `person` did not exist (now its key's, `owner` or `member`, admitted by R-BTN-188's
+    default); any runner claim met a join request's `human-operator`, for every leg it advanced into (now only a
+    claim naming the request, for the requested leg's run); the fresh-branch requeue and the `end` head check
+    contradicted R-BTN-25 and split a ticket's PR (now the next claimant continues the branch and a late push is
+    outside work, R-BTN-203); `human-operator` capability rows still blocked every leg of an `OP` ticket (now
+    none, R-BTN-75); members could hold no claim (R-BTN-204, §12.1); the fence's holder query saw no tickets for
+    a person's key; no ceiling bound an owner's agent (now 2 claims a person); messages reached only runners
+    (now addressed to the claim); unnamed refusals, lease length, run deadline, rules 1's `host`, 11 and
+    `isolation`, the join request's eligible gates, life and live-request bound; the MCP allowlist without the
+    claim itself; administrators and the assignee in the operator-work read; an operator leg that could not
+    raise `interact`; stale context pages (architecture, product, human intent, values 12) and §5.9's title;
+    one-home drift and the tickets' citations.
+  - **Review, round 2** (one fresh reviewer, 11 findings; every one fixed): five restatements of the operator-leg
+    scope dropped R-BTN-121's "on a course with none it counts at every leg" (now each cites R-BTN-121, and
+    R-BTN-75 drops the row only on a course with operator legs); round 1's `owner` and `member` arrival writers
+    let a key move any ticket by an arrival posted outside a claim (now the arrival is the holder's, carried by
+    the move as a runner's, R-BTN-39); the brief had Baton read the leg's instructions from git (now pointers
+    at `snapshot_sha` the client reads, values 4); a join request was never recommended to the runner without
+    `human-operator` it is for (now recommendations count it met; a claim naming a request not open is
+    `not-open`); a session claim's reap could stay fence-pending forever (now never, R-BTN-19); the operator
+    work's callers and an owner's join-request set; R-BTN-4 and R-BTN-178 left unamended; a delivered release
+    with no end; the selector, the join request's claimant-dependent gates (`chain`, `isolation`), the scope
+    check over MCP, and `isolation: session` on a `sessions` leg; B-328's `--claimable` step, which refuses an
+    `in-review` ticket's `fix` leg, and B-328 and B-330's missing dependency on members (B-338); stale
+    product, architecture and human-intent lines. B-331 waits for a ticket building the interactive grant,
+    which none does yet.
+  - **Review, round 3** (one fresh reviewer, 14 findings; every one fixed, the last round): a session claim's
+    deadline ended it with two reasons (now Baton ends it `released:leg-timeout`, a failed attempt, and only an
+    owner's release or a stop ends it `released:requested`); a lapsed MCP claim's late push was claimed to be
+    found by R-BTN-203, whose table does not find a push before a PR (now the next claim's answer names the
+    head the lapsed claim last reported, and a claimant finding it moved suspends the leg for a person); the
+    `runner` writer admitted a person's arrival under every stored policy, `protected` ones included (now a
+    writer `session` of its own, which `cooperative` admits and `protected` and stored policies do not, the
+    `sessions` gate refusing where it is not admitted); §9.1's claim had no `join_request` and a claim without
+    a ticket no rule for a requested leg; a session claim could raise no condition; the dashboard screen left
+    out administrators; §14's and §12.1's holder-query rows; `ready_tickets` with an open request; the
+    request standing in for a grant (now it stands for the declaration only, the grant still admitting
+    `human-operator`); a read for the person's own claims and requests (`mine`); stale arrival text, B-329's
+    field name, a false Decisions clause, two overlapping Decisions lines and the fence-pending fact stated
+    twice.
+  - **Merged with the complexity review** (the entry below), which landed first. Its finding A5 had the ticket
+    ownership proposal retire `requires: human-operator` and the `OP` tag once session claims land. The owner,
+    2026-12-08, asked whether the review had them wrongly as dispensable, keeping them only if so: it had. A5
+    counted courses ("no shipped course uses it"), but `OP` is a ticket's tag, live on fourteen tickets that
+    day, among them the owner's own sittings; rule 4 enforces it; and a session claim admits a person without
+    keeping a runner off a ticket only a person can do. So `human-operator` and `OP` stay, scoped to operator
+    legs, and the proposal says why. The rest of the review is taken as it stands: `max_duration` for the run
+    deadline, `requires` for a verdict's `host` (so a session claim's and a join request's gates name no rule 1
+    `host`), one MCP credential record with driver `person` (B-423) for the interactive grant, which B-331 no
+    longer waits on, and `error.needs-person` (R-BTN-195) for the retired `suspend` raise, which a claimant
+    finding a lapsed session's branch moved now raises.
 - **2026-12-08 — The complexity review: the owner's eight rulings, and the review's findings that change no built code.**
   Rules changed: R-BTN-1, R-BTN-4, R-BTN-6, R-BTN-9, R-BTN-11, R-BTN-12, R-BTN-20, R-BTN-26, R-BTN-28, R-BTN-29, R-BTN-31, R-BTN-35, R-BTN-39, R-BTN-40, R-BTN-47, R-BTN-50, R-BTN-51, R-BTN-53, R-BTN-55, R-BTN-57, R-BTN-58, R-BTN-60, R-BTN-61, R-BTN-63, R-BTN-64, R-BTN-66, R-BTN-67, R-BTN-69, R-BTN-71, R-BTN-72, R-BTN-74, R-BTN-75, R-BTN-76, R-BTN-77, R-BTN-79, R-BTN-83, R-BTN-85, R-BTN-88, R-BTN-90, R-BTN-92, R-BTN-94, R-BTN-96, R-BTN-105, R-BTN-106, R-BTN-107, R-BTN-108, R-BTN-109, R-BTN-110, R-BTN-116, R-BTN-117, R-BTN-121, R-BTN-122, R-BTN-126, R-BTN-127, R-BTN-129, R-BTN-130, R-BTN-131, R-BTN-134, R-BTN-137, R-BTN-138, R-BTN-139, R-BTN-140, R-BTN-141, R-BTN-143, R-BTN-144, R-BTN-149, R-BTN-155, R-BTN-158, R-BTN-159, R-BTN-160, R-BTN-161, R-BTN-162, R-BTN-163, R-BTN-167, R-BTN-174, R-BTN-179, R-BTN-180, R-BTN-181, R-BTN-182, R-BTN-183, R-BTN-185, R-BTN-186, R-BTN-187, R-BTN-188, R-BTN-189, R-BTN-190, R-BTN-193, R-BTN-194, R-BTN-195, R-BTN-199, R-BTN-202, R-BTN-203, R-BTN-204, R-BTN-205, R-BTN-369; §2's bindings, §6.2, §7.2 and §7.9, §8.1's heartbeat, §9.4's ends, §11.4's ticket states, §12.7, §12.9, §13's tables, §14's routes, §16's title; scenarios S-BTN-20, S-BTN-33, S-BTN-39, S-BTN-42, S-BTN-44, S-BTN-45, S-BTN-52, S-BTN-105, S-BTN-109, S-BTN-110, S-BTN-116, S-BTN-117, S-BTN-131, S-BTN-167, S-BTN-172, S-BTN-175, S-BTN-185, S-BTN-192, S-BTN-197, S-BTN-209, S-BTN-212, S-BTN-214, S-BTN-215, S-BTN-217, S-BTN-220, S-BTN-225, S-BTN-230, S-BTN-298, S-BTN-309, S-BTN-313, S-BTN-317, S-BTN-320, S-BTN-380, S-BTN-387, S-BTN-388, S-BTN-389, S-BTN-394; gates G-BTN-68, G-BTN-70, G-BTN-136, G-BTN-148, G-BTN-154.
   The owner asked for a review of both specs for unnecessary complexity

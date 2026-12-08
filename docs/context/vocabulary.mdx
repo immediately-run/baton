@@ -107,6 +107,11 @@ its leg starts, for each such capability rule 4 matched for that leg (the ticket
 the leg's), and a claim past capacity is refused (R-BTN-178). Not the tenant's capacity envelope
 (R-BTN-87), which no claim is refused by.
 
+**Concurrency, key ceiling.** Two bounds on how many claims runners hold at once. A runner's
+**concurrency** is its own statement of what its host can run, which the host may change while
+the runner runs (R-BTN-375); a runner key's **ceiling** is one number for the key, set as
+R-BTN-58 says, counting its claims in every arena (R-BTN-4). Neither is a seat.
+
 **Claim.** A runner's lease on one ticket. It runs one or more legs and ends **done**,
 **suspended** at a station, or **released**.
 
@@ -141,6 +146,12 @@ stands from the moment Baton records it.
 **Block.** Why a leg cannot start — another ticket, a missing capability, an unmet outside need,
 a backoff, an open condition.
 
+**Waits on, dependency target, stuck.** A ticket **waits on** another, its **dependency
+target**, while a posted dependency holds it back, and a target takes the urgency of the tickets
+that wait on it (R-BTN-370). A ticket is **stuck** when it or a ticket it waits on has a hold, an
+open condition or a queued person's leg; a wait reaches Needs you only through the nearest
+ticket stuck for its own reason, not as an entry of its own (R-BTN-163).
+
 **Ticket state.** The one word the dashboard draws a ticket under, every other that applies
 listed beside it as a reason; the states, their precedence and the Tickets screen's tabs are
 §11.4's.
@@ -163,6 +174,14 @@ need one, or, where it declares `needs_person`, ends handing the question to a p
 session in Spotter, the leg's ACP multiplexer, as that person: `view` on an autonomous leg,
 `steer` otherwise. The dashboard's Open leg page mints one and Baton records that it did, never
 the token (R-BTN-113, R-BTN-195).
+
+**Operator leg, join request** (specified, not built). An operator leg is a runner leg a person
+works, named in its course's `operator_legs` (or its start leg by default): where a course has
+any, the only legs where an `OP` ticket's `human-operator` counts, each open to a session claim
+(R-BTN-121). A join request is an owner's
+or administrator's ask, from the dashboard, that a runner run a ticket's queued operator leg for
+them to join: advice that puts the leg first after expedite, met by the one claim that serves it,
+and leading its requester to Open leg page (R-BTN-374).
 
 **Condition, leg event.** A condition is what a running leg tells Baton (it hit an error, it
 has something to report, it wants a person to join), or what Baton raises of its own; it is
@@ -283,12 +302,12 @@ arena chooses (`roster.source`); the arena's sync reads it from the forge and po
 says which identity — a key, a roster entry, an MCP credential — gives which power
 ([people](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster)).
 
-**Session claim** ([proposed, not built](../../spec/proposals/ticket-ownership.md)). A claim held
-by a person's own session rather than a runner: over MCP with their MCP credential (driver
-`person`), or from the person's CLI (`baton session claim`), which holds the lease and the
-`pre-push` fence and runs no queued legs. It is bound to the person, not to one credential. One
-claim like any other, leased; fenced where the CLI holds it; a lapsed MCP one is requeued onto a
-fresh branch.
+**Session claim** (specified, not built: R-BTN-372). A claim held by a person's own session
+rather than a runner: over MCP with their MCP credential (driver `person`), or from the person's
+CLI (`baton session claim`), which holds the lease and the `pre-push` fence and is no runner. One
+claim like any other, leased, on legs whose course allows sessions; fenced where the CLI holds it;
+a lapsed one is requeued, and its next claimant is told the head the lapsed claim last reported.
+It meets `human-operator`, so a person may work an operator leg in their own session.
 
 **Baton-created ticket** ([proposed, not built](../../spec/proposals/baton-born-tickets.md)). A
 ticket Baton creates — from a person's start (`course.start`), a trigger or an issue — which lives

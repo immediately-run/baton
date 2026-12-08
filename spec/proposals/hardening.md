@@ -37,10 +37,10 @@ From [people and dashboard §5](people-and-dashboard.md#5-people-identities-and-
 [ticket ownership](ticket-ownership.md), *Session claims*.
 
 - **A fence for MCP session claims.** A lapsed MCP session claim is not stopped from pushing: the
-  leg is requeued onto a fresh branch, pushes to any other branch are outside work, and the new
-  holder checks its branch's remote head before it closes — but the old session still holds the
-  person's forge credential and can push to the new branch, or merge its own PR, which the sync
-  then finds as outside work. To close it: a Claude Code hook, shipped with Baton, that checks the
+  leg is requeued on the same branch, and the next claimant, told the head the lapsed claim last
+  reported, raises `error.needs-person` when the branch moved (R-BTN-372) — but the old session
+  still holds the person's forge credential and can push to the branch, or merge its own PR, which
+  the sync finds only where R-BTN-203's table does. To close it: a Claude Code hook, shipped with Baton, that checks the
   claim before every `git push`, as the `pre-push` hook does for runners.
 - **A runner on a person's machine.** A runner's legs under the default executor can use its
   `ssh-agent` (R-BTN-107); on a machine where a person's own keys live, that is the person's

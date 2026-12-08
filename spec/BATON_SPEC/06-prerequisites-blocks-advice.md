@@ -72,8 +72,8 @@ Not built, each a design its rule below still states:
     naming the tickets.
   - **Capabilities** are stored expanded through R-BTN-121's `capability_roles`; no role name is
     stored. `human-operator` is an ordinary capability in `ticket_requires`, which a runner
-    declares and a grant admits (R-BTN-121); a source translates its own word for it into the
-    clause. The ticket's clause and a leg's `requires.capabilities` join for that leg.
+    declares and a grant admits, or a session claim meets, counted where R-BTN-121 counts it
+    (R-BTN-372); a source translates its own word for it into the clause. The ticket's clause and a leg's `requires.capabilities` join for that leg.
   - **`waiting_on`** names only a wait no kind covers: the failing `check` ids of a `wait`
     verdict (R-BTN-205) — an author's push, CI's `short_waits`, a forge effect — shown under
     `other`. A verdict naming `dependencies`, `children`, `owner` or `policy` as a check is a
@@ -90,7 +90,7 @@ Not built, each a design its rule below still states:
 
 ### 6.2 Blocks
 
-- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352` A block is one unmet prerequisite, a row of
+- **R-BTN-75 (blocks are stored, not recomputed).** `status: partly B-352 B-329 B-582` A block is one unmet prerequisite, a row of
   `ticket_blocks` (arena, ticket, leg or `''` for the whole ticket, `kind`, `ref`, `since`,
   `until`, `found`, `provisional`, `binds`) written in the transaction that causes it, so asking
   reads one arena-scoped index. The kinds and their `ref` are R-BTN-120's table.
@@ -123,7 +123,9 @@ Not built, each a design its rule below still states:
     `baton.stalled` (R-BTN-163) write no row: a hold or the verdict's wait already keeps the ticket.
   - **Capability rows follow a count.** `fleet_capabilities` counts, per (arena,
     capability), the live runners that declare and are granted it (R-BTN-174); a `runner:`
-    capability needs the declaration only (R-BTN-133). Rows are rewritten only when a count
+    capability needs the declaration only (R-BTN-133). On a course with operator legs,
+    `human-operator` has no row: it counts only there (R-BTN-121), where a session claim or a
+    join request may meet it (R-BTN-372, R-BTN-374), so no count of runners blocks it. Rows are rewritten only when a count
     crosses zero, for the tickets requiring the capability; a snapshot writing a ticket's
     `ticket_requires` writes its rows in the same transaction. A ticket blocked 24 hours on a
     capability no live runner has raises `baton.capability-missing`. One runner's answer is
@@ -132,7 +134,8 @@ Not built, each a design its rule below still states:
     `baton.unclaimable` if at least one live runner granted on the arena has asked and all
     asking runners were refused it. For each untargeted claim, Baton counts the exclusion code
     for each queued leg in scope. The condition's `detail.codes` lists codes and counts, most
-    frequent first. A claim, a departure from the queue, or an ask that passes for the leg clears
+    frequent first; a `max-claims` entry also counts its refusals by ceiling (the refusal's
+    `limits`, §14; not built, B-582). A claim, a departure from the queue, or an ask that passes for the leg clears
     that evidence and closes the condition. Queued work with no live granted runner for 15 minutes
     raises arena condition `baton.no-runner`; it closes when the queue empties or a granted
     runner is live. Both are reports (R-BTN-163), not prerequisites.
@@ -375,16 +378,17 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | Rule | Holds when | At | Refusal |
   |---|---|---|---|
   | 1 | Claim: a leg is queued (R-BTN-83: a `run` verdict, a route, Baton's own transition or a completed end's `next`), a snapshot was accepted after the ticket's last end (R-BTN-10), no selection want a re-check release made is open on the ticket (`selection-pending`, R-BTN-205), and no row that refuses (R-BTN-75) is on that leg or the whole ticket. Advance: the new leg is the ticket's queued leg or the `run` of the verdict the advance carries (R-BTN-63, R-BTN-205), and no person's leg is queued (R-BTN-116, else `not-selected`), an edge from the claim's station within its run limit, with no row that refuses on it or the whole ticket | claim, advance | `blocked` with the blocks; else rule 1 (`not-ready`, `not-selected`, `selection-pending`, or R-BTN-63's codes) |
-  | 2 | *(advice)* expedite lane: while 2 active claims hold expedited tickets, other expedited tickets lose their expedite place and carry `expedite-bound` | — | — |
+  | 2 | *(advice)* expedite lane: while 2 active claims hold expedited tickets (an own expedite, R-BTN-12, or an inherited one, R-BTN-370), other expedited tickets lose their expedite place and carry `expedite-bound` | — | — |
   | 3 | No other active, completed-unconfirmed or fence-pending claim on the ticket; no hold (§6.8) | claim; advance: the hold only | `claimed`, `held` |
-  | 4 | `capabilitiesOf(ticket.requires ∪ leg.requires.capabilities ∪ verdict.requires) ⊆ declared ∩ grant(repository)`, matched by name or, for an at-least type, by value (R-BTN-174); `runner:` counts once declared (R-BTN-133); no clause is met by all | claim, advance | `missing-capability` |
-  | 7 | The key holds a grant for the ticket's arena (R-BTN-58) | claim, advance | `not-granted` |
+  | 4 | `capabilitiesOf(ticket.requires ∪ leg.requires.capabilities ∪ verdict.requires) ⊆ declared ∩ grant(repository)`, matched by name or, for an at-least type, by value (R-BTN-174); `runner:` counts once declared (R-BTN-133); the ticket's `human-operator` only where R-BTN-121 counts it; a session claim's set is R-BTN-372's, and a runner's claim naming an open join request meets `human-operator` for the requested leg's run where its grant admits it, as recommendations and `launch-candidates` count it while the request is open (R-BTN-374); no clause is met by all | claim, advance | `missing-capability` |
+  | 7 | The key holds a grant for the ticket's arena (R-BTN-58); a session claim's caller is admitted by R-BTN-372 instead | claim, advance | `not-granted` |
   | 8 | Tags meet none of the leg's posted barred tags, the owner bars in force for its course or `*` (at an advance those with `applies: claim+advance`) and, at an advance, the holder's `bars`; required bars met by posted bars joined with the holder's `bars` (R-BTN-60, R-BTN-67) | claim, advance | `barred-tag`; rule 8 `policy` |
-  | 9 | The runner declares the course at `min_runner_version` or later (R-BTN-22, R-BTN-65) | claim | `stale-skills` |
+  | 9 | The runner declares the course at `min_runner_version` or later (R-BTN-22, R-BTN-65); not applied to a session claim (R-BTN-372) | claim | `stale-skills` |
   | 10 | No `retry` block on the leg | claim, advance | `backing-off` with `until` |
   | 11 | Every capability with a capacity in rule 4's set for the leg has a seat no other claim holds (R-BTN-178) | claim, advance | `capacity-full`, naming the holders where the caller may see them |
   | 13 | No repository of the ticket (its arena's config repository, or a `repos:` entry with reach, R-BTN-140) has a held rename (R-BTN-138) | claim | `rename-held` |
   | `person` | The leg is not a person's (R-BTN-116) | claim, advance | `person` |
+  | `sessions` | A session claim's leg says `"sessions": "allow"`, and the arena's policy admits writer `session` for `std:arrival@1` (R-BTN-372, R-BTN-188) | claim, advance | `sessions` |
   | `floor` | Every guarantee a floor names holds on every repository the ticket reaches: its arena's config repository and each `repos:` entry with reach (R-BTN-140, R-BTN-189) | claim, advance | `floor-broken` |
   - **Ready list.** The read names the refusal of the runner that reached furthest in the
     claim gates, including rule 1's final `awaiting-sync` check. The list of eligible runners
@@ -407,10 +411,13 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   again in the committing transaction.
 
 - **The default order** within a group: (1) expedite — `EXPEDITE` tag or override (R-BTN-12),
-  within the lane's bound; (2) fewer legs to an end (`to_end`, R-BTN-69); (3) the sync's `rank`;
-  (4) the queued leg's `ready_since`, oldest first; (5) ticket id. `baton tickets order --ready`
+  within the lane's bound, and the expedite a dependency target inherits in the place R-BTN-370
+  gives it; (2) an open join request on the queued leg (R-BTN-374); (3) fewer legs to an end
+  (`to_end`, R-BTN-69); (4) the sync's `rank`, or the lower one a dependency target inherits
+  (R-BTN-370); (5) the queued leg's `ready_since`, oldest first; (6) ticket id. `baton tickets order --ready`
   prints the authenticated runner's `recommendations?all=1` in the served order, with each key and
-  the R-BTN-61 weight and group place. The Board and Tickets reads show the rank and, for ready
+  the R-BTN-61 weight and group place. The Board and Tickets reads show the rank (the inherited one
+  where R-BTN-370 gives one, marked as inherited) and, for ready
   tickets, the offered position when a runner session is proved. A dashboard session may
   select a live runner visible in its arena (`offer_runner`): administrators see the
   actual merged positions of this arena's tickets, while scoped sessions see a separate
@@ -421,6 +428,30 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   `baton board` and the raw Board read instead expose `posted_position` in the posted-ready
   set, which can include a held or claimed ticket. Neither ordinal is an eligibility claim.
 
+- **R-BTN-370 (waiting on a ticket; a dependency target takes its waiting tickets' urgency).** `status: specified B-543`
+  - **Waits on.** A live ticket **waits on** another live ticket of its own arena while a
+    `ticket` prerequisite indexed from a posted `depends_at` entry or from a leg's
+    `select: "posted"` (R-BTN-120; `ticket_dependents` rows with selector `''` or `posted:<n>`,
+    §13) names it and its block is in force on the whole ticket or on its queued leg (R-BTN-75);
+    a provisional row (R-BTN-126) makes no wait until a snapshot posts its entry, and another
+    arena's ticket (§3.1) makes none. The other ticket is a **dependency target**.
+  - **Chains.** A ticket waits on a target through a chain of waits too. Every walk over waits
+    (here and in R-BTN-163) follows chains of at most 16 waits, counted as edges, skips a ticket it
+    has already visited, goes breadth-first by chain length with ties by ticket id, and visits at most
+    1,000 tickets; where it stops short it reports
+    `truncated`, and what it did not visit lends and lists nothing.
+  - **Urgency.** A target takes the lowest `rank` of its own and that of every ticket that waits
+    on it through some chain on which no ticket but the target has a hold (R-BTN-12), and it
+    **inherits expedite** when one of those has its own expedite. `to_end`, `ready_since` and the
+    id stay its own. An inherited expedite is an expedite for rule 2: it shares that lane and its
+    bound, so a target past the bound loses the place and carries `expedite-bound` as an own one
+    does, and within the lane, in the default order (above) and R-BTN-61's merge, a ticket's own
+    expedite orders before an inherited one. A push that tags a waiting ticket `EXPEDITE` thus
+    gains no more than tagging the target would. Inheritance is kept in `inherited_urgency` (§13),
+    writes no override, tag or ticket file, no gate reads it, and it orders nothing that is not a
+    dependency target. Where a key came from is the waiting ticket with the lowest `rank`, then the
+    lowest id.
+
 - **Recommendations.** `GET /v1/runner/recommendations[?limit=n]` returns the merged list
   without claiming; `GET /v1/runner/next` is its first entry. Each entry has the ticket, its
   queued leg in `legs` (a list of one), the course's opaque posted fields, the hand-off document
@@ -428,6 +459,20 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   R-BTN-79). The course's own order and advice are the runner's (`rank.mjs`, R-BTN-98).
   `?all=1` returns every gate-passing candidate across all pages, at most 500, then `truncated:
   true`.
+
+- **R-BTN-373 (the operator work a person could take now).** `status: specified B-330`
+  `GET /v1/repositories/{repository}/operator-work` (`operator-work.list`) answers an owner or
+  member of the arena, by its key, a dashboard session or a person's MCP credential carrying it, and
+  an administrator. It lists the arena's queued operator legs (R-BTN-121) that a session claim by
+  the person would pass every gate for, judged by `isEligible` (R-BTN-37) with the person as the
+  claimant, and, for an owner or administrator, those a join request could name (R-BTN-374); in
+  the default order above. Each entry names the ticket, its title, the leg, the station,
+  `ready_since`, whether it is expedited, `open_to` (`session`, `request` or both, for this
+  caller), the ticket's assignee where its store posts one (proposed: [ticket
+  ownership](../proposals/ticket-ownership.md)), shown and never a filter, and its live join
+  request or null. `?blocked=1` adds the operator legs that fail another gate, each with `rule`
+  and `rule_code` as the ready list names them. `mine` lists the caller's own live session claims
+  and join requests. Any other caller is `forbidden`. The read claims nothing.
 
 ### 6.7 What a runner ranks from
 
@@ -548,7 +593,8 @@ Which model a leg uses, through which key, and how it reacts to a reading is cou
   - **A claim holds a seat** on each capability with a capacity in the set rule 4 matched for
     the leg it starts (the ticket's `requires` clause and the leg's `requires.capabilities`), at
     the claim and at each `advance`. Baton stores the set in `claim_seats` in that transaction,
-    and a later snapshot never changes it. The seats counted are the rows of `claim_seats`.
+    and a later snapshot never changes it. The seats counted are the rows of `claim_seats`. A
+    session claim holds none (R-BTN-372).
   - **Taking a seat.** A claim or `advance` that needs a seat on a capability whose every seat
     other claims hold is refused by rule 11. A claim's own seat never counts against it. The
     refusal is never a failed attempt. The

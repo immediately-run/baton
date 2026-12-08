@@ -73,6 +73,8 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 
 - Chose child tickets as the only parallelism over several positions in one ticket (R-BTN-4, R-BTN-86, R-BTN-165).
 - Chose one active claim per ticket and several per runner, each in a clone of its own under the runner's one lease, over one claim per runner and over lanes (R-BTN-4, R-BTN-58, R-BTN-72).
+- Chose one claim ceiling per key, default 32, set only with authority over every arena it is granted in (R-BTN-58), over a ceiling on each grant and over the lowest of each arena's owners' settings (R-BTN-4, R-BTN-58).
+- Chose a runner's concurrency changed live through a socket on its host, lasting until it exits, over a restart, a call to Baton and a file the next start reads (R-BTN-375).
 - Chose a runner-declared lease timeout over a per-claim duration (R-BTN-9).
 - Chose sidecar heartbeats with fencing over heartbeats from the agent thread (R-BTN-6, R-BTN-7, R-BTN-19).
 - Chose reaping (the alarm for a silent runner, a force-reap for a hung one) over a release message to a dead runner (R-BTN-19).
@@ -160,7 +162,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose capabilities matched by name, a leg requiring capability needs and a runner's host resolving its keys, tools, models and machine to the needs it declares, over a capability ontology and route choices evaluated in core (R-BTN-174, R-BTN-98).
 - Chose a capacity on a capability, its seats stored when a leg starts, over seats on resource instances and a `host` resource scope (R-BTN-178, R-BTN-121).
 - Chose to drop the owner settings `required_independence`, `trigger_workflows` and `report_horizon_h` and to keep those that differ between deployments (R-BTN-66).
-- Chose `human-operator` as a runner's own statement, admitted by grants like any capability, over an administrator-only grant (R-BTN-121, R-BTN-58).
+- Chose `human-operator` as its claimant's own statement — a runner's, admitted by grants like any capability; a session claim's; or a join request's for the one claim serving it — over an administrator-only grant, and a session claim as meeting `from: executor` capabilities too, over a runner-only statement that would refuse a person every operator leg (R-BTN-121, R-BTN-58, R-BTN-372, R-BTN-374).
 - Chose to skip an owner key an administrator revoked when the seed names it, over stopping the start (R-BTN-47).
 - Chose the CLI's reads to return the dashboard's own queries behind the signed principal over a second read model (R-BTN-1, R-BTN-179).
 - Chose one ticket, one PR, one merge for every standard course that writes work, a course needing several approvals being several tickets (R-BTN-131).
@@ -197,3 +199,14 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose that a runner whose account cannot serve a capability stops declaring it, with a reason and a probe, a leg in flight ending `released:blocked` on it, over a provider-exhausted end and a leg-level wait that refused every runner (R-BTN-76, R-BTN-72, §9.4).
 - Chose one cut for what the `home` and `repository` to `arena` rename has left after the spec's words and the API's second names (R-BTN-371), across Baton and Fieldhouse, gated by the client-version floor and retiring the API's old names, over further stages with both names accepted (R-BTN-127, R-BTN-197).
 - Chose to retire the host forge broker read, the forge gate reading only its own file, over a second source of a leg's forge scope (§12.9).
+- Chose a person's own session as a claim holder — a session claim, from the person's CLI or over MCP with a person's MCP credential — over operator runner keys and a local MCP runner, keeping "sessions report moves to their runner" for a runner's agent sessions (R-BTN-372).
+- Chose to bind `OP` only at a course's operator legs, its start leg by default, over every leg of the ticket, and to keep `OP` and `human-operator` beside session claims, over retiring them when session claims land: a session claim admits a person but keeps no runner off a ticket only a person can do (R-BTN-121).
+- Chose a join request a running runner serves by naming it in its claim, meeting `human-operator` only for the requested leg's run and only where its grant admits it, advised first after expedite and opened through `leg.join`, over orders a launcher fills and over any claim of the leg meeting it; made it an owner's or administrator's human dashboard session's alone, open for an hour (R-BTN-374).
+- Chose to show a ticket's assignee beside the operator work rather than filter it by assignee (R-BTN-373).
+- Chose to have a lapsed session claim's next claimant continue the ticket's branch (R-BTN-25), with its answer naming the head the lapsed claim last reported so a moved head is handed to a person, over requeueing onto a fresh branch, which split a ticket's PR (R-BTN-372).
+- Chose a fixed ceiling of 2 session claims a person, since R-BTN-4's limits bind runners only, over none (R-BTN-372).
+- Chose no capability row for `human-operator` on a course with operator legs, where a person may meet it, over counting runners that declare it, which would block an `OP` ticket no runner states a person at (R-BTN-75).
+- Chose a session claim's arrival as the holder's, carried by its move with a writer `session` of its own that a policy admits or not, over admitting `owner` and `member` writers for `std:arrival@1`, which would let a key move a ticket outside any claim, and over the `runner` writer, which no policy could tell from a person (R-BTN-372, R-BTN-181).
+- Chose a brief of pointers at the claim's `snapshot_sha`, which the person's client reads, over Baton reading the leg's instructions from git (R-BTN-372).
+- Chose to end a session claim in the call that delivers a release or a stop, over waiting for an acknowledgement no process sends (R-BTN-372).
+- Chose to have a dependency target take its waiting tickets' expedite and rank, an inherited expedite sharing rule 2's lane after an owner's own, kept in a table of its own, and a wait reach Needs you only through the nearest ticket stuck for its own reason, over a person asked about each wait; on B-564's person leg for the dependency question, not on the retired dependency suspension (R-BTN-163, R-BTN-370).

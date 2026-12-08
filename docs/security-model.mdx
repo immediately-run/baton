@@ -484,8 +484,8 @@ nor establishes that a course accounted for the change (§12.9).
 ## Hardening against a compromised runner
 
 Assume a runner will be compromised sooner or later (the owner, 2026-10-27). Baton already
-bounds its key: it claims only what its grant allows, shares the grant's claim ceiling across
-the key's sessions ([R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1)), and cannot touch keys,
+bounds its key: it claims only what its grant allows, shares its key's claim ceiling across
+the key's sessions and arenas ([R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1)), and cannot touch keys,
 bars, holds or trusted identities. What is unbounded is the GitHub identity. Every VM shares one, with `write`
 on the config repository and every output repository, so one compromised runner is all of them and has
 everything in *What a push can reach* (the table cites its sections as reach 0 to 8). One weak

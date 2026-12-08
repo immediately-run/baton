@@ -76,7 +76,7 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.2 The course file
 
-- **R-BTN-69 (the course file).** `status: partly B-353 B-354` `course.json` in the course directory is the course's whole
+- **R-BTN-69 (the course file).** `status: partly B-353 B-354 B-329` `course.json` in the course directory is the course's whole
   state machine, in a schema core owns. The sync posts it with every board (§4); the runner
   loads the same file at each claim's snapshot.
 
@@ -102,6 +102,7 @@ Designs for this section that are not built are on the proposal page
   | `stations`, `legs` | course | maps of id → station, id → leg | R-BTN-69 |
   | `conditions` | course | declared condition types | R-BTN-160 |
   | `capability_types`, `capability_roles` | course | the capability types its legs may require, and named lists of capabilities | R-BTN-121 |
+  | `operator_legs` | course | the runner legs a person works, where a ticket's `human-operator` counts | R-BTN-121 |
   | `starts_from` | course | `request`: the course is entered by a request ticket | R-BTN-131 |
   | `test_script` | course | an npm script name a course's own legs read; core stores it unread | — |
   | `label` | station, leg | display text | — |
@@ -125,6 +126,7 @@ Designs for this section that are not built are on the proposal page
   | `max_duration` | leg | how long one run may take before Baton takes the claim back | R-BTN-167, R-BTN-90 |
   | `conditions` | leg | narrows the condition types it may raise (`[]`: none) | R-BTN-160 |
   | `autonomous` | leg | `true`: the leg never asks for a person | R-BTN-195 |
+  | `sessions` | runner leg | `allow`: a person's session may claim it; refused on a `trusted` leg or one with `"isolation": "session"` | R-BTN-372 |
   | `needs_person` | runner leg | a person's leg of the course that its `error.needs-person` queues | R-BTN-195 |
   | `reads_only` | runner leg | Boolean; `true` starts the agent in a read-only review workspace | R-BTN-183 |
   | `trusted` | runner leg | Boolean; carried to the executor as a declaration | R-BTN-107, R-BTN-182 |
@@ -302,8 +304,7 @@ Designs for this section that are not built are on the proposal page
       (§6.6 rule 1, `selection-pending`), and no claim withdraws it.
     - **A selection want** is made for every cause outside a claim: a new ticket, a fact
       arrival, Baton's own settlement, a course change (R-BTN-64), a `wait`'s time or trigger, a
-      session claim whose client ran no selector
-      ([ticket ownership](../proposals/ticket-ownership.md), proposed), a re-check release
+      session claim whose client ran no selector (R-BTN-372), a re-check release
       (above), and, when a claim ends, an arrival it left without a verdict that R-BTN-83 leaves to
       a selection or a cause deferred after its last one. A ticket has at most one open want: a new cause while one is open
       withdraws it and makes a new one with a new `ctx`, and a claim starting on the ticket
@@ -415,7 +416,7 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.4 Legs are queues
 
-- **R-BTN-79 (legs are queues; a course may bound them, as a warning).** `status: partly B-352` Leg L's **queue**, per
+- **R-BTN-79 (legs are queues; a course may bound them, as a warning).** `status: partly B-352 B-543` Leg L's **queue**, per
   arena, is the tickets of L's course whose queued leg is L (blocked or not) and that are
   not claimed (R-BTN-75). Baton keeps its depth in `leg_queues`, in every
   transaction that changes it.
@@ -426,7 +427,8 @@ Designs for this section that are not built are on the proposal page
     and `open` otherwise (logged `course-closed`, `course-opened`). While closed,
     recommendations leave out its new tickets (at `start` with an empty path). This is advice
     (R-BTN-45): a claim of a new ticket by id is accepted and recorded `advice-overridden`, and
-    an expedited ticket (R-BTN-12) is still recommended.
+    an expedited ticket (R-BTN-12), or a target that inherits expedite (R-BTN-370), is still
+    recommended.
   - Every leg's depth, bound and the intake state are in the fleet view (R-BTN-99), the
     dashboard's **Courses** view (§11) and the arena's stats (§5.7).
 
@@ -611,7 +613,7 @@ Designs for this section that are not built are on the proposal page
     `renamed_from` naming a name the file still uses; a leg's `renamed_from` naming a station or
     a station's naming a leg; and a file that has no leg an owner's required bar names, under
     that name or as a `renamed_from`, until an owner changes or drops the bar.
-- **R-BTN-121 (capability types are declared in the course file).** `status: partly B-354` A capability is
+- **R-BTN-121 (capability types are declared in the course file).** `status: partly B-354 B-329` A capability is
   `<type>:<value>`, compared as a string, or the built-in bare `human-operator`.
   - **The course declares its types and roles:**
 
@@ -635,8 +637,18 @@ Designs for this section that are not built are on the proposal page
     another role holds the file (R-BTN-157); so does a role named a vocabulary name — a
     capability, `human-operator` or `none`. A course may not declare a type named `runner` or
     `human-operator`.
-  - **Built-ins:** `human-operator`, a runner's own statement that a person operates it, and
-    the type `runner` (R-BTN-133). For the proposed `credential:<NAME>` environment scoping,
+  - **Built-ins:** `human-operator`, the claimant's own statement that a person works the leg —
+    a runner's that a person operates it, a session claim's (R-BTN-372), or, for the one claim
+    that serves it, a join request's (R-BTN-374) — and the type `runner` (R-BTN-133).
+  - **Operator legs.** A course may name the runner legs a person works,
+    `"operator_legs": [<leg>, …]`. With none named, its start leg is its operator leg when that
+    leg qualifies, and it has none otherwise. Baton accepts the file only if each named leg is a
+    runner leg of the course, not `autonomous`, not `trusted`, with a run deadline (R-BTN-167),
+    `"sessions": "allow"` (R-BTN-372) and, where it narrows its `conditions` (R-BTN-160), one
+    admitting `interact` (R-BTN-195). `"operator_legs": []` names none. A ticket's `human-operator`, whether its tags carried
+    `OP` (§4.2) or its `requires` names it, counts at rule 4 (§6.6) only at its course's
+    operator legs; on a course with none it counts at every leg. The scope is the course's:
+    nothing of it is posted or stored with the ticket. For the proposed `credential:<NAME>` environment scoping,
     see R-BTN-144.
   - A course's types and roles are served with its course file and shown on the **Courses**
     view, which lists every type two courses define differently.
@@ -824,13 +836,14 @@ Designs for this section that are not built are on the proposal page
 - **R-BTN-124 (the planning course, `epic`).** `status: specified B-13` Not built: `epic` is on the proposal page
   [courses](../proposals/courses.md).
 
-### 5.9 Capabilities are the runner's statement
+### 5.9 Capabilities are the claimant's statement
 
-- **R-BTN-174 (capabilities are matched by name; what a runner has is its own statement).** `status: partly B-354` Core
+- **R-BTN-174 (capabilities are matched by name; what a runner has is its own statement).** `status: partly B-354 B-329` Core
   matches the capabilities a ticket and its leg require against what a runner declares, by name,
   or by value for an at-least type (R-BTN-121); a grant's `<type>:*` admits every value of the type. A runner's capabilities for
   an arena are its declared ones and its executor's `provides` (R-BTN-107) that its grant
-  there admits (R-BTN-58), together with its declared `runner:` capabilities (R-BTN-133). Rule
+  there admits (R-BTN-58), together with its declared `runner:` capabilities (R-BTN-133); a
+  session claim's are R-BTN-372's. Rule
   4 reads them (§6.6), `fleet_capabilities` counts them (R-BTN-75), and the model (R-BTN-68)
   receives them. Baton checks no declaration: a runner that declares a capability it lacks is
   only offered legs it cannot finish (R-BTN-66).
