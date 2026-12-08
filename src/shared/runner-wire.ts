@@ -28,6 +28,7 @@ export interface ClaimAnswer {
   leg_state?: 'forge' | 'branch';
   forge_home?: { forge: Forge; path: string; webBase: string | null };
   forge_repositories?: CodeRepo[];
+  forge_pushers?: { host: string; id: string }[];
   scope?: string[];
   /** R-BTN-114: whether the owners' checks map names the claimed course. */
   check?: boolean;

@@ -1,5 +1,6 @@
 import { DEFAULT_FORGE, FORGE_SHAPES, hasPrs, PR_FORGES, type Forge, type PrForge } from '../../core/forges';
 import { isForgePath, isWebBase } from '../../core/links';
+import { githubReviewConversation } from './github-review-conversation';
 import { githubFactReader } from './github-facts';
 import { draftPrefix, field, immutableId, isDraft, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
 import { readRestFacts, type RestFactShape } from './rest-facts';
@@ -199,6 +200,11 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     gitea: 'state=all&sort=recentupdate',
   }[repo.forge];
   return {
+    ...(repo.forge === 'github' ? { reviewConversation: (number: number, pusherIds: string[]) => {
+      if (!prNumber(number)) throw new Error('invalid PR number');
+      return githubReviewConversation(path, number, pusherIds, (endpoint) => cliApi ? githubCliList(cliApi, endpoint) : all(endpoint),
+        async (endpoint) => cliApi ? cliApi(endpoint) : api.request(endpoint));
+    } } : {}),
     async openPr(pr) {
       const payload = adapter.openBody(pr);
       const url = field(cliApi ? cliApi(pulls, payload) : await api.request(pulls, payload), adapter.url);

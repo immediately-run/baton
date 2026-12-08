@@ -164,7 +164,7 @@ export function ticketPrRefs(text: string | null): string[] {
   return strList(text == null ? undefined : parseFrontmatter(text)?.prs);
 }
 
-const owns = (ask: PrOpenAsk, home: string | null, repo: string | null, pr: OpenPrRef): boolean =>
+export const owns = (ask: PrOpenAsk, home: string | null, repo: string | null, pr: OpenPrRef): boolean =>
   ticketOwns({ id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: ask.prRefs } },
     { number: pr.number, head: pr.headRefName, repository: repo ?? home ?? undefined, sameRepository: pr.sameRepository === true },
     matchPatterns(ask.branchPatterns), home);

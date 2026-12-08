@@ -27,6 +27,7 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
     [`${api}/pulls?state=all`]: prs,
     [`${api}/pulls/7/commits`]: [{ sha, commit: { committer: { date: new Date(now() - 1000).toISOString() }, message: 'fixture work' } }],
     [`${api}/pulls/7/reviews`]: reviews,
+    [`${api}/pulls/7/comments`]: [],
     [`${api}/issues/7/comments`]: comments,
     [`${api}/commits/${sha}/check-runs`]: { check_runs: checks },
     [`${api}/collaborators/${author.login}/permission`]: { permission: 'write', user: author },
