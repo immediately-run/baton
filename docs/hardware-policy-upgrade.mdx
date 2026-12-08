@@ -3,7 +3,7 @@ title: Check hardware policy before upgrading
 description: Operator preflight for B-136's fail-closed handling of unverified hardware keys.
 ---
 
-Baton cannot yet verify hardware custody. A repository minimum of `any` allows the existing
+Baton cannot yet verify hardware custody. An arena minimum of `any` allows the existing
 custody-based approvals; this release (B-136) reports `human-gates` broken there, which the spec
 amendment of 2026-11-26 changes: `human-gates` rests on custody and holds on human-only lists, as
 B-189 builds. A minimum of `hardware` does not accept an unverified key, including a
@@ -11,8 +11,8 @@ host-configured break-glass key. This release reports both `human-gates` and
 `human-gates-hardware` broken. A floor naming either still stops claims.
 
 Before installing the release, the operator should inspect `baton owner -i KEY policy show REPO` for every
-registered repository. Flag every policy with `human_key: hardware` and every floor containing
-one of the two names above. Do not upgrade a flagged repository in place if it must retain that
+arena. Flag every policy with `human_key: hardware` and every floor containing
+one of the two names above. Do not upgrade a flagged arena in place if it must retain that
 minimum or floor. Keep it out of service if its deployment relies on hardware evidence the
 current server cannot verify.
 
@@ -27,6 +27,6 @@ list into an owner list to make the upgrade pass. If any step is refused, stop t
 Read back the policy and floors before upgrading and again before resuming runners.
 
 After an upgrade, a legacy floor on an `any` policy can still be removed by its authorized
-approver. A repository already upgraded with an unsatisfiable hardware policy has no in-place
+approver. An arena already upgraded with an unsatisfiable hardware policy has no in-place
 API bypass. Keep runners stopped and arrange operator recovery before resuming service; adding
 an unverified break-glass key or editing Baton state is not a supported recovery.

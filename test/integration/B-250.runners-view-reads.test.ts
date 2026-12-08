@@ -25,6 +25,7 @@ import {
 import { readSession } from '../lib/needsYouFixture';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { transcriptUrl } from '../../src/core/links';
+import { withArena } from '../../src/core/arenaRoutes';
 
 const T0 = Date.parse('2026-11-15T12:00:00Z');
 const H = 3_600_000;
@@ -116,7 +117,8 @@ async function oldRunnersView(now: number) {
   return out;
 }
 
-const served = (x: unknown) => JSON.parse(JSON.stringify(x));
+/** As the API serves it: JSON, with `arena` beside every `repository` (R-BTN-371). */
+const served = (x: unknown) => JSON.parse(JSON.stringify(x, withArena));
 
 async function sameAsBefore(session: string, now: number) {
   const { state: s } = await state(session);
@@ -254,8 +256,8 @@ describe('B-250 the Runners view in one read per list', { timeout: 180_000 }, ()
       { capability: 'llm-call', declared: 'agent-venue' },
     ]);
     expect(s.runners[1].courses).toEqual([
-      { repository: 'docs', course: 'roadmap-pr', version: 3, min_runner_version: 3 },
-      { repository: 'docs', course: 'unregistered', version: 9, min_runner_version: null },
+      { repository: 'docs', arena: 'docs', course: 'roadmap-pr', version: 3, min_runner_version: 3 },
+      { repository: 'docs', arena: 'docs', course: 'unregistered', version: 9, min_runner_version: null },
     ]);
     expect(s.runners[1].claims.map((c: any) => c.ticket_id)).toEqual([tickets[1], tickets[2]]);
     expect(s.runners[1].activity.id).toBe('newer');
