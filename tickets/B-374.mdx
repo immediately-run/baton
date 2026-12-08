@@ -45,7 +45,7 @@ The owner, 2026-11-28, put the fix for the first half in 0.1 (phase A2 since 202
 2. **It runs whatever merged the PR.** A ticket that reaches `merged` by any edge (the merge leg, B-404's `merged-by-hand` fact arrival, a reconcile conclusion) has its `close` leg queued, so a person's merge at the forge leaves the same record as the course's own.
 3. **No status, no move.** The owner, 2026-11-28: a ticket file under Baton says `status: orchestrator` and stays so once Baton closes the ticket; closure lives only in Baton (B-406, with Dibber's DIB-35). So the `close` leg writes no `status:` and moves no file; until B-406 lands, it leaves the file's status as it finds it.
 4. **The 33 are moved first.** That is B-451, an operator's ticket: with `merged` a resting station, a ticket wrongly there would be closed undelivered.
-5. **The owner's decision:** `merged` becomes a resting station and `closed` the end (the owner, 2026-12-01 (in a Claude Code session on bering): "Decisions 1, 2, 4, 5 and 6: I'll go with your recommendations"). The archive commit's place is B-268's to specify; where B-268 has landed, the `close` leg follows it.
+5. **The owner's decision:** `merged` becomes a resting station and `closed` the end (the owner, 2026-12-01 (in a Claude Code session on bering): "Decisions 1, 2, 4, 5 and 6: I'll go with your recommendations"). ~~The archive commit's place is B-268's to specify; where B-268 has landed, the `close` leg follows it.~~ No archive commit is made (B-557).
 
 Not in this ticket any more: deciding whether a merged PR delivered its ticket. With no snapshot placing a ticket (B-120) and only a claim's own branch counted as a ticket's PR (B-403), a filing or spec PR never moves its ticket to `merged`. Nor a store that lags behind Baton: once the file says `orchestrator`, there is no copy to lag (B-406).
 
@@ -75,3 +75,7 @@ _2026-12-01: re-read against `main` when #469 was brought up to date. What has c
 _2026-12-01: the owner's decision and the one follow-up ticket recorded; its dependencies declared; the 33 moved to B-451._
 
 _2026-12-04: rules re-read: R-BTN-74 (B-482: a file with a page key is not a ticket; this ticket's use of the rule still holds)._
+
+_(2026-12-08: the owner's ruling 2 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E1 and E2, "Baton closes"; B-557): in a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and its file stays where it is; no archive move and no `status: done` push follow a merge, and the archive push and its landing-gate shape are deleted; B-268 is superseded by B-557, so item 5's archive-commit sentence is struck: the `close` leg writes only review-archive files and new tickets, as Trust already says, and the ticket closes at `closed` on Baton's record.)_
+
+_(2026-12-08: rules re-read: R-BTN-184, R-BTN-35)_

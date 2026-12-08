@@ -26,7 +26,7 @@ depends_on:
 
 **Brief:** [SELF-HOSTING](https://immediately.run/present/github/immediately-run/baton/main/bundle/docs/plans/self-hosting.mdx). The owner, 2026-10-16: no access to docs should
 be needed to understand how Baton works or what is being developed.
-**Spec:** [BATON_SPEC §2.1](../spec/BATON_SPEC/02-deployments.md#sec-2-1) [R-BTN-37](../spec/BATON_SPEC/02-deployments.md#sec-2-1) (the vendored set) and the deployment, [§5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1) (a sourced course's home holds only `legs/<leg>.run.<ext>` and `legs/<leg>.md` overrides), [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (`create-pr`), [§8.1](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the sidecar).
+**Spec:** [BATON_SPEC §2.1](../spec/BATON_SPEC/02-deployments.md#sec-2-1) [R-BTN-37](../spec/BATON_SPEC/02-deployments.md#sec-2-1) (the vendored set) and the deployment, [§5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1) (a sourced course's arena holds only `legs/<leg>.run.<ext>` and `legs/<leg>.md` overrides), [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (`create-pr`), [§8.1](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the sidecar).
 
 ### Why
 
@@ -47,7 +47,7 @@ done there still point at docs:
      drives the legs once Baton claims this repository's tickets. It needs no docs checkout and
      no `claim.sh`.
    - **Leg instructions as `create-pr` overrides** in `.baton/courses/create-pr/legs/<leg>.md`
-     (R-BTN-134: the home of a sourced course holds only overrides; `baton repo init
+     (R-BTN-134: the arena of a sourced course holds only overrides; `baton repo init
      --instructions <leg>` copies the source's text to start from): this repository's
      instructions for the agent session each leg launches — implement, review ending with a
      verdict line, fix, merge — since a leg script is a launcher and what the leg does is its

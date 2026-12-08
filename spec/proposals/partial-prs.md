@@ -4,7 +4,9 @@ description: "Land part of a ticket, keep the ticket open, and start the next pa
 ---
 # Proposal: partial PRs in `create-pr`
 
-**Status:** proposed in [B-443](../../tickets/archive/B-443.mdx), not built. File the build ticket after
+**Status:** unscheduled
+
+Proposed in [B-443](../../tickets/archive/B-443.mdx). File the build ticket after
 owner approval. Amend [R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8) and the standard course
 contract for PR verification, [R-BTN-203](../BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) for
 merge facts, and [R-BTN-63](../BATON_SPEC/05-courses.md#sec-5-3) for run counts when built.
@@ -103,7 +105,7 @@ cannot join this set again, even if reopened, pushed again, or still named in `p
 match alone is not enough to recover a PR or ref after a restart. Without a pass boundary, PR
 selection is unchanged.
 
-Filter to that work set **before** choosing the home branch (`mappedHomePr` / `gateBranch`),
+Filter to that work set **before** choosing the arena's branch (`mappedHomePr` / `gateBranch`),
 preparing sibling branches, or selecting PRs for test, review, fix, adjudication or merge work.
 The outside-work reader uses the same scope for `pr-opened`, `pr-verdict` and `pr-pushed`
 (for `pr-opened`, verify the fresh pass candidate before recording it). Where a gate uses a git
@@ -173,13 +175,13 @@ the sibling. None of this changes the ticket-wide delivery check.
    the sync's coverage test still passes, but `verifyPrsMerged` still rejects completion, including
    on the test and fix early outs. Also reject completion in the runner when the forge reports a
    default-branch merge whose commit is not reachable from the fetched default tip.
-6. **Late sibling:** settle a partial, open and record the next home PR at `implement` close,
+6. **Late sibling:** settle a partial, open and record the next config-repository PR at `implement` close,
    then open a fresh mapped sibling by hand while at `pr-open`. Admit it once into the same
    pass, include its CI and review in the gates, and leave the reopened consumed PR out. Repeat
    with the sibling opened after approval: the old approval cannot send the expanded work set to
    merge. Redeliver the fact and verify it neither adds the PR again nor refills any budget.
 7. **Admission and approval in one observation:** at `pr-open`, read a verified late sibling
-   and a fresh hand approval covering only the recorded home PR. Submit both arrivals in both
+   and a fresh hand approval covering only the recorded config-repository PR. Submit both arrivals in both
    posting orders: only admission applies, `run-tests` stays queued, and the sibling needs its
    own review. Replay the old verdict after admission, including a verdict deferred under a hold:
    the unchanged station does not make the old revision valid again.
