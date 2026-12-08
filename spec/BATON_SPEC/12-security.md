@@ -248,11 +248,12 @@ Every value below is validated on write; a value over its cap is refused `invali
   created by `baton admin github-app create` (R-BTN-57) and installed by an organisation owner on
   each registered repository and its `code_repos`.
   - **Permissions:** read-only Contents (`push`), Pull requests (`pull_request`,
-    `pull_request_review`) and Issues (`issue_comment`). No Checks and no Actions. Baton never
-    reads repository content through it.
+    `pull_request_review`) and Issues (`issue_comment`). No Checks, and no Actions (not built,
+    B-559): the App requests Actions: write today (`cli/githubApp.mjs`), for the dispatch below.
+    Baton never reads repository content through it.
   - **No acting credential.** Baton holds no App private key and mints no installation token
     (not built, B-559). Built today, Baton holds the private key as the Worker secret
-    `BATON_GITHUB_APP_KEY`, with Actions: write, and dispatches a repository's `sync_workflow`,
+    `BATON_GITHUB_APP_KEY` and dispatches a repository's `sync_workflow`,
     `mirror_workflow` (legacy, R-BTN-193) and its owners' unblocked trigger (R-BTN-94); B-559
     builds the runner's poll of the want, then deletes dispatch and the key.
 
@@ -375,10 +376,10 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     an unsatisfiable approver list under the repository's `human_key`. The migration fails
     atomically and names the repository and the offending knob or floor. It changes no grant.
   - **One `approvers` list (not built, B-560).** A stored policy whose `approvers.members` and
-    `approvers.policy` differ migrates to the stricter of the two: the human-only one if either
-    is human-only, else the entries both name. Where neither list implies the other, that
-    repository is not migrated and is left for the owner. Each migration is logged as Baton's
-    migration act.
+    `approvers.policy` differ migrates only where one list implies the other, to the stricter of
+    the two, which is at least as strict as each. Otherwise that repository is not migrated, both
+    lists stay enforced, and the migration reports it for the owner. Each migration is logged as
+    Baton's migration act.
   - **Previewing a policy change.** `dry_run: true` (`--dry-run` on `policy apply` or `policy set`)
     uses the same current version, approver and change validation as apply, but changes no
     policy or trust settings and adds no policy audit event. `changed` lists the changed knobs;
@@ -397,7 +398,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     or loosens. A change to `approvers` is authorised the same way, never by the list being
     written.
   - **The knobs and the presets.** The presets are the named columns below and `plain-git`,
-    shipped with Baton. The `cooperative` column is a new repository's policy on a forge, and
+    shipped with Baton; two stay, `cooperative` and `protected` (not built, B-560): a policy
+    naming `plain-git` becomes `cooperative`, and one naming `protected-hardware` becomes
+    `protected` with its `human_key`. The `cooperative` column is a new repository's policy on a forge, and
     `plain-git` where `forge` is `git`. `protected-hardware` equals `protected` except where its
     column says otherwise.
 
@@ -405,7 +408,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     |---|---|---|---|---|---|
     | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys and setting a grant's capabilities; registering check-runners, sync and mirror keys; consenting to another arena's `code_repos` entry; minting registration tokens and delegated keys; every loosening of an R-BTN-66 setting and lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
     | `human_key` — the minimum for a human-only key acting on this repository, `any` or `hardware`; the instance's is a floor under it | `any` | `any` | `hardware` | Baton | R-BTN-185 |
-    | `forge_identities` — `[{host?, id, class}]`: forge identities by immutable forge user id (R-BTN-138's kind; on `git`, the pusher identity the `pre-receive` hook logs), `host` defaulting to the arena's and required on a `git` arena; `class` is `pusher` (its words count as a pusher's, R-BTN-139), `runner` (its pushes are checked against the open claims, §12.9) or `human` (the **human identity**, at most one); a forge id appears in at most one entry, else `invalid-params` | `[]` | no value | no value | Baton, the sync, trusted runners | R-BTN-139, R-BTN-184, R-BTN-192, §12.9 |
+    | `forge_identities` — `[{host?, id, class}]`: forge identities by immutable forge user id (R-BTN-138's kind; on `git`, the pusher identity the `pre-receive` hook logs), `host` defaulting to the arena's and required on a `git` arena; `class` is `pusher` (its words count as a pusher's, R-BTN-139), `runner` (its pushes are checked against the open claims, §12.9) or `human` (the **human identity**, at most one); a `(host, id)` pair appears in at most one entry, else `invalid-params` | `[]` | no value | no value | Baton, the sync, trusted runners | R-BTN-139, R-BTN-184, R-BTN-192, §12.9 |
     | `code_repos` — the code repositories the arena's tickets reach | `[]` | no value | no value | Baton, the sync | R-BTN-140 |
     | `scope_policy` — `report`, or `hold`: a `scope-exceeded` finding also holds its ticket | `report` | no value | no value | Baton | §12.9 |
     | `paths.protected` — the owner's protected paths, beside the computed floor | `[]` | `[]` | | trusted runners, the forge | R-BTN-184 |

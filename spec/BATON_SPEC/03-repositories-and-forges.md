@@ -249,7 +249,11 @@ Enterprise hosts.
     delivery enrolled in `webhook_syncs` or one whose want stands; and, on unblocking, the
     owners' `unblocked_trigger` workflow with its `tickets` input (setting it is a loosening,
     R-BTN-186). A dispatch the forge refuses is retried at most once, then logged with its
-    reason.
+    reason. While it lasts, Baton dispatches only what is named, though the App's Actions: write
+    could start any workflow: the registered repository's own target (§12.7), and an
+    `unblocked_trigger` naming a default-branch workflow of that repository that declares a
+    `tickets` input (on GitLab, only whether to call it), any other target being
+    `invalid-params`; its credentials are host secrets, never in SQLite or an export (§12.8).
   - **What Baton holds.** `BATON_FORGE_SECRETS` is JSON keyed by repository id, `{forge,
     gitlab_issuer?, webhook?, webhook_sources?, trigger_token?}`, beside the GitHub App's secrets (R-BTN-55). A
     webhook secret verifies an inbound delivery. A trigger token and the App's key act only to

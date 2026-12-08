@@ -125,7 +125,7 @@ numbers.
     | `prs`, `answer` | never posted: the ticket's sync-local `fields` (R-BTN-33); its `course` is `{}` |
 
     **Closure in a store Baton coordinates.** In a Dibber store that names Baton as its
-    coordinator (`coordinator` in `.dibber/config.json`, which `baton repo init` writes), Baton's
+    coordinator (`coordinator.status` in `.dibber/config.json` names Baton's CLI), Baton's
     end station closes the ticket (not built, B-557): a ticket that reaches an end station of its
     course is closed as done in Baton's record, and nothing is written to the store. The file
     stays where it is and keeps its `status`; no `status: done` and no move are pushed after a

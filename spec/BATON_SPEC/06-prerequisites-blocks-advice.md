@@ -162,7 +162,7 @@ Not built, each a design its rule below still states:
   - **The end.** The runner pushes the work so far, `handoff` writes the hand-off (R-BTN-44), and
     the claim ends **`released:blocked`** with `prerequisite: {kind, ref}`. In that transaction:
     - `capability` — `ref` a capability the runner declared and says it lost (R-BTN-174), an
-      exhausted account's included (R-BTN-76). This is the runner's own statement, which Baton
+      account that cannot serve included (R-BTN-72). This is the runner's own statement, which Baton
       never checks. Baton removes it from the runner's declared set and updates `fleet_capabilities`, so rule 4 refuses this runner at
       once. The runner declares it again once its check passes (R-BTN-121), or, for a name its
       executor `provides`, once the executor states it again (R-BTN-107).
@@ -257,12 +257,9 @@ Not built, each a design its rule below still states:
   - **Advice only.** Baton stores readings and serves them (R-BTN-99) for a course's `rank.mjs`.
     A reading neither blocks a leg nor leaves it out of Baton's recommendations. Syncs do not
     post resource `needs`.
-  - **An account that runs out** (not built, B-549). The runner stops declaring the capability
-    the account serves, saying why, and declares it again when its check (R-BTN-121) finds the
-    account usable; a leg in flight on it ends `released:blocked` on that capability (R-BTN-126).
-    Another runner that has the capability may take the leg; while none does, the capability
-    block holds it (R-BTN-75). A reading (above) is how runners on other hosts sharing the
-    account learn of it.
+  - **An account that runs out** makes the runner that uses it withdraw the need (R-BTN-72, not
+    built, B-549). A reading (above) is how runners on other hosts sharing the account learn of
+    it.
 
 ### 6.4 People
 
@@ -271,10 +268,8 @@ Not built, each a design its rule below still states:
   offered it or may claim or advance into it (rule `person`), and no claim ever runs it: the ticket
   waits unclaimed while it is queued, and the leg may also arrive while another leg is queued
   (R-BTN-39), so a person's answer counts while a runner's leg waits.
-  - **Two ways to ask.** A runner leg asks a person by ending into a person's leg (its finishing
-    `advance`'s `next`, below, or its `needs_person`, R-BTN-195), or by raising `interact`
-    (R-BTN-195), which brings a person into its agent session and waits on no answer. A `hitl`
-    raise and a dependency suspension (`suspend_output`, R-BTN-71) retire (not built, B-564).
+  - **Asking.** A runner leg asks a person in one of §7.2's two ways. A `hitl` raise and a
+    dependency suspension (`suspend_output`, R-BTN-71) retire (not built, B-564).
   - **Queued by a leg's result.** A runner leg's finishing `advance` may name, as its `next`, a
     person's leg leaving the station it reached (R-BTN-63). Baton queues it in the transaction
     that accepts the arrival, `next_source: baton` (R-BTN-83), and never offers it to a runner.

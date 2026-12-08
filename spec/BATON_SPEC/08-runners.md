@@ -247,8 +247,12 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     capability (R-BTN-126), so another runner that declares it can take the leg; when none
     does, the leg waits on its `capability` block (R-BTN-120). An account several hosts share
     is also reported as a reading (R-BTN-76).
-  - **Sync wants.** A runner whose key may sync (R-BTN-102) answers a sync want standing on a
-    repository it serves (R-BTN-94) by running that repository's sync (not built, B-559).
+  - **Sync wants** (not built, B-559). A runner answers a sync want standing on an arena it
+    serves (R-BTN-94) by running that arena's sync through its executor (R-BTN-107) and posting
+    with its machine key (R-BTN-102), and accepts the machine-key board (R-BTN-203). An arena that
+    needs `std:decision@1` or outside-work attestations read from git keeps a CI or cron sync
+    holding the sync key (R-BTN-93), never on a runner host; its runners may answer the want as
+    well.
   - **The CLI says what it is.** Every heartbeat's `profile` carries `cli: {commit, ref,
     pinned}`, the runner's own statement of its CLI checkout, reported and never gated on. A
     runner started from a branch tip logs a warning.
@@ -316,7 +320,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     it, `not-eligible`, rule `chain`, by a **credential** that has run any named leg on this
     ticket, in this claim or another (`claim_legs` → claim → runner → credential; a run with no
     claim is skipped; runners sharing one credential count as one). The runner suspends instead.
-- **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: built` A CLI runner starts
+- **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: partly B-549` A CLI runner starts
   every leg, and runs every call into repository code, through its **executor**: a module with a
   versioned interface whose code the runner's host chooses. Baton is agnostic about isolation: it
   names no sandbox, VM, container or cgroup, defines no key an executor reads, keeps no ranking of
@@ -430,6 +434,13 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `runner:` is refused `invalid-params`, and the runner refuses a bundle stating one. A pinned
     executor that provides an inference need resolves it itself; one that does not is offered no
     leg requiring it.
+  - **An executor withdraws what it provides** (not built, B-549). When the account behind a name
+    it provides cannot serve, the executor signals the runner to stop providing that name, with
+    the reason and when it probes next, and signals again to provide it once the account serves;
+    the runner re-reads `provides` on each signal, not only at load, and withdraws or declares
+    the need as R-BTN-72 says. A leg in flight on the name ends `released:blocked` on that
+    capability (R-BTN-126), an end the executor itself makes, since the runner has no check for
+    a name its executor provides.
   - **The source is the runner host's choice**: `runner.json` `executor`, or `baton runner start
     --executor <source>`, never a repository file.
     On a digest mismatch the refusal gives the replacement pin command. It also names the

@@ -226,7 +226,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 | `released:cannot-finish:blocked` | `released` | the leg reports a refusal it cannot remedy by retrying; held at once (R-BTN-122) | yes |
 | `released:cannot-finish:contract-input` | `released` | an input failed its schema; held at once, raises `baton.contract` (R-BTN-82) | no |
 | `released:lease-lost` | `released` | the holder's lease lapsed (R-BTN-6) | yes, once per distinct runner per ticket and leg |
-| `released:blocked` | `released` | a prerequisite failed during the leg, or the account behind a capability it uses cannot serve (R-BTN-126, R-BTN-72; the account case not built, B-549) | no |
+| `released:blocked` | `released` | a prerequisite failed during the leg, or the account behind a capability it uses cannot serve, the runner's or its executor's end (R-BTN-126, R-BTN-72, R-BTN-107; the account case not built, B-549) | no |
 | `released:leg-timeout` | `released` | the running leg's deadline passed (R-BTN-167, R-BTN-90) | yes |
 | `released:requested` | `released` | an owner's release message, Stop leg, the runner's own stop signal (R-BTN-119, R-BTN-72) | no |
 | `released:owner-cancel` | `released` | Cancel: hold plus release (§6) | no |

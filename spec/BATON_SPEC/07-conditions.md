@@ -46,7 +46,7 @@ B-564); the ends `released:provider-exhausted` and `released:provider-suspended`
     leg); a course type's `suspend` disposition and its `wait_s` (0 to 900, read by nothing); a
     leg's `suspend` raise, listed under Needs you with a `url` kept only under R-BTN-92's link
     rule, which closes only when its repository is retired (R-BTN-47); and the validator's
-    refusal of an autonomous leg naming a `suspend` type (R-BTN-195).
+    refusal of an autonomous leg naming a `suspend` type.
   - **Declaring.** A course declares its own types in the course file (R-BTN-69):
     `"conditions": {<type>: {"disposition": "interrupt" | "notify",
     "restarts": {<id>: <description>}, "default": <id>, "retryable": <bool>, "description":
@@ -166,7 +166,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 - **R-BTN-161 (no handler course).** `status: built` Baton binds no condition to a course and
   files no handler ticket: a condition is listed under Needs you and answered there (R-BTN-163);
-  a leg asks a person only as R-BTN-116 says.
+  a leg asks a person only as §7.2 says.
 
 ### 7.3 Needs you and Baton's own conditions
 
@@ -284,8 +284,8 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     unmet (R-BTN-120): a claim or `advance` into the leg is refused `backing-off` (§6.6), and
     `baton leg why` shows `attempt: <n> of <max>`. The alarm clears the block at `retry_after`,
     and `unblocked` follows (R-BTN-77). A backoff on one leg does not stop the ticket's other
-    legs. An account that cannot serve is never a retry: the runner withdraws the need and the
-    leg ends `released:blocked` on it (R-BTN-72, not built, B-549).
+    legs. An account that cannot serve is never a retry: the runner withdraws the need (R-BTN-72,
+    not built, B-549).
   - **Exhaustion.** When the failed attempts reach `max_attempts`, or when the type is
     non-retryable:
     - Baton holds the ticket (`hold_reason` `attempts-exhausted` or `non-retryable:<class>`),

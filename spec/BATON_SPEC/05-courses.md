@@ -402,9 +402,12 @@ Designs for this section that are not built are on the proposal page
   - **The dependency question** (not built, B-564). A leg that finds its ticket cannot be built
     before another ends by `needs_person` (R-BTN-195), its `detail` naming the other ticket. The
     course's person leg `dependency` (`"asks": "owner"`, `"answer_source": "person"`, R-BTN-116)
-    has two outcomes in its `to`: `depend`, a station whose leg onward waits on the other ticket
-    through the `ticket` prerequisite (R-BTN-120), and `go-on`, the asking leg's departure, from
-    which that leg runs again. `park` is the Needs-you entry's (R-BTN-116).
+    has two outcomes in its `to`: `depend`, a station whose onward leg declares
+    `requires.tickets: [{"select": "posted", "done": true}]` (R-BTN-120), and `go-on`, the asking
+    leg's departure, from which that leg runs again. `depend` waits only on a posted dependency:
+    the person adds it to the ticket in its source before answering, Baton offers `depend` only
+    while the synced ticket posts a `depends_on`, and refuses it `invalid-params` otherwise; Baton
+    edits no ticket file. `park` is the Needs-you entry's (R-BTN-116).
 - **Disagreement, not movement.** A ticket moves only along edges. A snapshot whose facts
   disagree with Baton's position moves nothing: its arrival is recorded unapplied (R-BTN-39),
   and the selector sees the facts (R-BTN-205); the owner's adopt and route that would settle it

@@ -254,8 +254,8 @@ export class Conditions {
     // the like — no handler is filed, R-BTN-161) is only recorded, closing as it is
     // raised; so is an `interrupt` ("closes when it is raised") — its record is the history's,
     // and the retry policy routes what follows. An `interact` stays open — its run's end or a
-    // new raise of the same run closes it — and a `suspend` waits for its handler (retired, B-564
-    // unbuilt: it records open, the debugger's floor, and nothing waits).
+    // new raise of the same run closes it — and a `suspend` records open, the debugger's floor,
+    // and never waits (B-564 retires it).
     const closesAtRaise = (disposition === 'notify' || disposition === 'interrupt') && !isInteraction(b.type);
     // The id before the insert: the caller wraps this in one transaction, so SQLite's
     // serialized writes make the read-then-insert atomic.
@@ -303,7 +303,7 @@ export class Conditions {
    * R-BTN-47 (B-173): a retired repository's still-open conditions close with it — the last
    * thing that could close them. The retirement's reaps have ended its claims first, so their
    * open `interact`s are closed already (`runEnded`); what is still open is a `suspend` above
-   * all, which no run's end closes and nothing waits on yet (retired, B-564) and would
+   * all, which no run's end closes and which never waits (B-564 retires it), and would
    * otherwise sit on the Needs-you list forever. Called from the retiring transaction, after
    * the reaps.
    */
