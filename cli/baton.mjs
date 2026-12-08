@@ -138,14 +138,15 @@
 //                rule amended since the ticket answered for it (until a rules re-read note) is
 //                not claimable either. Exit 0 and `dibber claim <id>`, 1 and why not; an
 //                unanswered read exits 2 unless --offline
-//   baton tickets check [--repo DIR] [--quiet]
+//   baton tickets check [<id>] [--repo DIR] [--quiet]
 //                — check this repository's ticket source without posting it: ids, the board
 //                post's validation, depends_on targets and cycles, (with check.depends_line in
 //                .baton/baton.json) each **Depends on:** line, (with check.sections_since) the
 //                ### Trust and ### Invariants sections (with check.sections_from_id, the _filed
 //                line from that id on), and the generated "How tickets work" page;
 //                exit 1 naming every finding (B-111, B-112); live tickets citing a rule amended
-//                since they were filed are listed, never a finding (R-BTN-74)
+//                since they were filed are listed, never a finding (R-BTN-74).
+//                With <id>, report non-blocking filing warnings for that ticket (B-444).
 //   baton tickets --help
 //                — the commands, the tags Baton reads and their meanings, the Requires: clause (B-112)
 //   baton request "<one sentence>" --course C [--repo DIR] [--branch B] [--remote R]

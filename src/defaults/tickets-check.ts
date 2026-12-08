@@ -22,6 +22,9 @@ import { LOCAL_ID } from '../core/validate'; // the board's own grammar, cited b
 import { splitFrontmatter } from '../shared/ticketPr.mjs';
 import { readItems } from './read-items';
 import { ownRepositoryId } from './remote-slug';
+import { joinParts, SPEC_DIR, specParts } from '../../scripts/spec-files.mjs';
+import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
+import { filingWarnings, ticketProse } from './tickets-filing';
 import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
 import { parseFrontmatter, ticketsMarkdown, type MarkdownFile, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
 
@@ -73,16 +76,9 @@ function prosePrerequisites(text: string): Set<string> {
       } else listEnd = undefined;
     }
   };
-  let fence: string | undefined;
-  for (const line of splitFrontmatter(text).body.split(/\r?\n/)) {
-    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
-    if (fence) {
-      if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
-      continue;
-    }
-    if (marker || !line.trim()) {
+  for (const line of ticketProse(text)) {
+    if (!line.trim()) {
       scan();
-      fence = marker?.[1];
       continue;
     }
     // Keep soft wraps, but do not carry a cue into a new list item, heading or quote.
@@ -145,7 +141,7 @@ export interface CheckSettings {
  *  children's `blocked_by`, never into a `depends_on` a rule order could wait on, so a parent
  *  cycle is not one the board holds. A cycle finding names the first ticket's file. The check
  *  reads; it never writes. `settings` overrides the file's, as `readBoard`'s caller does. */
-export async function checkTickets(root: string, settings: MarkdownSettings = {}, check: CheckSettings = {}, opts: { today?: string; boardDone?: () => Promise<ReadonlySet<string>> } = {}): Promise<TicketsCheckResult> {
+export async function checkTickets(root: string, settings: MarkdownSettings = {}, check: CheckSettings = {}, opts: { today?: string; boardDone?: () => Promise<ReadonlySet<string>>; filingId?: string } = {}): Promise<TicketsCheckResult> {
   const findings: TicketFinding[] = [];
   const settingsPath = join(root, '.baton', 'baton.json');
   if (!existsSync(settingsPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
@@ -229,6 +225,8 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // source may post an id twice (the board says so), so the same sentence on the same file is
   // printed once, never once per posting.
   const known = new Set([...liveIds, ...result.closed.map((c) => c.id)]);
+  const filingId = opts.filingId == null ? undefined : selfAsLocal(opts.filingId);
+  if (filingId != null && !known.has(filingId)) throw new Error(`${opts.filingId}: no such ticket in this store`);
   const said = new Set(findings.map((f) => `${f.path}\u0000${f.message}`));
   const add = (f: TicketFinding): void => {
     const key = `${f.path}\u0000${f.message}`;
@@ -291,16 +289,20 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const stale: NonNullable<TicketsCheckResult['stale']> = [];
   const undetermined: string[] = [];
   const notes: string[] = [];
+  let filing: { ticket: typeof live[number]; path: string; text: string } | undefined;
   for (const t of live) {
     // A pathless ticket (a tracker source's) has no file to read: the sections and stale-rule
     // checks are over files, so it is not judged by them.
     if (t.path == null || !/\.mdx?$/i.test(t.path) || !existsSync(join(root, t.path))) continue;
     const text = readFileSync(join(root, t.path), 'utf8');
-    const declared = new Set((t.depends_on ?? []).map(selfAsLocal));
-    const cited = new Set([...prosePrerequisites(text)].map(selfAsLocal));
-    for (const id of cited) {
-      if (id !== t.id && liveIds.has(id) && !declared.has(id)) {
-        notes.push(`${t.path}: possible prerequisite ${id} is not in depends_on (advice, not a finding)`);
+    if (t.id === filingId) filing = { ticket: t, path: t.path, text };
+    if (filingId == null) {
+      const declared = new Set((t.depends_on ?? []).map(selfAsLocal));
+      const cited = new Set([...prosePrerequisites(text)].map(selfAsLocal));
+      for (const id of cited) {
+        if (id !== t.id && liveIds.has(id) && !declared.has(id)) {
+          notes.push(`${t.path}: possible prerequisite ${id} is not in depends_on (advice, not a finding)`);
+        }
       }
     }
     const first = firsts.get(t.path);
@@ -325,20 +327,34 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
       }
     }
     // Rules amended since the ticket answered for them: reported, never a finding.
-    if (reportStale && 'date' in filed) {
+    if ((filingId == null || t.id === filingId) && reportStale && 'date' in filed) {
       const amended = staleRules(text, filed.date, entries, rules.prefix);
       if (amended.length) stale.push({ path: t.path ?? (used.items ?? 'tickets'), since: filed.date, rules: amended });
     }
   }
+  let boardDone: ReadonlySet<string> | undefined;
   if (opts.boardDone) {
     try {
       const done = await opts.boardDone();
+      boardDone = done;
       for (const t of live) {
-        if (done.has(t.id) && t.path && existsSync(join(root, t.path))) notes.push(`${t.path}: ${t.id} is done on Baton's board but its file is still live (reported, not a finding)`);
+        if ((filingId == null || t.id === filingId) && done.has(t.id) && t.path && existsSync(join(root, t.path))) notes.push(`${t.path}: ${t.id} is done on Baton's board but its file is still live (reported, not a finding)`);
       }
     } catch (e) {
       notes.push(`baton tickets check: board-done report unavailable (${(e as Error).message}; not a finding)`);
     }
+  }
+  if (filing) {
+    const { ticket, path, text } = filing;
+    let statuses: ReturnType<typeof ruleStatuses>['rules'] = new Map();
+    try {
+      if (existsSync(join(root, SPEC_DIR))) statuses = ruleStatuses(joinParts(specParts(root))).rules;
+    } catch (e) {
+      notes.push(`${path}: filing rule-status advice unavailable (${(e as Error).message}; not a finding)`);
+    }
+    const open = boardDone ? new Set([...liveIds].filter((id) => !boardDone.has(id))) : liveIds;
+    const facts = { id: ticket.id, hasNeeds: Boolean(ticket.outside_needs?.length), declared: new Set((ticket.depends_on ?? []).map(selfAsLocal)) };
+    for (const warning of filingWarnings(text, facts, open, statuses)) notes.push(`${path}: ${warning}`);
   }
   if (entries.length && shallow) notes.push('baton tickets check: a shallow clone — the stale-rule report is skipped, since its dates need the whole history (`git fetch --unshallow` to read it; never a finding)');
   if (undetermined.length) notes.push(`baton tickets check: ${undetermined.length} ticket(s) lacking ### Trust or ### Invariants, with no _filed line and a first commit this shallow clone does not show, not judged against check.sections_since (${since})${fromId ? ` — each below check.sections_from_id (${check.sections_from_id})` : ''}: ${undetermined.join(', ')}`);
@@ -369,7 +385,7 @@ function headOf(root: string): string {
  *  stdout, then a count, so a CI log holds both; exit 1 with findings, 0 without. `--quiet` keeps
  *  stdout for the exit code alone. An unreadable root or a `.baton/baton.json` that is not JSON
  *  throws, which the CLI prints as `baton: …` and exits 2 on. */
-export async function checkTicketsMain(argv: string[], io: { log?: (l: string) => void; boardDone?: () => Promise<ReadonlySet<string>> } = {}): Promise<number> {
+export async function checkTicketsMain(argv: string[], io: { log?: (l: string) => void; boardDone?: () => Promise<ReadonlySet<string>>; filingId?: string } = {}): Promise<number> {
   const log = io.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   let root = process.env.BATON_HOME ?? process.cwd();
   let quiet = false;
@@ -394,7 +410,7 @@ export async function checkTicketsMain(argv: string[], io: { log?: (l: string) =
       throw new Error(`.baton/baton.json is not JSON: ${(e as Error).message.split('\n')[0]}`);
     }
   }
-  const { findings, counts, stale, notes } = await checkTickets(root, {}, check, { boardDone: quiet ? undefined : io.boardDone });
+  const { findings, counts, stale, notes } = await checkTickets(root, {}, check, { boardDone: quiet ? undefined : io.boardDone, filingId: io.filingId });
   if (!quiet) for (const f of findings) log(`${f.path}: ${f.message}`);
   if (!quiet) for (const l of [...staleLines(stale ?? []), ...(notes ?? [])]) log(l);
   if (findings.length) {

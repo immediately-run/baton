@@ -14,6 +14,8 @@ import { bodyDependencies, checkPayload, dependsCycle } from '../../src/core/boa
 
 import { checkTickets, checkTicketsMain, dependsLine } from '../../src/defaults/tickets-check';
 import { sectionsExempt } from '../../src/defaults/tickets-rules';
+import { filingWarnings } from '../../src/defaults/tickets-filing';
+import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -681,5 +683,80 @@ describe('sectionsExempt: a page is not judged (B-482, S-BTN-43)', () => {
     expect(sectionsExempt({ id: 'baton', status: 'active', kind: 'project' })).toBe('project');
     expect(sectionsExempt({ id: 'guide', status: 'active', page: 'doc' })).toBe('page');
     expect(sectionsExempt({ id: 'B-1', status: 'available' })).toBeNull();
+  });
+});
+
+const { rules } = ruleStatuses([
+  '- **R-BTN-183 (review input and what the merge runner merges).** `status: partly B-140 B-189`',
+  '- **R-BTN-188 (the repository policy).** `status: partly B-189`',
+  '- **R-BTN-184 (protected paths).** `status: specified B-141`',
+].join('\n'));
+const open = new Set(['B-140', 'B-141', 'B-267', 'B-45']);
+const check = (text: string, facts: { id?: string; deps?: string[]; hasNeeds?: boolean } = {}) =>
+  filingWarnings(text, { id: facts.id ?? 'B-45', declared: new Set(facts.deps), hasNeeds: facts.hasNeeds ?? false }, open, rules);
+
+// Relevant excerpts of B-267 as filed (cf9b85d6) and B-45 as first numbered (9469d4d3).
+const merge = [
+  '**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-183](../spec/BATON_SPEC/12-security.md#sec-12-8) *How*: "Squash or merge at exactly `H`, with the base pinned too"; [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8), the policy\'s `merge` knobs).',
+  '**Depends on:** none.',
+].join('\n');
+const tenancy = [
+  '### What to build',
+  '1. **Served only at its origin** (R-BTN-135).',
+  '2. **Object names and the handshake** (R-BTN-135).',
+  '3. **Rate limits** (§3 as amended).',
+  '4. **Refusals every client handles** (R-BTN-135).',
+  '5. **A runner\'s origin** (R-BTN-137).',
+  '6. **The secret sink** (R-BTN-136).',
+  '7. **Forge ids** (R-BTN-138).',
+  '8. **Round 5\'s additions** *(§3b fifth look)*:',
+  '',
+  '### Exit criteria',
+  '',
+  '- `npm test` and `npm run typecheck` green, with S-BTN-111 to S-BTN-114 and G-BTN-130 to',
+  '  G-BTN-134 passing.',
+  '- One real GitHub Actions OIDC token, from a workflow in a scratch repository, verified by id',
+  '  against a local Baton.',
+  '- `wrangler.toml` serves no `workers.dev` or preview URL.',
+].join('\n');
+
+describe('S-BTN-172 filing warnings', () => {
+  it('finds B-267’s undeclared open B-140 from the status token, not closed or unknown tickets', () => {
+    expect(check(merge, { id: 'B-267' })).toEqual([expect.stringContaining('B-140: the status of R-BTN-183')]);
+    expect(check(merge, { id: 'B-267', deps: ['B-140'] })).toEqual([]);
+    expect(check(merge, { id: 'B-140' })).toEqual([]);
+    expect(check('An ordinary mention of B-140.')).toEqual([]);
+  });
+
+  it('finds B-45’s eight numbered items and its real credential criterion', () => {
+    expect(check(tenancy)).toEqual([
+      expect.stringContaining('What to build: 8 numbered items'),
+      expect.stringContaining('exit criterion 2: “real GitHub Actions OIDC token”'),
+    ]);
+    const narrow = tenancy.replace(/^7\..*\n8\..*\n/m, '');
+    expect(check(narrow, { hasNeeds: true })).toEqual([]);
+    expect(check(narrow.replace('real GitHub Actions OIDC token', 'fixture token'))).toEqual([]);
+  });
+
+  it('counts top-level exit items and follows wrapped criteria but not fenced examples', () => {
+    const six = '### Exit criteria\n1. First\n   - detail\n2. Second\n3. Third\n4. Fourth\n5. Fifth\n6. Sixth';
+    expect(check(`${six}\n\n~~~md\n7. The owner must sign\n~~~`)).toEqual([]);
+    expect(check(`${six}\n7. The\n   owner must verify the live result`)).toEqual([
+      expect.stringContaining('Exit criteria: 7 criteria'),
+      expect.stringContaining('exit criterion 7: “The owner must”'),
+    ]);
+  });
+
+  it('answers only the exact subject in this ticket and requires an unfenced reason', () => {
+    const text = `${merge}\n${tenancy}`;
+    expect(check(`${text}\n\n**Not needed:** B-140 — Only the spec changes.`)).toEqual(check(tenancy));
+    expect(check(`${text}\n\n**Not needed:** What to build — One inseparable change.`)).toEqual([
+      expect.stringContaining('B-140:'), expect.stringContaining('exit criterion 2:'),
+    ]);
+    expect(check(`${text}\n\n**Not needed:** exit criterion 2 — The test uses a stub.`)).toEqual([
+      expect.stringContaining('B-140:'), expect.stringContaining('What to build:'),
+    ]);
+    expect(check(`${text}\n\n**Not needed:** B-140 — \n~~~md\n**Not needed:** What to build — Example.\n~~~`)).toEqual(check(text));
+    expect(check('**Not needed:** B-140 — R-BTN-184 is not a citation here.')).toEqual([]);
   });
 });
