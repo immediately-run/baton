@@ -136,3 +136,5 @@ _(2026-12-06: rules re-read: R-BTN-122)_
 _(2026-12-08: the [complexity review](../docs/review/2026-12-08-complexity-review.mdx)'s rulings rewrite items 4, 5 and 8 and the Spec line. `max_blocked`, its `blocked-exhausted` hold and `baton.blocked-ends` were dropped before they were built: repeated blocked ends raise `baton.no-progress` (R-BTN-126, R-BTN-163; finding H6). The `condition` end kind goes with R-BTN-162 (ruling 1, B-564). An exhausted account is a `capability` end, the runner withdrawing the need (ruling 5, B-549), so the `provider-exhausted` migration line goes.)_
 
 _(2026-12-08: rules re-read: R-BTN-126, R-BTN-122, R-BTN-162, R-BTN-163, R-BTN-120)_
+
+_(2026-12-08: review round 2 of the complexity-review PR: `max_blocked` was dropped before it was built and no rule counts blocked ends now (R-BTN-126). `model/baton.qnt`'s `blockedEnds`, its increment and `setHold`'s reset model that dropped bound; this ticket deletes them with the model's hashes when it builds the blocked edges.)_

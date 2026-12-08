@@ -19,7 +19,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-08 — The complexity review: the owner's eight rulings, and the review's findings that change no built code.**
-  Rules changed: R-BTN-1, R-BTN-4, R-BTN-6, R-BTN-9, R-BTN-11, R-BTN-12, R-BTN-26, R-BTN-28, R-BTN-31, R-BTN-35, R-BTN-39, R-BTN-40, R-BTN-47, R-BTN-50, R-BTN-51, R-BTN-53, R-BTN-55, R-BTN-57, R-BTN-58, R-BTN-60, R-BTN-61, R-BTN-63, R-BTN-66, R-BTN-67, R-BTN-69, R-BTN-71, R-BTN-72, R-BTN-74, R-BTN-75, R-BTN-77, R-BTN-79, R-BTN-83, R-BTN-85, R-BTN-88, R-BTN-90, R-BTN-92, R-BTN-94, R-BTN-96, R-BTN-105, R-BTN-108, R-BTN-109, R-BTN-116, R-BTN-117, R-BTN-121, R-BTN-126, R-BTN-127, R-BTN-129, R-BTN-130, R-BTN-131, R-BTN-134, R-BTN-137, R-BTN-138, R-BTN-139, R-BTN-140, R-BTN-141, R-BTN-144, R-BTN-149, R-BTN-155, R-BTN-158, R-BTN-159, R-BTN-160, R-BTN-161, R-BTN-162, R-BTN-163, R-BTN-167, R-BTN-174, R-BTN-179, R-BTN-180, R-BTN-181, R-BTN-182, R-BTN-185, R-BTN-186, R-BTN-187, R-BTN-188, R-BTN-189, R-BTN-193, R-BTN-194, R-BTN-195, R-BTN-199, R-BTN-203, R-BTN-204, R-BTN-205, R-BTN-369; §2's bindings, §6.2, §7.2 and §7.9, §8.1's heartbeat, §9.4's ends, §11.4's ticket states, §12.7, §12.9, §13's tables, §14's routes, §16's title; scenarios S-BTN-20, S-BTN-33, S-BTN-39, S-BTN-42, S-BTN-44, S-BTN-45, S-BTN-52, S-BTN-110, S-BTN-117, S-BTN-131, S-BTN-167, S-BTN-172, S-BTN-175, S-BTN-185, S-BTN-192, S-BTN-197, S-BTN-215, S-BTN-220, S-BTN-298, S-BTN-309, S-BTN-394; gates G-BTN-68, G-BTN-70, G-BTN-148, G-BTN-154.
+  Rules changed: R-BTN-1, R-BTN-4, R-BTN-6, R-BTN-9, R-BTN-11, R-BTN-12, R-BTN-20, R-BTN-26, R-BTN-28, R-BTN-29, R-BTN-31, R-BTN-35, R-BTN-39, R-BTN-40, R-BTN-47, R-BTN-50, R-BTN-51, R-BTN-53, R-BTN-55, R-BTN-57, R-BTN-58, R-BTN-60, R-BTN-61, R-BTN-63, R-BTN-64, R-BTN-66, R-BTN-67, R-BTN-69, R-BTN-71, R-BTN-72, R-BTN-74, R-BTN-75, R-BTN-77, R-BTN-79, R-BTN-83, R-BTN-85, R-BTN-88, R-BTN-90, R-BTN-92, R-BTN-94, R-BTN-96, R-BTN-105, R-BTN-106, R-BTN-107, R-BTN-108, R-BTN-109, R-BTN-110, R-BTN-116, R-BTN-117, R-BTN-121, R-BTN-126, R-BTN-127, R-BTN-129, R-BTN-130, R-BTN-131, R-BTN-134, R-BTN-137, R-BTN-138, R-BTN-139, R-BTN-140, R-BTN-141, R-BTN-143, R-BTN-144, R-BTN-149, R-BTN-155, R-BTN-158, R-BTN-159, R-BTN-160, R-BTN-161, R-BTN-162, R-BTN-163, R-BTN-167, R-BTN-174, R-BTN-179, R-BTN-180, R-BTN-181, R-BTN-182, R-BTN-183, R-BTN-185, R-BTN-186, R-BTN-187, R-BTN-188, R-BTN-189, R-BTN-190, R-BTN-193, R-BTN-194, R-BTN-195, R-BTN-199, R-BTN-202, R-BTN-203, R-BTN-204, R-BTN-205, R-BTN-369; §2's bindings, §6.2, §7.2 and §7.9, §8.1's heartbeat, §9.4's ends, §11.4's ticket states, §12.7, §12.9, §13's tables, §14's routes, §16's title; scenarios S-BTN-20, S-BTN-33, S-BTN-39, S-BTN-42, S-BTN-44, S-BTN-45, S-BTN-52, S-BTN-105, S-BTN-109, S-BTN-110, S-BTN-116, S-BTN-117, S-BTN-131, S-BTN-167, S-BTN-172, S-BTN-175, S-BTN-185, S-BTN-192, S-BTN-197, S-BTN-209, S-BTN-212, S-BTN-214, S-BTN-215, S-BTN-217, S-BTN-220, S-BTN-225, S-BTN-230, S-BTN-298, S-BTN-309, S-BTN-313, S-BTN-317, S-BTN-320, S-BTN-380, S-BTN-387, S-BTN-388, S-BTN-389, S-BTN-394; gates G-BTN-68, G-BTN-70, G-BTN-136, G-BTN-148, G-BTN-154.
   The owner asked for a review of both specs for unnecessary complexity
   ([docs/review/2026-12-08-complexity-review.mdx](../docs/review/2026-12-08-complexity-review.mdx)) and, in this session,
   chose "Spec + tickets (Recommended)": amend now what changes nothing built, file a ticket (B-544 to B-572) for every
@@ -85,6 +85,19 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   the notifier is a runner key with the notifier duty; only runner legs are named in routes, and `build-app` lost
   its `fixed` station; the check-runner's `forge-check` kind and the proposal-only S-BTN-81, S-BTN-123 and G-BTN-143
   went (not reused); `mcp_keys` has one home, the OAuth spec's §12.
+  Adversarial review, round 2 (three fresh-context reviewers; every finding fixed): the dependency question is
+  decided in R-BTN-71 (not built, B-564): a person leg `dependency` that asks the owner with `answer_source: person`,
+  outcomes `depend` (a `ticket` prerequisite, R-BTN-120) and `go-on`, and `park` from the Needs-you entry (B-544,
+  R-BTN-116), so no pusher answers it through git; `baton.dependency`'s row in R-BTN-163 is back, retiring with
+  B-564; a forge id appears in at most one `forge_identities` entry (R-BTN-188); R-BTN-186 lists every loosening the
+  code checks; `cannot-finish:capability` and `error.capability` stay, B-549 deleting only the provider writers; no
+  rule counts repeated blocked ends; the heartbeat's `withdrawn` entry carries a withdrawal (R-BTN-9, R-BTN-72, not
+  built, B-549); want-polling is not built (R-BTN-94, B-559), whose runners post with a sync key, never a machine
+  key, and which deletes `unblocked_trigger`; `homes.json` entries are saved entries, "the entry in force"
+  (R-BTN-127, S-BTN-225). In the proposals: runners claim runner, reconcile and cancel legs, and fact and call legs
+  are never offered; channel legs are the notifier's; the gate fragment is `baton repo protect <arena>
+  --print-gate` (B-571); a PR in the arena's config repository is not called an "arena PR". The served
+  `not_built.handler` stays `R-BTN-161`, which code comments cite for handlers.
 
 - **2026-12-07 — Leg joins: Baton signs the token a person opens a leg's Spotter session with (B-459).**
   Rules changed: R-BTN-113, R-BTN-195, R-BTN-33; §2's bindings, §8.1's heartbeat, §8.3's handle, §13's `claim_legs`
