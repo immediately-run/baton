@@ -5007,3 +5007,34 @@ session's commands since 00:00 with this log and with GitHub.
   - The handoff and the two-hourly check were updated for the 20:21 session; they need another update after this restart.
   - The owner's plan for a key-wide claim ceiling and live concurrency is in draft PR #780, as a handoff for a cloud session.
 - **Autonomous handling:** -
+
+## 2026-12-08 22:01 — Baton runner restarted at concurrency 4; ntfy delivery proven (LAB-4)
+
+- **Host:** bering
+- **Tickets:** LAB-3, LAB-4
+- **Why it was needed:**
+  - **The restart:** the previous supervisor session ended with its restart job. The old runner drained and exited at 21:31. The new session's `restart-c3b.sh` refused to start a runner, because its pgrep for a running one matched its own launching shell. So baton had no runner from 21:31 to 22:01.
+  - **LAB-3:** its question was published to ntfy at 21:22:12. ntfy.sh holds it under the owner's topic, but the phone never received it.
+- **Resolution:**
+  - **Restart:** after LAB-4 closed, the owner said "start with concurrency 4". The runner started from `start-runner-f7a69036-fha8a8876-c4.sh` (PID 4158415, session `run-20261208-220102-r1`). The c3 plan is dropped.
+  - **ntfy:** the owner checked: `delivery.env`'s names are correct, and hand-sent messages, including one shaped like LAB-3's, reached the phone. So LAB-3's miss was on the phone's side.
+  - **LAB-4:** filed with `bin/probe.sh` (leg-lab 6a02599). The notifier published its question at 21:51:22, and it reached the owner: the first real end-to-end delivery.
+  - **Replay script:** `~/factory/bin/ntfy-replay.sh` sends every open question again through the service's own code, with a throwaway state file. The owner runs it.
+  - The #613 landing was rerun (`landq-1208d.sh`). It went red at 22:07 on main's own failures; see 23:30.
+- **Autonomous handling:** -
+
+## 2026-12-08 23:30 — Main red on check:api and check:standalone; fix PR #782
+
+- **Host:** bering, vltava2
+- **Tickets:** B-521, B-394, B-400, B-534, B-580
+- **Why it was needed:** main (840ff7ce) fails `npm test` on two checks:
+  - **check:api,** since #780: two ceiling routes are specified that B-580 has not built yet.
+  - **check:standalone,** since d0c558b7f: `docs/design/baton-dashboard-v3.dc.html:711` names `immediately-run/docs`.
+
+  Every gate on baton went red. B-521's and B-394's merge legs released `cannot-finish:blocked`, and so did B-400's fix leg (its agent: "also reproduce on main"). On vltava2, B-534's fix leg did the same (vltava2-1208's report). #613's hand-landing suite was red at 22:07 for the same reason.
+- **Resolution:**
+  - **Fix:** PR #782 (`fix/main-red-1208`, 0bb39b654) uses each check's own exemption list: B-580's two routes in `check-api-exceptions.json`, and the page line's hash in `standalone-fixture-lines.json`. Locally, check:api and check:spec pass.
+  - **Suite:** stopped the #758 landing, which was bound to go red, and started the full suite on #782.
+  - **Waiting on the owner:** approval to merge #782, as a hand-built PR (CI green, then guard). After it merges: retry B-521, B-394 and B-400 (and B-534 on vltava2), then rerun the #613 and #758 landings.
+  - **Note:** #782's commit trailer names the session as `…RjVz6gL158…`; it should be `…Rj6DL158…`. The PR body is correct.
+- **Autonomous handling:** -
