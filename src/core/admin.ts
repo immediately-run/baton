@@ -183,6 +183,13 @@ export class Admin {
        WHERE o.fingerprint = ? AND o.repository_id = ? AND o.removed_at IS NULL AND r.retired_at IS NULL`, fingerprint, repository).length > 0;
   }
 
+  /** The live repositories `fingerprint` owns now (R-BTN-372: an owner key's arenas). */
+  ownedRepositories(fingerprint: string): Set<string> {
+    return new Set(this.rows<{ repository_id: string }>(
+      `SELECT o.repository_id FROM repository_owners o JOIN repositories r ON r.id = o.repository_id
+       WHERE o.fingerprint = ? AND o.removed_at IS NULL AND r.retired_at IS NULL`, fingerprint).map((r) => r.repository_id));
+  }
+
   /** R-BTN-185: a registered human-only key's public line (a live one) — the tenant's own, as
    *  the host's BATON_HUMAN_KEYS lines are the root. Registration alone confers no ownership
    *  or right to answer a person leg (R-BTN-181). */

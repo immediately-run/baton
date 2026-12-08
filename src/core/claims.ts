@@ -3394,7 +3394,12 @@ export class Claims {
     }).map((t) => t.id).sort();
     // The same answer per ticket as the ticket holder query (R-BTN-7), any of them counting.
     const each = tickets.map((id) => this.holder(callerId, id));
-    return { tickets, held_by_other: each.some((h) => h.held_by_other), fence_pending: each.some((h) => h.fence_pending) };
+    const answer = { tickets, held_by_other: each.some((h) => h.held_by_other), fence_pending: each.some((h) => h.fence_pending) };
+    if (callerId == null || typeof callerId === 'number') return answer;
+    // R-BTN-372: a person's fence also asks whether the branch is theirs — whether they hold a live
+    // session claim on a ticket it maps to. A lapsed claim holds none, so the next push is refused.
+    const yours = tickets.some((id) => this.rows(`SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active' AND person = ?`, id, callerId.person).length > 0);
+    return { ...answer, held_by_you: yours };
   }
 
   /** The heartbeat's view of an active claim (§11): its station and running leg, and `git` —
