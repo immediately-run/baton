@@ -1008,3 +1008,18 @@ over REST in 491 requests (B-269 replaced GraphQL on 2026-11-30; the old pin nee
 at the 500-request cap on fieldhouse, so no board was posted. Before moving the pin, run the
 sync at the new commit against the live PR counts and read its request line. What changed: on the
 owner's word, the pin went back to `d8f10fc0` the same hour, until the reader fits the budget.
+
+## 2026-12-08 — A new API prefix is behind Cloudflare Access until Access lets it through
+
+Evidence: #772 (B-358 stage 2) merged as `e14f3701` and `baton-deploy` succeeded. An unauthenticated
+read of `https://baton.immediately.run/v1/repositories/fieldhouse/board` then answered `200`, while
+`/v1/arenas/fieldhouse/board` answered `302` to the `cloudflareaccess.com` login. Cloudflare answered
+it at the edge, so the request never reached Baton. S-BTN-412 passed on both hosts, since the tests
+run without Access in front.
+
+**Baton's routes and the deployment's Cloudflare Access application are configured in two places:
+a prefix added in code is served only once Access lets it through as it does the old prefix, and
+no test in this repository sees the difference.** What changed: nothing yet. The owner's Access
+application needs `/v1/arenas` and `/v1/arenas/*` let through as `/v1/repositories` and
+`/v1/repositories/*` are. Until then API clients keep the old prefix (B-358 stage 3's CLI calls
+`/v1/repositories` still). *Status: still true.*
