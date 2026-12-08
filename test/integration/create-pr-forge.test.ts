@@ -152,8 +152,14 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   }
   forge = await createPrForge(head, () => time);
   if (forgeAtHome) forge.merge.land = () => {
-    gitText(home, 'push', '-q', 'origin', `${forge!.pr.head.sha}:refs/heads/${forge!.pr.base.ref}`);
-    return forge!.pr.head.sha;
+    const ref = `refs/heads/${forge!.pr.base.ref}`;
+    const base = gitText(remote, 'rev-parse', ref);
+    const head = forge!.pr.head.sha;
+    const tree = gitText(remote, 'merge-tree', '--write-tree', base, head);
+    const merge = gitText(remote, '-c', 'user.name=Baton Fixture', '-c', 'user.email=fixture@example.test',
+      'commit-tree', tree, '-p', base, '-p', head, '-m', 'Fixture forge merge');
+    gitText(remote, 'update-ref', ref, merge, base);
+    return merge;
   };
   if (mixed) {
     sibling = await createPrForge('a'.repeat(40), () => time, siblingRepo);
