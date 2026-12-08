@@ -34,7 +34,7 @@ const grants = {
     { id: 7, repository_id: 'docs', course: 'course-a', tag: 'family:y', legs: ['leg-a', 'leg-b'], applies: 'claim+advance', starts_at: T + DAY, ends_at: T + 2 * DAY, release_holders: true, reason: 'audit', set_by: 'mcp:key-9' },
   ],
   dependency_consents: [{ repository: 'ops', granted_by: `owner:${FP}`, granted_at: T }],
-  not_built: { tokens: 'R-BTN-117', mcp_keys: 'B-124', check_runners: 'B-290', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' },
+  not_built: { tokens: 'R-BTN-117', mcp_keys: 'B-124', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' },
   server_time: T,
 };
 

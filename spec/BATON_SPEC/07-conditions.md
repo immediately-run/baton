@@ -15,11 +15,7 @@ handler courses and the `ticket.changed` leg event.
 
 Not built either, each a design its rule below still states:
 
-- `baton.contract` (R-BTN-125, R-BTN-163, R-BTN-122): Baton refuses an answer to it and raises
-  none.
-- `reraised`, `baton ticket resolve` and the action `ticket.resolve` (R-BTN-163). An owner
-  resolves with `baton owner resolve <repository> <ticket> baton:retries|baton:stalled
-  retry|park`: Baton's code spells the two conditions with a colon.
+- `reraised` (R-BTN-163): a recurrence is recorded as a new entry.
 - The per-leg `retry` policy, its `exhausted` leg, `backoff_s` and its jitter, and the `retry`
   prerequisite with `baton leg why` (R-BTN-122). The one policy is the owners' `retry` setting,
   `{backoff_ms: [<ms>…], max_failed}`: a list of backoffs and the failed attempt that holds.
@@ -28,7 +24,7 @@ Not built either, each a design its rule below still states:
 
 ### 7.1 Raising a condition
 
-- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: built B-55`
+- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523`
   - **Type.** A condition is a typed event that a running leg raises. Its type matches
     `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` and is at most 64 characters long. The dots form a
     hierarchy: `hitl.spec-contradiction` is a `hitl`, so a declaration for `hitl` covers it.
@@ -82,7 +78,7 @@ Not built either, each a design its rule below still states:
 
     | Disposition | What follows the raise |
     |---|---|
-    | `interrupt` | The leg ends `released:cannot-finish:<class>` with `error: {type, message}`, `message` free text under §12.3. The retry policy routes the ticket (R-BTN-122). |
+    | `interrupt` | The leg ends `released:cannot-finish:<class>` with `error: {type, message}`, `message` free text under §12.3. R-BTN-122's retry policy routes the ticket, or R-BTN-195 a routed `error.needs-person`. |
     | `suspend` | The raise is recorded and returns; the condition stays open under Needs you (R-BTN-163), and nothing waits on it |
     | `notify` | The raise is recorded and returns at once, and the leg goes on |
 
@@ -121,7 +117,7 @@ Not built either, each a design its rule below still states:
     - Core conditions are `normal`, except `baton.contract`, which is `high`.
   - **What it does.** Severity is data for the order of the Needs-you list (R-BTN-163). It routes
     nothing and gates nothing.
-- **R-BTN-195 (an interaction request asks a person into the leg's session).** `status: built B-234` A leg that wants
+- **R-BTN-195 (an interaction request asks a person into the leg's session).** `status: partly B-234 B-523` A leg that wants
   a person raises `interact`; the person joins the leg's agent session in its harness's own UI,
   and everything they and the agent say passes there, never through Baton.
   - **Autonomous legs.** A leg declared `"autonomous": true` (R-BTN-69) never asks for a person:
@@ -130,6 +126,17 @@ Not built either, each a design its rule below still states:
     leg. When the leg cannot go on without a person, it raises `error.needs-person` (R-BTN-160),
     its trace in the leg log (R-BTN-128). The executor's brief carries the flag as a hint
     (R-BTN-107).
+  - **A leg that needs a person routes to one.** A leg may declare `"needs_person": <leg>`, a
+    person's leg (R-BTN-116) of the same course. Its `error.needs-person`, raised in a run that
+    started where that person's leg leaves, ends the claim `released:cannot-finish:spec` as
+    R-BTN-160 says, resting at the run's departure (§9.4), but it is no failed attempt and sets
+    no hold: the retry policy never sees it (R-BTN-122), and Baton queues the person's leg in
+    the transaction that accepts the end, `next_source: baton` (R-BTN-83), in place of the leg
+    that raised it. The end carries the error's `message` as its `detail`, cut to 200
+    characters (§9.4), and that `detail` is the question (R-BTN-116). No binding (R-BTN-161)
+    replaces this routing. Raised in any other run,
+    or by a leg that declares no `needs_person`, it is a non-retryable failure as R-BTN-122
+    says.
   - **The raise.** `interact` is refused on the channel with the reason when the leg is
     autonomous, has no `deadline_s` (R-BTN-167), or its run has no session link Baton holds
     (R-BTN-113). Baton sets the condition's `url` to that link, `claim_legs.session_url`, and
@@ -159,7 +166,7 @@ Not built either, each a design its rule below still states:
 
 ### 7.3 The debugger and Baton's own conditions
 
-- **R-BTN-163 (the debugger: unhandled conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352`
+- **R-BTN-163 (the debugger: unhandled conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524`
   - **Needs you is the debugger.** **Needs you**, which the dashboard's Conditions screen draws
     (§11.4), lists, until each closes:
     - every open condition, with its type, restarts, default, detail and `url`;
@@ -186,17 +193,22 @@ Not built either, each a design its rule below still states:
 
       Any owner act that clears the hold under a `baton.retries` or `baton.contract` condition
       closes the condition, R-BTN-12's unhold included.
-    - **`baton:no-progress`** is an owner decision that blocks new claims on the ticket.
-      A ready queued runner leg at its `max_runs` plus owner grants (R-BTN-63) is not offered;
-      the question names its station and leg and offers `grant` (one more run) and `park`.
-      Otherwise, two consecutive ended claims suspending at the same station with unchanged
-      accepted station, path, queued leg, waits, open decisions and answers, bars and grants
-      raise the question with that station, leg and both claim ids. Suspensions waiting on a
-      check or fact (R-BTN-72, R-BTN-205) do not count. The question offers `retry` (one more
-      claim; another unchanged suspension asks again) and `park` (an owner hold).
-      A change to the compared state closes the question and lifts only its own block.
-      Raising it spends no run, round or grant. Unaccepted posts, runner explanations and
-      changes outside Baton's record do not change the comparison.
+    - **`baton.no-progress` and `baton.dependency`** are core's other `suspend` conditions, each
+      on the whole ticket with no default, holding a `condition` block (R-BTN-120) until an
+      owner resolves it or its cause ends. Core raises both, `baton.dependency` on a leg's dependency suspension
+      (R-BTN-71); no sync post or course names either (§4.4): a course asks a person through a person's leg (R-BTN-116).
+
+      | Condition | Raised when | Restarts |
+      |---|---|---|
+      | `baton.no-progress` | a ready queued runner leg has used its `max_runs` (R-BTN-63) | `grant` restarts that leg's count (R-BTN-63); `park` sets an owner hold |
+      | `baton.no-progress` | two consecutive ended claims suspend at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged suspension raises it again); `park` sets an owner hold |
+      | `baton.dependency` | a dependency suspension (R-BTN-71), its `ref` the target ticket; its cause ends when the target reaches an end station or its source shows it closed | `depend`, `go-on` and `park`, as R-BTN-71 says |
+
+      A `baton.no-progress` names the station, the leg and, for a repeat, both claim ids. A
+      change to the compared state closes it and lifts only its own block. Raising it spends no
+      run or round and restarts no count. Unaccepted posts, runner explanations and changes outside Baton's
+      record do not change the comparison. Both are listed under Needs you as every open
+      condition is, and answered as *Resolving* says.
     - **Every other core condition** is a `notify` condition `baton.<sub>`, where `<sub>` is the
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.
@@ -238,8 +250,8 @@ Not built either, each a design its rule below still states:
 
 ### 7.4 Retries
 
-- **R-BTN-122 / R-BTN-23 (retries: the default handler of `error`).** `status: partly B-11` `status: partly B-11` The retry policy handles
-  every `interrupt` condition.
+- **R-BTN-122 / R-BTN-23 (retries: the default handler of `error`).** `status: partly B-11 B-523` `status: partly B-11` The retry policy handles
+  every `interrupt` condition but an `error.needs-person` that R-BTN-195 routes to a person's leg.
   - **State.** Attempts are counted **per ticket and leg**, with §9's rules for what counts as a
     failed attempt, in `leg_attempts`: repository, ticket, leg, `attempts`, `retry_after` and
     `last_error_type`. The row resets — `attempts` to 0, `retry_after` cleared — when a run of the
@@ -267,7 +279,9 @@ Not built either, each a design its rule below still states:
     unmet (R-BTN-120): a claim or `advance` into the leg is refused `backing-off` (§6.6), and
     `baton leg why` shows `attempt: <n> of <max>`. The alarm clears the block at `retry_after`,
     and `unblocked` follows (R-BTN-77). A backoff on one leg does not stop the ticket's other
-    legs. A provider at capacity is a blocked prerequisite (R-BTN-126), never a retry.
+    legs. A provider at capacity ends the leg `released:provider-exhausted` (§9.4), never a
+    retry: it counts no attempt, raises nothing, and the leg waits the growing backoff R-BTN-76
+    states.
   - **Exhaustion.** When the failed attempts reach `max_attempts`, or when the type is
     non-retryable:
     - Baton holds the ticket (`hold_reason` `attempts-exhausted` or `non-retryable:<class>`),

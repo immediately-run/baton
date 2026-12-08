@@ -16,9 +16,9 @@ import type { PostedDecisionOption, PostedStation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
 import { TicketPrerequisites } from './ticketPrerequisites';
-import { BATON_DECISIONS, isImplementDependencyDecision, NO_PROGRESS, type BatonDecision } from './decisionTypes';
+import { isDependencyAnswerId } from './decisionTypes';
 
-export const BLOCK_KINDS = ['ticket', 'capability', 'decision', 'need'] as const;
+export const BLOCK_KINDS = ['ticket', 'capability', 'decision', 'need', 'condition'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 export interface Block {
   kind: BlockKind; leg?: string; ref: string; since: number; until?: number;
@@ -61,36 +61,8 @@ export interface Ctx {
   syncWanted: (repository: string) => void;
 }
 
-/** R-BTN-78: the decisions Baton raises itself, each `asks: owner` on the whole ticket, answered in
- *  Baton (`resolve`). `baton:contract` arrives with B-39. */
-/** B-133 (OWASP ASI09): the exact action each option of a decision takes, computed — what
- *  `Claims.resolveDecision` does when the owner answers with that option — beside the packet's
- *  own words, wherever a decision is shown (the dashboard's blocked view, `baton decision
- *  list`). Baton's own decisions offer their fixed `retry`/`park` (they store no options); a
- *  posted decision's option (B-110) records the answer and carries its grant — a grant is runs
- *  of a leg on this ticket, never a credential. Pure, so every surface prints the same action
- *  for the same answer. */
-export function decisionOptionActions(decision: string, options: readonly PostedDecisionOption[] | null): (Pick<PostedDecisionOption, 'id' | 'label' | 'recommended'> & { action: string })[] {
-  if (isImplementDependencyDecision(decision)) return (options ?? []).map(({ id, label, recommended }) => ({ id, label, recommended,
-    action: id === 'park' ? 'sets a parked hold and closes this decision'
-      : id === 'depend' ? 'closes this decision once the dependency is on the synced ticket'
-        : 'closes this decision and remembers not to ask about this dependency again',
-  }));
-  if (decision === NO_PROGRESS) return (options ?? []).map(({ id, grants }) => ({ id,
-    action: grants ? `grants one more run of ${grants.leg} and closes this decision`
-      : id === 'retry' ? 'closes this decision and allows one more claim if the other gates pass'
-        : 'sets a parked hold and closes this decision',
-  }));
-  if ((BATON_DECISIONS as readonly string[]).includes(decision)) {
-    return [
-      { id: 'retry', action: decision !== 'baton:stalled'
-        ? 'lifts the hold and clears its backoff — the failed-attempt count starts again and the ticket becomes claimable'
-        : 'closes this decision and restarts the queued leg’s 72-hour stall clock from now' },
-      { id: 'park', action: decision !== 'baton:stalled'
-        ? 'keeps the hold — the ticket stays parked until an owner lifts the hold'
-        : 'holds the ticket (parked) until an owner lifts the hold' },
-    ];
-  }
+/** B-133: describe the effect of each posted decision option, not the packet's summary of itself. */
+export function decisionOptionActions(options: readonly PostedDecisionOption[] | null): (Pick<PostedDecisionOption, 'id' | 'label' | 'recommended'> & { action: string })[] {
   // A posted decision's option: the answer is recorded, the decision and its notices close, the
   // ticket unblocks — and the option's grant, when it carries one, is applied by the answer
   // itself (the owner, 2026-11-03, "The answer carries the grant").
@@ -101,9 +73,9 @@ export function decisionOptionActions(decision: string, options: readonly Posted
     action: o.hold ? 'records this answer, closes the decision, and holds the ticket until an owner lifts the hold' : `records this answer, closes the decision and its notices, and unblocks the ticket${o.grants ? `, granting the leg ‘${o.grants.leg}’ ${o.grants.runs} more run${o.grants.runs === 1 ? '' : 's'} beyond the course’s max_runs` : ''}`,
   }));
 }
-/** R-BTN-78: a queued leg posted `waiting` this long without a break raises `baton:stalled`. */
+/** R-BTN-78: a queued leg posted `waiting` this long without a break raises `baton.stalled`. */
 export const STALLED_AFTER_MS = 72 * 3_600_000;
-/** The waits Baton stores itself, which raise no `baton:stalled`: each is under Needs you
+/** The waits Baton stores itself, which raise no `baton.stalled`: each is under Needs you
  *  already (`policy` R-BTN-67, `course-changed` R-BTN-83; `input-missing`, `input-version` and
  *  `not-before-invalid` arrive with B-39 and R3-1259), and `time` (R-BTN-89) is a wait by design. */
 export const BATON_WAITS = ['policy', 'course-changed', 'input-missing', 'input-version', 'not-before-invalid', 'time'] as const;
@@ -279,6 +251,8 @@ export class Blocks {
 
   /** The rows one kind of cause asks for, from what is stored. */
   private desired(id: string, repo: string, blockedBy: string, kind: BlockKind): BlockRow[] {
+    if (kind === 'condition') return this.rows<{ id: number }>(`SELECT id FROM conditions WHERE ticket_id = ? AND outcome = 'open'
+      AND type IN ('baton.no-progress', 'baton.dependency')`, id).map(({ id }) => ({ kind, ref: String(id), leg: '', until: null }));
     if (kind === 'need') return this.outsideNeeds(id).filter((n) => !n.met)
       .map((n) => ({ kind, ref: n.ref, leg: '', until: null }));
     if (kind === 'ticket') {
@@ -295,12 +269,7 @@ export class Blocks {
         `SELECT r.name, r.leg FROM (${CAPABILITY_NEEDS}) r LEFT JOIN fleet_capabilities f ON f.repository_id = ? AND f.capability = r.name
          WHERE r.ticket_id = ? AND COALESCE(f.runners, 0) = 0`, repo, id).map((r) => ({ kind, ref: r.name, leg: r.leg, until: null }));
     }
-    // The automatic retry leaves the question and its notices open, not the scheduling block.
-    return this.rows<{ decision_id: string; leg: string }>(`SELECT d.decision_id, d.leg FROM ticket_decisions d
-      LEFT JOIN ticket_overrides o ON o.ticket_id = d.ticket_id WHERE d.ticket_id = ?
-      AND NOT (d.source = 'baton' AND d.decision_id = 'baton:retries'
-        AND COALESCE(o.hold, 0) = 0 AND o.exhausted_retry_position IS NOT NULL
-        AND json_extract(o.exhausted_retry_position, '$.awaiting_alarm') IS NOT 1)`, id)
+    return this.rows<{ decision_id: string; leg: string }>(`SELECT decision_id, leg FROM ticket_decisions WHERE ticket_id = ?`, id)
       .map((d) => ({ kind, ref: d.decision_id, leg: d.leg, until: null }));
   }
 
@@ -314,9 +283,11 @@ export class Blocks {
     });
   }
 
-  markNeedMet(id: string, index: number, actor: string) {
+  markNeedMet(id: string, index: number, text: string, actor: string) {
     const need = this.outsideNeeds(id).find((n) => n.index === index);
-    if (need?.kind !== 'person') throw new BatonError('not-found', `no person need ${index} on ${id}`);
+    if (need?.kind !== 'person' || need.text !== text) {
+      throw new BatonError('conflict', `person need ${index} on ${id} no longer matches; read the current prerequisites`);
+    }
     if (!need.met) {
       this.exec('INSERT INTO person_needs_met (ticket_id, idx, text) VALUES (?, ?, ?)', id, index, need.text);
       logEvent(this.c.store, this.c.now(), 'admin', actor, { act: 'need-met', index, text: need.text }, id);
@@ -378,42 +349,9 @@ export class Blocks {
     if (refresh) this.write([id], ['decision']);
   }
 
-  // ── Baton's own decisions (R-BTN-78) ─────────────────────────────────────────────────────
-
-  /** Whether Baton's decision `id` is open on `ticket`. */
-  hasDecision(ticket: string, id: BatonDecision): boolean {
-    return this.rows(`SELECT 1 FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = 'baton'`, ticket, id).length > 0;
-  }
-
-  /** Raise Baton's decision `id` on the whole ticket, `asks: owner`, in the caller's transaction:
-   *  a `decision` block with its notices (R-BTN-78, R-BTN-80). A decision already open is left. */
-  raise(ticket: string, id: BatonDecision, detail: string | null = null, openedAt?: number, options?: PostedDecisionOption[]): boolean {
-    if (this.hasDecision(ticket, id)) return false;
-    this.exec(`INSERT INTO ticket_decisions (ticket_id, decision_id, leg, asks, url, source, question, options_json) VALUES (?, ?, '', 'owner', NULL, 'baton', ?, ?)`, ticket, id, detail, options ? JSON.stringify(options) : null);
-    this.c.decisions.opened(ticket, [id], openedAt);
-    this.write([ticket], ['decision']);
-    return true;
-  }
-
-  batonOptions(ticket: string, id: BatonDecision): PostedDecisionOption[] | null {
-    const row = this.rows<{ options_json: string | null }>(`SELECT options_json FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = 'baton'`, ticket, id)[0];
-    return row?.options_json ? JSON.parse(row.options_json) as PostedDecisionOption[] : null;
-  }
-
-  /** Close Baton's decision `id` — answered, or its cause gone — and its notices, with the
-   *  `unblocked` its end may bring (R-BTN-77). Returns whether one was open. */
-  answer(ticket: string, id: BatonDecision): boolean {
-    if (!this.hasDecision(ticket, id)) return false;
-    this.exec(`DELETE FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = 'baton'`, ticket, id);
-    this.c.decisions.closed(ticket, [id]);
-    this.write([ticket], ['decision']);
-    return true;
-  }
-
   /** B-110 / B-442: the open question on the ticket and the options the owner may answer. */
   postedDecision(ticket: string, id: string): { options: PostedDecisionOption[] } | null {
-    const source = isImplementDependencyDecision(id) ? 'baton' : 'sync';
-    const row = this.rows<{ options_json: string | null }>('SELECT options_json FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = ?', ticket, id, source)[0];
+    const row = this.rows<{ options_json: string | null }>(`SELECT options_json FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = 'sync'`, ticket, id)[0];
     if (!row) return null;
     try {
       return { options: row.options_json ? (JSON.parse(row.options_json) as PostedDecisionOption[]) : [] };
@@ -426,44 +364,12 @@ export class Blocks {
    *  notices closed in the caller's transaction; the sync reads the answer in its observation. */
   answerPosted(ticket: string, id: string, answer: string, owner: string, at: number, label?: string): void {
     this.exec('INSERT INTO decision_answers (ticket_id, decision_id, answer, answered_by, answered_at, answer_label) VALUES (?, ?, ?, ?, ?, ?)', ticket, id, answer, owner, at, label ?? null);
-    if (isImplementDependencyDecision(id)) {
-      this.answer(ticket, id);
-      return;
-    }
     this.exec(`DELETE FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = 'sync'`, ticket, id);
     this.c.decisions.closed(ticket, [id]);
     this.write([ticket], ['decision']);
   }
 
-  /**
-   * The alarm (R-BTN-78): `baton:stalled` on a ticket no hold keeps whose queued leg has been
-   * posted `waiting` for 72 hours without a break. Only the waits a sync posts count: the ones
-   * Baton stores itself are under Needs you already, and `time` (R-BTN-89) is a wait by design.
-   */
-  raiseStalled(now: number) {
-    const stalled = this.rows<{ ticket_id: string }>(
-      `SELECT s.ticket_id FROM ticket_stations s JOIN ticket_next_legs n ON n.ticket_id = s.ticket_id AND n.leg = s.next_leg
-       WHERE n.state = 'waiting' AND n.waiting_since <= ? AND COALESCE(n.waiting_on, '') NOT IN (SELECT value FROM json_each(?))
-         AND NOT EXISTS (SELECT 1 FROM ticket_overrides o WHERE o.ticket_id = s.ticket_id AND o.hold = 1)
-         AND NOT EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = s.ticket_id AND d.decision_id = 'baton:stalled')
-       ORDER BY s.ticket_id`, now - STALLED_AFTER_MS, JSON.stringify(BATON_WAITS));
-    for (const t of stalled) this.raise(t.ticket_id, 'baton:stalled');
-    return stalled.length;
-  }
-
-  /** R-BTN-78: `baton:stalled` closes by itself once its ticket's queued leg is no longer posted
-   *  waiting — run in the transaction that accepts a repository's snapshot. */
-  settleStalled(repo: string) {
-    for (const t of this.rows<{ ticket_id: string }>(
-      `SELECT d.ticket_id FROM ticket_decisions d JOIN tickets t ON t.id = d.ticket_id
-       WHERE d.decision_id = 'baton:stalled' AND d.source = 'baton' AND t.repository_id = ?
-         AND NOT EXISTS (SELECT 1 FROM ticket_stations s JOIN ticket_next_legs n ON n.ticket_id = s.ticket_id AND n.leg = s.next_leg
-                         WHERE s.ticket_id = d.ticket_id AND n.state = 'waiting')`, repo)) {
-      this.answer(t.ticket_id, 'baton:stalled');
-    }
-  }
-
-  // Snapshot decisions (R-BTN-78): rewrite only changed causes, reporting dropped ids.
+  // Snapshot decisions: rewrite only changed causes, reporting dropped ids.
 
   posted(repo: string, stations: Map<string, PostedStation>, live: string[]): { changed: string[]; dropped: string[] } {
     const changed: string[] = [];
@@ -507,7 +413,7 @@ export class Blocks {
       const answered = new Set((answeredAll.get(id) ?? []).map((r) => r.decision_id));
       const decisions = (st?.decisions ?? []).filter((d) => {
         if (answered.has(d.id)) return false;
-        if (!d.id.startsWith('baton:') && d.id !== 'baton.contract' && !isImplementDependencyDecision(d.id)) return true;
+        if (!/^baton[.:]/.test(d.id) && !isDependencyAnswerId(d.id)) return true;
         dropped.push(`${id}:decision:${d.id}`);
         return false;
       }).map((d) => ({
@@ -843,7 +749,12 @@ export class Blocks {
       blocks.delete(key);
     }
     for (const key of indexedTicketRefs) blocks.delete(key);
-    for (const b of [...blocks.values()]) add(b.kind, b.ref, b.leg ?? '', b.kind === 'ticket' ? 'not-done' : 'open');
+    for (const b of [...blocks.values()]) {
+      if (b.kind === 'condition') {
+        const c = this.rows<{ type: string; restarts_json: string }>('SELECT type, restarts_json FROM conditions WHERE id = ?', Number(b.ref))[0];
+        add(b.kind, b.ref, '', c?.type ?? 'open', c ? { restarts: JSON.parse(c.restarts_json) } : {});
+      } else add(b.kind, b.ref, b.leg ?? '', b.kind === 'ticket' ? 'not-done' : 'open');
+    }
     const at = leg == null ? null : this.rows<{ state: string; waiting_on: string | null }>(
       'SELECT state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', id, leg)[0];
     if (leg != null) prerequisites.unshift({ kind: 'station', ref: leg, met: !!at, why: at ? null : 'not-at', station: t.station });
@@ -958,7 +869,7 @@ export class Blocks {
         try {
           options = d.options_json ? (JSON.parse(d.options_json) as PostedDecisionOption[]) : null;
         } catch { /* stored by Blocks.posted from a checked post: never malformed */ }
-        return { ...b, asks: d.asks, ...(d.question != null ? { question: d.question } : {}), options: decisionOptionActions(b.ref, options) } as Block;
+        return { ...b, asks: d.asks, ...(d.question != null ? { question: d.question } : {}), options: decisionOptionActions(options) } as Block;
       }),
     }));
   }

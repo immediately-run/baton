@@ -6845,7 +6845,7 @@ function splitWords(command) {
 }
 
 // src/defaults/dibber.ts
-var DIBBER_VERSION = "0.6.0";
+var DIBBER_VERSION = "0.7.1";
 var DIBBER_PACKAGE = "@immediately-run/dibber";
 var VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,32})?$/;
 function dibberVersion(settings) {
@@ -7108,6 +7108,9 @@ var RESOURCES = [
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
 
+// src/core/decisionTypes.ts
+var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
+
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;
@@ -7289,6 +7292,63 @@ function openRef(number3, branch, oid) {
   return { number: number3, headRefName: branch, headRefOid: oid };
 }
 
+// src/shared/githubSyncQueries.mjs
+var PR_DETAIL = Object.freeze({
+  name: "BatonPrDetail",
+  id: "20c84bf24a559b8f81bb779837b5e0de94420e33e7476ac2a47a85b0b167be42",
+  variables: Object.freeze({ owner: "owner", name: "name", n0: "number", i0: "boolean", n1: "number", i1: "boolean", n2: "number", i2: "boolean", n3: "number", i3: "boolean", n4: "number", i4: "boolean", n5: "number", i5: "boolean", n6: "number", i6: "boolean", n7: "number", i7: "boolean", n8: "number", i8: "boolean", n9: "number", i9: "boolean", n10: "number", i10: "boolean", n11: "number", i11: "boolean", n12: "number", i12: "boolean", n13: "number", i13: "boolean", n14: "number", i14: "boolean", n15: "number", i15: "boolean", n16: "number", i16: "boolean", n17: "number", i17: "boolean", n18: "number", i18: "boolean", n19: "number", i19: "boolean", n20: "number", i20: "boolean", n21: "number", i21: "boolean", n22: "number", i22: "boolean", n23: "number", i23: "boolean", n24: "number", i24: "boolean" }),
+  document: `query BatonPrDetail($owner: String!, $name: String!, $n0: Int!, $i0: Boolean!, $n1: Int!, $i1: Boolean!, $n2: Int!, $i2: Boolean!, $n3: Int!, $i3: Boolean!, $n4: Int!, $i4: Boolean!, $n5: Int!, $i5: Boolean!, $n6: Int!, $i6: Boolean!, $n7: Int!, $i7: Boolean!, $n8: Int!, $i8: Boolean!, $n9: Int!, $i9: Boolean!, $n10: Int!, $i10: Boolean!, $n11: Int!, $i11: Boolean!, $n12: Int!, $i12: Boolean!, $n13: Int!, $i13: Boolean!, $n14: Int!, $i14: Boolean!, $n15: Int!, $i15: Boolean!, $n16: Int!, $i16: Boolean!, $n17: Int!, $i17: Boolean!, $n18: Int!, $i18: Boolean!, $n19: Int!, $i19: Boolean!, $n20: Int!, $i20: Boolean!, $n21: Int!, $i21: Boolean!, $n22: Int!, $i22: Boolean!, $n23: Int!, $i23: Boolean!, $n24: Int!, $i24: Boolean!) {
+  repository(owner: $owner, name: $name) {
+    p0: pullRequest(number: $n0) @include(if: $i0) { ...BatonPr }
+    p1: pullRequest(number: $n1) @include(if: $i1) { ...BatonPr }
+    p2: pullRequest(number: $n2) @include(if: $i2) { ...BatonPr }
+    p3: pullRequest(number: $n3) @include(if: $i3) { ...BatonPr }
+    p4: pullRequest(number: $n4) @include(if: $i4) { ...BatonPr }
+    p5: pullRequest(number: $n5) @include(if: $i5) { ...BatonPr }
+    p6: pullRequest(number: $n6) @include(if: $i6) { ...BatonPr }
+    p7: pullRequest(number: $n7) @include(if: $i7) { ...BatonPr }
+    p8: pullRequest(number: $n8) @include(if: $i8) { ...BatonPr }
+    p9: pullRequest(number: $n9) @include(if: $i9) { ...BatonPr }
+    p10: pullRequest(number: $n10) @include(if: $i10) { ...BatonPr }
+    p11: pullRequest(number: $n11) @include(if: $i11) { ...BatonPr }
+    p12: pullRequest(number: $n12) @include(if: $i12) { ...BatonPr }
+    p13: pullRequest(number: $n13) @include(if: $i13) { ...BatonPr }
+    p14: pullRequest(number: $n14) @include(if: $i14) { ...BatonPr }
+    p15: pullRequest(number: $n15) @include(if: $i15) { ...BatonPr }
+    p16: pullRequest(number: $n16) @include(if: $i16) { ...BatonPr }
+    p17: pullRequest(number: $n17) @include(if: $i17) { ...BatonPr }
+    p18: pullRequest(number: $n18) @include(if: $i18) { ...BatonPr }
+    p19: pullRequest(number: $n19) @include(if: $i19) { ...BatonPr }
+    p20: pullRequest(number: $n20) @include(if: $i20) { ...BatonPr }
+    p21: pullRequest(number: $n21) @include(if: $i21) { ...BatonPr }
+    p22: pullRequest(number: $n22) @include(if: $i22) { ...BatonPr }
+    p23: pullRequest(number: $n23) @include(if: $i23) { ...BatonPr }
+    p24: pullRequest(number: $n24) @include(if: $i24) { ...BatonPr }
+  }
+}
+fragment BatonPr on PullRequest {
+  head: commits(last: 1) { nodes { commit { oid checkSuites(first: 10) { pageInfo { hasNextPage } nodes { checkRuns(first: 100, filterBy: { checkType: LATEST }) { pageInfo { hasNextPage } nodes { status conclusion } } } } } } }
+  commits(first: 100) { pageInfo { hasNextPage } nodes { commit { oid committedDate message tree { oid } parents(first: 1) { nodes { oid tree { oid } } } } } }
+  reviews(first: 100) { pageInfo { hasNextPage } nodes { author { ...BatonActor } authorAssociation state submittedAt url commit { oid } } }
+  comments(first: 100) { ...BatonComments }
+}
+fragment BatonActor on Actor { __typename login ... on User { databaseId } ... on Bot { databaseId } ... on Organization { databaseId } ... on Mannequin { databaseId } }
+fragment BatonComments on IssueCommentConnection { pageInfo { hasNextPage endCursor } nodes { author { ...BatonActor } authorAssociation body createdAt updatedAt url } }
+`
+});
+var PR_COMMENTS = Object.freeze({
+  name: "BatonPrComments",
+  id: "3700b51cdac4b00cc28ea2d9262fddfd9f93ec53d507e895feb1314aa082203f",
+  variables: Object.freeze({ owner: "owner", name: "name", number: "number", after: "cursor" }),
+  document: `query BatonPrComments($owner: String!, $name: String!, $number: Int!, $after: String!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { comments(first: 100, after: $after) { ...BatonComments } } }
+}
+fragment BatonActor on Actor { __typename login ... on User { databaseId } ... on Bot { databaseId } ... on Organization { databaseId } ... on Mannequin { databaseId } }
+fragment BatonComments on IssueCommentConnection { pageInfo { hasNextPage endCursor } nodes { author { ...BatonActor } authorAssociation body createdAt updatedAt url } }
+`
+});
+var GITHUB_SYNC_QUERIES = Object.freeze([PR_DETAIL, PR_COMMENTS]);
+
 // src/defaults/forges/index.ts
 function githubEvidence(url) {
   const m = /^\/([^/]+)\/([^/]+)\/(pull|issues|commit)\/([^/]+)\/?$/.exec(url.pathname);
@@ -7324,7 +7384,7 @@ var ADAPTERS = {
     head: (p) => pullHead(p),
     openQuery: "state=open",
     cli: true,
-    attest: { commit: (path, sha2) => `/repos/${path}/commits/${sha2}`, evidence: githubEvidence, witness: (path, sha2) => `/repos/${path}/commits/${sha2}/comments` },
+    attest: { commit: (path, sha2) => `/repos/${path}/commits/${sha2}`, evidence: githubEvidence },
     protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
   },
   gitlab: {

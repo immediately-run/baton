@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { course, cutover, Git, keyCall, placed, rows, setAdminKeys, setClock, tick } from '../helpers';
+import { call } from '#host';
+import { course, cutover, Git, keyCall, makeApiKey, ORIGIN, placed, rows, setAdminKeys, setClock, tick } from '../helpers';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { grantedRunner } from '../lib/fleet';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-12-01T00:00:00Z');
-const decision = 'baton:no-progress';
 const ready = () => placed('filed', [], [['implement', 'ready']]);
-const ask = () => rows<{ question: string; options_json: string }>(
-  'SELECT question, options_json FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ?', 'docs:A', decision);
+const ask = () => rows<{ id: number; detail_json: string; restarts_json: string }>(
+  "SELECT id, detail_json, restarts_json FROM conditions WHERE ticket_id = ? AND type = 'baton.no-progress' AND outcome = 'open'", 'docs:A');
 
 describe('S-BTN-371 no progress', () => {
   let git: Git;
@@ -16,7 +16,7 @@ describe('S-BTN-371 no progress', () => {
   let w: Awaited<ReturnType<typeof grantedRunner>>;
   let seq: number;
   const claim = (named = true) => w.call('/v1/runner/claim', { request_id: `req-claim-${++seq}`, ...(named ? { ticket_id: 'docs:A' } : {}) });
-  const answer = (answer: string, id = decision) => keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { decision: id, answer });
+  const answer = (answer: string, id?: string) => keyCall(owner, '/v1/owner/docs/tickets/A/resolve', id ? { decision: id, answer } : { restart: answer });
   const snapshot = async () => expect((await git.post()).status).toBe(200);
   const end = async (id: number) => {
     expect((await w.call(`/v1/runner/claims/${id}/end`, { end_reason: 'suspended:filed', next: 'implement' })).status).toBe(200);
@@ -42,12 +42,26 @@ describe('S-BTN-371 no progress', () => {
     seq = 0;
   });
 
-  it('does not offer an exhausted leg and grants exactly one more completed run', async () => {
+  it('S-BTN-394: lists and blocks an exhausted leg, then restarts its count', async () => {
     const path: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed'],
       ['review', 'reviewed'], ['fix', 'fixed'], ['review', 'reviewed'], ['fix', 'fixed']];
     git.place('A', placed('fixed', path, [['review', 'ready']]));
     await snapshot();
-    expect(await ask()).toEqual([{ question: 'fixed: review has no runs left.', options_json: JSON.stringify([{ id: 'grant', grants: { leg: 'review', runs: 1 } }, { id: 'park' }]) }]);
+    const [opened] = await ask();
+    const listed = await keyCall(owner, '/v1/repositories/docs/conditions?open=1&person=1');
+    expect(listed.json.conditions).toContainEqual(expect.objectContaining({ condition_id: opened.id,
+      type: 'baton.no-progress', disposition: 'suspend', default: null,
+      restarts: { grant: expect.any(String), park: expect.any(String) } }));
+    expect(await rows("SELECT ref FROM ticket_blocks WHERE ticket_id = 'docs:A' AND kind = 'condition'"))
+      .toEqual([{ ref: String(opened.id) }]);
+    const delegated = await makeApiKey('delegated');
+    expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: delegated.line, hostname: 'delegated-host', capabilities: ['agent-venue'] })).status).toBe(200);
+    const denied = await call(new Request(`${ORIGIN}/v1/owner/docs/tickets/A/resolve`, {
+      method: 'POST', headers: { Authorization: `Bearer ${delegated.key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ restart: 'grant' }),
+    }));
+    expect(denied.status).toBe(401);
+    expect((await keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { decision: 'baton:no-progress', answer: 'grant' })).json.code).toBe('invalid-params');
     expect((await claim(false)).status).not.toBe(200);
     expect((await claim()).json.rule_code).toBe('blocked');
     expect((await answer('retry')).json.code).toBe('invalid-params');
@@ -56,26 +70,38 @@ describe('S-BTN-371 no progress', () => {
     const c = await claim(false);
     expect(c.status).toBe(200);
     const base = `/v1/runner/claims/${c.json.claim_id}`;
-    expect((await w.call(`${base}/advance`, { leg: 'review' })).json.run).toBe(4);
-    expect((await w.call(`${base}/end`, { end_reason: 'suspended:reviewed', next: 'fix' })).status).toBe(200);
-    git.place('A', placed('fixed', [...path, ['review', 'reviewed'], ['fix', 'fixed']], [['review', 'ready']]));
+    expect((await w.call(`${base}/advance`, { leg: 'review' })).json.run).toBe(1);
+    expect(await rows("SELECT path_len FROM ticket_stations WHERE ticket_id = 'docs:A'")).toEqual([{ path_len: path.length }]);
+    expect(await rows("SELECT leg, cause FROM run_restarts WHERE ticket_id = 'docs:A'")).toEqual([{ leg: 'review', cause: 'grant' }]);
+  });
+
+  it('S-BTN-394: a condition on an exhausted leg also blocks a holder starting a different leg', async () => {
+    const c = await claim();
+    expect(c.status).toBe(200);
+    const path: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed'],
+      ['review', 'reviewed'], ['fix', 'fixed'], ['review', 'reviewed'], ['fix', 'fixed']];
+    git.place('A', placed('fixed', path, [['review', 'ready']]));
     await snapshot();
     expect(await ask()).toHaveLength(1);
-    expect((await claim(false)).status).not.toBe(200);
+    const refused = await w.call(`/v1/runner/claims/${c.json.claim_id}/advance`, { leg: 'implement' });
+    expect(refused.json).toMatchObject({ rule_code: 'blocked' });
+    expect(await rows('SELECT seq FROM claim_legs WHERE claim_id = ?', c.json.claim_id)).toEqual([]);
   });
 
   it('asks after two unchanged suspensions and asks again after the one retry', async () => {
     const first = await suspend();
     expect(await ask()).toEqual([]);
     const second = await suspend();
-    expect(await ask()).toEqual([{ question: `filed: implement made no progress in suspensions of claims ${first} and ${second}.`, options_json: '[{"id":"retry"},{"id":"park"}]' }]);
+    const [repeat] = await ask();
+    expect(JSON.parse(repeat.detail_json)).toEqual({ station: 'filed', leg: 'implement', claims: [first, second] });
+    expect(Object.keys(JSON.parse(repeat.restarts_json))).toEqual(['retry', 'park']);
     expect((await claim(false)).status).not.toBe(200);
     expect((await claim()).json.rule_code).toBe('blocked');
     expect((await answer('grant')).json.code).toBe('invalid-params');
     expect((await answer('retry')).status).toBe(200);
     expect(await ask()).toEqual([]);
     const third = await suspend();
-    expect((await ask())[0].question).toContain(`claims ${second} and ${third}`);
+    expect(JSON.parse((await ask())[0].detail_json).claims).toEqual([second, third]);
     expect((await answer('park')).status).toBe(200);
     expect(await ask()).toEqual([]);
     expect((await claim()).json.rule_code).toBe('held');
@@ -90,10 +116,11 @@ describe('S-BTN-371 no progress', () => {
     git.place('A', placed('fixed', path, [['review', 'ready']]));
     await snapshot();
     const [before] = await ask();
-    expect(before.question).toBe('fixed: review has no runs left.');
+    expect(JSON.parse(before.detail_json).station).toBe('fixed');
     git.place('A', placed('pr-open', [...path, ['reopen', 'pr-open']], [['review', 'ready']]));
     await snapshot();
-    expect(await ask()).toEqual([{ ...before, question: 'pr-open: review has no runs left.' }]);
+    expect(await ask()).toEqual([{ id: expect.any(Number), detail_json: '{"station":"pr-open","leg":"review"}', restarts_json: before.restarts_json }]);
+    expect((await ask())[0].id).not.toBe(before.id);
     expect((await claim(false)).status).not.toBe(200);
   });
 
@@ -104,12 +131,12 @@ describe('S-BTN-371 no progress', () => {
     const override = '/v1/owner/docs/overrides/A';
     expect((await keyCall(owner, override, { hold: true })).status).toBe(200);
     await end(c.json.claim_id);
-    expect((await ask())[0]?.question).toContain(`claims ${first} and ${c.json.claim_id}`);
+    expect(JSON.parse((await ask())[0].detail_json).claims).toEqual([first, c.json.claim_id]);
     expect((await keyCall(owner, override, { hold: false })).status).toBe(200);
     expect((await claim()).json.rule_code).toBe('blocked');
     expect((await answer('retry')).status).toBe(200);
     const third = await suspend();
-    expect((await ask())[0]?.question).toContain(`claims ${c.json.claim_id} and ${third}`);
+    expect(JSON.parse((await ask())[0].detail_json).claims).toEqual([c.json.claim_id, third]);
   });
 
   it.each(['alarm', 'suspension', 'unrelated'])('compares a bar whose whole window passed before the next %s', async (kind) => {

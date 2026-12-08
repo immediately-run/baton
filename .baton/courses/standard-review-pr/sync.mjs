@@ -83,7 +83,7 @@ function unchangedPreparations(commits, markers, fixed) {
 function contentHeads(commits, markers, preparations) {
   const unchanged = /* @__PURE__ */ new Map();
   if (preparations?.size) {
-    for (const { sha: sha2, parent } of commits) if (parent && preparations.get(sha2) === parent) unchanged.set(sha2, parent);
+    for (const { sha, parent } of commits) if (parent && preparations.get(sha) === parent) unchanged.set(sha, parent);
   }
   for (const m of markers) unchanged.set(m.sha, m.tested);
   return (head) => {
@@ -157,6 +157,7 @@ var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-
 
 // src/core/decisionTypes.ts
 var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
+var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
 
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
@@ -173,8 +174,8 @@ var NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 var HOLDING_TYPE = "[a-z][a-z0-9-]{0,31}";
 var HOLDING_VALUE = "[A-Za-z0-9:._/@-]{1,128}";
 var HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
-var bad = (field2, why) => {
-  throw new BatonError("invalid-params", `${field2}: ${why}`);
+var bad = (field, why) => {
+  throw new BatonError("invalid-params", `${field}: ${why}`);
 };
 var REPORT_HORIZON_MS = 6 * 36e5;
 var NUM = "number";
@@ -221,7 +222,7 @@ var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600
 function registrationObject(value, fields) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return bad("body", "must be a JSON object");
   const b = value;
-  for (const field2 of Object.keys(b)) if (!fields.includes(field2)) bad(field2, "unknown field");
+  for (const field of Object.keys(b)) if (!fields.includes(field)) bad(field, "unknown field");
   return b;
 }
 
@@ -292,7 +293,7 @@ var CREATE_PR_COURSE = {
     archived: { label: "Confirmed ticket archived" }
   },
   legs: {
-    implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA } },
+    implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
     "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
     // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
     // findings goes through fix and the gate first; the answer itself grants its one review.
@@ -452,24 +453,24 @@ function timelineOf(f, legs = CREATE_PR_LEGS, input) {
   let red = false;
   let run = false;
   for (const ev of events) {
-    const rest2 = path.at(-1).reached;
+    const rest = path.at(-1).reached;
     if (ev.kind === "answer") {
-      if (rest2 !== "reviewed" && rest2 !== "fixed" || path.filter((s) => isReviewRound(s.leg)).length !== ev.a.rounds) continue;
+      if (rest !== "reviewed" && rest !== "fixed" || path.filter((s) => isReviewRound(s.leg)).length !== ev.a.rounds) continue;
       if (ev.a.answer === "round") granted = true;
       else path.push({ leg: "adjudicate", reached: "adjudicated" });
     } else if (ev.kind === "verdict" || ev.kind === "owner") {
-      if (rest2 === "adjudicated") continue;
+      if (rest === "adjudicated") continue;
       path.push({ leg: ev.leg, reached: "reviewed" });
       granted = false;
       owner = ev.kind === "owner";
       red = false;
       run = false;
     } else if (ev.kind === "fixed" || ev.kind === "owner-fixed") {
-      if ((ev.kind === "owner-fixed" ? owner : granted && !owner) && rest2 === "reviewed" && !red) path.push({ leg: legs.back, reached: legs.backTo });
+      if ((ev.kind === "owner-fixed" ? owner : granted && !owner) && rest === "reviewed" && !red) path.push({ leg: legs.back, reached: legs.backTo });
       if (ev.kind === "owner-fixed") owner = false;
     } else if (ev.kind === "push") {
       if (run || owner) continue;
-      if (rest2 === "reviewed" || rest2 === "adjudicated" || (rest2 === legs.backTo || rest2 === legs.opened) && red) {
+      if (rest === "reviewed" || rest === "adjudicated" || (rest === legs.backTo || rest === legs.opened) && red) {
         path.push({ leg: legs.back, reached: legs.backTo });
         red = false;
         run = true;
@@ -478,7 +479,7 @@ function timelineOf(f, legs = CREATE_PR_LEGS, input) {
       if (owner) continue;
       red = ev.m.tests === "red";
       run = false;
-      if (!ev.m.leg || rest2 === ev.m.reached) path.push({ leg: ev.m.leg ?? "run-tests", reached: rest2 });
+      if (!ev.m.leg || rest === ev.m.reached) path.push({ leg: ev.m.leg ?? "run-tests", reached: rest });
     }
   }
   return path;
@@ -639,12 +640,12 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   if ((last === "reviewed" || last === "fixed") && adjudication) path.push({ leg: "adjudicate", reached: "adjudicated" });
   const approved = last === "reviewed" && verdict && verdictOf(verdict) === "approve";
   if (bounds.gate && (adjudication === "merge" || adjudication === null && approved)) {
-    const rest2 = adjudication ? "adjudicated" : "reviewed";
-    if (input.gate === "open") return at(rest2, path, [{ leg: "run-tests", state: "ready", waiting_on: null }]);
-    if (input.gate === "red") return at(rest2, path, [{ leg: bounds.back, state: "ready", waiting_on: null }]);
-    if (input.gate === "ci") return at(rest2, path, [{ leg: "merge", state: "waiting", waiting_on: "ci" }]);
+    const rest = adjudication ? "adjudicated" : "reviewed";
+    if (input.gate === "open") return at(rest, path, [{ leg: "run-tests", state: "ready", waiting_on: null }]);
+    if (input.gate === "red") return at(rest, path, [{ leg: bounds.back, state: "ready", waiting_on: null }]);
+    if (input.gate === "ci") return at(rest, path, [{ leg: "merge", state: "waiting", waiting_on: "ci" }]);
     if (input.gate === "unreachable") {
-      return { ...at(rest2, path, [{ leg: "run-tests", state: "waiting", waiting_on: "owner" }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
+      return { ...at(rest, path, [{ leg: "run-tests", state: "waiting", waiting_on: "owner" }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
     }
   }
   if (adjudication) return at("adjudicated", path, [{ leg: "merge", state: adjudication === "merge" ? "ready" : "waiting", waiting_on: adjudication === "merge" ? null : "owner" }]);
@@ -968,147 +969,6 @@ function stationsReviewPr(ctx) {
 // src/defaults/output-evidence.ts
 var MAX = 256 * 1024;
 
-// src/shared/mask.mjs
-var KEY_HOLD = 16 * 1024;
-
-// src/defaults/forges/rest.ts
-var sha = (v) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
-var prNumber = (v) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 999999999;
-var immutableId = (id) => typeof id === "number" && Number.isSafeInteger(id) && id > 0;
-var sameRepository = (head, base) => immutableId(head) && head === base;
-function field(v, ...keys) {
-  let at2 = v;
-  for (const key of keys) {
-    if (typeof at2 !== "object" || at2 === null) return void 0;
-    at2 = at2[key];
-  }
-  return at2;
-}
-function openRef(number2, branch, oid) {
-  if (!prNumber(number2) || typeof branch !== "string" || !branch || branch.length > 1024 || !sha(oid)) throw new Error("malformed PR head");
-  return { number: number2, headRefName: branch, headRefOid: oid };
-}
-
-// src/defaults/forges/index.ts
-function githubEvidence(url) {
-  const m = /^\/([^/]+)\/([^/]+)\/(pull|issues|commit)\/([^/]+)\/?$/.exec(url.pathname);
-  if (!m) return null;
-  const [, owner, name, kind, id] = m;
-  const at2 = (api) => ({ repo: `${owner}/${name}`, api: `/repos/${owner}/${name}${api}` });
-  const hash = url.hash.slice(1);
-  if (kind === "commit") return /^[0-9a-f]{7,40}$/.test(id) ? at2(`/commits/${id}`) : null;
-  if (!/^\d+$/.test(id)) return null;
-  let f;
-  if (f = /^issuecomment-(\d+)$/.exec(hash)) return at2(`/issues/comments/${f[1]}`);
-  if (kind === "issues") return hash === "" ? at2(`/issues/${id}`) : null;
-  if (f = /^pullrequestreview-(\d+)$/.exec(hash)) return at2(`/pulls/${id}/reviews/${f[1]}`);
-  if (f = /^discussion_r(\d+)$/.exec(hash)) return at2(`/pulls/comments/${f[1]}`);
-  return hash === "" ? at2(`/pulls/${id}`) : null;
-}
-var pulls = (path) => `/repos/${path}/pulls`;
-var issues = (path, n) => `/repos/${path}/issues/${n}/comments`;
-var pullHead = (p, branch = field(p, "head", "ref")) => ({ ...openRef(field(p, "number"), branch, field(p, "head", "sha")), sameRepository: sameRepository(field(p, "head", "repo", "id"), field(p, "base", "repo", "id")) });
-var pullBody = ({ title, head, base, body }) => ({ title, head, base, body });
-var project = (path) => `/projects/${encodeURIComponent(path)}`;
-var mergeRequests = (path) => `${project(path)}/merge_requests`;
-var publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
-var publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
-var ADAPTERS = {
-  github: {
-    publicHost: new URL(publicOrigin).host,
-    api: (origin) => origin === publicOrigin ? publicApi : `${origin}/api/v3`,
-    prs: pulls,
-    comments: issues,
-    openBody: pullBody,
-    url: "html_url",
-    head: (p) => pullHead(p),
-    openQuery: "state=open",
-    cli: true,
-    attest: { commit: (path, sha2) => `/repos/${path}/commits/${sha2}`, evidence: githubEvidence, witness: (path, sha2) => `/repos/${path}/commits/${sha2}/comments` },
-    protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
-  },
-  gitlab: {
-    publicHost: "gitlab.com",
-    api: (origin) => `${origin}/api/v4`,
-    prs: mergeRequests,
-    comments: (path, n) => `${mergeRequests(path)}/${n}/notes`,
-    openBody: ({ title, head, base, body }) => ({ title, source_branch: head, target_branch: base, description: body }),
-    url: "web_url",
-    head: (p) => ({ ...openRef(field(p, "iid"), field(p, "source_branch"), field(p, "sha")), sameRepository: sameRepository(field(p, "source_project_id"), field(p, "target_project_id")) }),
-    openQuery: "state=opened",
-    protectedRefusal: (s) => /not allowed to push code to protected branches/i.test(s),
-    restFacts: {
-      state: (p) => {
-        const s = field(p, "state");
-        return s === "merged" ? "merged" : s === "opened" ? "open" : s === "closed" ? "closed" : null;
-      },
-      identity: (path) => project(path),
-      ownerId: (p) => field(p, "namespace", "id"),
-      commits: (path, n) => `${mergeRequests(path)}/${n}/commits`,
-      commit: (c) => ({ oid: field(c, "id"), date: field(c, "committed_date"), message: field(c, "message"), parent: field(c, "parent_ids", 0) }),
-      checks: (path, oid) => `${project(path)}/repository/commits/${oid}/statuses`,
-      conclusion: (c) => status(field(c, "status")),
-      user: (note) => field(note, "system") === true ? null : field(note, "author"),
-      author: (u) => field(u, "username"),
-      reviewDate: (n) => field(n, "created_at"),
-      permission: (path, id) => `${project(path)}/members/all/${id}`,
-      canPush: (p, id) => {
-        const level = field(p, "access_level");
-        return field(p, "id") === id && typeof level === "number" && Number.isSafeInteger(level) && level >= 30;
-      },
-      scopeRefusal: (msg) => /insufficient_scope/i.test(msg),
-      gitTrees: true
-    }
-  },
-  gitea: {
-    publicHost: "gitea.com",
-    api: (origin) => `${origin}/api/v1`,
-    prs: pulls,
-    comments: issues,
-    openBody: pullBody,
-    url: "html_url",
-    // `label` is the source branch; `ref` may become the synthetic PR ref after deletion.
-    head: (p) => ({ ...openRef(field(p, "number"), field(p, "head", "label") || field(p, "head", "ref"), field(p, "head", "sha")), sameRepository: sameRepository(field(p, "head", "repo_id"), field(p, "base", "repo_id")) }),
-    openQuery: "state=open",
-    allQuery: "state=all",
-    auth: "token",
-    pageSizeKey: "limit",
-    protectedRefusal: (s) => /not allowed to push to protected branch/i.test(s),
-    restFacts: {
-      listQuery: "state=all",
-      state: (p) => {
-        const s = field(p, "state");
-        return field(p, "merged") === true || field(p, "merged_at") ? "merged" : s === "open" || s === "closed" ? s : null;
-      },
-      identity: (path) => `/repos/${path}`,
-      ownerId: (p) => field(p, "owner", "id"),
-      commits: (path, n) => `${pulls(path)}/${n}/commits`,
-      commit: (c) => ({ oid: field(c, "sha"), date: field(c, "commit", "committer", "date"), message: field(c, "commit", "message"), parent: field(c, "parents", 0, "sha"), tree: field(c, "commit", "tree", "sha") }),
-      newestCommitFirst: true,
-      treeOf: (path, oid) => `/repos/${path}/git/commits/${oid}`,
-      checks: (path, oid) => `/repos/${path}/commits/${oid}/status`,
-      checkItems: (p) => field(p, "statuses") ?? (p && (field(p, "total_count") === 0 || Object.keys(p).length === 0) ? [] : void 0),
-      conclusion: (c) => status(field(c, "status")),
-      user: (c) => field(c, "user"),
-      author: (u) => field(u, "login"),
-      reviewDate: (c) => field(c, "submitted_at") ?? field(c, "created_at"),
-      reviews: (path, n) => `${pulls(path)}/${n}/reviews`,
-      unpagedComments: true,
-      permission: (path, _id, login) => `/repos/${path}/collaborators/${encodeURIComponent(login)}/permission`,
-      canPush: (p, id) => {
-        const permission = field(p, "permission");
-        return field(p, "user", "id") === id && typeof permission === "string" && ["write", "admin", "owner"].includes(permission);
-      },
-      scopeRefusal: (msg) => /token.*scope|Only admins can query all permissions/i.test(msg)
-    }
-  }
-};
-function status(v) {
-  if (v === "success" || v === "skipped" || v === "neutral") return v;
-  if (v === "failed" || v === "failure" || v === "error" || v === "canceled" || v === "cancelled") return "failure";
-  return null;
-}
-
 // src/client/git-env.mjs
 var GIT_NONINTERACTIVE_ENV = {
   GIT_TERMINAL_PROMPT: "0",
@@ -1119,6 +979,9 @@ var GIT_NONINTERACTIVE_ENV = {
 
 // src/defaults/git.mjs
 var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
+
+// src/shared/mask.mjs
+var KEY_HOLD = 16 * 1024;
 
 // src/defaults/ticket-state.ts
 function machineOf(fm) {

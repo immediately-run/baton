@@ -784,6 +784,9 @@ export class Policies {
       if (typeof body.preset !== 'string' || !Object.hasOwn(PRESETS, body.preset)) bad('preset', `must be one of ${Object.keys(PRESETS).join(', ')}`);
       preset = body.preset as string;
       doc = policyForPreset(body.preset as PresetName, forge);
+      // R-BTN-188: repository identity belongs to the owner, not a preset. Floors live separately.
+      if (Object.hasOwn(cur.policy, 'human_identity')) doc.human_identity = cur.policy.human_identity;
+      else delete doc.human_identity;
     } else {
       doc = validatePolicyDocument(body.policy, { forge });
     }

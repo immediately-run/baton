@@ -79,7 +79,7 @@ it('S-BTN-336 restores ten tickets, lifts only burst holds, and recovers on a le
   expect(await rows('SELECT id, end_reason FROM claims WHERE failed_attempt = 0 AND end_reason = ? ORDER BY id', transient))
     .toEqual(ids.map((id) => ({ id, end_reason: transient })));
   expect(await rows('SELECT 1 FROM ticket_overrides WHERE hold = 1 OR retry_after IS NOT NULL')).toEqual([]);
-  expect(await rows(`SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'`)).toEqual([]);
+  expect(await rows(`SELECT 1 FROM conditions WHERE outcome = 'open' AND type = 'baton.retries'`)).toEqual([]);
   expect(await rows(`SELECT claim_id FROM events WHERE json_extract(detail_json, '$.hold_lifted') = 1 ORDER BY claim_id`))
     .toEqual(ids.slice(0, 2).map((claim_id) => ({ claim_id })));
   expect(await a.claim()).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + 5 * minute } });
@@ -127,7 +127,7 @@ it('S-BTN-336 refunds an attributed failure of the timed retry without granting 
   await tick();
   for (const id of await take(a, 0, 1, 2)) await a.fail(id);
   const state = () => rows("SELECT hold, exhausted_retry_position IS NOT NULL AS timed FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-0'");
-  const decisions = () => rows("SELECT 1 FROM ticket_decisions WHERE ticket_id = 'docs:FAULT-0' AND decision_id = 'baton:retries'");
+  const decisions = () => rows("SELECT 1 FROM conditions WHERE ticket_id = 'docs:FAULT-0' AND outcome = 'open' AND type = 'baton.retries'");
   expect(await state()).toEqual([{ hold: 0, timed: 1 }]);
   expect(await decisions()).toHaveLength(1);
   expect((await git.refresh()).status).toBe(200);
@@ -171,7 +171,7 @@ it.each([false, true])('recomputes a later exhaustion hold and never restores a 
   await a.fail(a1);
   await a.fail(a2);
   expect(await override()).toEqual([{ hold: 0, retry_after: start + 2 * minute }]);
-  expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
+  expect(await rows("SELECT 1 FROM conditions WHERE outcome = 'open' AND type = 'baton.retries'")).toEqual([]);
   if (secondBurst) {
     // An independent owner hold and expedite survive the second refund.
     expect((await owner('/v1/ui/overrides/docs:FAULT-0', { hold: true, expedite: true })).status).toBe(200);
@@ -194,12 +194,12 @@ it.each(['ticket', 'batch'] as const)('keeps an explicitly parked exhaustion whi
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [repoOwner.publicKey] })).status).toBe(200);
   const path = endpoint === 'ticket' ? '/v1/owner/docs/tickets/FAULT-0/resolve' : '/v1/owner/docs/resolve';
-  expect((await keyCall(repoOwner, path, { decision: 'baton:retries', answer: 'park' })).status).toBe(200);
+  expect((await keyCall(repoOwner, path, endpoint === 'ticket' ? { restart: 'park' } : { decision: 'baton.retries', answer: 'park' })).status).toBe(200);
   await a.fail(second);
   await a.fail(third);
   expect(await rows('SELECT 1 FROM claims WHERE failed_attempt = 1')).toEqual([]);
   expect(await rows('SELECT ticket_id FROM ticket_overrides WHERE hold = 1')).toEqual([{ ticket_id: 'docs:FAULT-0' }]);
-  expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
+  expect(await rows("SELECT 1 FROM conditions WHERE outcome = 'open' AND type = 'baton.retries'")).toEqual([]);
 });
 
 it.each([false, true])('refunds a renumbered ticket at its present id (owner parked it: %s)', async (parked) => {
@@ -220,12 +220,12 @@ it.each([false, true])('refunds a renumbered ticket at its present id (owner par
     const repoOwner = await makeKey('ssh-ed25519', 'docs-owner');
     await setAdminKeys(admin);
     expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [repoOwner.publicKey] })).status).toBe(200);
-    expect((await keyCall(repoOwner, '/v1/owner/docs/tickets/FAULT-9/resolve', { decision: 'baton:retries', answer: 'park' })).status).toBe(200);
+    expect((await keyCall(repoOwner, '/v1/owner/docs/tickets/FAULT-9/resolve', { restart: 'park' })).status).toBe(200);
   }
   await a.fail(second);
   await a.fail(third);
   expect(await state()).toEqual([{ ticket_id: 'docs:FAULT-9', hold: parked ? 1 : 0 }]);
-  expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
+  expect(await rows("SELECT 1 FROM conditions WHERE outcome = 'open' AND type = 'baton.retries'")).toEqual([]);
   // History keeps the id the claim ran under.
   expect(await rows('SELECT ticket_id, failed_attempt FROM claims WHERE id = ?', first)).toEqual([{ ticket_id: 'docs:FAULT-0', failed_attempt: 0 }]);
   if (!parked) await take(await runner('vm-b'), 9);
@@ -255,7 +255,7 @@ it.each([false, true])('a refund that undoes the first exhaustion makes the time
   await a.fail(a2);
   // No exhaustion stands: B's lone failure backs off as a first one, and nothing is left to ask.
   expect(await state()).toEqual([{ hold: 0, retry_after: retryFailed ? start + 3 * minute : null, timed: 0 }]);
-  expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
+  expect(await rows("SELECT 1 FROM conditions WHERE outcome = 'open' AND type = 'baton.retries'")).toEqual([]);
   await setClock(start + 3 * minute);
   expect((await git.refresh()).status).toBe(200);
   await b.fail((await take(b, 0))[0]);
@@ -366,7 +366,7 @@ it('preserves an owner hold placed while the failing claim is active', async () 
   await a.fail(third);
   expect(await hold()).toEqual([{ hold: 1, hold_reason: 'owner' }]);
   expect(await rows('SELECT 1 FROM claims WHERE failed_attempt = 1')).toEqual([]);
-  expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
+  expect(await rows("SELECT 1 FROM conditions WHERE outcome = 'open' AND type = 'baton.retries'")).toEqual([]);
 });
 
 it.each(['idle', 'requested', 'failed', 'failed-advance'] as const)('reoffers reconcile with its surviving backoff (displaced leg: %s)', async (displacedEnd) => {

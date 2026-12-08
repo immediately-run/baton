@@ -8,6 +8,7 @@
 import type { AdvanceAnswer, BeatAnswer, ClaimAnswer } from '../shared/runner-wire';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { API_KEY, requestCredential, signHeaders, signingKey } from '../client/sign.mjs';
+import { checkBearerTransport } from '../client/transport.mjs';
 import { clientVersion } from '../client/version.mjs';
 import type { Head, Observation } from '../shared/batonSync.mjs';
 import { compareVersions, parseClientVersions } from '../shared/versions.mjs';
@@ -122,14 +123,16 @@ export class BatonApi {
   private async call(method: string, path: string, body?: unknown): Promise<Record<string, any>>;
   private async call<T>(method: string, path: string, body: unknown, check: (v: unknown) => v is T): Promise<T>;
   private async call(method: string, path: string, body?: unknown, check?: (v: unknown) => boolean): Promise<unknown> {
-    const url = new URL(path, this.o.url).toString();
+    const url = new URL(path, this.o.url);
     const text = body === undefined ? '' : JSON.stringify(body);
-    const headers = new Headers(this.o.auth(method, url, text, this.secret));
+    const headers = new Headers(this.o.auth(method, url.href, text, this.secret));
+    const bearer = checkBearerTransport(url, headers);
     headers.set('Content-Type', 'application/json');
     headers.set('Baton-Client', this.client);
     let res: Response;
     try {
-      res = await this.o.transport(new Request(url, { method, headers, body: text === '' && method === 'GET' ? undefined : text, signal: AbortSignal.timeout(CALL_TIMEOUT_MS) }));
+      res = await this.o.transport(new Request(url, { method, headers, body: text === '' && method === 'GET' ? undefined : text,
+        redirect: bearer ? 'error' : 'follow', signal: AbortSignal.timeout(CALL_TIMEOUT_MS) }));
     } catch (e) {
       this.log(`baton: ${method} ${path} did not reach Baton (${e instanceof Error ? e.message : String(e)})`);
       throw new BatonUnreachable(e instanceof Error ? e.message : String(e), { cause: e });

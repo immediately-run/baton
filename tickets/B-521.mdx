@@ -1,0 +1,62 @@
+---
+id: B-521
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-521 — A person's leg takes its question from the asking leg, and create-pr asks the owner through decide
+depends_on: []
+tags: [roadmap-item, EXPEDITE]
+project: baton
+repos: [baton]
+description: A person leg's own options and question_from; a leg's result may name a person leg, which Baton queues at the arrival; create-pr's decide (fix, retest, accept), which review owner and a no-push fix name. Parts 1-3 of the owner-question routing proposal.
+order: 1
+---
+
+**Brief:** the owner, 2026-12-06 (in the owner-question routing session), deciding D1, D2, D3 and D7 of [the proposal](../spec/proposals/owner-question-routing.md): "Take the recommendations for D1 and D7", "No expiry (Recommended)", "Allow it now (Recommended)". The proposal's *Decisions* records each answer.
+
+**Spec:** [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (a person's leg's `options`; *A question from a leg's output*; *Queued by a leg's result*; *Which question*), [R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3) (the finishing `advance`'s `next`), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) rule 1, [§13](../spec/BATON_SPEC/13-data-model.md)'s `ticket_questions` and [§14](../spec/BATON_SPEC/14-api.md)'s Needs-you read, [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3) and [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the only next leg a result may name is a person's), [§5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2)'s course-file table, [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) with `create-pr`'s `decide` in [the standard courses](../docs/standard-courses.mdx).
+
+**Depends on:** none. **Then:** B-522 (an arrival that queues nothing), B-523 (`needs_person`), B-524 (the cut-over).
+
+## Why
+
+Six tickets stranded in two days (B-394, B-400, B-56, B-371, B-492, B-501): a review answered `owner` and a `fix` ran before any question existed, or a fix found only the owner's findings and the ticket read as closed at `fixed`. The questions were posted decisions the sync places after the fact (B-437, B-449); the spec retired posted decisions on 2026-11-01 and asks a person only through a person's leg. The proposal's *Verified* section has the cause of each case.
+
+## What to build
+
+1. **Course file.** A `kind: person` leg may declare `options: [{id, reached, grants?}]` and `question_from: [{output, option?}]` (§5.2's rows): the validator checks each `reached` is in the leg's `to`, ids unique under §12.3, each `question_from` entry's `option`, if any, names one of `options`, and each `grants` entry is a runner leg of the course. Applying an answer restarts the count of each leg its option `grants`, a `run_restarts` row with cause `grant` (§13; R-BTN-63, the owner, 2026-12-07: "Restart the leg's count"), and every reader of a run count (the advance gate, the `run` an `advance` answers, `ctx.position`, the default selector) counts from the newest restart. The validator accepts a cycle through a `kind: person` leg that sets `"answer_source": "person"` and no `expires`, with no `max_runs` (R-BTN-69), so `create-pr` with `decide` validates.
+2. **The question from an output.** When such a leg becomes the queued leg, Baton builds its question in that transaction from the first `question_from` entry whose output the run that placed the ticket returned inline (`std:review-question@1` with an `option`, the new standard schema `std:owner-question@1` `{question, finding?}` without one, R-BTN-108, with its row and view in the standard library, R-BTN-110 and R-BTN-112): id `<leg>-<n>`, the named option replaced by `<option>-1`…`-4` reaching its outcome and inheriting its `grants` (stored in `ticket_questions.options`), `recommended` marked, or, for an entry without an `option`, the leg's own options with the output's text; a pointer output, or none, builds no question. `ticket_questions` gains `source` and `run_id` (a migration); Needs you, `GET …/needs-you` (`source`, `text`, each option's `label` and `recommended`) and `baton decision list` serve the finding and question from the recorded output, as text. A source-posted question while Baton's is in force is dropped `question-dropped`.
+3. **A result names a person's leg.** When a result's `next` names a person's leg leaving `reached`, the runner sends it on the finishing `advance`; Baton queues that leg in the arrival's transaction, `next_source: baton`, and the runner then ends the claim at `reached` with no verdict. A runner leg's `next` keeps working as today (`next_source: holder`) until the selector replaces it: dropping it, and refusing any `next` but a person's `off-graph`, is B-353's and B-356's. No runner is ever offered the leg, and while it is queued no `advance` starts a runner leg (§6.6 rule 1, `not-selected`). A `std:decision@1` answer `fix-<i>` reaches its outcome as any answer does, and the next leg's input `answer` carries the option.
+4. **`create-pr` gains `decide`**, as [the standard courses](../docs/standard-courses.mdx) declare it: from `pr-open`, `reviewed`, `fixed`, `adjudicated` (the owner added `pr-open`, 2026-12-06) and to `reviewed`, `fixed`, `adjudicated`; options `fix` and `retest` (each `grants: ["review"]`) and `accept`; `question_from: [{output: "review-question", option: "fix"}, {output: "merge-question"}, {output: "gate-question"}]`; `answer_source: "person"`; no expiry. Its course `select`/placement: `reviewed` after `fix-<i>` queues `fix` with the option's text; `fixed` after `retest` queues `run-tests`, then `review` with its count restarted, a fresh round limit (the option's grant); `adjudicated` after `accept` queues `merge`.
+5. **Review and fix name `decide`.** A `review` answering `owner` reaches `reviewed` naming `decide`; a `fix` that pushes nothing on a green head (the standard courses' B-449 paragraph) reaches `fixed` naming `decide` (`positionOf`, `mayWait` in `src/defaults/stub-runtime.ts`). The fix leg reads the answer from its `answer` input, not `decision_answers` (`src/defaults/review-question.ts`).
+
+The posted `review-question-<n>` and `fix-question-<n>` keep working beside this until B-524.
+
+6. **The soak follows.** The soak's `max-runs` course issue (R-BTN-368, `src/core/soak.ts`) reads the `run` Baton answered, so once `run` counts from the newest restart a granted round is no deviation; a test shows it.
+7. **Export it.** `run_restarts` joins the owner-state export's default sections ([R-BTN-88](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8)) in the same PR as the table: the spec's list and the code's, which [S-BTN-50](../spec/BATON_SPEC/15-verification.md#scenarios) holds equal, so a restart an owner granted survives an import.
+
+### Exit criteria
+
+- [ ] S-BTN-389 passes, in `test/integration/`.
+- [ ] A test: an `advance` carrying a `run` verdict while `decide` is queued is refused `not-selected`.
+- [ ] The course validator refuses an `options` entry outside `to`, a duplicate id, and a `question_from` entry's `option` the leg does not offer (unit), and `std:owner-question@1` refuses a field over its bound (unit).
+- [ ] `docs/standard-courses.mdx` matches the built leg; the standard trees regenerated; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The question and finding are a leg's text: bounded by R-BTN-108, validated in `src/core/validate.ts`, drawn with `textContent`. An option chooses among the course's outcomes only; the leg's text cannot add one or choose where it leads. Only a `std:decision@1` from a person R-BTN-181 admits answers, directly (`answer_source: person`); an answer in git or a PR comment never does.
+
+### Invariants
+
+- No runner leg is ready while `decide` is queued.
+- An option's outcome is the course's, never the output's.
+- Baton stores no question text beyond the recorded output (R-BTN-33).
+
+## Status
+
+_filed 2026-12-06 from the owner-question routing handoff. The id is the next free number by the scan, starting at B-521 to leave room for tickets another session filed the same day._
+
+_2026-12-07: expedited on the owner's word ("Please expedite B-521 - B-524", in the bering supervising session): tag `EXPEDITE`, order 1._
+
+_(2026-12-07: rules re-read: R-BTN-63, R-BTN-69, R-BTN-116 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: a grant restarts the leg's count, built options inherit `grants`, and a person's leg bounds a cycle; items 1, 2 and 4 rewritten, S-BTN-389 extended.)_

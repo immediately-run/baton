@@ -40,7 +40,8 @@ process for development and CI. Nothing crosses a tenant.
   all are applied. There is no staging instance: a home repository binds to one Baton
   (R-BTN-56).
 - **R-BTN-37 (shared modules are vendored by hash).** `status: built` Baton maintains `baton.mjs`, `vocabulary.mjs`,
-  `sessionUsage.mjs`, `batonSync.mjs` and `ticketPr.mjs` as sources under `src/shared/`.
+  `sessionUsage.mjs`, `batonSync.mjs` and `ticketPr.mjs` as sources under `src/shared/`, alongside
+  `src/shared/githubSyncQueries.mjs`.
   Consumers use byte-identical copies pinned to a Baton commit and check their hashes, or
   consume the modules from a pinned Baton CLI release that exposes them. Baton builds and
   tests without a consumer checkout. Code with course meaning (`locate`, ranking, activity
@@ -68,6 +69,7 @@ process for development and CI. Nothing crosses a tenant.
   | `Clock` | `batonNow()` (R-BTN-32) | the same |
   | `Origin` | variable `BATON_ORIGIN` | `--origin` (default `http://127.0.0.1:<port>`) |
   | `AdminKeys` (R-BTN-57) | secret `BATON_ADMIN_KEYS` | `--admin-keys <file>` |
+  | Owner seed overlay (R-BTN-47) | secret `BATON_OWNER_SEED` | `BATON_OWNER_SEED` in `--config` |
   | `AccessIdentities` (R-BTN-155), read on every request like `AdminKeys` | secret `ACCESS_IDENTITIES`, with variables `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and secret `OWNER_EMAILS` | `--access-identities <file>` |
   | `HumanKeys` (R-BTN-185) | secret `BATON_HUMAN_KEYS` | `--human-keys <file>` |
   | Human-key floor (R-BTN-185) | variable `BATON_HUMAN_KEY` | `BATON_HUMAN_KEY` in `--config` |
@@ -138,14 +140,16 @@ process for development and CI. Nothing crosses a tenant.
   - **Rotation.** `baton admin keys rotate` stages both administrator keys from the operator's
     full key list and removes the old one only after a request with the replacement succeeds.
     `baton admin webhook-secret rotate` stages and probes a second verifier before updating GitHub,
-    then gives the old verifier five minutes of overlap. An uncertain update leaves both verifiers
-    in force until the operator retries. `baton owner owners --seed-file` pairs the signed database
+    then gives the old verifier up to five minutes of overlap. Staging sets a fixed 24-hour cutoff
+    before the forge update is attempted; a retry cannot extend it. At the cutoff, only the replacement
+    verifies. If the rotation is still staged, the alarm raises `baton.webhook-rotation-expired` on
+    each active GitHub repository until the operator repairs the binding. A legacy stage without a
+    cutoff is treated as expired. `baton owner owners --seed-file` pairs the signed database
     change with a platform write to `BATON_OWNER_SEED` using the committed public key list for that
     repository. Other entries come from the canonical seed document, which the command advances
     after publication. A source differing from the last recorded write is refused before the
-    signed change. This binding
-    supersedes embedded `owner_keys` for the entries it names; an existing removed key is never
-    revived by the seed. See the [rotation runbook](../../docs/runbooks/rotate-secrets.mdx).
+    signed change. R-BTN-47 defines how this binding is read at start. See the
+    [rotation runbook](../../docs/runbooks/rotate-secrets.mdx).
   - **Administrators belong to a tenant.** Nothing in a tenant's storage can add an
     administrator to it. An administrator's, a dashboard session's and every `instance`-scoped
     action's powers end at the tenant.
@@ -246,7 +250,7 @@ process for development and CI. Nothing crosses a tenant.
     is refused before the object; key and nonce checks run inside it. Every other route is
     checked in the Worker for its own credential first: `/v1/sync/*` a CI identity token or a
     signature (R-BTN-93); `/v1/ui/*` a dashboard session; `POST /v1/login` a one-time link's
-    token or a Cloudflare Access assertion (R-BTN-155); the App's forge-notification route GitHub's signature (R-BTN-73). The
+    token or a Cloudflare Access assertion (R-BTN-155); the forge-notification routes their forge verifier (R-BTN-73, R-BTN-95). The
     static pages (`/login`, the shell at `/` and every §11.4 screen path, and
     `/conditions/{condition}`, R-BTN-163) need no session. The OAuth and MCP routes are not
     built (R-BTN-130).

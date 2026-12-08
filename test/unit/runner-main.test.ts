@@ -1597,6 +1597,35 @@ it('S-BTN-229: a finishing heartbeat fences only the omitted claim and skips its
 
 
 const replyApi = (response: Response) => new BatonApi({ url: 'https://baton.test', auth: () => ({}), transport: async () => response });
+
+describe('S-BTN-125: runner bearer transport', () => {
+  it.each([
+    envAuth({ BATON_TOKEN: 'fixture' }),
+    envAuth({ BATON_KEY: `bak_${'a'.repeat(16)}_${'b'.repeat(64)}` }),
+    () => ({ Signature: 'fixture', 'x-runner-secret': 'fixture' }),
+  ])('refuses cleartext beyond loopback and never follows redirects with reusable credentials (%#)', async (auth) => {
+    const transport = vi.fn(async (request: Request) => {
+      expect(request.redirect).toBe('error');
+      return Response.json({ ok: true });
+    });
+    const api = (url: string) => new BatonApi({ url, auth, transport });
+    await expect(api('http://192.0.2.1').recommendations()).rejects.toThrow(/bearer credentials require HTTPS or loopback HTTP/);
+    expect(transport).not.toHaveBeenCalled();
+    for (const url of ['https://baton.test', 'http://127.0.0.1', 'http://[::1]']) {
+      await expect(api(url).recommendations()).resolves.toEqual({ ok: true });
+    }
+  });
+
+  it('leaves SSH-signed requests without a runner secret unchanged', async () => {
+    const transport = vi.fn(async (request: Request) => {
+      expect(request.headers.get('Signature')).toBe('fixture');
+      return Response.json({ ok: true });
+    });
+    const api = new BatonApi({ url: 'http://192.0.2.1', auth: () => ({ Signature: 'fixture' }), transport });
+    await expect(api.recommendations()).resolves.toEqual({ ok: true });
+  });
+});
+
 const minimalClaim = { claim_id: 1, ticket_id: 'docs:T-1', station: 'filed', legs: ['implement'], nonce: 'nonce', snapshot_sha: 'sha' };
 const legacyBeat = {
   runner_id: 1, incarnation: 1, bars: [], stale_courses: [], server_time: 10,
@@ -1852,14 +1881,14 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       await beat('vm-a', secret);
     }
     expect((await claim()).json.rule_code).toBe('blocked');
-    const grant = await keyCall(owner, '/v1/owner/docs/tickets/T-1/resolve', { decision: 'baton:no-progress', answer: 'grant' });
+    const grant = await keyCall(owner, '/v1/owner/docs/tickets/T-1/resolve', { restart: 'grant' });
     expect(grant.status, JSON.stringify(grant.json)).toBe(200);
     const recovery = await claim();
     expect(recovery.json).toHaveProperty('claim_id');
-    expect((await api.advance(recovery.json.claim_id, { leg: 'plan' })).run).toBe(used + 1);
+    expect((await api.advance(recovery.json.claim_id, { leg: 'plan' })).run).toBe(1);
     await api.end(recovery.json.claim_id, { end_reason: 'released:unsupported', unsupported: schema });
-    expect(await rows("SELECT question FROM ticket_decisions WHERE decision_id = 'baton:no-progress'"))
-      .toEqual([{ question: 'filed: plan has no runs left.' }]);
+    expect(await rows("SELECT detail_json FROM conditions WHERE type = 'baton.no-progress' AND outcome = 'open'"))
+      .toEqual([{ detail_json: JSON.stringify({ station: 'filed', leg: 'plan' }) }]);
   });
 
   it('settles a dropped finishing end after retirement, without resending the outputs if the replacement drops too', async () => {
