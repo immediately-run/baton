@@ -416,7 +416,7 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.4 Legs are queues
 
-- **R-BTN-79 (legs are queues; a course may bound them, as a warning).** `status: partly B-352` Leg L's **queue**, per
+- **R-BTN-79 (legs are queues; a course may bound them, as a warning).** `status: partly B-352 B-543` Leg L's **queue**, per
   arena, is the tickets of L's course whose queued leg is L (blocked or not) and that are
   not claimed (R-BTN-75). Baton keeps its depth in `leg_queues`, in every
   transaction that changes it.
@@ -427,7 +427,8 @@ Designs for this section that are not built are on the proposal page
     and `open` otherwise (logged `course-closed`, `course-opened`). While closed,
     recommendations leave out its new tickets (at `start` with an empty path). This is advice
     (R-BTN-45): a claim of a new ticket by id is accepted and recorded `advice-overridden`, and
-    an expedited ticket (R-BTN-12) is still recommended.
+    an expedited ticket (R-BTN-12), or a target that inherits expedite (R-BTN-370), is still
+    recommended.
   - Every leg's depth, bound and the intake state are in the fleet view (R-BTN-99), the
     dashboard's **Courses** view (§11) and the arena's stats (§5.7).
 
