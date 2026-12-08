@@ -294,7 +294,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `runner register --token <t> --name <name> [--key ssh\|api] [--out <file>]` | registers with a token; `-i <current-key>` re-keys | R-BTN-117 |
   | `runner accept-grant <repository> [--confirm]`, `runner decline-grant <repository>` | accepts or declines a grant | R-BTN-146 |
   | `key create <file>` | local: makes an API key | R-BTN-159 |
-  | `home list`, `home use <name>`, `home add [<name>] --repository <id> [--origin <url>] [--checkout <path>]`, `home remove <name>`, `home show` | local: the arenas the CLI knows (`homes.json`) | R-BTN-127 |
+  | `home list`, `home use <name>`, `home add [<name>] --repository <id> [--origin <url>] [--checkout <path>]`, `home remove <name>`, `home show` | local: the arenas the CLI knows (`~/.config/baton/homes.json`) | R-BTN-127 |
   | `server start --db <file> --admin-keys <file>` | local: starts the local host | R-BTN-56, R-BTN-158 |
   | `owner grants <repository>` | owners, grants, settings and bars | R-BTN-179, R-BTN-146 |
   | `owner grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key | R-BTN-58, R-BTN-146 |
