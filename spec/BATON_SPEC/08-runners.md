@@ -505,13 +505,39 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     page then mints a join on a click and opens the link with the join in its fragment,
     `#spotter-join=<jws>` (after an `&` when the link has a fragment), which no server or
     referrer sees; a leg with no target, or a refused mint, opens the link alone.
-- **R-BTN-201 (a launcher starts sessions; Baton reserves nothing for them).** `status: partly` A **launcher** is
+- **R-BTN-374 (a join request: a person asks for an operator leg to be run for them to join).** `status: specified B-332`
+  A **join request** asks that a runner run a ticket's queued operator leg (R-BTN-121) with the
+  person who asked joining its session.
+  - **Who asks.** `leg.request` is an owner's or administrator's dashboard session's that acts as
+    `human` (R-BTN-185), and no other caller's: only a dashboard session may open the join the
+    request leads to (R-BTN-113), the mechanical reason the registry names for the CLI and MCP
+    (R-BTN-186). `leg.request.withdraw` is the requester's or an owner's.
+  - **What it may name.** The ticket's queued leg, an operator leg, whose claim by a runner would
+    pass every gate but rule 4's `human-operator` (§6.6); else it is refused with that gate's
+    refusal. A ticket holds at most one open request (`conflict`, naming it).
+  - **Its life.** A request is `open` until a runner claims the leg (`claimed`), the run reports
+    its session link (`served`), the requester or an owner withdraws it (`withdrawn`), or an hour
+    passes with no claim (`expired`), read from Baton's clock (R-BTN-32); a claimed or served
+    request is `ended` with its run. Only filter fields are kept (R-BTN-33).
+  - **Advice while it is open.** The default order (§6.6) and the merge (R-BTN-61) place the leg
+    after expedited tickets and before every other, `launch-candidates` marks it (R-BTN-201), and
+    a recommendation and a claim answer name the request. None of this is a gate (R-BTN-45).
+  - **The claim that serves it.** A runner's claim of the leg while the request is open serves
+    it: for that claim alone, the request meets `human-operator` (R-BTN-121). The runner raises
+    `interact` (R-BTN-195) as soon as its run reports a session link, and a runner that cannot run
+    a session a person can join leaves the leg.
+  - **The request's page.** `leg.request` answers the request's id and the address of its page
+    at once. Its read gives the request's state and its claim's, and to the requester's dashboard
+    session the claim's `session_link` and `session_join` as R-BTN-113 discloses them to that
+    session, so Open leg page appears there once the run has reported its link or
+    target.
+- **R-BTN-201 (a launcher starts sessions; Baton reserves nothing for them).** `status: partly B-332` A **launcher** is
   a process outside Baton, run by the deployment, that starts runner sessions when there is work
   for them. Baton records no launch and reserves nothing for one: a started session claims as
   any runner does. A session whose lease lapses is fenced (R-BTN-6) and reaped (§9.5), so a
   launcher needs no way to stop one. The read a launcher would use, `GET
-  /v1/runner/launch-candidates`, and a claim's hint naming the ticket a session was started
-  for, are not built; the design is in
+  /v1/runner/launch-candidates`, which marks a leg an open join request names (R-BTN-374), and a
+  claim's hint naming the ticket a session was started for, are not built; the design is in
   [the proposal page](../proposals/checks-and-executors.md).
 - **R-BTN-202 (a runner's local queue; local orders while Baton is unreachable).** `status: built B-248` A runner keeps a
   local work queue for its config repository checkout, on its host and outside every leg session,

@@ -18,6 +18,41 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
+  Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-26, R-BTN-61, R-BTN-195, R-BTN-201, R-BTN-130,
+  R-BTN-127, R-BTN-155; §4.2's tag mapping, §6.6's rules 4, 7 and 9 and the default order, §9.4's end table,
+  §9.5's reaping, §11.4's screens; added R-BTN-372, R-BTN-373, R-BTN-374 and S-BTN-413 to S-BTN-419, pending
+  (B-328 to B-332). From [the operator-work proposal](proposals/operator-work.md), rewritten the same day onto
+  the designs that landed after its first version of 2026-11-24, and [ticket ownership's *Session
+  claims*](proposals/ticket-ownership.md#session-claims) (the owner's decisions 8 and 11, 2026-11-25 and
+  2026-11-26). The owner's brief, 2026-11-24: "It should be possible for a user to sign in to Baton (via CLI,
+  web UI or MCP) for interactive operator work, taking an -otherwise unblocked- operator ticket and completing
+  it in their agent session (MCP) or triggering a sandboxed opencode leg which they immediately get a link to".
+  The owner's ruling, 2026-12-08, on the proposal's four open decisions: "yes, go with your recommendations" —
+  (1) a session claim meets `human-operator` and every `from: executor` capability, and values 12 reads "the
+  claimant's own statement"; (2) a course naming no operator legs has its start leg, when it qualifies; (3) a
+  join request is an owner's or administrator's dashboard session's, open for an hour; (4) the assignee is
+  shown, never a filter.
+  - **Session claims (R-BTN-372).** Ticket ownership's design, placed: who may hold one, which legs, the gates,
+    the moves, the lease, the CLI and MCP forms and the lapse. It amends ticket ownership's "rule 4 binds as
+    written" by the ruling's (1); before, a session claim was refused every leg whose `requires` named a
+    capability, so no `OP` leg and neither of `create-pr`'s `implement` and `fix` could be worked in a person's
+    session. R-BTN-26's holder query answers a person's key for its own session claims; §9.4 gains the
+    `alarm:session` reap, no failed attempt; §9.5 times a session claim's lease from its last call.
+  - **Operator legs (R-BTN-121, R-BTN-69).** `operator_legs` and a leg's `sessions`; `OP`'s `human-operator`
+    counts only at a course's operator legs; before, it held an `OP` ticket's review and merge legs for a runner
+    stating a person was there. `human-operator` became the claimant's statement (R-BTN-174 cites R-BTN-372).
+  - **The operator-work read (R-BTN-373)** and **join requests (R-BTN-374)**: a request is advice (the default
+    order and R-BTN-61's merge place it after expedite), meets `human-operator` for the one claim that serves it,
+    has its runner raise `interact` (R-BTN-195), and leads its requester to Open leg page through R-BTN-113;
+    `launch-candidates` marks it (R-BTN-201). Rejected, with the first version: operators as runner keys owners
+    name (a runner is always agent-driven: human intent), a local MCP server as the person's runner (the owner's
+    2026-10-17 ruling for a remote endpoint), owner-kept operator lists with hashed emails (a third root of
+    identity beside keys and the forge roster), and orders a launcher fills (the word is R-BTN-202's; Fieldhouse
+    runs no launcher, and a running runner serves a request).
+  - The routes and the `join_requests` table are in [the data model and API
+    proposal](proposals/data-model-and-api.md#session-claims-operator-work-and-join-requests) until built.
+
 - **2026-12-08 — Terminology: the spec writes "arena" (B-358 stage 1; no rule changed).**
   Rules changed: none.
   The rename the 2026-11-26 entry deferred starts with the text. The spec and the live docs pages

@@ -162,6 +162,13 @@ session in Spotter, the leg's ACP multiplexer, as that person: `view` on an auto
 `steer` otherwise. The dashboard's Open leg page mints one and Baton records that it did, never
 the token (R-BTN-113, R-BTN-195).
 
+**Operator leg, join request** (specified, not built). An operator leg is a runner leg a person
+works, named in its course's `operator_legs`: the only legs where an `OP` ticket's
+`human-operator` counts, each open to a session claim (R-BTN-121). A join request is an owner's
+or administrator's ask, from the dashboard, that a runner run a ticket's queued operator leg for
+them to join: advice that puts the leg first after expedite, met by the one claim that serves it,
+and leading its requester to Open leg page (R-BTN-374).
+
 **Condition, leg event.** A condition is what a running leg tells Baton (it needs a person, it
 hit an error, it has something to report), or what Baton raises of its own; a binding chooses the
 course that handles a leg's condition (R-BTN-160, R-BTN-161). A **leg event** goes the other way: what Baton tells a running leg, that its ticket changed
@@ -275,11 +282,12 @@ by idleness, human-driven, acting with the role of the session it was approved f
 grant's consent and at the proof a token carries. It is not a delegated key: it writes as the
 person (the writer `person`).
 
-**Session claim** ([proposed, not built](../../spec/proposals/ticket-ownership.md)). A claim held
-by a person's own session rather than a runner: over MCP with an interactive grant, or from the
-person's CLI (`baton session claim`), which holds the lease and the `pre-push` fence and runs no
-queued legs. One claim like any other, leased; fenced where the CLI holds it; a lapsed MCP one
-is requeued onto a fresh branch.
+**Session claim** (specified, not built: R-BTN-372). A claim held by a person's own session
+rather than a runner: over MCP with an interactive grant, or from the person's CLI (`baton
+session claim`), which holds the lease and the `pre-push` fence and runs no queued legs. One
+claim like any other, leased; fenced where the CLI holds it; a lapsed MCP one is requeued onto a
+fresh branch. It meets `human-operator`, so a person may work an operator leg in their own
+session.
 
 **Unwritten ticket** ([proposed, not built](../../spec/proposals/ticket-ownership.md)). A ticket
 Baton started (`course.start`) that its ticket source does not hold yet. Baton keeps its start
