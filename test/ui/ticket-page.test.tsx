@@ -92,7 +92,7 @@ describe('the ticket page’s sections (B-210)', () => {
     const forge = within(head).getByRole('link', { name: /tickets\/T-1\.mdx/ });
     expect([forge.getAttribute('href'), forge.textContent]).toEqual(['https://github.com/example-org/docs/blob/main/tickets/T-1.mdx', 'tickets/T-1.mdx (github.com)']);
     expect(head.textContent).toContain('a-person at abcdef01');
-    expect(head.textContent).toContain('human');
+    expect(within(head).getByText('human owner account').title).toMatch(/not proof of authorship, who drove a session, or authority/);
 
     const position = section('Position');
     expect(position.textContent).toContain('leg-a → station-b');

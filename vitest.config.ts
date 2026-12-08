@@ -165,6 +165,7 @@ const bindings = {
     ] },
   }),
   TEST_GITLAB_JWKS: keys.jwks,
+  BATON_PROVENANCE_IDENTITIES: JSON.stringify({ 'immediately-run/docs': { human: 1001, owner_agent: 1002 } }),
   BATON_GITHUB_WEBHOOK_SECRET: `test-webhook-${createHash('sha256').update(String(Math.random())).digest('hex').slice(0, 16)}`,
 };
 

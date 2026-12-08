@@ -16,13 +16,16 @@ import type { Store } from './ports';
 
 /** R-BTN-194: who last changed a ticket — `pusher` the pusher's login (or `pusher-unknown`),
  *  `pusher_id` its immutable forge user id when the delivery named one, `commit` the commit, `at`
- *  the delivery's arrival (or the post's, for `pusher-unknown`). The signer is the brief mark's
+ *  the delivery's arrival (or the post's, for `pusher-unknown`). `human` and `owner_agent` name
+ *  the landing account's configured role, not the author or who drove a session. The signer is the brief mark's
  *  (B-127), not repeated here. */
 export interface LastWrittenBy {
   pusher: string;
   pusher_id?: number;
   commit: string;
   at: number;
+  human?: boolean;
+  owner_agent?: boolean;
 }
 
 /** The pusher Baton records when no delivery accounts for a change. */
@@ -42,6 +45,22 @@ interface PushRow {
 const CHAIN_MAX = 100;
 const CONTROL_NOTICE_MS = 7 * 86_400_000;
 
+/** Host configuration only; an invalid setting disables labels, never provenance or sync. */
+function identityMappings(raw: string | undefined) {
+  const mappings = new Map<string, { human: number; owner_agent: number }>();
+  if (!raw) return mappings;
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { return mappings; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return mappings;
+  const id = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+  for (const [path, pair] of Object.entries(value)) {
+    if (path !== path.toLowerCase() || !pair || typeof pair !== 'object' || Array.isArray(pair)) continue;
+    const { human, owner_agent } = pair;
+    if (id(human) && id(owner_agent) && human !== owner_agent) mappings.set(path, { human, owner_agent });
+  }
+  return mappings;
+}
+
 /** The directly named control paths, not owner globs or paths discovered by reading files. */
 function isControlPath(path: string): boolean {
   const p = path.normalize('NFC').toLowerCase();
@@ -50,7 +69,11 @@ function isControlPath(path: string): boolean {
 }
 
 export class Provenance {
-  constructor(private readonly c: { store: Store }) {}
+  private readonly identities: ReturnType<typeof identityMappings>;
+
+  constructor(private readonly c: { store: Store }, identities?: string) {
+    this.identities = identityMappings(identities);
+  }
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray() as T[];
@@ -91,8 +114,10 @@ export class Provenance {
    */
   advance(repository: Repository, from: string | null, to: string, at: number, rows: readonly TicketRow[], changed: ReadonlySet<string>, reportControl = false): void {
     if (from == null || from === to) return;
-    const fromApp = repository.forge === 'github' && repository.web_base?.toLowerCase() === `https://github.com/${repository.github.toLowerCase()}`;
-    const pushes = fromApp ? this.chain(repository.github.toLowerCase(), `refs/heads/${repository.default_branch}`, from, to) : [];
+    const path = repository.github.toLowerCase();
+    const fromApp = repository.forge === 'github' && repository.web_base?.toLowerCase() === `https://github.com/${path}`;
+    const pushes = fromApp ? this.chain(path, `refs/heads/${repository.default_branch}`, from, to) : [];
+    const identities = fromApp ? this.identities.get(path) : undefined;
     if (reportControl) this.controlChanges(repository.id, from, to, pushes, at);
     // path → the newest traced commit that changed it, with its push's position in the chain.
     const newest = new Map<string, { sha: string; id: number | null; login: string | null; at: number; push: number }>();
@@ -111,6 +136,8 @@ export class Provenance {
       let lw: LastWrittenBy | null = null;
       if (last && last.push > lastTruncated) {
         lw = { pusher: last.login ?? (last.id != null ? String(last.id) : PUSHER_UNKNOWN), ...(last.id != null ? { pusher_id: last.id } : {}), commit: last.sha, at: last.at };
+        if (identities && last.id === identities.human) lw.human = true;
+        else if (identities && last.id === identities.owner_agent) lw.owner_agent = true;
       } else if (last || changed.has(row.id)) {
         lw = { pusher: PUSHER_UNKNOWN, commit: to, at };
       }

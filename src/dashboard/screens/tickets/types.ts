@@ -77,7 +77,7 @@ export interface TicketShow extends TicketRow {
   snapshot_sha?: string | null;
   children?: { ticket_id: string; station?: string | null; closed?: string }[];
   station?: { station: string; path: Step[]; next_leg: string | null; to_end?: number; handoff_url?: string } | null;
-  last_written_by?: { pusher?: string; pusher_id?: unknown; commit?: string; at?: number; human?: boolean } | null;
+  last_written_by?: { pusher?: string; pusher_id?: unknown; commit?: string; at?: number; human?: boolean; owner_agent?: boolean } | null;
   claim: Claim | null;
   attempts: { run: number; claim_id: number; runner_id: number; hostname: string; started_at: number; ended_at: number | null; end_reason: string | null; detail: string | null }[];
   overrides: { expedite: boolean; hold: { set_by: string | null; reason: string | null; since: number | null } | null };

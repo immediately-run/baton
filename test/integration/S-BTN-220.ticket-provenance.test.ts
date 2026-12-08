@@ -58,6 +58,39 @@ const lw = async (id = 'docs:T-1') => {
 };
 
 describe('S-BTN-220 ticket provenance', () => {
+  it('classifies only the configured landing account IDs, not matching logins or owner policy', async () => {
+    const policyUrl = '/v1/owner/docs/policy';
+    const policy = await keyCall(owner, '/v1/repositories/docs/policy');
+    expect(policy.status).toBe(200);
+    expect((await keyCall(owner, policyUrl, {
+      base_version: policy.json.version, policy: { ...policy.json.policy, human_identity: String(WORKER_ID) },
+    }, 'PUT')).status).toBe(200);
+
+    const git = new Git();
+    git.add('T-1', {}, placed('filed', [], [['implement', 'ready']]));
+    await git.post();
+    const one = await register('vm-a');
+    for (const [id, login, label] of [
+      [1001, 'renamed-human', { human: true }],
+      [1002, 'owner-agent', { owner_agent: true }],
+      [WORKER_ID, 'worker', {}],
+      [1003, 'renamed-human', {}],
+      [1004, 'owner-agent', {}],
+    ] as const) {
+      const commit = shaAfter(git);
+      await webhookCall('push', pushOf(git.head!, commit, id, login, ['content/roadmap/T-1.mdx']));
+      expect((await git.post()).status).toBe(200);
+      const want = { pusher: login, pusher_id: id, commit, at: T0, ...label };
+      expect(await lw()).toEqual(want);
+      const shown = await keyCall(owner, '/v1/repositories/docs/tickets/T-1');
+      expect(shown.json.last_written_by).toEqual(want);
+      if (id === 1001) {
+        const claim = await claimItem('vm-a', one.secret, { ticket_id: 'docs:T-1' });
+        expect(claim.json.last_written_by).toEqual(want);
+      }
+    }
+  });
+
   it('a ticket body pushed by the runner is served with that pusher and the brief’s signer, everywhere a ticket is served; a later push replaces both', async () => {
     const git = new Git();
     git.add('T-1', {}, placed('filed', [], [['implement', 'ready']]));
