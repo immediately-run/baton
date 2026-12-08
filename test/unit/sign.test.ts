@@ -9,8 +9,28 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { API_KEY, KEYGEN_TIMEOUT_MS, NAMESPACE, requestCredential, signHeaders, signingKey } from '../../cli/sign.mjs';
+import { confirmSigning, signingView } from '../../src/client/confirmSigning.mjs';
 import { API_KEY as CORE_API_KEY } from '../../src/core/auth';
+
+it('S-BTN-185: a local signing code confirms only the displayed request', async () => {
+  const body = JSON.stringify({ value: '\u001b[31m\u202e' });
+  const base = '"@method": PUT';
+  const { code, view } = signingView(base, body);
+  expect(view).toContain('\\u001b[31m\\u202e');
+  expect(signingView(base, '{}').code).not.toBe(code);
+  const ask = (answer: string, isTTY: boolean) => {
+    const input = Object.assign(new PassThrough(), { isTTY });
+    const output = Object.assign(new PassThrough(), { isTTY });
+    const result = confirmSigning(base, body, true, input as unknown as typeof process.stdin, output as unknown as typeof process.stderr);
+    input.end(`${answer}\n`);
+    return result;
+  };
+  await expect(ask(code, true)).resolves.toBeUndefined();
+  await expect(ask('yes', true)).rejects.toThrow('not confirmed');
+  await expect(ask(code, false)).rejects.toThrow('requires a local terminal');
+});
 
 /** A passphrase ssh-keygen decrypts and ssh-add reads from SSH_ASKPASS, so a passphrase key is
  *  loaded without a TTY. */
@@ -27,7 +47,7 @@ afterEach(() => {
     }
     agent = null;
   }
-  rmSync(dir, { recursive: true, force: true });
+  if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
 });
 
 /** A real ed25519 key ssh-keygen makes: its path, in the test's own directory. */

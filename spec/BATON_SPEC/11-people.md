@@ -278,7 +278,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `decision list [--all] [--watch]` | `condition.list`: what waits for a person | R-BTN-163 |
   | `decision answer <ticket> <option>` | `attestation.add`: a person leg's answer | R-BTN-116, R-BTN-181 |
   | `attestation add <repository> --type <type> --subject <json> --value <json> [--lapses <duration>]`, `attestation revoke <repository> <id>` | writes or revokes an attestation (proposed: [security](../proposals/security.md)) | R-BTN-181 |
-  | `human-key add <pub>`, `human-key revoke <fingerprint>` | registers or revokes a human-only key: `POST /v1/human-keys` is built, the command is proposed | R-BTN-185 |
+  | `human-key add <pub> --attestation FILE --challenge FILE --new-key KEY -i ENROLLER`, `human-key revoke <fingerprint>` | enrolls a qualifying OpenSSH FIDO key using its `ssh-keygen -t ecdsa-sk -O verify-required -O challenge=FILE -O write-attestation=FILE` evidence (the challenge file contains 32 random bytes); revocation is API-only | R-BTN-185 |
   | `board <repository>` | the board | R-BTN-179 |
   | `report soak <repository> [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]` | the release soak for one repository | R-BTN-368 |
   | `repo policy <repository>` | the policy | R-BTN-189 |

@@ -82,7 +82,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `sync_keys` | `fingerprint` | `repository_id`, `role`, `public_key` (unique), `added_by`, `added_at`, `revoked_at` | Sync keys, one repository each (R-BTN-93) |
 | `repository_policies` | `(repository_id, version)` | `policy_json` (its `floors` list a field), `hash`, `previous_hash`, `changed_by`, `approver`, `preset`, `at` | Each policy version, append-only (R-BTN-188, R-BTN-189) |
 | `policy_floors` | `(repository_id, name)` | `guarantees` JSON, `remove_by` (`human`\|`owner`), `added_by`, `added_at` | Legacy backing rows for policy floors (R-BTN-189) |
-| `human_keys` | `fingerprint` | `public_key`, `added_by`, `added_at`, `revoked_at` | Tenant-wide human-only key register (R-BTN-185) |
+| `human_keys` | `fingerprint` | `public_key`, `added_by`, `added_at`, `revoked_at`, `hardware_attestation` | Tenant-wide human-only key register (R-BTN-185) |
 | `couriers` | `(credential_id, repository_id, asks)` | — | Personal couriers' repository and `asks` assignments (R-BTN-80) |
 | `dashboard_cookies` | `value_hash` (SHA-256 of a cookie value) | `browser_id`, `replaced_at` (NULL for the browser's current value), `expires_at` | A browser's cookie values, kept while any of its sessions lives, so a replaced one in use ends them (R-BTN-155); not built (B-76) |
 | `webauthn_credentials` | `credential_id` | `for_key` (the person's key it serves), `public_key`, `signed_by` (the human-only key), `registered_at`, `suspended_at`, `revoked_at` | Security keys for a session's human acts under `hardware` (R-BTN-185); not built (B-340) |

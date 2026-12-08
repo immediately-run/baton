@@ -180,7 +180,8 @@ import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { signingKey } from '../src/client/sign.mjs';
+import { signMessage, signingKey } from '../src/client/sign.mjs';
+import { confirmSigning } from '../src/client/confirmSigning.mjs';
 import { send } from '../src/client/send.mjs';
 import { listSecrets, replaceRunnerKey, secretAdmin, updateOwnerSeed } from './secretCommands.mjs';
 /** @typedef {import('../src/client/send.mjs').BatonFetch} BatonFetch */
@@ -1149,6 +1150,28 @@ async function decisionAnswer(argv) {
   return 0;
 }
 
+async function humanKeyMain(argv) {
+  const [verb, ...args] = argv;
+  if (verb !== 'add') throw new Error('baton human-key add PUBLIC_KEY --attestation FILE --challenge FILE --new-key KEY -i ENROLLER');
+  const { flags, positional } = parseArgs(args, [], ['identity', 'url', 'home', 'attestation', 'challenge', 'new-key'], 1);
+  const enroller = need(flags.identity, '-i ENROLLER');
+  const urlOption = flags.url ?? process.env.BATON_URL ?? null;
+  const homes = await homesContext(flags.home, urlOption);
+  const url = urlOption ?? homes.inForce?.home.origin ?? DEFAULT_URL;
+  const publicKey = readFileSync(need(positional[0], 'PUBLIC_KEY'), 'utf8').trim();
+  const { opensshAttestation } = await import('./fidoEnrollment.mjs');
+  const attestation = opensshAttestation(readFileSync(need(flags.attestation, '--attestation FILE')), readFileSync(need(flags.challenge, '--challenge FILE')));
+  const newKey = need(flags['new-key'], '--new-key KEY');
+  await confirmSigning('Proof of possession: baton-hardware-enrollment@1', JSON.stringify(publicKey), true);
+  const proof = signMessage(newKey, 'baton-hardware-enrollment@1', publicKey);
+  await confirmSigning('Enrollment approval: baton-human-keys@1', JSON.stringify(publicKey), signingKey(enroller).securityKey);
+  const signature = signMessage(enroller, 'baton-human-keys@1', publicKey);
+  const out = await send(url, { method: 'POST', path: '/v1/human-keys', body: { public_key: publicKey, signature, attestation, proof } }, enroller);
+  if (out.status !== 200) throw new Error(`${out.json?.code ?? out.status}: ${out.json?.message ?? 'enrollment refused'}`);
+  process.stdout.write('Human key enrolled; grant repository ownership separately.\n');
+  return 0;
+}
+
 // ── `baton owner policy …` (§12.8 R-BTN-188/R-BTN-189, B-145) ────────────────────────────
 
 /** The policy's knobs, dotted, in the spec table's order — the CLI's own copy of
@@ -1350,7 +1373,7 @@ Example: baton report soak docs --max-idle-share 10 --json
   // other roles (the reads, the runner, the repository commands) run from a checkout still.
   const writeVerbs = { ticket: ['hold', 'unhold', 'expedite'], leg: ['stop'], runner: ['status', 'wind-down'] };
   const verb = argv.slice(1).find((arg, i) => !['-i', '--url', '--home'].includes(argv[i]) && !arg.startsWith('-'));
-  if (argv[0] === 'admin' || argv[0] === 'owner' || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
+  if (argv[0] === 'admin' || argv[0] === 'owner' || argv[0] === 'human-key' || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
     const dev = devFlagPositions(argv);
     const end = argv.indexOf('--') === -1 ? argv.length : argv.indexOf('--');
     if (dev.length > 0 && dev.length === argv.slice(0, end).reduce((n, a) => n + (a === '--dev' ? 1 : 0), 0)) {
@@ -1373,6 +1396,7 @@ Example: baton report soak docs --max-idle-share 10 --json
     process.stderr.write(`baton: the key is in ${argv[2]} (keep it secret; -i ${argv[2]}), its public line above and in ${argv[2]}.pub\n`);
     return 0;
   }
+  if (argv[0] === 'human-key') return humanKeyMain(argv.slice(1));
   if (argv[0] === 'decision') {
     // R-BTN-116, R-BTN-127: a person's answer to a queued person leg, or the courier's list.
     if (argv[1] === 'answer') return decisionAnswer(argv.slice(2));
