@@ -80,9 +80,17 @@ async function checkStubs(root: string, settings: BatonJson | null, named: strin
       }
       const graph = text === undefined ? undefined : JSON.parse(text);
       if (text !== undefined && (!graph || typeof graph !== 'object' || Array.isArray(graph))) throw new Error('not a JSON object');
-      report(notice + (graph?.legs?.review?.max_runs != null ? 'it can be deleted'
-        : source ? `move rounds into legs.review.max_runs in ${path} and update the source if pinned before deleting it; do not add a home copy`
+      const review = graph?.legs?.review;
+      const limit = review?.max_runs;
+      if (typeof limit === 'number' && Number.isInteger(limit) && limit >= 1) {
+        report(`${notice}it can be deleted`);
+      } else if (review != null && Object.hasOwn(review, 'max_runs')) {
+        report(`${notice}repair legs.review.max_runs in ${path} to an integer of at least 1${source ? ' and update the source if pinned' : ''} before deleting it`);
+      } else {
+        report(notice + (source
+          ? `move rounds into legs.review.max_runs in ${path} and update the source if pinned before deleting it; do not add a home copy`
           : `copy rounds into legs.review.max_runs in ${path} before deleting it`));
+      }
     } catch (e) {
       report(`${notice}cannot read ${path} (${(e as Error).message}); repair or resolve that graph and verify or move its review cap before deleting the retired file`);
     } finally {

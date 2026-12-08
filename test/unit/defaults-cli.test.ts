@@ -904,7 +904,10 @@ describe('baton repo init, through the built CLI', () => {
   }, 120_000);
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it.each(['explicit', 'missing', 'malformed'])('does not scaffold a second review cap and reports a leftover read-only (%s; S-BTN-43, B-428)', async (state) => {
+  it.each([
+    ['explicit', 5], ['missing', undefined], ['malformed', undefined],
+    ['zero', 0], ['fractional', 1.5], ['string', '5'], ['null', null],
+  ] as const)('does not scaffold a second review cap and reports a leftover read-only (%s; S-BTN-43, B-428)', async (state, limit) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-review-limit-'));
     try {
       await initMain(['--own', '--pin', PIN], { root: dir, log: () => {} });
@@ -912,7 +915,7 @@ describe('baton repo init, through the built CLI', () => {
       const retired = '.baton/courses/create-pr/review-defaults.json';
       expect(existsSync(join(dir, retired))).toBe(false);
       const graph = JSON.parse(readFileSync(join(dir, path), 'utf8'));
-      if (state === 'missing') delete graph.legs.review.max_runs;
+      graph.legs.review.max_runs = limit;
       const before = state === 'malformed' ? '{' : JSON.stringify(graph);
       const legacy = '{"rounds":5}\n';
       writeFileSync(join(dir, path), before);
@@ -920,8 +923,11 @@ describe('baton repo init, through the built CLI', () => {
       const log: string[] = [];
       expect(await initMain(['--check', '--course', 'create-pr'], { root: dir, log: (line) => log.push(line) })).toBe(1);
       expect(log).toHaveLength(1);
-      expect(log[0]).toContain(`baton: ${retired} is obsolete — ${state === 'explicit' ? 'it can be deleted'
-        : state === 'missing' ? `copy rounds into legs.review.max_runs in ${path} before deleting it` : `cannot read ${path}`}`);
+      const expected = state === 'explicit' ? 'it can be deleted'
+        : state === 'missing' ? `copy rounds into legs.review.max_runs in ${path} before deleting it`
+          : state === 'malformed' ? `cannot read ${path}`
+            : `repair legs.review.max_runs in ${path} to an integer of at least 1 before deleting it`;
+      expect(log[0]).toContain(`baton: ${retired} is obsolete — ${expected}`);
       if (state === 'malformed') expect(log[0]).toContain('verify or move its review cap before deleting');
       expect(readFileSync(join(dir, path), 'utf8')).toBe(before);
       expect(readFileSync(join(dir, retired), 'utf8')).toBe(legacy);
@@ -950,17 +956,20 @@ describe('baton repo init, through the built CLI', () => {
       const retired = `${course}/review-defaults.json`;
       const legacy = '{"rounds":3}\n';
       writeFileSync(join(home, retired), legacy);
-      for (const limit of [8, undefined]) {
+      for (const limit of [8, undefined, 0]) {
         graph.legs.review.max_runs = limit;
         writeFileSync(join(upstream, course, 'course.json'), JSON.stringify(graph));
         const source = `github/fixture/course/${commitAll(upstream)}/create-pr`;
         writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({ agent_command: agent, courses: [{ id: 'create-pr', source }] }));
         const log: string[] = [];
         expect(await initMain(['--check', '--course', 'create-pr'], { root: home, log: (line) => log.push(line) })).toBe(1);
-        expect(log[0]).toContain(`baton: ${retired} is obsolete — ${limit === 8 ? 'it can be deleted' : `move rounds into legs.review.max_runs in course.json in ${source}`}`);
+        const expected = limit === 8 ? 'it can be deleted'
+          : limit === undefined ? `move rounds into legs.review.max_runs in course.json in ${source}`
+            : `repair legs.review.max_runs in course.json in ${source} to an integer of at least 1 and update the source if pinned before deleting it`;
+        expect(log[0]).toContain(`baton: ${retired} is obsolete — ${expected}`);
         expect(existsSync(join(home, course, 'course.json'))).toBe(false);
         expect(readFileSync(join(home, retired), 'utf8')).toBe(legacy);
-        if (limit === undefined) continue;
+        if (limit !== 8) continue;
 
         const sha = commitAll(home);
         const loaded = await loadCourse(home, sha, 'create-pr');
