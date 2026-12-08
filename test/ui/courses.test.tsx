@@ -57,7 +57,7 @@ const course = (over: Partial<CourseAnswer> = {}): CourseAnswer => ({
   legs: [
     leg(0, 0, 1, { queue: { depth: 4, max_queue: 2, over: true, intake: 'closed' }, state: { ready: 3, running: 0, waiting: 0, backing_off: 0, blocked: [] },
       window: { started: 10, finished: 8, abandoned: 2, wait_p50_s: 5400, run_p50_s: 720, fail_rate: 0.2 } }),
-    leg(1, 1, 2, { state: { ready: 1, running: 1, waiting: 0, backing_off: 0, blocked: [{ kind: 'resource', found: 'during', count: 2, tickets: ['docs:T-7', 'docs:T-8'] }, { kind: 'ticket', found: 'before', count: 1, tickets: ['docs:T-9'] }] },
+    leg(1, 1, 2, { state: { ready: 1, running: 1, waiting: 0, backing_off: 0, blocked: [{ kind: 'capability', found: 'during', count: 2, tickets: ['docs:T-7', 'docs:T-8'] }, { kind: 'ticket', found: 'before', count: 1, tickets: ['docs:T-9'] }] },
       window: { started: 4, finished: 4, abandoned: 0, wait_p50_s: 30, run_p50_s: 90_000, fail_rate: 0 }, runs: [RUN] }),
     leg(2, 2, 1, { state: { ready: 0, running: 0, waiting: 0, backing_off: 1, blocked: [] } }),
     leg(3, 2, 3, { state: { ready: 0, running: 1, waiting: 0, backing_off: 0, blocked: [] } }),
@@ -180,7 +180,7 @@ describe('the Courses list (B-212 item 3)', () => {
 describe('the course page (B-223)', () => {
   const PAGE1 = [ticket('T-1', 0), ticket('T-2', 0, { blocks: [{ leg: '', kind: 'ticket', ref: 'docs:T-1', since: NOW, until: null }] }),
     ticket('T-7', 1, { claim_legs: [{ claim_id: 31, leg: LEGS[1], run_id: 'r_0002', from: STATIONS[1], reached: null, started_at: NOW - H, outcome: 'running' }], path: [{ leg: LEGS[0], reached: STATIONS[1] }] })];
-  const PAGE2 = [ticket('T-8', 1, { handoff: HOSTILE, title: HOSTILE, path: [{ leg: LEGS[0], reached: STATIONS[1] }], waits_for: { leg: LEGS[1], on: 'ci', since: NOW }, parent: 'T-1', children: ['docs:T-9'], next_leg: LEGS[1], source: 'marker' })];
+  const PAGE2 = [ticket('T-8', 1, { handoff: HOSTILE, title: HOSTILE, path: [{ leg: LEGS[0], reached: STATIONS[1] }], waits_for: { leg: LEGS[1], on: 'ci', since: NOW }, parent: 'T-1', children: ['docs:T-9'], next_leg: LEGS[1], source: 'course' })];
   const base = '/v1/repositories/docs/courses/course-a';
 
   it('opens an edge’s panel of runs and a station’s panel of resting tickets, and loads the tickets by cursor', async () => {
@@ -200,7 +200,7 @@ describe('the course page (B-223)', () => {
     expect(edge.getAttribute('aria-pressed')).toBe('true');
     expect(panel.textContent).toContain('kindperson');
     const blocked = within(panel).getByRole('table', { name: 'Blocked tickets of the leg, by kind and when found' });
-    expect(within(blocked).getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['▲ resourceduring a run2docs:T-7, docs:T-8', '▲ ticketbefore a start1docs:T-9']);
+    expect(within(blocked).getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['▲ capabilityduring a run2docs:T-7, docs:T-8', '▲ ticketbefore a start1docs:T-9']);
     const runs = within(panel).getByRole('table', { name: 'The leg’s runs in the window' });
     const run = within(runs).getAllByRole('row')[1];
     expect(run.textContent).toContain('2 · r_0002');
@@ -209,9 +209,9 @@ describe('the course page (B-223)', () => {
     expect(run.textContent).toContain('/var/log/baton/r_0002');
     expect(run.textContent).toContain(`baton leg log docs:T-7 ${LEGS[1]}`);
     expect(run.textContent).toContain('example-org/sessions:a/b.jsonl');
-    // A session link on no list is text.
-    expect(run.textContent).toContain('https://evil.example/s/9');
-    expect(within(run).queryByRole('link', { name: /evil/ })).toBeNull();
+    // An unlisted session host is drawn as a neutral label, not an address or a link.
+    expect(run.textContent).not.toContain('https://evil.example/s/9');
+    expect(within(run).queryByRole('link', { name: /Open leg page/ })).toBeNull();
     expect(document.querySelector('a[href^="https://evil"]')).toBeNull();
 
     // A station: its resting tickets, linking their pages (the claimed one is not resting).
@@ -236,7 +236,7 @@ describe('the course page (B-223)', () => {
     expect(last.textContent).toContain(HOSTILE);
     expect(document.querySelector('img')).toBeNull();
     expect(last.textContent).toContain(`${LEGS[1]}: ci`);
-    expect(last.textContent).toContain(`${LEGS[1]} (marker)`);
+    expect(last.textContent).toContain(`${LEGS[1]} (course)`);
     expect(within(last).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/repositories/docs/tickets/T-8', '/repositories/docs/tickets/T-1', '/repositories/docs/tickets/T-9']);
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
     // The station panel now holds the second page's resting ticket too.

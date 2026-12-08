@@ -1,0 +1,12 @@
+---
+title: B-361 review round 2
+description: Disposition of the two queue-health findings.
+---
+
+Reviewed `37a9b6f91b8286c191fc79a1921e22fa56c1e953`. Verdict: **changes required**.
+See the [forge review](https://github.com/immediately-run/baton/pull/479#pullrequestreview-6101388135).
+
+| Finding | Disposition |
+|---|---|
+| Successful untargeted claims miss exclusions outside the bounded matcher. | Still blocking. SQL can remove a leg before the matcher sees it, and the bounded prefix can stop before other legs are visited. A later read would not establish what the gates returned at claim time. The claim-read budget and matching behavior are unchanged. |
+| An asker expiring or losing its grant discards valid episode totals. | Fixed. A live granted asker qualifies the episode for reporting; the totals include every recorded refusal in that episode. S-BTN-338 verifies that the same open report retains both askers' counts after one expires. |

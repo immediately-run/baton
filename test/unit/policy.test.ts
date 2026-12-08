@@ -78,7 +78,7 @@ describe('the repository policy (R-BTN-188, R-BTN-189)', () => {
     expect(refuse({ ...COOPERATIVE, refs: { ...COOPERATIVE.refs, default_branch: ['trusted-runner', 'human'] }, outbox: { ...COOPERATIVE.outbox, git: { deliverers: ['trusted-runner'], trust: 'any' } } })).toContain('file tickets nowhere');
   });
 
-  it('a git repository refuses leg_state: forge, ci-identity and a forge-check deliverer; plain-git folds them', () => {
+  it('a git repository refuses leg_state: forge and ci-identity; plain-git folds in the board restriction', () => {
     const refuse = (doc: unknown) => {
       try {
         validatePolicyDocument(doc, { forge: 'git' });
@@ -90,32 +90,28 @@ describe('the repository policy (R-BTN-188, R-BTN-189)', () => {
     expect(refuse(PLAIN_GIT)).toBeNull();
     expect(refuse({ ...PLAIN_GIT, leg_state: 'forge' })).toContain('git repository has no forge conversation');
     expect(refuse({ ...PLAIN_GIT, inputs: { ...PLAIN_GIT.inputs, board: ['sync-key', 'ci-identity'] } })).toContain('ci-identity');
-    expect(refuse({ ...PLAIN_GIT, outbox: { ...PLAIN_GIT.outbox, 'forge-check': { deliverers: ['courier'], trust: 'any' } } })).toContain('forge-check deliverer');
-    // `protected` applied to a git repository writes plain-git's two values with it — its leg
+    // `protected` applied to a git repository uses plain-git's board restriction — its leg
     // state is the side branch by R-BTN-190's rule, not by a knob (B-182).
     const folded = policyForPreset('protected', 'git');
     expect(() => validatePolicyDocument(folded, { forge: 'git' })).not.toThrow();
     expect(folded.leg_state).toBeUndefined();
-    expect(legStateOf(folded, 'git')).toBe('branch');
+    expect(legStateOf('git')).toBe('branch');
     expect(folded.inputs.board).toEqual(['sync-key']);
-    expect(folded.outbox['forge-check'].deliverers).toEqual([]);
   });
 
-  it('leg_state: unset means forge on a forge and branch on git; plain-git says branch', () => {
-    expect(legStateOf(COOPERATIVE, 'github')).toBe('forge');
-    expect(legStateOf(COOPERATIVE, 'git')).toBe('branch');
-    expect(legStateOf(PLAIN_GIT, 'git')).toBe('branch');
-    expect(legStateOf({ ...COOPERATIVE, leg_state: 'forge' }, 'github')).toBe('forge');
+  it('S-BTN-214: claim conversation follows the forge', () => {
+    expect(legStateOf('github')).toBe('forge');
+    expect(legStateOf('gitea')).toBe('forge');
+    expect(legStateOf('git')).toBe('branch');
   });
 
   it('B-182: a git home whose course reads PR facts keeps its rounds in the PR conversation', () => {
     // R-BTN-190 as amended: `forge` when the home is on a forge or the claimed ticket's course
     // reads PR facts (facts: ["prs"], R-BTN-134) — a `git` home's PR course among them — else
     // `branch`; an explicit knob still chooses.
-    expect(legStateOf(COOPERATIVE, 'git', true)).toBe('forge');
-    expect(legStateOf(COOPERATIVE, 'git', false)).toBe('branch');
-    expect(legStateOf(PLAIN_GIT, 'git', true)).toBe('forge');
-    expect(legStateOf({ ...PLAIN_GIT, leg_state: 'branch' }, 'git', true)).toBe('branch');
+    expect(legStateOf('git', true)).toBe('forge');
+    expect(legStateOf('git', false)).toBe('branch');
+    expect(legStateOf('git', true)).toBe('forge');
   });
 
   it('diff lists the knobs a change touches, in the table order, and nothing on a no-op', () => {

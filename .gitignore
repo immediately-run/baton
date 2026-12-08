@@ -5,3 +5,4 @@ dist/
 _apalache-out/
 .local/
 test/.traces/
+/spec/BATON_SPEC.md

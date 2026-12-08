@@ -6,7 +6,10 @@
 // barred-tag, no hand-off, no stale-board release; the next sync confirms the end. (The required
 // bar those bars meet is an owner setting, R3-1240.) Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { advance, beat, claimItem, claimRow, cutover, endClaim, Git, placed, register, rows, setClock } from '../helpers';
+import {
+  advance, beat, claimItem, claimRow, cutover, endClaim, Git, placed, register, rows, setClock,
+  seedTicketOverride,
+} from '../helpers';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const SEATS = ['family:deepseek', 'family:qwen'];
@@ -72,7 +75,7 @@ describe('S-BTN-17 one session, whole ticket', () => {
     expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'pr-open', leg: 'fix' })).json).toMatchObject({ code: 'not-eligible', rule_code: 'off-graph' });
     expect(await rows('SELECT station, leg FROM claims WHERE id = ?', c.claim_id)).toEqual([{ station: 'filed', leg: 'implement' }]);
     // fix runs twice at most (max_runs: 2): the third is refused, the loop spent.
-    await advance('vm-a', w.secret, c.claim_id, { reached: 'pr-open', leg: 'review' });
+    expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'pr-open', leg: 'review', exit_status: 'ignored' })).status).toBe(200);
     for (let i = 0; i < 2; i++) {
       expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'reviewed', leg: 'fix' })).status).toBe(200);
       expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'fixed', leg: 'review' })).status).toBe(200);
@@ -89,13 +92,13 @@ describe('S-BTN-17 one session, whole ticket', () => {
     const w = await register('vm-a');
     const { json: c } = await claimItem('vm-a', w.secret);
     await advance('vm-a', w.secret, c.claim_id, { leg: 'implement' });
-    await rows(`INSERT INTO ticket_overrides (ticket_id, hold, hold_reason, set_by, set_at) VALUES ('docs:T-1', 1, 'owner', 'owner:test', 0)`);
+    await seedTicketOverride({ ticket_id: 'docs:T-1', hold: 1, hold_reason: 'owner', set_by: 'owner:test', set_at: 0 });
     expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'pr-open', leg: 'review' })).json).toMatchObject({ code: 'not-eligible', rule: 3, rule_code: 'held' });
     await rows(`UPDATE ticket_overrides SET hold = 0`);
     expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
     // The sync still shows filed: the holder's position is ahead of git, and that is lag (§2e).
     git.place('T-1', placed('filed', [], [['implement', 'ready']]));
     expect(await git.refresh()).toMatchObject({ status: 200, stale_released: 0 });
-    expect(await rows('SELECT status, regressed_since FROM claims WHERE id = ?', c.claim_id)).toEqual([{ status: 'active', regressed_since: null }]);
+    expect(await rows('SELECT status FROM claims WHERE id = ?', c.claim_id)).toEqual([{ status: 'active' }]);
   });
 });

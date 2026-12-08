@@ -1,0 +1,10 @@
+---
+title: "B-438 review round 1"
+description: "Historical CI timing finding and its disposition for B-438."
+---
+
+- Reviewed head: `71ac1e8bd9429f186ac5b153e7aafcceb4242dfe`
+- [Forge review](https://github.com/immediately-run/baton/pull/551#pullrequestreview-6136759517)
+- Review verdict: `changes`
+- [Blocking finding](https://github.com/immediately-run/baton/pull/551#discussion_r4758407553): The historical per-file CI comparison was missing for both runtime projects. Actions step totals established the slowdown but could not attribute it to individual files.
+- Disposition: The historical logs could not be recovered. The [owner ruling](https://github.com/immediately-run/baton/pull/551#issuecomment-7342229921) later accepted matched local profiles in place of historical hosted per-file results.

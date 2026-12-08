@@ -17,10 +17,10 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 vi.mock('node:child_process', { spy: true });
 
 const T = 'docs:T-1';
-const base = (): Projection => ({ counter: 0, lastAccepted: 0, outstanding: false, tickets: {}, claims: {}, held: {}, ownerBars: [], runners: { 1: [] }, required: [], courseFile: null, liveness: { 1: { lastSeen: 0, lease: 900_000 } } });
+const base = (): Projection => ({ counter: 0, lastAccepted: 0, outstanding: false, tickets: {}, claims: {}, held: {}, ownerBars: [], runners: { 1: [] }, required: [], courseFile: null, dependencies: {}, liveness: { 1: { lastSeen: 0, lease: 900_000 } } });
 const claim = (over: Partial<ClaimView> = {}): ClaimView => ({
   ticket: T, runner: 1, status: 'active', endReason: null, station: 'filed', leg: '', finished: [], legBars: [], startPath: [], claimObs: 1, endObs: -1,
-  regressed: false, endedRegressed: false, confirmed: false, fencePending: false, ...over,
+  confirmed: false, fencePending: false, ...over,
 });
 
 /** A small run: a number, a post putting T-1 at filed, then `rest`. */
@@ -33,7 +33,7 @@ function trace(rest: [Step['origin'], (p: Projection) => Projection][]): Step[] 
   };
   push({ kind: 'request', method: 'POST', path: '/v1/sync/observation', status: 200 }, (p) => ({ ...p, counter: 1, outstanding: true }));
   push({ kind: 'request', method: 'POST', path: '/v1/sync/board', body: { observation: 1 }, status: 200 },
-    (p) => ({ ...p, outstanding: false, lastAccepted: 1, tickets: { [T]: { present: true, path: [], queued: 'implement', closed: null, bars: {}, tier: 'routine', status: 'ready' } } }));
+    (p) => ({ ...p, outstanding: false, lastAccepted: 1, tickets: { [T]: { present: true, path: [], queued: 'implement', closed: null, bars: {}, status: 'ready' } } }));
   for (const [o, f] of rest) push(o, f);
   return steps;
 }
@@ -109,7 +109,7 @@ describe('check-traces rejects what the model forbids, naming the step', () => {
       { kind: 'request', origin: req('POST', '/v1/sync/observation'), now: 0, state: { ...steps.at(-1)!.state, counter: 2, outstanding: true } },
     ] as Step[];
     confirmed.push({ kind: 'request', origin: req('POST', '/v1/sync/board', { observation: 2 }), now: 0, state: {
-      ...confirmed.at(-1)!.state, outstanding: false, lastAccepted: 2, tickets: { [T]: { present: true, path: ['implement'], queued: 'review', closed: null, bars: {}, tier: 'routine', status: 'ready' } },
+      ...confirmed.at(-1)!.state, outstanding: false, lastAccepted: 2, tickets: { [T]: { present: true, path: ['implement'], queued: 'review', closed: null, bars: {}, status: 'ready' } },
       claims: { 1: { ...confirmed.at(-1)!.state.claims[1], confirmed: true } } } } as unknown as Step);
     expect(await check('confirmed-by-newer', confirmed)).toMatchObject({ ok: true, end: null });
     // rejected: the same confirmation credited to a refused post of the end's own number (1)
@@ -119,8 +119,8 @@ describe('check-traces rejects what the model forbids, naming the step', () => {
     ] as Step[];
     const r = await check('confirmed-by-older', stale);
     expect(r.ok).toBe(false);
-    expect(r.failure).toMatchObject({ step: 5 });
-    expect(r.failure.fields).toContain('claim 1 confirmed');
+    expect('failure' in r && r.failure).toMatchObject({ step: 5 });
+    expect(r.failure && 'fields' in r.failure && r.failure.fields).toContain('claim 1 confirmed');
   }, QUINT_CASE_MS);
 });
 
@@ -181,7 +181,7 @@ describe('check-traces rejects each step round 1 found accepted (round 2, 2-r2-1
   const rejected = async (name: string, rest: [Step['origin'], (p: Projection) => Projection][], reason: string) => {
     const r = await check(name, trace(rest));
     expect(r.ok).toBe(false);
-    expect(r.failure.reason).toContain(reason);
+    expect(r.failure && 'reason' in r.failure && r.failure.reason).toContain(reason);
     return r;
   };
   const claimReq = req('POST', '/v1/runner/claim');
@@ -198,12 +198,52 @@ describe('check-traces rejects each step round 1 found accepted (round 2, 2-r2-1
   it('a claim\'s legs moved by anything but its advance', async () => {
     await rejected('legs-by-heartbeat', [[claimReq, claimed()], [req('POST', '/v1/runner/heartbeat'), claimed({ leg: 'implement' })]], 'legs changed by /v1/runner/heartbeat');
   });
+  it('a finishing heartbeat re-armed the deadline one millisecond late (S-BTN-52)', async () => {
+    await rejected('wrong-rearm', [[claimReq, claimed()],
+      [req('POST', '/v1/runner/claims/1/advance', { leg: 'implement' }), claimed({ leg: 'implement', runningSeq: 1, deadlineAt: 30 * 60_000 })],
+      [req('POST', '/v1/runner/heartbeat', { legs_finished: [{ claim_id: 1, seq: 1 }] }),
+        claimed({ leg: 'implement', runningSeq: 1, deadlineAt: 40 * 60_000 + 1 })]], 'finishing beat re-armed the wrong deadline');
+  });
+  it.each([{ claim_id: 1, seq: 999 }, { claim_id: 2, seq: 1 }, { claim_id: '1', seq: 1 }])('rejects a finishing beat for the wrong run (%j, S-BTN-52)', async (finished) => {
+    const running = { leg: 'implement', runningSeq: 1 };
+    await rejected('wrong-finishing-run', [[claimReq, claimed()],
+      [req('POST', '/v1/runner/claims/1/advance', { leg: 'implement' }), claimed({ ...running, deadlineAt: 30 * 60_000 })],
+      [req('POST', '/v1/runner/heartbeat', { legs_finished: [finished] }),
+        claimed({ ...running, deadlineAt: 40 * 60_000 })]], 'finishing beat did not name its current run');
+  });
   it('an advance whose stored bars are not the ones the holder sent', async () => {
     await rejected('bars-not-sent', [[claimReq, claimed()],
       [req('POST', '/v1/runner/claims/1/advance', { leg: 'implement', bars: ['family:a'] }), claimed({ leg: 'implement', legBars: ['family:b'] })]], 'not the ["family:a"] the holder sent');
   });
   it('the board changed outside a board post', async () => {
     await rejected('board-outside-post', [[req('POST', '/v1/runner/heartbeat'), (p) => ({ ...p, tickets: { [T]: { ...p.tickets[T], path: ['implement'] } } })]], 'outside a board post');
+  });
+  // S-BTN-69: disabling API keys with a fence already pending freezes the last authorized
+  // heartbeat cutoff (here 0 + 900 s) and leaves a fixed fence deadline alone.
+  const disable = req('POST', '/v1/owner/docs/settings', { api_keys: false });
+  const fenced = (over: Partial<ClaimView> = {}) => claimed({ status: 'reaped', endReason: 'reaped:forced', fencePending: true, ...over });
+  const reapReq = req('POST', '/v1/admin/claims/1/reap', { confirm: true });
+  const translated = (rest: [Step['origin'], (p: Projection) => Projection][]) => translate(readTrace(writeTrace('fence-cap', trace(rest))));
+  it('accepts a pending fence frozen at the last authorized heartbeat (S-BTN-69)', () => {
+    expect(translated([[claimReq, claimed()], [reapReq, fenced()], [disable, fenced({ apiLeaseCapAt: 900_000 })]])).not.toHaveProperty('reject');
+  });
+  it.each([
+    ['a shortened cutoff', disable, {}, { apiLeaseCapAt: 1 }],
+    ['a lengthened cutoff', disable, {}, { apiLeaseCapAt: 900_001 }],
+    ['a cutoff written by another route', req('POST', '/v1/runner/heartbeat'), {}, { apiLeaseCapAt: 900_000 }],
+    ['a cutoff written while API keys stay enabled', req('POST', '/v1/owner/docs/settings', { api_keys: true }), {}, { apiLeaseCapAt: 900_000 }],
+  ])('a pending fence with %s (S-BTN-69)', async (name, origin, before, after) => {
+    await rejected('fence-cap', [[claimReq, claimed()], [reapReq, fenced(before)], [origin as Step['origin'], fenced({ ...before, ...after })]], 'did not freeze its authorized lease');
+  });
+  it('a pending fence whose deadline moved at policy disable (S-BTN-69)', async () => {
+    await rejected('fence-deadline-cap', [[claimReq, claimed()], [reapReq, fenced()], [disable, fenced({ apiLeaseCapAt: 900_000, fenceDeadline: 1 })]], 'did not freeze its authorized lease');
+  });
+  it('a frozen cutoff shortened later (S-BTN-69)', async () => {
+    await rejected('fence-cap-later', [[claimReq, claimed()], [reapReq, fenced()], [disable, fenced({ apiLeaseCapAt: 900_000 })],
+      [req('POST', '/v1/runner/heartbeat'), fenced({ apiLeaseCapAt: 1 })]], 'did not freeze its authorized lease');
+  });
+  it('a pending fence whose deadline moved outside policy disable (S-BTN-69)', async () => {
+    await rejected('fence-deadline', [[claimReq, claimed()], [reapReq, fenced()], [req('POST', '/v1/runner/heartbeat'), fenced({ fenceDeadline: 1 })]], 'pending fence changed its deadline');
   });
   it('a claim that vanished', async () => {
     await rejected('vanished', [[claimReq, claimed()], [req('POST', '/v1/runner/heartbeat'), (p) => ({ ...p, claims: {} })]], 'claim 1 vanished');
@@ -274,9 +314,9 @@ describe('model:links reads `@impl pending` notes (R3-1254 part 2, round 1, 1-B-
     const root = copy();
     const { errors, actions } = checkLinks(root);
     expect(errors).toEqual([]);
-    expect(actions.get('endBlocked').impls).toEqual([{ pending: expect.stringContaining('B-21') }]);
+    expect(actions.get('endBlocked')?.impls).toEqual([{ pending: expect.stringContaining('B-21') }]);
     // syncPost is partly built: its implementing functions keep their stamps checked
-    expect(actions.get('syncPost').impls.some((im: { pending?: string }) => im.pending)).toBe(true);
+    expect(actions.get('syncPost')?.impls.some((im: { pending?: string }) => im.pending)).toBe(true);
     const file = join(root, 'src/core/baton.ts');
     const src = readFileSync(file, 'utf8');
     writeFileSync(file, src.replace(/@model syncPost sha256:[0-9a-f]{12}/, '@model syncPost sha256:000000000000'));

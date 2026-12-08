@@ -1,0 +1,13 @@
+---
+title: B-363 review round 2
+description: Follow-up findings and disposition for outside prerequisites.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/482#pullrequestreview-6103532357)
+reviewed `57aeefec` against `c05721e8`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Comments and blank lines in `needs:`](https://github.com/immediately-run/baton/pull/482#discussion_r4731995056) | Fixed in the parser and regenerated bundles; the shipped-source same-head sync test checks both entries and the following field. |
+| [Noninteractive handoff](https://github.com/immediately-run/baton/pull/482#discussion_r4731995059) | Open. The current pinned graph only has a person leg at `delivered`, which requires evidence of delivery. A real handoff needs a course and pin change; a declared autonomous leg must still follow R-BTN-195. |
+| [Dibber template](https://github.com/immediately-run/baton/pull/482#discussion_r4731995062) | Open. As recorded [in round 1](https://github.com/immediately-run/baton/pull/482#discussion_r4731914079), this needs an owner-arranged Dibber companion or a scope amendment. |

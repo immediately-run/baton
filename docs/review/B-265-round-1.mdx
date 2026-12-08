@@ -1,0 +1,13 @@
+---
+title: "B-265 review round 1"
+description: "Executor brief scope findings and fixes for Baton PR 505."
+---
+
+Reviewed head: `b8b40d33287ea14f072ddaf259ae8ad0a74809dc`.
+[Forge review](https://github.com/immediately-run/baton/pull/505#pullrequestreview-6116095787).
+Verdict: **changes**.
+
+- [Unclaimed home scope](https://github.com/immediately-run/baton/pull/505#discussion_r4742118877): fixed by resolving the effective origin and validating its forge path. S-BTN-210 covers a plain-git origin and an `insteadOf` alias to a proxy.
+- [Registered identity](https://github.com/immediately-run/baton/pull/505#discussion_r4742118902): fixed by matching forge, normalized host and case-insensitive path. S-BTN-210 asserts that an opt-out registered with an explicit HTTPS default port is absent from the pinned brief.
+- [GitLab subgroup resolution](https://github.com/immediately-run/baton/pull/505#discussion_r4742118914): fixed by checking the same resolved path that goes into the scope. S-BTN-202 covers a short name under the full subgroup.
+- [Push delivery coverage](https://github.com/immediately-run/baton/pull/505#discussion_r4742118921): S-BTN-202 now verifies that same-owner opt-outs and outside-namespace entries are absent from an open claim's scope and that runner pushes to both raise `unclaimed-write`.

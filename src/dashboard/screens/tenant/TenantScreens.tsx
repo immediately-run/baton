@@ -65,7 +65,6 @@ export function RegistryScreen(_props: ScreenProps) {
                     { head: 'Forge', cell: (r) => <Text mono value={r.forge} /> },
                     { head: 'Branch', cell: (r) => <Text mono value={r.default_branch} /> },
                     { head: 'Weight', cell: (r) => <Text value={r.weight} /> },
-                    { head: 'Tiers', cell: (r) => <Chips values={r.tiers} /> },
                     { head: 'Head', cell: (r) => (r.head?.sha ? <><Text mono value={shortSha(r.head.sha)} /> · <RelTime at={r.head.received_at} /></> : <span className="mut nw">no board yet</span>) },
                     { head: 'Mode', cell: (r) => <Text mono value={modeOf(r.mode)} /> },
                     { head: 'Courses', cell: (r) => <Chips values={listOf<{ id: string }>(r.courses).map((c) => c.id)} /> },
@@ -331,7 +330,6 @@ export function InstanceSettingsScreen(_props: ScreenProps) {
                 rows={[
                   ['link_hosts', <Chips values={data.link_hosts} none="none — no link to another origin is drawn" />, 'The hosts a link in a ticket’s or a reading’s view may point to. A link to any other host is drawn as text.'],
                   ['session_hosts', <Chips values={data.session_hosts} none="none — no session link is accepted" />, 'The hosts a runner’s session link may point to. A link to any other host is dropped and logged.'],
-                  ['check_app_id', data.check_app_id == null ? <span className="mut">not set</span> : <Text mono value={data.check_app_id} />, 'The id of the forge app that posts checks. An id, never a key.'],
                   ['recommended_client', <Text mono value={data.recommended_client} />, 'The client version this Baton recommends; a runner below it is listed as a stale client.'],
                 ]}
                 rowKey={(r) => r[0]}
@@ -390,11 +388,9 @@ export function StateScreen(_props: ScreenProps) {
           const figures = listOf<NonNullable<TenantAnswer['figures']>[number]>(data.figures);
           const keys = data.needs_you?.keys ?? null;
           const over = listOf<{ figure: string; value?: number; envelope?: number }>(data.needs_you?.capacity);
-          const unknown = listOf<NonNullable<NonNullable<TenantAnswer['needs_you']>['instances_unknown']>[number]>(data.needs_you?.instances_unknown);
           const oldClients = listOf<NonNullable<NonNullable<TenantAnswer['needs_you']>['stale_clients']>[number]>(data.needs_you?.stale_clients);
           const noCourse = listOf<NonNullable<NonNullable<TenantAnswer['needs_you']>['stale_skills_no_course']>[number]>(data.needs_you?.stale_skills_no_course);
-          const needs = (keys ? 1 : 0) + over.length + unknown.length + oldClients.length + noCourse.length;
-          const instancesPath = pathOrNull('tenant/instances', {});
+          const needs = (keys ? 1 : 0) + over.length + oldClients.length + noCourse.length;
           const day = data.day;
           return (
             <>
@@ -404,7 +400,7 @@ export function StateScreen(_props: ScreenProps) {
                 <Band tone="warn"><p><strong>Frozen</strong> <UtcTime at={data.frozen_at} />: new claims and owner writes are refused until it is unfrozen or sealed.</p></Band>
               ) : null}
               <Section title="Needs an administrator" count={needs} tone={needs ? 'warn' : 'mut'}>
-                {needs === 0 ? <p className="empty">Nothing: the runner key list seeded, no figure is over 80% of its envelope, no needed instance is unknown, and every live runner declares a course and a current client.</p> : (
+                {needs === 0 ? <p className="empty">Nothing: the runner key list seeded, no figure is over 80% of its envelope, and every live runner declares a course and a current client.</p> : (
                   <>
                     {keys ? (
                       <Band tone="warn">
@@ -416,11 +412,6 @@ export function StateScreen(_props: ScreenProps) {
                     {over.map((f, i) => (
                       <Band tone="warn" key={i}>
                         <p><strong>{FIGURE_LABEL[f.figure]?.label ?? <Text mono value={f.figure} />}</strong> is over 80% of the envelope: {num(f.value)} of {num(f.envelope)}. Beyond the envelope the answer is another Baton.</p>
-                      </Band>
-                    ))}
-                    {unknown.map((u, i) => (
-                      <Band tone="warn" key={`unknown-${i}`}>
-                        <p><strong>Instance <Text mono value={u.instance} /></strong> has been unknown since <UtcTime at={u.since} />, and a posted leg needs what it serves: no instrument’s reading is in force. {instancesPath ? <Link to={instancesPath}>Instances</Link> : null}</p>
                       </Band>
                     ))}
                     {oldClients.map((w, i) => (

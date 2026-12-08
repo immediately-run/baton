@@ -1,0 +1,9 @@
+---
+title: B-449 review round 4
+description: The red-sibling fix holds; no new findings.
+---
+
+**Reviewed head:** `01101e1ee90f8f5568b51c3069e187cbee60ee7f`.
+**Verdict:** approved in [review round 4](https://github.com/immediately-run/baton/pull/570#pullrequestreview-6150313307).
+
+- Round 3's blocker is closed: a failed sibling check bypasses the new fallback and queues `fix` through normal placement, even with a green home marker and a recorded no-op fix. The generated sync includes the guard. No new findings.

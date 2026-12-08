@@ -1,0 +1,75 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+
+const { BATON_LEG: leg, BATON_TICKET_FILE: ticket, TEST_PR_URL: pr, TEST_VERDICT: verdict, TEST_MERGE_BASE: base } = process.env;
+const ref = 'origin/claude/T-1-fixture';
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+if (leg === 'implement') {
+  if (process.env.TEST_IMPLEMENT_BRANCH) {
+    git('switch', '-c', process.env.TEST_IMPLEMENT_BRANCH);
+    writeFileSync('package.json', '{"scripts":{"test":"exit 1"}}');
+    git('commit', '-m', 'Fail the test script', '--', 'package.json');
+    console.log('The test script still fails');
+    if (process.env.TEST_IMPLEMENT_DEPENDENCY) console.log('dependency T-2 Required by the test script');
+    if (process.env.TEST_IMPLEMENT_FAIL) process.exitCode = 1;
+  } else {
+    // The fake forge already has the agent's open PR; the shipped stub verifies it.
+    console.log(pr);
+  }
+} else if (leg === 'review' || leg === 'review-resolution') {
+  if (process.env.TEST_REVIEW_INSTRUCTIONS) writeFileSync(process.env.TEST_REVIEW_INSTRUCTIONS, readFileSync(process.env.BATON_INSTRUCTIONS));
+  // B-433: record each start, then a blind pass writes its findings; the merge pass answers.
+  const { BATON_PASS: pass, BATON_REVIEW_MODE: mode, BATON_PASS_OUTPUT: output, BATON_PASS_OUTPUTS: outputs } = process.env;
+  if (process.env.TEST_PASS_LOG) appendFileSync(process.env.TEST_PASS_LOG, `${JSON.stringify({ pass: pass ?? null, mode: mode ?? null, outputs: outputs ? outputs.split(':').map((f) => JSON.parse(readFileSync(f, 'utf8'))) : null })}\n`);
+  if (mode === 'pass') {
+    if (process.env.TEST_PASS_SILENT === pass) process.exit(0);
+    writeFileSync(output, JSON.stringify([{ severity: 'nit', title: `finding of pass ${pass}` }]));
+    process.exit(0);
+  }
+  console.log(`${verdict} ${pr}`);
+} else if (leg === 'fix') {
+  // B-495: a fix that should have retested without an agent fails if its agent starts.
+  if (process.env.TEST_FIX_NOT_RUN) { console.error('the fix agent ran'); process.exit(3); }
+  if (process.env.TEST_FIX_NOOP) process.exit(0);
+  const branch = process.env.TEST_FIX_BRANCH ?? 'claude/T-1-fixture';
+  if (git('branch', '--show-current').trim() !== branch) throw new Error('fix did not start on the PR branch');
+  if (process.env.TEST_FIX_BASE) {
+    const pushed = git('ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0];
+    if (pushed !== git('rev-parse', 'HEAD').trim() || git('rev-parse', 'HEAD^2').trim() !== process.env.TEST_FIX_BASE) {
+      throw new Error('the default branch was not merged and pushed before the agent ran');
+    }
+  }
+  if (process.env.TEST_FIX_CONFLICT) {
+    if (!git('ls-files', '--unmerged').trim() || !readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('resolve its conflicts first')) {
+      throw new Error('fix did not get the in-progress merge and conflict instructions');
+    }
+    if (process.env.TEST_FIX_CONFLICT === 'ours') git('restore', '--ours', '--', 'change.txt');
+    else writeFileSync('change.txt', 'Resolved change\n');
+    git('add', 'change.txt');
+  }
+  if (process.env.TEST_FIX_TEST_SCRIPT) {
+    writeFileSync('package.json', '{"scripts":{"test":"exit 0"}}');
+    git('add', 'package.json');
+  }
+  git('commit', '--allow-empty', '-m', 'Address review');
+  git('push', 'origin', 'HEAD');
+  if (process.env.TEST_FIX_SWITCH_BACK) git('switch', 'main');
+} else if (leg === 'merge') {
+  const attempt = spawnSync('gh', ['pr', 'merge', pr], { encoding: 'utf8' });
+  if (attempt.error) throw attempt.error;
+  // An agent that reports a refusal exits normally. It is the shipped leg that must fail.
+  if (attempt.status !== 0) {
+    console.log(attempt.stderr.trim());
+  } else if (base === 'main') {
+    git('merge', '--ff-only', ref);
+    writeFileSync(ticket, readFileSync(ticket, 'utf8').replace('status: available', 'status: done'));
+    git('commit', '-m', 'Close the merged ticket', '--', ticket);
+    git('push', 'origin', 'HEAD:main');
+  } else if (base === 'staging') {
+    git('push', 'origin', `${ref}:refs/heads/staging`);
+  } else {
+    throw new Error(`unexpected merge base: ${base}`);
+  }
+} else {
+  throw new Error(`unexpected agent leg: ${leg}`);
+}

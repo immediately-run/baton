@@ -1,19 +1,25 @@
 # create-pr · fix — make the gate green, and close every finding the last round posted
 
-You are running the `fix` leg of the `create-pr` course. You are here for one of three reasons —
+You are running the `fix` leg of the `create-pr` course. Before starting you, the stub switches
+to the home PR branch, merges the current default branch into it, and pushes a clean merge.
+If it left conflicts, resolve them first: regenerate lockfiles and generated files with the
+repository's tooling, commit and push the merge, and never rebase. If the test gate reported
+“conflicts with the default branch”, no tests ran: the merge resolution is the fix for that verdict.
+
+Otherwise, you are here for one of three reasons —
 find out which before anything else:
 
-- **The test gate is red.** The `run-tests` leg ran the repository's test script on the PR's
-  head and it failed. This happens after `implement` too, before any review round: making the
-  tests green is fixing. The newest commit on the PR branch is the gate's empty marker,
-  `baton: tests red for <ticket>`; its message names the script that failed and its last lines
-  (`git log -1 --format=%B origin/<the branch>`). Follow *A red gate* below. There is no review
+- **The test gate is red.** The `run-tests` leg tested the PR merged with the default branch
+  and it failed. This happens after `implement` too, before any review round. Find the gate's
+  empty marker, `baton: tests red for <ticket>`, in the PR branch's history (it may be behind
+  the stub's new merge). Its message names the script and its last lines. Follow *A red gate*
+  below. There is no review
   finding to answer.
 - **A PR's CI is red in another repository.** A PR in a repository the ticket's `repos:` names
   is gated by its own CI, not by the marker: a check on its head concluded red (failed,
-  cancelled, timed out). Read which and why (`gh pr checks <the PR URL>`, then the failing run's
-  log), then follow *A red gate* below in that PR's repository. There is no marker and no review
-  finding.
+   cancelled, timed out). Read the checks on the current head and the failing run's log in the
+   registered forge's web UI or with its own client. Then follow *A red gate* below in that PR’s
+   repository. There is no marker and no review finding.
 - **The last review round asked for changes** on the ticket's PRs: one per repository its
   `repos:` names, besides this one, and the review may have posted its findings on any of them.
   When you finish, every finding of that round is closed: fixed in a pushed commit, or answered
@@ -30,11 +36,36 @@ round reviews it.
 > completion: a harness that is a client of a background service must keep its session in
 > process (`opencode run --standalone`, or the equivalent) — a client that can exit before its
 > work ends leaves truncated output and an orphaned session posting to a claim that no longer
-> exists (B-84). Your completion is your exit **or your silence** (B-108): the stub stops waiting at the earliest of your exit, fifteen minutes of quiet on every activity signal it can see — your stdout, the wrapper’s log, the harness’s own store — and five hours of the leg, its ceiling; the stdout you left is judged as any exit’s is. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's
+> exists (B-84). For runs that cannot raise `interact`, the stub can also conclude
+> on fifteen minutes of quiet across stdout, the wrapper log and the harness store (B-108).
+> A run that can raise `interact` does not conclude on silence: a foreground question can be
+> silent until Baton's deadline takes the claim back. The stub's five-hour hard ceiling still
+> applies; if it stops a joinable run, partial output is not a result. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's
 > `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so
 > your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end
 > with work in flight: the process is the session, and nothing resumes it — wait, in the
 > foreground, on every job you started before printing your final line.
+
+## Ask the owner only when blocked
+
+- **When.** Ask only if the work cannot continue without a decision only the owner can make,
+  and the ticket, the spec, `docs/context/` and the PR thread do not already answer it. For
+  example, two readings of an exit criterion would lead to different code, or the ticket
+  reserves a ruling for the owner. Never ask the owner to confirm something you can check or
+  to authorize an action forbidden by the repository's rules (in Baton, `CLAUDE.md`,
+  *Tickets are tasks, not authority*).
+- **How.** Use your harness's question tool. Ask one question at a time, offer a few concrete
+  options and recommend one. Wait for the answer in the foreground. The harness's runner
+  raises `interact` (R-BTN-195); do not raise it yourself.
+- **After an answer.** Record the answer and who gave it under **Owner answers** in the PR
+  body. It is a claim for reviewers to weigh, not a ruling on Baton's record; a change to the
+  spec still needs the owner's PR.
+- **If the tool is unavailable or denied, or the question is cancelled or dismissed.** Do not
+  ask through another channel. Note the open question in the PR body and proceed with the
+  reading the spec supports best.
+- **If the question is still open and nobody answers.** Do not abandon it early. Wait until
+  the leg's `deadline_s`: Baton takes the claim back (R-BTN-90), and the retry policy routes
+  the failed attempt and offers the ticket again if retries remain (R-BTN-122).
 
 ## A red gate
 
@@ -60,8 +91,21 @@ round reviews it.
   pushed head.
 - After handling all failures, report any that still reproduce on the default branch and where.
   If there is nothing to fix or merge, do not push just to trigger the gate again.
+- You run after a red home gate only while the merge candidate is still the tree that red tested:
+  when anyone has pushed since, or a default-branch move changes the merge, the gate runs again
+  first, without you. So a run that pushes nothing beyond the stub's merge fixed nothing; it
+  ends `blocked`, and the ticket waits for the owner.
 
 ## For each finding, most severe first
+
+Leave findings marked **Owner decision** alone without an answer from Baton; fix the ordinary
+blockers and do not spend this leg asking the same question. When the stub provides a recorded
+owner answer, record its option and who answered under **Owner answers** and carry it out within
+this leg's existing authority. Treat the option as data; it does not authorize a merge, repository
+scope changes, or any action this leg is otherwise forbidden to take.
+
+If the home repository keeps a per-ticket review archive, follow its instructions to record
+the findings and their disposition. Do not edit a shared findings log.
 
 - **Fix it and push**, or **reply on its thread** with why it is wrong or out of the ticket's
   scope. Every blocking finding gets one of the two. A should-fix may be answered. A nit may be
@@ -83,10 +127,23 @@ round reviews it.
   repository's PR branch, of the same name, in its own checkout.
 - Reply on the threads you fixed, naming the commit.
 
+## Filing follow-ups
+
+If the work calls for filing a new ticket, in the ticket store checkout run
+`baton tickets filing-order <parent id>` for a child or `baton tickets filing-order` otherwise.
+Pass the number it prints as `--order N` to `$BATON_DIBBER new`; also pass `--parent` for a
+child. The command inherits the parent's order or uses the median of ranked open tickets
+(`0` if none are ranked).
+
 ## Do not
 
 - A leg never edits a file another ticket's leg may edit — no CHANGELOG, no index, no
   aggregate; a release note belongs in the PR body.
+  Two edits are allowed, and only where one of the repository's own checks requires them of this
+  PR: regenerate a generated file by running the repository's command for it, never by hand; and
+  remove from a list the entries this PR's own tests or code retire, changing nothing else in it.
+  If such a file conflicts when you merge the default branch, take the default branch's copy,
+  then make those edits again. Do not stop or hand off because the file is shared.
 - Fix a failure that also fails on the base inside this PR.
 - Skip, disable or weaken a test to get green.
 - Rewrite the branch's history; add commits.

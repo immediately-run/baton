@@ -3,6 +3,7 @@
 // course): its version, the version a runner must declare (rule 9), its skill and its course
 // file. A posted file that fails `validateCourse` keeps the previous one in force and is listed
 // under Needs you; with no previous one there is nothing to keep, so the post is refused.
+import { executorTypesOf } from './executorCaps';
 import { validateCourse, type CourseViolation } from './course';
 import { graphOf, legNeedsOf, personLegsOf, resolveLeg } from './graph';
 import { BatonError } from './http';
@@ -12,6 +13,7 @@ import type { Store } from './ports';
 import { COURSE_ID, COURSE_VERSION_MAX, COURSES_MAX } from './validate';
 import { checkSchema, checkSchemaSet, parseSchemaId, POST_STATES_MAX, SCHEMA_MAX_BYTES, type Schema } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
+import { inert } from '../shared/terminalText.mjs';
 
 export { COURSE_ID };
 
@@ -46,9 +48,9 @@ export interface PostedSchema {
 export const REFUSAL_VIOLATIONS_MAX = 20;
 
 /** A violation as stored and shown (§10.4): its path and message repeat the file's own keys, so
- *  each is cut to free-text length with every control, bidi, `<`, `>`, `{` and `}` replaced. */
+ *  each is cut to free-text length, drawn inert and stripped of markup delimiters. */
 function safeText(v: string): string {
-  return [...v].slice(0, FREE_TEXT_MAX).map((ch) => (/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069<>{}]/.test(ch) ? '?' : ch)).join('');
+  return inert([...v].slice(0, FREE_TEXT_MAX).join('')).replace(/[<>{}]/g, '?');
 }
 export const storedViolations = (vs: CourseViolation[]) =>
   vs.slice(0, REFUSAL_VIOLATIONS_MAX).map((v) => ({ rule: v.rule, path: safeText(v.path), message: safeText(v.message) }));
@@ -281,7 +283,7 @@ export class Courses {
         ? [{ rule: 'bound', path: '', message: `the course file is over ${COURSE_FILE_MAX_BYTES} bytes` }]
         : validateCourse(e.course);
       if (!violations.length) violations.push(...this.ownSchemaViolations(repo, e, meter));
-      // R-BTN-67: a file that no longer has a leg an owner's required bar names — by its name or a
+      // R-BTN-67, R-BTN-142: a file missing a leg an owner's required bar names — by its name or a
       // `renamed_from` — is held until an owner updates or drops the bar.
       if (!violations.length) {
         const g = graphOf(e.course);
@@ -333,11 +335,12 @@ export class Courses {
         continue;
       }
       this.c.store.exec(
-        `INSERT INTO courses (repository_id, id, version, skill, course_json, leg_capabilities_json, person_legs_json, step_kinds, min_runner_version, branch_pattern, previous_branch_pattern, facts)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO courses (repository_id, id, version, skill, course_json, leg_capabilities_json, person_legs_json, executor_types, step_kinds, min_runner_version, branch_pattern, previous_branch_pattern, facts)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (repository_id, id) DO UPDATE SET version = excluded.version, skill = excluded.skill, course_json = excluded.course_json,
            leg_capabilities_json = excluded.leg_capabilities_json,
            person_legs_json = excluded.person_legs_json,
+           executor_types = excluded.executor_types,
            step_kinds = excluded.step_kinds, min_runner_version = excluded.min_runner_version,
            branch_pattern = excluded.branch_pattern, previous_branch_pattern = excluded.previous_branch_pattern,
            facts = excluded.facts`,
@@ -349,7 +352,7 @@ export class Courses {
         // `graphOf` reads (`legNeedsOf`), for the candidate query's SQL — a view, kept in step with
         // the file by being written in the same statement. So is R-BTN-116's view (`personLegsOf`):
         // the person legs the candidate query's SQL leaves out, as rule `person` refuses them.
-        repo, e.id, e.version, e.skill, JSON.stringify(e.course), JSON.stringify(legNeedsOf(e.course)), JSON.stringify(personLegsOf(e.course)), JSON.stringify(e.step_kinds), e.min_runner_version,
+        repo, e.id, e.version, e.skill, JSON.stringify(e.course), JSON.stringify(legNeedsOf(e.course)), JSON.stringify(personLegsOf(e.course)), JSON.stringify(executorTypesOf(e.course)), JSON.stringify(e.step_kinds), e.min_runner_version,
         e.branch_pattern, e.previous_branch_pattern, JSON.stringify(e.facts));
       this.c.store.exec('DELETE FROM course_refusals WHERE repository_id = ? AND course_id = ?', repo, e.id);
       // Immutable: a schema already held has the same digest (schemaViolations), so it is kept.

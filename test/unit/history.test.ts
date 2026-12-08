@@ -1,6 +1,6 @@
 // history.test.ts — each ticket's history and Baton's disagreements with git (BATON_SPEC §2h R-BTN-81,
 // R-BTN-85, §2g R-BTN-78; R3-1257): the rows each transaction writes, paging, the 2 KB cap and the
-// 90-day purge; a discrepancy for each trigger that exists before B-38 (regressed, off-graph,
+// 90-day purge; a discrepancy for each trigger that exists before B-38 (off-graph,
 // bars-mismatch, closed-under-claim), logged in the transaction that adopts git's value; and
 // Baton's own decisions — raised, answered by `resolve`, closed with the hold, never raised for a
 // wait Baton stores itself or a ticket an owner holds.
@@ -10,7 +10,7 @@ import { makeKey, type TestKey } from '../lib/sshKeys';
 import { signed } from '../lib/fleet';
 import { DETAIL_MAX_BYTES, KEEP_AFTER_CLOSE_MS, detailJson } from '../../src/core/history';
 import { STALLED_AFTER_MS } from '../../src/core/blocks';
-import { checkDecisionAnswer } from '../../src/core/validate';
+import { checkDecisionAnswer, checkConditionResolve } from '../../src/core/validate';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const MIN = 60_000;
@@ -26,7 +26,7 @@ const discrepancies = async (local: string) => (await rows<{ detail_json: string
 /** A dashboard request under an administrator's session (Access alone is refused once
  *  administrator keys are configured, R-BTN-57). */
 const ui = async (path: string, body?: unknown) => sessionCall(await adminSession(admin), path, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
-const decisions = (local: string) => rows<{ decision_id: string }>('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ? ORDER BY decision_id', `docs:${local}`);
+const decisions = (local: string) => rows<{ decision_id: string }>("SELECT type AS decision_id FROM conditions WHERE ticket_id = ? AND outcome = 'open' ORDER BY type", `docs:${local}`);
 
 beforeEach(async () => {
   await setClock(T0);
@@ -117,29 +117,11 @@ describe('R-BTN-81: the rows, the reader and the purge', () => {
 });
 
 describe('R-BTN-85: a discrepancy before git wins', () => {
-  it('regressed: a claim whose path went backwards, beside the regressed event', async () => {
-    const w = await register('vm-a');
-    git.place('A', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
-    await git.post();
-    const c = (await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json;
-    // The holder goes on past what git last posted: Baton's value is the claim's reckoning.
-    expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'review' })).status).toBe(200);
-    expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'reviewed', leg: 'merge' })).status).toBe(200);
-    git.place('A', placed('filed', [], [['implement', 'ready']]));
-    expect((await git.post()).status).toBe(200);
-    expect(await discrepancies('A')).toEqual([{ sub: 'regressed', baton: { path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'review', reached: 'reviewed' }], source: 'claim' }, git: { path: [] }, observation: expect.any(Number) }]);
-    expect(await rows(`SELECT kind FROM events WHERE ticket_id = 'docs:A' AND kind IN ('regressed','discrepancy') ORDER BY seq`)).toEqual([{ kind: 'regressed' }, { kind: 'discrepancy' }]);
-    // Newest first. Both moves are git's own, not the claim's: A's to pr-open before the claim, and
-    // the regression back to filed, a station the claim never reported; the legs between are the claim's.
-    expect((await history('A')).rows.map((r: { kind: string }) => r.kind)).toEqual(['discrepancy', 'regressed', 'git-moved', 'leg-started', 'leg-finished', 'leg-started', 'git-moved']);
-    expect(c.claim_id).toBeTruthy();
-  });
-
-  it('off-graph: a path that does not extend the last by edges, adopted all the same', async () => {
+  it('off-graph: a path that skips an edge, adopted all the same', async () => {
     git.place('B', placed('merged', [['implement', 'pr-open'], ['merge', 'merged']], []));
     expect((await git.post()).status).toBe(200);
-    expect(await discrepancies('B')).toEqual([{ sub: 'off-graph', baton: { path: [{ leg: 'implement', reached: 'pr-open' }], source: 'snapshot' },
-      git: { why: 'the path does not extend the previous one by edges', path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'merge', reached: 'merged' }] }, observation: expect.any(Number) }]);
+    expect(await discrepancies('B')).toEqual([{ sub: 'off-graph', baton: { path: null, source: 'snapshot' },
+      git: { why: 'the path does not follow the course file from its start', path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'merge', reached: 'merged' }] }, observation: expect.any(Number) }]);
     expect(await rows(`SELECT station FROM ticket_stations WHERE ticket_id = 'docs:B'`)).toEqual([{ station: 'merged' }]);
   });
 
@@ -186,15 +168,15 @@ describe('R-BTN-78: Baton’s own decisions', () => {
 
   it('park keeps the hold and closes the decision; lifting the hold any other way closes it too', async () => {
     await hold('A');
-    expect(await decisions('A')).toEqual([{ decision_id: 'baton:retries' }]);
-    expect((await keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { decision: 'baton:retries', answer: 'park' })).status).toBe(200);
+    expect(await decisions('A')).toEqual([{ decision_id: 'baton.retries' }]);
+    expect((await keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { restart: 'park' })).status).toBe(200);
     expect(await decisions('A')).toEqual([]);
     expect(await rows(`SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:A'`)).toEqual([{ hold: 1, hold_reason: 'non-retryable:capability' }]);
     // Held again by another failure after a lift, then lifted from the dashboard: the decision closes.
     expect((await ui('/v1/ui/overrides/docs:A', { hold: false })).status).toBe(200);
     await git.refresh(); // §6.7: claimable again only after a sync observed after the end
     await hold('A', 'vm-b');
-    expect(await decisions('A')).toEqual([{ decision_id: 'baton:retries' }]);
+    expect(await decisions('A')).toEqual([{ decision_id: 'baton.retries' }]);
     expect((await ui('/v1/ui/overrides/docs:A', { hold: false })).status).toBe(200);
     expect(await decisions('A')).toEqual([]);
   });
@@ -207,10 +189,10 @@ describe('R-BTN-78: Baton’s own decisions', () => {
     expect((await ui('/v1/ui/overrides/docs:H', { hold: true })).status).toBe(200);
     await setClock(T0 + STALLED_AFTER_MS);
     await tick();
-    expect(await decisions('B')).toEqual([{ decision_id: 'baton:stalled' }]);
+    expect(await decisions('B')).toEqual([{ decision_id: 'baton.stalled' }]);
     expect(await decisions('P')).toEqual([]);
     expect(await decisions('H')).toEqual([]);
-    expect((await keyCall(owner, '/v1/owner/docs/tickets/B/resolve', { decision: 'baton:stalled', answer: 'retry' })).status).toBe(200);
+    expect((await keyCall(owner, '/v1/owner/docs/tickets/B/resolve', { restart: 'retry' })).status).toBe(200);
     expect(await decisions('B')).toEqual([]);
     expect(await rows(`SELECT waiting_since FROM ticket_next_legs WHERE ticket_id = 'docs:B'`)).toEqual([{ waiting_since: T0 + STALLED_AFTER_MS }]);
     await setClock(T0 + 2 * STALLED_AFTER_MS - MIN);
@@ -218,8 +200,8 @@ describe('R-BTN-78: Baton’s own decisions', () => {
     expect(await decisions('B')).toEqual([]);
     await setClock(T0 + 2 * STALLED_AFTER_MS);
     await tick();
-    expect(await decisions('B')).toEqual([{ decision_id: 'baton:stalled' }]);
-    expect((await keyCall(owner, '/v1/owner/docs/tickets/B/resolve', { decision: 'baton:stalled', answer: 'park' })).status).toBe(200);
+    expect(await decisions('B')).toEqual([{ decision_id: 'baton.stalled' }]);
+    expect((await keyCall(owner, '/v1/owner/docs/tickets/B/resolve', { restart: 'park' })).status).toBe(200);
     expect(await decisions('B')).toEqual([]);
     expect(await rows(`SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:B'`)).toEqual([{ hold: 1, hold_reason: 'parked' }]);
   });
@@ -233,12 +215,12 @@ describe('R-BTN-78: Baton’s own decisions', () => {
   });
 
   it('resolve refuses a decision that is not open, another repository’s ticket and a malformed answer', async () => {
-    expect((await keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { decision: 'baton:retries', answer: 'retry' })).json.code).toBe('not-found');
-    expect((await keyCall(owner, '/v1/owner/docs/tickets/ops%3AA/resolve', { decision: 'baton:retries', answer: 'retry' })).json.code).toBe('invalid-params');
-    expect(checkDecisionAnswer({ decision: 'baton:stalled', answer: 'park' })).toEqual({ decision: 'baton:stalled', answer: 'park' });
+    expect((await keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { restart: 'retry' })).json.code).toBe('not-found');
+    expect((await keyCall(owner, '/v1/owner/docs/tickets/ops%3AA/resolve', { restart: 'retry' })).json.code).toBe('invalid-params');
+    expect(checkConditionResolve({ restart: 'park' })).toMatchObject({ restart: 'park' });
     // B-110: any other decision id is a question the ticket's sync posted, answered with one of
     // its options (checked against the stored question by the route); its answer is an option id.
-    expect(checkDecisionAnswer({ decision: 'R3-1', answer: 'retry' })).toEqual({ decision: 'R3-1', answer: 'retry', posted: true });
+    expect(checkDecisionAnswer({ decision: 'R3-1', answer: 'retry' })).toEqual({ decision: 'R3-1', answer: 'retry' });
     for (const bad of [null, {}, { decision: 'baton:contract', answer: 'retry' }, { decision: 'R3-1', answer: 'Not An Option' }, { decision: 'R3-1', answer: 'yes', leg: 'fix' }, { decision: 'baton:retries', answer: 'route', leg: 'fix' },
       { decision: 'baton:retries', answer: 'later' }, { decision: 'baton:retries', answer: 'retry', leg: 'fix' }, { decision: 'baton:retries', answer: 'retry', extra: 1 }]) {
       expect(() => checkDecisionAnswer(bad)).toThrow();

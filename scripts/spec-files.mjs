@@ -2,6 +2,7 @@
 // spec-files.mjs — BATON_SPEC as one file per top-level section (B-179).
 //
 //   npm run spec:index    write spec/BATON_SPEC.md, the generated index of spec/BATON_SPEC/
+//   npm run spec:frontmatter  refresh each section's title and description
 //   node scripts/spec-files.mjs --prove <before> <after>
 //                         the move's one-time proof: the parts at <after>, joined, are
 //                         <before>:spec/BATON_SPEC.md byte for byte (B-179, recorded in its PR)
@@ -13,16 +14,15 @@
 // (`specParts`, `joinParts` — check-spec and spec-tools both), so rule, scenario and gate ids,
 // `§n.m` numbers and the checks are what they were. `locate` turns a line of the join back into
 // `file:line`. `layoutProblems` is check:spec's check of the directory: every entry a part, the
-// numbered parts in order under their own numbers, each part one heading and whole lines, and
-// the index fresh.
+// numbered parts in order under their own numbers, each part one heading and whole lines.
 //
 // `spec/BATON_SPEC.md` is the index, every line of it generated (`indexText`): each section's
 // file, its subsections and the rule ids each defines, then every rule, scenario and gate id with
-// its title and file. It restates no rule (R-BTN-1, docs/context/spec-writing.mdx); `check:spec`
-// fails when it is stale.
+// its title and file. It restates no rule (R-BTN-1, docs/context/spec-writing.mdx) and is not
+// tracked (B-413).
 //
 // `spec/` is a Grove bundle (B-180), so every part opens with frontmatter: `title` (the part's
-// heading) and `description` (its first sentence), which `npm run spec:index` writes
+// heading) and `description` (its first sentence), which `npm run spec:frontmatter` writes
 // (`partFrontmatter`) beside any other keys a part keeps (the front's `status`, `updated`). A
 // part's `text` is its body, the frontmatter stripped (scripts/lib/stripFrontmatter.mjs), so the
 // join, the ids and the checks read only the spec's text; `offset` keeps `locate` on the file's
@@ -33,12 +33,14 @@ import { execFileSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
+import { codeTexts, ruleDefinitions, ruleLedger, verificationRow } from './spec-ledger.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** The spec's directory and its index, relative to the repository. */
 export const SPEC_DIR = 'spec/BATON_SPEC';
 export const SPEC_INDEX = 'spec/BATON_SPEC.md';
+export const SPEC_FRONT = `${SPEC_DIR}/00-front.md`;
 
 /** A part file's name: two digits, a dash, a slug, `.md`. */
 const PART = /^\d{2}-[a-z0-9-]+\.md$/;
@@ -163,17 +165,14 @@ export function partFrontmatter(p) {
 }
 
 /** check:spec's check of the spec's directory under `root`: every entry a part, the parts well
- *  formed (`partProblems`), each part's frontmatter the generated one (B-180), and the index the
- *  one `indexText` generates. */
-export function layoutProblems(root = REPO, dir = SPEC_DIR, index = SPEC_INDEX) {
+ *  formed (`partProblems`), each part's frontmatter the generated one (B-180). */
+export function layoutProblems(root = REPO, dir = SPEC_DIR) {
   const out = entries(root, dir).others.map((n) => `${dir}/${n}: not a part — a part is named NN-slug.md, and nothing else lives in ${dir}/ (B-179)`);
   const parts = specParts(root, dir);
   out.push(...partProblems(parts));
   for (const p of parts) {
-    if (p.frontmatter !== partFrontmatter(p)) out.push(`${p.path}: its frontmatter is ${p.frontmatter ? 'stale' : 'missing'} — \`npm run spec:index\` writes its title and description (B-180)`);
+    if (p.frontmatter !== partFrontmatter(p)) out.push(`${p.path}: its frontmatter is ${p.frontmatter ? 'stale' : 'missing'} — \`npm run spec:frontmatter\` writes its title and description (B-180)`);
   }
-  const committed = existsSync(join(root, index)) ? readFileSync(join(root, index), 'utf8') : null;
-  if (committed !== indexText(parts)) out.push(`${index} is ${committed == null ? 'missing' : 'stale'} — \`npm run spec:index\` writes it from ${dir}/ (B-179)`);
   return out;
 }
 
@@ -187,14 +186,8 @@ export function moveProof(before, parts) {
   return { ok: joined === body, before: sha256(body), after: sha256(joined), parts: parts.length };
 }
 
-const RULE = /^- \*\*(R-BTN-\d+(?: \/ R-BTN-\d+)*) \(([^)]*?)(?:\)|$)/;
-// A scenario row names itself in its first cell (`| S-BTN-7 a scenario |`). A gate row has the id
-// alone there and its statement in the second, which the index does not repeat: it restates no
-// rule, so a gate is listed by id and file only.
-const ROW = /^\| *([SG]-BTN-\d+)\b *([^|]*)\|/;
-
 /** The index's text, generated from the parts. */
-export function indexText(parts) {
+export function indexText(parts, ledger = ruleLedger(joinParts(parts), [])) {
   const out = [
     '---',
     'title: "BATON_SPEC — the index"',
@@ -210,8 +203,8 @@ export function indexText(parts) {
     '([how to read and write the spec](../docs/context/spec-writing.mdx)). History, retired ids and',
     'the map from old section numbers: [`spec/BATON_SPEC_HISTORY.md`](BATON_SPEC_HISTORY.md).',
     '',
-    `Generated by \`npm run spec:index\` from \`${SPEC_DIR}/\`; \`npm run check:spec\` fails when it`,
-    'is stale. Never edit it by hand.',
+    `Generated by \`npm run spec:index\` from \`${SPEC_DIR}/\` and repository code.`,
+    'Not tracked; regenerate after switching branches or changing the spec. Never edit it by hand.',
     '',
     '## Sections and their topics',
     '',
@@ -219,6 +212,8 @@ export function indexText(parts) {
     '|---|---|---|',
   ];
   const ids = [];
+  const rules = ruleDefinitions(joinParts(parts));
+  let offset = 0;
   for (const p of parts) {
     let sub = null;
     const rows = [];
@@ -227,22 +222,24 @@ export function indexText(parts) {
     };
     let section = null;
     const sectionRules = [];
-    for (const line of p.text.split('\n')) {
+    const lines = p.text.split('\n');
+    for (const [i, line] of lines.entries()) {
       const h2 = /^## (.+)$/.exec(line);
       if (h2) { section = h2[1].replace(/\s*\*\([^)]*\)\*\s*$/, ''); continue; }
       const h3 = /^### (.+)$/.exec(line);
       if (h3) { flush(); sub = { title: h3[1].replace(/\|/g, '\\|'), rules: [] }; continue; }
-      const r = RULE.exec(line);
+      const r = rules.get(offset + i);
       if (r) {
-        for (const id of r[1].split(' / ')) {
+        for (const id of r.ids) {
           (sub ? sub.rules : sectionRules).push(id);
-          ids.push({ id, title: r[2].trim().replace(/\|/g, '\\|'), path: p.path });
+          ids.push({ id, title: r.title.trim().replace(/\|/g, '\\|'), path: p.path });
         }
         continue;
       }
-      const row = ROW.exec(line);
-      if (row) ids.push({ id: row[1], title: row[2].trim().replace(/\*\*/g, ''), path: p.path });
+      const row = verificationRow(line);
+      if (row) ids.push({ id: row.id, title: row.title.replace(/\*\*/g, ''), path: p.path });
     }
+    offset += lines.length - (p.text.endsWith('\n') ? 1 : 0);
     flush();
     const name = p.name.startsWith('00-') ? 'Front matter: status, companions, contents' : section ?? p.name;
     out.push(`| [\`${p.name}\`](BATON_SPEC/${p.name}) | **${name.replace(/\|/g, '\\|')}** | ${sectionRules.join(', ') || '—'} |`);
@@ -254,14 +251,27 @@ export function indexText(parts) {
   const uniq = ids.filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true)));
   for (const [k, heading] of [['R', 'Rules'], ['S', 'Scenarios'], ['G', 'Gates']]) {
     const titled = k !== 'G';
-    out.push('', `## ${heading}`, '', titled ? '| Id | Title | File |' : '| Id | File |', titled ? '|---|---|---|' : '|---|---|');
+    const columns = ['Id', ...(titled ? ['Title'] : []), 'File', ...(k === 'R' ? ['Status', 'Tickets', 'Source citations', 'Scenario tests'] : [])];
+    out.push('', `## ${heading}`, '', `| ${columns.join(' | ')} |`, `|${columns.map(() => '---').join('|')}|`);
     for (const x of uniq.filter((u) => kind(u.id) === k).sort((a, b) => n(a.id) - n(b.id))) {
       const file = `[\`${x.path.split('/').pop()}\`](BATON_SPEC/${x.path.split('/').pop()})`;
-      out.push(titled ? `| ${x.id} | ${x.title || '—'} | ${file} |` : `| ${x.id} | ${file} |`);
+      const cells = [x.id, ...(titled ? [x.title || '—'] : []), file];
+      if (k === 'R') {
+        const rule = ledger.rules.get(x.id);
+        const paths = (files) => files.map((path) => `\`${path}\``).join(', ') || '—';
+        cells.push(rule?.status ?? '—', rule?.tickets.join(', ') || '—', paths(rule?.sources ?? []), paths(rule?.tests ?? []));
+      }
+      out.push(`| ${cells.join(' | ')} |`);
     }
   }
   out.push('');
   return out.join('\n');
+}
+
+export function writeIndex(root = REPO) {
+  const parts = specParts(root);
+  writeFileSync(join(root, SPEC_INDEX), indexText(parts, ruleLedger(joinParts(parts), codeTexts(root))));
+  return parts.length;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '--prove') {
@@ -278,16 +288,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '-
   console.log(`${after}:${SPEC_DIR}/ (${proof.parts} parts, joined)  sha-256 ${proof.after}`);
   console.log(proof.ok ? 'spec-files --prove: identical, byte for byte' : 'spec-files --prove: DIFFERENT');
   process.exit(proof.ok ? 0 : 1);
-} else if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.length > 2) {
-  console.error('usage: spec-files.mjs                 write the index\n       spec-files.mjs --prove <before> <after>');
-  process.exit(2);
-} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const parts = specParts();
+} else if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '--write-frontmatter') {
   let written = 0;
-  for (const p of parts) {
+  for (const p of specParts()) {
     const fm = partFrontmatter(p);
     if (fm !== p.frontmatter) { writeFileSync(join(REPO, p.path), fm + p.text); written++; }
   }
-  writeFileSync(join(REPO, SPEC_INDEX), indexText(parts));
-  console.log(`spec:index — wrote ${SPEC_INDEX} from ${parts.length} part(s) of ${SPEC_DIR}/, and the frontmatter of ${written} part(s)`);
+  console.log(`spec:frontmatter — refreshed ${written} part(s)`);
+} else if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.length > 2) {
+  console.error('usage: spec-files.mjs [--write-frontmatter | --prove <before> <after>]');
+  process.exit(2);
+} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  console.log(`spec:index — wrote ${SPEC_INDEX} from ${writeIndex()} part(s) of ${SPEC_DIR}/`);
 }

@@ -6,12 +6,13 @@
 export type SqlValue = ArrayBuffer | string | number | null;
 export type Row = Record<string, SqlValue>;
 
-/** One statement's result: every row, or exactly one (`one` throws on any other count). */
-export interface Cursor<T> {
+/** One statement's result: iterate rows, collect them all, or require exactly one. */
+export interface Cursor<T> extends Iterable<T> {
   toArray(): T[];
   one(): T;
-  /** The rows a writing statement changed, once drained (the Durable Object's `rowsWritten`);
-   *  absent where the host cannot say, which counts as a change (B-237's state version). */
+  /** Host write count once the cursor is drained. Durable Object SQLite counts index writes;
+   *  Node SQLite counts directly changed table rows. Absent where the host cannot say, which
+   *  counts as a change (B-237's state version). */
   readonly rowsWritten?: number;
 }
 
@@ -32,6 +33,14 @@ export interface Store {
 export interface Scheduler {
   get(): Promise<number | null>;
   set(at: number): Promise<void>;
+}
+
+/** R-BTN-149: resolve only when every part of the event batch is durable. */
+export type EventArchive = (parts: readonly EventArchivePart[]) => Promise<void>;
+export interface EventArchivePart {
+  repository: string;
+  day: string;
+  ndjson: string;
 }
 
 /** Baton's clock (R-BTN-32): epoch milliseconds. Core reads time only through its `now`;
@@ -65,8 +74,14 @@ export interface Workflow {
   own?: boolean;
   tickets?: unknown[];
 }
+export type ForgeDispatch = { kind: 'github-app' } | { kind: 'gitlab-trigger'; project_id: number; ref: string }
+  | { kind: 'gitea'; workflow: string; ref: string };
+
 export interface DispatchTarget {
-  github: string;
+  path: string;
+  repository?: string;
+  origin?: string;
+  adapter?: ForgeDispatch;
   /** The workflow file's name, as `actions/workflows/{workflow}/dispatches` takes it. */
   workflow: string;
   ref: string;
@@ -84,6 +99,8 @@ export interface Dispatch {
 /** The instance's settings (§3a): wrangler.toml's vars and the Worker secrets on Cloudflare,
  *  the start-up options and `--config` file locally. */
 export interface Config {
+  /** B-244: seconds idle before dispatching the repository's owner trigger (default 1800). */
+  BATON_IDLE_NOTIFY_AFTER_S?: string;
   BATON_ORIGIN: string;
   OIDC_ISSUER: string;
   OIDC_JWKS_URL: string;
@@ -91,6 +108,7 @@ export interface Config {
    *  array of `POST /v1/admin/repositories` bodies less their owner keys. Each binds its own
    *  sync and mirror workflow to its board (R-BTN-15). */
   BATON_REPOSITORIES?: string;
+  BATON_OWNER_SEED?: string;
   /** R-BTN-155: verify Access assertions at sign-in. OWNER_EMAILS applies only to the
    *  legacy Access-only dashboard path when there are no administrator keys. */
   ACCESS_TEAM_DOMAIN?: string;
@@ -104,19 +122,18 @@ export interface Config {
    *  allowed_capabilities}` — `key` an OpenSSH public key line, `name` the one hostname it may
    *  register. Seeded into `credentials` at start until R3-1240's owner grants replace it. */
   BATON_KEYS?: string;
-  /** §10.3: a fine-grained token, Actions: write on docs only, for workflow_dispatch. Absent,
-   *  the two workflows run on their 15-minute schedules. */
-  GITHUB_DISPATCH_TOKEN?: string;
-  /** R-BTN-94: per repository, `{forge, gitlab_issuer?, webhook?, dispatch?}` as JSON — what the
-   *  Runner knows of each repository's forge before the object, and its forge secrets (R3-1262
-   *  reads `gitlab_issuer`; R3-1263 and R3-1264 the rest). */
+  BATON_GITHUB_APP_ID?: string;
+  BATON_GITHUB_APP_KEY?: string;
+  /** R-BTN-94: per repository, `{forge, gitlab_issuer?, webhook?, trigger_token?}` as JSON. */
   BATON_FORGE_SECRETS?: string;
   /** R-BTN-73: the GitHub App's webhook secret. Absent, every delivery is refused. */
   BATON_GITHUB_WEBHOOK_SECRET?: string;
-  /** R-BTN-185 (B-145): the host's human-only keys, one OpenSSH public key per line — the
-   *  deployment's root of trust, set outside Baton. A key in it satisfies every `human` entry
-   *  of every repository on the instance, and it is the only recovery from a lost key. */
+  /** R-BTN-185: the host's break-glass keys, one OpenSSH public key per line, set outside Baton. */
   BATON_HUMAN_KEYS?: string;
+  /** R-BTN-185: deployment minimum for human-only keys, `any` or `hardware`. */
+  BATON_HUMAN_KEY?: string;
+  /** B-131: host broker OpenSSH public keys, one per line; forge-scope reads only. */
+  BATON_FORGE_BROKER_KEYS?: string;
   /** R-BTN-113 (B-234): the hosts whose session links the instance accepts — `session_hosts`,
    *  a comma- or JSON-separated list. An administrator's setting, as the human keys are; the
    *  default is `claude.ai` alone. */
@@ -126,6 +143,10 @@ export interface Config {
    *  100,000 each. The dashboard draws the day's usage against them; nothing is refused at a
    *  limit. */
   BATON_PLAN_LIMITS?: string;
+  /** R-BTN-113 (B-459): the leg-join signing keys — a Worker secret the owner provisions, never
+   *  in `wrangler.toml` or the repository: a JSON array of one or two Ed25519 private JWKs
+   *  `{kty: "OKP", crv: "Ed25519", kid, d, x}`, the first signing (src/core/legJoin.ts). */
+  BATON_LEG_JOIN_KEYS?: string;
   /** Test bindings only (vitest.config.ts, §13a): never set by a deploy or a local start. */
   BATON_TEST_BINDINGS?: string;
   TEST_OIDC_JWKS?: string;
@@ -147,11 +168,23 @@ export interface Gate {
   outside<T>(work: () => Promise<T>): Promise<T>;
 }
 
+export type BoardOutputFilter = {
+  leg: string; name: string; schema: string; since: number;
+};
+export type BoardProjection = (now: number, outputs: (filter: BoardOutputFilter) => {
+  rows: { ticket_id: string; run: number; recorded_at: number; value: unknown }[];
+  truncated: boolean;
+}) => Record<string, unknown>;
+
 /** What a host hands core (R-BTN-55). */
 export interface Ports {
   store: Store;
   scheduler: Scheduler;
+  /** Without a host-configured archive, event retention never deletes. */
+  archiveEvents?: EventArchive;
   config: Config;
+  /** Locally the managed webhook binding can change without restarting the host. */
+  webhookSecret?: () => string | undefined;
   dispatch: Dispatch;
   adminKeys: AdminKeys;
   accessIdentities?: AccessIdentities;
@@ -160,6 +193,8 @@ export interface Ports {
   /** Absent on Cloudflare, where the input gate needs nothing. */
   gate?: Gate;
   clock?: Clock;
+  /** Optional display fields derived outside core from recorded inline outputs. */
+  boardProjection?: BoardProjection;
   /** The core's random source (B-185: a run id's random half); tests replace it as they
    *  replace the clock. Absent, the system's. */
   random?: (n: number) => Uint8Array;

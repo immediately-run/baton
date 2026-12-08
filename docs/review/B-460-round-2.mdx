@@ -1,0 +1,11 @@
+---
+title: B-460 review round 2
+description: Finding and disposition for the second review of archive link repairs.
+---
+
+[Round 2 review](https://github.com/immediately-run/baton/pull/569#pullrequestreview-6145349187) on
+`aff02661d2241a005ddedb8707ccc867f876a053`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Space-padded MDX anchor destinations broke in both directions](https://github.com/immediately-run/baton/pull/569#discussion_r4765236381) | Fixed. The close resolves the URL without its padding but preserves that padding in the attribute. S-BTN-232 covers the moved ticket's link, an incoming backlink, and refusal when a padded backlink's source spelling cannot be mapped exactly. |

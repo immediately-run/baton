@@ -1,23 +1,25 @@
 // spec-files (B-179): BATON_SPEC as one file per section — the join is the spec, the parts are
 // well formed and in order, a joined line maps back to its file, the index is generated from the
-// parts, check:spec's layout check (`layoutProblems`) fails a stray file, a misordered part or a
-// stale index, the move proof compares bytes, and spec-tools reads a directory as its parts joined,
+// parts, check:spec's layout check (`layoutProblems`) fails a stray file or a misordered part,
+// the move proof compares bytes, and spec-tools reads a directory as its parts joined,
 // spec:impact placing each unit at its file and line. B-180: each part is a Grove page whose
-// frontmatter spec:index writes; every reader takes the body, and line numbers stay the file's.
+// frontmatter spec:frontmatter writes; every reader takes the body, and line numbers stay the file's.
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-// @ts-expect-error a plain .mjs script, no types
+import { HISTORY_SECTIONS, SECTIONS } from '../../src/core/ownerState';
 import { SPEC_DIR, SPEC_INDEX, indexText, joinParts, layoutProblems, locate, moveProof, part, partFrontmatter, partProblems, specParts } from '../../scripts/spec-files.mjs';
-// @ts-expect-error a plain .mjs script, no types
 import { impact, readSpecAt } from '../../scripts/spec-tools.mjs';
+import { ruleLedger } from '../../scripts/spec-ledger.mjs';
 
 type Part = { name: string; path: string; text: string; frontmatter?: string; offset?: number };
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
 function fixture(parts: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), 'baton-spec-'));
+  execFileSync('git', ['init', '-q'], { cwd: root });
   mkdirSync(join(root, 'spec', 'BATON_SPEC'), { recursive: true });
   for (const [name, text] of Object.entries(parts)) writeFileSync(join(root, 'spec', 'BATON_SPEC', name), text);
   return root;
@@ -25,9 +27,9 @@ function fixture(parts: Record<string, string>): string {
 
 const FRONT = '# Spec\n\n## Contents\n\n| § | Title |\n';
 const ONE = '## 1. One *(proposal)*\n\n### 1.1 Sub\n\n- **R-BTN-1 (one home per fact).** Each fact.\n- **R-BTN-2 / R-BTN-3 (two at once).** Both.\n';
-const TWO = '## 2. Two\n\n| S-BTN-7 a scenario | steps | expected |\n| G-BTN-9 | a gate |\n';
+const TWO = '## 2. Two\n\n| S-BTN-907 a scenario | steps | expected\n| G-BTN-9 | a gate |\n';
 
-/** Each part's text as spec:index leaves it: its generated frontmatter, then its body. */
+/** Each part's text as spec:frontmatter leaves it: its generated frontmatter, then its body. */
 function paged(parts: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(parts).map(([name, text]) => {
     const p: Part = part(name, `${SPEC_DIR}/${name}`, text);
@@ -36,6 +38,15 @@ function paged(parts: Record<string, string>): Record<string, string> {
 }
 
 describe('spec-files (B-179)', () => {
+  it('S-BTN-50: R-BTN-88 lists exactly the default and history export sections', () => {
+    const spec = readFileSync(join(ROOT, SPEC_DIR, '04-tickets-syncs-board.md'), 'utf8');
+    const tableNames = (list: string) => Array.from(list.matchAll(/`([a-z][a-z_]*)`/g), (m) => m[1]);
+    expect(tableNames(spec.match(/\*\*Default sections\*\* \(each table's stored columns\):\n([\s\S]*?)\.\n/)?.[1] ?? ''))
+      .toEqual(SECTIONS.map(({ table }) => table));
+    expect(tableNames(spec.match(/\*\*History sections\*\* \(only with `--with-history`\): ([\s\S]*?)\. An import/)?.[1] ?? ''))
+      .toEqual(HISTORY_SECTIONS.map(({ table }) => table));
+  });
+
   it('the parts, joined in name order, are the spec', () => {
     const root = fixture({ '02-two.md': TWO, '00-front.md': FRONT, '01-one.md': ONE, 'README.txt': 'not a part' });
     const parts: Part[] = specParts(root);
@@ -86,18 +97,16 @@ describe('spec-files (B-179)', () => {
     ]);
   });
 
-  it("check:spec's layout check: a stray file, a missing or stale index; a fresh one passes", () => {
+  it("check:spec's layout check rejects stray files but ignores an absent or stale index", () => {
     const root = fixture({ ...paged({ '00-front.md': FRONT, '01-one.md': ONE, '02-two.md': TWO }), '03-Three.md': '## 3. Three\n', 'notes.txt': '' });
     expect(layoutProblems(root)).toEqual([
       `${SPEC_DIR}/03-Three.md: not a part — a part is named NN-slug.md, and nothing else lives in ${SPEC_DIR}/ (B-179)`,
       `${SPEC_DIR}/notes.txt: not a part — a part is named NN-slug.md, and nothing else lives in ${SPEC_DIR}/ (B-179)`,
-      `${SPEC_INDEX} is missing — \`npm run spec:index\` writes it from ${SPEC_DIR}/ (B-179)`,
     ]);
     const fresh = fixture(paged({ '00-front.md': FRONT, '01-one.md': ONE, '02-two.md': TWO }));
-    writeFileSync(join(fresh, SPEC_INDEX), indexText(specParts(fresh)));
     expect(layoutProblems(fresh)).toEqual([]);
-    writeFileSync(join(fresh, SPEC_DIR, '02-two.md'), paged({ '02-two.md': TWO + '| G-BTN-10 | another gate |\n' })['02-two.md']);
-    expect(layoutProblems(fresh)).toEqual([`${SPEC_INDEX} is stale — \`npm run spec:index\` writes it from ${SPEC_DIR}/ (B-179)`]);
+    writeFileSync(join(fresh, SPEC_INDEX), 'stale');
+    expect(layoutProblems(fresh)).toEqual([]);
   });
 
   it('the move proof holds when the joined parts are the old file byte for byte, and only then', () => {
@@ -115,14 +124,35 @@ describe('spec-files (B-179)', () => {
     expect(text).toContain('| [`01-one.md`](BATON_SPEC/01-one.md) | **1. One** | — |');
     expect(text).toContain('| | 1.1 Sub | R-BTN-1, R-BTN-2, R-BTN-3 |');
     expect(text).toContain('| R-BTN-2 | two at once | [`01-one.md`](BATON_SPEC/01-one.md) |');
-    expect(text).toContain('| S-BTN-7 | a scenario | [`02-two.md`](BATON_SPEC/02-two.md) |');
+    expect(text).toContain('| S-BTN-907 | a scenario | [`02-two.md`](BATON_SPEC/02-two.md) |');
     expect(text).toContain('| G-BTN-9 | [`02-two.md`](BATON_SPEC/02-two.md) |');
     expect(text).not.toContain('a gate');
   });
 
-  it('this repository: the directory holds only well-formed parts and the committed index is the generated one', () => {
+  it('this repository: the directory holds only well-formed parts', () => {
     expect(layoutProblems(ROOT)).toEqual([]);
-    expect(readFileSync(join(ROOT, SPEC_INDEX), 'utf8')).toBe(indexText(specParts(ROOT)));
+  });
+
+  it('renders per-rule status, tickets, citing modules and scenario tests in the index', () => {
+    const root = fixture({
+      '00-front.md': FRONT,
+      '01-one.md': '## 1. One\n\n- **R-BTN-1 / R-BTN-2 (both).** `status: built B-276` `status: partly` Text.\n',
+      '15-verification.md': [
+        '## 15. Verification',
+        '',
+        '### Scenarios',
+        '',
+        '| Scenario | Establishes | Rules |',
+        '|---|---|---|',
+        '| S-BTN-907 a scenario | steps | R-BTN-2 |',
+        '',
+      ].join('\n'),
+    });
+    const parts = specParts(root);
+    const evidence = [['src/a.ts', '// R-BTN-1'], ['test/unit/one.test.ts', "it('S-BTN-907 a scenario', () => {})"]];
+    const text = indexText(parts, ruleLedger(joinParts(parts), evidence));
+    expect(text).toContain('| built | B-276 | `src/a.ts` | — |');
+    expect(text).toContain('| partly | — | — | `test/unit/one.test.ts` |');
   });
 
   it('spec-tools reads a directory as its parts joined, and a file as itself', () => {
@@ -170,12 +200,11 @@ describe('spec-files (B-179)', () => {
     expect(partProblems(parts)).toEqual([]);
   });
 
-  it('B-180: a part with no frontmatter, or one spec:index would not write, is reported', () => {
+  it('B-180: a part with no frontmatter, or one spec:frontmatter would not write, is reported', () => {
     const root = fixture({ ...paged({ '00-front.md': FRONT }), '01-one.md': ONE, '02-two.md': `---\ntitle: "2. Deux"\ndescription: "x"\n---\n${TWO}` });
-    writeFileSync(join(root, SPEC_INDEX), indexText(specParts(root)));
     expect(layoutProblems(root)).toEqual([
-      `${SPEC_DIR}/01-one.md: its frontmatter is missing — \`npm run spec:index\` writes its title and description (B-180)`,
-      `${SPEC_DIR}/02-two.md: its frontmatter is stale — \`npm run spec:index\` writes its title and description (B-180)`,
+      `${SPEC_DIR}/01-one.md: its frontmatter is missing — \`npm run spec:frontmatter\` writes its title and description (B-180)`,
+      `${SPEC_DIR}/02-two.md: its frontmatter is stale — \`npm run spec:frontmatter\` writes its title and description (B-180)`,
     ]);
   });
 

@@ -1,0 +1,10 @@
+---
+title: B-368 review round 5
+description: Final approval of the release soak report.
+---
+
+Reviewed head: `36b6d6ad9ea32aa76cad96961bd14440ec08658a`. [Forge review](https://github.com/immediately-run/baton/pull/487#pullrequestreview-6105342990). Verdict: [**approve**](https://github.com/immediately-run/baton/pull/487#issuecomment-7264414606). No new findings or unresolved blockers.
+
+The reviewer confirmed that the [round-four blocker](https://github.com/immediately-run/baton/pull/487#discussion_r4733546020) was fixed in `5d697a87`. A recorded arrival into an exempt person leg ends the preceding position at the arrival time even when the confirming sample falls outside the report window. The person-leg position itself remains exempt at a zero-hour threshold. S-BTN-368 verified both cases on Local and Cloudflare.
+
+All 34 focused soak and CLI tests passed, along with typecheck, wiki compilation, and `git diff --check`. The [CI test job](https://github.com/immediately-run/baton/actions/runs/46322699975/job/141534380854) passed on the reviewed head before merge.

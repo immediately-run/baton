@@ -1,0 +1,15 @@
+---
+title: B-368 review round 1
+description: Findings and fixes for the release soak report.
+---
+
+Reviewed head: `3be98b7c349c123113a8a5c96e645087f4c7f26f`. [Forge review](https://github.com/immediately-run/baton/pull/487#pullrequestreview-6104405398). Verdict: **changes**.
+
+| Finding | Severity | Disposition |
+|---|---|---|
+| [Sparse capacity could pass](https://github.com/immediately-run/baton/pull/487#discussion_r4732804462) | Blocking | Fixed: count uncovered time per runner, fail incomplete coverage, and test sparse days and alarm jitter. |
+| [Order was repository-local](https://github.com/immediately-run/baton/pull/487#discussion_r4732804468) | Blocking | Fixed: capture the merged order; count skipped foreign offers without storing or naming their ids in the report's order record. |
+| [Governance acts were omitted](https://github.com/immediately-run/baton/pull/487#discussion_r4732804472) | Blocking | Fixed: include floor edits and resyncs and record affected repositories on key revocation; exercise the signed write routes. |
+| [Historical staleness read current state](https://github.com/immediately-run/baton/pull/487#discussion_r4732804475) | Blocking | Fixed: evaluate each bucket against recorded position observations; fail unmeasured buckets and test a later closure. |
+| [Empty end pointer hid loops](https://github.com/immediately-run/baton/pull/487#discussion_r4732804480) | Blocking | Fixed: fall back to recorded heads for empty pointers; exercise repeated completions without pushes. |
+| [Command help was missing](https://github.com/immediately-run/baton/pull/487#discussion_r4732804484) | Should-fix | Fixed: both help forms print arguments, flags and an example without authenticating. |

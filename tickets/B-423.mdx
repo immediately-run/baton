@@ -1,0 +1,59 @@
+---
+title: "B-423 — The MCP endpoint and its keys: POST /v1/mcp, delegated keys in mcp_keys, tools generated from the registry"
+id: B-423
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1129
+tier: critical
+description: "The MCP half of B-25: the stateless transport, tools generated from the registry's delegated entries, owner-minted bmcp_ keys with their whole lifecycle, and retirement's revocation of them. S-BTN-101 to S-BTN-103."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-422
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering): "Split B-25 as proposed. yes". The proposal narrowed B-25 to what PR #382 delivers and moved the rest to B-422, this ticket and B-424.
+
+**Spec:** [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-130](../spec/BATON_SPEC/11-people.md#sec-11-3)), [R-BTN-186](../spec/BATON_SPEC/12-security.md#sec-12-8) (what a delegated key reaches); the design is part 2 of [the people-and-dashboard proposal](../spec/proposals/people-and-dashboard.md), its tables and routes under "The action registry and MCP" in [the tables-and-routes proposal](../spec/proposals/data-model-and-api.md).
+
+**Depends on:** B-422 (the registry the tools are generated from, and the one `authorize`).
+
+**Used by:** B-73 (OAuth for MCP clients), B-199 (the `mcp_keys` it lists).
+
+### What to build
+
+B-25's items 6 and 7, read with its dated status notes, `CursorKey` aside (#382 wires it on both hosts):
+
+1. **`POST /v1/mcp`**: stateless, `initialize` and the `MCP-Protocol-Version` rule, no upgrades, pages of at most 256 KB with signed cursors, rate and size bounds, content returned as data.
+2. **Tools** from the registry's `delegated` entries, no second list.
+3. **MCP keys**: the `mcp_keys` table of `bmcp_` keys, ids fixed at minting; `owner.mcp-key.create` is an `approvers.members` action; a key dies with its minter and is refused, not killed, while `api_keys: false`.
+4. **Retirement** (R-BTN-47) revokes every MCP key on the repository. Whichever of this ticket and B-173 lands second builds that step and its S-BTN-198 case.
+
+### Do not
+
+- Let an MCP key reach administrator actions, machine protocols, credential or owner changes, or R-BTN-66 writes.
+
+### Exit criteria
+
+- [ ] S-BTN-101 to S-BTN-103 and G-BTN-121 and G-BTN-122 pass on both hosts, and move into the verification section with the rules they test.
+- [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:actions` green; merged under the review gate.
+
+### Trust
+
+New inputs: an MCP request, made by an agent holding a `bmcp_` key and judged by `authorize` as that delegated key; its arguments are validated like any route's. A key is minted only by `owner.mcp-key.create`, and stored as a hash. Content returned to the agent is data, some of it written by pushers.
+
+### Invariants
+
+- What an MCP key reaches is R-BTN-186's and never more; the channel grants nothing (R-BTN-129).
+- A revoked, expired or minter-less key is refused at its next request (R-BTN-130).
+
+## Status
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

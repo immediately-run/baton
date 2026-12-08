@@ -5,7 +5,6 @@
 // CLI reads them) — extended with the ticket's list row and what its page draws. The rows are
 // src/core/tickets.ts's; this module is the query, the page and the caller's `allowed`.
 import { BatonError } from '../http';
-import { fitsTier } from '../../vendor/vocabulary.mjs';
 import { qualify, repositoryOf, TICKET_ID } from '../validate';
 import { sessionCaller, ACTIONS } from '../actions';
 import { countStates, statesOf, ticketDetail, ticketRows, withEligible, TICKET_STATES, TICKET_TABS, type TicketRow } from '../tickets';
@@ -23,6 +22,7 @@ export type TicketsAnswer = {
   /** The rows the filters leave, across every page. */
   matched: number;
   server_time: number;
+  offer_view?: ReadCall['offerView'];
 };
 
 function ticketsAnswer(cx: ReadCtx, call: ReadCall): TicketsAnswer {
@@ -30,19 +30,26 @@ function ticketsAnswer(cx: ReadCtx, call: ReadCall): TicketsAnswer {
   const q = queryOf(call);
   const states = q.state == null ? null : statesOf(q.state);
   if (q.state != null && !states) throw new BatonError('invalid-params', `state: one of ${[...TICKET_STATES, ...Object.keys(TICKET_TABS).filter((t) => !(TICKET_STATES as readonly string[]).includes(t))].join(', ')}`);
-  const ladder = cx.core.registry.get(repo)?.tiers ?? [];
-  if (q.tier != null && !ladder.includes(q.tier)) throw new BatonError('invalid-params', `tier: one of ${ladder.join(', ')}`);
   if (q.q != null && (q.q.length === 0 || q.q.length > Q_MAX)) throw new BatonError('invalid-params', `q: 1 to ${Q_MAX} characters`);
   const after = cursorOf<{ id: string; n: number }>(cx, call);
   if (after != null && !(typeof after === 'object' && typeof after.id === 'string' && Number.isInteger(after.n))) throw new BatonError('invalid-params', 'cursor: not a cursor of this read');
 
-  const all = ticketRows(cx, repo);
+  const all = ticketRows(cx, repo, call.sessionLink);
+  const runner = call.runnerId;
+  if (runner != null) {
+    const offered = cx.core.claims.offerOrder(runner, call.offerView === 'repository' ? repo : undefined);
+    for (const row of all) if (row.state === 'ready') {
+      const order = offered.get(row.ticket_id);
+      row.ready_position = order?.position ?? null;
+      if (order) row.offer_order = order;
+    }
+    // Ready rows already precede the rest; sort by the verified runner's actual place.
+    all.sort((a, b) => (a.ready_position ?? Infinity) - (b.ready_position ?? Infinity));
+  }
   const needle = q.q?.toLowerCase() ?? null;
   const matched = all.filter((r) =>
     (!states || states.includes(r.state))
-    && (needle == null || r.ticket_id.toLowerCase().includes(needle) || (r.title ?? '').toLowerCase().includes(needle))
-    // A ceiling, as `ready_by_tier` reads it; a row with no ticket behind it (closed, dropped) fits none.
-    && (q.tier == null || (r.title != null && fitsTier(r.tier, q.tier, ladder))));
+    && (needle == null || r.ticket_id.toLowerCase().includes(needle) || (r.title ?? '').toLowerCase().includes(needle)));
   // The page after the cursor's row — by its id where it still stands, else by its ordinal, so
   // a list that moved between two pages neither repeats a page nor ends early.
   let from = 0;
@@ -58,6 +65,7 @@ function ticketsAnswer(cx: ReadCtx, call: ReadCall): TicketsAnswer {
     counts: countStates(all),
     matched: matched.length,
     server_time: cx.now(),
+    ...(call.offerView ? { offer_view: call.offerView } : {}),
   };
 }
 
@@ -87,18 +95,20 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
   const shown = cx.core.claims.ticketView(id);
   if (!shown) throw new BatonError('not-found', `${id} is not on the board`);
   const row = withEligible(cx, ticketRows(cx, repo).filter((r) => r.ticket_id === id))[0];
-  const detail = ticketDetail(cx, repo, id, typeof shown.path === 'string' ? shown.path : null);
-  const station = cx.sql<{ next_source: string }>('SELECT next_source FROM ticket_stations WHERE ticket_id = ?', id)[0];
+  const detail = ticketDetail(cx, repo, id, typeof shown.path === 'string' ? shown.path : null, call.sessionLink);
+  const station = cx.sql<{ next_source: string; implied_station: string | null }>('SELECT next_source, implied_station FROM ticket_stations WHERE ticket_id = ?', id)[0];
   return {
     ...shown,
+    implied_station: station?.implied_station ?? null,
     ...(row ? {
       course: row.course, tags: row.tags, order: row.order, requires_unmet: row.requires_unmet,
-      // R-BTN-83: the position with where its queued leg came from (course, marker, holder, …).
+      // R-BTN-83: the position with where its queued leg came from.
       position: row.position ? { ...row.position, next_source: station?.next_source ?? null } : null,
       state: row.state, reasons: row.reasons, detail: row.detail,
       ...(row.eligible_runners ? { eligible_runners: row.eligible_runners, failed_rule: row.failed_rule ?? null } : {}),
     } : {}),
     ...detail,
+    evidence: cx.sql('SELECT ref, kind FROM ticket_evidence WHERE ticket_id = ? AND weighed_at IS NULL ORDER BY found_at, ref', id),
     allowed: allowedOn(cx, call.principal, repo, detail.overrides.hold),
     server_time: cx.now(),
   };
@@ -108,6 +118,6 @@ export const TICKET_READS: ReadRoute[] = [
   // Stalled, the lease ends, a backoff's end and the 24-hour window are the clock's.
   // The list is built from the tickets, their positions, claims, holds and conditions; the one
   // activity read behind it — a backing-off row's failed attempts — moves only as a claim ends.
-  { action: 'repo.tickets', clock: true, quiet: true, run: ticketsAnswer },
+  { action: 'repo.tickets', clock: true, quiet: true, offers: true, run: ticketsAnswer },
   { action: 'ticket.show', clock: true, run: ticketAnswer },
 ];

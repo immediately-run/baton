@@ -8,7 +8,7 @@
 // accept it. A rejected trace is a step the implementation took that the checked model forbids.
 //
 // What the model abstracts (model/README.md, "Not modelled": other repositories, other
-// courses, course changes, held histories, tiers and grants) the recorder already leaves out
+// courses, course changes, held histories and grants) the recorder already leaves out
 // of the projection. A step the model has no action for — a claim the harness wrote itself, a
 // course file that is not the model's, a required bar changed under a run — ends the part of
 // the trace the model can judge; the checked prefix and the reason are printed for every trace,
@@ -37,8 +37,13 @@ const TIMEOUT = 4;
 const OBSERVATION_TTL_MS = 10 * 60_000;
 const stationOf = (path) => path.reduce((_, l) => TO[l], START);
 const COURSE = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'courses', 'roadmap-pr', 'course.json'), 'utf8'));
+// Deadlines do not change the model's graph. The trace maps their wall-clock intervals to ticks.
+const withoutDeadlines = ({ legs, ...course }) => ({ ...course, legs: Object.fromEntries(Object.entries(legs)
+  .map(([name, { max_duration, deadline_s, ...leg }]) => [name, leg])) });
+const COURSE_SHAPE = JSON.stringify(withoutDeadlines(COURSE));
 
 // ── ITF back to JSON ─────────────────────────────────────────────────────────────────────
+/** @param {unknown} v @returns {unknown} */
 export function fromItf(v) {
   if (Array.isArray(v)) return v.map(fromItf);
   if (v && typeof v === 'object') {
@@ -50,6 +55,9 @@ export function fromItf(v) {
   return v;
 }
 
+/** @typedef {{kind: import('../test/integration/trace').Step['kind'], now: number, method?: string, path?: string, status?: number, body?: unknown, response?: unknown, state: import('../test/integration/trace').Projection}} TraceStep */
+/** @typedef {{scenario: string, test: string, steps: TraceStep[]}} Trace */
+/** @param {string} file @returns {Trace} */
 export function readTrace(file) {
   const t = JSON.parse(readFileSync(file, 'utf8'));
   return { scenario: t['#meta']?.source ?? basename(dirname(file)), test: t['#meta']?.description ?? basename(file), steps: t.states.map((s) => ({ ...s['#meta'], state: fromItf(s.baton) })) };
@@ -62,11 +70,13 @@ const qSet = (xs) => (xs.length ? `Set(${[...new Set(xs)].sort().map(q).join(', 
 const sameSet = (a, b) => JSON.stringify([...new Set(a)].sort()) === JSON.stringify([...new Set(b)].sort());
 
 /** The model's `kind` for an end reason (§6.5). */
+/** @param {string | null | undefined} endReason */
 export function kindOf(endReason) {
   if (endReason == null) return '';
   if (endReason === 'done') return 'done';
   if (endReason.startsWith('suspended:')) return 'suspended';
   if (endReason === 'released:stale-board') return 'stale';
+  if (endReason === 'released:leg-timeout') return 'timeout';
   if (endReason.startsWith('released:')) return 'release';
   if (endReason.startsWith('reaped:')) return 'reap';
   return `?${endReason}`;
@@ -106,6 +116,11 @@ function requiredLegs(required) {
  * expect: [[name, expr]] }], end: { index, reason } | null }`: `end` is the first step the model
  * has no action for; the steps before it are the trace's checked part.
  */
+/** @typedef {[label: string, expression: string]} Expectation */
+/** @typedef {{index: number, label: string, actions: string[], expect: Expectation[]}} ModelStep */
+/** @typedef {{index: number, reason: string}} Stop */
+/** @typedef {{consts: Record<string, string | number>, steps: ModelStep[], end: Stop | null, reject?: Stop & {label: string}, total: number}} Translation */
+/** @param {{steps: readonly TraceStep[]}} trace @returns {Translation} */
 export function translate(trace) {
   const states = trace.steps.map((s) => s.state);
   const empty = { counter: 0, lastAccepted: 0, outstanding: false, tickets: {}, claims: {}, held: {}, ownerBars: [], runners: {}, required: [], courseFile: null };
@@ -171,6 +186,8 @@ export function translate(trace) {
   // ids the model hands out.
   const env = {
     git: Object.fromEntries(T.map((t) => [t, []])),
+    deps: Object.fromEntries(T.map((t) => [t, []])),
+    checkedDeps: Object.fromEntries(T.map((t) => [t, new Map()])),
     withdrawn: Object.fromEntries(T.map((t) => [t, false])),
     posted: Object.fromEntries(T.map((t) => [t, []])),
     gone: Object.fromEntries(T.map((t) => [t, false])),
@@ -182,7 +199,6 @@ export function translate(trace) {
     slots: { 1: { phase: 'idle', obs: 0, voided: false, at: 0 }, 2: { phase: 'idle', obs: 0, voided: false, at: 0 } },
     ids: {},
     nextId: 1,
-    claimTier: {}, // each claim's ticket tier when it was made (R-BTN-35's re-tier)
   };
   const out = [];
   let prev = empty;
@@ -205,28 +221,33 @@ function translateStep(step, P, env, k) {
   const acts = [];
   const path = step.path ?? '';
   const origin = step.kind === 'request' ? path.replace(/\?.*$/, '') : step.kind;
-  if (Q.courseFile && JSON.stringify(JSON.parse(Q.courseFile)) !== JSON.stringify(COURSE)) return { end: 'a roadmap-pr course file other than the model’s (R-BTN-64, course changes: not modelled)' };
+  const course = Q.courseFile && JSON.parse(Q.courseFile);
+  if (course && (!course.legs || JSON.stringify(withoutDeadlines(course)) !== COURSE_SHAPE)) return { end: 'a roadmap-pr course file other than the model’s (R-BTN-64, course changes: not modelled)' };
   if (Object.keys(Q.claims).length && JSON.stringify(Q.required) !== JSON.stringify(k.required)) return { end: 'the required bar changed under a run (the model’s REQUIRED is constant)' };
   // A runner's tags matter to the model only at its own claims and advances (rule 8, R-BTN-67):
   // there they must be the tags it first claimed with.
   const sameTags = (runner) => JSON.stringify(Q.runners[String(runner)] ?? []) === JSON.stringify(k.tags[String(runner)] ?? []);
   for (const b of Q.ownerBars) if (b.legs.length) return { end: 'an owner bar on named legs (the model’s owner bars bar every leg)' };
   if (step.kind === 'harness' && JSON.stringify(P.claims) !== JSON.stringify(Q.claims)) return { end: 'the harness wrote a claim (a state Baton did not reach)' };
-  const silent = (runner) => {
-    const l = Q.liveness?.[String(runner)];
-    return !!l && step.now - l.lastSeen >= l.lease;
+  // Validate the wall-clock boundary before translating to the model's abstract ticks.
+  const heartbeatEnd = (c) => {
+    const l = Q.liveness?.[String(c.runner)];
+    return l ? l.lastSeen + l.lease : Infinity;
   };
+  const activeEnd = (c, recoveredAt = c.leaseRecoveredAt) => c.apiLeaseCapAt ??
+    Math.max(heartbeatEnd(c), (recoveredAt ?? -Infinity) + (Q.liveness?.[String(c.runner)]?.lease ?? 0));
+  const fenceEnd = (c) => c.fenceDeadline ?? c.apiLeaseCapAt ?? heartbeatEnd(c);
   for (const [id, d] of Object.entries(Q.claims)) {
     const c = P.claims[id];
-    // R-BTN-35's other "taken away": a re-tier since the claim, or docs' interim status at one
+    // R-BTN-35's other "taken away": docs' interim status at one
     // that ends the item (claims.ts GIT_ENDS) — only when the post shows one (round 1, 1-A-3).
     // The status may have been posted earlier, by a reading not numbered after the claim.
     if (c?.status === 'active' && d.endReason === 'released:stale-board' && Q.tickets[d.ticket]?.present) {
       const after = Q.tickets[d.ticket];
-      if (GIT_ENDS.includes(after.status) || (id in env.claimTier && env.claimTier[id] !== after.tier)) {
-        return { end: `claim ${id} released stale on its ticket's re-tier or interim status (R-BTN-35; tiers are not modelled)` };
+      if (GIT_ENDS.includes(after.status)) {
+        return { end: `claim ${id} released stale on its ticket's interim status (R-BTN-35; interim statuses are not modelled)` };
       }
-      return { reject: `claim ${id} released stale with its ticket still posted, neither withdrawn nor re-tiered` };
+      return { reject: `claim ${id} released stale with its ticket still posted with no ending status` };
     }
     // docs' interim confirmation by the post's own list, naming this claim (round 1, 1-A-3)
     if (c && !c.confirmed && d.confirmed && origin === '/v1/sync/board' && step.body?.state
@@ -306,12 +327,22 @@ function translateStep(step, P, env, k) {
       if (!sameTags(d.runner)) return { end: `runner ${d.runner} claims with other tags than at its first claim (the model’s TAGS are constant)` };
       if (d.leg !== '' || d.finished.length || d.status !== 'active') return { reject: `claim ${id} created already advanced or ended` };
       env.ids[id] = env.nextId++;
-      env.claimTier[id] = Q.tickets[d.ticket]?.tier ?? null;
       acts.push(`heartbeat(${w})`, `claim(${w}, ${q(d.ticket)})`);
       continue;
     }
     const m = env.ids[id];
     if (m == null) continue; // a claim from before the checked part (none: claims are made in it)
+    if (d.apiLeaseCapAt != null && d.apiLeaseCapAt !== c.apiLeaseCapAt) {
+      // Only disabling API keys writes a cap, once. An active claim freezes its lease end and its
+      // last authorized heartbeat; a pending fence freezes the heartbeat and keeps its own deadline.
+      const atDisable = c.apiLeaseCapAt == null && step.body?.api_keys === false &&
+        origin === `/v1/owner/${d.ticket.split(':')[0]}/settings`;
+      const frozen = c.status === 'active' ? d.apiLeaseCapAt === activeEnd(c) && d.fenceDeadline === heartbeatEnd(c)
+        : c.status === 'reaped' && c.fencePending && d.apiLeaseCapAt === heartbeatEnd(c) && d.fenceDeadline === c.fenceDeadline;
+      if (!atDisable || !frozen) return { reject: `claim ${id} did not freeze its authorized lease and heartbeat deadlines at policy disable` };
+    } else if (c.fencePending && d.fencePending && d.fenceDeadline !== c.fenceDeadline) {
+      return { reject: `claim ${id}'s pending fence changed its deadline (${origin})` };
+    }
     if (c.status === 'active' && d.status === 'active' && (d.leg !== c.leg || d.finished.length !== c.finished.length)) {
       if (!/\/advance$/.test(origin)) return { reject: `claim ${id}'s legs changed by ${origin}` };
       if (!sameTags(d.runner)) return { end: `runner ${d.runner} advances with other tags than at its first claim (the model’s TAGS are constant)` };
@@ -321,7 +352,9 @@ function translateStep(step, P, env, k) {
       if (!sameSet(sent, d.legBars)) return { reject: `claim ${id}'s leg stored bars ${JSON.stringify(d.legBars)}, not the ${JSON.stringify(sent)} the holder sent` };
       acts.push(`heartbeat(${w})`);
       if (c.leg !== '') acts.push(`pushEvidence(${w}, false)`);
-      acts.push(`advance(${w}, ${q(d.leg)}, ${qSet(sent)})`);
+      const deadlineS = course?.legs?.[d.leg]?.deadline_s ?? course?.legs?.[d.leg]?.max_duration;
+      if (deadlineS != null && d.deadlineAt !== step.now + deadlineS * 1000) return { reject: `claim ${id}'s advance armed the wrong deadline` };
+      acts.push(deadlineS == null ? `advance(${w}, ${q(d.leg)}, ${qSet(sent)})` : `advanceRun(${w}, ${q(d.leg)}, ${qSet(sent)}, 2)`);
     } else if (c.status === 'active' && d.status !== 'active' && /\/end$/.test(origin)) {
       const reached = d.finished.length > c.finished.length;
       acts.push(`heartbeat(${w})`);
@@ -329,16 +362,21 @@ function translateStep(step, P, env, k) {
       acts.push(`endClaim(${w}, ${q(kindOf(d.endReason))}, ${reached})`);
     } else if (c.status === 'active' && d.status === 'reaped') {
       if (origin === 'alarm' && d.endReason === 'reaped:release-unacknowledged') return { end: `claim ${id} reaped on an unacknowledged release (§9; messages are not modelled)` };
-      if (origin === 'alarm') {
+      if (origin === 'alarm' && d.endReason === 'reaped:leg-timeout') {
+        const deliveredAt = c.timeoutRelease?.deliveredAt;
+        if (deliveredAt == null || step.now < deliveredAt + 900_000 || step.now >= activeEnd(c, d.leaseRecoveredAt)) return { reject: `claim ${id} reaped before the leg-timeout grace elapsed or after lease loss` };
+        if (!d.fencePending || d.fenceDeadline !== step.now + Q.liveness?.[d.runner]?.lease) return { reject: `claim ${id} reaped for leg-timeout without its fixed fence (R-BTN-90)` };
+        acts.push(`heartbeat(${w})`, 'tick', 'tick', `timeoutReap(${m})`);
+      } else if (origin === 'alarm') {
         // the lease ran out by Baton's clock (round 1, 1-A-0)
-        if (!silent(d.runner)) return { reject: `claim ${id} reaped by the alarm before runner ${d.runner}'s lease ran out` };
+        if (step.now < activeEnd(c, d.leaseRecoveredAt)) return { reject: `claim ${id} reaped by the alarm before runner ${d.runner}'s lease ran out` };
         tick();
         acts.push(`alarmReap(${m})`);
       } else if (/\/reap$/.test(origin)) {
-        if (d.fencePending) acts.push(`forceReap(${w})`);
+        if (d.fencePending && step.now < fenceEnd(c) && d.fenceDeadline === c.fenceDeadline) acts.push(`forceReap(${w})`);
         // R-BTN-19: a runner already silent past its lease is not fenced — the fence, timed out
-        else if (silent(d.runner)) { acts.push(`forceReap(${w})`); tick(); acts.push(`fenceTimeout(${m})`); }
-        else return { reject: `claim ${id} force-reaped without a fence while runner ${d.runner} was alive (R-BTN-19)` };
+        else if (!d.fencePending && step.now >= fenceEnd(c)) { acts.push(`forceReap(${w})`); tick(); acts.push(`fenceTimeout(${m})`); }
+        else return { reject: `claim ${id} force-reaped with the wrong fence for its heartbeat deadline (R-BTN-19)` };
       } else return { reject: `claim ${id} reaped by ${origin}` };
     } else if (c.status === 'active' && d.status === 'released' && d.endReason === 'released:stale-board') {
       if (origin !== '/v1/sync/board') return { reject: `claim ${id} released stale by ${origin}` };
@@ -347,10 +385,30 @@ function translateStep(step, P, env, k) {
     } else if (c.status !== d.status && !(c.status === 'active' && origin === '/v1/sync/board')) {
       return { reject: `claim ${id} went ${c.status} → ${d.status} by ${origin}, which no model action does` };
     }
+    if (c.status === 'active' && d.status === 'active' && d.leg === c.leg && d.finished.length === c.finished.length) {
+      if (!c.timeoutRelease && d.timeoutRelease) {
+        if (origin !== 'alarm' || c.deadlineAt == null || step.now < c.deadlineAt) return { reject: `claim ${id} queued a leg-timeout before its deadline` };
+        acts.push('4.reps(_ => tick)', `queueTimeout(${m})`);
+      } else if ((c.timeoutRelease && !d.timeoutRelease) || d.deadlineAt !== c.deadlineAt) {
+        if (origin !== '/v1/runner/heartbeat') return { reject: `claim ${id}'s deadline changed outside a finishing beat` };
+        const finished = step.body?.legs_finished;
+        const namedRun = Array.isArray(finished) && finished.some((f) => Number.isInteger(f?.claim_id) && f.claim_id === Number(id) && f.seq === c.runningSeq);
+        const loneRun = step.body?.leg_finished === c.runningSeq && Object.values(P.claims)
+          .filter((x) => x.runner === c.runner && x.status === 'active').length === 1;
+        if (c.runningSeq == null || !(namedRun || loneRun)) return { reject: `claim ${id}'s finishing beat did not name its current run` };
+        if (d.deadlineAt !== c.deadlineAt && (c.deadlineAt == null || d.deadlineAt !== step.now + 40 * 60_000)) {
+          return { reject: `claim ${id}'s finishing beat re-armed the wrong deadline` };
+        }
+        acts.push(`legFinished(${w})`);
+      } else if (c.timeoutRelease?.deliveredAt == null && d.timeoutRelease?.deliveredAt != null) {
+        if (origin !== '/v1/runner/heartbeat' || d.timeoutRelease.deliveredAt !== step.now) return { reject: `claim ${id} delivered a leg-timeout outside a heartbeat` };
+        acts.push(`deliverTimeout(${w})`);
+      }
+    }
     if (c.fencePending && !d.fencePending) {
       if (origin === '/v1/runner/heartbeat') acts.push(`fenceCleared(${w})`);
       else if (origin === 'alarm') {
-        if (!silent(d.runner)) return { reject: `claim ${id}'s fence timed out while runner ${d.runner} was heard from` };
+        if (step.now < fenceEnd(c)) return { reject: `claim ${id}'s fence timed out before its expiry` };
         tick();
         acts.push(`fenceTimeout(${m})`);
       } else if (/\/fence-clear$/.test(origin)) acts.push(`adminFenceClear(${m})`);
@@ -412,6 +470,21 @@ function applyPost(Q, env, k) {
     env.posted[t] = g;
     env.gone[t] = env.withdrawn[t];
     if (v?.present) env.seen[t] = true;
+    const deps = (Q.dependencies?.[t]?.entries ?? []).map((e) => {
+      const mode = ['at', 'reached', 'done', 'withdrawn', 'closed'].find((m) => m in e);
+      const other = e.ticket.includes(':') ? e.ticket : `docs:${e.ticket}`;
+      if (!Q.tickets[other]) return null; // visibility, consent and unknown targets are not modelled
+      const stations = [...new Set(Array.isArray(e[mode]) ? e[mode] : [])].sort();
+      const leg = e.leg ?? '';
+      const ref = `${other}@${mode}${stations.length ? `:${stations.join(',')}` : ''}`;
+      return { leg, ref, expr: `{ leg: ${q(leg)}, other: ${q(other)}, mode: ${q(mode)}, stations: ${qSet(stations)} }` };
+    }).filter(Boolean);
+    const old = new Set(env.deps[t].map((d) => d.expr));
+    const next = new Set(deps.map((d) => d.expr));
+    for (const d of old) if (!next.has(d)) acts.push(`gitDepends(${q(t)}, ${d}, false)`);
+    for (const d of next) if (!old.has(d)) acts.push(`gitDepends(${q(t)}, ${d}, true)`);
+    env.deps[t] = deps;
+    for (const d of deps) env.checkedDeps[t].set(d.expr, d);
   }
   return { acts };
 }
@@ -424,7 +497,9 @@ const queuedMap = (env) => `Map(${Object.keys(env.queued).map((t) => `${q(t)} ->
 const firstLegs = (env) => `Map(${Object.keys(env.queued).map((t) => `${q(t)} -> firstLeg(st.gitPath.get(${q(t)}))`).join(', ')})`;
 
 /** What the model's state must be after the step: the projection, in the model's names. */
+/** @returns {Expectation[]} */
 function expectations(Q, env, T, W) {
+  /** @type {Expectation[]} */
   const e = [
     ['counter', `st.counter == ${Q.counter}`],
     ['lastAccepted', `st.lastAccepted == ${Q.lastAccepted}`],
@@ -435,6 +510,10 @@ function expectations(Q, env, T, W) {
     e.push([`postedBars ${t}`, `st.postedBars.get(${q(t)}) == ${qSet(env.bars[t])}`]);
     if (env.queued[t] != null) e.push([`queued ${t}`, `st.queued.get(${q(t)}) == ${q(env.queued[t])}`]);
     e.push([`held ${t}`, `st.held.get(${q(t)}) == ${!!Q.held[t]}`]);
+    for (const d of env.checkedDeps[t].values()) {
+      const blocked = (Q.dependencies?.[t]?.blocks ?? []).some((b) => b.ref === d.ref && b.leg === d.leg);
+      e.push([`ticket block ${t} ${d.leg} ${d.ref}`, `ticketRowsIn(st, ${q(t)}).contains(${d.expr}) == ${blocked}`]);
+    }
   }
   const bars = [...new Set(Q.ownerBars.map((b) => `{ tag: ${q(b.tag)}, applies: ${q(b.applies)} }`))];
   e.push(['ownerBars', bars.length ? `st.ownerBars == Set(${bars.join(', ')})` : 'st.ownerBars.size() == 0']);
@@ -450,15 +529,14 @@ function expectations(Q, env, T, W) {
       [`claim ${id} status`, `${g}.status == ${q(c.status)}`],
       [`claim ${id} kind`, `${g}.kind == ${q(kindOf(c.endReason))}`],
       [`claim ${id} station`, `${g}.station == ${q(c.station)}`],
-      // a reaped claim keeps its leg in the model, as its runner's view; Baton keeps no runner's view
-      ...(c.status === 'active' ? [[`claim ${id} leg`, `${g}.leg == ${q(c.leg)}`]] : []),
+    );
+    // a reaped claim keeps its leg in the model, as its runner's view; Baton keeps no runner's view
+    if (c.status === 'active') e.push([`claim ${id} leg`, `${g}.leg == ${q(c.leg)}`]);
+    e.push(
       [`claim ${id} finished`, `${g}.finished == ${qList(c.finished)}`],
       [`claim ${id} startPath`, `${g}.startPath == ${qList(c.startPath)}`],
       [`claim ${id} claimObs`, `${g}.claimObs == ${c.claimObs}`],
       [`claim ${id} endObs`, `${g}.endObs == ${c.endObs}`],
-      // regressed_since clears with the end (§4), in the model and in core alike (R3-1254)
-      [`claim ${id} regressed`, `${g}.regressed == ${c.regressed}`],
-      [`claim ${id} endedRegressed`, `${g}.endedRegressed == ${c.endedRegressed}`],
       [`claim ${id} confirmed`, `${g}.confirmed == ${c.confirmed}`],
       [`claim ${id} fencePending`, `${g}.fencePending == ${c.fencePending}`],
     );
@@ -653,7 +731,10 @@ function traceFiles(args) {
 export const SCOPE = join(ROOT, 'test', 'integration', 'trace-scope.json');
 const keyOf = (r) => `${r.scenario} › ${r.test}`;
 
-/** The scope errors for accepted results against the allowlist; `whole` also checks stale entries. */
+/** The scope errors for accepted results against the allowlist; `whole` also checks stale entries.
+ * @param {readonly {scenario: string, test: string, ok: boolean, checked: number, end?: {index: number, reason: string} | null}[]} results
+ * @param {Record<string, {at: number, reason: string}>} scope
+ */
 export function scopeErrors(results, scope, whole = true) {
   const errors = [];
   const seen = new Set();

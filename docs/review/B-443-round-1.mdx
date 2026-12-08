@@ -1,0 +1,10 @@
+---
+title: B-443 review round 1
+description: Blocking findings on merge verification and PR selection in the partial PR proposal, and how they were addressed.
+---
+
+**Reviewed head:** `04826c97f91f79f342572181a49c11dd870e2628`.
+**Verdict:** changes requested in [review round 1](https://github.com/immediately-run/baton/pull/552#pullrequestreview-6136736103).
+
+- **Blocking: shared coverage is weaker than runner verification.** [Finding](https://github.com/immediately-run/baton/pull/552#discussion_r4758391693). Fixed in the proposal: share the partial classification, not the verdict. The runner still rejects excluded unmarked merges and checks ancestry. The no-mark scenario tests both cases.
+- **Blocking: a reopened partial can prevent branch selection.** [Finding](https://github.com/immediately-run/baton/pull/552#discussion_r4758391711). Fixed in the proposal: select branches and gate inputs from the recorded pass work set before resolving ambiguity, and keep the delivery set separate. The partial-only scenario reopens the consumed PR alongside the new one.

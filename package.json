@@ -1,6 +1,6 @@
 {
   "name": "@immediately-run/baton",
-  "version": "0.1.4",
+  "version": "0.1.8",
   "license": "Apache-2.0",
   "immediately.run": {
     "content": [
@@ -18,6 +18,10 @@
     "provenance": true
   },
   "type": "module",
+  "exports": {
+    "./leg": "./dist/legClient.mjs",
+    "./*": "./*"
+  },
   "description": "Baton — work-item leases, runners and the factory dashboard, on a Cloudflare Durable Object or as a local Node process (BATON_SPEC §3a).",
   "engines": {
     "node": ">=22.13"
@@ -26,23 +30,23 @@
     "baton": "dist/baton.mjs"
   },
   "scripts": {
-    "test": "BATON_SKIP_QUINT=1 vitest run && npm run model:links",
+    "test": "baton_test() { npm run lint && BATON_SKIP_QUINT=1 vitest run \"$@\" && npm run model:links && npm run check:api && npm run check:spec && npm run check:wiki && node scripts/link-spec-refs.mjs --check; }; baton_test",
     "pretest": "npm run build:ui",
     "test:full": "rm -rf test/.traces && vitest run && npm run model:links && npm run traces && npm run model:quick",
     "test:baton": "vitest run",
     "pretest:baton": "npm run build:ui",
     "test:load": "npm run build:ui && BATON_SKIP_QUINT=1 BATON_LOAD_TEST=1 vitest run test/load/ --project local",
-    "test:no-quint": "BATON_SKIP_QUINT=1 vitest run && npm run model:links",
+    "test:no-quint": "node scripts/check-operator-release.mjs --ci && npm run lint && BATON_SKIP_QUINT=1 vitest run && npm run model:links",
+    "check:operator-release": "node scripts/check-operator-release.mjs",
     "pretest:no-quint": "npm run build:ui",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.local.json && tsc --noEmit -p tsconfig.dashboard.json",
+    "typecheck": "node scripts/typecheck.mjs",
     "pretypecheck": "npm run build:ui",
     "build:ui": "node scripts/build-ui.mjs",
     "build:cli": "node scripts/build-cli.mjs",
     "prebuild:cli": "npm run build:ui",
     "prepack": "npm run build:cli",
     "check:package": "node scripts/check-package.mjs",
-    "vendor": "node scripts/vendor.mjs",
-    "fixtures": "node scripts/board-fixtures.mjs",
+    "check:pins": "node scripts/check-pins.mjs",
     "dev": "wrangler dev",
     "predev": "npm run build:ui",
     "start:local": "node scripts/start-local.mjs",
@@ -55,11 +59,15 @@
     "traces": "node scripts/check-traces.mjs",
     "model:verify": "node model/verify.mjs",
     "check:wiki": "node scripts/check-wiki.mjs",
+    "check:api": "node scripts/check-api.mjs",
     "check:actions": "node scripts/check-actions.mjs",
     "check:tickets": "node cli/baton.mjs tickets check --repo .",
     "spec:impact": "node scripts/spec-tools.mjs impact",
     "spec:index": "node scripts/spec-files.mjs",
-    "check:spec": "node scripts/check-spec.mjs"
+    "spec:frontmatter": "node scripts/spec-files.mjs --write-frontmatter",
+    "check:spec": "npm run check:standalone && node scripts/check-spec.mjs",
+    "check:standalone": "node --test scripts/check-standalone.self-test.mjs && node scripts/check-standalone.mjs",
+    "lint": "eslint ."
   },
   "dependencies": {
     "jose": "^6.2.12"
@@ -76,10 +84,16 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",
+    "eslint": "10.15.0",
+    "fast-check": "4.11.0",
     "jsdom": "31.0.1",
+    "mdast-util-gfm-table": "2.0.0",
+    "micromark-extension-gfm-table": "2.1.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "saxes": "6.0.0",
     "typescript": "^5.9.3",
+    "typescript-eslint": "8.73.0",
     "vitest": "4.1.11",
     "wrangler": "^4.150.0",
     "yaml": "2.9.1"

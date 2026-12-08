@@ -6,8 +6,201 @@ import { env, runInDurableObject } from 'cloudflare:test';
 import { MIGRATIONS } from '../../src/migrations';
 import { mintRunId } from '../../src/core/db';
 import type { Store } from '../../src/core/ports';
+import { RECOMMENDED_CLIENT } from '../../src/core/http';
+import { front } from '../../src/core/front';
+import { clockBucket, stateEtag } from '../../src/core/stateVersion';
+import { forTenant, TENANT_ID } from '../../src/shell/tenant';
+import type { Baton } from '../../src/cloudflare/baton';
+import { claimItem, cutover, Git, hbBody, ORIGIN, register, sha256, syncToken, withCore } from '../helpers';
+import { makeKey, signedRequest } from '../lib/sshKeys';
 
-import { dropDerivedSchema } from '../lib/migrationRewind';
+import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, seedRegressionState, seedRetryDecisionMigration, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
+import { seedAdminRunnerSql, seedLegacyReviewerSql, seedSettingsSql } from '../helpers';
+
+describe('migration 0175: S-BTN-131 core suspends', () => {
+  it('converts an open retry decision and drops only its block', async () => {
+    expect((await new Git().add('A').post()).status).toBe(200);
+    await withCore((core) => {
+      const sql = core.store;
+      seedRetryDecisionMigration(sql);
+      core.blocks.write(['docs:A'], ['decision']);
+      sql.exec(MIGRATIONS.find((m) => m.id === 175)!.sql);
+      expect(sql.exec(`SELECT type, disposition, outcome, default_restart FROM conditions WHERE ticket_id = 'docs:A' AND type = 'baton.retries'`).toArray())
+        .toEqual([{ type: 'baton.retries', disposition: 'suspend', outcome: 'open', default_restart: null }]);
+      expect(sql.exec(`SELECT decision_id FROM ticket_decisions WHERE ticket_id = 'docs:A'`).toArray()).toEqual([{ decision_id: 'legacy' }]);
+      expect(sql.exec(`SELECT ref FROM ticket_blocks WHERE ticket_id = 'docs:A' AND kind = 'decision'`).toArray()).toEqual([{ ref: 'legacy' }]);
+    });
+  });
+});
+
+// B-466 / S-BTN-34: an upgrade clears old flags without moving claims or tickets.
+describe('migration 0167: retire regression detection', () => {
+  it('clears live flags and normalizes old sources without changing placement', async () => {
+    const git = new Git().add('A').add('B').add('C');
+    expect((await git.post()).status).toBe(200);
+    await cutover();
+    const runner = await register('vm-a');
+    expect((await claimItem('vm-a', runner.secret, { ticket_id: 'docs:A' })).status).toBe(200);
+    await withCore((core) => {
+      const sql = core.store;
+      seedRegressionState(sql);
+      sql.exec(MIGRATIONS.find((m) => m.id === 167)!.sql);
+      expect(sql.exec('SELECT status, regressed_since FROM claims').toArray()).toEqual([{ status: 'active', regressed_since: null }]);
+      expect(sql.exec('SELECT station, path, next_leg, next_source FROM ticket_stations ORDER BY ticket_id').toArray()).toEqual(
+        ['course', 'course', 'baton'].map((next_source) => ({ station: 'filed', path: '[]', next_leg: 'implement', next_source })));
+    });
+  });
+});
+
+describe('migration 0142: retire tiers (B-322)', () => {
+  it('preserves provenance (S-BTN-220) and lets the same capped key claim after upgrade (S-BTN-39)', async () => {
+    const stub = env.BATON.get(env.BATON.idFromName('migrations-0142'));
+    const key = await makeKey('ssh-ed25519', 'capped');
+    const secret = 'migration-test';
+    const secretHash = await sha256(secret);
+    const at = Date.parse('2026-11-24T12:00:00Z');
+    const oldHead = '1'.repeat(40);
+    const newHead = '2'.repeat(40);
+    const author = JSON.stringify({ pusher: 'known', pusher_id: 42, commit: oldHead, at });
+    const ticketsPath = '/v1/repositories/docs/tickets';
+    // The 0076 row builders hashed the raw parent even when resolution discarded it.
+    const oldHash = (id: string, parent: string, rank: number, tier: string, tierPosition: number) => sha256(JSON.stringify({
+      id, path: `tickets/${id}.md`, version: '', key: `tickets/${id}.md`, title: id, project: null,
+      status: '', node: '', queue: '', tags: '[]', tier, requires_clause: 'none', operator_only: 0,
+      depends_on: '[]', blocked_by: '[]', repos: JSON.stringify([TIER_DROP_FORGE_REPO]), ord: null, rank,
+      course_id: 'roadmap-pr', parent, requires: [], since: null, holder: null, expedite: 0, display: null,
+      brief: null, tier_position: tierPosition,
+    }));
+    const aHash = await oldHash('A', 'B', 4, 'critical', 2);
+    const bHash = await oldHash('B', 'A', 5, 'routine', 0);
+    await runInDurableObject(stub, (_o: unknown, state: DurableObjectState) => {
+      const sql = state.storage.sql;
+      sql.exec('PRAGMA foreign_keys = OFF');
+      dropDerivedSchema(sql);
+      for (const o of sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").toArray()) sql.exec(`DROP TABLE "${o.name}"`);
+      for (const m of MIGRATIONS.filter((x) => x.id < 142)) sql.exec(m.sql);
+    });
+    const oldTag = await runInDurableObject(stub, (o: Baton, state: DurableObjectState) => {
+      o.core.now = () => at;
+      const sql = state.storage.sql;
+      sql.exec('PRAGMA foreign_keys = ON');
+      seedPreTierDropBoard(sql, { fingerprint: key.fingerprint, publicKey: key.publicKey, secretHash, at, oldHead, aHash, bHash, author });
+      const all = (q: string) => sql.exec(q).toArray();
+      // The original gate 5 compared the position against the lower of the grant and runner
+      // ceilings: judgement (1) refused critical (2), even with a critical runner ceiling.
+      expect(all(`SELECT tier_position > max_tier AS refused FROM tickets JOIN runner_grants USING (repository_id) WHERE tickets.id = 'docs:A'`)).toEqual([{ refused: 1 }]);
+      const ready = () => all('SELECT ticket_id, leg, rank, ready_since FROM ready_tickets INDEXED BY ready_tickets_order');
+      expect(ready()).toEqual([{ ticket_id: 'docs:A', leg: 'implement', rank: 4, ready_since: 1 }]);
+      // Hold the route, caller and clock bucket fixed to isolate 0142's invalidation (S-BTN-243).
+      const tag = () => stateEtag(o.core.store, `key:runner:${key.fingerprint}`, `repo.tickets\n${ticketsPath}\n\nredacted`, clockBucket(at), false);
+      const before = tag();
+      sql.exec(MIGRATIONS.find((m) => m.id === 142)!.sql);
+      expect(tag()).not.toBe(before);
+      expect(ready()).toEqual([{ ticket_id: 'docs:A', leg: 'implement', rank: 4, ready_since: 1 }]);
+      expect(all('SELECT credential_id, capabilities FROM runner_grants')).toEqual([{ credential_id: key.fingerprint, capabilities: '["agent-venue"]' }]);
+      expect(all('SELECT id, credential_id FROM runners')).toEqual([{ id: 7, credential_id: key.fingerprint }]);
+      expect(all("SELECT name FROM sqlite_master WHERE sql LIKE '%tier%' AND name NOT LIKE '_cf_%'")).toEqual([]);
+      expect(all('PRAGMA foreign_key_check')).toEqual([]);
+      setTierDropRank(sql, 5);
+      expect(ready()).toEqual([{ ticket_id: 'docs:A', leg: 'implement', rank: 5, ready_since: 1 }]);
+      setTierDropReady(sql, 'waiting');
+      expect(ready()).toEqual([]);
+      setTierDropRank(sql, 4);
+      setTierDropReady(sql, 'ready');
+      for (const m of MIGRATIONS.filter((x) => x.id > 142)) sql.exec(m.sql);
+      return before;
+    });
+
+    const syncAuth = await syncToken({
+      repository: TIER_DROP_FORGE_REPO,
+      job_workflow_ref: `${TIER_DROP_FORGE_REPO}/.github/workflows/baton-sync.yml@refs/heads/main`,
+    });
+    const client = { 'Baton-Client': `baton/${RECOMMENDED_CLIENT}` };
+    const send = (req: Request) => front(req, env, (forwarded) => stub.fetch(forTenant(forwarded, TENANT_ID)));
+    const sync = (path: string, body: unknown) => send(new Request(ORIGIN + path, {
+      method: 'POST', headers: { ...client, Authorization: `Bearer ${syncAuth}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }));
+    const refreshed = await send(await signedRequest(key, ORIGIN + ticketsPath, {
+      method: 'GET', created: at / 1000, headers: { ...client, 'If-None-Match': oldTag },
+    }));
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.headers.get('ETag')).not.toBe(oldTag);
+    const { tickets } = await refreshed.json<{ tickets: { id: string }[] }>();
+    expect(tickets).toHaveLength(2);
+    for (const ticket of tickets) expect(ticket).not.toHaveProperty('tier');
+
+    // Only B edits its posted parent, breaking the cycle. A's stored parent now resolves.
+    const git = new Git().add('A', { path: 'tickets/A.md', title: 'A', rank: 4, parent: 'B', repos: [TIER_DROP_FORGE_REPO] })
+      .add('B', { path: 'tickets/B.md', title: 'B', rank: 5, repos: [TIER_DROP_FORGE_REPO] });
+    const observed = await sync('/v1/sync/observation', {});
+    const { observation } = await observed.json<{ observation: number }>();
+    expect(observed.status).toBe(200);
+    const posted = await sync('/v1/sync/board', git.body(newHead, oldHead, { observation }));
+    expect(await posted.json()).toMatchObject({ ok: true, upserted: 1 });
+    await runInDurableObject(stub, (_o: Baton, state: DurableObjectState) => {
+      expect(state.storage.sql.exec('SELECT local_id, parent, snapshot_sha, row_hash, last_written_by FROM tickets ORDER BY local_id').toArray()).toEqual([
+        { local_id: 'A', parent: 'docs:B', snapshot_sha: oldHead, row_hash: expect.stringMatching(/^v2:/), last_written_by: author },
+        { local_id: 'B', parent: null, snapshot_sha: newHead, row_hash: expect.stringMatching(/^v2:/), last_written_by: JSON.stringify({ pusher: 'pusher-unknown', commit: newHead, at }) },
+      ]);
+    });
+    const runner = async (path: string, body: unknown) => send(await signedRequest(key, ORIGIN + path, {
+      created: at / 1000, body: JSON.stringify(body), headers: { ...client, 'X-Runner-Secret': secret },
+    }));
+    const beat = await runner('/v1/runner/heartbeat', hbBody('vm-a', { hostname: 'host', session_name: 's', secret_hash: secretHash }));
+    expect(await beat.json()).toMatchObject({ runner_id: 7 });
+    const claimed = await runner('/v1/runner/claim', { request_id: 'migration-test', ticket_id: 'docs:A' });
+    expect(await claimed.json()).toMatchObject({ ticket_id: 'docs:A', claim_id: expect.any(Number) });
+  });
+});
+
+it('S-BTN-72: outside needs upgrades main with migrations 147, 148 and 155 already applied', async () => {
+  const stub = env.BATON.get(env.BATON.idFromName('migrations-0156'));
+  const baseLedger = [147, 148, 155].map((id) => ({ id, applied_at: 1 }));
+  await runInDurableObject(stub, (_o: unknown, state: DurableObjectState) => {
+    rewindOutsideNeeds(state.storage.sql);
+  });
+  await runInDurableObject(stub, (o: Baton, state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    sql.exec('PRAGMA foreign_keys = ON');
+    const ledger = () => sql.exec('SELECT id, applied_at FROM _baton_migrations WHERE id BETWEEN 147 AND 163 ORDER BY id').toArray();
+    expect(ledger()).toEqual(baseLedger);
+    seedSoakPosition(sql);
+    o.core.migrate();
+    expect(ledger()).toEqual([147, 148, 155, 156, 157, 158, 159, 160, 161, 162, 163].map((id) => ({
+      id, applied_at: id <= 155 ? 1 : expect.any(Number),
+    })));
+    expect(sql.exec('SELECT repository_id, at FROM soak_positions').toArray()).toEqual([{ repository_id: 'docs', at: 10 }]);
+    expect(sql.exec("SELECT name FROM pragma_table_info('conditions') WHERE name = 'unranked_json'").toArray()).toEqual([{ name: 'unranked_json' }]);
+    expect(sql.exec("SELECT name FROM pragma_table_info('tickets') WHERE name = 'outside_needs'").toArray()).toEqual([{ name: 'outside_needs' }]);
+    expect(sql.exec('SELECT * FROM ready_ticket_source').toArray()).toEqual([]);
+  });
+});
+
+it('S-BTN-50: a pre-outside-needs schema refuses an export containing a person-need acknowledgement', async () => {
+  const source = env.BATON.get(env.BATON.idFromName('outside-needs-export'));
+  const target = env.BATON.get(env.BATON.idFromName('outside-needs-pre-upgrade-import'));
+  const bundle = await runInDurableObject(source, (o: Baton, state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    const acknowledgement = seedPendingPersonNeed(sql, 'Sign the form');
+    seedSettingsSql(sql, [['sealed_at', '100']]);
+    const exported = o.core.ownerState.export(false);
+    expect(exported.sections.person_needs_met).toEqual([acknowledgement]);
+    return exported;
+  });
+  await runInDurableObject(target, (_o: Baton, state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    rewindOutsideNeeds(sql);
+    clearImportTarget(sql);
+  });
+  await runInDurableObject(target, async (o: Baton, state: DurableObjectState) => {
+    // R-BTN-88: the importer's version guard must refuse this before inspecting sections.
+    const sql = state.storage.sql;
+    expect(sql.exec('SELECT MAX(id) AS version FROM _baton_migrations').toArray()).toEqual([{ version: 155 }]);
+    expect(o.core.ownerState.isEmpty()).toBe(true);
+    await expect(o.core.ownerState.import('admin:test', bundle, new Set())).rejects.toThrow(/schema_version \d+ is not this Baton's 155/);
+    expect(o.core.ownerState.isEmpty()).toBe(true);
+  });
+});
 
 describe('migration 0076: retire reviewer settings (B-285, S-BTN-26)', () => {
   it('drops the old reviewer data without changing other instance settings', async () => {
@@ -18,10 +211,10 @@ describe('migration 0076: retire reviewer settings (B-285, S-BTN-26)', () => {
       dropDerivedSchema(sql);
       for (const o of sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").toArray()) sql.exec(`DROP TABLE "${o.name}"`);
       for (const m of MIGRATIONS.filter((x) => x.id < 76)) sql.exec(m.sql);
-      sql.exec(`INSERT INTO reviewer_agents (name, reviews_on, family, bills) VALUES ('review', 'm', 'family', '[]')`);
+      seedLegacyReviewerSql(sql);
       const settings = () => sql.exec('SELECT key, value FROM baton_settings ORDER BY key').toArray();
       const before = settings();
-      sql.exec(`INSERT INTO baton_settings (key, value) VALUES ('reviewer_matrix', '{}'), ('reviewer_catalog', '{}')`);
+      seedSettingsSql(sql, [['reviewer_matrix', '{}'], ['reviewer_catalog', '{}']]);
       sql.exec(MIGRATIONS.find((m) => m.id === 76)!.sql);
       expect(sql.exec("SELECT name FROM sqlite_master WHERE name = 'reviewer_agents'").toArray()).toEqual([]);
       expect(settings()).toEqual(before);
@@ -248,7 +441,7 @@ describe('migration 0008: observations (R3-1231)', () => {
       const objects = sql.exec("SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND type = 'table'").toArray() as { name: string }[];
       for (const o of objects) sql.exec(`DROP TABLE IF EXISTS "${o.name}"`);
       for (const m of MIGRATIONS.filter((x) => x.id <= 5)) sql.exec(m.sql);
-      sql.exec(`INSERT INTO baton_settings (key, value) VALUES ('cutover_at', '900')`); // a cutover, no board yet
+      seedSettingsSql(sql, [['cutover_at', '900']]); // a cutover, no board yet
       for (const m of MIGRATIONS.filter((x) => x.id >= 6 && x.id <= 8)) sql.exec(m.sql);
       const all = (q: string) => sql.exec(q).toArray() as Record<string, unknown>[];
       expect(all('SELECT id FROM repositories')).toEqual([{ id: 'docs' }]);
@@ -746,10 +939,15 @@ describe('migration 0065: normalized matching inputs and ready candidates', () =
       sql.exec('INSERT INTO ready_tickets SELECT * FROM ready_ticket_source');
       expect(all('SELECT * FROM ready_tickets EXCEPT SELECT * FROM ready_ticket_source')).toEqual([]);
       expect(all('SELECT * FROM ready_ticket_source EXCEPT SELECT * FROM ready_tickets')).toEqual([]);
+      // B-239: upgrade the populated 0065 projection, not just an empty database.
+      seedAdminRunnerSql(sql, 'key', 1, ['new', 'missing']);
+      sql.exec(MIGRATIONS.find((m) => m.id === 124)!.sql);
+      expect(all('SELECT * FROM runner_effective_caps')).toEqual([{ runner_id: 1, repository_id: 'docs', capability: 'new' }]);
+      expect(all('SELECT repository_key, repository_id FROM ticket_repositories')).toEqual([{ repository_key: 'o/docs', repository_id: 'docs' }]);
       sql.exec("DELETE FROM tickets WHERE id='docs:A'");
       sql.exec('DELETE FROM runner_grants');
       sql.exec('DELETE FROM courses');
-      for (const table of ['ready_tickets','ticket_repositories','grant_capabilities','course_legs','course_leg_capabilities']) expect(all(`SELECT * FROM ${table}`)).toEqual([]);
+      for (const table of ['ready_tickets','ticket_repositories','grant_capabilities','course_legs','course_leg_capabilities','runner_effective_caps']) expect(all(`SELECT * FROM ${table}`)).toEqual([]);
       expect(all('PRAGMA foreign_key_check')).toEqual([]);
     });
   });

@@ -2,7 +2,7 @@
 title: "2. Deployments: tenants, hosts and the service"
 description: "A tenant is one Baton: one origin, one Durable Object with SQLite, its administrators and everything they govern."
 ---
-## 2. Deployments: tenants, hosts and the service *(partly built — B-45, B-46)*
+## 2. Deployments: tenants, hosts and the service
 
 A **tenant** is one Baton: one origin, one Durable Object with SQLite, its administrators and
 everything they govern. The same code runs on Cloudflare in production and as a local Node
@@ -39,15 +39,15 @@ process for development and CI. Nothing crosses a tenant.
 - **Code.** Schema migrations are numbered and append-only; the object refuses to serve until
   all are applied. There is no staging instance: a home repository binds to one Baton
   (R-BTN-56).
-- **R-BTN-37 (shared modules are vendored by hash).** Baton keeps byte-identical copies in
-  `src/vendor/`. The source is `immediately-run/docs`: `scripts/lib/baton.mjs`,
-  `scripts/lib/vocabulary.mjs`, `scripts/lib/sessionUsage.mjs`, `scripts/lib/batonSync.mjs`,
-  and `scripts/lib/ticketPr.mjs`. `src/vendor/manifest.json` records the source commit and
-  each file's SHA-256. The suite checks every copy against the manifest and fails on drift.
-  Code with course meaning (`locate`,
-  ranking, activity matchers) is never vendored: the sync posts its results, and core compares
-  strings and integers only.
-- **R-BTN-32 (one clock, with a production-inert test seam).** Every component reads time
+- **R-BTN-37 (shared modules are vendored by hash).** `status: built` Baton maintains `baton.mjs`, `vocabulary.mjs`,
+  `sessionUsage.mjs`, `batonSync.mjs` and `ticketPr.mjs` as sources under `src/shared/`, alongside
+  `src/shared/githubSyncQueries.mjs`.
+  Consumers use byte-identical copies pinned to a Baton commit and check their hashes, or
+  consume the modules from a pinned Baton CLI release that exposes them. Baton builds and
+  tests without a consumer checkout. Code with course meaning (`locate`, ranking, activity
+  matchers) stays with its course: the sync posts its results, and core compares strings and
+  integers only.
+- **R-BTN-32 (one clock, with a production-inert test seam).** `status: built` Every component reads time
   through one function — `batonNow()` in the client library, the core through its injected
   clock (`this.now`, set in tests by `setClock`) — never `Date.now()` directly; in production
   it is the wall clock. No environment variable is ever read for time. The only override is a
@@ -55,7 +55,7 @@ process for development and CI. Nothing crosses a tenant.
   written by a sidecar started with `--test-harness`, which refuses to start unless Baton's URL
   is loopback. Such a sidecar declares `test_harness: true` on its heartbeat, and Baton refuses
   that flag from any credential but the test one (`forbidden`).
-- **R-BTN-55 (a thin platform shell over portable logic).** Everything Baton decides is plain
+- **R-BTN-55 (a thin platform shell over portable logic).** `status: built` Everything Baton decides is plain
   TypeScript that names no platform. Each platform service is one interface with two
   implementations, handed to the object by the host shell for its tenant:
 
@@ -69,18 +69,20 @@ process for development and CI. Nothing crosses a tenant.
   | `Clock` | `batonNow()` (R-BTN-32) | the same |
   | `Origin` | variable `BATON_ORIGIN` | `--origin` (default `http://127.0.0.1:<port>`) |
   | `AdminKeys` (R-BTN-57) | secret `BATON_ADMIN_KEYS` | `--admin-keys <file>` |
+  | Owner seed overlay (R-BTN-47) | secret `BATON_OWNER_SEED` | `BATON_OWNER_SEED` in `--config` |
   | `AccessIdentities` (R-BTN-155), read on every request like `AdminKeys` | secret `ACCESS_IDENTITIES`, with variables `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and secret `OWNER_EMAILS` | `--access-identities <file>` |
   | `HumanKeys` (R-BTN-185) | secret `BATON_HUMAN_KEYS` | `--human-keys <file>` |
+  | Human-key floor (R-BTN-185) | variable `BATON_HUMAN_KEY` | `BATON_HUMAN_KEY` in `--config` |
   | `ForgeSecrets` — per-repository webhook secret and dispatch token (R-BTN-94, R-BTN-95) | secret `BATON_FORGE_SECRETS` | `--forge-secrets <file>` |
   | `GitHubApp` (optional, §12.7) | `BATON_GITHUB_APP_ID`, secrets `BATON_GITHUB_WEBHOOK_SECRET` and `BATON_GITHUB_APP_KEY` | `--github-app-id`, `--github-webhook-secret`, `--github-app-key <file>` |
+  | `LegJoinKeys` (R-BTN-113) | secret `BATON_LEG_JOIN_KEYS` | `BATON_LEG_JOIN_KEYS` in `--secret-dir` or `--config` |
   | `CursorKey` (not built, R-BTN-130) | secret `BATON_CURSOR_KEY` | `--cursor-key <file>` |
 
   - The Durable Object class is wiring only; `src/core/` imports no `cloudflare:*` module (a
     build check enforces it). Every integration scenario runs against both hosts. Signed
     requests (§11.1) and administration (§11) need no Cloudflare service.
-  - The local host binds loopback unless `--bind` says otherwise; TLS is its operator's
-    (R-BTN-158).
-- **R-BTN-2 (the day's usage against the plan's limits).** The dashboard shows the day's
+  - The local host's binding (`--host`) and operator-managed TLS follow R-BTN-158.
+- **R-BTN-2 (the day's usage against the plan's limits).** `status: built R3-1258` The dashboard shows the day's
   Durable Object requests and SQLite rows written against the plan's limits. The limits are the
   one Worker var `BATON_PLAN_LIMITS` — `{"requests": <n>, "rows_written": <n>}` a UTC day,
   defaulting to 100,000 each. Baton refuses nothing at a limit; the platform fails further
@@ -89,7 +91,7 @@ process for development and CI. Nothing crosses a tenant.
 
 ### 2.2 Tenants
 
-- **R-BTN-135 (a tenant is a Baton, named by its origin).**
+- **R-BTN-135 (a tenant is a Baton, named by its origin).** `status: partly B-440 B-45`
   - **What it is.** Everything one Baton holds and its administrators. It is Baton's own
     partition, not the platform's tenant.
   - **Its origin.** `https://<host>[:<port>]`, no path; a local host's is
@@ -98,8 +100,8 @@ process for development and CI. Nothing crosses a tenant.
     reaches every port): two local hosts on one machine use different hostnames.
   - **The origin binds every credential**: a signature's `@authority` (R-BTN-13), a CI token's
     audience (R-BTN-15, R-BTN-56), the host-only dashboard cookie and the origin check on
-    state-changing requests (R-BTN-16), and login and webhook URLs. No route, token or header
-    carries a tenant id.
+    state-changing requests (R-BTN-16), and login and webhook URLs. No public route, token or
+    header carries a tenant id as part of the wire contract.
   - **Served only at its origin.** The Worker answers `404`, before any object is reached, to a
     request whose URL host (lowercased, default port elided) is not the origin's authority. It
     uses the request URL's host, never `X-Forwarded-Host` or `Forwarded`; `workers_dev` and
@@ -109,11 +111,20 @@ process for development and CI. Nothing crosses a tenant.
     view, event, notice, export or stream spans two tenants. Names are unique within a tenant
     only; "per Baton" counters are per tenant; Baton never asks whether something exists in
     another tenant.
+  - **Object names.** The tenant's object is `idFromName(<tenant id>)`; any other object it
+    uses is `idFromName('<tenant id>/<kind>/<key>')`, through the same naming helper. The first
+    Cloudflare tenant and every local host use `baton`.
+  - **Handshake.** The shell replaces any client-supplied `x-baton-tenant` with its own id.
+    A new object records the id in `baton_settings.tenant_id` at its first accepted request.
+    The object refuses an absent or different id with `forbidden`, logged for the operator as
+    `tenant-mismatch`, not a tenant event. The alarm does no work until the id is recorded.
+    On upgrade, if the existing single-tenant store has no binding, its host can record
+    the fixed id before the first alarm so already scheduled work is not interrupted.
   - **Core is tenant-blind.** No `src/core/` function takes a tenant id; core reads only the
     shell's ports (R-BTN-55) and the host's `Config` (R-BTN-136).
   - A deployment serving several tenants is a router in front of this and changes no rule here.
     It is not built: [the multi-tenancy proposal](../proposals/multi-tenancy.md).
-- **R-BTN-136 (the operator; configuration, secrets and administrators per tenant).**
+- **R-BTN-136 (the operator; configuration, secrets and administrators per tenant).** `status: built B-369`
   - The **operator** is whoever controls the deployment (the platform account; locally, the
     process). It is the root of trust and not a Baton principal: it acts through the platform
     (`wrangler`, the host's files), never Baton's API, and owns no registry action (R-BTN-129).
@@ -121,22 +132,35 @@ process for development and CI. Nothing crosses a tenant.
     URL, the seeds in `wrangler.toml`) is one tenant's.
   - **The secret sink.** `baton admin github-app create`, `baton admin keys set --file <path>`
     and `baton admin forge-secrets set --file <path>` write whole values, from a file the
-    administrator keeps, through one sink chosen by the CLI's configuration: `wrangler`
-    (Cloudflare's default) or `file` (local). No command reads a secret back; no Baton credential
-    adds an administrator or rewrites a secret.
+    administrator keeps or GitHub's manifest exchange, through one sink chosen by the CLI's
+    configuration: `wrangler` (Cloudflare's default) or `file` (local). No command reads a secret
+    back from a deployment. No Baton credential alone adds an administrator or rewrites a secret.
+    The sink records a hash prefix and time after a successful write. `baton secrets list` shows
+    names, consumers, storage, and that metadata, or `unknown` when not recorded; `--host`
+    inventories known environment credentials and keys configured by path using their public halves.
+  - **Rotation.** `baton admin keys rotate` stages both administrator keys from the operator's
+    full key list and removes the old one only after a request with the replacement succeeds.
+    `baton admin webhook-secret rotate` stages and probes a second verifier before updating GitHub,
+    then gives the old verifier up to five minutes of overlap. Staging sets a fixed 24-hour cutoff
+    before the forge update is attempted; a retry cannot extend it. At the cutoff, only the replacement
+    verifies. If the rotation is still staged, the alarm raises `baton.webhook-rotation-expired` on
+    each active GitHub repository until the operator repairs the binding. A legacy stage without a
+    cutoff is treated as expired. `baton owner owners --seed-file` pairs the signed database
+    change with a platform write to `BATON_OWNER_SEED` using the committed public key list for that
+    repository. Other entries come from the canonical seed document, which the command advances
+    after publication. A source differing from the last recorded write is refused before the
+    signed change. R-BTN-47 defines how this binding is read at start. See the
+    [rotation runbook](../../docs/runbooks/rotate-secrets.mdx).
   - **Administrators belong to a tenant.** Nothing in a tenant's storage can add an
     administrator to it. An administrator's, a dashboard session's and every `instance`-scoped
     action's powers end at the tenant.
-- **R-BTN-137 (a credential is valid in one tenant; a key in two tenants is two keys).**
+- **R-BTN-137 (a credential is valid in one tenant; a key in two tenants is two keys).** `status: built`
   - A signature verifies only at its origin; a bearer secret (API key, MCP key, registration
     token, pending sign-in, dashboard session) is stored hashed in one tenant and unknown in
     every other unless R-BTN-88 moved it; nonces, rate limits and revocations are per tenant.
   - Baton never refuses a key because another tenant holds it. The one-role rule (R-BTN-57,
     R-BTN-102) and name uniqueness hold within a tenant, and every trust statement speaks only
     for its tenant.
-  - **One machine key per tenant.** A key granted in two tenants lets either tenant's leg
-    scripts sign as it in the other; Baton cannot see that, so a machine serving several
-    Batons runs one runner session and one machine key per Baton.
   - **A runner's origin is its own configuration.** `runner.json` carries `origin`; `--url` and
     `BATON_URL` override it. There is no default origin. `baton repo *` takes `baton_url` from
     `.baton/baton.json` at the commit it syncs (`spool`: the working tree's; `init` writes it), and a sync run by a runner
@@ -150,7 +174,7 @@ process for development and CI. Nothing crosses a tenant.
     under another origin.
   - `~/.config/baton/keys.json` maps each origin to its roles; the CLI offers only the called
     origin's.
-- **R-BTN-56 (one Baton per repository).** Two Batons serving one repository are two lock
+- **R-BTN-56 (one Baton per repository).** `status: built` Two Batons serving one repository are two lock
   servers (R-BTN-18). `.baton/baton.json`'s `baton_url` names the repository's one Baton; its
   sync posts only there. Each Baton checks a CI token's audience against its origin (R-BTN-15),
   and the sync requests its token for `baton_url`, the same string: `BATON_ORIGIN` verbatim,
@@ -160,7 +184,7 @@ process for development and CI. Nothing crosses a tenant.
 
 ### 2.3 Capacity and admission
 
-- **R-BTN-87 (the capacity envelope: one Baton per team, not sharded).** One Durable Object
+- **R-BTN-87 (the capacity envelope: one Baton per team, not sharded).** `status: built` One Durable Object
   serializes every request of a tenant; readings and fleet counts are per tenant.
   - **The envelope** (targets, not platform limits): 50 live runners, 20 repositories, 5,000
     live tickets, 1,000,000 history rows; 20 requests a second as a 5-minute mean; bursts of
@@ -168,13 +192,17 @@ process for development and CI. Nothing crosses a tenant.
   - **Latency budgets** (p99 at the Worker): heartbeat, ends and reads 300 ms; claim and
     `advance` 500 ms; an observation number 300 ms; a 5,000-ticket board post 5 s, within the
     object's CPU limit.
+  - **Runner history read budget.** On each poll of the runner reads (§14), the three history
+    lookups read at most a constant number of rows per live runner in the requested roster,
+    independent of retained history size. The budget scales with the live fleet; it does not cap
+    how many live runners receive their history fields or bound the cost of the roster itself.
   - The dashboard shows each figure against the envelope (current counts, rates as 5-minute means).
     The alarm logs `capacity` when a figure crosses 80% upward and again when it falls back,
     and raises `baton.capacity` while it is over. The envelope refuses nothing; R-BTN-149's
     caps do. `npm run test:load` proves it (§15).
   - Beyond the envelope the answer is another Baton: repositories partition across Batons
     (R-BTN-56).
-- **R-BTN-196 (an idle runner's beat reads about nothing).** Every write to a tenant's state
+- **R-BTN-196 (an idle runner's beat reads about nothing).** `status: built B-287` Every write to a tenant's state
   moves the **state version** in the write's own commit, and a rollback takes the move back.
   A write to an input of eligibility or advice — what a runner declares, a grant, a position,
   a claim, a block, an instance's availability — also moves the **scheduling version**, as
@@ -195,7 +223,7 @@ process for development and CI. Nothing crosses a tenant.
     anything it declares (harness, kind, model, lease timeout, isolation,
     concurrency, profile, capabilities, tags, courses) changed, it re-keys, or it carries
     something to record.
-- **R-BTN-149 (hard caps per repository).** Safety limits at twice the envelope; none refuses
+- **R-BTN-149 (hard caps per repository).** `status: built` Safety limits at twice the envelope; none refuses
   lease upkeep.
 
   | Cap | Limit | Past it |
@@ -208,8 +236,11 @@ process for development and CI. Nothing crosses a tenant.
     [the proposal](../proposals/multi-tenancy.md).
   - **Retention.** Runner rows unseen for 30 days lose their capability, tag, course and report
     rows. The alarm deletes `board_snapshots` older than 90 days (never the head's) and
-    repository `events` older than 90 days — while a repository has a mirror (§16), only below
-    its `mirror_acked_seq` — then the claims of a ticket whose history R-BTN-81 purged, with
+    repository `events` older than 90 days, below every live mirror's `mirror_acked_seq` (§16).
+    Event deletion is off unless the instance configures an archive. The alarm deletes only
+    events acknowledged by the archive, in the mirror feed's shape (§12); a failed archive
+    batch leaves all its events in SQLite. The latest sequence remains as a cursor watermark.
+    The alarm also deletes the claims of a ticket whose history R-BTN-81 purged, with
     their legs, activities and the rows that name them; a claim still held (R-BTN-39), or named
     by an event, a condition or a scope finding, waits and its ticket is tried again a day
     later. The alarm deletes at most 1,000 rows a tick, oldest first, each prune through an
@@ -220,7 +251,7 @@ process for development and CI. Nothing crosses a tenant.
     is refused before the object; key and nonce checks run inside it. Every other route is
     checked in the Worker for its own credential first: `/v1/sync/*` a CI identity token or a
     signature (R-BTN-93); `/v1/ui/*` a dashboard session; `POST /v1/login` a one-time link's
-    token or a Cloudflare Access assertion (R-BTN-155); the App's forge-notification route GitHub's signature (R-BTN-73). The
+    token or a Cloudflare Access assertion (R-BTN-155); the forge-notification routes their forge verifier (R-BTN-73, R-BTN-95). The
     static pages (`/login`, the shell at `/` and every §11.4 screen path, and
     `/conditions/{condition}`, R-BTN-163) need no session. The OAuth and MCP routes are not
     built (R-BTN-130).

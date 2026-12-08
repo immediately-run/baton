@@ -11,7 +11,8 @@ babysit skill's *Spec PRs*.
 
 ## Scope
 
-- `spec/BATON_SPEC/` whole — every section file; `spec/BATON_SPEC.md` is their index — against:
+- `spec/BATON_SPEC/` whole — every section file; `npm run spec:index` writes their local index,
+  `spec/BATON_SPEC.md` — against:
   - `docs/context/` (product, architecture, values, vocabulary, spec-writing);
   - `spec/BATON_SPEC_HISTORY.md`'s changelog since the previous review (`docs/review/*-spec-review.mdx`, the newest);
   - the live tickets in `tickets/` (not `archive/`) whose brief quotes an owner ruling.
@@ -48,6 +49,6 @@ numbers), what each says, and the smallest fix (a rule rewritten, a ticket rewri
 reference corrected). End with the count of findings by kind against the previous review.
 
 `npm run check:wiki` must pass. Commit the review on its own. On request, file each finding as a
-ticket (`node cli/baton.mjs tickets new …`, which pushes to `main`: ask before running it from a session
-told to push only to its own branch) or fold the small ones into one spec PR that follows the
+ticket (`dibber new …`, the number from Baton's sequence, committed alone on `baton-ticket/<id>`
+for a PR: ask before pushing it from a session told to push only to its own branch) or fold the small ones into one spec PR that follows the
 babysit skill's *Spec PRs*.

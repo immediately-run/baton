@@ -401,3 +401,610 @@ failed `the gateway … does not answer` before its session started. The sandbox
 then forward) never showed it. What changed: on bering, an
 `ip daddr 192.0.2.10 ct state established,related accept` before the drop; the fieldhouse
 repository's copy still needs it.
+
+## 2026-11-22 — a flaky test that copies the host's environment hid a real secret leak
+
+Evidence: [interventions, 2026-11-22 13:50–17:25](interventions.mdx); #354 and its two review
+rounds; `run-tests` archives of B-244 and B-249 on bering.
+
+**A test that fails differently on each run, on unrelated PRs, is evidence, not noise: read
+what it printed before calling it flaky.** The class-7 masking test copies `process.env`, so
+whether it failed depended on that host's secrets. Each failure printed a different credential
+fragment, which was the leak itself. What changed: #354 fixed the masker, with fuzz tests
+(follow-ups in B-316). A fix leg must never "repair" such a test inside an unrelated ticket
+(B-317).
+
+## 2026-11-23 — "reviewed" is a station, and exit 0 is not a merge
+
+Evidence: [interventions, 2026-11-22 06:42 and 2026-11-23 08:50](interventions.mdx); #357,
+#385.
+
+**Read a review round's verdict, and check the forge for a merge; never infer either from a
+station name or an exit code.** On 2026-11-21 the supervisor took `suspended:reviewed` to mean
+"approved, waiting to merge", but it is only the station a round reaches, whatever its verdict.
+On 2026-11-23 the merge leg reported `merged` for a PR that was still open, because its agent
+exited 0. The same morning #383 was merged after its `test` check had already failed: watching
+the checks finish is not the same as reading the result. What changed: #385 verifies the merge
+with the forge, and the supervisor merges only after reading each check's conclusion.
+
+## 2026-11-24 — a runner holds the gateway key it read at start
+
+Evidence: [interventions, 2026-11-24 10:19–13:50](interventions.mdx); B-322's run-tests at
+10:19 in `runner-run-20261123-225903-r1.log` on bering.
+
+**Re-issuing a runner's gateway key revokes the copy the running runner holds: after
+`issue-key.sh`, restart the runner, or every leg fails 401 before its session starts.** The
+E2B executor reads `E2B_LEG_GATEWAY_KEY_FILE` once, at start. The key file was rewritten at
+10:13 UTC; the runner kept the revoked key until it was restarted at 13:37. The gateway's
+`/health/liveliness` answered 200 throughout — health says nothing about a key. What changed:
+the runner was restarted; the executor re-reading the file on a 401 has no ticket yet.
+
+## 2026-11-24 — a leg that succeeded failed on its agent's exit code
+
+Evidence: B-322's implement, claim 563 (07:45–08:26 UTC), PR #407; its archive under
+`~/factory/leg-archive/baton/baton_B-322/implement/r_01M868975FM1ZFB030DB7M02EK/`.
+
+**`opencode run` exits 1 whenever any step of the session failed, even one it recovered from,
+and the stub fails a leg on a non-zero exit before it looks for the PR — so finished work is
+recorded as a failure.** Six seconds in, one model step failed (the gateway's
+`TransferEncodingError`); the session retried, worked 40 minutes, opened #407 and ended
+`execution.succeeded`. The fork's `packages/cli/src/run/noninteractive.ts` sets
+`process.exitCode = 1` on `session.step.failed` and never clears it. The stub
+(`src/defaults/cli.ts`, the agent's `close` handler) rejects on any non-zero code, and the
+"last output" it keeps was the failed response's echo of the leg's instructions, not the
+agent's last words. On B-326 at 19:14 the same stub kept the instructions again, though the
+agent had said plainly why it opened no PR. What changed: nothing yet — a non-zero exit should
+be judged by the leg's own checks (the forge's PR, the verdict line), and the kept output
+should be the agent's.
+
+## 2026-11-24 — four failures, one shape: a component recounting or copying a fact another owns
+
+Evidence: [interventions, 2026-11-24 09:45–19:07](interventions.mdx); B-324, B-335 (#412),
+the two lessons above.
+
+**A runner, stub or log line that derives a fact Baton or the course file already holds will
+drift from it; read the owner's value at the moment of use, and test the course as shipped.**
+In one day: the runner recounted a claim's runs (B-335); the review stub carried the round
+bound it was generated with, 3, while the course file said 8 (B-324); the stub took the agent's
+exit code for the leg's outcome while the forge showed the PR; the runner's log named the
+reply's first next leg instead of the one it started. No test runs the checked-in
+`.baton/courses/create-pr` stubs against their `course.json` — the scenario tests use a fixture
+course with `review: 3`, so 3 and 8 never met. What changed: B-335; the rest is proposed — a
+scenario that drives the shipped create-pr stubs through several review rounds with a scripted
+agent (one exiting 1 after opening its PR), and a check that a generated stub carries no
+`max_runs` literal.
+
+## 2026-11-24 — the runner's log is not Baton's state
+
+Evidence: B-322 and B-324, 2026-11-24; the supervisor's reports from 09:45 to 18:56.
+
+**"suspended … next adjudicate" in the runner's log is the stub's word; what Baton will do
+next is in `GET /v1/repositories/<repo>/tickets?state=…`, so read that before telling the
+owner a ticket waits on them.** For nine hours the supervisor reported B-322 and B-324 as
+waiting on the owner's adjudication. Baton held both `unconfirmed`, with `fix` next by its own
+station function; no answer the owner could give would have moved them. What changed: the
+supervisor's idle check reads `?state=` for every state and groups the reasons first.
+
+## 2026-11-24 — a fix for "ends that name nothing" released none of the 44, because they all named something
+
+Evidence: [interventions, 2026-11-24 20:00](interventions.mdx); B-39's history (claim 437, no
+event after 2026-11-21 12:30 across six accepted syncs since #400 deployed).
+
+**Before fixing a confirmation rule, read what the stuck ends actually carry, not what their leg
+is assumed to send.** #400 assumed a review leg names no `ended_at_sha` because it pushes no
+commit; its close returns the PR comment's URL, which the runner sends and the server stores as
+the end's evidence. What changed: the `std:git.evidence@1` attestation R-BTN-10 always required,
+so ends naming a commit or a URL are confirmed by their evidence.
+
+## 2026-11-25 — a sync change merged and deployed is not running until the workflow's pin moves
+
+Evidence: [interventions, 2026-11-24 20:00](interventions.mdx); the `baton sync` run of
+2026-11-25 01:24 UTC (no `baton: evidence` line); `GET /v1/repositories/baton/tickets?state=unconfirmed`
+still counting 54 afterwards.
+
+**A change on the sync's side of the protocol is live only when `.github/workflows/baton-sync.yml`'s
+pinned `ref:` includes it; after merging one, move the pin in the same breath and read the next
+sync's log for the new line.** #415's tests drove `src/defaults/cli.ts` from this tree; the
+workflow ran the CLI at `17ae8cce`, which never read the observation's list, so the deployed server
+waited for attestations no sync sent. Neither could a script stand in: Cloudflare Access fronts
+`/v1/login`, so a dashboard session cannot be minted from a key alone. What changed: the pin moved
+to `d8f10fc0`.
+
+## 2026-11-25 — a runner that cannot place a sandbox empties the queue in minutes
+
+Evidence: [interventions, 2026-11-25 11:30–12:47](interventions.mdx);
+`runner-run-20261124-210538-r1.log` on bering, 47 lines "cannot map 4096 MiB of guest memory".
+
+**A runner keeps claiming while its executor cannot run anything: every claim fails at once,
+the ticket is released, and the next is claimed — so a host-wide shortage becomes a release of
+every ready ticket, each then waiting for a sync, some with a retry spent.** The failure is
+the host's, not the ticket's, but nothing in the claim loop tells the two apart: E2B's
+placement error reached Baton as "ticket moved under the claim" (`stale-board`) or as
+`cannot-finish:transient`. What changed: nothing yet. The owner's ruling (2026-11-25) is that
+a runner must not offer to take work it cannot place; until that is built, a supervisor who
+sees placement failures should drain the runner (SIGTERM to the `MainThread` process running
+`baton.mjs run`, found by its full command line — a pattern search can match the searching
+shell) and restart it once sandboxes start.
+
+## 2026-11-26 — an exemption keyed on "any repository named" switched a guard off everywhere
+
+Evidence: [interventions, 2026-11-26 run-tests ↔ fix loops](interventions.mdx); B-322's branch
+(eight `tests red` markers in two hours, no fix commits between them); #447.
+
+**A guard's exemption must be tested on the case it exempts, and on the common case it must
+not: B-255 meant "PRs may live in another repository", the code said "`repos:` names any
+repository", and `repos: [baton]` — the home itself, on nearly every ticket — turned B-231 off.**
+The loop it allowed is quiet: every leg "finishes", the log reads like progress, and only the
+branch history (markers with nothing between them) or the agents' own "nothing to push" shows
+it. What changed: #447, with a test for a ticket naming its home. A supervisor seeing
+`run-tests … next fix (run N of 30)` climb should read the branch's commits before the agents'
+code.
+
+## 2026-11-26 — a wrapper that works beside its sibling fails where it is shipped alone
+
+Evidence: [interventions, 2026-11-26 14:20–15:18](interventions.mdx);
+`runner-run-20261126-154536-r1.log` on bering ("describe wrote no outcome", 14 times);
+fieldhouse `sandbox/e2b/executor/executor.mjs` (`sbx.files.write(brief.wrapper, …)`).
+
+**Test a component where it runs, not where it is built: the leg wrapper is shipped into the
+sandbox as one file, so a sibling import it gained (B-55's `./legClient.mjs`) breaks every call
+there while every test — run from the source tree, sibling beside it — stays green.** The
+failure surfaced only as a ticket-source check "writing no outcome", read by the runner as a
+moved ticket. What changed: bering's CLI rolled back to `d78f5339`; the fix makes the wrapper
+self-contained and adds a test that runs it from an otherwise empty directory. Before moving a
+runner's CLI, run one source check by hand against it (`echo '[]' | node <wrapper> describe
+<home>/.baton/tickets.mjs` from a directory holding only the wrapper).
+
+## 2026-11-27 — Baton's station is the record, but the sync could still write it, and the ticket file only copies it
+
+Evidence: [interventions, 2026-11-27](interventions.mdx) (93 tickets);
+[#468](https://github.com/immediately-run/baton/pull/468) (the 0.1 plan, corrected after it
+ranked merged tickets); [#469](https://github.com/immediately-run/baton/pull/469) (the sweep and
+its list of 33); B-374; `src/core/stations.ts` ("git wins", `git-moved`).
+
+**By design Baton's station is the single source of truth for where a ticket is (R-BTN-39: "No
+ticket file, marker, PR or snapshot places a ticket"), but the code still let the sync's station
+function place tickets from PR markers, and nothing wrote Baton's closure back to the ticket
+file.** The two disagreed on 93 tickets; Baton recorded a `position-disagrees` for each and nothing
+acted on it. Reading the files put six finished tickets into the 0.1 plan's first phase; the
+sync's placement put 33 unfinished ones at `merged`, hidden from every runner, B-122 among them.
+What changed: #469 closed the 56 delivered; the owner, 2026-11-28, put the fix in 0.1 — no snapshot
+places a ticket (B-120), a Baton-shipped git proxy reads what merged and the sync's forge half
+retires (B-401 to B-405), and a `close` leg writes Baton's closure to the store (B-374). Until
+they land: read Baton, never the file (`baton tickets check <id> --claimable`, or
+`GET /v1/repositories/<repository>/tickets`), and before trusting a `merged`, read the PR it came
+from. *Still true* until B-120 and B-374 land.
+
+## 2026-11-29 — a rule and a gate that contradict each other wedge a ticket without a sound
+
+Evidence: [interventions, 2026-11-29 13:14](interventions.mdx); PR #349's hand-offs of
+2026-11-26 and
+[2026-11-29](https://github.com/immediately-run/baton/pull/349#issuecomment-7256392127).
+
+**Before a gate demands that a PR change a file, check that the legs' rules let a leg change it:
+`check:spec` requires a PR to retire its scenarios from a shared list and regenerate a shared
+index (B-276), while `fix.md` and `implement.md` forbid editing an index or an aggregate.** Each
+rule is sound alone. Together they leave an agent that obeys both with no move, and one that
+reads them loosely passes, so the wedge looks like one agent's fault. A hand-off comment on a PR
+reaches nobody, and `cannot-finish:transient` says "try again" about a state no retry changes.
+What changed: nothing in the code yet. A supervisor seeing a `fix` leg fail with "pushed
+nothing" should read the agent's last text in the archive, and the runs before it: the same
+reason twice is a wedge. *Status: still true.*
+
+## 2026-11-29 — a round that is counted by pushes cannot run out when nothing is pushed
+
+Evidence: [interventions, 2026-11-29 10:49–16:19](interventions.mdx); Fieldhouse #50 (20
+verdicts, head unchanged since 2026-11-27); `timelineOf` in `src/defaults/course-pr.ts`.
+
+**A bound that counts progress does not bound a ticket that makes none: the sync merges verdicts
+with no push between them into one round, so a ticket no leg can move is reviewed without end and
+its owner is never asked.** The runner's "run N of 8" is a different count and looked like the
+bound. A supervisor should not read `suspended:reviewed` as "waiting for the owner": read the
+ticket's queued leg, or wait for the next claim and see what it queues. What changed: nothing in
+the code yet. *Status: still true.*
+
+## 2026-11-29 — fixed test clocks went past, and real alarms ran inside the tests
+
+Evidence: B-364's red gate on #486 (`396` rows against `300` in S-BTN-243), B-8's on #321 (S-BTN-277),
+and `fix` legs that could reproduce neither and pushed nothing. A test that sets a fixed clock arms
+alarms at that date; once the date is past, workerd runs each at once, and re-arms it: 222 runs in one
+second. The same read-budget failure was reproduced under load with an alarm inside the measured call.
+S-BTN-277's was not reproduced.
+
+**A test's fake clock must reach everything that reads time, the host's alarm included; a test that
+passes today can start failing when its date does.** Changed: the Cloudflare test host remembers an
+alarm instead of firing it, and `test/unit/host-alarm.test.ts` holds it to that. One B-49 case had
+passed only because of a stray alarm.
+
+## 2026-12-01 — a ticket ends when its last open PR goes, even by a partial merge
+
+Evidence: B-131 (#329 and fieldhouse#49 merged, #467 open); `together` and `ticketOwns` in
+`src/defaults/course-pr.ts`; B-45 and #350; B-266 and #504. The supervisor told the owner B-131 "would
+stay open either way", and that was wrong.
+
+**A change is merged when every PR Baton counts as the ticket's is merged, so a partial step on the
+ticket's branch or in its `prs:` ends the ticket; and closing the only open one does too when others are
+merged.** And a branch no ticket owns does not help when it contains the ticket's PR's commits: GitHub marks
+that PR merged when the branch lands (#467, when #523 merged; the supervisor had told the owner #467 would
+stay open). What changed: partial steps land on a branch no ticket owns, without the PR's own commits
+(#520), or on their own ticket's (B-440). *Status: still true.*
+
+## 2026-12-01 — rounds are spent on what only the owner can decide
+
+Evidence: B-266, B-267, B-268 and B-45, each stopped by the same blocking finding round after round (#516
+eight times, #350 twelve); interventions 2026-11-30 and 2026-12-01.
+
+**A ticket whose exit criteria need unbuilt work, or that bundles more than one PR can carry, reaches
+review and cannot converge: no leg can shrink its scope.** Its cheapest fix is at filing: name the
+dependency (B-267 and B-268 said "none" and needed B-140) and split before the first claim. What
+changed: nothing in the code; B-437 would ask the owner once instead. *Status: still true.*
+
+## 2026-12-01 — an unanswered question to the owner stops the supervisor too
+
+Evidence: a question dialog left open overnight, 12 hours, with no half-hourly check in between.
+
+**A blocking question holds up every other check; ask in the report, and let the checks go on.** What
+changed: questions go in the text of a check's report. *Status: still true.*
+
+## 2026-12-01 — the supervisor's own test runs take time from the gates
+
+Evidence: interventions 2026-11-30 (gates red on 5 s test timeouts) and the suites the supervisor ran on
+bering at the same time, which overlapped them; load average 8.4 with three claims held on 2026-12-01.
+
+**A full suite on the runner's host competes with the legs' gates; run only the touched files while
+claims run.** What changed: the timeout is 30 s (#510). *Status: still true.*
+
+## 2026-12-01 — an in-memory guard is lost when a runner reattaches
+
+Evidence: the independent review of #467: a pinned session's forge-proof record lived in a map filled at
+start, so a reattached session was treated as having asked for none.
+
+**A safety decision that depends on what happened before a restart must be persisted, or fail closed
+after one.** What changed: a reattached pinned session counts as having asked (#523, with a test).
+*Status: #523 is not merged yet.*
+
+## 2026-12-01 — a merge leg can end well and merge nothing
+
+Evidence: B-419 (#515), B-363 and B-364: their `merge` agents exited 0 without merging, each right after a
+large `gh pr view --json reviews,comments` answer. That the size is the cause is not established.
+
+**An agent's exit code says nothing about the merge; read the PR.** What changed: nothing yet, and no
+ticket is filed. *Status: true of the exit code; the
+evidence line's suspected cause is wrong, see the next entry.*
+
+## 2026-12-01 — the merge legs did not end early: they left the merge to the owner, and said so
+
+Evidence: the archived sessions' final text. B-440 (#522): "merging changes production deployment settings in
+`wrangler.toml` … The owner needs to land this change." B-419 (#515): "control paths reserved for a human to
+merge." B-363 (#482) and B-364 (#486): the same, with CI still running. The runner's log quoted the start of the
+session (`CLAUDE.md`) as "the agent's last output", and the release reads `cannot-finish:transient`, so each
+refusal spent an attempt and reached nobody. The supervisor then read an export with the wrong field
+(`parts`; it is `content`) and reported that the archive held no messages.
+
+**Before naming a cause, read the agent's own last words in the archive; an empty result is a reason to check the
+reader.** What changed: B-456 filed. *Status: still true.*
+
+## 2026-12-01 — `needs:` is read by the ticket source and refused by the wiki check
+
+Evidence: #526's first push (`check:wiki`: "ticket has an unknown key needs"); `src/defaults/tickets-markdown.ts`
+reads `needs:`, and `implement.md` tells legs to ask for it.
+
+**In this repository no ticket can declare an outside prerequisite, so one that waits for a person is
+offered anyway.** What changed: the plan PR of 2026-12-01 adds the key to `tickets/item.schema.json`.
+*Status: true until it merges.*
+
+## 2026-12-01 — two run numbers: the history's is not the cap's
+
+Evidence: B-131 (`ticket history` says `fix` run 40; `ticket show`'s path has `fix` 6 and `run-tests` 30).
+
+**`max_runs` counts the leg in the ticket's position path plus the claim's own runs; the history's `run`
+counts every start under any claim. Judge a cap by `ticket show`'s path.** A refused first advance ends a
+claim `suspended` and the runner logs no reason. What changed: B-435 now names both. *Status: still true.*
+
+## 2026-12-01 — a supervisor's record carried times nobody read off a clock
+
+Evidence: six headings in `docs/interventions.mdx` of 2026-12-01, up to 33 minutes ahead of their commits.
+
+**Take an entry's time from `date` when it is written; an estimate looks like a fact to whoever reads it
+later.** What changed: the six headings carry their commit times. *Status: still true.*
+
+## 2026-12-01 — a review can require a file no leg may write
+
+Evidence: B-409 (#518), rounds 2 to 4: each blocks on an entry in `spec/BATON_SPEC_HISTORY.md`, which the
+ticket's exit criteria name; `fix.md` tells its agent not to edit a shared aggregate.
+
+**An exit criterion that names a shared file is unmeetable in the course, and each round spends a review, a
+fix and a run-tests saying so.** What changed: a person's PR carries this one entry (#531); nothing in the
+course yet. *Status: still true.*
+
+## 2026-12-01 — the supervisor's own tickets failed an adversarial read
+
+Evidence: B-441 to B-444, filed and merged on 2026-12-01 morning (#526); a reader that saw only the files rated all four
+likely to stall, B-443 at 90%. Most findings held when checked against `main`, among them a repository that would have
+blocked every merge of B-441 and a command that does not exist. In a back-test the readers called 6 of 7 stalled tickets
+and 3 of 7 others falsely.
+
+**A ticket needs a read by someone who did not write it, before it is filed; its author's checks run over the same
+blind spots.** What changed: #534 corrects the four; nothing runs the read at filing yet. *Status: still true.*
+
+## 2026-12-01 — a declared wait is not a wait anyone will end
+
+Evidence: B-406 waited on Dibber's DIB-35 in its *Related* line only, with `depends_on: []`; the supervisor turned that
+into a `needs:` and reported the ticket as handled. No runner takes Dibber's tickets, and DIB-35 itself was still in an
+unmerged PR (dibber#40). B-374 and B-366 waited behind it.
+
+**A wait needs a name for who ends it, and a check that they are working on it; a `needs:` records the wait and hides
+that nobody is.** What changed: DIB-35 built by hand (dibber#41); nothing in Baton asks yet who ends a `needs:`.
+*Status: still true.*
+
+## 2026-12-01 — a supervisor's merge undoes a merge leg that is testing
+
+Evidence: B-409's merge leg refused after about 20 minutes because `main` moved: the supervisor had merged #533, #535 and #537
+under it.
+
+**Read the runner's claims before merging by hand; while a merge leg runs, wait.** What changed: nothing in the code.
+*Status: still true.*
+
+## 2026-12-01 — a fetch option the Workers runtime refuses looked like a network failure
+
+Evidence: B-318; `owner repo resync baton` answered ok and GitHub got nothing. `src/core/dispatch.ts` sent
+`redirect: 'error'` (since `57aa74ed`, 2026-11-21); `workerd` throws on it before sending, and the catch turned
+the throw into a silent transport failure. Tests stubbed `fetch`, so nothing saw the options. That it is the only
+fault is not shown until a resync arrives.
+
+**A stubbed `fetch` checks no options: build a `Request` from them in the runtime that ships, and do not name every
+throw a transport failure.** What changed: the dispatch fix's PR. *Status: still true.*
+
+## 2026-12-01 — a listing that looked complete had a next page
+
+Evidence: the supervisor's leg-time report of 12:02 ("87 hours") was understated: `baton ticket history` returns at
+most 50 rows and gives `next_before`, and the script never asked for the next page, so ten histories were cut. It
+said they "reach back only part of the way" but not that they could be read further.
+
+**Read a listing's answer for a next page before totalling it, and say which totals are partial.** What changed: the
+`factory-performance` skill (#545) pages. *Status: still true.*
+
+## 2026-12-01 — two passes in one sandbox shared one agent's environment
+
+Evidence: B-435's and B-453's first reviews both ended "pass 1 of 2 left no findings list" (B-433). Their archives
+hold two sessions each, both writing `pass-0.json`; `serve.log` says "Is port 4096 in use?". CLI `8cfa45d9` gives a
+first review two parallel passes (create-pr's `passes`); the pinned executor's shim (Fieldhouse `09f1015`) starts one
+opencode server on one port, and the tools run in that server, so the second agent got the first pass's
+`BATON_PASS_OUTPUT`. The old CLI never made two passes (B-437's and B-440's first reviews had one session).
+
+**A new CLI can switch on a feature the host's executor was never run with: before an upgrade, list what the course
+asks of the runner that the old one ignored.** What changed: nothing yet; the owner chooses. Fieldhouse `main`'s
+executor (FLDH-78) runs such a session headless only when the key service answers several passes, so without
+inference needs it would, by its code, do the same. *Status: still true.*
+
+## 2026-12-01 — a reopened PR can test a stale merge commit
+
+Evidence: #503 and #529 were reopened at 17:56 CET for a fresh check; both runs (46697143927, 46697164818) checked
+out a merge with `1aad88c7`, from before #547, and #529's failed on B-40's links again. GitHub recomputed the merge ref
+onto `67aae634` only afterwards. I had read the ref 25 s later and told the owner the runs tested current `main`.
+
+**Read the run's own checkout line, not the merge ref: make the ref fresh first (read the PR's mergeability and fetch
+`refs/pull/n/merge`), then reopen, then check what the run checked out.** What changed: both reopened again once the
+ref was fresh. *Status: still true.*
+
+## 2026-12-01 — a guard that reads nothing must refuse
+
+Evidence: at 20:49 the supervisor's wait for B-453's merge leg ended early. One claim in the runner's state file had
+no `leg` yet (between legs), the read raised `KeyError`, printed nothing, and "no line names a merge" was true. The
+same test guarded every merge that day; each of those had printed its claims, so none was made on an empty read.
+
+**A check that allows an act says yes only on a positive reading: an error, an empty answer or an unnamed leg refuses.**
+What changed: the supervisor's read is one script that exits non-zero while a merge leg runs, on any error, and for a
+claim with no leg. *Status: still true.*
+
+## 2026-12-01 — an acceptance check ran a wrapper no runner runs
+
+Evidence: Fieldhouse's `executor-sandbox.mjs` failed on CLI `8cfa45d9` with `Cannot find module … legClient.mjs`. It starts
+the CLI's source `src/runner/legProcess.mjs`, which imports a sibling; the runner starts the one-file build (#543, in
+`.local/`). Every other `FAIL` line followed from that one.
+
+**A check of the host runs what the host runs: the same wrapper, pin and settings, not the source they were built from.**
+What changed: a copy of the check on the built wrapper for this run; Fieldhouse's own check is still to be fixed. *Status: still true.*
+
+## 2026-12-01 — the stub decides before the instructions do
+
+Evidence: B-437 was retried at 18:55 because `merge.md` says a conflict is resolved by merging the default branch. Its
+merge leg was refused at 20:00 by `mergeLeg` in `src/defaults/stub-runtime.ts`, which raises `error.blocked` on a
+conflict before any agent starts. The retry cost a merge leg and an hour's wait for a slot.
+
+**What a leg does with a state is in its stub first and its instructions second: read both before relying on either.**
+What changed: B-463 (a conflict at `reviewed` goes to fix). *Status: still true.*
+
+## 2026-12-01 — a ticket recommended that was already in fix
+
+Evidence: at 20:46 the supervisor recommended filing a ticket for syncs that don't wait for a push to `main`, and the owner
+said to. B-318 (#555) was that ticket, claimed and reviewed that evening. The supervisor had also told the owner that
+B-318 needed nothing from them, though its *Not this ticket's* section asks for the live diagnosis.
+
+**Search the open tickets for the fault, and read the whole of a ticket you answer about, before recommending either.**
+What changed: the duplicate was not filed, and both statements were corrected to the owner. *Status: still true.*
+
+## 2026-12-02 — a check that prints nothing has not passed
+
+Evidence: the supervisor's 09:02 record for #569 says `repo init --check` and two test files passed. Both printed nothing:
+the temporary volume was at its quota, `npm ci` left esbuild broken, and the tests could not load without the dashboard
+build. Rerun at 09:20, they passed.
+
+**Read a check's own success line before writing that it passed; empty output is a failure to look into.** What changed:
+the record was corrected, and the supervisor's old scratch `node_modules` were removed. *Status: still true.*
+
+## 2026-12-02 — an executor pin's live checks are older than the CLI pin
+
+Evidence: on vltava2 the owner ran `tests/executor-sandbox.mjs` from Fieldhouse 141b907 with `BATON_DIR` at the
+8cfa45d9 CLI. Every check after the first leg run failed, the credential and fence checks included, with
+`ERR_MODULE_NOT_FOUND …/src/runner/legClient.mjs` imported from `legProcess.mjs`. The CLI has the file; the sandbox
+does not: since #543 the executor copies only the one-file wrapper into it, and 141b907's check starts the unbuilt
+`legProcess.mjs`, which imports `legClient.mjs`. Fieldhouse #83 (`dea95da`) builds the wrapper first, and
+its `sandbox/e2b/executor/` is byte-identical to 141b907's (digest `3f94da87…`). Reported by the vltava2 session.
+
+**An executor pin's live checks must be at least as new as the CLI pin: run them from a later Fieldhouse commit whose
+executor digest is the same.** What changed: vltava2 runs the checks from `~/factory/fieldhouse-dea95da` while its runner
+keeps the executor at 141b907. bering's acceptance check of 141b907 ran before the CLI moved to 8cfa45d9, so a rerun there
+needs the same. *Status: still true.*
+
+## 2026-12-02 — a records helper edited by hand broke the records PR
+
+Evidence: at 11:48 the supervisor changed `rec.sh` to name the host from `HOST_NAME`, but put the variable inside the
+single-quoted `printf` format, so three entries read `- **Host:** ${HOST_NAME:-bering}` literally. #576's `test` failed
+at 12:2x on `check:wiki` (MDX cannot parse the brace), which held the sync four tickets were waiting for.
+
+**After changing a records helper, run `npm run check:wiki` on the records branch before the next push.** What changed:
+the three entries name their hosts, `rec.sh` passes the host as a `printf` argument, and the check passed before the push.
+*Status: still true.*
+
+## 2026-12-02 — a check after a crashed setup fails everything after it
+
+Evidence: on vltava2, the installer's `check` ran `tests/leg-sandbox.sh` from the `CHECK_PIN` checkout, whose `leg/` had no
+`node_modules`. The old agent-only wrapper died at once and every check after it failed. An executor runner never loads
+that wrapper. Reported by the vltava2 session; fixed in fieldhouse#88 (the check is opt-in, `LEGACY_CHECK=1`, and installs
+`leg/`'s dependencies first).
+
+**A check that follows a crashed setup reports every later item as failed: read its first failure, not the count.**
+What changed: fieldhouse#88. *Status: still true.*
+
+## 2026-12-02 — the sync workflow can be run by hand
+
+Evidence: the handover said syncs come only from pushes to `main`. But `baton-sync.yml` has `workflow_dispatch` and a
+`*/15` schedule; only one scheduled run fired all day (01:11). At 12:54 the owner asked for a sync, and
+`gh workflow run baton-sync.yml --ref main` ran one in about two minutes. That freed five tickets that had waited since 11:31.
+
+**When tickets wait for a sync, a dispatched run gives one at once; don't wait for a merge to `main`.** What changed:
+dispatched at the owner's word, and the owner then allowed it as standing practice ("Yes, you may dispatch sync"); the half-hourly check now dispatches one when tickets sit `awaiting-sync`. *Status: still true.*
+
+## 2026-12-02 — a concurrency raise needs the grant raised too
+
+Evidence: bering restarted at `--concurrency 4` at 11:59, but its runner grant had `max_claims: 2`. Baton bounds a runner by
+the lower of the two (R-BTN-4), and the runner logs nothing when that bound refuses a claim. For about 25 minutes, two
+slots sat idle while four tickets were ready. The supervisor first blamed the sync, then the pool, before reading the
+grant with `owner grants baton`.
+
+**When a runner's concurrency changes, read its grant's `max_claims` in the same step and raise it to match.** What
+changed: the owner raised bering's grant to 4 (13:19), and bering held four claims within two minutes. *Status: still true.*
+
+## 2026-12-02 — two legs on a 4-CPU host outlive the test gate
+
+Evidence: on vltava2 (4 host CPUs, concurrency 2), B-449's merge leg ran baton's `npm run test` beside B-120's implement
+leg and outlived the gate's 1800 s bound (13:02–13:33): "the tests never ran: no verdict, no marker". The suite takes about
+1006 s in a 4-vCPU leg running alone. Reported by the vltava2 session.
+
+**On a 4-CPU host, two 4-vCPU legs take baton's `npm test` past the merge gate's 1800 s bound: size concurrency to the
+host's CPUs as well as its memory.** What changed: B-449 retried; vltava2's concurrency is the owner's call. *Status: still true.*
+
+## 2026-12-02 — vltava2 cannot fit baton's suite in the gate, even alone
+
+Evidence: after vltava2 dropped to `--concurrency 1`, B-449's merge leg, running alone, still outlived the 1800 s `npm run test`
+bound (about 15:08 CET). Load averaged about 5 with one leg: ClickHouse and the orchestrator take a steady share, and steal reaches 8%
+on the GCE VM. Reported by the vltava2 session.
+
+**A 4-vCPU host that also runs E2B's own services cannot run baton's full `npm test` within the 1800 s gate: time one suite
+run on a new host before letting it claim test or merge legs.** What changed: the owner decides vltava2's role. *Status: still true.*
+
+## 2026-12-02 — B-464's host bound covers the gate, not the agent's own test runs
+
+Evidence: B-378's implement leg on vltava2 ended `released:leg-timeout` after 181 minutes with its work unpushed (no
+`claude/B-378*` branch). The gateway log shows model calls in bursts, each followed by about 40 silent minutes: a full
+`npm test` in the sandbox, about 44 minutes on the host's 2 physical cores. Its run-tests gate, under the 3600 s host bound,
+had just finished its first full suite. Reported by the vltava2 session.
+
+**On a 2-core host, an implement leg whose agent runs the full suite more than three times cannot finish inside the leg's
+3-hour deadline. B-464's host bound raises the test gate, not the course's `deadline_s` for the agent's own runs.** What
+changed: B-468 (filed) has the agent run only the tests its change touches and leave the suite to the gate, and keeps
+unpushed work. The owner is weighing a resize of vltava2 to n2-standard-8. *Status: still true.*
+
+## 2026-12-03 — A host's test bound needs the executor to carry it into the leg
+
+Evidence: bering was restarted at 21:45 with `BATON_RUN_TESTS_TIMEOUT_S=3600` in the runner's environment, and the
+runner logged "the test gate's bound is 3600 s on this host". At 22:3x B-392's run-tests still failed at "the gate's bound
+of 1800 s (the leg's)". The leg reads the variable from its own environment (`runTestsBound` in
+`src/defaults/ticket-state.ts`); bering's executor, Fieldhouse `141b907`, does not pass it into the leg, while Fieldhouse
+`42b92f3` (in `ee7f5c9`, vltava2's pin) does.
+
+**A host setting the runner reads is not a setting its legs see: check the executor pin carries it, and check the first
+leg's own log line, not the runner's start line.** What changed: B-392 retried; moving bering's executor to a Fieldhouse
+commit with `42b92f3` is put to the owner. *Status: still true.*
+
+## 2026-12-03 — an old runner lost three owner questions as the agent's fault
+
+Evidence: on bering, the `review` legs of B-404, B-462 and B-365 each put a question to the owner, and each claim ended
+`released:cannot-finish:contract-output`, which holds the ticket for an owner decision. The owner read the questions from
+the leg archive, as the supervising session's handoff records ([#612](https://github.com/immediately-run/baton/pull/612)). Bering's runner ran CLI `8cfa45d9` (2026-12-01), from before B-437 ([#529](https://github.com/immediately-run/baton/pull/529))
+added `std:review-question@1` to `src/shared/std.mjs`. The runner resolves `std:` ids from its own copy of that file, while
+the leg scripts came from `main` at each claim's snapshot. Its runner threw `output review-question must be given by
+pointer`, which names neither the schema nor its own age. B-437's tests could not see this: every test runs the runner,
+the legs and Baton from one tree. Neither gate in place could have caught it: rule 9's `min_runner_version` compares the course version
+the runner's home checkout names, not the runner's code (`src/runner/main.ts`), and `Baton-Client` reads `+dev` for every
+commit between releases. The `runner:` capability that would have kept those legs from bering (R-BTN-133) is typed by
+hand, and B-437 typed none. Bering was restarted on `6ffa5c94` the same morning, the handoff records.
+
+**Same-commit tests do not cover version skew; compatibility declarations must be computed, not maintained.** What
+changed: [the protocol-skew proposal](../spec/proposals/protocol-skew.md) and its tickets, B-476 to B-479. *Status: still
+true until B-477 and B-479 land.*
+
+## 2026-12-04 — The supervisor's own test runs compete with the legs for memory
+
+Evidence: from about 14:40 bering had 1–2 GB of its 30 GB available. The hugepage pool holds about 17.5 GB for the
+legs; the supervising session's scratchpad is on `/tmp`, a tmpfs, and held 9 GB of worktrees, each with its own
+`node_modules`; and two full `npm test` runs (about 6 GB of vitest and workerd) ran at once. The kernel logged I/O
+errors on sandbox `nbd` devices, a leg's handoff failed with `EIO`, another wrote no result, and placement capacity
+dropped three times.
+
+**On a runner host, run one full suite at a time, and remove a worktree once its merge is done: the scratchpad is
+RAM.** What changed: eleven worktrees removed (tmpfs 9 → 6 GB), one suite stopped, B-288 retried. *Status: still true.*
+
+## 2026-12-05 — A hand-merge watcher must check that main has not moved since the test
+
+Evidence: the watcher for #659 (B-489) waited for green CI and an open merge guard, then merged at 05:07. In the meantime
+B-480 (#658) had merged through its own merge leg, so the suite that passed (on `296b2a93` plus #659) was not run on the
+combination that landed (`51dbcab7`). A suite run alone on `51dbcab7` afterwards was green apart from S-BTN-12's known
+timeouts, so nothing broke. The #597 watcher of 2026-12-04 did check the base and would have refused.
+
+**A merge watcher refuses when `origin/main` is no longer the tested base: CI and the guard say nothing about the
+combination.** What changed: the merge was confirmed after the fact; later watchers compare the tested base with
+`origin/main` before `gh pr merge`. *Status: still true.*
+
+## 2026-12-05 — One repeat on a pooled connection is not a fresh connection
+
+Evidence: after B-489 (#659) made a payload-less forge request repeat once on UND_ERR_SOCKET / ECONNRESET / EPIPE, nine of
+ten green run-tests on bering marked their drafts ready. B-452's (06:48–07:03 CET, in a clone at `ca2dc358`, which
+contains #659) still failed with `UND_ERR_SOCKET: other side closed`: the repeat took another idle socket the peer had
+closed.
+
+**A retry for a stale keep-alive socket has to leave the pool, or it can meet the next stale socket.** What changed:
+B-490, built by hand on the owner's yes, sends the repeat on a fresh connection. *Status: still true.*
+
+## 2026-12-05 — A tickets-only PR runs no CI, and the wiki check is not the ticket check
+
+Evidence: #667 filed B-491 to B-494 from the B-288 split. The repository ran no checks on it, and the supervisor ran only
+`npm run check:wiki` and `link-spec-refs --check` before merging it. `baton tickets check` requires a `### Trust` and a
+`### Invariants` section in every ticket filed since 2026-11-03; the four had neither, so S-BTN-172 and S-BTN-189 failed on
+`main`, first seen on #669's CI. #670 added the sections.
+
+**Before merging a docs- or tickets-only PR, run every check `npm test` runs after vitest (`check:spec`, `check:wiki`, `link-spec-refs --check`, `tickets check`, `model:links`, `check:api`): no CI runs them for you.** The same day, #612's handoff (merged with only `check:wiki` and `link-spec-refs`) broke `check:spec` by citing R-BTN-89 after a proposal's section number with only a comma between; #671 fixed it.
+What changed: #670 merged with the check clean and the two scenarios 11/11; #669 rerun on the new `main`. *Status: still
+true.*
+
+## 2026-12-06 — The review and fix questions never ran: the sync's pin again
+
+Evidence: the histories of B-400, B-371, B-501 and B-394 (no `decision-opened` row for any
+`review-question-<n>` or `fix-question-<n>`); the `baton sync` run of 2026-12-05 15:16 UTC, which
+checked out `.baton-cli` at `d8f10fc0`; [the owner-question routing proposal](../spec/proposals/owner-question-routing.md), *Verified*.
+
+**A course behaviour split between the runner and the sync is live only when both run it: the
+runners moved to newer CLIs and the sync's pin did not, so B-437's review question and B-449's fix
+question were raised by the runners and never placed by the sync.** A review answering `owner`
+queued `fix`, the pinned sync placed `fix` ready, and a no-push fix ended with no next leg and
+`baton.missing-next`. That stranded B-400, B-371, B-394 and B-501 at `fixed`, which then read as
+closed. `npm run check:pins` (B-346) would have said so, but no workflow runs it. What changed: on
+the owner's word, the pin moved from `d8f10fc0` to `6d4dbc8c` (main, deployed on 2026-12-06, #704).
+
+**The pin also hides the sync's cost: a reader that was never run against this repository's PR
+count can refuse every sync.** The first run at `6d4dbc8c` (2026-12-06 15:03 UTC) read baton's 705 PRs
+over REST in 491 requests (B-269 replaced GraphQL on 2026-11-30; the old pin needed 18) and refused
+at the 500-request cap on fieldhouse, so no board was posted. Before moving the pin, run the
+sync at the new commit against the live PR counts and read its request line. What changed: on the
+owner's word, the pin went back to `d8f10fc0` the same hour, until the reader fits the budget.

@@ -1,0 +1,15 @@
+---
+title: B-359 review round 2
+description: Findings and disposition for the second review of runner fault attribution.
+---
+
+Reviewed [Baton #471](https://github.com/immediately-run/baton/pull/471) at `31c5019365520b9ab5eb11511ec1c1c6deb333bd`
+([review](https://github.com/immediately-run/baton/pull/471#pullrequestreview-6098986333)). Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Automatic exhaustion overwrites a hold placed while the claim is active](https://github.com/immediately-run/baton/pull/471#discussion_r4727844932) | Fixed: count and record exhaustion without replacing an independent hold. |
+| [A surviving reconcile failure can keep a refunded exhaustion in force](https://github.com/immediately-run/baton/pull/471#discussion_r4727844942) | Fixed: compare all surviving charges in the original decision with the limit in force then. |
+| [An outcome drops the attributed failures from the window](https://github.com/immediately-run/baton/pull/471#discussion_r4727844952) | Fixed: reset admission and close notices while keeping the rolling samples eligible. |
+
+S-BTN-336 exercises all three interleavings on both hosts.

@@ -1,0 +1,9 @@
+---
+title: B-449 review round 3
+description: A failing sibling PR check routes to fix even when the home gate is green.
+---
+
+**Reviewed head:** `3afef2e6f1ac1ae58fbfa4842b7d223826d929eb`.
+**Verdict:** changes requested in [review round 3](https://github.com/immediately-run/baton/pull/570#pullrequestreview-6148141458).
+
+- **Blocking: the cross-repository fallback bypassed a red sibling gate.** [Finding](https://github.com/immediately-run/baton/pull/570#discussion_r4767458506). The fallback now leaves red gates to normal placement, which queues `fix`. S-BTN-309 covers a green home marker and a failed sibling check after a recorded no-op fix with `fix-start`.

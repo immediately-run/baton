@@ -3,18 +3,87 @@
 // file by `ssh-keygen -Y sign` that Baton's verifier accepts. Node only: it runs ssh-keygen.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import * as http from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { answerPlan, confirmAsk, confirmCapacity, createApiKey, duration, main, parseArgs, plan, policyDiff, send, workingTreeOf } from '../../cli/baton.mjs';
 import { formatDecision, listOnce, plain, watch, WATCH_EVERY_MS } from '../../cli/decisions.mjs';
-import { ORIGIN, setAdminKeys, setClock } from '../helpers';
+import { Git, ORIGIN, setAdminKeys, setClock } from '../helpers';
 import type { TestKey } from '../lib/sshKeys';
+import { ACTIONS, listsSession, matchAction } from '../../src/core/actions';
 import { call as hostCall } from '#host';
 
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner';
 const key = (p: string) => p;
+
+it.each(['owner', 'admin'])('%s grant sends only named changes', (role) => {
+  const command = ['grant', 'docs', '--key', PUB];
+  const scope = role === 'admin' ? { repository: 'docs' } : {};
+  expect(plan(role, command, key).body).toEqual({ ...scope, public_key: PUB });
+  expect(plan(role, [...command, '--label', ''], key).body).toEqual({ ...scope, public_key: PUB, label: '' });
+  expect(plan(role, [...command, '--add-capabilities', 'inference:*', '--remove-capabilities', 'human-operator', '--no-deliver-interactions'], key).body)
+    .toEqual({ ...scope, public_key: PUB, add_capabilities: ['inference:*'], remove_capabilities: ['human-operator'], deliver_interactions: false });
+  expect(() => plan(role, [...command, '--capabilities', 'llm-call', '--add-capabilities', 'inference:*'], key)).toThrow('choose --capabilities');
+});
+
+it('S-BTN-69: durably prepares private registration output before sending and never clobbers it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'baton-register-cli-'));
+  const out = join(root, 'key');
+  let requests = 0;
+  let reserved = 0;
+  let prepared = '';
+  let body = '';
+  const server = http.createServer(async (req, res) => {
+    requests++;
+    reserved = statSync(out).mode & 0o777;
+    prepared = readFileSync(out, 'utf8');
+    for await (const chunk of req) body += chunk;
+    res.end(JSON.stringify({ credential_id: prepared.slice(0, 20) }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const args = (file: string) => ['runner', 'register', '--key', 'api', '--name', 'runner', '--url', url,
+    '--token', `brt_${'a'.repeat(16)}_${'b'.repeat(64)}`, '--out', file];
+  const register = (file: string) => main(args(file));
+  try {
+    await expect(register(join(root, 'missing', 'key'))).rejects.toThrow('ENOENT');
+    expect(requests).toBe(0);
+    const inject = `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module';
+      const write = fs.writeFileSync;
+      fs.writeFileSync = (fd, data, ...rest) => {
+        if (typeof fd === 'number' && typeof data === 'string' && data.startsWith('bak_')) throw new Error('ENOSPC: injected key write failure');
+        return write(fd, data, ...rest);
+      };
+      syncBuiltinESMExports();`;
+    const current = join(root, 'current');
+    const currentKey = `bak_${'1'.repeat(16)}_${'2'.repeat(64)}`;
+    writeFileSync(current, currentKey, { mode: 0o600 });
+    const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(inject)}`,
+      'cli/baton.mjs', ...args(out), '--identity', current], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); });
+    expect(stderr).toContain('ENOSPC: injected key write failure');
+    expect(code).toBe(2);
+    expect(requests).toBe(0);
+    expect(() => statSync(out)).toThrow('ENOENT');
+    expect(readFileSync(current, 'utf8')).toBe(currentKey);
+    expect(await register(out)).toBe(0);
+    expect(requests).toBe(1);
+    expect(reserved).toBe(0o600);
+    expect(prepared).toMatch(/^bak_[0-9a-f]{16}_[0-9a-f]{64}$/);
+    expect(JSON.parse(body)).toEqual({ name: 'runner', public_key: `${prepared.slice(0, 20)} sha256:${createHash('sha256').update(prepared).digest('hex')}` });
+    expect(readFileSync(out, 'utf8')).toBe(prepared);
+    await expect(register(out)).rejects.toThrow('EEXIST');
+    expect(requests).toBe(1);
+    expect(readFileSync(out, 'utf8')).toBe(prepared);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 /** A stdin for the confirm prompts' tests: a TTY that answers `line` once asked. */
 import { EventEmitter } from 'node:events';
@@ -26,17 +95,66 @@ const fakeIn = (line?: string) => {
 };
 
 describe('plan: one request per command', () => {
-  it('admin commands', () => {
-    expect(plan('admin', ['repo', 'add', 'immediately-run/ops', '--id', 'ops', '--owner-key', PUB, '--weight', '2', '--tiers', 'routine,critical', '--cut-over'], key)).toEqual({
-      method: 'POST', path: '/v1/admin/repositories',
-      body: { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', weight: 2, tiers: ['routine', 'critical'], cut_over: true, owner_keys: [PUB] },
+  it('S-BTN-72: acknowledges a person need through the scoped owner route', () => {
+    const text = 'Approve the release';
+    const p = plan('owner', ['need', 'met', 'docs', 'B-1', '2', text]);
+    expect(p).toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/B-1/needs/met', body: { index: 2, text } });
+    expect(matchAction(p.method, p.path, p.body)?.action).toMatchObject({
+      id: 'owner.need-met', callers: [{ principal: 'owner', scope: 'repository' }, { principal: 'human', scope: 'instance' }],
     });
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '0', text])).toThrow('positive integer');
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2'])).toThrow('exact need text');
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2', '--'])).toThrow('exact need text');
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '2', '--', '--approve', 'release'])).toThrow('one exact need text');
+  });
+  it('S-BTN-323: every operator CLI write selects its key route and body', () => {
+    const commands = [
+      ...['reap', 'fence-clear', 'confirm', 'release'].map((verb, i) => [
+        `claim.${['force-reap', 'fence-clear', 'confirm', 'release'][i]}`, 'admin', 'claim', verb, '1', '--yes',
+      ]),
+      ['adoption.confirm', 'admin', 'adoption', 'confirm', 'docs:A', '--yes'],
+      ['repo.cutover', 'admin', 'repo', 'cutover', 'docs', '--yes'],
+      ['scope.resolve', 'admin', 'scope', 'resolve', '1'],
+      ['scope.resolve', 'owner', 'scope', 'resolve', 'docs', '1'],
+      ['repo.accept-post', 'admin', 'repo', 'accept-post', 'docs', 'a'.repeat(40)],
+      ['repo.resync', 'admin', 'repo', 'resync', 'docs'],
+      ['repo.resync', 'owner', 'repo', 'resync', 'docs'],
+      ['ticket.resolve', 'ticket', 'resolve', 'docs:R3-1', 'retry'],
+      ['owner.resolve-all', 'owner', 'resolve', 'docs', '--decision', 'baton.retries', '--all', 'retry'],
+      ['runner.status-request', 'runner', 'status', '7'],
+      ['runner.wind-down', 'runner', 'wind-down', '7', '--repository', 'docs'],
+      ['leg.stop', 'leg', 'stop', 'docs:A', '--yes'],
+      ['ticket.hold', 'ticket', 'hold', 'docs:A'],
+      ['ticket.unhold', 'ticket', 'unhold', 'docs:A', '--admin'],
+      ['ticket.expedite', 'ticket', 'expedite', 'docs:A', '--clear'],
+    ];
+    const ids = ACTIONS.filter((a) => listsSession(a) && a.effect !== 'read' && !a.sessionOnly).map((a) => a.id);
+    expect([...new Set(commands.map(([id]) => id))].sort()).toEqual(ids.sort());
+    for (const [id, role, ...args] of commands) {
+      const p = plan(role, [...args, '--json']);
+      const hit = matchAction(p.method, p.path, p.body);
+      expect(hit?.action.id).toBe(id);
+      if (hit?.action.effect === 'destructive') expect(p).toMatchObject({ body: { confirm: true }, confirm: { yes: true } });
+    }
+    expect(plan('leg', ['stop', 'docs:A'])).toMatchObject({ stopLookup: '/v1/repositories/docs/tickets/A', confirm: { yes: false } });
+    expect(() => plan('admin', ['repo', 'resync', 'docs', '--force'])).toThrow('not a flag');
+    expect(() => plan('runner', ['status', 'NaN'])).toThrow('positive integer');
+    expect(() => plan('owner', ['scope', 'resolve', 'docs'])).toThrow('positive integer');
+  });
+
+  it('admin commands', () => {
+    const add = ['repo', 'add', 'immediately-run/ops', '--id', 'ops', '--owner-key', PUB, '--weight', '2'];
+    expect(plan('admin', add, key)).toEqual({
+      method: 'POST', path: '/v1/admin/repositories',
+      body: { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', weight: 2, owner_keys: [PUB] },
+    });
+    expect(() => plan('admin', [...add, '--cut-over'], key)).toThrow('not a flag');
     // §12.2: retire is destructive — the plan carries the ask, and --yes answers it beforehand.
     expect(plan('admin', ['repo', 'retire', 'ops'], key)).toEqual({
       method: 'POST', path: '/v1/admin/repositories', body: { id: 'ops', retire: true, confirm: true },
       confirm: { question: 'retire ops? everything scoped to it ends — sessions, keys, grants, claims — and its id is never registered again', yes: false },
     });
-    expect(plan('admin', ['repo', 'retire', 'ops', '--yes'], key).confirm.yes).toBe(true);
+    expect(plan('admin', ['repo', 'retire', 'ops', '--yes'], key).confirm?.yes).toBe(true);
     expect(plan('admin', ['grant', 'docs', '--key', PUB, '--hostname', 'h', '--capabilities', 'human-operator'], key).body)
       .toEqual({ repository: 'docs', public_key: PUB, hostname: 'h', capabilities: ['human-operator'] });
     expect(plan('admin', ['revoke', 'SHA256:a/b'], key).path).toBe('/v1/admin/keys/SHA256%3Aa%2Fb/revoke');
@@ -47,7 +165,7 @@ describe('plan: one request per command', () => {
     // retired flag is not quietly dropped (B-105's finding).
     expect(plan('admin', ['resource', 'add', 'anthropic-capacity', '--scope', 'account', '--schema', '{"type":"object"}'], key).body)
       .toEqual({ name: 'anthropic-capacity', scope: 'account', detail_schema: { type: 'object' } });
-    expect(plan('admin', ['resource', 'add', 'disk:fs-1', '--scope', 'service', '--schema', '{"type":"object"}'], key).body.scope).toBe('service');
+    expect(plan('admin', ['resource', 'add', 'disk:fs-1', '--scope', 'service', '--schema', '{"type":"object"}'], key).body?.scope).toBe('service');
     expect(() => plan('admin', ['resource', 'add', 'x', '--scope', 'runner', '--schema', '{"type":"object"}'], key)).toThrow('retired');
     expect(() => plan('admin', ['resource', 'add', 'x', '--scope', 'sometimes', '--schema', '{"type":"object"}'], key)).toThrow('account or service');
     expect(() => plan('admin', ['resource', 'add', 'x', '--scope', 'account', '--schema', '{"type":"object"}', '--atoms-from', 'any'], key)).toThrow('not a flag');
@@ -66,12 +184,14 @@ describe('plan: one request per command', () => {
     expect(() => plan('admin', ['capacity', 'raise', 'capability:rdp-lab', '2'], key)).toThrow('baton admin repos');
     // B-4 (R-BTN-113, §13.1): the instance settings — each flag replaces its own whole, `none`
     // clears one to what stands without it.
-    expect(plan('admin', ['settings', 'set', '--session-hosts', 'claude.ai,sessions.example', '--link-hosts', 'links.example', '--check-app-id', '123456'], key)).toEqual({
+    expect(plan('admin', ['settings', 'set', '--session-hosts', 'claude.ai,sessions.example', '--link-hosts', 'links.example'], key)).toEqual({
       method: 'PUT', path: '/v1/admin/settings',
-      body: { session_hosts: ['claude.ai', 'sessions.example'], link_hosts: ['links.example'], check_app_id: '123456' },
+      body: { session_hosts: ['claude.ai', 'sessions.example'], link_hosts: ['links.example'] },
     });
     expect(plan('admin', ['settings', 'set', '--session-hosts', 'none'], key).body).toEqual({ session_hosts: null });
-    expect(plan('admin', ['settings', 'set', '--check-app-id', 'abc'], key).body).toEqual({ check_app_id: 'abc' }); // Baton refuses the shape, not the CLI
+    // Older servers still accept the legacy option; new servers reject it atomically (S-BTN-393).
+    expect(plan('admin', ['settings', 'set', '--check-app-id', '123456'], key).body).toEqual({ check_app_id: '123456' });
+    expect(plan('admin', ['settings', 'set', '--check-app-id', 'none'], key).body).toEqual({ check_app_id: null });
     expect(() => plan('admin', ['settings', 'set'], key)).toThrow('at least one setting');
     expect(() => plan('admin', ['settings', 'set', '--sessions-hosts', 'a'], key)).toThrow('not a flag');
     expect(() => plan('admin', ['state', 'docs'], key)).toThrow('takes no further argument');
@@ -116,10 +236,22 @@ describe('plan: one request per command', () => {
     expect(lines.at(-1)).toContain('not confirmed');
   });
 
+  it('S-BTN-311: destructive credential commands plan a prompt or accept --yes', () => {
+    const home = { repository: 'docs', names: [] };
+    for (const [role, args] of [
+      ['admin', ['revoke', 'SHA256:x']],
+      ['owner', ['revoke', 'SHA256:x']],
+      ['owner', ['owners', '--remove', 'SHA256:x']],
+    ] as const) {
+      expect(plan(role, [...args], key, undefined, home)).toMatchObject({ body: { confirm: true }, confirm: { yes: false } });
+      expect(plan(role, [...args, '--yes'], key, undefined, home)).toMatchObject({ body: { confirm: true }, confirm: { yes: true } });
+    }
+  });
+
   it('owner commands, the required bars in their groups', () => {
-    expect(plan('owner', ['grant', 'docs', '--key', PUB, '--capabilities', 'agent-venue', '--max-tier', 'routine'], key))
-      .toEqual({ method: 'POST', path: '/v1/owner/docs/grants', body: { public_key: PUB, capabilities: ['agent-venue'], max_tier: 'routine' } });
-    expect(plan('owner', ['owners', 'docs', '--remove', 'SHA256:x'], key).body).toEqual({ fingerprint: 'SHA256:x', remove: true });
+    expect(plan('owner', ['grant', 'docs', '--key', PUB, '--capabilities', 'agent-venue'], key))
+      .toEqual({ method: 'POST', path: '/v1/owner/docs/grants', body: { public_key: PUB, capabilities: ['agent-venue'] } });
+    expect(plan('owner', ['owners', 'docs', '--remove', 'SHA256:x'], key).body).toEqual({ fingerprint: 'SHA256:x', remove: true, confirm: true });
     expect(plan('owner', ['bar', 'docs', '--course', '*', '--tag', 'account:go_plus', '--applies', 'claim', '--starts-at', '2026-10-16T13:00:00Z', '--reason', 'go-quota', '--release-holders'], key).body)
       .toEqual({ course: '*', tag: 'account:go_plus', applies: 'claim', starts_at: Date.parse('2026-10-16T13:00:00Z'), release_holders: true, reason: 'go-quota' });
     expect(plan('owner', ['bar', 'lift', 'docs', '7'], key).path).toBe('/v1/owner/docs/bars/7/lift');
@@ -204,11 +336,15 @@ describe('plan: one request per command', () => {
   });
 
   it('owner resolve and ticket history (R-BTN-78, R-BTN-81)', () => {
-    expect(plan('owner', ['resolve', 'docs', 'R3-1', 'baton:retries', 'retry'], key))
-      .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { decision: 'baton:retries', answer: 'retry' } });
+    expect(plan('ticket', ['resolve', 'docs:R3-1', 'retry'], key))
+      .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { restart: 'retry' } });
+    expect(plan('ticket', ['resolve', 'docs:R3-1', 'grant'], key))
+      .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { restart: 'grant' } });
+    expect(plan('owner', ['resolve', 'docs', '--decision', 'baton.retries', '--all', '--station', 'filed', '--since', '2026-11-27T00:00:00Z', '--dry-run', 'park'], key))
+      .toEqual({ method: 'POST', path: '/v1/owner/docs/resolve', body: { decision: 'baton.retries', answer: 'park', station: 'filed', since: '2026-11-27T00:00:00Z', dry_run: true } });
     expect(plan('owner', ['resolve', 'docs', 'docs:R3-1', 'baton:stalled', 'park'], key).path).toBe('/v1/owner/docs/tickets/docs%3AR3-1/resolve');
-    expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton:retries'], key)).toThrow("the answer (retry or park, or one of the posted decision's options) is required");
-    expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton:retries', 'retry', 'extra'], key)).toThrow('no further argument');
+    expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries'], key)).toThrow("one of the decision's options is required");
+    expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries', 'retry', 'extra'], key)).toThrow('no further argument');
     expect(plan('ticket', ['history', 'docs:R3-1'], key)).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1/history' });
     expect(plan('ticket', ['history', 'docs:R3-1', '--before', '40', '--limit', '20'], key).path).toBe('/v1/repositories/docs/tickets/R3-1/history?before=40&limit=20');
     expect(() => plan('ticket', ['history', 'R3-1'], key)).toThrow('<repository>:<id>');
@@ -240,7 +376,7 @@ describe('plan: one request per command', () => {
       id: 'proj', github: 'group/sub/proj', default_branch: 'main', forge: 'gitlab', remote: 'https://gitlab.example.com/group/sub/proj.git', web_base: 'https://gitlab.example.com/group/sub/proj',
       ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.example.com', mirror: false }, sync_keys: [{ public_key: PUB, role: 'mirror' }], owner_keys: [PUB],
     });
-    expect(plan('admin', ['repo', 'add', 'o/r', '--sync-key', PUB, '--owner-key', PUB], key).body.sync_keys).toEqual([{ public_key: PUB, role: 'sync' }]);
+    expect(plan('admin', ['repo', 'add', 'o/r', '--sync-key', PUB, '--owner-key', PUB], key).body?.sync_keys).toEqual([{ public_key: PUB, role: 'sync' }]);
     expect(plan('admin', ['repo', 'set', 'docs', '--remote', 'git@github.com:o/r.git', '--sync-workflow', 'none', '--ci-identity', 'none', '--add-owner-key', PUB,
       '--add-sync-key', PUB, '--remove-sync-key', 'SHA256:x'], key).body).toEqual({
       id: 'docs', remote: 'git@github.com:o/r.git', sync_workflow: null, ci_identity: null, owner_keys_add: [PUB], sync_keys_add: [{ public_key: PUB, role: 'sync' }], sync_keys_remove: ['SHA256:x'],
@@ -271,7 +407,7 @@ describe('plan: one request per command', () => {
     expect(plan('blocked', ['docs:R3-1205'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1205/blocks' });
     expect(plan('blocked', ['--repository', 'docs', '--on', 'decision:*'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/blocked?on=decision%3A*' });
     expect(() => plan('blocked', ['R3-1205'])).toThrow(/<repository>:<id>/);
-    expect(() => plan('blocked', ['--on', 'resource:x'])).toThrow(/--repository/);
+    expect(() => plan('blocked', ['--on', 'ticket:x'])).toThrow(/--repository/);
   });
 
   it('the reads (B-90): the registry, a repository’s grants, its board — one GET each', () => {
@@ -303,6 +439,44 @@ describe('send: signed with a key file, verified by Baton', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+  it('S-BTN-125: the CLI sends a bearer only over HTTPS or loopback HTTP', async () => {
+    const file = join(dir, 'admin.key');
+    const fixture = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
+    writeFileSync(file, fixture);
+    const request = { method: 'GET', path: '/v1/test' };
+    const transport = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(new Headers(init.headers).get('Authorization')).toBe(`Bearer ${fixture}`);
+      expect(init.redirect).toBe('error');
+      return Response.json({ ok: true });
+    });
+    const refusal = /bearer credentials require HTTPS or loopback HTTP/;
+    for (const origin of ['http://192.0.2.1', 'http://[2001:db8::1]', 'http://localhost.example.test']) {
+      await expect(send(origin, request, file, transport)).rejects.toThrow(refusal);
+    }
+    await expect(send('https://baton.example.test', { ...request, path: 'http://example.test/v1/test' }, file, transport)).rejects.toThrow(refusal);
+    await expect(send('http://example.test', { ...request, headers: { authorization: 'Bearer fixture' } }, '', transport)).rejects.toThrow(refusal);
+    expect(transport).not.toHaveBeenCalled();
+    for (const origin of ['https://baton.example.test', 'http://localhost', 'http://127.0.0.2', 'http://[::1]']) {
+      await expect(send(origin, request, file, transport)).resolves.toMatchObject({ status: 200 });
+    }
+  });
+
+  it('S-BTN-74: baton leg why prints the indexed answer for the requested leg', async () => {
+    const identity = join(dir, 'admin.key');
+    await setAdminKeys(createApiKey(identity, 'admin'));
+    expect(await new Git().add('B', { depends_at: [{ ticket: 'P', done: true, leg: 'review' }] }).add('P').post()).toMatchObject({ status: 200 });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => hostCall(new Request(url, init)));
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      expect(await main(['leg', 'why', 'docs:B', 'review', '-i', identity, '--url', ORIGIN])).toBe(0);
+      expect(JSON.parse(String(output.mock.calls.at(-1)?.[0]))).toMatchObject({ leg: 'review', ready: false,
+        prerequisites: expect.arrayContaining([expect.objectContaining({ ref: 'docs:P@done', why: 'not-done' })]) });
+    } finally {
+      output.mockRestore();
+      fetch.mockRestore();
+    }
+  });
+
   it('an administrator’s key file signs a request Baton accepts; another key is unauthenticated', async () => {
     const file = join(dir, 'admin');
     expect(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]).status).toBe(0);
@@ -314,7 +488,7 @@ describe('send: signed with a key file, verified by Baton', () => {
     const fetchImpl = (url: string, init: RequestInit) => hostCall(new Request(url, init));
     const ok = await send(ORIGIN, plan('admin', ['open']), file, fetchImpl);
     expect(ok.status).toBe(200);
-    expect(ok.json.url).toMatch(/\/login#[0-9a-f]{64}$/);
+    expect(ok.json).toMatchObject({ url: expect.stringMatching(/\/login#[0-9a-f]{64}$/) });
     expect(await send(ORIGIN, plan('admin', ['open']), other, fetchImpl)).toMatchObject({ status: 401, json: { code: 'unauthenticated' } });
   });
 
@@ -332,7 +506,7 @@ describe('send: signed with a key file, verified by Baton', () => {
     const ok = await send(ORIGIN, plan('admin', ['open']), file, fetchImpl);
     expect(ok.status).toBe(200);
     // The owner-key flag reads the public line from its file, as it reads an SSH public key.
-    expect(plan('admin', ['repo', 'add', 'o/r', '--owner-key', `${file}.pub`]).body.owner_keys).toEqual([line]);
+    expect(plan('admin', ['repo', 'add', 'o/r', '--owner-key', `${file}.pub`]).body?.owner_keys).toEqual([line]);
   });
 });
 
@@ -491,6 +665,14 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     const dev = spawnSync('node', [cli, 'owner', 'grants', 'baton', '--dev', '-i', file, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
     expect(dev.status).toBe(2);
     expect(dev.stderr).not.toContain('working tree');
+    for (const [command, flag] of [
+      [['token', 'revoke', 'baton', 'a'.repeat(16)], '--confirm'],
+      [['settings', 'baton'], '--api-keys'],
+      [['settings', 'baton'], '--no-api-keys'],
+    ] as const) {
+      const afterBoolean = spawnSync('node', [cli, 'owner', ...command, flag, '--dev', '-i', file, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
+      expect(afterBoolean.stderr).not.toContain('working tree');
+    }
     // Round 1: a --dev that sits in a *value* position is that value, not the override —
     // `--capabilities --dev` names the capability string "--dev", and the guard still refuses.
     const asValue = spawnSync('node', [cli, 'owner', 'grant', 'baton', '--capabilities', '--dev', '-i', file, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
@@ -523,6 +705,27 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     } finally {
       globalThis.fetch = was;
       process.stdout.write = outWrite;
+    }
+  });
+
+  it('S-BTN-72: sends literal need text unchanged through the owner CLI', async () => {
+    const file = join(dir, 'owner.key');
+    createApiKey(file);
+    const args = ['-i', file, '--url', ORIGIN, 'need', 'met', 'docs', 'B-1', '2', '--'];
+    const sent = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ok: true }));
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      await expect(main(['owner', ...args, '--dev'])).rejects.toThrow(/working tree/);
+      expect(sent).not.toHaveBeenCalled();
+      for (const text of ['--json', '--approve release  ', '--url', '--home', '-i', '--dev', '--']) {
+        await expect(main(['owner', '--dev', ...args, text])).resolves.toBe(0);
+        expect(sent).toHaveBeenLastCalledWith(`${ORIGIN}/v1/owner/docs/tickets/B-1/needs/met`, expect.objectContaining({
+          method: 'POST', body: JSON.stringify({ index: 2, text }),
+        }));
+      }
+    } finally {
+      sent.mockRestore();
+      out.mockRestore();
     }
   });
 });
@@ -666,6 +869,7 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
   it('policyDiff lists the knobs a file would change, key order aside', () => {
     expect(policyDiff(READ.policy, { ...READ.policy, human_key: 'hardware' })).toEqual(['human_key']);
     expect(policyDiff(READ.policy, { human_key: 'any', approvers: { policy: ['owner'], members: ['owner'], trust: ['owner'] } })).toEqual([]);
+    expect(policyDiff({ ...READ.policy, outbox: { 'forge-check': { deliverers: ['courier'], trust: 'any' } } }, READ.policy)).toEqual([]);
   });
 
   it('show, set, apply, log and the floor commands each make their one request (set on the version --base names)', async () => {
@@ -694,12 +898,16 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       await expect(run(['log', 'ops', '--after', '2'])).resolves.toBe(0);
       await expect(run(['set', 'ops', policyFile, '--base', '4'])).resolves.toBe(0);
       await expect(run(['apply', 'ops', 'protected', '--base', '5'])).resolves.toBe(0);
+      await expect(main(['owner', '-i', file, 'policy', 'apply', 'ops', 'protected', '--base', '5', '--dry-run', '--dev', '--url', ORIGIN])).resolves.toBe(0);
       await expect(run(['floor', 'add', 'ops', 'fieldhouse', '--guarantees', 'no-runner-lands,human-gates', '--remove-by', 'owner'])).resolves.toBe(0);
-      await expect(run(['floor', 'remove', 'ops', 'fieldhouse'])).resolves.toBe(0);
+      await expect(run(['floor', 'remove', 'ops', 'fieldhouse', '--yes'])).resolves.toBe(0);
       // Round 1, findings 9 and 10: `set` without --base refuses rather than fetch-and-overwrite
       // (the compare-and-set builds on the version the operator read), and `baton owner -i KEY
       // policy show REPO` — the documented form — reaches the policy commands.
       await expect(run(['set', 'ops', policyFile])).rejects.toThrow(/--base/);
+      for (const flag of ['--base', '-i', '--identity', '--url', '--home']) {
+        await expect(run(['apply', 'ops', 'protected', flag, '--dry-run', '--base', '5'])).rejects.toThrow(`${flag} needs a value`);
+      }
       await expect(main(['owner', '-i', file, 'policy', 'show', 'ops', '--dev', '--url', ORIGIN])).resolves.toBe(0);
     } finally {
       globalThis.fetch = was;
@@ -711,6 +919,7 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       'GET /v1/owner/ops/policy/log?after=2',
       'PUT /v1/owner/ops/policy',
       'PUT /v1/owner/ops/policy',
+      'PUT /v1/owner/ops/policy',
       'POST /v1/owner/ops/policy/floors',
       'POST /v1/owner/ops/policy/floors',
       'GET /v1/repositories/ops/policy',
@@ -718,8 +927,9 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
     // The compare-and-set builds on the version the operator named, never one the CLI fetched.
     expect(requests[3].body).toEqual({ base_version: 4, policy: { ...READ.policy, human_key: 'hardware' } });
     expect(requests[4].body).toEqual({ base_version: 5, preset: 'protected' });
-    expect(requests[5].body).toEqual({ name: 'fieldhouse', guarantees: ['no-runner-lands', 'human-gates'], remove_by: 'owner' });
-    expect(requests[6].body).toEqual({ name: 'fieldhouse', remove: true, confirm: true });
+    expect(requests[5].body).toEqual({ base_version: 5, preset: 'protected', dry_run: true });
+    expect(requests[6].body).toEqual({ name: 'fieldhouse', guarantees: ['no-runner-lands', 'human-gates'], remove_by: 'owner' });
+    expect(requests[7].body).toEqual({ name: 'fieldhouse', remove: true, confirm: true });
     // diff printed the one knob; show printed the read it verified the fields of.
     expect(outs.join('')).toContain('human_key');
   });
@@ -760,7 +970,7 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
       await expect(run(['set', policyFile, '--base', '4'])).resolves.toBe(0);
       await expect(run(['apply', 'protected', '--base', '5'])).resolves.toBe(0);
       await expect(run(['floor', 'add', 'fieldhouse', '--guarantees', 'no-runner-lands'])).resolves.toBe(0);
-      await expect(run(['floor', 'remove', 'fieldhouse'])).resolves.toBe(0);
+      await expect(run(['floor', 'remove', 'fieldhouse', '--yes'])).resolves.toBe(0);
       // A named repository (two positionals) still wins over the home.
       await expect(run(['diff', 'docs', policyFile])).resolves.toBe(0);
     } finally {
@@ -973,7 +1183,7 @@ describe('the client versions the CLI states and answers (R-BTN-197, B-254)', ()
   });
 
   it('clientVersion names the package version, +dev from this checkout (B-138\'s guard)', () => {
-    expect(clientVersion()).toMatch(/^baton\/\d+\.\d+\.\d+\+dev$/);
+    expect(clientVersion()).toMatch(/^baton\/\d+\.\d+\.\d+\+dev\.[0-9a-f]{12}$/);
   });
 
   it('send carries Baton-Client and warns once below the recommendation, the command still running', async () => {

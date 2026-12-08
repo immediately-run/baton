@@ -1,0 +1,10 @@
+---
+title: "B-265 review round 2"
+description: "Unclaimed executor home scope on a registered self-hosted forge."
+---
+
+Reviewed head: `298b7c62e8e668c2f5bb438adf227c124805f380`.
+[Forge review](https://github.com/immediately-run/baton/pull/505#pullrequestreview-6118671243).
+Verdict: **changes**.
+
+- [Self-hosted SSH home](https://github.com/immediately-run/baton/pull/505#discussion_r4744066499): fixed by preferring the registered home path from Baton for unclaimed runner sessions and replay. S-BTN-210 checks that a pinned placement probe receives the full GitLab subgroup path and that a plain-git registration on the same SSH origin receives no forge path.

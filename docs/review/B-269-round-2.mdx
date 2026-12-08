@@ -1,0 +1,16 @@
+---
+title: B-269 review round 2
+description: Disposition of the GitHub REST migration findings.
+---
+
+The [round-two review of Baton #503](https://github.com/immediately-run/baton/pull/503#pullrequestreview-6119653506)
+at `9cf693d27772fcec78d8d079c5a1c9bac13302d9` requested changes and repeated the six findings from round one.
+
+| Finding | Disposition |
+|---|---|
+| [Canonical pagination](https://github.com/immediately-run/baton/pull/503#discussion_r4744796930) | Fixed. GitHub's numeric repository path is a continuation signal; the reader increments the page on the original route. |
+| [Comment-backed outputs](https://github.com/immediately-run/baton/pull/503#discussion_r4744796957) | Still blocking. REST comment timestamps do not prove editor identity or the absence of edits. The harness cancelled the owner question; no contract revision was approved. The reader still fails closed for both witness paths. |
+| [Request budget](https://github.com/immediately-run/baton/pull/503#discussion_r4744796971) | Partially fixed. Author search joins large result sets against bounded list pages, and the large-board fixture reads complete facts when the forge reports a primary quota of at least 5,000 requests per hour. The same board still exceeds the 200-request budget for low or unknown quotas; no partial snapshot is posted. |
+| [Route test coverage](https://github.com/immediately-run/baton/pull/503#discussion_r4744796987) | The manifest test now captures actual `gh api` requests from the configured review launcher and a shipped reconciliation launcher, including the legacy branch and explicit URL paths. It combines them with the REST reader and shared client requests. |
+| [Configured home upgrade](https://github.com/immediately-run/baton/pull/503#discussion_r4744797000) | Fixed. Regenerated the home launchers without changing the configured graph; the integration test uses them directly. |
+| [Legacy URL parsing](https://github.com/immediately-run/baton/pull/503#discussion_r4744797015) | Fixed and exercised through the configured close with a repository owner named `pull`. |

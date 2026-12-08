@@ -23,7 +23,8 @@ depends_on:
   - B-43
   - B-10
   - B-11
-  - R3-1259
+  - B-352
+  - B-353
 ---
 
 **Brief:** the ticket plan for the current-state spec (PR #71, 2026-10-20), §2's B-66. With
@@ -41,7 +42,7 @@ versions replaying in-flight tickets); [§15](../spec/BATON_SPEC/15-verification
 **Depends on:** B-59 (suspend, `handled`, `resume`), B-63 (the `waiting` choice station), B-65
 (`lifetime: parent`, `retract` as a compensation), B-7 (the `answer` person leg), B-43 (course
 directories in the baton repository), B-10 (leg `requires`), B-11 (`retry` with `exhausted`),
-R3-1259 (`lapse`'s `not_before`).
+B-352 and B-353 (`lapse`'s `not_before`: [R-BTN-89](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5)'s `wait` verdict and the default selector that honours it).
 
 ### Requires
 
@@ -118,3 +119,11 @@ _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC
 _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: the three handler courses are part 9 of [the conditions proposal](../spec/proposals/conditions.md); the suspend wait they answer is part 2. S-BTN-127, S-BTN-128 and S-BTN-129 are no longer rows of the verification section: they are in [the proposals' scenarios](../spec/proposals/scenarios.md), under "Conditions: handlers and the suspend wait". Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is otherwise as the earlier note of this day leaves it.)_
 
 _(2026-11-20: rules re-read: R-BTN-169, R-BTN-162)_
+
+_(2026-12-05: depends on B-352 and B-353 instead of R3-1259, which is re-scoped to schedules (the Baton-born tickets proposal, step 2); a leg result's `not_before` is R-BTN-89's `wait` verdict, built by those two.)_
+
+_(2026-12-06: rules re-read: R-BTN-116, R-BTN-163, R-BTN-131)_
+
+_(2026-12-06: rules re-read: R-BTN-160)_
+
+_(2026-12-06: rules re-read: R-BTN-122)_

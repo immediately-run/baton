@@ -1,0 +1,11 @@
+---
+title: B-419 review round 5
+description: Finding and disposition for the fifth review of create-pr review round counting.
+---
+
+[Round 5 review](https://github.com/immediately-run/baton/pull/515#pullrequestreview-6124472369) on
+`2e29230c2142ca875b9259a3da42df26cbe6829c`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Retiring a refusal can revive an older approval on a retained sibling](https://github.com/immediately-run/baton/pull/515#discussion_r4748723281) | Fixed. Reviews through the latest retired verdict still spend rounds but cannot authorize placement for the replacement. S-BTN-43 tests that a recorded `reviewed` position asks at green, routes red to `fix` even with a grant, and queues review only once the replacement's CI is green. |

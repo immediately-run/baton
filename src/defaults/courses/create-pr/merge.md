@@ -20,12 +20,18 @@ the PR's change is on the default branch and the ticket is closed.
 
 ## Before merging
 
+The stub tests the live home PR against the default branch before starting you, unless Baton
+recorded a waiver. A conflict queues `fix` with a red marker; `fix` merges in the default branch
+and records the prior review head and resolution commit. The resulting head goes through the gate
+and review again, even when the ordinary review budget is spent. A default branch that moved while
+testing triggers a retry; a red candidate on the unchanged base is blocked.
+
 - **Never merge red.** Every required check on the PR's current head has concluded and passed. A
   check still running is not a pass; wait for it, or stop and say so.
 - No blocking finding is open on the PR.
-- The PR is mergeable. A conflict is resolved by merging the default branch into the PR's branch,
-  never by rewriting its history. Regenerate lock files and generated files with the repository's
-  own tooling. Run the checks again after resolving.
+- Recheck approval on the exact head you will merge. Use the forge's expected head check. If
+  either of the tested refs moved or a conflict appeared after preflight, stop; do not change the
+  PR branch in this leg.
 
 ## Merge
 
@@ -45,12 +51,21 @@ repository closes tickets another way. If an exit criterion turned out to need s
 ticket cannot do, such as a live check or a step only a person can take, file it as its own
 ticket rather than leaving this one open.
 
+**Open should-fix findings become one follow-up ticket.** A PR may merge with should-fix findings
+still open: only blocking ones stop it. Before you close the ticket, list every should-fix finding
+on the ticket's PRs that no reply closed and no commit fixed, and file them as **one** new ticket
+with `$BATON_DIBBER new` (the order from `baton tickets filing-order`, as the fix leg files
+follow-ups), its body naming this ticket, each finding's link and its one-line mechanism, and
+`depends_on` empty. Nits are not filed. With no open should-fix finding, file nothing. Name the
+new ticket's id in your last output before the answer line.
+
 ## When you do not merge
 
-If a check is red, a blocking finding is open or the merge is refused, do not merge: end with
-lines that say which PR and why. The stub reads the forge after you exit and reports `merged`
-only when every PR of the ticket is merged and none is open; otherwise the leg fails, quoting
-your last lines, and the ticket stays where it was.
+If a required check is red, the PR conflicts, a blocking finding is open, or the forge refuses
+merge, do not merge. Exit 0 with the PR and the concrete reason on your last line. The stub
+independently reads the forge: a PR still open ends the attempt without an automatic retry.
+If a forge request failed (for example, a timeout or service outage) and you cannot tell whether
+merge was refused or completed, report that request failure and exit nonzero.
 
 ## Do not
 

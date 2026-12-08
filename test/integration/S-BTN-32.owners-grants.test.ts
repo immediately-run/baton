@@ -46,6 +46,31 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-32 owners and grants', () => {
+  it('re-grants preserve omitted fields, with atomic before/after and capability deltas', async () => {
+    const path = '/v1/owner/docs/grants';
+    const key = { public_key: k.publicKey };
+    const original = { hostname: 'k-host', label: 'first', capabilities: ['agent-venue'], max_claims: 2, deliver_interactions: true };
+    const created = await keyCall(docsOwner, path, { ...key, ...original });
+    expect(created.status).toBe(200);
+    expect(created.json.before).toBeNull();
+    const replaced = await keyCall(docsOwner, path, { ...key, capabilities: ['human-operator', 'llm-call'] });
+    const replacement = { ...original, capabilities: ['human-operator', 'llm-call'] };
+    expect(replaced.json).toMatchObject({ ok: true, before: created.json.after, after: replacement });
+    const added = await keyCall(admin, '/v1/admin/grants', { repository: 'docs', ...key, add_capabilities: ['inference:*'] });
+    const addition = { ...replacement, capabilities: ['human-operator', 'inference:*', 'llm-call'] };
+    expect(added.json).toMatchObject({ ok: true, before: replacement, after: addition });
+    const ambiguous = await keyCall(docsOwner, path, { ...key, capabilities: [], remove_capabilities: ['human-operator'] });
+    expect(ambiguous.status).toBe(400);
+    expect((await keyCall(docsOwner, path, { ...key, add_capabilities: ['agent-venue'] })).status).toBe(400);
+    const removed = await keyCall(docsOwner, path, { ...key, remove_capabilities: ['inference:*'], max_claims: 1, deliver_interactions: false, label: 'second' });
+    expect(removed.json).toMatchObject({ ok: true, before: addition, after: { ...replacement, max_claims: 1, deliver_interactions: false, label: 'second' } });
+    const read = await keyCall(docsOwner, path);
+    expect(read.json.grants).toEqual([expect.objectContaining({ label: 'second', max_claims: 1, deliver_interactions: false })]);
+    expect((await keyCall(opsOwner, '/v1/owner/ops/grants', { ...key, label: 'outside' })).status).toBe(409);
+    expect((await keyCall(opsOwner, '/v1/owner/ops/grants', { ...key, capabilities: ['llm-call'] })).status).toBe(200);
+    expect((await keyCall(docsOwner, path, { ...key, label: 'shared' })).status).toBe(409);
+  });
+
   it('a granted key works where it is granted, with what that repository granted', async () => {
     expect((await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: k.publicKey, hostname: 'k-host', capabilities: ['agent-venue'] })).status).toBe(200);
     const secret = 'secret-k';
@@ -65,14 +90,14 @@ describe('S-BTN-32 owners and grants', () => {
     // ops' owner cannot touch docs' grant, nor take K's hostname. B-104 (R-BTN-121 as
     // amended, rule 6 retired): human-operator is granted like any capability — by an owner
     // and by an administrator alike.
-    expect((await keyCall(opsOwner, `/v1/owner/docs/grants/${encodeURIComponent(k.fingerprint)}/revoke`, {})).json.code).toBe('forbidden');
+    expect((await keyCall(opsOwner, `/v1/owner/docs/grants/${encodeURIComponent(k.fingerprint)}/revoke`, { confirm: true })).json.code).toBe('forbidden');
     expect((await keyCall(opsOwner, '/v1/owner/ops/grants', { public_key: k.publicKey, hostname: 'other-host', capabilities: [] })).json.code).toBe('conflict');
     const other = await makeKey('ssh-ed25519', 'other');
     expect((await keyCall(opsOwner, '/v1/owner/ops/grants', { public_key: other.publicKey, hostname: 'op-host', capabilities: ['human-operator'] })).status).toBe(200);
     // An administrator may grant it too.
     expect((await keyCall(admin, '/v1/admin/grants', { repository: 'ops', public_key: other.publicKey, hostname: 'op-host', capabilities: ['human-operator'] })).status).toBe(200);
     // Removing docs' last owner is refused.
-    expect((await keyCall(docsOwner, '/v1/owner/docs/owners', { fingerprint: docsOwner.fingerprint, remove: true })).json.code).toBe('conflict');
+    expect((await keyCall(docsOwner, '/v1/owner/docs/owners', { fingerprint: docsOwner.fingerprint, remove: true, confirm: true })).json.code).toBe('conflict');
     // An administrator's key is never a runner's.
     expect((await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: admin.publicKey, hostname: 'admin-host', capabilities: [] })).json.code).toBe('conflict');
   });
@@ -87,15 +112,6 @@ describe('S-BTN-32 owners and grants', () => {
     // R3-9002 requires agent-venue: granted on ops, not on docs.
     expect((await runnerAs(k, '/v1/runner/claim', { request_id: 'req-k-docs-2', ticket_id: 'docs:R3-9002' }, secret)).json).toMatchObject({ code: 'not-eligible', rule: 4 });
     expect((await runnerAs(k, '/v1/runner/claim', { request_id: 'req-k-ops-2', ticket_id: 'ops:R3-9002' }, secret)).json).toMatchObject({ ticket_id: 'ops:R3-9002' });
-  });
-
-  it('a grant’s max_tier caps the key in that repository', async () => {
-    await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: k.publicKey, hostname: 'k-host', capabilities: ['agent-venue'], max_tier: 'routine' });
-    const secret = 'secret-k';
-    const hb = await runnerAs(k, '/v1/runner/heartbeat', hbBody('vm-a', { hostname: 'k-host', session_name: 'k', secret_hash: await sha256(secret), tier_ceiling: 'critical' }));
-    // R3-9002 is judgement: above the grant's routine.
-    expect((await runnerAs(k, '/v1/runner/claim', { request_id: 'req-k-docs-3', ticket_id: 'docs:R3-9002' }, secret)).json).toMatchObject({ code: 'not-eligible', rule: 5 });
-    expect(await recommended(hb.json.runner_id as number)).toEqual(['docs:R3-9001']);
   });
 
   it('a login link works once, within 5 minutes; its session ends when its key leaves BATON_ADMIN_KEYS', async () => {
@@ -127,7 +143,7 @@ describe('S-BTN-32 owners and grants', () => {
     await keyCall(docsOwner, '/v1/owner/docs/grants', { public_key: k.publicKey, hostname: 'k-host', capabilities: ['agent-venue'] });
     const secret = 'secret-k';
     expect((await runnerAs(k, '/v1/runner/heartbeat', hbBody('vm-a', { hostname: 'k-host', session_name: 'k', secret_hash: await sha256(secret) }))).status).toBe(200);
-    expect((await keyCall(admin, `/v1/admin/keys/${encodeURIComponent(k.fingerprint)}/revoke`, {})).status).toBe(200);
+    expect((await keyCall(admin, `/v1/admin/keys/${encodeURIComponent(k.fingerprint)}/revoke`, { confirm: true })).status).toBe(200);
     expect((await runnerAs(k, '/v1/runner/heartbeat', hbBody('vm-a', { hostname: 'k-host', session_name: 'k' }), secret)).status).toBe(401);
     expect(await rows(`SELECT count(*) AS n FROM events WHERE kind = 'admin'`)).toEqual([{ n: 4 }]);
   });

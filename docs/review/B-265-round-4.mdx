@@ -1,0 +1,11 @@
+---
+title: "B-265 review round 4"
+description: "Isolate cached home identities from each other and from the local work queue."
+---
+
+Reviewed head: `4af1e80fa4ec2c4697f71bc4e6ad3ef177607e3b`.
+[Forge review](https://github.com/immediately-run/baton/pull/505#pullrequestreview-6120333746).
+Verdict: **changes**.
+
+- [Heartbeat can erase an acknowledged order](https://github.com/immediately-run/baton/pull/505#discussion_r4745318928): fixed by moving the home cache off the queue file. S-BTN-242 has the CLI acknowledge an order during a heartbeat and checks that cache writes neither change nor replace the queue file.
+- [Shared checkouts lose earlier registrations](https://github.com/immediately-run/baton/pull/505#discussion_r4745318938): fixed by storing one cache file per Baton origin and repository. S-BTN-242 writes three registrations on the same checkout before restarting offline, then checks the pinned executor brief for both forge paths, an explicit plain-git home, and unregistered pairs.

@@ -9,25 +9,29 @@
 // runner stops the session; a joinable session nobody joins ends `leg-timeout` at its
 // `deadline_s`, a failed attempt, its condition closing with it. The API side is
 // S-BTN-222.interact.test.ts, on both hosts.
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { callChannel } from '../../src/runner/channel';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import { course as courseEntry, cutover, Git, keyCall, placed, register, rows, setAdminKeys, setClock, syncCall, tick, ticket, TOKENS } from '../helpers';
+import { claimItem, course as courseEntry, cutover, Git, keyCall, placed, register, rows, setAdminKeys, setClock, syncCall, tick, ticket } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
-import { Runner } from '../../src/runner/runner';
-import { BatonApi } from '../../src/runner/api';
+import { runnerApi, testRunner, until } from '../lib/runnerRig';
+import type { BatonApi } from '../../src/runner/api';
 import { builtinExecutor, type Executor, type Handle } from '../../src/runner/executor';
 import { graphOf } from '../../src/core/graph';
+import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
 import { call as hostCall } from '#host';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLI = join(ROOT, 'cli', 'baton.mjs');
 const T0 = Date.parse('2026-11-14T11:00:00Z');
 const LINK = 'https://claude.ai/s/r_0000000000000000000000000';
+/** B-459 (R-BTN-113): the Spotter target the linking executor's sessions name beside their link. */
+const JOIN = { mux: 'r_0000000000000000000000000', aud: 'ad'.repeat(32) };
 
 /** The course under test: `implement` runs with a deadline, `review` without one (a script leg
  *  with no deadline), `merge` joinable (its agent posts its result and runs on), `auto-review`
@@ -50,13 +54,14 @@ const TIMEOUT_COURSE = {
   legs: { linger: { from: ['filed'], to: 'merged', max_duration: 60 } },
 } as Record<string, unknown>;
 
-/** An executor whose leg sessions name a session link (R-BTN-113: the handle's `link` is the
- *  session's own — what a cloud-session executor reports; `builtin` names none). */
+/** An executor whose leg sessions name a session link and a Spotter target (R-BTN-113: the
+ *  handle's `link` and `join` are the session's own — what a cloud-session executor reports;
+ *  `builtin` names neither). */
 function linkingExecutor(link: string): Executor {
   const base = builtinExecutor();
   return {
     api: base.api, source: base.source, digest: base.digest, provides: base.provides,
-    async start(o) { return { ...(await base.start(o)), ...(o.brief.kind === 'leg' ? { link } : {}) }; },
+    async start(o) { return { ...(await base.start(o)), ...(o.brief.kind === 'leg' ? { link, join: JOIN } : {}) }; },
     exec: (h: Handle, a: string[], o: Parameters<Executor['exec']>[2]) => base.exec(h, a, o),
     stop: base.stop.bind(base),
     end: base.end.bind(base),
@@ -130,6 +135,7 @@ export async function run(ctx) {
     // joins, nothing is posted, and the leg's own deadline takes the claim back.
     linger: `${prelude}
 export async function run(ctx) {
+  note({ can_interact: ctx.can_interact });
   for (let i = 0; i < 100 && raise('interact') !== 0; i++) await new Promise((r) => setTimeout(r, 100));
   await new Promise(() => {});
 }
@@ -138,7 +144,7 @@ export async function run(ctx) {
 }
 
 /** A scratch home checkout: both courses, their leg scripts, the settings naming them. */
-function writeHome(scripts: Record<string, string>): { home: string; sha: string } {
+function writeHome(scripts: Record<string, string>, graph = COURSE, agent_command?: string): { home: string; sha: string } {
   const home = mkdtempSync(join(tmpdir(), 'baton-222-'));
   const g = (...a: string[]) => execFileSync('git', ['-C', home, ...a], { encoding: 'utf8' });
   g('init', '-q', '-b', 'main');
@@ -146,11 +152,11 @@ function writeHome(scripts: Record<string, string>): { home: string; sha: string
     mkdirSync(dirname(join(home, path)), { recursive: true });
     writeFileSync(join(home, path), text);
   };
-  write('.baton/courses/roadmap-pr/course.json', `${JSON.stringify(COURSE, null, 2)}\n`);
+  write('.baton/courses/roadmap-pr/course.json', `${JSON.stringify(graph, null, 2)}\n`);
   write('.baton/courses/timeout-pr/course.json', `${JSON.stringify(TIMEOUT_COURSE, null, 2)}\n`);
-  write('.baton/baton.json', `${JSON.stringify({ courses: [{ id: 'roadmap-pr', version: 3 }, { id: 'timeout-pr', version: 1 }] }, null, 2)}\n`);
+  write('.baton/baton.json', `${JSON.stringify({ agent_command, courses: [{ id: 'roadmap-pr', version: 3 }, { id: 'timeout-pr', version: 1 }] }, null, 2)}\n`);
   for (const [name, text] of Object.entries(scripts)) write(`.baton/courses/roadmap-pr/legs/${name}.mjs`, text);
-  write('.baton/courses/timeout-pr/legs/linger.mjs', scripts.linger!);
+  if (scripts.linger != null) write('.baton/courses/timeout-pr/legs/linger.mjs', scripts.linger);
   g('add', '-A');
   g('-c', 'user.email=b234@test', '-c', 'user.name=b234 test', 'commit', '--no-gpg-sign', '-qm', 'courses');
   return { home, sha: g('rev-parse', 'HEAD').trim() };
@@ -158,6 +164,7 @@ function writeHome(scripts: Record<string, string>): { home: string; sha: string
 
 let git: Git;
 let stateFile: string;
+let repoOwner: Awaited<ReturnType<typeof makeKey>>;
 /** The board's head is the home checkout's own commit — the runner loads the claim's course
  *  from it (R-BTN-34), so a post's sha must be one the home holds. */
 let boardSha: string | null = null;
@@ -176,7 +183,7 @@ async function postBoard(tickets: { id: string; course_id?: string }[], stations
 beforeEach(async () => {
   await setClock(T0);
   const admin = await makeKey('ssh-ed25519', 'admin');
-  const owner = await makeKey('ssh-ed25519', 'docs-owner');
+  const owner = repoOwner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   git = new Git();
@@ -190,29 +197,229 @@ beforeEach(async () => {
   stateFile = join(tmpdir(), `baton-222-${process.pid}-${Math.random().toString(16).slice(2)}.json`);
 });
 
-const newRunner = (home: string, log: (l: string) => void, over: Record<string, unknown> = {}, onBeat?: (body: Record<string, any>) => void) => new Runner({
-  api: new BatonApi({
-    url: 'https://baton.test',
+const newRunner = (home: string, log: (l: string) => void, over: Record<string, unknown> = {}, onBeat?: (body: Record<string, any>) => Response | void, transport = hostCall) => testRunner({
+  api: runnerApi({
     transport: async (req) => {
-      // §7.5 R-BTN-90 (B-234): the beats a run's finish went out on, for the assertions below.
-      if (onBeat && new URL(req.url).pathname === '/v1/runner/heartbeat') onBeat(await req.clone().json() as Record<string, any>);
-      return hostCall(req);
+      if (onBeat && new URL(req.url).pathname === '/v1/runner/heartbeat') {
+        const response = onBeat(await req.clone().json() as Record<string, any>);
+        if (response) return response;
+      }
+      return transport(req);
     },
-    auth: (_m, _u, _b, secret) => ({ Authorization: `Bearer ${TOKENS['vm-a']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}) }),
   }),
-  home, repository: 'docs', hostname: 'vm-a', harness: 'opencode', capabilities: ['key:zai'],
+  home, capabilities: ['key:zai'],
   session: `b234-${Math.random().toString(16).slice(2, 8)}`, courses: [{ course: 'roadmap-pr', version: 3 }, { course: 'timeout-pr', version: 1 }],
   stateFile, beatEvery: 150, log, executor: linkingExecutor(LINK), signalGraceMs: 500, ...over,
 });
 
 const said = (record: string) => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { type: string; code: number | null; err?: string; out?: string }) : []);
 const conditionRows = (ticket: string) => rows<{ type: string; disposition: string; outcome: string; url: string | null; closed_how: string | null }>(
-  'SELECT type, disposition, outcome, url, closed_how FROM conditions WHERE ticket_id = ? ORDER BY id', ticket);
+  'SELECT type, disposition, outcome, url, closed_how FROM conditions WHERE ticket_id = ? AND claim_id IS NOT NULL ORDER BY id', ticket);
 const cleanup = (home: string) => {
   rmSync(home, { recursive: true, force: true });
   rmSync(stateFile, { force: true });
+  rmSync(`${stateFile}.view`, { force: true });
   rmSync(`${stateFile}.spool.jsonl`, { force: true });
 };
+
+describe('S-BTN-62 and S-BTN-75: channel results and bounded chains', () => {
+  const scripts = {
+    linger: 'export async function run() { return null; }',
+    implement: `export async function run() { await new Promise((resolve) => setInterval(resolve, 60000)); }
+export async function close() { return 'https://example.test/evidence'; }
+export async function handoff() { return 'https://example.test/handoff'; }`,
+    review: `export async function run() { return { suspend: true, reached: 'reviewed' }; }
+export async function close() { return null; }
+export async function handoff() { return 'https://example.test/handoff'; }`,
+  };
+
+  it('refuses invalid moves locally, then arrives with a staged output and suspends before an unlisted leg', async () => {
+    // The output is this test's own: a declared output is required of every completed run (B-39),
+    // so the shared course, whose other tests produce none, declares none.
+    const legs = COURSE.legs as Record<string, Record<string, unknown>>;
+    const graph = { ...COURSE, legs: { ...legs, implement: { ...legs.implement, outputs: { effect: { schema: 'std:effect@1' } } } },
+      stations: { ...roadmapPr.stations, 'pr-open': { entry: [{ output: 'effect', schema: 'std:effect@1' }] } } };
+    git.registry[0] = courseEntry(3, 3, { course: graph });
+    const { home, sha } = writeHome(scripts, graph);
+    boardSha = sha;
+    await postBoard([{ id: 'A' }, { id: 'B' }], {
+      A: placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]),
+      B: placed('filed', [], [['implement', 'ready']]),
+    });
+    await register('vm-a');
+    const base = builtinExecutor();
+    let started!: (o: Parameters<Executor['start']>[0]) => void;
+    const ready = new Promise<Parameters<Executor['start']>[0]>((resolve) => { started = resolve; });
+    const executor: Executor = { ...base, async start(o) {
+      const handle = await base.start(o);
+      if (o.channel) started(o);
+      return handle;
+    } };
+    const runner = newRunner(home, () => {}, { executor, bounds: { legs: ['implement'] }, now: () => T0 });
+    const locks = vi.spyOn(runner as unknown as { ensureLegLocks(run: unknown, leg: string): Promise<boolean> }, 'ensureLegLocks')
+      .mockImplementation(async (_run, leg) => leg !== 'review');
+    const running = runner.runOnce();
+    try {
+      const { channel, brief } = await Promise.race([ready, running.then(() => { throw new Error('runner ended before serving'); })]);
+      expect(statSync(channel!).mode & 0o777).toBe(0o600);
+      const call = (op: string, fields: Record<string, unknown> = {}) => callChannel(channel!, { op, ...fields });
+      const view = JSON.parse(readFileSync(brief.env.BATON_STATE, 'utf8'));
+      expect(view.secret).toBeUndefined();
+      expect(view.claim).toMatchObject({ ticket_id: 'docs:B', nonce: expect.any(String) });
+      expect(brief.env.BATON_TOKEN).toBeUndefined();
+      expect(await call('status')).toMatchObject({ ok: true, leg: 'implement' });
+      expect(await call('done', { reached: 'merged' })).toMatchObject({ ok: false, error: expect.stringContaining('not an outcome') });
+      expect(await call('done', { reached: 'pr-open', next: 'review' })).toMatchObject({ ok: false, error: expect.stringContaining('requires output effect') });
+      expect(await call('output', { name: 'effect', value: { kind: 'test' } })).toMatchObject({ ok: false, error: expect.stringContaining('fails std:effect@1') });
+      expect(await rows('SELECT leg FROM claim_legs ORDER BY seq')).toEqual([{ leg: 'implement' }]);
+      expect(await call('output', { name: 'effect', value: { kind: 'test', at: new Date(T0).toISOString() } })).toEqual({ ok: true });
+      expect(await call('done', { result: { suspend: true, reached: 'pr-open', next: 'review', detail: 'x'.repeat(201) } }))
+        .toMatchObject({ ok: false, error: expect.stringContaining('200 characters') });
+      expect(await call('done', { reached: 'pr-open', next: 'review' })).toEqual({ ok: true });
+      expect(await running).toMatchObject({ ticket: 'docs:B', end_reason: 'suspended:pr-open', reached: 'pr-open', handoff: 'https://example.test/handoff' });
+      expect(locks.mock.calls.map(([, leg]) => leg)).toEqual(['implement']);
+      expect(await rows('SELECT leg FROM claim_legs ORDER BY seq')).toEqual([{ leg: 'implement' }]);
+      expect(await runner.runOnce()).toBeNull(); // the bounded claim does not take A's review
+    } finally {
+      runner.stopNow();
+      await running.catch(() => {});
+      runner.stop();
+      cleanup(home);
+    }
+  });
+
+  it('accepts a corrected post and advances to an allowed next leg', async () => {
+    git.registry = [courseEntry(3, 3)];
+    const { home, sha } = writeHome(scripts, roadmapPr);
+    boardSha = sha;
+    await postBoard([{ id: 'A' }], { A: placed('filed', [], [['implement', 'ready']]) });
+    await register('vm-a');
+    const base = builtinExecutor();
+    let started!: (socket: string) => void;
+    const ready = new Promise<string>((resolve) => { started = resolve; });
+    const executor: Executor = { ...base, async start(o) {
+      if (o.brief.leg === 'implement' && o.channel) started(o.channel);
+      return base.start(o);
+    } };
+    const runner = newRunner(home, () => {}, { executor, bounds: { legs: ['implement', 'review'] } });
+    const running = runner.runOnce();
+    try {
+      const socket = await Promise.race([ready, running.then(() => { throw new Error('runner ended before serving'); })]);
+      expect(await callChannel(socket, { op: 'done', reached: 'pr-open', next: 'merge' })).toMatchObject({ ok: false, error: expect.stringContaining('does not leave') });
+      expect(await callChannel(socket, { op: 'done', reached: 'pr-open', next: 'review' })).toEqual({ ok: true });
+      expect(await running).toMatchObject({ ticket: 'docs:A', end_reason: 'suspended:reviewed' });
+      expect(await rows('SELECT leg FROM claim_legs ORDER BY seq')).toEqual([{ leg: 'implement' }, { leg: 'review' }]);
+    } finally {
+      runner.stopNow();
+      await running.catch(() => {});
+      runner.stop();
+      cleanup(home);
+    }
+  });
+
+  it.each(['count', 'deadline'])('suspends at the completed leg when the %s bound is reached', async (bound) => {
+    git.registry = [courseEntry(3, 3)];
+    const { home, sha } = writeHome({ ...scripts, implement: scripts.implement.replace(
+      'await new Promise((resolve) => setInterval(resolve, 60000));', "return { reached: 'pr-open', next: 'review' };",
+    ) }, roadmapPr);
+    boardSha = sha;
+    await postBoard([{ id: 'A' }], { A: placed('filed', [], [['implement', 'ready']]) });
+    await register('vm-a');
+    let now = T0;
+    const base = builtinExecutor();
+    const executor: Executor = { ...base, exec(h, argv, opts) {
+      if (bound === 'deadline' && argv[2] === 'run') now = T0 + 1000;
+      return base.exec(h, argv, opts);
+    } };
+    const runner = newRunner(home, () => {}, { executor, now: () => now,
+      bounds: bound === 'count' ? { legs: ['implement', 'review'], maxLegs: 1 } : { until: T0 + 1000 },
+    });
+    try {
+      expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:A', end_reason: 'suspended:pr-open' });
+      expect(await rows('SELECT leg FROM claim_legs ORDER BY seq')).toEqual([{ leg: 'implement' }]);
+      if (bound === 'deadline') expect(await runner.runOnce()).toBeNull();
+    } finally {
+      runner.stop();
+      cleanup(home);
+    }
+  });
+
+  it.each(['first', 'successor'])('does not dispatch or record a %s start when /advance crosses the deadline', async (boundary) => {
+    git.registry = [courseEntry(3, 3)];
+    const { home, sha } = writeHome({ ...scripts, implement: scripts.implement.replace(
+      'await new Promise((resolve) => setInterval(resolve, 60000));', "return { reached: 'pr-open', next: 'review' };",
+    ) }, roadmapPr);
+    boardSha = sha;
+    await postBoard([{ id: 'A' }], { A: placed('filed', [], [['implement', 'ready']]) });
+    await register('vm-a');
+    const runs: string[] = [];
+    const base = builtinExecutor();
+    const executor: Executor = { ...base, exec(h, argv, opts) {
+      if (argv[2] === 'run') runs.push(basename(argv[3]));
+      return base.exec(h, argv, opts);
+    } };
+    const runner = newRunner(home, () => {}, { executor, now: () => T0, bounds: { until: T0 + 1000 } }, undefined, async (req) => {
+      if (new URL(req.url).pathname.endsWith('/advance')) {
+        const { leg, start_before } = await req.clone().json() as { leg: string; start_before: number };
+        expect(start_before).toBe(T0 + 1000);
+        if (leg === (boundary === 'first' ? 'implement' : 'review')) await setClock(T0 + 1000);
+      }
+      return hostCall(req);
+    });
+    try {
+      const station = boundary === 'first' ? 'filed' : 'pr-open';
+      expect(await runner.runOnce()).toMatchObject({ end_reason: `suspended:${station}`, reached: station });
+      expect(await rows('SELECT leg FROM claim_legs ORDER BY seq')).toEqual(boundary === 'first' ? [] : [{ leg: 'implement' }]);
+      expect(runs).toEqual(boundary === 'first' ? [] : ['implement.mjs']);
+    } finally {
+      runner.stop();
+      cleanup(home);
+    }
+  });
+
+  it.each(['executor setup', 'link heartbeat'])('does not dispatch past the deadline during %s, and retries the final end', async (phase) => {
+    git.registry = [courseEntry(3, 3)];
+    const { home, sha } = writeHome(scripts, roadmapPr);
+    boardSha = sha;
+    await postBoard([{ id: 'A' }], { A: placed('filed', [], [['implement', 'ready']]) });
+    await register('vm-a');
+    let now = T0;
+    const calls: string[] = [];
+    const ends: unknown[] = [];
+    const base = builtinExecutor();
+    const executor: Executor = { ...base, async start(o) {
+      const h = await base.start(o);
+      if (o.brief.leg !== 'implement') return h;
+      if (phase === 'executor setup') now = T0 + 1000;
+      return { ...h, link: LINK };
+    }, exec(h, argv, opts) {
+      calls.push(argv[2]);
+      // If dispatch were incorrectly allowed, let the test reach its assertion promptly.
+      if (argv[2] === 'run') return { result: Promise.resolve({ status: 1, stdout: '', stderr: 'unexpected run' }), write() {}, kill() {} };
+      return base.exec(h, argv, opts);
+    } };
+    const runner = newRunner(home, () => {}, { executor, now: () => now, bounds: { until: T0 + 1000 } }, (body) => {
+      if (phase === 'link heartbeat' && body.session_url === LINK) now = T0 + 1000;
+    }, async (req) => {
+      if (new URL(req.url).pathname.endsWith('/end')) {
+        ends.push(await req.clone().json());
+        if (ends.length === 1) return Response.json({ code: 'unavailable' }, { status: 503 });
+      }
+      return hostCall(req);
+    });
+    try {
+      await runner.work();
+      expect(calls).not.toContain('run');
+      expect(ends).toHaveLength(2);
+      expect(ends[0]).toEqual(ends[1]);
+      expect(ends[1]).toMatchObject({ end_reason: 'suspended:filed', reached: 'filed', next: 'implement' });
+      expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:filed' }]);
+    } finally {
+      runner.stop();
+      cleanup(home);
+    }
+  });
+});
 
 describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-BTN-195)', () => {
   it('a linked run raises interact twice and hitl; a leg with no deadline raises no interact; the subject and body stay in the runner\'s log', async () => {
@@ -224,7 +431,7 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
     try {
       const lines: string[] = [];
       const beats: Record<string, any>[] = [];
-      const r = newRunner(home, (l) => lines.push(l), {}, (b) => beats.push(b));
+      const r = newRunner(home, (l) => lines.push(l), {}, (b) => { beats.push(b); });
       r.start(); // the beats: what lands the session link (R-BTN-113) while the leg runs
       const outcome = await r.runOnce(); // implement → review → merge, merge joinable: ends done
       r.stop();
@@ -235,6 +442,12 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
       // joinable merge (3, its posted result ended the session; the beat still says the script
       // returned) — each once, and never one for a leg that did not run.
       expect(beats.filter((b) => b.leg_finished !== undefined).map((b) => b.leg_finished)).toEqual([1, 2, 3]);
+
+      // B-459 (R-BTN-113, S-BTN-407's runner half): the beats carried each run's Spotter target
+      // beside its link, and Baton kept it on the run's row.
+      expect(beats.some((b) => b.session_url === LINK && JSON.stringify(b.session_join) === JSON.stringify(JOIN)
+        && b.session_joins?.length === 1 && JSON.stringify(b.session_joins[0]) === JSON.stringify({ claim_id: b.session_urls[0].claim_id, ...JOIN }))).toBe(true);
+      expect(await rows('SELECT DISTINCT session_mux, session_aud FROM claim_legs WHERE session_mux IS NOT NULL')).toEqual([{ session_mux: JOIN.mux, session_aud: JOIN.aud }]);
 
       // The channel's answers as the leg recorded them: two interacts and a hitl taken from the
       // deadlined leg; the undeadlined leg's interact refused naming the deadline, its hitl
@@ -267,12 +480,10 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
       expect(lines.join('\n')).toContain('ended at the result posted on its channel');
       expect(lines.join('\n')).toContain('evil.example/phish');
       const person = Number(readFileSync(`${rec}.person`, 'utf8'));
-      let alive = 'alive';
-      for (let i = 0; i < 100 && alive === 'alive'; i++) {
-        try { process.kill(person, 0); } catch { alive = 'gone'; }
-        if (alive === 'alive') await new Promise((res) => setTimeout(res, 50));
-      }
-      expect(alive).toBe('gone');
+      await until(() => {
+        try { process.kill(person, 0); return false; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return true; throw error; }
+      }, Boolean, 'the session child to exit');
     } finally {
       cleanup(home);
     }
@@ -300,6 +511,10 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
       expect(await conditionRows('docs:B')).toEqual([
         { type: 'error.needs-person', disposition: 'interrupt', outcome: 'recorded', url: null, closed_how: 'raised' },
       ]);
+      expect(await rows(`SELECT json_extract(detail_json, '$.error.type') AS type,
+                                json_extract(detail_json, '$.error.message') AS message
+                         FROM events WHERE kind = 'released' AND ticket_id = ?`, 'docs:B'))
+        .toEqual([{ type: 'error.needs-person', message: 'The leg raised error.needs-person.' }]);
       // A non-retryable class holds the ticket (R-BTN-122): the owner's to clear.
       expect(await rows<{ hold: number; hold_reason: string | null }>('SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = ?', 'docs:B'))
         .toEqual([{ hold: 1, hold_reason: 'non-retryable:spec' }]);
@@ -308,7 +523,7 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
     }
   }, 240_000);
 
-  it('a joinable session nobody joins ends leg-timeout at its deadline_s — a failed attempt — and its condition closes with it', async () => {
+  it('a late heartbeat makes a run joinable after startup fails; an unanswered ask ends at its deadline_s', async () => {
     const rec = join(mkdtempSync(join(tmpdir(), 'baton-222-rec-')), 'raises.jsonl');
     const { home, sha } = writeHome(legScripts(rec));
     boardSha = sha;
@@ -317,20 +532,30 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
     try {
       const lines: string[] = [];
       const beats: Record<string, any>[] = [];
-      const r = newRunner(home, (l) => lines.push(l), {}, (b) => beats.push(b));
+      const r = newRunner(home, (l) => lines.push(l), {}, (b) => {
+        beats.push(b);
+        // Fail the startup beat and keep the link from landing until the leg has tried to ask.
+        if (b.session_url === LINK && !said(rec).some((x) => x.type === 'interact')) {
+          return new Response('{}', { status: 503 });
+        }
+      });
       r.start(); // the beats: what lands the session link and delivers the deadline's release
       const once = r.runOnce();
       // The ask lands once a beat has carried the link; then the run waits, joined by no one.
       for (let i = 0; i < 300 && !(await conditionRows('docs:C')).length; i++) await new Promise((res) => setTimeout(res, 100));
-      expect(await conditionRows('docs:C')).toEqual([
-        { type: 'interact', disposition: 'notify', outcome: 'open', url: LINK, closed_how: null },
-      ]);
+      const open = await conditionRows('docs:C');
       // R-BTN-90: the deadline takes the claim back at its instant — a release with reason
       // leg-timeout, delivered by the next beat, the leg stopped at its safe point.
       await setClock(T0 + 61_000);
       await tick();
       const outcome = await once;
       r.stop();
+      expect(lines.some((l) => l.includes('the heartbeat that lands the session link failed'))).toBe(true);
+      expect(said(rec)[0]).toEqual({ can_interact: true });
+      expect(said(rec)[1]).toMatchObject({ type: 'interact', code: 1, err: expect.stringContaining('session link') });
+      expect(open).toEqual([
+        { type: 'interact', disposition: 'notify', outcome: 'open', url: LINK, closed_how: null },
+      ]);
       expect(outcome).toMatchObject({ ticket: 'docs:C', end_reason: 'released:leg-timeout' });
       expect(await rows<{ failed_attempt: number }>('SELECT failed_attempt FROM claims WHERE ticket_id = ? AND end_reason = ?', 'docs:C', 'released:leg-timeout'))
         .toEqual([{ failed_attempt: 1 }]); // §6.10: a failed attempt
@@ -345,29 +570,134 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
     }
   }, 240_000);
 
-  it('the channel\'s own refusals, checked without a claim: no link, baton, an unknown type, a bad severity — none reaching Baton', async () => {
+  it.each([
+    { thrown: `new LegError('error.spec', 'declared failure')`, type: 'error.spec', cls: 'spec', message: 'declared failure' },
+    { thrown: `new Error('plain failure')`, type: 'error.transient', cls: 'transient', message: 'plain failure' },
+  ])('G-BTN-146: ctx.raise and a script that throws $type', async ({ thrown, type, cls, message }) => {
+    const { home, sha } = writeHome({ implement: `
+      import { LegError } from '@immediately-run/baton/leg';
+      export async function run(ctx) {
+        await ctx.raise('warning', { subject: 'private subject', body: 'private body' });
+        throw ${thrown};
+      }
+    ` });
+    boardSha = sha;
+    await postBoard([{ id: 'A' }], { A: placed('filed', [], [['implement', 'ready']]) });
+    await register('vm-a');
+    const r = newRunner(home, () => {});
+    try {
+      expect(await r.runOnce()).toMatchObject({ ticket: 'docs:A', end_reason: `released:cannot-finish:${cls}` });
+      expect((await conditionRows('docs:A')).map(({ type, outcome }) => ({ type, outcome }))).toEqual([
+        { type: 'warning', outcome: 'recorded' },
+        ...(cls === 'spec' ? [{ type, outcome: 'recorded' }] : []),
+      ]);
+      expect(await rows(`SELECT json_extract(detail_json, '$.error.type') AS type,
+                                json_extract(detail_json, '$.error.message') AS message
+                         FROM events WHERE kind = 'released' AND ticket_id = 'docs:A'`)).toEqual([{ type, message }]);
+    } finally {
+      r.stop();
+      cleanup(home);
+    }
+  }, 240_000);
+
+  it('a conflicting open PR abandons merge once and waits for the owner', async () => {
+    const reason = 'PR #364 conflicts with main; merge refused';
+    const { home, sha } = writeHome({ merge: `
+      import { run as merge } from ${JSON.stringify(join(ROOT, '.baton/courses/standard-create-pr/legs/merge.mjs'))};
+      export async function run(ctx) {
+        process.env.PATH = ctx.checkout + ':' + process.env.PATH;
+        return merge({ ...ctx, forge_home: undefined });
+      }
+    ` }, COURSE, `sh -c 'echo "${reason}"'`);
+    boardSha = sha;
+    mkdirSync(join(home, 'content', 'roadmap'), { recursive: true });
+    writeFileSync(join(home, 'content', 'roadmap', 'A-1.mdx'), '---\nid: A-1\n---\n');
+    writeFileSync(join(home, 'gh'), `#!/bin/sh
+case "$*" in
+  *"state=open"*) echo '[{"number":364,"head":{"ref":"claude/A-1-conflict","sha":"0123456789abcdef0123456789abcdef01234567","repo":{"id":1}},"base":{"repo":{"id":1}}}]' ;;
+  *) echo '[]' ;;
+esac
+`, { mode: 0o755 });
+    await postBoard([{ id: 'A-1' }], { 'A-1': placed('reviewed', [], [['merge', 'ready']]) });
+    const r = newRunner(home, () => {});
+    try {
+      expect(await r.runOnce()).toMatchObject({ ticket: 'docs:A-1', end_reason: 'released:cannot-finish:blocked' });
+      expect(await rows("SELECT station, failed_attempt, end_detail FROM claims WHERE ticket_id = 'docs:A-1'"))
+        .toEqual([{ station: 'reviewed', failed_attempt: 1, end_detail: reason }]);
+      expect(await rows("SELECT type, json_extract(detail_json, '$.reason') AS reason FROM conditions WHERE ticket_id = 'docs:A-1' AND type = 'baton.retries'"))
+        .toEqual([{ type: 'baton.retries', reason: 'non-retryable:blocked' }]);
+      await setClock(T0 + 8 * 3_600_000);
+      await postBoard([{ id: 'A-1' }], { 'A-1': placed('reviewed', [], [['merge', 'ready']]) });
+      const b = await register('vm-b');
+      const claim = () => claimItem('vm-b', b.secret, { ticket_id: 'docs:A-1' });
+      expect((await claim()).json).toMatchObject({ code: 'not-eligible' });
+      expect((await keyCall(repoOwner, '/v1/owner/docs/tickets/docs%3AA-1/resolve', { restart: 'retry' })).status).toBe(200);
+      expect((await claim()).json).toMatchObject({ ticket_id: 'docs:A-1', legs: ['merge'] });
+    } finally {
+      r.stop();
+      cleanup(home);
+    }
+  }, 240_000);
+
+  it('a typed close refusal is reported without retrying close or advancing', async () => {
+    const { home, sha } = writeHome({ implement: `
+      import { LegError } from '@immediately-run/baton/leg';
+      export function run() { return { reached: 'pr-open', suspend: true }; }
+      export function close() { throw new LegError('error.blocked', 'push refused by branch protection'); }
+    ` });
+    boardSha = sha;
+    await postBoard([{ id: 'A' }], { A: placed('filed', [], [['implement', 'ready']]) });
+    const r = newRunner(home, () => {});
+    try {
+      expect(await r.runOnce()).toMatchObject({ end_reason: 'released:cannot-finish:blocked' });
+      expect(await conditionRows('docs:A')).toMatchObject([{ type: 'error.blocked' }]);
+      expect(await rows("SELECT station, failed_attempt, end_detail FROM claims WHERE ticket_id = 'docs:A'"))
+        .toEqual([{ station: 'filed', failed_attempt: 1, end_detail: 'push refused by branch protection' }]);
+    } finally {
+      r.stop();
+      cleanup(home);
+    }
+  }, 240_000);
+
+  it('S-BTN-130: the channel refuses narrowed and other invalid raises and honors standard create-pr\'s question policy (B-325)', async () => {
     const { home } = writeHome(legScripts(join(tmpdir(), `baton-222-rec-${process.pid}.jsonl`)));
     try {
       let reported = 0;
-      const r = new Runner({
-        api: { setSecret: () => {}, conditions: async () => { reported++; return { condition_id: 1, disposition: 'notify' }; } } as unknown as BatonApi,
-        home, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 'b234-checks',
-        courses: [{ course: 'roadmap-pr', version: 3 }], stateFile, beatEvery: 60_000, log: () => {},
+      const r = testRunner({
+        api: { setSecret: () => {}, conditions: async (_: number, body: Record<string, unknown>) => {
+          expect(body).not.toHaveProperty('restarts'); // old servers require omission for an empty map
+          reported++;
+          return { condition_id: 1, disposition: 'notify' };
+        } } as unknown as BatonApi,
+        home, session: 'b234-checks',
+        courses: [{ course: 'roadmap-pr', version: 3 }], stateFile, beatEvery: 60_000,
       });
       // A live claim's shape, as the raise handler reads it; the run holds no link.
       const claim = (r as unknown as { makeRun(path: string): unknown }).makeRun(home);
       (claim as { inflight: unknown }).inflight = { claimId: 1, ticket: 'docs:X', course: null, leg: 'implement', legAt: 0, child: null, waiters: [] };
       const course = { course: 'roadmap-pr', graph: graphOf(COURSE), scripts: new Map(), scratch: home };
       const ctx = { ticket: { id: 'docs:X' }, claim: { id: 1 } };
-      const ask = (req: Record<string, unknown>) => (claim as { onChannel(req: unknown, course: unknown, leg: string, ctx: unknown): Promise<{ ok: boolean; error?: string }> }).onChannel(req, course, 'implement', ctx);
+      const ask = (req: Record<string, unknown>, loaded = course, leg = 'implement') => (claim as { onChannel(req: unknown, course: unknown, leg: string, ctx: unknown): Promise<{ ok: boolean; error?: string }> }).onChannel(req, loaded, leg, ctx);
 
       expect(await ask({ op: 'raise', type: 'interact', subject: 'join' })).toMatchObject({ ok: false, error: expect.stringContaining('session link') });
       expect(await ask({ op: 'raise', type: 'baton.retries', subject: 'x' })).toMatchObject({ ok: false, error: expect.stringContaining("core's alone") });
       expect(await ask({ op: 'raise', type: 'unheard-of', subject: 'x' })).toMatchObject({ ok: false, error: expect.stringContaining('declares') });
       expect(await ask({ op: 'raise', type: 'warning', subject: 'x', severity: 'loud' })).toMatchObject({ ok: false, error: expect.stringContaining('severity') });
+      const narrowed = { ...course, graph: graphOf({ ...COURSE, legs: { ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, conditions: [] } } }) };
+      expect(await ask({ op: 'raise', type: 'warning', subject: 'x' }, narrowed)).toMatchObject({ ok: false, error: expect.stringContaining('narrow') });
+      expect(await ask({ op: 'raise', type: 'ask.owner', subject: 'x', restarts: { park: 'park' } })).toMatchObject({ ok: false, error: expect.stringContaining('subset') });
+      expect(await ask({ op: 'raise', type: 'ask.owner', subject: 'x', default: 'park' })).toMatchObject({ ok: false, error: expect.stringContaining('default') });
       expect(reported).toBe(0); // nothing reached Baton
       expect(await ask({ op: 'raise', type: 'warning', subject: 'a note' })).toMatchObject({ ok: true, condition_id: 1 });
       expect(reported).toBe(1);
+
+      const createPr = { ...course, course: 'create-pr', graph: graphOf(CREATE_PR_COURSE) };
+      Object.assign(claim as object, { legSessionUrl: LINK, sessionLinkLanded: true });
+      const question = { op: 'raise', type: 'interact', subject: 'join' };
+      expect(await ask(question, createPr, 'review')).toMatchObject({ ok: false, error: expect.stringContaining('this leg is autonomous') });
+      expect(reported).toBe(1);
+      expect(await ask(question, createPr, 'implement')).toMatchObject({ ok: true, condition_id: 1 });
+      expect(reported).toBe(2);
     } finally {
       cleanup(home);
     }

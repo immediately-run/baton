@@ -21,10 +21,10 @@ depends_on: []
 by a run – test leg, which execute an NPM script to run deterministic tests and linting" and
 "I would like the course to explicitly specify that the third round of reviews should trigger a
 human in the loop request if they continue to find blockers."
-**Spec:** §5.8 (R-BTN-131, the standard courses — create-pr's graph and stubs), §5.2 (R-BTN-69,
-the course file: `test_script`), §2f (R-BTN-74, the `pr` station function's forge facts and
-comment markers), §6.1 (R-BTN-120's `why` table gains nothing — run-tests' waits are readiness,
-not blocks), §16 S-BTN-1 (the course scenario) and its trace.
+**Spec:** [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses — create-pr's graph and stubs), [§5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2) ([R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2),
+the course file: `test_script`), §2f ([R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), the `pr` station function's forge facts and
+comment markers), [§6.1](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) ([R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1)'s `why` table gains nothing — run-tests' waits are readiness,
+not blocks), [§16](../spec/BATON_SPEC/16-adoption.md#sec-16) [S-BTN-1](../spec/BATON_SPEC/15-verification.md#scenarios) (the course scenario) and its trace.
 
 ### The design (decided with the owner, 2026-10-24)
 
@@ -44,8 +44,9 @@ not blocks), §16 S-BTN-1 (the course scenario) and its trace.
 2. **The gate's state is Baton's traversal record — the server already knows the history
    (the owner, 2026-10-24, and §4's rule of the same day: "Baton's traversal record counts").**
    Repeated entry into a leg is counted from `claim_legs` and confirmed arrivals, never from a
-   forge; and run-tests' *outcome is its advance*: the leg that follows it names it — `review`
-   means green, `implement`/`fix` means red — so `claim_legs` already records the gate's last
+   forge; and run-tests' *outcome is its advance*: the leg queued after it — `review`
+   means green, `implement`/`fix` means red; a result names no runner leg as next
+   (R-BTN-116) — so `claim_legs` already records the gate's last
    answer, forge or no forge. A push after the gate opens it again the way any push re-readies
    a fix (R-BTN-63's arrival counting; plain git included). The close's marker line remains
    what it always was — evidence in git (`markers_seen`, R-BTN-46), the sync's placement
@@ -60,16 +61,15 @@ not blocks), §16 S-BTN-1 (the course scenario) and its trace.
 3. **The third round's blockers are the owner's.** The round count needs no forge either:
    review's runs are the traversal record's (`max_runs` already reads it — §4). Today
    round-3-changes queues `adjudicate` *ready* — a fresh agent reproducing findings. The
-   change is one routing word and a changed contract: `adjudicate` queues **`waiting`,
-   `waiting_on: 'owner'`** — the human in the loop, carried by Needs you (§14) asking exactly
-   the owner's question (2026-10-24): *"3 failed reviews — manual review or start a 4th
-   round?"* — and the leg's instructions become the owner's: answer with
-   `Baton-Adjudicated: merge|owner|round` as a trailer on a commit pushed to the branch (git,
-   like every durable record — the forge-comment spelling of `adjudicationOf` joins the
-   adapters as one reader, not the record; `merge` → `adjudicated`, merge ready; `owner` →
-   parked; `round` → exactly one more review round, its run budget granted by the owner
-   override that carries the answer, §6.8). No agent reproduces anything: the third pair of
-   eyes is the person's.
+   change: the ticket waits on create-pr's person leg **`decide`** (R-BTN-116, R-BTN-131,
+   [B-521](B-521.mdx)) at `reviewed`, or at `fixed` once the pushed head passes its gate — the
+   human in the loop, carried by Needs you (R-BTN-163) — and the owner answers it with a
+   `std:decision@1` through Baton, never a trailer or a forge comment: `accept` →
+   `adjudicated`, merge ready; `retest` → `review`'s count restarts, a fresh round limit, the answer itself
+   granting it (R-BTN-63; the owner, 2026-12-07); `fix` → a fix, then `run-tests`, then the restarted review rounds. To take the change
+   over by hand the owner holds the ticket (`baton ticket hold`); there is no park option. A
+   ticket whose PRs the gate cannot reach waits on `decide` too, whose `retest` waives the
+   gate. No agent reproduces anything: the third pair of eyes is the person's.
 4. **Docs and course file follow**: §5.8's create-pr description and graph,
    `docs/standard-courses.mdx`'s diagram, the shipped `run-tests.md` instructions (one screen:
    what the script is, that no agent runs, where the marker goes), and `baton repo init`
@@ -94,13 +94,13 @@ not blocks), §16 S-BTN-1 (the course scenario) and its trace.
   read from the traversal record (which leg run-tests advanced into); red routes to `fix` from
   both edges of the loop; a push after a green gate re-opens it; the red-fix loop counted to
   30, the review rounds to 3; round-3 `changes` — counted from the same record — →
-  `adjudicate` waiting on the owner with the owner's question; the owner's `merge`/`round`
-  answers → merge ready / a fourth round budgeted.
+  `decide` queued for the owner, no runner leg offered; the owner's `accept`/`retest`/`fix`
+  answers → merge ready / `review`'s rounds restarted / a fix before those rounds.
 - `defaults-cli.test.ts`: the scaffold carries `run-tests.mjs`/`run-tests.md`; the generated
   stub runs the script itself (a fixture `npm run` that fails/succeeds, asserting the marker
   text and the return position); `test_script` defaults to `test`.
-- The plain-git variant: no forge adapter, the trailers read from the branch's commits —
-  the gate and the owner round work identically with `gh` nowhere in sight.
+- The plain-git variant: no forge adapter, the gate's markers read from the branch's commits —
+  the gate and the owner round (an answer through Baton) work identically with `gh` nowhere in sight.
 - S-BTN-1's steps gain the gate and the owner round.
 
 ### Exit criteria
@@ -108,8 +108,8 @@ not blocks), §16 S-BTN-1 (the course scenario) and its trace.
 - [ ] no review round starts on red checks, and a red gate routes to `fix` from either edge
       of the loop with the failure named — without an agent in the path, the loop free to run
       to 30
-- [ ] the third round's blockers arrive in Needs you naming them, and the owner's marker
-      resolves them — no agent reproduction
+- [ ] the third round's blockers arrive in Needs you as `decide`'s question, and the owner's
+      answer to it resolves them — no agent reproduction
 - [ ] the graph, the docs and a fresh scaffold agree
 
 ## Status
@@ -133,3 +133,13 @@ not blocks), §16 S-BTN-1 (the course scenario) and its trace.
   posted-decision route meanwhile.
 
 _(2026-11-03: the owner's rulings on round one's open questions. The question is one short line ("Allow one short line", R-BTN-33). The answer waits for person legs ("Wait for B-161"): this ticket holds until B-161 lands, then answers `create-pr`'s third round through a person leg, replacing the owner-resolve route on the branch. `skip` stays ("Keep skip").)_
+
+_(2026-11-27: R-BTN-205 ([B-351](B-351.mdx)) moves the choice of a ticket's next leg to the course's selector: readiness, the holder's `next`, posted next legs and `baton.missing-next` retire, and `next_source` is `selector`, `baton` or `owner`. Read this ticket's next-leg clauses against R-BTN-205 before claiming.)_
+
+_(2026-12-06: rules re-read: R-BTN-116, R-BTN-69, R-BTN-131)_
+
+_(2026-12-06: rules re-read: R-BTN-63)_
+
+_(2026-12-06: rules re-read: R-BTN-205)_
+
+_(2026-12-07: rules re-read: R-BTN-63, R-BTN-116 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: a `retest` or `fix` answer restarts `review`'s count rather than granting one round; the clause rewritten.)_

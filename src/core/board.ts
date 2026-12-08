@@ -1,14 +1,22 @@
-import { boundedJson } from './validate';
+import { boundedJson, GIT_SHA, isSourceBranch } from './validate';
+
+/** The owner's ruling (2026-11-26, R-BTN-134): a branch source has no trust model, and wherever
+ *  Baton shows one it says so. `repository` is named where the reader knows it. */
+export const unpinnedSourceWarning = (course: string, s: { branch: string; sha?: string; repository?: string }): string =>
+  `course ${course} follows branch ${s.branch}${s.repository ? ` of ${s.repository}` : ''}${s.sha ? ` (resolved to ${s.sha.slice(0, 10)})` : ''}: unpinned, no trust check — for development only; pin a commit for production`;
 // board.ts — what a board snapshot becomes in the `tickets` cache (BATON_SPEC §4, §7.1,
 // R-BTN-33/35). Pure: the core does the SQL, on either host. Only filter fields survive — an item's
 // body, Status notes, exit criteria and PR list never reach Baton; the dashboard links each
 // item to its file on GitHub instead.
-import { capabilitiesOf } from '../vendor/vocabulary.mjs';
+import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { parseTranscriptRepo } from './links';
 import { BatonError } from './http';
+import { sha256HexSync } from './policy';
 import { checkRegistry, COURSE_ID, type RegistryEntry } from './courses';
-import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, NEEDS_MAX, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
+import { requirementKeys, requirementOf, type PostedDependency } from './ticketRequirement';
+import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
 import type { Step } from './graph';
+import { checkOutsideNeed, OUTSIDE_NEEDS_MAX, type OutsideNeed } from './validate';
 
 /** R-BTN-83: a placed ticket at a known non-end station needs a queued leg, not just readiness. */
 export function missingQueuedLeg(st: Pick<PostedStation, 'station' | 'next_leg'>, ends: ReadonlySet<string>): boolean {
@@ -25,7 +33,6 @@ export interface StateItem {
   order?: number | null;
   tags?: string[];
   requires?: string[] | null;
-  tier?: string | null;
   queue: string;
   node: string;
   dependsOn?: string[];
@@ -63,12 +70,13 @@ export interface PostedTicket {
    *  re-added ticket is detected as `renumbered`. Absent: the ticket's `path`. */
   key?: string;
   title: string;
-  tier?: string | null;
   requires: string[];
   operator_only: boolean;
   expedite: boolean;
   depends_on: string[];
   blocked_by: string[];
+  depends_at?: PostedDependency[];
+  outside_needs?: OutsideNeed[];
   repos: string[];
   rank?: number | null;
   /** R-BTN-86 (§4.6): the ticket's parent, a LOCAL id of the same repository as the sync reads
@@ -104,9 +112,9 @@ export interface PostedStation {
   station: string;
   path: Step[];
   next_leg: string | null;
-  next_source: 'course' | 'marker' | 'inferred' | 'holder';
+  next_source: string;
   handoff_url: string | null;
-  next: { leg: string; state: 'ready' | 'waiting'; waiting_on: string | null; needs?: string[] }[];
+  next: { leg: string; state: 'ready' | 'waiting'; waiting_on: string | null }[];
   /** R-BTN-78: the ticket's open decisions as its sync posts them; checked for shape here, each
    *  one's `leg` and `url` judged against the ticket when stored (`Blocks.posted`). */
   decisions?: PostedDecision[];
@@ -124,7 +132,15 @@ export interface PostedDecision {
   question?: string | null;
   /** B-110: what the owner may answer (`baton owner resolve`), and the runs each answer grants
    *  a leg of the ticket beyond its `max_runs` (§6.8) — the answer carries the grant. */
-  options?: { id: string; grants?: { leg: string; runs: number } }[];
+  options?: PostedDecisionOption[];
+}
+
+export interface PostedDecisionOption {
+  id: string;
+  label?: string;
+  recommended?: boolean;
+  hold?: 'parked';
+  grants?: { leg: string; runs: number };
 }
 
 export interface BoardPayload {
@@ -144,6 +160,8 @@ export interface BoardPayload {
    *  (`versions`: `pinned` at a version, `current` as it is now) and the CLI that posted. Absent:
    *  an older CLI's post, read as none of it. */
   source?: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli?: string } | null;
+  /** R-BTN-10: advisory protocol feature names, ignored by confirmation. */
+  sync_features?: string[];
   /** The interim post (docs until R3-1233): factory-state's items and the `rankReady` order. */
   state?: { items: StateItem[] };
   /** The ready items in `rankReady` order (lib/factoryState.mjs), computed by the sync. */
@@ -156,6 +174,8 @@ export interface BoardPayload {
   course_data?: Record<string, unknown>;
   /** The course registry (R-BTN-48, §7.1); absent, the courses in force stay. */
   registry?: RegistryEntry[];
+  /** R-BTN-131: branch-backed courses and the exact source commits used by this reading. */
+  course_sources?: Record<string, { branch: string; sha: string }>;
   /** §6.8: the transcript repositories from `baton.json`; absent, the defaults stand. */
   transcript_repos?: string[];
   /** §4.4 (R-BTN-191): the sync's attestations, this run's observation. Only `std:decision@1` —
@@ -201,6 +221,10 @@ export interface PostedControl {
 
 /** R-BTN-191's envelope as the sync posts it (§4.4): a typed fact about one ticket, its `value`
  *  judged by its `type`'s schema when the type is read. */
+/** R-BTN-10, R-BTN-191: the sync's attestation that git or the forge shows (`found`) the
+ *  evidence an unconfirmed end named. */
+export const GIT_EVIDENCE_TYPE = 'std:git.evidence@1';
+
 export interface PostedAttestation {
   type: string;
   /** A local ticket id, as the post's tickets name them. */
@@ -225,17 +249,16 @@ export interface TicketRow {
   node: string;
   queue: string;
   tags: string;
-  tier: string | null;
   requires_clause: 'absent' | 'none' | 'listed';
   operator_only: 0 | 1;
   depends_on: string;
   blocked_by: string;
+  depends_at?: string;
+  outside_needs?: string;
   repos: string;
   ord: string | null;
   rank: number | null;
   course_id: string;
-  /** The tier's position in the repository's ladder (R-BTN-66), set by the core, which knows it. */
-  tier_position?: number | null;
   /** R-BTN-86: the parent AS POSTED (a local id, or null) — an input of `row_hash`, so a parent
    *  that changes rewrites the row. The column the snapshot stores is the resolved qualified id
    *  (`resolveParents`), which this raw value decides but never is. */
@@ -290,6 +313,23 @@ export function retiredBoardFields(body: unknown): string[] {
   return [...out];
 }
 
+/** Strip the retired input before validation and before hashing the snapshot. */
+export function stripBoardTier(body: unknown): boolean {
+  if (!isObj(body)) return false;
+  const items = [body.tickets, isObj(body.state) ? body.state.items : undefined];
+  let found = false;
+  for (const list of items) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (isObj(item) && Object.hasOwn(item, 'tier')) {
+        delete item.tier;
+        found = true;
+      }
+    }
+  }
+  return found;
+}
+
 /** Validate the snapshot's shape before anything is written; refuses rather than guesses. A post
  *  is the normative shape (`tickets`, `closed`, `stations`, §7.1) or the interim one docs posts
  *  until R3-1233 (`state.items`, `ready`), never both. `repo`, the posting repository's id,
@@ -300,6 +340,9 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   if (!body || typeof body !== 'object') throw new BatonError('invalid-params', 'a JSON object is required');
   // Older syncs still post these; neither hooks nor reviewer routing data belongs in core.
   const { hooks: _hooks, matrix: _matrix, reviewers: _reviewers, ...p } = body as BoardPayload & { hooks?: unknown; matrix?: unknown; reviewers?: unknown };
+  // A malformed declaration has the same advisory meaning as no declaration.
+  if (!Array.isArray(p.sync_features) || p.sync_features.length > 32 ||
+      !p.sync_features.every((name) => typeof name === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(name))) delete p.sync_features;
   if (typeof p.sha !== 'string' || !SHA.test(p.sha)) throw new BatonError('invalid-params', 'sha must be a 40-hex commit');
   if (p.parent_sha !== null && (typeof p.parent_sha !== 'string' || !SHA.test(p.parent_sha))) throw new BatonError('invalid-params', 'parent_sha must be a 40-hex commit or null');
   if (p.read_sha !== undefined && p.read_sha !== null && (typeof p.read_sha !== 'string' || !SHA.test(p.read_sha))) throw new BatonError('invalid-params', 'read_sha must be a 40-hex commit or null (the commit the tickets were read at, B-183)');
@@ -318,6 +361,15 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   if (p.course_data !== undefined) {
     if (!isObj(p.course_data)) throw new BatonError('invalid-params', 'course_data must be keyed by course');
     boundedJson(p.course_data, 'course_data', 65_536);
+  }
+  if (p.course_sources !== undefined) {
+    if (!isObj(p.course_sources)) throw new BatonError('invalid-params', 'course_sources must be keyed by course');
+    boundedJson(p.course_sources, 'course_sources', 65_536);
+    for (const [id, v] of Object.entries(p.course_sources)) {
+      if (!COURSE_ID.test(id) || !isObj(v) || Object.keys(v).length !== 2 || !isSourceBranch(v.branch) || typeof v.sha !== 'string' || !GIT_SHA.test(v.sha)) {
+        throw new BatonError('invalid-params', `course_sources: expected a course id and {branch, sha} with a valid branch and a full commit`);
+      }
+    }
   }
   if (p.tickets !== undefined) {
     if (p.state !== undefined || p.ready !== undefined) throw new BatonError('invalid-params', 'a post is either the normative tickets or the interim state.items, not both');
@@ -344,7 +396,11 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   // type's own validation — and whether Baton applies the fact — is where the type is read
   // (R-BTN-116 reads `std:decision@1`; the other types arrive with B-146 and B-120).
   if (p.attestations !== undefined) {
-    if (!Array.isArray(p.attestations) || p.attestations.length > 100) throw new BatonError('invalid-params', `attestations must be a list of at most 100`);
+    if (!Array.isArray(p.attestations)) throw new BatonError('invalid-params', 'attestations must be a list');
+    // Outside work can report many refs in one observation. Keep the complete window atomic,
+    // bounded by bytes rather than by the old person-answer count.
+    if (new TextEncoder().encode(JSON.stringify(p.attestations)).length > (1 << 20)) throw new BatonError('invalid-params', 'attestations exceed 1 MiB');
+    let other = 0;
     for (const [i, a] of p.attestations.entries()) {
       const at = `attestations[${i}]`;
       if (!isObj(a) || typeof (a as PostedAttestation).type !== 'string' || !/^[a-z][a-z0-9.-]*(:[a-z][a-z0-9.-]*)?@\d+$/.test((a as PostedAttestation).type)) {
@@ -356,6 +412,15 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
         throw new BatonError('invalid-params', `${at}.ref must be a short string or null`);
       }
       if (!isObj((a as PostedAttestation).value)) throw new BatonError('invalid-params', `${at}.value must be an object`);
+      if (a.type !== 'std:arrival@1' && a.type !== 'std:evidence@1' && a.type !== GIT_EVIDENCE_TYPE && ++other > 100) throw new BatonError('invalid-params', 'at most 100 other attestations are allowed');
+      // R-BTN-10: the sync's word on the evidence an unconfirmed end named — `{claim, evidence,
+      // found}`, the evidence exactly as the observation listed it.
+      if ((a as PostedAttestation).type === GIT_EVIDENCE_TYPE) {
+        const v = (a as PostedAttestation).value as Record<string, unknown>;
+        if (!Number.isSafeInteger(v.claim) || (v.claim as number) <= 0) throw new BatonError('invalid-params', `${at}.value.claim must be a claim id`);
+        if (typeof v.evidence !== 'string' || v.evidence === '' || v.evidence.length > 1000) throw new BatonError('invalid-params', `${at}.value.evidence must be the commit sha or URL the end named`);
+        if (typeof v.found !== 'boolean') throw new BatonError('invalid-params', `${at}.value.found must be true or false`);
+      }
     }
   }
   // B-127 (R-BTN-66 as amended): the post's signed-control record. The shape and bounds here;
@@ -392,7 +457,11 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
       if (u.fields !== undefined && (!Array.isArray(u.fields) || !u.fields.every((x) => x === 'EXPEDITE'))) badControl(`${at}.fields`, 'may name only EXPEDITE');
     }
   }
-  return p.registry === undefined ? p : { ...p, registry: checkRegistry(p.registry) };
+  const registry = p.registry === undefined ? undefined : checkRegistry(p.registry);
+  if (Object.keys(p.course_sources ?? {}).some((id) => !registry?.some((e) => e.id === id))) {
+    throw new BatonError('invalid-params', 'every course_sources entry needs a matching registry entry');
+  }
+  return registry === undefined ? p : { ...p, registry };
 }
 
 /** A forge path as `repos` carries it (R-BTN-92): `owner/name`, a GitLab `group/…/name`; docs'
@@ -419,7 +488,6 @@ function checkInterim(p: BoardPayload, repo?: string) {
     for (const [k, v] of [['status', it.status], ['queue', it.queue], ['node', it.node]] as const) {
       if (typeof v !== 'string' || !NAME.test(v)) throw new BatonError('invalid-params', `${it.id}: ${k} is malformed`);
     }
-    if (it.tier != null && !NAME.test(it.tier)) throw new BatonError('invalid-params', `${it.id}: tier is malformed`);
     if (it.project != null && !NAME.test(it.project)) throw new BatonError('invalid-params', `${it.id}: project is malformed`);
     if (it.order != null && !Number.isFinite(it.order)) throw new BatonError('invalid-params', `${it.id}: order must be a number`);
     list(it.tags, /^[A-Za-z0-9-]{1,64}$/, `${it.id}: tags`);
@@ -498,7 +566,6 @@ function checkNormative(p: BoardPayload, repo?: string) {
       seenKeys.add(stableKey);
     }
     if (typeof t.title !== 'string' || !TEXT.test(t.title)) fail(`${t.id}.title`, 'must be short plain text');
-    if (t.tier != null && !NAME.test(t.tier)) fail(`${t.id}.tier`, 'must be a tier name');
     if (!Array.isArray(t.requires)) fail(`${t.id}.requires`, 'must be a list (`none` and no clause are [])');
     // B-106 (R-BTN-178, §4.4): `requires` arrives expanded to capabilities — the normative post
     // admits the typed names the interim one does (B-104), or a ticket whose clause names a
@@ -510,6 +577,19 @@ function checkNormative(p: BoardPayload, repo?: string) {
       // B-113 (§4.4): a `depends_on` entry is a local id or a qualified one naming another
       // registered repository's ticket; `blocked_by` (a parent's children, R-BTN-47) stays local.
       list(t[k], k === 'depends_on' ? DEPENDENCY_ID : ID, `${t.id}: ${k}`);
+    }
+    if (t.depends_at !== undefined) {
+      if (!isObjArr(t.depends_at, DEP_MAX)) fail(`${t.id}.depends_at`, `must be a list of at most ${DEP_MAX}`);
+      else for (const [i, d] of t.depends_at.entries()) {
+        if (!isObj(d) || typeof d.ticket !== 'string' || !DEPENDENCY_ID.test(d.ticket)
+          || ('leg' in d && (typeof d.leg !== 'string' || !LEG_ID.test(d.leg)))
+          || Object.keys(d).some((k) => !['ticket', 'leg', ...requirementKeys].includes(k)) || !requirementOf(d, LEG_ID)) {
+          fail(`${t.id}.depends_at.${i}`, 'must name a ticket, one of at, reached, done, withdrawn, closed, and optionally a leg');
+        }
+      }
+    }
+    if (t.outside_needs !== undefined && (!isObjArr(t.outside_needs, OUTSIDE_NEEDS_MAX) || !t.outside_needs.every(checkOutsideNeed))) {
+      fail(`${t.id}.outside_needs`, `must be a list of at most ${OUTSIDE_NEEDS_MAX} release or person needs`);
     }
     if (!isObjArr(t.repos, 64)) fail(`${t.id}.repos`, 'must be a list of at most 64');
     list(t.repos, REPO, `${t.id}: repos`);
@@ -597,7 +677,8 @@ function checkNormative(p: BoardPayload, repo?: string) {
         if (!isObj(step) || typeof step.leg !== 'string' || !LEG_ID.test(step.leg) || typeof step.reached !== 'string' || !LEG_ID.test(step.reached)) fail(`${at}.path[${j}]`, 'must be {leg, reached}');
       }
       if (st.next_leg !== null && (typeof st.next_leg !== 'string' || !LEG_ID.test(st.next_leg))) fail(`${at}.next_leg`, 'must be a leg id or null');
-      if (!['course', 'marker', 'inferred', 'holder'].includes(st.next_source)) fail(`${at}.next_source`, 'must be course, marker, inferred or holder');
+      // Pinned syncs may still send the two legacy labels; stationOf normalizes them.
+      if (!['course', 'holder', 'marker', 'inferred'].includes(st.next_source)) fail(`${at}.next_source`, 'must be course, holder, marker or inferred');
       if (st.handoff_url != null && !isHttpsPointer(st.handoff_url)) fail(`${at}.handoff_url`, 'must be an https URL of at most 1000 characters');
       if (!isObjArr(st.next, NEXT_MAX)) fail(`${at}.next`, `must be a list of at most ${NEXT_MAX}`);
       const legs = new Set<string>();
@@ -606,9 +687,6 @@ function checkNormative(p: BoardPayload, repo?: string) {
         if (n.waiting_on != null && (typeof n.waiting_on !== 'string' || !WAITING_ON.test(n.waiting_on))) fail(`${at}.next[${j}].waiting_on`, 'must be a short label');
         if (legs.has(n.leg)) fail(`${at}.next[${j}]`, `${n.leg} appears twice`);
         legs.add(n.leg);
-        // R-BTN-76: a name that fails the resource rule is kept out when stored, blocking nothing;
-        // only the list's shape refuses.
-        if (n.needs !== undefined && !(isObjArr(n.needs, NEEDS_MAX) && n.needs.every((x) => typeof x === 'string' && /^[^\u0000-\u001f\u007f]{1,100}$/.test(x)))) fail(`${at}.next[${j}].needs`, `must be a list of at most ${NEEDS_MAX} resource names`);
       }
       if (st.decisions !== undefined) {
         if (!isObjArr(st.decisions, DECISIONS_MAX)) fail(`${at}.decisions`, `must be a list of at most ${DECISIONS_MAX}`);
@@ -618,13 +696,17 @@ function checkNormative(p: BoardPayload, repo?: string) {
           if (typeof d.asks !== 'string' || !ASKS.test(d.asks)) fail(`${at}.decisions[${j}].asks`, `must match ${ASKS}`);
           if (d.leg != null && (typeof d.leg !== 'string' || !LEG_ID.test(d.leg))) fail(`${at}.decisions[${j}].leg`, 'must be a leg id');
           if (d.url != null && typeof d.url !== 'string') fail(`${at}.decisions[${j}].url`, 'must be a string');
-          if (d.question != null && (typeof d.question !== 'string' || !DECISION_QUESTION.test(d.question))) fail(`${at}.decisions[${j}].question`, 'must be one line of at most 200 characters');
+          if (d.question != null && (typeof d.question !== 'string' || !DECISION_QUESTION.test(d.question))) fail(`${at}.decisions[${j}].question`, 'must be one line of at most 300 characters');
           if (d.options !== undefined) {
             if (!isObjArr(d.options, DECISION_OPTIONS_MAX)) fail(`${at}.decisions[${j}].options`, `must be a list of at most ${DECISION_OPTIONS_MAX}`);
             const seen = new Set<string>();
             for (const [k, o] of (d.options as unknown[]).entries()) {
               const oat = `${at}.decisions[${j}].options[${k}]`;
               if (!isObj(o) || typeof o.id !== 'string' || !DECISION_OPTION.test(o.id)) fail(`${oat}.id`, `must match ${DECISION_OPTION}`);
+              const option = o as Record<string, unknown>;
+              if (option.label !== undefined && (typeof option.label !== 'string' || !DECISION_OPTION_LABEL.test(option.label))) fail(`${oat}.label`, 'must be one line of at most 100 characters');
+              if (option.recommended !== undefined && typeof option.recommended !== 'boolean') fail(`${oat}.recommended`, 'must be a boolean');
+              if (option.hold !== undefined && (option.hold !== 'parked' || option.grants !== undefined)) fail(`${oat}.hold`, 'must be parked, without a grant');
               const oid = (o as Record<string, unknown>).id as string;
               if (seen.has(oid)) fail(`${oat}.id`, `${oid} appears twice`);
               seen.add(oid);
@@ -734,14 +816,14 @@ export function stationOf(st: PostedStation): PostedStation {
     station: st.station,
     path: st.path.map((s) => ({ leg: s.leg, reached: s.reached })),
     next_leg: st.next_leg,
-    next_source: st.next_source,
+    next_source: st.next_source === 'holder' ? 'holder' : 'course',
     handoff_url: st.handoff_url ?? null,
-    next: st.next.map((n) => ({ leg: n.leg, state: n.state, waiting_on: n.waiting_on ?? null, needs: [...new Set(n.needs ?? [])] })),
+    next: st.next.map((n) => ({ leg: n.leg, state: n.state, waiting_on: n.waiting_on ?? null })),
     decisions: (st.decisions ?? []).map((d) => ({
       id: d.id, leg: d.leg ?? null, asks: d.asks, url: d.url ?? null,
       // B-110: the question and the options, when posted — the owner's answer is one of these.
       ...(d.question != null ? { question: d.question } : {}),
-      ...(d.options?.length ? { options: d.options.map((o) => ({ id: o.id, ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) })) } : {}),
+      ...(d.options?.length ? { options: d.options.map((o) => ({ id: o.id, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.recommended ? { recommended: true } : {}), ...(o.hold ? { hold: o.hold } : {}), ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) })) } : {}),
     })),
     bars: Object.fromEntries(Object.entries(st.bars).map(([leg, tags]) => [leg, [...new Set(tags)].sort()])),
   };
@@ -756,7 +838,7 @@ export function rowFor(it: StateItem, rankOf: Map<string, number>): TicketRow {
   const tags = it.tags ?? [];
   const names = it.requires ?? null;
   const clause = names == null ? 'absent' : names.every((n) => n === 'none') ? 'none' : 'listed';
-  const path = `content/roadmap/${it.id}.mdx`;
+  const path = `content/roadmap/${it.id}.mdx`; // dependency-history: legacy ticket URL, not an input
   return {
     id: it.id,
     path,
@@ -769,7 +851,6 @@ export function rowFor(it: StateItem, rankOf: Map<string, number>): TicketRow {
     node: it.node,
     queue: it.queue,
     tags: JSON.stringify(tags),
-    tier: it.tier ?? null,
     requires_clause: clause,
     operator_only: tags.includes('OP') || (names ?? []).includes('human-operator') ? 1 : 0,
     depends_on: JSON.stringify(it.dependsOn ?? []),
@@ -805,11 +886,12 @@ export function rowForTicket(t: PostedTicket): TicketRow {
     node: '',
     queue: '',
     tags: '[]',
-    tier: t.tier ?? null,
     requires_clause: names.length ? 'listed' : 'none',
     operator_only: t.operator_only ? 1 : 0,
     depends_on: JSON.stringify(t.depends_on),
     blocked_by: JSON.stringify(t.blocked_by),
+    ...(t.depends_at?.length ? { depends_at: JSON.stringify(t.depends_at) } : {}),
+    ...(t.outside_needs?.length ? { outside_needs: JSON.stringify(t.outside_needs) } : {}),
     repos: JSON.stringify(t.repos),
     ord: null,
     rank: t.rank ?? null,
@@ -834,11 +916,30 @@ export function calendarDate(v: unknown): string | null {
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === v ? v : null;
 }
 
+/** B-322: compare against the exact pre-0077 digest, with the posted (not resolved) parent.
+ *  Migration 0077 wraps the digest with the two dropped inputs. No client supplies either. */
+export function matchesPreTierDropHash(stored: string, row: TicketRow): boolean {
+  if (!stored.startsWith('v1:')) return false;
+  const [digest, tier, position] = JSON.parse(stored.slice(3));
+  // The old row builders both inserted tier after tags and appended its position last.
+  const { requires_clause, ...fields } = row;
+  const old: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    old[key] = value;
+    if (key === 'tags') {
+      old.tier = tier;
+      old.requires_clause = requires_clause;
+    }
+  }
+  old.tier_position = position;
+  return sha256HexSync(JSON.stringify(old)) === digest;
+}
+
 /** The row's hash: what decides whether an accepted snapshot rewrites it (§7.1). */
 export async function rowHash(row: TicketRow): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify(row));
   const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return 'v2:' + [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 // ── §4.6 children (R-BTN-86, R3-1258) ────────────────────────────────────────────────────

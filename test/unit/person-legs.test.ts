@@ -18,11 +18,17 @@
 // `inputs.answers: attestation`), a held ticket's due expiry arms nothing in the past, and the
 // expiry clock restarts only when the ticket's station changes.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Git, course, cutover, keyCall, makeApiKey, placed, rows, setClock, tick, withCore, claimItem, register, recommended, setAdminKeys, apiKeyCall, seedClaim, setHumanKeys, ORIGIN } from '../helpers';
+import {
+  Git, course, cutover, keyCall, makeApiKey, placed, rows, setClock, tick, withCore, claimItem, register,
+  recommended, setAdminKeys, apiKeyCall, seedClaim, setHumanKeys, ORIGIN, releaseActiveTicketClaim,
+  releaseSeededClaim, seedRepositoryPolicyIn,
+} from '../helpers';
 import { call as hostCall } from '#host';
 import { makeKey, sshsig, signedRequest, type TestKey } from '../lib/sshKeys';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { Questions } from '../../src/core/questions';
+import { liveness } from '../../src/core/stateVersion';
+import { MIGRATIONS } from '../../src/migrations';
 
 const T0 = Date.parse('2026-11-04T12:00:00Z');
 const REVIEWED: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed']];
@@ -90,7 +96,7 @@ beforeEach(async () => {
 
 describe('R-BTN-116: a person leg waits unheld', () => {
   it('is queued, never recommended, and refused to a runner at a claim (rule person)', async () => {
-    expect(await station('Q')).toEqual([{ station: 'reviewed', path: JSON.stringify(REVIEWED.map(([leg, reached]) => ({ leg, reached }))), next_leg: 'decide', next_source: 'marker', handoff_url: null, person_expires_at: null }]);
+    expect(await station('Q')).toEqual([{ station: 'reviewed', path: JSON.stringify(REVIEWED.map(([leg, reached]) => ({ leg, reached }))), next_leg: 'decide', next_source: 'course', handoff_url: null, person_expires_at: null }]);
     const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
     // R stays recommended — the query skips the person leg alone, not the ticket's station.
     expect(await recommended(w.id)).toEqual(['docs:R']);
@@ -169,7 +175,7 @@ describe('R-BTN-116, R-BTN-39: the answer', () => {
     // The station function catches up — the path extends Baton's — and the snapshot owns it again.
     git.place('Q', placed('adjudicated', [...REVIEWED, ['decide', 'adjudicated']], [['merge', 'waiting', 'ci']]));
     expect((await git.post()).status).toBe(200);
-    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'adjudicated', next_leg: 'merge', next_source: 'marker' })]);
+    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'adjudicated', next_leg: 'merge', next_source: 'course' })]);
   });
 
   it('an answer naming an option the question lacks: the sync\'s is dropped answer-invalid, the owner\'s refused invalid-params', async () => {
@@ -224,6 +230,30 @@ describe('R-BTN-116, R-BTN-39: the answer', () => {
 });
 
 describe('R-BTN-39: the answer\'s aftermath', () => {
+  it('fills the S-BTN-34 station hint on the first identical refresh after migration 0167', async () => {
+    expect((await answer(owner, { option: 'b' })).json).toMatchObject({ ok: true, reached: 'parked' });
+    // A pinned sync still posts the same reading, including its legacy source label.
+    git.place('Q', placed('reviewed', REVIEWED, [['decide', 'ready']], { next_source: 'marker' }));
+    expect((await git.refresh()).status).toBe(200);
+    expect(await git.refresh()).toMatchObject({ status: 200, unchanged: true });
+    const before = await station('Q');
+    expect(before).toEqual([expect.objectContaining({ station: 'parked', next_leg: 'merge', next_source: 'baton' })]);
+
+    await withCore(({ store }) => {
+      // Startup applies migrations before scheduling-version tracking begins.
+      liveness(store, () => store.transaction(() => {
+        store.exec('ALTER TABLE ticket_stations DROP COLUMN implied_station');
+        store.script(MIGRATIONS.find((m) => m.id === 167)!.sql);
+      }));
+    });
+    expect(await rows('SELECT implied_station FROM ticket_stations WHERE ticket_id = ?', 'docs:Q')).toEqual([{ implied_station: null }]);
+    expect((await git.refresh()).status).toBe(200);
+    const shown = await keyCall(owner, '/v1/repositories/docs/tickets/Q');
+    expect(shown.json).toMatchObject({ implied_station: 'reviewed', position: { station: 'parked' } });
+    expect(await station('Q')).toEqual(before);
+    expect(await git.refresh()).toMatchObject({ status: 200, unchanged: true });
+  });
+
   it('re-attesting the applied answer is silent once the ticket has moved past it', async () => {
     expect((await git.post({ attestations: [DECISION('a')] })).status).toBe(200);
     // Two refreshes re-attesting the applied ref while the snapshot is still stale: no
@@ -236,7 +266,7 @@ describe('R-BTN-39: the answer\'s aftermath', () => {
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'adjudicated', next_source: 'baton' })]);
   });
 
-  it('after a Baton-side answer, git\'s forward progress through another edge takes over, and a stale post regresses no claim', async () => {
+  it('after a Baton-side answer, a stale post is only a hint, and forward placement still takes over', async () => {
     // An owner's answer never rides git (R-BTN-116): Q parks in Baton alone.
     expect((await answer(owner, { option: 'b' })).json).toMatchObject({ ok: true, reached: 'parked' });
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'parked', next_leg: 'merge', next_source: 'baton' })]);
@@ -244,17 +274,17 @@ describe('R-BTN-39: the answer\'s aftermath', () => {
     const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
     const claim = await claimItem('vm-a', w.secret, { ticket_id: 'docs:Q' });
     expect(claim.status).toBe(200);
-    // A snapshot still placing Q where it stood before the answer neither undoes the answer nor
-    // reads as a regression of the live claim — the claims judge Baton's stored position.
-    expect((await git.refresh()).status).toBe(200);
+    // A distinct snapshot still placing Q where it stood before the answer does not undo it.
+    expect((await git.post()).status).toBe(200);
+    const shown = await keyCall(owner, '/v1/repositories/docs/tickets/Q');
+    expect(shown.json).toMatchObject({ implied_station: 'reviewed', position: { station: 'parked' } });
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'parked', next_source: 'baton' })]);
-    expect(await rows<{ regressed_since: number | null }>("SELECT regressed_since FROM claims WHERE id = ?", claim.json.claim_id)).toEqual([{ regressed_since: null }]);
     // Git's own account: the ticket merged through a different edge, on-graph and no shorter —
-    // the guard releases (git wins, §2e) and the divergence is named once.
+    // the existing placement guard releases without comparing snapshot paths for discrepancies.
     git.place('Q', placed('merged', [...REVIEWED, ['merge', 'merged']], []));
     expect((await git.post()).status).toBe(200);
-    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'merged', next_leg: null, next_source: 'marker' })]);
-    expect(await events('off-graph')).toHaveLength(1);
+    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'merged', next_leg: null, next_source: 'course' })]);
+    expect(await events('off-graph')).toHaveLength(0);
   });
 });
 
@@ -324,12 +354,12 @@ describe('R-BTN-39: an answer that arrives while a claim holds the ticket', () =
     expect(deferred.status).toBe(200);
     expect(deferred.json).toMatchObject({ ok: true, deferred: true, reached: 'adjudicated' });
     expect(await question()).toEqual([expect.objectContaining({ pending_leg: 'decide', pending_option: 'a' })]);
-    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'reviewed', next_source: 'marker' })]);
+    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'reviewed', next_source: 'course' })]);
     expect(await events('arrival-unapplied')).toEqual([]);
     expect(await history('fact-arrival')).toEqual([]);
     // The hold ends; the tick applies what waited.
     await setClock(T0 + 10_000);
-    await rows(`UPDATE claims SET status = 'released', ended_at = ? WHERE id = ?`, T0 + 10_000, claim.json.claim_id);
+    await releaseSeededClaim(claim.json.claim_id, T0 + 10_000);
     await tick();
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'adjudicated', next_leg: 'merge', next_source: 'baton' })]);
     expect(await question()).toEqual([expect.objectContaining({ leg: 'decide', option: 'a', answered_at: T0 + 10_000, pending_option: null })]);
@@ -337,26 +367,26 @@ describe('R-BTN-39: an answer that arrives while a claim holds the ticket', () =
   });
 });
 
-describe('R-BTN-185, R-BTN-191: who may answer through the route', () => {
-  it('a human-only key registered with the tenant answers; where inputs.answers is attestation an owner key\'s does not count', async () => {
+describe('S-BTN-396, R-BTN-191: who may answer through the route', () => {
+  it('attestation-only answers require a human-only owner or break-glass line', async () => {
     // §12.8: `protected`'s `board-from-trusted` promise is that a person's answer counts from a
     // human key alone there — the knob is `inputs.answers: attestation`.
     await withCore((core) => {
       core.store.transaction(() => {
         const cur = core.policies.current('docs')!;
         const doc = { ...cur.policy, inputs: { ...cur.policy.inputs, answers: 'attestation' as const } };
-        core.store.exec(`INSERT INTO repository_policies (repository_id, version, policy_json, hash, previous_hash, changed_by, approver, preset, at)
-                         VALUES (?, ?, ?, ?, ?, 'test', NULL, NULL, ?)`,
-          'docs', cur.version + 1, JSON.stringify(doc), 'test'.repeat(16), cur.hash, core.now());
+        seedRepositoryPolicyIn(core.store, {
+          repository_id: 'docs', version: cur.version + 1, policy_json: JSON.stringify(doc), hash: 'test'.repeat(16),
+          previous_hash: cur.hash, changed_by: 'test', approver: null, preset: null, at: core.now(),
+        });
       });
     });
     const refused = await answer(owner, { option: 'a' });
     expect(refused.status).toBe(403);
     expect(refused.json).toMatchObject({ code: 'forbidden' });
-    expect(refused.json.message).toMatch(/human key alone/);
+    expect(refused.json.message).toMatch(/human-only key alone/);
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'reviewed', next_leg: 'decide' })]);
-    // A human-only key registered through the API (not a break-glass line) owns nothing, but
-    // authenticates and answers (R-BTN-185).
+    // Registering through the API authenticates the key but does not make it an owner.
     const breakGlass = await makeKey('ssh-ed25519', 'break-glass');
     const human = await makeKey('ssh-ed25519', 'human-only');
     await setHumanKeys(breakGlass);
@@ -366,6 +396,8 @@ describe('R-BTN-185, R-BTN-191: who may answer through the route', () => {
       created, method: 'POST', body: JSON.stringify({ public_key: human.publicKey, signature: btoa(String.fromCharCode(...blob)) }),
     }));
     expect(registered.status).toBe(200);
+    expect(await answer(human, { option: 'a' })).toMatchObject({ status: 403, json: { code: 'forbidden', message: expect.stringContaining('R-BTN-181') } });
+    expect((await keyCall(owner, '/v1/owner/docs/owners', { public_key: human.publicKey })).status).toBe(200);
     const res = await answer(human, { option: 'a' });
     expect(res.status).toBe(200);
     expect(res.json).toMatchObject({ ok: true, reached: 'adjudicated' });
@@ -416,7 +448,7 @@ describe('R-BTN-116: expiry', () => {
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'reviewed', person_expires_at: T0 + 60_000 })]);
     expect(await withCore((core) => core.questions.nextDue())).toBe(null);
     // The hold ends; the tick takes the deferred expiry.
-    await rows(`UPDATE claims SET status = 'released', ended_at = ? WHERE ticket_id = ? AND status = 'active'`, T0 + 61_500, 'docs:Q');
+    await releaseActiveTicketClaim('docs:Q', T0 + 61_500);
     await tick();
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'parked', next_source: 'baton', person_expires_at: null })]);
     expect(await history('question-expired')).toEqual([expect.objectContaining({ leg: 'decide', reached: 'parked' })]);

@@ -1,0 +1,12 @@
+---
+title: B-437 review round 1
+description: Findings and disposition for the first review of owner-only review questions.
+---
+
+[Round 1 review](https://github.com/immediately-run/baton/pull/529#pullrequestreview-6130669487) on
+`e097d7797b8d3a654cc76cf9b5651bb935b9272f`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Closing the last PR unmerged removes the question](https://github.com/immediately-run/baton/pull/529#discussion_r4753636838) | Fixed. The question and its `fix` placement follow the recorded review arrival even when no PR remains open. S-BTN-309 covers the wait and answering it with the PR closed. |
+| [Unrelated completions can evict the question from the sync journal](https://github.com/immediately-run/baton/pull/529#discussion_r4753636849) | Fixed. The observation includes the current arrival's question and ticket-local answers outside the rolling windows. The recorded path supplies the round number. S-BTN-309 fills both windows with unrelated rows and checks that the same decision still waits and that the answer reaches `fix`. |

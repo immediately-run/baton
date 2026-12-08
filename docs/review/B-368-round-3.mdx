@@ -1,0 +1,13 @@
+---
+title: B-368 review round 3
+description: Findings and fixes for the release soak report's third review.
+---
+
+Reviewed head: `285034000494a392432b64f034b66fba006ca340`. [Forge review](https://github.com/immediately-run/baton/pull/487#pullrequestreview-6104904782). Verdict: **changes**.
+
+| Finding | Severity | Disposition |
+|---|---|---|
+| [Early wakeups spent the jitter allowance](https://github.com/immediately-run/baton/pull/487#discussion_r4733271886) | Blocking | Fixed: every early alarm preserves the sample deadline; test actual rearming followed by late delivery. |
+| [Staleness extrapolated past a recorded arrival](https://github.com/immediately-run/baton/pull/487#discussion_r4733271896) | Blocking | Fixed: the next recorded arrival caps the old position at the arrival time, even when the confirming sample is after the report window. |
+| [Staleness regression never posted the new station](https://github.com/immediately-run/baton/pull/487#discussion_r4733271902) | Blocking | Fixed: post the new station before the second tick and assert both observed arrival times before checking staleness. |
+| [A connection option between noun and verb hid help](https://github.com/immediately-run/baton/pull/487#discussion_r4733271910) | Should-fix | Fixed: use the dispatch connection-option filter for help without resolving a home or opening a key. |

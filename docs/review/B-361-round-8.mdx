@@ -1,0 +1,15 @@
+---
+title: B-361 review round 8
+description: Disposition of the populated resource inventory read-budget blocker.
+---
+
+Reviewed `5e081d44661dc5539e30ed7f810217c1fd87c52c`. Verdict: **changes required**.
+See the [forge review](https://github.com/immediately-run/baton/pull/479#pullrequestreview-6102314936).
+
+- [Resource inventory](https://github.com/immediately-run/baton/pull/479#discussion_r4730862424)
+  **fixed**: The matcher and the evidence pass share a request-local availability lookup
+  keyed by repository and needed resource. It reads states only for usable instances.
+  The new S-BTN-243 fixture reproduced 329 Cloudflare rows read before the fix and now
+  passes the unchanged 300-row limit, with the same winner and `resource` verdict.
+  A foreign available instance does not cancel the refusal; a usable instance with no
+  state does.

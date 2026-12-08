@@ -1,11 +1,12 @@
 // tickets.test.tsx — B-209: the Tickets table and the Board, each from fixture reads. The table
 // draws each state's shape and word and its reason band; the tabs carry the read's counts and
-// set `?state=`; `?q=` and `?tier=` round-trip through the URL; no sort control exists; a
+// set `?state=`; `?q=` round-trip through the URL; no sort control exists; a
 // hostile title and hold reason stay text; load-more follows the cursor. The Board's Ready
 // order is the read's, the failed rule is drawn for a ticket nobody can take, Running draws the
 // lease bar, `stalled` and the condition a leg waits on.
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { actionsFor } from '../../src/core/actions';
 import { STATE_MARKS } from '../../src/dashboard/screens/tickets/parts';
 import { tabCount, TICKET_TABS } from '../../src/dashboard/screens/tickets/TicketsScreen';
 import type { TicketRow } from '../../src/dashboard/screens/tickets/types';
@@ -15,19 +16,26 @@ const HOSTILE = '<img src=x onerror=alert(1)>';
 const NOW = Date.now();
 const HOUR = 3_600_000;
 
+// Only Date is frozen: the rows are written relative to NOW, and a slow run must not turn "1 h" into
+// "60 min". The timers stay real, so waitFor still works.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   resetShell();
 });
 
 const row = (local: string, state: string, over: Partial<TicketRow> = {}): TicketRow => ({
-  ticket_id: `docs:${local}`, title: `${local} title`, course: 'course-a', tier: 'routine', requires: [], requires_unmet: [], tags: [], order: null, parent: null, expedite: false,
+  ticket_id: `docs:${local}`, title: `${local} title`, course: 'course-a', requires: [], requires_unmet: [], tags: [], order: null, parent: null, expedite: false,
   position: { station: 'station-a', path_len: 0, next_leg: 'leg-a' }, state, reasons: [], detail: {}, ...over,
 });
 
 const ROWS: TicketRow[] = [
   row('READY', 'ready', { eligible_runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four' }], failed_rule: null, requires: ['cap-a'] }),
-  row('STUCK', 'ready', { eligible_runners: [], failed_rule: 'above-tier-ceiling', tier: 'critical' }),
+  row('STUCK', 'ready', { eligible_runners: [], failed_rule: 'missing-capability' }),
   row('UNCONF', 'unconfirmed', { detail: { claim_id: 9, reported_at: NOW - HOUR, runner_id: 2, hostname: 'host-two' } }),
   row('RUN', 'running', { detail: { claim_id: 7, runner_id: 1, hostname: 'host-one', session_name: 'sess-one', leg: 'leg-b', since: NOW - HOUR, lease_ends_at: NOW + HOUR, last_activity_at: NOW - 3 * HOUR, alive: true, stalled: true, condition_wait: 31 } }),
   row('PERSON', 'waiting-person', { detail: { leg: 'leg-p', question_id: 'q-7' } }),
@@ -38,12 +46,13 @@ const ROWS: TicketRow[] = [
   row('REST', 'suspended', { detail: { station: 'station-b', waits_for: 'label-w' } }),
   row('DONE', 'closed', { title: null, position: null, detail: { at: NOW - HOUR, end: 'done' } }),
 ];
-const COUNTS = { unconfirmed: 1, running: 2, 'waiting-person': 1, held: 1, blocked: 6, 'backing-off': 1, suspended: 1, ready: 5, closed: 1, total: 19 };
+const COUNTS = { unconfirmed: 1, running: 2, 'waiting-person': 1, held: 1, blocked: 6, 'backing-off': 1, 'awaiting-sync': 0, suspended: 1, ready: 5, closed: 1, total: 19 };
 const LIST = '/v1/repositories/docs/tickets';
+const RUNNERS = '/v1/repositories/docs/runners';
 
 function serve(routes: Record<string, Route> = {}) {
   return mockFetch({
-    '/v1/repositories': repoList([repoRow('docs', { tiers: ['routine', 'judgement', 'critical'] })]),
+    '/v1/repositories': repoList([repoRow('docs')], 'administrator', { session_hosts: ['claude.ai'] }),
     '/v1/actions': { actions: [] },
     [LIST]: { tickets: ROWS, counts: COUNTS, matched: ROWS.length },
     ...routes,
@@ -51,6 +60,55 @@ function serve(routes: Record<string, Route> = {}) {
 }
 const rowOf = (local: string) => [...document.querySelectorAll('tr.tk-row')].find((tr) => tr.querySelector('th .mono')?.textContent === `docs:${local}`) as HTMLElement;
 const bandOf = (local: string) => rowOf(local).nextElementSibling as HTMLElement;
+
+it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue from a failed gate', async (page) => {
+  const ready = [
+    row('FULL', 'ready', { eligible_runners: [], failed_rule: 'max-claims' }),
+    row('GATE', 'ready', { eligible_runners: [], failed_rule: 'missing-capability' }),
+  ];
+  const isBoard = page === 'board';
+  serve({
+    '/v1/repositories/docs/board': { granted_capabilities: null },
+    [`${LIST}${isBoard ? '?state=ready' : ''}`]: { tickets: ready, counts: COUNTS, matched: ready.length },
+    [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
+  });
+  renderApp(`/repositories/docs/${page}`);
+  await screen.findByRole('table', { name: isBoard ? 'Ready tickets' : 'Tickets' });
+  const messageOf = (id: string) => isBoard ? rowOf(id).querySelector('.status')! : bandOf(id);
+  const labelOf = (id: string) => isBoard ? messageOf(id).querySelector('.status-label')! : messageOf(id);
+
+  expect(labelOf('FULL').textContent).toBe('Waiting for a free slot');
+  expect(messageOf('FULL').classList.contains(isBoard ? 'tone-mut' : 'tk-band-mut')).toBe(true);
+  expect(labelOf('GATE').textContent).toBe('Nobody can take it — Runners lack a required capability (missing-capability)');
+  expect(labelOf('GATE').querySelector('.mono')?.textContent).toBe('missing-capability');
+  expect(messageOf('GATE').classList.contains(isBoard ? 'tone-warn' : 'tk-band-warn')).toBe(true);
+});
+
+it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers and falls back after it expires', async (page) => {
+  const query = page === 'board' ? '?state=ready' : '';
+  const answer = (ready_position: number) => ({ tickets: [{ ...ROWS[0], rank: 20, ready_position }], counts: COUNTS, matched: 1 });
+  let expired = false;
+  serve({
+    '/v1/repositories/docs/board': { granted_capabilities: null },
+    [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
+    [`${LIST}${query}`]: answer(3),
+    [`${LIST}${query}${query ? '&' : '?'}offer_runner=4`]: () => ({ body: expired
+      ? { ...answer(3), offer_view: 'unavailable' }
+      : { ...answer(2), offer_view: 'fleet' } }),
+    [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
+  });
+  const { store } = renderApp(`/repositories/docs/${page}`);
+  expect(await screen.findByText(/queue #3/)).toBeDefined();
+  await screen.findByRole('option', { name: 'host-four · sess-four' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
+  expect(await screen.findByText(/offer #2/)).toBeDefined();
+  expect(screen.getByText(/full offer order/)).toBeDefined();
+  expired = true;
+  await act(() => store.refresh());
+  expect(await screen.findByText(/Selected runner unavailable; showing the repository queue/)).toBeDefined();
+  expect(screen.getByText(/queue #3/)).toBeDefined();
+  expect(screen.queryByText(/offer #2/)).toBeNull();
+});
 
 describe('the Tickets table (B-209 item 2)', () => {
   it('sums a tab’s count from the read’s counts, and draws none where the read has none', () => {
@@ -65,7 +123,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     serve();
     renderApp('/repositories/docs/tickets');
     const table = await screen.findByRole('table', { name: 'Tickets' });
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Ticket', 'State', 'Position', 'Tier', 'Requires']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Ticket', 'State', 'Rank', 'Position', 'Requires']);
     // The order is the read's: no row is moved.
     expect([...table.querySelectorAll('tr.tk-row th')].map((th) => th.textContent!.split(' ')[0])).toEqual(ROWS.map((r) => r.ticket_id));
     for (const r of ROWS) {
@@ -74,7 +132,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     }
     expect(rowOf('READY').querySelector('a')!.getAttribute('href')).toBe('/repositories/docs/tickets/READY');
     expect(rowOf('READY').classList.contains('tk-has-band')).toBe(false);
-    expect(bandOf('STUCK').textContent).toBe('Nobody can take it — above-tier-ceiling');
+    expect(bandOf('STUCK').textContent).toContain('Nobody can take it');
     expect(bandOf('UNCONF').textContent).toMatch(/^host-two reported it done 1 h ago; no snapshot has confirmed it yet$/);
     expect(bandOf('RUN').textContent).toMatch(/^Stalled — no activity since 3 h ago · Waits on condition 31$/);
     expect(within(bandOf('RUN')).getByRole('link', { name: 'condition 31' }).getAttribute('href')).toBe('/repositories/docs/conditions/31');
@@ -107,12 +165,32 @@ describe('the Tickets table (B-209 item 2)', () => {
     expect(bandOf('HELD').textContent).toBe(`Held by owner:abc: ${HOSTILE} · 2 h ago`);
   });
 
-  it('the tabs carry the read’s counts and set ?state=; ?q= and ?tier= round-trip through the URL', async () => {
+  it.each(['confirm', 'release'])('S-BTN-326 offers both actions for a dropped ticket and can %s its claim', async (action) => {
+    const claim = 47;
+    const path = `/v1/ui/claims/${claim}/${action}`;
+    const view = `${LIST}?state=unconfirmed`;
+    let resolved = false;
+    const { calls } = serve({
+      '/v1/actions': { actions: actionsFor('administrator', { ownsRepository: true }) },
+      [view]: () => ({ body: { tickets: resolved ? [] : [row('GONE', 'unconfirmed', { title: null, course: null, position: null, detail: { claim_id: claim } })] } }),
+      [`POST ${path}`]: () => { resolved = true; return { body: { ok: true } }; },
+    });
+    renderApp('/repositories/docs/tickets?state=unconfirmed');
+    const controls = within(await screen.findByRole('group', { name: 'The unconfirmed completion' }));
+    expect(within(rowOf('GONE')).queryByRole('link')).toBeNull();
+    expect(controls.getAllByRole('button').map((b) => b.textContent)).toEqual(['Confirm an unconfirmed completion…', 'Release an unconfirmed completion…']);
+    fireEvent.click(controls.getByRole('button', { name: new RegExp(`^${action} `, 'i') }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getAllByRole('button').find((b) => !/cancel/i.test(b.textContent ?? ''))!);
+    await screen.findByText('No ticket matches this view.');
+    expect(calls.filter((c) => c.method === 'POST')).toMatchObject([{ path, body: { confirm: true } }]);
+  });
+
+  it('the tabs carry the read’s counts and set ?state=; ?q= round-trip through the URL', async () => {
     const blocked = ROWS.filter((r) => ['held', 'blocked', 'waiting-person', 'backing-off', 'suspended'].includes(r.state));
     const { calls } = serve({
       [`${LIST}?state=blocked`]: { tickets: blocked, counts: COUNTS, matched: blocked.length },
       [`${LIST}?state=blocked&q=dep`]: { tickets: [ROWS[7]], counts: COUNTS, matched: 1 },
-      [`${LIST}?state=blocked&q=dep&tier=judgement`]: { tickets: [], counts: COUNTS, matched: 0 },
     });
     renderApp('/repositories/docs/tickets');
     const tabs = within(await screen.findByRole('tablist', { name: 'Ticket states' }));
@@ -130,29 +208,25 @@ describe('the Tickets table (B-209 item 2)', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Filter by id or title' }), { target: { value: 'dep' } });
     expect(window.location.search).toBe('?state=blocked&q=dep');
     await waitFor(() => expect(screen.getByText('Showing 1 of 1')).toBeDefined());
-    fireEvent.change(document.querySelector('.tk-tier select') as HTMLSelectElement, { target: { value: 'judgement' } });
-    expect(window.location.search).toBe('?state=blocked&q=dep&tier=judgement');
-    expect(await screen.findByText('No ticket matches this view.')).toBeDefined();
-    expect(calls.map((c) => c.path)).toContain(`${LIST}?state=blocked&q=dep&tier=judgement`);
+    expect(calls.map((c) => c.path)).toContain(`${LIST}?state=blocked&q=dep`);
     expect((screen.getByRole('searchbox', { name: 'Filter by id or title' }) as HTMLInputElement).value).toBe('dep');
   });
 
   it('opens on the view its URL names, and follows the cursor on load-more', async () => {
     const { calls } = serve({
-      [`${LIST}?state=ready&q=x&tier=critical`]: { tickets: [ROWS[0]], counts: COUNTS, matched: 2, next_cursor: 'c.1' },
-      [`${LIST}?state=ready&q=x&tier=critical&cursor=c.1`]: { tickets: [ROWS[1]], counts: COUNTS, matched: 2 },
+      [`${LIST}?state=ready&q=x`]: { tickets: [ROWS[0]], counts: COUNTS, matched: 2, next_cursor: 'c.1' },
+      [`${LIST}?state=ready&q=x&cursor=c.1`]: { tickets: [ROWS[1]], counts: COUNTS, matched: 2 },
     });
-    renderApp('/repositories/docs/tickets?state=ready&q=x&tier=critical');
+    renderApp('/repositories/docs/tickets?state=ready&q=x');
     expect(await screen.findByText('Showing 1 of 2')).toBeDefined();
     expect((screen.getByRole('searchbox', { name: 'Filter by id or title' }) as HTMLInputElement).value).toBe('x');
-    expect((document.querySelector('.tk-tier select') as HTMLSelectElement).value).toBe('critical');
     expect(screen.getByRole('tab', { name: /^Ready/ }).getAttribute('aria-selected')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('Showing 2 of 2')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
-    expect(calls.some((c) => c.path === `${LIST}?state=ready&q=x&tier=critical&cursor=c.1`)).toBe(true);
-    // No second read beyond the list (and the shell's two).
-    expect([...new Set(calls.map((c) => c.path.split('?')[0]))].sort()).toEqual(['/v1/actions', '/v1/repositories', LIST]);
+    expect(calls.some((c) => c.path === `${LIST}?state=ready&q=x&cursor=c.1`)).toBe(true);
+    // Apart from the shell, only the list and the runner picker read.
+    expect([...new Set(calls.map((c) => c.path.split('?')[0]))].sort()).toEqual(['/v1/actions', '/v1/repositories', RUNNERS, LIST]);
   });
 
   it('says so when the repository has no ticket, and draws the one refusal for a repository not the caller’s', async () => {
@@ -170,7 +244,7 @@ describe('the Tickets table (B-209 item 2)', () => {
 describe('the Board (B-209 item 1)', () => {
   const ready = [ROWS[0], ROWS[1]];
   const running = [ROWS[3], row('QUIET', 'running', { detail: { claim_id: 8, runner_id: 2, hostname: 'host-two', session_name: 'host-two', leg: 'leg-c', since: NOW - 600_000, lease_ends_at: NOW + 300_000, alive: true, stalled: false, condition_wait: null } })];
-  const board = (over: object = {}) => ({ ready_by_tier: { routine: ['docs:READY'], judgement: ['docs:READY'], critical: ['docs:READY', 'docs:STUCK'] }, granted_capabilities: null, ...over });
+  const board = (over: object = {}) => ({ granted_capabilities: null, ...over });
   const serveBoard = (routes: Record<string, Route> = {}) => serve({
     '/v1/repositories/docs/board': board(),
     [`${LIST}?state=ready`]: { tickets: ready, counts: COUNTS, matched: 2 },
@@ -187,11 +261,22 @@ describe('the Board (B-209 item 1)', () => {
     expect(within(first).getByRole('link', { name: /host-four/ }).getAttribute('href')).toBe('/repositories/docs/runners/4');
     expect(first.querySelector('[data-label="Requires"]')!.textContent).toBe('cap-a');
     const stuck = table.querySelectorAll('tbody tr')[1] as HTMLElement;
-    expect(stuck.querySelector('[data-label="Who can take it"]')!.textContent).toBe('▲nobody can take it — above-tier-ceiling');
-    expect(document.querySelector('.bd-tiers')!.textContent).toBe('Ready under each tier ceiling: routine 1 · judgement 1 · critical 2');
+    expect(stuck.querySelector('[data-label="Who can take it"]')!.textContent).toContain('Nobody can take it');
     // No control on the Board.
     expect(document.querySelector('.controls')).toBeNull();
     expect(screen.getByText(/names a grant’s capabilities to the granted runner’s own key/)).toBeDefined();
+  });
+
+  it('S-BTN-382 shows recovered runs, their hosts and durations, and per-file counts', async () => {
+    serveBoard({ '/v1/repositories/docs/board': board({ host_flaky: {
+      recent: [{ ticket_id: 'docs:READY', run: 2, value: { host: 'runner-a', files: [{ file: 'suite.test.ts', seconds: 1.25 }] } }],
+      counts: [{ file: 'suite.test.ts', runs: 3 }],
+    } }) });
+    renderApp('/repositories/docs/board');
+    expect(await screen.findByText('Recovered runs by file (last 7 days)')).toBeDefined();
+    expect(screen.getByText(': 3 runs')).toBeDefined();
+    expect(screen.getByText(': run 2 on runner-a')).toBeDefined();
+    expect(screen.getByText(': 1.25 s')).toBeDefined();
   });
 
   it('Running draws the holder, the leg, the lease bar with now marked, stalled and the condition it waits on', async () => {
@@ -212,6 +297,22 @@ describe('the Board (B-209 item 1)', () => {
     expect(quiet.querySelector('[data-label="Notes"]')!.textContent).toBe('—');
   });
 
+  it('S-BTN-310: links only to the running row’s leg page, through the session link rule', async () => {
+    const href = 'https://claude.ai/leg/synthetic-token';
+    serveBoard({ [`${LIST}?state=running`]: { tickets: [
+      { ...running[0], detail: { ...running[0].detail, session_url: href, session_link: true } },
+      { ...running[1], detail: { ...running[1].detail, session_url: null, session_link: false } },
+    ], counts: COUNTS, matched: 2 } });
+    renderApp('/repositories/docs/board');
+    const table = await screen.findByRole('table', { name: 'Running tickets' });
+    const [withLink, withoutLink] = [...table.querySelectorAll('tbody tr')] as HTMLElement[];
+    const link = within(withLink).getByRole('link', { name: /Open leg page.*claude\.ai/ });
+    expect(link.getAttribute('href')).toBe(href);
+    expect(link.getAttribute('rel')).toContain('noreferrer');
+    expect(within(withoutLink).getByText('No leg page reported')).toBeDefined();
+    expect(within(withoutLink).queryByRole('link', { name: /Open leg page/ })).toBeNull();
+  });
+
   it('follows each list to its end by cursor, draws granted capabilities as chips, and says when nothing runs', async () => {
     const { calls } = serveBoard({
       '/v1/repositories/docs/board': board({ granted_capabilities: ['cap-a', HOSTILE] }),
@@ -227,4 +328,98 @@ describe('the Board (B-209 item 1)', () => {
     expect(chips).toEqual(['cap-a', HOSTILE]);
     expect(document.querySelector('img')).toBeNull();
   });
+});
+
+it.each(['board', 'tickets'])('S-BTN-22: %s restarts pagination when the selected runner expires', async (page) => {
+  const board = page === 'board';
+  const base = `${LIST}${board ? '?state=ready' : ''}`;
+  const selected = `${base}${board ? '&' : '?'}offer_runner=4`;
+  const queue = Array.from({ length: 101 }, (_, i) => row(`T-${i + 1}`, 'ready', { ready_position: i + 1 }));
+  // T-1 is not offered, so the selected first page ends one row later than the queue's.
+  const offered = [...queue.slice(1).map((r, i) => ({ ...r, ready_position: i + 1 })), { ...queue[0], ready_position: null }];
+  const answer = (tickets: TicketRow[], next_cursor?: string) => ({ tickets, next_cursor, counts: { ready: 101, total: 101 }, matched: 101 });
+  let expired = false;
+  const { calls } = serve({
+    '/v1/repositories/docs/board': { granted_capabilities: null },
+    [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
+    [base]: answer(queue.slice(0, 100), 'queue'),
+    [`${LIST}?state=ready&cursor=queue`]: answer(queue.slice(100)),
+    [`${LIST}?state=running`]: answer([]),
+    [selected]: () => ({ body: expired
+      ? { ...answer(queue.slice(0, 100), 'queue'), offer_view: 'unavailable' }
+      : { ...answer(offered.slice(0, 100), 'offers'), offer_view: 'fleet' } }),
+    [`${selected}&cursor=offers`]: () => ({ body: expired
+      ? { ...answer([]), offer_view: 'unavailable' }
+      : { ...answer(offered.slice(100)), offer_view: 'fleet' } }),
+    [`${selected}&cursor=queue`]: () => ({ body: { ...answer(queue.slice(100)), offer_view: 'unavailable' } }),
+  });
+  const { store } = renderApp(`/repositories/docs/${page}`);
+  await screen.findByRole('option', { name: 'host-four · sess-four' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
+  await screen.findByText(/full offer order/);
+  if (!board) fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+  if (board) await waitFor(() => expect(rowOf('T-1')).toBeDefined());
+  else await screen.findByText('Showing 101 of 101');
+
+  expired = true;
+  await act(() => store.refresh());
+  await screen.findByText(/Selected runner unavailable/);
+  if (!board) {
+    expect(screen.getByText('Showing 100 of 101')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Showing 101 of 101');
+  }
+  await waitFor(() => expect(rowOf('T-101')).toBeDefined());
+  expect(calls.some((c) => c.path === `${selected}&cursor=queue`)).toBe(true);
+});
+
+it.each([
+  ['board', 100], ['tickets', 100], ['board', 200], ['tickets', 200],
+] as const)('S-BTN-22: %s follows a live runner reorder at boundary %i', async (page, boundary) => {
+  const board = page === 'board';
+  const base = `${LIST}${board ? '?state=ready' : ''}`;
+  const selected = `${base}${board ? '&' : '?'}offer_runner=4`;
+  const total = boundary + 1;
+  const queue = Array.from({ length: total }, (_, i) => row(`T-${i + 1}`, 'ready'));
+  const reordered = [...queue.slice(0, boundary - 1), queue[boundary], queue[boundary - 1]];
+  let swapped = false;
+  const answer = (cursor?: string) => {
+    const order = swapped ? reordered : queue;
+    // The server resumes after the cursor ticket at its current position.
+    const start = cursor ? order.findIndex((r) => r.ticket_id === cursor) + 1 : 0;
+    const tickets = order.slice(start, start + 100).map((r, i) => ({ ...r, ready_position: start + i + 1 }));
+    return { body: { tickets, next_cursor: start + 100 < total ? tickets.at(-1)!.ticket_id : undefined,
+      counts: { ready: total, total }, matched: total, offer_view: 'fleet' } };
+  };
+  serve({
+    '/v1/repositories/docs/board': { granted_capabilities: null },
+    [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
+    [`${LIST}?state=running`]: { tickets: [], counts: { total }, matched: 0 },
+    [selected]: () => answer(),
+    ...Object.fromEntries([100, boundary, total].map((n) => [
+      `${selected}&cursor=docs%3AT-${n}`, () => answer(`docs:T-${n}`),
+    ])),
+  });
+  const { store } = renderApp(`/repositories/docs/${page}`);
+  await screen.findByRole('option', { name: 'host-four · sess-four' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
+  await screen.findByText(/full offer order/);
+  if (!board) {
+    for (let shown = 100; shown <= boundary; shown += 100) {
+      await screen.findByText(`Showing ${shown} of ${total}`);
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    }
+  }
+  await waitFor(() => expect(rowOf(`T-${total}`).textContent).toContain(`offer #${total}`));
+
+  swapped = true;
+  await act(() => store.refresh());
+  if (!board) {
+    await screen.findByText(`Showing ${boundary} of ${total}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText(`Showing ${total} of ${total}`);
+  }
+  await waitFor(() => expect(rowOf(`T-${boundary}`).textContent).toContain(`offer #${total}`));
+  expect(rowOf(`T-${total}`).textContent).toContain(`offer #${boundary}`);
+  expect(document.querySelectorAll('tr.tk-row')).toHaveLength(total);
 });

@@ -1,0 +1,49 @@
+---
+title: "B-445 — A session kept through a wait survives a crash, a drain and a signal"
+id: B-445
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1155
+description: "The independent review of #467 found three gaps in the finished leg's session kept for its hand-off: what happens when it dies in a wait, no handle for it in the runner's state file, and no test of drain or a signal."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-441
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), to "file its remaining work as a new ticket and then close #467": "yes"; split from B-441 the same day.
+
+**Spec:** [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (what an executor and its session are).
+
+**Depends on:** B-441, which removes the forge-proof guard from the same code.
+
+### What to build
+
+1. **A kept session that dies in a wait:** the run's hand-off is not made from a dead session and never by the next run. The claim ends `released:cannot-finish:transient`, and the log names the session.
+2. **A handle in the runner's state file** for each kept session, so a runner restarted on the same claim reattaches to it or, when it is gone, follows item 1.
+3. **Drain and signal:** a drain asked for, or a signal received, while a session waits ends it as its leg would be ended, and leaves no sandbox behind.
+
+### Exit criteria
+
+- [ ] Scenarios: a session that dies in a wait; a restart that reattaches; a restart whose session is gone; a drain in a wait; a signal in a wait. Each asserts the claim's end and that no session is left.
+- [ ] The state file holds no secret of the kept session that it does not hold of a running one.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The state file is the runner's own. The handle names a session; a session never chooses what it names.
+
+### Invariants
+
+- A hand-off never runs in, or with the forge scope of, the next run.
+
+## Status
+
+_filed 2026-12-01, split from B-441. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

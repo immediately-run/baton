@@ -1,11 +1,11 @@
 # create-pr · adjudicate — the owner answers the last failed review round
 
-No agent runs this leg. The course's review rounds (`review.max_runs` in `course.json`, eight)
-have run on the ticket's PRs, each asking for changes, and the next pair of eyes is **yours** — the owner's — not another model's: nothing
+No agent runs this leg. The course's review rounds have run — as many as `review.max_runs` in `course.json` names,
+the one place the number is set — on the ticket's PRs, each asking for changes, and the next pair of eyes is **yours** — the owner's — not another model's: nothing
 is reproduced by an agent, and no claim runs while you have not answered. The ticket waits at
 `reviewed`, listed under **Needs you**, asking:
 
-> **8 failed reviews — manual review or start a 9th round?**
+> **`<n>` failed reviews — manual review or start round `<n+1>`?**
 > **How the stub runs you** — Baton's contract for the `agent_command` author: your command
 > line splits into words as `sh` would (quotes honoured, no substitutions) and executes
 > **without a shell**, with the ticket id, the leg and the checkout appended as arguments.
@@ -33,10 +33,12 @@ baton owner -i <your owner key> resolve <repository> <ticket> review-rounds-<n> 
 - **`merge`** — you reviewed it yourself and it merges: the ticket moves to `adjudicated` with
   `merge` ready.
 - **`owner`** — you take the change over by hand: the ticket parks, `merge` waiting on you,
-  until you say otherwise.
+  until you say otherwise. Keep the last round on its PR while parked. If you close the ticket
+  by hand, follow [the merge leg's archive step](merge.md#close-the-ticket) for every round
+  not already recorded in `docs/review/`.
 - **`round`** — start one more review round. The answer itself grants exactly one more `review`
   run beyond the course's rounds — there is no second step — and the round runs on the same
-  head. If that round still asks for changes, you are asked again (`review-rounds-9`), and may
+  head. If that round still asks for changes, you are asked again (`review-rounds-<n+1>`), and may
   answer again.
 
 The answer counts only because your key gave it to Baton. A commit trailer, or a comment line

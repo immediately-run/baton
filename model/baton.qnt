@@ -1,4 +1,4 @@
-// Baton's core as a state machine (R3-1243), written against BATON_SPEC in immediately-run/docs
+// Baton's core as a state machine (R3-1243), written against BATON_SPEC
 // as merged at b7537395 (docs#212) and brought up to spec/BATON_SPEC.md by R3-1254. Every action
 // and helper names the requirement it models.
 //
@@ -22,7 +22,7 @@
 // among it).
 // Abstracted: wall-clock time (timeouts and the 30-minute and 6-hour flags are
 // "eventually"), held histories (R-BTN-11), more than one repository (R-BTN-61), course
-// changes and renames (R-BTN-64), tiers, grants and requires (rules 4-7). README.md says why.
+// changes and renames (R-BTN-64), repository grants (rule 7); rules 5 and 6 are retired. README.md says why.
 module baton {
   // ---- sizes, set by the instance (instances.qnt; regressions.qnt) ----
   const TICKETS: Set[str]
@@ -45,8 +45,8 @@ module baton {
   const MAX_BLOCKED: int
   // R3-1254 part 2b. R-BTN-121, §6.6 rule 4: what each runner's configuration declares (its
   // checks drop and re-declare it), what each runner is granted on the repository (R-BTN-58), and
-  // each ticket's posted `requires`, expanded. R-BTN-76: the registered resources, one `service`
-  // instance each, and each leg's needs — the sync's `needs` and the course's `requires.resources`.
+  // each ticket's posted `requires`, expanded. R-BTN-76: registered resources with one `service`
+  // instance each, for readings only.
   // R-BTN-174: what a runner has for a repository is its declared holdings (declared ∩ grant,
   // its declared `runner:` capabilities beside them) — matched by name, nothing derived
   // (B-167). DECLARED is that statement and the model receives it whole (R-BTN-68).
@@ -54,7 +54,6 @@ module baton {
   const GRANTED: str -> Set[str]
   const REQUIRES: str -> Set[str]
   const RESOURCES: Set[str]
-  const NEEDS: str -> Set[str]
   // R-BTN-178 (B-106, §6.11): the capabilities with a capacity, and each one's capacity (a
   // capability with no capacity has unlimited seats). The seats a claim holds are its ticket's
   // posted `requires` intersected with them — a leg's own `requires.capabilities` is not
@@ -126,8 +125,6 @@ module baton {
   // containing the commit that wrote its prerequisite to git (`commit`, git's version then)
   type Prov = { ticket: str, leg: str, kind: str, commit: int, since: int }
   pure val PROV_TTL = 4          // R-BTN-126's hour, in ticks: a provisional row no snapshot confirms
-  // R-BTN-76: a resource a ticket's leg needs; a `resource` row is one of these (R-BTN-75)
-  type Need = { leg: str, res: str }
   pure val READING_TTL = 8       // R-BTN-76's valid_for, in ticks: an `unavailable` reading's life
 
   // ---- time (§6.3, R-BTN-6, R-BTN-26), in abstract ticks ----
@@ -151,12 +148,7 @@ module baton {
   // ---- path helpers ----
   pure def stationOf(p: List[str]): str = p.foldl(START, (s, l) => TO.get(l))
   pure def runs(p: List[str], leg: str): int = p.select(x => x == leg).length()
-  pure def isPrefix(p: List[str], q: List[str]): bool =
-    p.length() <= q.length() and p.indices().forall(i => p[i] == q[i])
-  pure def validPath(q: List[str]): bool =
-    q.indices().forall(i => FROM.get(q[i]).contains(stationOf(q.slice(0, i))))
-  // R-BTN-71: q extends p — begins with it and continues, if at all, by edges
-  pure def extendsPath(p: List[str], q: List[str]): bool = isPrefix(p, q) and validPath(q)
+  pure def expected(c: Claim): List[str] = c.startPath.concat(c.finished)
   pure def legsFrom(st: str): Set[str] = LEGS.filter(l => FROM.get(l).contains(st))
   pure def atEnd(p: List[str]): bool = ENDS.contains(stationOf(p))
   // §5.3: the legs a ticket may still run from where path p leaves it
@@ -176,13 +168,18 @@ module baton {
     finished: List[str], // claim_legs it finished, in order
     claimObs: int,       // counter at the claim or its latest advance (R-BTN-62)
     endObs: int,
-    regressed: bool,     // regressed_since IS NOT NULL (§5.3)
-    endedRegressed: bool,
     named: bool,         // R-BTN-10: the end named an `ended_at_sha` — the holder pushed its running leg
+    found: bool,         // R-BTN-10: git holds what it named — the sync attests `std:git.evidence@1` found
     confirmed: bool,
     confirmObs: int,     // the observation that confirmed it; -1 for the owner
     fencePending: bool,  // R-BTN-19: reaped while its runner was alive
     leaseUntil: int,     // R-BTN-4: Baton reaps the claim at this tick unless a heartbeat renews it
+    fenceDeadline: int,  // fixed on a timeout reap; -1 is the legacy fence path (B-79)
+    deadline: int,       // -1 if unarmed or spent
+    releasePhase: str,   // none | pending | delivered
+    reapAfter: int,      // delivered_at plus the acknowledgment window
+    finishGraceUntil: int, // ghost: a script that finished in budget is safe through its grace period
+    rearmed: bool,
     gateViolation: bool, // ghost: the claim or one of its advances was granted with a gate failing
   }
   type Sync = { phase: str, obs: int, git: str -> List[str], gone: str -> bool,
@@ -211,11 +208,13 @@ module baton {
     provs: Set[Prov],                // provisional rows (R-BTN-126)
     blocked: str -> bool,            // tickets.blocked_since IS NOT NULL (R-BTN-75)
     claims: int -> Claim, nextId: int,
+    retryCondition: str -> bool,     // open baton.retries (R-BTN-163); not a block
     held: str -> bool,               // ticket_overrides.hold (§8)
     ownerBars: Set[Bar], ownerBudget: int,
     // runners
     up: str -> bool,                 // alive (a crash makes it false)
     pushed: str -> bool,             // evidence of the running leg pushed (R-BTN-8)
+    landed: str -> bool,             // that push reached git — read only while `pushed` (R-BTN-10)
     asleep: str -> bool,             // a sleeping laptop: alive, silent, unable to act
     localClaim: str -> int,          // the claim the runner believes it holds (0: none)
     localLease: str -> int,          // the lease end the runner last heard (R-BTN-26)
@@ -224,21 +223,17 @@ module baton {
     // sync runs
     syncs: int -> Sync,
     // ghosts
-    accepted: List[int], gitRegressedEver: str -> bool,
+    accepted: List[int],
     actedAfterLoss: bool,            // a runner pushed for a claim Baton had reaped, unfenced
     lastEvent: str -> str,           // each ticket's last `blocked`/`unblocked` event (R-BTN-77)
     unpairedUnblock: bool,           // an `unblocked` logged with no `blocked` open before it
     events: int,                     // ghost: `blocked` and `unblocked` events logged, all tickets
-    // the fleet (R3-1254 part 2b): R-BTN-75's capability rows, R-BTN-76's resources, R-BTN-77's
-    // lost answers
+    // Capability fleet (R-BTN-75) and independent readings (R-BTN-76)
     lastSeen: str -> int,            // runners.last_seen_at: each runner's last authenticated call (§5, §11)
     declared: str -> Set[str],       // runner_capabilities: what its last heartbeat declared
     fleetLive: Set[str],             // the live set as Baton last counted it (baton_settings.fleet_live)
     capRows: str -> Set[str],        // `capability` rows, on the whole ticket
     unavailable: str -> int,         // each resource's instance: `unavailable` until this tick (0: not)
-    endNeeds: str -> Set[Need],      // `end`-sourced leg_needs (R-BTN-126)
-    resRows: str -> Set[Need],       // `resource` rows, each on its leg
-    lost: str -> Set[Need],          // tickets.answer_lost: the rows the emptied fleet took
     seats: int -> Set[str],          // claim_seats: the capabilities a claim holds seats on (R-BTN-178)
   }
   var st: State
@@ -256,7 +251,6 @@ module baton {
   def maxEndObs(t: str): int =
     claimsWhere(c => c.ticket == t and c.status != "active")
       .fold(-1, (m, i) => if (st.claims.get(i).endObs > m) st.claims.get(i).endObs else m)
-  pure def expected(c: Claim): List[str] = c.startPath.concat(c.finished)
   def theClaim(w: str): Claim = st.claims.get(runnerClaim(w).fold(0, (a, i) => i))
 
   // ---- seats (R-BTN-178, §6.11) ----
@@ -293,26 +287,27 @@ module baton {
   pure def stationsOn(p: List[str]): Set[str] = p.indices().map(i => TO.get(p[i])).union(Set(START))
   // R-BTN-120: a `depends_at` entry is met from the stations and paths Baton stores; a withdrawn
   // ticket meets none
-  pure def depMetIn(s: State, d: Dep): bool = and {
-    not(s.postedGone.get(d.other)),
-    if (d.mode == "at") d.stations.contains(stationOf(s.posted.get(d.other)))
+  pure def depMetIn(s: State, t: str, d: Dep): bool = and {
+    // Grow the reachable set once per vertex, enough to cover every simple path.
+    not(TICKETS.fold(Set(d.other), (seen, _) => seen.union(seen.map(u =>
+      s.postedDeps.get(u).map(edge => edge.other)).flatten())).contains(t)),
+    if (d.mode == "withdrawn") s.postedGone.get(d.other)
+    else if (d.mode == "closed") s.postedGone.get(d.other) or atEnd(s.posted.get(d.other))
+    else not(s.postedGone.get(d.other)) and (if (d.mode == "at") d.stations.contains(stationOf(s.posted.get(d.other)))
     else if (d.mode == "reached") d.stations.intersect(stationsOn(s.posted.get(d.other))).size() > 0
-    else atEnd(s.posted.get(d.other)),
+    else atEnd(s.posted.get(d.other))),
   }
+  pure def ticketRowsIn(s: State, t: str): Set[Dep] = s.postedDeps.get(t).filter(d => not(depMetIn(s, t, d)))
   pure def onLeg(x: str, l: str): bool = x == "" or x == l
   // the confirmed rows on leg l of t, whole-ticket rows included: an unmet prerequisite, an open
   // decision (R-BTN-78), a backoff (R-BTN-122)
   pure def confirmedRowsIn(s: State, t: str, l: str): bool = or {
-    s.postedDeps.get(t).exists(d => onLeg(d.leg, l) and not(depMetIn(s, d))),
+    ticketRowsIn(s, t).exists(d => onLeg(d.leg, l)),
     s.postedDecisions.get(t).exists(x => onLeg(x, l)),
     s.retryRows.get(t).contains(l),
   }
-  // §6.6, R-BTN-75: what binds an advance — a `decision` row on the leg or the ticket (R-BTN-78)
-  // and a backoff on the leg (R-BTN-122), never a `ticket` row, which refuses a claim only
-  pure def advanceRowsIn(s: State, t: str, l: str): bool = or {
-    s.postedDecisions.get(t).exists(x => onLeg(x, l)),
-    s.retryRows.get(t).contains(l),
-  }
+  // R-BTN-75: the same confirmed rows refuse claims and advances on their leg.
+  pure def advanceRowsIn(s: State, t: str, l: str): bool = confirmedRowsIn(s, t, l)
   // R-BTN-126: a provisional row refuses a claim or advance into its leg, but is not a block
   pure def provisionalIn(s: State, t: str, l: str): bool = s.provs.exists(p => p.ticket == t and p.leg == l)
   // R-BTN-75's held: an active claim, a completion not yet confirmed, a fence-pending reap
@@ -322,9 +317,9 @@ module baton {
                        or (c.status == "reaped" and c.fencePending))
   })
   // R-BTN-75: the rows that block t's leg l: those that gate it, the whole ticket's
-  // `capability` rows, and the leg's `resource` rows (advice: they gate nothing, R-BTN-45)
+  // `capability` rows.
   pure def blockRowsIn(s: State, t: str, l: str): bool = or {
-    confirmedRowsIn(s, t, l), s.capRows.get(t) != Set(), s.resRows.get(t).exists(n => n.leg == l),
+    confirmedRowsIn(s, t, l), s.capRows.get(t) != Set(),
   }
   // R-BTN-75: blocked when not held, with a queued leg, and a confirmed row on it or the ticket
   pure def blockedIn(s: State, t: str): bool = and {
@@ -332,9 +327,9 @@ module baton {
     blockRowsIn(s, t, s.queued.get(t)),
   }
   // ---- the fleet (R3-1254 part 2b) ----
-  // An instance with no capability requirements and no resources has no fleet rows to count, so
+  // An instance with no capability requirements has no fleet rows to count, so
   // it never recounts — `small`, which keeps the proof's input small (round 1, 1-B-7).
-  val FLEET: bool = TICKETS.exists(t => REQUIRES.get(t) != Set()) or RESOURCES != Set()
+  val FLEET: bool = TICKETS.exists(t => REQUIRES.get(t) != Set())
   // §5: live while its last authenticated call — a heartbeat (a fence report rides one), a claim,
   // an advance, an end — is within its lease timeout. Only a heartbeat recounts; any other call
   // that revives a lapsed runner waits for the alarm's check (`alarmLive`), as in core.
@@ -342,13 +337,6 @@ module baton {
   // R-BTN-75: a capability no live runner both declares and is granted
   pure def capRowsFor(s: State, live: Set[str], t: str): Set[str] =
     REQUIRES.get(t).filter(c => not(live.exists(w => s.declared.get(w).contains(c) and GRANTED.get(w).contains(c))))
-  // R-BTN-76, R-BTN-126: a ticket's needs, posted and `end`-sourced
-  pure def needsOf(s: State, t: str): Set[Need] =
-    LEGS.map(l => NEEDS.get(l).map(x => { leg: l, res: x })).flatten().union(s.endNeeds.get(t))
-  // R-BTN-76: a need's row stands while an instance is usable by a live runner (one `service`
-  // instance: any live runner) and none is not `unavailable`
-  pure def resRowsFor(s: State, live: Set[str], t: str): Set[Need] =
-    needsOf(s, t).filter(n => live != Set() and s.unavailable.get(n.res) > s.now)
   // R-BTN-75, R-BTN-77: the transaction that changes a ticket's rows, queued leg or held state
   // sets blocked_since; a claim starting (`silent`) does so without an event, every other cause
   // logs `blocked` or `unblocked` — an end that leaves the ticket blocked logs `blocked` (R-BTN-75
@@ -358,52 +346,18 @@ module baton {
   // binding when `blockedIn`'s quantifiers sit inside a fold (key not found: $C$25 in
   // `model:verify`, R3-1254). `flips` are the tickets whose blocked state changes; `loud` those
   // of them whose change is logged.
-  // R-BTN-77 as amended by R3-1251, `answer_lost`: `lostNow` holds the `resource` rows a recount
-  // just dropped only because no live runner is left to answer (`recount`). A ticket they leave
-  // unblocked clears silently and remembers them. While the record stands: blocked again on
-  // only rows it lost (core: every row added was lost), silently; blocked on anything else,
-  // logged — the owed `unblocked` first, logged only (counted in `events`; `lastEvent` keeps the
-  // `blocked`); settled — each lost need gone (its leg no longer the queued leg, the leg moved past)
-  // or answerable again — it logs the owed `unblocked` if the ticket is unblocked, unheld and has
-  // a queued leg. Any logged transition ends it. The model judges both on the queued leg — its
-  // needs are per leg, every leg's at once, where core's `leg_needs` are the next legs' — so a row
-  // added on another next leg, or a lost need on one, is not weighed as core weighs it (*Not
-  // modelled*).
-  pure def settle(s: State, silent: Set[str]): State = settleLost(s, silent, TICKETS.mapBy(t => Set()))
-  pure def settleLost(s: State, silent: Set[str], lostNow: str -> Set[Need]): State = {
+  pure def settle(s: State, silent: Set[str]): State = {
     val flips = TICKETS.filter(t => blockedIn(s, t) != s.blocked.get(t))
-    // unblocked by the emptied fleet alone: silent, remembered
-    val lostOff = flips.filter(t => s.blocked.get(t) and lostNow.get(t) != Set())
-    // blocked again on exactly what was lost: silent, the record settled
-    val reblock = flips.filter(t => not(s.blocked.get(t)) and s.lost.get(t) != Set()
-                                    and s.resRows.get(t).filter(n => n.leg == s.queued.get(t)).subseteq(s.lost.get(t))
-                                    and s.capRows.get(t) == Set() and not(confirmedRowsIn(s, t, s.queued.get(t))))
-    val loud = flips.exclude(silent).exclude(lostOff).exclude(reblock)
-    // no flip, the record settled: the owed `unblocked`
-    val owed = TICKETS.exclude(flips).filter(t => and {
-      s.lost.get(t) != Set(), lostNow.get(t) == Set(),
-      s.lost.get(t).forall(n => n.leg != s.queued.get(t) or s.fleetLive != Set()),
-    })
-    val owedLoud = owed.filter(t => not(s.blocked.get(t)) and not(heldIn(s, t)) and s.queued.get(t) != "")
-    s.with("blocked", TICKETS.mapBy(t => if (flips.contains(t)) not(s.blocked.get(t)) else s.blocked.get(t)))
-     .with("unpairedUnblock", s.unpairedUnblock or loud.filter(t => s.blocked.get(t) and s.lastEvent.get(t) != "blocked") != Set()
-                              or owedLoud.filter(t => s.lastEvent.get(t) != "blocked") != Set())
-     .with("lastEvent", TICKETS.mapBy(t => if (loud.contains(t)) (if (s.blocked.get(t)) "unblocked" else "blocked")
-                                           else if (owedLoud.contains(t)) "unblocked" else s.lastEvent.get(t)))
-     .with("events", s.events + loud.size() + owedLoud.size()
-                     + loud.filter(t => not(s.blocked.get(t)) and s.lost.get(t) != Set()).size())
-     .with("lost", TICKETS.mapBy(t => if (lostOff.contains(t)) s.lost.get(t).union(lostNow.get(t))
-                                      else if (loud.contains(t) or reblock.contains(t) or owed.contains(t)) Set()
-                                      else s.lost.get(t)))
+    val loud = flips.exclude(silent)
+    s.with("blocked", TICKETS.mapBy(t => blockedIn(s, t)))
+     .with("unpairedUnblock", s.unpairedUnblock or loud.filter(t => s.blocked.get(t) and s.lastEvent.get(t) != "blocked") != Set())
+     .with("lastEvent", TICKETS.mapBy(t => if (loud.contains(t)) (if (s.blocked.get(t)) "unblocked" else "blocked") else s.lastEvent.get(t)))
+     .with("events", s.events + loud.size())
   }
-  // R-BTN-75, R-BTN-76: Baton recounts the fleet — the live set, the capability and resource
-  // rows from it — where the spec says the counts change, and evaluates every ticket. A recount
-  // whose fleet is empty drops each `resource` row because no one is left to answer (R-BTN-77).
+  // R-BTN-75: recount capability rows and evaluate every ticket once.
   pure def recount(s: State): State = {
     val live = liveIn(s)
-    val lostNow = TICKETS.mapBy(t => if (live == Set()) s.resRows.get(t) else Set())
-    settleLost(s.with("fleetLive", live).with("capRows", TICKETS.mapBy(t => capRowsFor(s, live, t)))
-                .with("resRows", TICKETS.mapBy(t => resRowsFor(s, live, t))), Set(), lostNow)
+    settle(s.with("fleetLive", live).with("capRows", TICKETS.mapBy(t => capRowsFor(s, live, t))), Set())
   }
   // the leg a claim is on: the one it runs, else the one it was offered
   pure def legOf(c: Claim): str = if (c.leg != "") c.leg else c.offered
@@ -412,6 +366,7 @@ module baton {
   pure def failIn(s: State, t: str, l: str): State = {
     val n = s.attempts.get(t).get(l) + 1
     s.with("attempts", s.attempts.set(t, s.attempts.get(t).set(l, n)))
+     .with("retryCondition", if (n >= MAX_ATTEMPTS) s.retryCondition.set(t, true) else s.retryCondition)
      .with("held", if (n >= MAX_ATTEMPTS) s.held.set(t, true) else s.held)
      .with("retryAfter", s.retryAfter.set(t, s.retryAfter.get(t).set(l, s.now + BACKOFF)))
      .with("retryRows", if (BACKOFF > 0 and n < MAX_ATTEMPTS) s.retryRows.set(t, s.retryRows.get(t).union(Set(l)))
@@ -468,15 +423,16 @@ module baton {
                                      DECLARED.get(w).contains(c) and GRANTED.get(w).contains(c))))),
       claims: Map(), nextId: 1,
       seats: Map(),
+      retryCondition: TICKETS.mapBy(t => false),
       held: TICKETS.mapBy(t => false), ownerBars: Set(), ownerBudget: OWNER_BUDGET,
-      up: RUNNERS.mapBy(w => true), pushed: RUNNERS.mapBy(w => false),
+      up: RUNNERS.mapBy(w => true), pushed: RUNNERS.mapBy(w => false), landed: RUNNERS.mapBy(w => false),
       asleep: RUNNERS.mapBy(w => false), localClaim: RUNNERS.mapBy(w => 0),
       localLease: RUNNERS.mapBy(w => 0), drift: d, now: 0,
       syncs: SLOTS.mapBy(s => { phase: "idle", obs: 0, git: TICKETS.mapBy(t => List()),
                                 gone: TICKETS.mapBy(t => false), bars: TICKETS.mapBy(t => Set()),
                                 queued: TICKETS.mapBy(t => ""), voided: false,
                                 deps: TICKETS.mapBy(t => Set()), decisions: TICKETS.mapBy(t => Set()), version: 0 }),
-      accepted: List(), gitRegressedEver: TICKETS.mapBy(t => false),
+      accepted: List(),
       actedAfterLoss: false,
       lastEvent: TICKETS.mapBy(t => if (REQUIRES.get(t).exists(c => not(RUNNERS.exists(w =>
                                      DECLARED.get(w).contains(c) and GRANTED.get(w).contains(c))))) "blocked" else ""),
@@ -484,8 +440,7 @@ module baton {
       lastSeen: RUNNERS.mapBy(w => 0), declared: DECLARED, fleetLive: RUNNERS,
       capRows: TICKETS.mapBy(t => REQUIRES.get(t).filter(c => not(RUNNERS.exists(w =>
                                      DECLARED.get(w).contains(c) and GRANTED.get(w).contains(c))))),
-      unavailable: RESOURCES.mapBy(x => 0), endNeeds: TICKETS.mapBy(t => Set()),
-      resRows: TICKETS.mapBy(t => Set()), lost: TICKETS.mapBy(t => Set()),
+      unavailable: RESOURCES.mapBy(x => 0),
     }
   }
 
@@ -494,7 +449,7 @@ module baton {
   // candidate and checks every gate in one transaction. It is offered the ticket's queued leg
   // (R-BTN-83), and rule 8 is judged on that leg.
   // @impl src/core/claims.ts#claim
-  // @impl pending — the per-leg `at`/`reached` prerequisites (R-BTN-120, B-10), the per-leg backoff (R-BTN-122, B-11) and provisional rows (R-BTN-126, B-21) as gates
+  // @impl pending — per-leg backoff (R-BTN-122, B-11) and provisional rows (R-BTN-126, B-21) as gates
   action claim(w: str, t: str): bool = all {
     runnerFree(w), st.nextId <= MAX_CLAIMS, claimableBy(t, w), rule4(w, t),
     not(seatsFull(t, -1)),                                  // rule 11 (R-BTN-178): a free seat
@@ -509,9 +464,10 @@ module baton {
               id: st.nextId, ticket: t, runner: w, offered: leg, status: "active", kind: "",
               station: stationOf(st.posted.get(t)), leg: "", startBars: Set(),
               startPath: st.posted.get(t), finished: List(),
-              claimObs: st.counter, endObs: -1, regressed: false, endedRegressed: false,
-              named: false, confirmed: false, confirmObs: -1, fencePending: false,
-              leaseUntil: st.now + TIMEOUT, gateViolation: violated }))
+              claimObs: st.counter, endObs: -1,
+              named: false, found: false, confirmed: false, confirmObs: -1, fencePending: false,
+              leaseUntil: st.now + TIMEOUT, fenceDeadline: -1, deadline: -1,
+              releasePhase: "none", reapAfter: -1, finishGraceUntil: -1, rearmed: false, gateViolation: violated }))
             .with("seats", st.seats.put(st.nextId, seatSet(t)))
             .with("nextId", st.nextId + 1)
             .with("localClaim", st.localClaim.set(w, st.nextId))
@@ -535,7 +491,7 @@ module baton {
       c.leg != "",
       st' = st.with("gitPath", if (lands and FROM.get(c.leg).contains(stationOf(g)))
                                  st.gitPath.set(c.ticket, g.append(c.leg)) else st.gitPath)
-              .with("pushed", st.pushed.set(w, true))
+              .with("pushed", st.pushed.set(w, true)).with("landed", st.landed.set(w, lands))
               .with("actedAfterLoss", st.actedAfterLoss or (c.status != "active" and not(c.fencePending))),
     },
   }
@@ -548,7 +504,10 @@ module baton {
   // state is checked: the holder's word.
   // @impl src/core/claims.ts#advance
   // @impl pending — backoff and provisional rows as advance gates (R-BTN-122, B-11; R-BTN-126, B-21)
-  action advance(w: str, leg: str, bars: Set[str]): bool = all {
+  action advance(w: str, leg: str, bars: Set[str]): bool = advanceRun(w, leg, bars, 0)
+
+  // @impl src/core/claims.ts#advance
+  action advanceRun(w: str, leg: str, bars: Set[str], budget: int): bool = all {
     runnerCanAct(w), runnerClaim(w).size() == 1,
     val c = theClaim(w)
     val fin = if (c.leg == "") c.finished else c.finished.append(c.leg)
@@ -562,6 +521,7 @@ module baton {
       not(seatsFull(c.ticket, c.id)),                         // rule 11 at each advance (R-BTN-178)
     }
     all {
+      c.releasePhase != "delivered",                       // R-BTN-90: the release stands for this run
       c.leg == "" or st.pushed.get(w),                        // git first
       c.leg != "" or c.finished.length() > 0 or leg == c.offered, // not-queued (R-BTN-83)
       FROM.get(leg).contains(stn),                            // an edge (R-BTN-69)
@@ -576,10 +536,52 @@ module baton {
                      or not(REQUIRES.get(c.ticket).subseteq(st.declared.get(w).intersect(GRANTED.get(w))))
       st' = st.with("claims", st.claims.set(c.id, c.with("station", stn).with("finished", fin)
                 .with("leg", leg).with("startBars", postedBarsOf(c.ticket, leg).union(bars))
+                .with("deadline", if (budget > 0) st.now + budget else -1)
+                .with("releasePhase", "none")
+                .with("rearmed", false).with("finishGraceUntil", -1)
                 .with("claimObs", st.counter).with("gateViolation", c.gateViolation or violated)))
               .with("seats", st.seats.set(c.id, seatSet(c.ticket)))
               .with("pushed", st.pushed.set(w, false))
               .with("lastSeen", st.lastSeen.set(w, st.now)),
+    },
+  }
+
+  // Durations are abstract ticks: a delivery grace period of two and a finishing budget of
+  // four. The integration scenario checks the real durations and the before-delivery race.
+  // @impl src/core/claims.ts#deadlineDue
+  action queueTimeout(i: int): bool = all {
+    st.claims.keys().contains(i),
+    val c = st.claims.get(i)
+    all {
+      c.status == "active", c.deadline >= 0, c.deadline <= st.now, c.releasePhase == "none",
+      st' = st.with("claims", st.claims.set(i, c.with("deadline", -1).with("releasePhase", "pending"))),
+    },
+  }
+
+  // @impl src/core/runnerApi.ts#deliver
+  action deliverTimeout(w: str): bool = all {
+    st.up.get(w), not(st.asleep.get(w)), runnerClaim(w).size() == 1,
+    val c = theClaim(w)
+    val b = beatOf(w, st.declared.get(w))
+    all {
+      c.releasePhase == "pending",
+      st' = b.with("claims", b.claims.set(c.id, b.claims.get(c.id)
+          .with("releasePhase", "delivered").with("reapAfter", st.now + 2))),
+    },
+  }
+
+  // @impl src/core/claims.ts#legFinished
+  action legFinished(w: str): bool = all {
+    st.up.get(w), not(st.asleep.get(w)), runnerClaim(w).size() == 1,
+    val c = theClaim(w)
+    val b = beatOf(w, st.declared.get(w))
+    all {
+      c.leg != "", not(c.rearmed), c.releasePhase != "delivered",
+      c.deadline >= 0 or c.releasePhase == "pending",
+      st' = b.with("claims", b.claims.set(c.id, b.claims.get(c.id)
+          .with("releasePhase", "none").with("rearmed", true)
+          .with("finishGraceUntil", if (c.deadline >= st.now) st.now + 4 else -1)
+          .with("deadline", if (c.deadline >= 0) st.now + 4 else -1))),
     },
   }
 
@@ -603,11 +605,11 @@ module baton {
     // when that snapshot's observation is greater than the claim's own
     val closedEarly = done and atEnd(st.posted.get(c.ticket)) and st.lastAccepted > c.claimObs
     val ended = st.with("claims", st.claims.set(c.id, c.with("station", stn).with("finished", fin)
-                .with("leg", "")
-                .with("status", if (kind == "release" or kind == "fail") "released" else "completed")
-                .with("kind", kind).with("endObs", st.counter).with("endedRegressed", c.regressed)
+                .with("leg", "").with("deadline", -1).with("releasePhase", "none")
+                .with("status", if (kind == "release" or kind == "fail" or kind == "timeout") "released" else "completed")
+                .with("kind", kind).with("endObs", st.counter)
                 .with("named", st.pushed.get(w))              // R-BTN-10: ended_at_sha, the commit it pushed
-                .with("regressed", false)                     // §4: regressed_since clears at the end
+                .with("found", st.pushed.get(w) and st.landed.get(w))
                 .with("confirmed", closedEarly)
                 .with("confirmObs", if (closedEarly) st.lastAccepted else -1)))
               .with("seats", st.seats.set(c.id, Set()))       // R-BTN-178: the end releases them
@@ -616,7 +618,8 @@ module baton {
               .with("lastSeen", st.lastSeen.set(w, st.now))
     all {
       // an end that leaves the ticket blocked logs `blocked` (R-BTN-75 as amended by R3-1254)
-      st' = settle(if (kind == "fail") failIn(ended, c.ticket, legOf(c)) else ended, Set()),
+      (kind == "timeout") == (c.releasePhase == "delivered"),
+      st' = settle(if (kind == "fail" or kind == "timeout") failIn(ended, c.ticket, legOf(c)) else ended, Set()),
     },
   }
 
@@ -625,8 +628,8 @@ module baton {
   // leg first writes the prerequisite to the ticket's source in git (R-BTN-126: the end carries
   // that commit), and the end writes a provisional row on the leg, which refuses a claim or
   // advance into it but is no block. Not a failed attempt, not a run, no backoff: counted, and
-  // past MAX_BLOCKED the end holds the ticket (`blocked-exhausted`). (`resource` and
-  // `capability` blocked ends: `endBlockedOn`, below.)
+  // past MAX_BLOCKED the end holds the ticket (`blocked-exhausted`). (`capability`
+  // blocked ends: `endBlockedOn`, below.)
   // @impl pending — `released:blocked` for ticket and decision prerequisites (R-BTN-126, B-21)
   action endBlocked(w: str, kind: str, d: Dep): bool = all {
     runnerCanAct(w), runnerClaim(w).size() == 1, not(st.pushed.get(w)),
@@ -634,6 +637,7 @@ module baton {
     val l = legOf(c)
     val v = st.gitVersion + 1
     all {
+      c.releasePhase != "delivered",
       kind == "ticket" or kind == "decision",
       kind != "ticket" or d.other != c.ticket,
       st' = settle(blockedEndOf(st, w, c)
@@ -646,26 +650,16 @@ module baton {
             Set()),
     },
   }
-  // R-BTN-126: a capability the runner declared failed its check during the leg (`capability`,
-  // one the ticket requires), or a resource the leg needs became unavailable (`resource`, the
-  // end carrying the reading). The end drops the capability from the runner's declared set, or
-  // stores the reading and an `end`-sourced need on the leg; the rows follow in its transaction
-  // (R-BTN-75's counts), so the ticket is blocked only when no other live runner can take it.
-  // R-BTN-174 (B-167): the declared set shrinks in that same transaction, atomically.
-  // @impl pending — `released:blocked` for capability and resource prerequisites (R-BTN-126, B-21)
-  action endBlockedOn(w: str, kind: str, x: str): bool = all {
+  // R-BTN-126, R-BTN-174: a declared capability failed its check. The end drops it
+  // from the runner's declared set and recounts the fleet in the same transaction.
+  // @impl pending — capability `released:blocked` (R-BTN-126, B-21)
+  action endBlockedOn(w: str, x: str): bool = all {
     runnerCanAct(w), runnerClaim(w).size() == 1, not(st.pushed.get(w)),
     val c = theClaim(w)
     all {
-      or {
-        kind == "capability" and REQUIRES.get(c.ticket).contains(x) and st.declared.get(w).contains(x),
-        kind == "resource" and RESOURCES.contains(x),
-      },
-      st' = recount(blockedEndOf(st, w, c)
-              .with("declared", if (kind == "capability") st.declared.set(w, st.declared.get(w).exclude(Set(x))) else st.declared)
-              .with("unavailable", if (kind == "resource") st.unavailable.set(x, st.now + READING_TTL) else st.unavailable)
-              .with("endNeeds", if (kind == "resource") st.endNeeds.set(c.ticket, st.endNeeds.get(c.ticket).union(Set({ leg: legOf(c), res: x })))
-                                else st.endNeeds)),
+      c.releasePhase != "delivered",
+      REQUIRES.get(c.ticket).contains(x), st.declared.get(w).contains(x),
+      st' = recount(blockedEndOf(st, w, c).with("declared", st.declared.set(w, st.declared.get(w).exclude(Set(x))))),
     },
   }
   // R-BTN-126: what every `blocked` end does — ends the claim `released:blocked` at the leg's
@@ -674,11 +668,12 @@ module baton {
   pure def blockedEndOf(s: State, w: str, c: Claim): State = {
     val l = legOf(c)
     val n = s.blockedEnds.get(c.ticket).get(l) + 1
-    s.with("claims", s.claims.set(c.id, c.with("leg", "").with("status", "released")
-       .with("kind", "blocked").with("endObs", s.counter).with("endedRegressed", c.regressed)
-       .with("regressed", false)))
+    s.with("claims", s.claims.set(c.id, c.with("leg", "").with("status", "released").with("deadline", -1).with("releasePhase", "none")
+       .with("kind", "blocked").with("endObs", s.counter)
+       ))
      .with("seats", s.seats.set(c.id, Set()))                 // R-BTN-178: the end releases them
      .with("blockedEnds", s.blockedEnds.set(c.ticket, s.blockedEnds.get(c.ticket).set(l, n)))
+     .with("retryCondition", if (n > MAX_BLOCKED) s.retryCondition.set(c.ticket, true) else s.retryCondition)
      .with("held", if (n > MAX_BLOCKED) s.held.set(c.ticket, true) else s.held)
      .with("localClaim", s.localClaim.set(w, 0)).with("pushed", s.pushed.set(w, false))
      .with("lastSeen", s.lastSeen.set(w, s.now))
@@ -724,7 +719,7 @@ module baton {
   }
   // The heartbeat's transaction: it renews the lease (§6.3), records the runner's last heartbeat
   // and what it declares (R-BTN-121), and recounts the fleet when the runner was not live or its
-  // declared set changed (R-BTN-75, R-BTN-76).
+  // declared set changed (R-BTN-75).
   def beatOf(w: str, decl: Set[str]): State = {
     val renewed = if (runnerClaim(w).size() == 1) {
       val c = theClaim(w)
@@ -737,7 +732,7 @@ module baton {
       st.with("localClaim", if (runnerFenced(w)) st.localClaim else st.localClaim.set(w, 0))
         .with("claims", st.claims.keys().mapBy(i => {
            val c = st.claims.get(i)
-           if (c.runner == w and c.fencePending) c.with("leaseUntil", st.now + TIMEOUT) else c }))
+           if (c.runner == w and c.fencePending and c.fenceDeadline < 0) c.with("leaseUntil", st.now + TIMEOUT) else c }))
     }
     val s = renewed.with("lastSeen", st.lastSeen.set(w, st.now)).with("declared", st.declared.set(w, decl))
     if (not(FLEET) or (st.now < st.lastSeen.get(w) + TIMEOUT and decl == st.declared.get(w))) s else recount(s)
@@ -757,21 +752,21 @@ module baton {
     st' = recount(st),
   }
   // R-BTN-76: an instrument's reading of a resource's instance — `unavailable` for READING_TTL,
-  // or `available`, which clears a stale `unavailable` early; the instance's state changes and
-  // the rows follow.
+  // or `available`, which clears a stale `unavailable` early; only the reading state changes.
   // @impl src/core/resources.ts#post
   action reading(x: str, available: bool): bool = all {
     RESOURCES.contains(x),
-    st' = recount(st.with("unavailable", st.unavailable.set(x, if (available) 0 else st.now + READING_TTL))),
+    st' = st.with("unavailable", st.unavailable.set(x, if (available) 0 else st.now + READING_TTL)),
   }
-  // R-BTN-76: an `unavailable` reading lapses; the alarm drops it and the rows follow.
+  // R-BTN-76: an `unavailable` reading lapses; the alarm drops it.
   // @impl src/core/resources.ts#alarm
   action readingLapses(x: str): bool = all {
     RESOURCES.contains(x), st.unavailable.get(x) > 0, st.unavailable.get(x) <= st.now,
-    st' = recount(st.with("unavailable", st.unavailable.set(x, 0))),
+    st' = st.with("unavailable", st.unavailable.set(x, 0)),
   }
   // R-BTN-4, §6.6: the alarm reaps a claim whose lease ran out — its runner dead or silent; a
   // failed attempt on the claim's leg (§7.4, R-BTN-122), and an end (R-BTN-75).
+  // The model assumes Baton is serving; host downtime and recovery grace (§9.5) are tested by S-BTN-2.
   // @impl src/core/claims.ts#alarm
   // @impl pending — the attempt counted per leg (R-BTN-122, B-11)
   action alarmReap(i: int): bool = all {
@@ -781,9 +776,23 @@ module baton {
       c.status == "active", c.leaseUntil <= st.now,
       // the leg stays recorded: the runner, which does not know yet, may still try to push it
       st' = settle(failIn(st.with("claims", st.claims.set(i, c.with("status", "reaped").with("kind", "reap")
-                  .with("endObs", st.counter).with("endedRegressed", c.regressed).with("regressed", false)))
+                  .with("deadline", -1).with("releasePhase", "none")
+                  .with("endObs", st.counter)))
               .with("seats", st.seats.set(i, Set())),         // R-BTN-178: a silent reap is not fenced
                  c.ticket, legOf(c)), Set()),
+    },
+  }
+
+  // @impl src/core/claims.ts#reapUnacknowledged
+  action timeoutReap(i: int): bool = all {
+    st.claims.keys().contains(i),
+    val c = st.claims.get(i)
+    all {
+      c.status == "active", c.releasePhase == "delivered", c.reapAfter <= st.now, st.now < c.leaseUntil,
+      st' = settle(failIn(st.with("claims", st.claims.set(i, c.with("status", "reaped").with("kind", "reap")
+                 .with("deadline", -1).with("releasePhase", "none").with("endObs", st.counter)
+
+                 .with("fencePending", true).with("fenceDeadline", st.now + TIMEOUT))), c.ticket, legOf(c)), Set()),
     },
   }
   // A dead runner restarts once the alarm has reaped its claim and any fence of its own has
@@ -802,25 +811,27 @@ module baton {
     st.ownerBudget > 0, st.up.get(w), runnerClaim(w).size() == 1,
     val c = theClaim(w)
     st' = st.with("claims", st.claims.set(c.id, c.with("status", "reaped").with("kind", "reap")
-                .with("endObs", st.counter).with("endedRegressed", c.regressed).with("regressed", false)
+                .with("deadline", -1).with("releasePhase", "none")
+                .with("endObs", st.counter)
                 .with("fencePending", true)))
             .with("ownerBudget", st.ownerBudget - 1).with("pushed", st.pushed.set(w, false)),
   }
-  // R-BTN-19: a fence also clears when its runner has been silent past its own timeout — dead
-  // or asleep — measured by time, never by knowing it is dead (baton#10 round 2, 2-A-0). The
-  // runner is not told; if it wakes, its own fence check (R-BTN-26) must stop it.
+  // R-BTN-19: a timeout reap has a fixed fence deadline. Other reaps retain their
+  // silence-based fence expiry until B-79.
   // @impl src/core/claims.ts#alarm
   action fenceTimeout(i: int): bool = all {
     st.claims.keys().contains(i),
     val c = st.claims.get(i)
     all {
-      c.status == "reaped", c.fencePending, c.leaseUntil <= st.now,
+      c.status == "reaped", c.fencePending, fenceExpiry(c) <= st.now,
       // no longer held: blocked_since follows, with its event (R-BTN-75); the fence deadline
       // releases the reaped claim's seats (R-BTN-178)
       st' = settle(st.with("claims", st.claims.set(i, c.with("fencePending", false)))
                     .with("seats", st.seats.set(i, Set())), Set()),
     },
   }
+
+  pure def fenceExpiry(c: Claim): int = if (c.fenceDeadline >= 0) c.fenceDeadline else c.leaseUntil
   // R-BTN-19: an administrator clears a pending fence at once (B-171) — the third way a fence
   // ends, beside the runner's report and its deadline above. An owner act, so it draws on the
   // budget; whatever the runner does meanwhile, nothing extends a fence and the clear needs
@@ -858,13 +869,14 @@ module baton {
 
   // ---- the owner (§5.6, R-BTN-67, §9.6) ----
   // A hold, or its lift — which resets the ticket's attempts and blocked ends (R-BTN-122,
-  // R-BTN-126) and clears its backoff (R-BTN-78's `retry`; core's lift writes `retry_after:
+  // R-BTN-126) and clears its backoff (R-BTN-163's `retry`; core's lift writes `retry_after:
   // null`), so a lift can log `unblocked`. A hold is no block: it is listed under `other` (R-BTN-75).
   // @impl src/core/claims.ts#setOverride
   // @impl pending — the lift resets per-leg counts (R-BTN-122, B-11) and blocked ends (R-BTN-126, B-21)
   action setHold(t: str, h: bool): bool = all {
     st.ownerBudget > 0, st.held.get(t) != h,
     st' = settle(st.with("held", st.held.set(t, h)).with("ownerBudget", st.ownerBudget - 1)
+            .with("retryCondition", if (h) st.retryCondition else st.retryCondition.set(t, false))
             .with("attempts", if (h) st.attempts else st.attempts.set(t, LEGS.mapBy(l => 0)))
             .with("blockedEnds", if (h) st.blockedEnds else st.blockedEnds.set(t, LEGS.mapBy(l => 0)))
             .with("retryRows", if (h) st.retryRows else st.retryRows.set(t, Set())), Set()),
@@ -918,15 +930,14 @@ module baton {
     all {
       st.gitBudget > 0, g.length() > 0,
       st' = st.with("gitPath", st.gitPath.set(t, g.slice(0, g.length() - 1)))
-              .with("gitBudget", st.gitBudget - 1)
-              .with("gitRegressedEver", st.gitRegressedEver.set(t, true)),
+              .with("gitBudget", st.gitBudget - 1),
     }
   }
   // A ticket's source gains or loses a `depends_at` entry, or a decision opens or is answered —
   // by anyone, in git (R-BTN-66, R-BTN-78, R-BTN-120).
   // @impl external — git: the ticket's source (R-BTN-66)
   action gitDepends(t: str, d: Dep, on: bool): bool = all {
-    st.gitBudget > 0, d.other != t, st.gitDeps.get(t).contains(d) != on,
+    st.gitBudget > 0, st.gitDeps.get(t).contains(d) != on,
     st' = st.with("gitDeps", st.gitDeps.set(t, if (on) st.gitDeps.get(t).union(Set(d)) else st.gitDeps.get(t).exclude(Set(d))))
             .with("gitVersion", st.gitVersion + 1).with("gitBudget", st.gitBudget - 1),
   }
@@ -988,25 +999,24 @@ module baton {
     })
 
   // What an accepted snapshot does to one claim (R-BTN-35, §5.3, R-BTN-10, R-BTN-71).
-  pure def judge(c: Claim, obs: int, snap: List[str], prev: List[str], gone: bool): Claim =
+  pure def judge(c: Claim, obs: int, snap: List[str], gone: bool): Claim =
     if (c.status == "active" and obs > c.claimObs) {
       if (gone) c.with("status", "released").with("kind", "stale").with("leg", "")
-                 .with("endObs", obs).with("endedRegressed", c.regressed).with("regressed", false)
-      else if (snap.length() < prev.length() or snap.length() < c.startPath.length())
-        c.with("regressed", true)
-      else if (c.regressed and extendsPath(expected(c), snap)) c.with("regressed", false)
+                 .with("deadline", -1).with("releasePhase", "none")
+                 .with("endObs", obs)
       else c
     } else if (c.status == "completed" and not(c.confirmed) and obs > c.endObs) {
       // a done by an end station, or by the ticket's absence from a later snapshot (G-BTN-44); a
-      // suspension that named no commit by the snapshot's acceptance alone — its position is
-      // Baton's (R-BTN-39), git shows none (R-BTN-10); one that named a commit by path extension,
-      // standing in for the sync's `std:git.evidence@1` (pending). A withdrawn ticket posts no
-      // path, so it confirms no named suspension (R3-1244's model-based tests found the model
-      // reading a withdrawn ticket's last path)
+      // suspension by its evidence, never by where git puts the ticket — its position is Baton's
+      // (R-BTN-39): one that named none by the snapshot's acceptance alone, one that named a
+      // commit by the sync's `std:git.evidence@1` found (R-BTN-10): the commit its holder pushed,
+      // found while the push landed. Closure or absence releases, rather than confirming, a
+      // suspension and its hold.
       val ok = if (c.kind == "done") atEnd(snap) or gone
                else if (not(c.named)) true
-               else not(gone) and (c.endedRegressed or extendsPath(expected(c), snap))
-      if (ok) c.with("confirmed", true).with("confirmObs", obs) else c
+               else c.found and not(gone)
+      if (c.kind == "suspended" and gone) c.with("status", "released").with("kind", "release")
+      else if (ok) c.with("confirmed", true).with("confirmObs", obs) else c
     } else if (c.status == "completed" and not(c.confirmed) and c.kind == "done"
                and obs > c.claimObs and atEnd(snap)) {
       c.with("confirmed", true).with("confirmObs", obs)
@@ -1022,10 +1032,12 @@ module baton {
   }
   // A post is accepted whole only when its number is greater than the last accepted.
   // @impl src/core/baton.ts#board
+  // @impl src/core/sync.ts#boardPost
   // @impl src/core/observations.ts#use
   // @impl src/core/claims.ts#judge
   // @impl src/core/claims.ts#staleBoard
-  // @impl pending — `depends_at` entries posted and their rows kept (R-BTN-120, B-10); provisional rows replaced by a snapshot containing their commit (R-BTN-126, B-21)
+  // @impl src/core/ticketPrerequisites.ts#posted
+  // @impl pending — provisional rows replaced by a snapshot containing their commit (R-BTN-126, B-21)
   action syncPost(s: int): bool = {
     val r = st.syncs.get(s)
     all {
@@ -1043,7 +1055,7 @@ module baton {
                  .with("provs", st.provs.filter(p => p.commit > r.version))
                  .with("claims", st.claims.keys().mapBy(i => {
                     val c = st.claims.get(i)
-                    judge(c, r.obs, r.git.get(c.ticket), st.posted.get(c.ticket),
+                    judge(c, r.obs, r.git.get(c.ticket),
                           r.gone.get(c.ticket)) })), Set())
              else st)                                    // refused stale-observation
             .with("syncs", st.syncs.set(s, r.with("phase", "idle"))),
@@ -1069,17 +1081,17 @@ module baton {
     nondet decisionLeg = LEGS.union(Set("")).oneOf()
     nondet decl = DECLARED.get(w).powerset().oneOf()
     nondet x = RESOURCES.union(TICKETS.map(u => REQUIRES.get(u)).flatten()).union(Set("none")).oneOf()
-    nondet onKind = Set("capability", "resource").oneOf()
     any {
       claim(w, t),
       pushEvidence(w, b), advance(w, leg, holderBars), endClaim(w, kind, b), endBlocked(w, blockKind, d),
+      advanceRun(w, leg, holderBars, 2), queueTimeout(i), deliverTimeout(w), legFinished(w), timeoutReap(i), endClaim(w, "timeout", false),
       heartbeat(w), sleep(w), wake(w), tick, timeUp, alarmReap(i),
       crash(w), reapDead(w), forceReap(w), fenceCleared(w), fenceTimeout(i), adminFenceClear(i),
       setHold(t, b), setOwnerBar(tag, applies), liftOwnerBars, ownerResolve(i),
-      foreignPush(t, leg), regress(t), withdraw(t), gitDepends(t, d, b), gitDecides(t, decisionLeg, b),
+      foreignPush(t, leg), regress(t), withdraw(t), all { d.other != t, gitDepends(t, d, b) }, gitDecides(t, decisionLeg, b),
       retryElapse(t, leg), provisionalLapses(t, leg),
       syncNumber(s), syncRead(s, postBars, queuedFor(st.gitPath, picks)), syncVoid(s), syncPost(s),
-      declare(w, decl), alarmLive, reading(x, b), readingLapses(x), endBlockedOn(w, onKind, x),
+      declare(w, decl), alarmLive, reading(x, b), readingLapses(x), endBlockedOn(w, x),
     }
   }
 

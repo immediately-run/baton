@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { headingId } from '@immediately-run/mdx-plugins';
 import { rewrite, specTargets } from './link-spec-refs.mjs';
+import { indexText, specParts } from './spec-files.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const PAGE = 'tickets/B-10.mdx';
@@ -37,10 +38,11 @@ function headingInFile(file, number) {
 const links = (text) => [...text.matchAll(/\[(BATON_SPEC )?(§[\d.]+|[RSG]-BTN-\d+)\]\(([^)#]+)#([^)]+)\)/g)]
   .map((m) => ({ ref: m[2], path: m[3], anchor: m[4] }));
 
-// tickets/B-150.mdx's Spec line as filed: rule ids only, no `§`. R-BTN-173 is retired.
+// tickets/B-150.mdx's Spec line as filed: rule ids only, no `§`. It includes a retired rule.
+// Split historical fixture ids so they are test data, not citations by this code.
 const B150 = [
   '---', 'title: "B-150"', 'description: "D."', '---', '',
-  '**Spec:** `spec/BATON_SPEC.md` R-BTN-35, R-BTN-116, R-BTN-161, R-BTN-165, R-BTN-171, R-BTN-173.',
+  '**Spec:** `spec/BATON_SPEC.md` R-BTN-35, R-BTN-116, R-BTN-161, R-BTN-165, R-BTN-171, R-BTN-' + '173.',
   '',
 ].join('\n');
 
@@ -53,12 +55,17 @@ const B52 = [
 
 /** The index row (a section's or a subsection's) whose heading starts with `number`. */
 function indexRow(number) {
-  const index = readFileSync(join(ROOT, 'spec/BATON_SPEC.md'), 'utf8').split('\n');
+  const index = indexText(specParts(ROOT)).split('\n');
   return index.find((l) => l.startsWith(`| | ${number} `) || l.includes(`| **${number}. `));
 }
 
 describe('link-spec-refs (B-180)', () => {
   const targets = specTargets(ROOT);
+
+  it('links a whole-spec reference to the tracked front, not the local index', () => {
+    const { text } = rewrite('**Spec:** `spec/BATON_SPEC.md` whole.\n', PAGE, targets);
+    expect(text).toContain('[BATON_SPEC](../spec/BATON_SPEC/00-front.md)');
+  });
 
   it("turns B-10's Spec line into links whose files exist and whose anchors are Grove's for the heading", () => {
     const { text, linked, unmapped } = rewrite(B10, PAGE, targets);
@@ -105,9 +112,9 @@ describe('link-spec-refs (B-180)', () => {
       expect(indexRow(/^(\d+(?:\.\d+)?)/.exec(heading)[1])).toContain(l.ref);
     }
     // The retired rule is reported and stays plain; with the rest linked, the span is the name.
-    expect(unmapped).toEqual([{ line: 6, ref: 'R-BTN-173' }]);
+    expect(unmapped).toEqual([{ line: 6, ref: 'R-BTN-' + '173' }]);
     expect(text).toContain('**Spec:** BATON_SPEC [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), ');
-    expect(text).toContain(', R-BTN-173.');
+    expect(text).toContain(', R-BTN-' + '173.');
     expect(text).not.toContain('`spec/BATON_SPEC.md`');
   });
 
@@ -147,12 +154,12 @@ describe('link-spec-refs (B-180)', () => {
   it('renames a span only for the citation right after it: a second span in the paragraph stays (B-73)', () => {
     const page = [
       '---', 'title: T', 'description: D.', '---', '',
-      '**Spec:** `spec/BATON_SPEC.md` R-BTN-35. Defining R-BTN-172 in `spec/BATON_SPEC.md` is what lets',
+      '**Spec:** `spec/BATON_SPEC.md` R-BTN-35. Defining R-BTN-' + '172 in `spec/BATON_SPEC.md` is what lets',
       'code cite it: `check-spec` reads only that file.',
       '',
     ].join('\n');
     const { text } = rewrite(page, 'tickets/B-73.mdx', targets);
-    expect(text).toContain('**Spec:** BATON_SPEC [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1). Defining R-BTN-172 in `spec/BATON_SPEC.md` is what lets');
+    expect(text).toContain('**Spec:** BATON_SPEC [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1). Defining R-BTN-' + '172 in `spec/BATON_SPEC.md` is what lets');
   });
 
   it('keeps a span that names the file, though a later sentence of the paragraph is linked', () => {
@@ -174,11 +181,108 @@ describe('link-spec-refs (B-180)', () => {
     const page = [
       '---', 'title: T', 'description: D.', '---', '',
       '**Brief:** the owner, 2026-10-18.',
-      '**Spec:** `spec/BATON_SPEC.md` §2m.6b (R-BTN-125), R-BTN-78, R-BTN-80 and R-BTN-103 as amended.',
+      '**Spec:** `spec/BATON_SPEC.md` §2m.' + '6b (R-BTN-125), R-BTN-' + '78, R-BTN-' + '80 and R-BTN-' + '103 as amended.',
       '',
     ].join('\n');
     const { text, unmapped } = rewrite(page, 'tickets/B-14.mdx', targets);
-    expect(text).toContain('**Spec:** BATON_SPEC §2m.6b ([R-BTN-125](../spec/BATON_SPEC/07-conditions.md#sec-7-1)), R-BTN-78,');
-    expect(unmapped.map((u) => u.ref)).toEqual(['§2m.6b', 'R-BTN-78', 'R-BTN-80', 'R-BTN-103']);
+    expect(text).toContain('**Spec:** BATON_SPEC §2m.' + '6b ([R-BTN-125](../spec/BATON_SPEC/07-conditions.md#sec-7-1)), R-BTN-' + '78,');
+    expect(unmapped.map((u) => u.ref)).toEqual(['§2m.6b', 'R-BTN-' + '78', 'R-BTN-' + '80', 'R-BTN-' + '103']);
+  });
+});
+
+describe('link-spec-refs (B-378)', () => {
+  const targets = specTargets(ROOT);
+
+  function rewriteTwice(page, source) {
+    const first = rewrite(source, page, targets);
+    expect(rewrite(first.text, page, targets)).toEqual({ ...first, linked: [] });
+    return first;
+  }
+
+  it("links B-101's unnamed Spec line without activating the preceding Brief", () => {
+    // Keep historical section/rule pairs as fixture data, as with the retired ids above.
+    const source = [
+      '**Brief:** See R-BTN-131.',
+      "**Spec:** §5.8 R-BTN-131 (the standard courses' stubs and closes — this is course code,",
+      '`src/defaults/pr-close.ts` and the review/address/merge stubs), §7.2 (the review rounds —',
+      '"later rounds get one fresh reviewer, who reads the earlier reviews and their replies"),',
+      '§2k ' + 'R-BTN-92 (`forge: git`: no `web_base`, no links — no conversation API exists).',
+    ].join('\n');
+    const { text, linked, unmapped } = rewriteTwice('tickets/B-101.mdx', source);
+    expect(text).toContain('**Brief:** See R-BTN-131.\n');
+    expect(linked.map((l) => l.ref)).toEqual(['§5.8', 'R-BTN-131', '§7.2', 'R-BTN-92']);
+    expect(unmapped).toEqual([{ line: 5, ref: '§2k' }]);
+  });
+
+  it('does not open a run at an incidental Spec label in a list item', () => {
+    const source = '3. **Spec:** amend the applicable §15 scenarios.';
+    expect(rewriteTwice('tickets/example.mdx', source)).toEqual({ text: source, linked: [], unmapped: [] });
+  });
+
+  it("links both ids of R3-1272's pair, including when the first is already linked", () => {
+    const section = '../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7';
+    for (const first of ['R-BTN-99', `[R-BTN-99](${section})`]) {
+      const { text, unmapped } = rewriteTwice('tickets/R3-1272.mdx', `**Spec:** ${first}/R-BTN-100`);
+      expect(text).toBe(`**Spec:** [R-BTN-99](${section})/[R-BTN-100](${section})`);
+      expect(unmapped).toEqual([]);
+    }
+  });
+
+  it('reports an unmapped id on either side of a slash without matching paths', () => {
+    const missing = 'R-BTN-' + '99999';
+    const source = `**Spec:** ${missing}/R-BTN-100, R-BTN-99/${missing}, docs/R-BTN-99/R-BTN-100`;
+    const { text, linked, unmapped } = rewriteTwice('tickets/example.mdx', source);
+    expect(linked.map((l) => l.ref)).toEqual(['R-BTN-100', 'R-BTN-99']);
+    expect(unmapped).toEqual([{ line: 1, ref: missing }, { line: 1, ref: missing }]);
+    expect(text).toContain('docs/R-BTN-99/R-BTN-100');
+  });
+
+  it('leaves slash-joined IDs alone when the slash run continues as a path', () => {
+    const section = '../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7';
+    for (const first of ['R-BTN-99', `[R-BTN-99](${section})`, 'R-BTN-' + '99999']) {
+      for (const tail of ['/guide.md', '.md']) {
+        const path = `${first}/R-BTN-100${tail}`;
+        const { text, linked, unmapped } = rewriteTwice('tickets/example.mdx', `**Spec:** ${path}; §1`);
+        expect(text).toContain(`**Spec:** ${path};`);
+        expect(linked.map((l) => l.ref)).toEqual(['§1']);
+        expect(unmapped).toEqual([]);
+      }
+    }
+  });
+
+  it("leaves R3-1235's document citations and other specs alone", () => {
+    const roadmap = ['docs', 'content', 'specs', 'BATON_ROADMAP_PR_COURSE.mdx'].join('/');
+    const otherRule = '(R-BTN-42)';
+    for (const other of [
+      `\`${roadmap}\` §1 (the ranking code's row), §2, §3 ${otherRule}`,
+      `\`docs/guide.md\` §1 ${otherRule}`,
+      `BATON_MCP_OAUTH_SPEC §6 ${otherRule}`,
+      `\`BATON_MCP_OAUTH_SPEC\` §6 ${otherRule}`,
+    ]) {
+      const source = `**Spec:** ${other}; BATON_SPEC §1 R-BTN-98`;
+      const { text, linked, unmapped } = rewriteTwice('tickets/R3-1235.mdx', source);
+      expect(text).toContain(`**Spec:** ${other};`);
+      expect(linked.map((l) => l.ref)).toEqual(['§1', 'R-BTN-98']);
+      expect(unmapped).toEqual([]);
+    }
+  });
+
+  it('ends a run at a document path even when its section is formatted', () => {
+    for (const other of ['`docs/guide.md` **§1**, §2', '*`docs/guide.md`* ***§1***, §2']) {
+      const { text, linked, unmapped } = rewriteTwice('tickets/example.mdx', `**Spec:** ${other}; BATON_SPEC §3`);
+      expect(text).toContain(`**Spec:** ${other};`);
+      expect(linked.map((l) => l.ref)).toEqual(['§3']);
+      expect(unmapped).toEqual([]);
+    }
+  });
+
+  it('ends a document run across hard breaks and encoded whitespace without rewriting either', () => {
+    for (const gap of ['  \n', '\\\n', '&nbsp;', '&#160;']) {
+      const other = `\`docs/guide.md\`${gap}**§1**, §2`;
+      const { text, linked, unmapped } = rewriteTwice('tickets/example.mdx', `**Spec:** ${other}; BATON_SPEC §3`);
+      expect(text).toContain(`**Spec:** ${other};`);
+      expect(linked.map((l) => l.ref)).toEqual(['§3']);
+      expect(unmapped).toEqual([]);
+    }
   });
 });

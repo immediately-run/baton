@@ -1,0 +1,15 @@
+---
+title: B-362 review round 2
+description: Findings and dispositions for the runner offer view and the Dibber dependency.
+---
+
+Reviewed [Baton #474](https://github.com/immediately-run/baton/pull/474) at
+`a0fbc5753a773b288a7f06c47864f698b1c85b68` ([review](https://github.com/immediately-run/baton/pull/474#pullrequestreview-6102503838)).
+The [verdict was changes](https://github.com/immediately-run/baton/pull/474#issuecomment-7254565128).
+
+| Finding | Disposition |
+|---|---|
+| [Repository filter reset the runner's offer positions](https://github.com/immediately-run/baton/pull/474#discussion_r4731038708) | Fixed: administrators see positions from the full merged order; repository-scoped viewers still get explicitly labelled local positions. S-BTN-22 covers a preceding offer in another repository. |
+| [Upstream Dibber ticket link missing](https://github.com/immediately-run/baton/pull/474#discussion_r4731038711) | Owner decision required: supply the upstream link or defer it explicitly. This leg cannot write to the upstream repository. See the PR body for the outcome of the hand-off. |
+| [Expired runner hid an existing ticket list](https://github.com/immediately-run/baton/pull/474#discussion_r4731038715) | Fixed: the selected read identifies the unavailable runner and returns the repository view. S-BTN-22 covers the expiry, and both screens render the fallback. |
+| [Selected order bypassed conditional polling](https://github.com/immediately-run/baton/pull/474#discussion_r4731038720) | Fixed: validators include the selection state, so an unchanged poll returns 304 without computing offers and a scheduling write or lease expiry refreshes the view. S-BTN-22 exercises each case. |

@@ -111,10 +111,13 @@ delivery.
    - **`replaces: "retry"`** (R-BTN-161, R-BTN-122, adv-2 m5). An `error` type's binding may be
      `{"course": <id>, "replaces": "retry"}` in either scope: `.baton/baton.json`, the ticket's
      `conditions:` and the board validator (`src/core/board.ts`) accept it, and a non-`error`
-     prefix carrying it is refused. Without `replaces`, the handler is filed beside the retry
-     policy, which still routes the ticket. With it, the handler's restart (`retry`,
+     prefix carrying it is refused. Without `replaces`, the handler is filed beside whatever
+     routes the ticket: the retry policy, or, for an `error.needs-person` that R-BTN-195 routes
+     to a person's leg, that leg, which the policy never sees (R-BTN-122). With it, the handler's restart (`retry`,
      `route:<leg>` or `park`) decides in the policy's place, and the leg ends blocked on the
-     condition as a `suspend` would. That end is B-59's wait and the restart's check against the
+     condition as a `suspend` would. An `error.needs-person` its leg routes to a person's leg
+     (`needs_person`) is the exception: no binding replaces that routing, and the person's leg
+     is queued (R-BTN-195; the owner, 2026-12-06). That end is B-59's wait and the restart's check against the
      owners' bounds is B-11's: whichever of B-58, B-59 and B-11 lands last wires them, and until
      then a `replaces` binding is refused by `baton course test --bindings`, naming the missing
      piece.
@@ -161,3 +164,13 @@ _(2026-10-20: extended for the adversarial review's fixes — `c<condition_id>` 
 _(2026-10-31: under the repository policy's `tickets.created: proposed` (R-BTN-161, R-BTN-180, R-BTN-188), a runner-raised handler ticket is proposed, not filed: Baton queues an outbox entry, a trusted-runner deliverer writes it on `baton/proposed/<ticket>`, and it is not claimable until the proposal merge lands it with a `std:approval@1` (B-64, B-140). A policy whose `refs.default_branch` excludes `runner` while `tickets.created` is `filed` is refused, so this ticket's direct filing applies only where runners may write the default branch. Read the knob through `src/core/policy.ts` (B-145).)_
 
 _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: bindings and handler tickets are part 2 of [the conditions proposal](../spec/proposals/conditions.md). S-BTN-130 and G-BTN-146 are no longer rows of the verification section: they are in [the proposals' scenarios](../spec/proposals/scenarios.md), under "Conditions: handlers and the suspend wait". G-BTN-148 stays in the verification section, cut to what is built, with its unbuilt part on that page too. Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
+
+_(2026-11-24: the note of 2026-10-31's "a trusted-runner deliverer" reads "a `git` deliverer": B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24), on the owner's rulings of 2026-11-09 and 2026-11-24 (runners trusted, legs not) retires the trusted-runner role and role-based outbox deliverers; any runner declaring `git` writes the proposal (R-BTN-171, R-BTN-180).)_
+
+_(2026-11-24: rules re-read: R-BTN-171, R-BTN-180)_
+
+_(2026-12-06: rules re-read: R-BTN-160)_
+
+_(2026-12-06: rules re-read: R-BTN-122)_
+
+_(2026-12-06: rules re-read: R-BTN-110)_

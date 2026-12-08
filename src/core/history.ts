@@ -1,6 +1,6 @@
 // history.ts — each ticket's history and Baton's disagreements with git (BATON_SPEC §2h R-BTN-81,
 // R-BTN-85; R3-1257). The one writer of `ticket_history`: every transaction that changes what it
-// records — a leg started, finished or given up, git moving a ticket no claim moved, a regression,
+// records — a leg started, finished or given up, git moving a ticket no claim moved,
 // a block, a decision opened or answered, a discrepancy — calls `record` inside itself. It is a
 // running record for people and for replay, never an event-sourced log: nothing is rebuilt from
 // it, and git stays the truth. Rows hold names, ids, versions and pointers, never content (R-BTN-33).
@@ -10,19 +10,16 @@ import { repositoryOf } from './validate';
 import type { Store } from './ports';
 
 /** R-BTN-81: the kinds of row, as §4 lists them. `inputs`, `outputs`, `position-confirmed`,
- *  `position-replaced` and `re-routed` are written by B-38 and B-39; `spawned` by R3-1258;
+ *  `re-routed` is written by B-39; `spawned` by R3-1258;
  *  `fact-arrival`, `arrival-unapplied` and the person leg's question rows by B-7 (R-BTN-39,
  *  R-BTN-116). */
-export const HISTORY_KINDS = ['leg-started', 'leg-finished', 'leg-abandoned', 'position-confirmed', 'position-replaced', 'git-moved', 'regressed',
+export const HISTORY_KINDS = ['leg-started', 'leg-finished', 'leg-abandoned', 'position-confirmed', 'git-moved',
   're-routed', 'blocked', 'unblocked', 'decision-opened', 'decision-answered', 'inputs', 'outputs', 'discrepancy', 'spawned',
-  'fact-arrival', 'arrival-unapplied', 'question-posted', 'question-answered', 'question-expired', 'condition', 'claimed'] as const;
+  'fact-arrival', 'arrival-unapplied', 'question-posted', 'question-answered', 'question-expired', 'condition', 'claimed', 'reconcile-queued'] as const;
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 
-/** R-BTN-85: the cases a discrepancy names, exactly. `position-replaced` and `route-overridden`
- *  arrive with B-38, `spawned-unposted` with R3-1258; `position-disagrees` is B-129's pickup
- *  side of the spec's amended table (B-120 retires `position-replaced`). */
-export const DISCREPANCY_SUBS = ['position-replaced', 'regressed', 'off-graph', 'bars-mismatch', 'foreign-write', 'closed-under-claim',
-  'spawned-unposted', 'route-overridden', 'position-disagrees'] as const;
+export const DISCREPANCY_SUBS = ['off-graph', 'bars-mismatch', 'closed-under-claim',
+  'spawned-unposted', 'position-disagrees'] as const;
 export type DiscrepancySub = (typeof DISCREPANCY_SUBS)[number];
 
 /** R-BTN-81: a row's `detail_json` is at most 2 KB; a larger one is replaced by a note saying so,
@@ -72,10 +69,10 @@ export class History {
   /** Append one row to `ticket`'s history, in the caller's transaction. R3-1258: the row moves
    *  the maintained history count (R-BTN-87's figure — a scan of a growing table is B-236's
    *  to refuse, so the count is kept, not counted). */
-  record(ticket: string, r: HistoryRow) {
+  record(ticket: string, r: HistoryRow, at = this.c.now()) {
     this.c.store.exec(`INSERT INTO ticket_history (repository_id, ticket_id, at, kind, claim_id, runner_id, leg, reached, next_leg, run, run_id, snapshot_sha,
                          head_sha, course_version, leg_version, detail_json, rationale_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      repositoryOf(ticket), ticket, this.c.now(), r.kind, r.claim_id ?? null, r.runner_id ?? null, r.leg ?? null, r.reached ?? null, r.next_leg ?? null,
+      repositoryOf(ticket), ticket, at, r.kind, r.claim_id ?? null, r.runner_id ?? null, r.leg ?? null, r.reached ?? null, r.next_leg ?? null,
       r.run ?? null, r.run_id ?? null, r.snapshot_sha ?? null, r.head_sha ?? null, r.course_version ?? null, r.leg_version ?? null, detailJson(r.detail), r.rationale_json ?? null);
     adjustCounts(this.c.store, { history: 1 });
   }
@@ -94,9 +91,10 @@ export class History {
   /** `GET …/tickets/{ticket}/history?before=&limit=` (§11): newest first, paged by id. */
   list(ticket: string, before: number | null, limit: number) {
     const rows = this.rows<{ id: number; at: number; kind: string; claim_id: number | null; runner_id: number | null; leg: string | null; reached: string | null;
-      next_leg: string | null; run: number | null; run_id: string | null; snapshot_sha: string | null; head_sha: string | null; course_version: number | null; leg_version: number | null; detail_json: string | null; rationale_json: string | null }>(
-      `SELECT id, at, kind, claim_id, runner_id, leg, reached, next_leg, run, run_id, snapshot_sha, head_sha, course_version, leg_version, detail_json, rationale_json
-       FROM ticket_history WHERE ticket_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?`, ticket, before, before, limit + 1);
+      next_leg: string | null; run: number | null; run_id: string | null; ready_at: number | null; snapshot_sha: string | null; head_sha: string | null; course_version: number | null; leg_version: number | null; detail_json: string | null; rationale_json: string | null }>(
+      `SELECT id, at, kind, claim_id, runner_id, leg, reached, next_leg, run, run_id, snapshot_sha, head_sha, course_version, leg_version, detail_json, rationale_json,
+         (SELECT l.ready_at FROM claim_legs l WHERE l.run_id = h.run_id) AS ready_at
+       FROM ticket_history h WHERE ticket_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?`, ticket, before, before, limit + 1);
     const page = rows.slice(0, limit).map(({ detail_json, rationale_json, ...r }) => ({
       id: r.id, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v != null)), detail: detail_json ? JSON.parse(detail_json) : null,
       ...(rationale_json == null ? {} : { rationale: JSON.parse(rationale_json) }),
@@ -115,6 +113,7 @@ export class History {
       // R3-1258: each delete's own count (the cursor's `rowsWritten`) leaves the maintained
       // history figure (R-BTN-87) — a purge's rows are as many as the ticket held.
       purgedRows += this.c.store.exec('DELETE FROM ticket_history WHERE ticket_id = ?', t.ticket_id).rowsWritten ?? 1;
+      this.c.store.exec('DELETE FROM leg_outputs WHERE ticket_id = ?', t.ticket_id);
       // B-238 (R-BTN-149): the ticket's claims are due to go next (`Retention`).
       this.c.store.exec('UPDATE closed_tickets SET purged_at = ?, claims_due_at = ? WHERE ticket_id = ?', this.c.now(), this.c.now(), t.ticket_id);
     }

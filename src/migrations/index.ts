@@ -1,5 +1,10 @@
+import ownerConditions from './0178_owner_conditions.sql';
+import { DROP_TIERS_MIGRATION } from '../core/deprecated';
+import dropTiers from './0142_drop_tiers.sql';
 // The numbered schema migrations, applied in order before the object serves (BATON_SPEC §3).
 // A migration is never edited once merged: a change is a new file and a new entry here.
+import backfillPostedHead from './0084_backfill_posted_head.sql';
+import postedHead from './0083_posted_head.sql';
 import init from './0001_init.sql';
 import workers from './0002_workers.sql';
 import claims from './0003_claims.sql';
@@ -49,6 +54,34 @@ import legRunInputs from './0047_leg_run_inputs.sql';
 import conditions from './0048_conditions.sql';
 import coreConditions from './0075_core_conditions.sql';
 import retireReviewerSettings from './0076_retire_reviewer_settings.sql';
+import legTimeoutFence from './0082_leg_timeout_fence.sql';
+import courseSourceResolutions from './0143_course_source_resolutions.sql';
+import forgeScopeDeadline from './0144_forge_scope_deadline.sql';
+import syncProtocol from './0145_sync_protocol.sql';
+import exhaustedRetry from './0146_exhausted_retry.sql';
+import unranked from './0147_unranked.sql';
+import soak from './0148_soak.sql';
+import soakPositions from './0155_soak_positions.sql';
+import runnerFaults from './0157_runner_faults.sql';
+import outsideNeeds from './0156_outside_needs.sql';
+import executorProvides from './0158_executor_provides.sql';
+import queueHealth from './0159_queue_health.sql';
+import queueObservationFacts from './0160_queue_observation_facts.sql';
+import queueChainFacts from './0161_queue_chain_facts.sql';
+import queueOfferFacts from './0162_queue_offer_facts.sql';
+import usableInstances from './0163_usable_instances.sql';
+import noProgress from './0164_no_progress.sql';
+import reviewQuestions from './0165_review_questions.sql';
+import syncBackstop from './0166_sync_backstop.sql';
+import retireRegression from './0167_retire_regression.sql';
+import queueCandidateFacts from './0168_queue_candidate_facts.sql';
+import snapshotPosters from './0169_snapshot_posters.sql';
+import executorReady from './0171_executor_ready.sql';
+import retireCheckSettings from './0174_retire_check_settings.sql';
+import retireResourceBlocks from './0170_retire_resource_blocks.sql';
+import retryConditions from './0175_retry_conditions.sql';
+import sessionJoin from './0182_session_join.sql';
+import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
 import retention from './0053_retention.sql';
@@ -65,11 +98,31 @@ import dependencyConsents from './0062_dependency_consents.sql';
 import runnersViewReads from './0063_runners_view_reads.sql';
 import childrenOwnerState from './0064_children_owner_state.sql';
 import readEfficiency from './0065_read_efficiency.sql';
+import legContracts from './0100_leg_contracts.sql';
+import pinnedContracts from './0101_pinned_contracts.sql';
 import runnerViews from './0066_runner_views.sql';
+import leaseRecovery from './0123_lease_recovery.sql';
 import retirePolicyPins from './0070_retire_policy_pins.sql';
 import accessSignIn from './0071_access_sign_in.sql';
+import registrationTokens from './0086_registration_tokens.sql';
+import sessionLinkSecrets from './0079_session_link_secrets.sql';
+import interactionDeliveryGrant from './0080_interaction_delivery_grant.sql';
+import sessionLinkIncarnation from './0081_session_link_incarnation.sql';
+import outsideWork from './0120_outside_work.sql';
+import harnessNames from './0141_harness_names.sql';
+import conditionRecords from './0085_condition_records.sql';
+import syncLimits from './0104_sync_limits.sql';
+import ticketPrerequisites from './0102_ticket_prerequisites.sql';
+import prerequisiteIdentityAndReady from './0103_prerequisite_identity_and_ready.sql';
+import runnerIdle from './0121_runner_idle.sql';
+import runnerIdleRepositories from './0122_runner_idle_repositories.sql';
+import insertionOrder from './0140_insertion_order.sql';
+import eligibilityInputs from './0124_eligibility_inputs.sql';
+import readyRequirements from './0125_ready_requirements.sql';
+import readyLegBlocks from './0126_ready_leg_blocks.sql';
 import { isUniqueViolation, logEvent, mintRunId, type Random } from '../core/db';
 import type { Store } from '../core/ports';
+import { DAY_MS } from '../core/validate';
 
 /** A migration: its SQL, and — when a step needs what SQL lacks, as a ULID needs the core's
  *  random source — a `backfill` run in the same transaction: after the SQL, or before it when
@@ -216,4 +269,75 @@ export const MIGRATIONS: Migration[] = [
   { id: 71, sql: accessSignIn },
   { id: 75, sql: coreConditions },
   { id: 76, sql: retireReviewerSettings },
+  { id: 79, sql: sessionLinkSecrets },
+  { id: 80, sql: interactionDeliveryGrant },
+  { id: 81, sql: sessionLinkIncarnation },
+  { id: 82, sql: legTimeoutFence },
+  { id: 83, sql: postedHead },
+  { id: 84, sql: backfillPostedHead },
+  { id: 120, sql: outsideWork },
+  { id: 85, sql: conditionRecords },
+  { id: 100, sql: legContracts },
+  { id: 101, sql: pinnedContracts },
+  { id: 141, sql: harnessNames },
+  { id: 104, sql: syncLimits },
+  { id: 102, sql: ticketPrerequisites },
+  { id: 103, sql: prerequisiteIdentityAndReady },
+  { id: 121, sql: runnerIdle },
+  { id: 122, sql: runnerIdleRepositories },
+  { id: 140, sql: insertionOrder },
+  { id: 124, sql: eligibilityInputs },
+  { id: 125, sql: readyRequirements },
+  { id: 126, sql: readyLegBlocks },
+  { id: 123, sql: leaseRecovery },
+  { id: DROP_TIERS_MIGRATION, sql: dropTiers },
+  { id: 143, sql: courseSourceResolutions },
+  { id: 144, sql: forgeScopeDeadline },
+  { id: 145, sql: syncProtocol },
+  { id: 146, sql: exhaustedRetry },
+  { id: 147, sql: unranked },
+  { id: 148, sql: soak },
+  { id: 155, sql: soakPositions },
+  { id: 156, sql: outsideNeeds },
+  { id: 157, sql: runnerFaults },
+  { id: 158, sql: executorProvides },
+  // Install the queue triggers after 0156 rebuilds ticket_blocks.
+  { id: 159, sql: queueHealth },
+  { id: 160, sql: queueObservationFacts },
+  { id: 161, sql: queueChainFacts },
+  { id: 162, sql: queueOfferFacts },
+  { id: 163, sql: usableInstances },
+  { id: 164, sql: noProgress },
+  { id: 165, sql: reviewQuestions },
+  { id: 166, sql: syncBackstop },
+  { id: 167, sql: retireRegression },
+  { id: 168, sql: queueCandidateFacts },
+  { id: 169, sql: snapshotPosters },
+  { id: 170, sql: retireResourceBlocks, backfill: (store, _random, now) => {
+    // Close resource-only notices at the migration clock; keep mixed notices open with
+    // their remaining codes. Do not rewrite the detail of closed history.
+    store.exec(`WITH live(id, codes) AS MATERIALIZED (
+      SELECT c.id, (SELECT json_group_array(json(d.value)) FROM json_each(c.detail_json, '$.codes') AS d
+        WHERE d.value->>'code' <> 'resource')
+      FROM conditions c WHERE c.outcome = 'open' AND c.type IN ('baton.unclaimable', 'baton.runner-starved')
+        AND EXISTS (SELECT 1 FROM json_each(c.detail_json, '$.codes') AS d WHERE d.value->>'code' = 'resource')
+    )
+    UPDATE conditions AS c SET
+      detail_json = CASE WHEN live.codes = '[]' THEN c.detail_json ELSE json_set(c.detail_json, '$.codes', json(live.codes)) END,
+      outcome = CASE WHEN live.codes = '[]' THEN 'closed' ELSE c.outcome END,
+      closed_at = CASE WHEN live.codes = '[]' THEN ? ELSE c.closed_at END,
+      closed_how = CASE WHEN live.codes = '[]' THEN 'cause-ended' ELSE c.closed_how END
+    FROM live WHERE c.id = live.id`, now());
+  } },
+  { id: 171, sql: executorReady },
+  { id: 175, sql: retryConditions },
+  { id: 178, sql: ownerConditions },
+  { id: 86, sql: registrationTokens, backfill: (store, _random, now) => {
+    const at = now();
+    store.exec(`UPDATE credentials SET expires_at = ?, last_used_at = ?
+      WHERE kind = 'runner' AND revoked_at IS NULL AND public_key GLOB 'bak_* sha256:*'`, at + 90 * DAY_MS, at);
+  } },
+  { id: 174, sql: retireCheckSettings },
+  { id: 181, sql: forgeNotifications },
+  { id: 182, sql: sessionJoin },
 ];

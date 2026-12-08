@@ -8,7 +8,12 @@
 // frontmatter against the repository's own item schema, the machine fields' types, and the
 // presence of this leg's heading: trust nothing the agent touched, check everything the
 // machine reads (the owner's decision, 2026-10-22). Course code in the CLI, never core (§2b).
+import { outputLine } from './output-evidence';
+import type { RegisteredTargets } from './forges/targets';
 import { execFileSync } from 'node:child_process';
+import { GIT_NONINTERACTIVE_ENV } from '../client/git-env.mjs';
+import { git, GIT_TIMEOUT_MS } from './git.mjs';
+import { retryPush } from './push-failure';
 import { rmSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { PostedStation } from '../core/board';
@@ -16,6 +21,7 @@ import type { Step } from '../core/graph';
 import type { SourceTicket } from './tickets-markdown';
 import { parseFrontmatter } from './tickets-markdown';
 import type { StationsResult } from './course-pr';
+import { verificationCause } from './verification-cause';
 
 /** One finished leg's record, as the ticket's git history holds it and the station function
  * folds it: the same shape a marker line carried (R-BTN-83's pair plus the claim). */
@@ -56,7 +62,7 @@ export type Exec = (
   cmd: 'git' | 'gh',
   args: string[],
   cwd: string,
-  opts?: { env?: Record<string, string>; input?: string },
+  opts?: { env?: Record<string, string>; input?: string; timeoutMs?: number },
 ) => string;
 
 /** B-94: the bound on every git (or `gh`) call a standard course's `close` makes. A command
@@ -72,24 +78,44 @@ export const CLOSE_TIMEOUT_MS = 120_000;
  * script itself, never an agent. The run, like every leg's, is the leg's own process
  * (`legProcess.mjs`), so the runner keeps beating while it waits: unlike the close's git, it is
  * not under the lease's margin (round 1, finding 15 — the stub's own git reads run there too).
- * What blocks the runner's loop is the gate's close alone, one bounded push per attempt, which
- * CLOSE_TIMEOUT_MS's arithmetic (3 × CLOSE_TIMEOUT_MS under the margin) already covers, pinned by
- * test. A course whose suite needs longer raises this in its own copy of the leg script.
+ * The gate's close bounds its own pushes separately. A course whose suite needs longer raises
+ * this in its own copy of the leg script.
  * 30 minutes, not 4 (2026-11-11): baton's own suite outran 240 s in an E2B leg sandbox on
  * vltava2 (B-168's gate, `timed out after 240 s`; its CI test job takes about 6½ minutes), and a
  * sourced course has no copy of its own to raise it in. At 15 minutes B-169's first green gate
  * took about 14½ (2 vCPUs), too close to the bound for a suite that only grows. */
 export const RUN_TESTS_TIMEOUT_MS = 1_800_000;
 
-/** B-94: git's environment for every call the close and the runner's own git make —
- * non-interactive by construction, so a credential prompt or an ssh host-key question can never
- * wait on a terminal the runner does not have: no terminal prompt from git itself, and ssh in
- * batch mode, failing rather than asking. One definition (B-94's review round 1): the runner
- * and the generated stubs import it from here. */
-export const GIT_NONINTERACTIVE_ENV: Record<string, string> = {
-  GIT_TERMINAL_PROMPT: '0',
-  GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=20',
-};
+/** B-464: the host's raise of the bound above, in seconds: an operator setting in the runner
+ * host's environment, as `BATON_AGENT_WRAPPER` is, which the leg process inherits. It only
+ * lengthens the wait: it never skips a test or changes a verdict, and a repository cannot set it. */
+export const RUN_TESTS_TIMEOUT_ENV = 'BATON_RUN_TESTS_TIMEOUT_S';
+
+/** B-464: the most a host may raise the bound to — the leg's own five-hour ceiling (the stub's
+ * LEG_CEILING_MS), so a typo cannot hold a claim for days. */
+export const RUN_TESTS_HOST_CEILING_MS = 18_000_000;
+
+/** The bound one run uses, and where it came from (B-464). `ignored` says why a host value
+ * that was set did not apply: below or equal to the leg's bound, past the ceiling, or not a
+ * positive whole number of seconds. The larger of the two always wins; a host never shortens. */
+export type TestsBound = { ms: number; source: 'leg' | 'host'; ignored?: string };
+
+export function runTestsBound(env: Record<string, string | undefined> = process.env, legMs: number = RUN_TESTS_TIMEOUT_MS): TestsBound {
+  const raw = env[RUN_TESTS_TIMEOUT_ENV];
+  if (raw == null || raw.trim() === '') return { ms: legMs, source: 'leg' };
+  const v = raw.trim();
+  const say = (why: string): TestsBound => ({ ms: legMs, source: 'leg', ignored: `${RUN_TESTS_TIMEOUT_ENV}=${JSON.stringify(v.slice(0, 32))} ignored: ${why}; the leg's bound of ${Math.round(legMs / 1000)} s stands` });
+  if (!/^[1-9][0-9]{0,8}$/.test(v)) return say('not a positive whole number of seconds');
+  const ms = Number(v) * 1000;
+  if (ms > RUN_TESTS_HOST_CEILING_MS) return say(`past the ceiling of ${RUN_TESTS_HOST_CEILING_MS / 1000} s`);
+  if (ms < legMs) return say('a host may raise the bound, never lower it');
+  if (ms === legMs) return { ms: legMs, source: 'leg' };
+  return { ms, source: 'host' };
+}
+
+/** How a timeout names the bound it ran under (B-464). */
+export const boundWords = (b: TestsBound): string =>
+  `${Math.round(b.ms / 1000)} s (${b.source === 'host' ? `the host's ${RUN_TESTS_TIMEOUT_ENV}` : 'the leg\'s'})`;
 
 /** The real command runner every standard course's `close` uses; tests inject their own. B-94: it
  * is bounded — a command still running at its bound is killed with SIGKILL and its failure
@@ -99,12 +125,21 @@ export const exec = (
   args: string[],
   cwd: string,
   opts: { env?: Record<string, string>; input?: string; timeoutMs?: number } = {},
+): string => execRaw(cmd, args, cwd, opts).trim();
+
+/** The same bound for snapshot reads and scripts that need untrimmed stdout. */
+export const execRaw = (
+  cmd: string,
+  args: string[],
+  cwd: string | undefined,
+  opts: { env?: Record<string, string>; input?: string; timeoutMs?: number; maxBuffer?: number } = {},
 ): string =>
-  execFileSync(cmd, args, {
+  cmd === 'git' ? git(null, args, { ...opts, cwd, timeoutMs: opts.timeoutMs ?? CLOSE_TIMEOUT_MS }) : execFileSync(cmd, args, {
     cwd, encoding: 'utf8', timeout: opts.timeoutMs ?? CLOSE_TIMEOUT_MS, killSignal: 'SIGKILL',
+    ...(opts.maxBuffer != null ? { maxBuffer: opts.maxBuffer } : {}),
     ...(opts.input != null ? { input: opts.input } : { stdio: ['ignore', 'pipe', 'pipe'] }),
     env: { ...process.env, ...GIT_NONINTERACTIVE_ENV, ...opts.env },
-  }).trim();
+  });
 
 /** The bare ticket id a close names: the sync reads ids as the repository's ticket files carry
  * them (`B-1`), while a claim's `ctx.ticket.id` is repository-qualified (`docs:B-1`, R-BTN-51). */
@@ -310,16 +345,17 @@ export function checkMachine(state: MachineState): string[] {
  * Returns the pushed commit's sha, the close's evidence. Every call is bounded
  * (`CLOSE_TIMEOUT_MS`), so a remote that stops answering fails the leg in seconds. */
 export async function closeTicket(
-  ctx: { checkout: string; ticket: { id: string; path?: string | null; home?: string | null }; leg: string; claim?: { nonce?: string }; default_branch?: string | null; heading?: boolean },
-  result: { reached?: string; next?: string | null },
+  ctx: RegisteredTargets & { checkout: string; ticket: { id: string; path?: string | null; home?: string | null }; leg: string; run_id?: string; claim?: { nonce?: string }; default_branch?: string | null; heading?: boolean },
+  result: { reached?: string; next?: string | null; outputs?: unknown },
   run: Exec = exec,
 ): Promise<string> {
   if (typeof result?.reached !== 'string' || result.reached === '') throw new Error(`the ${ctx.leg} leg returned no station reached`);
   if (ctx.ticket.path == null || ctx.ticket.path === '') throw new Error(`the ${ctx.leg} leg's ticket has no file path to write`);
   const id = bareTicketId(ctx.ticket);
+  const marker = outputLine(ctx, result.outputs);
   const state: MachineState = { station: result.reached, next_leg: result.next ?? null, claim: ctx.claim?.nonce ?? null };
   const branch = ticketsBranch(ctx.checkout, ctx.default_branch ?? null, run);
-  const git = (args: string[], opts: { env?: Record<string, string>; input?: string } = {}): string => run('git', args, ctx.checkout, opts);
+  const git = (args: string[], opts: Parameters<Exec>[3] = {}): string => run('git', args, ctx.checkout, opts);
   const ref = `origin/${branch}`;
   const index = tmpIndex(ctx.checkout, run);
   const env = { GIT_INDEX_FILE: index };
@@ -333,8 +369,8 @@ export async function closeTicket(
       let text: string;
       try {
         text = git(['show', `${ref}:${ctx.ticket.path}`]);
-      } catch {
-        throw new Error(`the ticket file ${ctx.ticket.path} is not on ${branch} — the leg cannot write it`);
+      } catch (e) {
+        throw new Error(`the leg cannot read ${ctx.ticket.path} on ${branch}: ${verificationCause(e)}`);
       }
       // The boundary check, before anything is written: the ticket the agent left, the schema
       // beside it, and this leg's own heading. The machine fields are the close's to write.
@@ -363,13 +399,19 @@ export async function closeTicket(
       git(['read-tree', parent], { env });
       git(['update-index', '--add', '--cacheinfo', `100644,${blob},${ctx.ticket.path}`], { env });
       const tree = git(['write-tree'], { env });
-      const commit = git(['commit-tree', tree, '-p', parent, '-m', `baton:close ${id} ${ctx.leg}`]);
-      try {
-        git(['push', 'origin', `${commit}:refs/heads/${branch}`]);
-        return commit;
-      } catch (e) {
-        if (!movedOnRemote(e) || tries >= PUSH_TRIES) throw e;
+      const commit = git(['commit-tree', tree, '-p', parent, '-m', `baton:close ${id} ${ctx.leg}`, ...(marker ? ['-m', marker] : [])]);
+      let moved = false;
+      await retryPush(() => {
+        try { git(['push', 'origin', `${commit}:refs/heads/${branch}`], { timeoutMs: GIT_TIMEOUT_MS }); }
+        catch (e) {
+          if (!movedOnRemote(e) || tries >= PUSH_TRIES) throw e;
+          moved = true;
+        }
+      });
+      if (moved) {
+        continue;
       }
+      return commit;
     }
   } finally {
     // The index and git's lock for it: a close killed at its timeout leaves the lock, and every
@@ -471,7 +513,7 @@ function legsOut(graph: CourseGraph, station: string, runs: Map<string, number>)
  * edge from where the ticket stood (a close that is not one — a leg that does not leave that
  * station, a `reached` the leg cannot reach, a leg past its `max_runs` — is ignored, as
  * R-BTN-83's `locate` ignores one). The queued leg is the last close's `next` when that leaves
- * the station (`next_source: marker`), else the first leg the course file lists leaving it
+ * the station, else the first leg the course file lists leaving it
  * (`course`). With no close the ticket is at its frontmatter's `station` when it names one
  * (the migration's record), else `start`, its `start_leg` waiting while a dependency is not
  * closed done or an open child blocks it, as the `create-pr` course waits `implement`. */
@@ -524,7 +566,7 @@ export function stationsTickets(ctx: TicketsCtx): StationsResult {
       return ctx.waits?.(t, leg) ?? null;
     };
     stations[t.id] = {
-      station, path, next_leg: nextLeg, next_source: fromMarker ? 'marker' : 'course', handoff_url: null,
+      station, path, next_leg: nextLeg, next_source: 'course', handoff_url: null,
       next: out.map((leg) => {
         const w = waitOf(leg);
         return { leg, state: w ? 'waiting' : 'ready', waiting_on: w };

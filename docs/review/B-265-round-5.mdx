@@ -1,0 +1,13 @@
+---
+title: "B-265 review round 5"
+description: "Final approval after verifying isolation of the registration cache and work queue."
+---
+
+Reviewed head: `0fc741d315001b99bcb6c1e4d12605726faf407a`.
+[Forge review](https://github.com/immediately-run/baton/pull/505#pullrequestreview-6126918104).
+Verdict: **approve**. No open findings.
+
+- [Acknowledged orders could be lost](https://github.com/immediately-run/baton/pull/505#discussion_r4745318928): closed. S-BTN-242 verifies that a heartbeat leaves the queue file intact and preserves an order acknowledged by the CLI.
+- [Shared checkouts could lose a registration](https://github.com/immediately-run/baton/pull/505#discussion_r4745318938): closed. S-BTN-242 verifies that fresh offline sessions recover only their own registration's home identity, including explicit plain-Git null.
+
+The review recorded 58 targeted local tests and 41 Cloudflare claim tests passing, along with typecheck, spec and wiki checks. The forge `test` check passed on the reviewed head, and the Baton green marker matched the tested merge candidate.

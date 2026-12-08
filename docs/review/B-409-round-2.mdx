@@ -1,0 +1,27 @@
+---
+title: B-409 review round 2
+description: Findings, dispositions, and spec-history hand-off for the second review of re-grants and the operator CLI release check.
+---
+
+Reviewed [Baton #518](https://github.com/immediately-run/baton/pull/518) at `ec976e1a`
+([review](https://github.com/immediately-run/baton/pull/518#pullrequestreview-6128196607)).
+Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: parentheses bypass strict `owner sign` extraction](https://github.com/immediately-run/baton/pull/518#discussion_r4751672358) | Fixed. The check matches the dispatch structurally and refuses an unclassified sign dispatch. S-BTN-97 covers equivalent parentheses, a new option under that guard at the same version, and an unsupported guard. |
+| [Blocking: the shared spec history lacks B-409's entry](https://github.com/immediately-run/baton/pull/518#discussion_r4751672365) | Still required at spec close. The fix leg may not edit shared files; the transfer-ready text follows. |
+
+## Spec-history hand-off
+
+- **2026-12-01 — R-BTN-58 and R-BTN-127: a re-grant keeps omitted fields; the operator CLI surface requires a version bump (B-409).**
+  Rules changed: R-BTN-58, R-BTN-127, R-BTN-4 (claim limit default applies to a new grant),
+  and R-BTN-163 (delivery authority still requires an explicit opt-in, which re-grants preserve).
+  The owner reported that the pinned 0.1.4 CLI answered “baton: --max-claims: not a flag of this command”.
+  Re-grants preserve unnamed settings, allow exact-name capability edits, and report before and after.
+  CI compares the `owner` and `admin` command and flag surface at unchanged versions; publishing remains a human act.
+  The two implementation-stage spec reviews led to the cross-arena label restriction, local option coverage,
+  main release check, alias rejection and scenario updates; the second added bundle parity, delimiter coverage,
+  and clarified the gate's scope. [PR review round 1](https://github.com/immediately-run/baton/pull/518#pullrequestreview-6126554208) led to the pre-push baseline,
+  strict local selector extraction and explicit empty-label validation. PR review round 2 closed the
+  parenthesized dispatch gap and requested this shared history entry.

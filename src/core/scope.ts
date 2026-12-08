@@ -1,3 +1,4 @@
+import { DEFAULT_FORGE, FORGE_SHAPES } from './forges';
 // scope.ts — a leg's scope audit (B-134, OWASP ASI10 hole 7): what a leg may touch is its
 // ticket's home and `repos:` entries, and two halves report what a leg did outside it.
 //
@@ -18,7 +19,7 @@
 // own scope by reporting into it.
 import { logEvent } from './db';
 import { isForgePath, type Forge } from './links';
-import { codeReposOf } from './codeRepos';
+import { ticketRepositoryReach } from './contracts';
 import type { Store } from './ports';
 import type { ScopeAction, ScopeReport } from './validate';
 import type { Delivery } from './webhook';
@@ -64,20 +65,13 @@ export function scopePaths(home: { forge: Forge; github: string; repos: string }
  *  fence-unconfirmed one — once a completion is confirmed or a fence cleared, the claim no
  *  longer covers. */
 export function openScopes(store: Store): { ticket: string; paths: Set<string> }[] {
-  return store.exec<{ ticket_id: string; repository_id: string; forge: Forge; github: string; repos: string }>(
-    `SELECT c.ticket_id, p.id AS repository_id, p.forge, p.github, t.repos FROM claims c
-     JOIN tickets t ON t.id = c.ticket_id JOIN repositories p ON p.id = t.repository_id
+  return store.exec<{ ticket_id: string; repository_id: string; repos: string }>(
+    `SELECT c.ticket_id, t.repository_id, t.repos FROM claims c
+     JOIN tickets t ON t.id = c.ticket_id
      WHERE (c.status = 'active'
             OR (c.status = 'completed' AND c.confirmed_at IS NULL)
             OR (c.status = 'reaped' AND c.fence_pending = 1)) ORDER BY c.id`).toArray()
-    .map((r) => ({ ticket: r.ticket_id, paths: scopePaths(r, listedPaths(store, r.repository_id)) }));
-}
-
-/** The home's listed code-repository paths, or null while it lists none (the gate is off until
- *  the owners write a list, so every deployment reads as before B-182). */
-function listedPaths(store: Store, repository: string): string[] | null {
-  const entries = codeReposOf(store, repository);
-  return entries.length ? entries.map((e) => e.path) : null;
+    .map((r) => ({ ticket: r.ticket_id, paths: new Set(ticketRepositoryReach(store, r.repository_id, r.repos).git) }));
 }
 
 /** A finding as Needs you lists it (§14). */
@@ -107,9 +101,8 @@ export class Scope {
 
   /** A claim's ticket scope, as the claim answer carries it (sorted, so a test reads one list). */
   scopeOf(ticket: string): string[] {
-    const home = this.rows<{ repository_id: string; forge: Forge; github: string; repos: string }>(
-      `SELECT p.id AS repository_id, p.forge, p.github, t.repos FROM tickets t JOIN repositories p ON p.id = t.repository_id WHERE t.id = ?`, ticket)[0];
-    return home ? [...scopePaths(home, listedPaths(this.c.store, home.repository_id))].sort() : [];
+    const row = this.rows<{ repository_id: string; repos: string }>('SELECT repository_id, repos FROM tickets WHERE id = ?', ticket)[0];
+    return row ? ticketRepositoryReach(this.c.store, row.repository_id, row.repos).git.sort() : [];
   }
 
   /** Record the actions a claim reported outside its leg's scope, in the caller's transaction.
@@ -154,7 +147,7 @@ export class Scope {
     // delivery's want is mapped to, matched the same way.
     const repo = this.rows<{ id: string; runner_pushers: string | null }>(
       `SELECT id, runner_pushers FROM repositories
-       WHERE retired_at IS NULL AND forge = 'github' AND lower(web_base) = 'https://github.com/' || lower(github) AND lower(github) = ?`, full)[0];
+       WHERE retired_at IS NULL AND forge = ? AND lower(web_base) = ? || '/' || lower(github) AND lower(github) = ?`, DEFAULT_FORGE, FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin, full)[0];
     if (!repo?.runner_pushers) return;
     let pushers: string[] = [];
     try {
@@ -198,9 +191,9 @@ export class Scope {
    *  finding waits on. The resolution is one event (`scope-resolved`), in the caller's
    *  transaction, like every neighbouring `/v1/ui` mutation leaves its row. Returns whether
    *  there was an open one to resolve. */
-  resolve(id: number, by: string): boolean {
+  resolve(id: number, by: string, repository?: string): boolean {
     const row = this.rows<{ repository_id: string }>('SELECT repository_id FROM scope_findings WHERE id = ? AND resolved_at IS NULL', id)[0];
-    if (!row) return false;
+    if (!row || (repository !== undefined && row.repository_id !== repository)) return false;
     const now = this.c.now();
     this.c.store.exec('UPDATE scope_findings SET resolved_at = ?, resolved_by = ? WHERE id = ?', now, by, id);
     logEvent(this.c.store, now, 'scope-resolved', by, { id }, null, null, row.repository_id);

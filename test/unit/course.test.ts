@@ -1,5 +1,5 @@
 // course.test.ts — R3-1231: the course file's rules (BATON_SPEC §2e R-BTN-69). The real
-// `roadmap-pr` file, vendored byte for byte from docs' .baton/ (scripts/vendor.mjs FIXTURES),
+// `roadmap-pr` file, captured as a test fixture,
 // passes; each rule has a file that breaks only it.
 import { describe, it, expect } from 'vitest';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
@@ -62,10 +62,16 @@ describe('validateCourse (R-BTN-69)', () => {
     expect(validateCourse(c)).toEqual([]);
   });
 
+  it('S-BTN-91: rejects the retired resource prerequisite even with valid resource names', () => {
+    const c = copy();
+    c.legs.review.requires = { resources: ['llm:x'] };
+    expect(rules(c)).toEqual(['unknown-key legs.review.requires.resources']);
+  });
+
   it('a leg\'s requires and a course\'s capability_roles are checked in shape (R-BTN-120, B-86)', () => {
     const c = copy();
     c.legs.review.requires = { tickets: [] };
-    c.legs.deploy = { from: ['adjudicated'], to: 'merged', requires: { capabilities: ['create-pr'], resources: ['llm:x'] } };
+    c.legs.deploy = { from: ['adjudicated'], to: 'merged', requires: { capabilities: ['create-pr'] } };
     c.capability_roles = { deployer: ['vpn:corp', ''], empty: [], tooMany: Array.from({ length: 65 }, () => 'x'), notList: 'create-pr' };
     // Per element, as `stationList` reports a station list: the empty and non-list roles are the
     // list's own fault, the single bad name is the name's.
@@ -74,8 +80,6 @@ describe('validateCourse (R-BTN-69)', () => {
       'shape capability_roles.empty',
       'shape capability_roles.notList',
       'shape capability_roles.tooMany',
-      'unknown-key legs.deploy.requires.resources',
-      'unknown-key legs.review.requires.tickets',
     ]);
     // A requires that is not an object, a capability list that is empty or holds a non-name.
     c.capability_roles = {};
@@ -88,6 +92,48 @@ describe('validateCourse (R-BTN-69)', () => {
     expect(rules(c)).toEqual(['shape legs.review.requires.capabilities.1']);
     c.legs.review.requires = { capabilities: 'create-pr' };
     expect(rules(c)).toEqual(['shape legs.review.requires.capabilities']);
+  });
+
+  it('S-BTN-72 accepts only parent and posted, with exactly one ticket predicate', () => {
+    const c = copy();
+    for (const select of ['children', 'run', '*', '', null]) {
+      c.legs.review.requires = { tickets: [{ select, done: true }] };
+      expect(rules(c)).toEqual(['shape legs.review.requires.tickets.0']);
+    }
+    c.legs.review.requires = { tickets: [{ select: 'parent', done: true, closed: true }] };
+    expect(rules(c)).toEqual(['shape legs.review.requires.tickets.0']);
+    c.legs.review.requires = { tickets: [{ select: 'parent', reached: ['filed'] }, { select: 'posted', done: true }] };
+    expect(rules(c)).toEqual([]);
+  });
+
+  it('S-BTN-73 checks declared type values after a role expands', () => {
+    const c = copy();
+    c.capability_types = { vpn: { description: 'Network', values: '^corp$' } };
+    c.capability_roles = { deployer: ['vpn:corp'] };
+    c.legs.review.requires = { capabilities: ['deployer', 'runner:leg-trees'] };
+    expect(rules(c)).toEqual([]);
+    c.capability_roles.deployer = ['vpn:public', 'other:corp'];
+    expect(rules(c)).toEqual(['shape capability_roles.deployer.0', 'shape capability_roles.deployer.1']);
+  });
+
+  it('S-BTN-64 a need of an executor type is accepted with the type declared and refused without it', () => {
+    const c = copy();
+    c.capability_types = { vpn: { description: 'Network', values: '^corp$' } };
+    c.legs.review.requires = { capabilities: ['inference:review'] };
+    expect(rules(c)).toEqual(['shape legs.review.requires.capabilities.0']);
+    c.capability_types = { inference: { description: 'A class of model', values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' } };
+    expect(rules(c)).toEqual([]);
+    c.capability_types.inference.from = 'grant';
+    expect(rules(c)).toContain('shape capability_types.inference.from');
+  });
+
+  it('S-BTN-73 enforces an explicit credential value pattern over the built-in type', () => {
+    const c = copy();
+    c.capability_types = { credential: { description: 'Deployment credential', values: '^DEPLOY_TOKEN$' } };
+    c.legs.review.requires = { capabilities: ['credential:OTHER_TOKEN'] };
+    expect(rules(c)).toEqual(['shape legs.review.requires.capabilities.0']);
+    c.legs.review.requires = { capabilities: ['credential:DEPLOY_TOKEN'] };
+    expect(rules(c)).toEqual([]);
   });
 
   it('a capability role naming a role holds the file (R-BTN-121, R-BTN-157)', () => {
@@ -220,7 +266,7 @@ describe('validateCourse (R-BTN-69)', () => {
 
   it('an input must read a declared output of a leg', () => {
     const c = copy();
-    c.legs.review.outputs = { findings: {} };
+    c.legs.review.outputs = { findings: { schema: 'std:url@1' } };
     c.legs.fix.inputs = { findings: { from: 'review.nope' } };
     expect(rules(c)).toEqual(['input legs.fix.inputs.findings.from']);
     c.legs.fix.inputs = { findings: { from: 'ghost.findings' } };
@@ -273,11 +319,19 @@ describe('validateCourse (R-BTN-69)', () => {
   it('short_waits labels and input and output names are not station ids (review gate 1-B-2)', () => {
     const c = copy();
     c.short_waits = ['ci', 'review_seats', 'CI', 'ci:main'];
-    c.legs.review.outputs = { pr_url: {}, Findings: {} };
+    c.legs.review.outputs = { pr_url: { schema: 'std:url@1' }, Findings: { schema: 'std:url@1' } };
     c.legs.fix.inputs = { pr_url: { from: 'review.pr_url' } };
     expect(validateCourse(c)).toEqual([]);
-    c.legs.review.outputs = { 'a.b': {} };
+    c.legs.review.outputs = { 'a.b': { schema: 'std:url@1' } };
     expect(rules(c)).toContain('id legs.review.outputs.a.b');
+  });
+
+  it('S-BTN-48: contract output declarations fit the wire envelope limit and require schemas', () => {
+    const c = copy();
+    c.legs.review.outputs = { findings: {} };
+    expect(rules(c)).toContain('shape legs.review.outputs.findings.schema');
+    c.legs.review.outputs = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`o${i}`, { schema: 'std:url@1' }]));
+    expect(rules(c)).toContain('shape legs.review.outputs');
   });
 
   it('a repeated station in a from or to names the same edge (review gate 1-B-3)', () => {
@@ -377,6 +431,21 @@ describe('validateCourse (R-BTN-69)', () => {
 // one of its own outcomes. `asks` is required on a person's leg and refused on any other; a
 // `call` leg (R-BTN-165) is not built, so the kind is refused rather than kept unread; and a
 // person's leg carries no deadline (R-BTN-167) — its clock is its `expires`.
+describe('a leg\'s passes (B-433)', () => {
+  it('S-BTN-369 takes {count: 2..4, on: first-run | every-run}, and refuses any other count, on or key', () => {
+    for (const passes of [{ count: 2, on: 'first-run' }, { count: 4, on: 'every-run' }]) {
+      const c = copy();
+      c.legs.review = { ...c.legs.review, passes };
+      expect(validateCourse(c)).toEqual([]);
+    }
+    for (const passes of [{ count: 1, on: 'first-run' }, { count: 5, on: 'first-run' }, { count: 2.5, on: 'first-run' }, { count: 2, on: 'later' }, { count: 2 }, { count: 2, on: 'first-run', model: 'x' }, 2, null]) {
+      const c = copy();
+      c.legs.review = { ...c.legs.review, passes };
+      expect([passes, rules(c)]).toEqual([passes, ['bound legs.review.passes']]);
+    }
+  });
+});
+
 describe('person legs (R-BTN-116)', () => {
   const personCourse = (): Course => {
     const c = copy();

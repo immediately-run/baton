@@ -8,7 +8,11 @@
 // is refused while either is held. The recommendation clauses — each repository in its own
 // hook's or default order, the per-group limit with 60 ready docs legs — are R3-1232's.
 import { describe, it, expect, inject, beforeEach } from 'vitest';
-import { beat, captureDispatches, claimItem, claimRow, course, cutover, endClaim, ORIGIN, ownerCall, payload, recommended, register, rows, setClock, syncCall, syncToken, withCore, runnerCall, stateView } from '../helpers';
+import {
+  beat, captureDispatches, claimItem, claimRow, course, cutover, endClaim, evidenceFound, ORIGIN, ownerCall, payload,
+  recommended, register, rows, setClock, syncCall, syncToken, withCore, runnerCall, stateView,
+  setRepositoryWeight, setTranscriptRepositories,
+} from '../helpers';
 
 const board = inject('board');
 const sha = board.shas;
@@ -110,7 +114,7 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     expect(firstOps).toBeGreaterThan(0);
     expect(got.slice(firstOps).every((t) => t.startsWith('ops:'))).toBe(true);
     expect(got.slice(firstOps)).toEqual(['ops:R3-9001', 'ops:T-1']); // ops' own order within it
-    await rows(`UPDATE repositories SET weight = 200 WHERE id = 'ops'`);
+    await setRepositoryWeight('ops', 200);
     expect((await candidates()).slice(0, 2)).toEqual(['ops:R3-9001', 'ops:T-1']);
   });
 
@@ -119,13 +123,13 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     await cutover(1, 'docs');
     const { json: c } = await claimItem('vm-a', secret, { ticket_id: 'docs:R3-9001' });
     await endClaim('vm-a', secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.A });
-    const confirm = { claim_id: c.claim_id, sha: OPS_SHA };
-    expect((await opsCall('/v1/sync/board', payload(OPS_SHA, null, opsBoard, { confirmations: [confirm] }))).status).toBe(200);
+    const evidence = evidenceFound(c.claim_id, sha.A, 'R3-9001');
+    expect(await (await opsCall('/v1/sync/board', payload(OPS_SHA, null, opsBoard, evidence))).json()).toMatchObject({ ok: true, confirmed: 0 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
     // ops' head lists none of docs' unconfirmed completions; docs' does, and docs' sync confirms it.
     expect(await (await opsCall('/v1/sync/head')).json()).toEqual({ sha: OPS_SHA, unconfirmed: [] });
     expect(((await (await syncCall('/v1/sync/head')).json()) as { unconfirmed: { claim_id: number }[] }).unconfirmed.map((u) => u.claim_id)).toEqual([c.claim_id]);
-    await syncCall('/v1/sync/board', payload(sha.A, null, board.states.A, { confirmations: [{ claim_id: c.claim_id, sha: sha.A }] }));
+    expect(await (await syncCall('/v1/sync/board', payload(sha.A, null, board.states.A, evidence))).json()).toMatchObject({ ok: true, confirmed: 1 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBe(T0);
   });
 
@@ -151,7 +155,7 @@ describe('S-BTN-26 two repositories (registry half)', () => {
   });
 
   it('§6.8: a transcript pointer names one of its claim’s own repository’s transcript repositories', async () => {
-    await rows(`UPDATE repositories SET transcript_repos = '["immediately-run/ops-sessions"]' WHERE id = 'ops'`);
+    await setTranscriptRepositories('ops', '["immediately-run/ops-sessions"]');
     const { secret } = await register('vm-a', BOTH);
     await cutover(1, 'ops');
     await claimItem('vm-a', secret, { ticket_id: 'ops:R3-9001' });
@@ -161,8 +165,8 @@ describe('S-BTN-26 two repositories (registry half)', () => {
   });
 
   it('a repository that names no transcript repositories keeps the defaults when another names its own', async () => {
-    await rows(`UPDATE repositories SET transcript_repos = '["immediately-run/docs-sessions"]' WHERE id = 'docs'`);
-    await rows(`UPDATE repositories SET transcript_repos = '[]' WHERE id = 'ops'`);
+    await setTranscriptRepositories('docs', '["immediately-run/docs-sessions"]');
+    await setTranscriptRepositories('ops', '[]');
     const { secret } = await register('vm-a', BOTH);
     await cutover(1, 'ops');
     await claimItem('vm-a', secret, { ticket_id: 'ops:R3-9001' });
@@ -172,7 +176,7 @@ describe('S-BTN-26 two repositories (registry half)', () => {
   });
 
   it('a pointer reported before the claim is linked only if the claim’s repository allows it', async () => {
-    await rows(`UPDATE repositories SET transcript_repos = '["immediately-run/ops-sessions"]' WHERE id = 'ops'`);
+    await setTranscriptRepositories('ops', '["immediately-run/ops-sessions"]');
     const { secret } = await register('vm-a', BOTH);
     await cutover(1, 'ops');
     await beat('vm-a', secret, { ...BOTH, transcripts: [{ repo: 'immediately-run/claude-sessions', path: 'cc/a.jsonl' }, { repo: 'immediately-run/ops-sessions', path: 'cc/b.jsonl' }] });
@@ -184,7 +188,7 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     const { id } = await register('vm-a', BOTH);
     await cutover(1, 'docs');
     await cutover(1, 'ops');
-    await rows(`UPDATE repositories SET weight = 100 WHERE id = 'ops'`);
+    await setRepositoryWeight('ops', 100);
     const got = await recommended(id);
     // Each repository's first candidate comes before either's second.
     expect(got.slice(0, 2).sort()).toEqual(['docs:R3-9001', 'ops:R3-9001']);

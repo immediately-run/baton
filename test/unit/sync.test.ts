@@ -87,8 +87,12 @@ describe('POST /v1/sync/board', () => {
     // included — the tables they wrote are gone (§6.3's readings are the replacement), so the
     // window accepts the post and ignores both. Even a malformed advisory block no longer
     // refuses: it is residue, read nowhere.
-    const res = await syncCall('/v1/sync/board', payload(A, null, board.states.A));
+    const captured = board.states.A;
+    expect((captured.providers as { accounts: unknown[] }).accounts.length).toBeGreaterThan(0);
+    expect(Object.keys(captured.reviewers as object).length).toBeGreaterThan(0);
+    const res = await syncCall('/v1/sync/board', payload(A, null, captured));
     expect(res.status).toBe(200);
+    expect(await rows('SELECT count(*) AS n FROM tickets')).toEqual([{ n: captured.state.items.length }]);
     const residue = { providers: { accounts: 'not even a list' }, prices: { models: [{ match: '(', input: 'x' }] } };
     expect((await syncCall('/v1/sync/board', payload(board.shas.B, A, board.states.B, residue))).status).toBe(200);
     expect(await rows(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('model_providers', 'provider_models', 'peak_schedules')`)).toEqual([]);
@@ -121,19 +125,6 @@ describe('POST /v1/sync/board', () => {
     // The same day's next post logs nothing more.
     expect((await syncCall('/v1/sync/board', payload(board.shas.B, A, board.states.B, retired))).status).toBe(200);
     expect(await logged()).toHaveLength(3);
-  });
-
-  it.skipIf(!inject('liveBoard'))("accepts what the docs sync builds for today's board, reference data included", async () => {
-    // buildPayload(origin/main) from the sibling docs checkout: the real producer's output
-    // through the real validator (R3-386's annotated repos entry was refused before repoName).
-    const live = inject('liveBoard') as { state: { items: unknown[] }; ready: string[]; providers: { accounts: unknown[] }; reviewers: object };
-    const res = await syncCall('/v1/sync/board', payload('f'.repeat(40), null, live));
-    expect(res.status).toBe(200);
-    expect(await rows('SELECT count(*) AS n FROM tickets')).toEqual([{ n: live.state.items.length }]);
-    // B-142: the providers block the sync still posts is accepted and ignored — no table exists.
-    expect(live.providers.accounts.length).toBeGreaterThan(0);
-    expect(await rows(`SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'model_providers'`)).toEqual([{ n: 0 }]);
-    expect(Object.keys(live.reviewers).length).toBeGreaterThan(0);
   });
 });
 
@@ -194,7 +185,7 @@ describe('the normative board post (§7.1, R3-1232)', () => {
   const T0 = Date.parse('2026-10-16T12:00:00Z');
   const fresh = () => {
     const git = new Git();
-    git.add('T-1').add('T-2', { rank: 1, display: { status: 'in-review', project: 'baton' } }, placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']], { bars: { fix: ['family:qwen'], merge: ['family:qwen'] }, handoff_url: 'https://github.com/immediately-run/docs/pull/2#issuecomment-1' }));
+    git.add('T-1').add('T-2', { rank: 1, display: { status: 'in-review', project: 'baton' } }, placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']], { bars: { fix: ['family:qwen'], merge: ['family:qwen'] }, handoff_url: 'https://example.test/pulls/2#issuecomment-1' }));
     return git;
   };
 
@@ -205,8 +196,8 @@ describe('the normative board post (§7.1, R3-1232)', () => {
       { id: 'docs:T-1', path: 'content/roadmap/T-1.mdx', status: '', node: '', queue: '', expedite: 0, display: null },
       { id: 'docs:T-2', path: 'content/roadmap/T-2.mdx', status: '', node: '', queue: '', expedite: 0, display: '{"status":"in-review","project":"baton"}' }]);
     expect(await rows(`SELECT ticket_id, station, path_len, to_end, next_leg, next_source, handoff_url FROM ticket_stations ORDER BY ticket_id`)).toEqual([
-      { ticket_id: 'docs:T-1', station: 'filed', path_len: 0, to_end: 3, next_leg: 'implement', next_source: 'marker', handoff_url: null },
-      { ticket_id: 'docs:T-2', station: 'pr-open', path_len: 1, to_end: 2, next_leg: 'review', next_source: 'marker', handoff_url: 'https://github.com/immediately-run/docs/pull/2#issuecomment-1' }]);
+      { ticket_id: 'docs:T-1', station: 'filed', path_len: 0, to_end: 3, next_leg: 'implement', next_source: 'course', handoff_url: null },
+      { ticket_id: 'docs:T-2', station: 'pr-open', path_len: 1, to_end: 2, next_leg: 'review', next_source: 'course', handoff_url: 'https://example.test/pulls/2#issuecomment-1' }]);
     expect(await rows(`SELECT ticket_id, leg, state, waiting_on, ready_since, waiting_since FROM ticket_next_legs ORDER BY ticket_id`)).toEqual([
       { ticket_id: 'docs:T-1', leg: 'implement', state: 'ready', waiting_on: null, ready_since: T0, waiting_since: null },
       { ticket_id: 'docs:T-2', leg: 'review', state: 'waiting', waiting_on: 'ci', ready_since: null, waiting_since: T0 }]);
@@ -252,7 +243,7 @@ describe('the normative board post (§7.1, R3-1232)', () => {
     expect(await rows(`SELECT station FROM ticket_stations WHERE ticket_id = 'docs:T-2'`)).toEqual([{ station: 'merged' }]);
     expect(await rows(`SELECT ticket_id, json_extract(detail_json, '$.why') AS why FROM events WHERE kind = 'off-graph' ORDER BY seq`)).toEqual([
       { ticket_id: 'docs:T-1', why: 'unknown station nowhere' },
-      { ticket_id: 'docs:T-2', why: 'the path does not extend the previous one by edges' }]);
+      { ticket_id: 'docs:T-2', why: 'the path does not follow the course file from its start' }]);
   });
 
   it('a live ticket the post does not place is placed nowhere: never offered on an old station', async () => {

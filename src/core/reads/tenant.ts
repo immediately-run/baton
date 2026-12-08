@@ -20,6 +20,7 @@
 // (`RequestRing`, R-BTN-87 — in memory, emptied by a restart), the counts the envelope's own
 // (`Capacity.counts`), and what no store holds — a session's last use and client address, the
 // store's size in bytes, a probe's added time — is left out and named in `not_built`.
+import { keysNotice } from '../views';
 import { sha256Hex } from '../runnerApi';
 import type { ReadCtx, ReadRoute } from './kit';
 import type { Row } from '../ports';
@@ -105,7 +106,7 @@ function capacities(cx: ReadCtx, capability: string | undefined) {
 }
 
 /** `admin.repo.list`: `BatonCore.adminView`'s rows — `stateView()`'s repository rows — each
- *  with the registry's `tiers`, `sync_keys`, `ci_identity` and `retired_at`; with `?retired=1`
+ *  with the registry's `sync_keys`, `ci_identity` and `retired_at`; with `?retired=1`
  *  the retired rows too (R-BTN-47), which have no head and no courses in force. */
 function registry(cx: ReadCtx, withRetired: boolean) {
   const keys = new Map<string, { fingerprint: string; role: string }[]>();
@@ -114,7 +115,7 @@ function registry(cx: ReadCtx, withRetired: boolean) {
   }
   const extras = (id: string) => {
     const r = cx.core.registry.get(id);
-    return { tiers: r?.tiers ?? [], sync_keys: keys.get(id) ?? [], ci_identity: r?.ci_identity ?? null, retired_at: r?.retired_at ?? null };
+    return { sync_keys: keys.get(id) ?? [], ci_identity: r?.ci_identity ?? null, mirror_pusher: r?.mirror_pusher ?? null, forge_repo_id: r?.forge_repo_id ?? null, retired_at: r?.retired_at ?? null };
   };
   const live = cx.core.adminView().repositories.map((row) => ({ ...row, ...extras(row.id) }));
   const retired = !withRetired ? [] : cx.sql<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NOT NULL ORDER BY id').flatMap(({ id }) => {
@@ -136,7 +137,7 @@ function registry(cx: ReadCtx, withRetired: boolean) {
  *  declaring no course at all (R-BTN-22; the ones below one course's version are that
  *  repository's listing). Each is the list its own module answers `stateView()` with — the
  *  same function, never a second query. */
-function tenant(cx: ReadCtx) {
+function instanceOverview(cx: ReadCtx) {
   const figures = cx.core.capacityFigures();
   const now = cx.now();
   return {
@@ -145,9 +146,8 @@ function tenant(cx: ReadCtx) {
     frozen_at: cx.core.ownerState.frozenAt(),
     sealed_at: cx.core.ownerState.sealedAt(),
     needs_you: {
-      keys: cx.core.keysNotice(),
+      keys: keysNotice(cx.core),
       ...cx.core.capacity.needsYou(figures),
-      instances_unknown: cx.core.blocks.needsYou(now).instances_unknown,
       stale_clients: cx.core.runners.staleClients(cx.core.runners.runnersView(now), cx.core.instance.recommendedClient()),
       stale_skills_no_course: (cx.core.claims.needsYou(now).stale_skills as Row[]).filter((r) => r.repository_id == null),
     },
@@ -183,7 +183,7 @@ async function sessions(cx: ReadCtx, own: string | null) {
   };
 }
 
-export const TENANT_READS: ReadRoute[] = [
+export const INSTANCE_READS: ReadRoute[] = [
   // The registry rows carry each repository's mode and queues: the clock's.
   { action: 'admin.repo.list', clock: true, run: (cx, call) => registry(cx, call.url.searchParams.get('retired') === '1') },
   { action: 'admin.capacity.list', run: (cx, call) => capacities(cx, call.url.searchParams.get('capability') ?? undefined) },
@@ -192,7 +192,7 @@ export const TENANT_READS: ReadRoute[] = [
   { action: 'admin.resource.list', run: (cx) => resources(cx) },
   { action: 'admin.settings.show', run: (cx) => cx.core.instance.view() },
   // The rates are the object's own measurement, which moves no state version: never conditional.
-  { action: 'admin.tenant', etag: false, run: (cx) => tenant(cx) },
+  { action: 'admin.tenant', etag: false, run: instanceOverview },
   // `current` is the calling session's own, and two sessions of one key share a caller key:
   // never conditional.
   { action: 'admin.session.list', etag: false, run: (cx, call) => sessions(cx, call.principal.kind === 'session' ? call.req.headers.get('X-Baton-Session') : null) },

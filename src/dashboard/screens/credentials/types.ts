@@ -50,7 +50,6 @@ export interface GrantRow {
   hostname?: string | null;
   label?: string | null;
   capabilities?: unknown;
-  max_tier?: string | null;
   max_claims?: number | null;
   granted_by?: string | null;
   granted_at?: number | null;
@@ -115,7 +114,6 @@ export interface RegistryRow {
   web_base?: string | null;
   default_branch?: string | null;
   weight?: number;
-  tiers?: string[];
   head?: { sha?: string; received_at?: number | null } | null;
   /** `{mode: 'shadow' | 'cut-over'}` as the registry's rows carry it. */
   mode?: { mode?: string } | string;
@@ -145,7 +143,6 @@ export interface CapacitiesAnswer {
 export interface InstanceSettingsAnswer {
   link_hosts?: string[];
   session_hosts?: string[];
-  check_app_id?: string | null;
   recommended_client?: string;
 }
 
@@ -161,7 +158,6 @@ export interface TenantAnswer {
     keys?: { refused?: string; revoked_listed?: string[] } | null;
     capacity?: { figure: string; value?: number; envelope?: number }[];
     /** An instance `unknown` a day while a posted leg needs what it serves. */
-    instances_unknown?: { instance: string; since?: number }[];
     /** A live runner whose client is below the recommended one. */
     stale_clients?: { hostname: string; session_name: string; client_version: string; recommended: string }[];
     /** A live runner declaring no course at all. */

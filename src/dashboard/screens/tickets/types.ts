@@ -14,13 +14,15 @@ export interface TicketRow {
   ticket_id: string;
   title: string | null;
   course: string | null;
-  tier: string | null;
   requires: string[];
   requires_unmet?: string[];
   tags?: string[];
   order?: string | null;
+  rank?: number | null;
+  ready_position?: number | null;
   parent?: string | null;
   expedite?: boolean;
+  implied_station?: string | null;
   position: { station: string; path_len?: number; next_leg: string | null; next_source?: string | null } | null;
   state: string;
   reasons: string[];
@@ -34,6 +36,7 @@ export interface TicketsAnswer {
   next_cursor?: string;
   counts: Record<string, number>;
   matched?: number;
+  offer_view?: 'fleet' | 'repository' | 'unavailable';
 }
 
 export interface Claim {
@@ -51,6 +54,8 @@ export interface Claim {
   max_runs: number;
   next_backoff_until: number | null;
   session_url: string | null;
+  /** B-459 (R-BTN-113): the running leg reported a Spotter target, so Open leg page mints a join. */
+  session_join?: boolean;
   log_dir: string | null;
   last_activity_at?: number | null;
   alive?: boolean;
@@ -150,6 +155,11 @@ export interface RunsAnswer {
 }
 
 export interface BoardAnswer {
-  ready_by_tier?: Record<string, unknown[]>;
   granted_capabilities?: string[] | null;
+  host_flaky?: {
+    since: number;
+    truncated?: boolean;
+    counts: { file: string; runs: number }[];
+    recent: { ticket_id: string; run: number; recorded_at: number; value: { host: string; files: { file: string; seconds: number }[] } }[];
+  };
 }

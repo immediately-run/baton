@@ -71,9 +71,12 @@ describe('S-BTN-188 a sync writes only what changed', () => {
   });
 
   it('a reading that leaves the station row unchanged still confirms an end made before it', async () => {
+    git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+    await git.post();
     const w1 = await register('vm-a');
-    const { json: c } = await claimItem('vm-a', w1.secret, { ticket_id: 'docs:T-1' });
-    await advance('vm-a', w1.secret, c.claim_id, { leg: 'implement' });
+    const { status, json: c } = await claimItem('vm-a', w1.secret, { ticket_id: 'docs:T-1' });
+    expect(status).toBe(200);
+    expect((await advance('vm-a', w1.secret, c.claim_id, { leg: 'review' })).status).toBe(200);
     git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'review-seats']]));
     await git.post();
     expect((await endClaim('vm-a', w1.secret, c.claim_id, { end_reason: 'suspended:pr-open' })).status).toBe(200);

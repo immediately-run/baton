@@ -6,19 +6,20 @@
 // the closed ones are asked for (`?open=0`). `?type=` and `?ticket=` are the URL's.
 //
 // The page decides nothing about who may act: a restart is a control only through the registry
-// and the read's `allowed` (none today: resolving is B-56's), and a person leg's options are
+// and the read's `allowed`, and a person leg's options are
 // text with the CLI line that answers them — no session writes an attestation. Every value is
 // a read's text (§12.3); a link to another origin passes the link rule or is text.
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Controls } from '../../app/controls/Controls';
 import { ReadGate } from '../../app/Refusal';
 import { Link, navigate, pathOrNull, useSearch } from '../../app/router';
 import { ExtLink } from '../../lib/links';
 import { useRead } from '../../lib/reads';
 import { Text, textOf } from '../../lib/Text';
-import { Band, Empty, NotBuiltNote, PageHeader, Pager, RelTime, Section, usePager, type Tone } from '../../lib/ui';
+import { Band, Empty, PageHeader, Pager, RelTime, Section, usePager, type Tone } from '../../lib/ui';
+import { RestartControls } from './RestartControls';
 import type { ScreenProps } from '../contract';
-import { CardTable, KindMark, kindOf, Options, QUESTION_KIND, QuestionLink, queryOf, Restarts, Severity, TicketLink, withQuery, type Kind } from './kit';
+import { CardTable, KindMark, kindOf, Options, QUESTION_KIND, QuestionLink, queryOf, Restarts, Severity, TicketLink, withQuery, type Kind, UnrankedDetail } from './kit';
 import type { Condition, ConditionsPage, ListingRow, NeedsYou, Question } from './types';
 
 /** V1's Needs-you listings (B-57 makes each a condition), by the name the read serves them
@@ -30,7 +31,6 @@ export const LISTINGS: { key: string; label: string; hint: string; when?: string
   { key: 'blocked_capability', label: 'Nobody can take', hint: 'Blocked for a day on a capability no live runner declares.', when: 'since' },
   { key: 'fence_pending', label: 'Fence pending', hint: 'A reaped claim whose runner may still write: its fence is not confirmed.', when: 'ended_at', tone: 'bad', glyph: '■' },
   { key: 'unacknowledged_releases', label: 'Release not acknowledged', hint: 'A runner was asked to release and has not answered.', when: 'sent_at' },
-  { key: 'regressed', label: 'Going backwards', hint: 'Git has shown the claim’s ticket behind where Baton holds it for half an hour.', when: 'regressed_since' },
   { key: 'policy', label: 'Waiting on a required bar', hint: 'The sync posts the leg without a bar the owners require.', when: 'waiting_since' },
   { key: 'course_changed', label: 'Course changed', hint: 'The ticket’s queued leg no longer leaves its station in the course now in force.', when: 'waiting_since' },
   { key: 'bars_mismatch', label: 'Bars read differently', hint: 'The holder and the sync read a leg’s bars differently; the sync’s reading binds.', when: 'at' },
@@ -38,6 +38,12 @@ export const LISTINGS: { key: string; label: string; hint: string; when?: string
   { key: 'courses_refused', label: 'Course file refused', hint: 'The version in force stays; fix the file and push.', when: 'refused_at', tone: 'bad', glyph: '■' },
   { key: 'scope', label: 'Scope finding', hint: 'A leg reported outside its ticket’s scope, or a push no open claim covers. Acknowledge it on the ticket’s page.', when: 'updated_at' },
   { key: 'unsigned_control', label: 'Unsigned control change', hint: 'A post moved the head onto control changes no owner key signed.', when: 'at', tone: 'bad', glyph: '■' },
+  { key: 'sync_late', label: 'Sync late', hint: 'No sync has answered this want for over 30 minutes.', when: 'wanted_at', tone: 'warn', glyph: '▲' },
+  { key: 'awaiting_sync', label: 'Waiting for a sync', hint: 'These tickets need a snapshot after their last claim ended. Open Sync to request one.', glyph: '↻' },
+  { key: 'mirror_late', label: 'Mirror late', hint: 'The mirror has not acknowledged its oldest pending event for over 30 minutes.', when: 'wanted_at', tone: 'warn', glyph: '▲' },
+  { key: 'forge_secret_missing', label: 'Forge secret missing', hint: 'A configured dispatch or webhook has no matching host secret.', tone: 'warn', glyph: '▲' },
+  { key: 'sync_lapses', label: 'Sync repeatedly timed out', hint: 'This credential held up other syncs. Check its job logs; an administrator can revoke a compromised SSH key.', when: 'at' },
+  { key: 'sync_control_changes', label: 'Control paths changed or unverified', hint: 'Check the default branch at this commit. If the push record is incomplete, Baton cannot tell whether control paths changed.', when: 'at' },
   { key: 'pool_unclaimed', label: 'Notice nobody claimed', hint: 'A notice has waited an hour in the pool.', when: 'since' },
   { key: 'no_owner_channel', label: 'No channel reaches the owners', hint: 'Decisions ask the owners and no courier delivers to them.' },
   { key: 'adoptions', label: 'Adoption asked for', hint: 'A session asks to take over a claim made in git. An administrator confirms it on Sync.', when: 'requested_at' },
@@ -48,6 +54,7 @@ const TIME_FIELD = /(^|_)(at|since)$/;
 /** One value of a listing's row: a time as a relative time, anything else as text. */
 function FieldValue({ name, value }: { name: string; value: unknown }) {
   if (TIME_FIELD.test(name) && typeof value === 'number') return <RelTime at={value} />;
+  if (name === 'changes' && Array.isArray(value) && value.every((c) => c && typeof c === 'object')) return <ul>{value.map((c, i) => <li key={i}><Text value={c.path} /> by <Text value={c.pusher} /> at <Text value={c.commit} /></li>)}</ul>;
   if (Array.isArray(value)) return <Text value={value.length} />;
   return <Text value={value} />;
 }
@@ -64,7 +71,7 @@ function ListingRowItem({ listing, row, repository }: { listing: (typeof LISTING
   const ticket = ticketOf(row);
   const kind: Kind = { name: listing.label, glyph: listing.glyph ?? '▲', tone: listing.tone ?? 'warn' };
   const fields = Object.entries(row).filter(([k, v]) => k !== 'ticket_id' && k !== listing.when && k !== 'repository_id' && v !== null && v !== undefined && v !== '');
-  const sync = listing.key === 'adoptions' ? pathOrNull('repository/sync', { repository }) : null;
+  const sync = listing.key === 'adoptions' || listing.key === 'awaiting_sync' ? pathOrNull('repository/sync', { repository }) : null;
   return (
     <li className="needs-row">
       <KindMark kind={kind} />
@@ -116,26 +123,36 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
       <KindMark kind={kind} type={condition.type} />
       <div className="needs-main">
         <div className="needs-title">
-          <TicketLink id={condition.ticket_id} repository={repository} />
-          <span>leg <Text mono value={condition.leg} /></span>
+          {condition.detail?.runner ? <span>Runner <Text mono value={condition.detail.runner} /></span>
+            : condition.detail?.runners ? <span><Text value={condition.detail.runners} /> runners</span>
+              : <TicketLink id={condition.ticket_id} repository={repository} />}
+          {condition.leg ? <span>leg <Text mono value={condition.leg} /></span> : null}
+          {condition.runner_id != null ? <span>Runner <Text value={condition.runner_id} /></span> : null}
         </div>
         <div className="needs-detail">
           {kind.name !== null ? <Text mono value={condition.type} /> : null}
           <Severity value={condition.severity} />
+          {condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
           <span>raised <RelTime at={condition.raised_at} /></span>
-          {!interact && condition.url ? <ExtLink href={condition.url} showHost>where it is asked</ExtLink> : null}
+          {condition.detail?.unsupported ? <span>Protocol entry not supported: <Text mono value={condition.detail.unsupported} />
+            {condition.detail.client_version ? <> · runner build <Text mono value={condition.detail.client_version} /></> : null}</span> : null}
+          {!interact && condition.url ? <ExtLink href={condition.url} showHost>{condition.detail?.unsupported ? 'Refused outputs' : 'where it is asked'}</ExtLink> : null}
+          {Array.isArray(condition.detail?.reasons) ? condition.detail.reasons.map((reason, index) => (
+            <span key={index}><Text value={reason.count} /> × <Text mono value={reason.end_reason} />{reason.error_type ? <> (<Text value={reason.error_type} />)</> : null}</span>
+          )) : null}
         </div>
+        <UnrankedDetail condition={condition} repository={repository} />
         <Restarts condition={condition} />
+        {condition.unblocks?.length ? <p>Waiting on its ticket: {condition.unblocks.map((id, i) => (
+          <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>
+        ))}</p> : null}
+        {condition.detail?.codes?.length ? <ul>{condition.detail.codes.map(({ code, count }) =>
+          <li key={code}><Text value={code} />: <Text value={count} /></li>)}</ul> : null}
       </div>
       <div className="needs-act">
         {/* R-BTN-195: the session link Baton holds for the run, a link only on an allowed host. */}
-        {interact && condition.url ? <ExtLink href={condition.url} kind="session" showHost>Open session</ExtLink> : null}
-        <Controls
-          view="repository/conditions/{condition}"
-          allowed={condition.allowed ?? []}
-          label="Restarts"
-          target={{ repository, ticket_id: condition.ticket_id, condition_id: condition.condition_id, condition: condition.condition_id }}
-        />
+        {interact && condition.url ? <ExtLink href={condition.url} kind="session" showHost /> : null}
+        <RestartControls condition={condition} repository={repository} />
         {page ? <Link to={page}>Resolve page</Link> : null}
       </div>
     </li>
@@ -143,6 +160,26 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
 }
 
 const rank = (s: unknown): number => (s === 'critical' ? 0 : s === 'high' ? 1 : 2);
+
+function RetryDecisions({ repository, decisions }: { repository: string; decisions: NonNullable<NeedsYou['retry_decisions']> }) {
+  const [result, setResult] = useState<{ dry_run?: boolean; tickets?: typeof decisions } | null>(null);
+  if (!decisions.length && !result) return null;
+  return (
+    <div className="needs-main">
+      {decisions.length > 0 ? <>
+        <p><strong>{decisions.length} open retry decisions</strong> — Retry lets the leg run again. Park leaves the ticket on hold.</p>
+        <Controls view="repository/conditions" target={{ repository, decision: 'baton.retries' }} allowed={['owner.resolve-all']}
+          onDone={(data) => setResult(data as typeof result)} />
+        <details><summary>Tickets with open retry decisions</summary>
+          <ul>{decisions.map((d) => <li key={d.ticket_id}><TicketLink id={d.ticket_id} repository={repository} /> · <Text value={d.station} /></li>)}</ul>
+        </details>
+      </> : null}
+      {Array.isArray(result?.tickets) ? <p role="status">{result.dry_run ? 'Would answer' : 'Answered'} {result.tickets.length} decisions{result.tickets.length ? ': ' : '.'}
+        {result.tickets.map((d, i) => <span key={d.ticket_id}>{i ? ', ' : ''}<TicketLink id={d.ticket_id} repository={repository} /></span>)}
+      </p> : null}
+    </div>
+  );
+}
 
 /** The closed and open conditions together, by id — drawn only when asked for (`?open=0`). */
 function AllConditions({ repository, type, ticket }: { repository: string; type: string; ticket: string }) {
@@ -229,10 +266,10 @@ export function ConditionsScreen({ params, role }: ScreenProps) {
                 <Band tone="warn"><p>A rewritten history is held: <Link to={sync}><Text value={data.held_posts} /> held on Sync</Link>, where it is accepted.</p></Band>
               ) : null}
               <Section title="Needs you" count={needs.length} tone={needs.length ? 'warn' : 'mut'}>
+                {!type && !ticket ? <RetryDecisions key={repository} repository={repository} decisions={data.retry_decisions ?? []} /> : null}
                 {needs.length === 0
                   ? <Empty>Nothing needs you right now.</Empty>
                   : <ul className="needs-list">{needs.map((x) => <FragmentRow key={x.key}>{x.node}</FragmentRow>)}</ul>}
-                {conditions.some((c) => c.restarts && Object.keys(c.restarts).length > 0) ? <NotBuiltNote what="Resolving a condition by one of its restarts" ticket={data.not_built?.resolve ?? 'B-56'} /> : null}
               </Section>
               <Section title="Also waiting" count={others.length} tone={others.length ? 'warn' : 'mut'} hint="Listed by Baton, and not conditions yet.">
                 {others.length === 0

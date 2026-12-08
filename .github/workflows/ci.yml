@@ -31,12 +31,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # No Quint on hosted runners (R-BTN-68, amended 2026-10-20, owner: baton was the org's most
-    # expensive repository in Actions minutes). The suite without quint takes ~9 minutes; the
-    # model's checks — the scenario traces among them — run on the author's machine in
-    # `npm run model:pr` (and weekly in `model:full`), whose report model-report.yml reads from
-    # the PR body.
-    timeout-minutes: 25
+    # No Quint here: the owner retired the Quint model on 2026-11-26 (B-271), and its removal
+    # from the repository follows. Full runs took 15 to 24 minutes on 2026-11-30 (B-438).
+    timeout-minutes: 40
     outputs:
       publish: ${{ steps.version.outputs.publish }}
     steps:
@@ -61,8 +58,12 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
         if: steps.scope.outputs.code != 'false'
+      # Run the suite as Baton's run-tests gate runs it, with a report path set (#733: #694's tests
+      # passed here and failed under every gate, because the child suites inherited the gate's path).
       - run: npm run test:no-quint
         if: steps.scope.outputs.code != 'false'
+        env:
+          BATON_TEST_REPORT: ${{ runner.temp }}/baton-test-report.xml
       # The one test that reads every ticket page: each must parse under the safe renderer
       # (R3-1340). The suite above runs it with the rest; a ticket-only change runs it alone.
       - name: Ticket pages parse under the safe renderer
@@ -134,13 +135,6 @@ jobs:
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
-
-  # The model's simulation, witnesses, 1,000-trace replay and Apalache proof do not run here
-  # (R-BTN-68, amended 2026-10-17): they outgrew hosted runners' time limits, so the author runs
-  # `npm run model:full` and pastes its report, stamped with the commit, into the PR, which
-  # model-report.yml checks against the head. npm test
-  # above keeps the deterministic part: the model's typecheck and regression runs, the scenario
-  # traces checked against it, the @impl/@model links and 200 model-drawn traces driving the core.
 
   # The CLI's npm release: `@immediately-run/baton@<version>`, published by OIDC trusted
   # publishing (no npm token exists), with provenance, when `main`'s package.json names a

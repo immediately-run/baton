@@ -6,6 +6,7 @@
 // CI — green queues the round with nothing asked of the owner (B-255, S-BTN-230); a verdict
 // written on one PR moves the whole change to `reviewed`; one PR merged leaves it
 // short of `merged`; both merged ends it. Node only: it writes a real repository and runs git.
+import { keepLegacyPrPlacement } from '../lib/legacy-pr-course';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
-import { ORIGIN, rows, setClock, syncToken } from '../helpers';
+import { ORIGIN, rows, seedRecordedReview, setClock, syncToken, SYNC_REPO_PATH } from '../helpers';
 import { githubFake } from '../githubFake';
 
 const T0 = Date.parse('2026-10-18T12:00:00Z');
@@ -28,14 +29,15 @@ const commit = () => {
 /** A recorded GitHub: each repository's PR list, and each read PR's detail. */
 let github: Record<string, unknown> = {};
 const asked: string[] = [];
-const pull = (number: number, merged = false) => ({ number, head: { ref: 'claude/A-1-x', sha: `s${number}` }, state: merged ? 'closed' : 'open', merged_at: merged ? '2026-10-18T13:00:00Z' : null });
+const pull = (number: number, merged = false) => ({ number, head: { ref: 'claude/A-1-x', sha: `s${number}`, repo: { id: 17 } }, base: { repo: { id: 17 } }, state: merged ? 'closed' : 'open', merged_at: merged ? '2026-10-18T13:00:00Z' : null });
 const detail = (repo: string, number: number, comments: unknown[] = []) => ({
   [`/repos/${repo}/commits/s${number}/check-runs`]: { check_runs: [{ conclusion: 'success' }] },
   [`/repos/${repo}/pulls/${number}/commits`]: [{ sha: `c${number}w`, commit: { message: 'the work', committer: { date: '2026-10-18T11:00:00Z' } } }],
   [`/repos/${repo}/pulls/${number}/reviews`]: [],
   [`/repos/${repo}/issues/${number}/comments`]: comments,
 });
-const verdict = { user: { login: 'baton' }, author_association: 'MEMBER', body: '<!-- baton:verdict approve -->\nbaton: docs:A-1 review', created_at: '2026-10-18T12:30:00Z' };
+const verdictAt = '2026-10-18T12:30:00Z';
+const verdict = { user: { login: 'baton' }, author_association: 'MEMBER', body: '<!-- baton:verdict approve -->\nbaton: docs:A-1 review', created_at: verdictAt, updated_at: verdictAt, html_url: 'https://github.com/o/sdk/pull/3#issuecomment-1' };
 
 const sync = async () => {
   setClock(T0 + (minutes += 11) * 60_000);
@@ -49,15 +51,16 @@ beforeEach(async () => {
   minutes = 0;
   await setClock(T0);
   dir = mkdtempSync(join(tmpdir(), 'baton-s106-'));
-  for (const a of [['init', '-q', '-b', 'main'], ['config', 'user.email', 's106@test'], ['config', 'user.name', 's106'], ['remote', 'add', 'origin', 'https://github.com/o/docs.git']]) git(...a);
-  expect(await initMain([], { root: dir, log: () => {} })).toBe(0);
+  for (const a of [['init', '-q', '-b', 'main'], ['config', 'user.email', 's106@test'], ['config', 'user.name', 's106'], ['remote', 'add', 'origin', `https://github.com/${SYNC_REPO_PATH}.git`]]) git(...a);
+  expect(await initMain(['--own'], { root: dir, log: () => {} })).toBe(0);
+  keepLegacyPrPlacement(dir);
   mkdirSync(join(dir, 'tickets'), { recursive: true });
   writeFileSync(join(dir, 'tickets', 'a1.md'), '---\nid: A-1\ntitle: Change the site and the SDK\nrepos: [o/site, o/sdk]\n---\n');
   writeFileSync(join(dir, 'tickets', 'b1.md'), '---\nid: B-1\ntitle: Done long ago\nstatus: done\nrepos: [o/old]\n---\n');
   commit();
   process.env.GITHUB_TOKEN = 't';
   asked.length = 0;
-  // REST lists, and the owned PRs' detail over GraphQL answered from the same routes (B-35).
+  // REST lists, and owned PR details over GraphQL from the same routes (B-517).
   vi.stubGlobal('fetch', (url: string, init?: { body?: string }) => githubFake(github, asked)(url, init));
 });
 afterEach(() => {
@@ -68,14 +71,13 @@ afterEach(() => {
 
 describe('S-BTN-106 a ticket\'s PRs in other repositories', () => {
   it('reads the repositories the live ticket names, places it from their PRs, and reads them together as one change', async () => {
-    github = { '/repos/o/docs/pulls?state=all': [], '/repos/o/site/pulls?state=all': [pull(3)], '/repos/o/sdk/pulls?state=all': [pull(3)], ...detail('o/site', 3), ...detail('o/sdk', 3) };
+    github = { [ `/repos/${SYNC_REPO_PATH}/pulls?state=all` ]: [], '/repos/o/site/pulls?state=all': [pull(3)], '/repos/o/sdk/pulls?state=all': [pull(3)], ...detail('o/site', 3), ...detail('o/sdk', 3) };
     await sync();
     // The home and the two repositories A-1 names — never the closed ticket's o/old.
     const repoOf = (k: string) => (k.startsWith('graphql ') ? k.split(' ')[1] : k.split('/').slice(2, 4).join('/'));
-    expect([...new Set(asked.map(repoOf))].sort()).toEqual(['o/docs', 'o/sdk', 'o/site']);
-    // Each owned PR's detail is one GraphQL query for its repository, never four REST reads (B-35).
-    expect(asked.filter((k) => k.startsWith('graphql ')).sort()).toEqual(['graphql o/sdk 3', 'graphql o/site 3']);
-    expect(asked.filter((k) => /\/(pulls|issues)\/3\/|\/check-runs/.test(k))).toEqual([]);
+    expect([...new Set(asked.map(repoOf))].sort()).toEqual([SYNC_REPO_PATH, 'o/sdk', 'o/site']);
+    // B-517: each repository's owned PR in one request of the shared detail document.
+    expect(asked.filter((k) => k.startsWith('graphql '))).toEqual(['graphql o/site 3', 'graphql o/sdk 3']);
     // B-255 (S-BTN-230): the run-tests gate tests the home repository's PR branch, and A-1's PRs
     // are all elsewhere — so their own CI is the gate: every check green on both heads, the round
     // queues, and the owner is asked nothing.
@@ -85,6 +87,7 @@ describe('S-BTN-106 a ticket\'s PRs in other repositories', () => {
 
     // The review wrote its verdict line on the SDK's PR alone: the change is reviewed.
     // Its author can push to the SDK (R-BTN-139, B-119): the verdict counts.
+    await seedRecordedReview('docs:A-1', verdict.html_url, Date.parse(verdict.created_at));
     github = { ...github, ...detail('o/sdk', 3, [verdict]), '/repos/o/sdk/collaborators/baton/permission': { permission: 'write' } };
     await sync();
     expect(await at()).toMatchObject({ station: 'reviewed', next_leg: 'merge' });

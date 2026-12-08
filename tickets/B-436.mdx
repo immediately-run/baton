@@ -1,0 +1,54 @@
+---
+title: "B-436 — A markdown ticket can wait for another at every leg, not only before it starts"
+id: B-436
+project: baton
+status: available
+updated: 2026-11-30
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1119
+description: "depends_on blocks a course’s first leg only, so nothing in a ticket file can stop one already under way until another is done. Add waits_for, which the sync posts as a depends_at entry with no leg."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-30 (in a Claude Code session on bering): "If B-419 is a dependency of the 3 tickets, then they should not be picked up by a runner until B-419 lands. How can we prevent these in the future?" Asked on 2026-11-30 (in a Claude Code session on bering) whether to "Move B-419 up, file the loop and question tickets, and build FLDH-68", the owner answered "Yes".
+
+**Spec:** [BATON_SPEC §6.1](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) ([R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1): `depends_at`, "`leg` binds one leg of this ticket, absent every leg").
+
+**Depends on:** none. **Related:** B-435 (stops a loop nobody foresaw; this one stops what an owner did).
+
+### What is wrong today
+
+The markdown source translates `depends_on: [<id>]` to `{ticket, done: true, leg: <start_leg>}` (`src/defaults/sync.ts`). Baton already takes an entry with no `leg`, which blocks every leg, but no frontmatter key says so. An owner's hold is the only way to stop a ticket under way, and nothing lifts it when the other ticket lands.
+
+### What to build
+
+1. **`waits_for: [<id>]`** in a ticket's frontmatter, local or qualified as `depends_on` is, posted as `{ticket, done: true}` with no `leg`. `depends_on` is unchanged: giving it this meaning would stop work already under way.
+2. It is read at the default branch, as the rest of the frontmatter is, and takes effect on a ticket at any station at the next accepted post. A running claim ends its leg and is refused the next one.
+3. `tickets check` finds an unknown id and a cycle over `depends_on` and `waits_for` together, and the ticket page and `baton ticket show` name the wait.
+4. `waits_for` is in the ticket page's table, beside `depends_on`, with one sentence on which to use.
+
+### Exit criteria
+
+- [ ] A scenario: a ticket at `fixed` gains `waits_for` an open ticket; it is not offered; the other closes `done` and it is offered again.
+- [ ] A scenario: an advance into the next leg of a running claim is refused and the claim suspends there.
+- [ ] `tickets check` refuses an unknown id and a mixed cycle.
+- [ ] The rule's markdown translation amended with `npm run spec:index`; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+Whoever can write a ticket can delay it, as with `depends_on` and `status` today. It can make no ticket claimable.
+
+### Invariants
+
+- A ticket with no `waits_for` posts exactly what it posts today.
+
+## Status
+
+_filed 2026-11-30. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

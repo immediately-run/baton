@@ -1,0 +1,12 @@
+---
+title: B-8 review round 6
+description: Findings and disposition for the sixth review of runner registration tokens.
+---
+
+[Round 6 review](https://github.com/immediately-run/baton/pull/321#pullrequestreview-6101597320) on
+`5be7ffc07b41bfb38ed3f6995438c7988a7c2f1a`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Legacy credential cutover](https://github.com/immediately-run/baton/pull/321#discussion_r4730198224) | Duplicate of the [original migration blocker](https://github.com/immediately-run/baton/pull/321#discussion_r4653661083). Keep the draft blocked: `BATON_KEYS` supplies public SSH keys, not bearer secrets, so their holders need a replacement credential before legacy authentication can be retired. Migration 86 is not that cutover. |
+| [Recovery grace can extend a newly created fence](https://github.com/immediately-run/baton/pull/321#discussion_r4730198225) | Freeze the heartbeat deadline separately from the effective active lease. Force-reap after that heartbeat deadline installs no fence; a reap before it cannot extend the fence using grace or heartbeats authorized only on other repositories. S-BTN-69 covers both orderings on both hosts. |

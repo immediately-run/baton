@@ -9,17 +9,19 @@
 // through the ordinary claim, and a refusal drops it; an order waits while no claim answer has
 // said the repository requires no owner-signed control. Node only: it spawns the legs' child
 // processes and runs git.
+import { runnerApi, testRunner, until } from '../lib/runnerRig';
+import { GitRepo } from '../lib/gitRepo';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { BatonApi } from '../../src/runner/api';
-import { Runner } from '../../src/runner/runner';
+import { Runner, type RunnerOptions } from '../../src/runner/runner';
+import { builtinExecutor, bundleDigest, loadExecutor } from '../../src/runner/executor';
 import { LocalQueue, queueMain, queuePath } from '../../src/runner/queue';
 import { checkAdvance, checkEnd } from '../../src/core/validate';
 import { call as hostCall } from '#host';
-import { course, cutover, placed, rows, setClock, syncCall, ticket, TOKENS } from '../helpers';
+import { course, cutover, placed, rows, setClock, syncCall, ticket } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
 
 const T0 = Date.parse('2026-11-19T12:00:00Z');
@@ -50,33 +52,20 @@ export async function handoff(ctx) {
 `;
 }
 
-class Home {
-  readonly dir: string;
+class QueuedRelay extends GitRepo {
   head: string | null = null;
   constructor() {
-    this.dir = mkdtempSync(join(tmpdir(), 'baton-home-242-'));
-    const g = (...a: string[]) => execFileSync('git', ['-C', this.dir, ...a], { stdio: 'ignore' });
-    g('init', '-q', '-b', 'main');
-    g('config', 'user.email', 'relay@test');
-    g('config', 'user.name', 'relay test');
+    super('baton-242-');
     this.write('.baton/courses/relay/course.json', `${JSON.stringify(relay, null, 2)}\n`);
     this.write('.baton/baton.json', `${JSON.stringify({ course: 'relay', skills_version: 3 }, null, 2)}\n`);
   }
-  write(path: string, text: string): void {
-    const file = join(this.dir, path);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, text);
-  }
+
   leg(name: string, run: string): void {
     this.write(`.baton/courses/relay/legs/${name}.mjs`, legFile(run));
   }
-  sha(): string {
-    return execFileSync('git', ['-C', this.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  }
+
   commit(): string {
-    execFileSync('git', ['-C', this.dir, 'add', '.baton'], { stdio: 'ignore' });
-    execFileSync('git', ['-C', this.dir, 'commit', '--no-gpg-sign', '-q', '-m', 'legs'], { stdio: 'ignore' });
-    return this.sha();
+    return super.commit('legs', ['.baton']);
   }
   async post(stations: Record<string, unknown>, tickets: unknown[] = [ticket('T-1', { course_id: 'relay' })]): Promise<void> {
     const sha = this.sha();
@@ -93,42 +82,31 @@ class Home {
   }
 }
 
-let home: Home;
+let home: QueuedRelay;
 let scratch: string;
 let queue: LocalQueue;
 let n = 0;
 /** Whether this test's Baton answers: while down, every call is answered 500 — the 2026-11-19
  *  outage's shape (a Durable Object over its daily write quota). */
 let down = false;
+let backingOff = false;
 const lines: string[] = [];
 const runners: Runner[] = [];
 
-function makeRunner(): Runner {
-  const api = new BatonApi({
-    url: 'https://baton.test',
-    transport: (req) => down
+function makeRunner(bounds?: { legs: string[] }, options?: Partial<RunnerOptions>): Runner {
+  const api = runnerApi({ transport: (req) => down
       ? Promise.resolve(new Response(JSON.stringify({ code: 'internal', message: 'internal error' }), { status: 500, headers: { 'Content-Type': 'application/json' } }))
-      : hostCall(req),
-    auth: (_m, _u, _b, secret) => ({ Authorization: `Bearer ${TOKENS['vm-a']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}) }),
-  });
-  const runner = new Runner({
-    api, home: home.dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode',
-    session: `runner-242-${++n}`, courses: [{ course: 'relay', version: 3 }],
+      : backingOff && new URL(req.url).pathname === '/v1/runner/claim'
+        ? Promise.resolve(Response.json({ code: 'runner-backing-off', message: 'runner admission paused', until: T0 + 300_000 }, { status: 409 }))
+        : hostCall(req) });
+  const runner = testRunner({
+    api, home: home.dir, session: `runner-242-${++n}`, courses: [{ course: 'relay', version: 3 }],
     stateFile: join(scratch, `state-${n}.json`), beatEvery: 40,
     // The runner's own wall clock: its idle wait counts beats on it.
-    now: () => Date.now(), log: (l) => lines.push(l), queue,
+    now: () => Date.now(), log: (l) => lines.push(l), queue, bounds, ...options,
   });
   runners.push(runner);
   return runner;
-}
-
-async function until(q: () => boolean): Promise<void> {
-  const end = Date.now() + 20_000;
-  while (Date.now() < end) {
-    if (q()) return;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-  throw new Error('condition never became true in 20 s');
 }
 
 const legs = () => {
@@ -140,28 +118,114 @@ const legs = () => {
 
 beforeEach(async () => {
   await setClock(T0);
-  home = new Home();
+  home = new QueuedRelay();
   scratch = mkdtempSync(join(tmpdir(), 'baton-242-'));
   queue = new LocalQueue(queuePath(scratch, home.dir));
   down = false;
+  backingOff = false;
   lines.length = 0;
   await cutover();
 });
 
 afterEach(async () => {
   for (const r of runners.splice(0)) r.stop();
-  rmSync(home.dir, { recursive: true, force: true });
+  home.dispose();
   rmSync(scratch, { recursive: true, force: true });
 });
 
 describe('S-BTN-242 a runner\'s local queue', () => {
-  it('Baton down: idle with nothing queued, then an order runs offline with the warning, and on recovery its result is reported once, gated as usual', async () => {
+  const registrations = [
+    { path: 'group/sub/home', url: 'https://baton.test', repository: 'docs', scope: ['group/sub/home'] },
+    { path: 'other/sub/home', url: 'https://other-baton.test', repository: 'docs', scope: ['other/sub/home'] },
+    { path: null, url: 'https://baton.test', repository: 'plain', scope: [] },
+  ];
+  it.each([
+    ...registrations,
+    { url: 'https://unseen-baton.test', repository: 'docs', scope: [] },
+    { url: 'https://baton.test', repository: 'other', scope: [] },
+  ])('scopes a fresh pinned offline session to $scope for $url / $repository', async ({ url, repository, scope }) => {
+    legs();
+    execFileSync('git', ['-C', home.dir, 'remote', 'add', 'origin', repository === 'plain'
+      ? 'https://github.com/group/home.git' : 'ssh://git@gitlab.test/group/sub/home.git']);
+    queue.setControlRequired(false);
+    const target = `${repository}:T-1@build`;
+    const acknowledged: string[] = [];
+    let orderFile: { text: string; ino: number } | undefined;
+    const snapshot = () => ({ text: readFileSync(queue.path, 'utf8'), ino: statSync(queue.path).ino });
+    for (const [i, registration] of registrations.entries()) {
+      const online = makeRunner(undefined, { repository: registration.repository, api: runnerApi({
+        url: registration.url, transport: async (req) => {
+          expect(new URL(req.url).pathname).toBe('/v1/runner/heartbeat');
+          // A separate CLI writer acknowledges an order while the first heartbeat is in flight.
+          if (i === 0) {
+            expect(queueMain(['add', target, '--home', home.dir], scratch, (h) => h, (line) => acknowledged.push(line))).toBe(0);
+            orderFile = snapshot();
+          }
+          return Response.json({ runner_id: i + 1, incarnation: 1, claims: [], messages: [], bars: [],
+            stale_courses: [], mode: {}, server_time: T0, home_paths: { [registration.repository]: registration.path } });
+        },
+      }) });
+      await online.tick();
+      online.stop();
+      // Even an identical rewrite of the shared file would race a concurrent CLI writer.
+      expect(snapshot()).toEqual(orderFile);
+    }
+    expect(acknowledged).toEqual([expect.stringContaining(`queued ${target} `)]);
+    expect(queue.read().orders).toMatchObject([{ ticket_id: `${repository}:T-1`, leg: 'build' }]);
+
+    const bundle = join(scratch, 'bundle');
+    const log = join(scratch, 'briefs.jsonl');
+    mkdirSync(bundle);
+    writeFileSync(join(bundle, 'executor.mjs'), `import { appendFileSync } from 'node:fs';
+export function createExecutor() {
+  return { api: 1, async start({ brief }) {
+    if (brief.kind === 'leg') appendFileSync(${JSON.stringify(log)}, JSON.stringify(brief.scope) + '\\n');
+    return { session_id: brief.session_id };
+  }, exec() {}, async stop() {}, async end() {} };
+}`);
+    const pinned = await loadExecutor(`pinned:${bundle}@sha256:${bundleDigest(bundle)}`, { log: () => {}, wrapper: '', node: process.execPath });
+    const inner = builtinExecutor();
+    const freshQueue = new LocalQueue(queue.path);
+    const runner = makeRunner(undefined, {
+      repository, queue: freshQueue,
+      api: runnerApi({ url, transport: () => Promise.reject(new Error('Baton is unreachable')) }),
+      executor: { ...inner, source: pinned.source, digest: pinned.digest,
+        async start(o) { await pinned.start(o); return inner.start(o); } },
+    });
+    const working = runner.work();
+    try {
+      await until(() => freshQueue.read().worked.length === 1);
+    } finally {
+      runner.stop();
+      await working;
+    }
+    expect(readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).toEqual([scope]);
+  }, 60_000);
+
+  it.each([false, true])('keeps a queued entry through runner backoff (offline result: %s)', async (worked) => {
+    legs();
+    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+    if (worked) queue.update((q) => { q.worked = [{ ticket_id: 'docs:T-1', leg: 'build', at: 'filed', result: { reached: 'built', next: 'check' }, closed: null, by: 'tester@host', ran_at: '2026-11-19T11:00:00.000Z' }]; });
+    else queue.add('docs:T-1', null, 'tester@host', T0);
+    const queued = queue.read();
+    backingOff = true;
+    expect(await makeRunner().runOnce()).toBeNull();
+    expect(queue.read()).toEqual(queued);
+    expect(home.evidence()).toEqual([]);
+    backingOff = false;
+    expect(await makeRunner().runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'done' });
+    expect(queue.read()).toMatchObject({ orders: [], worked: [] });
+    expect(home.evidence().some((l) => l.startsWith('run build '))).toBe(!worked);
+  }, 60_000);
+
+  it.each([false, true])('runs an offline order once and reports it on recovery (leg filter: %s)', async (filtered) => {
     legs();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     // A claim answer said, before the outage, that the repository requires no signed control.
     queue.setControlRequired(false);
     down = true;
-    const runner = makeRunner();
+    const bounds = filtered ? { legs: ['build', 'check', 'merge'] } : undefined;
+    const runner = makeRunner(bounds);
     const working = runner.work();
     // Idle: the loop fails on Baton's errors and runs nothing.
     await until(() => lines.filter((l) => l.includes('the loop failed')).length >= 3);
@@ -181,7 +245,7 @@ describe('S-BTN-242 a runner\'s local queue', () => {
     // again), and the course goes on — check and merge run as usual.
     down = false;
     lines.length = 0;
-    const out = await makeRunner().runOnce();
+    const out = await makeRunner(bounds).runOnce();
     expect(out).toMatchObject({ ticket: 'docs:T-1', end_reason: 'done', reached: 'merged' });
     expect(home.evidence().filter((l) => l.startsWith('run build'))).toHaveLength(1);
     expect(home.evidence().filter((l) => l.startsWith('close build'))).toHaveLength(1);

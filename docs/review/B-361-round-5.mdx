@@ -1,0 +1,16 @@
+---
+title: B-361 review round 5
+description: Disposition of the claim-history read-budget blocker.
+---
+
+Reviewed `ad40d3714c356425ccc6c96039227684fcaae110`. Verdict: **changes required**.
+See the [forge review](https://github.com/immediately-run/baton/pull/479#pullrequestreview-6101757769)
+and its [blocking finding](https://github.com/immediately-run/baton/pull/479#discussion_r4730339569).
+
+**Fixed:** The full-queue evidence pass now reads distinct historical key and leg pairs from
+the existing queue pages. Source writes maintain the projection in the same transaction, and
+the evidence pass resolves old leg names against the course at claim time. The matcher is
+unchanged. The new S-BTN-243 regression seeds 600 claims across 180 queued legs and verifies
+that the first eligible ticket is still selected, the later `chain` refusal is recorded under
+the correct key, and the successful claim stays within the existing 300-row read budget. The
+regression measured 1,583 rows before the fix on Cloudflare.

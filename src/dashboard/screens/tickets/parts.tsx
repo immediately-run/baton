@@ -1,16 +1,32 @@
 // parts.tsx — what the Board, the Tickets table and the ticket's page draw alike: a ticket's
 // state as a shape and its word, the reason band under a row, requirement chips, the lease bar,
 // links to a ticket and a runner, and the list read followed by its cursor. Every word that
-// names a state, a station, a leg or a capability is the read's own, drawn as text (§12.3); the
-// only words of the dashboard's own here are the sentences around them. No state and no order
+// names a state, a station, a leg or a capability is the read's own, drawn as text (§12.3);
+// the dashboard supplies explanations for the read's codes. No state and no order
 // is computed here: both are the read's.
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, pathOrNull } from '../../app/router';
 import { span } from '../../lib/format';
-import { useReads, type Read } from '../../lib/reads';
+import { useRead, useReads, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { RelTime, StatusMark, useClock, type Tone } from '../../lib/ui';
 import type { RunnerName, TicketRow, TicketsAnswer } from './types';
+
+export function offerViewLabel(view: TicketsAnswer['offer_view']): string | undefined {
+  if (view === 'unavailable') return 'Selected runner unavailable; showing the repository queue.';
+  if (view === 'fleet') return 'Positions in the selected runner’s full offer order (first 500 offers).';
+  if (view === 'repository') return 'Positions in the selected runner’s offers within this repository (up to 500).';
+}
+
+export function OfferRunnerPicker({ base, value, onChange }: { base: string; value: string; onChange: (value: string) => void }) {
+  const roster = useRead<{ runners: (RunnerName & { alive: boolean; kind: string })[] }>(`${base}/runners`);
+  const runners = (roster.data?.runners ?? []).filter((r) => r.alive && r.kind !== 'legacy');
+  return <label>Order for <select value={value} onChange={(e) => onChange(e.target.value)}>
+    <option value="">Repository queue</option>
+    {value && !runners.some((r) => String(r.runner_id) === value) ? <option value={value}>Selected runner (unavailable)</option> : null}
+    {runners.map((r) => <option key={r.runner_id} value={r.runner_id}>{r.hostname} · {r.session_name}</option>)}
+  </select>{roster.error ? ' Runner list unavailable.' : null}</label>;
+}
 
 /** Each state word's shape and tone: the state reads without its colour. A word this table
  *  does not hold is drawn as its text beside the plain mark. */
@@ -21,6 +37,7 @@ export const STATE_MARKS: Record<string, { glyph: string; tone: Tone }> = {
   held: { glyph: '‖', tone: 'mut' },
   blocked: { glyph: '▲', tone: 'warn' },
   'backing-off': { glyph: '↻', tone: 'mut' },
+  'awaiting-sync': { glyph: '↻', tone: 'warn' },
   suspended: { glyph: '◇', tone: 'mut' },
   ready: { glyph: '○', tone: 'mut' },
   closed: { glyph: '✓', tone: 'ok' },
@@ -75,6 +92,37 @@ export function Chips({ names, unmet, empty }: { names: readonly unknown[]; unme
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
+// The ready list's gate and offer-filter codes (§6.6), in dashboard words.
+const READY_RULE_TEXT: Record<string, string> = {
+  frozen: 'Baton has paused new claims',
+  'not-cut-over': 'The arena has not switched to Baton for claims',
+  'unsigned-control': 'The owner has not signed the control files',
+  'no-runner': 'No live runner is available',
+  'not-ready': 'The queued leg is not ready',
+  blocked: 'A block must clear before the leg can start',
+  claimed: 'Another claim still holds the ticket',
+  held: 'An operator has put the ticket on hold',
+  'not-granted': 'Runners lack a grant for this arena',
+  'missing-capability': 'Runners lack a required capability',
+  'barred-tag': 'Runner tags are barred from this leg',
+  chain: 'The same runner key cannot take both legs',
+  isolation: 'Runners do not meet the leg’s isolation requirement',
+  person: 'This leg needs an answer from a person',
+  'stale-skills': 'Runners do not have a recent enough course version',
+  'backing-off': 'The retry delay has not elapsed',
+  'capacity-full': 'All seats for a required capability are occupied',
+  'awaiting-sync': 'Baton has not synced since the last claim ended',
+  intake: 'The course has paused new offers',
+  'floor-broken': 'A required policy guarantee is not met',
+};
+
+/** A ready row with no eligible runner: reaching the claim ceiling is a wait, not a warning (R-BTN-4). */
+export function readyRefusal(rule: TicketRow['failed_rule']): { label: ReactNode; tone: 'warn' | 'mut' } {
+  if (rule === 'max-claims') return { label: 'Waiting for a free slot', tone: 'mut' };
+  const explanation = rule && Object.hasOwn(READY_RULE_TEXT, rule) ? READY_RULE_TEXT[rule] : 'Baton did not explain why';
+  return { label: <>Nobody can take it — {explanation}{rule ? <> (<Text mono value={rule} />)</> : null}</>, tone: 'warn' };
+}
+
 /** A lease drawn as the mockup's runner cards draw it: a bar from `from` to `to`, now marked,
  *  and the time left in words. The clock is the browser's (display only). */
 export function LeaseBar({ from, to, label = 'lease' }: { from: unknown; to: unknown; label?: string }) {
@@ -108,6 +156,8 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
     }
     case 'backing-off':
       return <>Backing off — <Text value={d.attempt ?? '—'} /> of <Text value={d.max_runs ?? '—'} /> failed attempts{num(d.until) !== null ? <>; offered again <RelTime at={d.until} /></> : null}</>;
+    case 'awaiting-sync':
+      return <>Waiting for a sync after the last claim ended.</>;
     case 'waiting-person':
       return <>Decision open — a person answers <Text mono value={d.leg ?? '—'} />{str(d.question_id) ? <> (question <Text mono value={d.question_id} />)</> : null}</>;
     case 'unconfirmed':
@@ -130,7 +180,7 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
       );
     }
     case 'ready':
-      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return <>Nobody can take it — <Text mono value={row.failed_rule ?? 'no rule named'} /></>;
+      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return readyRefusal(row.failed_rule).label;
       return null;
     default:
       return null;
@@ -138,8 +188,9 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
 }
 
 /** Does the reason need a person's eye? The band's tone. */
-export const reasonTone = (row: Pick<TicketRow, 'state' | 'detail'>): 'warn' | 'mut' =>
-  (['unconfirmed', 'waiting-person', 'blocked'].includes(row.state) || (row.state === 'running' && row.detail?.stalled === true) || row.state === 'ready' ? 'warn' : 'mut');
+export const reasonTone = (row: Pick<TicketRow, 'state' | 'detail' | 'failed_rule'>): 'warn' | 'mut' =>
+  row.state === 'ready' ? readyRefusal(row.failed_rule).tone
+    : ['unconfirmed', 'waiting-person', 'blocked'].includes(row.state) || (row.state === 'running' && row.detail?.stalled === true) ? 'warn' : 'mut';
 
 // ── a list read followed by its cursor ───────────────────────────────────────────────────
 
@@ -155,26 +206,49 @@ export interface Pages {
 }
 
 const withCursor = (base: string, cursor: string) => `${base}${base.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}`;
+const nextCursor = (data?: TicketsAnswer) => typeof data?.next_cursor === 'string' && data.next_cursor !== '' ? data.next_cursor : null;
 
 /** At most this many pages are followed without a click (the envelope's 5,000 tickets). */
 const AUTO_PAGES = 50;
 
 /** `base` (a `repo.tickets` path with its filters) page by page: each page's `next_cursor`
  *  names the next. With `auto` every page is followed to the end (the Board's two sections);
- *  without it `loadMore` takes one more. A changed `base` starts again from its first page. */
+ *  without it `loadMore` takes one more. A changed path or view starts from page one;
+ *  a changed cursor drops only the pages beyond that boundary. */
 export function useTicketPages(base: string, auto = false): Pages {
-  const [held, setHeld] = useState<{ base: string; cursors: string[] }>({ base, cursors: [] });
-  const cursors = held.base === base ? held.cursors : [];
-  const reads = useReads([base, ...cursors.map((c) => withCursor(base, c))]) as Read<TicketsAnswer>[];
-  const last = reads[reads.length - 1];
-  const next = typeof last?.data?.next_cursor === 'string' && last.data.next_cursor !== '' ? last.data.next_cursor : null;
+  const first = useRead<TicketsAnswer>(base);
+  const view = first.data?.offer_view;
+  const [held, setHeld] = useState<{ base: string; view: typeof view; cursors: string[] }>({ base, view, cursors: [] });
+  const sameOrder = held.base === base && held.view === view;
+  let cursors = sameOrder ? held.cursors : [];
+  // The URL stays the same on expiry, but a cursor from the offer order cannot page the queue.
+  if (!sameOrder) setHeld({ base, view, cursors });
+  const later = useReads(cursors.map((c) => withCursor(base, c))) as Read<TicketsAnswer>[];
+  const reads = [first];
+  let next = nextCursor(first.data);
+  for (const [i, page] of later.entries()) {
+    // Polls can finish out of order. Only an answered page in this view can
+    // confirm (or invalidate) the cursor for the following page.
+    if (!reads[i]?.data) break;
+    if (next !== cursors[i]) {
+      cursors = cursors.slice(0, i);
+      setHeld({ base, view, cursors });
+      break;
+    }
+    if (page.data && page.data.offer_view !== view) {
+      next = null;
+      break;
+    }
+    reads.push(page);
+    next = nextCursor(page.data);
+  }
   const loadMore = () => {
-    if (next !== null && !cursors.includes(next)) setHeld({ base, cursors: [...cursors, next] });
+    if (next !== null && !cursors.includes(next)) setHeld({ base, view, cursors: [...cursors, next] });
   };
   useEffect(() => {
-    if (auto && next !== null && cursors.length < AUTO_PAGES && !cursors.includes(next)) setHeld({ base, cursors: [...cursors, next] });
+    if (auto && next !== null && cursors.length < AUTO_PAGES && !cursors.includes(next)) setHeld({ base, view, cursors: [...cursors, next] });
     // `cursors.join` stands for the list: a new array with the same cursors is the same.
-  }, [auto, next, base, cursors.join('\n')]);
+  }, [auto, next, base, view, cursors.join('\n')]);
   const seen = new Set<string>();
   const rows: TicketRow[] = [];
   for (const r of reads) {
@@ -184,5 +258,5 @@ export function useTicketPages(base: string, auto = false): Pages {
       rows.push(t);
     }
   }
-  return { first: reads[0], rows, more: next !== null, loadMore, loading: reads.slice(1).some((r) => r.data === undefined && !r.error) };
+  return { first, rows, more: next !== null, loadMore, loading: later.some((r) => r.data === undefined && !r.error) };
 }

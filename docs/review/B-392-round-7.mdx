@@ -1,0 +1,10 @@
+---
+title: B-392 review round 7
+description: Final approval of the confirmation-capable CLI pin, transport refusals, and history correction.
+---
+
+Reviewed `c55896568109f5abd757f2903674f5c75699d222` ([forge review](https://github.com/immediately-run/baton/pull/628#pullrequestreview-6212047455)). Verdict: [approved](https://github.com/immediately-run/baton/pull/628#issuecomment-7461469470).
+
+No open findings. The stale-rule guard identified the corrected B-300 entry for an older R-BTN-138 citation. Both transport refusals requested by the owner were implemented, and the replay fix remained in place. The [forge test job](https://github.com/immediately-run/baton/actions/runs/47677399055/job/146170283527) passed on this head before merge.
+
+The runbooks pin `@immediately-run/baton@0.1.8`. Publication and verification of npm availability remain owner work; no live revocation was attempted.

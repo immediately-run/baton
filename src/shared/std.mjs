@@ -82,6 +82,23 @@ export const STD = Object.freeze({
     }, ['id', 'leg', 'option', 'reached']),
     'x-baton-view': { title: '{/option}', summary: 'decision {/id}', fields: [{ label: 'answered by', pointer: '/answered_by', as: 'text' }, { label: 'reached', pointer: '/reached', as: 'text' }, { label: 'leg', pointer: '/leg', as: 'text' }] },
   },
+  'std:review-question@1': {
+    ...closed({
+      finding: str({ maxLength: 300 }), question: str({ maxLength: 300 }),
+      options: { type: 'array', minItems: 2, maxItems: 4, items: str({ maxLength: 100 }) },
+      recommended: { type: 'integer', minimum: 0, maximum: 3 },
+    }, ['finding', 'question', 'options', 'recommended']),
+    'x-baton-view': { title: '{/question}', fields: [{ label: 'finding', pointer: '/finding', as: 'text' }] },
+  },
+  'std:ticket-dependency@1': {
+    ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ['ticket', 'evidence']),
+    'x-baton-view': { title: 'Missing prerequisite {/ticket}', fields: [{ label: 'evidence', pointer: '/evidence', as: 'text' }] },
+  },
+  'std:host-flaky@1': {
+    ...closed({ host: str(), files: { type: 'array', minItems: 1, maxItems: 5,
+      items: closed({ file: str(), seconds: { type: 'number', minimum: 0, maximum: 18_000 } }, ['file', 'seconds']) } }, ['host', 'files']),
+    'x-baton-view': { title: 'Passed on isolated reruns', summary: 'on {/host}', fields: [{ label: 'first file', pointer: '/files/0/file', as: 'text' }] },
+  },
   // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
   // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only
   // that subset's keywords (no `pattern`, no `format`) and a fraction in fixed point

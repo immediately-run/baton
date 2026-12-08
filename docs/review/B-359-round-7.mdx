@@ -1,0 +1,11 @@
+---
+title: B-359 review round 7
+description: Finding and disposition for the seventh review of runner fault attribution.
+---
+
+Reviewed [Baton #471](https://github.com/immediately-run/baton/pull/471) at `78a2a6f866d460d5d13e43e963f1ca288e40472d`
+([review](https://github.com/immediately-run/baton/pull/471#pullrequestreview-6106221186)). Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Migration 0146 collides with B-360 on main](https://github.com/immediately-run/baton/pull/471#discussion_r4734424043) | Fixed: merged main, retained `0146_exhausted_retry.sql`, and moved the runner-fault schema to 0157. S-BTN-336 checks that Baton's migrator installs the new tables while retaining the existing exhaustion schema. |

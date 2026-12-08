@@ -37,10 +37,10 @@ depends_on: []
   read in the code):
   - `board_head.observation_issued_at`: the column is `handed_out_at`
     (`src/migrations/0008_observations.sql:13`).
-  - `runner_grants.checker`, `.domain` and `.set_by`: the columns are `trust_level`,
+  - ~~`runner_grants.checker`, `.domain` and `.set_by`: the columns are `trust_level`,
     `trust_domain`, `role` and `trust_set_by` (`ALTER TABLE worker_grants ADD COLUMN …`; no
     migration adds `checker`). `claim_legs.domain`: no migration adds it. These follow
-    B-293's and B-147's ruling on what a grant carries; the row is written after it.
+    B-293's and B-147's ruling on what a grant carries; the row is written after it.~~
   - Event kinds: §13.8 lists `invalid-pointer`, `not-before-invalid`, `output-unclaimed` and
     `reading-refused`, which the `events` CHECK does not admit
     (`src/migrations/0064_children_owner_state.sql:53-75`); the CHECK admits
@@ -82,7 +82,7 @@ the spec and the code disagree*).
    hand-made lists above in this ticket's PR.
 2. **Sort every entry into one of three piles**, in a table in the PR, and act on two of them:
    - **Built and kept: write the row.** Expected here: `policy_floors`, `policy_conditions`,
-     `protection_reports`, `human_keys`, `login_links`, `spawned_children`,
+     ~~`protection_reports`,~~ `human_keys`, `login_links`, `spawned_children`,
      `dependency_consents`, `pending_transcripts`, `course_refusals`, `webhook_dispatch`,
      `code_repos`, and `held_snapshots`, which is live and not dead: a forced post is held in it
      and accepted after 24 hours (`src/core/baton.ts:1672-1699`, `src/core/claims.ts:2594`;
@@ -96,8 +96,8 @@ the spec and the code disagree*).
    - **Retired, with an owner: leave it on the allowlist, naming the ticket.** `couriers`,
      `runner_couriers`, `notices`, `reviewer_agents` and the courier routes are B-285's and
      B-67's; `signed_control` and `signing-keys` are B-263's; `adoptions` is B-288's;
-     `policy_pins` is B-293's; `ticket_decisions` and `decision_answers` go with B-56 and
-     B-161; `leg_attempts` arrives with B-11. Add a dated note to each of those tickets naming
+     `policy_pins` is B-293's; `ticket_decisions` and `decision_answers` go with B-56,
+     B-524, B-527 and B-161; `leg_attempts` arrives with B-11. Add a dated note to each of those tickets naming
      the table or route, so its PR removes the allowlist entry.
    - **Dead, with no owner: remove it here.** A table nothing in `src/` reads or writes, or a
      route no caller in `cli/`, `src/runner/`, `src/defaults/` or the dashboard calls, is
@@ -109,9 +109,9 @@ the spec and the code disagree*).
      `spec/proposals/data-model-and-api.md` with the design that would create them.
 3. **Spec, same PR.** §13 and §14 as sorted; history entry (`Rules changed:` naming any rule
    that gained a sentence in step 2, else `none.`); `npm run spec:index`.
-4. **Relation to B-25.** The action registry will generate the router and §14's table. This
+4. **Relation to B-422 (split from B-25).** The action registry will generate the router and §14's table. This
    ticket does not wait for it: the check of step 1 reads route literals today and is replaced
-   by `check:actions` when B-25 lands, a sentence B-25 gains in its Status.
+   by `check:actions` when B-422 lands (its item 6).
 5. **Tests.** A unit test for `check-schema.mjs` with a fixture of two migrations and a
    two-row spec table: an undocumented table fails, a dropped table does not count, an
    allowlisted name passes, and an allowlist entry whose difference is gone fails ("remove
@@ -144,3 +144,15 @@ as its own ticket, not documented as intended. The new script reads repository f
 _filed 2026-11-20._ From the spec simplification review of 2026-11-19, section 6 and *Where
 the spec and the code disagree* (PR #299). Related: B-25 (generates §14), B-285, B-67, B-263,
 B-288, B-293, B-11, B-56, B-161, B-160, B-147, B-39, B-302.
+
+_(2026-11-24: the grant-trust row is struck: B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24), on the owner's rulings of 2026-11-09 and 2026-11-24 (runners trusted, legs not) removes `role`, `checker`, `domain` and `set_by` from §13's `runner_grants` and `domain` from `claim_legs`, and B-189 item 4 drops the built `worker_grants` trust columns, so the spec and the schema agree once B-189 is built. B-147 is superseded.)_
+
+_(2026-11-24: rules re-read: R-BTN-180)_
+
+_(2026-11-24: `protection_reports` is struck from "built and kept": B-189 drops it (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24).)_
+
+_(2026-11-24: rules re-read: R-BTN-180)_
+
+_(2026-12-06: rules re-read: R-BTN-122)_
+
+_(2026-12-07: rules re-read: R-BTN-163 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: `ticket_decisions` now goes with B-527, which moves core's own decisions to conditions.)_

@@ -1,18 +1,23 @@
 // The runner allocates checkouts and machine locks, claims tickets and supervises their runs.
+import type { ClaimAnswer } from '../shared/runner-wire';
 import { createHash, randomBytes } from 'node:crypto';
 import { writeSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { batonNow } from '../vendor/baton.mjs';
+import { batonNow } from '../shared/baton.mjs';
 import type { LocalQueue } from './queue';
 import type { RefState } from './audit';
 import { BatonApi, BatonRefusal, batonUnreachable } from './api';
-import { courseOf, dropCourse, freshSecret, loadCourse, readHead, type CourseLoad } from './home';
+import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
 import { builtinExecutor, type Executor, type Handle } from './executor';
 import { StateFile, leaseLostFrom, type PersistedClaim } from './state';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
 import { Sidecar, BEAT_MS } from './sidecar';
 import { MachineLocks } from './machineLocks';
-import { msg, sleep, stampLine, withTimestamps } from './log';
+import { ageWords, msg, sleep, stampLine, withTimestamps } from './log';
+import { maskLegOutput } from './mask';
+import { idleReason } from './idle';
+import { Placement } from './placement';
+import type { AgentActivity } from './harness';
 
 export { BEAT_MS, declarationFrom } from './sidecar';
 export { SIGNAL_GRACE_MS, type ClaimOutcome } from './claimRun';
@@ -20,6 +25,7 @@ export { LOCK_WATCHER, lockWatcherArgv } from './machineLocks';
 export { stampLine, newestWrite, legActivity, ageWords, drainLines, withTimestamps } from './log';
 
 export interface RunnerOptions {
+  bounds?: { legs?: string[]; maxLegs?: number; until?: number };
   /** R-BTN-202 (B-248): this home checkout's local work queue — the host user's orders and the
    *  legs run offline awaiting their report. Absent, the runner never runs offline. */
   queue?: LocalQueue;
@@ -34,16 +40,23 @@ export interface RunnerOptions {
   repository: string;
   /** The runner's hostname — the credential's registered name (§6.4). */
   hostname: string;
-  harness: 'opencode' | 'claude-code';
+  harness: string;
+  /** Host adapters' activity paths; defaults to the built-in adapters. */
+  activityPaths?: (checkout: string) => string[];
+  /** S-BTN-41: pass path declarations to the leg, or evaluate a legacy callback for a builtin checkout. */
+  agentActivity?: (checkout: string) => AgentActivity;
   session: string;
   /** B-86: what the heartbeat declares — `--capabilities`, which narrows. Absent, the runner asks
    *  once (a beat declaring nothing) and declares the grant the answer carries. */
   capabilities?: string[];
+  capabilityChecks?: { passes(name: string): boolean; refresh(now: () => number, force?: boolean): Promise<void> };
   /** B-86: the rule 4 names the legs of the courses it serves require, read from the home checkout
    *  each time it is asked, so a runner whose declaration lacks one says so at startup. Injected by
    *  `baton run`; absent, no such line. B-103: every served course's legs, not one course's. */
   legNeeds?: (courses: RunnerOptions['courses']) => Promise<string[]> | string[];
-  tierCeiling?: string;
+  /** R-BTN-107 (B-429): the `inference:*` needs those legs require, of a type their course leaves to
+   *  the executor — what `builtin`, which runs `agent_command` as written, provides. */
+  inferenceNeeds?: (courses: RunnerOptions['courses']) => string[];
   /** The courses this runner serves and declares (B-103, rule 9): every course its home checkout
    *  declares, or the one `--course` narrowed it to. The claim it takes names the ticket's course
    *  (`course_id`), which `runClaim` loads from the claim's snapshot — so one runner, one checkout,
@@ -119,12 +132,17 @@ export class Runner {
   private draining = false;
   /** Bumps with every claim: an answer a beat started before the claim cannot fence it. */
   private epoch = 0;
+  /** B-244: one line on entry and on a changed refusal, not one per beat. */
+  private idle: { since: number; line: string } | null = null;
   /** B-86: the empty-declaration line has been said, once, since `runOnce` would ask each time. */
   private saidEmpty = false;
   private readonly locks: MachineLocks | null;
   private readonly sidecar: Sidecar;
+  private inferredHomeScope?: string[];
   private readonly slots = new Set<ClaimRun>();
   private readonly concurrency: number;
+  private readonly placement: Placement;
+  private readonly stopClaiming = new AbortController();
   /** Claim requests out, unanswered: a beat built or answered meanwhile cannot tell a claim
    *  Baton just granted from one this runner does not hold. */
   private claimsOut = 0;
@@ -159,6 +177,7 @@ export class Runner {
     this.executor = options.executor ?? builtinExecutor();
     this.log = this.verbose ? withTimestamps(options.log ?? (() => {})) : (options.log ?? (() => {}));
     this.now = options.now ?? batonNow;
+    this.placement = new Placement(this.executor, this.now, this.log);
     this.state = new StateFile(options.stateFile);
     if (!this.state.get().secret) this.state.set({ secret: freshSecret() });
     this.o.api.setSecret(this.state.get().secret);
@@ -178,16 +197,25 @@ export class Runner {
       this.legacy.add(was.claim.id);
     }
     this.startedInLease = was.last_ok != null && !leaseLostFrom(was, this.now());
-    this.sidecar = new Sidecar({ ...this.o, readCourses: () => this.o.courses, concurrency: k, now: this.now, log: this.log }, this.state, this.locks,
-      () => ({ live: [...this.slots], persisted: this.persisted, epoch: this.epoch, pendingRequests: this.claimsOut }),
+    this.sidecar = new Sidecar({ ...this.o, readCourses: () => this.o.courses, concurrency: k, now: this.now, log: this.log,
+      // R-BTN-107 (B-429): `builtin` resolves no need — the agent command is the host's whole answer —
+      // so it provides each one asked of it; any other executor provides what it says it resolves.
+      provides: (courses) => this.executor.source === 'builtin' ? this.o.inferenceNeeds?.(courses) ?? [] : this.executor.provides }, this.state, this.locks,
+      () => ({ live: [...this.slots], persisted: this.persisted, epoch: this.epoch, pendingRequests: this.claimsOut, placementPaused: this.placement.paused }),
       (why) => this.drain(why));
   }
 
   start(): void { this.sidecar.start(); }
   tick(): Promise<void> { return this.sidecar.tick(); }
 
+  private homeScope(): string[] {
+    const path = this.sidecar.homePath;
+    return path === undefined ? (this.inferredHomeScope ??= homeScope(this.o.home)) : homeScope(this.o.home, path);
+  }
+
   stop(): void {
     this.stopped = true;
+    this.stopClaiming.abort();
     this.sidecar.stop();
     // B-106 (R-BTN-178): the locks die with the process, but released here they free at once.
     this.locks?.releaseAll();
@@ -220,6 +248,7 @@ export class Runner {
       ...[...this.slots].filter((x) => x.claimId != null && !x.ended).map((x) => ({
         id: x.claimId!, ticket_id: x.ticket, nonce: x.nonce,
         ...(x.requestId ? { request_id: x.requestId } : {}), checkout: x.checkout, ...x.place,
+        ...(x.verifiedTicketText === undefined ? {} : { verified_ticket_text: x.verifiedTicketText }),
       })),
     ];
     this.state.set({ claims: held, claim: held[0] ? { id: held[0].id, ticket_id: held[0].ticket_id, nonce: held[0].nonce } : null });
@@ -231,12 +260,17 @@ export class Runner {
   drain(why: string): void {
     if (this.draining) return;
     this.draining = true;
+    this.stopClaiming.abort();
     this.log(`baton: draining (${why}) — the current leg completes, the claim ends at its boundary, then this runner exits without claiming again`);
   }
 
   /** Whether a drain has been asked (a signal's or a wind-down message's) — B-109's test seam. */
   isDraining(): boolean {
     return this.draining;
+  }
+
+  finishProbeCleanup(timeout: number): Promise<boolean> {
+    return this.placement.finishProbeCleanup(timeout);
   }
 
   /** B-109: kill the leg in flight's whole process group — the lease-loss mechanism
@@ -266,6 +300,7 @@ export class Runner {
    *  group with no hand-off — the very abandonment this path exists to prevent (SIGINT, SIGHUP,
    *  a second SIGTERM). */
   stopNow(): void {
+    this.stopClaiming.abort();
     if (!this.draining) {
       this.draining = true;
       this.log('baton: stopping at once (the immediate stop) — the leg in flight is released at its next safe point with its hand-off, the claim ends released, and this runner exits without claiming again');
@@ -278,7 +313,7 @@ export class Runner {
   async work(): Promise<number> {
     this.ensureFatalHooks();
     this.start();
-    while (!this.stopped && !this.draining) {
+    while (!this.stopped && !this.draining && !this.pastRunDeadline()) {
       try {
         if (this.concurrency === 1) {
           // One claim at a time: today's loop exactly.
@@ -315,8 +350,16 @@ export class Runner {
     }
     // Draining (or stopped): every claim still running ends at its own boundary first.
     await Promise.allSettled([...this.tasks]);
+    // The deadline stops dispatch, not delivery of the final ends.
+    const retryUntil = performance.now() + (this.state.get().lease_timeout_s ?? 900) * 1000;
+    while (this.pastRunDeadline() && !this.stopped && this.sidecar.hasPendingEnds && performance.now() < retryUntil) {
+      await this.tick().catch((e) => this.log(`baton: the final heartbeat failed (${msg(e)})`));
+      if (this.sidecar.hasPendingEnds) await sleep(Math.min(this.o.beatEvery, Math.max(0, retryUntil - performance.now())));
+    }
+    const undelivered = this.pastRunDeadline() && this.sidecar.hasPendingEnds;
     this.stop();
     await this.sidecar.waitForBeat();
+    if (undelivered) throw new Error('Baton did not acknowledge the final claim ends');
     return this.restartRequested ? 75 : 0;
   }
 
@@ -354,7 +397,7 @@ export class Runner {
 
   /** B-188: the runner holds its bound — wait until a claim ends (or the runner stops). */
   private async roomWait(): Promise<void> {
-    while (!this.stopped && !this.draining && this.slots.size >= this.concurrency) await sleep(Math.min(50, this.o.beatEvery));
+    while (!this.stopped && !this.draining && !this.pastRunDeadline() && this.slots.size >= this.concurrency) await sleep(Math.min(50, this.o.beatEvery));
   }
 
   /** B-94: a runner's death always leaves a line. An unhandled rejection the loop did not catch
@@ -382,7 +425,7 @@ export class Runner {
   /** The idle wait: a beat long, unless an `unblocked` message ends it early. */
   private async idleWait(): Promise<void> {
     const until = this.now() + this.o.beatEvery;
-    while (!this.stopped && !this.draining && !this.sidecar.takeUnblocked() && !this.roomMade && this.now() < until) await sleep(Math.min(50, this.o.beatEvery));
+    while (!this.stopped && !this.draining && !this.pastRunDeadline() && !this.sidecar.takeUnblocked() && !this.roomMade && this.now() < Math.min(until, this.placement.nextProbe)) await sleep(Math.min(50, this.o.beatEvery));
     this.roomMade = false;
   }
 
@@ -399,7 +442,7 @@ export class Runner {
 
   /** One claim attempt (R-BTN-72): the claim Baton granted, in a fresh slot already held, or
    *  null when nothing was claimable — or when the runner holds its bound (B-188). */
-  private async claimNext(): Promise<{ claim: Record<string, any>; slot: ClaimRun } | null> {
+  private async claimNext(): Promise<{ claim: ClaimAnswer; slot: ClaimRun } | null> {
     this.roomMade = false;
     // The runner must exist before it can claim (§5): one heartbeat registers it. Whether this
     // attempt is the registration (B-93) is read before this attempt's own beat: an attempt that
@@ -443,6 +486,21 @@ export class Runner {
     }
     // R-BTN-4 (B-188): no room — the runner holds its bound.
     if (this.slots.size >= this.concurrency) return null;
+    const sandboxed = this.executor.source !== 'builtin' || this.executor.placementHealth != null;
+    const placing = sandboxed && [...this.slots].some((slot) => !slot.ended && !slot.placedLeg);
+    if (placing && !this.placement.paused) return null;
+    if (sandboxed || this.placement.paused || !this.sidecar.placementSettled) {
+      const ready = await this.placement.canClaim(this.o.home, this.homeScope(), this.stopClaiming.signal);
+      if (this.stopClaiming.signal.aborted) return null;
+      if (!ready) {
+        if (!this.sidecar.placementSettled) await this.tick();
+        return null;
+      }
+      // Restore the declared concurrency before asking Baton for another claim.
+      if (!this.sidecar.placementSettled) await this.tick();
+      if (!this.sidecar.placementSettled || placing) return null;
+    }
+    await this.o.capabilityChecks?.refresh(() => this.now(), true);
     // B-86: the claim goes out only on the declaration the server holds — `sent` is the list the
     // last answered beat carried, which is what `rewriteSettings` recorded. A runner whose grant
     // arrived on a beat that declared nothing must beat once more before claiming (review round
@@ -457,7 +515,7 @@ export class Runner {
     // out on what this runner named.
     // Only an attempt that began unregistered can receive a registration's stray refusal.
     if (await this.sidecar.settleDeclaration()) beating = !registered;
-    if (!this.sidecar.coursesSettled || this.stopped || this.draining) return null;
+    if (!this.sidecar.coursesSettled || this.placement.paused || this.stopped || this.draining || this.pastRunDeadline()) return null;
     // An empty declaration is not "nothing to do" (finding 5): rule 4 passes any declaration for
     // a ticket with no `Requires:` clause, so it still claims — the line below explains what it
     // can never take, once, since every idle attempt returns here.
@@ -468,20 +526,26 @@ export class Runner {
     return this.requestClaim(beating || !registered);
   }
 
-  private async requestClaim(registering: boolean): Promise<{ claim: Record<string, any>; slot: ClaimRun } | null> {
+  private pastRunDeadline(): boolean {
+    return this.o.bounds?.until != null && this.now() >= this.o.bounds.until;
+  }
+
+  private async requestClaim(registering: boolean): Promise<{ claim: ClaimAnswer; slot: ClaimRun } | null> {
     // R-BTN-202 (B-248): the local queue first — a leg run offline whose result waits for Baton,
     // then the host user's oldest order, each claimed by name: Baton's claim decides, every gate
     // in force. Otherwise R-BTN-72 / B-287: an unnamed claim selects and claims atomically.
     const q = this.o.queue;
-    const queued = q?.read() ?? null;
+    const legs = this.o.bounds?.legs;
+    const queued = legs ? null : q?.read() ?? null;
     const preworked = queued?.worked[0] ?? null;
     const order = preworked == null ? (queued?.orders[0] ?? null) : null;
     const wanted: string | undefined = preworked?.ticket_id ?? order?.ticket_id;
-    let claim: Record<string, any>;
+    let claim: ClaimAnswer;
     const requestId = `run-${randomBytes(8).toString('hex')}`;
+    if (this.pastRunDeadline()) return null;
     this.claimsOut++;
     try {
-      claim = await this.o.api.claim({ request_id: requestId, ...(wanted ? { ticket_id: wanted } : {}) });
+      claim = await this.o.api.claim({ request_id: requestId, ...(wanted ? { ticket_id: wanted } : legs ? { legs } : {}) });
     } catch (e) {
       // B-106 (R-BTN-178): a refused claim releases the locks it would have used — the machine's
       // singleton is not held by an idle runner (B-188: nor taken from a claim's running leg).
@@ -489,7 +553,7 @@ export class Runner {
       // R-BTN-202 (B-248): Baton refused the order's ticket (or the offline result's) — a gate,
       // another holder, a ticket no longer on the board. The order goes; an offline result is
       // not reported, and what its leg pushed stays in git. An unreachable Baton keeps both.
-      if (q && (order || preworked) && e instanceof BatonRefusal && !batonUnreachable(e)) {
+      if (q && (order || preworked) && e instanceof BatonRefusal && e.code !== 'runner-backing-off' && !batonUnreachable(e)) {
         if (preworked) {
           q.takeWorked(preworked.ticket_id);
           this.log(`baton: Baton refused the claim on ${preworked.ticket_id} (${e.message}) — the ${preworked.leg} run offline under ${preworked.by}'s order is not reported; what it pushed stays in git (R-BTN-202)`);
@@ -499,7 +563,6 @@ export class Runner {
         }
         return null;
       }
-      if (e instanceof BatonRefusal && e.code === 'no-eligible-ticket') return null;
       if (e instanceof BatonRefusal && e.code === 'unauthenticated') {
         // B-93: only the registration's own missing-secret refusal is quiet. A replaced
         // secret or replayed nonce still names itself, now on the single claim request.
@@ -520,8 +583,15 @@ export class Runner {
         return null;
       }
       // R-BTN-4 (B-188): `max-claims` among them — the runner is at its bound for now.
-      if (e instanceof BatonRefusal && e.code === 'not-eligible') {
-        this.log(`baton: no claim (${e.message})`);
+      // B-244: the idle reason, said once on entry and again only when it changes.
+      if (e instanceof BatonRefusal && (e.code === 'not-eligible' || e.code === 'no-eligible-ticket' || e.code === 'runner-backing-off' || (e.code === 'stale-skills' && e.detail != null))) {
+        if (!this.slots.size) {
+          const line = maskLegOutput(`baton: idle — ${e.code}: ${idleReason(e)}`, []);
+          if (line !== this.idle?.line) {
+            this.log(line);
+            this.idle = { since: this.idle?.since ?? this.now(), line };
+          }
+        }
         return null;
       }
       throw e;
@@ -529,8 +599,12 @@ export class Runner {
       this.claimsOut--;
     }
     this.epoch++;
-    const ticket = claim.ticket_id as string;
-    const claimId = claim.claim_id as number;
+    const ticket = claim.ticket_id;
+    const claimId = claim.claim_id;
+    if (this.idle) {
+      this.log(`baton: idle for ${ageWords(this.now() - this.idle.since)}, ended by claim ${claimId}`);
+      this.idle = null;
+    }
     // R-BTN-4 (B-188): the claim's slot is held from here — before any await, so no beat can
     // read a claim Baton granted as one this runner does not hold.
     const slot = this.newSlot();
@@ -544,7 +618,8 @@ export class Runner {
       // R-BTN-202 (B-248): whether this repository requires owner-signed control, as the last
       // claim answer said — what decides whether an order may run offline.
       q.setControlRequired(claim.control?.required === true);
-      if (preworked && ticket === preworked.ticket_id) slot.preworked = q.takeWorked(ticket);
+      if (legs) slot.preworked = q.read().worked.find((worked) => worked.ticket_id === ticket) ?? null;
+      else if (preworked && ticket === preworked.ticket_id) slot.preworked = preworked;
       if (order && ticket === order.ticket_id) {
         q.dropOrder(ticket);
         this.log(`baton: claimed ${ticket} under ${order.by}'s order (R-BTN-202)`);
@@ -574,7 +649,7 @@ export class Runner {
    *  reported through an ordinary claim when Baton answers again; nothing else is decided here. */
   private async runOffline(why: string): Promise<boolean> {
     const q = this.o.queue;
-    if (!q) return false;
+    if (!q || this.placement.paused) return false;
     const d = q.read();
     const wait = (ticket: string, reason: string) => {
       if (this.saidOffline.get(ticket) === reason) return;
@@ -589,12 +664,15 @@ export class Runner {
       }
       if (this.o.courses.length !== 1) { wait(order.ticket_id, `this runner serves ${this.o.courses.length} courses, and without Baton it cannot tell which one the ticket is on`); continue; }
       const leg = order.leg;
+      if (this.pastRunDeadline()) return false;
+      if (leg && this.o.bounds?.legs && !this.o.bounds.legs.includes(leg)) continue;
       if (leg == null) { wait(order.ticket_id, `it names no leg — queue it as ${order.ticket_id}@<leg> to run it without Baton`); continue; }
       let sha: string;
       let course: CourseLoad;
       try {
         sha = readHead(this.o.home);
-        course = loadCourse(this.o.home, sha, courseOf(this.o.home, sha, this.o.courses[0].course));
+        course = await loadCourse(this.o.home, sha, courseOf(this.o.home, sha, this.o.courses[0].course));
+        if (course.warning) this.log(course.warning);
       } catch (e) {
         wait(order.ticket_id, `the home's course would not load (${msg(e)})`);
         continue;
@@ -604,6 +682,11 @@ export class Runner {
       if (def == null || at == null) {
         dropCourse(course.scratch);
         wait(order.ticket_id, def == null ? `${leg} is not a leg of course ${course.course}` : `${leg} leaves ${def.from.join(' or ')}, and without Baton the runner cannot tell where the ticket rests`);
+        continue;
+      }
+      if (Object.keys(def.inputs ?? {}).length || def.outputs || def.to.some((station) => course.graph.entry.has(station))) {
+        dropCourse(course.scratch);
+        wait(order.ticket_id, `${leg} needs Baton for its contract or station entry (R-BTN-82)`);
         continue;
       }
       this.saidOffline.delete(order.ticket_id);
@@ -648,9 +731,12 @@ export class Runner {
 
   /** B-188: one claim's whole run, bound to its slot — the slot is let go, its clone freed and
    *  the state file's claims rewritten when it ends, whatever ended it. */
-  private async runInSlot(claim: Record<string, any>, slot: ClaimRun, resume?: Resume): Promise<ClaimOutcome> {
+  private async runInSlot(claim: ClaimAnswer, slot: ClaimRun, resume?: Resume): Promise<ClaimOutcome> {
+    if (resume) slot.placedLeg = true;
     try {
-      return await slot.runClaim(claim, resume);
+      const outcome = await slot.runClaim(claim, resume);
+      this.placement.claimEnded(slot.hostCheck);
+      return outcome;
     } finally {
       slot.ended = true;
       this.slots.delete(slot);
@@ -704,6 +790,7 @@ export class Runner {
         slot.ticket = p.ticket_id;
         slot.nonce = p.nonce;
         slot.requestId = p.request_id;
+        slot.verifiedTicketText = p.verified_ticket_text;
         this.epoch++;
         this.slots.add(slot);
         this.persisted = this.persisted.filter((x) => x.id !== p.id);
@@ -711,6 +798,7 @@ export class Runner {
         this.log(`baton: reattached to claim ${p.id} on ${p.ticket_id}'s ${p.leg} (session ${String(p.handle?.session_id ?? '?')}) after the restart — it carries on (R-BTN-72)`);
         const task = this.track(this.runInSlot(reattached.claim, slot, {
           leg: p.leg!, at: p.at!, runId: p.run_id ?? null, seq: p.seq ?? null, ctx: p.ctx!, handle: reattached.handle,
+          reviewTicketDir: p.review_ticket_dir,
         }));
         if (this.concurrency === 1) this.resumed.push(task);
         continue;
@@ -724,7 +812,7 @@ export class Runner {
   /** R-BTN-72 (B-188): reconnect to a persisted claim's running leg — the executor's `reattach`
    *  over the handle its state kept, and the claim's answer again by its `request_id` (the same
    *  claim, G-BTN-2) — or why not. */
-  private async reattach(p: PersistedClaim): Promise<{ handle: Handle; claim: Record<string, any> } | { why: string }> {
+  private async reattach(p: PersistedClaim): Promise<{ handle: Handle; claim: ClaimAnswer } | { why: string }> {
     const reattach = this.executor.reattach;
     if (typeof reattach !== 'function') return { why: `the ${this.executor.source} executor offers no reattach` };
     if (!p.handle || !p.leg || !p.at || !p.ctx || !p.request_id) return { why: 'no leg session was running' };
@@ -790,9 +878,21 @@ export class Runner {
   }
 
   private makeRun(checkout: string): ClaimRun {
-    return new ClaimRun(checkout, { ...this.o, now: this.now, verbose: this.verbose, log: this.log },
+    return new ClaimRun(checkout, { ...this.o, homeScope: this.homeScope(), now: this.now, verbose: this.verbose, log: this.log },
       this.state, this.executor, this.sidecar, {
         homeAdvanced: () => this.refreshCourses(),
+        placementFailed: (kind) => {
+          this.placement.unavailable('the executor could not place a sandbox on its host', kind);
+          this.roomMade = true;
+        },
+        sessionReady: (ticket) => this.placement.sessionReady(ticket),
+        lifecycleFailed: (key, ticket, cause, check) => {
+          const charged = this.placement.lifecycleFailed(key, ticket, cause, check);
+          if (!charged) this.roomMade = true;
+          return charged;
+        },
+        legSucceeded: (key) => this.placement.legSucceeded(key),
+        legPlaced: () => { if (this.concurrency > 1 && this.executor.source !== 'builtin') this.roomMade = true; },
         ensureLegLocks: (run, leg, course) => this.ensureLegLocks(run, leg, course),
         savePlace: (run) => { if (this.slots.has(run)) this.writeClaims(); },
         retire: (run) => {

@@ -23,17 +23,21 @@
 // for a list, the convention `{<items>: [...], next_cursor?, counts?}` with `cursorOf` and
 // `pageOf` (./kit.ts), timestamps as epoch milliseconds; filter fields only (R-BTN-33). A read
 // writes nothing.
-import { BatonError, json } from '../http';
+import { pathSegment } from '../routes/kit';
+import { readPrincipal } from '../routes/principal';
+import { hiddenSessionLink, type SessionLinkView } from '../links';
+import { sha256Hex } from '../runnerApi';
+import { BatonError, json, noStore } from '../http';
 import { matchActions } from '../actions';
 import { clockBucket, ifNoneMatch, stateEtag } from '../stateVersion';
 import { checkRepositoryId } from '../validate';
 import { authorizeAction, authorizeRepository, callerKey, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
 import { REPOSITORY_READS } from './repository';
 import { SHELL_READS } from './repositories';
-import { TENANT_READS } from './tenant';
+import { INSTANCE_READS } from './tenant';
 import { COURSE_READS } from './courses';
 import { TICKET_READS } from './tickets';
-import { RUNNER_READS } from './runners';
+import { RUNNER_READS, selectOfferRunner } from './runners';
 import { COURSE_SHOW_READS } from './course';
 import { CONDITION_READS } from './conditions';
 import { SYNC_READS } from './sync';
@@ -42,7 +46,7 @@ import { ATTESTATION_READS } from './attestations';
 /** Every read served through here. A later domain appends its list — one line. */
 export const READS: ReadRoute[] = [
   ...SHELL_READS,
-  ...TENANT_READS,
+  ...INSTANCE_READS,
   ...REPOSITORY_READS,
   ...COURSE_READS,
   ...TICKET_READS,
@@ -59,21 +63,33 @@ function routeOf(action: string): ReadRoute | undefined {
   return byAction.get(action);
 }
 
-/** One path segment, decoded: a malformed escape is the caller's error, never a 500. */
-function decoded(raw: string): string {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    throw new BatonError('invalid-params', 'a malformed path segment');
-  }
-}
+type ReportingRunner = { id: number; incarnation: number };
 
 /** B-205: the strong ETag of this call's answer — the state version, the caller, the action,
  *  its path and its query, and the clock's coarse bucket where the read shows what the clock
  *  decides — through B-242's one helper. Decided after authorization and before the read. */
-export function etagOf(cx: ReadCtx, call: ReadCall, route: ReadRoute): string {
-  const query = [...call.url.searchParams].map(([k, v]) => `${k}=${v}`).sort().join('&');
-  return stateEtag(cx.store, callerKey(call.principal), `${call.action.id}\n${call.url.pathname}\n${query}`, route.clock ? clockBucket(cx.now()) : null, !route.quiet);
+export function etagOf(cx: ReadCtx, call: ReadCall, route: ReadRoute, runner: ReportingRunner | null = null): string {
+  const query = new URLSearchParams(call.url.searchParams);
+  // Sort by name only: readers using get() care about the order of repeated values.
+  query.sort();
+  const caller = callerKey(call.principal) + (runner === null ? '' : `:runner:${runner.id}:${runner.incarnation}`);
+  // Lease expiry is unversioned and can fall inside a clock bucket. Bind the tag to the
+  // current selection state as well as the store version so an expired runner cannot get 304.
+  const projection = (call.showInteractionLinks ? 'interaction-links' : 'redacted') + (call.offerView ? `:${call.offerView}` : '');
+  return stateEtag(cx.store, caller, `${call.action.id}\n${call.url.pathname}\n${query}\n${projection}`, route.clock ? clockBucket(cx.now()) : null, !route.quiet);
+}
+
+/** Optional R-BTN-14 proof, without refreshing liveness on a read. */
+async function reportingRunner(cx: ReadCtx, cred: string, req: Request): Promise<ReportingRunner | null> {
+  const secret = req.headers.get('X-Runner-Secret');
+  const legacy = req.headers.get('X-Worker-Secret');
+  if (secret !== null && legacy !== null && secret !== legacy) return null;
+  const proof = secret ?? legacy;
+  if (!proof) return null;
+  // Refuse an ambiguous proof rather than choosing between sessions with the same hash.
+  const owners = cx.sql<ReportingRunner & { reaped_at: number | null }>(
+    'SELECT id, incarnation, reaped_at FROM runners WHERE credential_id = ? AND secret_hash = ? LIMIT 2', cred, await sha256Hex(proof));
+  return owners.length === 1 && owners[0].reaped_at === null ? owners[0] : null;
 }
 
 /** Serve `req` if it is a read registered here; null otherwise, and the core's older routes
@@ -85,20 +101,41 @@ export async function dispatchRead(cx: ReadCtx, req: Request, url: URL): Promise
   const route = routeOf(hit.action.id)!;
   // One principal, then the one check (R-BTN-129): the caller against the entry, then the
   // repository the path names.
-  const who = await cx.core.readPrincipal(req);
+  const who = await readPrincipal(cx.core, req);
   const caller = authorizeAction(who.principal, hit.action);
-  const params = Object.fromEntries(Object.entries(hit.params).map(([k, v]) => [k, decoded(v)]));
+  const params = Object.fromEntries(Object.entries(hit.params).map(([k, v]) => [k, pathSegment(v)]));
   let repository: string | null = null;
   if ('repository' in params) {
     repository = checkRepositoryId(params.repository);
-    authorizeRepository(cx, who.principal, repository);
   }
-  const call: ReadCall = { action: hit.action, principal: who.principal, caller, repository, params, url, req: who.req };
+  const principal = who.principal;
+  const runner = principal.kind === 'key' && principal.role === 'runner'
+    ? await reportingRunner(cx, principal.cred, who.req) : null;
+  if (repository !== null) authorizeRepository(cx, principal, repository);
+  const sessionLink: SessionLinkView = (link, holder, incarnation, join) =>
+    link !== null && (principal.kind === 'session' || (runner?.id === holder && runner.incarnation === incarnation))
+      ? { session_url: link, session_link: true, ...(join === undefined ? {} : { session_join: principal.kind === 'session' && join }) }
+      : hiddenSessionLink(link, holder, incarnation, join);
+  // Check before the conditional response and strip before both ETag and cursor scoping.
+  if (hit.action.id === 'repo.tickets' && url.searchParams.has('tier')) {
+    const p = principal;
+    const actor = p.kind === 'session' ? `session:${p.id}` : `${p.role === 'runner' ? 'credential' : p.role}:${p.cred}`;
+    cx.core.deprecated.tierFields(cx.now(), actor, ['tickets.tier'], 'tickets list', repository);
+    url.searchParams.delete('tier');
+  }
+  const open = url.searchParams.get('open');
+  const deliverInteractions = hit.action.id === 'condition.list' && principal.kind === 'key' && principal.role === 'runner'
+    && repository !== null && (open === '1' || open === 'true') && url.searchParams.get('type') === 'interact'
+    && cx.sql(`SELECT 1 FROM runner_grants WHERE credential_id = ? AND repository_id = ?
+               AND revoked_at IS NULL AND deliver_interactions = 1`, principal.cred, repository).length > 0;
+  const call: ReadCall = { action: hit.action, principal, caller, repository, params, url, req: who.req, sessionLink, runnerId: runner?.id, showInteractionLinks: principal.kind === 'session' || deliverInteractions };
+  if (route.offers) selectOfferRunner(cx, call);
   const conditional = route.etag === undefined ? true : route.etag === false ? false : route.etag(call);
-  const etag = conditional ? etagOf(cx, call, route) : null;
-  if (etag && ifNoneMatch(req, etag)) return new Response(null, { status: 304, headers: { ETag: etag } });
+  const etag = conditional ? etagOf(cx, call, route, runner) : null;
+  if (etag && ifNoneMatch(req, etag)) return noStore(new Response(null, { status: 304, headers: { ETag: etag } }));
   const out = await route.run(cx, call);
   const res = out instanceof Response ? out : json(out);
   if (etag && res.ok) res.headers.set('ETag', etag);
-  return req.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
+  const reply = noStore(res);
+  return req.method === 'HEAD' ? new Response(null, { status: reply.status, headers: reply.headers }) : reply;
 }

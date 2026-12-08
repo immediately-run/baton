@@ -5,6 +5,7 @@
 // order (finding 17), and the plain-git variant end to end (finding 12) — a real branch, its
 // commits read from the checkout's own git (`gh` nowhere in sight), the run-tests close pushing a
 // marker and the station function reading it back. S-BTN-43's gate, at the unit level.
+import { GitRepo } from '../lib/gitRepo';
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -47,6 +48,18 @@ describe('markerOf, verifiedMarkers and gateOfBranch', () => {
     expect(verifiedMarkers([head, green], 'B-1', [{ ...record[0], leg: 'review' }])).toEqual([]);
   });
 
+  it('distinguishes a verified conflict on the path to merge from an ordinary red gate (S-BTN-12)', () => {
+    const red = { ...green, message: `${msg('red', head.sha)}\nBaton-Tested-Tree: ${sha('c')}` };
+    const conflict = { ...red, message: `${msg('red', head.sha)}\nBaton-Tested-Tree: conflict` };
+    const run = { ticket: 'B-1', leg: 'run-tests', claim_nonce: 'n1', evidence: red.sha, reached: 'reviewed' };
+    const verify = (commit: BranchCommit, record = run) => verifiedMarkers([head, commit], 'B-1', [record]);
+    expect(verify(conflict, { ...run, claim_nonce: 'other' })).toEqual([]);
+    expect(verify(conflict, { ...run, reached: 'pr-open' })[0]).not.toHaveProperty('mergeConflict');
+    expect(verify(red)[0]).not.toHaveProperty('mergeConflict');
+    expect(verify(conflict)[0]).toHaveProperty('mergeConflict', true);
+    expect(verify(conflict, { ...run, leg: 'merge' })[0]).toMatchObject({ mergeConflict: true, leg: 'merge' });
+  });
+
   it('the gate is the newest counted marker that tested the content head, by order', () => {
     const counted = verifiedMarkers([head, green], 'B-1', [{ ticket: 'B-1', leg: 'run-tests', claim_nonce: 'n1', evidence: sha('b') }]);
     expect(gateOfBranch([head, green], counted)).toBe('green');
@@ -54,24 +67,48 @@ describe('markerOf, verifiedMarkers and gateOfBranch', () => {
     expect(gateOfBranch([head, green, { sha: sha('d'), at: 0, parent: sha('b'), empty: false, message: 'late' }], counted)).toBe('open');
     expect(gateOfBranch([head], [])).toBe('open');
   });
+
+  it('reopens the gate on a base-only advance and counts a fresh marker atop the old one', () => {
+    const first = { ...green, message: `${green.message}\nBaton-Tested-Base: ${sha('e')}` };
+    const red = { ...green, sha: sha('c'), parent: first.sha, at: 3, message: `${msg('red', first.sha, 'n2')}\nBaton-Tested-Base: ${sha('f')}` };
+    const ticket = { id: 'B-1', depends_on: [], blocked_by: [] } as unknown as PostedTicket;
+    const baton = { legs: [first, red].map((m, i) => ({ ticket: ticket.id, leg: 'run-tests', claim_nonce: `n${i + 1}`, evidence: m.sha })) };
+    const route = (commits: BranchCommit[], defaultHead: string) => stationsPr({ tickets: [ticket],
+      facts: [{ number: 1, state: 'open', head: 'claude/B-1-work', pushedAt: 1, checks: [], reviews: [], commits }],
+      closed: new Set(), baton, graph: CREATE_PR_COURSE, defaultHead }).stations[ticket.id].next_leg;
+    expect(route([head, first], sha('e'))).toBe('review');
+    expect(route([head, first], sha('f'))).toBe('run-tests');
+    expect(route([head, first, red], sha('f'))).toBe('fix');
+  });
+
+  it('requires a current gate result even after approval (S-BTN-230)', () => {
+    const first = { ...green, message: `${green.message}\nBaton-Tested-Base: ${sha('e')}` };
+    const fresh = { ...green, sha: sha('d'), at: 4, parent: first.sha, message: `${msg('green', first.sha, 'n2')}\nBaton-Tested-Base: ${sha('f')}` };
+    const ticket = { id: 'B-1', depends_on: [], blocked_by: [] } as unknown as PostedTicket;
+    const url = 'https://github.com/o/r/pull/1#issuecomment-1';
+    const baton = { legs: [...[first, fresh].map((m, i) => ({ ticket: ticket.id, leg: 'run-tests', claim_nonce: `n${i + 1}`, evidence: m.sha })),
+      { ticket: ticket.id, leg: 'review', claim_nonce: 'r', evidence: url }] };
+    const place = (defaultHead: string, commits: BranchCommit[]) => stationsPr({ tickets: [ticket],
+      facts: [{ number: 1, state: 'open', head: 'claude/B-1-work', pushedAt: 1, checks: [], commits,
+        reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: 3, url }] }],
+      closed: new Set(), baton, graph: CREATE_PR_COURSE, defaultHead }).stations[ticket.id];
+    expect(place(sha('e'), [head, first])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(place(sha('f'), [head, first])).toMatchObject({ station: 'reviewed', next_leg: 'run-tests' });
+    expect(place(sha('f'), [head, first, fresh])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(place(sha('e'), [head, first, fresh])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+  });
 });
 
 /** One fixture repository: a bare origin and a clone whose PR branch the gate marks. */
-class Repo {
-  readonly dir = mkdtempSync(join(tmpdir(), 'baton-b110-'));
-  readonly origin = mkdtempSync(join(tmpdir(), 'baton-b110-origin-'));
+class MarkerHistory extends GitRepo {
+  get origin(): string { return this.bare; }
   private n = 0;
   constructor() {
-    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', this.origin], { stdio: 'ignore' });
-    for (const a of [['init', '-q', '-b', 'main'], ['config', 'user.email', 'b110@test'], ['config', 'user.name', 'b110'], ['remote', 'add', 'origin', this.origin]]) {
-      execFileSync('git', ['-C', this.dir, ...a], { stdio: 'ignore' });
-    }
+    super('baton-markers-', { origin: true });
   }
-  git(...args: string[]): string {
-    return execFileSync('git', ['-C', this.dir, ...args], { encoding: 'utf8' }).trim();
-  }
+
   /** One content commit at a controlled time. */
-  commit(at: Date, message: string): string {
+  datedCommit(at: Date, message: string): string {
     writeFileSync(join(this.dir, 'work.log'), `${++this.n}\n`);
     execFileSync('git', ['-C', this.dir, 'add', '-A'], { stdio: 'ignore' });
     execFileSync('git', ['-C', this.dir, 'commit', '-q', '-m', message, '--date', at.toISOString()], { env: { ...process.env, GIT_COMMITTER_DATE: at.toISOString() } });
@@ -82,49 +119,46 @@ class Repo {
     const env = at ? { ...process.env, GIT_COMMITTER_DATE: at.toISOString(), GIT_AUTHOR_DATE: at.toISOString() } : process.env;
     return execFileSync('git', ['-C', this.dir, 'commit-tree', `${tested}^{tree}`, '-p', tested, '-m', `baton: tests ${tests} for B-1`, '-m', `Baton-Tests: ${tests}\nBaton-Tested: ${tested}\nBaton-Claim: ${nonce}`], { encoding: 'utf8', env }).trim();
   }
-  dispose(): void {
-    rmSync(this.dir, { recursive: true, force: true });
-    rmSync(this.origin, { recursive: true, force: true });
-  }
+
 }
 
 describe('the plain-git variant (B-110)', () => {
   const ticket: PostedTicket = { id: 'B-1', course_id: 'create-pr', path: 'tickets/B-1.mdx', title: 'B-1', requires: [], operator_only: false, expedite: false, depends_on: [], blocked_by: [], repos: [] };
 
-  it('the close pushes the marker the run made to the branch it tested; a moved branch refuses it', () => {
-    const repo = new Repo();
+  it('the close pushes the marker the run made to the branch it tested; a moved branch refuses it', async () => {
+    const repo = new MarkerHistory();
     try {
-      repo.commit(new Date(1_000_000), 'base');
+      repo.datedCommit(new Date(1_000_000), 'base');
       repo.git('push', '-q', 'origin', 'HEAD:refs/heads/main');
-      const tested = repo.commit(new Date(1_001_000), 'the work');
+      const tested = repo.datedCommit(new Date(1_001_000), 'the work');
       repo.git('push', '-q', 'origin', 'HEAD:refs/heads/claude/B-1-x');
       const marker = repo.marker(tested, 'red', 'n1');
       const ctx = { checkout: repo.dir, ticket: { id: 'docs:B-1', home: 'docs' }, leg: 'run-tests', claim: { nonce: 'n1' } };
-      expect(testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', branch: 'claude/B-1-x', tested, marker })).toBe(marker);
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', branch: 'claude/B-1-x', tested, marker })).resolves.toBe(marker);
       expect(execFileSync('git', ['-C', repo.origin, 'rev-parse', 'refs/heads/claude/B-1-x'], { encoding: 'utf8' }).trim()).toBe(marker);
       // The home checkout's own branch never moved: the marker was made with commit-tree.
       expect(repo.git('rev-parse', 'HEAD')).toBe(tested);
       // A branch that moved since the fetch refuses the push: the leg fails rather than mark a head it did not test.
       const stale = repo.marker(tested, 'green', 'n2');
-      expect(() => testsClose(ctx, { reached: 'pr-open', next: 'review', tests: 'green', branch: 'claude/B-1-x', tested, marker: stale })).toThrow();
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'review', tests: 'green', branch: 'claude/B-1-x', tested, marker: stale })).rejects.toThrow();
       // A result missing its verdict, branch, head or marker fails the close naming it.
-      expect(() => testsClose(ctx, { reached: 'pr-open', next: 'fix' })).toThrow('neither green nor red');
-      expect(() => testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', tested, marker })).toThrow('no PR branch');
-      expect(() => testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', branch: 'claude/B-1-x', marker })).toThrow('no tested head');
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'fix' })).rejects.toThrow('neither green nor red');
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', tested, marker })).rejects.toThrow('no PR branch');
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', branch: 'claude/B-1-x', marker })).rejects.toThrow('no tested head');
     } finally {
       repo.dispose();
     }
   });
 
   it('the gate routes from the branch\'s own commits — no forge, no adapter, no gh — counting only Baton\'s recorded evidence', () => {
-    const repo = new Repo();
+    const repo = new MarkerHistory();
     try {
-      repo.commit(new Date(1_000_000), 'base');
+      repo.datedCommit(new Date(1_000_000), 'base');
       const base = repo.git('rev-parse', 'HEAD');
-      const work = repo.commit(new Date(1_001_000), 'the work');
+      const work = repo.datedCommit(new Date(1_001_000), 'the work');
       const red = repo.marker(work, 'red', 'n1', new Date(1_002_000));
       repo.git('reset', '-q', '--hard', red);
-      const fix = repo.commit(new Date(1_003_000), 'the fix');
+      const fix = repo.datedCommit(new Date(1_003_000), 'the fix');
       const green = repo.marker(fix, 'green', 'n2', new Date(1_004_000));
       repo.git('reset', '-q', '--hard', green);
       const run = (args: string[]) => execFileSync('git', ['-C', repo.dir, ...args], { encoding: 'utf8' });

@@ -1,0 +1,12 @@
+---
+title: B-373 review round 2
+description: Disposition of the short-hold decision and the framed key banner display finding.
+---
+
+The [review of Baton #494](https://github.com/immediately-run/baton/pull/494#pullrequestreview-6108987791)
+at `81db2b48409ce97b06b70dcf1d395242b864a8a1` returned changes.
+
+| Finding | Disposition |
+|---|---|
+| [Owner decision on short holds is still not recorded](https://github.com/immediately-run/baton/pull/494#discussion_r4736639406) | Still open. This fix leg asked through the harness again, but the non-interactive run cancelled the question. No owner answer was received; the existing masking policy remains. |
+| [A BEGIN banner renders an extra redaction line](https://github.com/immediately-run/baton/pull/494#discussion_r4736639418) | Fixed. Key-block masking sees the display line without its delimiter; exact-literal matching still sees the full LF or CRLF frame. Both frame variants have a regression. |

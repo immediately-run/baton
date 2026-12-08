@@ -9,7 +9,7 @@
 // `/conditions/{id}` finds the page in the tree. A hostile string stays text everywhere.
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { ACTIONS, actionsFor } from '../../src/core/actions';
+import { actionsFor } from '../../src/core/actions';
 import { SCREENS } from '../../src/core/screens';
 import { ConditionScreen } from '../../src/dashboard/screens/conditions/ConditionScreen';
 import { ConditionsScreen, LISTINGS } from '../../src/dashboard/screens/conditions/ConditionsScreen';
@@ -37,7 +37,7 @@ const question = (over: Partial<Question> = {}): Question => ({
   answerable: false, why: 'an administrator’s session answers no person leg', human_only: false, ...over,
 });
 const needs = (over: Partial<NeedsYou> = {}): NeedsYou => ({
-  repository: 'docs', conditions: [], questions: [], listings: {}, held_posts: 0, elsewhere: ['keys', 'capacity'], not_built: { resolve: 'B-56' }, server_time: NOW, ...over,
+  repository: 'docs', conditions: [], questions: [], listings: {}, held_posts: 0, elsewhere: ['keys', 'capacity'], server_time: NOW, ...over,
 });
 const props = (screen: typeof LIST, params: Record<string, string>): ScreenProps => ({ screen, params, repository: repoRow('docs'), repos, role: 'administrator' });
 const renderList = (answer: NeedsYou, extra: Record<string, object> = {}, acts: Action[] = actions) => {
@@ -72,24 +72,16 @@ describe('the Conditions list (B-219 item 1)', () => {
   });
 
   it('restarts are text where the read allows none, and a control only where it names one', async () => {
-    const resolve: Action = {
-      id: 'ticket.resolve', summary: 'Resolve: restart the ticket.', effect: 'write', http: { method: 'POST', path: '/v1/ui/conditions/{condition}/resolve' },
-      callers: [{ principal: 'session', scope: 'instance', roles: ['administrator'] }],
-      input: { type: 'object', required: ['restart'], properties: { restart: { type: 'string', enum: ['retry', 'park'] } } }, ui: { view: ['repository/conditions/{condition}'] },
-    };
-    const { calls } = renderList(needs({ conditions: [condition(1), condition(2, { allowed: ['ticket.resolve'] })] }), { 'POST /v1/ui/conditions/2/resolve': { ok: true } }, [...actions, resolve]);
+    const { calls } = renderList(needs({ conditions: [condition(1), condition(2, { allowed: ['ticket.resolve'], unblocks: ['docs:B'] })] }), { 'POST /v1/ui/conditions/2/resolve': { ok: true } });
     await screen.findByRole('heading', { name: 'Needs you' });
     const [denied, allowed] = rowsOf();
-    // Both rows name the restarts as text; the default is marked.
     expect(denied.querySelector('.needs-restarts')!.textContent).toBe('retry (default) — run it againpark — hold it');
     expect(within(denied).queryByRole('button')).toBeNull();
-    expect(screen.getByText(/Resolving a condition by one of its restarts is not built yet/).textContent).toContain('B-56');
-    // The registry places it, and the read allows it on this one alone.
-    fireEvent.click(within(allowed).getByRole('button', { name: 'Resolve' }));
+    expect(within(allowed).getByRole('link', { name: 'docs:B' }).getAttribute('href')).toBe('/repositories/docs/tickets/B');
+    fireEvent.click(within(allowed).getByRole('button', { name: 'Apply retry' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
-    expect(calls.find((c) => c.method === 'POST')).toMatchObject({ path: '/v1/ui/conditions/2/resolve', body: { restart: 'retry' } });
-    // The real registry has no such entry: nothing is drawn for a session today.
-    expect(ACTIONS.some((a) => a.ui?.view.includes('repository/conditions/{condition}'))).toBe(false);
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ restart: 'retry' });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('a person leg’s options are text with the CLI line and the read’s reason, never buttons', async () => {
@@ -114,10 +106,10 @@ describe('the Conditions list (B-219 item 1)', () => {
     ] }));
     await screen.findByRole('heading', { name: 'Needs you' });
     const [ok, bad, asked] = rowsOf();
-    const link = within(ok).getByRole('link', { name: /Open session/ });
-    expect([link.getAttribute('href'), link.getAttribute('rel'), link.textContent]).toEqual(['https://claude.ai/s/r_1', 'noopener noreferrer', 'Open session (claude.ai)']);
-    expect(within(bad).queryByRole('link', { name: /Open session/ })).toBeNull();
-    expect(bad.querySelector('.unlinked')!.textContent).toBe('Open session');
+    const link = within(ok).getByRole('link', { name: /Open leg page/ });
+    expect([link.getAttribute('href'), link.getAttribute('rel'), link.textContent]).toEqual(['https://claude.ai/s/r_1', 'noopener noreferrer', 'Open leg page (claude.ai)']);
+    expect(within(bad).queryByRole('link', { name: /Open leg page/ })).toBeNull();
+    expect(bad.querySelector('.unlinked')!.textContent).toBe('Open leg page');
     // A condition's own url on a host outside the repository's web_base is text too.
     expect(asked.querySelector('.unlinked')!.textContent).toBe('where it is asked');
     expect(asked.querySelector('a.ext')).toBeNull();
@@ -132,6 +124,11 @@ describe('the Conditions list (B-219 item 1)', () => {
         unconfirmed: [{ id: 7, ticket_id: 'docs:U', runner_id: 2, ended_at: NOW - 120_000, end_reason: 'done' }],
         adoptions: [{ ticket_id: 'docs:L', session_name: 's-1', requested_at: NOW - 1000 }],
         blocked_capability: [],
+        // S-BTN-56: sync wants and dispatch problems are visible on Conditions.
+        sync_late: [{ repository_id: 'docs', kind: 'baton.sync-late', wanted_at: NOW - 3_600_000 }],
+        mirror_late: [{ repository_id: 'docs', kind: 'baton.mirror-late', wanted_at: NOW - 3_600_000 }],
+        forge_secret_missing: [{ repository_id: 'docs', kind: 'baton.forge-secret-missing', use: 'dispatch' }],
+        sync_control_changes: [{ at: NOW, changes: [{ path: HOSTILE, pusher: 'worker', commit: 'abc' }] }],
         something_new: [{ a: 1 }],
       },
       held_posts: 2,
@@ -141,15 +138,16 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(document.body.textContent).toContain(HOSTILE);
     const also = screen.getByRole('heading', { name: 'Also waiting' }).closest('section')!;
     const names = [...also.querySelectorAll('.needs-kind')].map((k) => k.textContent);
-    expect(names).toEqual(['◆Unconfirmed', '‖Held', '▲Adoption asked for']);
+    expect(names).toEqual(['◆Unconfirmed', '‖Held', '▲Sync late', '▲Mirror late', '▲Forge secret missing', '▲Control paths changed or unverified', '▲Adoption asked for']);
     expect(within(also as HTMLElement).getByRole('link', { name: 'docs:H' }).getAttribute('href')).toBe('/repositories/docs/tickets/H');
     expect(within(also as HTMLElement).getByRole('link', { name: 'Sync' }).getAttribute('href')).toBe('/repositories/docs/sync');
     // A listing this page has no name for is named as the read names it, never dropped.
     expect(also.textContent).toContain('something_new (1)');
     expect(screen.getByRole('link', { name: /2 held on Sync/ }).getAttribute('href')).toBe('/repositories/docs/sync');
     // Every listing the page names is one the read can serve.
-    expect(LISTINGS.map((l) => l.key).sort()).toEqual(['adoptions', 'bars_mismatch', 'blocked_capability', 'course_changed', 'courses_refused', 'fence_pending', 'held_items',
-      'no_owner_channel', 'policy', 'pool_unclaimed', 'regressed', 'scope', 'stale_skills', 'unacknowledged_releases', 'unconfirmed', 'unsigned_control']);
+    expect(LISTINGS.map((l) => l.key).sort()).toEqual(['adoptions', 'awaiting_sync', 'bars_mismatch', 'blocked_capability', 'course_changed', 'courses_refused', 'fence_pending',
+      'forge_secret_missing', 'held_items', 'mirror_late', 'no_owner_channel', 'policy', 'pool_unclaimed', 'scope', 'stale_skills', 'sync_control_changes', 'sync_lapses', 'sync_late',
+      'unacknowledged_releases', 'unconfirmed', 'unsigned_control']);
   });
 
   it('?type= and ?ticket= filter and stay in the URL; ?open=0 reads the whole list', async () => {
@@ -179,12 +177,30 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(await screen.findByText('Nothing needs you right now.')).toBeDefined();
     expect(screen.getByText('Nothing else is waiting.')).toBeDefined();
   });
+
+  it('counts a retry condition once and leaves the batch controls outside the filtered list', async () => {
+    renderList(needs({
+      conditions: [condition(1, { type: 'baton.retries' })],
+      retry_decisions: [{ ticket_id: 'docs:A', station: 'filed', opened_at: NOW }],
+    }));
+    const section = await screen.findByRole('region', { name: 'Needs you' });
+    const badge = section.querySelector('.count')!;
+    expect(badge.textContent).toBe('1');
+    expect(badge.classList.contains('tone-warn')).toBe(true);
+    expect(within(section).getByText('1 open retry decisions')).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText('Ticket'), { target: { value: 'B' } });
+    await within(section).findByText('Nothing needs you right now.');
+    expect(badge.textContent).toBe('0');
+    expect(badge.classList.contains('tone-mut')).toBe(true);
+    expect(within(section).queryByText('1 open retry decisions')).toBeNull();
+  });
 });
 
 describe('the Resolve page (B-219 item 2)', () => {
   const shown = (over: Record<string, unknown> = {}) => ({
     ...condition(4, { severity: 'high' }), repository: 'docs', claim_id: 9,
-    ticket: { ticket_id: 'docs:A', title: 'A — a fixture', course_id: 'course-a', station: 'station-a', next_leg: 'leg-b' }, unblocks: ['docs:B'], not_built: { resolve: 'B-56' }, ...over,
+    ticket: { ticket_id: 'docs:A', title: 'A — a fixture', course_id: 'course-a', station: 'station-a', next_leg: 'leg-b' }, unblocks: ['docs:B'], ...over,
   });
   const renderOne = (answer: () => object) => {
     const fetched = mockFetch({ '/v1/repositories/docs/conditions/4': () => ({ body: answer() }) });
@@ -200,19 +216,19 @@ describe('the Resolve page (B-219 item 2)', () => {
     expect(document.querySelector('.kv')!.textContent).toContain('stands atstation-a · next leg leg-b');
     expect(document.querySelector('.resolve-restarts')!.textContent).toBe('retry (default) — run it againpark — hold it');
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText(/is not built yet/).textContent).toContain('B-56');
+    expect(screen.getByText('This session cannot resolve the condition.')).toBeDefined();
     const waiting = screen.getByRole('heading', { name: 'Waiting on its ticket' }).closest('section') as HTMLElement;
     expect(within(waiting).getByRole('link', { name: 'docs:B' }).getAttribute('href')).toBe('/repositories/docs/tickets/B');
     expect(screen.queryByText(/This condition is closed/)).toBeNull();
     closed = true;
     await act(() => store.refresh());
     expect((await screen.findByText(/This condition is closed/)).textContent).toContain('closed (resolved). Nothing waits on it.');
-    expect(screen.queryByText(/is not built yet/)).toBeNull();
+    expect(screen.queryByText('This session cannot resolve the condition.')).toBeNull();
   });
 
   it('an interaction request shows its session link and takes no restart; a hostile value is text', async () => {
     renderOne(() => shown({ type: 'interact', disposition: 'notify', restarts: null, default: null, url: 'https://claude.ai/s/r_1', leg: HOSTILE, ticket: { ticket_id: 'docs:A', title: HOSTILE, station: HOSTILE } }));
-    const link = await screen.findByRole('link', { name: /Open session/ });
+    const link = await screen.findByRole('link', { name: /Open leg page/ });
     expect(link.getAttribute('href')).toBe('https://claude.ai/s/r_1');
     expect(screen.getByText(/takes no restart/)).toBeDefined();
     expect(document.querySelector('img')).toBeNull();

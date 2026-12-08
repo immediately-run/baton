@@ -491,7 +491,7 @@ function canonical(v) {
 const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d+)?([Zz]|[+-](\d{2}):(\d{2}))$/;
 /** RFC 3339 §5.6, in range: month, the month's days (leap years too), hour, minute, second (60
  *  for a leap second) and the offset's hour and minute. */
-function isDateTime(s) {
+export function isDateTime(s) {
   const m = DATE_TIME.exec(s);
   if (!m) return false;
   const [y, mo, d, h, mi, se] = m.slice(1, 7).map(Number);
@@ -629,7 +629,8 @@ export function baseChain(id, resolve) {
 /**
  * R-BTN-108: whether an inline value of `id` may be stored — its whole chain bounds it: every
  * object schema sets `additionalProperties: false` and every string schema a `maxLength` of at
- * most 256. Returns the first unbounded place, or null when bounded.
+ * most 256 (300 for the standard owner question and its finding). Returns the first unbounded
+ * place, or null when bounded.
  */
 export function unboundedAt(id, resolve) {
   // Whether a schema bounds its value does not depend on where it is referenced from, so each
@@ -650,7 +651,8 @@ export function unboundedAt(id, resolve) {
       }
       const ts = own(x, 'type') ? (Array.isArray(x.type) ? x.type : [x.type]) : [];
       if ((ts.includes('object') || own(x, 'properties')) && x.additionalProperties !== false) { found = `${cid}${path}: an object without additionalProperties: false`; return; }
-      if (ts.includes('string') && !own(x, 'enum') && !own(x, 'const') && !(isCount(x.maxLength) && x.maxLength <= INLINE_STRING_MAX)) { found = `${cid}${path}: a string without maxLength ≤ ${INLINE_STRING_MAX}`; return; }
+      const stringMax = cid === 'std:review-question@1' && depth === 1 && (path === '/finding' || path === '/question') ? 300 : INLINE_STRING_MAX;
+      if (ts.includes('string') && !own(x, 'enum') && !own(x, 'const') && !(isCount(x.maxLength) && x.maxLength <= stringMax)) { found = `${cid}${path}: a string without maxLength ≤ ${stringMax}`; return; }
       // The root too: a schema that leaves its value's type open bounds nothing (1-A-1).
       if (!ts.length && !own(x, 'const') && !own(x, 'enum') && !own(x, '$ref')) { found = `${cid}${path}: a value of any type`; return; }
       if (isObj(x.properties)) for (const [k, v] of Object.entries(x.properties)) walk(v, `${path}/${k}`, depth + 1);

@@ -1,0 +1,11 @@
+---
+title: B-401 review round 2
+description: Final approval of the finding that Baton's current records cannot verify a claim pushed a PR head.
+---
+
+**Reviewed head:** `aa262a44a997f287a659aee6b5c4fde946d8768a`.
+**Verdict:** approved in [forge review](https://github.com/immediately-run/baton/pull/554#pullrequestreview-6139722371), with a [Baton approval marker](https://github.com/immediately-run/baton/pull/554#issuecomment-7325029309).
+
+- The claim-push blocker is closed by documenting the missing evidence, not by weakening the check. Reported refs, accepted PR mappings, and the short-lived forge push record do not bind a ref update to a claim. A hand-opened PR does not establish who pushed its head.
+- The other four [round-one findings](B-401-round-1.mdx) no longer apply to this PR because the reader and cutover designs were withdrawn. They were not solved by this change.
+- No new or open findings. The forge `test` check passed on this head. The approval covers the feasibility finding only, not the reader build or forge sync retirement.

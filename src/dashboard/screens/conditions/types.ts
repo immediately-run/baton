@@ -2,7 +2,7 @@
 // conditions.ts`). Every field is still untrusted data: drawn through `Text`, `ExtLink` or
 // `View`, never trusted for more than its shape.
 
-/** One condition, as `repo.needs-you`, `repo.conditions` and `condition.show` answer it. */
+/** One condition, as `repo.needs-you`, `condition.list` and `condition.show` answer it. */
 export interface Condition {
   condition_id: number;
   ticket_id: string;
@@ -20,6 +20,9 @@ export interface Condition {
   closed_how?: string | null;
   resolve_url?: string;
   allowed?: string[];
+  unblocks?: string[];
+  runner_id?: number;
+  detail?: { unsupported?: string; client_version?: string | null; reason?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
 }
 
 /** `condition.show`: the condition with its ticket's position and what waits on its ticket. */
@@ -55,6 +58,7 @@ export interface NeedsYou {
   repository: string;
   conditions: Condition[];
   questions: Question[];
+  retry_decisions?: { ticket_id: string; station: string | null; opened_at: number | null }[];
   listings: Record<string, ListingRow[]>;
   held_posts: number;
   elsewhere: string[];
@@ -62,7 +66,7 @@ export interface NeedsYou {
   server_time?: number;
 }
 
-/** `repo.conditions`: the list, open and closed, by id. */
+/** `condition.list`: the list, open and closed, by id. */
 export interface ConditionsPage {
   conditions: Condition[];
   cursor: string | null;

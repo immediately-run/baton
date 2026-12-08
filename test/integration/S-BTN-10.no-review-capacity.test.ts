@@ -6,7 +6,7 @@
 // (The owner bar that empties the seats, its lift dispatching a sync, is R3-1240's; listing the
 // ticket under Needs you after 72 h not ready is R3-1251's.) Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { advance, beat, claimItem, claimRow, cutover, endClaim, Git, placed, recommended, register, rows, setClock } from '../helpers';
+import { advance, beat, claimItem, claimRow, cutover, endClaim, Git, ownerCall, ORIGIN, placed, recommended, register, rows, setClock, tick } from '../helpers';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 let git: Git;
@@ -27,7 +27,7 @@ describe('S-BTN-10 no reviewer capacity', () => {
     // implement's evidence is pushed; the sync places the ticket at pr-open, review waiting.
     git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'review-seats']]));
     await git.post();
-    expect((await beat('vm-a', w1.secret)).json.claim.git).toEqual({ station: 'pr-open', path: [{ leg: 'implement', reached: 'pr-open' }], path_len: 1, regressed: false,
+    expect((await beat('vm-a', w1.secret)).json.claim.git).toEqual({ station: 'pr-open', path: [{ leg: 'implement', reached: 'pr-open' }], path_len: 1,
       next: [{ leg: 'review', state: 'waiting', waiting_on: 'review-seats' }] });
     // No ready leg: the holder suspends where it reached, with its hand-off (R-BTN-44).
     expect((await endClaim('vm-a', w1.secret, c.claim_id, { end_reason: 'suspended:pr-open', detail: 'awaiting-review-seats' })).status).toBe(200);
@@ -39,6 +39,21 @@ describe('S-BTN-10 no reviewer capacity', () => {
     // Waiting, it is offered to nobody, and a claim by name is refused on readiness.
     expect(await recommended(w2.id)).toEqual([]);
     expect((await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-1' })).json).toMatchObject({ code: 'not-eligible', rule: 1, rule_code: 'not-ready' });
+    const stalled = () => rows<{ id: number }>("SELECT id FROM conditions WHERE ticket_id = 'docs:T-1' AND type = 'baton.stalled' AND outcome = 'open'");
+    const due = T0 + 72 * 3_600_000;
+    await setClock(due - 1);
+    await tick();
+    expect(await stalled()).toEqual([]);
+    await setClock(due);
+    await tick();
+    const [condition] = await stalled();
+    expect(condition).toBeDefined();
+    expect((await ownerCall(`/v1/ui/conditions/${condition.id}/resolve`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ restart: 'retry' }),
+    })).status).toBe(200);
+    await tick();
+    expect(await stalled()).toEqual([]);
+    expect(await rows('SELECT restart, closed_at FROM conditions WHERE id = ?', condition.id)).toEqual([{ restart: 'retry', closed_at: due }]);
     // The seats free up: the sync posts review ready, and the ticket is recommended again — the
     // same runner included — at pr-open, review queued, with no owner action.
     git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));

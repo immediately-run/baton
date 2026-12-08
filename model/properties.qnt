@@ -12,7 +12,6 @@ module properties {
   const P_GRANTED: str -> Set[str]
   const P_REQUIRES: str -> Set[str]
   const P_RESOURCES: Set[str]
-  const P_NEEDS: str -> Set[str]
   // R-BTN-178 (B-106): the capabilities with a capacity and each one's capacity — `sim` seats
   // one to explore rule 11, `small` none (capacity off, the proof's shape unchanged).
   const P_CAPPED: Set[str]
@@ -24,7 +23,7 @@ module properties {
                REQUIRED = Set("fix", "merge"), MAX_TIME = 12,
                MAX_ATTEMPTS = 2, BACKOFF = 2, MAX_BLOCKED = 1,
                DECLARED = P_DECLARED, GRANTED = P_GRANTED, REQUIRES = P_REQUIRES,
-               RESOURCES = P_RESOURCES, NEEDS = P_NEEDS,
+               RESOURCES = P_RESOURCES,
                CAPPED = P_CAPPED, SEATCAP = P_SEATCAP).* from "./baton"
   action pinit = init
   action pstep = step
@@ -94,25 +93,10 @@ module properties {
       (c.confirmObs > c.claimObs and (c.kind == "done" or c.confirmObs > c.endObs))
   })
 
-  // R-BTN-10, R-BTN-71: monotone confirmation — a confirmed suspension's path is in git,
-  // unless git has since regressed or the claim ended regressed.
-  val confirmedIsInGit = st.claims.keys().forall(i => {
-    val c = st.claims.get(i)
-    not(c.confirmed and c.kind == "suspended" and c.confirmObs != -1)
-      or c.endedRegressed or st.gitRegressedEver.get(c.ticket)
-      or isPrefix(expected(c), st.gitPath.get(c.ticket))
-  })
-
   // R-BTN-35: a claim is ended stale only when git took the ticket away.
   val staleOnlyWhenTakenAway = st.claims.keys().forall(i => {
     val c = st.claims.get(i)
     c.kind != "stale" or st.withdrawn.get(c.ticket)
-  })
-
-  // §5.3: a claim is flagged regressed only when git really lost a leg — lag never is.
-  val regressedOnlyWhenGitRegressed = st.claims.keys().forall(i => {
-    val c = st.claims.get(i)
-    not(c.regressed) or st.gitRegressedEver.get(c.ticket)
   })
 
   // R-BTN-63, R-BTN-69: bounded loops — no claim runs a leg past its max_runs.
@@ -169,11 +153,6 @@ module properties {
   // R-BTN-75 (R3-1254 part 2b): the `capability` rows are what the fleet Baton last counted
   // says — every change to what a runner declares, or to the live set, recounts.
   val capabilityRowsCounted = TICKETS.forall(t => st.capRows.get(t) == capRowsFor(st, st.fleetLive, t))
-  // R-BTN-77 as amended by R3-1251: a lost answer is remembered only while the ticket is
-  // unblocked and its `blocked` is still open — the `unblocked` it is owed.
-  val answerLostOwesUnblocked = TICKETS.forall(t =>
-    st.lost.get(t) == Set() or (not(st.blocked.get(t)) and st.lastEvent.get(t) == "blocked"))
-
   // R-BTN-178 (B-106): no capability is seated past its capacity — the seats of the claims that
   // hold (an active claim, or a fence-pending reap; every other end released them) never exceed
   // it. With no capped capability the property is trivially true, as the instance means it to be.
@@ -185,8 +164,10 @@ module properties {
   // `npm run model:verify`); `safety` is their conjunction, so no property is left out of a split.
   val safetyA = and { observationsIncrease, oneLiveHolderPerTicket, oneClaimPerRunner, staleOnlyWhenTakenAway, writingLegsBarred }
   val safetyB = and { confirmationAfterEnd, gatesHeld, noActAfterLoss, noStuckTicket, unblockedFollowsBlocked }
-  val safetyC = and { confirmedIsInGit, regressedOnlyWhenGitRegressed, capabilityRowsCounted, answerLostOwesUnblocked }
-  val safetyD = and { boundedLoops, blockedIsStored, attemptsBounded, blockedEndsBounded, capacityRespected }
+  val safetyC = capabilityRowsCounted
+  val noTimeoutInsideFinishGrace = claimsWhere(c => c.status == "active" and c.finishGraceUntil > st.now
+                                                       and c.releasePhase != "none").size() == 0
+  val safetyD = and { boundedLoops, blockedIsStored, attemptsBounded, blockedEndsBounded, capacityRespected, noTimeoutInsideFinishGrace }
   val safety = and { safetyA, safetyB, safetyC, safetyD }
 
   // ---- liveness: in liveness.qnt, so the safety proof does not carry the fairness terms ----

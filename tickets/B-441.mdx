@@ -1,0 +1,58 @@
+---
+title: "B-441 — B-131's remaining work under the stage-2 forge gate: what is left, and retire Baton's broker reads"
+id: B-441
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1154
+tier: critical
+description: "What B-131 left, after the owner chose the stage-2 forge gate (2026-12-01): set its open items against the gate, and retire Baton's broker reads."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), to "file its remaining work as a new ticket and then close #467": "yes". This ticket carries B-131's open criteria; B-131 ends with its merged parts.
+
+**Spec:** [BATON_SPEC §12.9](../spec/BATON_SPEC/12-security.md#sec-12-9) (the host forge broker); [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)); FIELDHOUSE_SPEC R-FH-3, R-FH-11, R-FH-90; `docs/security-model.mdx` (OWASP mapping, hole 3).
+
+**Depends on:** none in Baton; fieldhouse FLDH-60 and FLDH-61 for what the gate does (reading, not code). B-131's first-host and R-FH-11 criteria move to those two tickets. Fieldhouse's prototype is removed by a Fieldhouse ticket, not here. **The owner's choice, 2026-12-01 (in a Claude Code session on bering):** "stage 2 forge gate". Fieldhouse's stage-1 GitHub App exception is not taken: no App broker runs in stage 1, and the stage-2 gate (fieldhouse FLDH-60, FLDH-61) holds the credential. **Related:** B-131 (what is built), B-140.
+
+### What is built
+
+- Baton's signed broker reads (`GET /v1/forge-scope/runner/{run}` and `/broker/{run}`), from B-131's merged work.
+- The finished leg's session kept for its hand-off, with a session given a forge proof ended at the advance (#523).
+- Fieldhouse#49's broker prototype, merged with a rollout hold: not a stage-1 replacement.
+
+### What to build
+
+1. **First, what the gate leaves to build.** Set B-131 items 1 to 3 and 5 against FLDH-60 and FLDH-61, and close here what the gate covers. An App broker is not built for stage 1.
+2. **Baton's unused reads.** Retire `GET /v1/forge-scope/runner/{run}` and `/broker/{run}`, `BATON_FORGE_BROKER_KEYS`, the runner's and executor's calls and fields for them (`forgeProof`), and their §12.9 text. The owner's choice of the gate leaves them no caller but Fieldhouse's held prototype (fieldhouse#49). Keep migration `0144` and every other migration.
+3. **The forge-proof guard** (#523) goes with item 2, and its tests with it.
+
+### Exit criteria
+
+- [ ] The PR says, for each of B-131 items 1 to 3 and 5, what the gate covers, with its FLDH ticket, and what this ticket builds
+- [ ] The broker reads and their keys, calls and spec text are gone; a request to either route is answered like any unknown route
+- [ ] `npm test` and `npm run typecheck` green
+
+### Trust
+
+No credential is added. The gate's is Fieldhouse's, and a human runs anything with it.
+
+### Invariants
+
+- A hand-off never runs in, or with the forge scope of, the next run.
+- No long-lived forge credential reaches a VM by anything this ticket builds.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_2026-12-01: corrected (an adversarial read of the filed text, 2026-12-01, checked against `main`; the owner's word to correct the four tickets: "Yes"). `repos:` is baton alone, since a ticket's merge waits for a merged PR in every repository it names (`mappedMerges`). Item 4 is B-445's. Retiring was the supervisor's reading of the owner's choice of the gate; asked the same day, the owner: "ok to both" (this and B-443 as a spec ticket)._

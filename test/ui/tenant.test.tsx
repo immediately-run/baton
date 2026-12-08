@@ -27,11 +27,11 @@ describe('the tenant screens, part one (B-214)', () => {
   it('/repositories lists the registry, marking seed_owners and retired rows', async () => {
     const { calls } = mockFetch({ '/v1/admin/repositories?retired=1': {
       repositories: [
-        { id: 'docs', github: 'example-org/docs', forge: 'github', web_base: 'https://github.com/example-org/docs', default_branch: 'main', weight: 2, tiers: ['routine', 'careful'],
+        { id: 'docs', github: 'example-org/docs', forge: 'github', web_base: 'https://github.com/example-org/docs', default_branch: 'main', weight: 2,
           head: { sha: 'cabec94c0123456789abcdef0123456789abcdef', received_at: T }, mode: { mode: 'cut-over' }, courses: [{ id: 'course-a', version: 3 }],
           sync_keys: [{ fingerprint: FP, role: 'sync' }], ci_identity: { kind: 'github-actions' }, retired_at: null },
-        { id: 'ops', github: HOSTILE, forge: 'git', web_base: 'javascript:alert(1)', default_branch: 'main', weight: 1, tiers: [], head: null, mode: { mode: 'shadow' }, courses: [], sync_keys: [], ci_identity: null, retired_at: null },
-        { id: 'old', github: '~retired/old', forge: 'github', web_base: 'https://github.com/example-org/old', default_branch: 'main', weight: 1, tiers: [], head: null, mode: 'shadow', courses: [], sync_keys: [], ci_identity: null, retired_at: T },
+        { id: 'ops', github: HOSTILE, forge: 'git', web_base: 'javascript:alert(1)', default_branch: 'main', weight: 1, head: null, mode: { mode: 'shadow' }, courses: [], sync_keys: [], ci_identity: null, retired_at: null },
+        { id: 'old', github: '~retired/old', forge: 'github', web_base: 'https://github.com/example-org/old', default_branch: 'main', weight: 1, head: null, mode: 'shadow', courses: [], sync_keys: [], ci_identity: null, retired_at: T },
       ],
       seed_owners: ['ops'],
     } });
@@ -39,8 +39,8 @@ describe('the tenant screens, part one (B-214)', () => {
     await screen.findByRole('table', { name: 'The registry' });
     const rows = tableText(container, 'The registry');
     expect(rows.map((r) => r[0])).toEqual(['docs', 'opsSEED OWNERS', 'oldRETIRED 1 min ago']);
-    expect(rows[0].slice(1, 6)).toEqual(['example-org/docs (github.com)', 'github', 'main', '2', 'routinecareful']);
-    expect([rows[0][7], rows[0][8], rows[0][10], rows[1][6], rows[1][9]]).toEqual(['cut-over', 'course-a', 'github-actions', 'no board yet', 'none']);
+    expect(rows[0].slice(1, 5)).toEqual(['example-org/docs (github.com)', 'github', 'main', '2']);
+    expect([rows[0][6], rows[0][7], rows[0][9], rows[1][5], rows[1][8]]).toEqual(['cut-over', 'course-a', 'github-actions', 'no board yet', 'none']);
     // A live repository opens its board; a retired one opens nothing and links no forge.
     expect(within(container).getByRole('link', { name: 'docs' }).getAttribute('href')).toBe('/repositories/docs/board');
     expect(within(container).queryByRole('link', { name: 'old' })).toBeNull();
@@ -134,12 +134,12 @@ describe('the tenant screens, part one (B-214)', () => {
 
 describe('the tenant screens, part two (B-215)', () => {
   it('/settings lists each instance setting with its meaning', async () => {
-    mockFetch({ '/v1/admin/settings': { link_hosts: ['ci.example.org', HOSTILE], session_hosts: [], check_app_id: null, recommended_client: '1.4.0' } });
+    mockFetch({ '/v1/admin/settings': { link_hosts: ['ci.example.org', HOSTILE], session_hosts: [], recommended_client: '1.4.0' } });
     const { container } = renderWithShell(<InstanceSettingsScreen {...at('tenant/settings')} />, { repos });
     await screen.findByRole('table', { name: 'Instance settings' });
     const rows = tableText(container, 'Instance settings');
     expect(rows.map((r) => [r[0], r[1]])).toEqual([
-      ['link_hosts', `ci.example.org${HOSTILE}`], ['session_hosts', 'none — no session link is accepted'], ['check_app_id', 'not set'], ['recommended_client', '1.4.0']]);
+      ['link_hosts', `ci.example.org${HOSTILE}`], ['session_hosts', 'none — no session link is accepted'], ['recommended_client', '1.4.0']]);
     for (const r of rows) expect(r[2].length).toBeGreaterThan(20);
     expect(cliLines(container)).toEqual([COMMANDS.instanceSettingsSet.line]);
     expectNoControl(container);
@@ -199,23 +199,20 @@ describe('the tenant screens, part two (B-215)', () => {
     expectNoControl(container);
   });
 
-  it('/state lists the instance-wide listings V1’s Needs you drew: an unknown instance, a runner on an old client, a runner declaring no course (B-203)', async () => {
+  it('/state lists the instance-wide listings V1’s Needs you drew: a runner on an old client, a runner declaring no course (B-203)', async () => {
     mockFetch({ '/v1/admin/tenant': { ...tenant, needs_you: {
       keys: null, capacity: [],
-      instances_unknown: [{ instance: `neon:${HOSTILE}`, since: T }],
       stale_clients: [{ hostname: 'vm-a', session_name: HOSTILE, client_version: '0.9.0', recommended: '1.4.0' }],
       stale_skills_no_course: [{ id: 7, hostname: HOSTILE, session_name: 's-7' }],
     } } });
     const { container } = renderWithShell(<StateScreen {...at('tenant/state')} />, { repos });
     const needs = (await screen.findByRole('heading', { name: 'Needs an administrator' })).closest('section') as HTMLElement;
-    expect(needs.querySelector('.count')?.textContent).toBe('3');
+    expect(needs.querySelector('.count')?.textContent).toBe('2');
     const bands = [...needs.querySelectorAll('.band-warn')].map((b) => b.textContent);
-    expect(bands[0]).toContain(`Instance neon:${HOSTILE} has been unknown since 2026-11-20 12:00 UTC, and a posted leg needs what it serves`);
-    expect(bands[1]).toContain(`Runner vm-a / ${HOSTILE} runs client 0.9.0, below the recommended 1.4.0`);
-    expect(bands[2]).toContain(`Runner ${HOSTILE} / s-7 declares no course`);
+    expect(bands[0]).toContain(`Runner vm-a / ${HOSTILE} runs client 0.9.0, below the recommended 1.4.0`);
+    expect(bands[1]).toContain(`Runner ${HOSTILE} / s-7 declares no course`);
     // The hostile values are text: no element of theirs exists.
     expect(needs.querySelector('img, script')).toBeNull();
-    expect(within(needs).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/instances']);
     expectNoControl(container);
   });
 

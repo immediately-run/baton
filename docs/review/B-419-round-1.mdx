@@ -1,0 +1,12 @@
+---
+title: B-419 review round 1
+description: Findings and disposition for the first review of create-pr review round counting.
+---
+
+[Round 1 review](https://github.com/immediately-run/baton/pull/515#pullrequestreview-6122244837) on
+`cbb2044885b1f920656e061d696637bd4e3b160d`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Closing a refused PR resets the count](https://github.com/immediately-run/baton/pull/515#discussion_r4746851660) | Fixed. Verdicts are joined to the ticket's recorded review runs independently of the current PR mapping. The replacement controls placement and gate state, not the round count. Covered by S-BTN-43 and S-BTN-309. |
+| [A granted no-push fix can reuse the pre-fix green marker](https://github.com/immediately-run/baton/pull/515#discussion_r4746851666) | Fixed. After a recorded fix from `reviewed` under the grant, the home gate requires a later verdict. A grant at green `fixed` still goes straight to review. Covered by S-BTN-43. |

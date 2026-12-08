@@ -2,21 +2,41 @@
 // S-BTN-31): every request and alarm tick queue behind the one running, which lets another in
 // only at `outside`; the store's transactions roll back as transactionSync's do; the HTTP
 // server answers as the Worker does; a local start refuses the test bindings.
-import { describe, it, expect, inject, beforeEach } from 'vitest';
+import { describe, it, expect, inject, beforeEach, vi } from 'vitest';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claimItem, cutover, hbBody, payload, register, rows, setClock, sha256, syncCall } from '../helpers';
-import { current } from '../hosts/local';
+import { current, reset } from '../hosts/local';
+import { LocalHost } from '../../src/local/host';
 import { RequestQueue } from '../../src/local/queue';
 import { MAX_BODY, serve } from '../../src/local/server';
 import { openStore } from '../../src/local/store';
-import { accessIdentitiesFrom, adminKeysFrom, concreteHost, localConfig, main } from '../../src/local/main';
-import { RECOMMENDED_CLIENT, SECURITY_HEADERS } from '../../src/core/http';
+import { accessIdentitiesFrom, adminKeysFrom, concreteHost, localConfig, main, SecretFileModeError } from '../../src/local/main';
+import { RECOMMENDED_CLIENT, SECURITY_HEADERS, servedClientVersions, VERSIONS_HEADER } from '../../src/core/http';
+import { clientVersionsValue } from '../../src/shared/versions.mjs';
 
 const board = inject('board');
 const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+it('S-BTN-31: the local fixture starts only on use, shares concurrent startup, and resets between tests', async () => {
+  const start = vi.spyOn(LocalHost.prototype, 'start');
+  try {
+    await reset();
+    expect(start).not.toHaveBeenCalled();
+    const [first, second] = await Promise.all([current(), current()]);
+    expect(first).toBe(second);
+    expect(start).toHaveBeenCalledTimes(1);
+    await reset();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(await current()).not.toBe(first);
+    expect(start).toHaveBeenCalledTimes(2);
+  } finally {
+    start.mockRestore();
+  }
+});
 
 describe('the request queue', () => {
   it('runs one at a time, in arrival order', async () => {
@@ -116,7 +136,7 @@ describe('the local host', () => {
   });
 
   it('an alarm tick waits for the request in progress', async () => {
-    const host = current();
+    const host = await current();
     const log: string[] = [];
     const held = host.queue.run(async () => {
       log.push('request+');
@@ -129,7 +149,7 @@ describe('the local host', () => {
   });
 
   it('serves the same routes over HTTP, with the security headers', async () => {
-    const host = current();
+    const host = await current();
     const origin = 'http://127.0.0.1';
     const server = serve(host, 'https://baton.immediately.run');
     // B-254 (R-BTN-197): this run's test bindings serve min 0.1.4, so an HTTP client names its
@@ -139,22 +159,56 @@ describe('the local host', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
     try {
       const port = (server.address() as AddressInfo).port;
-      const refused = await fetch(`${origin}:${port}/v1/runner/heartbeat`, { method: 'POST', headers: client, body: '{}' });
+      const authority = 'BATON.IMMEDIATELY.RUN:443';
+      const http = (path: string, { method = 'GET', headers = {}, body }: {
+        method?: string; headers?: Record<string, string>; body?: string;
+      } = {}) => new Promise<Response>((resolve, reject) => {
+        const req = request(`${origin}:${port}${path}`, { method, headers: {
+          Host: authority, ...headers, ...(body === undefined ? {} : { 'Content-Length': String(Buffer.byteLength(body)) }),
+        } }, async (res) => {
+          try {
+            const chunks: Buffer[] = [];
+            for await (const chunk of res) chunks.push(chunk);
+            resolve(new Response(Buffer.concat(chunks).toString(), { status: res.statusCode, headers: new Headers(res.headers as Record<string, string>) }));
+          } catch (e) { reject(e); }
+        });
+        req.on('error', reject);
+        req.end(body);
+      });
+      const handle = vi.spyOn(host, 'handle');
+      const store = host['opts'].store;
+      const sql = [vi.spyOn(store, 'exec'), vi.spyOn(store, 'script'), vi.spyOn(store, 'transaction')];
+      try {
+        const wrongHost = await http('/v1/runner/heartbeat', {
+          method: 'POST', body: '{}', headers: {
+            ...client, Host: 'foreign.example', 'X-Forwarded-Host': authority, Forwarded: `host="${authority}"`,
+          },
+        });
+        expect(wrongHost.status).toBe(404);
+        expect(wrongHost.headers.get(VERSIONS_HEADER)).toBe(clientVersionsValue(servedClientVersions(inject('localConfig'))));
+        expect(await wrongHost.json()).toMatchObject({ code: 'not-found' });
+        expect(handle).not.toHaveBeenCalled();
+        for (const access of sql) expect(access).not.toHaveBeenCalled();
+      } finally {
+        handle.mockRestore();
+        for (const access of sql) access.mockRestore();
+      }
+      const refused = await http('/v1/runner/heartbeat', { method: 'POST', headers: client, body: '{}' });
       expect(refused.status).toBe(401);
       expect(await refused.json()).toMatchObject({ code: 'unauthenticated' });
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) expect(refused.headers.get(k)).toBe(v);
       const secret = 'secret-http';
-      const ok = await fetch(`${origin}:${port}/v1/runner/heartbeat`, {
+      const ok = await http('/v1/runner/heartbeat', {
         method: 'POST',
         headers: { ...client, Authorization: 'Bearer tok-vm-a', 'Content-Type': 'application/json' },
         body: JSON.stringify(hbBody('vm-a', { secret_hash: await sha256(secret) })),
       });
       expect(ok.status).toBe(200);
       // A target that looks like another authority stays a path, as on the Worker.
-      const odd = await fetch(`${origin}:${port}//x/v1/sync/head`, { headers: client });
+      const odd = await http('//x/v1/sync/head', { headers: client });
       expect([odd.status, ((await odd.json()) as { code: string }).code]).toEqual([404, 'not-found']);
       // A body over the limit is refused with the §11 envelope and the security headers.
-      const big = await fetch(`${origin}:${port}/v1/runner/heartbeat`, { method: 'POST', headers: client, body: 'x'.repeat(MAX_BODY + 1) }).catch(() => null);
+      const big = await http('/v1/runner/heartbeat', { method: 'POST', headers: client, body: 'x'.repeat(MAX_BODY + 1) }).catch(() => null);
       expect(big).not.toBeNull();
       if (big) {
         expect(big.status).toBe(400);
@@ -208,16 +262,53 @@ describe('the local store', () => {
 describe('a local start', () => {
   it('needs --origin where the address clients use cannot be derived', async () => {
     await expect(main(['--db', ':memory:', '--port', '0'])).rejects.toThrow(/--origin is required/);
-    for (const host of ['0.0.0.0', '0', '::', '::0', '0:0::0', '[::1]', 'example.test']) {
-      await expect(main(['--db', ':memory:', '--port', '8787', '--host', host])).rejects.toThrow(/--origin is required/);
-    }
     expect(['127.0.0.1', '::1', 'localhost', '10.0.0.2'].map(concreteHost)).toEqual([true, true, true, true]);
     expect(concreteHost('fe80::1%eth0')).toBe(false);
+  });
+
+  it('S-BTN-125: a non-loopback bind requires an explicit HTTPS origin before opening the database', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-bind-'));
+    const db = join(dir, 'database');
+    try {
+      for (const host of ['0.0.0.0', '0', '::', '::0', '0:0::0', '[::1]', 'example.test', '127.1', '10.0.0.2', '2001:db8::1']) {
+        const args = ['--db', db, '--host', host];
+        await expect(main(args)).rejects.toThrow(/HTTPS --origin is required/);
+        await expect(main([...args, '--origin', 'http://localhost:8787'])).rejects.toThrow(/HTTPS --origin is required/);
+      }
+      // Stop after argument validation, without opening a socket or database.
+      const args = ['--db', db, '--config', join(dir, 'missing')];
+      await expect(main([...args, '--host', '0.0.0.0', '--origin', 'https://baton.example.test'])).rejects.toThrow('ENOENT');
+      for (const host of ['localhost', '127.0.0.2', '0:0:0:0:0:0:0:1', '::ffff:127.0.0.1']) {
+        await expect(main([...args, '--host', host])).rejects.toThrow('ENOENT');
+      }
+      expect(existsSync(db)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('refuses an --origin that is not an origin', async () => {
     for (const origin of ['baton.local', 'http://x/base', 'ftp//x']) {
       await expect(main(['--db', ':memory:', '--origin', origin])).rejects.toThrow(/must be an origin/);
+    }
+  });
+
+  it.each(['--forge-secrets', '--github-app-key'])('S-BTN-56: refuses unsafe %s files before opening the database', async (option) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-forge-fixture-'));
+    const secret = join(dir, 'fixture');
+    const db = join(dir, 'database');
+    try {
+      writeFileSync(secret, 'test fixture');
+      for (const mode of [0o640, 0o604, 0o620, 0o602]) {
+        chmodSync(secret, mode);
+        await expect(main(['--db', db, option, secret])).rejects.toThrow(SecretFileModeError);
+      }
+      chmodSync(secret, 0o600);
+      chmodSync(dir, 0o720);
+      await expect(main(['--db', db, option, secret])).rejects.toThrow(/secret directory/);
+      expect(existsSync(db)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -230,7 +321,8 @@ describe('a local start', () => {
     expect(() => localConfig({ BATON_TEST_BINDINGS: 'true' }, 'http://127.0.0.1:8787')).toThrow(/test bindings/);
     expect(() => localConfig({ TEST_OIDC_JWKS: '{}' }, 'http://127.0.0.1:8787')).toThrow(/test bindings/);
     expect(() => localConfig({ TOKEN_HASHES: {} }, 'http://127.0.0.1:8787')).toThrow(/string/);
-    const c = localConfig({ OWNER_EMAILS: 'a@example.com' }, 'http://127.0.0.1:8787');
+    const c = localConfig({ OWNER_EMAILS: 'a@example.com', BATON_HUMAN_KEY: 'hardware' }, 'http://127.0.0.1:8787');
+    expect(c.BATON_HUMAN_KEY).toBe('hardware');
     expect(c).toMatchObject({ BATON_ORIGIN: 'http://127.0.0.1:8787', OWNER_EMAILS: 'a@example.com' });
     expect(c.BATON_TEST_BINDINGS).toBeUndefined();
   });

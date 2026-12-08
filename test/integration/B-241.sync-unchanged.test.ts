@@ -1,7 +1,7 @@
 // B-241 — a board post whose tickets did not move reads their rows once and writes none
 // (BATON_SPEC §4.3 R-BTN-11's refresh, §2e R-BTN-70's stations, R-BTN-75–78's blocks, R-BTN-63's
 // bars judgement). The sync re-posts every live ticket on every push and every refresh; Baton
-// read each ticket's station, next legs, bars, course, needs, decisions and answers one query
+// read each ticket's station, next legs, bars, course, decisions and answers one query
 // at a time — about 14 statements per ticket even when nothing changed (2,563 statements for 4
 // writes on a 180-ticket board; production passed Cloudflare's 5,000,000 rows_read/day on
 // 2026-11-14). The repository's rows are now read once per post, so the statements a refresh
@@ -9,7 +9,7 @@
 // and the leg runs it judges are read through `claim_legs_unjudged` (0055). The sync scenarios
 // (S-BTN-40, -44, -45, -46, -47, -67, -188 and the rest) keep what a post does.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Git, HOST, cutover, placed, register, rows, setClock, withCore } from '../helpers';
+import { Git, HOST, cutover, placed, register, rows, setClock, withCore, seedClaim, seedClaimLeg } from '../helpers';
 
 const T0 = Date.parse('2026-11-15T12:00:00Z');
 
@@ -50,7 +50,7 @@ async function quiet(git: Git): Promise<Captured[]> {
   return best!;
 }
 
-/** A board of `n` tickets at stations of every shape: queued and waiting legs, bars, needs, a
+/** A board of `n` tickets at stations of every shape: queued and waiting legs, bars, a
  *  decision, a ticket further along its path. */
 function board(n: number) {
   const git = new Git();
@@ -58,14 +58,14 @@ function board(n: number) {
     const id = `T-${i}`;
     if (i % 4 === 0) git.add(id, {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']], { bars: { review: ['model:a'] } }));
     else if (i % 4 === 1) git.add(id, {}, placed('filed', [], [['implement', 'waiting', 'findings']]));
-    else if (i % 4 === 2) git.add(id, {}, { ...placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]), next: [{ leg: 'review', state: 'ready', needs: ['llm:any'] }] });
+    else if (i % 4 === 2) git.add(id, {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     else git.add(id, {}, placed('filed', [], [['implement', 'ready']], { decisions: [{ id: `D-${i}`, asks: 'owner', url: 'https://github.com/immediately-run/docs/pull/7' }] }));
   }
   return git;
 }
 
 /** The tables a post writes per ticket. */
-const PER_TICKET = /\b(INSERT INTO|UPDATE|DELETE FROM) (tickets|ticket_stations|ticket_next_legs|ticket_bars|leg_needs|ticket_decisions|ticket_requires|ticket_blocks)\b/;
+const PER_TICKET = /\b(INSERT INTO|UPDATE|DELETE FROM) (tickets|ticket_stations|ticket_next_legs|ticket_bars|ticket_decisions|ticket_requires|ticket_blocks)\b/;
 
 async function refreshOf(n: number) {
   const git = board(n);
@@ -108,11 +108,12 @@ describe('B-241 a board post reads its tickets once and skips the unchanged', { 
     // A leg run on T-4 declaring a tag the snapshot's bars for `review` lack, started before
     // the next reading: the first post after it logs one `bars-mismatch`, a later one none.
     const w = await register('vm-a');
-    await rows(`INSERT INTO claims (ticket_id, runner_id, request_id, nonce, snapshot_sha, claimed_at, status, ended_at, end_reason)
-                VALUES ('docs:T-4', ?, 'b241', 'n', '', ?, 'released', ?, 'released:owner')`, w.id, T0 - 2, T0 - 1);
+    await seedClaim({
+      ticket_id: 'docs:T-4', runner_id: w.id, request_id: 'b241', nonce: 'n', snapshot_sha: '', claimed_at: T0 - 2,
+      status: 'released', ended_at: T0 - 1, end_reason: 'released:owner',
+    });
     const claim = (await rows<{ id: number }>('SELECT MAX(id) AS id FROM claims'))[0].id;
-    await rows(`INSERT INTO claim_legs (claim_id, seq, run_id, leg, from_station, bars, started_at, started_observation)
-                VALUES (?, 1, 'r-b241', 'review', 'pr-open', '["model:b"]', ?, 0)`, claim, T0 - 2);
+    await seedClaimLeg({ claim_id: claim, seq: 1, run_id: 'r-b241', leg: 'review', from_station: 'pr-open', bars: '["model:b"]', started_at: T0 - 2, started_observation: 0 });
     const log = await captured(() => git.refresh());
     const judged = log.filter((l) => /FROM claim_legs l CROSS JOIN claims c/.test(l.sql));
     expect(judged).toHaveLength(1);

@@ -13,12 +13,13 @@
 // after the ticket answered for it (filed, or re-read) is reported — a count and a line each,
 // never a finding, so a ruling cannot turn every older ticket's pull request red.
 // Course code in the CLI, never core (§2b): defaults import core, never the reverse.
-import { execFileSync } from 'node:child_process';
+import { git } from './git.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { bodyDependencies, checkPayload, dependsCycle, dependsCycles } from '../core/board';
 import { LOCAL_ID } from '../core/validate'; // the board's own grammar, cited below (§4.4)
+import { splitFrontmatter } from '../shared/ticketPr.mjs';
 import { readItems } from './read-items';
 import { ownRepositoryId } from './remote-slug';
 import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
@@ -47,12 +48,51 @@ const ID_TOKEN = /(?<![A-Za-z0-9._-])((?:[a-z][a-z0-9-]{0,39}:)?[A-Za-z](?:[A-Za
  *  board's own reading cannot disagree (rounds 1-2). `none` is the empty list, as `depends_on:
  *  []` is (§4.4's own spelling). */
 export function dependsLine(text: string, idPattern: RegExp = ID_TOKEN): string[] | null {
-  // The body, its frontmatter blanked.
-  const fence = /^---\r?\n[\s\S]*?\r?\n---/.exec(text);
-  const body = fence ? '\n'.repeat(fence[0].split('\n').length - 1) + text.slice(fence[0].length) : text;
+  const { body } = splitFrontmatter(text);
   // A pattern without the token boundary would read prose words; the boundary is this module's.
   const cited = bodyDependencies(body, new RegExp(idPattern.source, idPattern.flags.includes('g') ? idPattern.flags : `${idPattern.flags}g`));
   return cited == null ? null : cited.filter((id) => id.toLowerCase() !== 'none');
+}
+
+/** S-BTN-172 (B-421): a cue directly introducing an id or a list of ids, not a prose parser.
+ *  Markdown link labels count as mentions; link destinations and fenced examples do not. */
+function prosePrerequisites(text: string): Set<string> {
+  const ids = new Set<string>();
+  const paragraph: string[] = [];
+  const scan = () => {
+    const prose = paragraph.join(' ').replace(/\[\[([^\]]+?)\.mdx?\]\]/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    paragraph.length = 0;
+    let listEnd: number | undefined;
+    for (const match of prose.matchAll(ID_TOKEN)) {
+      const before = prose.slice(0, match.index);
+      const cue = /\b(?:needs|requires|after)\s+[`*_]*$/i.test(before);
+      const next = listEnd !== undefined && /^[`*_]*(?:,\s*(?:and\s+)?|\s+and\s+)[`*_]*$/i.test(before.slice(listEnd));
+      if (cue || next) {
+        ids.add(match[1]);
+        listEnd = match.index + match[0].length;
+      } else listEnd = undefined;
+    }
+  };
+  let fence: string | undefined;
+  for (const line of splitFrontmatter(text).body.split(/\r?\n/)) {
+    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
+      continue;
+    }
+    if (marker || !line.trim()) {
+      scan();
+      fence = marker?.[1];
+      continue;
+    }
+    // Keep soft wraps, but do not carry a cue into a new list item, heading or quote.
+    const heading = /^\s*#{1,6}\s/.test(line);
+    if (heading || /^\s*(?:>|(?:[-+*]|\d+[.)])\s)/.test(line)) scan();
+    paragraph.push(line.trim());
+    if (heading || /(?: {2,}|\\)$/.test(line)) scan();
+  }
+  scan();
+  return ids;
 }
 
 /** One finding, as `baton tickets check` prints it: `path: message`. */
@@ -68,8 +108,7 @@ export interface TicketsCheckResult {
   /** The live tickets citing a rule amended since they answered for it — reported, never a
    *  finding; present only when there is one. */
   stale?: { path: string; since: string; rules: StaleRule[] }[];
-  /** What the check could not judge, said rather than passed silently — never a finding: the
-   *  stale-rule report skipped in a shallow clone, and the tickets whose filing day it cannot see. */
+  /** Advice about ticket prose and what the check could not judge — never findings. */
   notes?: string[];
 }
 
@@ -106,7 +145,7 @@ export interface CheckSettings {
  *  children's `blocked_by`, never into a `depends_on` a rule order could wait on, so a parent
  *  cycle is not one the board holds. A cycle finding names the first ticket's file. The check
  *  reads; it never writes. `settings` overrides the file's, as `readBoard`'s caller does. */
-export async function checkTickets(root: string, settings: MarkdownSettings = {}, check: CheckSettings = {}, opts: { today?: string } = {}): Promise<TicketsCheckResult> {
+export async function checkTickets(root: string, settings: MarkdownSettings = {}, check: CheckSettings = {}, opts: { today?: string; boardDone?: () => Promise<ReadonlySet<string>> } = {}): Promise<TicketsCheckResult> {
   const findings: TicketFinding[] = [];
   const settingsPath = join(root, '.baton', 'baton.json');
   if (!existsSync(settingsPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
@@ -157,7 +196,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const counts = { tickets: result.tickets.length, closed: result.closed.length };
 
   // The board post's validation, run here so a pull request fails instead of the sync: the one
-  // throw it makes is one finding — the validator names its field (`tickets[3].tier: …`) — at
+  // throw it makes is one finding — the validator names its field (`tickets[3].requires: …`) — at
   // `board`, or, a cycle, at the first ticket's file, which the author opens.
   // B-113 (§3.1, round 1): this repository's own id spelled qualified reads as the local id
   // alone — in the cycle graph here, in `checkPayload` (which the board's own judgment passes
@@ -197,7 +236,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
     said.add(key);
   };
   // A qualified id (B-113) names another repository's ticket: not this repository's to check —
-  // `baton tickets claim` resolves it through the repos map, the sync's dependencies read
+  // `baton tickets check <id> --claimable` resolves it through the repos map, the sync's dependencies read
   // against its board, and the post's judgment refuses what neither resolves. This
   // repository's own id spelled qualified is the local id's own (§3.1), checked as one.
   for (const t of live) {
@@ -251,11 +290,19 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   const stale: NonNullable<TicketsCheckResult['stale']> = [];
   const undetermined: string[] = [];
+  const notes: string[] = [];
   for (const t of live) {
     // A pathless ticket (a tracker source's) has no file to read: the sections and stale-rule
     // checks are over files, so it is not judged by them.
-    if (t.path == null || !/\.mdx?$/.test(t.path) || !existsSync(join(root, t.path))) continue;
+    if (t.path == null || !/\.mdx?$/i.test(t.path) || !existsSync(join(root, t.path))) continue;
     const text = readFileSync(join(root, t.path), 'utf8');
+    const declared = new Set((t.depends_on ?? []).map(selfAsLocal));
+    const cited = new Set([...prosePrerequisites(text)].map(selfAsLocal));
+    for (const id of cited) {
+      if (id !== t.id && liveIds.has(id) && !declared.has(id)) {
+        notes.push(`${t.path}: possible prerequisite ${id} is not in depends_on (advice, not a finding)`);
+      }
+    }
     const first = firsts.get(t.path);
     const filed = filingDate(text, first, today);
     // Trust and Invariants, for a ticket filed on or after the cutover — not a project page, which
@@ -283,7 +330,16 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
       if (amended.length) stale.push({ path: t.path ?? (used.items ?? 'tickets'), since: filed.date, rules: amended });
     }
   }
-  const notes: string[] = [];
+  if (opts.boardDone) {
+    try {
+      const done = await opts.boardDone();
+      for (const t of live) {
+        if (done.has(t.id) && t.path && existsSync(join(root, t.path))) notes.push(`${t.path}: ${t.id} is done on Baton's board but its file is still live (reported, not a finding)`);
+      }
+    } catch (e) {
+      notes.push(`baton tickets check: board-done report unavailable (${(e as Error).message}; not a finding)`);
+    }
+  }
   if (entries.length && shallow) notes.push('baton tickets check: a shallow clone — the stale-rule report is skipped, since its dates need the whole history (`git fetch --unshallow` to read it; never a finding)');
   if (undetermined.length) notes.push(`baton tickets check: ${undetermined.length} ticket(s) lacking ### Trust or ### Invariants, with no _filed line and a first commit this shallow clone does not show, not judged against check.sections_since (${since})${fromId ? ` — each below check.sections_from_id (${check.sections_from_id})` : ''}: ${undetermined.join(', ')}`);
   return { findings, counts, ...(stale.length ? { stale } : {}), ...(notes.length ? { notes } : {}) };
@@ -303,7 +359,7 @@ export function staleLines(stale: NonNullable<TicketsCheckResult['stale']>): str
  *  readBoard's `?at=`): the clock alone where the directory is no git checkout. */
 function headOf(root: string): string {
   try {
-    return execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return git(root, ['rev-parse', 'HEAD'], { stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch {
     return String(Date.now());
   }
@@ -313,7 +369,7 @@ function headOf(root: string): string {
  *  stdout, then a count, so a CI log holds both; exit 1 with findings, 0 without. `--quiet` keeps
  *  stdout for the exit code alone. An unreadable root or a `.baton/baton.json` that is not JSON
  *  throws, which the CLI prints as `baton: …` and exits 2 on. */
-export async function checkTicketsMain(argv: string[], io: { log?: (l: string) => void } = {}): Promise<number> {
+export async function checkTicketsMain(argv: string[], io: { log?: (l: string) => void; boardDone?: () => Promise<ReadonlySet<string>> } = {}): Promise<number> {
   const log = io.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   let root = process.env.BATON_HOME ?? process.cwd();
   let quiet = false;
@@ -338,7 +394,7 @@ export async function checkTicketsMain(argv: string[], io: { log?: (l: string) =
       throw new Error(`.baton/baton.json is not JSON: ${(e as Error).message.split('\n')[0]}`);
     }
   }
-  const { findings, counts, stale, notes } = await checkTickets(root, {}, check);
+  const { findings, counts, stale, notes } = await checkTickets(root, {}, check, { boardDone: quiet ? undefined : io.boardDone });
   if (!quiet) for (const f of findings) log(`${f.path}: ${f.message}`);
   if (!quiet) for (const l of [...staleLines(stale ?? []), ...(notes ?? [])]) log(l);
   if (findings.length) {

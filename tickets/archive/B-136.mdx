@@ -1,0 +1,84 @@
+---
+title: "B-136 — A human-only identity for owner gates: a hardware signing key, an approval account no agent session holds, and sessions on an identity of their own"
+id: B-136
+project: baton
+status: done
+updated: 2026-11-29
+repos:
+  - baton
+  - fieldhouse
+tags:
+  - roadmap-item
+order: 1159
+tier: critical
+description: "Adversarial review finding 3 (2026-10-27): every owner gate (ruleset bypass, code-owner approval, environment approval, owner pusher, owner signature) is passable by the owner's agent sessions, which hold the owner's credentials. A touch-required hardware SSH key signs; approvals come from an account in no session; sessions act as an owner's-agent identity that can propose, not approve. Requires: none."
+topics:
+  - baton
+owns: {}
+prs:
+  - https://github.com/immediately-run/baton/pull/331
+  - https://github.com/immediately-run/fieldhouse/pull/50
+depends_on:
+  - B-145
+---
+
+**Brief:** the adversarial review of the security model (2026-10-27, finding 3): every "owner"
+gate the model proposes can be passed by the owner's own agent sessions, which hold the owner's
+GitHub account and keys. That covers push-ruleset bypass (A), code-owner approval (B, B-130),
+environment approvals, the "owner pusher" check (B-126) and owner signatures (B-127). A
+prompt-injected session (reach 3) passes all of them, and B-127 would mark an injected brief
+signed. Owner gates are not human gates until the human holds something their agents do not.
+
+**Spec:** Fieldhouse Axiom 6 (trust levels) and its Decisions (local sessions hold the owner's
+credentials); BATON_SPEC [R-BTN-185](../../spec/BATON_SPEC/12-security.md#sec-12-8) (human-only credentials), [R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8) (approver lists,
+`human_key`), [§11.1](../../spec/BATON_SPEC/11-people.md#sec-11-1) (keys) and [R-BTN-58](../../spec/BATON_SPEC/11-people.md#sec-11-2); `docs/security-model.mdx` (*The decision*).
+**Depends on:** B-145 (approver lists, `/v1/human-keys`, the refusals).
+
+### What to build
+
+1. **A human-only signing key**: a hardware-backed SSH key (`sk-ssh-ed25519`, verify-required,
+   touch on every use) registered `human_only` with the tenant, the first from the host's
+   `BATON_HUMAN_KEYS` and each later one through `POST /v1/human-keys` signed by an existing one
+   (B-145 builds the registration, the last-key and `unsatisfiable-approvers` refusals and the
+   break-glass). It is an owner of nothing until a repository's `approvers.members` makes it one;
+   then it satisfies that repository's human-only approver lists (R-BTN-185, R-BTN-188). No agent
+   session can sign with it, since every signature needs a touch. B-127, the deploy gate and every
+   human-only list accept only such keys.
+2. **`human_key: hardware`** (R-BTN-185), the part of the human-only key this ticket builds: the
+   instance setting and each repository policy's minimum, the stricter applying; accepting only a
+   hardware-backed key requiring PIN and touch (`verify-required`) whose FIDO attestation matches an
+   allowlist; suspending, on the switch, every `human_only` key that does not meet it, refused where
+   it would leave an approver list unsatisfiable; the CLI printing the canonical fields and the
+   computed view before signing, and under `hardware` requiring the short code derived from them,
+   typed on the machine the key is in; a WebAuthn assertion counting only from an authenticator a
+   `human_only` signature registered, attested and allowlisted under `hardware`.
+3. **A human-only approval identity**: approvals that gate merges (B-130's code-owner review),
+   environment deployments and ruleset bypass come from a GitHub account whose token is in no
+   agent session (a separate account, or the owner's account with every session using a
+   different, lesser identity). The account sessions use holds no bypass and is not a code owner.
+4. **Sessions get their own identity.** Interactive agent sessions act as an "owner's agent"
+   GitHub identity and Baton key, below the human: they can propose, not approve. Under Axiom 6
+   this fixes the credential crossing downward that reach 3 exploits.
+5. **B-126 reports the difference**: "owner" means the human-only identity; the session identity
+   is shown as "owner's agent".
+
+### Tests
+
+- A scripted check: the session identity's attempt to approve a ticket PR, approve a deployment or
+  bypass a ruleset is refused by GitHub~~; a commit signed by any key but the hardware key is
+  `unsigned` to B-127~~.
+
+### Exit criteria
+
+- [ ] the hardware key registered; the approval identity in place; sessions on their own identity
+- [ ] the check passes; the security model's *The decision* states the separation
+
+## Status
+
+_(2026-10-31: aligned with the repository policy (baton#145): the key is registered with the tenant and becomes an owner only through `approvers.members`; it satisfies human-only approver lists rather than a fixed set of gates; the `hardware` path (item 2) is this ticket's, the registration routes and refusals are B-145's.)_
+
+_(2026-11-19: rules re-read: R-BTN-66, R-BTN-185. Signed control is retired — BATON_SPEC verifies no commit signature (`spec/BATON_SPEC_HISTORY.md`, that date). The scripted check's signed-commit half is struck; the human-only identity and key (R-BTN-185) stand, and B-127 no longer depends on them.)_
+
+_(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: hardware human-only keys are part 10 of [the security proposal](../../spec/proposals/security.md), with their tables under "Attestations, roles and fact legs" in [the tables-and-routes proposal](../../spec/proposals/data-model-and-api.md). Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
+
+_(2026-11-29: **closed** at the owner's word: "follow-up tickets, and close B-136 once #50 is merged". Baton #331 merged 2026-11-24 and Fieldhouse #50 on 2026-11-29. The exit criteria above are not met by those two PRs; they and the open findings move to [B-415](../B-415.mdx) (recovery and the upgrade page), [B-416](../B-416.mdx) (a working hardware approval), [B-417](../B-417.mdx) (provenance) and [B-418](../B-418.mdx) (the owner's live acceptance). Rounds: [docs/review/B-136.mdx](../../docs/review/B-136.mdx).)_

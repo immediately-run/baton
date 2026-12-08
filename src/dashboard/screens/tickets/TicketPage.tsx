@@ -57,7 +57,6 @@ function Head({ t, repository }: { t: TicketShow; repository: string }) {
       <KeyValues rows={[
         ['State', <><StateMark state={t.state} />{t.reasons?.length ? <span className="mut"> also {t.reasons.map((r, i) => <span key={r}>{i ? ', ' : ''}<Text value={r} /></span>)}</span> : null}</>],
         ['Course', <Text mono value={t.course ?? t.course_id ?? '—'} />],
-        ['Tier', t.tier != null ? <Text value={t.tier} /> : dash],
         ['Tags', <Chips names={t.tags ?? []} empty="none" />],
         ['Requires', <Chips names={t.requires ?? []} unmet={t.requires_unmet} empty="none" />],
         ['Parent', t.parent ? <TicketLink id={t.parent} repository={repository} /> : dash],
@@ -89,6 +88,7 @@ function Position({ t }: { t: TicketShow }) {
         <KeyValues rows={[
           ['Station', <Text mono value={pos.station} />],
           ['Path', path.length ? <ol className="tp-path">{path.map((s, i) => <li key={i}><Text mono value={s.leg} /> <span className="mut">→</span> <Text mono value={s.reached} /></li>)}</ol> : <span className="mut">no leg run yet</span>],
+          ...(t.implied_station && t.implied_station !== pos.station ? [['Station suggested by sync', <Text mono value={t.implied_station} />] as const] : []),
           ['Queued leg', pos.next_leg ? <><Text mono value={pos.next_leg} />{pos.next_source ? <span className="mut"> · named by <Text value={pos.next_source} /></span> : null}</> : <span className="mut">none — an end station</span>],
           ...(t.station?.handoff_url ? [['Hand-off', <ExtLink href={t.station.handoff_url} showHost />] as const] : []),
         ]} />
@@ -118,7 +118,7 @@ function ClaimSection({ t, repository }: { t: TicketShow; repository: string }) 
             ['Lease', <LeaseBar from={c.claimed_at} to={c.lease_ends_at} />],
             ['Deadline', c.deadline_at != null ? <><UtcTime at={c.deadline_at} /> <span className="mut">(<RelTime at={c.deadline_at} />)</span></> : <span className="mut">none</span>],
             ['Attempt', <><Text value={c.attempt} /> of <Text value={c.max_runs} />{c.next_backoff_until != null ? <span className="mut"> · backing off until <UtcTime at={c.next_backoff_until} /></span> : null}</>],
-            ['Session', c.session_url ? <ExtLink href={c.session_url} kind="session" showHost /> : <span className="mut">none reported</span>],
+            ['Session', c.session_url ? <ExtLink href={c.session_url} kind="session" showHost join={c.session_join === true ? c.claim_id : null} /> : <span className="mut">none reported</span>],
             ['Log directory', c.log_dir ? <Text mono value={c.log_dir} /> : <span className="mut">none set</span>],
           ]} />
           {c.leg ? <p className="tp-cli"><CliLine>baton leg log {local} {c.leg}</CliLine></p> : null}

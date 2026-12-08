@@ -1,15 +1,20 @@
+/// <reference path="../modules.d.ts" />
 // front.ts — what stands in front of Baton's core (BATON_SPEC §3, §10): it verifies the
 // principal for the path, applies the R-BTN-16 rules, serves the dashboard's static files, and
 // forwards the API to the core — through the Durable Object on Cloudflare, through the request
 // queue locally (R-BTN-55). Every response leaves with the security headers.
 import { API_KEY, readCapped, verifyAccess, verifyOwner, verifyRequest, verifySyncCredential, verifyRunner, checkStateChanging, withBody } from './auth';
-import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, errorResponse, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
-import { MAX_DELIVERY, pickDelivery, verifyDelivery } from './webhook';
+import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, errorResponse, json, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
+import { publicJoinKeys } from './legJoin';
+import { pickDelivery, verifyDelivery } from './webhook';
+import { FORGE_NOTIFY_ROUTE, pickForgeNotification, verifyForgeNotification } from './forgeNotify';
+import { forgeSecrets } from './forgeSecrets';
 import { clientVersionOf, compareVersions, maxVersion, parseClientVersions } from '../shared/versions.mjs';
+import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
 import { ID_SEGMENT, isScreenPath } from './screens';
 import { keyReadable, sessionReadable } from './actions';
-import { checkLogin } from './validate';
+import { checkLogin, REPOSITORY_ID } from './validate';
 import page from '../dashboard/dist/index.html';
 import style from '../dashboard/dist/app.css';
 import script from '../dashboard/dist/app.js';
@@ -132,16 +137,19 @@ async function under(cache: Answer['cache'], run: () => Promise<Response> | Resp
   }
 }
 
-/** R-BTN-73 / R-BTN-95: a forge's notification is a trigger too, and its body is bounded as the
- *  App's is. The route's verification (a GitLab token, a Gitea or GitHub HMAC under the
- *  repository's own secret) is the core's, which B-169 does not build; until it does the route
- *  answers `not-found`, and a body over the cap is `too-large` before anything else is looked at. */
-function forgeNotify(req: Request): Promise<Answer> {
-  return under('private', async () => {
-    if (req.method !== 'POST') throw new BatonError('not-found', 'no such route');
-    await readCapped(req, MAX_DELIVERY, 'too-large');
-    throw new BatonError('not-found', 'no such route: a forge’s notification is not verified yet');
-  });
+function parseDeliveryBody(body: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    return null; // A form-encoded or broken body is not a delivery Baton reads.
+  }
+}
+
+function forwardDelivery(req: Request, to: Forward, parsed: object | null): Promise<Response> | Response {
+  if (!parsed) return new Response(null, { status: 204 });
+  // Escape non-ASCII characters in the header; the core's JSON.parse restores them.
+  const ascii = JSON.stringify(parsed).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return forward(new Request(req.url, { method: 'POST' }), to, { 'X-Baton-Webhook': ascii });
 }
 
 /** R-BTN-73: the GitHub App's delivery — the one route whose credential is GitHub's signature.
@@ -150,19 +158,16 @@ function forgeNotify(req: Request): Promise<Answer> {
 function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
   return under('private', async () => {
     if (req.method !== 'POST') throw new BatonError('not-found', 'no such route');
-    const body = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET);
-    let payload: unknown = null;
-    try {
-      payload = JSON.parse(new TextDecoder().decode(body));
-    } catch {
-      // A form-encoded or broken body is not a delivery Baton reads.
+    const now = batonNow();
+    const { body, rotation, pendingUntil } = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET, now);
+    if (rotation) {
+      const headers = new Headers({ 'X-Baton-Webhook-Rotation': rotation, 'X-Baton-Webhook-Time': String(now) });
+      // Start the bound before the sink write, in the same clock that checks signatures.
+      const cutoff = rotation === 'ready' ? now + 24 * 60 * 60_000 : pendingUntil;
+      if (cutoff !== undefined) headers.set('X-Baton-Webhook-Pending-Until', String(cutoff));
+      return new Response(null, { status: 204, headers });
     }
-    const d = pickDelivery(req.headers.get('X-GitHub-Event'), req.headers.get('X-GitHub-Delivery'), payload);
-    if (!d) return new Response(null, { status: 204 });
-    // A header carries bytes only: every character from U+007F up goes as a \u escape, which
-    // the core's JSON.parse turns back into the same value (round 3, 3-A-0).
-    const ascii = JSON.stringify(d).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-    return forward(new Request(req.url, { method: 'POST' }), to, { 'X-Baton-Webhook': ascii });
+    return forwardDelivery(req, to, pickDelivery(req.headers.get('X-GitHub-Event'), req.headers.get('X-GitHub-Delivery'), parseDeliveryBody(body)));
   });
 }
 
@@ -181,7 +186,12 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
       return forward(req, to, { 'X-Baton-Sync': ascii });
     });
   }
-  if (/^\/v1\/forges\/[^/]+\/notify$/.test(pathname)) return forgeNotify(req);
+  const notify = FORGE_NOTIFY_ROUTE.exec(pathname);
+  if (notify) return under('private', async () => {
+    if (req.method !== 'POST' || !REPOSITORY_ID.test(notify[1])) throw new BatonError('not-found', 'no such route');
+    const { forge, host, body } = await verifyForgeNotification(req, forgeSecrets(env)[notify[1]]);
+    return forwardDelivery(req, to, pickForgeNotification(forge, req.headers, parseDeliveryBody(body), host));
+  });
   if (pathname === '/v1/github/webhook') return delivery(req, env, to);
   if (pathname.startsWith('/v1/courier/')) {
     // R-BTN-80, R-BTN-103: a courier key or a machine key signs; the core checks which.
@@ -190,11 +200,28 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
       return forwardSigned(req, env, to);
     });
   }
+  if (pathname.startsWith('/v1/forge-scope/')) {
+    return under('private', async () => {
+      if (req.method !== 'GET') throw new BatonError('not-found', 'no such route');
+      if (!isSigned(req)) throw new BatonError('unauthenticated', 'a forge-scope read must be signed');
+      return forwardSigned(req, env, to);
+    });
+  }
   if (pathname === '/v1/probe/readings') {
     // R-BTN-53, R-BTN-101: a probe key signs; the core checks it is one.
     return under('private', async () => {
       if (!isSigned(req)) throw new BatonError('unauthenticated', 'sign with a probe key (R-BTN-13)');
       return forwardSigned(req, env, to);
+    });
+  }
+  if (pathname === '/v1/leg-join/keys') {
+    // R-BTN-113 (B-459): the public halves of the leg-join keys, for a runner host to copy into
+    // Spotter's `join_keys`. No credential: a public key is no secret, and a host reads it
+    // before it holds anything. The private halves never leave the binding.
+    return under('private', async () => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new BatonError('not-found', 'no such route');
+      const res = json(await publicJoinKeys(env.BATON_LEG_JOIN_KEYS));
+      return req.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
     });
   }
   if (pathname === '/v1/human-keys') {
@@ -223,6 +250,13 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
   // a bearer is that key's, and its cookie decides nothing. R-BTN-16's checks of every session
   // request apply. `/v1/ui/*` keeps its own branch below.
   const read = (req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/v1/ui/');
+  if (pathname === '/v1/register' && req.method === 'POST') {
+    return under('private', async () => {
+      if (isSigned(req)) return forwardSigned(req, env, to);
+      const apiKey = apiKeyOf(req);
+      return forward(req, to, apiKey ? { 'X-Baton-Api-Key': apiKey } : {});
+    });
+  }
   if (read && sessionReadable(pathname) && !isSigned(req) && !req.headers.has('Authorization') && cookie(req, SESSION_COOKIE)) {
     return under('private', async () => {
       checkSessionRequest(req, env);
@@ -342,7 +376,18 @@ function forward(req: Request, to: Forward, principal: Record<string, string>): 
  *  or a stranger reads. Until the first answer teaches it, the code's own default — the raise
  *  reaches every isolate with the first request it forwards. `min` it never learns: the floor
  *  is the code's constant (the env's own word under the test bindings), never the store's. */
-let learnedRecommended: string | null = null;
+const learnedRecommended = new WeakMap<Config, string>();
+
+function frontVersions(env: Config) {
+  const floor = servedClientVersions(env);
+  return { min: floor.min, recommended: maxVersion(learnedRecommended.get(env) ?? floor.recommended, floor.min) };
+}
+
+/** Finish an answer without consulting the core, including a refusal before routing. */
+export function frontResponse(pathname: string, env: Config, res: Response): Response {
+  if (pathname.startsWith('/v1/')) res = withClientVersions(res, frontVersions(env));
+  return withSecurityHeaders(res);
+}
 
 /** A request from outside, answered: both hosts' entry point. Every answer leaves with the
  *  security headers and, when its route decided so, `Cache-Control: no-store` (R-BTN-16). */
@@ -356,15 +401,15 @@ export async function front(req: Request, env: Config, to: Forward, hasAdmin: ()
   // constant (a test binding raises it for the suite, §13a); `recommended` is what the front has
   // learned of the instance's raise, the code's default until an answer teaches it, never below
   // the floor.
-  const floor = servedClientVersions(env);
-  const served = { min: floor.min, recommended: maxVersion(learnedRecommended ?? floor.recommended, floor.min) };
-  const api = new URL(req.url).pathname.startsWith('/v1/');
+  const { pathname } = new URL(req.url);
+  const api = pathname.startsWith('/v1/');
   if (api) {
+    const served = frontVersions(env);
     const client = clientVersionOf(req.headers.get(CLIENT_HEADER)) ?? '0.0.0';
     if (compareVersions(client, served.min) < 0) {
       if (req.body && !req.bodyUsed) req.body.cancel().catch(() => {});
       const e = clientTooOld(client, served.min, served.recommended);
-      return withSecurityHeaders(noStore(withClientVersions(errorResponse(e.code, e.message, e.extra), served)));
+      return frontResponse(pathname, env, noStore(errorResponse(e.code, e.message, e.extra)));
     }
   }
   try {
@@ -381,8 +426,7 @@ export async function front(req: Request, env: Config, to: Forward, hasAdmin: ()
   // from what it serves.
   if (api) {
     const stated = parseClientVersions(res.headers.get(VERSIONS_HEADER));
-    if (stated) learnedRecommended = stated.recommended;
-    res = withClientVersions(res, served);
+    if (stated) learnedRecommended.set(env, stated.recommended);
   }
-  return withSecurityHeaders(cache === 'private' ? noStore(res) : res);
+  return frontResponse(pathname, env, cache === 'private' ? noStore(res) : res);
 }

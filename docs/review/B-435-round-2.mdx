@@ -1,0 +1,11 @@
+---
+title: B-435 review round 2
+description: Final approval of Baton's no-progress decision and verification of the first-round fixes.
+---
+
+[Round 2 review](https://github.com/immediately-run/baton/pull/546#pullrequestreview-6139241865)
+on `115a7152925c924a3d27a63368f558697a4b5fd1`: [approved](https://github.com/immediately-run/baton/pull/546#issuecomment-7324248172).
+
+No new or outstanding findings. The review verified all three round 1 fixes: a matching bar breaks the suspension streak even if the alarm misses the whole bar window; lifting an independent owner hold leaves the suspension question in force; and an exhausted leg's question names the new station without reopening the offer.
+
+The focused S-BTN-371 and S-BTN-41 runs passed (72 tests), along with type checking, spec and wiki checks, and `git diff --check`. The [forge test job](https://github.com/immediately-run/baton/actions/runs/46734391369/job/142954176028) passed on the reviewed head after the review.

@@ -12,8 +12,7 @@ the rule.
 
 ## 1. Checks (§10)
 
-Built, and stated in §10: the owners' `checks` map (R-BTN-114) and the `exit_status` an arrival at
-a mapped station carries (R-BTN-153). The rest of the design follows as it was written. The owner
+Built, and stated in §10: the owners' `checks` map (R-BTN-114). The rest of the design follows as it was written. The owner
 ruled on 2026-11-19 that the check-runner and the forge-check deliverer are not to be built as
 designed and that their built parts are to be removed.
 
@@ -84,7 +83,7 @@ print its way to `success`.
        `released:stale-board`, not a failed attempt, and Baton records a sync want (R-BTN-94).
     2. It runs the command **first**, in the leg's session checked out at `check_sha`, before
        any agent touches that session, by the executor's `exec(handle, argv, {cwd, timeout_s})`
-       (R-BTN-107), reading its `status`.
+       (R-BTN-107), reading its `result`'s `status` (null for a timeout or an `exec` error).
   - **Mapping the status.** Status 0 reaches the station mapped to `success`; any other status
     the one mapped to `failure`; a timeout or an `exec` error the one mapped to `timed_out`, or
     to `failure` where the map names no `timed_out`. An
@@ -105,7 +104,7 @@ print its way to `success`.
 
 - R-BTN-115 (proposed): the forge-check deliverer and `forge-check` entries. Baton sends no mail and
   calls no service but a workflow dispatch (R-BTN-94). `forge-check` is the outbox's one kind written to the forge outside git (R-BTN-171), delivered by a
-  runner the policy's `outbox.forge-check` admits (R-BTN-188).
+  runner that declares it.
   - **The forge-check deliverer** is a runner that declares `delivers: [forge-check]` (R-BTN-171).
     - It holds the dedicated **check App**'s private key on its own host; Baton holds no
       credential of the check App, so the merge check is a gate Baton itself cannot satisfy. A
@@ -134,7 +133,7 @@ print its way to `success`.
       `success` never overwrites a newer `failure`.
     - An entry for a superseded head is still delivered: the forge ties it to its sha.
   - **Read back.** The sync reads the change's check runs and posts them. A run by the check App
-    (the instance's `check_app_id`, §12.7, handed to the sync with its observation) on that head that matches its entry confirms it
+    on that head that matches its entry confirms it
     (R-BTN-171). A run by that App with no
     entry Baton issued, or whose conclusion differs from it, or a newest run of a name
     on a head that is not the highest-`seq` entry already marked `delivered` for it, is the
@@ -155,9 +154,10 @@ print its way to `success`.
 
 Built, and stated in §8.3: the interface (`start`, `exec`, `stop`, `end`, and a `salvage` that
 returns null), the `builtin` and `pinned` sources, and every call into repository code going
-through `exec`. A runner started with `--executor home` refuses to start. Baton's server records
-nothing about an executor: a heartbeat carries no `executor` and an `advance` no
-`executor_digest`, `environment` or `instance`. As designed, `brief` also holds the leg's input
+through `exec`. A runner started with `--executor home` refuses to start. Of an executor, Baton's
+server records what it `provides` (the heartbeat's `executor: {provides}`, §8.3) and nothing else:
+a heartbeat carries no `source`, `digest` or `api`, and an `advance` no `executor_digest`,
+`environment` or `instance`. As designed, `brief` also holds the leg's input
 URIs, the hand-off document, the leg's instructions and its agent command (R-BTN-131), and how the
 session reads its leg events (R-BTN-198); and `end`'s `result` is the session's
 `baton-leg-result` block or the agent's last line, which the runner checks as R-BTN-106 checks a
@@ -291,17 +291,15 @@ noticed (R-BTN-46), and the next claimant re-reads git before it writes (R-BTN-2
   - Baton closes the socket when the runner is reaped, re-keys, stops being alive, or its key is
     revoked, and when the Baton seals.
 
-## 5. Grant acceptance, span and registration tokens (R-BTN-146, R-BTN-117, proposed)
+## 5. Grant acceptance (R-BTN-146, proposed)
 
 Built: a grant is active from its creation, and `GET /v1/owner/{repository}/grants` lists a
 repository's grants.
 
-- R-BTN-146 (proposed): a grant takes effect when the key's holder accepts it; a key on several
-  repositories syncs only where each opts in.
+- R-BTN-146 (proposed): a grant takes effect when the key's holder accepts it.
   - Every grant of an SSH key by fingerprint is **pending** and gives nothing until the holder
     runs `baton runner accept-grant <repository>` (key alone, no runner secret; action
-    `runner.grant.accept`); when acceptance raises the span it lists the repositories that would
-    lose sync and needs `--confirm`. The heartbeat response carries `pending_grants`, and
+    `runner.grant.accept`). The heartbeat response carries `pending_grants`, and
     `baton runner start` prints the accept command for each. Registering with a repository's
     token (R-BTN-117) is acceptance; a grant to an API-key credential is active at creation.
   - `baton runner decline-grant <repository>` (`runner.grant.decline`) revokes a pending grant
@@ -309,62 +307,22 @@ repository's grants.
   - A hostname binds at the key's first acceptance; a first grant declined or never accepted
     releases it. `accepted_at` is set at first activation and cleared by a re-grant after a
     revoke; revoking other grants never activates a pending one.
-  - **Span** = the number of the tenant's repositories where the key holds an active grant. At
-    span 1, R-BTN-102 applies as written. At span ≥ 2 the key syncs a repository only where that
-    grant has `sync: true` (owners set it; default `false`), else `forbidden` (event reason
-    `span`); work, readings and views follow the active grant alone. Going from span 1 to 2
-    keeps the first repository's explicitly set flag, else `false`, and raises
-    `baton.span-changed` on every repository of the key until an owner confirms the flags
-    (`owner.grant.flags`); returning to span 1 restores R-BTN-102's defaults.
-  - `GET /v1/owner/{repository}/grants` lists each key's hostname, span and other repositories
-    (pending marked); `baton owner grant add` prints the span and needs `--confirm-span` when the
-    key holds a grant elsewhere.
-- R-BTN-117 (proposed): registration tokens. A repository owner mints a token for a session that has
-  no key yet: `baton owner token create <repository> --role runner [--capabilities …]
-  [--ttl <d>] [--uses <n>]` (R-BTN-127).
-  - `--uses` default 1, at most 100; TTL default 7 days, at most 30 days. Shown once as
-    `brt_<id>_<secret>` (256 random bits), stored as its SHA-256 with its scope, valid in the
-    minting tenant only (R-BTN-137), revoked with `baton owner token revoke`.
-  - `baton runner register --token <t> --name <name> [--key ssh | --key api]` creates a runner
-    credential with a grant inside the token's scope, never wider.
-    `--key ssh` (default) generates an Ed25519 key in the session and registers its public half;
-    `--key api` returns an API key (R-BTN-159). A name bound to another live credential is
-    `conflict`; renewing one's own name is a re-key, spends no use, and must be signed by the
-    name's current credential. Each registration is an `admin` event; more than 10 registrations
-    by one token in 24 h raises `baton.token-burst`.
-  - A token-registered credential lasts until the token's `grant_ttl` (default: the token's TTL)
-    or 7 days without an authenticated call, whichever is first; revoking the token revokes every
-    credential it registered. The dashboard shows each runner's credential kind and token.
+  - `GET /v1/owner/{repository}/grants` lists each key's hostname and other repositories
+    (pending marked).
 
-A machine key's sync (R-BTN-102) is then forbidden where its span forbids it. A machine-key post
-that closes a ticket another runner holds, drops a posted bar, or loosens an author's gate (drops
-a `requires` clause, removes a `ticket` block or a decision) raises
-`baton.machine-post` naming the tickets and the key; it is noticed, not stopped.
+Registration tokens are in [R-BTN-117](../BATON_SPEC/08-runners.md#sec-8-2). Showing a runner's
+registration token id in the dashboard is proposed.
 
 
-## 6. The leg's channel verbs and the bounded run (R-BTN-106, proposed)
+## 6. Further leg channel verbs (R-BTN-106, proposed)
 
-Built: the CLI command `baton leg raise`, and `done` as an op on the channel with no CLI command. The full set:
+The built verbs and bounded runs are in R-BTN-106. The remaining verbs are:
 
-wrapped by the CLI. Verbs act on that leg only and exit 2 "not inside a leg" elsewhere:
-`baton leg status` (leg, grant, deadline, `refresh`);
-`baton leg output <name> --uri <uri> [--digest …] | --value <json>`;
-exactly one ending — `baton leg done --reached <station> --next <leg>`,
-`baton leg suspend --reached <station>`, `baton leg release --reason <reason>`, or
-`baton leg release --blocked --kind <kind> --ref <ref> […]` (R-BTN-126);
-`baton leg yield [--context <fraction>]` (R-BTN-123);
-`baton leg raise`, `baton leg await` (R-BTN-160, R-BTN-162);
-`baton leg events`, `baton leg ticket` (R-BTN-198);
-`baton leg next` (the `attached` executor, R-BTN-107).
-A script may return its result directly instead. The channel carries these verbs and nothing
-else: a raw `advance` or `end`, or a run's `executor_digest`,
-`environment` or `instance` (R-BTN-107) sent on it is refused — the runner reports those
-itself.
-
-- **A bounded run.** `baton runner start --legs <leg,…> [--max-legs <n>] [--until <instant>]`
-  claims only tickets whose queued leg is named, chains only into named legs, runs at most
-  `n` legs per claim (default 8) and starts none after `until`. A move outside the grant
-  suspends at `reached`. This is the runner's discipline, not a Baton gate.
+- `baton leg release --blocked --kind <kind> --ref <ref> […]` (R-BTN-126).
+- `baton leg yield [--context <fraction>]` (R-BTN-123).
+- `baton leg await` (R-BTN-162).
+- `baton leg events`, `baton leg ticket` (R-BTN-198).
+- `baton leg next` (the `attached` executor, R-BTN-107).
 
 ## 7. The launcher (R-BTN-201, proposed)
 
@@ -388,7 +346,7 @@ itself.
   - **Credentials stay with the launcher.** The launcher holds what its starts need, Baton none
     (R-BTN-53). Where the agent in a session can read the session's runner key, as in a hosted
     agent session, that key is an API key (R-BTN-159), so the session never syncs or delivers,
-    and its grant is `runner`, never `trusted-runner` (R-BTN-182), on the repositories the
+    and its grant admits no trusted leg's capability (R-BTN-182), on the repositories the
     deployment scopes it to.
   - **A session its host may pause.** Its runner declares the lowest lease timeout (R-BTN-9). A
     leg there that needs a person raises `suspend` with `wait_s: 0` (R-BTN-162), so its claim
@@ -507,7 +465,7 @@ Built: the column `claim_legs.leg_log_dir`, and the masking of a leg's output (R
     digests. The runner writes a run only when the reply that started it named a directory.
   - **What.** Runs whose executor streams the leg's output (R-BTN-107): `builtin` does; the
     shipped `session` and `attached` executors stream none, their session's transcript being its
-    log; a `"stream": false` leg writes none. The runner reads the streamed stdout and stderr and writes JSON-lines
+    log; a `"stream": false` leg writes none. The runner reads the stderr `exec` streams (`onStderr`, R-BTN-107) and the stdout `result` carries when the call ends (streaming stdout needs an `onStdout` beside `onStderr`, which this design adds to R-BTN-107 when it is built, as an optional option so `executor_api` stays 1), and writes JSON-lines
     frames `{seq, at, stream: "stdout" | "stderr", text}`, `seq` counting from 0 across the run;
     `text` is the masked bytes (R-BTN-144) as UTF-8 (invalid bytes → U+FFFD), ≤ 8 KB per frame,
     cut between code points.

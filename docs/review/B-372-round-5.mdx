@@ -1,0 +1,13 @@
+---
+title: B-372 review round 5
+description: Findings and fixes for batched historical settings reads and ordered course recovery.
+---
+
+Reviewed [Baton #492](https://github.com/immediately-run/baton/pull/492) at `a5fe1ad4`
+([review](https://github.com/immediately-run/baton/pull/492#pullrequestreview-6108785696)).
+Verdict: changes, with two blockers.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: distinct legacy settings blobs still time out](https://github.com/immediately-run/baton/pull/492#discussion_r4736485601) | Fixed. Recovery reads distinct settings blobs in byte-bounded Git batches. S-BTN-313 exercises 6,000 retained tips with distinct settings, alongside the shared-blob case. |
+| [Blocking: deferred interim validation lets older oversized settings abort recovery](https://github.com/immediately-run/baton/pull/492#discussion_r4736485612) | Fixed. Recovery validates interim-versioned candidates before loading the next batch of older primary blobs. S-BTN-313 covers an oversized legacy blob, a valid interim-versioned declaration, then removal. |

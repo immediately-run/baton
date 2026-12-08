@@ -1,0 +1,12 @@
+---
+title: B-442 review round 3 and its follow-ups
+description: The round-two blocker resolved; two follow-up reviews after merges from main found nothing.
+---
+
+**Round 3:** [review of `d697e1e6`](https://github.com/immediately-run/baton/pull/577#pullrequestreview-6152855743) approved.
+
+- No open findings. The round-two blocker is resolved: the regression with 5,200 historical PRs completes after two pages, a mapped closed PR on the second page still refuses the verdict, and an exhausted recent scan still fails closed. Explicit PR references are read directly.
+
+**Follow-ups:** [review of `9510a6e5`](https://github.com/immediately-run/baton/pull/577#pullrequestreview-6160974048) and [review of `d575f3e4`](https://github.com/immediately-run/baton/pull/577#pullrequestreview-6163137802), both approved with no findings: the deltas bring in `main` and resolve its conflicts, and keep the dependency verdict, the declared suspension and the owner-answer path.
+
+**Final disposition:** merged by hand as [#577](https://github.com/immediately-run/baton/pull/577) on 2026-12-03, at `d575f3e4`.

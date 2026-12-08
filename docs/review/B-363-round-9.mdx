@@ -1,0 +1,16 @@
+---
+title: B-363 review round 9
+description: Migration registry reconciliation and disposition of the two open scope findings.
+---
+
+[Round 9](https://github.com/immediately-run/baton/pull/482#pullrequestreview-6105489432)
+reviewed `67f52a8e` against `7607062c`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Migration registry conflict](https://github.com/immediately-run/baton/pull/482#discussion_r4733857948) | Fixed by merging `main` and keeping registrations 148, 151 and 155. The S-BTN-72 upgrade test builds the base schema with 148 and 155 already applied, then verifies 151 applies without replaying either soak migration or losing an existing soak row. |
+| [Noninteractive handoff](https://github.com/immediately-run/baton/pull/482#discussion_r4733857956) | [Unchanged from round 8](https://github.com/immediately-run/baton/pull/482#discussion_r4733795302). `confirm` starts at `delivered`, not `filed`; a need report is not evidence of delivery. |
+| [Dibber filing template](https://github.com/immediately-run/baton/pull/482#discussion_r4733857964) | [Unchanged from round 8](https://github.com/immediately-run/baton/pull/482#discussion_r4733795304). Dibber is outside the ticket's repository scope. |
+
+The harness cancelled the owner question. [The proposed split](https://github.com/immediately-run/baton/pull/490)
+has not landed, so both scope findings remain blocking.

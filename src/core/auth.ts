@@ -1,8 +1,11 @@
+import { forgeForCi } from './forges';
 // auth.ts — Baton's principals (BATON_SPEC §10.1): the board sync, by GitHub
 // Actions OIDC (R-BTN-15), and the owner, by Cloudflare Access (R-BTN-16) — and machines, by
 // SSH-signed requests (R-BTN-13 as amended, below). Nothing but a verified JWT or signature is
 // trusted: no header, cookie or query parameter stands in for one.
 import { createLocalJWKSet, createRemoteJWKSet, decodeJwt, errors, jwtVerify, type JWTVerifyGetKey } from 'jose';
+import { b64decode, KEY_TYPES, parseApiKeyLine, parseSshPublicKey, Wire } from './publicKeys.mjs';
+import { forgeSecrets } from './forgeSecrets';
 import { BatonError } from './http';
 import type { Config } from './ports';
 import type { SyncClaims } from './registry';
@@ -77,19 +80,14 @@ export async function verifySyncToken(req: Request, env: Config): Promise<SyncCl
 /** A CI identity token's claims, as the front verified them (R-BTN-93): GitHub Actions OIDC, bound
  *  in the core by `Registry.forSync`, or GitLab CI `id_tokens`, bound by `Registry.forGitlab`. */
 export type SyncCredential =
-  | ({ kind: 'github' } & SyncClaims)
-  | { kind: 'gitlab'; issuer: string; project_path: string; ref: string; ref_type: string; role: 'sync' | 'mirror' };
+  | ({ kind: 'github-actions' } & SyncClaims)
+  | { kind: 'gitlab-ci'; issuer: string; project_path: string; ref: string; ref_type: string; role: 'sync' | 'mirror' };
 
 /** The GitLab issuers the deployment names (R-BTN-94's `BATON_FORGE_SECRETS`, `gitlab_issuer`): the
  *  Worker fetches a key set for these only, never for a token's own `iss`. */
 export function gitlabIssuers(env: Config): string[] {
-  let entries: Record<string, { forge?: unknown; gitlab_issuer?: unknown }> = {};
-  try {
-    entries = JSON.parse(env.BATON_FORGE_SECRETS ?? '{}');
-  } catch {
-    throw new BatonError('unavailable', 'the forge secrets are unreadable');
-  }
-  return [...new Set(Object.values(entries ?? {}).filter((e) => e && e.forge === 'gitlab' && typeof e.gitlab_issuer === 'string').map((e) => e.gitlab_issuer as string))];
+  const entries = forgeSecrets(env);
+  return [...new Set(Object.values(entries ?? {}).filter((e) => e && e.forge === forgeForCi('gitlab-ci') && typeof e.gitlab_issuer === 'string').map((e) => e.gitlab_issuer as string))];
 }
 
 /**
@@ -107,7 +105,7 @@ export async function verifySyncCredential(req: Request, env: Config): Promise<S
   } catch {
     throw new BatonError('unauthenticated', 'the token is not a JWT');
   }
-  if (iss === env.OIDC_ISSUER) return { kind: 'github', ...(await verifySyncToken(req, env)) };
+  if (iss === env.OIDC_ISSUER) return { kind: 'github-actions', ...(await verifySyncToken(req, env)) };
   if (typeof iss !== 'string' || !gitlabIssuers(env).includes(iss)) throw new BatonError('unauthenticated', 'the token is from no issuer this Baton trusts');
   const keys = testKeys(env, env.TEST_GITLAB_JWKS) ?? remote(`${iss}/oauth/discovery/keys`);
   let claims: Record<string, unknown>;
@@ -122,7 +120,7 @@ export async function verifySyncCredential(req: Request, env: Config): Promise<S
   if (roles.length !== 1 || typeof project_path !== 'string' || typeof ref !== 'string' || typeof ref_type !== 'string') {
     throw new BatonError('forbidden', 'the GitLab token names no one role, project, ref and ref type');
   }
-  return { kind: 'gitlab', issuer: iss, project_path, ref, ref_type, role: roles[0] };
+  return { kind: 'gitlab-ci', issuer: iss, project_path, ref, ref_type, role: roles[0] };
 }
 
 type AccessVerification = { email: string } | { reason: 'not-configured' | 'no-assertion' | 'unverified' };
@@ -232,7 +230,7 @@ export async function adminFingerprints(lines: string[]): Promise<Map<string, st
 // clock (shape, `@authority`, digest) and the core runs it whole, then checks the nonce.
 
 /** The four key types (R-BTN-13): Ed25519, P-256 (the Secure Enclave's), and their FIDO forms. */
-export const KEY_TYPES = ['ssh-ed25519', 'ecdsa-sha2-nistp256', 'sk-ssh-ed25519@openssh.com', 'sk-ecdsa-sha2-nistp256@openssh.com'] as const;
+export { KEY_TYPES, parseApiKeyLine };
 export type KeyType = (typeof KEY_TYPES)[number];
 export const REQUEST_NAMESPACE = 'baton-request';
 /** `created` may be this far either side of Baton's clock. */
@@ -255,14 +253,6 @@ const NONCE = /^[A-Za-z0-9+/_=-]{22,64}$/;
  *  `bak_<id> sha256:<SHA-256 of the whole key>`, with an optional comment; its fingerprint is
  *  `bak_<id>`. A sync, probe or courier key stays an SSH key: no API key is accepted there. */
 export const API_KEY = /^bak_[0-9a-f]{16}_[0-9a-f]{64}$/;
-const API_KEY_LINE = /^(bak_[0-9a-f]{16}) sha256:([0-9a-f]{64})(?: [\x20-\x7e]{0,200})?$/;
-
-/** An API key's public line, or null when `line` is not one. */
-export function parseApiKeyLine(line: string): { fingerprint: string; hash: string; line: string } | null {
-  const m = API_KEY_LINE.exec(line.trim());
-  return m ? { fingerprint: m[1], hash: m[2], line: `${m[1]} sha256:${m[2]}` } : null;
-}
-
 /** R-BTN-159: a bearer API key, checked against the public line
  *  `lookup` holds for its fingerprint. Returns the fingerprint. */
 export async function verifyApiKey(token: string, lookup: (fingerprint: string) => string | null): Promise<string> {
@@ -279,17 +269,10 @@ export async function verifyApiKey(token: string, lookup: (fingerprint: string) 
   if (diff !== 0) throw unauthenticated('the API key is not registered or is revoked');
   return fingerprint;
 }
-const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const SSHSIG_MAGIC = new TextEncoder().encode('SSHSIG');
 
 const unauthenticated = (why: string) => new BatonError('unauthenticated', why);
 
-/** Standard base64, padded; anything else (a length that is no multiple of 4 included) throws
- *  a plain Error for the caller to name. */
-function b64decode(s: string): Uint8Array {
-  if (s.length % 4 !== 0 || !B64.test(s)) throw new Error('not base64');
-  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-}
 function b64encode(b: Uint8Array): string {
   let s = '';
   for (const x of b) s += String.fromCharCode(x);
@@ -315,29 +298,6 @@ async function sha(alg: 'SHA-256' | 'SHA-512', data: Uint8Array): Promise<Uint8A
   return new Uint8Array(await crypto.subtle.digest(alg, view(data)));
 }
 
-/** A reader of SSH wire encoding; any overrun is a malformed blob. */
-class Wire {
-  private at = 0;
-  constructor(private readonly b: Uint8Array) {}
-  bytes(n: number): Uint8Array {
-    if (n < 0 || this.at + n > this.b.length) throw new Error('truncated');
-    return this.b.subarray(this.at, (this.at += n));
-  }
-  u32(): number {
-    const v = this.bytes(4);
-    return ((v[0] << 24) | (v[1] << 16) | (v[2] << 8) | v[3]) >>> 0;
-  }
-  string(): Uint8Array {
-    return this.bytes(this.u32());
-  }
-  text(): string {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(this.string());
-  }
-  end(): void {
-    if (this.at !== this.b.length) throw new Error('trailing bytes');
-  }
-}
-
 /** A parsed OpenSSH public key. */
 export interface SshKey {
   type: KeyType;
@@ -351,32 +311,13 @@ export interface SshKey {
   fingerprint: string;
 }
 
-/** An OpenSSH public key line (`type base64 [comment]`) of one of the four types, or throws
- *  `invalid-params`. */
+/** An OpenSSH public key line of one of the four R-BTN-13 types, or `invalid-params`. */
 export async function parseSshKey(text: string): Promise<SshKey> {
-  const bad = (why: string) => new BatonError('invalid-params', `not an OpenSSH public key of an R-BTN-13 type: ${why}`);
-  const m = /^(\S+) (\S+)(?: [^\r\n]*)?$/.exec(text.trim());
-  if (!m || !(KEY_TYPES as readonly string[]).includes(m[1])) throw bad('the type is not one of ' + KEY_TYPES.join(', '));
-  if (!B64.test(m[2]) || m[2].length > 1024) throw bad('the key is not base64');
-  const type = m[1] as KeyType;
   try {
-    const blob = b64decode(m[2]);
-    const w = new Wire(blob);
-    if (w.text() !== type) throw new Error('the blob names another type');
-    let point: Uint8Array;
-    if (type.includes('ed25519')) {
-      point = w.string();
-      if (point.length !== 32) throw new Error('an Ed25519 key is 32 bytes');
-    } else {
-      if (w.text() !== 'nistp256') throw new Error('the curve is not nistp256');
-      point = w.string();
-      if (point.length !== 65 || point[0] !== 4) throw new Error('not an uncompressed P-256 point');
-    }
-    const application = type.startsWith('sk-') ? w.text() : null;
-    w.end();
-    return { type, blob, point, application, fingerprint: await fingerprintOf(blob) };
+    const parsed = parseSshPublicKey(text);
+    return { ...parsed, fingerprint: await fingerprintOf(parsed.blob) };
   } catch (e) {
-    throw bad(e instanceof Error ? e.message : 'malformed');
+    throw new BatonError('invalid-params', `not an OpenSSH public key of an R-BTN-13 type: ${e instanceof Error ? e.message : 'malformed'}`);
   }
 }
 

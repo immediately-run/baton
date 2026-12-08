@@ -1,3 +1,4 @@
+import { hasPrs } from './forges';
 // admin.ts — Baton's administration, the one set of validated functions behind `/v1/admin/*`,
 // `/v1/owner/{repository}/*` and `POST /v1/login`, which `baton admin` and `baton owner` call on
 // either host (BATON_SPEC §10.6 R-BTN-57/-58, R-BTN-66/-67, R-BTN-16). Every limit the owners
@@ -7,17 +8,20 @@
 // sync key. Each act is an `admin` event; a bar change also dispatches the repository's sync.
 import { BatonError, PENDING_COOKIE, SESSION_COOKIE } from './http';
 import { logEvent, randomHex } from './db';
-import { adminFingerprints, API_KEY_FINGERPRINT, KEY_FINGERPRINT, parseApiKeyLine, parseSshKey, sshPublicLine, verifyNamespacedSignature } from './auth';
-import { capabilitiesOf } from '../vendor/vocabulary.mjs';
-import { COURSE_ID, HOSTNAME, INSTANCE_NAME, SESSION_TOKEN, TAG, checkAsks, checkLogin, checkRepositoryId, HOLDING_TYPE, MAX_CLAIMS_CAP, parseAccessIdentities } from './validate';
+import { adminFingerprints, API_KEY_FINGERPRINT, KEY_FINGERPRINT, parseApiKeyLine, parseSshKey, sshPublicLine, verifyNamespacedSignature, type SshKey } from './auth';
+import { capabilitiesOf } from '../shared/vocabulary.mjs';
+import { COURSE_ID, DAY_MS, HOSTNAME, INSTANCE_NAME, SESSION_TOKEN, TAG, checkAsks, checkConfirm, checkDeliverInteractions, checkGrantCapabilities, checkGrantMaxClaims, checkLogin, checkUnblockedTrigger, checkRepositoryId, checkRunnerFaults, GRANT_CAPABILITIES_MAX, parseAccessIdentities } from './validate';
+import { checkForgeRepositoryId, checkMirrorPusher } from './validate';
 import { REMIND_AFTER_S, type Notices } from './notices';
 import { parseTranscriptRepo } from './links';
 import { checkCodeRepos, checkPushers, codeReposOf, crossHostEntries, homeForgeOf, pushersOf, writeCodeRepos, type CodeRepo } from './codeRepos';
-import { checkRegistration, retiredPath, seedEntries, tierPosition, type Registration, type Registry } from './registry';
+import { checkRegistration, retiredPath, seedEntries, type Registration, type Registry } from './registry';
 import { graphOf, resolveLeg, type Graph } from './graph';
-import { humanOnlyList, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
-import type { Config, Store } from './ports';
+import { acceptsUnattestedHumanKey, humanOnlyList, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
+import type { Deprecated } from './deprecated';
+import type { Config, Row, Store } from './ports';
 import { sha256Hex } from './runnerApi';
+import { CLAIM_LEASE_END_SQL } from './claims';
 
 /** A one-time link lives 5 minutes; a session 12 hours (R-BTN-57). */
 export const LOGIN_LINK_MS = 5 * 60_000;
@@ -30,14 +34,10 @@ const BARS_MAX = 200;
 const REQUIRED_BARS_MAX = 32;
 const LEGS_MAX = 64;
 const OWNERS_MAX = 16;
-const CAPABILITIES_MAX = 64;
 const BACKOFFS_MAX = 8;
-/** R-BTN-114: check courses a repository's `checks` map may name. */
-const CHECKS_MAX = 200;
-/** A registered repository's fields §11's change form may set besides weight, tiers and keys. */
-const LINK_FIELDS = ['remote', 'web_base', 'ci_identity', 'sync_workflow', 'mirror_workflow'] as const;
+/** A registered repository's fields §11's change form may set besides weight and keys. */
+const LINK_FIELDS = ['remote', 'web_base', 'ci_identity', 'sync_workflow', 'mirror_workflow', 'dispatch'] as const;
 /** A capability or role name, as a heartbeat declares one. */
-const CAPABILITY = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9 ._:@/-]{0,99}$/;
 
 export interface RequiredBar {
@@ -51,21 +51,6 @@ export interface RetryPolicy {
   backoff_ms: number[];
   max_failed: number;
 }
-
-/** R-BTN-114: the conclusions a required check may be posted with. Every one but `success`
- *  fails a GitHub required check; `neutral`, which a required check passes, is not one. */
-export const CONCLUSIONS = ['success', 'failure', 'timed_out'] as const;
-
-/** A check course's end stations mapped to conclusions: `{name?, url?, conclusions}`. */
-export interface CheckConclusion {
-  name?: string;
-  url?: string;
-  conclusions: Record<string, (typeof CONCLUSIONS)[number]>;
-}
-
-/** A station's conclusion in the map (R-BTN-114): the one `success` that passes the check, the
- *  one `failure` every other status but a timeout reaches, or the at-most-one `timed_out`. */
-const conclusionAt = (station: string, entry: CheckConclusion): (typeof CONCLUSIONS)[number] => entry.conclusions[station];
 
 export interface OwnerBar {
   id: number;
@@ -110,7 +95,7 @@ export function isOwnerBarReason(r: unknown): r is string {
 }
 /** §6.5's closed release reasons, which an owner bar's never is. `provider-suspended` is not one:
  *  R-BTN-67 gives it as an owner bar's own reason (round 2, 2-A-0). */
-const CLOSED_RELEASE_REASONS = ['done', 'stale-board', 'cannot-finish', 'lease-lost', 'requested', 'owner-cancel', 'course-changed', 'leg-timeout', 'awaiting-review-capacity', 'provider-exhausted'] as const;
+const CLOSED_RELEASE_REASONS = ['done', 'stale-board', 'cannot-finish', 'lease-lost', 'requested', 'owner-cancel', 'course-changed', 'leg-timeout', 'awaiting-review-capacity', 'provider-exhausted', 'host-placement', 'host-setup', 'host-check'] as const;
 
 /** Whether `tags` meet a required bar: one of them starts with its prefix (R-BTN-67). */
 export const meetsRequiredBar = (bar: RequiredBar, tags: string[]) => tags.some((t) => t.startsWith(bar.tag_prefix));
@@ -124,9 +109,12 @@ export function requiredBarCovers(bar: RequiredBar, course: string, leg: string,
   return !(bar.except ?? []).some((e) => name(e) === leg);
 }
 
+type OwnerSeedEntry = { id: string; keys: { fingerprint: string; line: string }[]; fromOverlay: boolean };
+
 export class Admin {
   constructor(private readonly c: {
     store: Store;
+    deprecated: Pick<Deprecated, 'tierFields'>;
     now: () => number;
     registry: Registry;
     /** BATON_ADMIN_KEYS' lines, read on every call (a key that leaves ends its sessions). */
@@ -135,8 +123,10 @@ export class Admin {
     origin: string;
     /** R-BTN-67: a bar change dispatches the repository's sync, after commit. */
     dispatchSync: (repository: string) => void;
+    barsChanged?: (repository: string) => void;
     /** R-BTN-75, R-BTN-76: a grant made, changed or revoked moves the fleet's counts. */
     fleetChanged: () => void;
+    dependencyVisibilityChanged: () => void;
     /** R-BTN-47 (B-173): retirement reaps the repository's active claims as an administrator's
      *  force-reap does, inside the retiring transaction. */
     reapForRetire: (repository: string, actor: string) => void;
@@ -146,16 +136,21 @@ export class Admin {
     /** R-BTN-80: a courier registered or revoked queues or closes its notices. */
     notices: Pick<Notices, 'registered' | 'revoked' | 'couriers'>;
     /** §12.8 (B-145): the repository policies — the approver lists the owner routes read. */
-    policies: Pick<Policies, 'current' | 'facts' | 'entryMatches' | 'listSatisfiable' | 'floors'>;
+    policies: Pick<Policies, 'current' | 'effectiveHumanKey' | 'facts' | 'entryMatches' | 'listSatisfiable' | 'floors'>;
     /** R-BTN-185 (B-145): BATON_HUMAN_KEYS' fingerprints (break-glass), parsed per call. */
     humanBreakGlass: () => Promise<Map<string, string>>;
   }) {}
 
+  private dispatchSetting(repository: string): import('./ports').ForgeDispatch | null {
+    const row = this.rows<{ dispatch: string | null }>('SELECT dispatch FROM repositories WHERE id = ?', repository)[0];
+    return row?.dispatch ? JSON.parse(row.dispatch) : null;
+  }
+
   private rows<T = Record<string, unknown>>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
   }
-  private exec(q: string, ...p: unknown[]) {
-    return this.c.store.exec(q, ...p);
+  private exec<T = Row>(q: string, ...p: unknown[]) {
+    return this.c.store.exec<T>(q, ...p);
   }
   /** Rows the last statement changed (SQLite's `changes()`, the same on both hosts). */
   private changed(): number {
@@ -189,16 +184,45 @@ export class Admin {
   }
 
   /** R-BTN-185: a registered human-only key's public line (a live one) — the tenant's own, as
-   *  the host's BATON_HUMAN_KEYS lines are the root. It owns nothing by registering; it answers
-   *  a person leg (R-BTN-116) and signs what its role admits. */
+   *  the host's BATON_HUMAN_KEYS lines are the root. Registration alone confers no ownership
+   *  or right to answer a person leg (R-BTN-181). */
   humanKeyLine(fingerprint: string): string | null {
     return this.rows<{ public_key: string }>('SELECT public_key FROM human_keys WHERE fingerprint = ? AND revoked_at IS NULL', fingerprint)[0]?.public_key ?? null;
   }
 
-  /** R-BTN-185: whether the fingerprint counts as a human-only key — registered here, or a
-   *  break-glass line of the host's. */
-  async isHumanKey(fingerprint: string): Promise<boolean> {
-    return (await this.humanMarks()).has(fingerprint);
+  decisionKeyLine(fingerprint: string): string | null {
+    return this.ownerKey(fingerprint) ?? this.humanKeyLine(fingerprint);
+  }
+
+  /** R-BTN-181: the writer a verified key carries here. Only a signed break-glass line
+   *  can answer as human without owning this repository. Exclude administrators first. */
+  private decisionWriter(repository: string, fingerprint: string, administrator: boolean, breakGlass: boolean): 'human' | 'owner' | null {
+    if (administrator) return null;
+    if (breakGlass) return 'human';
+    if (!this.owns(fingerprint, repository)) return null;
+    return this.humanKeyLine(fingerprint) ? 'human' : 'owner';
+  }
+
+  /** The key answer admission used by the write and its read-side hints. */
+  decisionAuthority(repository: string, fingerprint: string, proof: { administrator: boolean; breakGlass: boolean }) {
+    const policy = this.c.policies.current(repository)?.policy;
+    const writer = this.decisionWriter(repository, fingerprint, proof.administrator, proof.breakGlass);
+    if (proof.administrator) return { writer: null, why: 'an administrator’s key is never an owner key (R-BTN-57)' };
+    if (!writer) return { writer: null, why: `this key does not own ${repository}; only a signed break-glass line can answer without ownership (R-BTN-181)` };
+    if (writer === 'human' && !acceptsUnattestedHumanKey(this.c.policies.effectiveHumanKey(policy?.human_key))) {
+      return { writer: null, why: `${repository}'s policy requires an attested hardware key for a human answer (R-BTN-185)` };
+    }
+    if (writer === 'owner' && policy?.inputs.answers === 'attestation') {
+      return { writer: null, why: `${repository}'s policy counts a person's answer from a human-only key alone (inputs.answers: attestation)` };
+    }
+    return { writer, why: null };
+  }
+
+  /** Match the decision writer classification when previewing attestation-only answers. */
+  hasHumanDecisionWriter(repository: string, breakGlass: ReadonlySet<string>, admins: ReadonlyMap<string, string>): boolean {
+    const registered = this.rows<{ fingerprint: string }>('SELECT fingerprint FROM human_keys WHERE revoked_at IS NULL');
+    return [...breakGlass].some((fp) => this.decisionWriter(repository, fp, admins.has(fp), true) === 'human') ||
+      registered.some(({ fingerprint }) => this.decisionWriter(repository, fingerprint, admins.has(fingerprint), false) === 'human');
   }
 
   /** R-BTN-57: the role a key already holds, if any — one role per key. A key whose only
@@ -279,6 +303,20 @@ export class Admin {
     throw new BatonError('forbidden', `this credential is not an approver on approvers.members (${list.join(', ')}) (R-BTN-188)`);
   }
 
+  async tokenAuthorizer(repository: string, fp: string) {
+    const breakGlass = await this.breakGlassSet();
+    return () => {
+      if (!this.owns(fp, repository)) throw new BatonError('forbidden', `this key does not own ${repository}`);
+      this.requireMembersApprover(repository, fp, 'owner', breakGlass);
+    };
+  }
+
+  async registrationKeyInUse() {
+    const admins = await this.adminFingerprints();
+    const humans = await this.breakGlassSet();
+    return (fp: string) => Boolean(this.roleOf(fp, admins) || humans.has(fp) || this.humanKeyLine(fp) || this.revokedOwner(fp));
+  }
+
   /** R-BTN-188's no-gate-without-a-key, on removing an owner or revoking a key: EVERY list in
    *  force — `approvers.members`, `approvers.trust`, `approvers.policy` — and every floor's
    *  `remove_by` must be left with a live credential to satisfy it, now (G-BTN-163: no list is
@@ -323,23 +361,26 @@ export class Admin {
    *  registered again (`conflict`), and retiring is final — `retireRepository`, in one
    *  transaction, ends everything scoped to the repository. */
   async repositories(actor: string, body: unknown) {
-    if (!isObj(body)) bad('body', 'must be a JSON object');
-    const b = body as Record<string, unknown>;
+    if (!isObj(body)) return bad('body', 'must be a JSON object');
+    const { tiers: _tiers, ...b } = body;
+    const oldTiers = Object.hasOwn(body, 'tiers');
     const id = checkRepositoryId(b.id, 'id');
     const known = this.c.registry.get(id);
     if (b.retire === true) {
+      if (oldTiers) bad('tiers', 'unknown field');
       only(b, ['id', 'retire', 'confirm'], 'body');
       // A retired repository is as one never registered (R-BTN-47): a second retire names what
       // is no longer there.
       if (!known || known.retired_at != null) throw new BatonError('not-found', `${id} is not registered`);
       // §12.2: a destructive action takes confirm: true.
-      if (b.confirm !== true) throw new BatonError('confirm-required', 'retiring a repository takes confirm: true');
+      checkConfirm(b);
       this.retireRepository(actor, id, known);
       return { ok: true };
     }
     if (known?.retired_at != null) {
       throw new BatonError('conflict', `${id} is retired; its id is never registered again (R-BTN-47)`);
     }
+    if (oldTiers) this.c.deprecated.tierFields(this.c.now(), actor, ['repository.tiers'], 'repository', id);
     if (!known) {
       const owners = await this.ownerKeys(b.owner_keys, 'owner_keys');
       if (!owners.length) bad('owner_keys', 'a repository is registered with at least one owner key');
@@ -358,7 +399,9 @@ export class Admin {
         if (fp && owners.some((o) => o.fingerprint === fp)) throw new BatonError('conflict', 'a key is named both as an owner key and as a sync key (R-BTN-57)');
       }
       // registerWithKeys runs its own transaction; the owners follow in another, after it.
-      await this.c.registry.registerWithKeys(registration, actor, this.c.adminKeys());
+      // New registrations start cut over. Keep the explicit legacy opt-out until the server's
+      // adoption paths retire, as the deployment seed does.
+      await this.c.registry.registerWithKeys({ cut_over: true, ...registration }, actor, this.c.adminKeys());
       this.c.store.transaction(() => {
         for (const o of owners) {
           this.mayOwn(o.fingerprint, admins);
@@ -368,24 +411,27 @@ export class Admin {
       });
       return { ok: true };
     }
+    // A legacy change may have contained only the retired field.
+    if (oldTiers && Object.keys(b).length === 1) return { ok: true };
     return this.changeRepository(actor, id, b);
   }
 
-  /** A change to a registered repository: its weight and tiers (the tickets' positions follow),
+  /** A change to a registered repository: its weight,
    *  its sync keys, and — for a repository registered before owners existed (BATON_REPOSITORIES'
    *  seed; spec-silent, recorded on R3-1240) — owner keys. Everything else is its registration's. */
   private async changeRepository(actor: string, id: string, b: Record<string, unknown>) {
-    only(b, ['id', 'weight', 'tiers', 'sync_keys_add', 'sync_keys_remove', 'owner_keys_add', ...LINK_FIELDS], 'body');
+    only(b, ['id', 'weight', 'sync_keys_add', 'sync_keys_remove', 'owner_keys_add', 'mirror_pusher', 'forge_repo_id', ...LINK_FIELDS], 'body');
     // A change names something to change; an empty one is a caller's mistake (round 3, 3-A-1).
     if (Object.keys(b).length === 1) bad('body', 'a change names at least one field besides id');
+    const mirrorPusher = b.mirror_pusher === undefined ? undefined : checkMirrorPusher(b.mirror_pusher, 'mirror_pusher');
+    const forgeRepoId = b.forge_repo_id === undefined ? undefined : checkForgeRepositoryId(b.forge_repo_id, 'forge_repo_id');
+    const currentForgeId = forgeRepoId === undefined ? null : this.c.registry.get(id)?.forge_repo_id;
+    if (currentForgeId != null && currentForgeId !== forgeRepoId) bad('forge_repo_id', 'cannot change the recorded forge repository id');
     const newOwners = b.owner_keys_add === undefined ? [] : await this.ownerKeys(b.owner_keys_add, 'owner_keys_add');
     // R-BTN-185: the same mark for keys an administrator adds later.
     const marks = newOwners.length ? await this.humanMarks() : new Set<string>();
     const weight = b.weight === undefined ? undefined
       : Number.isInteger(b.weight) && (b.weight as number) >= 0 && (b.weight as number) <= 10_000 ? (b.weight as number) : bad('weight', 'must be an integer from 0 to 10000');
-    const tiers = b.tiers === undefined ? undefined
-      : Array.isArray(b.tiers) && b.tiers.length >= 1 && b.tiers.length <= 16 && b.tiers.every((t) => typeof t === 'string' && COURSE_ID.test(t)) && new Set(b.tiers).size === b.tiers.length
-        ? (b.tiers as string[]) : bad('tiers', 'must be 1–16 distinct tier names, lowest first');
     const add = b.sync_keys_add === undefined ? [] : Array.isArray(b.sync_keys_add) && b.sync_keys_add.length <= 4 && b.sync_keys_add.every((k) => isObj(k) && typeof k.public_key === 'string' && ['sync', 'mirror'].includes(k.role as string))
       ? (b.sync_keys_add as { public_key: string; role: 'sync' | 'mirror' }[]) : bad('sync_keys_add', 'must be at most 4 {public_key, role: sync|mirror}');
     const remove = b.sync_keys_remove === undefined ? [] : Array.isArray(b.sync_keys_remove) && b.sync_keys_remove.length <= 4
@@ -401,7 +447,7 @@ export class Admin {
         ...add,
       ];
       const current = { id, github: cur.github, forge: cur.forge, remote: cur.remote, ...(cur.web_base != null ? { web_base: cur.web_base } : {}), ci_identity: cur.ci_identity,
-        default_branch: cur.default_branch, sync_workflow: cur.sync_workflow || null, mirror_workflow: cur.mirror_workflow, sync_keys: keys };
+        dispatch: this.dispatchSetting(id), default_branch: cur.default_branch, sync_workflow: cur.sync_workflow || null, mirror_workflow: cur.mirror_workflow, sync_keys: keys };
       linked = checkRegistration({ ...current, ...Object.fromEntries(LINK_FIELDS.filter((k) => b[k] !== undefined).map((k) => [k, b[k]])) }, 'body');
     }
     // Every check before any write: the sync keys commit in transactions of their own, so a
@@ -420,35 +466,24 @@ export class Admin {
       if (newOwners.some((o) => o.fingerprint === key.fingerprint)) throw new BatonError('conflict', 'a key is named both as an owner key and as a sync key (R-BTN-57)');
     }
     for (const k of add) await this.c.registry.addSyncKey(id, k.public_key, k.role, actor, this.c.adminKeys());
-    // The ladder a grant's max_tier was a position in, read before the new one is written.
-    const old = this.c.registry.get(id)!.tiers;
     this.c.store.transaction(() => {
       for (const o of newOwners) {
         if (this.owns(o.fingerprint, id)) continue;
         this.mayOwn(o.fingerprint, admins);
         this.insertOwner(id, o, actor, marks.has(o.fingerprint) ? 1 : 0);
       }
+      if (newOwners.length) this.c.dependencyVisibilityChanged?.();
       if (weight !== undefined) this.exec('UPDATE repositories SET weight = ? WHERE id = ?', weight, id);
-      if (tiers) {
-        this.exec('UPDATE repositories SET tiers = ? WHERE id = ?', JSON.stringify(tiers), id);
-        // A ticket's tier is matched as its position in the ladder (R-BTN-66): recompute them.
-        for (const t of this.rows<{ id: string; tier: string | null }>('SELECT id, tier FROM tickets WHERE repository_id = ?', id)) {
-          this.exec('UPDATE tickets SET tier_position = ? WHERE id = ?', tierPosition(tiers, t.tier), t.id);
-        }
-        // A grant's max_tier was a position in the old ladder: kept by name where the new one has it.
-        for (const g of this.rows<{ credential_id: string; max_tier: number | null }>('SELECT credential_id, max_tier FROM runner_grants WHERE repository_id = ? AND max_tier IS NOT NULL', id)) {
-          const name = old[g.max_tier!];
-          this.exec('UPDATE runner_grants SET max_tier = ? WHERE credential_id = ? AND repository_id = ?', name && tiers.includes(name) ? tiers.indexOf(name) : 0, g.credential_id, id);
-        }
-      }
+      if (mirrorPusher !== undefined) this.exec('UPDATE repositories SET mirror_pusher = ? WHERE id = ?', mirrorPusher, id);
+      if (forgeRepoId !== undefined) this.exec('UPDATE repositories SET forge_repo_id = ? WHERE id = ? AND forge_repo_id IS NULL', forgeRepoId, id);
       for (const fp of remove) this.exec('UPDATE sync_keys SET revoked_at = ? WHERE fingerprint = ? AND repository_id = ? AND revoked_at IS NULL', this.c.now(), fp, id);
       if (linked) {
         this.exec('UPDATE repositories SET remote = ?, web_base = ?, ci_identity = ?, sync_workflow = ?, mirror_workflow = ?, dispatch = ? WHERE id = ?',
           linked.remote, linked.web_base, linked.ci_identity ? JSON.stringify(linked.ci_identity) : null, linked.sync_workflow, linked.mirror_workflow,
-          // The App serves github.com alone, as at registration.
-          linked.forge === 'github' && linked.web_base?.toLowerCase() === `https://github.com/${linked.github.toLowerCase()}` ? '{"kind":"github-app"}' : null, id);
+          linked.dispatch ? JSON.stringify(linked.dispatch) : null, id);
       }
-      this.event(actor, { act: 'repository-changed', repository: id, ...(weight !== undefined ? { weight } : {}), ...(tiers ? { tiers } : {}),
+      this.event(actor, { act: 'repository-changed', repository: id, ...(weight !== undefined ? { weight } : {}),
+        ...(mirrorPusher !== undefined ? { mirror_pusher: mirrorPusher } : {}), ...(forgeRepoId !== undefined ? { forge_repo_id: forgeRepoId } : {}),
         ...(add.length ? { sync_keys_added: add.length } : {}), ...(remove.length ? { sync_keys_removed: remove } : {}),
         ...(newOwners.length ? { owners_added: newOwners.map((o) => o.fingerprint) } : {}),
         ...(linked ? Object.fromEntries(LINK_FIELDS.filter((k) => b[k] !== undefined).map((k) => [k, (linked as unknown as Record<string, unknown>)[k]])) : {}) }, id);
@@ -479,6 +514,7 @@ export class Admin {
       // R-BTN-93, R-BTN-58: its sync and mirror keys and its runner grants.
       this.exec('UPDATE sync_keys SET revoked_at = ? WHERE repository_id = ? AND revoked_at IS NULL', now, id);
       this.exec('UPDATE runner_grants SET revoked_at = ? WHERE repository_id = ? AND revoked_at IS NULL', now, id);
+      this.exec('UPDATE registration_tokens SET uses_left = 0 WHERE repository_id = ?', id);
       // R-BTN-19: each active claim on its tickets, as an administrator's force-reap reaps one.
       this.c.reapForRetire(id, actor);
       // B-234's store (R-BTN-160): the reaps above have ended its runs, so their open
@@ -495,6 +531,7 @@ export class Admin {
           JSON.stringify((JSON.parse(i.repositories) as string[]).filter((r) => r !== id)), i.name);
       }
       this.event(actor, { act: 'repository-retired', repository: id, github: known.github }, id);
+      this.c.dependencyVisibilityChanged?.();
       // The fleet's counts read the grants and the instance lists (R-BTN-75, R-BTN-76).
       this.c.fleetChanged();
     });
@@ -504,16 +541,25 @@ export class Admin {
    *  the seed registers anything: each entry's keys as the administrator's route reads `owner_keys`
    *  (`ownerKeys`; at least one where the field is given), so a malformed key stops the start
    *  before any entry registers. `seedOwners` writes what this returns. */
-  async readSeedOwners(config: Config): Promise<{ id: string; keys: { fingerprint: string; line: string }[] }[]> {
-    const out: { id: string; keys: { fingerprint: string; line: string }[] }[] = [];
+  async readSeedOwners(config: Config): Promise<OwnerSeedEntry[]> {
+    const out = new Map<string, OwnerSeedEntry>();
     for (const { entry, r: { id }, at } of seedEntries(config)) {
       const v = (entry as Record<string, unknown>).owner_keys;
       if (v === undefined) continue;
       const keys = await this.ownerKeys(v, `${at}.owner_keys`);
       if (!keys.length) bad(`${at}.owner_keys`, 'names at least one key, or is left out');
-      out.push({ id, keys });
+      out.set(id, { id, keys, fromOverlay: false });
     }
-    return out;
+    if (config.BATON_OWNER_SEED !== undefined) {
+      let overlay: unknown;
+      try { overlay = JSON.parse(config.BATON_OWNER_SEED); } catch { bad('BATON_OWNER_SEED', 'must be a JSON object'); }
+      if (!isObj(overlay)) return bad('BATON_OWNER_SEED', 'must be a JSON object');
+      for (const [id, value] of Object.entries(overlay)) {
+        checkRepositoryId(id);
+        out.set(id, { id, keys: await this.ownerKeys(value, 'BATON_OWNER_SEED'), fromOverlay: true });
+      }
+    }
+    return [...out.values()];
   }
 
   /** The seed's owner keys written (B-91), after the seed and its sync keys: each entry's keys are
@@ -525,15 +571,19 @@ export class Admin {
    *  a stop. A key an administrator revoked is skipped, never written and never a
    *  stop — a revocation after the seed was written must not take the instance down (the owner,
    *  2026-10-27); a repository it leaves with no owner is named in `seed_owners`. */
-  async seedOwners(entries: { id: string; keys: { fingerprint: string; line: string }[] }[]): Promise<void> {
+  async seedOwners(entries: OwnerSeedEntry[]): Promise<void> {
     if (!entries.length) return;
     const admins = await this.adminFingerprints();
     this.c.store.transaction(() => {
-      for (const { id, keys } of entries) {
-        if (this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NOT NULL', id).length) continue;
-        const write = !this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL', id).length;
+      for (const { id, keys, fromOverlay } of entries) {
+        const repository = this.rows<{ retired_at: number | null }>('SELECT retired_at FROM repositories WHERE id = ?', id)[0];
+        if (repository?.retired_at != null) continue;
+        // Validate even when the arena isn't registered; an owner seed does not register it.
+        const write = repository && !this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL', id).length;
         for (const key of keys) {
           if (this.revokedOwner(key.fingerprint)) continue;
+          // A stale rotation overlay must not undo a signed removal. Embedded seeds retain R-BTN-47's recovery behavior.
+          if (fromOverlay && this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NOT NULL', id, key.fingerprint).length) continue;
           this.mayOwn(key.fingerprint, admins);
           if (write) this.insertOwner(id, key, 'admin:seed');
         }
@@ -569,11 +619,12 @@ export class Admin {
    *  with it, so its next call is refused. An administrator key is revoked by editing the secret.
    *  R-BTN-188 (B-145): refused while an approver list or a floor's `remove_by` the key alone
    *  satisfies would be left with no live credential. */
-  async revokeKey(actor: string, raw: string) {
+  async revokeKey(actor: string, raw: string, body: unknown) {
     // A key's fingerprint, or a bearer-token credential's id while tokens serve (R3-1239).
     const fingerprint = KEY_FINGERPRINT.test(raw) || TOKEN_CREDENTIAL.test(raw) ? raw : bad('fingerprint', 'must be a key fingerprint, SHA256:…, or a token credential’s id');
     // The pool's reserved credential has no key to revoke (R-BTN-103).
     if (fingerprint === 'pool') bad('fingerprint', 'pool is reserved for runner couriers’ pool copies, not a key');
+    checkConfirm(body);
     // Judged over the live repositories the key owns only (R-BTN-47): a retired repository's
     // policy blocks no revocation — its rows stay, read-only, and no route can change it again.
     for (const { repository_id } of this.rows<{ repository_id: string }>(
@@ -584,6 +635,12 @@ export class Admin {
     }
     return this.c.store.transaction(() => {
       const now = this.c.now();
+      const affected = this.rows<{ repository_id: string }>(`
+        SELECT repository_id FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL
+        UNION SELECT repository_id FROM sync_keys WHERE fingerprint = ? AND revoked_at IS NULL
+        UNION SELECT repository_id FROM repository_owners WHERE fingerprint = ? AND removed_at IS NULL
+        UNION SELECT repository_id FROM couriers WHERE credential_id = ? ORDER BY repository_id`,
+      fingerprint, fingerprint, fingerprint, fingerprint).map((r) => r.repository_id);
       // `revoked_by` keeps an administrator's revoke through a later CREDENTIALS/TOKEN_HASHES edit (round 2, 2-A-2).
       this.exec('UPDATE credentials SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL', now, actor, fingerprint);
       let changed = this.changed();
@@ -602,7 +659,8 @@ export class Admin {
       if (!changed && !this.rows('SELECT 1 FROM credentials WHERE id = ? UNION SELECT 1 FROM sync_keys WHERE fingerprint = ? UNION SELECT 1 FROM repository_owners WHERE fingerprint = ?', fingerprint, fingerprint, fingerprint).length) {
         throw new BatonError('not-found', 'no key with that fingerprint');
       }
-      this.event(actor, { act: 'key-revoked', key: fingerprint }, null);
+      this.event(actor, { act: 'key-revoked', key: fingerprint, affected_repositories: affected }, null);
+      this.c.dependencyVisibilityChanged();
       this.c.fleetChanged();
       return { ok: true };
     });
@@ -699,32 +757,38 @@ export class Admin {
   // ── grants (R-BTN-58) ───────────────────────────────────────────────────────────────────
 
   /** `POST /v1/owner/{repository}/grants` and `POST /v1/admin/grants`: grant a runner key access to
-   *  one repository, with the capabilities it may use there and its `max_tier`. The first grant of
+   *  one repository, with the capabilities it may use there. The first grant of
    *  an unknown key names its hostname, unique among keys in force; a later one naming another is
    *  `conflict` — only an administrator changes it. `human-operator` is granted like any capability
    *  (B-104: rule 6 retired, R-BTN-121 as amended). */
   async grant(actor: string, repository: string, body: unknown, by: 'owner' | 'admin') {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
-    only(b, by === 'admin' ? ['repository', 'public_key', 'hostname', 'label', 'capabilities', 'max_tier', 'max_claims'] : ['public_key', 'hostname', 'label', 'capabilities', 'max_tier', 'max_claims'], 'body');
+    if (Object.hasOwn(b, 'max_tier')) {
+      this.c.deprecated.tierFields(this.c.now(), actor, ['grant.max_tier'], 'grant', repository);
+      delete b.max_tier;
+    }
+    only(b, ['public_key', 'hostname', 'label', 'capabilities', 'add_capabilities', 'remove_capabilities', 'max_claims', 'deliver_interactions', ...(by === 'admin' ? ['repository'] : ['replace'])], 'body');
+    const old = b.replace === undefined ? null : fingerprintOf(b.replace, 'replace');
+    if (old && Object.keys(b).some((field) => field !== 'replace' && field !== 'public_key')) {
+      bad('replace', 'takes only the replacement public key; the grant fields are preserved');
+    }
+    const delivery = b.deliver_interactions === undefined ? undefined : checkDeliverInteractions(b.deliver_interactions);
     const repo = this.c.registry.get(repository);
     if (!repo || repo.retired_at != null) throw new BatonError('not-found', `${repository} is not registered`);
     const key = await this.parsePersonOrRunnerKey(b.public_key, 'public_key');
     const hostname = b.hostname === undefined ? null : typeof b.hostname === 'string' && HOSTNAME.test(b.hostname) ? b.hostname : bad('hostname', 'must be a hostname');
     const label = b.label === undefined ? null : typeof b.label === 'string' && LABEL.test(b.label) ? b.label : bad('label', 'must be a short label');
-    // B-104 (R-BTN-121/174): a grant names capabilities and may name a typed holding —
-    // `<type>:<value>`, as `capability:*` and `key:*` always could by their type.
-    const raw = Array.isArray(b.capabilities) && b.capabilities.length <= CAPABILITIES_MAX && b.capabilities.every((x) => typeof x === 'string' && (CAPABILITY.test(x) || new RegExp(`^${HOLDING_TYPE}:[A-Za-z0-9:.*_/@-]{1,128}$`).test(x)))
-      ? (b.capabilities as string[]) : bad('capabilities', `must be at most ${CAPABILITIES_MAX} capability names`);
-    // Stored expanded (§4): a role as its capabilities; human-operator as itself — B-104 (rule 6
-    // retired, R-BTN-121 as amended): a capability like any other, granted by owners and
-    // administrators alike, checked by rule 4 as the literal it is.
-    const expanded = [...new Set([...capabilitiesOf(raw), ...(raw.includes('human-operator') ? ['human-operator'] : [])])].sort();
-    const maxTier = b.max_tier == null ? null : typeof b.max_tier === 'string' && repo.tiers.includes(b.max_tier) ? repo.tiers.indexOf(b.max_tier) : bad('max_tier', `must be one of ${repo.tiers.join(', ')}`);
-    // R-BTN-4 (B-188): the owner's ceiling on how many claims the key's runner holds at once
-    // while claiming here — 1 to 32, default 1, set with the grant as its capabilities are.
-    const maxClaims = b.max_claims == null ? 1 : Number.isInteger(b.max_claims) && (b.max_claims as number) >= 1 && (b.max_claims as number) <= MAX_CLAIMS_CAP
-      ? b.max_claims as number : bad('max_claims', `must be an integer from 1 to ${MAX_CLAIMS_CAP}`);
+    const expanded = (field: string) => {
+      const names = checkGrantCapabilities(field, b[field]);
+      return names && capabilitiesOf(names);
+    };
+    const replace = expanded('capabilities');
+    const add = expanded('add_capabilities');
+    const remove = expanded('remove_capabilities');
+    if (replace && (add || remove)) bad('capabilities', 'choose replacement or additions/removals, not both');
+    if (add && remove && [...add].some((cap) => remove.has(cap))) bad('remove_capabilities', 'cannot also add a removed capability');
+    const limit = checkGrantMaxClaims(b.max_claims);
     const admins = await this.adminFingerprints();
     // B-145 item 12: granting a runner key is an `approvers.members` action, never a plain
     // owner's any more (R-BTN-188).
@@ -732,15 +796,51 @@ export class Admin {
     return this.c.store.transaction(() => {
       const role = this.roleOf(key.fingerprint, admins);
       if (role && role !== 'runner') throw new BatonError('conflict', `this key is already a ${role} key (R-BTN-57: one role per key)`);
-      const cred = this.rows<{ hostname: string; revoked_at: number | null }>('SELECT hostname, revoked_at FROM credentials WHERE id = ?', key.fingerprint)[0];
+      const cred = this.rows<{ hostname: string; label: string | null; revoked_at: number | null; registration_token_id: string | null }>('SELECT hostname, label, revoked_at, registration_token_id FROM credentials WHERE id = ?', key.fingerprint)[0];
       if (cred?.revoked_at != null) throw new BatonError('conflict', 'this key was revoked; the machine needs a new key');
+      if (cred?.registration_token_id) throw new BatonError('conflict', 'a token-registered key stays within its token grant');
+      if (by === 'owner' && cred && label !== null && label !== cred.label && this.rows(
+        'SELECT 1 FROM runner_grants WHERE credential_id = ? AND repository_id != ? AND revoked_at IS NULL LIMIT 1', key.fingerprint, repository).length) {
+        throw new BatonError('conflict', 'only an administrator changes the label of a key granted to another repository');
+      }
+      const prior = this.rows<{ capabilities: string; revoked_at: number | null; max_claims: number; deliver_interactions: number; hostname: string; label: string | null }>(
+        `SELECT g.capabilities, g.revoked_at, g.max_claims, g.deliver_interactions, c.hostname, c.label
+         FROM runner_grants g JOIN credentials c ON c.id = g.credential_id WHERE g.credential_id = ? AND g.repository_id = ?`, old ?? key.fingerprint, repository)[0];
+      const before = prior && prior.revoked_at == null ? {
+        hostname: prior.hostname, label: prior.label,
+        capabilities: JSON.parse(prior.capabilities) as string[], max_claims: prior.max_claims,
+        deliver_interactions: prior.deliver_interactions === 1,
+      } : null;
+      if (old) {
+        if (!before) throw new BatonError('not-found', 'no live grant to replace on this repository');
+        if (role || cred) throw new BatonError('conflict', 'replacement must use a fresh runner key');
+        const source = this.rows('SELECT 1 FROM credentials WHERE id = ? AND kind = \'runner\' AND revoked_at IS NULL AND created_by != \'seed\' AND registration_token_id IS NULL', old);
+        const shared = this.rows('SELECT 1 FROM runner_grants WHERE credential_id = ? AND repository_id != ? AND revoked_at IS NULL', old, repository);
+        if (!source.length || shared.length) throw new BatonError('conflict', 'replacement requires a runner key scoped to this repository alone');
+        this.exec('UPDATE runner_grants SET revoked_at = ? WHERE credential_id = ? AND repository_id = ?', this.c.now(), old, repository);
+        this.exec('UPDATE credentials SET revoked_at = ?, revoked_by = ? WHERE id = ?', this.c.now(), actor, old);
+        this.c.notices.revoked(old, repository);
+        this.event(actor, { act: 'grant-revoked', key: old, repository, replacement: key.fingerprint }, repository);
+      }
+      const capabilities = replace ?? new Set(before?.capabilities);
+      for (const cap of remove ?? []) capabilities.delete(cap);
+      for (const cap of add ?? []) capabilities.add(cap);
+      if (add && capabilities.size > Math.max(GRANT_CAPABILITIES_MAX, before?.capabilities.length ?? 0)) {
+        bad('add_capabilities', `the grant cannot grow past ${GRANT_CAPABILITIES_MAX} capabilities`);
+      }
+      const caps = [...capabilities].sort();
+      const maxClaims = limit ?? before?.max_claims ?? 1;
+      const deliverInteractions = delivery ?? before?.deliver_interactions ?? false;
       if (!cred) {
-        if (!hostname) bad('hostname', 'the first grant of a key names its hostname');
-        if (this.rows(`SELECT 1 FROM credentials WHERE hostname = ? AND revoked_at IS NULL AND kind IN ('runner','token')`, hostname).length) {
-          throw new BatonError('conflict', `${hostname} already has a key in force`);
+        const name = hostname ?? (old ? before?.hostname : null) ?? bad('hostname', 'the first grant of a key names its hostname');
+        if (this.rows(`SELECT 1 FROM credentials WHERE hostname = ? AND revoked_at IS NULL AND kind IN ('runner','token')`, name).length) {
+          throw new BatonError('conflict', `${name} already has a key in force`);
         }
-        this.exec(`INSERT INTO credentials (id, hostname, allowed_capabilities, kind, public_key, created_by, label) VALUES (?, ?, '[]', 'runner', ?, ?, ?)`,
-          key.fingerprint, hostname, key.line, actor, label);
+        const api = parseApiKeyLine(key.line);
+        const now = this.c.now();
+        this.exec(`INSERT INTO credentials (id, hostname, allowed_capabilities, kind, public_key, created_by, label, expires_at, last_used_at)
+          VALUES (?, ?, '[]', 'runner', ?, ?, ?, ?, ?)`,
+          key.fingerprint, name, key.line, actor, label ?? (old ? before?.label ?? null : null), api ? now + 90 * DAY_MS : null, api ? now : null);
       } else if (this.rows(`SELECT 1 FROM credentials WHERE id = ? AND created_by = 'seed'`, key.fingerprint).length) {
         // A BATON_KEYS key reaches every repository until grants bind it; binding it would cut it
         // off from the others, which owning one repository never may (R-BTN-58; round 1, 1-B-0).
@@ -754,27 +854,33 @@ export class Admin {
         if (this.rows(`SELECT 1 FROM credentials WHERE hostname = ? AND revoked_at IS NULL AND id != ?`, hostname, key.fingerprint).length) throw new BatonError('conflict', `${hostname} already has a key in force`);
         this.exec('UPDATE credentials SET hostname = ? WHERE id = ?', hostname, key.fingerprint);
       }
-      const prior = this.rows<{ capabilities: string; revoked_at: number | null }>('SELECT capabilities, revoked_at FROM runner_grants WHERE credential_id = ? AND repository_id = ?', key.fingerprint, repository)[0];
-      const caps = expanded;
-      this.exec(`INSERT INTO runner_grants (credential_id, repository_id, capabilities, max_tier, max_claims, granted_by, granted_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-                 ON CONFLICT (credential_id, repository_id) DO UPDATE SET capabilities = excluded.capabilities, max_tier = excluded.max_tier,
-                   max_claims = excluded.max_claims, granted_by = excluded.granted_by, granted_at = excluded.granted_at, revoked_at = NULL`,
-        key.fingerprint, repository, JSON.stringify(caps), maxTier, maxClaims, actor, this.c.now());
-      this.event(actor, { act: 'grant', key: key.fingerprint, repository, capabilities: caps, max_tier: maxTier, max_claims: maxClaims }, repository);
+      if (cred && label !== null && label !== cred.label) this.exec('UPDATE credentials SET label = ? WHERE id = ?', label, key.fingerprint);
+      this.exec(`INSERT INTO runner_grants (credential_id, repository_id, capabilities, max_claims, granted_by, granted_at, deliver_interactions, accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT (credential_id, repository_id) DO UPDATE SET capabilities = excluded.capabilities,
+                   max_claims = excluded.max_claims, granted_by = excluded.granted_by, granted_at = excluded.granted_at,
+                   deliver_interactions = excluded.deliver_interactions,
+                   accepted_at = CASE WHEN runner_grants.revoked_at IS NULL THEN runner_grants.accepted_at ELSE excluded.accepted_at END, revoked_at = NULL`,
+        key.fingerprint, repository, JSON.stringify(caps), maxClaims, actor, this.c.now(), Number(deliverInteractions), this.c.now());
+      this.event(actor, { act: 'grant', key: key.fingerprint, repository, capabilities: caps, max_claims: maxClaims, deliver_interactions: deliverInteractions }, repository);
+      if (old || !prior || prior.revoked_at != null) this.c.dependencyVisibilityChanged();
       this.c.fleetChanged();
-      return { ok: true, fingerprint: key.fingerprint };
+      const after = { hostname: hostname ?? cred?.hostname ?? before?.hostname ?? null, label: label ?? cred?.label ?? before?.label ?? null,
+        capabilities: caps, max_claims: maxClaims, deliver_interactions: deliverInteractions };
+      return { ok: true, fingerprint: key.fingerprint, before, after };
     });
   }
 
   /** `POST /v1/owner/{repository}/grants/{fingerprint}/revoke`: this repository's grant only. */
-  async revokeGrant(actor: string, repository: string, raw: string) {
+  async revokeGrant(actor: string, repository: string, raw: string, body: unknown) {
     const fingerprint = fingerprintOf(raw, 'fingerprint');
     // B-145 item 12: revoking a runner key is an `approvers.members` action too.
     this.requireMembersApprover(repository, actor.slice(actor.indexOf(':') + 1), 'owner', await this.breakGlassSet());
+    checkConfirm(body);
     return this.c.store.transaction(() => {
       this.exec('UPDATE runner_grants SET revoked_at = ? WHERE credential_id = ? AND repository_id = ? AND revoked_at IS NULL', this.c.now(), fingerprint, repository);
       if (!this.changed()) throw new BatonError('not-found', `no grant of ${fingerprint} on ${repository}`);
       this.event(actor, { act: 'grant-revoked', key: fingerprint, repository }, repository);
+      this.c.dependencyVisibilityChanged();
       this.c.fleetChanged();
       return { ok: true };
     });
@@ -790,34 +896,44 @@ export class Admin {
     const b = body as Record<string, unknown>;
     // B-145 item 12: adding and removing owners is an `approvers.members` action.
     this.requireMembersApprover(repository, actor.slice(actor.indexOf(':') + 1), 'owner', await this.breakGlassSet());
+    if (b.seed !== undefined && b.seed !== true) bad('seed', 'must be true');
+    const result = () => b.seed === true ? { ok: true, owner_keys: this.rows<{ public_key: string }>(
+      'SELECT public_key FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL ORDER BY fingerprint', repository,
+    ).map(({ public_key }) => public_key) } : { ok: true };
     if (b.remove === true) {
-      only(b, ['fingerprint', 'remove'], 'body');
+      only(b, ['fingerprint', 'remove', 'confirm', 'seed'], 'body');
       const fp = fingerprintOf(b.fingerprint, 'fingerprint');
+      checkConfirm(b);
       const facts = await this.factsWithout(repository, null);
       return this.c.store.transaction(() => {
         const left = this.rows<{ fingerprint: string }>('SELECT fingerprint FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL', repository);
-        if (!left.some((o) => o.fingerprint === fp)) throw new BatonError('not-found', `${fp} does not own ${repository}`);
+        if (!left.some((o) => o.fingerprint === fp)) {
+          if (b.seed && this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NOT NULL', repository, fp).length) return result();
+          throw new BatonError('not-found', `${fp} does not own ${repository}`);
+        }
         if (left.length === 1) throw new BatonError('conflict', 'a repository keeps at least one owner (R-BTN-58)');
         // R-BTN-188: no list, and no floor's remove_by, left without a live credential.
         this.refuseUnsatisfiableLists(repository, { owners: new Map([...facts.owners].filter(([fp2]) => fp2 !== fp)), humans: facts.humans, breakGlass: facts.breakGlass, humanOwners: new Set([...facts.humanOwners].filter((fp2) => fp2 !== fp)) });
         this.exec('UPDATE repository_owners SET removed_at = ? WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NULL', this.c.now(), repository, fp);
         this.event(actor, { act: 'owner-removed', key: fp, repository }, repository);
-        return { ok: true };
+        this.c.dependencyVisibilityChanged?.();
+        return result();
       });
     }
-    only(b, ['public_key'], 'body');
+    only(b, ['public_key', 'seed'], 'body');
     const [key] = await this.ownerKeys([b.public_key], 'public_key');
     const admins = await this.adminFingerprints();
     // R-BTN-185: a registered human-only key — or a break-glass line — becomes an owner marked
     // `human_only`; registering one with the tenant owns nothing until this adds it.
     const human = (await this.humanMarks()).has(key.fingerprint) ? 1 : 0;
     return this.c.store.transaction(() => {
-      if (this.owns(key.fingerprint, repository)) return { ok: true };
+      if (this.owns(key.fingerprint, repository)) return result();
       this.mayOwn(key.fingerprint, admins);
       if (this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL', repository).length >= OWNERS_MAX) bad('public_key', `a repository has at most ${OWNERS_MAX} owners`);
       this.insertOwner(repository, key, actor, human);
       this.event(actor, { act: 'owner-added', key: key.fingerprint, repository, human_only: human === 1 }, repository);
-      return { ok: true };
+      this.c.dependencyVisibilityChanged?.();
+      return result();
     });
   }
 
@@ -911,7 +1027,7 @@ export class Admin {
     const b = body as Record<string, unknown>;
     if (b.revoke === true) {
       only(b, ['fingerprint', 'revoke', 'confirm'], 'body');
-      if (b.confirm !== true) throw new BatonError('confirm-required', 'revoking a human key takes confirm: true');
+      checkConfirm(b);
       const fp = fingerprintOf(b.fingerprint, 'fingerprint');
       // Refuse where the key is the last live credential a list or a floor's `remove_by` has
       // (R-BTN-188) — judged per live repository it owns (R-BTN-47: a retired repository's
@@ -969,7 +1085,7 @@ export class Admin {
 
   /** `POST /v1/owner/{repository}/bars`: an owner bar `{course, tag, legs?, applies, starts_at?,
    *  ends_at?, release_holders?, reason}`; named legs need a named course. */
-  // @model setOwnerBar sha256:e24e5c4e9847
+  // @model setOwnerBar sha256:41eb41300be8
   setBar(actor: string, repository: string, body: unknown) {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
@@ -997,22 +1113,23 @@ export class Admin {
       if (this.rows('SELECT 1 FROM owner_bars WHERE repository_id = ? AND lifted_at IS NULL AND (ends_at IS NULL OR ends_at > ?)', repository, now).length >= BARS_MAX) {
         bad('body', `a repository has at most ${BARS_MAX} bars in force or scheduled`);
       }
-      this.exec(`INSERT INTO owner_bars (repository_id, course, tag, legs, applies, starts_at, ends_at, release_holders, reason, set_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        repository, course, tag, JSON.stringify(legs), applies, startsAt, endsAt, b.release_holders === true ? 1 : 0, reason, actor);
-      const id = this.rows<{ id: number }>('SELECT last_insert_rowid() AS id')[0].id;
+      const { id } = this.exec<{ id: number }>(`INSERT INTO owner_bars (repository_id, course, tag, legs, applies, starts_at, ends_at, release_holders, reason, set_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        repository, course, tag, JSON.stringify(legs), applies, startsAt, endsAt, b.release_holders === true ? 1 : 0, reason, actor).one();
       this.event(actor, { act: 'bar-set', id, repository, course, tag, legs, applies, starts_at: startsAt, ends_at: endsAt, release_holders: b.release_holders === true, reason }, repository);
+      this.c.barsChanged?.(repository);
       this.c.dispatchSync(repository);
       return { id };
     });
   }
 
   /** `POST /v1/owner/{repository}/bars/{id}/lift`. */
-  // @model liftOwnerBars sha256:265e1205262f
+  // @model liftOwnerBars sha256:3caca5bddf45
   liftBar(actor: string, repository: string, id: number) {
     return this.c.store.transaction(() => {
       this.exec('UPDATE owner_bars SET lifted_at = ? WHERE id = ? AND repository_id = ? AND lifted_at IS NULL', this.c.now(), id, repository);
       if (!this.changed()) throw new BatonError('not-found', `no bar ${id} in force on ${repository}`);
       this.event(actor, { act: 'bar-lifted', id, repository }, repository);
+      this.c.barsChanged?.(repository);
       this.c.dispatchSync(repository);
       return { ok: true };
     });
@@ -1028,18 +1145,22 @@ export class Admin {
    *  flatly, the removing or narrowing of a bar, and — R-BTN-94 — setting or changing the
    *  unblocked trigger, which widens what Baton starts; tightening — adding a bar — stays open to
    *  any owner); B-182 adds the two reach lists: a `code_repos` entry or a pusher added is reach
-   *  gained, so it is governed the same way. And `checks` (R-BTN-114): a change toward success
-   *  loosens, a check's move away from success tightens, a delegated key's `checks` change refused. */
+   *  gained, so it is governed the same way. */
   async setSettings(actor: string, repository: string, body: unknown) {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
-    only(b, ['required_bars', 'retry', 'transcript_repos', 'unblocked_trigger', 'remind_after', 'scope_policy', 'runner_pushers', 'code_repos', 'pushers', 'require_signed_control', 'checks'], 'body');
+    only(b, ['required_bars', 'retry', 'runner_faults', 'exhausted_retry_s', 'transcript_repos', 'artifact_buckets', 'unblocked_trigger', 'remind_after', 'scope_policy', 'runner_pushers', 'code_repos', 'pushers', 'require_signed_control', 'api_keys'], 'body');
     if (!Object.keys(b).length) bad('body', 'names at least one setting');
-    // R-BTN-114: a check's conclusion decides what branch protection sees, so the map is the
-    // owners', not an agent's — refused here, before the approver question, whichever it changes.
     const delegated = this.delegated(actor);
-    if (b.checks !== undefined && delegated) throw new BatonError('forbidden', 'a delegated key changes no checks map: the conclusions are the owners’ (R-BTN-114)');
     const sets: [string, string | null][] = [];
+    if (b.artifact_buckets !== undefined) {
+      if (delegated) throw new BatonError('forbidden', 'a delegated key does not change artifact buckets');
+      const buckets = b.artifact_buckets;
+      if (!Array.isArray(buckets) || buckets.length > 20 || !buckets.every((x) => typeof x === 'string' && /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(x))) {
+        bad('artifact_buckets', 'must be at most 20 S3 bucket names');
+      }
+      sets.push(['artifact_buckets', JSON.stringify([...new Set(buckets as string[])].sort())]);
+    }
     // B-182 (R-BTN-140): the home's code repositories, each naming its own forge and host. The
     // list is stored in its own table; `codeRepos` holds it validated, `web_base` derived.
     let codeRepos: CodeRepo[] | null = null;
@@ -1049,7 +1170,7 @@ export class Admin {
       codeRepos = checkCodeRepos(b.code_repos, home);
       // B-182 point 7 (R-BTN-188): no human identity or floor while a code repository sits on
       // another host — here, an entry being added while one stands is the refused order.
-      const homeHost = home.forge === 'git' ? null : home.host;
+      const homeHost = hasPrs(home.forge) ? home.host : null;
       const cross = codeRepos.find((e) => homeHost == null || e.host !== homeHost);
       if (cross) {
         const cur = this.c.policies.current(repository);
@@ -1069,18 +1190,36 @@ export class Admin {
     }
     if (b.required_bars !== undefined) sets.push(['required_bars', JSON.stringify(this.checkRequiredBars(repository, b.required_bars))]);
     if (b.retry !== undefined) sets.push(['retry', b.retry === null ? null : JSON.stringify(checkRetry(b.retry))]);
+    if (b.runner_faults !== undefined) {
+      if (delegated) throw new BatonError('forbidden', 'a delegated key does not change runner fault attribution');
+      sets.push(['runner_faults', b.runner_faults === null ? null : JSON.stringify(checkRunnerFaults(b.runner_faults))]);
+    }
+    if (b.exhausted_retry_s !== undefined) {
+      const s = b.exhausted_retry_s;
+      if (typeof s !== 'number' || !Number.isInteger(s) || s < 1 || s > 30 * 86400) bad('exhausted_retry_s', 'must be whole seconds from 1 to 2592000');
+      sets.push(['exhausted_retry_s', String(s)]);
+    }
     // B-127 (R-BTN-66 as amended): whether the repository's control inputs count only at
     // owner-signed commits. Turning it on tightens (any owner may); off is a loosening below.
     if (b.require_signed_control !== undefined) {
       if (typeof b.require_signed_control !== 'boolean') bad('require_signed_control', 'must be a boolean (R-BTN-66, B-127)');
       sets.push(['require_signed_control', b.require_signed_control ? '1' : '0']);
     }
+    if (b.api_keys !== undefined) {
+      if (typeof b.api_keys !== 'boolean') bad('api_keys', 'must be a boolean');
+      sets.push(['api_keys', b.api_keys ? '1' : '0']);
+    }
     if (b.transcript_repos !== undefined) {
       const t = Array.isArray(b.transcript_repos) && b.transcript_repos.length <= 20 && b.transcript_repos.every((x) => typeof x === 'string' && parseTranscriptRepo(x) !== null)
         ? b.transcript_repos : bad('transcript_repos', 'must be at most 20 repositories, each a GitHub owner/name or <forge>:<web_base>');
       sets.push(['transcript_repos', JSON.stringify(t)]);
     }
-    if (b.unblocked_trigger !== undefined) sets.push(['unblocked_trigger', b.unblocked_trigger === null ? null : JSON.stringify(checkTrigger(b.unblocked_trigger))]);
+    if (b.unblocked_trigger !== undefined) {
+      const repo = this.c.registry.live(repository)!;
+      const dispatch = this.dispatchSetting(repository);
+      const trigger = b.unblocked_trigger === null ? null : checkUnblockedTrigger(b.unblocked_trigger, repo.forge, repo.default_branch, dispatch);
+      sets.push(['unblocked_trigger', trigger === null ? null : JSON.stringify(trigger)]);
+    }
     if (b.remind_after !== undefined) {
       const r = Number.isInteger(b.remind_after) && (b.remind_after as number) >= REMIND_AFTER_S.min && (b.remind_after as number) <= REMIND_AFTER_S.max
         ? (b.remind_after as number) : bad('remind_after', `must be whole seconds from ${REMIND_AFTER_S.min} to ${REMIND_AFTER_S.max}`);
@@ -1103,28 +1242,35 @@ export class Admin {
           ? [...new Set(b.runner_pushers as string[])] : bad('runner_pushers', 'must be null or a list of at most 50 forge logins');
       sets.push(['runner_pushers', JSON.stringify(w)]);
     }
-    if (b.checks !== undefined) sets.push(['checks', JSON.stringify(this.checkConclusions(repository, b.checks))]);
-    // R-BTN-114: a `checks` change that TIGHTENS — a course added, a station moved away from
-    // `success` — is any owner key's, as every owner route is (`/v1/owner/…` refuses a key that
-    // does not own the repository, and a delegated key above); a LOOSENING needs an approver on
-    // `approvers.policy` as it stands, the same gate R-BTN-188 puts on an R-BTN-66 setting.
-    if (this.loosensSettings(repository, sets, codeRepos)) {
+    const breakGlass = await this.breakGlassSet();
+    return this.c.store.transaction(() => {
       const policies = this.c.policies;
       const cur = policies.current(repository);
-      if (cur) {
-        const facts = policies.facts(repository, await this.breakGlassSet());
+      if (cur && this.loosensSettings(repository, sets, codeRepos)) {
+        const facts = policies.facts(repository, breakGlass);
         if (!policies.entryMatches(cur.policy.approvers.policy, actor.slice(actor.indexOf(':') + 1), facts, cur.policy.human_key)) {
           throw new BatonError('forbidden', 'loosening an R-BTN-66 setting needs an approver on approvers.policy (R-BTN-186, R-BTN-188)');
         }
       }
-    }
-    return this.c.store.transaction(() => {
+      if (b.api_keys === false) {
+        // Freeze active recovery grace separately from the last authorized heartbeat. If
+        // the active claim is later reaped, only the latter can keep a fence pending.
+        this.exec(`UPDATE claims AS c SET api_lease_cap_at = CASE WHEN c.status = 'active'
+            THEN ${CLAIM_LEASE_END_SQL} ELSE w.last_seen_at + w.lease_timeout_ms END,
+          fence_deadline = CASE WHEN c.status = 'active' THEN w.last_seen_at + w.lease_timeout_ms ELSE c.fence_deadline END
+          FROM runners w WHERE w.id = c.runner_id AND w.credential_id GLOB 'bak_*'
+          AND substr(c.ticket_id, 1, length(?) + 1) = ? || ':' AND c.api_lease_cap_at IS NULL
+          AND (c.status = 'active' OR (c.status = 'reaped' AND c.fence_pending = 1))`, repository, repository);
+      }
       for (const [k, v] of sets) this.exec(`UPDATE repositories SET ${k} = ? WHERE id = ?`, v, repository);
       if (codeRepos != null) writeCodeRepos(this.c.store, repository, codeRepos, actor, this.c.now());
       this.event(actor, { act: 'settings', repository, ...Object.fromEntries(sets.map(([k, v]) => [k === 'remind_after_s' ? 'remind_after' : k, v == null ? null : settingValue(v)])), ...(codeRepos != null ? { code_repos: codeRepos } : {}) }, repository);
       // Required bars are applied as a snapshot's legs are stored: the next sync re-stores them
       // now rather than at the schedule (round 1, 1-A-8).
-      if (b.required_bars !== undefined) this.c.dispatchSync(repository);
+      if (b.required_bars !== undefined) {
+        this.c.barsChanged?.(repository);
+        this.c.dispatchSync(repository);
+      }
       return { ok: true };
     });
   }
@@ -1134,33 +1280,15 @@ export class Admin {
    *  narrowing loosens and its addition tightens. R-BTN-94 governs the unblocked trigger: setting
    *  or changing it widens what Baton starts, so any change is a loosening. `remind_after` tunes
    *  operation, not trust, and is never governed. B-134's two scope settings are governed one way
-   *  each: a hold that stops holding, and a cross-check that names fewer pushers, loosen. R-BTN-114's
-   *  `checks` loosens when a station moves toward `success` or a course's map loses one, and
-   *  tightens otherwise. */
+   *  each: a hold that stops holding, and a cross-check that names fewer pushers, loosen. */
   private loosensSettings(repository: string, sets: [string, string | null][], codeRepos: CodeRepo[] | null = null): boolean {
-    // R-BTN-114 before the flat knobs: a map that governs nothing and is given is no change,
-    // and one that adds a course is a tightening whatever the flat settings beside it do.
-    const checks = sets.find(([k]) => k === 'checks');
-    if (checks) {
-      const was = this.checkMap(repository);
-      const next = JSON.parse(checks[1]!) as Record<string, CheckConclusion>;
-      // R-BTN-114: a station mapped to `success` that was not is a loosening, and so is a
-      // course's entry removed or renamed (the new name is a course the map did not have). Any
-      // other change — a course added, a station dropped or moved away from `success` — tightens.
-      // The stations read are the new map's: one the old map did not name at all, now `success`,
-      // is mapped to `success` as much as one moved there from `failure`.
-      const towardSuccess = Object.entries(next).some(([course, entry]) => {
-        const before = was[course];
-        return before !== undefined && Object.keys(entry.conclusions).some((station) => conclusionAt(station, entry) === 'success' && (!Object.hasOwn(before.conclusions, station) || conclusionAt(station, before) !== 'success'));
-      });
-      if (towardSuccess) return true;
-      if (Object.keys(was).some((course) => !Object.hasOwn(next, course))) return true;
-    }
-    const flat = ['retry', 'transcript_repos'];
+    if (sets.some(([k, v]) => k === 'api_keys' && v === '1') &&
+        this.rows('SELECT 1 FROM repositories WHERE id = ? AND api_keys = 0', repository).length) return true;
+    const flat = ['retry', 'runner_faults', 'transcript_repos', 'artifact_buckets'];
     for (const [k, v] of sets) {
+      if (k === 'exhausted_retry_s' && Number(v) < this.rows<{ s: number }>('SELECT exhausted_retry_s AS s FROM repositories WHERE id = ?', repository)[0].s) return true;
       if (flat.includes(k)) {
-        const old = k === 'retry' ? this.retry(repository) : null;
-        const before = k === 'transcript_repos' ? JSON.parse(this.rows<{ v: string | null }>('SELECT transcript_repos AS v FROM repositories WHERE id = ?', repository)[0]?.v ?? 'null') : old;
+        const before = JSON.parse(this.rows<{ v: string | null }>(`SELECT ${k} AS v FROM repositories WHERE id = ?`, repository)[0]?.v ?? 'null');
         if (JSON.stringify(before ?? null) !== (v ?? 'null')) return true;
       }
       // B-127: requiring signed control tightens (any owner may turn it on); turning it off
@@ -1211,48 +1339,6 @@ export class Admin {
     return false;
   }
 
-  /** R-BTN-114's `checks`: `{<course>: {name?, url?, conclusions: {<end station>: success |
-   *  failure | timed_out}}}`, at most 200 courses, each one the repository registers, its map
-   *  naming exactly one end station `success`, exactly one `failure` and at most one `timed_out`,
-   *  every station one of the course's end stations — or `invalid-params` naming the course. */
-  private checkConclusions(repository: string, v: unknown): Record<string, CheckConclusion> {
-    if (!isObj(v)) bad('checks', 'must be an object of course id → {name?, url?, conclusions}');
-    const courses = v as Record<string, unknown>;
-    if (Object.keys(courses).length > CHECKS_MAX) bad('checks', `must name at most ${CHECKS_MAX} courses`);
-    const out: Record<string, CheckConclusion> = {};
-    for (const [course, raw] of Object.entries(courses)) {
-      const at = `checks.${course}`;
-      if (!COURSE_ID.test(course)) bad(at, 'is not a course id');
-      const row = this.rows<{ course_json: string }>('SELECT course_json FROM courses WHERE repository_id = ? AND id = ?', repository, course)[0];
-      if (!row) bad(at, `${repository} registers no course ${course}`);
-      const graph = graphOf(JSON.parse(row.course_json));
-      const ends = [...graph.ends].sort();
-      if (!isObj(raw)) bad(at, 'must be an object');
-      const r = raw as Record<string, unknown>;
-      only(r, ['name', 'url', 'conclusions'], at);
-      const entry: CheckConclusion = { conclusions: {} };
-      for (const k of ['name', 'url'] as const) {
-        if (r[k] === undefined) continue;
-        if (typeof r[k] !== 'string' || !(r[k] as string).length || (r[k] as string).length > 100) bad(`${at}.${k}`, 'must be a string of 1 to 100 characters');
-        entry[k] = r[k] as string;
-      }
-      if (!isObj(r.conclusions)) bad(`${at}.conclusions`, 'must be an object of end station → conclusion');
-      const counts = { success: 0, failure: 0, timed_out: 0 };
-      for (const [station, named] of Object.entries(r.conclusions as Record<string, unknown>)) {
-        const cat = `${at}.conclusions.${station}`;
-        if (!ends.includes(station)) bad(cat, `is not one of ${course}'s end stations (${ends.join(', ')})`);
-        const conclusion = CONCLUSIONS.find((c) => c === named);
-        if (!conclusion) bad(cat, 'must be success, failure or timed_out: neutral passes a required check and is not a conclusion (R-BTN-114)');
-        counts[conclusion!] += 1;
-        entry.conclusions[station] = conclusion!;
-      }
-      const want = `one end station success, one failure and at most one timed_out, not ${JSON.stringify(entry.conclusions)}`;
-      if (counts.success !== 1 || counts.failure !== 1 || counts.timed_out > 1) bad(`${at}.conclusions`, `must name exactly ${want}`);
-      out[course] = entry;
-    }
-    return out;
-  }
-
   /** R-BTN-130's delegated key: an owner key acting on a hosted MCP client's behalf. None is
    *  registered until B-124 builds them, so no actor is one today; the refusals above read the
    *  one place that will say so, as `Policies.entryMatches` reads its own. The actor is
@@ -1260,11 +1346,6 @@ export class Admin {
    *  that shape, and the fingerprint after the prefix is what an `approvers.policy` entry admits. */
   private delegated(actor: string): boolean {
     return actor.startsWith('delegated:');
-  }
-
-  /** A repository's `checks` map (R-BTN-114) as stored, `{}` while the owners set none. */
-  checkMap(repository: string): Record<string, CheckConclusion> {
-    return JSON.parse(this.rows<{ checks: string }>('SELECT checks AS checks FROM repositories WHERE id = ?', repository)[0]?.checks ?? '{}');
   }
 
   /** R-BTN-67's required bars: `{course | *, leg | *, except?, tag_prefix}`, a named `leg` only
@@ -1298,13 +1379,13 @@ export class Admin {
   /** The owner bars of `repositories` in force at `now` — and, with `scheduled`, those not yet
    *  started — for the heartbeat, the observation and the gates (R-BTN-67). R-BTN-47 (B-173): a
    *  retired repository's bars reach no one, so they are not in force at all. */
-  bars(repositories: string[] | null, now: number, scheduled = false): OwnerBar[] {
+  bars(repositories: string[] | null, now: number, scheduled = false, endedSince = now): OwnerBar[] {
     return this.rows<Omit<OwnerBar, 'legs' | 'release_holders'> & { legs: string; release_holders: number }>(
       `SELECT b.id, b.repository_id, b.course, b.tag, b.legs, b.applies, b.starts_at, b.ends_at, b.release_holders, b.reason FROM owner_bars b
        JOIN repositories r ON r.id = b.repository_id AND r.retired_at IS NULL
        WHERE b.lifted_at IS NULL AND (b.ends_at IS NULL OR b.ends_at > ?) AND (? OR b.starts_at <= ?)
          AND (? IS NULL OR b.repository_id IN (SELECT value FROM json_each(?))) ORDER BY b.id`,
-      now, scheduled ? 1 : 0, now, repositories ? 1 : null, JSON.stringify(repositories ?? []))
+      endedSince, scheduled ? 1 : 0, now, repositories ? 1 : null, JSON.stringify(repositories ?? []))
       .map((b) => ({ ...b, legs: JSON.parse(b.legs) as string[], release_holders: !!b.release_holders }));
   }
 
@@ -1339,8 +1420,9 @@ export class Admin {
       // §14: probes too, with the instances each may report on (round 3, 3-A-3).
       probes: this.rows(`SELECT id AS fingerprint, label, allowed_instances, created_by FROM credentials WHERE kind = 'probe' AND revoked_at IS NULL ORDER BY label`),
       bars: this.bars(null, now, true),
-      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, transcript_repos, unblocked_trigger, remind_after_s AS remind_after, scope_policy, runner_pushers, pushers, require_signed_control FROM repositories WHERE retired_at IS NULL ORDER BY id').map((s) => ({
+      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, runner_faults, exhausted_retry_s, transcript_repos, unblocked_trigger, remind_after_s AS remind_after, scope_policy, runner_pushers, pushers, require_signed_control, api_keys FROM repositories WHERE retired_at IS NULL ORDER BY id').map((s) => ({
         ...s,
+        api_keys: Boolean(s.api_keys),
         // B-182: the home's code repositories beside the column settings — its own table's rows,
         // as the observation hands them to the sync, so the CLI and the dashboard read one shape.
         code_repos: codeReposOf(this.c.store, String(s.repository_id)),
@@ -1353,10 +1435,9 @@ export class Admin {
   /** Every grant in force, the dashboard's `limits.grants` (R-BTN-66, R-BTN-146) — the one read
    *  `GET /v1/owner/{repository}/grants` narrows to a repository (R-BTN-179, B-90). */
   grants() {
-    // max_tier as its name in the repository's ladder (stored as a position, R-BTN-66).
-    return this.rows<{ credential_id: string; hostname: string | null; label: string | null; repository_id: string; capabilities: string; max_tier: number | null; max_claims: number; granted_by: string; granted_at: number }>(`SELECT g.credential_id, c.hostname, c.label, g.repository_id, g.capabilities, g.max_tier, g.max_claims, g.granted_by, g.granted_at
+    return this.rows<{ credential_id: string; hostname: string | null; label: string | null; repository_id: string; capabilities: string; max_claims: number; granted_by: string; granted_at: number; deliver_interactions: number }>(`SELECT g.credential_id, c.hostname, c.label, g.repository_id, g.capabilities, g.max_claims, g.granted_by, g.granted_at, g.deliver_interactions
                        FROM runner_grants g JOIN credentials c ON c.id = g.credential_id WHERE g.revoked_at IS NULL ORDER BY g.repository_id, c.hostname`)
-      .map((g) => ({ ...g, max_tier: g.max_tier == null ? null : this.c.registry.get(g.repository_id)?.tiers[g.max_tier] ?? null }));
+      .map((g) => ({ ...g, deliver_interactions: g.deliver_interactions === 1 }));
   }
 
   // ── keys ────────────────────────────────────────────────────────────────────────────────
@@ -1392,25 +1473,4 @@ export function checkRetry(v: unknown): RetryPolicy {
     ? (b.backoff_ms as number[]) : bad('retry.backoff_ms', `must be 1 to ${BACKOFFS_MAX} backoffs of 1 minute to 30 days`);
   const max = Number.isInteger(b.max_failed) && (b.max_failed as number) >= 1 && (b.max_failed as number) <= 10 ? (b.max_failed as number) : bad('retry.max_failed', 'must be an integer from 1 to 10');
   return { backoff_ms: backoff, max_failed: max };
-}
-
-/** R-BTN-94's dispatch shape for `unblocked_trigger` (R-BTN-77, B-168: a GitHub workflow on the
- *  default branch, a GitLab trigger or Gitea's — Baton never reads the workflow file; a forge
- *  that refuses the dispatch is logged with its reason). */
-function checkTrigger(v: unknown): Record<string, unknown> {
-  if (!isObj(v) || typeof v.kind !== 'string') bad('unblocked_trigger', 'must be a dispatch {kind, …}');
-  const t = v as Record<string, unknown>;
-  if (t.kind === 'github-app') {
-    only(t, ['kind', 'workflow'], 'unblocked_trigger');
-    if (typeof t.workflow !== 'string' || !/^\.github\/workflows\/[A-Za-z0-9._-]{1,100}\.ya?ml$/.test(t.workflow)) bad('unblocked_trigger.workflow', 'must be a path under .github/workflows/');
-  } else if (t.kind === 'gitlab-trigger') {
-    only(t, ['kind', 'project_id', 'ref'], 'unblocked_trigger');
-    if (!Number.isSafeInteger(t.project_id) || typeof t.ref !== 'string' || !/^[A-Za-z0-9._/-]{1,100}$/.test(t.ref)) bad('unblocked_trigger', 'needs project_id and ref');
-  } else if (t.kind === 'gitea') {
-    only(t, ['kind', 'workflow', 'ref'], 'unblocked_trigger');
-    if (typeof t.workflow !== 'string' || !/^[A-Za-z0-9._/-]{1,200}$/.test(t.workflow) || typeof t.ref !== 'string' || !/^[A-Za-z0-9._/-]{1,100}$/.test(t.ref)) bad('unblocked_trigger', 'needs workflow and ref');
-  } else {
-    bad('unblocked_trigger.kind', 'must be github-app, gitlab-trigger or gitea');
-  }
-  return t;
 }

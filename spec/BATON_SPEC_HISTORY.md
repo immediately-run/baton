@@ -18,11 +18,1112 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-07 — Leg joins: Baton signs the token a person opens a leg's Spotter session with (B-459).**
+  Rules changed: R-BTN-113, R-BTN-195, R-BTN-33; §2's bindings, §8.1's heartbeat, §8.3's handle, §13's `claim_legs`
+  and `leg_joins`, §14's `POST /v1/ui/claims/{id}/join` and `GET /v1/leg-join/keys` and the reads' `session_join`;
+  gate G-BTN-101; added S-BTN-403, S-BTN-404, S-BTN-405, S-BTN-406, S-BTN-407. The owner settled on 2026-12-01 that
+  Baton, not the runner host, signs the join Spotter verifies (the [leg sessions proposal](proposals/leg-sessions-acp.md),
+  part 5): Baton already knows who the person is and whether the link is theirs to see, and a host-held key would have
+  to be trusted to name people. The format is Spotter's (`acp_spotter::join`, its R-SPT-9), so Baton's signer is
+  checked against Spotter's own test vector. Before, one link per run was shared by everyone who held it, and Spotter
+  could not say who sent an input; Baton recorded nothing of who opened a session. The record went to its own table
+  because `events.kind` is a closed set and a join minted is not a connection made.
+
+- **2026-12-07 — The 0.1 blockers of the 2026-12-07 spec review: run counts restart, an `attention` asks the person, core's owner decisions are conditions, an end may name the next leg.**
+  Rules changed: R-BTN-12, R-BTN-63, R-BTN-69, R-BTN-70, R-BTN-71, R-BTN-75, R-BTN-76, R-BTN-83, R-BTN-116, R-BTN-120, R-BTN-163, R-BTN-182, R-BTN-199, R-BTN-368,
+  R-BTN-195, R-BTN-205, R-BTN-369; §4.4's syncs, §8's result shape, §9.1's finishing body, §9.4's end body and
+  `released:cannot-finish:spec`, §13's `run_restarts`, `runs_from`, `ready_tickets` and `ticket_questions`; scenarios
+  S-BTN-20, S-BTN-231, S-BTN-371, S-BTN-389, S-BTN-390, S-BTN-391; added S-BTN-394, S-BTN-395.
+  A leg's run count restarts at a route, an adopt, a person's answer for the legs its option `grants`, and an owner's
+  `grant` (§13's `run_restarts`), and every reader of the count counts from the newest restart; before, a grant was stored
+  nowhere and "one more run" had no record. A cycle through a `kind: person` leg is bounded (R-BTN-69), so `create-pr`'s
+  `decide` loops validate; built `<option>-<i>` options inherit their option's `grants`. An `attention` verdict answering an
+  arrival queues the station's person's leg (R-BTN-83, R-BTN-205), raising `baton.selection-attention` only in a course
+  with none; before, it left the ticket with nothing queued and no one asked. Core's own owner decisions, `baton:no-progress`
+  and `implement-dependency-<n>`, become the `suspend` conditions `baton.no-progress` and `baton.dependency` with a
+  `condition` block (R-BTN-120) and the `ticket resolve` route (B-527); before, the spec gave them no table, route, block or
+  Needs-you entry. A completed end may carry `next`, queued `next_source: holder`, as an interim until `create-pr`'s selector
+  chooses `fix` after a red conflict marker (B-356); before, only a person's leg could name `next`, and §4.4's standard
+  conflict path had no rule. A routed `error.needs-person` carries its message as the end's `detail` (200 characters),
+  which is the question (R-BTN-195); before, no field held it. Provider exhaustion ends `released:provider-exhausted`
+  with no failed attempt, as the server does (`src/core/attempts.ts`), replacing B-291's "a failed attempt". R-BTN-182's
+  trusted runner sends no forge credential to the push URL; its REST reads go to R-BTN-369's base URL with the token
+  file, its writes to the push URL. A sync raises no condition (§4.4); a dependency suspension finishes no run (R-BTN-71).
+  The owner's rulings, 2026-12-07, on the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx):
+  "Restart the leg's count (Recommended)", "Ask "what next?" (Recommended)", "Make them conditions (Recommended)",
+  "Selector, interim holder next (Recommended)". Extending the first to `baton.no-progress`'s `grant` (a restart, not one
+  more run) and following the code on provider exhaustion are this PR's choices, for the owner's review.
+  Adversarial review, round 1 (two fresh reviewers, the diff and the impact list): 23 findings, all verified against the
+  text and fixed. A completed end's `next` joins every list of what queues a leg (R-BTN-70, R-BTN-83, R-BTN-116, §6.6), names
+  only a runner leg with runs left, and yields to a carried verdict or a queued person's leg; an `attention` answering a
+  selection want queues the person's leg too; a person's leg bounds a cycle only with `answer_source: person` and no
+  `expires`; the no-progress comparison reads restarts, not run counts, which every run changes; provider exhaustion waits
+  the course's first backoff without counting an attempt (R-BTN-76); the soak counts runs past `max_runs` from the newest
+  restart (R-BTN-368); `baton.dependency` closes when its target reaches an end; `run_restarts`' causes are `route`, `adopt` and `grant`, and
+  B-521, which adds the table, adds it to R-BTN-88's default export sections with the code (S-BTN-50 holds the two equal); the `condition` block kind joins R-BTN-75's lists and R-BTN-12;
+  S-BTN-231, S-BTN-371 and S-BTN-389 are restated; B-527's migration moves only core's two kinds, the others leaving
+  `ticket_decisions` by B-56 and B-524.
+  Round 2 (one fresh reviewer): 10 findings, all verified and fixed. `create-pr`'s rounds count from `review`'s newest
+  restart, so `retest` and `fix` give a fresh round limit, as the owner's answer said ("You get a fresh `max_runs` (3 review
+  rounds) before `decide` asks again"); the standard courses' "exactly one more round" is rewritten. A repeated
+  `released:provider-exhausted` end was bounded (round 3 replaced how), its wait being a `retry` row shown as
+  `provider-exhausted`. An `attention` queues only a person's leg with runs left. §4.4 says a sync's post names no
+  condition; `ready_tickets` leaves out `ticket`, `need` and `condition` blocks only; `baton.dependency` closes when its
+  target ends or closes, in both rules; the vocabulary page names the end's `next`.
+  Round 3 (one fresh reviewer): 5 findings, all verified and fixed. Round 2's `baton.no-progress` after three provider
+  exhaustions would have held every ticket a dry account touched until an owner answered, the fault the 0.1 plan names
+  first; instead the wait is the policy's `backoff_s`, doubled per consecutive exhaustion up to `exhausted_retry_s`,
+  raising nothing (R-BTN-76, S-BTN-20). `create-pr` asks again at the last restarted round, not a fourth; "what next?" is
+  also the question of a person's leg an `attention` queued (R-BTN-116); an owner's route and Baton's own transitions
+  come before an end's `next` (§9.4); R-BTN-205's opening and decision 91 name the interim.
+
+- **2026-12-07 — R-BTN-181: a human-only key writes as `human` only on a repository it owns; two open questions closed.**
+  Rules changed: R-BTN-181 (§12.1's human-only row, *Writers*, *A person's answer*), §14's attestations row; open questions.
+  A `human_only` key's attestation, a person's answer included, counts as writer `human` only on a repository the key is an
+  owner of, or as a break-glass line (R-BTN-188), as the approver entry and R-BTN-185's WebAuthn credential already required;
+  before, any human-only key of the tenant wrote one on every repository, against R-BTN-58's "owning one repository confers
+  nothing on another". The open question on a human's wrong-head merge is settled in the security proposal (B-140):
+  `human-merge` shows a merge pinned to `H` with the forge's expected-head parameter, a merge of another head raises
+  `baton.unreviewed-merge` (`notify`) and nothing reverts a human's merge. The open question on `bypass_actors` read access
+  is closed: `baton repo protect --check` runs with the person's own credential and no narrower permission is sought before
+  B-140. The owner's rulings, 2026-12-07, on the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx):
+  "Scope to owned repos (Recommended)", "Pin the merge, flag misses (Recommended)", "Close it: your own credential
+  (Recommended)".
+
+- **2026-12-06 — A question for the owner is a person's leg (owner-question routing).**
+  Rules changed: R-BTN-116, R-BTN-63, R-BTN-83, R-BTN-71, R-BTN-72, R-BTN-205, R-BTN-69, R-BTN-108, R-BTN-110, R-BTN-195, R-BTN-160, R-BTN-122, R-BTN-163, R-BTN-131.
+  R-BTN-116: a person's leg's own `options`; `question_from`, a list of outputs the question is
+  built from (an inline `std:review-question@1`, whose options replace one of the leg's, or a
+  `std:owner-question@1`, R-BTN-108 and R-BTN-110, which supplies text only); an option's `grants`, one more run of a leg that has used
+  its `max_runs` (R-BTN-63), which `decide`'s `fix` and `retest` give `review` at the round
+  limit; *Which question*, the order of a question's sources (an `error.needs-person`'s
+  message, one built from an output, "what next?", else posted), Baton's
+  own question's id, and its text served from the record (§13's `ticket_questions` gains `source`
+  and `run_id`; §14's Needs-you read serves `source`, `text` and option labels); a runner leg's
+  finishing `advance` may name a person's leg as `next`, which Baton queues with `next_source:
+  baton` and never offers to a runner. R-BTN-63: the finishing `advance` carries `next?`, and an
+  arrival that queues a person's leg needs no selection. §6.6 rule 1: no `advance` starts a leg
+  while a person's leg is queued. R-BTN-83 and R-BTN-72: the only next leg a result may name is a
+  person's; R-BTN-83's *An arrival left with nothing queued*: a holder's end after an arrival
+  with no leg queued and no verdict queues the station's person's leg, else leaves a want and
+  raises `baton.missing-next`, which no rule had named; R-BTN-71 points to it. R-BTN-69: §5.2's
+  `options`, `question_from` and `needs_person` rows. R-BTN-195: `needs_person`, an
+  `error.needs-person` that holds nothing, spends no attempt and queues the person's leg;
+  R-BTN-160's `interrupt` row and §9.4's `released:cannot-finish:spec` row point to it. R-BTN-163:
+  core's own decisions are the only owner decisions. §4.4: which questions are stored is
+  R-BTN-116's, and `stations[].decisions` leaves the board post, and a post carrying it is
+  refused. R-BTN-131:
+  `create-pr` gains the person's leg `decide` (`docs/standard-courses.mdx`), and its review-rounds,
+  review, no-push fix and unreachable-gate questions move onto it. The proposal is
+  [`spec/proposals/owner-question-routing.md`](proposals/owner-question-routing.md); the tickets are
+  B-521 to B-525, with B-456 and B-465 reworked. The owner's rulings, 2026-12-06, in the
+  owner-question routing session: D1 and D7 "Take the recommendations for D1 and D7" (`decide`
+  offers fix, retest and accept, from and to `reviewed`, `fixed` and `adjudicated`, with no park
+  option; B-456, B-465 and B-474 are reworked onto it); D2 "No expiry (Recommended)"; D3 "Allow it
+  now (Recommended)"; D4 "Queue the person leg (Recommended)"; D5 "Build Part 4 now
+  (Recommended)"; D6 "Migrate open questions (Recommended)" (the migration is under *Migrations
+  the implementation still carries*). The result-named person's leg is the interim before the
+  selector: it retires with the standard courses' selectors (B-356, under B-351). Review round 1 (an adversarial reviewer
+  on the whole diff) found three blocking faults, all fixed: the finishing `advance` carried no
+  `next` or verdict, so the no-next rule fired on every arrival (now evaluated at the holder's
+  end); `needs_person` sat on R-BTN-160, R-BTN-122 and R-BTN-71 unamended (now one home in
+  R-BTN-195, the others pointing to it); and §6.6 rule 1 let a verdict's `run` start `fix` while
+  `decide` was queued. Its should-fix findings were fixed too: one order for a question's
+  sources, the question's text and labels in §13 and §14, the unreachable gate's waiver, who
+  queues `decide` at the round limit (`adjudicate` leaves `create-pr` with B-524),
+  `decisions-dropped` given one home in the migration, the vocabulary page, and B-456's head
+  binding. Review round 2 found that R-BTN-205 (*Who runs it*, the want for an arrival left
+  without a verdict), R-BTN-72 (*Selecting*) and R-BTN-122 (the retry policy handles every
+  `interrupt`) still said the old thing; each is amended in place, and R-BTN-160's and §9.4's
+  rows now cite R-BTN-195 rather than patch an exception. It also moved the `error.needs-person`
+  message ahead of a built question, gave the migrated question its id and source, kept the
+  migration and the unreachable gate's wait off `pr-open`, and left a runner leg's `next` to
+  B-353 and B-356 so B-521 strands nothing. Review round 3, the last, found that nothing granted the review run `retest`
+  and `fix` give at the round limit (now an option's `grants`, R-BTN-63), that B-465 bound every
+  `accept` to a head only a merge's question carried (now the head of the last recorded run
+  before the answer), that a failed selection counted as no verdict, that G-BTN-73 and two
+  Decisions lines still ruled out every inferred or result-named leg, and that the tickets
+  sharing `course-pr.ts` and the runner's `decide()` lacked dependencies; each is fixed. The
+  owner then ruled on what review left open, 2026-12-06, in the spec-amendment session: on
+  `run-tests-unreachable` at `pr-open`, "decide leaves pr-open (Recommended)" (D1 amended:
+  `decide` also leaves `pr-open`, where `retest` is the gate's waiver); on D3's reach beyond one
+  sentence (R-BTN-63, R-BTN-71, R-BTN-72, R-BTN-205, §6.6), "Keep it (Recommended)"; on
+  `adjudicate`, "Remove it in B-524 (Recommended)"; on an option's `grants`, "Keep grants
+  (Recommended)"; on which head `accept` admits, "Last recorded run's head (Recommended)"; on an
+  older sync's `stations[].decisions`, "Refuse at once" (§4.4 refuses it from the cut-over; the
+  30-day drop is gone); on B-456, "Merge output, per D7", with "List + text-only schema
+  (Recommended)" (`question_from` is a list, and `std:owner-question@1`, R-BTN-108, carries a
+  question whose options stay the course's); on `fix.md`, "With B-523 (Recommended)"; and on a
+  handler binding for a routed `error.needs-person`, "needs_person wins (Recommended)"
+  (R-BTN-195). A review of those edits (a fourth, at the owner's request) found that core's
+  refusal would stop Baton's own pinned sync, that the gate's question at `pr-open` had no text
+  and its waiver no record, that an `accept` at `pr-open` admits no head, that the merge head had
+  two homes, and that the new schema's row is R-BTN-110's; the owner ruled "keep "refuse at once"
+  but sequence it after the sync pins move, which delays B-524 until Baton's pin can move", and
+  on `accept` at `pr-open`, "option 1": it admits no head there, `merge` merges nothing and asks
+  again, and the owner closes the extra PRs and answers `retest`, or answers `fix`. `run-tests`
+  returns a `gate-question` output whose question alone carries the waiver; a merge's head is its
+  run's recorded `head_sha`; `decide` asks "what next?" at `pr-open` too (R-BTN-83).
+- **2026-12-06 — Claim check verdicts and the forge-check policy knob leave (B-503).**
+  Rules changed: R-BTN-153 (advance and end ignore legacy `exit_status`) and R-BTN-188 (current policy reads omit
+  `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
+  longer gates arrivals. R-BTN-10 confirmation and R-BTN-189 guarantees are unchanged. R-BTN-153
+  remains a compatibility entry for live citations until B-290 retires the section.
+- **2026-12-05 — R-BTN-369: a host-set git base; R-BTN-139: no witness comment (B-505, B-506).** Rule changed:
+  R-BTN-369 (`BATON_<FORGE>_GIT_URL`, set with the other two: a remote under it names the forge's repository,
+  and the CLI builds its git URLs under it; it said "Git's own transport is the host's git configuration's (a
+  `url.<base>.insteadOf` rewrite, a credential helper), which Baton neither sets nor reads"); R-BTN-144 (the
+  runner removes the third variable too); R-BTN-139 (the CLI posts no comment to witness an output, a ticket
+  close's included; the close posted one on its commit, which nothing has read back since R-BTN-139 stopped
+  recovering outputs from comments). Scenarios S-BTN-387 and S-BTN-388 added, pending. A review of Fieldhouse's
+  forge-gate tickets found that a git `insteadOf` rewrite to the gate makes `git remote get-url` print the
+  gate's URL, so the CLI would misread every home it derives from a remote, and that the gate refuses the
+  witness comment. The owner, 2026-12-05 (in a Claude Code session): "No rewrites, gate URLs" (checkouts name
+  the gate, and the CLI maps it back), and "Baton stops posting (Recommended)".
+- **2026-12-05 — R-BTN-369: a runner's host may route the CLI's forge requests (B-504).** Rule added: R-BTN-369
+  (a host-set REST origin `BATON_<FORGE>_API_URL` and a token file `BATON_<FORGE>_TOKEN_FILE`, read at each
+  request); rule changed: R-BTN-182 (the trusted runner's reads, which said only "Reads may use a separate URL",
+  use R-BTN-369's settings, and send no credential to "the push URL", not "the gate"); R-BTN-144 (the runner
+  removes both variables from what it hands its executor; class 4 masks the token file's content). Scenario
+  S-BTN-386 added, pending B-504. The two variables apply only together, the base URL is `https` and may carry
+  a path (a gate's `/api/v3`), pages are requested at it as at the forge's, and its rate headers count as the
+  forge's, after an adversarial review of the first draft. Fieldhouse's forge gate holds a host's only
+  forge credential, and a runner's own reads must reach it with a `reader` grant that expires within the hour,
+  but the CLI read `GH_TOKEN` once and always sent a github.com repository's requests to `api.github.com`. The
+  owner, 2026-12-05 (in a Claude Code session), choosing among a Baton change, a host-local relay and a
+  unix-socket read level: "Baton change (Recommended)". The same session parked the gate's shared forge quota
+  in `spec/proposals/hardening.md`: "Add concern to hardening proposals, do not address now".
+- **2026-12-05 — R-BTN-199, R-BTN-74: Dibber's coordinator prints the whole ticket id (B-512).** Rules changed:
+  R-BTN-199 (`--coordinator` prints a ticket kind's whole id, `<prefix>-<number>`, and another kind's number) and
+  R-BTN-74 (a ticket is filed under the whole id the coordinator gives; the release pins a Dibber that takes it,
+  0.6.0 or later, and `baton repo init` says when `.baton/baton.json` pins an older one); the decisions entry on
+  Dibber's coordinator follows. Scenarios: S-BTN-234 (amended: the coordinator prints the whole ticket id) and S-BTN-189. Dibber 0.6.0 (DIB-41) takes a coordinator's whole id as it is
+  and no longer compares a coordinated store's ids with its prefix, so the `R3-…` tickets pass `dibber check`. The
+  owner, 2026-12-05, in a Claude Code session: "When used with Baton, Dibber gets ticket IDs from baton (including
+  prefix), and takes the as they are, accepting anything the baton server provides (regardless of prefix)."
+- **2026-12-05 — R-BTN-188: required merge checks wait on B-140 (B-501).** Rules changed: R-BTN-181 (proposed standard
+  attestation types), R-BTN-183 (proposed exact-head check evidence), R-BTN-188 (the merge checks knob and preset
+  writer handling) and R-BTN-189 (explicitly separates checks from guarantees). The cut check-runner has no
+  replacement attestation writer: the merge runner will read successful protected-workflow runs for the exact head
+  (B-140); guarantee conditions and policy approval authority are unchanged. The owner, 2026-12-05 (in a Claude Code
+  session on bering), answering B-501's review question: "Wait for B-140".
+- **2026-12-05 — R-BTN-131, R-BTN-24: a fix of a red tree that moved retests it without an agent (B-495).** Rules
+  changed: R-BTN-24 (a claim's `previous_attempts` legs carry the `evidence` their finishing advance or end passed)
+  and `create-pr`'s test gate under R-BTN-131 (`docs/standard-courses.mdx`). A `fix` after a red home gate now
+  reads the red from Baton's record, the last finished `run-tests` run's marker, and compares the merge candidate
+  with the tree that marker names. A different tree reaches `fixed` with `run-tests` next and starts no agent; the
+  same tree runs the agent under B-231's check, which now holds whatever red markers the branch carries, so a
+  hand-written marker naming another tree no longer switches it off. On 2026-12-04, B-380 (#617) and B-392 (#628)
+  were held at `fixed` after the owner's decisions were pushed by hand, because the check compared the branch only
+  with the stub's own merge. The same entry records an end that changed without one: B-347 (#460, 2026-11-27)
+  moved B-231's no-push end from `cannot-finish:transient` to `cannot-finish:blocked`, held at once, and left the
+  contract text and this history unchanged. Scenario S-BTN-380 covers it. The owner, 2026-12-05 (in a Claude Code
+  session): D1 (a) of `spec/proposals/green-fix-routing.md`, and "Yes" to building B-495 by hand.
+- **2026-12-04 — R-BTN-74: a file with Dibber's `page` marker is a page, not a ticket (B-482).** Rule changed:
+  R-BTN-74 (the markdown source, and the project pages the sections check does not judge). Dibber marks a page
+  `page: project` (its R-DIB-1); a file with an `id`, a `status` and no `page` is a ticket. Baton's two project
+  pages said only the older `kind: project` with `status: active`, so `dibber check` read them as tickets and failed,
+  and every ticket naming them warned (R-DIB-10). The markdown source now skips a file with a `page` key, and
+  still skips the older `kind` marker; the pages carry both, for a source from before this change. The sections
+  check exempts any page. This repository's ejected `.baton/tickets.mjs` gets the same filter. Unchanged: a file
+  whose `kind` is set and is not `ticket` is still not a ticket, so a Dibber ticket carrying another `kind` (such as
+  `kind: bug`) is still not posted. Scenario S-BTN-43 covers it. The owner, 2026-12-04 (in a Claude Code session):
+  "yes, file the ticket and open the PR".
+- **2026-12-04 — R-BTN-158: the clients' bearer transport and the local host's `https` origin are built (B-392).**
+  Rules changed: R-BTN-158, R-BTN-159; S-BTN-124, S-BTN-125, G-BTN-145. B-300's review asked whether two of R-BTN-158's
+  refusals should come ahead of B-46; the owner, 2026-12-04 (to the supervising session), chose B-392's option a:
+  build them in B-392. The CLI (`send`, and `baton leg replay`'s run read) and the runner refuse, before sending, a
+  bearer credential (an `Authorization` header, a registration token or a runner secret) to anything but `https` or
+  loopback `http`, and follow no redirect with one; `baton server start` refuses a non-loopback `--host` without an
+  explicit `https` `--origin`. R-BTN-158's *Bearer transport* bullet and *Binding*'s origin clause say so, S-BTN-125
+  leaves the pending list, R-BTN-159's API-key bullet sends under that rule, and S-BTN-124's and G-BTN-145's text
+  no longer call the client refusal unbuilt. The server's detection and revocation, the trusted proxy and the file
+  modes stay B-46's. The same PR adds R-BTN-138, which B-300 amended, to the 2026-11-22 B-300 entry's `Rules changed:` line, so the stale-rule guard reads it.
+- **2026-12-03 — R-BTN-131: a check the stub cannot complete is transient (B-470).** Rule changed: R-BTN-131 (a
+  standard stub's failed forge or git read in a pre-report check ends the leg `error.transient` with the read and
+  its error); scenario S-BTN-375 (B-470) covers it. On 2026-12-03 B-403's dependency verdict was refused with "could not read
+  PRs": the stub's bare `catch` dropped the error and ended the leg `error.contract-output`, blaming the agent for a
+  forge read, and Needs you offered only `retry`. The owner, 2026-12-03 (in a Claude Code session on bering), on
+  filing it: "Yes".
+- **2026-12-02 — R-BTN-131: a host may raise the test gate's bound (B-464).** Rule changed: R-BTN-131 (a bullet
+  on the test gate's bound); scenario S-BTN-372 added. The `run-tests` gate's 1,800 s bound was a constant in the
+  leg scripts, and vltava2 (4 vCPUs, also running E2B's own services) outlived it on five merge legs on
+  2026-12-02, two of them running alone. The host's operator may now raise it, never lower it, with
+  `BATON_RUN_TESTS_TIMEOUT_S`, up to the leg's five-hour ceiling. The owner, 2026-12-02 (in a Claude Code
+  session on bering): "Let's introduce the option of having host-specific timeout overrides."
+- **2026-12-01 — R-BTN-133: the wrapper is one file.** Since B-55 (2026-11-25) the built wrapper imported a
+  second file; an executor hands a session the one file `brief.wrapper` names, so on E2B every claim failed and
+  bering's CLI was held at `d78f5339` (2026-11-26). Now built as one file, with a test that runs it alone in a
+  directory. The owner, 2026-12-01 (in a Claude Code session on bering): "Yes, do this now".
+- **2026-12-01 — R-BTN-139: over REST, an unedited GitHub comment counts by its author (B-269).**
+  Rule changed: R-BTN-139 (words that count, and the editors row of the adapter table). REST names no editor
+  of a comment, and the row said timestamps were no evidence of one, so no comment could carry a verdict and
+  B-269's seventh review blocked. A comment whose `updated_at` equals its `created_at` was never edited; the
+  GraphQL adapter asked the same of the witnesses it counted (`lastEditedAt`). A review has no such pair, so its
+  body is not text that counts. The owner, 2026-12-01, choosing this over counting by author alone or
+  taking verdicts from Baton's record: "B-269: a". What GraphQL checked for outputs stays dropped (the entry below).
+
+- **2026-12-01 — R-BTN-139 and R-BTN-96: over REST, a GitHub comment holds no output, and a run's requests are bounded (B-269).**
+  Rules changed: R-BTN-139 (outputs on GitHub, and the editors row of the adapter table) and R-BTN-96
+  (200 requests, or 500 where the host reports 5,000 an hour). B-269 moves the adapter off GraphQL, which
+  Fieldhouse's forge gate refuses; REST does not say who edited a comment, and a large board's full read
+  takes more than 200 requests. The owner, 2026-12-01, of dropping recovery of outputs held in comments
+  (once no live ticket was found to depend on one) and of refusing such a board on a small quota:
+  "yes to both". No course of this arena declared an output that day, and no ticket, commit on `main` or
+  claim branch held a `Baton-Output` line.
+
+- **2026-12-01 — R-BTN-58 and R-BTN-127: a re-grant keeps omitted fields; the operator CLI surface requires a version bump (B-409, [#518](https://github.com/immediately-run/baton/pull/518)).**
+  Rules changed: R-BTN-58, R-BTN-127, R-BTN-4 (claim limit default applies to a new grant),
+  and R-BTN-163 (delivery authority still requires an explicit opt-in, which re-grants preserve).
+  The owner reported that the pinned 0.1.4 CLI answered “baton: --max-claims: not a flag of this command”.
+  Re-grants preserve unnamed settings, allow exact-name capability edits, and report before and after.
+  CI compares the `owner` and `admin` command and flag surface at unchanged versions; publishing remains a human act.
+  The two implementation-stage spec reviews led to the cross-arena label restriction, local option coverage,
+  main release check, alias rejection and scenario updates; the second added bundle parity, delimiter coverage,
+  and clarified the gate's scope. [PR review round 1](https://github.com/immediately-run/baton/pull/518#pullrequestreview-6126554208) led to the pre-push baseline,
+  strict local selector extraction and explicit empty-label validation. PR review round 2 closed the
+  parenthesized dispatch gap and requested this shared history entry.
+  Rounds 3 and 4 found nothing else in the code or the rules and asked only for this entry, which the
+  leg that answers a review may not write; it lands ahead of the rule change, in its own PR.
+
+- **2026-12-01 — R-BTN-184 and R-BTN-182: a done ticket's archive is a commit of its own (B-268).**
+  Rules changed: R-BTN-184 (on the proposal page: the archive commit, its retry and its scenario),
+  §12.9's accounting (the merge result is `ended_at_sha`) and R-BTN-182 (the archive push's retry).
+  Fieldhouse's landing gate checks that the merge commit's tree is the clean three-way merge, which
+  an archive move inside it breaks. #517 also proposed that the deployment's gate reserve the default
+  branch against every writer until the archive lands. The owner, 2026-12-01, chose the "simpler rule":
+  no reservation, so the retry is made on whatever the tip then is. The CLI half and its executable
+  scenario stay B-268's, after B-140.
+
+- **2026-12-01 — R-BTN-183 and R-BTN-188: the policy selects the trusted merge method (B-267).**
+  Rules changed: R-BTN-188 (the proposed `merge.method` knob, and what applying a preset writes)
+  and R-BTN-183 (the method the trusted runner's CLI uses; on the proposal page, the commit's
+  parents and tree). Fieldhouse's landing gate needs a two-parent commit whose tree it can check
+  against the clean three-way merge. The knob lets an arena require that shape without changing
+  what may land. Unset, the trusted CLI's built-in `merge` applies, not forge settings or repository
+  prose. Neither value changes a guarantee or the cooperative merge leg. The CLI half and its
+  executable scenario stay B-267's, after B-140. The owner, 2026-12-01, of landing the spec part on
+  its own branch and leaving B-267 behind B-140: "yes to all".
+
+- **2026-11-30 — R-BTN-182: a deployment gate may hold the trusted runner's forge credential (B-266).**
+  Rules changed: R-BTN-182; §12.8's list of what is left to the deployment; R-BTN-180's note on which
+  grants name a trusted leg's capability. Fieldhouse's landing gate holds the merge identity's
+  credential and checks the shape of each push it gets from the trusted runner. The credential is
+  then held by the runner's host or by a gate that serves that runner alone, and a host setting
+  names where the runner's trusted writes go. Baton's guarantee is unchanged: no more actors can
+  land a change, and the merge is judged as before. The CLI half and its executable scenario stay
+  B-266's, after B-140. The owner, 2026-11-30, of splitting this amendment out of #504: "Split out".
+
+- **2026-11-30 — R-BTN-121, R-BTN-107, R-BTN-131: a leg's model is its course's inference need, which the runner's executor resolves (B-429).**
+  Rules changed: R-BTN-121 (a type `from: executor` counts only from the heartbeat's
+  `executor.provides`), R-BTN-107 (the brief's `needs`, what an executor provides, `builtin`) and
+  R-BTN-131 (`agent_command` names the harness; a `--model` in it is a fallback). This reverses
+  B-167's "the course's choice of model is the repository's own". The owner, 2026-11-30: course legs
+  should "record an abstract resource need like `inference:codegen-planning` for the implementation
+  leg", and "the runner maps this to a specific harness and service". The owner chose, the same day,
+  that `builtin` provides every inference need its courses' legs require and runs `agent_command` as
+  written, so only a pinned executor resolves needs itself; and that B-429 builds the part of B-184
+  its tests need (`executor.provides`), no more.
+
+- **2026-11-28 — Where capability resolution went: a leg's capability needs, resolved on the runner's host (no rule changed).**
+  Rules changed: none.
+  The Decisions entry on capabilities matched by name said only what was rejected — "over a
+  capability ontology and route choices evaluated in core" — and the context pages said only that
+  Baton derives nothing and that "which model and key a leg uses is the course's choice". Read so,
+  agents took the ontology to be rejected outright, and courses to name models, where the owner's
+  intent of 2026-10-22 survives outside core: legs require high-level needs, and runners resolve
+  them. The entry now says where resolution went, and the vocabulary gains *Capability need*, a
+  general term the owner asked for: "this is not inference specific. requiring a certain amount of
+  RAM, access to a certain repository on github, etc may follow the same pattern" (2026-11-28); it
+  is named apart from R-BTN-76's resources and R-BTN-121's capability roles.
+  - **The owner**, 2026-11-28, in a Claude Code session, after an amendment had missed it: "This
+    is where the ontology comes in which can resolve an inference:codegen request to an
+    llm:gpt-sol-6.2 capability. … the idea is that the task requests a high-level
+    model-independent resource, which the runner resolves to a specific provider model. With
+    LiteLLM there is another mapping, because llm:deepseek-v4.1-flash may be routered to the best
+    provider depending on price and availability". And, asking why: "Note that this ontology issue
+    is frequently missed in our discussions - is it written in a way that makes is difficult to
+    discover for agents for some reason?" Then, on the session's diagnosis: "can you draft this?"
+  - The retired Decisions text: "Chose capabilities matched by name, a runner deciding what its
+    keys and tools amount to, over a capability ontology and route choices evaluated in core
+    (R-BTN-174, R-BTN-98)."
+
+- **2026-11-27 — A closed or dropped ticket releases its unconfirmed suspension (R-BTN-10; B-337).**
+  Rules changed: R-BTN-10; §4.3's observation; G-BTN-44; S-BTN-18, S-BTN-262; S-BTN-326 added.
+  The first accepted ticket-source snapshot observed after a suspension that shows its ticket
+  closed (any `closed_as`) or dropped releases the still-unconfirmed suspension as
+  `released:ticket-closed`, without counting a failed attempt; closure is never taken as proof of
+  the suspended work, so it releases rather than confirms. A held rewrite or a confirm-only
+  re-post does not decide ticket membership.
+  - **The owner's ruling**, 2026-11-27, in a Claude Code session asked whether closure should
+    release or confirm such a suspension, chose "Release on closure", the option described as
+    "closure never counts as proof of the work", and asked for the PR (#456) to be merged.
+
+- **2026-11-27 — The selector chooses the next leg (R-BTN-205; B-351).**
+  Rules changed: R-BTN-205 (added, `specified B-352 B-353 B-354 B-355 B-356`), R-BTN-70,
+  R-BTN-83, R-BTN-63, R-BTN-71, R-BTN-79, R-BTN-69, R-BTN-134, R-BTN-131, R-BTN-110, R-BTN-174,
+  R-BTN-74, R-BTN-51, R-BTN-5 / R-BTN-34, R-BTN-88, R-BTN-39, R-BTN-33, R-BTN-50, R-BTN-61,
+  R-BTN-76, R-BTN-75, R-BTN-120, R-BTN-99, R-BTN-116, R-BTN-89, R-BTN-163, R-BTN-167, R-BTN-9,
+  R-BTN-72, R-BTN-106, R-BTN-133, R-BTN-4, R-BTN-10, R-BTN-127, R-BTN-184, R-BTN-64, R-BTN-40;
+  §9.4's end body; §12.3's links, §13's
+  `selection_verdicts` and `selection_wants`, §14's selection routes; S-BTN-47, S-BTN-312,
+  S-BTN-174, S-BTN-188, G-BTN-42, G-BTN-43 and G-BTN-73; S-BTN-327 to S-BTN-333 added; four
+  Decisions lines.
+  What a ticket runs next is one function of its course's, the selector, which a runner runs
+  through its executor over Baton's record and whose stored verdict — `run`, `wait` or
+  `attention`, with the checks that decided it — takes the place of the holder's `next`, the
+  station function's readiness, posted next legs and `not_before`, and `baton.missing-next`.
+  Every rule that stated the old mechanism now states the new one; the status tokens name the
+  tickets that build it.
+  - **The owner's brief and constraints**, 2026-11-26, in a Claude Code session on bering: "I
+    feel this is a key mechanic which is too challenging to grasp right now", and: "the logic for
+    selecting the next leg of a ticket based on its current station should be entirely
+    customizable."; "The leg may depend on many different prerequisites being met, some of which
+    can be conveniently expressed as baton metrics readings. For example, we should not start a
+    leg requiring a sandbox with more memory than what the host can allocate. we should not start
+    a leg that requires access to the GitHub API if we have been rate limited temporarily.";
+    "Like all custom logic, it should be straightforward how to sandbox this when Baton is being
+    used in a more secure setup like the one Fieldhouse implements."; "it should be possible for
+    a user to see why a particular leg was chosen in the dashboard or using the CLI."; "where no
+    lag can commence, it should be clear when the next action of the ticket may be determined, or
+    that the ticket needs human attention because the next leg cannot be calculated."; "the
+    station function should not assume that Git is the communication channel between legs. This
+    may often be the case, but this is definitely not guaranteed."
+  - **The owner's rulings on the design**, 2026-11-26: a default selector, "Yes"; the `because`
+    format, "JSON, can contain url to reason file or simple text in "reason " field"; the
+    selector's budget, "not sure" — R-BTN-205 states 10 seconds, 256 MB, a 60-second want lease
+    and 15 minutes untaken as its defaults, decided here (below), and B-357 measures them.
+  - **The owner's rulings of 2026-11-27.** On where the design lives: "Since these proposals are
+    necessary to get baton into a generally useable state, I would like you to include the
+    changes in the specs and draft the necessary tickets for implementing them. Except of course
+    spec provisions explicitly states as proposals whose implementation is deferred - these should
+    be live outside from the spec along with other proposals." Nothing of this design is deferred,
+    so the proposal page `spec/proposals/leg-selection.md` is removed and its scenarios moved
+    into the tickets. On a verdict's reasons beside R-BTN-33: "Bounded text, an exception" —
+    R-BTN-33 admits a verdict's `because` reasons and an `attention`'s reason, at most 128
+    characters each, shown only as text. The owner had asked, the same day, "Ready to draft spec
+    changes?"; the first draft (PR #462) wrote the design beside the old rules as "not built"
+    notes, which review round one found against the spec-writing rules, and these two rulings
+    answered the questions that raised.
+  - **Readings.** R-BTN-76's advice-only reading binds core's gates: no gate reads a reading. The
+    owner's second constraint says a leg may wait on prerequisites that readings express; that it
+    does so only through its selector's `wait` is this design's reading of the constraint, not
+    the owner's words. The B-146 deferral of a requirement core would evaluate stands.
+  - **Decided here, not by the owner** — the conservative reading of the constraints, for the
+    owner's review in the PR: the default selector's rules (claimable legs only, an arrival
+    entry's leg, `start_leg`, a result's `not_before`, then course order); chaining in a claim only
+    into the verdict's `run`; the response to a finishing arrival carrying the `ctx`; binding by
+    the answered cause and the `ctx` digest, first valid verdict winning; a want leased to one
+    runner for 60 seconds, under `protected` only to the trusted runner class; `ctx` limited to
+    the ticket's own repository and to fleet totals; `host` (renamed from `needs`, which R-BTN-76
+    already uses) with "declared at least asked"; `wait.until` capped at 400 days and a long
+    `wait` raising `baton.stalled`; replay from the record position while the record is retained,
+    through the local executor; re-verification at a claim by re-running the selector.
+  - **Review round one** (2026-11-27): two fresh reviewers, one over PR #462 and one over PR #455
+    after its merge, each given the diff. Every finding verified against the text and the code.
+    Fixed:
+    - in-claim chaining and the `ctx` timing, which left the finishing runner without its own
+      arrival;
+    - unbound verdicts: digest checks, first-wins, a want lease, the `until` cap and the
+      stalled notice; the protected-path and trusted-class requirement in the rule and R-BTN-184;
+    - every rule still stating the old mechanism — R-BTN-39's fact arrivals and reconcile
+      conclusions, `reconciles.to` and `arrives.next`, R-BTN-72's result shapes and chaining,
+      R-BTN-106's checks and verbs, the claim response's and the end body's `next`, the heartbeat's
+      `git` view, R-BTN-79, rule 1, R-BTN-89, R-BTN-167, R-BTN-99, R-BTN-61, R-BTN-88, the board
+      post's `stations` and the §15 rows;
+    - the suspension rule, which queued a finished leg off the graph;
+    - the sync, which the first draft told to post less than R-BTN-203, R-BTN-76 and `course_data`
+      need;
+    - `baton.selection-attention` defined twice, and conditions that never closed;
+    - free text against R-BTN-33 and R-BTN-163, and `because` urls outside §12.3's links (the
+      owner's ruling above);
+    - the course file's missing `selector` and `host` fields, numeric matching, a default selector
+      that could pick fact, reconcile or person legs, cross-repository exposure through `ctx`;
+    - the MCP session claim wording, and statuses that did not match the text;
+    - patch notes and plan text in rule bodies and Decisions; the vocabulary;
+    - in B-351: its account of today's sources (the owner's route and adopt are not built; the
+      exhausted retry seen today is the sync's `waiting_on: exhausted`; `inferred` is accepted but
+      never produced; `not_before` was missing), its anchors (R-BTN-133 is §8.4), its Trust,
+      Invariants and exit criteria, and the rulings it presented as the owner's.
+
+    Not taken as found: that a `wait` reverses the advice-only ruling on readings — the owner's
+    second constraint asks for exactly that, through the selector, and R-BTN-76 now says so.
+  - **Review round two** (2026-11-27): a fresh reviewer over PR #462 at `57bc7c00`. Every finding
+    verified against the text. Fixed:
+    - chaining: R-BTN-63's `advance` now either finishes (`{reached, outputs}`, answered with the
+      arrival's `ctx`) or starts (`{leg, verdict}`, the verdict's `run` with its `answers` and
+      digest), so the holder selects before it starts the next leg; §9.1's bodies, the end
+      body, R-BTN-71 and R-BTN-72's *Selecting* follow, and in-claim arrivals never fall to a want;
+    - the claim-time re-check: the verdict posted with a `stale-board` release answers the
+      offered position and is acted on;
+    - waiting under a claim has one home, R-BTN-72 (with R-BTN-40's 30-minute bound moved into it),
+      which R-BTN-40 and R-BTN-89 cite; `reselect` hands out a
+      fresh `ctx` and admits one more verdict for the same arrival;
+    - R-BTN-64's inference from one runner leg leaving a former end, now a want; open wants are
+      withdrawn and remade on a course change;
+    - `host` checked at the claim and the starting `advance` too, a missing declaration failing
+      it, and the `host` case of `baton.selection-attention` closing when a runner that meets it
+      registers or a later verdict replaces it;
+    - no wants while a claim is active: causes are deferred to the holder, or become a want when
+      the claim ends;
+    - reconcile conclusions are holder arrivals (R-BTN-39);
+    - `lease-lost` among R-BTN-205's refusals, the lessee wording in B-351's Trust, R-BTN-83's
+      `next_source: baton` list completed, one selector tree (the verified tree at the claim's or
+      want's commit) in R-BTN-205 and R-BTN-5 / R-BTN-34, §13's `ticket_next_legs` rewritten to
+      the queued leg and core-held waits, S-BTN-312's leftover reopening sentence, B-352 on
+      R-BTN-63, `selector`, `host` and `short_waits` validation in R-BTN-69 with B-353 owning
+      `src/core/course.ts`;
+    - B-120, which no session holds: its contradicted clauses rewritten in place rather than
+      struck, and a migrated queued leg recorded `next_source: baton`, not `selector`.
+
+    Main's #335 entry is kept below this one, and the Decisions line on readings now says both:
+    advice to core's gates, a selector may wait on one, a requirement core evaluates deferred.
+    Nothing was rejected.
+
+    Decided here, not by the owner, for the owner's review in the PR:
+    - **Waiting under a claim by `short_waits` alone**, not by a time window: the course declares
+      which waits are short, and a window would let a selector hold a claim with a run of
+      near-term `until`s.
+    - **Holder verdicts are bound by the gates their claim passed**; the trusted-class
+      requirement under `protected` applies to selection wants' lessees only, since a holder has
+      already passed every gate to hold the claim.
+    - **A migrated queued leg is `next_source: baton`**, the migration being Baton's own rule.
+    - **A finishing `advance` and a starting one are separate requests**, the cost of one round
+      trip per leg for a holder that sees its own arrival's `ctx` before choosing.
+  - **Review round three** (2026-11-27): a fresh reviewer over PR #462 at `221e47d6`, which found
+    the merge still blocked. The owner's rulings the same day, in a Claude Code session on bering:
+    asked "After fixing them, what should happen?", "Fix, then a round four (Recommended)" — a
+    round four beyond the three-round cap, at the owner's request, as #449 had; and asked "A
+    claimant releasing at the claim-time re-check can post any verdict … How should that verdict
+    be treated?", "It makes a want (Recommended)", the option reading "The release verdict
+    replaces nothing; it makes a leased selection want with a fresh ctx, offered under `protected`
+    to the trusted class only. Core also times waits under a claim and ends a claim at 30
+    minutes." Every finding verified against the text. Fixed:
+    - an `end` records no arrival that needs a selection: a holder finishing at an outcome sends
+      the finishing `advance` first, then starts, suspends or releases with the verdict, or ends
+      `done` at an end station (R-BTN-83, R-BTN-71, R-BTN-89, §9.4, §14); the end body's
+      `verdict` is the one way to post a verdict before letting go, and `…/select` is removed;
+    - the want lifecycle: one open want per ticket, withdrawn and remade on a new cause, withdrawn
+      by a claim, a lapsed lease re-offering it with its `ctx` rebuilt; `selection_wants` state,
+      `course_version`, `snapshot_sha` and the lease's `request_id`; when a runner asks for one
+      (R-BTN-72, the heartbeat's `selection_wants`);
+    - what a verdict answers, for all three causes, with `selection_handouts` keeping each
+      cause's current digest, record position and admitted count;
+    - the owner's release ruling, in R-BTN-205, R-BTN-5 / R-BTN-34, §9.4 and B-352/B-353, and
+      core's own 30-minute bound on a wait under a claim (R-BTN-72), which no longer relies on
+      the runner;
+    - one refusal code, `not-eligible` with `rule_code` `not-selected`, in R-BTN-63 and R-BTN-72,
+      and the verdict codes in §14's errors; an arrival clears the queued leg;
+    - `waiting_on`'s labels owned by R-BTN-120 alone, §13 citing it;
+    - the default selector at `start`: a `not_before` still ahead wins, then `start_leg`;
+    - the holder's verdict bound by its claim's gates and core's 30-minute bound, stated in
+      R-BTN-205;
+    - R-BTN-33's exceptions, both stated text (an end's `detail` and a verdict's reasons), with
+      the 128-character limit stated there once;
+    - numbered rows S-BTN-327 to S-BTN-333, pending under B-352 and B-353 in
+      `spec/scenarios-pending.json`, as R-BTN-30 admits for an open ticket that builds them;
+    - this entry's *Readings* bullet, which put the design's reading in the owner's mouth.
+
+    Nothing was rejected.
+
+    Decided here, not by the owner, for the owner's review:
+    - **Causes are deferred to the holder during a claim**, so a holder and a want never race.
+    - **`reselect`**, a request that hands out a fresh `ctx` and admits one more verdict for the
+      same arrival, so a holder waiting under its claim can select again.
+    - **One open want per ticket**, so two verdicts from two runners never race for one ticket.
+    - **Core's bound counts from the last arrival**, not from a first `short_waits` wait core
+      cannot see: a claim that has neither started a leg nor ended 30 minutes after its last
+      arrival is ended `released:short-wait`.
+    - **While a re-check release's want is open, the queued leg is not offered**, so no runner
+      reclaims into the same refusal; the release verdict itself is the owner's ruling above.
+    - **`selection_handouts`**, one table for every `ctx` handed out, rather than columns on each
+      cause's own table.
+  - **Review round four** (2026-11-27, at the owner's request beyond the three-round cap): a fresh
+    reviewer over PR #462 at `aec7fefa`, finding no security hole. Every finding verified against
+    the text. Fixed:
+    - `released:short-wait` in §9.4's one list of end reasons, not a failed attempt;
+    - `reselect` replaces, not banks: each handout admits exactly one verdict, a `reselect` or a
+      re-offered lease voids the cause's handout (§13's `state` `voided` and `voided_by`), and a
+      verdict over a voided one is `stale-selection` (R-BTN-205, R-BTN-63, §14, S-BTN-329);
+    - a fact arrival's next leg has one source, the course file's `arrives.next`: the sync's
+      `std:arrival@1` names none (R-BTN-39, R-BTN-203; B-356 removes the attestation's `next`);
+    - R-BTN-83's `next_source: baton` list without a person leg's expiry, which R-BTN-116 applies
+      as an arrival followed by a want;
+    - the heartbeat's `host` dimensions in §8.1's body table and §14's heartbeat row;
+    - the open re-check release want is a gate: rule 1's `selection-pending`, `ready_tickets`'
+      exclusions, and no claim withdrawing that want;
+    - `not-queued` renamed `not-selected` under R-BTN-63 among the gates rule 1 lists;
+    - §9.4's rule for an `end: done` covers a ticket the latest snapshot shows closed as done;
+    - a suspension at `from` whose leg's `max_runs` is used makes a selection want instead of
+      re-queueing it (R-BTN-71, R-BTN-83);
+    - R-BTN-205's refusal order, `lease-lost` first, matching S-BTN-328;
+    - R-BTN-72's status gains B-352; R-BTN-5 / R-BTN-34's second token names B-352 and B-353
+      for the claim response's `ctx` and `verdict` and the runner's re-check;
+    - the sentence on a suspension's or done end's `detail`, dropped in round one, restored in
+      §9.4;
+    - B-355's copy of the owner's "no lag can commence" made verbatim;
+    - R-BTN-83's *Course changes* folded into R-BTN-64, its one home, which R-BTN-83 cites.
+
+    Nothing was rejected.
+
+    Decided here, not by the owner:
+    - **The 128-character bound** on a verdict's reasons: the owner ruled "Bounded text, an
+      exception" and named no length.
+    - **The 10-second, 256 MB, 60-second and 15-minute defaults**: the owner said "not sure"; B-357
+      measures them.
+    - **A suspension at `from` with `max_runs` used makes a want**, rather than raising a condition
+      of its own, so the course's selector decides as it does elsewhere.
+  - **The vocabulary**, the owner's review, 2026-11-27: "vocab is mostly OK execpt home, which has
+    been renamed to arena". The **Arena** entry names the arena a CLI command acts on the arena in
+    force and keeps `--home` and `BATON_HOME` only as CLI names awaiting B-358's rename.
+- **2026-11-26 — Gating on a reading deferred (R-BTN-76, R-BTN-181).**
+  Rules changed: none; the Decisions line on readings (§91) now says they are served as advice
+  and that gating on one is deferred, where it said gate or advice was the requirement's choice.
+  The 2026-10-30 brief let a course gate a leg on a reading ("eg: account funds"); the 2026-11-19
+  ruling cut the `resource` prerequisite ("cut them"; R-BTN-76's lineage in this file: "readings
+  stay, served as advice"), and did not say whether
+  R-BTN-181's `requires.attestations` instance form, the same requirement written in full, may
+  still bind as a gate (B-146's review round two, `docs/review/B-146-round-2.mdx`, raised it).
+  The owner's ruling, 2026-11-26, in a Claude Code session on bering, answered that question:
+  "Theoretically, it makes sense for readings to be an input to leg
+  decisions, but I also don't think we'll need this for a while still." The instance form stays on
+  the security proposal page, unbuilt, with S-BTN-181's funds, `count: 2` and latest-per-writer
+  cases; B-146 builds work attestations only. It is ruled on when a course first needs it. Still
+  true, and left as it is: R-BTN-181's built check of a policy's `readings` entries, which
+  validates policy and gates no leg: it constrains a `readings` entry for the case a requirement on
+  a reading would create, so nothing reaches past it if that is ruled in later.
+  - **Review** (2026-11-27, PR #335): one fresh reviewer given the diff. Every finding verified
+    against the text. Fixed: this Decisions line; the 2026-11-19 entry's silence, which the
+    first wording called an open question; the quote's source; B-146's *Why*, which called the
+    `resource` prerequisite removed while its code stands (B-291 removes it); a 2026-11-02 status line this ruling contradicts and a 2026-11-03 one the renumbered items
+    made wrong, struck; item 3's reach, now work subjects
+    only; the round-two review page's "returned changes", a comment review.
+  - **Review round two** (2026-11-27, PR #335): one fresh reviewer over the fixes. Fixed: the
+    2026-11-19 entry quoted, not inferred; "answered", not "asked"; why R-BTN-181's `readings`
+    check stays; B-146's stale description and **Spec:** line; `prs:` emptied, since #335 lands
+    the re-scope, not the work.
+- **2026-11-26 — Two human gates, `protected` claims the custody one, `exec` streams, and "mark" leaves the vocabulary (R-BTN-189, R-BTN-185, R-BTN-107).**
+  Rules changed: R-BTN-189, R-BTN-185, R-BTN-188, R-BTN-155, R-BTN-107, R-BTN-145, R-BTN-186,
+  R-BTN-57, §12.1, §12.8; S-BTN-324, S-BTN-278, S-BTN-321, S-BTN-185, S-BTN-190, S-BTN-192, S-BTN-299; one Decisions entry; the linked proposals (people and
+  dashboard, intervention sessions, conditions, data model and API, scenarios: S-BTN-100,
+  S-BTN-197). From the code-against-spec review of 2026-11-24
+  (`docs/review/code-vs-spec-review-2026-11-24.mdx`), whose owner decisions these are.
+  - **Two human gates.** The owner, 2026-11-24, asked whether `human-gates` keeps a variant
+    without hardware keys: "yes"; and, 2026-11-26, whether the `protected` preset claims it:
+    "yes". R-BTN-189 again names two guarantees: `human-gates` (`approvers.members` and
+    `approvers.policy` human-only, any `human_key`), resting on the custody §12.8 lists as not
+    observed, as every guarantee rests on what that list excludes; and `human-gates-hardware`
+    (the same, `human_key: hardware`, and a key that can meet it), which holds nowhere until
+    FIDO attestation verification is built (R-BTN-185, B-136). `protected` holds all but
+    `human-gates-hardware`; `protected-hardware` all six once a key can meet `hardware`.
+    Legacy `human-gates` and `human-gates-hardware` compare by name, and a floor keeps its
+    guarantee's name. This reverses the restructure's part 2 of 2026-11-02 (B-164: "Only
+    protected-signed", `human-gates-hardware` absorbed into `human-gates`), the legacy
+    comparison B-293's spec half wrote on 2026-11-22 ("Legacy `human-gates` (the weaker
+    condition) … no migration successor"), and R-BTN-185's "no guarantee claims it as a human
+    gate". What it loosens: under `human_key: any`, `protected` now claims a human gate that any
+    agent session defeats which can use a human-only key or open a dashboard session (one Access or a
+    `human_only` key's code opened, R-BTN-185): driving a signed-in browser; and, before the narrowing below, an
+    administrator's one-time link minted with an administrator key, or, once owners' sessions are
+    built (B-76), a sign-in code bound with an ordinary owner key. Baton cannot tell, which is why the promise names
+    custody. A floor on `human-gates`, which from 2026-11-02 pinned `human_key: hardware`, now
+    pins only the two lists: an `approvers.policy` approver can lower `hardware` to `any` without
+    `floor-violated`, so a deployment that relied on the hardware meaning floors
+    `human-gates-hardware` instead. Fieldhouse's R-FH-3 does (`FIELDHOUSE_SPEC.md`, its human
+    gates), and follows in its own repository. The code is behind: B-136 (#331,
+    2026-11-24) returns `false` for both guarantees (`src/core/policy.ts`), refusing
+    custody-only gates; computing `human-gates` from the lists again is B-189's item 2, which already reads them,
+    with `human-gates-hardware` held `false` until B-136's attestation is built; S-BTN-190's
+    legacy cases are B-293's.
+  - **Under `any`, a session proves a human only as strongly as its sign-in.** Review round one
+    found the gap above. The owner first sent it, 2026-11-26, to the session writing the
+    human-intent page (its principle in `docs/context/human-intent.mdx`, baton#449), which splits
+    who drives a session (the owner, 2026-11-26, in that session: "Baton Dashboard UI: Human
+    drive (policy may dictate hardware-key proof of this, but the assumption is that this is
+    always a person)") from how strongly that is proven, and read it as the narrowing. Round two
+    found that the narrowing revised the owner's ruling of 2026-11-23 (B-340: every person's
+    session "however it was opened", with a per-act key touch under `hardware`). Asked with the
+    three rulings side by side, the owner chose, 2026-11-26, "Narrow under `any` only": under
+    `human_key: any` a session acts as `human` only when Cloudflare Access opened it (either of
+    R-BTN-155's Access modes) or a code a `human_only` key binds; an ordinary key's one-time link
+    or code proves only that key's role and satisfies no human-only list; a sign-in path not
+    named proves no human, the proposed forge sign-in included (the owner, 2026-11-26, as
+    baton#449 records it: "a forge signin doesn't prove human intent, because autonomous agents can
+    also use forge credentials").
+    Under `hardware` the ruling of 2026-11-23 stands: every session, each act with its touch.
+    R-BTN-188's `human` entry and its session sentence, R-BTN-155, R-BTN-57, §12.1's rows, §12.8's
+    custody bullet, S-BTN-278, S-BTN-321 and S-BTN-324 follow. No session acts as `human` today
+    (`src/core/policy.ts`: a `human` entry matches only `human_only` owners and break-glass
+    lines); B-340 builds it, its item 5 the sign-in's proof, and B-195 writes no `human` writer
+    before it. Rejected: every session however opened, with `human-gates` under `any` resting
+    on custody of every key that can open a session; and `protected` not claiming `human-gates`.
+  - **The protection checker.** The owner, 2026-11-26, chose a grant role over a mark. B-189's
+    amendment of 2026-11-24 had already retired the protection checker, grant roles and the
+    checker mark, so nothing changes here.
+  - **"Mark" is not a noun of Baton's.** The owner, 2026-11-26: "Marks are not present on the
+    dashboard and cli. Is this a bit of vocabulary baton truly needs?", and, offered dropping
+    it: "yes, drop it". The spec and the proposals called six things a mark, G-BTN-172's retired "brief mark" among them: a key's `human_only` (§12.1, R-BTN-57), the registry's `delegated` value (R-BTN-186,
+    the people-and-dashboard and intervention-sessions proposals, S-BTN-100), whether the
+    tenant is frozen (S-BTN-299), an outbox delivery report (the conditions and data-model
+    proposals) and a grant's admitting the capability `intervener` (the intervention-sessions
+    proposal). Each now names the property, value or report; none changes. A mark as a glyph on the
+    dashboard (the tickets' "mode mark" and "state mark") is a different sense and stays: the owner,
+    2026-11-26, "this is fine, let them stay". The verb ("marks the lease lost") stays.
+  - **`exec` streams.** The owner, 2026-11-24, asked whether R-BTN-107's `exec` returns
+    `{status, stdout, stderr}` or the streaming object the code returns: "streaming needs to be
+    supported". `exec(handle, argv, {cwd, timeout_s, stdin, env, onStderr}) → {result, write,
+    kill}`, as `src/runner/executor.ts` and Fieldhouse's E2B executor implement it; no executor
+    implements the old shape, so `executor_api` stays 1.
+  - **Review, round one**: two fresh reviewers given the diff and the impact list. Found: under
+    `human_key: any` a session is a human, and a session can be opened by an administrator's
+    one-time link today and, once B-76 builds it, by a code an ordinary owner key binds, so an
+    agent holding no human-only key could pass `[human]` lists, a loosening the entry did not
+    name (named above; how to close it is put to the owner); `human-gates-hardware` said it rested
+    on no custody; "a key can meet `hardware`" had three readings (now a `human_only` owner key
+    of the repository) and "held" read the policy's values only (now the whole cell, at the
+    moment of computing); the *Decisions in full* entry still stated the reversed choice; floors
+    on `human-gates` changing meaning, Fieldhouse's R-FH-3 among them; no "Not built" for
+    `human-gates` while the code returns `false` (B-189 builds it; S-BTN-185 and S-BTN-190 say
+    so); B-164's title and description, `docs/hardware-policy-upgrade.mdx`, and the vocabulary
+    and product pages' "only a human-only key"; the custody list restated in a cell;
+    `intervener`, a capability a grant admits, called a setting; five more noun uses of "mark";
+    `exec`'s `status` on a kill or timeout, `env` overriding past R-BTN-144's filter, R-BTN-145's
+    "the leg call returning", and the leg-log proposal reading a stdout `exec` does not stream;
+    strikes that re-added the struck word. Each was checked against the text and fixed.
+  - **Review, round two**: one fresh reviewer given the whole diff, round one's fixes and the
+    impact list. Every round-one item was found fixed. Found: R-BTN-185's "Not built" said every
+    session acts as `human` until B-340, where today none does; the narrowing revised the owner's
+    2026-11-23 ruling without quoting a new one (put to the owner, who chose it for `any` only,
+    above); restatements of "a session is a human" in R-BTN-188, R-BTN-155, §12.1, §12.8's
+    custody bullet, S-BTN-278, S-BTN-321, the open questions, the security proposal and the
+    context pages; B-195 writing `human` for every session before B-340 decides which act as
+    one, an interim hole once B-76 builds owner sign-in codes, and B-213, B-338 and B-340's title
+    and description; "over the policy" and `held` reading the policy's values only; this
+    entry's loosening paragraph listing paths the narrowing closes; `exec`'s held stdin lines and
+    the leg-log proposal's `onStdout` against `executor_api`; S-BTN-324 having no test; and
+    G-BTN-172 missing from the mark count. Each was checked against the text and fixed.
+  - **Review, round three** (the last): one fresh reviewer given the whole diff, round two's
+    fixes and the impact list. Every round-two item was found fixed. Found: under `hardware` a
+    `human_only` owner key's session matched `[human]` through its key, so no act it took needed
+    the touch `human-gates-hardware` promises (now every act a `human` or human-only `key:` entry
+    admits carries it); an ordinary key's session under `hardware` left untouched `human`
+    attestations that would count after a lowering to `any` (now recorded with its role only);
+    the touch's credential not bound to the act's repository (now its signing human-only key must
+    own it at the act); "either Access mode", though the keyless mode opens no session (now only
+    the `ACCESS_IDENTITIES` sign-in, the keyless mode acting as no `human`); "where its sign-in
+    proves one" and §12.8's custody bullet false under `hardware`; the Decisions line,
+    `docs/security-model.mdx`, the UX page, the intervention-sessions proposal and B-195's
+    invariant; S-BTN-324 lacking the new cases; and this entry's "a session is a human" and
+    missing §12.8. Each was checked against the text and fixed. Three rounds being the most a spec
+    PR runs, round three's fixes were not reviewed again; the PR says so.
+
+- **2026-11-26 — Terminology: the arena; the session's proposals (no rule changed).**
+  Rules changed: none.
+  The front gains a terminology note: the unit Baton coordinates — one ticket source, its
+  configuration and everything Baton owns about its tickets — is an **arena** in the vocabulary
+  (the owner, 2026-11-26: "repository" made Baton read as if it could serve only git-held
+  tickets, while a ticket source may be a tracker such as Linear; "home" retires with it). The
+  spec keeps writing it a registered repository, and a ticket's arena its home, until a rename of
+  its own, staged with the API's and the CLI's names, the old names accepted meanwhile.
+  Recorded beside it, as proposals and context, not rules:
+  [human intent and autonomy](../docs/context/human-intent.mdx) (the key decides who drives,
+  never the channel; Baton constrains agent-driven work, not people, never the lock or the
+  record), [ticket ownership](proposals/ticket-ownership.md),
+  [personal secrets and notification](proposals/personal-secrets.md), people for accountability and
+  notification ([people and dashboard §5](proposals/people-and-dashboard.md#5-people-identities-and-the-roster)),
+  interventions split by driver ([intervention sessions](proposals/intervention-sessions.md)), and
+  what waits for unattended operation ([hardening](proposals/hardening.md)). Dibber, the git-native
+  ticket format, lives in its own repository, [immediately-run/dibber](https://github.com/immediately-run/dibber).
+  - **Round one** (2026-11-26, PR #449): three fresh reviewers — consistency, security,
+    executability — given the diff and the impact list. Every finding checked against the text.
+    - Found in all three: `human-operator` is a runner's own statement, so making such a runner
+      human-driven let an agent create and claim at once. The owner: a runner is always
+      agent-driven.
+    - The session claim had no fence (the `pre-push` hook is a runner's) and its lease no runner
+      row: an MCP session claim is requeued onto a fresh branch, a late push is outside work, and
+      the CLI's attached-runner mode is the second form.
+    - An unwritten ticket contradicted §9.1, R-BTN-5/34 and R-BTN-33: the owner allows Baton the
+      start text, at most 1,024 characters, until the store has it; the claim answer carries it;
+      under `tickets-approved` no leg runs before its hash is approved.
+    - Whoever controls the notifier key list could read every secret, against the proposal's
+      claim: stated as an accepted risk, its fix parked in the hardening proposal (the owner:
+      premature before Baton runs unattended). Versions never reset; a re-encryption keeps the
+      inner hash; channels are verified per secret version; secrets are set only by SSH keys.
+    - "Interactive keys never satisfy the approver lists" was withdrawn: the owner ruled the key
+      decides, never the channel; a token's proof is what a `human_only` or hardware list refuses.
+      Interactive grants are short-lived OAuth grants, designed now rather than left to hardening.
+    - A forge identity cannot say who drives (the owner): linked forge accounts attribute only;
+      `human_identity` stays as the spec has it, and "several people's forge identities" was
+      dropped.
+    - People carry no authority (the owner: no RBAC in Baton, leave it to the forge): the
+      contributor role became the roster, read from the forge; no groups, no `answerers`, no
+      escalation steps. From the earlier users-and-groups proposal (#300, closed) the notifier's
+      due read, `std:notified@1`, `baton.notifier-silent` and the attach code were kept.
+    - Text: "autonomous" for credentials became **agent-driven** (an autonomous leg is R-BTN-195's);
+      "dashboard sessions" built only for administrators; the terminology note on "home"; the
+      Amends lists extended (R-BTN-53, R-BTN-130, R-BTN-163, R-BTN-5/34, §9).
+  - **Round two** (2026-11-26): two fresh reviewers — consistency with executability, and
+    security. Every finding checked against the text.
+    - Both found the CLI form of a session claim was a runner, hence agent-driven by the page's own
+      rule, and that its `ssh-agent` would hand queued legs the person's key. The owner: it is
+      `baton session claim`, which holds the lease and the `pre-push` fence and runs no queued
+      legs; a runner on a person's machine keeping its legs from the person's keys is hardening.
+    - The interactive grant contradicted BATON_MCP_OAUTH_SPEC (a grant is an MCP key, as long-lived
+      as one, approved only by owners): its §5, §7, §8 and G-BTN-157 are named as amended; an hour's
+      token, a twelve-hour refresh cap, an hour idle; the consent's ticks a ceiling.
+    - The roster could not be computed by a server that holds no forge credential, and a non-owner
+      had no credential at all. The owner: people sign in with the forge, which verifies their
+      account; the roster's source is the arena's choice (`roster.source`: `repo-writers` or
+      `org-members`), read and posted by the sync as `std:roster@1`, fresh within 24 hours,
+      re-checked at every start, claim and renewal; on plain git, the owners' people.
+    - The owner kept "the key decides": governance acts outliving a session, and a person's key in
+      an unwatched agent, are stated as accepted risk, and a key-signed proof level for governance
+      acts goes to hardening.
+    - Fixed in the text: approval is always a recorded `std:approval@1` of a defined hash, and
+      `claim: true` is refused until it exists; an unwritten ticket's provenance carries no `human`; how an MCP
+      session claim moves, which gates bind a person, the branch recorded per claim; agent-driven
+      starts name their claim; ambiguous ids refused and a recovered id confirmed by an owner; one
+      person per forge account, never a runner's; a notifier is a principal of its own, alone
+      attesting deliveries, on a host that runs no legs; recipients limited to the arena's people;
+      verification codes and webhook limits; replay to a fresh notifier and an administrator's
+      first-key code stated as accepted risk.
+  - **Round three** (2026-11-26, the last): one fresh reviewer over everything, after the branch
+    took in main (members, R-BTN-204; owners' and members' sessions, R-BTN-155). Every finding was
+    within the owner's rulings and is fixed in the text:
+    - A forge sign-in's session carries no key's role — the roster's acts and their reads only —
+      so taking over a forge account takes over no owner key; a person is created only for an
+      account on some arena's roster or one an owner names; the forge OAuth is named a new outbound
+      call and secret.
+    - A ticket an agent-driven credential starts runs nowhere before a human approves its text
+      wherever `tickets.created` is `proposed`, whatever the guarantees.
+    - An interactive grant is not a delegated key: it writes as the new writer `person`; a session
+      claim is bound to the person, so a fresh grant continues it; an approval names a written
+      ticket's posted version or an unwritten one's text hash.
+    - The CLI's `baton session claim` renews by `claim.renew`, and the `pre-push` holder query
+      asked with a person's key answers for their own claims; a lapsed claim of either form is
+      requeued the same way.
+    - `std:roster@1` is written by the sync key or CI identity alone, never a runner's.
+    - A runner's legs on a machine holding a person's keys can act as that person today: stated as
+      accepted risk, its fix in hardening.
+    - Smaller: owners' and members' sessions are not roster-gated; the notifier condition, the
+      channels it reads for codes, rate limits on every channel; the intervention tail.
+  - **After round three**, the owner's rulings: a session counts as `human` for a human-only list
+    as R-BTN-185 is to rule once [#451](https://github.com/immediately-run/baton/pull/451) lands
+    (under `human_key: any`, only one Cloudflare Access or a `human_only` key's
+    code opened; under `hardware`, every session, each act with its touch), and a forge sign-in
+    never proves a human: "a forge signin doesn't prove human intent, because autonomous agents can
+    also use forge credentials". Dibber's R-DIB-2 now closes a ticket in place, which ticket
+    ownership follows.
+  - **The owner's answers to the open decisions**, 2026-11-26: an entry with no assignee notifies
+    nobody and is shown on the dashboard only; removing a person deletes their sealed secrets; an
+    MCP session claim's lease is 15 minutes by default; `requires` is store-owned, like course and
+    tier; and `baton ticket request` with Baton unreachable fails loudly, never falling back to
+    git-only legacy mechanics.
+  - **Tracker identities**, the owner, 2026-11-26: a tracker account is verified by the tracker's
+    own OAuth sign-in where it offers one, and otherwise linked by an owner of the arena; a
+    matching email or a mapping the sync reads never verifies one.
+  - **The last two open decisions**, the owner, 2026-11-26: `baton.ticket-missing` holds the
+    ticket, with no legs working from the content they last read; and the courses that commit to
+    the default branch gain reconcile legs before closure flips. The tracker writer (R-BTN-171) is
+    recorded as a dependency of tracker sources, not a decision.
+  - **Round four**, at the owner's request beyond the three-round cap: two fresh reviewers given the
+    diff, one for consistency and executability, one for security. Every finding was verified
+    against the text. Fixed:
+    - R-BTN-185's narrowing is cited as [#451](https://github.com/immediately-run/baton/pull/451)'s
+      amendment, not today's rule, and R-BTN-185 and R-BTN-188's `human` entry join the amends;
+    - tiers, retired on 2026-11-23, are gone from ticket ownership;
+    - an interactive grant never exceeds the session it came from: its authority-changing acts wait
+      for the key's confirmation (R-BTN-155), it takes no key-only act, and it writes as its
+      session's role where an entry names that role;
+    - a human-driven intervention starts through `course.start` with a session claim; the leftover
+      "no session satisfies a human-only list" lines follow R-BTN-185;
+    - who holds a session claim (the roster, or an owner's or member's key), and rule 4 binding a
+      session claim;
+    - approval by a human-driven session's act: its advance carries the approval naming the blob id,
+      bound once a post shows that version;
+    - a reappearing ticket keeps an approval of its version; the unwritten ticket's hash covers its
+      course and fields; `started_by` outlives the first write;
+    - agent-driven starts are limited per claim, as R-BTN-187 limits a sync; human-driven starts are
+      not, nor a person's claims (no ceiling, the owner);
+    - a key is never both a person's and an agent's; every key attached is announced; each roster
+      change is an event naming its poster;
+    - an `unreachable` recipient is due again; webhooks connect only to the address checked;
+    - anchors, `runner_pushers`' and the board's citations, the built list, the notifier's wording.
+    Deferred to hardening: confirming accounts a roster adds, and revoking a first key attached from
+    a forge session. Put to the owner: what a person on an `org-members` roster who cannot push to
+    the config repository may do. The owner, 2026-11-27: everything the roster admits, unnarrowed;
+    choosing `org-members` is the owners' statement that they trust every member that far.
+
+- **2026-11-26 — A protected repository accepts a branch course source (R-BTN-134).**
+  Rules changed: R-BTN-134 (*A branch source*). #395 left open whether a protected repository
+  (R-BTN-188) should refuse branch sources. The owner's ruling, 2026-11-26: "No, the #395 warning
+  is correct. The reason: even protected mode requires iterative course development, making this
+  artificially difficult by requiring pinning to commits during development is counterproductive
+  and invites worse workarounds or sidestepping baton." A branch source is accepted under every
+  policy; the unpinned warning is the safeguard.
+- **2026-11-26 — `baton repo init --check` re-scoped to sourced courses (R-BTN-134, S-BTN-105).**
+  Rules changed: R-BTN-134 (*`baton repo init`* gains `--check`). B-281 built `--check` to
+  compare a home's committed leg stubs (`.baton/courses/<id>/legs/<leg>.mjs`) with what the
+  pinned CLI builds; B-139 then removed those home copies — a sourced course's home holds only its
+  overrides, and the sync refuses any other file — so the check had nothing to compare. The
+  owner's ruling, 2026-11-26: "Re-scope to B-139". `--check` now reports each file in a sourced
+  standard course's home directory that is not a leg override, against the pinned source (a copy
+  that differs, or an identical one `--prune` removes), and each committed
+  `.baton/courses/standard-<id>/` source tree that differs from what the checkout builds.
+
+- **2026-11-26 — Ticketed growth of the pending and inventory lists (R-BTN-30).**
+  Rules changed: R-BTN-30; §90's account of `npm run check:api` (B-277 gave that check no rule of
+  its own). The owner's ruling, 2026-11-26, "Allow ticketed growth": a spec PR may add a pending
+  scenario (`spec/scenarios-pending.json`) or an API inventory exception
+  (`scripts/check-api-exceptions.json`) "when the new entry names an open ticket that builds it",
+  and "the entry is removed when that ticket's code lands". Until then both lists only shrank
+  against the default branch (B-276, B-277), so a spec-only PR adding scenarios, routes or tables
+  built by later tickets could not pass `check:spec` or `check:api`. A new pending entry is
+  `{ "id": "S-BTN-<n>", "ticket": "B-<n>" }`; an inventory entry already maps to its ticket. An
+  open ticket is a file in `tickets/`, not `tickets/archive/`, whose status is not `done`,
+  `superseded` or `withdrawn`. Untagged growth still fails, as does a removal left undone.
+
+- **2026-11-26 — A course source may follow a branch, with no trust check (R-BTN-134, S-BTN-317, S-BTN-325).**
+  Rules changed: R-BTN-134 (*A source*, a new *A branch source* bullet, *`baton repo init`*);
+  §4.4's `course_sources`; §13's `board_snapshots`; S-BTN-317; S-BTN-325 is new. B-315 asked for
+  a branch in place of a pin (the owner, 2026-11-22: "it should be possible to specify a branch
+  instead of a specific commit for the pin, which should trigger a warning but should be okay"),
+  first built on the model B-139 replaced; B-139 made a source any repository, read from its own
+  `.baton/courses/<course>/` at a pin verified on the default branch's ancestry. The owner,
+  2026-11-26, on the two together: "As you say, there is no trust model when course is pinned to
+  a branch. This is useful during development for fast iteration and should trigger a warning
+  saying so." So a branch source of any repository is read at the branch's head with no
+  default-branch ancestry check, every reader prints one warning saying it is unpinned and
+  unchecked, and the sync records the commit it read (a claim keeps its own). B-315's
+  CLI-repository-only rule, its home copy of the graph and its build of the branch's standard
+  registry are gone. Pins keep B-139's rules.
+
+- **2026-11-25 — Ticket files are Dibber's to write (R-BTN-74, R-BTN-199, S-BTN-189, S-BTN-234).**
+  Rules changed: R-BTN-74, R-BTN-199, R-BTN-193 (its legacy list: the git-lock ticket commands are
+  gone); §11's CLI table; S-BTN-189, S-BTN-199, S-BTN-234, S-BTN-241;
+  the Decisions entry for `baton ticket new`. The owner, 2026-11-24: "the baton cli should not write
+  ticket files, thats dibber's job", and in the same session: `baton tickets` keeps `next` and
+  `check`, and the course legs that file or mark tickets go through `dibber` too (B-326). Dibber
+  0.4.0 (DIB-33) takes a filing's number from a coordinator command, writes a whole ticket and a
+  reader's own keys. `baton ticket new`, `claim`, `set` and `done`, with the PR filing,
+  `--direct` and the `**Used by:**` reverse lines, are retired. What `claim` checked first —
+  Baton's position (B-129), the holders, the dependencies and the rules re-read guard — is
+  `baton ticket check <id> --claimable`, which writes nothing; a `rules re-read` note may be
+  Dibber's Status line. `baton repo init` writes `.dibber/config.json` with Baton as its
+  coordinator (`baton tickets next ticket-<prefix> --coordinator`: Baton's number or a refusal,
+  never a scan), and a leg's `dibber` is the one its stub pins. A marker leg's close keeps
+  writing its own keys: Dibber 0.4.0 cannot remove `next_leg` at an end, nor write a legacy-prefix
+  ticket, so that move waits on Dibber.
+
+- **2026-11-24 — The advance reply names the run's number (R-BTN-63, S-BTN-204).**
+  Rules changed: R-BTN-63, §14's advance row; S-BTN-204. The owner, 2026-11-24, on the
+  supervisor's report that the runner numbered a claim's runs 1, 3, 5: "Yes, fix now, and also
+  think of ways we can systematically prevent these errors from happening in the first place."
+  The runner handed each leg `ctx.run` from its own count — the earlier attempts' legs plus the
+  claim's own — while each leg the claim finished had already joined the first list, so a
+  claim's second review round reached 3 and the create-pr stub suspended it for `adjudicate`
+  (B-322 and B-324 on 2026-11-24, Baton's history showing run 2). Baton already counted the
+  runs, for `max_runs`, from its own record; the count had two homes. Now the `advance` that
+  starts a run answers `run`, counted as `max_runs` counts it, and the holder hands that to the
+  leg; a run an earlier claim abandoned is not one of them, as it never was for `max_runs`
+  (the history row's `run`, R-BTN-81, still counts every row). B-335.
+- **2026-11-24 — Trusted runners, untrusted legs: the runner-distrust machinery retires (R-BTN-180, R-BTN-189, §12.8; B-189).**
+  Rules changed: R-BTN-180 (retitled *what lands on the default branch*), R-BTN-182, R-BTN-187,
+  R-BTN-188, R-BTN-189, R-BTN-93, R-BTN-102, R-BTN-107, R-BTN-115, R-BTN-137, R-BTN-144,
+  R-BTN-146, §12.1,
+  §12.8's preamble and lists, §12.9, §3.2, §6.6 rule `floor`, §11's CLI table, §13, §14; S-BTN-55,
+  S-BTN-190, S-BTN-295, G-BTN-87;
+  nine Decisions entries (one merged into another); the linked proposals (security, checks and executors, conditions,
+  courses, data model and API, intervention sessions, scenarios: S-BTN-120, S-BTN-136,
+  S-BTN-180, S-BTN-182, S-BTN-183, S-BTN-187, S-BTN-191, S-BTN-193, S-BTN-197, S-BTN-237,
+  G-BTN-140, G-BTN-156, G-BTN-165, G-BTN-166; leg conversations; rule `trusted`); the context
+  pages product and vocabulary; `docs/security-model.mdx`. The owner, 2026-11-09: "no-runner-lands
+  is a vestigial structure from when the runner was assumed to be untrusted because it executed
+  repository code unsandboxed. This is not the case any longer, as we have transitioned to
+  keeping the runner outside the sandbox"; and, of the forge, "responsibility of securing the
+  forge also belongs to the Fieldhouse owner. Fieldhouse providing tooling goes above and beyond
+  its own responsibility. It should not try to claim ownership for forge policy"; and, offered
+  that plain Baton under `builtin` makes no security promise, "Ok". The owner, 2026-11-24, on
+  review independence by domain: "This provision seems to be a vestigal structure from the time
+  when baton's runner was executing within the sanbox. The runner is now a trusted component,
+  executing on the host, and all course legs including implement and review are sandboxed (each
+  leg receiving a blank-state separate sandbox). In addition, each leg receives transient
+  local-only git and llm api keys which they can use to communicate with the local proxy backed
+  by llm providers and the git forge. The contamination risk is therefore no longer something
+  that warrants any extra complexity"; and, asked whether those proxies replace forge actions a
+  runner performs for a leg, "Proxy replaces it"; and "if we have git and LLM proxies, I don't
+  think reviews need a separate 3rd party api key. Every leg should get leg-duration keys to be
+  used by sandboxed code." §12.8 assumed a runner may be compromised because it ran repository
+  code in its own trust boundary. With every call into repository code going through an
+  executor (R-BTN-107) and each leg holding only credentials confined to its claim, nothing a
+  push or a leg writes reaches a runner's key or the merge credential, so the machinery that
+  guarded against a runner goes. Retired: the guarantee `no-runner-lands`; the `refs.*`,
+  `approvers.roles`, `outbox.git`, `outbox.forge-check` and `inputs.board` knobs and the refusals
+  that read them; grant roles, domains and the checker mark, with *How runs compare*,
+  `runner_grants.role`, `checker`, `domain` and `set_by`, and `claim_legs.domain`; the
+  protection checker, its heartbeat `protection`, `repositories.protection_json` and
+  `baton.unprotected`; `std:ran@1` and writer domains; the key span, a grant's `sync` flag,
+  `baton.span-changed`, `--confirm-span` and `owner grant flags`; `baton.machine-post`; and §2's
+  one machine key per tenant. What replaces them: §12.8 states the deployment's duty (no
+  repository code in a runner's trust boundary; no leg credential reaching past its claim;
+  every leg starting afresh; the forge admitting only the merge credential and the human
+  identity to the default branch and tags), and says that under `builtin` Baton makes no
+  security promise; the guarantees rest on a landing condition (`merge.trusted`,
+  `tickets.created: proposed`, `paths.control` not `any`) in place of `no-runner-lands`;
+  `independent-review` counts reviews, each its own `reads_only` run of the exact head, and
+  compares no runner, key or domain; a trusted leg goes only to an SSH key's grant naming its
+  capability exactly (rule `trusted`, proposed), which the owner names only where the host
+  holds the leg's credential; `paths.control`'s `trusted-runner` value is
+  renamed `approval`; R-BTN-107's brief carries the claim's scope and the ticket's branches, so
+  an executor can confine a leg's forge reach; `baton repo protect --print | --check` is a tool
+  a person runs, which no rule reads. `no_chain_from` stays a course rule no guarantee requires.
+  The built code still has the retired knobs, `no-runner-lands` and the report store; B-189
+  removes them, following every stored policy version whose `floors` names `no-runner-lands`
+  with a new version logged `admin`. Decisions superseded, their text as it stood: "Chose that a
+  domain that runs a branch's code is one of its writers, so reviewers read the change and never
+  run it"; "Chose a grant's role and a domain label as the whole of a grant's trust, over a
+  separate trust level, a model family or a separate-domain guarantee"; "Chose a separate
+  protection checker, a trusted runner that merges nothing, over the merge runner holding a
+  credential that can rewrite rulesets"; and the git proxy rejected in "Chose a protected
+  default branch that only a deterministic merge runner and humans update, over a git proxy,
+  per-worker forks or verified signatures", which a deployment may now run to confine its legs.
+  Loosenings the change makes, each named per repository by B-189's migration: machine keys
+  post the board where `inputs.board` excluded them; `refs.*` statements, which only the forge
+  enforced, go; a floor on `no-runner-lands` is dropped; a repository floored on a guarantee
+  that included it, broken today for want of a checker report, resumes claims if its landing
+  condition holds; a policy whose `approvers.roles` was stricter than `approvers.members`
+  loses the difference; `independent-review` keeps its name but no longer requires distinct
+  domains, so a deployment floored on it accepts one key writing and reviewing; and with
+  `outbox.git` gone any runner declaring the class delivers git entries. Review, round one: two fresh reviewers given the diff found R-BTN-144
+  handing a leg the runner's credentials (now the executor's to replace, and a trusted leg
+  requires no `credential:`); trusted legs routable through a wildcard, a `runner:`
+  capability, a token's grant or an API key (rule `trusted` re-defined over capabilities); the
+  forge clause of the duty unconditional while `cooperative` needs runners on the default
+  branch (now under `merge.trusted`, and `merge.trusted` with `tickets.created: filed`
+  refused); the guarantees no longer requiring `paths.control` not `any` or proposed tickets
+  (the landing condition restores both); review supersession by runner key making a count of
+  two unreachable for one key, and re-sampling a head (supersession by run id; a rejection at a
+  head voids its approvals); forge jobs a leg's push starts left outside the duty; the
+  no-promise statement limited to `builtin`; option 17 wrongly marked superseded; stale
+  scenarios (S-BTN-55, S-BTN-182, S-BTN-183, S-BTN-193, G-BTN-87, G-BTN-156, G-BTN-166) and role,
+  domain, span and refs text in §3, §14, five proposals and the context pages; an unknown floor
+  name with no rule refusing it; and the placeholder this replaces. Each was checked against the
+  text and fixed; the security model's dated supersession notes are kept, the page being a
+  context page with dated rulings throughout. Round two, one fresh reviewer given the diff:
+  rule `trusted` had no builder and two homes (B-140 builds it; R-BTN-180 cites the proposal);
+  "ended without approving" could not be read from Baton's record and counted a crashed run
+  (`approves: <station>` names the approving outcome; abandoned, released and reaped runs void
+  nothing; "whose run started at `H`"); the migration named `repositories.protection_json`
+  and `worker_grants` for the code's `protection_reports` and `runner_grants` and missed
+  `model_family`; B-189 and this history disagreed on the heartbeat's `protection` (a 30-day
+  sunset); three loosenings unlisted (above); R-BTN-182 and the dry run said "admits" for
+  "names exactly"; R-BTN-159's SSH-only list lacked trusted legs; R-BTN-144 claimed no trusted
+  credential reaches a leg under `builtin`; an ejected markdown source's deliveries writing the
+  default branch under `merge.trusted` (now refused, and the duty's first clause names a source
+  delivery's store credential); stale lines in B-137, B-141, B-146, B-147, B-163, B-199 and B-297;
+  and S-BTN-182 cases that tested nothing. Each was checked and fixed. Round three, one fresh
+  reviewer: the ejected-source refusal could not be built (Baton cannot tell an ejected source's
+  store; replaced by a statement of the consequence); the duty's source exception did not cover
+  a source's reads; `credential:` values a course requires were forbidden by the duty and handed
+  over by R-BTN-144 (now the duty's named exception); part 7 did not hold a `runner:`-only
+  trusted leg S-BTN-182 expects held; `reads_only` and `approves` had no home or builder (part 4,
+  B-140); B-146 kept use-once consumption and SSHSIG signatures; R-BTN-182's absolute claim
+  under `builtin`; and stale "admits" and "rewriting" wording. Each was checked and fixed.
+
 - **2026-11-24 — Access sign-in refusals name the failed check (R-BTN-155, S-BTN-318).**
   Previously missing settings, missing or unverifiable assertions, and missing administrator
   bindings all drew the same message. Missing Worker settings caused the 2026-11-23 sign-in
   failure (B-319). The front now answers verification refusals itself; both binding failures
   still share one answer to avoid revealing whether the verified email has a line.
+
+- **2026-11-23 — Every person role on the dashboard: members, sessions per role and per tab, a
+  person on the dashboard a human (R-BTN-155, R-BTN-204, R-BTN-186, R-BTN-185).**
+  Rules changed: R-BTN-155 (rewritten), R-BTN-186, R-BTN-181, R-BTN-116, R-BTN-129, R-BTN-127,
+  R-BTN-57, R-BTN-159, R-BTN-16, the policy table's `attestations` default, §11's preamble,
+  §12.1, §13.2, §14; S-BTN-308, G-BTN-57. Added: R-BTN-204, S-BTN-321, S-BTN-322, S-BTN-323,
+  G-BTN-174, S-BTN-324; four open questions; one Decisions entry added. Also changed: S-BTN-124,
+  S-BTN-185, S-BTN-250, S-BTN-270, S-BTN-276, S-BTN-278, S-BTN-279, R-BTN-185, R-BTN-188,
+  R-BTN-191, §12.2, §12.8's deployment list, `human-gates`, three Decisions entries changed and
+  one replaced, the linked proposals (people and dashboard, data model and API, security) and
+  `docs/security-model.mdx`. The new ids and B-338–B-340 were taken by R-BTN-199's offline scan,
+  the session holding no Baton key; the duplicate check at merge is their guard. The
+  owner, 2026-11-23, on finding that the dashboard could not answer a person leg ("This page cannot
+  answer it — an administrator's session answers no person leg"): "this is fundamentally
+  incompatible with Baton's promise that MCP, CLI and the dashboard UI are all equivalent baton
+  interfaces each self-sufficient and capable of accomplishing baton-related tasks", and "the
+  dashboard should also be available for repo owners and regular users as well (naturally only
+  allowing the actions these user types may perform)". The owner chose the regular user to be a
+  repository member — a key an owner adds, which reads the repository and answers the person legs
+  whose `asks` labels it holds — over a read-only viewer, forge read access and a runner
+  operator; and chose "one session per browser tab / window — you should be able to sign in as a
+  different role in a different tab. If you have several roles then you should need to pick one
+  during the sign-in process (post authentication)", over one session holding every role. The
+  promise was already R-BTN-186's first sentence; what broke it was that the dashboard carried
+  only an administrator's key, so R-BTN-186 now says a surface carries each person's role and a
+  role it cannot carry is a defect. One cookie stays (R-BTN-16): the browser's sessions are bound
+  to it and each tab names its own in a header, which a cross-origin page cannot send. Replaced:
+  the Decisions entry "a session's controls narrower than the CLI's: the tenant screens
+  read-only, `ticket.route` and `ticket.adopt` the CLI's", which R-BTN-186 contradicts. Left open
+  for the owner: human-only acts from a session and over MCP, confirmations without a terminal,
+  members' Access lines, and MCP for administrators and members. Found and left to tickets: ten
+  session routes have no key route and no CLI command — force-reap, clearing a fence, confirming
+  or releasing a completion, confirming an adoption, resolving a scope finding, accepting a held
+  post, cutover, a resync dispatch, a status request and wind-down — the same defect the other
+  way (B-339). Review, round one: two fresh reviewers given the diff, one for consistency, one
+  for security. Security found that "a session may do what its key may" let a session mint
+  sessions, confirm its own acts, and mint API, registration and MCP credentials that outlive it,
+  and take the tenant's export; that authority-changing acts lost their confirmation; that a
+  cookie set once and a tab listing the browser's sessions let one tab reach another's role; that
+  logout left the browser's other sessions; that `approvers.members` did not list members; and
+  that a member's reach follows the course file's `asks` label. Fixed: R-BTN-186's key-only acts
+  (opening or confirming a session, minting a bearer credential, export and import); R-BTN-155's
+  confirmation of authority-changing acts by the key through another channel, CLI-only until one
+  is built; a new cookie value at every sign-in, no session listing, `logout {all: true}`, and the
+  browser named the security unit; the `approvers.members` row; R-BTN-204's statement that the
+  label is as strong as the course file. Consistency found that the rules let a session do its
+  key's writes but routed it only to `/v1/ui/*` and reads; that §14's *session* left six rows with
+  no caller; S-BTN-270, S-BTN-278 and S-BTN-279 contradicting the amendment; the header rule
+  breaking the condition redirect's page load; no sign-in for a member but Access; §12.2, R-BTN-191,
+  `human-gates`, §13.2 and the design brief behind; facts stated in several places; and three
+  more session-only acts. Fixed: R-BTN-155's *Where a session calls* (a session calls an action at
+  its key route), with R-BTN-16, §12.1 and §14 rewritten to match; the header rule scoped to
+  `/v1/` requests; each of the rest. The key-only acts and the key's confirmation of authority-changing
+  session acts narrow the owner's promise, to keep a stolen session from outliving its key; asked
+  whether to accept both, and whether to run a second review round, the owner answered "Yes and
+  yes" (2026-11-23).
+  The owner, 2026-11-23, on the open question of human-only acts from the dashboard: "I think a
+  human using the dashboard should be considered a human." Asked which sessions, the owner chose
+  every person's session — administrator's, owner's and member's, however it was opened — over a
+  human-only key's session alone and over Access sign-ins alone, accepting that an agent holding
+  an owner key and a browser can open a session by code and act as the human; and, where a
+  repository's `human_key` is `hardware`, a security-key touch per human act, over the session
+  alone, so `human-gates` stays true. R-BTN-185 now says so; R-BTN-181's `human` writer, R-BTN-188's
+  `human` approver entry, R-BTN-57, §12.1, S-BTN-278, S-BTN-321, the Decisions entry on human-only
+  credentials and the open question (now MCP's alone) follow; S-BTN-324 added; B-340 builds it.
+  Review, round two (the owner: "yes" to a second round): the same two kinds of fresh reviewer, on
+  the whole branch. Security found that the hardware touch could come from a software
+  authenticator registered by any human-only key, was replayable and bound to no person, and that
+  untouched `human` attestations would count after a switch to `hardware`; that §14 set the
+  cookie only for a browser with none; that a cookie thief could rotate the victim out; that an
+  administrator's session could freeze and seal the tenant unconfirmed; that id-taking `/v1/ui`
+  routes had no repository scope; a stale administrator clause; and an existence oracle in the
+  condition redirect. Fixed: the credential registered for one person's key by an owning
+  human-only key meeting `human_key`, with attestation; a one-time two-minute challenge Baton
+  issues (`POST /v1/ui/human-challenge`) with origin and relying-party checks; `touched`
+  recorded, an untouched `human` counting only under `any`; a new cookie value at every sign-in
+  and a replaced value in use ending the browser's sessions (`dashboard_cookies`); freeze, unfreeze
+  and seal confirmed; id-taking `/v1/ui` routes scoped and foreign ids answered as unknown; the
+  redirect only for `Sec-Fetch-Site` `same-origin` or `none`. Consistency found three scenarios the
+  diff had not touched (S-BTN-185, S-BTN-276, S-BTN-250), approver entries patched rather than
+  rewritten, a member reading grants through the new *session* default, three designs of the
+  touch, the replaced cookie value specified two ways, B-76 contradicting itself, proposals
+  behind, one writer class for two writers, revocation from a session, four more acts with
+  commands but no key route (hold, unhold, expedite, Stop), the security model page, facts in
+  several homes, and S-BTN-124's trigger. Fixed: each, R-BTN-188 now the one home of which session
+  matches which approver entry and R-BTN-155 of when a request is a session's. A member reads the
+  repository reads, the board and a leg's runs, but not the owners' grants or policy log — narrower
+  than "reads everything" in the option the owner chose; asked, the owner accepted it ("your
+  proposal is accepted on this", 2026-11-23).
 
 - **2026-11-23 — Tiers retired (§6.6 gate 5, R-BTN-66).**
   Rules changed: R-BTN-5, R-BTN-9, R-BTN-34, R-BTN-35, R-BTN-50, R-BTN-58, R-BTN-66, R-BTN-74,
@@ -56,6 +1157,18 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   in the ux example, a migration entry that described runner code that does not exist and
   named no order or end, the grants `max_tier` widens, and missing rule ids; each was checked
   against the text and code, and fixed.
+
+- **2026-11-22 — Dashboard headers and destructive actions (B-300).**
+  Rules changed: R-BTN-16, R-BTN-138, R-BTN-158, R-BTN-159; S-BTN-124, S-BTN-125, S-BTN-311, G-BTN-145. The shared front's session checks apply to API
+  requests, not public navigations. The local host keeps `--host`; B-46 still owns the unbuilt
+  network and file-mode protections. Stop now asks for confirmation rather than sending on the
+  first click (supersedes Decision 3a for Stop). §12.2 lists the live confirmed actions and
+  separates the unbuilt ones.
+- **2026-11-22 — Owner-state moves and board posts (B-302).**
+  Rules changed: R-BTN-88, R-BTN-11. Moves preserve repository policy chains, floors, the
+  human-key register and other owner settings; both hosts previously accepted a move that left
+  the policy read at `not-found`. §4.4 names the built station payload and §16.4 identifies the
+  interim post. R-BTN-11 states the existing held-post alarm and the separate head update.
 
 - **2026-11-21 — Sign-in through Cloudflare Access (R-BTN-155, R-BTN-57, S-BTN-308).**
   Rules changed: R-BTN-155, R-BTN-57, R-BTN-16, R-BTN-149, R-BTN-185, R-BTN-188; G-BTN-144, S-BTN-124. The
@@ -3939,6 +5052,38 @@ The simplification of 2026-11-19 moved the scenarios and gates of unbuilt design
 Each entry is a transition the specification no longer describes. The code keeps the old form
 working until the stated condition holds, then removes it.
 
+- **Posted owner questions move to `decide` (2026-12-06, owner-question routing, D6).** A
+  migration moves each open posted decision on a live `create-pr` ticket — `review-question-<n>`,
+  `fix-question-<n>`, `review-rounds-<n>` and `run-tests-unreachable` — to `decide` queued at
+  the ticket's station, which `decide` leaves (`pr-open`, `reviewed`, `fixed`, `adjudicated`). The moved question is
+  Baton's own (R-BTN-116): id `decide-<n>`; a review question's built from the review run's
+  output (`source: output`), the others with `source: migrated`, `decide`'s `label` as text. A review question's options become `fix-<i>`,
+  `review-rounds`' `round` and the fix question's `review` become `retest`, `merge` becomes
+  `accept`, `run-tests-unreachable`'s `skip` becomes `retest`, the moved question carrying the waiver as one built from a `gate-question` does, and `fix`
+  stays `fix`; `owner` and `park` have no counterpart and are left out. An answered decision is
+  history and moves nothing: a ticket an earlier `park` answer held stays held. The sync stops
+  posting `stations[].decisions`, and core refuses a post carrying one (§4.4) only once every
+  sync posting to it runs a CLI that posts none: Baton's own sync is pinned (`baton-sync.yml`) to
+  a CLI that still posts them, and that pin waits for the forge reader to fit its budget (the
+  proposal's *The sync pin*), so B-524's refusal ships after the pin moves; `ticket_decisions` then holds core's
+  own decisions alone (R-BTN-163).
+- **Runner-distrust state (2026-11-24, B-189).** A heartbeat's `protection` is accepted and
+  ignored, never refused, until no request has carried it for 30 days, then refused
+  `invalid-params`. A migration drops the `protection_reports` table (the spec's
+  `repositories.protection_json`), closes every open `baton.unprotected` with a logged reason,
+  and drops `runner_grants`' `trust_level`, `trust_domain`, `role`, `trust_set_by` and
+  `model_family` after one release in which nothing reads them (the couriers' go with B-293's
+  removal of couriers); an owner-state import accepts an older export carrying a
+  grant's role, domain or mark and ignores them. Every floor naming `no-runner-lands` or the
+  code's `trusted-domain-separate`, in a `policy_floors` row or a version's `floors`, is dropped
+  by one new policy version per repository, made by the migration rather than an approver,
+  logged `admin` with both hashes, the knobs dropped, and whether the repository's floors were
+  broken before and hold after; stored versions and their hashes are never rewritten. A stored
+  version with `merge.trusted` and `tickets.created: filed` stays in force but is named in that event, and the next change to it must
+  fix it, the refusal applying then. Stored
+  `paths.control: trusted-runner` reads as `approval`, and the retired knobs in a stored
+  version are ignored when it is read, until the next version drops them.
+
 - **Tier fields from older clients (2026-11-23).** The server changes first: gate 5, the
   re-tier release in `staleBoard` and the tier reads go before any CLI or sync stops sending a
   tier, since an old server counts an untiered ticket as the top tier and refuses it to a capped
@@ -5448,7 +6593,9 @@ so in its last sentence; several entries here may stand behind one line there.
   owner's agent sessions hold that account (R-BTN-185). Chose that `human-gates` is claimed only
   where `human_key` is `hardware`, so `protected` does not claim it and `protected-hardware` holds
   it, over a guarantee that holds by definition over the policy while a human-only key sits where
-  an agent can use it (R-BTN-189).
+  an agent can use it (R-BTN-189). Reversed by the owner on 2026-11-24 and 2026-11-26: two human
+  gates, `human-gates` resting on custody and claimed by `protected`, and `human-gates-hardware`
+  on a verified key (this file's changelog, 2026-11-26).
 - **Chose to require of a human-only key only that it is used for nothing else and kept where no
   agent session can use it** (2026-10-29; R-BTN-185). Leaving hardware backing, PIN and touch,
   attestation and the derived code to a deployment's `human_key: hardware` policy, over requiring

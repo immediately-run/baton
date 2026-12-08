@@ -1,0 +1,17 @@
+---
+title: B-359 review round 1
+description: Findings and disposition for the first review of runner fault attribution.
+---
+
+Reviewed [Baton #471](https://github.com/immediately-run/baton/pull/471) at `a1c23092e571141865a58dee3a8deb58d9c14ac8`
+([review](https://github.com/immediately-run/baton/pull/471#pullrequestreview-6098702946)). Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Refunds leave false holds or restore stale backoff](https://github.com/immediately-run/baton/pull/471#discussion_r4727663868) | Fixed: recompute automatic retry decisions against surviving charges; preserve later owner holds, parks and resets. |
+| [Admission and detection time distort the window](https://github.com/immediately-run/baton/pull/471#discussion_r4727663872) | Fixed: qualify using the actual end times in a rolling window, independently of admission. |
+| [An outcome drops pending failures](https://github.com/immediately-run/baton/pull/471#discussion_r4727663873) | Fixed: reset admission and notices without deleting unattributed ends. |
+| [Recovery revives a stale fleet cohort](https://github.com/immediately-run/baton/pull/471#discussion_r4727663874) | Fixed: measure the repository cohort from Baton's current clock on both attribution and recovery. |
+| [The threshold must span repositories](https://github.com/immediately-run/baton/pull/471#discussion_r4727663876) | Fixed: count distinct tickets across the key; the incoming end's repository supplies the policy. Notices disclose only local reasons. |
+| [Allocate a scenario for runner and fleet behavior](https://github.com/immediately-run/baton/pull/471#discussion_r4727663877) | Added S-BTN-336 using the allocator's next-free fallback; S-BTN-6 retains solitary exhaustion coverage. |
+| [Local work is dropped on temporary refusal](https://github.com/immediately-run/baton/pull/471#discussion_r4727663878) | Fixed: both an order and a saved offline result stay queued until admission reopens. |

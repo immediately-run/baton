@@ -1,0 +1,12 @@
+---
+title: B-8 review round 8
+description: Findings and disposition for the eighth review of runner registration tokens.
+---
+
+[Round 8 review](https://github.com/immediately-run/baton/pull/321#pullrequestreview-6101847863) on
+`abd96bf4e1d4f1802db2fd68e0f42d79c5f80d13`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Legacy credential cutover](https://github.com/immediately-run/baton/pull/321#discussion_r4730423889) | The owner moved the cutover to [B-410](../../tickets/B-410.mdx), as recorded in [B-8](../../tickets/B-8.mdx). Legacy auth stays in place in this PR; no cutover is claimed. |
+| [Replay accepted a shortened cutoff for an already-pending fence](https://github.com/immediately-run/baton/pull/321#discussion_r4730423891) | Fixed in `4d92161e`. Replay now checks that disabling API keys freezes the last authorized heartbeat cutoff without changing the explicit fence deadline. Negative S-BTN-69 replay tests cover shortened and lengthened cutoffs and a changed explicit deadline. |

@@ -24,12 +24,14 @@ export type Home = {
 const listing = (key: string): Home => ({ action: 'repo.needs-you', field: `listings.${key}`, screen: 'repository/conditions', holds: 'repository' });
 const tenant = (key: string): Home => ({ action: 'admin.tenant', field: `needs_you.${key}`, screen: 'tenant/state', holds: 'instance' });
 
+/** New listings, not part of the V1 state whose rows the served ledger compares. */
+export const V2_LISTINGS = { awaiting_sync: [listing('awaiting_sync')] };
+
 export const LEDGER: Record<string, Home[]> = {
   // The claims' (src/core/claims.ts `needsYou`).
   unconfirmed: [listing('unconfirmed')],
   unacknowledged_releases: [listing('unacknowledged_releases')],
   fence_pending: [listing('fence_pending')],
-  regressed: [listing('regressed')],
   policy: [listing('policy')],
   bars_mismatch: [listing('bars_mismatch')],
   held_items: [listing('held_items')],
@@ -41,7 +43,6 @@ export const LEDGER: Record<string, Home[]> = {
   ],
   // The blocks' (src/core/blocks.ts).
   blocked_capability: [listing('blocked_capability')],
-  instances_unknown: [tenant('instances_unknown')],
   // The notices' (src/core/notices.ts).
   pool_unclaimed: [listing('pool_unclaimed')],
   no_owner_channel: [listing('no_owner_channel')],
@@ -59,4 +60,9 @@ export const LEDGER: Record<string, Home[]> = {
   questions: [{ action: 'repo.needs-you', field: 'questions', screen: 'repository/conditions', holds: 'repository' }],
   conditions: [{ action: 'repo.needs-you', field: 'conditions', screen: 'repository/conditions', holds: 'repository' }],
   unsigned_control: [listing('unsigned_control')],
+  sync_late: [listing('sync_late')],
+  mirror_late: [listing('mirror_late')],
+  forge_secret_missing: [listing('forge_secret_missing')],
+  sync_lapses: [listing('sync_lapses')],
+  sync_control_changes: [listing('sync_control_changes')],
 };

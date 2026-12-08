@@ -1,0 +1,18 @@
+---
+title: B-360 review round 7
+description: Final approval of the legacy exhaustion retry fix.
+---
+
+Reviewed [Baton #473](https://github.com/immediately-run/baton/pull/473) at
+`86773d8d176c771d7f0c711262994e297d253912` ([review](https://github.com/immediately-run/baton/pull/473#pullrequestreview-6101002564)).
+The [verdict was approve](https://github.com/immediately-run/baton/pull/473#issuecomment-7249170585), with no new findings.
+
+The round-six blocker was verified fixed. Renumbering resolves the legacy failed leg against
+the course in force before persisting the retry marker. The regression covers pruned hold
+events, a rename before upgrade, and another rename after renumbering. On both hosts, an
+untargeted claim takes the automatic retry at the original deadline and a counted failure
+holds the ticket immediately.
+
+All 44 S-BTN-47 checks passed across both hosts. The local full test attempt timed out;
+[CI on the reviewed head](https://github.com/immediately-run/baton/actions/runs/46212896144/job/141190413431)
+passed the full no-Quint suite, typecheck, wiki, ticket, spec, and package checks.

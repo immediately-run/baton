@@ -1,0 +1,16 @@
+---
+title: "B-45 review round 8"
+description: "Disposition of the scope blocker and the verified shell gate."
+---
+
+Reviewed head: `6b2ac1634723fcffbb460bfa321fa0607e449473`.
+[Forge review](https://github.com/immediately-run/baton/pull/350#pullrequestreview-6124031771).
+Verdict: changes requested.
+
+- **Blocking: B-45 scope.** The [original finding](https://github.com/immediately-run/baton/pull/350#discussion_r4658042055)
+  still applies. The runner defaults to `DEFAULT_URL` and GitHub CI still binds a registered
+  repository by path. The harness cancelled the owner scope question. The PR stays a draft;
+  the remaining implementation and the real Actions OIDC-by-ID verification are not waived.
+- **Should fix: G-BTN-131.** Promoted the gate to [BATON_SPEC §15](../../spec/BATON_SPEC/15-verification.md#gates)
+  and regenerated the index. The core boundary check, shell naming test, and both hosts'
+  header-replacement tests cover it. The unproven gates and scenarios remain in the proposal.
