@@ -170,7 +170,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 ### 7.3 Needs you and Baton's own conditions
 
-- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-564`
+- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-543 B-564`
   - **Needs you**, which the dashboard's Conditions screen draws (§11.4), lists, until each
     closes:
     - every open condition, with its type, restarts, default, detail and `url`;
@@ -178,6 +178,21 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
     Entries are ordered by severity, then by age. No rule outside §7 has its own Needs-you
     listing: a rule raises a condition `baton.<sub>`.
+  - **A wait reaches a person through its stuck end.** A ticket that waits on another (R-BTN-370)
+    is no Needs-you entry for that wait: its block shows it blocked on its target. A ticket is
+    **stuck** while it has a hold (R-BTN-12, any `hold_reason`), an open condition other than
+    `baton.dependents-on-hold`, or a queued person's leg, or while it waits on a stuck ticket;
+    nothing else makes a ticket stuck. The ticket that ends a stuck chain, stuck for a reason of
+    its own, is its **stuck end**.
+    - **One entry per stuck end.** Each Needs-you entry on a stuck end lists in `waiting` the
+      tickets that wait on it, directly or through the chain, with their count and up to 50 ids,
+      computed when Needs you is read from the blocks index, the open conditions and the holds,
+      never stored.
+    - **A hold alone.** A stuck end with a hold and no other Needs-you entry has
+      `baton.dependents-on-hold`, a `notify` on it whose `waiting` is computed as above. Baton
+      evaluates it in each transaction that changes the ticket's hold or entries or a wait on it:
+      it is open while the ticket has a hold, no other entry and a ticket waiting on it, and closed
+      otherwise.
   - **Core's own conditions** (`baton.*`) are raised by Baton, with no leg, in the transaction
     that finds the cause. They sit on the ticket, arena or runner concerned, or on the tenant
     when none applies.

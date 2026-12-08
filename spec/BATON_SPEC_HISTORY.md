@@ -18,6 +18,22 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you only through a stuck end (B-543).**
+  Rules changed: R-BTN-61, R-BTN-71, R-BTN-163, rule 2 of §6.6's gates and §6.6's default order; added R-BTN-370
+  (§6.6); §13's `ready_tickets`; §14's ticket and Needs-you reads; added S-BTN-408, S-BTN-409, S-BTN-410. A ticket blocked on a posted
+  dependency waited with nothing to speed its target, and a target that needed a person told no one that others
+  waited on it: B-531 waited on B-504, held after repeated fix timeouts, with no entry saying so. The owner chose, on
+  2026-12-08, "Both kinds; expedite+rank" and "Only when stuck", so a target takes the expedite and rank of the
+  tickets that wait on it, and a wait is listed only through the ticket that makes its chain stuck, with
+  `baton.dependents-on-hold` for a held target that has no entry of its own. The same session first specified B-543
+  on the dependency suspension, with a `create-pr` confirm leg, the record in the ticket's own PR ("Ticket's own PR",
+  "Confirm leg") and a refusal of cycles, through three rounds of adversarial review; the complexity review (B-564)
+  then retired the suspension and `baton.dependency` for a person leg that asks the owner, and the owner chose
+  "Rework on B-564": what needed the suspension was dropped, the record is the person's `depends_on` edit B-564
+  already asks for, and a cycle is refused at the `depend` answer, which reads the posted `depends_on`, since the
+  question's `detail` is free text Baton does not parse. The open question lends no urgency: its target is that
+  untrusted text, and the wait it leads to is the posted one.
+
 - **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
   Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,
   R-BTN-201, R-BTN-130, R-BTN-127, R-BTN-155, R-BTN-75, R-BTN-204, R-BTN-188, R-BTN-4, R-BTN-19, R-BTN-178, R-BTN-181, R-BTN-160, §9.1's claim;
