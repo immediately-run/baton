@@ -6,9 +6,9 @@ order: 41
 ---
 
 <Lede>How one person runs Baton on their own machine for a codebase whose organisation has not
-adopted it: the courses and the tickets live in a **plain-git arena** on the laptop, a **local
-Baton** serves it, and the tickets' PRs open on a **GitHub repository** they name in `repos:`.
-Nothing is added to that repository but the PRs.</Lede>
+adopted it: the courses and the tickets live in a **plain git config repository** on the
+laptop, a **local Baton** serves its arena, and the tickets' PRs open on a **GitHub repository**
+they name in `repos:`. Nothing is added to that repository but the PRs.</Lede>
 
 **What this is.** One operator's coordination record, under the `cooperative` policy: Baton keeps
 your own agents from colliding and shows you what they are doing. It is no boundary against
@@ -55,7 +55,7 @@ for k in admin owner sync runner; do ssh-keygen -q -t ed25519 -f baton_$k -C "ba
 
 Never load the administrator or owner key into an ssh-agent an agent session can use.
 
-## 2. The arena: a bare repository and your checkout
+## 2. The config repository: a bare repository and your checkout
 
 ```sh
 cd ~/baton
@@ -65,12 +65,12 @@ git -C home.git config receive.denyDeletes true
 git clone home.git home
 ```
 
-The two `receive.*` settings are R-BTN-105's: nobody rewrites or deletes the arena's branches.
+The two `receive.*` settings are R-BTN-105's: nobody rewrites or deletes the config repository's branches.
 Runners and your checkout reach the bare repository by its path; nothing needs SSH.
 
 ## 3. Scaffold `.baton/`
 
-From inside the arena's checkout, with the pinned release (the released package names the commit
+From inside the config repository's checkout, with the pinned release (the released package names the commit
 it was built from, so the scaffold pins the course to that release):
 
 ```sh
@@ -141,7 +141,7 @@ was.
 
 ## 6. A ticket
 
-`tickets/LIN-1.md` in the arena's checkout:
+`tickets/LIN-1.md` in the config repository:
 
 ```md
 ---
@@ -224,7 +224,7 @@ baton secrets list --host --admin-keys ~/baton/keys/baton_admin.pub \
   source is B-183 and the ticket after it.
 - **Webhooks.** None reach a loopback Baton; the sync loop is the trigger.
 - **A human identity or a floor.** Both are refused while a code repository sits on another host
-  than the arena's (B-182 point 7): this deployment runs under `cooperative`, where Baton's state
+  than the config repository's (B-182 point 7): this deployment runs under `cooperative`, where Baton's state
   is a coordination record. Per-host human identities are a later ticket.
 - **Code repositories on GitLab or Gitea.** The mechanism carries them (an entry names its own
   forge and host), but only GitHub's fact adapter is built, so a sync that must read one fails

@@ -14,7 +14,7 @@ consistently; `example.com` is a placeholder, not a deployment to reuse.
 | Public origin / OIDC audience | `https://baton.example.com` |
 | Access team | `your-team.cloudflareaccess.com` |
 | Access owners | `owner@example.com` and the other dashboard operators |
-| Repository and id | `your-org/your-repo` and `project` |
+| Config repository and arena id | `your-org/your-repo` and `project` |
 
 ## Prepare the Worker
 
@@ -31,7 +31,7 @@ Verify the selected account owns the zone. Make an operator-owned copy of `wrang
 (e.g. `wrangler.site.toml`, next to the original). Set `name`, the route `pattern` (e.g.
 `baton.example.com/*`), `zone_name` and `vars.BATON_ORIGIN`. Keep the `BATON` binding, `Baton`
 class, migration tags and text bundling rules. Replace the entire example `BATON_REPOSITORIES`
-value with `[]` to register repositories after bootstrapping, or provide your own registrations
+value with `[]` to register arenas after bootstrapping, or provide your own registrations
 with the exact default branch, sync workflow path, and owner public keys. Do not copy a deployed
 instance's seed, put private keys in TOML, or set `BATON_TEST_BINDINGS` or `TEST_*`.
 
@@ -39,7 +39,7 @@ Create a **proxied** DNS record for the hostname in the zone for the Worker rout
 Cloudflare Access, configure your team and restrict the dashboard to your operators. Keep the
 machine API and webhook paths reachable with Baton's own authentication rather than an
 interactive Access login. Access is additional dashboard protection; Baton's signed login and
-repository roles still apply.
+arena roles still apply.
 
 ## Deploy and verify
 
@@ -61,12 +61,12 @@ login link through Access if enabled. A machine API redirect to a login page usu
 Access rule covers too much. A DNS failure or unexpected origin response points to the proxied
 DNS record, Worker route, or wrong account.
 
-Register the repository and its owners with `baton admin repo add` if it was not seeded.
-Configure `baton repo sync` to post from that repository using its registered workflow's GitHub
-Actions OIDC token (the audience must equal `BATON_ORIGIN`), or register an SSH sync key and use
-`--sync-key FILE`. Check that the board's head matches the repository's default branch.
-On releases that still have shadow mode, registration and sync leave a new repository in shadow.
-With the repository owner's authorization, an instance administrator opens the repository's
+Register the arena and its owners with `baton admin repo add` if it was not seeded.
+Configure `baton repo sync` to post from that arena's config repository using its registered
+workflow's GitHub Actions OIDC token (the audience must equal `BATON_ORIGIN`), or register an SSH
+sync key and use `--sync-key FILE`. Check that the board's head matches the config repository's default branch.
+On releases that still have shadow mode, registration and sync leave a new arena in shadow.
+With the arena owner's authorization, an instance administrator opens the arena's
 **Sync** screen and confirms **Cut over** while the board snapshot is less than 15 minutes old.
 This is a one-way switch to Baton as the claim allocator; finish or account for any in-flight git
 claims first. Verify the screen shows that Baton allocates work before trying to claim a ticket.

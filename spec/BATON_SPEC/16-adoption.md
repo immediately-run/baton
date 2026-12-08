@@ -12,7 +12,7 @@ code, in one change once docs has cut over.
 ### 16.1 Cutover
 
 - **R-BTN-28 (cutover is one-way server state).** `status: retiring B-289` Legacy, removed with its code (R-BTN-193).
-  Cutover is per repository: `repositories.cutover_at`, set once; no call clears it.
+  Cutover is per arena: `repositories.cutover_at`, set once; no call clears it.
   New registrations, by `POST /v1/admin/repositories` or the deployment seed (R-BTN-47),
   start cut over by default. `cut_over: false` opts into legacy shadow mode; the CLI sends no
   `cut_over` field. The seed does not change an existing registration's mode.
@@ -43,10 +43,10 @@ The rollout is complete; its plan is in `spec/BATON_SPEC_HISTORY.md`.
 
 ### 16.3 The git mirror
 
-A **mirror** is optional, per repository: a workflow (`mirror_workflow`, or a `mirror`-role
+A **mirror** is optional, per arena: a workflow (`mirror_workflow`, or a `mirror`-role
 sync key, R-BTN-93), kept outside Baton, that writes Baton's claim events into git.
 
-- It reads its own repository's events from `GET /v1/sync/events?after=`. Each read's `after`
+- It reads its own arena's events from `GET /v1/sync/events?after=`. Each read's `after`
   acknowledges everything up to it, never past the last event; the acknowledgement is
   `repositories.mirror_acked_seq`, which a seal waits for (R-BTN-88). The mirror is wanted
   while an event of a kind it writes has a seq above it (R-BTN-94). An ended claim's events

@@ -22,7 +22,7 @@ by a review.</Lede>
    are advice a worker may override, and overriding is logged, never blocked.
 3. **The core is small and knows no course.** Core code names only its own vocabulary
    (tickets, stations, legs, leases, gates). Anything that needs to know what a leg *means*
-   is course code, in the repository.
+   is course code, in the config repository.
 4. **Baton runs no repository code.** It accepts state and serves state. Every judgement
    that needs a model, a service or a course's meaning runs on the worker.
 5. **One Baton per team.** One instance serves every arena a team registers. Shared

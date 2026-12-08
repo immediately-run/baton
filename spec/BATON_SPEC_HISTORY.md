@@ -37,6 +37,10 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
      fail-closed re-review values 1 already chooses.
   3. G7, "One cut (Recommended)": the `home` and `repository` to `arena` rename is one cut across Baton and
      Fieldhouse, gated by the client-version floor, with no third name (B-358, narrowed). Prose says "arena" now.
+     B-358's stages 1 and 2 landed the same day (the entries below): the spec writes "arena", and the routes and
+     response fields have both names since stage 2 (R-BTN-371). The rest — the CLI's flags and variables, the
+     dashboard's screens, the stored names and Fieldhouse's identifiers — moves in the one cut, which also retires
+     the `/v1/repositories` routes and the `repository` field.
   4. E7, "Pull only (Recommended)": the sync want is the one trigger (R-BTN-94, retitled); a webhook records it and
      a runner, a cron job or a CI schedule answers it. Dispatch, its App key and trigger tokens go once runners poll
      (B-559), after which Baton holds no acting credential (§12.7). Decisions 91:118 and 91:153 are rewritten.
@@ -71,7 +75,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   (F5); runner helpers as duties on a grant (F6, in the security proposal; the
   built `service:<fingerprint>` writer and `deliver_interactions` stand); one `kind` field per leg (D1); one `agent_command` override and no
   `entry.json` (D5); `leg-conversations.md` merged into `leg-sessions-acp.md` and the check-runner design deleted
-  (H7); version checks named for what they compare (C6); one status line per proposal (H7). Removed before they were built: the `changes` ticket source, the board's `check?` field and `selection_verdicts.host_json` (the check runner is not to be built, B-290; `host` became `requires`); the heartbeat's `host: {memory_mb}`. The proposal-only scenario and gate ids S-BTN-95, S-BTN-127, S-BTN-128, S-BTN-129, G-BTN-115 and G-BTN-147 went with the designs they tested (`max_blocked`, handlers and the suspend wait) and are not reused. R-BTN-53 is retitled for the probe key; S-BTN-131 is "Needs you lists conditions". Prose says "arena" where it said "home" (ruling 3).
+  (H7); version checks named for what they compare (C6); one status line per proposal (H7). Removed before they were built: the `changes` ticket source, the board's `check?` field and `selection_verdicts.host_json` (the check runner is not to be built, B-290; `host` became `requires`); the heartbeat's `host: {memory_mb}`. The proposal-only scenario and gate ids S-BTN-95, S-BTN-127, S-BTN-128, S-BTN-129, G-BTN-115 and G-BTN-147 went with the designs they tested (`max_blocked`, handlers and the suspend wait) and are not reused. R-BTN-53 is retitled for the probe key; S-BTN-131 is "Needs you lists conditions". Prose says "arena" where it said "home" (ruling 3), the words B-358's stage 1 also wrote.
   Most of the prose changes in the rules listed above are that rename; the rest are cited to the ticket that builds or removes the thing.
   Adversarial review, round 1 (two fresh-context reviewers, one on the sections and one on the proposals and docs;
   every finding fixed): the loosening gate on the owner settings outside the policy stays (R-BTN-186), and a stored
@@ -120,6 +124,30 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   dispatch until B-566; B-560's migrations fail closed; `depend` waits on the synced `depends_on`; B-543, B-64,
   B-67 and B-563 name who owns the courier and the dependency question; ruling 7's notes reach B-48, B-199, B-200,
   B-203 and the standard courses (`barred_tags` and `no_chain_from` stay).
+
+- **2026-12-08 — R-BTN-371: the API serves an arena under `/v1/arenas` and names it `arena` (B-358 stage 2).**
+  Rules changed: R-BTN-371 (added); §14's *Arena routes*; the front's terminology note; added S-BTN-412.
+  Every `/v1/repositories[/…]` route is also served as `/v1/arenas[/…]`, and every `repository`
+  in a response is also written `arena`. The front and the core route a request by its old form
+  through one function, so an alias reaches the same handler and the same authorization — never a
+  check of its own — while the request itself is left as sent, its signature over the path the
+  client signed. The old prefix is recorded as a `deprecated_fields` sighting once a day per
+  arena, not as an event: an event moves the state version, so a read by the old name would have
+  written state and expired every ETag. Only a served request records one, so a stranger's
+  guesses write no rows. Both names stay until the owner retires
+  the old ones; the CLI, the dashboard and the stored names follow in stages 3 and 4. MCP is not
+  built (R-BTN-130), so its `arena` parameters wait for B-423.
+
+- **2026-12-08 — Terminology: the spec writes "arena" (B-358 stage 1; no rule changed).**
+  Rules changed: none.
+  The rename the 2026-11-26 entry deferred starts with the text. The spec and the live docs pages
+  write **arena** for a registered repository and for a ticket's home, **the arena in force** for
+  the CLI's home in force, and **config repository** where they mean the git repository an arena's
+  `.baton/` lives in; "repository" alone now means a git repository. §3 is retitled "Arenas and
+  forges", and rule titles follow the words. The front's terminology note shrinks to the names
+  later stages change — the routes, flags, variables, screens and stored names, still written
+  `repository` and `home` — and ids, scenario titles, routes, fields and file names are unchanged.
+  Every rule says what it said: no behaviour changes, so no ticket's citations go stale.
 
 - **2026-12-07 — Leg joins: Baton signs the token a person opens a leg's Spotter session with (B-459).**
   Rules changed: R-BTN-113, R-BTN-195, R-BTN-33; §2's bindings, §8.1's heartbeat, §8.3's handle, §13's `claim_legs`

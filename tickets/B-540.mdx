@@ -18,11 +18,15 @@ updated: 2026-12-08
 
 **Spec:** [BATON_SPEC §6.3](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3) [R-BTN-76](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3), [§7.4](../spec/BATON_SPEC/07-conditions.md#sec-7-4) [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4), [§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) [R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (the `retry` row), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) `released:provider-exhausted`, [S-BTN-20](../spec/BATON_SPEC/15-verification.md#scenarios).
 
-**Depends on:** none.
+**Depends on:** none (B-11 is related: the per-leg `retry` row).
 
 ## Why
 
 [#732](https://github.com/immediately-run/baton/pull/732) made a leg whose provider account runs out end `released:provider-exhausted` with no failed attempt, as the server does, and bounded repeats: the leg's `retry` prerequisite waits the policy's `backoff_s`, doubled for each consecutive such end of the leg on the ticket and capped at `exhausted_retry_s`, the count starting over at any other end of the leg; nothing is raised, so a provider window during the 0.1 soak needs no owner. Today the server writes no wait at all, so the ticket is offered again at once and a dry account loops.
+
+## Scope
+
+The first implement leg (2026-12-07) found that main stores only a ticket-wide `retry_after`: the per-leg policy and `retry` row are B-11's, and it proposed waiting on B-11. The owner, 2026-12-08, chose to go on without B-11: build this on the ticket-wide `retry_after` main has. Where this page says the leg's `retry` row, write the ticket's `retry_after`; B-11 moves the wait to the per-leg row when it lands.
 
 ## What to build
 

@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: B-531 — At stage 2 no leg reaches the trusted runner's push URL, and every executor routes a leg's forge calls
-depends_on: []
+depends_on: [B-504]
 tags: [roadmap-item]
 project: baton
 repos: [baton]
@@ -15,7 +15,7 @@ order: 13
 
 **Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) [R-BTN-182](../spec/BATON_SPEC/12-security.md#sec-12-8) (the trusted runner, the duty), [§8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4) (a leg's environment), [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (executors), [§3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) [R-BTN-369](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4); the security proposal's archive push (B-268).
 
-**Depends on:** none.
+**Depends on:** B-504 (the host routes the CLI's forge requests). The first implement leg found that main's forgeClient has no REST base URL or token-file resolver, so the routing test cannot exercise R-BTN-369; the owner accepted the dependency, 2026-12-08.
 
 ## Why
 

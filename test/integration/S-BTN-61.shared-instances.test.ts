@@ -75,7 +75,7 @@ it('S-BTN-61: keeps both readings, scopes fleet claims and redacts foreign seat 
   }
   const launch = await read(docs.key, '/v1/runner/launch-candidates');
   expect(launch.status).toBe(200);
-  expect(await launch.json()).toEqual({ repositories: [{ repository: 'docs', candidates: [] }] });
+  expect(await launch.json()).toEqual({ repositories: [{ repository: 'docs', arena: 'docs', candidates: [] }] });
   const tag = launch.headers.get('ETag')!;
   expect((await read(docs.key, '/v1/runner/launch-candidates', tag)).status).toBe(304);
   expect((await keyCall(admin, '/v1/admin/capacities', { capability: CAP, capacity: 3 }, 'PUT')).status).toBe(200);
@@ -86,7 +86,7 @@ it('S-BTN-61: keeps both readings, scopes fleet claims and redacts foreign seat 
   expect((await keyCall(admin, '/v1/admin/freeze', {})).status).toBe(200);
   const frozen = await read(docs.key, launchPath, opened.headers.get('ETag')!);
   expect(frozen.status).toBe(200);
-  expect(await frozen.json()).toEqual({ repositories: [{ repository: 'docs', candidates: [] }] });
+  expect(await frozen.json()).toEqual({ repositories: [{ repository: 'docs', arena: 'docs', candidates: [] }] });
   const frozenTag = frozen.headers.get('ETag')!;
   expect((await read(docs.key, launchPath, frozenTag)).status).toBe(304);
   expect((await keyCall(admin, '/v1/admin/unfreeze', {})).status).toBe(200);

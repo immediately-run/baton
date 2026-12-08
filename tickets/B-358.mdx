@@ -1,25 +1,25 @@
 ---
 id: B-358
-status: available
+status: in-progress
 topics: [vocabulary, api, cli]
 owns: {}
-prs: []
-title: "B-358 — Rename registered repository and home to arena in one cut across Baton and Fieldhouse, gated by the client-version floor"
+prs: [https://github.com/immediately-run/baton/pull/766, https://github.com/immediately-run/baton/pull/772]
+title: "B-358 — Rename registered repository and home to arena: after the spec and the API, the rest in one cut across Baton and Fieldhouse, gated by the client-version floor"
 depends_on: []
 tags: [roadmap-item]
 project: baton
 repos: [baton, fieldhouse]
-description: "The API, CLI, dashboard, stored names and Fieldhouse's configuration move from registered repository and home to arena in one release, with R-BTN-197's min raised to it: no aliases and no third flag name. In the CLI three words keep one meaning each: arena, checkout, profile."
+description: "Stages 1 and 2 moved the spec, the docs and the API to arena, the API serving both names. The CLI, the runner, the dashboard, the stored names and Fieldhouse's configuration move in one release, with R-BTN-197's min raised to it, which also retires the API's old names: no aliases and no third flag name. In the CLI three words keep one meaning each: arena, checkout, profile."
 updated: 2026-12-08
 ---
 
 **Brief:** the owner, 2026-11-27 (in a Claude Code session on bering): "If the rename to arena has not yet taken place, please draft a ticket for thos." The term was adopted on 2026-11-26 (`spec/BATON_SPEC_HISTORY.md`, the entry "Terminology: the arena", PR #449): "repository" made Baton read as if it could serve only git-held tickets, while a ticket source may be a tracker such as Linear, and "home" retires with it. The spec's front ([BATON_SPEC §0](../spec/BATON_SPEC/00-front.md)) said, until 2026-12-08: "The rename of these words comes in stages, with the old names accepted meanwhile." This ticket is that rename.
 
-**Ruling:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx) (finding G7), chose "One cut": the rename is one cut across Baton and Fieldhouse, gated by the client-version floor, replacing this ticket's stages (no third flag name, no aliases, per decision 91:143). The spec half (Baton's front note and vocabulary, and Fieldhouse's spec saying "arena") is written in that session.
+**Ruling:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx) (finding G7), chose "One cut": the rename is one cut across Baton and Fieldhouse, gated by the client-version floor, replacing this ticket's stages (no third flag name, no aliases, per decision 91:143). The spec half (Baton's front note and vocabulary, and Fieldhouse's spec saying "arena") is written in that session. Stages 1 and 2 of the staged plan had landed that day (PRs #766 and #772): the spec and the live docs write "arena", and the API serves every route and response field under both names ([R-BTN-371](../spec/BATON_SPEC/14-api.md#sec-14)). The ruling governs the rest: everything still named the old way moves in the one cut, which also retires stage 2's old route and field names, and no old name is kept as an alias past it.
 
-**Spec:** the front's terminology note ([BATON_SPEC §0](../spec/BATON_SPEC/00-front.md)) and the vocabulary's **Arena** and **Repository, config repository, code repository** entries ([vocabulary](../docs/context/vocabulary.mdx)), which list the names that change. The routes are in [§14](../spec/BATON_SPEC/14-api.md#sec-14), the CLI's flags and its home in force in [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) and [§3](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3), and `repository_owners` in [§13](../spec/BATON_SPEC/13-data-model.md#sec-13). [R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3) (the client floor). Run `npm run spec:impact -- --term "registered repository" --term "home in force" --term "/v1/repositories" --term "--home" --term "BATON_HOME" --term "repository_owners"` before the cut.
+**Spec:** the front's terminology note ([BATON_SPEC §0](../spec/BATON_SPEC/00-front.md)) and the vocabulary's **Arena** and **Repository, config repository, code repository** entries ([vocabulary](../docs/context/vocabulary.mdx)), which list the names that change. The routes, served under both prefixes since stage 2 ([R-BTN-371](../spec/BATON_SPEC/14-api.md#sec-14)), are in [§14](../spec/BATON_SPEC/14-api.md#sec-14), the CLI's flags and its home in force in [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) and [§3](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3), and `repository_owners` in [§13](../spec/BATON_SPEC/13-data-model.md#sec-13). [R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3) (the client floor). Run `npm run spec:impact -- --term "registered repository" --term "home in force" --term "/v1/repositories" --term "--home" --term "BATON_HOME" --term "repository_owners"` before the cut.
 
-**Depends on:** none. One Baton PR and one Fieldhouse PR, merged under the review gate and released together.
+**Depends on:** none. Stages 1 and 2 merged (#766, #772). The cut is one Baton PR and one Fieldhouse PR, merged under the review gate and released together.
 
 ### Why
 
@@ -35,17 +35,24 @@ On main today the old words are spread widely. Counted in `src/` and `cli/`, `sp
 | `'repository/` (dashboard screens) | 135 | 0 | 0 | 96 |
 | "registered repository" | 27 | 22 | 14 | 17 |
 
-Two arenas are served and the clients that matter are pinned pre-0.1 releases. Stages with both names accepted would put two spellings on every surface for their whole length and add a third flag name meanwhile; R-BTN-197's floor lets one release refuse an old client with a message instead.
+Two arenas are served and the clients that matter are pinned pre-0.1 releases. Further stages with both names accepted would put two spellings on every remaining surface for their whole length and add a third flag name meanwhile; R-BTN-197's floor lets one release refuse an old client with a message instead.
 
 ### What to build
 
+Done (stages 1 and 2):
+
+- **Stage 1, the spec and the docs** (#766): "arena" for a registered repository and a ticket's home, "the arena in force" for the CLI's home in force, "config repository" for the git repository `.baton/` lives in; the front's terminology note shrunk to the names still waiting.
+- **Stage 2, the API** (#772, [R-BTN-371](../spec/BATON_SPEC/14-api.md#sec-14), [S-BTN-412](../spec/BATON_SPEC/15-verification.md#scenarios)): every `/v1/repositories[/…]` route is also served as `/v1/arenas[/…]` through one routing function, and every `repository` in a response is also written `arena`; a use of the old prefix is a `deprecated_fields` sighting. MCP is not built ([R-BTN-130](../spec/BATON_SPEC/11-people.md#sec-11-3)), so its `arena` parameters wait for B-423.
+
+To build, in one cut:
+
 1. **One cut in Baton, in one release.**
-   - Routes are `/v1/arenas/{arena}/…`; responses and MCP tools name the field `arena`. `/v1/repositories/…` and the `repository` field go.
-   - In the CLI three words have one meaning each: `--arena` (the id), `--checkout` (a path), `--profile` (a saved entry); `BATON_ARENA` replaces `BATON_HOME`, and `baton arena …` replaces `baton repo …`. `--home`, `--repo` and `BATON_HOME` go; no alias is kept.
+   - The API's old names go: routes are `/v1/arenas/{arena}/…` only, responses name the field `arena` only, and `/v1/repositories/…`, the `repository` field and the old prefix's `deprecated_fields` sighting go.
+   - The CLI: in the CLI three words have one meaning each: `--arena` (the id), `--checkout` (a path), `--profile` (a saved entry); `BATON_ARENA` replaces `BATON_HOME`, and `baton arena …` replaces `baton repo …`. `--home`, `--repo` and `BATON_HOME` go; no alias is kept. The new flags change the `owner` and `admin` command surface, so the release raises the version in `package.json` ([R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3), *Released operator commands*); publishing stays the owner's.
    - The rest of the built "home": `baton home list|use|add|remove|show` and `~/.config/baton/homes.json` (its `homes` key) become profiles; `src/runner/home.ts` and `src/defaults/homes.ts`; `--executor home` and the `home` executor source; `ctx.ticket.home`, `ClaimOptions.home` and `mappedHomePr`; `scripts/cloud-runner.sh --home` and the baton-cloud-runner skill; the runner scripts' `baton-home` and `HOME_CO` paths. The courses' leg instructions (`src/defaults/courses/*/*.md` and their `.baton/courses` copies) say "arena", with their bundles regenerated, since B-421 keeps every copy byte-equal.
    - Messages say "arena" and "the arena in force". The generated sync workflow and leg stubs write the new names; `baton arena init --check` reports stubs that still use the old ones.
-   - Dashboard screens move to `arena/…`; labels say "arena".
-   - Owner tables visible outside core (`repository_owners` and the like) are renamed by a new numbered migration; internal SQL names no one outside core sees may stay, and the PR lists which stayed and why. An export taken before the migration still imports (R-BTN-88).
+   - The dashboard: screens move to `arena/…`; labels say "arena".
+   - The stored names: owner tables visible outside core (`repository_owners` and the like) are renamed by a new numbered migration; internal SQL names no one outside core sees may stay, and the PR lists which stayed and why. An export taken before the migration still imports (R-BTN-88).
 2. **The floor.** The release raises R-BTN-197's `min` to itself, so an older CLI, runner or sync workflow is refused `client-too-old` with the version it needs, never served half-renamed.
 3. **Fieldhouse in the same window.** Its configuration, installer and host files (`.baton/baton.json`, `host.env`'s `BATON_REPOSITORY`, the runner units; the installer's `HOME_CO`, `~/factory/baton-home` and `baton-home-N` and its `baton run --home`; the forge gate's `home` field in its configuration, its registration and its fixtures, `fillHome` among them; the leg stubs' `ticket.home` and their messages; the executor's comments) and its docs use the new names, and pin the release of item 1. Its PR merges when that release is published.
 
@@ -57,7 +64,7 @@ No new input carries authority. Every route keeps its handler and its authorizat
 
 ### Invariants
 
-- **One authorization path per act.** A test sends every route under its new path and compares the authorization outcome with the old path's on the commit before.
+- **One authorization path per act.** Stage 2 routes both prefixes through one function; after the cut, a test sends every route under its new path and compares the authorization outcome with the old path's on the commit before.
 - **A client below the floor is refused before any other check** (R-BTN-197).
 - **Migrations are append-only** (CLAUDE.md). A renamed table is a new numbered file, never an edit of an old one.
 - **Stable ids.** No `R-BTN`, `S-BTN` or `G-BTN` id changes, and code keeps citing them.
@@ -82,4 +89,8 @@ No new input carries authority. Every route keeps its handler and its authorizat
 
 _filed 2026-11-27._
 
-_(2026-12-08: rules re-read: R-BTN-127, R-BTN-197 — one cut, the owner's ruling. The plan is rewritten from four stages with aliases to one cut gated by the client floor (the complexity review's G7); the spec and docs stage is the ruling session's own.)_
+_2026-12-08: rules re-read: R-BTN-127 — the 2026-12-01 entry (B-409) adds the released-operator-commands check; stage 3 now raises the version._
+
+_2026-12-08: claimed by Claude._
+
+_(2026-12-08: rules re-read: R-BTN-127, R-BTN-197 — one cut, the owner's ruling (the complexity review's G7). Stages 1 and 2 had landed (#766, #772) and stay as built; the rest of the plan is rewritten from further stages with aliases to one cut gated by the client floor, which also retires the API's old names.)_

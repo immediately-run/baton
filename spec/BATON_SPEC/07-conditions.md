@@ -45,7 +45,7 @@ B-564); the ends `released:provider-exhausted` and `released:provider-suspended`
   - **Retiring** (B-564). Built and going: the standard type `hitl` (disposition `suspend`, any
     leg); a course type's `suspend` disposition and its `wait_s` (0 to 900, read by nothing); a
     leg's `suspend` raise, listed under Needs you with a `url` kept only under R-BTN-92's link
-    rule, which closes only when its repository is retired (R-BTN-47); and the validator's
+    rule, which closes only when its arena is retired (R-BTN-47); and the validator's
     refusal of an autonomous leg naming a `suspend` type.
   - **Declaring.** A course declares its own types in the course file (R-BTN-69):
     `"conditions": {<type>: {"disposition": "interrupt" | "notify",
@@ -179,7 +179,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     Entries are ordered by severity, then by age. No rule outside §7 has its own Needs-you
     listing: a rule raises a condition `baton.<sub>`.
   - **Core's own conditions** (`baton.*`) are raised by Baton, with no leg, in the transaction
-    that finds the cause. They sit on the ticket, repository or runner concerned, or on the tenant
+    that finds the cause. They sit on the ticket, arena or runner concerned, or on the tenant
     when none applies.
     - **`baton.unsupported`** is a `notify` on the ticket, raised at the unsupported end
       (§9.4). It names the runner, its client build and the unsupported entry, and links the
@@ -220,11 +220,11 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       - It closes when its cause ends, including the queue-health reports (R-BTN-75, R-BTN-72). One raised within an hour of an earlier one of the same
         `(type, ticket, ref)` closing is the same entry, its `detail` counting the raises
         (`reraised`).
-      - `baton.runner-faulting` is one notice per runner key in each repository with an
+      - `baton.runner-faulting` is one notice per runner key in each arena with an
         attributed end (R-BTN-122); a leg outcome on the key closes its notices. On attribution
-        or recovery, Baton evaluates `baton.fleet-faulting` in those repositories: one notice
-        when at least two different keys have unresolved bursts in the repository's window
-        measured from now, closed otherwise. Both notices group only that repository's
+        or recovery, Baton evaluates `baton.fleet-faulting` in those arenas: one notice
+        when at least two different keys have unresolved bursts in the arena's window
+        measured from now, closed otherwise. Both notices group only that arena's
         validated end reasons and error types, most frequent first, never error messages.
   - **Resolving.** A `baton.*` condition is answered only through Baton's own authenticated
     surfaces: `baton ticket resolve <ticket> <restart>` (R-BTN-127), or an owner's or
@@ -232,24 +232,24 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     `/repositories/{repository}/conditions/{condition}` (§11.4), the registry action
     `ticket.resolve` (R-BTN-155); never a delegated key (R-BTN-130). `GET
     /conditions/{condition}` is answered by the front with `302` to the resolve page when the core
-    finds the id among the session's repositories; otherwise it serves the shell, which shows
-    sign-in to the signed-out and `not-found` for no such id and for another repository's alike.
+    finds the id among the session's arenas; otherwise it serves the shell, which shows
+    sign-in to the signed-out and `not-found` for no such id and for another arena's alike.
     Nothing in git is read for a `baton.*` condition, and Baton files no ticket for it.
   - **Delivery runners.** How a person learns of an entry is a delivery runner's: any runner, or
-    a process with a key granted on the repository, that polls the list and sends each entry it
+    a process with a key granted on the arena, that polls the list and sends each entry it
     has not yet sent by whatever channel it has, outside Baton. An `interact` entry is sent as its
     ticket, leg and `url`, and nothing the leg wrote. Core names no channel and records no
     delivery. The delivery poll for session capabilities (R-BTN-113) is
     `GET …/conditions?open=1&type=interact`, which includes open interaction subtypes. Only a
-    runner key explicitly authorized for delivery on that repository by its grant approver
+    runner key explicitly authorized for delivery on that arena by its grant approver
     (R-BTN-188) gets the capabilities in this poll. Set `deliver_interactions: true` when
     writing the grant (R-BTN-58); `false` means no delivery authority. General reader access and
-    runner-declared capabilities never authorize delivery. A repository with no delivery
+    runner-declared capabilities never authorize delivery. An arena with no delivery
     runner has the dashboard and the CLI. The proposed notifier takes delivery over
     ([personal secrets](../proposals/personal-secrets.md#delivering)).
-  - **Reading the list.** `GET /v1/repositories/{repository}/conditions` lists the repository's
+  - **Reading the list.** `GET /v1/repositories/{repository}/conditions` lists the arena's
     conditions, filtered by `open=1`, a `type` prefix and `ticket`, 100 per page with a cursor.
-    Any key granted on the repository, an owner of it or an administrator may read it. The
+    Any key granted on the arena, an owner of it or an administrator may read it. The
     registry action is `condition.list`. `baton decision list` (R-BTN-127) prints what waits on a
     person; it marks nothing, and `--watch` asks once a minute.
 
@@ -258,7 +258,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 - **R-BTN-122 / R-BTN-23 (retries: the default handler of `error`).** `status: partly B-11 B-523 B-549` `status: partly B-11` The retry policy handles
   every `interrupt` condition but an `error.needs-person` that R-BTN-195 routes to a person's leg.
   - **State.** Attempts are counted **per ticket and leg**, with §9's rules for what counts as a
-    failed attempt, in `leg_attempts`: repository, ticket, leg, `attempts`, `retry_after` and
+    failed attempt, in `leg_attempts`: arena, ticket, leg, `attempts`, `retry_after` and
     `last_error_type`. The row resets — `attempts` to 0, `retry_after` cleared — when a run of the
     leg reaches one of its outcomes (a finishing `advance` or an `end: done` reporting it, or a fact arrival of it)
     and when a hold is lifted.
@@ -275,7 +275,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     `max_attempts` is how many failed attempts the leg gets before exhaustion; `backoff_s` how
     long after a failed attempt the leg is offered again; `exhausted`, optional, a leg leaving
     the same station that Baton queues instead of holding the ticket. A leg with no policy takes
-    the repository's default policy. Whether a type is retried is its declaration's `retryable`
+    the arena's default policy. Whether a type is retried is its declaration's `retryable`
     (R-BTN-160) and the owners' floor; a leg that must not retry a type raises a non-retryable
     type of its own, or sets `max_attempts` 1. A leg that tries again inside its own run loops in
     its script; Baton counts nothing for it.
@@ -303,11 +303,11 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       retry decision stays open until the leg succeeds, the ticket closes (R-BTN-12), or an owner
       answers it. A counted failure of that retry holds immediately and cannot time out again.
       An owner's `park` ends the decision and keeps or sets a hold; `retry` restarts the normal policy.
-  - **Runner faults (S-BTN-336).** The repository's `runner_faults` owner setting (R-BTN-66)
+  - **Runner faults (S-BTN-336).** The arena's `runner_faults` owner setting (R-BTN-66)
     is `{tickets, window_s}` (2 to 100 distinct tickets, 1 to 86400 seconds); `null` or no
     setting uses 3 tickets in 900 seconds. Each retryable `released:cannot-finish:*` end
-    uses its own repository's setting to test a rolling window ending now. The window counts
-    distinct tickets across all repositories on the key, including already attributed ends
+    uses its own arena's setting to test a rolling window ending now. The window counts
+    distinct tickets across all arenas on the key, including already attributed ends
     that still fall in the window. If it qualifies, Baton keeps the ends in history but removes
     their charges, recomputes automatic retry state from surviving charges and lifts any
     exhaustion hold that no longer follows from them, recording the burst on the correction.
@@ -327,7 +327,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   - **Owners' bounds.** The owners' `retry` setting, a Baton setting (R-BTN-66), bounds every
     policy: `{max_attempts, backoff_s}`, a ceiling on the first and a floor under the second,
     applied field by field as the stricter of the course's policy and the owners' bound. The
-    defaults, which a repository with no setting has:
+    defaults, which an arena with no setting has:
 
     | Bound | Default |
     |---|---|
@@ -400,7 +400,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 ### 7.8 The outbox
 
 - **R-BTN-171 (the outbox).** `status: specified B-65 B-152` Not built: Baton queues no outbox entry and no runner delivers one.
-  The repository policy's `outbox` section is checked and stored (R-BTN-188). The design is in
+  The arena policy's `outbox` section is checked and stored (R-BTN-188). The design is in
   the [conditions proposal](../proposals/conditions.md).
 
 ### 7.9 Leg events
