@@ -4869,3 +4869,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner asked why no ntfy notification came when a leg asked a question. Baton's runner passes the leg's channel beside the brief (StartOptions.channel); Fieldhouse's executor read only brief.channel, so watchQuestions had no channel and never raised interact. The legs then waited unanswered until the 180-minute limit
 - **Resolution:** At the owner's yes, filed fieldhouse#112 and opened fieldhouse#113: start() reads the start option (brief.channel kept as a fallback), and the wiring test passes the channel as Baton does. That test fails on the old executor and passes with the fix; sandbox/e2b tests 101, 0 failed. vltava2 has the same code, but serves no leg pages, so it never reaches it (vltava2's report). Merging, a new executor bundle on bering and a runner restart wait on the owner. B-534 has since ended on vltava2 as non-retryable:contract-output, on an owner ruling (brief authority: a verified direct push or an owner-signed record)
 - **Autonomous handling:** -
+
+## 2026-12-08 09:22 — Baton CLI 0.1.8 release unblocked for approval; Dibber pins opened
+
+- **Host:** bering
+- **Tickets:** B-176, B-326
+- **Why it was needed:** The owner asked for a Baton CLI release that hands out numbers (0.1.4 cannot), and for fieldhouse, baton, hq and acp-spotter to use it. Main's 0.1.8 release job (run 47866448915, at bcd33bee) has been pending since 2026-12-07: the 2026-11-23 run 45169937105 (0.1.4, already on npm) still waits on the npm environment and holds the npm-release group
+- **Resolution:** Approving a deployment was refused to this session; the owner approves 45169937105 (its publish skips) and then 47866448915. Opened fieldhouse#114, baton#758, hq#12 and acp-spotter#28, pinning Dibber's coordinator to @immediately-run/baton@0.1.8; they merge once 0.1.8 is on npm
+- **Autonomous handling:** -
