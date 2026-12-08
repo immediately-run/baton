@@ -4765,3 +4765,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #735 landed by hand at 05:40 without closing its ticket
 - **Resolution:** #750 (B-527 archived as done, review rounds 1 and 2) merged under the guard at 06:19 as 7218e693, CI green
 - **Autonomous handling:** -
+
+## 2026-12-08 06:20 — FLDH-83 amended for joinable legs' journals: fieldhouse#108 (reported by vltava2-1207)
+
+- **Host:** vltava2
+- **Tickets:** FLDH-83, FLDH-82
+- **Why it was needed:** The Spotter trial's gap: implement and fix legs (joinable) archived no journal. The owner, 2026-12-08: "For joinable legs, it should be spotter's responsibility to collect and ship logs of the session back to the runner outside the sandbox" and "Shipping out live is much better, because that means leg failure does not risk losing debugging information in logs."
+- **Resolution:** vltava2-1207 opened fieldhouse#108 at the owner's word, a ticket-only amendment to FLDH-83: new step 5, The record (a joinable leg under Spotter is journalled like FLDH-82's autonomous ones; the host follows it live as spotter-reader, checks the chain, archives it masked, and keeps it up to the last checked record when the leg dies; opencode's logs become debugging aids only); a gate run whose sandbox is killed mid-turn; a new invariant; R-FH-82 in the spec step and exit criteria. Merging is the owner's
+- **Autonomous handling:** -
