@@ -1,19 +1,21 @@
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { SESSION_COOKIE } from '../admin';
-import { checkAttestation, checkConditionResolve, checkNeedIndex } from '../validate';
+import { checkAttestation, checkConditionResolve, checkNeedMet } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
 import { acceptsUnattestedHumanKey, type HumanKeyMinimum } from '../policy';
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite, liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
+import { ACTIONS, admitsSession } from '../actions';
+import { mintLegJoin } from '../legJoin';
 import { authenticated, verifySigned, type PersonPrincipal } from './principal';
 
 type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState'>;
 
 export function admitsBreakGlass(method: string, pathname: string): boolean {
   return (method === 'PUT' && /^\/v1\/owner\/[^/]+\/policy$/.test(pathname))
-    || (method === 'POST' && /^\/v1\/owner\/[^/]+\/(policy\/floors|owners)$/.test(pathname));
+    || (method === 'POST' && /^\/v1\/owner\/[^/]+\/(policy\/floors|owners|tickets\/[^/]+\/needs\/met)$/.test(pathname));
 }
 
 export async function ownerRoute(core: OwnerCore, req: Request, url: URL, principal: PersonPrincipal): Promise<Response | null> {
@@ -82,7 +84,7 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     const b = await body();
     const breakGlass = new Set((await core.humanBreakGlass()).keys());
     const admins = await core.admin.adminFingerprints();
-    const personAnswerStops = (minimum: HumanKeyMinimum) => acceptsUnattestedHumanKey(minimum) && core.admin.hasHumanDecisionWriter(breakGlass, admins) ? []
+    const personAnswerStops = (minimum: HumanKeyMinimum) => acceptsUnattestedHumanKey(minimum) && core.admin.hasHumanDecisionWriter(repo, breakGlass, admins) ? []
       : core.questions.answerableLegs(repo);
     return json(core.store.transaction(() => core.policies.put(repo, b, forge, { credential: fp, label: actor }, { breakGlass, personAnswerStops })));
   }
@@ -95,9 +97,12 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   const needMet = /^tickets\/([^/]+)\/needs\/met$/.exec(rest);
   if (m === 'POST' && needMet) {
     const ticket = ticketOf(repo, needMet[1]);
-    const b = await body() as { index?: unknown } | null;
-    const index = checkNeedIndex(b?.index);
-    return json(core.store.transaction(() => core.blocks.markNeedMet(ticket, index, actor)));
+    const { index, text } = checkNeedMet(await body());
+    return json(core.store.transaction(() => {
+      const { writer, why } = core.admin.decisionAuthority(repo, fp, principal);
+      if (why !== null) throw new BatonError('forbidden', why);
+      return core.blocks.markNeedMet(ticket, index, text, `${writer}:${fp}`);
+    }));
   }
   if (m === 'POST' && resolve) {
     const ticket = ticketOf(repo, resolve[1]);
@@ -109,8 +114,33 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   return null;
 }
 
-export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin'>, req: Request, url: URL, _principal: string): Promise<Response | null> {
+export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin' | 'store' | 'now' | 'random' | 'stations' | 'registry' | 'config'>, req: Request, url: URL, principal: string): Promise<Response | null> {
   if (req.method === 'GET' && url.pathname === '/v1/ui/session') return json({ ok: true });
+  // B-459 (`leg.join`, R-BTN-113, R-BTN-195): a join to a running leg's Spotter session, for the
+  // session's own person. Only a dashboard session reaches here (the `/v1/ui/*` branch); today
+  // every session is an administrator's (R-BTN-155), which reads every live repository.
+  const join = /^\/v1\/ui\/claims\/([^/]+)\/join$/.exec(url.pathname);
+  if (req.method === 'POST' && join) {
+    const action = ACTIONS.find((a) => a.id === 'leg.join')!;
+    if (!admitsSession(action, 'administrator')) throw new BatonError('forbidden', 'leg.join is not this caller\'s to call');
+    await readJson(req); // R-BTN-16's JSON body, read whole; it names nothing
+    const raw = pathSegment(join[1]);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new BatonError('not-found', 'no such claim');
+    return json(await mintLegJoin({
+      rows: <T,>(q: string, ...p: unknown[]) => core.store.exec<T>(q, ...p).toArray(),
+      transaction: (fn) => core.store.transaction(fn),
+      now: () => core.now(),
+      random: (n) => core.random(n),
+      autonomous: (repo, course, leg) => {
+        const l = course ? core.stations.graph(repo, course)?.legs.get(leg) : undefined;
+        return l ? l.autonomous : null;
+      },
+      readable: (repo) => { const r = core.registry.get(repo); return r != null && r.retired_at == null; },
+      record: (r) => core.store.exec(`INSERT INTO leg_joins (repository_id, ticket_id, claim_id, seq, run_id, leg, person, mode, minted_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.repository, r.ticket, r.claim, r.seq, r.run_id, r.leg, r.person, r.mode, r.at).toArray(),
+      keys: core.config.BATON_LEG_JOIN_KEYS,
+    }, Number(raw), `admin:${principal}`));
+  }
   // B-206 (R-BTN-155, `ui.logout`): a session's own end — its row is revoked and the
   // cookie cleared, with the attributes it was set with (R-BTN-16). The caller is the
   // principal just resolved; nothing but its own session is named or ended.
@@ -140,37 +170,28 @@ export async function humanKeysRoute(core: Parameters<typeof verifySigned>[0] & 
   return json(await core.admin.humanKeys(body, signed.cred, new Set(breakGlass.keys())));
 }
 
-export async function attestationRoute(core: Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'policies' | 'store' | 'questions' | 'humanBreakGlass'>, req: Request, url: URL): Promise<Response | null> {
+export async function attestationRoute(core: Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'store' | 'questions' | 'humanBreakGlass'>, req: Request, url: URL): Promise<Response | null> {
   // R-BTN-181's envelope (§14), B-7's slice: `POST /v1/repositories/{repository}/attestations`
   // with a `std:decision@1` — a person's answer to the ticket's queued person leg
-  // (R-BTN-116), what `baton decision answer` writes (R-BTN-127). An owner key of the
-  // repository or a human-only key (R-BTN-185) writes it; an administrator's key is never an
-  // owner's (R-BTN-57) and writes nothing here.
+  // (R-BTN-116), what `baton decision answer` writes (R-BTN-127).
   const attestation = /^\/v1\/repositories\/([^/]+)\/attestations$/.exec(url.pathname);
   if (req.method === 'POST' && attestation) {
     const { id: repo } = liveRepoParam(core.registry, pathSegment(attestation[1]));
     if (!req.headers.has('X-Baton-Signed') && !req.headers.has('X-Baton-Api-Key')) {
-      throw new BatonError('unauthenticated', 'sign with an owner key of the repository or a human-only key, or send its API key');
+      throw new BatonError('unauthenticated', 'sign with an owner key of the repository or a break-glass line, or send an owner API key');
     }
     const admins = await core.admin.adminFingerprints();
-    // R-BTN-185: an owner key, a registered human-only key, or a signed break-glass line.
+    // Authenticate registered keys even outside their repository so R-BTN-181 can refuse them.
     const breakGlass = req.headers.has('X-Baton-Api-Key') ? undefined : await core.humanBreakGlass();
     const signed = await authenticated(core, req, (fp) => admins.get(fp) ?? core.admin.decisionKeyLine(fp) ?? breakGlass?.get(fp) ?? null);
     const fp = signed.cred;
-    const human = !!breakGlass?.has(fp) || await core.admin.isHumanKey(fp);
-    const policy = core.policies.current(repo)?.policy;
-    if (admins.has(fp)) throw new BatonError('forbidden', 'an administrator’s key is never an owner key (R-BTN-57); a person’s answer is an owner’s or a human-only key’s');
-    if (!human && !core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key neither owns ${repo} nor is a human-only key (R-BTN-116, R-BTN-185)`);
-    if (human && !acceptsUnattestedHumanKey(core.policies.effectiveHumanKey(policy?.human_key))) {
-      throw new BatonError('forbidden', `${repo}'s policy requires an attested hardware key for a human answer (R-BTN-185)`);
-    }
-    // §12.8, R-BTN-191: where the policy's `inputs.answers` is `attestation` (`protected`),
-    // a person's answer counts from a human key alone — an owner key's does not.
-    if (!human && policy?.inputs.answers === 'attestation') {
-      throw new BatonError('forbidden', `${repo}'s policy counts a person's answer from a human key alone (inputs.answers: attestation)`);
-    }
-    const b = checkAttestation(await readJson(signed.req), repo);
-    return json(core.store.transaction(() => core.questions.answer(repo, b.ticket, b.value, human ? `human:${fp}` : `owner:${fp}`)));
+    const body = await readJson(signed.req);
+    return json(core.store.transaction(() => {
+      const { writer, why } = core.admin.decisionAuthority(repo, fp, { administrator: admins.has(fp), breakGlass: !!breakGlass?.has(fp) });
+      if (why !== null) throw new BatonError('forbidden', why);
+      const b = checkAttestation(body, repo);
+      return core.questions.answer(repo, b.ticket, b.value, `${writer}:${fp}`);
+    }));
   }
   return null;
 }

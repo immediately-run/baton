@@ -1,11 +1,6 @@
--- S-BTN-389: the offset also preserves the allowance on an export without history.
-CREATE TABLE run_restarts (
-  ticket_id TEXT NOT NULL,
-  leg TEXT NOT NULL,
-  history_id INTEGER NOT NULL,
-  cause TEXT NOT NULL CHECK (cause IN ('route', 'adopt', 'grant')),
-  at INTEGER NOT NULL,
-  path_len INTEGER NOT NULL CHECK (path_len >= 0),
-  PRIMARY KEY (ticket_id, leg)
-);
+-- S-BTN-389: retain the path offset even on an export without history.
+ALTER TABLE run_restarts ADD COLUMN path_len INTEGER NOT NULL DEFAULT 0 CHECK (path_len >= 0);
+UPDATE run_restarts AS r SET path_len = COALESCE((
+  SELECT h.detail_json->>'$.path_len' FROM ticket_history h WHERE h.id = r.history_id AND h.ticket_id = r.ticket_id
+), 0);
 CREATE INDEX run_restarts_history_id ON run_restarts (history_id);

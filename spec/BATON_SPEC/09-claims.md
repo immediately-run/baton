@@ -11,17 +11,21 @@ is `active` until it ends `completed`, `released` or `reaped`.
 ### 9.1 The lock and claiming
 
 - **R-BTN-4 (the lock).** `status: partly B-352` At most one `active` claim per ticket, enforced by a partial unique
-  index. A claim holds one ticket through a run of its legs. A runner holds at most the lower of two
-  numbers at once, counting its active claims across every repository:
-  - its **`concurrency`**, which its heartbeat declares (§8.1): an integer from 0 to 32, default
+  index. A claim holds one ticket through a run of its legs. A new claim must fit both ceilings,
+  each counting active claims across every repository:
+  - the runner's **`concurrency`**, counting only claims held by that runner. Its heartbeat
+    declares it (§8.1): an integer from 0 to 32, default
     1, the runner's own statement of what its host can run. Zero takes no new claims;
-  - the claiming repository's grant's **`max_claims`**, the owner's ceiling, set with the grant
+  - the claiming repository's grant's **`max_claims`**, counting active claims held by all runners
+    of the claiming key. A claim still counts after its runner's lease times out until the claim
+    ends or is reaped (§9.5): an unreaped session can still renew its lease, so elapsed time alone
+    does not free room. This is the owner's ceiling, set with the grant
     itself (`owner grant add` and `admin grant add`, `--max-claims`, R-BTN-58): 1 to 32, default
     1 for a new grant. A key no grant binds (a bearer or seed key) has 1.
 
   A claim past that bound is refused `not-eligible`, rule `max-claims`, checked in the claim's
-  own transaction; a runner whose bound drops below the claims it holds keeps them and claims
-  again only once it has room. Baton counts claims, never a host's resources. Each claim keeps
+  own transaction. Lowering a ceiling does not end existing claims; new claims wait for room
+  under both ceilings. Baton counts claims, never a host's resources. Each claim keeps
   its own nonce, legs, stop (R-BTN-119), end, reap and fence, and one claim's release or
   failure touches no other; the lease that keeps them all is the runner's (R-BTN-9).
 - **Claiming** (unnumbered). `POST /v1/runner/claim` with a client-generated `request_id` and

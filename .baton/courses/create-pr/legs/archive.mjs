@@ -7064,6 +7064,9 @@ var PR_URL = new RegExp(`^https?://[^/\\s?#]+(?:${PR_FORGES.map((forge) => {
   return `((?:/[A-Za-z0-9_.-]{1,100}){${min},${max}})${suffix(forge)}`;
 }).join("|")})$`);
 
+// src/core/decisionTypes.ts
+var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
+
 // src/shared/schema.mjs
 var SCHEMA_MAX_BYTES = 32 * 1024;
 

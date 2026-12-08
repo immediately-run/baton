@@ -1,7 +1,7 @@
 // R-BTN-39, R-BTN-203 (S-BTN-309): verify placement against the course, not against the forge.
 import { COURSE_ID } from './course';
 import { runsOf, type Graph, type Leg, type Step } from './graph';
-import { countedRuns } from './noProgress';
+import { countedRuns } from './runRestarts';
 import { qualify } from './validate';
 import type { PostedAttestation } from './board';
 import type { Store } from './ports';

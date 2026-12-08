@@ -126,3 +126,18 @@ export function seedRetryDecisionMigration(sql: Pick<Store, 'exec'>): void {
   sql.exec(`INSERT INTO ticket_decisions (ticket_id, decision_id, asks, source) VALUES
     ('docs:A', 'baton:retries', 'owner', 'baton'), ('docs:A', 'legacy', 'owner', 'sync')`);
 }
+
+/** Seed the pre-0178 owner decisions on an already materialized board. */
+export function seedLegacyOwnerConditions(sql: Pick<import('../../src/core/ports').Store, 'exec' | 'script'>): void {
+  sql.script('CREATE INDEX no_progress_decisions ON ticket_decisions(decision_id)');
+  const seed = (ticket: string, id: string, options: object[]) => sql.exec(`INSERT INTO ticket_decisions
+    (ticket_id, decision_id, leg, asks, source, options_json) VALUES (?, ?, '', 'owner', 'baton', ?)`, ticket, id, JSON.stringify(options));
+  seed('docs:A', 'baton:no-progress', [{ id: 'grant', grants: { leg: 'implement', runs: 1 } }, { id: 'park' }]);
+  seed('docs:B', 'implement-dependency-1', [{ id: 'depend', label: 'Add C to depends_on' }, { id: 'go-on', label: 'Go on without C' }, { id: 'park' }]);
+  seed('docs:D', 'baton:no-progress', [{ id: 'retry' }, { id: 'park' }]);
+  const facts = ['roadmap-pr', 'filed', '[]', 'implement', null, [],
+    sql.exec("SELECT required_bars FROM repositories WHERE id = 'docs'").toArray(),
+    [{ leg: 'implement', state: 'ready', waiting_on: null }], [], [], [], []];
+  sql.exec("INSERT INTO suspension_samples (ticket_id, claim_id, state) VALUES ('docs:D', 2, ?)",
+    JSON.stringify({ at: 1, facts: JSON.stringify(facts) }));
+}

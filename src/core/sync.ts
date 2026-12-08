@@ -15,7 +15,7 @@ import { adjustCounts } from './capacity';
 import type { ClosingPosition, Seen } from './stations';
 import { isOutsideWork } from './outsideWork';
 import { resolveLeg, type Step } from './graph';
-import { countedRuns } from './noProgress';
+import { countedRuns } from './runRestarts';
 import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const HELD_AUTO_ACCEPT_MS = 24 * 3_600_000; // R-BTN-11: measured from the first post of the held history.
@@ -727,6 +727,7 @@ function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks' | 'noProgress' | 'co
   core.blocks.batch(() => {
     // A `baton:stalled` whose queued leg the snapshot posts other than waiting closes.
     core.conditions.settleStalled(r);
+    core.conditions.settleDependencies(r);
     core.noProgress.settleRepository(r, true);
     // The counts follow what is needed: a post that changed a ticket — its row (where `requires`
     // lives), its needs or its decisions — or dropped one recounts; a post that changed nothing

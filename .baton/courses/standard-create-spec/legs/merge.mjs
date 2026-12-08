@@ -1941,7 +1941,8 @@ var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
 var DECISION_TYPE_NAME = "std:decision@1";
 var OWNER_QUESTION_SCHEMA = "std:owner-question@1";
 var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
-var isImplementDependencyDecision = (id) => /^implement-dependency-[1-9][0-9]*$/.test(id);
+var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
+var isDependencyAnswerId = (id) => id.startsWith(`${DEPENDENCY_OUTPUT}-`) && /^[1-9][0-9]*$/.test(id.slice(DEPENDENCY_OUTPUT.length + 1));
 var goOnLabel = (ticket) => `Go on without ${ticket}`;
 
 // src/defaults/stub-runtime.ts
@@ -5387,7 +5388,7 @@ ${label}${why}${short}`);
   };
 }
 
-// src/defaults/implement-dependency.ts
+// src/defaults/dependency-verdict.ts
 var VERDICT2 = /^dependency\s+(\S+) (.+)$/;
 function implementDependencyOutput(line, answers) {
   if (!/^dependency(?:\s|$)/.test(line)) return null;
@@ -5397,16 +5398,16 @@ function implementDependencyOutput(line, answers) {
     const [, ticket, evidence] = match;
     if (TICKET_ID.test(ticket)) throw new Error(`report qualified ticket ${ticket} in prose; the dependency verdict only accepts local ticket ids`);
     const value = checkTicketDependency({ ticket, evidence });
-    if (answers.some((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on" && a.label === goOnLabel(ticket))) {
+    if (answers.some((a) => isDependencyAnswerId(a.decision) && a.answer === "go-on" && a.label === goOnLabel(ticket))) {
       throw new Error(`the owner already answered go on without ${ticket}`);
     }
-    return { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA, value };
+    return { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA, value };
   } catch (e) {
     throw new LegError("error.contract-output", e.message);
   }
 }
 function implementDependencyAnswers(answers) {
-  return answers.filter((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on").map(({ decision, label, answered_by }) => ({ decision, option: label, answered_by }));
+  return answers.filter((a) => isDependencyAnswerId(a.decision) && a.answer === "go-on").map(({ decision, label, answered_by }) => ({ decision, option: label, answered_by }));
 }
 
 // src/defaults/stub-runtime.ts

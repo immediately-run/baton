@@ -32,7 +32,7 @@ import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { preserveImplementWork } from './implement-preserve';
-import { implementDependencyAnswers, implementDependencyOutput } from './implement-dependency';
+import { implementDependencyAnswers, implementDependencyOutput } from './dependency-verdict';
 import { verificationCause } from './verification-cause';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
