@@ -4813,3 +4813,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-444's run-tests ran 38 minutes, then released cannot-finish:transient at pr-open (about 06:45Z): the default branch moved while testing
 - **Resolution:** No retry needed: B-444 is backing off (attempt 1 of 3), so Baton reoffers it on its own
 - **Autonomous handling:** -
+
+## 2026-12-08 07:36 — B-534's timeouts traced to stalled model streams; fieldhouse#109
+
+- **Host:** bering
+- **Tickets:** B-534
+- **Why it was needed:** The owner asked why B-534's implement legs time out. All three did about 25 s of work, then the next model request got 200 OK from the ChatGPT backend (gateway log 00:01:52Z for the newest) and no further chunk, until the 180-minute leg limit. The gateway's LiteLLM config sets no timeout, and implement legs have no quiet detector, so nothing failed the stall back for a retry
+- **Resolution:** At the owner's yes, opened fieldhouse#109: router_settings stream_timeout 600 and timeout 600 (the HTTP client's read timeout, between chunks), with a test; 35 gateway tests pass; bering's LiteLLM 1.110.0 Router accepts both. Merging and reinstalling the gateway (root) are the owner's; a reinstall from main also brings FLDH-69/70's config, newer than bering's 2026-11-24 install
+- **Autonomous handling:** -
