@@ -18,6 +18,51 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you only through a stuck end (B-543).**
+  Rules changed: R-BTN-61, R-BTN-79, R-BTN-163 (and its `baton.no-progress` `park`'s `hold_reason`), rule 2 of §6.6's
+  gates, §6.6's default order and its Board and Tickets rank; added R-BTN-370 (§6.6); §13's `ready_tickets` and new
+  `inherited_urgency`; §14's ticket, Tickets, Board, conditions and Needs-you reads; added S-BTN-408, S-BTN-409. A ticket
+  blocked on a posted dependency waited with nothing to speed its target, and a target that needed a person told no
+  one that others waited on it: B-531 waited on B-504, held after repeated fix timeouts, with no entry saying so.
+  The owner chose, on 2026-12-08, "Both kinds; expedite+rank" and "Only when stuck", so a target takes the expedite
+  and rank of the tickets that wait on it, and a wait is listed only under the nearest ticket that needs a person,
+  with `baton.dependents-on-hold` for a held one that has no entry of its own. The same session first specified
+  B-543 on the dependency suspension, with a `create-pr` confirm leg, the record in the ticket's own PR ("Ticket's
+  own PR", "Confirm leg") and a refusal of cycles, through three rounds of adversarial review; the complexity review
+  (B-564) then retired the suspension and `baton.dependency` for a person leg that asks the owner, and the owner
+  chose "Rework on B-564": what needed the suspension was dropped, and the record is the person's `depends_on` edit
+  B-564 already asks for. The open question lends no urgency: its target is the leg's untrusted `detail`, and the
+  wait it leads to is the posted one.
+  Adversarial review of the rework, round 1 (two fresh reviewers): blocking — a `depend` refused on a cycle could
+  never happen, since §4.4 refuses a post whose edges form one (dropped, with its scenario). Should-fix, all taken:
+  a wait now read from `ticket_dependents` by selector (a posted entry or a leg's `select: "posted"`, not a
+  parent's), with a provisional row making none; another arena's ticket, not a qualified id, makes no wait; a hold
+  anywhere on the chain lends nothing; an owner's expedite past rule 2's bound keeps an inherited tier rather than
+  lowering a target; the inherited lane counted as rule 2's, by the tier a claim recorded, with `advice-overridden`;
+  R-BTN-79 amended; inheritance evaluated once per transaction; a stuck end is any ticket stuck for its own reason,
+  and a waiting ticket is listed under the first one its chain meets; entries are conditions and person's legs, not
+  listings; `baton.dependents-on-hold` follows a `park` and has `unhold` and `dismiss`; caps and `truncated` on
+  `waiting` and `waits_on`, and `waiting` on the conditions list; S-BTN-408 and S-BTN-409 cases.
+  Round 2 (one fresh reviewer): blocking — rank was inherited only from expedited waiters, against the scenario
+  (now from every waiter whose chain carries no hold); the inherited lane's count contradicted rule 2 and had no home
+  in the data model (now inherited expedite is an ordering key with no lane or bound, rule 2 is main's text again,
+  and `ready_tickets` keeps own and inherited expedite apart, the place computed at read). Should-fix, all taken but
+  one: no claim that a chain has no cycle (walks skip visited tickets); chains counted in edges, "some chain" for a
+  diamond, and every walk capped at 1,000 tickets with `truncated` and a lower-bound count; a ticket waiting on
+  several targets listed under each nearest stuck end; no new entry after an owner's `park` (`dismiss` dropped,
+  `baton.dependents-on-hold` answered by `unhold` or `park`); `stuck_on` in the ticket read and the inherited rank
+  marked on Board and Tickets; field shapes; independent scenario cases, depth, caps and a withdrawn target. Not
+  taken: making an unmet `person` outside need a stuck end, since R-BTN-120's prerequisites read reports it and
+  B-543's case was a held target.
+  Round 3, the last (one fresh reviewer): nothing blocking. Should-fix, all taken: inheritance kept in the projection
+  was lost whenever a claim, a release or a rebuild rewrote the row from its view (now `inherited_urgency`, a table
+  of its own the order joins); inherited expedite with no bound let one tagged ticket put any number of targets
+  ahead of every arena's work (now it shares rule 2's lane and bound, an own expedite first, which the new table
+  gives a count to); a ticket that starts waiting on a parked ticket after the park was never asked about (now it
+  reopens `baton.dependents-on-hold`, by its block's `since`); R-BTN-370 no longer restates R-BTN-79's intake; the
+  Tickets list and the Board carry `rank` and `inherited`. Nits taken: walks go breadth-first, ties by id; "the
+  tables below"; `baton.no-progress`'s `park` names `hold_reason: parked`, as built.
+
 - **2026-12-08 — One claim ceiling per key, a runner's concurrency changed live, and both shown (B-580, B-581, B-582).**
   Rules changed: R-BTN-4, R-BTN-57, R-BTN-58, R-BTN-72, R-BTN-75, R-BTN-107, R-BTN-117, R-BTN-188, R-BTN-196, §8.1's heartbeat,
   §11.3's command table, §12.1's runner row, §12.8's *Not observed by Baton*, §13.2's `credentials`,
