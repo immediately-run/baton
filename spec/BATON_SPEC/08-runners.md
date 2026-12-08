@@ -397,7 +397,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     failures without the hook, the runner starts a probe session of the failed kind to `ready`
     and stops it. API 1 placement recovery still requires a start and stop for each refused kind,
     in addition to the capacity check when supplied. Placement and start probes run no repository
-    code and pass no leg environment, channel or forge proof.
+    code and pass no leg environment or channel.
     Each capacity, start and stop wait has a 30-second bound and ends immediately when the runner
     drains or stops, including on a signal. If a probe start returns a handle after the runner has
     stopped waiting for it, the runner calls `stop` on that handle. Other held claims are not stopped.
@@ -408,8 +408,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     arena's latest posted snapshot in the same R-BTN-144 environment as the claim-time source
     session, without a claim or channel. Claim-time verification stays pinned under R-BTN-74. A
     start probe carries the failed kind's snapshot and fresh scratch paths, and a wrapper probe
-    loads only the runner wrapper. Probe starts use only the home's scope, with no claim proof
-    or leg channel. A failed probe stop is retried on the same handle before another allocation
+    loads only the runner wrapper. Probe starts use only the home's scope, with no leg channel. A failed probe stop is retried on the same handle before another allocation
     or any resumption. Authentication status is diagnostic; 401 and 403 do not split the streak
     for the same check. A claim-time read that reports the ticket absent or at another version
     is still staleness.
@@ -618,7 +617,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
        names, `BATON_TOKEN`, an API key) — dedicated masking not built ([B-299](../../tickets/B-299.mdx));
     3. the value of every declared `credential:<NAME>` variable, given to the leg or not — not built ([B-46](../../tickets/B-46.mdx));
     4. the git and forge tokens the runner holds, the content of the file `BATON_<FORGE>_TOKEN_FILE`
-       names (R-BTN-369) among them — dedicated masking not built ([B-131](../../tickets/B-131.mdx), [B-504](../../tickets/B-504.mdx));
+       names (R-BTN-369) among them — dedicated masking not built ([B-504](../../tickets/B-504.mdx));
     5. by pattern, every bearer prefix Baton issues or reserves — `brt_`, `bak_`, `bmcp_`, `bps_` and `bds_`
        (§12.1), and `bmo_`, `bmr_` and `bor_` (`BATON_MCP_OAUTH_SPEC` §12) — followed by
        `[A-Za-z0-9_-]*`;

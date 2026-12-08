@@ -622,15 +622,15 @@ Applications (2026). Category names are taken from secondary sources, which agre
 | OWASP | Here | Covered by | Gap and ticket |
 |---|---|---|---|
 | ASI01 Agent goal hijack | injected tickets, briefs, PR text | reach 3; the CLAUDE.md rule; B-126 provenance; B-127 signed briefs; B-130 owner-merged tickets | memory and hand-offs, under ASI06 |
-| ASI02 Tool misuse | shell, git, `gh`, network, the in-leg socket, MCP | grants and gates; the fence (FLDH-16); MCP by credential (B-124) | a forge token valid everywhere, at any time: B-131 |
-| ASI03 Identity and privilege abuse | one shared worker identity; the owner's account in sessions | B-128; per-slot keys (FLDH-17); one role per key; option 12 | long-lived broad credentials: B-131, per-claim tokens; the owner's credentials in agent sessions: B-136 |
+| ASI02 Tool misuse | shell, git, `gh`, network, the in-leg socket, MCP | grants and gates; the fence (FLDH-16); MCP by credential (B-124) | broad forge access remains in stage 1; stage 2 confines forge operations at Fieldhouse's gate (FLDH-60, FLDH-61) |
+| ASI03 Identity and privilege abuse | one shared worker identity; the owner's account in sessions | B-128; per-slot keys (FLDH-17); one role per key; option 12 | long-lived forge credentials remain in stage 1; Fieldhouse's stage-2 gate holds them instead (FLDH-60, FLDH-61); the owner's credentials in agent sessions: B-136 |
 | ASI04 Supply chain | course sources, the CLI, images, models, dependencies, plugins | course pins and verified trees (R-BTN-133, R-BTN-134); the CLI pinned in the sync; digests (R-FH-12, FLDH-20) | install scripts and new dependencies in legs: B-132; plugin manifests as control inputs: B-126, B-127, B-130; the server's deploy from a push: B-135; the CLI from a working tree: B-138 |
 | ASI05 Unexpected code execution | agents run code by design | the VM; Baton runs no repository code (R-BTN-98); B-127 | agent configuration in privileged sessions: B-126, B-127, B-130; reviewers running PR code: B-128 item 6; runners on owner machines: option 1; the CLI and repository code run by owners: B-138 |
 | ASI06 Memory and context poisoning | hand-offs, `.claude/memory`, `lessons.mdx`, transcripts | none before this review | two memory tiers and owner-gated authority (*Authority and data*): B-130; provenance for hand-offs and memory: B-126; transcripts: FLDH-38 |
 | ASI07 Insecure inter-agent communication | runner and Baton, verdicts on PRs, hand-offs | signed requests, nonces and fences (R-BTN-13, R-BTN-19); verdicts only from pushers (R-BTN-139) | the reviewer executing implementer code: B-128 item 6; board posts by any machine key: B-137 |
 | ASI08 Cascading failures | a bad course change, a broken main, a provider outage | retries and holds, `max_runs`, `max_queue`, leases and reaps, budgets, the course test kit, required checks | mostly covered; one shared identity is a blunt kill switch: B-125, FLDH-17; a key freezing the board: B-137 |
 | ASI09 Human-agent trust exploitation | decision packets, PR summaries, owner approvals | B-127's signed briefs; text-only rendering | agents write what the owner approves: B-133 |
-| ASI10 Rogue agents | an agent acting outside its ticket | leases, heartbeats, fences, reaps, stop, holds, cancel; B-108; B-109; transcripts | nothing checks a leg stays in scope: B-134; B-131 prevents the forge half |
+| ASI10 Rogue agents | an agent acting outside its ticket | leases, heartbeats, fences, reaps, stop, holds, cancel; B-108; B-109; transcripts | scope reporting: B-134; enforcement at the stage-2 forge gate: FLDH-60, FLDH-61 |
 
 **Now, with no code:** a push ruleset on `.claude/**` and every `CLAUDE.md` in docs, fieldhouse and
 hq (all private, so rulesets apply), and a check of who can push `immediately-run/claude-plugins`. Until then, a
@@ -658,7 +658,7 @@ session on docs is only as trusted as docs' last push.
 7. **For privileged readers:** 11 and 12 now, 9 and 10 with B-126 and B-127, 13 if those prove
    thin. Memory, lessons, the context corpus and transcripts are read under *Authority and data*.
 8. **Structural:** the merge runner (B-140) with B-130 and B-128 after R3-1266, with the
-   Axiom 4 amendment; B-131 (per-claim credentials, one App) beside it.
+   Axiom 4 amendment; Fieldhouse's stage-2 forge gate (FLDH-60, FLDH-61) replaces the B-131 broker plan.
 9. **Leave D and E** unless C proves too heavy in practice.
 
 ## Accepted residual risk
