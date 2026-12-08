@@ -1,0 +1,105 @@
+---
+id: B-580
+status: available
+topics: [baton, runners]
+owns: {}
+prs: []
+title: B-580 — One claim ceiling per key, set once, default 32
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "max_claims moves from each arena's grant to the runner key: one number, default 32, counting the key's claims in every arena, set by an owner of every arena where the key is in force (owner key ceiling, or --max-claims on a grant) or an administrator. Registration tokens carry it (default 1); re-keys and replacements keep it; the migration keeps the largest of a key's grants'."
+---
+
+**Brief:** the owner, 2026-12-08 (to Bering's supervising session, after `leg-lab`'s grant at the default
+`max_claims` 1 blocked a key already holding 3 claims in `baton`): "I feel the max-claims mechanism is deeply
+unintuitive. Can we simplify this?", and on the plan this ticket carries out: "I like this plan." The plan is
+[the handoff](../docs/plans/handoff-2026-12-08-runner-claim-ceiling.mdx); the spec is the PR that filed this ticket.
+
+**Spec:** [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1) [R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1) (the key's ceiling), [BATON_SPEC §11.2](../spec/BATON_SPEC/11-people.md#sec-11-2) [R-BTN-58](../spec/BATON_SPEC/11-people.md#sec-11-2) (who sets it) and [R-BTN-57](../spec/BATON_SPEC/11-people.md#sec-11-2),
+[BATON_SPEC §8.2](../spec/BATON_SPEC/08-runners.md#sec-8-2) [R-BTN-117](../spec/BATON_SPEC/08-runners.md#sec-8-2) (a token's `max_claims`, re-keys), [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) (`approvers`),
+[BATON_SPEC §2.3](../spec/BATON_SPEC/02-deployments.md#sec-2-3) [R-BTN-196](../spec/BATON_SPEC/02-deployments.md#sec-2-3) (the scheduling version), [BATON_SPEC §13](../spec/BATON_SPEC/13-data-model.md#sec-13) (`credentials.max_claims`,
+`registration_tokens.max_claims`, the `runner_grants` migration), [BATON_SPEC §14](../spec/BATON_SPEC/14-api.md#sec-14) (the grant, token and ceiling
+routes), [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) (`owner key ceiling`, `admin key ceiling`, `--max-claims`).
+
+**Depends on:** none. **Blocks:** B-582.
+
+## Why
+
+`max_claims` is set on each arena's grant (`runner_grants`) but counts the key's active claims in every arena
+(B-535, #745), so a grant's number says nothing about its own arena, and a new grant's default of 1 shuts out a
+key already busy elsewhere. On 2026-12-08 `leg-lab`'s probe was never claimed for that reason. The owner's bound
+on what one key hoards stays (a runner's `concurrency` bounds nothing against a misbehaving key), as one number
+per key that the owner sets once.
+
+## What to build
+
+1. **The ceiling on the key.** A new migration (number from `node cli/baton.mjs tickets next migration --for
+   B-580`) adds `credentials.max_claims` (new keys 32) and `registration_tokens.max_claims`; sets each key's to the
+   largest `max_claims` of its unrevoked grants, or 1 when it has none; sets every registration token's to 1; and
+   drops `runner_grants.max_claims`. `admin import` maps an older export's column the same way (R-BTN-88).
+2. **Claims read the key's ceiling.** `claimRoom` and `refuseFull` (`src/core/claims.ts`) and `grantsOf` read
+   `credentials.max_claims` for a granted key, and keep 1 for a key no grant binds (a seed key an administrator's
+   grant first binds keeps 1). The refusal names the key's ceiling and its claims across arenas, not "max_claims
+   on `<arena>`". A ceiling write moves the scheduling version (R-BTN-196).
+3. **Setting it.** `POST /v1/owner/{repository}/keys/{fingerprint}/ceiling` and `POST
+   /v1/admin/keys/{fingerprint}/ceiling`, `{max_claims}`, and the CLI's `baton owner key ceiling <repository>
+   <fingerprint> <n>` and `baton admin key ceiling <fingerprint> <n>`, all through `src/core/admin.ts` (one
+   management path). R-BTN-58's checks in one transaction: the key holds an unrevoked grant on the route's arena,
+   else `not-found` (an unknown key, a key granted only elsewhere and a seed key alike); the caller owns every
+   other arena where the key holds a grant in force, else `forbidden`; the request satisfies the `approvers`
+   list of that arena and every one of those (an administrator's as R-BTN-57 says); a session's request waits
+   for its key's confirmation (R-BTN-155). One `admin` event per arena, with the number before and after.
+4. **Grants and tokens.** `--max-claims` (`max_claims` in the grant body, the API-key form included) sets the
+   key's ceiling under the same checks, and a grant without it leaves the ceiling as it is. The grant reply's
+   snapshots and the grants read carry the key's ceiling as `max_claims`. `owner token create --max-claims <n>`
+   (`max_claims` in the token body, default 1) is the ceiling of each key the token registers; a token re-key and
+   `owner grant --replace` carry the key's ceiling to the new credential.
+5. **Docs.** The CLI's help and `docs/` pages that tell an owner to set `--max-claims` per grant (grep `max-claims`,
+   `max_claims`), the dashboard's grant form and command lines (`src/dashboard/screens/credentials/`), which call
+   it the key's ceiling. Retire S-BTN-420, S-BTN-421 and S-BTN-422 from `spec/scenarios-pending/` when their tests
+   land, and set R-BTN-4's, R-BTN-58's, R-BTN-57's, R-BTN-117's, R-BTN-188's and R-BTN-196's status markers for
+   what is built. Drop "(the grant's own until B-580)" and "(built against the grant's `max_claims` until B-580)"
+   from §11.3, §14, S-BTN-229 and S-BTN-334.
+
+### Exit criteria
+
+- [ ] S-BTN-420 (one ceiling per key): a key holding claims in one arena claims at once in an arena that has just
+  granted it; a key at its ceiling is refused `max-claims` in every arena; lowering ends no claim.
+- [ ] S-BTN-421 (who sets it): owner of every arena in force, owner of only some (`forbidden`), administrator,
+  `not-found` alike for an unknown, an elsewhere-only and a seed key, re-grant without the flag, a session's
+  unconfirmed request, replacement and token re-key carrying it, a token's default of 1.
+- [ ] S-BTN-422 (the migration): largest of unrevoked grants', 1 with none, tokens at 1, the column gone, an older
+  export imported through the same mapping, a new key at 32.
+- [ ] S-BTN-229 and S-BTN-334 pass against the key's ceiling.
+- [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:wiki` green.
+
+### Trust
+
+- **`max_claims` on the ceiling routes, the grant body and the token body**: written by an owner key or session,
+  or an administrator, and only one who passes R-BTN-58's checks and every affected arena's `approvers` (R-BTN-188),
+  in the transaction that writes it; validated in `src/core/validate.ts` as an integer within R-BTN-4's range
+  before any SQL. No runner, token holder or push sets it: a token holder gets the number the token's minter
+  chose. Refusals: `not-found` for any key not granted on the route's arena, so the route tells an owner nothing
+  about a key outside it (§12 *No existence oracle*); `forbidden` names no arena the grants read does not already
+  name (R-BTN-179).
+- **The migration's inputs** are Baton's own rows; it reads no request.
+
+### Invariants
+
+- **R-BTN-4 (the lock).** The ceiling is counted in the claim's own transaction over the key's active claims in
+  every arena, as now; only where the number is read from changes. Lowering it ends no claim.
+- **R-BTN-58 (owning one arena confers nothing on another).** Setting the ceiling needs ownership of every arena
+  where the key is in force, so one arena's owner never raises or lowers what binds another arena's work.
+- **R-BTN-188 (`approvers`).** The write satisfies every affected arena's list; an agent-driven key cannot pass
+  a human-only list.
+- **R-BTN-117 (a re-key keeps the owner's narrowing).** A re-key and a replacement carry the ceiling; nothing
+  but an owner's or administrator's write raises it.
+- **Migrations are append-only** (CLAUDE.md): one new numbered file; no old one edited.
+- **R-BTN-196.** A ceiling write moves the scheduling version, so no remembered "nothing eligible" outlives it.
+
+## Status
+
+_filed 2026-12-08 with the spec PR for the key's ceiling (the handoff's ticket 1); the id is Baton's sequence.
+Written by hand: `dibber` could not be installed in the filing session._

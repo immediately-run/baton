@@ -10,7 +10,7 @@ order: 1329
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: "Is there room is seven counters and a host operator types one number three times. Declared concurrency defaults to the executor's free slots, the grant's max_claims defaults to what the runner declares and stays the owner's ceiling, a lock is a seat of capacity one scoped to the host, and the tenant envelope is called service limits so capacity means seats."
+description: "Is there room is seven counters and a host operator types one number three times. Declared concurrency defaults to the executor's free slots, the key's ceiling stays the owners' one number per key (B-580), a lock is a seat of capacity one scoped to the host, and the tenant envelope is called service limits so capacity means seats."
 updated: 2026-12-08
 ---
 
@@ -29,7 +29,8 @@ Runner `concurrency`, the grant's `max_claims`, seats, the lock file, the execut
 ### Plan
 
 1. **Concurrency** a runner declares defaults to its executor's `freeSlots`; a declared value is a cap below it.
-2. **`max_claims`** stays the owner's ceiling on the grant and defaults to what the runner declares.
+2. **The key's ceiling** (R-BTN-4) stays the owners' one number per runner key, default 32, set once (B-580); this
+   ticket changes nothing of it, and a host operator never types it.
 3. **A lock is a seat** of capacity one scoped to the host (R-BTN-178), so a full lock blocks and wakes like any seat. The lock file mechanism goes.
 4. **Words:** the spec, the CLI and the dashboard call R-BTN-87's envelope "service limits"; "capacity" means seats only. Route and field names keep theirs unless the spec names a new one.
 
@@ -37,18 +38,20 @@ Deletes: the lock file, and two of the three places an operator types the same n
 
 ### Exit criteria
 
-- [ ] Scenarios (S-BTN-n): a runner declaring no `concurrency` takes as many claims as its executor has free slots, capped by `max_claims`; a host lock held by one leg blocks a second leg on that host and wakes it when released.
+- [ ] Scenarios (S-BTN-n): a runner declaring no `concurrency` takes as many claims as its executor has free slots, capped by its key's ceiling; a host lock held by one leg blocks a second leg on that host and wakes it when released.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
 ### Trust
 
-No new input: `freeSlots` is the runner's own statement, as its declared concurrency is (R-BTN-174); the owner's `max_claims` still bounds it.
+No new input: `freeSlots` is the runner's own statement, as its declared concurrency is (R-BTN-174); the key's ceiling (R-BTN-4) still bounds it.
 
 ### Invariants
 
-- R-BTN-4: one active claim per ticket, and a runner never holds more claims than its grant allows.
+- R-BTN-4: one active claim per ticket, and a runner's key never holds more claims than its ceiling allows.
 - R-BTN-178: a seat admits at most its capacity.
 
 ## Status
 
 _filed 2026-12-08 by the complexity-review session._
+
+_(2026-12-08: rules re-read: R-BTN-4, R-BTN-58, R-BTN-375. The key's ceiling moved from the grant to the key, default 32 (B-580); item 2, the exit criterion, Trust and the invariant are rewritten onto it. Item 1's declared value is now also changed live (R-BTN-375, B-581): the value the host sets is the cap below `freeSlots`.)_
