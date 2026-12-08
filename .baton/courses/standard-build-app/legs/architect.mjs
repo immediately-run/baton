@@ -3949,7 +3949,8 @@ function forgeClient(repo, opts = {}, reader) {
   const all = (endpoint) => api.list(endpoint, adapter.pageSizeKey);
   const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
   const host = new URL(repo.webBase).host;
-  const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
+  const cliApi = cli ? (endpoint, payload, method) => githubCliRequest(cli, endpoint, host, payload, method) : null;
+  const baseRef = (p) => repo.forge === "gitlab" ? field(p, "target_branch") : field(p, "base", "ref");
   const openHead = (p) => {
     return { ...adapter.head(p), ...isDraft(repo.forge, p) ? { draft: true } : {} };
   };
@@ -4052,9 +4053,24 @@ function forgeClient(repo, opts = {}, reader) {
     async readPr(number2) {
       if (!prNumber(number2)) throw new Error("invalid PR number");
       const endpoint = `${pulls2}/${number2}`;
-      const pr = adapter.head(cliApi ? cliApi(endpoint) : await api.request(endpoint));
+      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
+      const pr = { ...openHead(raw), state: adapter.restFacts?.state(raw) ?? githubPrState(raw), ...mergeRefs(baseRef(raw), field(raw, "merge_commit_sha")) };
       if (pr.number !== number2) throw new Error("forge answered for a different PR");
       return pr;
+    },
+    async mergeAtHead(number2, head, method) {
+      if (!prNumber(number2) || !sha(head)) throw new Error("invalid conditional PR merge");
+      const endpoint = `${pulls2}/${number2}/merge`;
+      if (repo.forge === "gitea") {
+        const res = await api.response(endpoint, { Do: method, head_commit_id: head });
+        if (!res.ok) throw Object.assign(new Error(`Gitea refused the conditional merge (HTTP ${res.status})`), { status: res.status });
+        return;
+      }
+      const payload = repo.forge === "github" ? { sha: head, merge_method: method } : { sha: head };
+      const result = cliApi ? cliApi(endpoint, payload, "PUT") : await api.request(endpoint, payload, "PUT");
+      if (repo.forge === "github" ? field(result, "merged") !== true : field(result, "state") !== "merged") {
+        throw new Error("the forge did not confirm the conditional merge");
+      }
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
@@ -4130,9 +4146,9 @@ function checkConclusion(check) {
   return typeof value === "string" ? value : null;
 }
 var SHA2 = /^[0-9a-f]{40}$/;
-function githubCliRequest(run2, endpoint, host, payload) {
+function githubCliRequest(run2, endpoint, host, payload, method = "POST") {
   const args = ["api", ...host ? ["--hostname", host] : [], endpoint.slice(1)];
-  if (payload) args.push("-X", "POST", ...Object.entries(payload).flatMap(([k, v]) => ["-f", `${k}=${String(v ?? "")}`]));
+  if (payload) args.push("-X", method, ...Object.entries(payload).flatMap(([k, v]) => ["-f", `${k}=${String(v ?? "")}`]));
   return JSON.parse(run2(args));
 }
 function githubCliList(request, endpoint, stopAfter) {
@@ -4923,7 +4939,29 @@ async function mappedHomePr(ask, run2) {
   if (!prs.length) return null;
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, ...pr.draft ? { ready: () => forge.ready(pr) } : {} };
+  return {
+    branch: pr.headRefName,
+    oid: pr.headRefOid,
+    ...pr.draft ? { ready: () => forge.ready(pr) } : {},
+    merge: async (head, branch, method, verifyBase) => {
+      const current = await forge.readPr(pr.number);
+      if (current.state !== "open" || current.draft || !current.sameRepository || current.headRefName !== pr.headRefName || current.headRefOid !== head) {
+        throw new LegError("error.transient", "refusing to merge: the gated PR changed during preflight");
+      }
+      if (current.baseRefName !== branch || await forge.defaultBranch() !== branch) {
+        throw new LegError("error.blocked", "refusing to merge: the PR does not target the default branch");
+      }
+      verifyBase();
+      try {
+        await forge.mergeAtHead(pr.number, head, method);
+      } catch (e) {
+        const detail = verificationCause(e);
+        const status2 = e.status;
+        const refused = [403, 405, 409, 422].includes(status2 ?? 0) || /HTTP (403|405|409|422)\b/.test(detail);
+        throw new LegError(refused ? "error.blocked" : "error.transient", `conditional home PR merge ${refused ? "was refused" : "was not confirmed"}: ${detail}`);
+      }
+    }
+  };
 }
 async function readyDrafts(ask, run2, homeGate) {
   const home = ask.forge_home?.path ?? originSlug(run2, ask.checkout);
@@ -5580,7 +5618,7 @@ async function gateBranch(ctx, entry, repositories, ticketText) {
   if (!gitAt(ctx.checkout, ["remote"]).split("\n").includes("origin")) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError("error.blocked", "cannot choose between several PR branches in the home repository");
-  return heads.length ? { branch: branchOf(heads[0]), ready: void 0 } : null;
+  return heads.length ? { branch: branchOf(heads[0]), oid: void 0, ready: void 0 } : null;
 }
 var legRun = (cmd, args, cwd) => {
   try {
@@ -5737,7 +5775,7 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
         oid: merged,
         start: head,
         conflict: resolution,
-        mayWait: !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && (red["Baton-Tests"] === "green" || !!ownerFix && !failedGate && !preparation),
+        mayWait: !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && !lastRed && !failedGate && !preparation,
         mustPush: !!pushes && (unchangedSinceRed || !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate)
       };
       if (lastRed && now && now !== lastRed.tree) {
@@ -5757,14 +5795,17 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
     }
   }
   let greenHead;
+  let mergeHome;
   if (merge) {
-    const selected = await gateBranch(ctx, entry, repositories, ticketText);
+    const selected = await mappedHomePr({ ...ctx, repositories, prRefs: ticketPrRefs(ticketText), branchPatterns: patterns }, legRun);
     if (selected) {
       greenHead = requireGreenGate(ctx, selected.branch, selected.oid);
-      text = `${text ?? ""}
+      mergeHome = selected.merge;
+      text = `Baton recorded a green gate for home PR head ${greenHead.head} with default branch at ${greenHead.base}. The stub, not the agent, submits the home merge.
 
-Baton recorded a green gate for home PR head ${greenHead.head} with default branch ${greenHead.base}. Merge only that exact head using the forge's expected head check. If either ref has moved, stop.
-`;
+In BATON_MERGE_PHASE=preflight, perform only the merge checks below, without writes, then end with exactly ready merge, ready squash, or ready rebase if ready. In BATON_MERGE_PHASE=close, do not merge the home PR; verify its delivery, handle sibling PRs and close the ticket. These phase rules take precedence over any older merge instructions below.
+
+${text ?? ""}`;
     }
   }
   if (reconcile) text = `${text ?? ""}
@@ -5982,7 +6023,25 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     }, legRun);
     let received;
     try {
-      received = passCount > 1 ? await runPasses() : await runOnce({});
+      if (mergeHome && greenHead) {
+        const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+        const preflight = await runOnce({ BATON_MERGE_PHASE: "preflight" });
+        const method = /^ready (merge|squash|rebase)$/.exec(lastLine(preflight.text))?.[1];
+        if (!method || preflight.conclusion) {
+          throw new LegError("error.blocked", `home PR merge preflight did not approve the write: ${lastOutput(preflight.text, preflight.stderr)}`);
+        }
+        const { base, head } = greenHead;
+        await mergeHome(head, branch, method, () => {
+          ctx.signal?.throwIfAborted();
+          if (fetchDefault(ctx.checkout, branch) !== base) {
+            throw new LegError("error.transient", "refusing to merge: the default branch moved since the green gate; retest the current candidate");
+          }
+          ctx.signal?.throwIfAborted();
+        });
+        received = await runOnce({ BATON_MERGE_PHASE: "close" });
+      } else {
+        received = passCount > 1 ? await runPasses() : await runOnce(merge ? { BATON_MERGE_PHASE: "siblings-only" } : {});
+      }
     } catch (e) {
       if (verify === "pr" && e instanceof AgentExitError && !ctx.signal?.aborted) {
         try {

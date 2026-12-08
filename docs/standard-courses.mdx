@@ -133,6 +133,14 @@ Two things in `create-pr` run without an agent (2026-10-24):
   A red pre-merge gate does not spend a review round. If the budget is already spent, its fix
   asks the owner for a new review round or to take over by hand.
 
+The home merge write belongs to the stub. An agent checks the PRs and selects a permitted
+merge method without writing. The stub then checks the target and freshly fetched default-branch
+tip and submits the home merge with the gated SHA as the forge's expected head. These forge
+APIs do not compare a base SHA atomically; the fresh read narrows that window but does not
+replace forge protections such as an up-to-date-branch requirement. After delivery, the agent
+handles any sibling PRs and closes the ticket. This is the standard course's write path, not a
+restriction on what someone with an independent forge credential can do.
+
 Before the `fix` agent starts, the stub merges the current default branch into the home PR
 branch and pushes a clean merge. If the merge conflicts, the agent resolves it first, regenerates
 lockfiles and generated files with the repository's tooling, then commits and pushes. The
@@ -155,8 +163,8 @@ chosen option's text and who answered; the normal test gate and review budget st
 whether or not the rounds were spent. A later review can ask a different
 question, but the same finding and question text after an answer are treated as `changes`.
 
-**No-push fix on a green head (B-449).** On a single home PR, when a completed `fix`
-leaves the content last tested green and last reviewed as `changes` unchanged, the ticket
+**No-push fix after review (B-449).** On a single home PR, when a completed ordinary `fix`
+leaves the content last reviewed as `changes` unchanged, the ticket
 waits at `fixed` on `fix-question-<n>`. Counted gate markers and the stub's clean merge of
 the default branch are not content changes. The question links the PR and shows the blocker
 count from its recorded verdict when present; findings and replies stay on the PR.

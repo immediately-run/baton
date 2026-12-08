@@ -25,6 +25,7 @@ export interface OpenPr {
   title: string;
   body?: string;
 }
+export type MergeMethod = 'merge' | 'squash' | 'rebase';
 export interface OpenPrRef {
   number: number;
   headRefName: string;
@@ -53,6 +54,7 @@ export interface ForgeClient {
   listPrs(head?: string): Promise<OpenPrRef[]>;
   listPrsUpdatedSince(since: number): Promise<OpenPrRef[]>;
   readPr(number: number): Promise<OpenPrRef>;
+  mergeAtHead(number: number, head: string, method: MergeMethod): Promise<void>;
   defaultBranch(): Promise<string>;
   comment(number: number, body: string): Promise<string>;
   facts(read: FactRead): Promise<PrFact[]>;

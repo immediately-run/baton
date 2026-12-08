@@ -28,7 +28,7 @@ async function request(path, method = 'GET', body) {
     req.end(JSON.stringify(body));
   });
   const json = JSON.parse(text);
-  if (status < 200 || status >= 300) throw new Error(json.message ?? `forge answered ${status} for ${path}`);
+  if (status < 200 || status >= 300) throw new Error(`HTTP ${status}: ${json.message ?? path}`);
   return json;
 }
 try {
@@ -37,8 +37,8 @@ try {
     const args = process.argv.slice(2);
     const endpoint = args.find((arg) => arg.startsWith(`repos/${repo}`));
     if (!endpoint) throw new Error('wrong fixture repository');
-    const body = option('-f')?.slice('body='.length);
-    console.log(JSON.stringify(await request(endpoint.slice(root.length - 1), option('-X'), body == null ? undefined : { body })));
+    const fields = args.flatMap((arg, i) => arg === '-f' ? [args[i + 1].split(/=(.*)/s, 2)] : []);
+    console.log(JSON.stringify(await request(endpoint.slice(root.length - 1), option('-X'), fields.length ? Object.fromEntries(fields) : undefined)));
   } else if (group === 'pr' && command === 'merge' && pr) {
     await request(`/pulls/${pr}/merge`, 'PUT', { sha: option('--match-head-commit') });
   } else if (group === 'pr' && command === 'ready' && pr) {

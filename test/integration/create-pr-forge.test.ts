@@ -151,6 +151,10 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
     gitText(mirror, 'remote', 'set-url', 'origin', `ssh://git@github.com/${CODE_REPO}`);
   }
   forge = await createPrForge(head, () => time);
+  if (forgeAtHome) forge.merge.land = () => {
+    gitText(home, 'push', '-q', 'origin', `${forge!.pr.head.sha}:refs/heads/${forge!.pr.base.ref}`);
+    return forge!.pr.head.sha;
+  };
   if (mixed) {
     sibling = await createPrForge('a'.repeat(40), () => time, siblingRepo);
     vi.stubEnv('TEST_SIBLING_URL', sibling.url);
@@ -877,6 +881,25 @@ describe('merge preflight against a fake home forge', () => {
     expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
   }
 
+  it('S-BTN-381: a second-round no-op fix asks the owner without another gate', async () => {
+    await review('changes', openHomeForReview);
+    vi.stubEnv('GIT_COMMITTER_DATE', new Date(time).toISOString());
+    vi.stubEnv('TEST_FIX_TEST_SCRIPT', '1');
+    expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
+    readPrHead();
+    const head = forge!.pr.head.sha;
+    await confirmEvidence(head);
+    expect(await station()).toEqual({ station: 'fixed', next_leg: 'review' });
+    vi.stubEnv('TEST_VERDICT', 'changes');
+    expect((await run('review')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
+    await confirmEvidence(forge!.comments.at(-1)!.html_url);
+    vi.stubEnv('TEST_FIX_NOOP', '1');
+    expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
+    await confirmEvidence(head);
+    expect(await station()).toEqual({ station: 'fixed', next_leg: null });
+    expect(await rows('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', ticket)).toContainEqual({ decision_id: 'fix-question-2' });
+  });
+
   it('S-BTN-381: red pre-merge gate routes to fix and then review', async () => {
     await review('approve', openHomeForReview);
     pushFiles('main', { 'package.json': '{"scripts":{"test":"exit 1"}}' });
@@ -1073,7 +1096,7 @@ describe('merge retries and verification against a fake forge', () => {
     const { outcome, log } = await run('merge');
     expect(f.merge.attempts).toBe(1);
     expect(outcome, log.join('\n')).toMatchObject({ end_reason: refused });
-    expect(log.join('\n')).toContain('is still open');
+    expect(log.join('\n')).toContain('conditional home PR merge was refused');
     expect(f.pr.state).toBe('open');
     expect(await station()).toMatchObject({ station: 'reviewed' });
     await sync();
@@ -1096,23 +1119,26 @@ describe('merge retries and verification against a fake forge', () => {
     expect(await rows(`SELECT actor FROM events WHERE kind = 'confirmed' AND claim_id = ?`, claim.id)).toEqual([{ actor: 'sync' }]);
   });
 
-  describe('when GitHub merged into staging, not main', () => {
-    let result: Awaited<ReturnType<typeof run>>;
-    beforeEach(async () => {
-      await approveAndGate();
-      forge!.pr.base.ref = 'staging';
-      forge!.pr.head.sha = gitText(remote, 'rev-parse', `refs/heads/${branch}`);
-      vi.stubEnv('TEST_MERGE_BASE', 'staging');
-      result = await run('merge');
-      expect(forge!.pr.merged_at).not.toBeNull();
-      expect(gitText(remote, 'rev-parse', 'staging')).toBe(forge!.pr.head.sha);
-      expect(gitText(remote, 'branch', '--contains', forge!.pr.head.sha)).not.toContain('main');
-    });
-    it('does not report merged', async () => {
-      expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: refused });
-      pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 0"}}' });
-      expect(await gate()).toMatchObject({ reached: 'pr-open', tests: 'green' });
-      expect(await stub('fix', 'reviewed')).toMatchObject({ reached: 'fixed' });
-    });
+  it('S-BTN-381: refuses a PR retargeted to staging before the merge write', async () => {
+    await approveAndGate();
+    forge!.pr.base.ref = 'staging';
+    const result = await run('merge');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(forge!.merge.attempts).toBe(0);
+    expect(forge!.pr.state).toBe('open');
+  });
+
+  it('S-BTN-381: the forge refuses a new head arriving at the conditional write', async () => {
+    await approveAndGate();
+    const main = gitText(remote, 'rev-parse', 'main');
+    forge!.merge.beforeWrite = () => {
+      forge!.pr.head.sha = pushFiles(branch, { 'change.txt': 'New work after preflight\n' });
+    };
+    const result = await run('merge');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(result.log.join('\n')).toContain('the expected head moved');
+    expect(forge!.merge.attempts).toBe(1);
+    expect(forge!.pr.state).toBe('open');
+    expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
   });
 });

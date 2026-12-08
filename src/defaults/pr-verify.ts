@@ -15,7 +15,7 @@ import { uneditedGithubComment, type GithubCommentText } from './forges/github-c
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
-import type { OpenPrRef } from './forges/types';
+import type { MergeMethod, OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
 import { verificationCause } from './verification-cause';
@@ -346,7 +346,7 @@ interface MergedRead {
   remote?: string;
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void> } | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;
@@ -362,7 +362,25 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}),
+    merge: async (head: string, branch: string, method: MergeMethod, verifyBase: () => void) => {
+      const current = await forge.readPr(pr.number);
+      if (current.state !== 'open' || current.draft || !current.sameRepository || current.headRefName !== pr.headRefName || current.headRefOid !== head) {
+        throw new LegError('error.transient', 'refusing to merge: the gated PR changed during preflight');
+      }
+      if (current.baseRefName !== branch || await forge.defaultBranch() !== branch) {
+        throw new LegError('error.blocked', 'refusing to merge: the PR does not target the default branch');
+      }
+      // These forge APIs compare the head SHA on the write, but do not accept a base SHA.
+      verifyBase();
+      try { await forge.mergeAtHead(pr.number, head, method); }
+      catch (e) {
+        const detail = verificationCause(e);
+        const status = (e as { status?: number }).status;
+        const refused = [403, 405, 409, 422].includes(status ?? 0) || /HTTP (403|405|409|422)\b/.test(detail);
+        throw new LegError(refused ? 'error.blocked' : 'error.transient', `conditional home PR merge ${refused ? 'was refused' : 'was not confirmed'}: ${detail}`);
+      }
+    } };
 }
 
 /** Promote drafts only after both parts of the gate pass. Return true for a draft handoff

@@ -579,10 +579,10 @@ const fixStart = (fix: RecordedLeg): string | undefined => {
   return value?.sha;
 };
 
-/** Baton's journal is newest first. A review of a green head followed by one or more
- * completed fixes on that same content gets a fresh question per fix, not per sync. */
+/** Baton's journal is newest first. A completed no-op fix after a review gets a
+ * fresh question per fix, not per sync. Later reviews need not have run a gate. */
 function noPushPlacement(path: Step[], pr: PrFact, markers: GateMarker[], journal: RecordedLeg[], input: PlaceInput, bounds: PrBounds): PostedStation | undefined {
-  if (input.gate === 'red') return;
+  if (input.siblingCi === 'red') return;
   if (path.at(-1)?.leg !== 'fix') return;
   const fixIndex = journal.findIndex((r) => r.leg === 'fix' && r.reached === 'fixed');
   if (fixIndex < 0) return;
@@ -602,15 +602,18 @@ function noPushPlacement(path: Step[], pr: PrFact, markers: GateMarker[], journa
     }
     return;
   }
-  const beforeReview = new Set(journal.slice(reviewIndex + 1).filter((r) => r.leg === 'run-tests').map((r) => r.evidence));
+  const sinceReview = new Set(journal.slice(0, reviewIndex).filter((r) => r.leg === 'run-tests' || r.leg === 'merge').map((r) => r.evidence));
+  if (markers.some((m) => m.tests === 'red' && sinceReview.has(m.sha))) return;
   const prepared = new Map(journal.flatMap((r) => {
     const start = r.leg === 'fix' ? fixStart(r) : undefined;
     return start && start !== r.evidence ? [[r.evidence, start] as const] : [];
   }));
   const content = contentHeads(pr.commits, markers, prepared);
-  const marker = markers.findLast((m) => beforeReview.has(m.sha) && content(m.sha) === content(head));
-  if (marker?.tests !== 'green' || !pr.commits.some((c) => c.sha === fix.evidence)
-    || content(marker.sha) !== content(fix.evidence) || (review.headSha && content(review.headSha) !== content(head))) return;
+  const start = fixStart(fix);
+  if (!start || !pr.commits.some((c) => c.sha === fix.evidence)
+    || content(start) !== content(fix.evidence) || content(start) !== content(head)) return;
+  if (review.headSha ? content(review.headSha) !== content(start)
+    : pr.commits.some((c) => c.sha === content(start) && c.at > review.submittedAt)) return;
   const decision = fixQuestionDecision(path.filter((s) => s.leg === 'fix').length, blockingCount(review.body ?? ''), pr.url ?? null, rounds >= bounds.rounds);
   switch (input.answers.get(decision.id)) {
     case 'park': return at('fixed', path, []);

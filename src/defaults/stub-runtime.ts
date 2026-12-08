@@ -267,7 +267,7 @@ async function gateBranch(ctx: LegCtx, entry: Partial<CourseEntry>, repositories
   if (!gitAt(ctx.checkout, ['remote']).split('\n').includes('origin')) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-  return heads.length ? { branch: branchOf(heads[0]), ready: undefined } : null;
+  return heads.length ? { branch: branchOf(heads[0]), oid: undefined, ready: undefined } : null;
 }
 
 const legRun: PrExec = (cmd, args, cwd) => {
@@ -456,7 +456,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = { branch, oid: merged, start: head, conflict: resolution,
         mayWait: !resolution && outcome === 'clean' && (ctx.claim?.station === 'reviewed' || !!ownerFix)
-          && (red['Baton-Tests'] === 'green' || (!!ownerFix && !failedGate && !preparation)),
+          && !lastRed && !failedGate && !preparation,
         mustPush: !!pushes && (unchangedSinceRed
           || (!!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate)) };
       // B-495: a fix after a red home gate whose candidate is no longer the tree that red tested —
@@ -476,11 +476,13 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     }
   }
   let greenHead: ReturnType<typeof requireGreenGate> | undefined;
+  let mergeHome: NonNullable<Awaited<ReturnType<typeof mappedHomePr>>>['merge'] | undefined;
   if (merge) {
-    const selected = await gateBranch(ctx, entry, repositories, ticketText);
+    const selected = await mappedHomePr({ ...ctx, repositories, prRefs: ticketPrRefs(ticketText), branchPatterns: patterns }, legRun);
     if (selected) {
       greenHead = requireGreenGate(ctx, selected.branch, selected.oid);
-      text = `${text ?? ''}\n\nBaton recorded a green gate for home PR head ${greenHead.head} with default branch ${greenHead.base}. Merge only that exact head using the forge's expected head check. If either ref has moved, stop.\n`;
+      mergeHome = selected.merge;
+      text = `Baton recorded a green gate for home PR head ${greenHead.head} with default branch at ${greenHead.base}. The stub, not the agent, submits the home merge.\n\nIn BATON_MERGE_PHASE=preflight, perform only the merge checks below, without writes, then end with exactly ready merge, ready squash, or ready rebase if ready. In BATON_MERGE_PHASE=close, do not merge the home PR; verify its delivery, handle sibling PRs and close the ticket. These phase rules take precedence over any older merge instructions below.\n\n${text ?? ''}`;
     }
   }
   // B-311: the reconcile agent reads the claim's context after its instructions, as references.
@@ -715,7 +717,25 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories, prRefs: ticketPrRefs(ticketText) }, legRun);
     let received: Received;
     try {
-      received = passCount > 1 ? await runPasses() : await runOnce({});
+      if (mergeHome && greenHead) {
+        const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+        const preflight = await runOnce({ BATON_MERGE_PHASE: 'preflight' });
+        const method = /^ready (merge|squash|rebase)$/.exec(lastLine(preflight.text))?.[1] as 'merge' | 'squash' | 'rebase' | undefined;
+        if (!method || preflight.conclusion) {
+          throw new LegError('error.blocked', `home PR merge preflight did not approve the write: ${lastOutput(preflight.text, preflight.stderr)}`);
+        }
+        const { base, head } = greenHead;
+        await mergeHome(head, branch, method, () => {
+          ctx.signal?.throwIfAborted();
+          if (fetchDefault(ctx.checkout, branch) !== base) {
+            throw new LegError('error.transient', 'refusing to merge: the default branch moved since the green gate; retest the current candidate');
+          }
+          ctx.signal?.throwIfAborted();
+        });
+        received = await runOnce({ BATON_MERGE_PHASE: 'close' });
+      } else {
+        received = passCount > 1 ? await runPasses() : await runOnce(merge ? { BATON_MERGE_PHASE: 'siblings-only' } : {});
+      }
     } catch (e) {
       if (verify === 'pr' && e instanceof AgentExitError && !ctx.signal?.aborted) {
         // If the forge cannot verify an open PR, Git can still recover the commit.
@@ -752,8 +772,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`);
         if (!fixHead) throw new LegError('error.blocked', `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
         if (preparedFix.mayWait && fixHead === oid) {
-          // Finish before the gate can chain. Sync alone can match this branch read to a
-          // completed review and a verified green marker in Baton's journal.
+          // Sync matches this unchanged fix to a completed review before asking the owner.
           return { reached: 'fixed', next: null, suspend: true, fixHead,
             outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? 'origin', sha: preparedFix.start } }],
             ...(conclusion ? { conclusion } : {}) };

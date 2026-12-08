@@ -55,19 +55,26 @@ if (leg === 'implement') {
   git('push', 'origin', 'HEAD');
   if (process.env.TEST_FIX_SWITCH_BACK) git('switch', 'main');
 } else if (leg === 'merge') {
-  const head = /green gate for home PR head ([0-9a-f]{40})/.exec(readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8'))?.[1];
-  const attempt = spawnSync('gh', ['pr', 'merge', pr, ...(head ? ['--match-head-commit', head] : [])], { encoding: 'utf8' });
+  if (process.env.BATON_MERGE_PHASE === 'preflight') {
+    console.log('ready merge');
+    process.exit(0);
+  }
+  const homeDelivered = process.env.BATON_MERGE_PHASE === 'close';
+  const attempt = homeDelivered ? { status: 0 } : spawnSync('gh', ['pr', 'merge', pr], { encoding: 'utf8' });
   if (attempt.error) throw attempt.error;
   // An agent that reports a refusal exits normally. It is the shipped leg that must fail.
   if (attempt.status !== 0) {
     console.log(attempt.stderr.trim());
   } else if (base === 'main') {
-    git('merge', '--no-edit', head ?? ref);
+    if (homeDelivered) {
+      git('fetch', 'origin', 'main');
+      git('merge', '--ff-only', 'FETCH_HEAD');
+    } else git('merge', '--no-edit', ref);
     writeFileSync(ticket, readFileSync(ticket, 'utf8').replace('status: available', 'status: done'));
     git('commit', '-m', 'Close the merged ticket', '--', ticket);
     git('push', 'origin', 'HEAD:main');
   } else if (base === 'staging') {
-    git('push', 'origin', `${head ?? ref}:refs/heads/staging`);
+    git('push', 'origin', `${ref}:refs/heads/staging`);
   } else {
     throw new Error(`unexpected merge base: ${base}`);
   }

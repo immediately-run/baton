@@ -20,6 +20,16 @@ the PR's change is on the default branch and the ticket is closed.
 
 ## Before merging
 
+When `BATON_MERGE_PHASE=preflight`, only read the PRs and apply the checks below. Do not merge,
+retarget, push, file tickets or close the ticket. If every PR is ready, end with exactly
+`ready merge`, `ready squash` or `ready rebase`, choosing the home repository's merge method
+(`ready merge` when unspecified; GitLab uses the project's method). Otherwise say why and stop.
+Only the stub submits the home merge, with the green-gated SHA as the forge's expected head.
+
+When `BATON_MERGE_PHASE=close`, the stub has already submitted the home merge. Never merge the
+home PR yourself. Verify delivery, then recheck and merge any sibling PRs and close the ticket.
+When `BATON_MERGE_PHASE=siblings-only`, there is no mapped open home PR to merge.
+
 Before starting you, the stub requires a green pre-merge gate recorded by Baton at the live
 home PR head, on the current default branch. The marker is an empty commit on the tested head.
 A newer push or base change requires a new gate run. Other repositories still use their own CI.
@@ -27,7 +37,7 @@ A newer push or base change requires a new gate run. Other repositories still us
 - **Never merge red.** Every required check on the PR's current head has concluded and passed. A
   check still running is not a pass; wait for it, or stop and say so.
 - No blocking finding is open on the PR.
-- Recheck approval on the exact head you will merge. Use the forge's expected head check. If
+- Recheck approval on the exact head that will merge. For sibling merges, use the forge's expected head check. If
   either of the tested refs moved or a conflict appeared after the gate, stop; do not change the
   PR branch in this leg.
 
@@ -38,7 +48,8 @@ A newer push or base change requires a new gate run. Other repositories still us
 - **Check the change was delivered:** the merge commit is an ancestor of the default branch
   (`git merge-base --is-ancestor <merge commit> origin/<default branch>`). A PR merged into
   another feature branch reports merged and is nowhere near the default branch.
-- Stacked PRs: retarget each to the default branch and merge from the bottom up.
+- A home PR that targets another branch must be retargeted and go through the gate again;
+  do not retarget it in this leg.
 - A ticket with PRs in several repositories (its `repos:`) merges every one, each delivered to
   its own default branch; the ticket is merged only when all are.
 
