@@ -59,11 +59,12 @@ const QUALIFIED = /^([A-Za-z0-9][A-Za-z0-9._-]{0,63}):([A-Za-z0-9][A-Za-z0-9._-]
 const LEG_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 export const REPLAY_USAGE = `baton leg replay <repository>:<ticket> <leg> [--run <n> | --run-id <id>] [--against <sha>]
-                [--accept-moved] [--home <dir>] [--url <url>] [-i KEY] [--env NAME]…
+                [--accept-moved] [--arena <dir>] [--url <url>] [-i KEY] [--env NAME]…
                 [--report <file>] [--executor <source>] [--timeout-s <seconds>]
   re-run one recorded leg run without a claim; nothing is written to Baton (R-BTN-84). -i KEY is
-  an owner's or an administrator's key, with which the run is read; --home is the home checkout
-  whose git holds the course's scripts and the ticket's code (default: $BATON_HOME, else .);
+  an owner's or an administrator's key, with which the run is read; --arena (old name --home) is
+  the arena checkout whose git holds the course's scripts and the ticket's code (default:
+  $BATON_ARENA, else .);
   --env names one more variable the replay environment keeps (a model provider's key), beside
   PATH, LANG, TZ, TERM and an isolated HOME — nothing else of the runner's own reaches the leg.`;
 

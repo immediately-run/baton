@@ -66,7 +66,7 @@ export const GITHUB_PR = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
  *  as `baton request` does; a malformed one names its first line. */
 export function readTicketSettings(root: string, where = root): TicketSettings {
   const path = join(root, '.baton', 'baton.json');
-  if (!existsSync(path)) throw new Error(`${where} has no .baton/baton.json — the ticket commands write the tickets a sync reads; run \`baton repo init\` there first`);
+  if (!existsSync(path)) throw new Error(`${where} has no .baton/baton.json — the ticket commands write the tickets a sync reads; run \`baton arena init\` there first`);
   let json: Record<string, unknown>;
   try {
     json = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;

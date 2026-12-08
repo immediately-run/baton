@@ -16,12 +16,13 @@ the arena's owners, its policy and its grants (and, proposed, its roster and its
 keys). Its sync tells Baton which tickets its source holds and what git shows of them; where each
 stands is Baton's own record (R-BTN-39). One Baton serves many arenas. What an arena
 covers is its owners' choice (the owner, 2026-11-26). The arena a CLI command acts on is
-**the arena in force**. The spec and these pages write "arena", and the API serves
-`/v1/arenas/{arena}` and an `arena` field beside the old names (R-BTN-371). **The CLI, the
-dashboard and the stored names still write an arena as a `repository`** — `--repo`, the screens
-`repository/…`, `repository_owners` — and the CLI still names the arena in force with `--home`
-and `BATON_HOME`; those names change in later stages ([B-358](../../tickets/B-358.mdx)), the old
-ones accepted meanwhile. "Home" and
+**the arena in force**. The spec and these pages write "arena", the API serves
+`/v1/arenas/{arena}` and an `arena` field beside the old names (R-BTN-371), and the CLI takes
+`--arena`, `BATON_ARENA` and `baton arena` beside `--home`, `BATON_HOME`, `baton home` and
+`baton repo` (R-BTN-127). **The dashboard and the stored names still write an arena as a
+`repository`** — the screens `repository/…`, `repository_owners` — and change in a later stage
+([B-358](../../tickets/B-358.mdx)), the old names accepted meanwhile. `--repo DIR` names a
+checkout directory, not an arena, and keeps its name. "Home" and
 "registered repository" are not words of Baton's vocabulary.
 
 **Repository, config repository, code repository.** A repository is a git repository, and nothing

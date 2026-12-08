@@ -232,7 +232,7 @@ export function readRequestPlan(root: string, course: string, sentence: string, 
   // committed in (B-98's review round 1: the course must be listed and opted in on the branch
   // the ticket LANDS on, never only on a branch the caller happens to be standing on).
   const settingsPath = join(at, '.baton', 'baton.json');
-  if (!existsSync(settingsPath)) throw new Error(`${site} has no .baton/baton.json — \`baton request\` files a ticket into a repository the sync reads; run \`baton repo init\` there first`);
+  if (!existsSync(settingsPath)) throw new Error(`${site} has no .baton/baton.json — \`baton request\` files a ticket into a repository the sync reads; run \`baton arena init\` there first`);
   let settings: BatonJson;
   try {
     settings = JSON.parse(readFileSync(settingsPath, 'utf8')) as BatonJson;
@@ -241,10 +241,10 @@ export function readRequestPlan(root: string, course: string, sentence: string, 
   }
   const listed = (settings.courses ?? []).map((c) => c.id);
   if (!listed.includes(course)) {
-    throw new Error(`${site}: course ${course} is not one .baton/baton.json lists (${listed.length ? listed.join(', ') : 'none'}) — add it to \`courses\` with \`baton repo init --course ${course}\``);
+    throw new Error(`${site}: course ${course} is not one .baton/baton.json lists (${listed.length ? listed.join(', ') : 'none'}) — add it to \`courses\` with \`baton arena init --course ${course}\``);
   }
   const courseFile = join(at, '.baton', 'courses', course, 'course.json');
-  if (sourceGraph === undefined && !existsSync(courseFile)) throw new Error(`${site}: .baton/courses/${course}/course.json is missing — run \`baton repo init --course ${course}\``);
+  if (sourceGraph === undefined && !existsSync(courseFile)) throw new Error(`${site}: .baton/courses/${course}/course.json is missing — run \`baton arena init --course ${course}\``);
   let graph: { starts_from?: unknown; start?: unknown; start_leg?: unknown };
   try {
     graph = JSON.parse(sourceGraph ?? readFileSync(courseFile, 'utf8')) as typeof graph;
@@ -254,7 +254,7 @@ export function readRequestPlan(root: string, course: string, sentence: string, 
   // R-BTN-131 (B-98): the course opts in. An ordinary course keeps its hand-filed tickets — its
   // start leg is written by whoever knows the work, not by one sentence.
   if (graph.starts_from !== REQUEST_ENTRY) {
-    throw new Error(`${site}: course ${course} does not start from a request — its course.json carries no starts_from: request. An ordinary course keeps its hand-filed tickets; a course that has gained one (create-spec, build-app) refreshes it with \`baton repo init --course ${course} --force\``);
+    throw new Error(`${site}: course ${course} does not start from a request — its course.json carries no starts_from: request. An ordinary course keeps its hand-filed tickets; a course that has gained one (create-spec, build-app) refreshes it with \`baton arena init --course ${course} --force\``);
   }
   if (typeof graph.start !== 'string' || typeof graph.start_leg !== 'string') {
     throw new Error(`.baton/courses/${course}/course.json names no start and start_leg`);

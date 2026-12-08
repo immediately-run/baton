@@ -125,14 +125,16 @@ export function homeOfCheckout(checkout: string): HomeEntry & { checkout: string
   const short = slug != null ? Object.entries(settings.repos ?? {}).find(([, path]) => path.toLowerCase() === slug)?.[0] : undefined;
   const repository = short ?? (slug != null ? (slug.split('/').at(-1) ?? '') : '');
   if (!REPOSITORY_ID.test(repository)) {
-    throw new Error(`${checkout}: its origin (${slug ?? 'none'}) names no repository id — name the repository yourself, or add the checkout as a home: baton home add <name> --repository <id> --checkout ${checkout}`);
+    throw new Error(`${checkout}: its origin (${slug ?? 'none'}) names no arena id — name the arena yourself, or add the checkout as an arena: baton arena add <name> --repository <id> --checkout ${checkout}`);
   }
   return { origin, repository, checkout };
 }
 
-/** Where the home in force came from (B-121): the `--home` flag, `BATON_HOME`, or homes.json's
- *  `default` — `baton home show` prints it. */
-export type HomeSource = '--home' | 'BATON_HOME' | 'default';
+/** Where the arena in force came from (B-121): the `--arena` flag (or its old name `--home`),
+ *  `BATON_ARENA` (or `BATON_HOME`), or homes.json's `default` — `baton arena show` prints it.
+ *  The CLI rewrites each new name to its old one before a command reads it (cli/arena.mjs,
+ *  B-358 stage 3), so the source is printed by its new name. */
+export type HomeSource = '--arena' | 'BATON_ARENA' | 'default';
 
 /** The home in force, as `baton home show` prints it and the CLI's commands read it. */
 export interface HomeInForce {
@@ -158,13 +160,13 @@ export function resolveHomes(opts: { flag?: string; env?: NodeJS.ProcessEnv; exp
   const env = opts.env ?? process.env;
   const homes = 'homes' in opts ? opts.homes : readHomes(opts.path ?? homesPath(env));
   const names = homes ? Object.keys(homes.homes) : [];
-  const listing = names.length ? `homes: ${names.join(', ')}` : 'no homes configured';
+  const listing = names.length ? `arenas: ${names.join(', ')}` : 'no arenas configured';
   const byName = (name: string, source: HomeSource): HomeInForce => {
     const home = homes?.homes[name];
-    if (!home) throw new Error(`${source} names no home ${name} — ${listing} (baton home list)`);
+    if (!home) throw new Error(`${source} names no arena ${name} — ${listing} (baton arena list)`);
     return { name, home, source };
   };
-  const byValue = (value: string, source: '--home' | 'BATON_HOME'): HomeInForce => {
+  const byValue = (value: string, source: '--arena' | 'BATON_ARENA'): HomeInForce => {
     if (looksLikePath(value, opts.exists)) {
       const ofCheckout = homeOfCheckout(resolve(value));
       return { name: ofCheckout.checkout, home: ofCheckout, source };
@@ -172,11 +174,11 @@ export function resolveHomes(opts: { flag?: string; env?: NodeJS.ProcessEnv; exp
     return byName(value, source);
   };
   let inForce: HomeInForce | null = null;
-  if (opts.flag !== undefined && opts.flag !== '') inForce = byValue(opts.flag, '--home');
-  else if (env.BATON_HOME) inForce = byValue(env.BATON_HOME, 'BATON_HOME');
+  if (opts.flag !== undefined && opts.flag !== '') inForce = byValue(opts.flag, '--arena');
+  else if (env.BATON_HOME) inForce = byValue(env.BATON_HOME, 'BATON_ARENA');
   else if (homes?.default != null) inForce = byName(homes.default, 'default');
   if (inForce && opts.explicitUrl != null && opts.explicitUrl !== '' && !sameOrigin(inForce.home.origin, opts.explicitUrl)) {
-    throw new Error(`the home in force (${inForce.name}) names origin ${inForce.home.origin}, but --url/BATON_URL names ${opts.explicitUrl} — never guess across origins (R-BTN-56, B-121): make them agree, or drop one`);
+    throw new Error(`the arena in force (${inForce.name}) names origin ${inForce.home.origin}, but --url/BATON_URL names ${opts.explicitUrl} — never guess across origins (R-BTN-56, B-121): make them agree, or drop one`);
   }
   return { inForce, names };
 }
@@ -189,9 +191,9 @@ export function runnerHome(value: string, env: NodeJS.ProcessEnv = process.env, 
   if (looksLikePath(value, exists)) return value;
   const homes = readHomes(homesPath(env));
   const home = homes?.homes[value];
-  if (!home) throw new Error(`--home names no home ${value}${homes ? ` — homes: ${Object.keys(homes.homes).join(', ')}` : ' and no homes.json is configured'} (baton home list, B-121)`);
+  if (!home) throw new Error(`--arena names no arena ${value}${homes ? ` — arenas: ${Object.keys(homes.homes).join(', ')}` : ' and no homes.json is configured'} (baton arena list, B-121)`);
   if (home.checkout == null) {
-    throw new Error(`the home ${value} names no checkout — baton run works a checkout; baton home add ${value} --repository ${home.repository} --origin ${home.origin} --checkout <path> names one (B-121)`);
+    throw new Error(`the arena ${value} names no checkout — baton run works a checkout; baton arena add ${value} --repository ${home.repository} --origin ${home.origin} --checkout <path> names one (B-121)`);
   }
   return home.checkout;
 }
@@ -199,23 +201,27 @@ export function runnerHome(value: string, env: NodeJS.ProcessEnv = process.env, 
 /** The help `baton home --help` prints (B-121): the commands, the file, and the resolution. */
 export function homesHelp(): string[] {
   return [
-    'baton home list                                               the homes, the default marked',
-    'baton home use <name>                                         make <name> the default home',
-    'baton home add [<name>] --repository <id> [--origin <url>] [--checkout <path>]',
-    '                   <name> defaults to the repository id; with --checkout the origin is',
+    'baton arena list                                              the arenas, the default marked',
+    'baton arena use <name>                                        make <name> the default arena',
+    'baton arena add [<name>] --repository <id> [--origin <url>] [--checkout <path>]',
+    '                   <name> defaults to the arena id; with --checkout the origin is',
     '                   read from its .baton/baton.json (baton_url) and an --origin that differs',
     '                   is refused; without one, --origin is required',
-    'baton home remove <name>                                      remove the home (and the default, if it was)',
-    'baton home show [--home <name|path>]                          the home in force, and where it came from',
+    'baton arena remove <name>                                     remove the arena (and the default, if it was)',
+    'baton arena show [--arena <name|path>]                        the arena in force, and where it came from',
     '',
-    `The homes live in ${homesPath()} — {default?: <name>, homes: {<name>: {origin,`,
-    'repository, checkout?}}} — beside keys.json, origins.json and runner.json. A home is a',
+    `The arenas live in ${homesPath()} — {default?: <name>, homes: {<name>: {origin,`,
+    'repository, checkout?}}} — beside keys.json, origins.json and runner.json. An entry is a',
     "convenience, never a boundary: it grants nothing, and every request is still signed and",
-    'checked as without it. The home in force — --home <name|path>, then BATON_HOME, then the',
-    "file's default — supplies the repository a command's missing <repository> and a bare ticket",
+    'checked as without it. The arena in force — --arena <name|path>, then BATON_ARENA, then the',
+    "file's default — supplies the arena a command's missing <repository> and a bare ticket",
     'id read in, and the origin a missing --url/BATON_URL calls; the argument you name always',
-    'wins, an origin that disagrees refuses (both named), and with several homes and none in',
-    'force a command that needs a repository refuses, listing them (B-121).',
+    'wins, an origin that disagrees refuses (both named), and with several arenas and none in',
+    'force a command that needs an arena refuses, listing them (B-121).',
+    '',
+    '`baton home`, --home and BATON_HOME are the old names of `baton arena`, --arena and',
+    'BATON_ARENA (B-358): both work until the owner retires the old names, and two names given',
+    'with different values refuse.',
   ];
 }
 
@@ -237,23 +243,23 @@ export function homeMain(argv: string[], io: HomesIo = {}): number {
   const path = io.path ?? homesPath(io.env ?? process.env);
   const homes = readHomes(path);
   const names = homes ? Object.keys(homes.homes) : [];
-  const listing = names.length ? `homes: ${names.join(', ')}` : 'no homes configured';
+  const listing = names.length ? `arenas: ${names.join(', ')}` : 'no arenas configured';
   if (argv.length === 0 || argv[0] === '--help' || argv[0] === '-h' || argv[0] === 'help') {
     for (const line of homesHelp()) log(line);
     return 0;
   }
   const [command, ...rest] = argv;
   if (command === 'list') {
-    if (rest.length) throw new Error('baton home list takes no argument');
+    if (rest.length) throw new Error('baton arena list takes no argument');
     if (!homes || !names.length) {
-      log(`no homes configured — baton home add <name> --repository <id> --origin <url> [--checkout <path>]`);
+      log(`no arenas configured — baton arena add <name> --repository <id> --origin <url> [--checkout <path>]`);
       return 0;
     }
     for (const name of names) {
       const h = homes.homes[name];
       log(`${homes.default === name ? '*' : ' '} ${name}  ${h.repository}  ${h.origin}${h.checkout ? `  ${h.checkout}` : ''}`);
     }
-    log(`* the default (baton home use <name> moves it) — ${path}`);
+    log(`* the default (baton arena use <name> moves it) — ${path}`);
     return 0;
   }
   if (command === 'show') {
@@ -262,36 +268,36 @@ export function homeMain(argv: string[], io: HomesIo = {}): number {
     const at = rest.indexOf('--home');
     if (at >= 0 && rest[at + 1] == null) throw new Error('--home needs a value');
     const restSansHome = at >= 0 ? rest.filter((_, i) => i !== at && i !== at + 1) : rest;
-    if (restSansHome.length) throw new Error('baton home show takes no argument');
+    if (restSansHome.length) throw new Error('baton arena show takes no argument');
     const { inForce } = resolveHomes({ ...(at >= 0 ? { flag: rest[at + 1] } : {}), env: io.env ?? process.env, homes });
     if (!inForce) {
-      log(`no home in force — ${listing}`);
+      log(`no arena in force — ${listing}`);
       return 0;
     }
     const h = inForce.home;
-    log(`home in force: ${inForce.name} — repository ${h.repository}, origin ${h.origin}${h.checkout ? `, checkout ${h.checkout}` : ''}`);
-    log(`from ${inForce.source}${inForce.source === 'default' ? ' (homes.json default; --home or BATON_HOME overrides it)' : ''}`);
+    log(`arena in force: ${inForce.name} — arena ${h.repository}, origin ${h.origin}${h.checkout ? `, checkout ${h.checkout}` : ''}`);
+    log(`from ${inForce.source}${inForce.source === 'default' ? ' (homes.json default; --arena or BATON_ARENA overrides it)' : ''}`);
     return 0;
   }
   if (command === 'use') {
     const [name, ...more] = rest;
-    if (more.length) throw new Error('baton home use takes one home name');
-    if (!name) throw new Error('baton home use <name> — the home to make the default');
-    if (!homes || !(name in homes.homes)) throw new Error(`no home ${name} — ${listing} (baton home list)`);
+    if (more.length) throw new Error('baton arena use takes one arena name');
+    if (!name) throw new Error('baton arena use <name> — the arena to make the default');
+    if (!homes || !(name in homes.homes)) throw new Error(`no arena ${name} — ${listing} (baton arena list)`);
     writeHomes(path, { ...homes, default: name });
     const h = homes.homes[name];
-    log(`home in force: ${name} — repository ${h.repository}, origin ${h.origin} (the default: baton board and a bare ticket id now read it, B-121)`);
+    log(`arena in force: ${name} — arena ${h.repository}, origin ${h.origin} (the default: baton board and a bare ticket id now read it, B-121)`);
     return 0;
   }
   if (command === 'remove') {
     const [name, ...more] = rest;
-    if (more.length) throw new Error('baton home remove takes one home name');
-    if (!name) throw new Error('baton home remove <name> — the home to remove');
-    if (!homes || !(name in homes.homes)) throw new Error(`no home ${name} — ${listing} (baton home list)`);
+    if (more.length) throw new Error('baton arena remove takes one arena name');
+    if (!name) throw new Error('baton arena remove <name> — the arena to remove');
+    if (!homes || !(name in homes.homes)) throw new Error(`no arena ${name} — ${listing} (baton arena list)`);
     const { [name]: _removed, ...kept } = homes.homes;
     const wasDefault = homes.default === name;
     writeHomes(path, { homes: kept, ...(wasDefault || homes.default == null ? {} : { default: homes.default }) });
-    log(`removed home ${name}${wasDefault ? ' (the default with it — baton home use <name> names the next)' : ''}`);
+    log(`removed arena ${name}${wasDefault ? ' (the default with it — baton arena use <name> names the next)' : ''}`);
     return 0;
   }
   if (command === 'add') {
@@ -303,16 +309,16 @@ export function homeMain(argv: string[], io: HomesIo = {}): number {
         const v = rest[++i];
         if (v === undefined) throw new Error(`${a} needs a value`);
         flags[a.slice(2)] = v;
-      } else if (a.startsWith('--')) throw new Error(`${a}: not a flag of baton home add (--repository, --origin, --checkout)`);
-      else if (positional.length >= 1) throw new Error(`${a}: baton home add takes one home name`);
+      } else if (a.startsWith('--')) throw new Error(`${a}: not a flag of baton arena add (--repository, --origin, --checkout)`);
+      else if (positional.length >= 1) throw new Error(`${a}: baton arena add takes one arena name`);
       else positional.push(a);
     }
     // B-121: `<name>` defaults to the repository id and matches its pattern.
     const name = positional[0] ?? flags.repository;
-    if (!name) throw new Error('baton home add [<name>] --repository <id> [--origin <url>] [--checkout <path>]');
-    if (!REPOSITORY_ID.test(name)) throw new Error(`${name}: a home name is like a repository id (R-BTN-47): lowercase, a letter first, at most 40 of [a-z0-9-]`);
-    if (!flags.repository) throw new Error('--repository is required — the home repository\'s id, e.g. docs');
-    if (!REPOSITORY_ID.test(flags.repository)) throw new Error(`--repository ${flags.repository}: a repository id (R-BTN-47), e.g. docs`);
+    if (!name) throw new Error('baton arena add [<name>] --repository <id> [--origin <url>] [--checkout <path>]');
+    if (!REPOSITORY_ID.test(name)) throw new Error(`${name}: an arena name is like an arena id (R-BTN-47): lowercase, a letter first, at most 40 of [a-z0-9-]`);
+    if (!flags.repository) throw new Error('--repository is required — the arena\'s id, e.g. docs');
+    if (!REPOSITORY_ID.test(flags.repository)) throw new Error(`--repository ${flags.repository}: an arena id (R-BTN-47), e.g. docs`);
     let origin = flags.origin;
     // With --checkout the origin is the checkout's own baton_url (R-BTN-56); an --origin that
     // differs is refused, both named — the same never-guess rule the home in force keeps.
@@ -329,10 +335,10 @@ export function homeMain(argv: string[], io: HomesIo = {}): number {
     if (!ORIGIN.test(origin)) throw new Error(`--origin ${origin}: an origin (R-BTN-137): scheme and host, no path, no trailing slash, e.g. https://baton.immediately.run`);
     const replaced = homes?.homes[name] != null;
     writeHomes(path, { ...(homes ?? { homes: {} }), homes: { ...(homes?.homes ?? {}), [name]: { origin, repository: flags.repository, ...(checkout != null ? { checkout } : {}) } } });
-    log(`home ${name}: repository ${flags.repository}, origin ${origin}${checkout ? `, checkout ${checkout}` : ''}${replaced ? ' (replaced the previous home of that name)' : ''}`);
+    log(`arena ${name}: arena ${flags.repository}, origin ${origin}${checkout ? `, checkout ${checkout}` : ''}${replaced ? ' (replaced the previous entry of that name)' : ''}`);
     return 0;
   }
-  throw new Error(`${command}: baton home list | use <name> | add [<name>] --repository <id> [--origin <url>] [--checkout <path>] | remove <name> | show`);
+  throw new Error(`${command}: baton arena list | use <name> | add [<name>] --repository <id> [--origin <url>] [--checkout <path>] | remove <name> | show`);
 }
 
 /** Re-exported for the tests and the runner's import: one spelling of the file's path. */

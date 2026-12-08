@@ -388,7 +388,7 @@ export function builtIn(id: string): BuiltIn | undefined {
 
 /** The id `init` scaffolds for `--course <id>`, or a refusal naming the choices. */
 export function scaffoldable(id: string): BuiltIn {
-  if (REPLACED[id]) throw new Error(`--course ${id}: renamed ${REPLACED[id]} — run \`baton repo init --course ${REPLACED[id]}\``);
+  if (REPLACED[id]) throw new Error(`--course ${id}: renamed ${REPLACED[id]} — run \`baton arena init --course ${REPLACED[id]}\``);
   const b = BUILT_INS.find((x) => x.id === id);
   if (!b) throw new Error(`--course ${id}: the CLI scaffolds ${BUILT_INS.map((x) => x.id).join(', ')}; write .baton/courses/${id}/ yourself`);
   return b;

@@ -48,9 +48,9 @@ A single rename would break every pinned CLI, runner, sync workflow and MCP clie
    - Responses name the field `arena`, and keep `repository` with the same value until stage 5.
    - The MCP tools gain `arena` parameters, still accepting `repository`.
 3. **The CLI and the runner.**
-   - Add `--arena` beside `--repo` and `--home`, and `BATON_ARENA` beside `BATON_HOME`. If both names are given, they must agree; otherwise the command refuses, naming both.
+   - Add `--arena` beside ~~`--repo` and~~ `--home`, and `BATON_ARENA` beside `BATON_HOME`. If both names are given, they must agree; otherwise the command refuses, naming both. `--repo DIR` names a checkout directory, not an arena, and keeps its name (the owner, 2026-12-08).
    - Messages say "arena". "The home in force" becomes "the arena in force".
-   - `baton repo …` gains the alias `baton arena …`.
+   - `baton repo …` gains the alias `baton arena …`, and so do `baton admin repo …` and `baton owner repo …` (the owner, 2026-12-08). `baton home …`'s verbs answer to `baton arena …` too.
    - The generated sync workflow and leg stubs write the new names. `baton repo init --check` reports stubs that still use the old ones.
    - The new flags change the `owner` and `admin` command surface, so the stage raises the version in `package.json` ([R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3), *Released operator commands*); publishing stays the owner's.
 4. **The dashboard and stored names.**
@@ -81,7 +81,7 @@ No new input carries authority. The new names are aliases of existing ones:
 ### Tests
 
 - **Stage 2:** every route under `/v1/arenas/` and `/v1/repositories/` gives the same status, body and authorization outcome, on both hosts.
-- **Stage 3:** `--arena` and `--repo`/`--home` are equivalent, `BATON_ARENA` and `BATON_HOME` are equivalent, and conflicting names are refused. A runner pinned to the last release before stage 3 still claims and finishes a leg.
+- **Stage 3:** `--arena` and ~~`--repo`/~~`--home` are equivalent, `BATON_ARENA` and `BATON_HOME` are equivalent, and conflicting names are refused. A runner pinned to the last release before stage 3 still claims and finishes a leg.
 - **Stage 4:** old screen links redirect. An export taken before the migration imports after it.
 - Name each behaviour change's scenario, with numbers from `node cli/baton.mjs tickets next scenario`.
 
@@ -100,3 +100,5 @@ _filed 2026-11-27._
 _2026-12-08: rules re-read: R-BTN-127 — the 2026-12-01 entry (B-409) adds the released-operator-commands check; stage 3 now raises the version._
 
 _2026-12-08: claimed by Claude._
+
+_2026-12-08: stage 3 — the owner kept `--repo DIR` (a checkout directory, not an arena), so `--arena` aliases `--home` alone; all three `repo` nouns gain `arena`. The CLI keeps calling `/v1/repositories` so it works against a Baton without stage 2; moving its paths to `/v1/arenas` joins stage 4._

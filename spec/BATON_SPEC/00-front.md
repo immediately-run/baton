@@ -23,10 +23,12 @@ in [`spec/BATON_SPEC_HISTORY.md`](../BATON_SPEC_HISTORY.md).
 > [vocabulary](../../docs/context/vocabulary.mdx), and the one a CLI command acts on is "the arena
 > in force". The git repository an arena's `.baton/` lives in is its **config repository**; a code
 > repository is named as one, and "repository" alone means a git repository. The API serves an
-> arena's routes and fields under both names (R-BTN-371). The CLI, the dashboard and the stored
-> names still write an arena as a `repository` — `--repo`, the `repository/…` screens,
-> `repository_owners` — and the CLI names the arena in force with `--home` and `BATON_HOME`;
-> those names change in later stages of B-358, the old ones accepted meanwhile.
+> arena's routes and fields under both names (R-BTN-371), and the CLI takes `--arena`,
+> `BATON_ARENA` and the noun `arena` beside `--home`, `BATON_HOME`, `home` and `repo`
+> (R-BTN-127). The dashboard and the stored names still write an arena as a `repository` — the
+> `repository/…` screens, `repository_owners` — and the CLI still calls the API by its
+> `/v1/repositories` routes; those names change in a later stage of B-358, the old ones accepted
+> meanwhile.
 
 ## Contents
 

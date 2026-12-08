@@ -166,13 +166,13 @@ export class LocalQueue {
   }
 }
 
-export const QUEUE_USAGE = `baton queue add <repository>:<id>[@leg] [--home DIR]
-baton queue list [--home DIR]
-baton queue remove <repository>:<id> [--home DIR]
+export const QUEUE_USAGE = `baton queue add <repository>:<id>[@leg] [--arena DIR]
+baton queue list [--arena DIR]
+baton queue remove <repository>:<id> [--arena DIR]
   — this host's local work queue for the runners on one home checkout (R-BTN-202, B-248). An
   order goes first while Baton answers, through the ordinary claim and every gate; while Baton is
-  unreachable the runner starts its @leg without a claim and reports the result when Baton answers again. --home defaults to
-  BATON_HOME, else the current directory.`;
+  unreachable the runner starts its @leg without a claim and reports the result when Baton answers again. --arena (old name --home) defaults to
+  BATON_ARENA (old name BATON_HOME), else the current directory.`;
 
 /** \`baton queue …\` — the host user's command; it never reaches Baton. */
 export function queueMain(argv: string[], cacheDir: string, resolveHome: (h: string) => string, out: (line: string) => void = (l) => process.stdout.write(`${l}\n`)): number {

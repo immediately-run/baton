@@ -333,7 +333,7 @@ export function pageFinding(root: string, settings: TicketSettings): { path: str
   if (!existsSync(join(root, rel))) return null;
   return readFileSync(join(root, rel), 'utf8') === ticketsPage(settings)
     ? null
-    : { path: rel, message: 'differs from the "How tickets work" page this release generates — `baton repo init --force` writes it again' };
+    : { path: rel, message: 'differs from the "How tickets work" page this release generates — `baton arena init --force` writes it again' };
 }
 
 /** `baton tickets check [--repo DIR] [--pr BASE [--claimed-status-only] [--forge FILE]]
@@ -515,7 +515,7 @@ export function ticketsHelp(): string[] {
     '                   claim to make (dibber claim <id>), 1 and why not',
     '',
     'Ticket files are Dibber\'s to write (B-326): file a ticket with `dibber new` — its number',
-    'comes from Baton through .dibber/config.json\'s coordinator, which `baton repo init` writes —',
+    'comes from Baton through .dibber/config.json\'s coordinator, which `baton arena init` writes —',
     'and write a status with `dibber claim | set | done`. `baton tickets new | claim | set | done`',
     'are refused, each naming its dibber command.',
     '',

@@ -127,7 +127,7 @@ export function parseSyncArgs(argv: string[], env: NodeJS.ProcessEnv = process.e
       if (!/^[0-9]+$/.test(v) || !Number.isSafeInteger(s) || s > BUSY_RETRY_MAX_S) throw new Error(`--busy-retry ${v}: a whole number of seconds, at most ${BUSY_RETRY_MAX_S} — the workflow step's own patience (B-89)`);
       out.busyRetryS = s;
     } else if (a === '--sync-key') out.syncKey = value();
-    else throw new Error(`${a}: not a flag of baton repo sync`);
+    else throw new Error(`${a}: not a flag of baton arena sync`);
   }
   return out;
 }
@@ -245,7 +245,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     if (c.source === undefined) { courses.push(c); continue; }
     const runs = new Set<string>();
     for (const f of courseFiles(root, at, c.id)) {
-      if (!f.regular || !isOverride(f.path)) throw new Error(`${coursePath(c.id)}/${f.path}: not an override of sourced course ${c.id}; use baton repo init --prune to remove identical copies`);
+      if (!f.regular || !isOverride(f.path)) throw new Error(`${coursePath(c.id)}/${f.path}: not an override of sourced course ${c.id}; use baton arena init --prune to remove identical copies`);
       const run = f.path.match(/^(.*\.run)\./)?.[1];
       if (run && runs.has(run)) throw new Error(`${coursePath(c.id)}/${f.path}: multiple run overrides for ${run}`);
       if (run) runs.add(run);
@@ -365,7 +365,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const snapshotFiles = !src && c.id === 'create-pr'
       ? gitText(root, 'ls-tree', '--name-only', at, '--', courseFile, REVIEW_DEFAULTS_PATH).split('\n') : null;
     if (!src && !(snapshotFiles ? snapshotFiles.includes(courseFile) : existsSync(join(root, courseFile)))) {
-      throw new Error(`${courseFile} is missing${snapshotFiles ? ` at ${at}` : ''} — run \`baton repo init --course ${c.id}\`${snapshotFiles ? ' and commit it' : ''}`);
+      throw new Error(`${courseFile} is missing${snapshotFiles ? ` at ${at}` : ''} — run \`baton arena init --course ${c.id}\`${snapshotFiles ? ' and commit it' : ''}`);
     }
     const course = JSON.parse(src?.graph ?? (snapshotFiles ? gitRaw(root, 'show', `${at}:${courseFile}`) : readFileSync(join(root, courseFile), 'utf8'))) as { start_leg?: string; legs?: Record<string, { max_runs?: number }> };
     if (snapshotFiles && course.legs?.review && course.legs.review.max_runs == null) {
@@ -578,7 +578,7 @@ export async function migrateMarkersMain(argv: string[], io: { root?: string; lo
   const log = io.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   const root = io.root ?? (argv.includes('--root') ? argv[argv.indexOf('--root') + 1] : process.cwd());
   const batonJsonPath = join(root, '.baton', 'baton.json');
-  if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
+  if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton arena init\` first`);
   const batonJson = JSON.parse(readFileSync(batonJsonPath, 'utf8')) as BatonJson;
   const file = join(root, MARKERS_FILE_RETIRED);
   if (!existsSync(file)) {
@@ -722,7 +722,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   const log = args.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   const root = args.root;
   const batonJsonPath = join(root, '.baton', 'baton.json');
-  if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
+  if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton arena init\` first`);
   const url = args.url ?? (JSON.parse(readFileSync(batonJsonPath, 'utf8')) as BatonJson).baton_url ?? DEFAULT_URL;
   const auth = args.auth ?? (args.syncKey ? syncKeyAuth(args.syncKey) : bearerAuth(args.token ?? process.env.BATON_SYNC_TOKEN ?? (await actionsToken(url))));
   // R-BTN-197 (B-254): the sync is a client of the API in its own right (the rule lists a

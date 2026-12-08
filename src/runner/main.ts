@@ -148,14 +148,14 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
  * the courses served, and absent it the runner serves every course its home declares (B-103).
  * Printed before any credential or network work, and the exit is 0. */
 export const RUN_USAGE = [
-  'usage: baton runner start (or baton run) [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]',
+  'usage: baton runner start (or baton run) [--harness opencode|claude-code] [--arena <checkout|arena name>] [--url <url>] [--session <id>]',
   '                 [--repository <id>] [--hostname <name>] [--capabilities a,b]',
   '                 [--beat-every <ms>] [--course <id>] [--executor <source>] [--concurrency <k>]',
   '                 [--config FILE] [--test-harness] [--verbose] [--restart-when-behind]',
   '',
-  'Runs this machine\'s runner: it heartbeats, claims a ticket of a course its home checkout',
-  'declares and runs each claim\'s legs one at a time. --home names a checkout, or a home of',
-  '~/.config/baton/homes.json, whose checkout it works (B-121).',
+  'Runs this machine\'s runner: it heartbeats, claims a ticket of a course its arena checkout',
+  'declares and runs each claim\'s legs one at a time. --arena (old name --home) names a checkout,',
+  'or an arena of ~/.config/baton/homes.json, whose checkout it works (B-121, B-358).',
   '',
   '  --capabilities a,b  narrows what the grant allows; it never enables what the grant does not.',
   '                      Absent, the runner declares what the grant allows — no flag is needed to',
@@ -638,7 +638,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   // harness, which declares itself on its heartbeat, may run the stub), naming the fix.
   const named = namedAgentCommand(home);
   if (named === 'echo' && !a.testHarness) {
-    process.stderr.write(`baton: .baton/baton.json names agent_command "echo" — a no-op agent: every leg takes its exit 0 and returns its position, so the claim "succeeds" while nothing happens. Run \`baton repo init --agent opencode\` (or --agent claude-code, or --agent-command <cmd>), or pass --test-harness for the test stub\n`);
+    process.stderr.write(`baton: .baton/baton.json names agent_command "echo" — a no-op agent: every leg takes its exit 0 and returns its position, so the claim "succeeds" while nothing happens. Run \`baton arena init --agent opencode\` (or --agent claude-code, or --agent-command <cmd>), or pass --test-harness for the test stub\n`);
     return 1;
   }
   // B-83: `--harness` drives — the home's settings name no agent_command, so the legs run the

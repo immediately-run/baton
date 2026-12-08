@@ -7,13 +7,17 @@
 // (TypeScript, node-only), so scripts/baton-run.mjs bundles it first, the way start-local does.
 //
 //   baton key create FILE [--comment TEXT]     an API key (R-BTN-159), beside SSH keys: FILE for -i, FILE.pub its public line
-//   baton home list | use <name> | add [<name>] --repository <id> [--origin <url>] [--checkout <path>]
-//                | remove <name> | show    (B-121: the CLI's homes, ~/.config/baton/homes.json —
-//                which home repository a command works when its argument names none; local, no
-//                request. The home in force — --home <name|path>, then BATON_HOME, then the
-//                file's default — supplies the repository a missing REPO or bare ticket id
+//   baton arena list | use <name> | add [<name>] --repository <id> [--origin <url>] [--checkout <path>]
+//                | remove <name> | show    (B-121: the arenas the CLI knows, ~/.config/baton/homes.json —
+//                which arena a command works when its argument names none; local, no
+//                request. The arena in force — --arena <name|path>, then BATON_ARENA, then the
+//                file's default — supplies the arena a missing REPO or bare ticket id
 //                reads in and the origin a missing --url/BATON_URL calls; the argument named
 //                always wins, and a differing origin refuses, both named, R-BTN-56)
+//   B-358 stage 3 (cli/arena.mjs): `baton arena` is also `baton repo` (sync, init, migrate-markers),
+//                and `baton admin|owner arena` is `baton admin|owner repo`; --arena is --home and
+//                BATON_ARENA is BATON_HOME. The old names work, each with a stderr line naming
+//                its new one; two names with different values refuse. --repo DIR keeps its name.
 //   baton admin -i KEY repo add <forge path> --owner-key PUB[,PUB…] [--id ID (default: the path's last segment)]
 //                [--forge github|gitlab|gitea|git] [--remote URL] [--web-base URL] [--default-branch main]
 //                [--sync-workflow PATH] [--mirror-workflow PATH] [--ci-identity none|github-actions|gitlab:<issuer>|gitlab-mirror:<issuer>]
@@ -185,6 +189,7 @@ import { send } from '../src/client/send.mjs';
 import { listSecrets, replaceRunnerKey, secretAdmin, updateOwnerSeed } from './secretCommands.mjs';
 /** @typedef {import('../src/client/send.mjs').BatonFetch} BatonFetch */
 import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
+import { arenaArgs } from './arena.mjs';
 export { send, DEFAULT_URL, homesPath };
 import { clientVersion, packageVersion, workingTreeOf } from '../src/client/version.mjs';
 
@@ -240,7 +245,7 @@ const need = (v, what) => {
 const repoOrHome = (given, home, what = 'the repository id') => {
   if (given != null && given !== '') return given;
   if (home?.repository != null) return home.repository;
-  if (home?.names?.length) throw new Error(`no home in force and no repository named — name one, or baton home use one of: ${home.names.join(', ')} (B-121)`);
+  if (home?.names?.length) throw new Error(`no arena in force and no arena named — name one, or baton arena use one of: ${home.names.join(', ')} (B-121)`);
   throw new Error(`${what} is required`);
 };
 /** B-121: a ticket argument — `<repository>:<id>`, or a bare local id in the home in force; the
@@ -254,7 +259,7 @@ const ticketArg = (t, home) => {
   // also with a home in force (round 1) — never a bogus request for a local id that begins `:`.
   if (i === 0) throw new Error('the ticket is <repository>:<id>');
   if (home?.repository != null) return { repository: home.repository, local: s };
-  if (home?.names?.length) throw new Error(`no home in force and no repository named — name one, or baton home use one of: ${home.names.join(', ')} (B-121)`);
+  if (home?.names?.length) throw new Error(`no arena in force and no arena named — name one, or baton arena use one of: ${home.names.join(', ')} (B-121)`);
   throw new Error('the ticket is <repository>:<id>');
 };
 const time = (v, what) => {
@@ -1104,7 +1109,7 @@ async function decisionList(argv) {
   // B-121: the home in force supplies the origin a missing --url/BATON_URL calls.
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
-  const repository = need(positional[0] ?? homes.inForce?.home.repository, 'the repository or a home in force');
+  const repository = need(positional[0] ?? homes.inForce?.home.repository, 'the arena or an arena in force');
   const keyFile = need(flags.identity, '-i KEY (a key with read access to the repository)');
   const request = (path) => send(url, { method: 'GET', path }, keyFile);
   const write = (text) => process.stdout.write(`${text}\n`);
@@ -1308,6 +1313,9 @@ const isConnectionArg = (_, i, args) => connectionOptions.includes(args[i]) || c
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
+  // B-358 stage 3 (R-BTN-127): `--arena`, `BATON_ARENA` and the noun `arena` are the old names'
+  // aliases, rewritten here before any command reads its arguments.
+  argv = arenaArgs(argv);
   if (argv[0] === 'archive-refused') {
     const { bundleLocal } = await import('../scripts/bundle.mjs');
     const { archiveRefusedMain } = await bundleLocal('src/runner/archiveRefused.ts', 'archive-refused.mjs');
@@ -1334,7 +1342,7 @@ export async function main(argv) {
   if ((first === 'help' && second === 'report' && third === 'soak') ||
       (first === 'report' && second === 'soak' && wantsSoakHelp())) {
     process.stdout.write(`Usage: baton report soak [<repository>] [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]
-Measure interventions, claim order, course deviations and capacity for one repository (defaults to the home in force).
+Measure interventions, claim order, course deviations and capacity for one repository (defaults to the arena in force).
   --from T                Inclusive ISO 8601 time with offset (default: three days before --to)
   --to T                  Exclusive ISO 8601 time with offset (default: server time)
   --max-idle-share PERCENT  Maximum idle capacity percentage (default: 5)

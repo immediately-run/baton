@@ -18,6 +18,21 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — R-BTN-127: the CLI takes `--arena`, `BATON_ARENA` and `baton arena` (B-358 stage 3).**
+  Rules changed: R-BTN-127 (the arena in force, *The old names*, the `arena` rows); the front's terminology note; added S-BTN-413.
+  The owner, 2026-12-08, on the two questions the stage left open: "Keep --repo (Recommended)" —
+  `--repo DIR` names a checkout directory, not an arena, so it keeps its name and `--arena`
+  replaces only `--home`; and "All three (Recommended)" — `baton arena`, `baton admin arena` and
+  `baton owner arena` alias their `repo` forms. `baton arena list | use | add | remove | show`
+  also alias `baton home`'s verbs, since "home" retires with "repository". The CLI rewrites each
+  new name to its old one before any command reads its arguments, so the two names reach the same
+  code; two names given different values exit 2, both named. Each old name prints one stderr
+  line naming its new one. The generated sync workflow runs `arena sync`, except under a `--pin`
+  to another commit, which may predate the name. The CLI still calls `/v1/repositories`, so it
+  keeps working against a Baton without stage 2; moving it to `/v1/arenas` waits for stage 4.
+  The surface changes, so `package.json` moves to 0.1.9 (*Released operator commands*); publishing
+  stays the owner's.
+
 - **2026-12-08 — R-BTN-371: the API serves an arena under `/v1/arenas` and names it `arena` (B-358 stage 2).**
   Rules changed: R-BTN-371 (added); §14's *Arena routes*; the front's terminology note; added S-BTN-412.
   Every `/v1/repositories[/…]` route is also served as `/v1/arenas[/…]`, and every `repository`

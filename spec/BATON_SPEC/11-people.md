@@ -227,19 +227,29 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     `{default?: <name>, homes: {<name>: {origin, repository, checkout?}}}`, the name matching an
     arena id's pattern (R-BTN-47) and defaulting to the arena id. An entry grants
     nothing: every request is signed and checked as without it.
-    - The arena in force is `--home <name|path>` (a value containing `/` or naming an existing
-      directory is a path, read as its checkout), then `BATON_HOME`, then the file's `default`.
+    - The arena in force is `--arena <name|path>` (a value containing `/` or naming an existing
+      directory is a path, read as its checkout), then `BATON_ARENA`, then the file's `default`.
     - It supplies the arena an omitted `<repository>` names, the arena a bare ticket
       id is read in, and the origin where `--url` and `BATON_URL` are absent. A `<repository>`
       positional or a qualified ticket id always wins.
     - The CLI exits 2 where the origin of the arena in force differs from `--url` or `BATON_URL`,
       naming both, and where the file names arenas, none is in force and the command needs an
       arena, listing them.
-    - `home add` with `--checkout` reads the origin from the checkout's `.baton/baton.json`
+    - `arena add` with `--checkout` reads the origin from the checkout's `.baton/baton.json`
       `baton_url` (R-BTN-56) and refuses an `--origin` that differs; without `--checkout`,
-      `--origin` is required. `home use` refuses an unknown name.
-    - `baton run` and `baton runner start` take `--home` as a checkout: a name resolves to its
+      `--origin` is required. `arena use` refuses an unknown name.
+    - `baton run` and `baton runner start` take `--arena` as a checkout: a name resolves to its
       entry's `checkout`, and an entry with none exits 2.
+  - **The old names (B-358).** Until the owner retires them, each old name is the same value as
+    its new one, read before any command reads its arguments: `--home` is `--arena`,
+    `BATON_HOME` is `BATON_ARENA`, the noun `home` is `arena` for `list`, `use`, `add`, `remove`
+    and `show`, and the noun `repo`, alone or under `owner` and `admin`, is `arena` for every
+    other verb (`admin repos` is `admin arenas`). A command given both names of a pair with
+    different values exits 2, naming both; the same value is read once. An old name prints one
+    stderr line naming its new name. `--repo DIR`, a checkout directory, is not an arena and
+    keeps its name. `arena init` writes the sync workflow with `arena sync`, unless `--pin`
+    names another CLI commit, which may not know it; `arena init --check` reports a workflow
+    pinned to this CLI that still runs `repo sync`.
   - **Naming an arena and a leg.** `<repository>` is omitted where the key file maps one
     arena, the arena in force names one, or the ticket names it. `<ticket>` is a qualified
     id, or a local id unique among the signing key's arenas where no arena is in force;
@@ -294,7 +304,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `runner register --token <t> --name <name> [--key ssh\|api] [--out <file>]` | registers with a token; `-i <current-key>` re-keys | R-BTN-117 |
   | `runner accept-grant <repository> [--confirm]`, `runner decline-grant <repository>` | accepts or declines a grant | R-BTN-146 |
   | `key create <file>` | local: makes an API key | R-BTN-159 |
-  | `home list`, `home use <name>`, `home add [<name>] --repository <id> [--origin <url>] [--checkout <path>]`, `home remove <name>`, `home show` | local: the arenas the CLI knows (`~/.config/baton/homes.json`) | R-BTN-127 |
+  | `arena list`, `arena use <name>`, `arena add [<name>] --repository <id> [--origin <url>] [--checkout <path>]`, `arena remove <name>`, `arena show` | local: the arenas the CLI knows (`~/.config/baton/homes.json`) | R-BTN-127 |
   | `server start --db <file> --admin-keys <file>` | local: starts the local host | R-BTN-56, R-BTN-158 |
   | `owner grants <repository>` | owners, grants, settings and bars | R-BTN-179, R-BTN-146 |
   | `owner grant <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key | R-BTN-58, R-BTN-146 |

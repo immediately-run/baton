@@ -148,7 +148,7 @@ export interface CheckSettings {
 export async function checkTickets(root: string, settings: MarkdownSettings = {}, check: CheckSettings = {}, opts: { today?: string; boardDone?: () => Promise<ReadonlySet<string>> } = {}): Promise<TicketsCheckResult> {
   const findings: TicketFinding[] = [];
   const settingsPath = join(root, '.baton', 'baton.json');
-  if (!existsSync(settingsPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
+  if (!existsSync(settingsPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton arena init\` first`);
   let batonJson: { items?: string; default_course?: string; repos?: Record<string, string> };
   try {
     batonJson = JSON.parse(readFileSync(settingsPath, 'utf8')) as typeof batonJson;
