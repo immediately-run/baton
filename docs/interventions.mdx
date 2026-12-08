@@ -4877,3 +4877,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner asked for a Baton CLI release that hands out numbers (0.1.4 cannot), and for fieldhouse, baton, hq and acp-spotter to use it. Main's 0.1.8 release job (run 47866448915, at bcd33bee) has been pending since 2026-12-07: the 2026-11-23 run 45169937105 (0.1.4, already on npm) still waits on the npm environment and holds the npm-release group
 - **Resolution:** Approving a deployment was refused to this session; the owner approves 45169937105 (its publish skips) and then 47866448915. Opened fieldhouse#114, baton#758, hq#12 and acp-spotter#28, pinning Dibber's coordinator to @immediately-run/baton@0.1.8; they merge once 0.1.8 is on npm
 - **Autonomous handling:** -
+
+## 2026-12-08 10:47 — npm test red on main (check:api, leg-join keys): #759 opened
+
+- **Host:** bering
+- **Tickets:** B-459, B-434, B-400, B-496, B-537
+- **Why it was needed:** B-434's and B-400's fix legs released cannot-finish:blocked, each reporting check:api red on main: GET/HEAD /v1/leg-join/keys "specified but not built". Confirmed on a clean clone of main 0ddc597a. B-459 (5d0f0dd3c) serves the route from src/core/front.ts, which check:api does not read; CI's test:no-quint does not run check:api, so CI stayed green. Every run-tests gate and every hand landing's full suite is red until it is fixed. #696's landing went red on it at 09:35 (vitest 509 files green)
+- **Resolution:** Opened #759: check:api lists the routes the front serves itself (only the leg-join keys) and fails if front.ts stops serving one; check:api, model:links, check:spec, check:wiki and link-spec-refs pass on main with it. A hand-built PR: it merges on the owner's approval and green CI. 0.1.8 confirmed on npm (tickets next present)
+- **Autonomous handling:** -
