@@ -170,7 +170,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose, under a policy admitting no `sync` arrival, a fact reader, the merge runner reading a closed set of forge facts, over an owner's confirmation per human action (R-BTN-192).
 - Chose to mask every kept variable whose name looks like a credential's, besides those the runner knows and those `mask_env` lists, over a list alone (R-BTN-144).
 - Chose an administrator's confirmed fence clear over bounding `fence_deadline` (R-BTN-19).
-- Chose `baton ticket request` to decide between a push and a PR by the forge's answer, on a side branch outside every `branch_pattern` (R-BTN-131, R-BTN-180).
+- Chose `baton request` to decide between a push and a PR by the forge's answer, on a side branch outside every `branch_pattern` (R-BTN-131, R-BTN-180).
 - Chose `timed_out`, and no `neutral` at all, for a check command's timeout or `exec` error (R-BTN-114).
 - Chose a two-step sign-in bind, the code's row previewed before an explicit yes, over one call that binds at once (R-BTN-155).
 - Chose a final retirement that ends everything scoped to the repository and never re-registers its id, over a reversible flag (R-BTN-47).

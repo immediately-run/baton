@@ -174,9 +174,7 @@ Not built, each a design its rule below still states:
     attempt) in the same transaction and answers `invalid-prerequisite`. The runner makes the
     same checks first.
   - **Not failed.** A valid `blocked` end is not a failed attempt, not a run for `max_runs`
-    (R-BTN-69), and starts no backoff. Repeated unchanged blocked ends of a leg raise
-    `baton.no-progress` (R-BTN-163; not built, B-549); an end blocked on a capability is not
-    counted, since the `capability` block (R-BTN-120) already says when no runner can serve it.
+    (R-BTN-69), and starts no backoff.
   - **How a leg says so.** A script throws `LegError(type, message, {prerequisite, instance?,
     commit?})`; a session sends `baton leg release --blocked --kind <kind> --ref <ref>
     [--instance <i>] [--commit <sha>]` on the local channel (R-BTN-106). An error naming a
@@ -292,7 +290,8 @@ Not built, each a design its rule below still states:
     Baton stores the question in `ticket_questions`, logs `question-posted` once per id, and
     shows it on the leg's Needs-you entry; a question posted for a ticket whose queued leg is
     not a person's is dropped and logged `question-dropped`. If the ticket loops back to the same
-    leg, its previous answer stays in history and does not close the new question.
+    leg, its previous answer stays in history and does not close the new question. The entry
+    also offers `park`, which holds the ticket (R-BTN-12; not built, B-544).
   - **A question from a leg's output.** A person's leg may declare `"question_from"`, a list of
     `{"output": <name>, "option"?: <id>}`, each `option` one of its own `options`. When the leg
     becomes the queued leg, Baton builds its question from the first entry whose output the run

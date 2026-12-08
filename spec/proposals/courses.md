@@ -106,8 +106,8 @@ R-BTN-69 (proposed). Each of these is refused as an unknown field today.
 `cancel`, and the fields only one kind has sit in one sub-object named for it. One rule replaces
 each kind's own exclusions: runners claim runner, reconcile and cancel legs, and fact and call
 legs are never offered. A selector's `run`, a course file's or an end's `next`, `exhausted` and
-`start_leg` name a runner leg; a finishing `advance`'s `next` names a person leg (R-BTN-63,
-R-BTN-116); Baton queues reconcile and cancel legs itself. Every leg has `from` and a `to` list. Moving the built kinds' fields (`asks`, `options`
+`start_leg` name a runner leg; a finishing `advance`'s `next` may name a person leg (R-BTN-63,
+R-BTN-116) until R-BTN-205's selector is built ([owner-question routing](owner-question-routing.md), D3); Baton queues reconcile and cancel legs itself. Every leg has `from` and a `to` list. Moving the built kinds' fields (`asks`, `options`
 and the rest; `arrives`; `reconciles`) into their sub-objects is B-554.
 
 | Field | On | Meaning | Rule |

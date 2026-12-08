@@ -63,7 +63,7 @@ with. Legs under `attached` are never refreshed (part 3).
 
 - **Executor data, opaque to Baton.** A leg's `executor` in its course file (R-BTN-69) and the
   arena's `.baton/baton.json` `legs.<course>.<leg>.executor` (R-BTN-51) are each a JSON object
-  of at most 4 KB as serialized; the runner passes both to `start` as `{course, home}`, and how
+  of at most 4 KB as serialized; the runner passes both to `start` as `{course, arena}`, and how
   they combine is the executor's. Baton defines no key in it. The sync refuses a value that is
   not an object or is over the bound, naming the leg, validates both against the JSON schema
   the arena's `executor_schema` names, if it names one (R-BTN-108's validator), and posts the

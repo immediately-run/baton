@@ -4,19 +4,19 @@ status: available
 topics: [baton, cli, security]
 owns: {}
 prs: []
-title: "B-571 — baton repo protect --print prints the forge gate's per-arena fragment"
+title: "B-571 — baton repo protect --print-gate prints the forge gate's per-arena fragment"
 depends_on: []
 order: 1350
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: "Fieldhouse's forge gate holds a hand-kept copy of four facts Baton owns (served repositories, branch patterns, ticket paths, protected paths), reconciled by a weekly audit, and it has drifted. baton repo protect --print prints the gate's per-arena fragment from Baton's record, so the gate's file is generated, not copied. Fieldhouse half: FLDH-123."
+description: "Fieldhouse's forge gate holds a hand-kept copy of four facts Baton owns (served repositories, branch patterns, ticket paths, protected paths), reconciled by a weekly audit, and it has drifted. baton repo protect --print-gate prints the gate's per-arena fragment from Baton's record, so the gate's file is generated, not copied. Fieldhouse half: FLDH-123."
 updated: 2026-12-08
 ---
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
 
-**Spec:** [R-BTN-180](../spec/BATON_SPEC/12-security.md#sec-12-8) (`baton repo protect`), [R-BTN-184](../spec/BATON_SPEC/12-security.md#sec-12-8) (`paths.protected`), [R-BTN-141](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (branch patterns), [R-BTN-140](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) and [R-BTN-138](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) (code repositories, by id), [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (ticket paths), [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3); FIELDHOUSE_SPEC R-FH-93 and R-FH-95 (the gate's configuration and the audit).
+**Spec:** [the security proposal §2](../spec/proposals/security.md#2-checking-the-forges-protection-128-proposed) (`--print-gate`), [R-BTN-180](../spec/BATON_SPEC/12-security.md#sec-12-8) (`baton repo protect`), [R-BTN-184](../spec/BATON_SPEC/12-security.md#sec-12-8) (`paths.protected`), [R-BTN-141](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (branch patterns), [R-BTN-140](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) and [R-BTN-138](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) (code repositories, by id), [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (ticket paths), [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3); FIELDHOUSE_SPEC R-FH-93 and R-FH-95 (the gate's configuration and the audit).
 
 **Review:** G1 (Baton's side).
 
@@ -28,15 +28,15 @@ Served repositories, branch patterns, ticket paths and protected paths are copie
 
 ### Plan
 
-1. **`--print`.** `baton repo protect <arena> --print` writes, to stdout, the forge gate's fragment for that arena: the served repositories by forge path and immutable id, the branch patterns, the ticket paths and the protected paths, in the gate's configuration shape, sorted and stable so that a diff means a change.
-2. **From Baton's record only:** the policy read and the arena's registry entry, with the caller's own key. It writes nothing.
+1. **`--print-gate`.** `baton repo protect <arena> --print-gate` writes the fragment the security proposal §2 states to stdout, beside `--print`, which prints the forge ruleset.
+2. **Read-only:** it reads with the caller's own key and writes nothing.
 3. **The shape is pinned:** a fixture in `test/` holds the fragment's schema, shared with FLDH-123's check.
 
 The gate still reads only its own file; the human-only identity lands the generated file (R-FH-95), which is a live act and not this ticket's.
 
 ### Exit criteria
 
-- [ ] Scenarios (S-BTN-n): `--print` on a fixture arena prints the expected fragment byte for byte; a change to `paths.protected` changes exactly its lines; a refused branch pattern is reported, not printed.
+- [ ] Scenarios (S-BTN-n): `--print-gate` on a fixture arena prints the expected fragment byte for byte; a change to `paths.protected` changes exactly its lines; a refused branch pattern is reported, not printed.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
 ### Trust
@@ -51,3 +51,5 @@ No new input: the fragment is derived from the policy and registry Baton already
 ## Status
 
 _filed 2026-12-08 by the complexity-review session._
+
+_(2026-12-08: review round 2: the fragment's flag is `--print-gate`, stated once in the security proposal §2; `--print` keeps printing the forge ruleset.)_

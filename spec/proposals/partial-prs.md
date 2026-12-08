@@ -175,13 +175,13 @@ the sibling. None of this changes the ticket-wide delivery check.
    the sync's coverage test still passes, but `verifyPrsMerged` still rejects completion, including
    on the test and fix early outs. Also reject completion in the runner when the forge reports a
    default-branch merge whose commit is not reachable from the fetched default tip.
-6. **Late sibling:** settle a partial, open and record the next arena PR at `implement` close,
+6. **Late sibling:** settle a partial, open and record the next config-repository PR at `implement` close,
    then open a fresh mapped sibling by hand while at `pr-open`. Admit it once into the same
    pass, include its CI and review in the gates, and leave the reopened consumed PR out. Repeat
    with the sibling opened after approval: the old approval cannot send the expanded work set to
    merge. Redeliver the fact and verify it neither adds the PR again nor refills any budget.
 7. **Admission and approval in one observation:** at `pr-open`, read a verified late sibling
-   and a fresh hand approval covering only the recorded arena PR. Submit both arrivals in both
+   and a fresh hand approval covering only the recorded config-repository PR. Submit both arrivals in both
    posting orders: only admission applies, `run-tests` stays queued, and the sibling needs its
    own review. Replay the old verdict after admission, including a verdict deferred under a hold:
    the unchanged station does not make the old revision valid again.

@@ -20,13 +20,12 @@ Not built either, each a design its rule below still states:
   `{backoff_ms: [<ms>…], max_failed}`: a list of backoffs and the failed attempt that holds.
 
 Built and retiring, each noted where it is stated: `hitl` and a course's `suspend` declarations
-(R-BTN-160, B-564); the dependency question (R-BTN-71, B-564); the `capability` class and the
-ends `released:cannot-finish:capability` and `released:provider-exhausted` (R-BTN-160, §9.4,
-B-549).
+(R-BTN-160, B-564); the dependency suspension and `baton.dependency` (R-BTN-71, R-BTN-163,
+B-564); the ends `released:provider-exhausted` and `released:provider-suspended` (§9.4, B-549).
 
 ### 7.1 Raising a condition
 
-- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523 B-549 B-564`
+- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523 B-564`
   - **Type.** A condition is a typed event that a running leg raises. Its type matches
     `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` and is at most 64 characters long. The dots form a
     hierarchy: `warning.flaky-test` is a `warning`, so a declaration for `warning` covers it.
@@ -36,17 +35,18 @@ B-549).
     |---|---|---|
     | `warning` | `notify` | any leg |
     | `interact` | `notify` | a leg (R-BTN-195) |
-    | `error` | `interrupt` | any leg; core's classes are `error.transient`, `error.spec`, `error.blocked`, `error.contract-output`, `error.contract-input` and `error.needs-person` (R-BTN-195) |
+    | `error` | `interrupt` | any leg; core's classes are `error.transient`, `error.capability`, `error.spec`, `error.blocked`, `error.contract-output`, `error.contract-input` and `error.needs-person` (R-BTN-195) |
     | `baton` | per sub (R-BTN-163) | core only |
 
     Any leg may raise a standard type, or a subtype of one, without declaring it. `baton` and
     `baton.*` are core's alone: the validator refuses a course declaring them and Baton refuses a
     leg's raise of them (`invalid-params`). A leg may narrow what it may raise: `"conditions": []`
     allows none and `"conditions": ["warning"]` allows only warnings.
-  - **Retiring.** Built and going: the standard type `hitl` (disposition `suspend`, any leg), a
-    course type's `suspend` disposition and its `wait_s` (0 to 900, read by nothing), a leg's
-    `suspend` raise being listed under Needs you (B-564); and the core class `error.capability`
-    with its floor type (R-BTN-122, B-549).
+  - **Retiring** (B-564). Built and going: the standard type `hitl` (disposition `suspend`, any
+    leg); a course type's `suspend` disposition and its `wait_s` (0 to 900, read by nothing); a
+    leg's `suspend` raise, listed under Needs you with a `url` kept only under R-BTN-92's link
+    rule, which closes only when its repository is retired (R-BTN-47); and the validator's
+    refusal of an autonomous leg naming a `suspend` type (R-BTN-195).
   - **Declaring.** A course declares its own types in the course file (R-BTN-69):
     `"conditions": {<type>: {"disposition": "interrupt" | "notify",
     "restarts": {<id>: <description>}, "default": <id>, "retryable": <bool>, "description":
@@ -170,7 +170,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 ### 7.3 Needs you and Baton's own conditions
 
-- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-549 B-564`
+- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-564`
   - **Needs you**, which the dashboard's Conditions screen draws (§11.4), lists, until each
     closes:
     - every open condition, with its type, restarts, default, detail and `url`;
@@ -197,20 +197,22 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
       Any owner act that clears the hold under a `baton.retries` or `baton.contract` condition
       closes the condition, R-BTN-12's unhold included.
-    - **`baton.no-progress`** is core's other `suspend` condition, on the whole ticket with no
-      default, holding a `condition` block (R-BTN-120) until an owner resolves it or its cause
-      ends. Core alone raises it; no sync post or course names it (§4.4).
+    - **`baton.no-progress` and `baton.dependency`** are core's other `suspend` conditions, each
+      on the whole ticket with no default, holding a `condition` block (R-BTN-120) until an
+      owner resolves it or its cause ends. Core alone raises them; no sync post or course names
+      either (§4.4).
 
-      | Raised when | Restarts |
-      |---|---|
-      | a ready queued runner leg has used its `max_runs` (R-BTN-63) | `grant` restarts that leg's count (R-BTN-63); `park` sets an owner hold |
-      | two consecutive ended claims suspend, or end `released:blocked` on anything but a capability (not built, B-549), at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged end raises it again); `park` sets an owner hold |
+      | Condition | Raised when | Restarts |
+      |---|---|---|
+      | `baton.no-progress` | a ready queued runner leg has used its `max_runs` (R-BTN-63) | `grant` restarts that leg's count (R-BTN-63); `park` sets an owner hold |
+      | `baton.no-progress` | two consecutive ended claims suspend at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged suspension raises it again); `park` sets an owner hold |
+      | `baton.dependency`, retiring (B-564) | a dependency suspension (R-BTN-71), its `ref` the target ticket; its cause ends when the target reaches an end station or its source shows it closed | `depend`, `go-on` and `park`, as R-BTN-71 says |
 
-      It names the station, the leg and, for a repeat, both claim ids. A change to the compared
-      state closes it and lifts only its own block. Raising it spends no run or round and restarts
-      no count. Unaccepted posts, runner explanations and changes outside Baton's record do not
-      change the comparison. It is listed under Needs you as every open condition is, and
-      answered as *Resolving* says.
+      A `baton.no-progress` names the station, the leg and, for a repeat, both claim ids. A
+      change to the compared state closes it and lifts only its own block. Raising it spends no
+      run or round and restarts no count. Unaccepted posts, runner explanations and changes
+      outside Baton's record do not change the comparison. Both are listed under Needs you as
+      every open condition is, and answered as *Resolving* says.
     - **Every other core condition** is a `notify` condition `baton.<sub>`, where `<sub>` is the
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.
@@ -332,7 +334,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     | default policy | `max_attempts` 3, `backoff_s` 3600 |
     | ceiling `max_attempts` | 10 |
     | floor `backoff_s` | 60 |
-    | floor types, never retried | core's `spec`, `contract-input` |
+    | floor types, never retried | core's `capability`, `spec`, `contract-input` |
 
     - `baton course test` warns where the bounds cut a course's policy back, and the course's
       view shows the policy in force.

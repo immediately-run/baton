@@ -41,6 +41,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `model_id` | optional; a label no rule reads |
   | `executor` | optional, a CLI runner's: `{provides: [<capability>…]}` (R-BTN-107) |
   | `capabilities` | the declared capabilities, roles and holdings (R-BTN-121, R-BTN-174) |
+  | `withdrawn` | not built (B-549): `[{capability, reason, probe_at}]`, each capability the runner stopped declaring because the account behind it cannot serve, `reason` untrusted text (§12.3) (R-BTN-72) |
   | `tags` | optional (R-BTN-60) |
   | `lease_timeout_s` | R-BTN-9 |
   | `concurrency` | R-BTN-4 |
@@ -239,7 +240,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     allows nothing, logs that once at startup.
   - **An account that cannot serve withdraws the need** (not built, B-549). When the account
     behind a capability the runner declares is exhausted or suspended, the runner stops
-    declaring that capability, logs the reason, and declares it again once a probe passes: the
+    declaring that capability, sends it in `withdrawn` with the reason and when it probes next
+    (R-BTN-9), and declares it again once a probe passes: the
     capability's `check` (R-BTN-121), or, for a name its executor `provides`, the executor
     stating it again (R-BTN-107). A leg in flight on it ends `released:blocked` on that
     capability (R-BTN-126), so another runner that declares it can take the leg; when none

@@ -67,7 +67,7 @@ of them as closed, and `baton owner resolve` cannot reopen a ticket that has no 
   `stations[].decisions`. Two older create-pr decisions are posted the same way, and Part 5 must
   retire or move them too: `review-rounds-<n>` (leg `adjudicate`, options `merge`, `owner` and
   `round`, which grants one review run; B-110, `roundsDecision`) and `run-tests-unreachable` (leg
-  `run-tests`, option `skip`, asked when the gate cannot test several arena PRs;
+  `run-tests`, option `skip`, asked when the gate cannot test several PRs in the config repository;
   `unreachableDecision`). B-456's `mergeOwnerDecision` (#574) would be a fifth; core stores them in `ticket_decisions` (`src/core/blocks.ts`) and a fix
   leg reads the answer from `decision_answers` (`src/defaults/review-question.ts`). Only
   `docs/standard-courses.mdx` describes them; §4.4 still carries the `decisions?` field and no

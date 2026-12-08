@@ -390,10 +390,8 @@ Designs for this section that are not built are on the proposal page
   names is queued as §9.4 says, and without one R-BTN-83's arrival left with nothing queued
   applies.
   The next claimant starts at Baton's station.
-  - **Dependency suspensions** retire with `suspend_output` (not built, B-564): the leg ends
-    instead, and a person's leg asks the dependency question with the options `depend`, `go-on`
-    and `park` (R-BTN-116). An ordinary, non-autonomous runner leg may declare
-    `suspend_output: {name, schema: "std:ticket-dependency@1"}` (R-BTN-110). This is separate from
+  - **Dependency suspensions** (retiring, B-564). An ordinary, non-autonomous runner leg may
+    declare `suspend_output: {name, schema: "std:ticket-dependency@1"}` (R-BTN-110). This is separate from
     its completed-run outputs. The running leg may suspend at its current station with itself next,
     no end evidence, and only the declared output. Baton checks that the target is another live
     ticket in the same arena. It raises `baton.dependency` (R-BTN-163) without finishing the run,
@@ -401,6 +399,12 @@ Designs for this section that are not built are on the proposal page
     declared in the synced ticket; `go-on` allows retry and prevents another dependency suspension
     for that target; `park` holds the ticket until unparked. Neither the output nor an answer edits
     the ticket source.
+  - **The dependency question** (not built, B-564). A leg that finds its ticket cannot be built
+    before another ends by `needs_person` (R-BTN-195), its `detail` naming the other ticket. The
+    course's person leg `dependency` (`"asks": "owner"`, `"answer_source": "person"`, R-BTN-116)
+    has two outcomes in its `to`: `depend`, a station whose leg onward waits on the other ticket
+    through the `ticket` prerequisite (R-BTN-120), and `go-on`, the asking leg's departure, from
+    which that leg runs again. `park` is the Needs-you entry's (R-BTN-116).
 - **Disagreement, not movement.** A ticket moves only along edges. A snapshot whose facts
   disagree with Baton's position moves nothing: its arrival is recorded unapplied (R-BTN-39),
   and the selector sees the facts (R-BTN-205); the owner's adopt and route that would settle it
@@ -527,7 +531,7 @@ Designs for this section that are not built are on the proposal page
   | `std:decision@1` | `{id, leg, option, reached, ref?, answered_by?, commit?}`, a person's answer (R-BTN-116) |
   | `std:review-question@1` | `{finding, question, options, recommended}`: bounded display text and the zero-based index of the recommended option; see [the standard courses](../../docs/standard-courses.mdx) |
   | `std:owner-question@1` | `{question, finding?}`: bounded display text, a leg's question for a person's leg whose options are the course's (R-BTN-116) |
-  | `std:ticket-dependency@1` | `{ticket, evidence}`: a local ticket id and bounded one-line evidence of a missing prerequisite |
+  | `std:ticket-dependency@1` | `{ticket, evidence}`: a local ticket id and bounded one-line evidence of a missing prerequisite; retiring with `suspend_output` (B-564) |
   | `std:host-flaky@1` | `{host, files: [{file, seconds}]}`: isolated test reruns that passed |
   | `std:arrival@1` | `{leg, reached, next?, ref?}`: a leg's arrival at one of its outcomes (R-BTN-39, R-BTN-191) |
   | `std:evidence@1` | `{ref, kind}`: work a ticket may have had done outside Baton, `kind` `merged-early` or `mention` (R-BTN-203); Baton also keeps a refused arrival as `fact` (R-BTN-39) |

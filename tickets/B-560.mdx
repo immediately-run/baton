@@ -28,11 +28,11 @@ The policy is versioned, floored and "never asks whether a change tightens or lo
 
 ### Plan
 
-1. **Into the policy.** The policy gains `forge_identities: [{host?, id, class}]` (by immutable forge id, R-BTN-138; class `pusher`, `runner` or `human`, one per entry, replacing `pushers`, `runner_pushers` and the knob `human_identity`), `code_repos` and `scope_policy`. A change to them is a policy change: versioned, floored, approved by `approvers`. The owner-settings routes and commands for them go.
+1. **Into the policy.** The policy gains `forge_identities: [{host?, id, class}]` (by immutable forge id, R-BTN-138; class `pusher`, `runner` or `human`, one per entry, a forge id in at most one entry, else `invalid-params`, replacing `pushers`, `runner_pushers` and the knob `human_identity`), `code_repos` and `scope_policy`. A change to them is a policy change: versioned, floored, approved by `approvers`. The owner-settings routes and commands for them go.
 2. **Pushers by id.** The webhook adapters read the pusher's forge id so the scope cross-check (§12.9) and R-BTN-139 match `forge_identities` by id: GitHub `sender.id` on both routes, GitLab `user_id`, Gitea `pusher.id` (§3's adapter table).
 3. **One `approvers` list** replaces `approvers.members` and `approvers.policy`. A stored policy whose two lists differ migrates to the stricter: the human-only one if either is human-only, else the entries both name; where neither implies the other the repository is left for the owner (§12.8).
 4. **Two presets**, `cooperative` and `protected`. A policy naming `plain-git` becomes `cooperative`; one naming `protected-hardware` becomes `protected` with its one knob set.
-5. **Migration.** A new numbered migration writes each arena's current settings into a new policy version, value for value, and records it as Baton's migration act. The owner settings that stay outside the policy (`retry`, `runner_faults`, `transcript_repos`, `artifact_buckets`, `exhausted_retry_s`, `api_keys`, `unblocked_trigger`) keep R-BTN-186's rule: a change that loosens one needs `approvers`, as it needs `approvers.policy` today. The tighten-or-loosen question survives for holds, bars and those settings.
+5. **Migration.** A new numbered migration writes each arena's current settings into a new policy version, value for value, and records it as Baton's migration act. The owner settings that stay outside the policy (`retry`, `runner_faults`, `transcript_repos`, `artifact_buckets`, `exhausted_retry_s`, `api_keys`; `unblocked_trigger` goes with B-559) keep R-BTN-186's rule: a change that loosens one needs `approvers`, as it needs `approvers.policy` today. The tighten-or-loosen question survives for holds, bars and those settings.
 
 ### Exit criteria
 
@@ -48,8 +48,11 @@ No new authority. Who may change these settings becomes the policy's `approvers`
 
 - R-BTN-189: a guarantee holds only while its floors hold; the migration lowers no floor.
 - R-BTN-139: only listed identities' forge writes count.
+- R-BTN-188: a forge id has one class; a policy naming one id in two entries is refused `invalid-params`.
 - R-BTN-140: a ticket reaches only code repositories the list names.
 
 ## Status
 
 _filed 2026-12-08 by the complexity-review session._
+
+_(2026-12-08: review round 2: a forge id appears in at most one `forge_identities` entry; `unblocked_trigger` is B-559's, not this ticket's.)_

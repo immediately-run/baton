@@ -10,13 +10,13 @@ order: 1328
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: "When the account behind a capability is exhausted or suspended, the runner stops declaring that capability, with a reason and a probe, so another runner can take the leg; a leg in flight ends released:blocked on it. released:provider-exhausted, released:provider-suspended, released:cannot-finish:capability and the leg-level retry row for them go. Supersedes B-540."
+description: "When the account behind a capability is exhausted or suspended, the runner stops declaring that capability, with a reason and a probe, so another runner can take the leg; a leg in flight ends released:blocked on it. released:provider-exhausted and released:provider-suspended go, and an account that cannot serve no longer ends a leg released:cannot-finish:capability. Supersedes B-540."
 updated: 2026-12-08
 ---
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets", and on C1 chose "Withdraw need (Recommended)".
 
-**Spec:** [R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9) (what a runner declares is its statement), [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6), [R-BTN-76](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3) (readings), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (the capability block; the `retry` row), [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) (`exhausted_retry_s`), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (the ends), [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat), [R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) and [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (repeated blocked ends and `baton.no-progress`).
+**Spec:** [R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9) (what a runner declares is its statement), [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6), [R-BTN-76](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3) (readings), [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the withdrawal), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (the capability block), [R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (the blocked end), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (the ends), [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat's `withdrawn`), [S-BTN-20](../spec/BATON_SPEC/15-verification.md#scenarios).
 
 **Review:** C1.
 
@@ -24,21 +24,20 @@ updated: 2026-12-08
 
 ### What happens now
 
-"This runner cannot serve that leg now" has about ten signals. An exhausted account ends a leg `released:provider-exhausted`, which writes a `retry` row on the ticket's leg. That row refuses every runner, including the fallback runner R-FH-63 expects to take the leg. `released:provider-suspended` and `released:cannot-finish:capability` are two more ends for the same case.
+"This runner cannot serve that leg now" has about ten signals. An exhausted account ends a leg `released:provider-exhausted`, which counts no attempt and writes no wait, so the leg is offered again at once and a dry account loops; the leg-level `retry` wait proposed for it (B-540, S-BTN-20) was never built. `released:provider-suspended` and a provider's `released:cannot-finish:capability` are two more ends for the same case.
 
 ### Plan
 
-1. **Withdraw.** A runner whose account behind capability C is exhausted or suspended stops declaring C in its heartbeat and sends `{capability, reason, probe_at}` for it. It declares C again when its probe passes. Runners that still declare C are offered the leg as usual.
+1. **Withdraw.** A runner whose account behind capability C is exhausted or suspended stops declaring C and sends `{capability, reason, probe_at}` for it in its heartbeat's `withdrawn` (R-BTN-9). It declares C again when its probe passes. Runners that still declare C are offered the leg as usual.
 2. **In flight.** A leg running on C ends `released:blocked` on C: no attempt spent, no wait on the leg.
 3. **Nobody can serve C:** the capability block (R-BTN-120), as for any undeclared capability.
-4. **Delete** `released:provider-exhausted`, `released:provider-suspended`, `released:cannot-finish:capability`, the leg-level `retry` row written for them, and `exhausted_retry_s`'s provider cap. They are refused after the release that is R-BTN-197's `min` for the withdrawal; stored rows are cleared by a new numbered migration.
+4. **Delete** `released:provider-exhausted` and `released:provider-suspended`, and every provider-exhaustion writer of `released:cannot-finish:capability`. The two ends are refused after the release that is R-BTN-197's `min` for the withdrawal; no wait row was ever written for them, so nothing migrates, and past claims keep their end reasons as history. `released:cannot-finish:capability` stays for a course source the runner cannot fetch (S-BTN-110) and a leg script's release.
 5. **Readings stay** for an account shared across hosts (R-BTN-76): a reading that says the account is out makes every runner that serves it withdraw.
-6. **Repeated blocked ends.** Two consecutive unchanged `released:blocked` ends of a leg raise `baton.no-progress`, as two unchanged suspensions do (R-BTN-163's table, R-BTN-126); an end blocked on a capability is not counted, since the capability block already says when no runner can serve it.
 
 ### Exit criteria
 
-- [ ] Scenarios (S-BTN-n): runner A withdraws C and runner B, declaring C, is offered the leg at once; A's leg in flight ends `released:blocked` and spends no attempt; with no runner declaring C the leg carries the capability block; A declares C again after its probe and is offered legs; any number of unchanged blocked ends on a capability raise no `baton.no-progress`. S-BTN-20 is rewritten or retired to match.
-- [ ] `rg -n "provider-exhausted|provider-suspended|cannot-finish:capability" src cli` finds nothing.
+- [ ] Scenarios (S-BTN-n): runner A withdraws C and runner B, declaring C, is offered the leg at once; A's leg in flight ends `released:blocked` and spends no attempt; with no runner declaring C the leg carries the capability block; A declares C again after its probe and is offered legs. S-BTN-20 (pending) is tested as the spec now states it.
+- [ ] `rg -n "provider-exhausted|provider-suspended" src cli` finds nothing, and `rg -n "cannot-finish:capability" src cli` finds only the course-source end and the leg scripts' release list.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
 ### Trust
@@ -55,3 +54,5 @@ New input: the withdrawal entry, the runner's own statement about itself, unchec
 ## Status
 
 _filed 2026-12-08 by the complexity-review session._
+
+_(2026-12-08: review round 2: the provider `retry` wait was never built, so nothing migrates; `released:cannot-finish:capability` stays for a course source and leg scripts, only its provider writers go; repeated blocked ends raise no `baton.no-progress`; the withdrawal travels in the heartbeat's `withdrawn`.)_

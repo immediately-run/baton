@@ -131,7 +131,7 @@ Two things in `create-pr` run without an agent (2026-10-24):
   restarted rounds still asking for changes asks again. To take the change over by hand, the owner holds the
   ticket.
 
-Before the `fix` agent starts, the stub merges the current default branch into the arena PR
+Before the `fix` agent starts, the stub merges the current default branch into the config-repository PR
 branch and pushes a clean merge. If the merge conflicts, the agent resolves it first, regenerates
 lockfiles and generated files with the repository's tooling, then commits and pushes. The
 branch is never rebased. Both `run-tests` and `fix` check the forge first: when it confirms all
@@ -153,7 +153,7 @@ chosen option's text and who answered; the normal test gate and review budget st
 whether or not the rounds were spent. A later review can ask a different
 question, but the same finding and question text after an answer are treated as `changes`.
 
-**No-push fix on a green head (B-449).** On a single arena PR, when a completed `fix`
+**No-push fix on a green head (B-449).** On a single config-repository PR, when a completed `fix`
 leaves the content last tested green and last reviewed as `changes` unchanged, it reaches
 `fixed` and queues `decide`. Counted gate markers and the stub's clean merge of the default
 branch are not content changes. No gate or review runs while the question is open. `fix` starts
@@ -234,7 +234,7 @@ anyone else pushes is a push like any other and re-opens the gate. A change to t
 commit invalidates the previous verdict even without a PR push or after approval. A refreshed
 green verdict resumes the merge path without a new review; red routes to `fix`. A retest at
 `adjudicated` adds a step there, after the owner's answer. Before starting the merge agent, the
-stub also tests the live arena candidate unless Baton recorded the owner's waiver (below). A conflict
+stub also tests the live config-repository candidate unless Baton recorded the owner's waiver (below). A conflict
 at this preflight or in a retest at `reviewed` or `adjudicated` records a red conflict marker and
 sends the ticket to `fix` without starting the merge agent or holding the ticket: `create-pr`'s
 selector chooses `fix` after a red conflict marker (B-356), and until it ships the leg's end names
@@ -261,7 +261,7 @@ waits on the owner: `run-tests` returns a `gate-question` output (`std:owner-que
 the PRs, reaches its station and names `decide`, at `pr-open` as at the later stations. A `retest`
 answer to the question built from a `gate-question` is the owner's waiver, recorded with that
 answer: it reaches `fixed`, where the gate passes without testing and a `review` follows, and the
-merge preflight skips the live arena candidate. A `retest` to any other question waives nothing.
+merge preflight skips the live config-repository candidate. A `retest` to any other question waives nothing.
 `fix` reaches `reviewed` and runs a fix. `accept` admits no head there, since the gate tested
 none, so `merge` merges nothing and asks again; with several PRs open, the owner closes the
 extra ones and answers `retest`, or answers `fix`.

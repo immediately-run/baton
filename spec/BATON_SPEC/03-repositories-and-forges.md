@@ -235,10 +235,11 @@ Enterprise hosts.
   fence clears the want (R-BTN-62), including a legacy held post. Baton starts no sync itself and
   holds no credential that acts on a forge (not built, B-559).
   - **Pulling.** The routes in §14 expose the want and the most recently posted `head_sha`, even
-    when the board head did not move. A runner, a cron job or a CI schedule polls them and runs
-    the sync while a want stands; a sync or owner may request a want. Polling is read-only
-    except for the signing nonce; usage is accounted for separately. The runner's poll is not
-    built (B-559, [tickets and sources](../proposals/tickets-and-sources.md)).
+    when the board head did not move; a sync or owner may request a want. Polling is read-only
+    except for the signing nonce; usage is accounted for separately. A runner, a cron job or a
+    CI schedule that polls them and runs the sync while a want stands is not built (B-559,
+    [tickets and sources](../proposals/tickets-and-sources.md)); the generated sync workflow
+    runs the sync on its schedule.
   - **Diagnostics.** Needs you shows `baton.sync-late` and `baton.mirror-late` after 30 minutes,
     and `baton.forge-secret-missing` for a configured webhook missing its secret.
   - **Workflow dispatch** is built and goes once runners poll (B-559): Baton also starts the

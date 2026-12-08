@@ -10,13 +10,13 @@ order: 1343
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: "A leg asks a person in two ways only: it ends and a person leg holds the question (needs_person), or interact. The hitl condition type, which nothing can answer, and suspend_output, answered by restarts, go. The dependency question becomes a person leg with options depend, go-on and park; baton.dependency goes with it."
+description: "A leg asks a person in two ways only: it ends and a person leg holds the question (needs_person), or interact. The hitl condition type, which nothing can answer, a course's suspend declarations, and suspend_output, answered by restarts, go. The dependency question becomes a person leg asking the owner with outcomes depend and go-on; baton.dependency and the condition block kind go with it."
 updated: 2026-12-08
 ---
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets", and on A3 chose "Drop them": the conditions proposal's in-claim `suspend` wait and the `ask` handler chain are dropped in favour of the built `needs_person` and person legs (decisions 91:108 and 91:110 retire).
 
-**Spec:** [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (the person leg), [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3) (dependency suspensions), [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2) (`suspend_output`), [R-BTN-160](../spec/BATON_SPEC/07-conditions.md#sec-7-1) (the `hitl` type), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (`baton.dependency`), [R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1) (`interact`), [R-BTN-110](../spec/BATON_SPEC/05-courses.md#sec-5-5) (`std:ticket-dependency@1`), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (the `ticket` prerequisite).
+**Spec:** [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (the person leg), [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3) (dependency suspensions; the dependency question), [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2) (`suspend_output`), [R-BTN-160](../spec/BATON_SPEC/07-conditions.md#sec-7-1) (the `hitl` type), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (`baton.dependency`), [R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1) (`interact`), [R-BTN-110](../spec/BATON_SPEC/05-courses.md#sec-5-5) (`std:ticket-dependency@1`), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (the `ticket` prerequisite).
 
 **Review:** A3.
 
@@ -28,32 +28,28 @@ A course author can pick from five ways for a leg to ask, where the spec says th
 
 ### Plan
 
-1. **The dependency question is a person leg.** A runner leg that finds its ticket cannot be built yet ends with `needs_person` carrying the `std:ticket-dependency@1` output (target and evidence). Baton checks the target as it does today. The person leg holds the question with options `depend`, `go-on` and `park`:
-   - `depend`: the ticket waits on the target through the ordinary `ticket` prerequisite, which needs the dependency in the synced ticket, as `depend` does today;
-   - `go-on`: the leg runs again, and no further dependency question for that target is accepted from it;
-   - `park`: Hold (B-545).
-   While the question is open, the target reaching an end station, or its source showing it closed, closes the person leg with `go-on`, as `baton.dependency` closes today; Baton records it as its own act, not as an answer.
-2. **Delete** `suspend_output` (validator, graph, claim path), the `baton.dependency` condition and its restarts, the `hitl` type and its subtypes (`src/core/conditionTypes.ts`, the dashboard's kit), and their scenarios' old forms. Open `baton.dependency` conditions migrate to open person legs, with their target, in a new numbered migration.
-3. **Shipped courses.** `create-pr`'s implement leg declares the person leg instead of `suspend_output`, at a new course version (R-BTN-22).
-
-After this, a leg asks in two ways: it ends and a person leg holds the question, or `interact` (a person joins and Baton waits on nothing).
+1. **The dependency question is a person leg**, as [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3) states: the asking leg ends by `needs_person` with `detail` naming the other ticket, and the course's person leg `dependency` (`"asks": "owner"`, `"answer_source": "person"`) has the outcomes `depend` and `go-on`. `park` is the Needs-you entry's action ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4), B-544), not an option of the leg.
+2. **Delete** `suspend_output` (validator, graph, claim path) and `std:ticket-dependency@1`; the `baton.dependency` condition and its restarts; the `condition` block kind, whose last user `baton.dependency` is once B-544 has made `baton.no-progress` a hold; the `hitl` type and its subtypes (`src/core/conditionTypes.ts`, the dashboard's kit); a course type's `suspend` disposition and its `wait_s`, and the leg-raised `suspend` path with its `url` and its close at retirement ([R-BTN-160](../spec/BATON_SPEC/07-conditions.md#sec-7-1)'s *Retiring*); `model/lightQuestion.qnt`, which models the retired suspend wait and handler chain; and their scenarios' old forms. Open `baton.dependency` conditions migrate to queued `dependency` person legs, their target in the question, in a new numbered migration.
+3. **Shipped courses.** `create-pr`'s implement leg names the `dependency` person leg in `needs_person` instead of declaring `suspend_output`, at a new course version (R-BTN-22).
 
 ### Exit criteria
 
-- [ ] Scenarios (S-BTN-n): an implement leg's dependency question appears as one Needs-you entry with `depend`, `go-on`, `park`; each answer does what item 1 says; the target ending closes it `go-on`; a course naming `suspend_output` or raising `hitl` is refused at sync.
-- [ ] `rg -n "suspend_output|'hitl'|baton\.dependency" src cli` finds nothing live.
+- [ ] Scenarios (S-BTN-n): an implement leg's dependency question appears as one Needs-you entry offering `depend`, `go-on` and the entry's `park`; `depend` waits on the other ticket through the `ticket` prerequisite and `go-on` runs the implement leg again; an answer from git's `answer:` leaves it open; a course naming `suspend_output`, a `suspend` disposition or `hitl` is refused at sync.
+- [ ] `rg -n "suspend_output|'hitl'|baton\.dependency" src cli` finds nothing live, the `condition` block kind is gone from `src/core/`, and `model/lightQuestion.qnt` is deleted.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
 ### Trust
 
-The suspending leg's output stays untrusted (R-BTN-110): it names a target in the same arena and evidence text; Baton checks the target. The answer is a person leg's answer, a policy-admitted attestation by who may answer (R-BTN-116, B-544), where today's restart is an owner command; the policy's `std:decision@1` entry decides who that is, and under the shipped presets it is the owner. Baton's own close on the target's end acts only on Baton's record.
+The asking leg's `detail` is untrusted text (§9.4); it names the other ticket and decides nothing. The answer is the person leg's `std:decision@1` attestation (R-BTN-116), and `answer_source: person` refuses an answer from git. The leg asks the owner: an owner answers directly, as only an owner resolves `baton.dependency` today (`ticket resolve`, R-BTN-163), and a member answers only if an `approvers` act gives it the `owner` label (R-BTN-204); the policy's `std:decision@1` entry still applies (under `protected`, a human).
 
 ### Invariants
 
 - R-BTN-116: the person leg is the one way a course waits on a person.
-- R-BTN-71: a dependency question finishes no run and offers no leg until it settles.
+- R-BTN-71: the dependency question finishes no run and offers no runner leg until it is answered.
 - R-BTN-120: `depend` waits through the `ticket` prerequisite and edits no ticket file.
 
 ## Status
 
 _filed 2026-12-08 by the complexity-review session._
+
+_(2026-12-08: review round 2: the design is R-BTN-71's, which the plan cites; the person leg asks the owner with `answer_source: person`; `park` comes from the Needs-you entry; no close on the target's end; the plan also removes the `suspend` disposition, `wait_s`, the `condition` block kind and `model/lightQuestion.qnt`.)_

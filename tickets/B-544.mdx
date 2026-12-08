@@ -10,7 +10,7 @@ order: 1323
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: "Everything that waits on a person is one Needs-you entry with a kind, its options and who may answer; one read lists them and one verb, resolve, answers any of them with a choice. A Baton condition that suspends becomes a question Baton asks with Baton's options; the debugger name, the CLI noun decision, the condition block kind and the per-kind clearing commands go."
+description: "Everything that waits on a person is one Needs-you entry with a kind, its options and who may answer; one read lists them and one verb, resolve, answers any of them with a choice. A Baton condition that suspends becomes a question Baton asks with Baton's options; the debugger name, the CLI noun decision and the per-kind clearing commands go."
 updated: 2026-12-08
 ---
 
@@ -34,10 +34,10 @@ updated: 2026-12-08
 
 1. **One entry.** Every item Needs you lists is an entry `{id, kind, ticket?, question, options, may_answer, since}`. The kinds are the spec's (R-BTN-163): a person leg's question, a question Baton asks, a scope finding, a held post, an unconfirmed completion. One read returns them all; the dashboard's strip counts that read, person legs included.
 2. **One verb.** `resolve <entry> <option>` answers any entry. `decision answer`, `decision list` and the per-kind clearing commands are removed in the release that is R-BTN-197's `min` for `resolve`, with no aliases (decision 91:143).
-3. **A Baton condition that suspends is a question Baton asks.** `baton.retries`, `baton.contract`, `baton.no-progress` and `baton.stalled` become one "stopped by Baton" hold whose entry names the reason and offers `go-on` and `park`; a condition that needs another option keeps it as an option, not a restart. The `condition` block kind goes. `baton.dependency` is B-564's.
-4. **"What next?" once.** A ticket at a non-end station with nothing queued and nothing selectable gets one entry offering one option per runner leg leaving the station, plus `park`. `baton.missing-next`, `baton.selection-attention` and `baton.selection-failed` fold into it, and the unbuilt `ticket route` is not built.
-5. **`park` is decided once:** it is Hold (B-545), offered on every entry, person legs included.
-6. **Who may answer** is the leg's `asks` and the policy's `std:decision@1` entry. A direct answer is the default for every person leg; the git `answer:` path stays as the one named legacy exception, and `answer_source` goes.
+3. **A Baton condition that suspends is a question Baton asks.** `baton.retries`, `baton.contract`, `baton.no-progress` and `baton.stalled` become one "stopped by Baton" hold whose entry names the reason and offers `go-on`; a condition that needs another option keeps it as an option, not a restart. `baton.dependency` and, with it as its last user, the `condition` block kind are B-564's.
+4. **"What next?" once.** A ticket at a non-end station with nothing queued and nothing selectable gets one entry offering one option per runner leg leaving the station. `baton.missing-next`, `baton.selection-attention` and `baton.selection-failed` fold into it, and the unbuilt `ticket route` is not built.
+5. **`park` is decided once, here:** it is Hold (B-545), an action on every Needs-you entry, person-leg entries included ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)). No course or condition offers it as an option of its own.
+6. **Who may answer** is the leg's `asks` and the policy's `std:decision@1` entry. A direct answer is the default for every person leg; the git `answer:` path stays as the one named legacy exception, and `answer_source` stays as the field that names it.
 7. **Words.** "Debugger" and the CLI noun `decision` leave the CLI, the dashboard and messages.
 
 The authority split stays: answering a `baton.*` entry is an owner command (R-BTN-186); answering a course question writes the policy-admitted attestation (R-BTN-181).
@@ -45,7 +45,7 @@ The authority split stays: answering a `baton.*` entry is an owner command (R-BT
 ### Exit criteria
 
 - [ ] Scenarios (S-BTN-n, numbered at build time): a person leg, a `baton.retries` stop, a scope finding and a "what next?" each appear once in the one read and are cleared by `resolve`; the strip's count equals the read's length; `park` on a person-leg entry holds the ticket; a member key without `asks` is refused on a person leg.
-- [ ] `rg -n "decision (answer|list)" src cli` finds nothing; the `condition` block kind is gone from `src/core/`.
+- [ ] `rg -n "decision (answer|list)" src cli` finds nothing.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
 ### Trust
@@ -62,3 +62,5 @@ No new input carries authority. An entry's options come from Baton (for its own 
 ## Status
 
 _filed 2026-12-08 by the complexity-review session._
+
+_(2026-12-08: review round 2: `park` is decided here, on every entry; `answer_source` stays; removing the `condition` block kind moved to B-564.)_

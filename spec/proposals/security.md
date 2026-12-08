@@ -29,6 +29,10 @@ deployment owner's (§12.8), Baton stores no result, and no rule reads one.
 `baton repo protect --print <forge>` prints the forge setting §12.8's duty and the policy's
 `paths.control` need — the default branch and the tags admitting only the merge credential and
 the human identity — and `--check` reads it back and says where it differs.
+`baton repo protect <arena> --print-gate` prints, from the policy and the registry alone, the forge
+gate's fragment for the arena (FIELDHOUSE_SPEC R-FH-93): the served repositories by forge path and
+immutable id, the branch patterns, the ticket paths and the protected paths, in the gate's
+configuration shape, sorted so that a diff means a change (B-571).
 
 | Forge | What `--check` reads |
 |---|---|

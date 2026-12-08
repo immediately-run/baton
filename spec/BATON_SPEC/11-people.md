@@ -224,16 +224,17 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     to the role for the origin called. A human-only key is mapped only where its custody allows
     (R-BTN-185), else given as `-i`. A command whose caller is an approver list tries the roles
     the list in force names (R-BTN-188). No key for the role exits 2, naming the role.
-  - **Arenas in the CLI.** `~/.config/baton/homes.json` names the CLI's arenas:
-    `{default?: <name>, homes: {<name>: {origin, repository, checkout?}}}`, the name matching a
-    repository id's pattern (R-BTN-47) and defaulting to the repository id. An entry grants
-    nothing: every request is signed and checked as without it.
-    - The arena in force is `--home <name|path>` (a value containing `/` or naming an existing
+  - **Saved entries in the CLI.** `~/.config/baton/homes.json` holds the CLI's saved entries:
+    `{default?: <name>, homes: {<name>: {origin, repository, checkout?}}}`, each an arena on an
+    origin and, optionally, a checkout of it, the name matching a repository id's pattern
+    (R-BTN-47) and defaulting to the repository id. An entry grants nothing: every request is
+    signed and checked as without it.
+    - The entry in force is `--home <name|path>` (a value containing `/` or naming an existing
       directory is a path, read as its checkout), then `BATON_HOME`, then the file's `default`.
     - It supplies the repository an omitted `<repository>` names, the repository a bare ticket
       id is read in, and the origin where `--url` and `BATON_URL` are absent. A `<repository>`
       positional or a qualified ticket id always wins.
-    - The CLI exits 2 where the arena's origin differs from `--url` or `BATON_URL`, naming both,
+    - The CLI exits 2 where the entry's origin differs from `--url` or `BATON_URL`, naming both,
       and where entries exist, none is in force and the command needs a repository, listing them.
     - `home add` with `--checkout` reads the origin from the checkout's `.baton/baton.json`
       `baton_url` (R-BTN-56) and refuses an `--origin` that differs; without `--checkout`,
@@ -241,10 +242,10 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     - `baton run` and `baton runner start` take `--home` as a checkout: a name resolves to its
       entry's `checkout`, and an entry with none exits 2.
     - B-358 renames these in one cut, gated by the client-version floor (R-BTN-197), with no
-      alias: an entry (a `home`) becomes a profile, its `repository` an arena, and `--home` and `--repo` each
-      become the one flag for what it names (an arena, a checkout or a forge path).
+      alias: an entry becomes a profile, its `repository` an arena, and the flags become
+      `--arena` (an arena id), `--checkout` (a path) and `--profile` (a saved entry).
   - **Naming a repository and a leg.** `<repository>` is omitted where the key file maps one
-    repository, the arena in force names one, or the ticket names it. `<ticket>` is a qualified
+    repository, the entry in force names one, or the ticket names it. `<ticket>` is a qualified
     id, or a local id unique among the signing key's repositories where no arena is in force;
     one matching several exits 2, listing the qualified matches. `<leg>` defaults to the
     running leg, else the queued leg, else the most recent; `--run <n>` defaults to the latest.
@@ -286,7 +287,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `board <repository>` | the board | R-BTN-179 |
   | `report soak <repository> [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]` | the release soak for one repository | R-BTN-368 |
   | `repo policy <repository>` | the policy | R-BTN-189 |
-  | `repo protect --print <forge> \| --check <forge>` | `repo.policy`, then local (proposed: [security](../proposals/security.md)) | R-BTN-180 |
+  | `repo protect --print <forge> \| --check <forge>`; `repo protect <arena> --print-gate` (proposed, B-571) | `repo.policy`, then local (proposed: [security](../proposals/security.md)) | R-BTN-180 |
   | `repo init` | local: writes the repository's files | R-BTN-134 |
   | `repo migrate-markers` | local: migrates legacy protocol markers | R-BTN-100 |
   | `repo sync [--if-wanted] [--defaults-only]`, `repo mirror [--if-wanted]` | runs a sync, or the mirror | R-BTN-93, R-BTN-102 |
