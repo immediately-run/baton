@@ -1,4 +1,4 @@
-// S-BTN-397 leg.join mints a Spotter join (B-459; BATON_SPEC §8.3 R-BTN-113): an administrator's
+// S-BTN-402 leg.join mints a Spotter join (B-459; BATON_SPEC §8.3 R-BTN-113): an administrator's
 // dashboard session mints, for a running leg that reported a Spotter target, a compact JWS in
 // Spotter's format — header `{"alg":"EdDSA","kid":…}` alone; `sub` the session's identity, `mux`
 // and `aud` as reported, `mode` steer, `iat` the core's clock, `exp` ten minutes on, a fresh
@@ -12,7 +12,7 @@ import { LINK, mint, readJoin, report, runningLeg, servedKeys, TARGET } from '..
 
 const AT = Date.parse('2026-12-07T12:00:00Z');
 
-describe('S-BTN-397 leg.join mints a Spotter join', () => {
+describe('S-BTN-402 leg.join mints a Spotter join', () => {
   it('serves the public halves with no credential, and only to a GET', async () => {
     expect(await servedKeys()).toEqual([{ kid: 'baton-test-join', x: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) }]);
     const post = await call('/v1/leg-join/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });

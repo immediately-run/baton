@@ -1886,14 +1886,14 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       await beat('vm-a', secret);
     }
     expect((await claim()).json.rule_code).toBe('blocked');
-    const grant = await keyCall(owner, '/v1/owner/docs/tickets/T-1/resolve', { decision: 'baton:no-progress', answer: 'grant' });
+    const grant = await keyCall(owner, '/v1/owner/docs/tickets/T-1/resolve', { restart: 'grant' });
     expect(grant.status, JSON.stringify(grant.json)).toBe(200);
     const recovery = await claim();
     expect(recovery.json).toHaveProperty('claim_id');
-    expect((await api.advance(recovery.json.claim_id, { leg: 'plan' })).run).toBe(used + 1);
+    expect((await api.advance(recovery.json.claim_id, { leg: 'plan' })).run).toBe(1);
     await api.end(recovery.json.claim_id, { end_reason: 'released:unsupported', unsupported: schema });
-    expect(await rows("SELECT question FROM ticket_decisions WHERE decision_id = 'baton:no-progress'"))
-      .toEqual([{ question: 'filed: plan has no runs left.' }]);
+    expect(await rows("SELECT detail_json FROM conditions WHERE type = 'baton.no-progress' AND outcome = 'open'"))
+      .toEqual([{ detail_json: JSON.stringify({ station: 'filed', leg: 'plan' }) }]);
   });
 
   it('settles a dropped finishing end after retirement, without resending the outputs if the replacement drops too', async () => {

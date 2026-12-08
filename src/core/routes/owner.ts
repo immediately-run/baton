@@ -1,7 +1,7 @@
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { SESSION_COOKIE } from '../admin';
-import { checkAttestation, checkConditionResolve, checkNeedIndex } from '../validate';
+import { checkAttestation, checkConditionResolve, checkNeedMet } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
 import { acceptsUnattestedHumanKey, type HumanKeyMinimum } from '../policy';
@@ -15,7 +15,7 @@ type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'store' | 'now' | 'polic
 
 export function admitsBreakGlass(method: string, pathname: string): boolean {
   return (method === 'PUT' && /^\/v1\/owner\/[^/]+\/policy$/.test(pathname))
-    || (method === 'POST' && /^\/v1\/owner\/[^/]+\/(policy\/floors|owners)$/.test(pathname));
+    || (method === 'POST' && /^\/v1\/owner\/[^/]+\/(policy\/floors|owners|tickets\/[^/]+\/needs\/met)$/.test(pathname));
 }
 
 export async function ownerRoute(core: OwnerCore, req: Request, url: URL, principal: PersonPrincipal): Promise<Response | null> {
@@ -97,9 +97,12 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   const needMet = /^tickets\/([^/]+)\/needs\/met$/.exec(rest);
   if (m === 'POST' && needMet) {
     const ticket = ticketOf(repo, needMet[1]);
-    const b = await body() as { index?: unknown } | null;
-    const index = checkNeedIndex(b?.index);
-    return json(core.store.transaction(() => core.blocks.markNeedMet(ticket, index, actor)));
+    const { index, text } = checkNeedMet(await body());
+    return json(core.store.transaction(() => {
+      const { writer, why } = core.admin.decisionAuthority(repo, fp, principal);
+      if (why !== null) throw new BatonError('forbidden', why);
+      return core.blocks.markNeedMet(ticket, index, text, `${writer}:${fp}`);
+    }));
   }
   if (m === 'POST' && resolve) {
     const ticket = ticketOf(repo, resolve[1]);

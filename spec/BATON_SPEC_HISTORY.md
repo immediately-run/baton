@@ -21,7 +21,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 - **2026-12-07 — Leg joins: Baton signs the token a person opens a leg's Spotter session with (B-459).**
   Rules changed: R-BTN-113, R-BTN-195, R-BTN-33; §2's bindings, §8.1's heartbeat, §8.3's handle, §13's `claim_legs`
   and `leg_joins`, §14's `POST /v1/ui/claims/{id}/join` and `GET /v1/leg-join/keys` and the reads' `session_join`;
-  gate G-BTN-101; added S-BTN-397, S-BTN-398, S-BTN-399, S-BTN-400, S-BTN-401. The owner settled on 2026-12-01 that
+  gate G-BTN-101; added S-BTN-398, S-BTN-399, S-BTN-400, S-BTN-401, S-BTN-402. The owner settled on 2026-12-01 that
   Baton, not the runner host, signs the join Spotter verifies (the [leg sessions proposal](proposals/leg-sessions-acp.md),
   part 5): Baton already knows who the person is and whether the link is theirs to see, and a host-held key would have
   to be trusted to name people. The format is Spotter's (`acp_spotter::join`, its R-SPT-9), so Baton's signer is

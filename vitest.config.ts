@@ -57,7 +57,7 @@ function wranglerVars(): Record<string, string> {
  *  own seed. */
 const TEST_SEED = [
   { id: 'docs', github: 'immediately-run/docs', default_branch: 'main',
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml',
+    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', cut_over: false,
     transcript_repos: ['immediately-run/claude-sessions', 'immediately-run-worker/session-transcripts'] },
   { id: 'baton', github: 'immediately-run/baton', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', cut_over: true },
 ];
@@ -155,7 +155,15 @@ const bindings = {
   TEST_SSH_KEYS: JSON.stringify(sshKeys),
   // R-BTN-73: the GitHub App's webhook secret, the run's own.
   // R-BTN-93/94 (R3-1262): the GitLab issuer the deployment trusts, and its key set under the test bindings.
-  BATON_FORGE_SECRETS: JSON.stringify({ lab: { forge: 'gitlab', gitlab_issuer: 'https://gitlab.test' } }),
+  BATON_FORGE_SECRETS: JSON.stringify({
+    lab: { forge: 'gitlab', gitlab_issuer: 'https://gitlab.test' },
+    'hook-lab': { forge: 'gitlab', webhook: 'hook-lab-test-secret' },
+    'hook-tea': { forge: 'gitea', webhook: 'hook-tea-test-secret' },
+    'hook-gh': { forge: 'github', webhook: 'hook-gh-test-secret', webhook_sources: [
+      { forge: 'github', host: 'code.test:443', webhook: 'code-test-secret' },
+      { forge: 'gitea', host: 'tea.test', webhook: 'other-forge-test-secret' },
+    ] },
+  }),
   TEST_GITLAB_JWKS: keys.jwks,
   BATON_GITHUB_WEBHOOK_SECRET: `test-webhook-${createHash('sha256').update(String(Math.random())).digest('hex').slice(0, 16)}`,
 };

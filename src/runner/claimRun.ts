@@ -256,7 +256,7 @@ export class ClaimRun {
           ownedBySession = true;
           return await session({
             kind: 'source', session_id: `source-probe-${randomBytes(6).toString('hex')}`, checkout,
-            snapshot_sha: sha, wrapper: LEG_PROCESS, paths: [scratch], env: {}, scope: [...this.o.homeScope],
+            snapshot_sha: sha, wrapper: LEG_PROCESS, paths: [scratch], env: this.baseEnv(), scope: [...this.o.homeScope],
           }, async (handle) => {
             await this.readBySource(handle, file, claim, claim.version ?? '', checkout, signal);
             return true;

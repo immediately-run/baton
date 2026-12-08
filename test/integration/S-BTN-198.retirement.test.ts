@@ -353,7 +353,13 @@ describe('S-BTN-198 retirement', () => {
     expect(list.status, JSON.stringify(await list.clone().json())).toBe(200);
     expect(((await list.json()) as { conditions: { type: string }[] }).conditions.map((c) => c.type)).toEqual(['interact', 'hitl']);
     expect((await withCore((c) => c.conditions.needsYou())).map((n) => n.type)).toEqual(['interact', 'hitl']);
+    await withCore((c) => c.store.transaction(() => c.conditions.raiseBlocking('baton.dependency', 'ops:T-1',
+      { depend: 'Add T-2 to depends_on', 'go-on': 'Go on without T-2', park: 'Hold the ticket' }, {}, 'ops:T-2')));
+    const blockingRows = () => rows("SELECT ref FROM ticket_blocks WHERE ticket_id = 'ops:T-1' AND kind = 'condition'");
+    const [block] = await blockingRows();
+    expect(block).toEqual({ ref: expect.any(String) });
     await retire();
+    expect(await blockingRows()).toEqual([]);
     // The reaps ended the run, so its open `interact` closed with it (`run-ended`); the
     // `suspend` — which no run's end closes and nothing waits on yet (R-BTN-162 unbuilt) —
     // closes with the repository (`retired`), or Needs you would carry it forever. The route
@@ -362,9 +368,14 @@ describe('S-BTN-198 retirement', () => {
       .toEqual([
         { type: 'interact', outcome: 'closed', closed_at: T0, closed_how: 'run-ended' },
         { type: 'hitl', outcome: 'closed', closed_at: T0, closed_how: 'retired' },
+        { type: 'baton.dependency', outcome: 'closed', closed_at: T0, closed_how: 'retired' },
       ]);
-    expect(await rows(`SELECT detail_json FROM events WHERE kind = 'condition' AND json_extract(detail_json, '$.closed') = 'retired'`))
-      .toEqual([{ detail_json: JSON.stringify({ ticket: 'ops:T-1', condition: hitlId, type: 'hitl', closed: 'retired' }) }]);
+    expect(await rows(`SELECT detail_json FROM events WHERE kind = 'condition' AND json_extract(detail_json, '$.closed') = 'retired'
+      ORDER BY json_extract(detail_json, '$.condition')`))
+      .toEqual([
+        { detail_json: JSON.stringify({ ticket: 'ops:T-1', condition: hitlId, type: 'hitl', closed: 'retired' }) },
+        { detail_json: JSON.stringify({ ticket: 'ops:T-1', condition: Number(block.ref), type: 'baton.dependency', closed: 'retired' }) },
+      ]);
     expect(await withCore((c) => c.conditions.needsYou())).toEqual([]);
     // B-192 (S-BTN-250): the conditions read of a retired repository is the one `forbidden`.
     expect(await code(await signed(runner, '/v1/repositories/ops/conditions?open=1'))).toBe('forbidden');
