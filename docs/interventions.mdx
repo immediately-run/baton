@@ -4981,3 +4981,15 @@ session's commands since 00:00 with this log and with GitHub.
   - B-496 (held `non-retryable:blocked` at reviewed) was retried, so a fix leg merges main as with B-537 and B-371. #696 changes `.baton/`, so it is hand-landed after a fresh approval.
   - Also: the many quick "suspended:fixed" ends after the restart are B-495's agent-less retests (the trees moved since their red runs), not failures. B-540's `baton.unclaimable` has cleared.
 - **Autonomous handling:** -
+
+## 2026-12-08 19:18 — fieldhouse#118 merged; both runners onto the a8a8876 executor; leg-lab started
+
+- **Host:** bering
+- **Tickets:** LAB-1, B-225
+- **Why it was needed:** The owner's "yes" to merging fieldhouse#118 and restarting. Questions were raised and refused for lack of a subject (see 18:55). Also the owner's leg-lab test bench: registered and granted by the owner; the supervisor started its runner.
+- **Resolution:**
+  - Merged fieldhouse#118 (a8a8876), CI green. `~/factory/fieldhouse-a8a8876`'s executor differs from fdace8c only in `questions.mjs`; its digest is `sha256:459299db…`.
+  - New start script `start-runner-f7a69036-fha8a8876-c4.sh`. The leg-lab script moved to the same pin; its previous version is kept as `.bak-fdace8c`.
+  - Leg-lab: `BATON_ENABLED=true` set on immediately-run/leg-lab, because the sync had skipped. A dispatched sync "advanced". The runner started at 19:10 and claimed nothing yet: LAB-1 (smoke) waits for placement while the baton runner holds 4 legs.
+  - 19:17 SIGTERM to both runners. Leg-lab restarted at once (`run-20261208-191756-lab`, executor `459299db…`). The baton runner drains; B-225's implement leg, with its question unannounced, runs until about 20:35. It restarts on the new script when the drain ends.
+- **Autonomous handling:** -
