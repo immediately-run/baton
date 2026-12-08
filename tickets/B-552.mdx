@@ -10,13 +10,13 @@ order: 1331
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: "No arena uses required bars or holder bars; they go. The owner bar stays as the emergency lever. What a runner carries to be matched on becomes labels, folding in kind and model_id."
+description: "No arena uses required bars or holder bars; they go. The owner bar, a course's barred tags and no_chain_from stay. A runner's tags are renamed labels, folding in kind and model_id."
 updated: 2026-12-08
 ---
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets", and on C5 chose "Drop bars".
 
-**Spec:** [R-BTN-60](../spec/BATON_SPEC/05-courses.md#sec-5-6) (tags), [R-BTN-67](../spec/BATON_SPEC/05-courses.md#sec-5-6) (owner bars and required bars), [R-BTN-142](../spec/BATON_SPEC/05-courses.md#sec-5-6) (bars and renames), [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat's `kind`, `model_id`, `tags`), [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6), [§13.5](../spec/BATON_SPEC/13-data-model.md#sec-13-5) (`claim_legs`).
+**Spec:** [R-BTN-60](../spec/BATON_SPEC/05-courses.md#sec-5-6) (tags), [R-BTN-67](../spec/BATON_SPEC/05-courses.md#sec-5-6) (owner bars and required bars), [R-BTN-142](../spec/BATON_SPEC/05-courses.md#sec-5-6) (bars and renames), [R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3) (the holder's `bars`), [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat's `kind`, `model_id`, `tags`), [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6), [§13.5](../spec/BATON_SPEC/13-data-model.md#sec-13-5) (`claim_legs`).
 
 **Review:** C5, and C7's `kind` and `model_id`.
 
@@ -28,16 +28,17 @@ Negative matching is tags, barred tags, owner bars, required bars, holder `bars`
 
 ### Plan
 
-1. **Delete required bars** (a course's `barred_tags`) and **holder `bars`**, from the validator, the matcher, the claim's stored legs and the heartbeat. A new numbered migration drops their columns.
-2. **Keep the owner bar** (R-BTN-67), unchanged.
-3. **Labels.** The runner's `tags`, `kind` and `model_id` become one `labels` list on the heartbeat, matched where a course requires a tag today. The old fields are refused after the release that is R-BTN-197's `min` for `labels`.
+1. **Delete required bars**, the owner setting `required_bars` (R-BTN-67), with its `policy` wait and refusal, `baton.required-bar`, what R-BTN-142 refuses for it and `owner settings --required-bar`.
+2. **Delete holder `bars`**, the tags a holder bars from the next leg on an `advance` or in a script's result (R-BTN-63), with `bars-mismatch`, `baton.bars-mismatch` and `claim_legs.bars`. A new numbered migration drops their columns.
+3. **Keep** the owner bar (R-BTN-67), a course's posted `barred_tags` and gate rule 8's `barred-tag` refusal (R-BTN-60), and `no_chain_from` with its `chain` gate (R-BTN-106), unchanged but for the rename below.
+4. **Labels.** The runner's `tags`, `kind` and `model_id` become one `labels` list on the heartbeat; barred tags and owner bars match labels. The spec's "tag" and "barred tag" become "label" and "barred label" with this change. The old fields are refused after the release that is R-BTN-197's `min` for `labels`.
 
 Deletes: two of the six concepts, and two heartbeat fields.
 
 ### Exit criteria
 
-- [ ] Before the removal merges, the PR gives the owner a read-only query showing no course on production declares `barred_tags` and no claim carries `bars`; the owner runs it and the PR records the answer.
-- [ ] Scenarios (S-BTN-n): a course file with `barred_tags` is refused at sync; an owner bar still keeps a runner from a leg; a leg requiring a tag is offered to a runner carrying that label.
+- [ ] Before the removal merges, the PR gives the owner a read-only query showing no arena on production sets `required_bars` and no claim carries holder `bars`; the owner runs it and the PR records the answer.
+- [ ] Scenarios (S-BTN-n): an owner settings call naming `required_bars` is refused; an `advance` carrying `bars` is refused; an owner bar still keeps a runner from a leg by its label; a leg's posted barred tag still refuses a runner carrying that label (`barred-tag`); `no_chain_from` still refuses (`chain`). S-BTN-33, S-BTN-39 and S-BTN-117 are rewritten to match.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
 ### Trust

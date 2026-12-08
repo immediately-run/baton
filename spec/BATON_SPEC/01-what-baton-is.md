@@ -167,7 +167,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   Baton's advice is accepted and logged `advice-overridden`. Only the gates — §6's matching
   rules — refuse, at claim and `advance`. A gate is the lock's answer to a cooperating worker,
   never enforcement of the work, which Baton neither does, verifies nor confines. A rule every
-  runner must obey is an owner bar (R-BTN-67).
+  runner must obey is a barred tag or a bar (R-BTN-60, R-BTN-67).
 - **R-BTN-46 (gates bind cooperating runners).** `status: built B-46` Baton cannot refuse a push, comment or status
   write, and checks no commit or signature; fencing (§9) catches mistakes, not an uncooperative
   runner. What a repository's policy adds is R-BTN-66's. Every closing marker carries
@@ -185,7 +185,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   |---|---|
   | repository, ticket, course id and version | registers, keys, matches declaring runners |
   | station, leg, a ticket's station and path, its selection verdict and `waiting_on`, run count; timer, call leg, person leg, cancel leg | validates course files, leases a run of legs, checks edges, recommends, arms, settles, fires |
-  | runner, capability, label; lease, fence, reap, attempt, backoff, hold, expedite, suspension | the safety gates and the default order |
+  | runner, capability, tag; lease, fence, reap, attempt, backoff, hold, expedite, suspension | the safety gates and the default order |
   | grant, owner, administrator, credential | who may do what |
   | block, `depends_at`, resource, instance, a reading's envelope | keeps rows, answers queries, gates or advises (R-BTN-75) |
   | condition (type, disposition, restart), supersession, outbox entry | records, routes, resumes (§7) |

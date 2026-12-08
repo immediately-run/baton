@@ -69,7 +69,7 @@ outcomes are the station it left and each station of its `reconciles.to` (R-BTN-
 **course history**, which git never writes.
 
 **Runner.** An agent session on a machine, identified by its key. It declares capabilities,
-labels and the courses it can run.
+tags and the courses it can run.
 
 **Capability.** A name a runner declares and a leg requires; Baton matches the two by name and
 derives nothing (R-BTN-174). A leg should require what it needs, not who serves it: a
@@ -112,14 +112,13 @@ the leg's), and a claim past capacity is refused (R-BTN-178). Not the tenant's c
 is **reaped** at its lease; a **fence** stops a revived runner from writing.
 
 **Gate.** A rule Baton enforces for safety: one holder, capabilities and their capacity, grants,
-owner bars. Everything else is **advice**.
+barred tags. Everything else is **advice**.
 
-**Label.** A string a runner declares about itself (`family:glm`, `kind:<kind>`, `model:<id>`).
-Core reads labels only to match owner bars, without knowing what one means (R-BTN-60, B-552).
+**Tag, barred tag.** Short strings a runner declares about itself (`family:glm`). A leg can bar
+tags, so some runners may not run it. B-552 renames tags to labels.
 
-**Owner bar.** A limit an arena's owners set in Baton, which no push changes: a rule over labels
-that refuses matching runners the legs it names, the emergency lever (R-BTN-67). A course sets
-no bar. Under `cooperative` owner bars, like every
+**Owner bar.** A limit an arena's owners set in Baton, which no push changes: tags barred across
+courses, the emergency lever (R-BTN-67). Under `cooperative` owner bars, like every
 position and count Baton owns, are a **coordination record** for runners that cooperate — a
 pusher can re-file a ticket or edit its course and Baton does not try to notice; under
 `protected` the forge and the trusted runners make the same state a boundary (R-BTN-66).
@@ -205,9 +204,9 @@ linking to Board, Tickets and Conditions, with the arena's mode where it is not 
 **MCP credential, delegated key** ([proposed, not built](../../spec/proposals/people-and-dashboard.md#2-mcp)).
 An MCP credential is the one record Baton serves MCP to: one arena, the actions fixed when it is
 made, a **driver** and a transport (a bearer, or OAuth). Driver `person`: a person's own agent,
-approved from their own dashboard session, human-driven, acting with that session's role at the
-proof a token carries, for at most 12 hours. Driver `agent`: a **delegated key**, minted by an
-approver for a named purpose, acting as an owner of the arena within R-BTN-186 — it may tighten
+approved from their own dashboard session, human-driven, acting with no more than that session's
+role at the proof a token carries, and ending with that session. Driver `agent`: a **delegated
+key**, minted by an approver for a named purpose or for an intervention, acting as an owner of the arena within R-BTN-186 — it may tighten
 (hold, bar, stop, cancel) and undo its own tightenings, never loosen another's, route, adopt,
 resolve, answer a person's leg or touch credentials or the policy. What either writes carries
 the writer its role gives, with its driver beside it (R-BTN-130, R-BTN-181).
@@ -241,10 +240,10 @@ or only steers advice; the arena's policy says whose count.
 owner's or administrator's action. Baton accepts or refuses it by its gates; it is not evidence. A
 command may carry an attestation: an advance moves the lease and reports where the leg reached.
 
-**Outbox, deliverer** ([proposed, not built](../../spec/proposals/conditions.md)). Every git write, check run and ticket-store write Baton intends — a
-ticket's withdrawal, a merge check, the status a ticket store shows — is an outbox entry; a deliverer, a runner whose host holds the credential the effect
+**Outbox, deliverer** ([proposed, not built](../../spec/proposals/conditions.md)). Every git write and ticket-store write Baton intends — a
+ticket's withdrawal, the status a ticket store shows — is an outbox entry; a deliverer, a runner whose host holds the credential the effect
 needs, delivers it, and Baton confirms it by reading it
-back. Baton itself holds no credential that writes git, posts a check or writes a ticket store;
+back. Baton itself holds no credential that writes git or a ticket store;
 a sync is a want that a runner, a cron job or a CI schedule answers, and the workflow dispatch
 Baton still makes goes once runners poll (R-BTN-94, R-BTN-171, B-559).
 
@@ -296,14 +295,13 @@ that file after, through the source's `file(ticket)`, and nothing waits for it
 (`baton.ticket-unwritten` when it is 6 hours late). Baton keeps its start text, at most 1,024
 Unicode code points, until a post shows the file, which makes its store-owned fields the store's.
 
-**Duty.** Work a runner key's grant admits beside running legs — delivering notifications,
-reading forge facts, receiving triggers. The policy admits a helper's attestations by its duty
-class, `duty:<duty>`, never by its key, so a new key is granted the duty again and the policy
-does not change (R-BTN-58, R-BTN-181; not built, B-560).
+**Duty** ([proposed, not built](../../spec/proposals/security.md)). Work a runner key's grant
+admits beside running legs — delivering notifications, reading forge facts, receiving triggers. The policy admits a
+helper's attestations by its duty class, `duty:<duty>`, never by its key, so a new key is granted
+the duty again and the policy does not change.
 
 **Notifier, sealed secret** ([proposed, not built](../../spec/proposals/personal-secrets.md)). The
-**notifier** is the one deliverer that tells a person: it reads Needs you, sends, and attests
-that it told; it takes over the delivery runners' duty (R-BTN-163), and the courier is removed
-(B-563). A **sealed secret** is a person's
+**notifier** is the one deliverer that tells a person, a runner key with the notifier duty: it
+reads Needs you, sends, and attests that it told. A **sealed secret** is a person's
 secret signed with their SSH key and encrypted with age to an arena's notifier keys, which Baton
 stores and the person who set it may overwrite, never read.

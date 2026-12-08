@@ -19,16 +19,10 @@ Not built either, each a design its rule below still states:
   prerequisite with `baton leg why` (R-BTN-122). The one policy is the owners' `retry` setting,
   `{backoff_ms: [<ms>…], max_failed}`: a list of backoffs and the failed attempt that holds.
 
-Built and retiring, which the rules below no longer state:
-
-- B-564: `hitl`, a course's `suspend` declarations and `wait_s` (0 to 900, read by nothing). A
-  leg's `suspend` raise is listed under Needs you until its repository retires. A leg's
-  dependency question (R-BTN-71) is core's `suspend` condition `baton.dependency` on the whole
-  ticket, holding a `condition` block (R-BTN-120), with restarts `depend`, `go-on` and `park`;
-  it closes when its target ticket reaches an end station or closes.
-- B-549: the `capability` class (`error.capability`, its end
-  `released:cannot-finish:capability`, §9.4, and its floor type), and the end
-  `released:provider-exhausted` with its wait (R-BTN-76).
+Built and retiring, each noted where it is stated: `hitl` and a course's `suspend` declarations
+(R-BTN-160, B-564); the dependency question (R-BTN-71, B-564); the `capability` class and the
+ends `released:cannot-finish:capability` and `released:provider-exhausted` (R-BTN-160, §9.4,
+B-549).
 
 ### 7.1 Raising a condition
 
@@ -49,6 +43,10 @@ Built and retiring, which the rules below no longer state:
     `baton.*` are core's alone: the validator refuses a course declaring them and Baton refuses a
     leg's raise of them (`invalid-params`). A leg may narrow what it may raise: `"conditions": []`
     allows none and `"conditions": ["warning"]` allows only warnings.
+  - **Retiring.** Built and going: the standard type `hitl` (disposition `suspend`, any leg), a
+    course type's `suspend` disposition and its `wait_s` (0 to 900, read by nothing), a leg's
+    `suspend` raise being listed under Needs you (B-564); and the core class `error.capability`
+    with its floor type (R-BTN-122, B-549).
   - **Declaring.** A course declares its own types in the course file (R-BTN-69):
     `"conditions": {<type>: {"disposition": "interrupt" | "notify",
     "restarts": {<id>: <description>}, "default": <id>, "retryable": <bool>, "description":
@@ -172,7 +170,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 ### 7.3 Needs you and Baton's own conditions
 
-- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-544 B-564`
+- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-549 B-564`
   - **Needs you**, which the dashboard's Conditions screen draws (§11.4), lists, until each
     closes:
     - every open condition, with its type, restarts, default, detail and `url`;

@@ -22,7 +22,7 @@ now calls it an **arena**.
 [§7.3](../BATON_SPEC/07-conditions.md#sec-7-3) beside R-BTN-163, holding the start, one
 intervention per subject, takeover, the key, requests, batches, the tail, the end and the
 lifetimes, and `baton.intervention-emergency`. The two new conditions it relies on belong to the
-rules that find their causes ([The owner's three examples](#the-owners-three-examples-against-todays-conditions)).
+rules that find their causes ([Evidence](#evidence-2026-11-21)).
 
 ## The goal
 
@@ -184,7 +184,7 @@ On a Needs-you entry the dashboard draws **Start an intervention**: the registry
 `condition.show`'s `allowed` names it (built; the control is B-207's). The person chooses:
 
 1. **the subject** the entry names — a ticket, a runner, or the repository (for a repository
-   entry such as `baton.no-runner` or `baton.queue-over`) — or the **batch** of every open ticket
+   entry such as B-547's queue-health entry or `baton.queue-over`) — or the **batch** of every open ticket
    entry of its type and cause ([Batches](#batches));
 2. **the agent**: a **sandboxed leg** ([The leg form](#the-leg-form)), naming the runner that will
    claim it or leaving it to any runner whose grant admits the capability `intervener` (R-BTN-174); or **an
@@ -406,10 +406,10 @@ kind of its own: what sets it apart is its scope.
   answer or the token response. On the consent page, inside the session that started the
   intervention (any other session is `not-found`), the person picks that open MCP-form
   intervention — or enters its pairing code — and the page shows the client and its redirect
-  host. The grant's repository and actions are the intervention's, fixed: no repository picker,
-  no ticks. Approval consumes the pairing; at most one grant per intervention. The grant's scope,
-  as the token response names it, is `intervention:<id>`. The grant is the intervention's MCP key
-  (a grant is an MCP key, BATON_MCP_OAUTH_SPEC), and it and its tokens are revoked when the
+  host. The credential's repository and actions are the intervention's, fixed: no repository
+  picker, no ticks. Approval consumes the pairing; at most one per intervention. Its scope, as the
+  token response names it, is `intervention:<id>`. It is the intervention key, driver `agent`,
+  transport `oauth` (people and dashboard §2), and it and its tokens are revoked when the
   intervention ends.
 - **What the agent sees.** MCP's methods stay people and dashboard §2's (`initialize`, `ping`,
   `tools/list`, `tools/call`): `tools/list` is the key's actions, and the context comes as the
@@ -574,10 +574,10 @@ What building this changes, each in its owning place:
   its own.
 - **BATON_MCP_OAUTH_SPEC §4** (no change to the request: no intervention parameter and no scope
   token), **§5** (the pairing step: in the starting session, pick the open MCP-form intervention
-  or enter its pairing code; the grant's repository and actions fixed; "an administrator's
-  session is `forbidden`" amended for an emergency, whose grant dies with the intervention rather
-  than with an owner key), **§7 and §8** (an intervention grant is the intervention's MCP key; its scope
-  is `intervention:<id>`; it and its tokens end with the intervention), **§12**
+  or enter its pairing code; the credential's repository and actions fixed; "an administrator's
+  session is `forbidden`" amended for an emergency, whose credential dies with the intervention),
+  **§7 and §8** (the intervention key, driver `agent`; its scope is `intervention:<id>`; it and its
+  tokens end with the intervention), **§12**
   (`oauth_requests.intervention`).
 - **R-BTN-163 (§7.3)**: a Needs-you entry carries its open intervention; an intervention's
   requests are Needs-you entries (B-544).
@@ -636,9 +636,10 @@ intervention; requests are entries).
   `acknowledge`; a second within 24 hours an entry pending an approver's `confirm`, lapsing after
   30 minutes with nothing minted.
 - **The MCP form over OAuth**: consent outside the starting session `not-found`; a wrong or used
-  pairing code refused; the grant's repository and actions the intervention's, with no picker;
-  the token response's scope `intervention:<id>`, and no secret in the request, the requests
-  answer or the token response; one grant per intervention; tokens dead with it; a CLI start
+  pairing code refused; the credential's repository and actions the intervention's, with no
+  picker; its driver `agent`; the token response's scope `intervention:<id>`, and no secret in the
+  request, the requests answer or the token response; one credential per intervention; tokens dead
+  with it; a CLI start
   offering only the bearer key.
 - **Records**: the key's actor, tagged with the intervention's id, with the relaying runner and claim, on every act;
   `agent_kind` bounded; reports stored as pointers only; no intervention row holds prose.

@@ -35,14 +35,14 @@ The channel says nothing about it:
 |---|---|
 | The dashboard | always a person: someone signed in. For a human-only list, a session counts as `human` only as strongly as its sign-in proves a person (the owner, 2026-11-26; R-BTN-185 as [#451](https://github.com/immediately-run/baton/pull/451) amends it — today every session counts): under `human_key: any`, only one Cloudflare Access opened or a `human_only` key's code opened, never an ordinary key's link or code, nor a forge sign-in, since agents use forge credentials too; under `hardware`, every session, each act with its touch (§2). |
 | The CLI | the key's: a person's own SSH key is human-driven; a runner's key, in a sandbox or anywhere, is agent-driven. |
-| MCP | the credential's driver: a person's own **MCP credential** (driver `person`) is human-driven; a delegated key (driver `agent`), minted for an agent's purpose, is agent-driven. |
+| MCP | the credential's driver: a person's own **MCP credential** (driver `person`) is human-driven; a delegated key (driver `agent`), minted for an agent's purpose, is agent-driven, an intervention's too, even one a person connects over OAuth. |
 
 - **A person's credentials are their own.** A person registers their own keys and signs in for
   themselves; no one gets a credential that acts as someone else. Claude Code driven by a person
   uses that person's credential, and its acts are the person's.
 - **A person's MCP credential is short-lived.** The person approves it for their own agent from
   their own dashboard session ([BATON_MCP_OAUTH_SPEC](../../spec/BATON_MCP_OAUTH_SPEC.md)): it
-  lives at most 12 hours and ends after an hour unused, so a credential left in an agent's
+  ends with that session or after an hour unused, so a credential left in an agent's
   configuration does not outlive the work it was made for. No long-lived bearer key is
   human-driven. A person who owns no key signs in with the forge to get a session.
 - **A person's own CLI holds a claim without becoming a runner.** `baton session claim` keeps a

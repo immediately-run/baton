@@ -34,7 +34,8 @@ B-25's items 6 and 7, read with its dated status notes, `CursorKey` aside (#382 
 1. **`POST /v1/mcp`**: stateless, `initialize` and the `MCP-Protocol-Version` rule, no upgrades, pages of at most 256 KB with signed cursors, rate and size bounds, content returned as data.
 2. **Tools** from the registry's `delegated` entries, no second list.
 3. **MCP keys**: the `mcp_keys` table of `bmcp_` keys, ids fixed at minting, each row the one MCP credential record with its driver (person or agent) and its transport (`key` here, `oauth` for B-73's grants); `owner.mcp-key.create` is an `approvers.members` action; a key dies with its minter and is refused, not killed, while `api_keys: false`.
-4. **Retirement** (R-BTN-47) revokes every MCP key on the repository. Whichever of this ticket and B-173 lands second builds that step and its S-BTN-198 case.
+4. **`baton member confirm <code>`** (`POST /v1/member/confirm`): a member confirms an approval made from their own session, as `owner confirm` does for an owner ([the people proposal §3](../spec/proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions)).
+5. **Retirement** (R-BTN-47) revokes every MCP key on the repository. Whichever of this ticket and B-173 lands second builds that step and its S-BTN-198 case.
 
 ### Do not
 

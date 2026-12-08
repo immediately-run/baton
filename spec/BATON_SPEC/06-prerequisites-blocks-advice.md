@@ -77,8 +77,8 @@ Not built, each a design its rule below still states:
   - **`waiting_on`** names only a wait no kind covers: the failing `check` ids of a `wait`
     verdict (R-BTN-205) — an author's push, CI's `short_waits`, a forge effect — shown under
     `other`. A verdict naming `dependencies`, `children`, `owner` or `policy` as a check is a
-    failed selection. Baton stores a verdict's label prefixed `course:` and reserves `time`, `not-before-invalid`, `input-missing`, `input-version`
-    and `course-changed`.
+    failed selection. Baton stores a verdict's label prefixed `course:` and reserves `time`, `not-before-invalid`, `input-missing`, `input-version`,
+    `course-changed`, and `policy` for an unmet required bar (R-BTN-67).
   - **Why a leg cannot start.** `GET
     /v1/repositories/{repository}/tickets/{ticket}/prerequisites[?leg=<leg>][&runner=me]`
     (default the queued leg) and `baton leg why <ticket> [<leg>]` return `{leg, ready,
@@ -118,7 +118,7 @@ Not built, each a design its rule below still states:
   - **Not blocks.** `other` lists what else keeps a ticket from being offered: a hold (§6.8)
     with its `hold_reason`, a `wait` verdict (its `waiting_on` labels or its time), awaiting
     selection (R-BTN-205), a queued person leg with its
-    question (R-BTN-116), owner bars on every live runner's labels (R-BTN-67), an unconfirmed end
+    question (R-BTN-116), owner bars on every live runner's tags (R-BTN-67), an unconfirmed end
     (R-BTN-10). Core's `baton.retries`, `baton.contract` and
     `baton.stalled` (R-BTN-163) write no row: a hold or the verdict's wait already keeps the ticket.
   - **Capability rows follow a count.** `fleet_capabilities` counts, per (repository,
@@ -157,7 +157,7 @@ Not built, each a design its rule below still states:
     plus a trailing one, at most 100 entries then `{truncated: n}`. Every id and `ref` in it has
     passed §12.3's untrusted-text rules.
 
-- **R-BTN-126 (a prerequisite that fails during a leg blocks that leg's edge).** `status: partly B-21` The ticket stays
+- **R-BTN-126 (a prerequisite that fails during a leg blocks that leg's edge).** `status: partly B-21 B-549` The ticket stays
   at the station the leg leaves; no station is added.
   - **The end.** The runner pushes the work so far, `handoff` writes the hand-off (R-BTN-44), and
     the claim ends **`released:blocked`** with `prerequisite: {kind, ref}`. In that transaction:

@@ -175,7 +175,7 @@ Enterprise hosts.
   (R-BTN-12); (2) the arena's `weight` (default 100), higher first; (3) the
   candidate's place in its own group; (4) fewer legs to an end; (5) `ready_since`, when its leg was queued,
   oldest first; (6) ticket id. The matching query reads at most 50 candidates per group after posted
-  bars (which B-552 removes) and, when owner bars or a run's unmet requirements (R-BTN-174) leave a group short, the group's next page, at most 4
+  bars and, when owner bars or a run's unmet requirements (R-BTN-174) leave a group short, the group's next page, at most 4
   pages per group per request. The answer is the one checking every candidate gives. `?limit=`
   applies after the merge. A ticket is offered only for its queued leg (R-BTN-83), named in
   `legs`, a list of one.

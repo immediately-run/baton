@@ -104,9 +104,9 @@ R-BTN-69 (proposed). Each of these is refused as an unknown field today.
 
 **Leg kinds.** A leg's `kind` is `runner` (the default), `person`, `fact`, `reconcile`, `call` or
 `cancel`, and the fields only one kind has sit in one sub-object named for it. One rule replaces
-each kind's own exclusions: only a runner leg is ever offered, named by a selector, a `next` (a
-holder's, a completion's or an owner's route) or `start_leg`; Baton queues every other kind
-itself. Every leg has `from` and a `to` list. Moving the built kinds' fields (`asks`, `options`
+each kind's own exclusions: only a runner leg is named in a course's routes (a selector, a `next`
+— a holder's, a completion's or an owner's route — or `start_leg`); Baton queues the rest, and
+runners run `reconcile` and `cancel` legs once queued. Every leg has `from` and a `to` list. Moving the built kinds' fields (`asks`, `options`
 and the rest; `arrives`; `reconciles`) into their sub-objects is B-554.
 
 | Field | On | Meaning | Rule |
@@ -173,7 +173,7 @@ courses `draft-doc`, `epic` and `branch`.
 | `bug-report` | `trace` (`reported` → `traced`); `origin` (`traced` → `explained`); `dedupe` (`explained` → `new-cause` \| `duplicate`); `file` (`new-cause` → `ticketed`); `fold` (`duplicate` → `folded`); `prevent` (`ticketed`, `folded`, `prevented` → `prevented`, `max_runs` 3); the fact leg `merged-by-hand` (`prevented` → `merged`, `pr-merged`) | `merged`; `closed` by `close-pr` | PRs |
 | `draft-ticket` | `research`, `draft`, `check` (`requested` → `researched` → `drafted` → `checked`; `check` also leaves `checked`, `max_runs` 3); `merged-by-hand` (`checked` → `merged`, `pr-merged`) | `merged`; `closed` by `close-pr` | PRs |
 | `decision` | `prepare` (`raised` → `asked` \| `carried`, the latter when the question is already settled); the person leg `answer` (`asked` → `answered`, R-BTN-116); `carry-out` (`answered`, `carried` → `carried` \| `asked`, `max_runs` 3); `merged-by-hand` (`carried` → `merged`, `pr-merged`) | `merged`; `closed` by `close-pr` | PRs |
-| `build-app` | `stage` (`requested` → `staging`, filing `draft-doc` children) and the call leg `stages` (`staging` → `planned` \| `abandoned` \| `stopped`); `file` (`planned` → `filing`) and the call leg `built` (`filing` → `building`); `verify` (`building` → `verified` \| `fixing` \| `stuck`, `max_runs` 3) and the call leg `fixed` (`fixing` → `building`); the person leg `decide` (`stuck` → `building` \| `stopped`, `asks: owner`); `report` (`verified`, `reported` → `reported`, `max_runs` 3); `merged-by-hand` (`reported` → `shipped`, `pr-merged`) | `shipped`, `abandoned`, `stopped`; `closed` by `close-pr` | children, PRs |
+| `build-app` | `stage` (`requested` → `staging`, filing `draft-doc` children) and the call leg `stages` (`staging` → `planned` \| `abandoned` \| `stopped`); `file` (`planned` → `filing`) and the call leg `built` (`filing` → `building`); `verify` (`building` → `verified` \| `filing` \| `stuck`, `max_runs` 3); the person leg `decide` (`stuck` → `building` \| `stopped`, `asks: owner`); `report` (`verified`, `reported` → `reported`, `max_runs` 3); `merged-by-hand` (`reported` → `shipped`, `pr-merged`) | `shipped`, `abandoned`, `stopped`; `closed` by `close-pr` | children, PRs |
 | `draft-doc` | `write` (`requested`, `written` → `written`, `max_runs` 3); `merged-by-hand` (`written` → `merged`, `pr-merged`) | `merged`; `closed` by `close-pr` | PRs |
 | `create-spec` | `converse` (`requested` → `spec-open`, the owner's conversation, `arrives: {fact: pr-opened}`); `review` (`spec-open` → `reviewed`, `max_runs` 4); `address` (`reviewed` → `spec-open`, the owner's conversation, `arrives: {fact: pr-pushed}`, `max_runs` 3); `adjudicate` (`reviewed` → `adjudicated`); `merge` (`reviewed`, `adjudicated` → `merged`) | `merged` | PRs |
 | `spec-to-tickets` | `decompose` (`reading` → `drafted`); `check` (`drafted` → `checked`); `file` (`checked`, `written` → `written`, `max_runs` 3); `merged-by-hand` (`written` → `merged`, `pr-merged`) | `merged`; `closed` by `close-pr` | PRs |
@@ -272,6 +272,8 @@ courses `draft-doc`, `epic` and `branch`.
   them all. The owner deciding against filing closes the PR and withdraws the request — a ticket status, not a course station: the filed
   children are ordinary tickets on their own courses.
 - **`build-app`** is a parent ticket, as `epic` is (R-BTN-124). Its only PR is `report`'s, at the end.
+  `staging` and `filing` are stations because a call leg waits at the station its filing leg
+  reached (§2).
   - **`stage`** files four `draft-doc` children, and the call leg `stages` waits on them
     (R-BTN-165). Each names its document's path in `document:`, one per document under the
     request's `product/<request id>/`: `PRODUCT.md` (numbered acceptance criteria), `DESIGN.md`
@@ -287,8 +289,8 @@ courses `draft-doc`, `epic` and `branch`.
     each on the course the plan names (`create-pr` by default), and the call leg `built` waits for
     them to close. Under `tickets.created: proposed` they are proposed (R-BTN-165, R-BTN-180).
   - **`verify`** checks every criterion against the running build. It reports `verified`, or
-    files one fix child per failing criterion, the finding in its body, and reports `fixing`,
-    where the call leg `fixed` settles at `building` once they close. A third verification that still fails files nothing and
+    files one fix child per failing criterion, the finding in its body, and reports `filing`,
+    where `built` settles at `building` once they close. A third verification that still fails files nothing and
     reports `stuck`, where the person leg `decide` (`asks: owner`, R-BTN-116) waits: its
     options are `building`, to verify again once the owner has intervened (the answer starts
     `verify`'s run count again, R-BTN-63), and `stopped`.
@@ -307,10 +309,8 @@ courses `draft-doc`, `epic` and `branch`.
   "file":   { "from": ["planned"], "to": ["filing"], "spawns": {"course": "*"} },
   "built":  { "from": ["filing"], "to": ["building"], "kind": "call",
               "call": { "settles": { "building": {"of": "all", "closed": true, "next": "verify"} } } },
-  "verify": { "from": ["building"], "to": ["verified", "fixing", "stuck"],
+  "verify": { "from": ["building"], "to": ["verified", "filing", "stuck"],
               "spawns": {"course": "*"}, "max_runs": 3 },
-  "fixed":  { "from": ["fixing"], "to": ["building"], "kind": "call",
-              "call": { "settles": { "building": {"of": "all", "closed": true, "next": "verify"} } } },
   "decide": { "from": ["stuck"], "to": ["building", "stopped"], "kind": "person", "asks": "owner" }
   ```
 
@@ -331,7 +331,6 @@ courses `draft-doc`, `epic` and `branch`.
   fresh request. No marker or frontmatter records that a conversation is under way. `create-pr`'s `implement` leaves no marker: it is headless and
   opens its PR inside the claim, so it leaves the PR itself, which `verify: "pr"` refuses a claim
   without.
-- The standard courses declare `error.no-answer` (`interrupt`, `retryable: false`, R-BTN-160).
 
 ## 5. The planning course, `epic`
 
@@ -341,7 +340,8 @@ courses `draft-doc`, `epic` and `branch`.
     `max_runs` 2) file `create-pr` children (`"spawns": {"course": "create-pr"}`), git first, each
     naming the epic as `parent` (R-BTN-86); `plan`'s output is the plan, a `std:git.file@1`.
     `replan` reports `abandoned` when it files none.
-  - The call leg `children` (`planning` → `built` \| `planned`, R-BTN-165) waits on them:
+  - The call leg `children` (`planning` → `built` \| `planned`, R-BTN-165) waits on them, at
+    `planning`, the station the filing leg reached (§2):
 
     ```json
     "call": { "settles": { "built":   {"of": "all", "done": true,   "next": "integrate"},

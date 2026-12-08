@@ -207,7 +207,8 @@ So the first version, on Dibber, needs the markdown source's `file(ticket)`
 the PR carrying it". Under this proposal:
 
 - **An approval binds to the bytes approved.** A `std:approval@1` is written by the approving
-  person (writer `human`, or `person` where the policy admits it) and names what they were shown:
+  person (writer `human`, or the writer the person's credential's role gives where the policy
+  admits it) and names what they were shown:
   for a written ticket, the version the sync posted — on Dibber its file's blob id, which is a hash
   of its bytes — and for a Baton-created ticket no post has shown, the SHA-256 of its canonical `{course, title, description, fields}`, since the course
   decides what runs.

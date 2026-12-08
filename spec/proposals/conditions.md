@@ -21,10 +21,7 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
   session, and Baton waits on nothing. No condition a leg raises waits on a person, and none is
   delivered through a ticket: `hitl`, a leg's own `suspend` types and `suspend_output` retire for
   these two (B-564).
-- **Telling a person is the notifier's** ([personal secrets](personal-secrets.md#delivering)): it
-  reads Needs you (R-BTN-163), sends, and attests that it told. It is the one deliverer of a
-  notification: the delivery runner's grant flag (`deliver_interactions`) folds into it when it
-  is built, and the courier is removed (B-563).
+- **Telling a person is the notifier's alone** ([personal secrets](personal-secrets.md#the-parts)).
 - A `LegError` naming a `prerequisite` ends the claim `released:blocked` (R-BTN-126).
 
 ## 2. Timers: what joins R-BTN-167
@@ -134,10 +131,10 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
 
 ## 5. The outbox
 
-- R-BTN-171 (proposed): every git write, check run and ticket-store write Baton intends goes through one outbox, which runners deliver.
-  Baton holds no credential that writes git, posts a check run or writes a ticket store, and starts
-  no workflow: a sync is a want that runners answer (R-BTN-105, B-559). Each git write, check run
-  or ticket-store write Baton intends is an **outbox entry**. A
+- R-BTN-171 (proposed): every git write and ticket-store write Baton intends goes through one outbox, which runners deliver.
+  Baton holds no credential that writes git or a ticket store, and starts no workflow: a sync is a
+  want that runners answer (R-BTN-105, B-559). Each git write or ticket-store write Baton intends
+  is an **outbox entry**. A
   **deliverer** — a runner (R-BTN-3) whose host holds the credential the effect needs, on a grant
   that declares the class, admitted by R-BTN-188's `outbox.source` for a source entry — claims the entry under a lease,
   delivers it and reports it with a `std:effect@1` attestation (R-BTN-191); Baton then confirms it
@@ -145,14 +142,12 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
   - **Entries.** Each entry is an `outbox` row: `id` (an integer per repository, increasing),
     repository, ticket, `kind`, `fields`, `state` (`queued`; `claimed` while a deliverer's lease
     holds it; `delivered`, `confirmed` or `dropped`), `queued_at`, `delivered_ref` (the
-    commit or the check run) and `confirmed_at`. `fields` holds identifiers only (§12.3), and for
-    `forge-check` its `summary` rendered `plain` (R-BTN-112). An entry is Baton's record, handed
+    commit) and `confirmed_at`. `fields` holds identifiers only (§12.3). An entry is Baton's record, handed
     out over its authenticated routes and signed by nothing (§12.8).
 
     | `kind` | Delivers | Order | Confirmed when | Late |
     |---|---|---|---|---|
     | `withdraw` | the withdrawal of a cancelled ticket (R-BTN-168), through the source's `withdraw(ticket, reason)` export (the markdown source sets `status: withdrawn` and `withdrawn_reason`) | a log, per ticket | a snapshot shows the ticket withdrawn or closed | not confirmed 24 hours after it was queued |
-    | `forge-check` | a check run on a change's head (R-BTN-114, R-BTN-115) | the latest, per `(repository, sha, name)` | the sync reads the run back (R-BTN-115) | not delivered 15 minutes after it was queued |
     | `withdraw` on a custom source | as above, through the source's own `withdraw` export, to its store (git for an ejected markdown source) | a log, per ticket | as above | as above |
     | `source-show` | a station's `display_status` to a ticket store (R-BTN-200), through the source's `show(ticket, value)` | the latest, per ticket | as R-BTN-200 says | not delivered 15 minutes after it was queued |
     | `source-note` | a note for people on the ticket (R-BTN-200), through the source's `note(ticket, {entry, reason, station})` | a log, per ticket | at its delivery: no snapshot carries a note | not delivered 24 hours after it was queued |
@@ -160,29 +155,26 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
     `withdraw` on the markdown source is the one **git kind**: Baton files no ticket of its own
     (R-BTN-163). The **source kinds** — `withdraw` on a custom source (`source.kind: custom`,
     §4.4) and the two `source-` kinds — are written through the source's own code to whatever
-    store it reads. The kinds make three **delivery classes**: `git`, `forge-check` and `source`.
+    store it reads. The kinds make two **delivery classes**: `git` and `source`.
     Queuing a `withdraw` drops the ticket's `queued` `source-show` and `source-note` entries.
   - **Deliverers are runners.** No key role exists for outbox delivery: a runner that holds the credential declares the classes it delivers in its
-    heartbeat (`delivers: [git | forge-check | source]`, nothing by default; kept in `runners.delivers`,
+    heartbeat (`delivers: [git | source]`, nothing by default; kept in `runners.delivers`,
     §13), and Baton offers it the entries of those classes on the repositories its grant covers.
     A deliverer is a signed machine key: an API-key runner never delivers, as it never syncs
     (R-BTN-159).
-    - **Who may deliver** a `git` or `forge-check` entry is any runner with an accepted grant
+    - **Who may deliver** a `git` entry is any runner with an accepted grant
       that declares the class; a `source` entry, only where the policy's `outbox.source` admits
       `runner` (R-BTN-188). Baton applies the policy at each claim, so a change binds the next
       claim and never a lease already held, and refuses a claim from a grant the policy does not
       admit, `forbidden` with the unmet knob.
     - The credential the effect needs lives only on the deliverer's host, never in Baton: push
-      access to the repository for `git`, the check App's private key for `forge-check`
-      (R-BTN-115), and for `source` the credential the source's store needs — push access for an
+      access to the repository for `git`, and for `source` the credential the source's store needs — push access for an
       ejected markdown source, a tracker's write token for a tracker.
     - Admitting `runner` for `source` lets a runner holding that credential withhold a show or a
       note, or mark a note delivered unwritten. A show it fakes is caught as unconfirmed
       (R-BTN-200).
     - **Woken, not polling.** A deliverer's doorbell socket (R-BTN-91) is rung `outbox` when an
       entry of a class it delivers is queued on a repository it serves; it then claims at once.
-    - Any granted runner delivering `forge-check` can withhold a check. It still
-      cannot post one Baton did not issue unseen (R-BTN-115).
     - **A `git` deliverer runs no repository code.** It never loads the source's code:
       it writes from the CLI's own markdown-source templates, so it delivers no source entry,
       which only the source's own code can write. Every outbox write of a custom source
@@ -197,14 +189,14 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
       tickets or classes are unordered.
     - `POST /v1/runner/outbox/{repository}/{id}` marks one: `delivered` with its `ref`, or
       `failed` with `transient` or `refused`. `failed` is a report, not a state: the entry returns to
-      `queued`, after a backoff for `transient` and, for a git or forge-check entry, with its
+      `queued`, after a backoff for `transient` and, for a git entry, with its
       ticket held for `refused`, as for a source `withdraw`; a `source-show` or `source-note` marked
       `refused` is R-BTN-200's.
     - A lapsed lease re-queues the entry. A report arriving after its lease lapsed is accepted. A report
       from any credential but the claimer is `forbidden`. An entry the claimer leaves unmarked goes
       back to `queued` when its lease lapses.
     - `transient` re-queues the entry after 1, 5 and 30 minutes, then hourly.
-    - `refused` on a `withdraw` or `forge-check` entry (the forge or store refused the deliverer's credential, a misconfiguration) holds the entry's
+    - `refused` on a `withdraw` entry (the forge or store refused the deliverer's credential, a misconfiguration) holds the entry's
       ticket (`hold_reason: outbox-refused`) and raises `baton.outbox-late` naming the deliverer,
       until the deliverer is fixed and the hold lifted by an approver
       (R-BTN-186, R-BTN-188), which queues the entry again.
@@ -216,8 +208,6 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
       `withdraw` already says withdrawn or is absent, is not written again, and the deliverer reports
       the head's commit. On a rejected push it fetches, checks and writes again, at most 3 times,
       then marks the entry `failed` with `transient`.
-    - `forge-check`: the check run's `external_id` carries the id, and R-BTN-115's `seq` keeps an
-      older entry from overwriting a newer one.
     - `source-show` sets a value, so a repeat writes the same status again; `source-note` hands
       `note` its entry id, which `note` writes once (R-BTN-74).
   - **What Baton holds until a git entry is confirmed.**
@@ -236,7 +226,7 @@ through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
     - Queuing, delivering and confirming each log an `outbox {id, kind, state}` event in the
       ticket's history.
     - An entry late by its kind's column above raises `baton.outbox-late` (R-BTN-163) with its
-      `kind`, a late `source-show` or `source-note` being R-BTN-200's; for `forge-check` the change stays pending.
+      `kind`, a late `source-show` or `source-note` being R-BTN-200's.
   - **Not in the outbox.** Positions that start in Baton are Baton's (R-BTN-39), held until the
     station changes: a call's settlement (R-BTN-165), a person leg's expiry (R-BTN-116), an
     `exhausted` leg (R-BTN-122) and the `cancel` leg (R-BTN-168). Messages to runners ride the

@@ -224,7 +224,8 @@ exchanged for tokens (§8). The exchange creates the credential (§7).
 ## 7. What the credential is
 
 - **It is a person's MCP credential (R-BTN-130), and nothing more.** The first successful
-  redemption of an approved code writes one `mcp_keys` row, driver `person`, transport `oauth`.
+  redemption of an approved code writes one `mcp_keys` row, transport `oauth`, driver `person` (an intervention's,
+  `agent`).
   Everything R-BTN-130 says of such a credential holds for it: one repository, ids fixed when it
   is made, the approving session's role within them, its lifetime and every way it ends. It
   records its `client_id`, `client_addr`, the approving session and the approval time.

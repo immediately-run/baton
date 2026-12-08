@@ -31,8 +31,8 @@ for sync wants (B-559), and runners write git themselves.
 - **Commands are not evidence.** A claim or an owner's setting asks Baton to change its own state,
   and Baton's gates decide; a command may carry an attestation (an advance carries the holder's
   report of the leg), and the two are judged separately.
-- **One outbound path for effects.** Baton holds no credential that writes git or posts a check:
-  a git write and a check run are to be outbox entries (proposed, above), delivered by runners that hold the credentials
+- **One outbound path for effects.** Baton holds no credential that writes git: a git write is
+  to be an outbox entry (proposed, above), delivered by runners that hold the credentials
   and confirmed by reading the effect back. A sync is a want that a runner, a cron job or a CI
   schedule answers (the owner, 2026-12-08), so once the workflow dispatch goes (B-559) Baton holds
   no acting credential. Telling a person is not an effect of Baton's either: the notifier reads

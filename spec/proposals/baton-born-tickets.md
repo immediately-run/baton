@@ -163,7 +163,7 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
   branch (R-BTN-5). After, it is read as any ticket is (decision 8). A job's payload pointer rides
   every claim answer for it.
 - **Withdrawing it before its file.** Until a post shows its file, the store has no copy, so
-  withdrawal is Baton's: its starter or an owner withdraws it (`ticket.withdraw`). After, it is
+  withdrawal is Baton's: an owner cancels it (`ticket.cancel`, R-BTN-168). After, it is
   the store's (the ticket-ownership proposal, *Closure*).
 - **Its provenance is never a human's word.** Its `last_written_by` (R-BTN-194) carries no
   `human`; Baton records beside it who started it and who drove the start
