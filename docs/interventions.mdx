@@ -4941,3 +4941,15 @@ session's commands since 00:00 with this log and with GitHub.
   - #731 conflicts with main in 59 files. Most are generated course bundles, but claims.ts, decisionTypes.ts, noProgress.ts, course-pr.ts, migrations/index.ts and BATON_SPEC 13 are real code conflicts, so this is not a hand resolve. B-521 (held `non-retryable:blocked` at reviewed) was retried, so its merge leg meets the conflict and routes to fix. It changes `.baton/`, so after a fresh approval it is hand-landed.
   - #613: B-474 and B-475 are already `status: available` at its head 22bf1687, and B-473 is archived done. The supervisor keeps both available: B-474 waits on B-521, B-456, B-465, B-526 and B-404, and B-475 on B-526, so neither runs early. #613 lands in the queue after #653.
 - **Autonomous handling:** -
+
+## 2026-12-08 17:15 — Runner restarted on the fdace8c executor; gateway reinstalled
+
+- **Host:** bering
+- **Tickets:** B-427, B-225
+- **Why it was needed:** The owner's restart for fieldhouse#113 (see 16:10).
+- **Resolution:**
+  - The drain ended at 17:13. B-427's fix leg and B-225's implement leg both hit the 3-hour leg-timeout. B-427's is the second, so its question was likely never raised; one attempt of three is left.
+  - `host-setup.sh` exited 0. db-check after start: Postgres 18.7, 233 migrations applied, 0 failed, proxy alive, five containers up (minter new).
+  - Runner `run-20261208-171510-r1`, PID 3184259, executor `sha256:3889fa35…`. It claimed B-521 (fix) and B-394 (fix) at once.
+  - Handoff and the two-hourly check now name the new PID and log.
+- **Autonomous handling:** -
