@@ -19,19 +19,31 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-08 — A dependency wait settles without a person (B-543).**
-  Rules changed: R-BTN-71, R-BTN-163; added R-BTN-370 (§6.6); §13's `ready_tickets`; the `create-pr` contract
+  Rules changed: R-BTN-69, R-BTN-71, R-BTN-120, R-BTN-131, R-BTN-163, R-BTN-205; added R-BTN-370 (§6.6); §13's
+  `ready_tickets`, §14's ticket, repository and Needs-you reads; the `create-pr` contract
   ([the standard courses](../docs/standard-courses.mdx)); added S-BTN-408, S-BTN-409, S-BTN-410, S-BTN-411. Since
   B-527 a `baton.dependency` closed when its target ended, but every wait still sat under Needs you, a wait on a held
   target had no end and told no one, a wrong claim parked its ticket until an owner's `go-on`, a cycle waited forever,
   and the dependency reached the ticket file only through a ticket-only PR an owner landed. Three stops on 2026-12-07
   and 2026-12-08 (B-531 on B-504, B-540 on B-11, B-430 on B-524) each waited on the owner. The owner chose, on
-  2026-12-08: a target takes its waiting tickets' expedite and rank, through `baton.dependency` and posted
-  `depends_at` alike, so the urgency survives the dependency's recording, while `to_end` and ready time stay the
-  target's own; a wait reaches Needs you only through a stuck target, once, on the ticket that makes the chain stuck;
-  a cycle is refused at the suspension; a wrong claim is caught by the course's own `reads_only` `confirm-dependency`
-  leg rather than by Baton parsing evidence it cannot verify; and the dependency lands in `depends_on` with the
-  ticket's own PR, since Baton holds no git credential, a dependency suspension leaves no work, and a separate PR
-  would need a person to land it.
+  2026-12-08, the recommended answer to four questions: "Ticket's own PR", "Confirm leg", "Both kinds; expedite+rank"
+  and "Only when stuck". So a target takes its waiting tickets' expedite and rank, through `baton.dependency` and a
+  posted `depends_at` alike, since an owner's `depend` and a hand-declared `depends_on` carry the same wait; a wait
+  reaches Needs you only through a stuck end, once; a cycle is refused at the suspension and raised when a later post
+  forms one; a wrong claim is caught by `create-pr`'s own `confirm-dependency` leg rather than by Baton parsing
+  evidence it cannot verify; and the dependency lands in `depends_on` with the ticket's own PR, as a record only, since
+  Baton holds no git credential, a dependency suspension leaves no work, and a separate PR needs a person to land it.
+  Adversarial review, round 1 (two fresh reviewers on the diff): blocking — the confirm leg as a `reads_only` leg,
+  which R-BTN-183 gives no default-branch tree and no standard course opts into (now an ordinary leg that checks it
+  left no work); the run after the wait left to an agent and "settled" undefined (now agentless, by how the condition
+  closed, which `ctx` carries); R-BTN-163 saying three things about listing a `baton.dependency`; "held", which
+  R-BTN-75 defines as claimed, used for a hold; a cycle formed after the suspension never seen (now in
+  `baton.prerequisite-cycle`, and stuck). Should-fix, all taken: the confirm leg's exhausted runs (`resume`), its
+  refused suspension, refutations kept as outputs and the target taken from `implement`'s record; one definition of
+  waiting on a ticket (R-BTN-370: same repository, a block in force, no hold for urgency); inherited expedite after an
+  owner's and outside rule 2's lane; targets no entry makes stuck (the stalled-time listing); `waiting` and
+  `stuck_on` computed when read; the fact-leg tables; §14's reads; stale wording in R-BTN-69 and R-BTN-131; the
+  scenarios' missing cases.
 
 - **2026-12-07 — Leg joins: Baton signs the token a person opens a leg's Spotter session with (B-459).**
   Rules changed: R-BTN-113, R-BTN-195, R-BTN-33; §2's bindings, §8.1's heartbeat, §8.3's handle, §13's `claim_legs`

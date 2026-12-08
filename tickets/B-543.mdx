@@ -4,7 +4,7 @@ status: in-progress
 topics: [baton]
 owns: {}
 prs: []
-title: "B-543 — A dependency suspension settles itself: the target inherits the wait's urgency, a held target names its dependents, cycles and weak claims are refused, and the dependency is recorded by PR"
+title: "B-543 — A dependency wait settles without a person: the target takes the waiting tickets' urgency, only a stuck end reaches Needs you, cycles are refused, create-pr confirms the claim, and the record lands in the ticket's own PR"
 depends_on: []
 order: 1322
 tags: [roadmap-item]
@@ -39,23 +39,30 @@ The owner settled the design on 2026-12-08, in the session that started this tic
 - **Urgency:** through `baton.dependency` and posted `depends_at` alike, so it survives the recording; expedite and rank only.
 - **Needs you:** a dependency wait is listed only through a stuck target.
 
-The spec half landed with this ticket's design PR. What to build:
+The spec half is this ticket's design PR, through adversarial review. What to build:
 
-1. **Urgency passes to the target** ([R-BTN-370](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6)). The `ready_tickets` projection's `expedite` and `rank` take the target's own or its waiting tickets', transitively; its triggers refresh them when a wait opens or closes or a waiting ticket's expedite or rank changes ([§13](../spec/BATON_SPEC/13-data-model.md#sec-13)). Inherited expedite takes a rule-2 lane place. The Board and Tickets reads list each target's waiting tickets and mark inherited keys. No override, tag or file is written.
-2. **A wait asks a person only through a stuck target** ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)). Needs you (the `person` floor in `src/core/conditions.ts`) leaves out a `baton.dependency` whose target is not stuck. Each Needs-you entry of the ticket that makes a chain stuck carries `waiting` (count and up to 50 ids), and the dependents' conditions carry `detail.stuck_on`. A held ticket with no entry of its own that something waits on raises `baton.dependents-held` (`notify`), closed when the hold lifts or nothing waits.
-3. **Refuse a cycle** ([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)). `askTicketDependency` in `src/core/claims.ts` refuses `output-invalid` naming the cycle when the target waits on the suspending ticket through open `baton.dependency` conditions or unmet posted `depends_at` entries.
-4. **`create-pr` confirms before it waits** ([the standard courses](../docs/standard-courses.mdx)). In `src/defaults/course-pr.ts`, `implement` loses `suspend_output` and gains the outcome `dependency-claimed`, its `dependency` line becoming a completed-run output with the same left-no-work check. A new station `dependency-claimed`, and a new leg `confirm-dependency` (`reads_only`, at most 6 runs, `to: filed`, declaring the `suspend_output`), refute or suspend. The fact legs and `reconcile` that leave `filed` leave `dependency-claimed`. The selector queues `confirm-dependency` there. The implement stub refuses a `dependency` line naming a refuted target, as it does a `go-on` one. Its instructions (`src/defaults/courses/create-pr/implement.md`) drop the `baton-ticket/depends-…` proposal PR and add the settled target to `depends_on` and **Depends on:** in the ticket's own PR. A new `confirm-dependency.md` gives the confirm leg its instructions.
-5. **Scenarios** S-BTN-408 (urgency), S-BTN-409 (Needs you through a stuck target), S-BTN-410 (cycle) and S-BTN-411 (`create-pr`'s confirm leg), now pending on this ticket.
+1. **Waits and urgency** ([R-BTN-370](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6)). One function in `src/core/` computes "waits on" (same repository; an open `baton.dependency`, or a `ticket` block in force on the whole ticket or its queued leg from a posted `depends_at`; chains at most 16 deep). The `ready_tickets` projection's `expedite` and `rank` take a target's inherited values from tickets without a hold, refreshed in the transaction that changes a wait, a hold or a waiting ticket's expedite or rank ([§13](../spec/BATON_SPEC/13-data-model.md#sec-13)). Inherited expedite orders after own expedite, outside rule 2's lane count; [R-BTN-61](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1)'s merge and [R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4)'s intake read it. The ticket read gains `inherited`, `waits_on` and `waiting` ([§14](../spec/BATON_SPEC/14-api.md#sec-14)).
+2. **Needs you through a stuck end** ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)). Needs you (the `person` floor and the `needs-you` read in `src/core/conditions.ts`) leaves out every `baton.dependency` but one open for the stalled time with its target's station unchanged. `waiting` and `detail.stuck_on` are computed at read from the blocks index, open conditions and holds, never stored. A stuck end with a hold and no other entry raises `baton.dependents-on-hold` (`notify`), closed when the hold lifts or nothing waits.
+3. **Cycles** ([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1)). `askTicketDependency` in `src/core/claims.ts` refuses `output-invalid` naming the cycle; the snapshot's cycle check counts open `baton.dependency` edges and raises `baton.prerequisite-cycle` on each ticket of the cycle.
+4. **Dependency conditions in `ctx`** (R-BTN-71, R-BTN-205). The claim's and the want's `ctx.dependencies` carries the ticket's `baton.dependency` conditions: target, outcome, restart, and whether the target closed `done`.
+5. **`create-pr`** ([the standard courses](../docs/standard-courses.mdx)), in `src/defaults/course-pr.ts` and Baton's own `.baton/courses/create-pr/` (`course.json`, `legs/*.mjs`, `legs/*.md`) alike:
+   - `implement` loses `suspend_output` and gains the outcome `dependency-claimed`, its `dependency` line a completed-run output with the left-no-work check. Its stub refuses a claim on a refuted, `go-on` or closed target, read from `ctx`, not from posted decisions. Its instructions drop the `baton-ticket/depends-…` proposal PR and add a `done` target to `depends_on` and **Depends on:** in the ticket's own home PR.
+   - The new station `dependency-claimed` and leg `confirm-dependency`: not `autonomous`, `inference:review`, `max_runs: 12`, `to: filed`, declaring the `suspend_output`. Its stub runs an agent only while no condition exists for the claim or after a `park`, with the claim as a data file. It builds the suspension from `implement`'s recorded claim, maps a refused suspension to `refused`, and settles a closed condition without an agent (`done`, `closed`, `go-on`, `depend`). The course schema is `create-pr:dependency-check@1`. Its instructions are `confirm-dependency.md`.
+   - The person leg `resume` (`dependency-claimed` → `filed`, `asks: owner`, `max_runs: 3`).
+   - `opened-by-hand`, `merged-by-hand` and `reconcile` leave `dependency-claimed`.
+   - The sync's station function (`stationsPr`) keeps a ticket at `dependency-claimed` rather than posting `filed` for a ticket with no PR, as `deliveredLoops` does for `delivered` (B-257).
+   - `create-pr` has no `select.mjs` yet (B-356): the default selector chooses `confirm-dependency` there, as the only runner leg out.
+6. **Scenarios** S-BTN-408 to S-BTN-411, now pending on this ticket.
 
 ### Exit criteria
 
-- [x] The spec says each of steps 1–4 once, in the rule that owns it.
+- [x] The spec says each of steps 1–5 once, in the rule that owns it.
 - [ ] S-BTN-408 to S-BTN-411 pass and their pending files are gone; `npm test` and `npm run typecheck` green.
 - [ ] On baton, a dependency suspension on a live target settles without an owner answer, observed once.
 
 ### Trust
 
-The suspending leg's output is untrusted (R-BTN-110): it can only name a target in the same arena and evidence text, and steps 1–3 read Baton's own records. Step 4's confirm leg is `reads_only` (R-BTN-183), its output as untrusted as the claim's; the `depends_on` it leads to is written by the ticket's own `implement` in the ticket's own reviewed PR. An owner's `go-on`, `depend` or `park` still overrides at every point.
+The suspending leg's output is untrusted (R-BTN-110). It names a target only in its own repository, and through R-BTN-370 it can now raise that target's order. That is bounded: a held waiting ticket lends nothing, inherited expedite orders after every owner's expedite and takes no place in rule 2's lane, and no gate reads it. A hidden wait is bounded by the stalled-time listing (R-BTN-163). `confirm-dependency`'s agent gets the claim as data, never as instructions. Its verdict is one word, and the target of the suspension comes from `implement`'s recorded claim, so the agent cannot redirect it. The `depends_on` it leads to is written by the ticket's own `implement` in the ticket's own reviewed PR. An owner's `go-on` or `park` still overrides at any point while the wait is open, and `depend` wherever the dependency is declared in the synced ticket.
 
 ### Invariants
 

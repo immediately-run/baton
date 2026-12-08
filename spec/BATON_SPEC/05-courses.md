@@ -119,7 +119,7 @@ Designs for this section that are not built are on the proposal page
   | `max_runs` | leg | how often one ticket may run it without a person | R-BTN-63 |
   | `max_queue` | leg | queue depth that raises a warning | R-BTN-79 |
   | `version`, `inputs`, `outputs` | leg | its contract | R-BTN-82 |
-  | `suspend_output` | runner leg | `{name, schema}`: opt in to an owner dependency question without completing the leg | R-BTN-71 |
+  | `suspend_output` | runner leg | `{name, schema}`: opt in to a dependency suspension without completing the leg | R-BTN-71 |
   | `replay_safe` | leg | `false` when it has side effects outside git and its forge | R-BTN-82, R-BTN-84 |
   | `requires` | leg | prerequisites: `{capabilities, tickets}` | R-BTN-120 |
   | `host` | runner leg | `{memory_mb?, capabilities?}`: what the default selector asks of a runner for it (R-BTN-205, R-BTN-174) | R-BTN-174 |
@@ -246,7 +246,8 @@ Designs for this section that are not built are on the proposal page
       Baton never fetches;
     - `facts`: what fact sources attested of the ticket (R-BTN-191), the git sync among them;
     - `readings`: those `course.json`'s `selector.readings` names, in force (R-BTN-76);
-    - `dependencies`: the stations of the tickets it depends on, in that repository;
+    - `dependencies`: the stations of the tickets it depends on, in that repository, and its
+      `baton.dependency` conditions (R-BTN-71);
     - `fleet`: per `host` dimension and per capability, how many live and how many registered
       runners granted on the repository declare at least each value (R-BTN-174) — totals, never
       a runner;
@@ -396,14 +397,16 @@ Designs for this section that are not built are on the proposal page
   - **Dependency suspensions.** An ordinary, non-autonomous runner leg may declare
     `suspend_output: {name, schema: "std:ticket-dependency@1"}` (R-BTN-110). This is separate from
     its completed-run outputs. The running leg may suspend at its current station with itself next,
-    no end evidence, and only the declared output. Baton checks that the target is another live
-    ticket in the same arena that does not wait on the suspending ticket, directly or through other
-    tickets, by an open `baton.dependency` or an unmet posted `depends_at` entry (R-BTN-120), and
-    refuses the output `output-invalid` naming the cycle otherwise. It raises `baton.dependency` (R-BTN-163) without finishing the run,
+    no end evidence, and only the declared output. Baton refuses the output `output-invalid` unless
+    the target is another live ticket of the suspending ticket's repository; when the target waits
+    (R-BTN-370) on the suspending ticket, the refusal names the cycle. It raises `baton.dependency` (R-BTN-163) without finishing the run,
     and offers no leg until an owner resolves it, or the target reaches an end station or its source shows it closed (R-BTN-163). `depend` requires the dependency already
     declared in the synced ticket; `go-on` allows retry and prevents another dependency suspension
     for that target; `park` holds the ticket until unparked. Neither the output nor an answer edits
-    the ticket source.
+    the ticket source. The ticket's `ctx` (R-BTN-205) carries its `baton.dependency` conditions,
+    open and closed, each with its target, its outcome, the restart that answered it and, for one
+    whose cause ended, whether the target closed `done`, so a leg tells a target that ended from an
+    owner's answer without reading git.
 - **Disagreement, not movement.** A ticket moves only along edges. A snapshot whose facts
   disagree with Baton's position moves nothing: its arrival is recorded unapplied (R-BTN-39),
   and the selector sees the facts (R-BTN-205); the owner's adopt and route that would settle it
@@ -766,7 +769,7 @@ Designs for this section that are not built are on the proposal page
       cannot complete, because a forge or git read failed, ends the leg `error.transient` with the
       failed read and the error it returned; only a read that answered and disproves the leg's
       claim ends it `error.contract-output`. This holds for every check a standard stub makes
-      before it reports, the dependency suspension's check that the leg left no work (R-BTN-71)
+      before it reports, a dependency claim's check that the leg left no work (R-BTN-71)
       included (B-470).
     - A standard stub retries a push rejected with a known forge server error twice, with waits,
       pushing the same commit each time. If those attempts fail with a server error, the leg

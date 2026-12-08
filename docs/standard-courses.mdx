@@ -18,7 +18,7 @@ rely on it.
 
 | course | what it does | legs | where it ends |
 |---|---|---|---|
-| `create-pr` | builds a ticket in a PR, gates every review round behind a deterministic test run, reviews it in up to three rounds, fixes, hands the third round's blockers to the owner, merges | implement, confirm-dependency, run-tests, review, fix, adjudicate (until B-524), merge, the person legs confirm and decide, and archive | `merged`, `archived` |
+| `create-pr` | builds a ticket in a PR, gates every review round behind a deterministic test run, reviews it in up to three rounds, fixes, hands the third round's blockers to the owner, merges | implement, confirm-dependency, run-tests, review, fix, adjudicate (until B-524), merge, the person legs confirm, decide and resume, and archive | `merged`, `archived` |
 | `review-pr` | reviews a PR someone else opened, in rounds, and concludes with a summary | review, conclude | `approved` or `concluded` |
 | `bug-report` | traces a reported bug to its cause and the artifact that seeded it, dedupes it by cause, files the fix ticket or folds the report into the one that covers it, weighs prevention | trace, origin, dedupe, file or fold, prevent | `closed` |
 | `draft-ticket` | researches, drafts and files a ticket that prescribes its architecture, tests and requirements | research, draft, check | `filed` |
@@ -48,30 +48,69 @@ around and which exit criteria cannot be met. `baton tickets check` can suggest 
 from prose, but the advice neither declares an edge nor fails the check. If missing work
 belongs to another ticket in this repository, its last line may
 be `dependency <local-ticket-id> <evidence>` (one line, at most 200 characters of evidence).
-`implement` then ends at `dependency-claimed`, the claim (`std:ticket-dependency@1`) its output.
-Before reporting it, the stub checks for unchanged local branch refs, mapped remote branches, PRs
-explicitly named in the ticket, and mapped PRs opened or updated during the leg (even if now
-closed) in the ticket's repositories. It refuses an incomplete reading rather than scanning
-unrelated PR history. A failed read ends `error.transient` with the masked, bounded cause; a
-successful read showing mapped work still ends `error.contract-output`
-([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)).
+`implement` then ends at `dependency-claimed`, the claim its output (`dependency`,
+`std:ticket-dependency@1`). Before reporting it, the stub checks for unchanged local branch refs,
+mapped remote branches, PRs explicitly named in the ticket, and mapped PRs opened or updated
+during the leg (even if now closed) in the ticket's repositories. It refuses an incomplete
+reading rather than scanning unrelated PR history. A failed read ends `error.transient` with the
+masked, bounded cause; a successful read showing mapped work still ends `error.contract-output`
+([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)). The stub also refuses, `error.contract-output`,
+a claim naming a target the ticket's record already settles: one an earlier `confirm-dependency`
+refuted, one the owner answered `go-on` for, or one that has closed (the ticket's dependency
+conditions and the course's outputs in `ctx`, [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-205](../spec/BATON_SPEC/05-courses.md#sec-5-3)).
 
-One agent's word does not park a ticket (B-543). `confirm-dependency`, a `reads_only` leg
-([R-BTN-183](../spec/BATON_SPEC/12-security.md#sec-12-8)) in a session of its own, at most 6
-runs, checks the claim against the default branch and the target ticket:
+### `confirm-dependency`: one agent's word does not park a ticket
 
-- **Refuted**, it returns the ticket to `filed` with the refutation as its output. `implement`
-  runs again with the refutation in its instructions, and its stub refuses a later `dependency`
-  line naming that target, as it refuses one the owner answered `go-on` for.
-- **Confirmed**, it is the course's declared dependency suspension (R-BTN-71): the ticket waits
-  at `dependency-claimed`, with no person asked while the target is not stuck
-  ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)), until the target ends or an owner
-  answers. `confirm-dependency` then runs again and returns the ticket to `filed`, settled.
+`confirm-dependency` leaves `dependency-claimed` for `filed`, and is the leg that declares the
+course's dependency suspension (`suspend_output`, R-BTN-71); `implement` no longer does. It is an
+ordinary runner leg, not `autonomous`, requiring `inference:review`, at most 12 runs, with the
+default selector choosing it at `dependency-claimed` (no other runner leg leaves there). Each run
+first reads the ticket's dependency conditions in `ctx`, then does one of two things:
 
-The fact legs and `reconcile` that leave `filed` leave `dependency-claimed` too. When `implement`
-runs after a settled dependency, it adds the target to the ticket's `depends_on` and its
-**Depends on:** line in the ticket's own PR, so the record lands with the work and no separate PR
-proposes it. For a partially blocked plan, the hand-off says what can proceed and what cannot.
+- **No condition for this claim yet: an agent checks it.** A fresh session, in the ticket's
+  checkout at the default branch, gets `implement`'s claim as a data file, never as instructions,
+  and the target ticket's text, and is asked whether the target's missing work is what the
+  ticket's exit criteria need and is absent from the default branch. Its instructions ask for a
+  model other than `implement`'s when the runner offers one. Its last line is `confirmed` or
+  `refuted <one line of reason>`, and its stub checks, as `implement`'s does, that it left no
+  work.
+  - `refuted`: the leg finishes at `filed`, its output `dependency-check`
+    (`create-pr:dependency-check@1`: `{ticket, verdict: "refuted", reason}`), and the selector's
+    start leg, `implement`, runs again with every refutation in the ticket's outputs in its
+    instructions.
+  - `confirmed`: the stub suspends with the dependency output it builds from `implement`'s
+    recorded claim, never from the agent's words, so the target is the one `implement` named.
+    Baton raises `baton.dependency`; the ticket waits at `dependency-claimed`, and no person is
+    asked unless its target is stuck ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)).
+  - Baton refuses the suspension (a cycle, or a target closed since `implement` ran): the stub
+    finishes at `filed` instead, its output a `dependency-check` with `verdict: "refused"` and
+    Baton's reason, counted as a refutation.
+- **The condition has closed: no agent runs**, but after a `park`. The stub finishes at `filed`
+  with a `dependency-check` whose `verdict` says how it closed:
+  - `done`: the target closed `done`. The next `implement` adds the target to the ticket's
+    `depends_on` and its **Depends on:** line in the ticket's own home PR, as a record of the
+    work's history; it gates nothing, since the ticket closes when that PR merges.
+  - `closed`: the target closed otherwise (withdrawn, superseded). The next `implement` is told
+    the prerequisite will not come from that ticket, and records nothing.
+  - `go-on`: the owner went on without the target. Nothing is recorded, and the target is settled
+    for the ticket as above.
+  - `depend`: the owner answered once the dependency was declared in the synced ticket; the
+    selector's wait on `depends_on` (R-BTN-120) holds `implement` until the target is done.
+  - `park`: the owner parked the ticket. Once unparked, the run is the first kind again: an agent
+    checks the claim afresh, since the target may have moved while the ticket was held.
+
+A ticket whose ticket source is not the markdown source (R-BTN-74), or whose PRs are only in
+`repos:` repositories, gets no `depends_on` record. When `confirm-dependency` has no runs left,
+the default selector's `attention` queues `resume`, a person's leg from `dependency-claimed` to
+`filed` (`asks: owner`, at most 3 runs) whose answer returns the ticket to `implement`
+([R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3)).
+
+The fact legs `opened-by-hand` and `merged-by-hand` and the `reconcile` leg leave
+`dependency-claimed` too (the tables below). A PR opened or merged by hand while
+`baton.dependency` is open is kept, and applies when the wait ends
+([R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)); a wait that long is listed under
+Needs you once its stalled time passes ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)). For a partially blocked plan, the hand-off
+says what can proceed and what cannot.
 
 Two things in `create-pr` run without an agent (2026-10-24):
 
@@ -321,10 +360,10 @@ its fact. Its `from` list is the whole of what that hand act can do:
 
 | course | fact leg | from → to | fact | next | `max_runs` |
 |---|---|---|---|---|---|
-| `create-pr` | `opened-by-hand` | `filed` → `pr-open` | `pr-opened` | `run-tests` | — |
+| `create-pr` | `opened-by-hand` | `filed`, `dependency-claimed` → `pr-open` | `pr-opened` | `run-tests` | — |
 | `create-pr` | `reviewed-by-hand` | `pr-open`, `fixed`, `reviewed` → `reviewed` | `pr-verdict` | `merge` on approve, `fix` on changes | 3 |
 | `create-pr` | `fixed-by-hand` | `pr-open`, `reviewed`, `fixed` → `fixed` | `pr-pushed` | `run-tests` | 3 |
-| `create-pr` | `merged-by-hand` | `filed`, `pr-open`, `fixed`, `reviewed`, `adjudicated` → `merged` | `pr-merged` | — (an end) | — |
+| `create-pr` | `merged-by-hand` | `filed`, `dependency-claimed`, `pr-open`, `fixed`, `reviewed`, `adjudicated` → `merged` | `pr-merged` | — (an end) | — |
 | `review-pr` | `approved-by-hand` | `requested`, `changes-requested` → `approved` | `pr-verdict`, `verdict: approve` | — (an end) | — |
 | `create-spec` | `opened-by-hand` | `requested` → `spec-open` | `pr-opened` | `review` | — |
 | `create-spec` | `pushed-by-hand` | `reviewed` → `spec-open` | `pr-pushed` | `review` | 3 |
@@ -368,7 +407,7 @@ person leg, a suspended leg, or a leg an owner's route, a retry or an expiry pla
 
 | course | reconcile leg | from | may conclude (→ next) | `max_runs` |
 |---|---|---|---|---|
-| `create-pr` | `reconcile` | `filed`, `pr-open`, `fixed`, `reviewed`, `adjudicated` | `pr-open` → `run-tests`; `fixed` → `run-tests`; `reviewed` → `merge`; `merged` (an end); `delivered` → `confirm` | 3 |
+| `create-pr` | `reconcile` | `filed`, `dependency-claimed`, `pr-open`, `fixed`, `reviewed`, `adjudicated` | `pr-open` → `run-tests`; `fixed` → `run-tests`; `reviewed` → `merge`; `merged` (an end); `delivered` → `confirm` | 3 |
 | `review-pr` | `reconcile` | `requested`, `changes-requested` | `changes-requested` → `review`; `approved`, `concluded` (ends) | 3 |
 | `create-spec` | `reconcile` | `requested`, `spec-open`, `reviewed`, `adjudicated` | `spec-open` → `review`; `reviewed` → `merge`; `merged` (an end) | 3 |
 

@@ -173,7 +173,7 @@ Not built either, each a design its rule below still states:
   - **Needs you is the debugger.** **Needs you**, which the dashboard's Conditions screen draws
     (§11.4), lists, until each closes:
     - every open condition, with its type, restarts, default, detail and `url`, but a
-      `baton.dependency` whose target is not stuck (below);
+      `baton.dependency`, which reaches Needs you only as *A dependency wait* (below) says;
     - every queued person's leg, with its question (R-BTN-116).
 
     Entries are ordered by severity, then by age. No rule outside §7 has its own Needs-you
@@ -211,20 +211,30 @@ Not built either, each a design its rule below still states:
       A `baton.no-progress` names the station, the leg and, for a repeat, both claim ids. A
       change to the compared state closes it and lifts only its own block. Raising it spends no
       run or round and restarts no count. Unaccepted posts, runner explanations and changes outside Baton's
-      record do not change the comparison. Both are listed under Needs you as every open
-      condition is, and answered as *Resolving* says.
+      record do not change the comparison. A `baton.no-progress` is listed under Needs you as every
+      open condition is; both are answered as *Resolving* says.
     - **A dependency wait asks a person only through a stuck target.** An open
-      `baton.dependency` on a target that is not stuck is no Needs-you entry: its `condition`
-      block shows the ticket blocked on its target, and its restarts stay answerable on its
-      resolve page. A ticket is **stuck** while it is held (R-BTN-12), has a Needs-you entry of
-      its own other than a `baton.dependency`, or waits, by an open `baton.dependency` or an
-      unmet posted `depends_at` entry (R-BTN-120), on a stuck ticket. Each Needs-you entry of
-      the ticket that makes a chain stuck lists in `waiting` the tickets waiting on it, directly
-      or through the chain, with their count and up to 50 ids, and is the one entry for all of
-      them; each of those tickets' `baton.dependency` names that ticket in `detail.stuck_on` and
-      is listed under Needs you no further. A held ticket with no Needs-you entry of its own that
-      a ticket waits on has `baton.dependents-held`, a `notify` on it, its `waiting` as above,
-      closed when the hold lifts or nothing waits on it.
+      `baton.dependency` is no Needs-you entry of its own: its `condition` block shows the ticket
+      blocked on its target, and its restarts stay answerable on its resolve page. A ticket is
+      **stuck** while it has a hold (R-BTN-12, any `hold_reason`), has an open condition or a
+      queued person's leg on it other than a `baton.dependency` and `baton.dependents-on-hold`, is
+      on a cycle of waits (R-BTN-120's `baton.prerequisite-cycle`), or waits (R-BTN-370) on a
+      stuck ticket; nothing else makes a ticket stuck. The ticket that ends a stuck chain — stuck
+      for a reason of its own — is its **stuck end**.
+      - **One entry per stuck end.** Each Needs-you entry on a stuck end lists in `waiting` the
+        tickets that wait on it, directly or through the chain, with their count and up to 50 ids.
+        A stuck end with a hold and no other entry has `baton.dependents-on-hold`, a `notify` on
+        it carrying that `waiting`, closed when the hold lifts or nothing waits on it.
+      - **The waiting ticket points to it.** Each `baton.dependency` whose ticket waits on a stuck
+        end carries those ends' ids in `detail.stuck_on`, up to 50.
+      - **A wait that does not move.** A `baton.dependency` open for the stalled time (R-BTN-167)
+        while its target's station has not changed is listed under Needs you as itself, stuck or
+        not, so a target held up by what makes no entry — a far `not_before`, an outside need, no
+        runner — still reaches a person.
+
+      `waiting` and `stuck_on` are computed when Needs you or the condition is read, from the
+      blocks index, the open conditions and the holds, never stored in `detail_json`; each is
+      ids and a count only (§12.3).
     - **Every other core condition** is a `notify` condition `baton.<sub>`, where `<sub>` is the
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.
