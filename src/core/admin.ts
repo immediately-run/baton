@@ -1081,6 +1081,9 @@ export class Admin {
     this.c.store.transaction(() => {
       if (!breakGlass.has(actor) && (!this.humanKeyLine(actor) || (evidence && !this.c.policies.meetsHardware(actor)))) throw new BatonError('forbidden', 'the enrolling key is no longer eligible');
       if (this.c.policies.effectiveHumanKey() === 'hardware' && !evidence) throw new BatonError('forbidden', 'the instance requires hardware enrollment');
+      if (!evidence && this.rows('SELECT 1 FROM human_keys WHERE fingerprint = ? AND revoked_at IS NOT NULL AND hardware_attestation IS NOT NULL', key.fingerprint).length) {
+        throw new BatonError('forbidden', 'reactivating a revoked hardware enrollment requires hardware enrollment proof');
+      }
       this.exec(`INSERT INTO human_keys (fingerprint, public_key, added_by, added_at, hardware_attestation) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT (fingerprint) DO UPDATE SET revoked_at = NULL, added_by = excluded.added_by,
         hardware_attestation = coalesce(excluded.hardware_attestation, human_keys.hardware_attestation)`,

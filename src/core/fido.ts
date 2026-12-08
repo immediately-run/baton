@@ -18,7 +18,7 @@ function bytes(value: unknown, max: number): Uint8Array<ArrayBuffer> {
 }
 
 /** Packed ES256 attestation. Restrict COSE to the deterministic CTAP2 encoding of ES256
- * P-256; no extensions, self-attestation, or caller-selected algorithm. The same verifier
+ * P-256; no self-attestation or caller-selected algorithm. The same verifier
  * can bind a WebAuthn registration to its RP and client-data hash; its result is public only. */
 export async function verifyPackedAttestation(input: unknown, pins: ReadonlySet<string>, rpId: string, clientHash?: string) {
   try {
@@ -32,11 +32,16 @@ export async function verifyPackedAttestation(input: unknown, pins: ReadonlySet<
     const signature = bytes(proof.signature, 64);
     if (hash.length !== 32 || (clientHash !== undefined && encode(hash) !== clientHash) || signature.length !== 64) throw new Error('invalid signature or client data hash');
     const rpHash = encode(data.subarray(0, 32));
-    // AT + UP + UV, with no backup or extensions. The signed UV bit is checked again on use.
-    if (rpHash !== await sha256(rpId) || data[32] !== 0x45 || data.length < 55) throw new Error('expected the relying party, touch and user verification');
+    // AT + UP + UV, optionally ED, never backup. UV is checked again on use.
+    const flags = data[32];
+    if (rpHash !== await sha256(rpId) || (flags !== 0x45 && flags !== 0xc5) || data.length < 55) throw new Error('expected the relying party, touch and user verification');
     const end = 55 + data[53] * 256 + data[54];
-    const cose = data.subarray(end);
+    const cose = data.subarray(end, end + 77);
     if (end === 55 || cose.length !== 77 || encode(cose.subarray(0, 10)) !== 'pQECAyYgASFYIA==' || cose[42] !== 0x22 || cose[43] !== 0x58 || cose[44] !== 32) throw new Error('expected a CTAP2 ES256 credential');
+    const extensions = data.subarray(end + cose.length);
+    // OpenSSH verify-required requests credProtect=3 (UV required). Match the entire
+    // canonical CBOR map {"credProtect": 3}, including its end; do not strip it from the signature.
+    if (flags === 0xc5 ? encode(extensions) !== 'oWtjcmVkUHJvdGVjdAM=' : extensions.length !== 0) throw new Error('unexpected authenticator extensions');
     const publicKey = new Uint8Array(65);
     publicKey[0] = 4;
     publicKey.set(cose.subarray(10, 42), 1);

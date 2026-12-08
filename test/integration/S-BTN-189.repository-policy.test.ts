@@ -192,8 +192,9 @@ describe('S-BTN-189 the repository policy', () => {
     const { x, y } = hardware.privateJwk;
     const pin = Uint8Array.of(4, ...decode(attester.x!), ...decode(attester.y!));
     const rp = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ssh:')));
-    const auth = Uint8Array.of(...rp, 0x45, 0, 0, 0, 0, ...new Uint8Array(16), 0, 1, 0x42,
-      0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 0x20, ...decode(x!), 0x22, 0x58, 0x20, ...decode(y!));
+    const auth = Uint8Array.of(...rp, 0xc5, 0, 0, 0, 0, ...new Uint8Array(16), 0, 1, 0x42,
+      0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 0x20, ...decode(x!), 0x22, 0x58, 0x20, ...decode(y!),
+      ...decode('oWtjcmVkUHJvdGVjdAM=')); // {"credProtect": 3}
     const hash = crypto.getRandomValues(new Uint8Array(32));
     const signingKey = await crypto.subtle.importKey('jwk', attester, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
     const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signingKey, Uint8Array.of(...auth, ...hash)));
@@ -219,6 +220,16 @@ describe('S-BTN-189 the repository policy', () => {
     expect(approved.status).toBe(200);
     expect(approved.json.guarantees['human-gates-hardware']).toBe(true);
     expect(await policyRow('ops')).toMatchObject({ version: 3, approver: 'human', changed_by: `owner:${hardware.fingerprint}` });
+
+    // Keep the repository hardware minimum, but let its other owners govern after revocation.
+    expect((await as(hardware, path, { base_version: 3, policy: { ...COOPERATIVE, human_key: 'hardware' } }, 'PUT', 5)).status).toBe(200);
+    expect((await as(human, '/v1/human-keys', { fingerprint: hardware.fingerprint, revoke: true, confirm: true })).status).toBe(200);
+    const eligibleInOps = () => withCore((c) => c.policies.humanKeyAllowed(hardware.fingerprint, c.policies.current('ops')!.policy.human_key));
+    expect(await eligibleInOps()).toBe(false);
+    expect((await enroll(human, { attestation: undefined, proof: undefined })).json).toMatchObject({ code: 'forbidden' });
+    expect(await eligibleInOps()).toBe(false);
+    expect((await enroll(breakGlass)).status).toBe(200);
+    expect(await eligibleInOps()).toBe(true);
   });
 
   it('protected applied without a human_only key is refused; with one, every guarantee but three holds once the checker reports', async () => {

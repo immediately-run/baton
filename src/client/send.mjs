@@ -38,7 +38,10 @@ export async function send(url, p, keyFile, fetchImpl = fetch, client = clientVe
   if (cred?.key) {
     const request = prepareSignature({ method: p.method, url: target, body, key: cred.key });
     const write = p.method !== 'GET' && p.method !== 'HEAD';
-    if (write && (cred.key.securityKey || /^\/v1\/(?:owner\/[^/]+\/policy(?:\/floors)?$|human-keys$|repositories\/[^/]+\/attestations$)/.test(destination.pathname))) {
+    // The client cannot tell which approver entry the server will match. Show the view for
+    // owner commands, human-key changes, decisions and administrator membership changes.
+    const approval = /^\/v1\/(?:owner\/|human-keys$|repositories\/[^/]+\/attestations$|admin\/(?:grants|repositories)$)/.test(destination.pathname);
+    if (write && (cred.key.securityKey || approval)) {
       await confirmSigning(request.base, body, cred.key.securityKey);
     }
     auth = request.sign();
