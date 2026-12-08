@@ -4885,3 +4885,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-434's and B-400's fix legs released cannot-finish:blocked, each reporting check:api red on main: GET/HEAD /v1/leg-join/keys "specified but not built". Confirmed on a clean clone of main 0ddc597a. B-459 (5d0f0dd3c) serves the route from src/core/front.ts, which check:api does not read; CI's test:no-quint does not run check:api, so CI stayed green. Every run-tests gate and every hand landing's full suite is red until it is fixed. #696's landing went red on it at 09:35 (vitest 509 files green)
 - **Resolution:** Opened #759: check:api lists the routes the front serves itself (only the leg-join keys) and fails if front.ts stops serving one; check:api, model:links, check:spec, check:wiki and link-spec-refs pass on main with it. A hand-built PR: it merges on the owner's approval and green CI. 0.1.8 confirmed on npm (tickets next present)
 - **Autonomous handling:** -
+
+## 2026-12-08 10:57 — B-394 blocked on vltava2 by the same check:api red
+
+- **Host:** vltava2
+- **Tickets:** B-394
+- **Why it was needed:** vltava2's session reported B-394 released cannot-finish:blocked at fixed (about 09:50Z): run-tests red on check:api's leg-join keys, the fix agent pushing nothing (handoff on #634)
+- **Resolution:** Same cause as B-434 and B-400; retried once #759 is on main
+- **Autonomous handling:** -
