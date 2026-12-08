@@ -53,7 +53,7 @@ class RequestCheckout extends GitRepo {
   /** The CLI's entry under an environment of the caller's choosing — a `git` shim first on
    *  PATH (B-174: the forge's refusal, spoken into git's stderr) or a credential, or none. */
   spawn(extraEnv: Record<string, string>, argv: string[]): { status: number | null; stdout: string; stderr: string } {
-    const out = spawnSync(process.execPath, [CLI, 'request', ...argv], { cwd: this.dir, encoding: 'utf8', env: { ...process.env, BATON_HOME: this.dir, ...extraEnv } });
+    const out = spawnSync(process.execPath, [CLI, 'request', ...argv], { cwd: this.dir, encoding: 'utf8', env: { ...process.env, BATON_HOME: undefined, BATON_ARENA: this.dir, ...extraEnv } });
     return { status: out.status, stdout: out.stdout, stderr: out.stderr };
   }
   /** The sync as the workflow runs it: a checkout of the default branch (what the request pushed),

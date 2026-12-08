@@ -51,8 +51,8 @@ class TicketCommands extends GitRepo {
    *  harness's own Baton variables are scrubbed — a test's command reads the stand-in Baton its
    *  test names, or none, never the instance this suite happens to run under. */
   tickets(...argv: string[]): { status: number | null; stdout: string; stderr: string } {
-    const { BATON_KEY_FILE: _k, BATON_URL: _u, BATON_HOME: _h, ...env } = process.env;
-    const out = spawnSync(process.execPath, [CLI, 'tickets', ...argv], { cwd: this.dir, encoding: 'utf8', env: { ...env, BATON_HOME: this.dir } });
+    const { BATON_KEY_FILE: _k, BATON_URL: _u, BATON_HOME: _h, BATON_ARENA: _a, ...env } = process.env;
+    const out = spawnSync(process.execPath, [CLI, 'tickets', ...argv], { cwd: this.dir, encoding: 'utf8', env: { ...env, BATON_ARENA: this.dir } });
     return out;
   }
   at(file: string): string | null {

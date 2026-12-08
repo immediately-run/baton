@@ -52,7 +52,7 @@ describe('S-BTN-41 the runner from its bundle (R-BTN-72)', () => {
       });
       expect(result.stderr).toBe('');
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain('no homes configured');
+      expect(result.stdout).toContain('no arenas configured');
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

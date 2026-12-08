@@ -73,8 +73,11 @@ export function handoff(ctx) { return ctx.ticket; }
   // The prebuilt stand-ins (build-cli.mjs PREBUILT) carry every name the entry imports from the
   // on-demand bundlers: `baton home list` reaches homeMain and BATON_HOME on an API command
   // reaches resolveHomes — each was `… is not a function` in the package while a checkout worked.
-  const home = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['home', 'list'], { cwd: app, env, encoding: 'utf8', maxBuffer: 64 << 20 });
-  if (home.status !== 0 || !/no homes configured/.test(home.stdout)) fail(`the installed \`baton home list\` did not run:\n${home.stdout}${home.stderr}`);
+  // B-358 stage 3: `baton arena list` and its old name `baton home list` both reach homeMain.
+  for (const noun of ['arena', 'home']) {
+    const home = spawnSync(join(app, 'node_modules', '.bin', 'baton'), [noun, 'list'], { cwd: app, env, encoding: 'utf8', maxBuffer: 64 << 20 });
+    if (home.status !== 0 || !/no arenas configured/.test(home.stdout)) fail(`the installed \`baton ${noun} list\` did not run:\n${home.stdout}${home.stderr}`);
+  }
   const homed = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['board', 'none'], { cwd: app, env: { ...env, BATON_HOME: 'none' }, encoding: 'utf8', maxBuffer: 64 << 20 });
   if (/is not a function/.test(homed.stderr)) fail(`the installed \`baton\` misses a prebuilt export:\n${homed.stdout}${homed.stderr}`);
   // `baton repo init` (G1 of the 2026-10-19 gap run): the installed package scaffolds create-pr

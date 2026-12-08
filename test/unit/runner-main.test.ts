@@ -108,7 +108,7 @@ describe('the agent_command a runner runs (B-83)', () => {
       expect(await runMain(['--home', dir])).toBe(1);
       const said = err.mock.calls.map((c) => String(c[0])).join('');
       expect(said).toContain('names agent_command "echo"');
-      expect(said).toContain('baton repo init --agent opencode');
+      expect(said).toContain('baton arena init --agent opencode');
       expect(said).toContain('--test-harness');
       // The stub permitted: the run proceeds past the refusal, stopping where every runner
       // without a credential stops — never at the echo.
@@ -258,7 +258,7 @@ describe('one runner per home checkout (R-BTN-131)', () => {
       // Another live process holds it: this test's parent stands in for a second runner's view.
       // The lock's path is printed resolved (holdHome realpaths it), and on macOS the temp dir
       // is a symlink (/var → /private/var): expect the resolved spelling.
-      expect(() => holdHome(dir, process.ppid)).toThrow(`held by another runner (pid ${process.pid}): each runner needs its own clone — pass --home <another clone>; if no runner is running there, remove ${realpathSync(lock)}`);
+      expect(() => holdHome(dir, process.ppid)).toThrow(`held by another runner (pid ${process.pid}): each runner needs its own clone — pass --arena <another clone>; if no runner is running there, remove ${realpathSync(lock)}`);
       release();
       expect(existsSync(lock)).toBe(false);
       // A stale lock — its pid is no process — is taken over.
@@ -1406,7 +1406,7 @@ describe('baton run --home: a name resolves to its checkout (B-121)', () => {
       expect(err.mock.calls.map((c) => String(c[0])).join('')).toContain('names agent_command "echo"');
       // A home with no checkout refuses naming the home, before any credential; an unknown name
       // lists the homes.
-      await expect(runMain(['--home', 'bare'])).rejects.toThrow('the home bare names no checkout — baton run works a checkout');
+      await expect(runMain(['--home', 'bare'])).rejects.toThrow('the arena bare names no checkout — baton run works a checkout');
       await expect(runMain(['--home', 'nope'])).rejects.toThrow('--home names no home nope — homes: relay, bare (baton home list, B-121)');
     } finally {
       err.mockRestore();
