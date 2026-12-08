@@ -7624,7 +7624,7 @@ import { join as join3 } from "node:path";
 var NUMBER = "\\d+";
 function readTicketSettings(root3, where = root3) {
   const path = join3(root3, ".baton", "baton.json");
-  if (!existsSync2(path)) throw new Error(`${where} has no .baton/baton.json \u2014 the ticket commands write the tickets a sync reads; run \`baton repo init\` there first`);
+  if (!existsSync2(path)) throw new Error(`${where} has no .baton/baton.json \u2014 the ticket commands write the tickets a sync reads; run \`baton arena init\` there first`);
   let json;
   try {
     json = JSON.parse(readFileSync2(path, "utf8"));
