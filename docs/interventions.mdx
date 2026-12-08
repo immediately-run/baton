@@ -4725,3 +4725,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-535 merged. B-371's merge leg (after its 22:xx retry) ended blocked with #653 still open: the agent stopped mid-read (error.blocked), with no decline reason; #653's round-7 review approved its head 36efa3b9 and its last CI run (19:28Z) is still pending. B-527's merge leg stopped because the stub's tested refs had moved (held non-retryable:blocked). B-536's merge met a moved main (transient) and was reclaimed. B-534's implement released leg-timeout again and is backing off (attempt 2 of 3)
 - **Resolution:** Retried B-371 and B-527 with main's CLI. Still waiting on the owner: B-521 (#731's CI test red), B-400 (no-progress), B-531 and B-540 (dependency stops)
 - **Autonomous handling:** -
+
+## 2026-12-08 02:40 — Two-hourly check: three merge legs decline; #735 hand-landing
+
+- **Host:** bering
+- **Tickets:** B-371, B-527, B-537, B-536
+- **Why it was needed:** B-536 merged. Three merge agents read their PRs and declined, each saying why in its last text: B-527's #735 changes .baton/courses/ launchers, which a human must land; B-537's #747 changes docs/context/human-intent.mdx, standing guidance that changes only through an owner-approved PR; B-371's #653 has its required CI run queued since 2026-12-07 19:28Z (7 hours; other CI runs queue about an hour behind a baton-deploy test job running since 01:23Z). #653 also changes docs/context/ pages
+- **Resolution:** Started land.sh 735 (round-2 review: no open findings at cdbeaa66; CI test green): merge with main, full suite, legs check, guard 0, then merge. Cancelling and rerunning #653's stuck CI run was refused by this session's permissions: left for the owner. #747 and #653's docs/context changes need the owner's approval on GitHub
+- **Autonomous handling:** -
