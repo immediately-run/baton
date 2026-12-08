@@ -926,7 +926,7 @@ describe('baton repo init, through the built CLI', () => {
       expect(await initMain(['--check'], { root: dir, log: (line) => log.push(line) })).toBe(1);
       expect(log).toEqual([
         `baton: .baton/courses/create-pr/legs/implement.mjs differs from ${sourceOf('create-pr')}`,
-        `baton: .baton/courses/create-pr/legs/run-tests.mjs is an identical copy of ${sourceOf('create-pr')} — the sync refuses it; \`baton repo init --prune\` removes it`,
+        `baton: .baton/courses/create-pr/legs/run-tests.mjs is an identical copy of ${sourceOf('create-pr')} — the sync refuses it; \`baton arena init --prune\` removes it`,
       ]);
       expect(readFileSync(join(legs, 'implement.mjs'), 'utf8')).toBe(changed);
       expect(readFileSync(workflow)).toEqual(workflowBefore);
