@@ -4993,3 +4993,17 @@ session's commands since 00:00 with this log and with GitHub.
   - Leg-lab: `BATON_ENABLED=true` set on immediately-run/leg-lab, because the sync had skipped. A dispatched sync "advanced". The runner started at 19:10 and claimed nothing yet: LAB-1 (smoke) waits for placement while the baton runner holds 4 legs.
   - 19:17 SIGTERM to both runners. Leg-lab restarted at once (`run-20261208-191756-lab`, executor `459299db…`). The baton runner drains; B-225's implement leg, with its question unannounced, runs until about 20:35. It restarts on the new script when the drain ends.
 - **Autonomous handling:** -
+
+## 2026-12-08 20:40 — Baton runner to concurrency 3; leg-lab's claim limit raised; #780 plan
+
+- **Host:** bering
+- **Tickets:** LAB-1, LAB-2, B-225
+- **Why it was needed:**
+  - **The claim limit:** leg-lab's probes were never claimed. Baton counts a grant's `max_claims` across all of a key's claims (B-535), and leg-lab's grant had the default of 1 while the same key held baton claims. The owner raised it to 5.
+  - **Memory:** the probes then waited for placement. The baton runner's 4 legs leave about 2,077 of the 8,984 hugepages free, under the about 2,100 a leg needs. Growing the pool by one leg (4.1 GiB) would leave the host about 4.7 GiB available on 31 GiB, with the hand landings' suites, so not safe.
+  - **B-225:** its implement leg timed out at about 20:20, still on the old executor, its question unannounced.
+- **Resolution:**
+  - The owner's "yes": SIGTERM to the baton runner (PID 3807211, started at 20:21 on the a8a8876 executor). It restarts on `start-runner-f7a69036-fha8a8876-c3.sh` (concurrency 3), so one slot stays free for leg-lab.
+  - The handoff and the two-hourly check were updated for the 20:21 session; they need another update after this restart.
+  - The owner's plan for a key-wide claim ceiling and live concurrency is in draft PR #780, as a handoff for a cloud session.
+- **Autonomous handling:** -
