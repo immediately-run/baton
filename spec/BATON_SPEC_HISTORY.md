@@ -19,20 +19,29 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-08 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you only through a stuck end (B-543).**
-  Rules changed: R-BTN-61, R-BTN-71, R-BTN-163, rule 2 of §6.6's gates and §6.6's default order; added R-BTN-370
-  (§6.6); §13's `ready_tickets`; §14's ticket and Needs-you reads; added S-BTN-408, S-BTN-409, S-BTN-410. A ticket blocked on a posted
-  dependency waited with nothing to speed its target, and a target that needed a person told no one that others
-  waited on it: B-531 waited on B-504, held after repeated fix timeouts, with no entry saying so. The owner chose, on
-  2026-12-08, "Both kinds; expedite+rank" and "Only when stuck", so a target takes the expedite and rank of the
-  tickets that wait on it, and a wait is listed only through the ticket that makes its chain stuck, with
-  `baton.dependents-on-hold` for a held target that has no entry of its own. The same session first specified B-543
-  on the dependency suspension, with a `create-pr` confirm leg, the record in the ticket's own PR ("Ticket's own PR",
-  "Confirm leg") and a refusal of cycles, through three rounds of adversarial review; the complexity review (B-564)
-  then retired the suspension and `baton.dependency` for a person leg that asks the owner, and the owner chose
-  "Rework on B-564": what needed the suspension was dropped, the record is the person's `depends_on` edit B-564
-  already asks for, and a cycle is refused at the `depend` answer, which reads the posted `depends_on`, since the
-  question's `detail` is free text Baton does not parse. The open question lends no urgency: its target is that
-  untrusted text, and the wait it leads to is the posted one.
+  Rules changed: R-BTN-61, R-BTN-79, R-BTN-163, rule 2 of §6.6's gates and §6.6's default order; added R-BTN-370
+  (§6.6); §13's `ready_tickets`; §14's ticket, conditions and Needs-you reads; added S-BTN-408, S-BTN-409. A ticket
+  blocked on a posted dependency waited with nothing to speed its target, and a target that needed a person told no
+  one that others waited on it: B-531 waited on B-504, held after repeated fix timeouts, with no entry saying so.
+  The owner chose, on 2026-12-08, "Both kinds; expedite+rank" and "Only when stuck", so a target takes the expedite
+  and rank of the tickets that wait on it, and a wait is listed only under the nearest ticket that needs a person,
+  with `baton.dependents-on-hold` for a held one that has no entry of its own. The same session first specified
+  B-543 on the dependency suspension, with a `create-pr` confirm leg, the record in the ticket's own PR ("Ticket's
+  own PR", "Confirm leg") and a refusal of cycles, through three rounds of adversarial review; the complexity review
+  (B-564) then retired the suspension and `baton.dependency` for a person leg that asks the owner, and the owner
+  chose "Rework on B-564": what needed the suspension was dropped, and the record is the person's `depends_on` edit
+  B-564 already asks for. The open question lends no urgency: its target is the leg's untrusted `detail`, and the
+  wait it leads to is the posted one.
+  Adversarial review of the rework, round 1 (two fresh reviewers): blocking — a `depend` refused on a cycle could
+  never happen, since §4.4 refuses a post whose edges form one (dropped, with its scenario). Should-fix, all taken:
+  a wait now read from `ticket_dependents` by selector (a posted entry or a leg's `select: "posted"`, not a
+  parent's), with a provisional row making none; another arena's ticket, not a qualified id, makes no wait; a hold
+  anywhere on the chain lends nothing; an owner's expedite past rule 2's bound keeps an inherited tier rather than
+  lowering a target; the inherited lane counted as rule 2's, by the tier a claim recorded, with `advice-overridden`;
+  R-BTN-79 amended; inheritance evaluated once per transaction; a stuck end is any ticket stuck for its own reason,
+  and a waiting ticket is listed under the first one its chain meets; entries are conditions and person's legs, not
+  listings; `baton.dependents-on-hold` follows a `park` and has `unhold` and `dismiss`; caps and `truncated` on
+  `waiting` and `waits_on`, and `waiting` on the conditions list; S-BTN-408 and S-BTN-409 cases.
 
 - **2026-12-08 — Operator work: session claims, operator legs, a person meeting `human-operator`, the operator-work read and join requests (B-327).**
   Rules changed: R-BTN-121, R-BTN-174, R-BTN-69, R-BTN-120, R-BTN-205, R-BTN-26, R-BTN-61, R-BTN-195,

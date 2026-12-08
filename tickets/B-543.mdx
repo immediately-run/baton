@@ -4,13 +4,13 @@ status: in-review
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/769]
-title: "B-543 — A dependency target takes its waiting tickets' urgency, a stuck target names its dependents, and depend is refused on a cycle"
-depends_on: [B-564]
+title: "B-543 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you through its stuck end"
+depends_on: []
 order: 1322
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: "A ticket blocked on a posted dependency waits with nothing to speed its target, and a target that needs a person tells no one that others wait on it. Make a target take its waiting tickets' expedite and rank, list a wait under Needs you only through the ticket that makes its chain stuck, and refuse a depend answer (B-564) that would close a cycle."
+description: "A ticket blocked on a posted dependency waits with nothing to speed its target, and a target that needs a person tells no one that others wait on it. Make a target take its waiting tickets' expedite and rank, and list a wait under Needs you only through the nearest ticket stuck for its own reason."
 updated: 2026-12-08
 ---
 
@@ -18,7 +18,7 @@ updated: 2026-12-08
 
 **Spec:** [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3) (dependency questions; `depend`, `go-on`), [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (the person leg that holds the question; `park` is the Needs-you entry's), [R-BTN-205](../spec/BATON_SPEC/05-courses.md#sec-5-3) (the selector), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (the `ticket` prerequisite `depend` waits on), [R-BTN-370](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (waits and urgency), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (Needs you through a stuck end).
 
-**Depends on:** B-564 (the dependency question becomes a person leg; this plan builds on it). B-524 retires the posted owner decisions the three stops above were raised as (`implement-dependency-1`); this ticket is about the dependency question an implement leg asks.
+**Depends on:** none: posted dependencies make the waits, built today. B-564 makes the dependency question the person leg whose `depend` posts one; B-524 retires the posted owner decisions the three stops above were raised as (`implement-dependency-1`).
 
 **Related:** B-527 (dependency suspensions as conditions, landed 2026-12-08 as #735, replaced by B-564), B-442 (the dependency output), B-524, B-11.
 
@@ -34,30 +34,29 @@ updated: 2026-12-08
 
 The owner chose, on 2026-12-08, "Both kinds; expedite+rank" and "Only when stuck", and, once B-564 had retired the dependency suspension, "Rework on B-564". The spec half is this ticket's design PR (#769), under adversarial review. What to build:
 
-1. **Waits and urgency** ([R-BTN-370](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6)). One function in `src/core/` computes "waits on" from the blocks index: a `ticket` block from a posted `depends_at` entry, in force on the whole ticket or its queued leg, in the same arena, chains at most 16 deep. The `ready_tickets` projection's `expedite` (tier 2 own, 1 inherited, 0 none) and `rank` take a target's inherited values from waiting tickets without a hold, refreshed in the transaction that changes a wait on the chain, a hold, or a waiting ticket's expedite or rank ([§13](../spec/BATON_SPEC/13-data-model.md#sec-13)). The inherited lane is one active claim wide; rule 2's lane counts own expedite only; [R-BTN-61](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1)'s merge and [R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4)'s closed intake read the tier. The ticket read gains `waits_on`, `waiting` and `inherited` ([§14](../spec/BATON_SPEC/14-api.md#sec-14)).
-2. **Needs you through a stuck end** ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)). The `needs-you` read (`src/core/conditions.ts` and the reads) adds `waiting` to each condition and question on a stuck end, computed at read from the blocks index, the open conditions and the holds, never stored. `baton.dependents-on-hold` (`notify`) is evaluated in each transaction that changes a ticket's hold or entries or a wait on it.
-3. **`depend` refused on a cycle** ([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)). Where B-564 builds the `depend` answer's check of the posted `depends_on`, it also refuses `invalid-params` naming `cycle` when a ticket that `depends_on` names waits on the asking ticket. This step lands with or after B-564.
-4. **Scenarios** S-BTN-408 to S-BTN-410, now pending on this ticket.
+1. **Waits and urgency** ([R-BTN-370](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6)). One function in `src/core/` computes "waits on" from `ticket_dependents` rows with selector `''` or `posted:<n>` whose block is in force on the whole ticket or its queued leg, same arena, provisional rows excluded, chains at most 16 deep. The `ready_tickets` projection's `expedite` (tier 2 own within rule 2's lane, 1 inherited, 0 none) and `rank` take a target's inherited values from waiting tickets whose chain to it carries no hold, evaluated once per transaction over the targets whose chains it changed ([§13](../spec/BATON_SPEC/13-data-model.md#sec-13)). A claim records its tier when granted; the inherited lane (one active claim) and rule 2's are counted by it, as `expediteActive()` counts rule 2's, with `expedite-bound` and `advice-overridden`. [R-BTN-61](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1)'s merge and [R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4)'s closed intake read the tier. The ticket read gains `waits_on`, `waiting` and `inherited` ([§14](../spec/BATON_SPEC/14-api.md#sec-14)).
+2. **Needs you through a stuck end** ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)). The `needs-you` and conditions reads add `waiting` to each entry on a stuck end: the tickets whose chain reaches it passing no other stuck end, up to 50 ids, `truncated` at the depth, computed at read and never stored. `baton.dependents-on-hold` (`notify`, restarts `unhold` and `dismiss`) is evaluated once per transaction that changes a ticket's hold or entries or a wait on it.
+3. **Scenarios** S-BTN-408 and S-BTN-409, now pending on this ticket.
 
-Not carried from the earlier plan: the open question lends no urgency, since its target is the leg's untrusted `detail` and the wait it leads to is the posted one; no leg refuses a weak claim, since the person answers every question (B-564) and an evidence format Baton cannot check would decide nothing; the dependents' entries do not point to the target, since a wait on a posted dependency is a block, not an entry.
+Not carried from the earlier plan: the open question lends no urgency, since its target is the leg's untrusted `detail` and the wait it leads to is the posted one; no leg refuses a weak claim, since the person answers every question (B-564) and an evidence format Baton cannot check would decide nothing; a cycle needs no refusal at `depend`, since §4.4 refuses a post whose edges form one; the dependents' entries do not point to the target, since a wait on a posted dependency is a block, not an entry.
 
 ### Tests
 
 Each behaviour change names its scenario (R-BTN-31):
 
-- **S-BTN-408** (`test/integration/`): inherited rank and expedite, the tiers and the inherited lane's width, an owner's expedite past rule 2's bound, a chain, a held waiter lending nothing, a qualified id, R-BTN-61's merge; the ticket read's fields.
-- **S-BTN-409**: `waiting` on a stuck end's condition and question, through a chain; `baton.dependents-on-hold` opened and closed in each case.
-- **S-BTN-410**: `depend` refused naming `cycle`, directly and through a chain, and accepted when the target's block is not in force.
+- **S-BTN-408** (`test/integration/`): inherited rank and expedite, `from` among several waiters, a hold on the chain, the tiers and the inherited lane (`expedite-bound`, `advice-overridden`), an owner's expedite past rule 2's bound with and without inheritance, a qualified local id and another arena's ticket, R-BTN-61's merge across courses, closed intake; the ticket read's fields.
+- **S-BTN-409**: `waiting` on the nearest stuck end, through a chain and past a held middle ticket; `baton.dependents-on-hold` opened after a `park`, closed by `unhold`, `dismiss`, another entry and no waiter; listings carrying no `waiting`.
+- **Load** (`test:load`): a hub target with 1,000 waiting tickets re-ranked in one post stays within R-BTN-87's budget.
 
 ### Exit criteria
 
-- [x] The spec says each of steps 1–3 once, in the rule that owns it.
-- [ ] S-BTN-408 to S-BTN-410 pass and their pending files are gone; `npm test` and `npm run typecheck` green.
+- [x] The spec says each of steps 1–2 once, in the rule that owns it.
+- [ ] S-BTN-408 and S-BTN-409 pass and their pending files are gone; `npm test` and `npm run typecheck` green.
 - [ ] On baton, a held target's Needs-you entry lists the tickets waiting on it, observed once.
 
 ### Trust
 
-Waits come only from the synced `depends_on` a person or a reviewed PR posts, never from a leg's output, so no leg's text picks a target to speed. A pushed ticket can raise a target's order only by posting a dependency and expedite it could already set with `EXPEDITE`, and the inherited lane is one claim wide and after every owner's expedite within rule 2's lane; no gate reads it. `waiting` holds ids and a count only, computed when read.
+A wait comes from a posted `depends_at`: a person's or a reviewed PR's `depends_on`, or the entry a runner leg commits with a `released:blocked` end (R-BTN-126), which counts once a snapshot posts it, never while provisional. Such a wait lends only its own ticket's expedite and rank, which anyone who can push could already set with `EXPEDITE` and `order`, and the inherited lane is one claim wide, after every owner's expedite within rule 2's lane; no gate reads it. `waiting` holds ids and a count only, capped at 50 and computed when read; inheritance is evaluated once per transaction, bounded by the chain depth and the load test above.
 
 ### Invariants
 
@@ -75,4 +74,4 @@ _(2026-12-08: review round 3: no self-settling close and no record PR: the quest
 
 _2026-12-08: claimed by Claude; design settled with the owner and specified on the dependency suspension, through three rounds of adversarial review (#769)._
 
-_2026-12-08: main retired the suspension (B-564); the owner chose "Rework on B-564". The plan above is rewritten to the reworked spec: urgency through posted waits, Needs you through a stuck end, `depend` refused on a cycle._
+_2026-12-08: main retired the suspension (B-564); the owner chose "Rework on B-564". The plan above is rewritten to the reworked spec: urgency through posted waits, Needs you through a stuck end. Review round 1 of the rework dropped the `depend` cycle refusal (§4.4 already refuses a cyclic post)._

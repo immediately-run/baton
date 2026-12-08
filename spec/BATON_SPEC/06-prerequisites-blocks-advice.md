@@ -427,24 +427,28 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   set, which can include a held or claimed ticket. Neither ordinal is an eligibility claim.
 
 - **R-BTN-370 (waiting on a ticket; a dependency target takes its waiting tickets' urgency).** `status: specified B-543`
-  - **Waits on.** A live ticket **waits on** another ticket of its own arena while a `ticket`
-    block in force on the whole ticket or on its queued leg (R-BTN-75) names it from a posted
-    `depends_at` entry (R-BTN-120); a qualified id (§3.1) makes no wait. The other ticket is a
-    **dependency target**. A ticket waits on a target through a chain of waits too; Baton follows
-    a chain from the blocks index at most 16 tickets deep, and a ticket met twice ends the chain (a
-    cycle is R-BTN-120's `baton.prerequisite-cycle`).
-  - **Urgency.** Where the order reads expedite and `rank` — the default order (above), R-BTN-61's
-    merge and R-BTN-79's closed intake — a target counts as expedited when a ticket without a hold
-    (R-BTN-12) that waits on it has its own expedite, and takes the lowest `rank` of its own and
-    theirs; `to_end`, `ready_since` and the id stay its own. Expedite then has three tiers, in
-    this order: a ticket's own, within rule 2's lane; an inherited one, for a target with no
-    expedite of its own, within a lane of its own one active claim wide, so that while one claim
-    holds a ticket expedited only by inheritance the others lose that place and carry
-    `expedite-bound`; then none. An owner's expedite past rule 2's bound loses its place as rule 2
-    says and is never ordered by the inherited tier; a claim in either lane never counts toward the
-    other's. Inheritance writes no override, tag or ticket file, no gate reads it, and it orders
-    nothing that is not a dependency target. The ticket read (§14) shows a target's waiting
-    tickets and which ticket each inherited key came from.
+  - **Waits on.** A live ticket **waits on** another live ticket of its own arena while a
+    `ticket` prerequisite indexed from a posted `depends_at` entry or from a leg's
+    `select: "posted"` (R-BTN-120; `ticket_dependents` rows with selector `''` or `posted:<n>`,
+    §13) names it and its block is in force on the whole ticket or on its queued leg (R-BTN-75);
+    a provisional row (R-BTN-126) makes no wait until a snapshot posts its entry, and another
+    arena's ticket (§3.1) makes none. The other ticket is a **dependency target**. A ticket waits
+    on a target through a chain of waits too; Baton follows a chain at most 16 tickets deep. §4.4
+    refuses a post whose edges form a cycle, so a chain has no cycle.
+  - **Urgency.** A target **inherits** expedite when a ticket that waits on it has its own
+    expedite (R-BTN-12) and no ticket from that one to the target, the target aside, has a hold;
+    it inherits the lowest `rank` of such tickets and its own. `to_end`, `ready_since` and the id
+    stay its own. Where the order reads expedite — the default order (above), R-BTN-61's merge and
+    R-BTN-79's intake — expedite has three tiers, in this order: a ticket's own within rule 2's
+    lane; inherited, for a target not in that lane (an owner's expedite past rule 2's bound
+    included), within a lane of its own one active claim wide; then none. The lanes are counted
+    as rule 2's is, over active claims by the tier each claim recorded when it was granted; while
+    the inherited lane is full the other inherited targets lose that place and carry
+    `expedite-bound`, and a claim against it records `advice-overridden`, as one against rule 2's does. An owner's
+    expedite past rule 2's bound with nothing to inherit loses its place as rule 2 says.
+    Inheritance writes no override, tag or ticket file, no gate reads it, and it orders nothing
+    that is not a dependency target. The ticket read (§14) shows a target's waiting tickets and
+    which ticket each inherited key came from: the one with the lowest `rank`, then the lowest id.
 
 - **Recommendations.** `GET /v1/runner/recommendations[?limit=n]` returns the merged list
   without claiming; `GET /v1/runner/next` is its first entry. Each entry has the ticket, its

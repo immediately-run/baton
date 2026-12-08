@@ -377,7 +377,7 @@ Designs for this section that are not built are on the proposal page
   - Baton does not check a leg's state: which leg comes next is the selector's verdict
     (R-BTN-205), and which station a run reached is the holder's word. An `advance` is checked
     against the newest snapshot's course file.
-- **R-BTN-71 (a suspension rests at a station).** `status: partly B-352 B-353 B-522 B-543 B-564` A claim that stops ends
+- **R-BTN-71 (a suspension rests at a station).** `status: partly B-352 B-353 B-522 B-564` A claim that stops ends
   `suspended:<station>`: the outcome its running leg reached if that leg finished, else the
   station it started that run at; any other station is refused. Baton records the station as the
   ticket's position at once; the end is confirmed as R-BTN-10 says. A suspension at the run's
@@ -407,8 +407,7 @@ Designs for this section that are not built are on the proposal page
     `requires.tickets: [{"select": "posted", "done": true}]` (R-BTN-120), and `go-on`, the asking
     leg's departure, from which that leg runs again. `depend` waits only on a posted dependency:
     the person adds it to the ticket in its source before answering, Baton offers `depend` only
-    while the synced ticket posts a `depends_on`, and refuses it `invalid-params` otherwise, or
-    naming `cycle` while a ticket that `depends_on` names waits (R-BTN-370) on the asking ticket; Baton
+    while the synced ticket posts a `depends_on`, and refuses it `invalid-params` otherwise; Baton
     edits no ticket file. `park` is the Needs-you entry's (R-BTN-116).
 - **Disagreement, not movement.** A ticket moves only along edges. A snapshot whose facts
   disagree with Baton's position moves nothing: its arrival is recorded unapplied (R-BTN-39),
@@ -417,7 +416,7 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.4 Legs are queues
 
-- **R-BTN-79 (legs are queues; a course may bound them, as a warning).** `status: partly B-352` Leg L's **queue**, per
+- **R-BTN-79 (legs are queues; a course may bound them, as a warning).** `status: partly B-352 B-543` Leg L's **queue**, per
   arena, is the tickets of L's course whose queued leg is L (blocked or not) and that are
   not claimed (R-BTN-75). Baton keeps its depth in `leg_queues`, in every
   transaction that changes it.
@@ -428,7 +427,8 @@ Designs for this section that are not built are on the proposal page
     and `open` otherwise (logged `course-closed`, `course-opened`). While closed,
     recommendations leave out its new tickets (at `start` with an empty path). This is advice
     (R-BTN-45): a claim of a new ticket by id is accepted and recorded `advice-overridden`, and
-    an expedited ticket (R-BTN-12) is still recommended.
+    an expedited ticket (R-BTN-12), or a target in R-BTN-370's inherited lane, is still
+    recommended.
   - Every leg's depth, bound and the intake state are in the fleet view (R-BTN-99), the
     dashboard's **Courses** view (§11) and the arena's stats (§5.7).
 
