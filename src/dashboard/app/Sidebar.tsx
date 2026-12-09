@@ -45,6 +45,12 @@ function Brand() {
         <path d="M406.688 169 A174 174 0 1 0 406.688 343" className="brand-ink" strokeWidth="20" strokeLinecap="round" />
         <g transform="rotate(40 256 256)">
           <rect x="236" y="112" width="40" height="288" rx="20" className="brand-fill" />
+          <g strokeLinecap="round" strokeLinejoin="round">
+            <path d="M144 192 H208 M278 162 H234 Q208 162 208 188 V196 Q208 222 234 222 H278" className="brand-gap" strokeWidth="42" />
+            <path d="M144 192 H208 M278 162 H234 Q208 162 208 188 V196 Q208 222 234 222 H278" className="brand-ink" strokeWidth="24" />
+            <path d="M368 320 H304 M234 290 H278 Q304 290 304 316 V324 Q304 350 278 350 H234" className="brand-gap" strokeWidth="42" />
+            <path d="M368 320 H304 M234 290 H278 Q304 290 304 316 V324 Q304 350 278 350 H234" className="brand-ink" strokeWidth="24" />
+          </g>
         </g>
       </svg>
       <div className="brand-text">

@@ -55,3 +55,5 @@ _filed 2026-12-08 by the complexity-review session._
 _(2026-12-08: review round 2: the design is R-BTN-71's, which the plan cites; the person leg asks the owner with `answer_source: person`; `park` comes from the Needs-you entry; no close on the target's end; the plan also removes the `suspend` disposition, `wait_s`, the `condition` block kind and `model/lightQuestion.qnt`.)_
 
 _(2026-12-08: review round 3: `depend` is offered only while the synced ticket posts a `depends_on`, which the person writes, and is refused `invalid-params` otherwise; the onward leg waits on `requires.tickets: [{"select": "posted", "done": true}]`.)_
+
+_(2026-12-08, from B-543's review: the markdown source binds each `depends_on` entry to `leg: <start_leg>` (R-BTN-120), and `select: "posted"` keeps only entries bound to the selecting leg or to none, so a `depend` station whose onward leg is not the start leg selects nothing. Name the onward leg, or say how its `requires.tickets` selects the posted entries.)_
