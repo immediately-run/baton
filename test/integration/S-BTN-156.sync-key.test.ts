@@ -17,7 +17,7 @@ import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, syncMain, type SyncArgs } from '../../src/defaults/cli';
 import { envAuth } from '../../src/runner/api';
 import { apiKeyCall, keyCall, makeApiKey, ORIGIN, rows, setAdminKeys, setClock, setHumanKeys, syncToken, withCore } from '../helpers';
-import { makeKey } from '../lib/sshKeys';
+import { makeKey, sshsig } from '../lib/sshKeys';
 import { COOPERATIVE } from '../../src/core/policy';
 import { githubFake } from '../githubFake';
 
@@ -170,6 +170,24 @@ describe('S-BTN-156 a board posted by a sync key', () => {
     expect((await apiKeyCall(api.key, revoke, { confirm: true })).json.code).toBe('forbidden');
     expect((await apiKeyCall('bmcp_unregistered', revoke, { confirm: true })).json.code).toBe('unauthenticated');
     expect((await firstSignedCall(key.file)).status).toBe(200);
+  });
+
+  it('keeps standalone human-only and host break-glass keys out of both sync roles', async () => {
+    const [admin, owner, root, human] = await Promise.all(['admin', 'owner', 'break-glass', 'human'].map((name) => makeKey('ssh-ed25519', name)));
+    await setAdminKeys(admin);
+    await setHumanKeys(root);
+    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    const signature = await sshsig(root, new TextEncoder().encode(human.publicKey.trim()), 'baton-human-keys@1');
+    expect((await keyCall(root, '/v1/human-keys', { public_key: human.publicKey, signature: btoa(String.fromCharCode(...signature)) })).status).toBe(200);
+
+    for (const key of [root, human]) {
+      for (const role of ['sync', 'mirror']) {
+        const credential = { public_key: key.publicKey, role };
+        expect((await keyCall(owner, '/v1/owner/docs/sync-keys', credential)).json.code).toBe('conflict');
+        expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', sync_keys_add: [credential] })).json.code).toBe('conflict');
+      }
+      expect(await withCore((c) => c.registry.syncKey(key.fingerprint))).toBeNull();
+    }
   });
 
   it('uses the membership approver list for both add and revoke', async () => {

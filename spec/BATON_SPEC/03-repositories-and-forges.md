@@ -15,8 +15,9 @@ Not built, each a design its rule below still states:
 - R-BTN-138: full immutable-id binding, mismatch records and conditions, verified and held
   renames, former-path resolution and administrative path changes (B-45).
 - R-BTN-139: the policy's `forge_identities` list in place of `pushers` (B-560).
-- R-BTN-140: policy-backed `code_repos` (B-560), `repos.unlisted`, `repos_unlisted` and
-  `baton.repo-not-listed` (B-264), and code-repository consents (B-46).
+- R-BTN-140: policy-backed `code_repos` (B-560), sync-side enforcement via the observation
+  field `repos_unlisted` and the `baton.repo-not-listed` condition (B-264), and code-repository
+  consents (B-46).
 - R-BTN-73: the per-arena notification route's pusher ids and the policy-backed runner identity
   check (B-560).
 - R-BTN-94: a runner that answers sync wants and the retirement of workflow dispatch (B-559);
@@ -280,8 +281,12 @@ Enterprise hosts.
     arena's sync workflow through its dispatch target (`dispatch`, §13, per forge as the adapter
     table says, with a host-secret credential, R-BTN-55, §12.7). Queued sync dispatches,
     from the GitHub App webhook or other triggers, share one 30-second window per arena in
-    `webhook_dispatch`, with a trailing dispatch. The alarm provides a backstop for an
-    arena a forge delivery enrolled in `webhook_syncs` or one whose want stands. Baton records
+    `webhook_dispatch`, with a trailing dispatch. The alarm's ten-minute backstop applies only
+    to arenas with a dispatch target (S-BTN-56). For arenas enrolled by a forge delivery in
+    `webhook_syncs`, it measures from the dispatch stamp. Without enrollment it measures from
+    the later of the last board post and dispatch (using the want's time if no board has been
+    posted), and checks only for a standing want, a ticket waiting on CI, or a ticket waiting
+    for a post-end snapshot. Baton records
     wants on either side of cut-over, but transaction-triggered workflow dispatches wait for
     cut-over unless Baton requests them independently of mode (for example, from the GitHub
     App webhook, its alarm, or an explicit sync request). Pending dispatches are deduplicated
@@ -473,13 +478,14 @@ Enterprise hosts.
   `--forge-ids`, and posts them; Baton never fetches, and the ids decide at every read
   (R-BTN-138). A re-written list keeps the ids of the paths it keeps.
   - **Reach by name.** An arena that lists no `code_repos` at all, under a policy whose
-    `repos.unlisted` is `by-name` (R-BTN-188; the configurable knob is not built, B-264), reaches a `repos:` entry as a listed one when the
+    `repos.unlisted` is `by-name` (R-BTN-188), reaches a `repos:` entry as a listed one when the
     posted forge path is under the config repository's owner on its forge host. Such an entry
     carries no id, so nothing fences a re-created path and no consent is judged for it; an arena's config
     repository in the tenant is reached this way only while the arena's own policy's
     `repos.unlisted` is `by-name` too. In every other case the list alone gives reach. While a
     code repository sits on a host other than the config repository's, the policy may name no
-    human identity and no floor may stand (R-BTN-188).
+    human identity and no floor may stand (R-BTN-188). Baton already enforces the knob for
+    claim and pointer reach; enforcement by the sync using `repos_unlisted` is not built (B-264).
   - **Consent.** The consent an arena of the tenant gives to being listed is not
     built: [the proposal](../proposals/data-model-and-api.md).
   - **What reach gives.** A `repos:` entry has reach only when it resolves, its path first
