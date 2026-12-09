@@ -3325,6 +3325,7 @@ function siblingCiOf(facts) {
   if (facts.some((f) => f.checks.length === 0 || f.checks.some((c) => c == null))) return "running";
   return "green";
 }
+var isReviewRound = (leg) => leg === "review" || leg === "review-resolution";
 var UNREACHABLE = "run-tests-unreachable";
 function branchMatches(pattern, branch) {
   const p = pattern.toLowerCase();
@@ -4114,9 +4115,10 @@ function forgeClient(repo, opts = {}, reader) {
     async readPr(number2) {
       if (!prNumber(number2)) throw new Error("invalid PR number");
       const endpoint = `${pulls2}/${number2}`;
-      const pr = adapter.head(cliApi ? cliApi(endpoint) : await api.request(endpoint));
+      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
+      const pr = adapter.head(raw);
       if (pr.number !== number2) throw new Error("forge answered for a different PR");
-      return pr;
+      return { ...pr, state: adapter.restFacts?.state(raw) ?? githubPrState(raw) };
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
@@ -5104,7 +5106,7 @@ function recordedHead(verdict, pr) {
     return void 0;
   }
 }
-async function reviewPrs(ask, run2, log) {
+async function reviewPrs(ask, run2, log, previous) {
   const legacy = () => {
     try {
       return fromRemote(run2("git", ["remote", "get-url", "origin"], ask.checkout), true);
@@ -5118,20 +5120,33 @@ async function reviewPrs(ask, run2, log) {
   if (homePath) siblings.delete(homePath.toLowerCase());
   const targets = [home, ...[...siblings].map((p) => ask.forge_home ? targetOf(ask, p) : home && fromRemote(`${new URL(home.webBase).origin}/${p}`, true))];
   const prs = [];
+  const previousPage = previous?.split("#")[0];
   for (const repo of targets) {
     if (!repo || ask.scope && !ask.scope.includes(repo.path.toLowerCase())) continue;
     const client = forgeClient(repo, { run: run2, checkout: ask.checkout });
     const pusherIds = (ask.forge_pushers ?? []).filter((p) => p.host === new URL(repo.webBase).host).map((p) => p.id);
+    const prefix = `${repo.webBase}${FORGE_SHAPES[repo.forge].pr}`;
     try {
       const open = await client.listOpenPrs();
-      for (const pr of open.sort((a, b) => a.number - b.number)) {
+      const inputs = open.map((pr) => ({ pr, merged: false }));
+      const priorNumber = previousPage?.toLowerCase().startsWith(prefix.toLowerCase()) ? previousPage.slice(prefix.length) : "";
+      if (client.reviewConversation && /^[1-9]\d*$/.test(priorNumber) && !open.some((pr) => String(pr.number) === priorNumber)) {
+        try {
+          const pr = await client.readPr(Number(priorNumber));
+          if (pr.state === "merged") inputs.push({ pr, merged: true });
+        } catch {
+          log(`cannot read PR for the previous verdict in ${repo.path}; use the forge directly`);
+        }
+      }
+      for (const { pr, merged } of inputs.sort((a, b) => a.pr.number - b.pr.number)) {
         if (!owns(ask, homePath ?? null, repo.path, pr) || !SHA3.test(pr.headRefOid)) continue;
-        const url = `${repo.webBase}${FORGE_SHAPES[repo.forge].pr}${pr.number}`;
+        const url = `${prefix}${pr.number}`;
         const isHome = repo.path === home?.path && repo.webBase === home.webBase;
         prs.push({
           pr: url,
           head: pr.headRefOid,
           checkout: ask.checkout,
+          merged,
           remote: isHome ? "origin" : `${repo.webBase}.git`,
           ref: pr.sameRepository ? `refs/heads/${pr.headRefName}` : repo.forge === "github" ? `refs/pull/${pr.number}/head` : null,
           conversation: client.reviewConversation && (() => client.reviewConversation(pr.number, pusherIds))
@@ -5170,18 +5185,15 @@ async function reviewScope(prs, opts, run2) {
       opts.log(`cannot read review conversation for ${pr.pr}; use the forge directly`);
     }
   }
-  if (!conversations.size) return {};
-  const previous = opts.previous ? [...conversations.values()].flatMap((c) => c.verdicts).find((v) => v.url === opts.previous) : void 0;
+  const priorPr = opts.previous?.split("#")[0];
+  const previous = priorPr ? conversations.get(priorPr)?.verdicts.find((v) => v.url === opts.previous) : void 0;
   const env = {};
-  const manifest = prs.map((pr, i) => {
-    const local = conversations.get(pr.pr);
-    const recorded = previous && recordedHead(previous, pr.pr);
-    const candidates = [...local?.verdicts ?? [], ...recorded && previous ? [{ ...previous, headSha: recorded }] : []];
-    const latest = candidates.sort((a, b) => b.submittedAt - a.submittedAt || Number(verdictOf(b) === "changes") - Number(verdictOf(a) === "changes") || Number(b.url === opts.previous && b.headSha === recorded) - Number(a.url === opts.previous && a.headSha === recorded))[0];
-    const since = latest?.headSha;
+  const open = prs.filter((pr) => !pr.merged);
+  const manifest = open.map((pr, i) => {
+    const since = previous && (recordedHead(previous, pr.pr) ?? (pr.pr === priorPr ? previous.headSha : void 0));
     let delta = null;
-    if (local && since && SHA3.test(since)) {
-      env[prs.length === 1 ? "BATON_REVIEW_SINCE" : `BATON_REVIEW_SINCE_${i + 1}`] = since;
+    if (since && SHA3.test(since)) {
+      env[open.length === 1 ? "BATON_REVIEW_SINCE" : `BATON_REVIEW_SINCE_${i + 1}`] = since;
       const file = join6(opts.dir, `review-${i + 1}.diff`);
       try {
         deltaFor(pr, since, file, run2);
@@ -5190,17 +5202,20 @@ async function reviewScope(prs, opts, run2) {
         opts.log(`cannot read delta for ${pr.pr}: reviewed head ${since} is unreachable from ${pr.head} or git diff failed; read the whole change`);
       }
     }
-    return { pr: pr.pr, head: pr.head, delta, conversation: local ? { reviews: local.reviews, comments: local.comments, inline: local.inline } : null };
+    return { pr: pr.pr, head: pr.head, delta };
   });
   if (manifest.some((item) => item.delta !== null)) {
     if (manifest.length === 1) env.BATON_REVIEW_DELTA = manifest[0].delta;
     else {
       env.BATON_REVIEW_DELTA = join6(opts.dir, "review-deltas.json");
-      writeFileSync3(env.BATON_REVIEW_DELTA, JSON.stringify(manifest.map(({ pr, head, delta }) => ({ pr, head, delta }))));
+      writeFileSync3(env.BATON_REVIEW_DELTA, JSON.stringify(manifest));
     }
   }
   env.BATON_REVIEW_OPEN = join6(opts.dir, "review-open.json");
-  writeFileSync3(env.BATON_REVIEW_OPEN, JSON.stringify(manifest.map(({ pr, head, conversation }) => ({ pr, head, conversation }))));
+  writeFileSync3(env.BATON_REVIEW_OPEN, JSON.stringify([...open, ...prs.filter((pr) => pr.merged)].map(({ pr, head, merged }) => {
+    const local = conversations.get(pr);
+    return { pr, head, merged, conversation: local ? { reviews: local.reviews, comments: local.comments, inline: local.inline } : null };
+  })));
   return env;
 }
 
@@ -5976,10 +5991,11 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
   try {
     const logScope = (msg) => process.stderr.write(`${heading}${msg}
 `);
-    const reviewInputs = review && dir && !ctx.replay ? await reviewPrs({ ...ctx, repositories, branchPatterns: patterns, prRefs: ticketPrRefs(ticketText) }, legRun, logScope) : [];
-    const reviewedHeads = reviewInputs.map(({ pr, head }) => ({ pr, head }));
-    const previous = ctx.snapshot?.path?.findLast((a) => a.leg === "review" && a.evidence)?.evidence ?? ctx.previous_attempts?.flatMap((a) => [...a.legs].reverse()).find((a) => a.leg === "review" && a.outcome === "finished")?.evidence;
-    const scope = dir && reviewInputs.length && (ctx.run ?? 1) > 1 ? await reviewScope(reviewInputs, { dir, previous, log: logScope }, legRun) : {};
+    const laterReview = review && (ctx.run ?? 1) > 1;
+    const previous = laterReview ? ctx.snapshot?.path?.findLast((a) => isReviewRound(a.leg) && a.evidence)?.evidence ?? ctx.previous_attempts?.flatMap((a) => [...a.legs].reverse()).find((a) => isReviewRound(a.leg) && a.outcome === "finished")?.evidence : void 0;
+    const reviewInputs = review && dir && !ctx.replay ? await reviewPrs({ ...ctx, repositories, branchPatterns: patterns, prRefs: ticketPrRefs(ticketText) }, legRun, logScope, previous) : [];
+    const reviewedHeads = reviewInputs.filter((pr) => !pr.merged).map(({ pr, head }) => ({ pr, head }));
+    const scope = dir && laterReview && !ctx.replay ? await reviewScope(reviewInputs, { dir, previous, log: logScope }, legRun) : {};
     if (text != null && reviewedHeads.length) {
       text += `
 

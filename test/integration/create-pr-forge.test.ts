@@ -397,6 +397,8 @@ describe('shipped create-pr against a fake forge', () => {
       commit_id: head, submitted_at: new Date(time + 1000).toISOString() });
     forge!.reviews.push({ state: 'COMMENTED', author_association: 'MEMBER', user: forge!.comments[0].user,
       body: '<!-- baton:verdict approve -->', commit_id: head, submitted_at: new Date(time + 2000).toISOString() });
+    forge!.reviews.push({ state: 'APPROVED', author_association: 'MEMBER', user: forge!.comments[0].user,
+      html_url: `${PR_URL}#pullrequestreview-12`, commit_id: head, submitted_at: new Date(time + 3000).toISOString() });
     await stub('review', 'fixed', false, undefined, 'main', { run: 2, previous_attempts: [{ legs: [{ leg: 'review', outcome: 'finished', evidence: first.evidence }] }] });
     const scope = JSON.parse(readFileSync(output, 'utf8'));
     expect(scope.since).toEqual({ BATON_REVIEW_SINCE: since });
@@ -430,16 +432,46 @@ describe('shipped create-pr against a fake forge', () => {
     }));
   });
 
-  it('S-BTN-370 logs an unreachable verdict head and supplies no delta', async () => {
+  it('S-BTN-370 keeps the counted verdict and replies when their PR has merged', async () => {
+    const output = join(dir, 'scope.json');
+    vi.stubEnv('TEST_REVIEW_SCOPE', output);
+    vi.stubEnv('TEST_VERDICT', 'changes');
+    const siblingBranch = 'claude/T-1-sibling';
+    const since = forge!.pr.head.sha;
+    gitText(home, 'push', 'origin', `${since}:refs/heads/${siblingBranch}`);
+    sibling = await createPrForge(since, () => time, siblingRepo);
+    sibling.pr.head.ref = siblingBranch;
+    vi.stubEnv('TEST_SIBLING_REPO', siblingRepo);
+    vi.stubEnv('TEST_SIBLING_URL', sibling.url);
+    writeFileSync(join(home, file), readFileSync(join(home, file), 'utf8').replace('repos: [code]', `repos: [code, ${siblingRepo}]`));
+    const first = await stub('review');
+    expect(first.evidence).toBe(forge!.comments[0].html_url);
+    const inline = [{ id: 21, pull_request_review_id: 12, body: 'Finding' }, { id: 22, in_reply_to_id: 21, body: 'Fixed' }];
+    forge!.routes[`/repos/${CODE_REPO}/pulls/7/comments`] = inline;
+    forge!.pr.state = 'closed';
+    forge!.pr.merged_at = new Date(time).toISOString();
+    const head = pushFiles(siblingBranch, { 'sibling.txt': 'Fixed finding\n' });
+    sibling.pr.head.sha = head;
+    vi.stubEnv('TEST_PR_URL', sibling.pr.html_url);
+    await stub('review', 'fixed', false, undefined, 'main', { run: 2, previous_attempts: [{ legs: [{ leg: 'review', outcome: 'finished', evidence: first.evidence }] }] });
+    expect(JSON.parse(readFileSync(output, 'utf8'))).toMatchObject({
+      since: { BATON_REVIEW_SINCE: since }, patches: `${gitText(home, 'diff', `${since}..${head}`)}\n`,
+      findings: [{ pr: sibling.pr.html_url, merged: false }, { pr: PR_URL, merged: true, conversation: { inline } }],
+    });
+    expect(sibling.comments[0].body).toContain(JSON.stringify([{ pr: sibling.pr.html_url, head }]));
+  });
+
+  it.each([true, false])('S-BTN-370 supplies no delta for an unreachable verdict head (recorded: %s)', async (recorded) => {
     const output = join(dir, 'scope.json');
     vi.stubEnv('TEST_REVIEW_SCOPE', output);
     vi.stubEnv('TEST_VERDICT', 'changes');
     const since = 'a'.repeat(40);
     forge!.reviews.push({ state: 'CHANGES_REQUESTED', user: { login: 'other', id: 99 }, author_association: 'NONE',
-      commit_id: since, submitted_at: new Date(time).toISOString() });
-    const { stderr } = await stub('review', 'fixed', false, undefined, 'main', { run: 2, forge_pushers: [{ host: 'github.com', id: '99' }] });
-    expect(JSON.parse(readFileSync(output, 'utf8'))).toMatchObject({ since: { BATON_REVIEW_SINCE: since }, patches: null });
-    expect(stderr).toContain(`reviewed head ${since} is unreachable`);
+      html_url: `${PR_URL}#pullrequestreview-12`, commit_id: since, submitted_at: new Date(time).toISOString() });
+    const { stderr } = await stub('review', 'fixed', false, undefined, 'main', { run: 2, forge_pushers: [{ host: 'github.com', id: '99' }],
+      previous_attempts: recorded ? [{ legs: [{ leg: 'review', outcome: 'finished', evidence: `${PR_URL}#pullrequestreview-12` }] }] : [] });
+    expect(JSON.parse(readFileSync(output, 'utf8'))).toMatchObject({ since: recorded ? { BATON_REVIEW_SINCE: since } : {}, patches: null });
+    if (recorded) expect(stderr).toContain(`reviewed head ${since} is unreachable`);
   });
 
   it('S-BTN-370 a pass that leaves no findings fails the run, and no merge runs', async () => {

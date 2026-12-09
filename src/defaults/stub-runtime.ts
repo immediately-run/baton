@@ -12,7 +12,7 @@ import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
 import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
-import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, isReviewRound, matchPatterns, readReviewDefault } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
 import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
@@ -499,13 +499,14 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const instructions = workspace?.instructions ?? (dir == null || text == null ? '' : join(dir, `${leg}.md`));
   try {
     const logScope = (msg: string) => process.stderr.write(`${heading}${msg}\n`);
-    const reviewInputs = review && dir && !ctx.replay
-      ? await reviewPrs({ ...ctx, repositories, branchPatterns: patterns, prRefs: ticketPrRefs(ticketText) }, legRun, logScope) : [];
-    const reviewedHeads = reviewInputs.map(({ pr, head }) => ({ pr, head }));
-    const previous = ctx.snapshot?.path?.findLast((a) => a.leg === 'review' && a.evidence)?.evidence
+    const laterReview = review && (ctx.run ?? 1) > 1;
+    const previous = laterReview ? ctx.snapshot?.path?.findLast((a) => isReviewRound(a.leg) && a.evidence)?.evidence
       ?? ctx.previous_attempts?.flatMap((a) => [...a.legs].reverse())
-      .find((a) => a.leg === 'review' && a.outcome === 'finished')?.evidence;
-    const scope = dir && reviewInputs.length && (ctx.run ?? 1) > 1
+      .find((a) => isReviewRound(a.leg) && a.outcome === 'finished')?.evidence : undefined;
+    const reviewInputs = review && dir && !ctx.replay
+      ? await reviewPrs({ ...ctx, repositories, branchPatterns: patterns, prRefs: ticketPrRefs(ticketText) }, legRun, logScope, previous) : [];
+    const reviewedHeads = reviewInputs.filter((pr) => !pr.merged).map(({ pr, head }) => ({ pr, head }));
+    const scope = dir && laterReview && !ctx.replay
       ? await reviewScope(reviewInputs, { dir, previous, log: logScope }, legRun) : {};
     if (text != null && reviewedHeads.length) {
       text += `\n\nReview the following pushed PR heads, one per line. If any of these heads has moved when you check out the PRs, do not give a verdict on this run.\n${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join('\n')}\n`;

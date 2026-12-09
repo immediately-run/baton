@@ -293,9 +293,10 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     async readPr(number) {
       if (!prNumber(number)) throw new Error('invalid PR number');
       const endpoint = `${pulls}/${number}`;
-      const pr = adapter.head(cliApi ? cliApi(endpoint) : await api.request(endpoint));
+      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
+      const pr = adapter.head(raw);
       if (pr.number !== number) throw new Error('forge answered for a different PR');
-      return pr;
+      return { ...pr, state: adapter.restFacts?.state(raw) ?? githubPrState(raw) };
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);

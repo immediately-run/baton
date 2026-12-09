@@ -218,12 +218,14 @@ them as one follow-up ticket, nits excepted, so a reviewer can leave a real but 
 without it being lost.
 
 On GitHub the `create-pr` stub supplies this scope on runs after the first (B-434,
-S-BTN-370). A qualifying native verdict supplies its reviewed commit. When the course writes
+S-BTN-370). Only the previous verdict recorded by Baton can supply a baseline. A qualifying
+native verdict supplies its reviewed commit for its own PR. When the course writes
 its verdict as a PR comment, the stub records the pushed heads it handed the agent on that
 comment; a later run can use those heads only from its recorded verdict and only while that
 verdict counts under R-BTN-139. `BATON_REVIEW_SINCE` (or `BATON_REVIEW_SINCE_<n>` for multiple
 PRs) carries commit ids. `BATON_REVIEW_DELTA` and `BATON_REVIEW_OPEN` carry scratch paths for
-the patches and the raw forge conversation, never the text itself. A missing or unreachable
+the patches and the raw forge conversation, never the text itself. If the PR holding the prior
+verdict has merged, its conversation is included but it is not pinned or diffed. A missing or unreachable
 baseline leaves no patch for that PR and calls for the full diff, not an empty review.
 
 **Round one makes two blind passes (B-433).** `review` declares `passes: {count: 2, on: "first-run"}`.
