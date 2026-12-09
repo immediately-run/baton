@@ -488,7 +488,7 @@ var backRunsOf = (path, legs = CREATE_PR_LEGS) => path.filter((s) => s.leg === l
 var boundsOf = (graph) => ({
   legs: CREATE_PR_LEGS,
   back: "fix",
-  rounds: graph.legs?.review?.max_runs ?? DEFAULT_CREATE_PR_REVIEW_ROUNDS,
+  rounds: graph.legs?.review?.max_runs ?? Infinity,
   adjudicates: graph.legs?.adjudicate != null,
   gate: graph.legs?.["run-tests"] != null
 });

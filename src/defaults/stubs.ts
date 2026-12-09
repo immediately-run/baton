@@ -66,11 +66,11 @@ export const run = () => (${JSON.stringify(b.legs[leg].position)});
 export const standard = async () => run();
 export async function handoff() { return null; }
 `;
-  const graph = b.course as { test_script?: string; legs: Record<string, { max_runs?: number }> };
+  const graph = b.course as { test_script?: string };
   const config: StubConfig = {
     course: b.id, leg, reads: b.reads, spec: b.legs[leg],
     overridePath: `.baton/courses/${b.id}/legs/${leg}${OVERRIDE_SUFFIX}`,
-    shipped: { instructions: shippedInstructions(b.id, leg), reviewMaxRuns: graph.legs.review?.max_runs, testScript: graph.test_script },
+    shipped: { instructions: shippedInstructions(b.id, leg), testScript: graph.test_script },
   };
   // `standard` is exported for a sourced course's run (B-139): the runner's leg process loads
   // the leg's overrides itself and calls the course's own run.

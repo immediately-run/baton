@@ -1,6 +1,6 @@
 # create-pr · adjudicate — the owner answers the last failed review round
 
-No agent runs this leg. The course's review rounds have run — as many as `review.max_runs` in `course.json` names,
+No agent runs this leg. The course's review rounds have run — as many as `legs.review.max_runs` in `course.json` names,
 the one place the number is set — on the ticket's PRs, each asking for changes, and the next pair of eyes is **yours** — the owner's — not another model's: nothing
 is reproduced by an agent, and no claim runs while you have not answered. The ticket waits at
 `reviewed`, listed under **Needs you**, asking:

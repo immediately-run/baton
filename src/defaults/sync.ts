@@ -9,7 +9,7 @@ import { BatonApi, BatonRefusal, envAuth, type Auth, type Transport } from '../r
 import { syncOnce } from '../shared/batonSync.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
-import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
 import { readHomePrCommits } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
@@ -361,18 +361,16 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   for (const c of courses) {
     const src = sources.get(c.id);
     const courseFile = `.baton/courses/${c.id}/course.json`;
-    // B-395: local create-pr's graph and fallback come from the snapshot the review stub reads.
-    const snapshotFiles = !src && c.id === 'create-pr'
-      ? gitText(root, 'ls-tree', '--name-only', at, '--', courseFile, REVIEW_DEFAULTS_PATH).split('\n') : null;
-    if (!src && !(snapshotFiles ? snapshotFiles.includes(courseFile) : existsSync(join(root, courseFile)))) {
-      throw new Error(`${courseFile} is missing${snapshotFiles ? ` at ${at}` : ''} — run \`baton repo init --course ${c.id}\`${snapshotFiles ? ' and commit it' : ''}`);
+    // B-395: local create-pr's graph comes from the snapshot the review stub reads.
+    const snapshotGraph = !src && c.id === 'create-pr';
+    if (!src && !(snapshotGraph ? gitText(root, 'ls-tree', '--name-only', at, '--', courseFile) === courseFile : existsSync(join(root, courseFile)))) {
+      throw new Error(`${courseFile} is missing${snapshotGraph ? ` at ${at}` : ''} — run \`baton repo init --course ${c.id}\`${snapshotGraph ? ' and commit it' : ''}`);
     }
-    const course = JSON.parse(src?.graph ?? (snapshotFiles ? gitRaw(root, 'show', `${at}:${courseFile}`) : readFileSync(join(root, courseFile), 'utf8'))) as { start_leg?: string; legs?: Record<string, { max_runs?: number }> };
-    if (snapshotFiles && course.legs?.review && course.legs.review.max_runs == null) {
-      if (!snapshotFiles.includes(REVIEW_DEFAULTS_PATH)) {
-        throw new Error(`${courseFile} omits legs.review.max_runs and ${REVIEW_DEFAULTS_PATH} is missing at ${at} — commit an explicit review limit or the fallback file`);
-      }
-      course.legs.review.max_runs = readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`));
+    const course = JSON.parse(src?.graph ?? (snapshotGraph ? gitRaw(root, 'show', `${at}:${courseFile}`) : readFileSync(join(root, courseFile), 'utf8'))) as { start_leg?: string; legs?: Record<string, { max_runs?: number }> };
+    // A home can replace the graph entirely under the same id; with no review leg it has no cap.
+    if (c.id === 'create-pr' && course.legs?.review && course.legs.review.max_runs == null) {
+      const path = c.source ? `.baton/courses/${parseSource(c.source).course}/course.json from ${c.source}` : `${courseFile} at ${at}`;
+      throw new Error(`${path} omits legs.review.max_runs — commit an explicit review limit`);
     }
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
     const start = course.start_leg;

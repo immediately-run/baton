@@ -1,0 +1,17 @@
+---
+title: B-428 review round 3
+description: Sequence the review-cap routing after the decide cutover, and guard migration advice against invalid caps.
+---
+
+- Reviewed head: `33601cf65519e3348616151da1f2412726cc4cb3`.
+- Forge review: [PR #698, round 3](https://github.com/immediately-run/baton/pull/698#pullrequestreview-6235250401).
+- Verdict: changes (one blocker; one carried-over should-fix).
+
+- [Blocking: the last review must queue decide](https://github.com/immediately-run/baton/pull/698#discussion_r4836713587).
+  Deferred to the prerequisite [B-524](../../tickets/B-524.mdx). The committed course has no
+  `decide` edge; B-521 adds the person leg and B-524 owns the last-round routing cutover.
+  Do not merge this PR before B-524. After merging that base, the round-8 regression must
+  assert `decide` in both the review result and sync placement, with round 3 still routing to `fix`.
+- [Should-fix: invalid explicit cap](https://github.com/immediately-run/baton/pull/698#discussion_r4816987009).
+  Fixed: the check recommends deletion only for a positive integer. An invalid explicit cap
+  gets repair guidance for the course in force. Local and sourced tests check that files are unchanged.

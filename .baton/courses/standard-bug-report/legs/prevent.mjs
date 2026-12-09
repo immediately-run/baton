@@ -3297,14 +3297,6 @@ function reviewFixAnswer(answers, previous) {
 
 // src/defaults/course-pr.ts
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
-var REVIEW_DEFAULTS_PATH = ".baton/courses/create-pr/review-defaults.json";
-function readReviewDefault(text) {
-  const rounds = JSON.parse(text).rounds;
-  if (typeof rounds !== "number" || !Number.isSafeInteger(rounds) || rounds < 1) {
-    throw new Error("review-defaults.json must name a positive integer rounds");
-  }
-  return rounds;
-}
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
 var VERDICT = /^<!--\s*baton:verdict\s+(approve|changes)\s*-->/;
 function verdictOf(r) {
@@ -5653,9 +5645,11 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   let reviewLimit;
   if (course === "create-pr" && leg === "review") {
     const graphSha = ctx.replay?.against ?? sha2;
-    const graph = ctx.graph ?? (ctx.sourced_course === true ? { legs: shipped.reviewMaxRuns != null ? { review: { max_runs: shipped.reviewMaxRuns } } : {} } : JSON.parse(show(ctx.checkout, graphSha, `.baton/courses/${course}/course.json`)));
-    const limits2 = graph.legs;
-    reviewLimit = (limits2 instanceof Map ? limits2.get("review")?.maxRuns : limits2?.review?.max_runs) ?? (ctx.sourced_course === true ? void 0 : readReviewDefault(show(ctx.checkout, graphSha, REVIEW_DEFAULTS_PATH)));
+    const path = `.baton/courses/${course}/course.json`;
+    const graph = !ctx.sourced_course ? JSON.parse(show(ctx.checkout, graphSha, path)) : ctx.fetched_course && Object.hasOwn(ctx.fetched_course.blobs, "course.json") ? JSON.parse(readFileSync3(new URL("../course.json", import.meta.url), "utf8")) : ctx.graph;
+    const limits2 = graph?.legs;
+    reviewLimit = (limits2 instanceof Map ? limits2.get("review")?.maxRuns : limits2?.review?.max_runs) ?? void 0;
+    if (reviewLimit == null) throw new Error(`${path} omits legs.review.max_runs in the course in force`);
   }
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
   let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync3(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
