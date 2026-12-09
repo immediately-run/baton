@@ -3471,7 +3471,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     dir = mkdtempSync(join(tmpdir(), 'baton-facts-'));
     gitInit(dir);
     execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
-    process.env.GITHUB_TOKEN = 't';
+    process.env.GITHUB_TOKEN = 'ghs_facts0000000000000000000000000000'; // token-length: the sync masks it in errors (B-504)
   });
   afterAll(() => {
     rmSync(dir, { recursive: true, force: true });
