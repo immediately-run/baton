@@ -2,8 +2,8 @@
 title: "B-301 — §3 against the code: the owners' sync-key routes, dispatch coalescing and the cut-over filter are settled, and each unbuilt registry and forge rule is marked with the ticket that builds it"
 id: B-301
 project: baton
-status: available
-updated: 2026-12-08
+status: done
+updated: 2026-12-09
 repos:
   - baton
 tags:
@@ -21,13 +21,13 @@ depends_on: []
 
 **Brief:** the fix round of the spec simplification's review listed what §3 says that no code
 does, and left it: the text predates the rewrite
-([the review](../docs/review/spec-simplification-review-2026-11-19.mdx), *Where the spec and
+([the review](../../docs/review/spec-simplification-review-2026-11-19.mdx), *Where the spec and
 the code disagree*). Each row below was read in `src/` and `cli/` on 2026-11-20. Rows 1 to 3
 have no ticket. Rows 4 to 10 each have a builder; for those the only work is that §3 stops
 stating them as built, the way §6 and §7 now open with a "Not built" list.
 
-**Spec:** [BATON_SPEC §3.1](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) ([R-BTN-138](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1)), [§3.2](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) ([R-BTN-93](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2), [R-BTN-15](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2)), [§3.3](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) ([R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3), [R-BTN-73](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3)),
-[§3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [R-BTN-140](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4)), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3)), [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1), [§12.2](../spec/BATON_SPEC/12-security.md#sec-12-2), [§14](../spec/BATON_SPEC/14-api.md#sec-14).
+**Spec:** [BATON_SPEC §3.1](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) ([R-BTN-138](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1)), [§3.2](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) ([R-BTN-93](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2), [R-BTN-15](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2)), [§3.3](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) ([R-BTN-94](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3), [R-BTN-73](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3)),
+[§3.4](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-139](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [R-BTN-140](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4)), [§11.3](../../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-127](../../spec/BATON_SPEC/11-people.md#sec-11-3)), [§12.1](../../spec/BATON_SPEC/12-security.md#sec-12-1), [§12.2](../../spec/BATON_SPEC/12-security.md#sec-12-2), [§14](../../spec/BATON_SPEC/14-api.md#sec-14).
 
 ## The gaps
 
@@ -93,13 +93,13 @@ deployment's secrets; `baton repo init`'s CI configuration is unchanged.
 
 ### Invariants
 
-- BATON_SPEC [R-BTN-93](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2): `verifySync` is the only check on `/v1/sync/*`, and a key holds one
+- BATON_SPEC [R-BTN-93](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2): `verifySync` is the only check on `/v1/sync/*`, and a key holds one
   role. The new routes write `sync_keys` rows through the same uniqueness checks the
   administrator's path uses (`admin.ts:228`).
-- BATON_SPEC [R-BTN-57](../spec/BATON_SPEC/11-people.md#sec-11-2): an administrator key is never a sync's. The owners' add refuses one.
-- BATON_SPEC [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8): no list is left without a key to satisfy it; revoking a sync key
+- BATON_SPEC [R-BTN-57](../../spec/BATON_SPEC/11-people.md#sec-11-2): an administrator key is never a sync's. The owners' add refuses one.
+- BATON_SPEC [R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8): no list is left without a key to satisfy it; revoking a sync key
   touches no approver list.
-- BATON_SPEC [R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3): a dispatch is recorded in the transaction that causes it and sent after
+- BATON_SPEC [R-BTN-94](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3): a dispatch is recorded in the transaction that causes it and sent after
   the commit. Row 2 changes what the rule says about windows, not when a dispatch is sent.
 - One home per statement: each "Not built" entry cites its rule and ticket and restates
   nothing.
@@ -114,12 +114,14 @@ _(2026-11-24: row 4's open question is answered: B-189's spec PR (`spec/BATON_SP
 
 _(2026-11-24: rules re-read: R-BTN-93, R-BTN-102, R-BTN-188)_
 
-_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. So item 2 and Trust name `approvers`.)_
+_(2026-12-08: the owner's ruling 6 ([complexity review](../../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. So item 2 and Trust name `approvers`.)_
 
 _(2026-12-08: rules re-read: R-BTN-188)_
 
-_(2026-12-08: the owner's ruling 4 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E7, "Pull only"; B-559): the sync want is the one trigger; a webhook records it and a runner, a cron job or a CI schedule answers it; workflow dispatch, its App key and trigger tokens go once runners poll (R-BTN-94). Rows 2, 3 and 8 settle dispatch, which goes once runners poll: rule only on what stays (the want), and mark the dispatch rows as going with B-559.)_
+_(2026-12-08: the owner's ruling 4 ([complexity review](../../docs/review/2026-12-08-complexity-review.mdx), E7, "Pull only"; B-559): the sync want is the one trigger; a webhook records it and a runner, a cron job or a CI schedule answers it; workflow dispatch, its App key and trigger tokens go once runners poll (R-BTN-94). Rows 2, 3 and 8 settle dispatch, which goes once runners poll: rule only on what stays (the want), and mark the dispatch rows as going with B-559.)_
 
 _(2026-12-08: rules re-read: R-BTN-94)_
 
 _2026-12-09: available, https://github.com/immediately-run/baton/pull/786._
+
+_2026-12-09: done, https://github.com/immediately-run/baton/pull/786._
