@@ -46,15 +46,31 @@ Keep runners paused during recovery. The host already controls `BATON_HUMAN_KEYS
 `BATON_FIDO_ATTESTERS`. A configured host key can approve enrollment, but an unattested
 break-glass key still cannot approve ownership, policy or floor changes in a hardware arena.
 
-1. With an approved authenticator and its attester pinned by the host, enroll the replacement:
+1. With an approved authenticator and its attester pinned by the host, generate the replacement
+   in a private directory on the operator's machine. Use OpenSSH `ssh-keygen` with FIDO support:
+
+   ```sh
+   openssl rand -out CHALLENGE 32
+   ssh-keygen -t ecdsa-sk -O verify-required -O challenge=CHALLENGE -O write-attestation=ATTESTATION -f RECOVERY
+   ```
+
+   Keep the exact 32-byte `CHALLENGE` file used at generation. `ATTESTATION` is the OpenSSH
+   `ssh-sk-attest-v01` blob emitted by `write-attestation`, not `RECOVERY.pub` or a standalone
+   attester certificate. Enroll the replacement with those files:
    `baton human-key add RECOVERY.pub --attestation ATTESTATION --challenge CHALLENGE --new-key RECOVERY -i HOST_KEY`.
    Baton verifies the attestation and the replacement key's proof of possession with touch
    and user verification. Enrollment alone does not grant arena ownership.
-2. If `approvers.members` admits `human`, the host can temporarily add `RECOVERY.pub` to
-   `BATON_HUMAN_KEYS`. Use the enrolled key with touch and user verification to grant itself
-   arena ownership: `baton owner -i RECOVERY owners REPO --add RECOVERY.pub`. Remove the
-   temporary host line once ownership is confirmed. The key can now satisfy `human` as an
-   arena owner, independently of the host line.
+2. If `approvers.members` admits `human`, record the previous `BATON_HUMAN_KEYS` list before
+   temporarily adding `RECOVERY.pub`. This gives the key instance-wide break-glass authority
+   wherever it meets the effective minimum, not a grant scoped to `REPO`. Use the enrolled key
+   with touch and user verification to grant itself arena ownership:
+   `baton owner -i RECOVERY owners REPO --add RECOVERY.pub`.
+
+   Restore the previous list immediately after the ownership attempt, whether it succeeds, is
+   refused, or has an unknown outcome. Restore it also if recovery is interrupted or abandoned
+   before the write. Verify that every serving instance is back on the previous list. If cleanup
+   cannot be verified, stop and keep runners paused. Only after verified cleanup, confirm that
+   the key is an arena owner and can satisfy `human` without the host line.
 3. Use `baton owner -i RECOVERY policy show REPO` to verify that `human_key` is still
    `hardware` and the floors are unchanged. Confirm that the key can approve under the
    policy in force and that the required guarantees hold before resuming runners. To preview

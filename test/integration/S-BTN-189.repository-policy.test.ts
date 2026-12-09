@@ -238,7 +238,12 @@ describe('S-BTN-189 the repository policy', () => {
     // Even an sk-* key on a host line cannot approve until its attestation is verified.
     await setHumanKeys(breakGlass, hardware);
     expect((await as(hardware, owners, replacement, 'POST', 5)).json.code).toBe('forbidden');
+    await setHumanKeys(breakGlass);
     expect((await enroll(breakGlass)).status).toBe(200);
+    // Enrollment alone does not make the key an owner-route credential.
+    expect((await as(hardware, owners, replacement, 'POST', 5)).json.code).toBe('unauthenticated');
+
+    await setHumanKeys(breakGlass, hardware);
     expect((await as(breakGlass, owners, replacement)).json.code).toBe('forbidden');
     expect((await as(hardware, owners, replacement, 'POST', 1)).status).toBe(401);
     expect((await as(hardware, owners, replacement, 'POST', 5)).status).toBe(200);
