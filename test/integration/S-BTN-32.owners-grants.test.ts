@@ -8,7 +8,7 @@
 // its key leaves BATON_ADMIN_KEYS; an administrator's revoke of K stops it at its next call.
 // Runs on both hosts.
 import { describe, it, expect, beforeEach, inject } from 'vitest';
-import { cutover, hbBody, keyCall, ORIGIN, payload, recommended, rows, setAdminKeys, setClock, sha256, syncCall, syncToken, withCore } from '../helpers';
+import { cutover, hbBody, keyCall, loginWithToken, ORIGIN, payload, recommended, rows, setAdminKeys, setClock, sha256, syncCall, syncToken, withCore } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
 
@@ -115,15 +115,14 @@ describe('S-BTN-32 owners and grants', () => {
   });
 
   it('a login link works once, within 5 minutes; its session ends when its key leaves BATON_ADMIN_KEYS', async () => {
-    const login = (token: string) => hostCall(new Request(`${ORIGIN}/v1/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ token }) }));
     const { json: link } = await keyCall(admin, '/v1/admin/login-links', {});
     expect(link.url).toMatch(new RegExp(`^${ORIGIN}/login#[0-9a-f]{64}$`));
     const token = link.url.split('#')[1];
-    const res = await login(token);
+    const res = await loginWithToken(token);
     expect(res.status).toBe(200);
     const cookie = res.headers.get('Set-Cookie')!;
-    expect(cookie).toMatch(/^__Host-baton_session=[0-9a-f]{64}; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=43200$/);
-    expect((await login(token)).status).toBe(401); // single use
+    expect(cookie).toMatch(/^__Host-baton_session=[0-9a-f]{64}; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=14400$/);
+    expect((await loginWithToken(token)).status).toBe(401); // single use
     const session = cookie.split(';')[0];
     const state = () => hostCall(new Request(`${ORIGIN}/v1/ui/session`, { headers: { Cookie: session } }));
     expect((await state()).status).toBe(200);
@@ -131,7 +130,7 @@ describe('S-BTN-32 owners and grants', () => {
     // Another link, used after 5 minutes: refused.
     const late = (await keyCall(admin, '/v1/admin/login-links', {})).json.url.split('#')[1];
     await setClock(T0 + 5 * 60_000);
-    expect((await login(late)).status).toBe(401);
+    expect((await loginWithToken(late)).status).toBe(401);
     // Login CSRF: no JSON or a foreign Origin is forbidden.
     expect((await hostCall(new Request(`${ORIGIN}/v1/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: '{}' }))).status).toBe(403);
     // The key leaves the secret: its session ends at the next request.

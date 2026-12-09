@@ -23,9 +23,10 @@ import type { Config, Row, Store } from './ports';
 import { sha256Hex } from './runnerApi';
 import { CLAIM_LEASE_END_SQL } from './claims';
 
-/** A one-time link lives 5 minutes; a session 12 hours (R-BTN-57). */
+/** A one-time link lives 5 minutes (R-BTN-155). */
 export const LOGIN_LINK_MS = 5 * 60_000;
-export const SESSION_MS = 12 * 3_600_000;
+/** Dashboard session lifetime (R-BTN-155). */
+export const SESSION_MS = 4 * 3_600_000;
 /** R-BTN-16: the two cookies Baton sets — a session, and R-BTN-155's pending sign-in. */
 export { SESSION_COOKIE, PENDING_COOKIE };
 /** Spec-silent bounds (recorded on R3-1240): owner bars in force per repository, required bars,

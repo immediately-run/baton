@@ -157,7 +157,7 @@ function instanceOverview(cx: ReadCtx) {
   };
 }
 
-/** How many live sessions one answer lists. Sessions live 12 hours (R-BTN-155). */
+/** How many live sessions one answer lists. */
 const SESSIONS_MAX = 500;
 
 /** `admin.session.list`: the live dashboard sessions — unrevoked, unexpired, their key still an

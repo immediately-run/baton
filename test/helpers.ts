@@ -419,10 +419,14 @@ export async function keyCall(key: TestKey, path: string, body?: unknown, method
   return { status: res.status, json: (await res.json()) as Record<string, any> };
 }
 
-/** A dashboard session minted from an administrator's key (R-BTN-57): its `Cookie` header value. */
+export function loginWithToken(token: string): Promise<Response> {
+  return hostCall(new Request(`${ORIGIN}/v1/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ token }) }));
+}
+
+/** A dashboard session minted from an administrator's key (R-BTN-155): its `Cookie` header value. */
 export async function adminSession(key: TestKey): Promise<string> {
   const token = (await keyCall(key, '/v1/admin/login-links', {})).json.url.split('#')[1];
-  const res = await hostCall(new Request(`${ORIGIN}/v1/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ token }) }));
+  const res = await loginWithToken(token);
   return res.headers.get('Set-Cookie')!.split(';')[0];
 }
 

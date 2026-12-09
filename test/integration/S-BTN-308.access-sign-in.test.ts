@@ -10,6 +10,7 @@ import { accessToken, adminSession, call, makeApiKey, ORIGIN, rows, sessionCall,
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const AT = Date.parse('2026-11-21T12:00:00Z');
+const EXPIRES_AT = AT + 4 * 3_600_000; // R-BTN-155
 const EMAIL = 'operator@example.com'; // Deliberately not in OWNER_EMAILS.
 const JSON_HEADERS = { Origin: ORIGIN, 'Content-Type': 'application/json' };
 const ASSERTION = 'Cf-Access-Jwt-Assertion';
@@ -57,7 +58,7 @@ describe('S-BTN-308 sign-in through Cloudflare Access', () => {
     expect(await res.json()).toEqual({ ok: true });
     expect(res.headers.get('Cache-Control')).toBe('no-store');
     const setCookie = res.headers.get('Set-Cookie')!;
-    expect(setCookie).toMatch(/^__Host-baton_session=[0-9a-f]{64}; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=43200$/);
+    expect(setCookie).toMatch(/^__Host-baton_session=[0-9a-f]{64}; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=14400$/);
     const cookie = setCookie.split(';')[0];
     await adminSession(admin);
     const list = await sessionCall(cookie, '/v1/admin/sessions', { headers: { [ASSERTION]: 'no-longer-valid' } });
@@ -67,14 +68,14 @@ describe('S-BTN-308 sign-in through Cloudflare Access', () => {
     expect(text).not.toContain(EMAIL);
     expect(text).not.toContain(emailHash);
     expect(JSON.parse(text).sessions).toEqual(expect.arrayContaining([
-      { role: 'administrator', key_fingerprint: admin.fingerprint, via: 'access', current: true, created_at: AT, expires_at: AT + 43_200_000 },
-      { role: 'administrator', key_fingerprint: admin.fingerprint, via: 'link', current: false, created_at: AT, expires_at: AT + 43_200_000 },
+      { role: 'administrator', key_fingerprint: admin.fingerprint, via: 'access', current: true, created_at: AT, expires_at: EXPIRES_AT },
+      { role: 'administrator', key_fingerprint: admin.fingerprint, via: 'link', current: false, created_at: AT, expires_at: EXPIRES_AT },
     ]));
     expect(await rows('SELECT access_email_hash FROM dashboard_sessions WHERE access_email_hash IS NOT NULL')).toEqual([{ access_email_hash: emailHash }]);
     expect(await rows("SELECT actor, detail_json FROM events WHERE kind = 'admin' AND json_extract(detail_json, '$.act') = 'login'")).toEqual([
       { actor: `admin:${admin.fingerprint}`, detail_json: JSON.stringify({ act: 'login', via: 'access', email_sha256: emailHash }) },
     ]);
-    await setClock(AT + 43_200_000);
+    await setClock(EXPIRES_AT);
     expect((await sessionCall(cookie, '/v1/ui/session')).status).toBe(401);
   });
 
@@ -223,7 +224,7 @@ describe('S-BTN-308 sign-in through Cloudflare Access', () => {
     await withCore((core) => {
       core.store.exec(`WITH RECURSIVE series(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM series WHERE n < 500)
         INSERT INTO dashboard_sessions (id_hash, admin_key, access_email_hash, created_at, expires_at)
-        SELECT printf('%064x', n), ?, ?, ?, ? FROM series`, admin.fingerprint, emailHash, AT + 1, AT + 43_200_000);
+        SELECT printf('%064x', n), ?, ?, ?, ? FROM series`, admin.fingerprint, emailHash, AT + 1, EXPIRES_AT + 1);
     });
     await setClock(AT + 1);
     const res = await sessionCall(cookie, '/v1/admin/sessions');

@@ -15,7 +15,7 @@ import { forgeCoordinates } from '../registry';
 export async function publicRoute(core: Pick<BatonCore, 'admin'>, req: Request, url: URL, principal: { accessEmail: string | null }): Promise<Response | null> {
   if (req.method === 'POST' && url.pathname === '/v1/login') {
     // R-BTN-155, R-BTN-16: exchange a link token or verified Access email for the session cookie — `__Host-`,
-    // host-only, Secure, HttpOnly, SameSite=Strict, at most 12 hours.
+    // host-only, Secure, HttpOnly, SameSite=Strict, for the session's lifetime.
     const value = await core.admin.login(await readJson(req), principal.accessEmail);
     const res = json({ ok: true });
     res.headers.set('Set-Cookie', `${SESSION_COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}`);

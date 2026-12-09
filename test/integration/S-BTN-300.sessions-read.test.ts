@@ -48,9 +48,9 @@ describe('S-BTN-300 the sessions read (B-202)', () => {
     const json = JSON.parse(text) as Row;
     expect(Object.keys(json).sort()).toEqual(['not_built', 'server_time', 'sessions']);
     expect(json.sessions).toEqual([
-      { role: 'administrator', key_fingerprint: second.fingerprint, via: 'link', created_at: T0 + 2 * H, expires_at: T0 + 14 * H, current: false },
-      { role: 'administrator', key_fingerprint: admin.fingerprint, via: 'link', created_at: T0 + H, expires_at: T0 + 13 * H, current: false },
-      { role: 'administrator', key_fingerprint: admin.fingerprint, via: 'link', created_at: T0, expires_at: T0 + 12 * H, current: true },
+      { role: 'administrator', key_fingerprint: second.fingerprint, via: 'link', created_at: T0 + 2 * H, expires_at: T0 + 6 * H, current: false },
+      { role: 'administrator', key_fingerprint: admin.fingerprint, via: 'link', created_at: T0 + H, expires_at: T0 + 5 * H, current: false },
+      { role: 'administrator', key_fingerprint: admin.fingerprint, via: 'link', created_at: T0, expires_at: T0 + 4 * H, current: true },
     ]);
     expect(json.not_built).toEqual({ last_seen_at: 'B-76', client_addr: 'B-76' });
     // Another session of the same key: its own row is the current one.
@@ -84,8 +84,8 @@ describe('S-BTN-300 the sessions read (B-202)', () => {
     await setAdminKeys(admin);
     expect(((await read(admin)).json.sessions as Row[]).map((s) => s.key_fingerprint)).toEqual([admin.fingerprint]);
     expect((await sessionCall(c, '/v1/admin/sessions')).status).toBe(401);
-    // Expired: 12 hours on, nothing is live.
-    await setClock(T0 + 12 * H);
+    // At expiry, nothing is live (R-BTN-155).
+    await setClock(T0 + 4 * H);
     expect((await read(admin)).json.sessions).toEqual([]);
     expect((await sessionCall(a, '/v1/admin/sessions')).status).toBe(401);
   });

@@ -71,7 +71,7 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
       c.history.discrepancy('docs:A', 'off-graph', { station: 'pr-open' }, { station: 'filed' }, 7);
       c.history.discrepancy('ops:Z', 'off-graph', { station: 'x' }, { station: 'y' }, 3);
     }));
-    // (A session lives 12 hours: the clock moves inside it.)
+    // Move the clock without expiring the session (R-BTN-155).
     await setClock(T0 + 2 * HOUR);
     // Seed an old event without using the current discrepancy writer (R-BTN-46).
     await withCore((c) => c.store.transaction(() => logEvent(c.store, T0 + 2 * HOUR, 'discrepancy', 'sync', {

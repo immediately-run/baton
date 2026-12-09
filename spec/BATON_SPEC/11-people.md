@@ -518,7 +518,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
       session to a tab that has not.
     - `POST /v1/ui/logout` ends the tab's own session; `{all: true}` ends every session bound to
       the cookie and clears it, and the page offers it beside the other.
-  - **Sessions.** A session lives 12 hours. It ends as soon as its key leaves its role, checked on
+  - **Sessions.** A session lives 4 hours. It ends as soon as its key leaves its role, checked on
     every request: an administrator's when the key leaves `BATON_ADMIN_KEYS`; an owner's or
     member's when its key owns, or is a member of, no live arena, losing each arena its
     key leaves before then (R-BTN-58, R-BTN-204, R-BTN-47); any session when its key is revoked

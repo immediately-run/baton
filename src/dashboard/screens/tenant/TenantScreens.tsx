@@ -476,7 +476,7 @@ export function SessionsScreen(_props: ScreenProps) {
   const read = useRead<SessionsAnswer>('/v1/admin/sessions');
   return (
     <>
-      <PageHeader title="Sessions" sub="The dashboard sessions that stand now. A session is its minting key’s, and lives at most 12 hours." />
+      <PageHeader title="Sessions" sub="The dashboard sessions that stand now. Each session shows its minting key and when it expires." />
       <TenantGate read={read}>
         {(data) => {
           const rows = listOf<Session>(data.sessions);

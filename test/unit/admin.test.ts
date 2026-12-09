@@ -5,12 +5,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import chore from '../fixtures/courses/chore/course.json';
-import { requiredBarCovers, isOwnerBarReason, checkRetry } from '../../src/core/admin';
+import { requiredBarCovers, isOwnerBarReason, checkRetry, SESSION_MS } from '../../src/core/admin';
 import { graphOf } from '../../src/core/graph';
 import {
   accessToken as accessTokenFor, adminSession, ownerCall, runnerCall, call, captureDispatches, claimItem, hbBody,
   ORIGIN, sessionCall, sha256, tick, withCore, course, cutover, Git, keyCall, placed, recommended, register,
-  rows, setAdminKeys, setClock, clearSetting, seedCredential,
+  rows, setAdminKeys, setClock, clearSetting, seedCredential, loginWithToken,
 } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
@@ -286,6 +286,24 @@ describe('round 1: one role per key, revocations that stay, bars that name what 
     expect((await sessionCall(await adminSession(admin), '/v1/ui/session')).status).toBe(200);
     await setAdminKeys();
     expect((await access()).status).toBe(200);
+  });
+});
+
+describe('administrator dashboard sessions (R-BTN-155, S-BTN-308)', () => {
+  it('sets the cookie lifetime and refuses the session at expiry, not a millisecond before', async () => {
+    const { json: link } = await adm('/login-links', {});
+    const login = await loginWithToken(link.url.split('#')[1]);
+    expect(login.status).toBe(200);
+    const [cookie, ...attrs] = login.headers.get('Set-Cookie')!.split('; ');
+    expect(SESSION_MS).toBe(4 * 3_600_000);
+    expect(attrs).toContain(`Max-Age=${SESSION_MS / 1000}`);
+
+    await setClock(T0 + SESSION_MS - 1);
+    expect((await sessionCall(cookie, '/v1/ui/session')).status).toBe(200);
+    await setClock(T0 + SESSION_MS);
+    const expired = await sessionCall(cookie, '/v1/ui/session');
+    expect(expired.status).toBe(401);
+    expect(await expired.json()).toMatchObject({ code: 'unauthenticated' });
   });
 });
 
