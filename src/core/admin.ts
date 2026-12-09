@@ -306,7 +306,7 @@ export class Admin {
     throw new BatonError('forbidden', `this credential is not an approver on approvers.members (${list.join(', ')}) (R-BTN-188)`);
   }
 
-  async tokenAuthorizer(repository: string, fp: string) {
+  async memberAuthorizer(repository: string, fp: string) {
     const breakGlass = await this.breakGlassSet();
     return () => {
       if (!this.owns(fp, repository)) throw new BatonError('forbidden', `this key does not own ${repository}`);
@@ -479,7 +479,7 @@ export class Admin {
       if (weight !== undefined) this.exec('UPDATE repositories SET weight = ? WHERE id = ?', weight, id);
       if (mirrorPusher !== undefined) this.exec('UPDATE repositories SET mirror_pusher = ? WHERE id = ?', mirrorPusher, id);
       if (forgeRepoId !== undefined) this.exec('UPDATE repositories SET forge_repo_id = ? WHERE id = ? AND forge_repo_id IS NULL', forgeRepoId, id);
-      for (const fp of remove) this.exec('UPDATE sync_keys SET revoked_at = ? WHERE fingerprint = ? AND repository_id = ? AND revoked_at IS NULL', this.c.now(), fp, id);
+      for (const fp of remove) this.c.registry.revokeSyncKey(id, fp);
       if (linked) {
         // The trigger belongs to this dispatch target, including the forge host in web_base.
         const dispatchChanged = canonicalJson(this.dispatchSetting(id)) !== canonicalJson(linked.dispatch ?? null)
