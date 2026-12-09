@@ -241,7 +241,7 @@ describe('S-BTN-41 the runner', () => {
     let finished = false;
     const running = runMain([
       '--harness', third.name, '--checkout', home.dir, '--hostname', 'vm-a', '--session', 'third-harness',
-      '--url', ORIGIN, '--repository', 'docs', '--executor', executor, '--beat-every', '50',
+      '--url', ORIGIN, '--arena', 'docs', '--executor', executor, '--beat-every', '50',
     ], { harnesses: [...HARNESS_ADAPTERS, third], transport: hostCall, fetch: () => {}, log: () => {} })
       .then((code) => ({ code }), (error: unknown) => ({ error }))
       .finally(() => { finished = true; });

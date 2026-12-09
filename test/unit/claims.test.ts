@@ -12,6 +12,7 @@ import { makeKey, signedRequest } from '../lib/sshKeys';
 import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
 import { call as hostCall } from '#host';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
+import { setArenaCutover } from '../lib/arenaRows';
 
 const board = inject('board');
 type Item = { id: string; status: string; tags: string[]; requires: string[] | null; queue: string; node: string };
@@ -36,7 +37,7 @@ beforeEach(async () => {
 describe('the claim and end contracts (§11, §6.5, §11)', () => {
   it('a claim before cutover is not-cut-over; after it, the response names the path and snapshot, never content', async () => {
     const { secret } = await register('vm-a');
-    await rows(`UPDATE arenas SET cutover_at = NULL`);
+    await setArenaCutover(null);
     expect((await claimItem('vm-a', secret)).json.code).toBe('not-cut-over');
     await cutover();
     const c = await claimItem('vm-a', secret);
@@ -625,8 +626,8 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
     // One key: the venue on docs, the venue and the literal on ops. Its declaration names both.
     const key = await makeKey('ssh-ed25519', 'r7-two-repos');
     const declared = ['agent-venue', 'human-operator'];
-    for (const [repository, capabilities] of [['docs', ['agent-venue']], ['ops', ['agent-venue', 'human-operator']]] as const) {
-      expect((await keyCall(admin, '/v1/admin/grants', { repository, public_key: key.publicKey, hostname: 'r7-two-repos', capabilities: [...capabilities] })).status).toBe(200);
+    for (const [arena, capabilities] of [['docs', ['agent-venue']], ['ops', ['agent-venue', 'human-operator']]] as const) {
+      expect((await keyCall(admin, '/v1/admin/grants', { arena, public_key: key.publicKey, hostname: 'r7-two-repos', capabilities: [...capabilities] })).status).toBe(200);
     }
     const body = hbBody('vm-a', { hostname: 'r7-two-repos', session_name: 'r7-two-repos', secret_hash: await sha256('r7-two-repos'), capabilities: declared,
       courses: [{ arena: 'docs', course: 'roadmap-pr', version: 3 }, { arena: 'ops', course: 'roadmap-pr', version: 3 }] });

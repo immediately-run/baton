@@ -13,6 +13,7 @@ import {
   seedCredential, seedRepositoryOwner, seedRepositoryOwnerIn,
 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
+import { removeArenaOwnersAddedBy } from '../lib/arenaRows';
 
 const OPS = { id: 'ops', github: 'immediately-run/ops', default_branch: 'trunk', sync_workflow: '.github/workflows/sync.yml' };
 const seeded = (v: unknown) => ({ BATON_REPOSITORIES: JSON.stringify(v) } as unknown as Config);
@@ -220,7 +221,7 @@ describe('a seed-only registration is named in a read (B-90, B-91)', () => {
       await seedRepositoryOwner({ repository_id: 'ops', public_key: added.publicKey, fingerprint: added.fingerprint, added_by: 'admin:test', added_at: 3 });
       expect((await keyCall(admin, '/v1/admin/arenas')).json.seed_owners).toEqual(['baton']);
       // The added one removed again, the seed's left: all of the owners are the seed's, and it is named.
-      await rows(`UPDATE arena_owners SET removed_at = 4 WHERE repository_id = 'ops' AND added_by = 'admin:test'`);
+      await removeArenaOwnersAddedBy('ops', 'admin:test', 4);
       expect((await keyCall(admin, '/v1/admin/arenas')).json.seed_owners).toEqual(['baton', 'ops']);
     });
   });

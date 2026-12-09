@@ -293,8 +293,8 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     commit(source);
     const selected = join(dir, 'selected');
     git(dir, ['clone', '-q', source, selected]);
-    const validate = (chosen?: string) => checkDeclaredCourses(servedCourses(selected, chosen).map((c) => ({ ...c, repository: 'docs' })));
-    expect(validate('relay')).toEqual([{ course: 'relay', version: 1, repository: 'docs' }]);
+    const validate = (chosen?: string) => checkDeclaredCourses(servedCourses(selected, chosen).map((c) => ({ ...c, arena: 'docs' })));
+    expect(validate('relay')).toEqual([{ course: 'relay', version: 1, arena: 'docs' }]);
     expect(() => validate()).toThrow(/courses\[1\]\.version/);
 
     writeFileSync(join(source, settings), '{"skills_version":2}');

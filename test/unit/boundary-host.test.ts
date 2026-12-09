@@ -34,7 +34,7 @@ const PUBLIC_TENANT_NAMES: Record<string, string[]> = {
   'actions.ts': ['admin.tenant', '/v1/admin/tenant'],
   'reads/tenant.ts': ['admin.tenant'],
   'reads/index.ts': ['./tenant'],
-  'screens.ts': ['repositories', 'instances', 'resources', 'capacities', 'settings', 'state', 'sessions'].map((name) => `tenant/${name}`),
+  'screens.ts': ['arenas', 'instances', 'resources', 'capacities', 'settings', 'state', 'sessions'].map((name) => `tenant/${name}`),
 };
 
 function namesTenantBoundary(name: string, text: string): boolean {

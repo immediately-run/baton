@@ -15,9 +15,9 @@ import { join, resolve } from 'node:path';
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const CLI = join(ROOT, 'cli', 'baton.mjs');
 
-/** `baton tickets check --repo <dir>` as the CLI runs it: its exit code, stdout's lines, stderr. */
+/** `baton tickets check --checkout <dir>` as the CLI runs it: its exit code, stdout's lines, stderr. */
 const check = (dir: string): { status: number | null; lines: string[]; stderr: string } => {
-  const out = spawnSync(process.execPath, [CLI, 'tickets', 'check', '--repo', dir], { encoding: 'utf8', cwd: ROOT, env: { PATH: process.env.PATH } });
+  const out = spawnSync(process.execPath, [CLI, 'tickets', 'check', '--checkout', dir], { encoding: 'utf8', cwd: ROOT, env: { PATH: process.env.PATH } });
   return { status: out.status, lines: out.stdout.split('\n').filter(Boolean), stderr: out.stderr };
 };
 

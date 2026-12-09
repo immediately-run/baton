@@ -3,9 +3,9 @@
 import { describe, it, expect, inject } from 'vitest';
 import { env } from 'cloudflare:test';
 
-/** B-254 (R-BTN-197): the run's test bindings raise the served `min` for S-BTN-227's old
+/** B-254 (R-BTN-197): the run's test bindings set the served `min` for S-BTN-227's old
  *  clients; this file's own drives of the front stay at the code's floor, which is what a deploy
- *  without the raise serves — the floor is not what they exercise. */
+ *  serves — the floor is not what they exercise. */
 const envAtCodesFloor = { ...env, TEST_MIN_CLIENT: undefined } as typeof env;
 import { errors, generateKeyPair, SignJWT } from 'jose';
 import { authorityOf, contentDigest, KEY_TYPES, parseAdminKeys, parseSshKey, verifyFailure, verifyRequest, verifySyncToken } from '../../src/core/auth';

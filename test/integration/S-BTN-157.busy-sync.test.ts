@@ -183,7 +183,7 @@ describe('S-BTN-157 a busy sync is not a success', () => {
   it('the sync workflow annotates what the run posted: a notice, a warning for a held board, an error for a failure', () => {
     const wf = syncWorkflow('immediately-run/baton@' + 'a'.repeat(40));
     // The sync's outcome is kept in a log, its exit preserved, and the annotation runs even so.
-    expect(wf).toContain('node .baton-cli/cli/baton.mjs repo sync --latest main 2>&1 | tee sync.log');
+    expect(wf).toContain('node .baton-cli/cli/baton.mjs arena sync --latest main 2>&1 | tee sync.log');
     // Round one's blocking 1: the workflow must not pass a flag the pinned CLI does not know.
     expect(wf).not.toContain('--busy-retry');
     expect(wf).toContain('set -o pipefail');
@@ -221,6 +221,8 @@ describe('S-BTN-157 a busy sync is not a success', () => {
 
   it('this repository’s own workflow carries the same annotation, and passes no flag its pin lacks', () => {
     const ownWf = readFileSync(join(import.meta.dirname, '..', '..', '.github', 'workflows', 'baton-sync.yml'), 'utf8');
+    // It runs its pinned CLI (`.baton-cli`), which predates the arena names (B-358): the owner
+    // moves the pin and this line to `arena sync` together, after 0.2.0 is published.
     expect(ownWf).toContain('repo sync --latest main 2>&1 | tee sync.log');
     expect(ownWf).toContain('if: ${{ !cancelled() }}');
     expect(ownWf).toContain('::warning title=baton sync held::');

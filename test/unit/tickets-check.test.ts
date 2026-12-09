@@ -152,7 +152,7 @@ describe('checkTickets: the source’s own refusals', () => {
     const bad = repo({});
     writeFileSync(join(bad, '.baton', 'baton.json'), '{not json');
     await expect(checkTickets(bad)).rejects.toThrow('.baton/baton.json is not JSON');
-    await expect(checkTicketsMain(['--repo', bad], { log: () => {} })).rejects.toThrow('.baton/baton.json is not JSON');
+    await expect(checkTicketsMain(['--checkout', bad], { log: () => {} })).rejects.toThrow('.baton/baton.json is not JSON');
   });
 });
 
@@ -293,7 +293,7 @@ describe('checkTickets: the markdown source’s **Depends on:** line (check.depe
     expect((await checkTickets(dir, {}, {})).findings).toEqual([]);
     // And the command reads the setting from .baton/baton.json alone.
     const said: string[] = [];
-    expect(await checkTicketsMain(['--repo', dir], { log: (l) => said.push(l) })).toBe(1);
+    expect(await checkTicketsMain(['--checkout', dir], { log: (l) => said.push(l) })).toBe(1);
     expect(said).toEqual([
       'tickets/A-1.md: **Depends on:** names A-3, which depends_on does not',
       'tickets/A-1.md: depends_on names A-2, which **Depends on:** does not',
@@ -365,7 +365,7 @@ describe('checkTicketsMain: exit codes, the count line, --quiet', () => {
     const dir = repo({ 'tickets/A-1.md': ticket('id: A-1'), 'tickets/A-2.md': ticket('id: A-2') });
     const said: string[] = [];
     const boardDone = async () => new Set(['A-1']);
-    expect(await checkTicketsMain(['--repo', dir], { boardDone, log: (l) => said.push(l) })).toBe(0);
+    expect(await checkTicketsMain(['--checkout', dir], { boardDone, log: (l) => said.push(l) })).toBe(0);
     expect(said).toEqual([
       'tickets/A-1.md: A-1 is done on Baton\'s board but its file is still live (reported, not a finding)',
       'baton tickets check: 2 ticket(s), ✓ no findings',
@@ -375,21 +375,21 @@ describe('checkTicketsMain: exit codes, the count line, --quiet', () => {
   it('0 with a count when clean, 1 with one line per finding otherwise, 2 by throwing on a bad flag', async () => {
     const clean = repo({ 'tickets/A-1.md': ticket('id: A-1') });
     const said: string[] = [];
-    expect(await checkTicketsMain(['--repo', clean], { log: (l) => said.push(l) })).toBe(0);
+    expect(await checkTicketsMain(['--checkout', clean], { log: (l) => said.push(l) })).toBe(0);
     expect(said).toEqual(['baton tickets check: 1 ticket(s), ✓ no findings']);
     const loop = repo({
       'tickets/A-1.md': ticket('id: A-1\ndepends_on: [A-2]'),
       'tickets/A-2.md': ticket('id: A-2\ndepends_on: [A-1]'),
     });
     said.length = 0;
-    expect(await checkTicketsMain(['--repo', loop], { log: (l) => said.push(l) })).toBe(1);
+    expect(await checkTicketsMain(['--checkout', loop], { log: (l) => said.push(l) })).toBe(1);
     expect(said).toEqual(['tickets/A-1.md: a dependency cycle: A-1 → A-2 → A-1', 'baton tickets check: 2 ticket(s), 1 finding(s)']);
     said.length = 0;
-    expect(await checkTicketsMain(['--repo', clean, '--quiet'], { log: (l) => said.push(l) })).toBe(0);
+    expect(await checkTicketsMain(['--checkout', clean, '--quiet'], { log: (l) => said.push(l) })).toBe(0);
     expect(said).toEqual([]);
-    await expect(checkTicketsMain(['--repo'], { log: () => {} })).rejects.toThrow('--repo needs a value');
+    await expect(checkTicketsMain(['--checkout'], { log: () => {} })).rejects.toThrow('--checkout needs a value');
     await expect(checkTicketsMain(['--bogus'], { log: () => {} })).rejects.toThrow('not a flag of baton tickets check');
-    await expect(checkTicketsMain(['--repo', '/nonexistent/b111'], { log: () => {} })).rejects.toThrow('no such directory');
+    await expect(checkTicketsMain(['--checkout', '/nonexistent/b111'], { log: () => {} })).rejects.toThrow('no such directory');
   });
 });
 
@@ -499,7 +499,7 @@ describe('checkTickets: the stale-rule report (2026-11-03)', () => {
       ['tickets/A-1.md', '2026-10-29', ['R-BTN-33@2026-11-02', 'R-BTN-50@2026-11-01', 'R-BTN-50@2026-11-02']],
     ]);
     const out: string[] = [];
-    expect(await checkTicketsMain(['--repo', dir], { log: (l) => out.push(l) })).toBe(0);
+    expect(await checkTicketsMain(['--checkout', dir], { log: (l) => out.push(l) })).toBe(0);
     expect(out).toEqual([
       'tickets/A-1.md: cites rules amended since it answered for them (filed 2026-10-29): R-BTN-33 (2026-11-02), R-BTN-50 (2026-11-02, 2 entries)',
       'baton tickets check: 1 live ticket(s) cite rules amended since they answered for them (reported, not a finding)',
@@ -507,7 +507,7 @@ describe('checkTickets: the stale-rule report (2026-11-03)', () => {
     ]);
     // --quiet keeps stdout for the exit code, the report included.
     const quiet: string[] = [];
-    expect(await checkTicketsMain(['--repo', dir, '--quiet'], { log: (l) => quiet.push(l) })).toBe(0);
+    expect(await checkTicketsMain(['--checkout', dir, '--quiet'], { log: (l) => quiet.push(l) })).toBe(0);
     expect(quiet).toEqual([]);
   });
 
@@ -528,7 +528,7 @@ describe('checkTickets: the stale-rule report (2026-11-03)', () => {
     expect(r.stale).toBeUndefined();
     expect(r.notes).toEqual(['baton tickets check: a shallow clone — the stale-rule report is skipped, since its dates need the whole history (`git fetch --unshallow` to read it; never a finding)']);
     const out: string[] = [];
-    expect(await checkTicketsMain(['--repo', clone], { log: (l) => out.push(l) })).toBe(0);
+    expect(await checkTicketsMain(['--checkout', clone], { log: (l) => out.push(l) })).toBe(0);
     expect(out).toEqual([r.notes![0], 'baton tickets check: 2 ticket(s), ✓ no findings']);
   });
 
@@ -557,7 +557,7 @@ describe('checkTickets: Trust and Invariants after check.sections_since (2026-11
       'tickets/A-2.md: filed 2026-11-03, on or after check.sections_since (2026-11-03), and has no ### Invariants section — the rules it must not break, by id, and how the design keeps each',
     ]);
     const out: string[] = [];
-    expect(await checkTicketsMain(['--repo', dir], { log: (l) => out.push(l) })).toBe(1);
+    expect(await checkTicketsMain(['--checkout', dir], { log: (l) => out.push(l) })).toBe(1);
     expect(out.at(-1)).toBe('baton tickets check: 4 ticket(s), 1 finding(s)');
     // Off without the setting: the same tickets pass.
     expect((await checkTickets(dir)).findings).toEqual([]);
@@ -659,7 +659,7 @@ describe('checkTickets: Trust and Invariants after check.sections_since (2026-11
     // The same through the CLI's entry, as CI runs it: exit 1.
     writeFileSync(join(clone, '.baton', 'baton.json'), JSON.stringify({ items: 'tickets', default_course: 'create-pr', repos: {}, legacy_ids: ['R3-\\d+'], check: { sections_since: '2026-11-03', sections_from_id: 'A-10' } }));
     const out: string[] = [];
-    expect(await checkTicketsMain(['--repo', clone], { log: (l) => out.push(l) })).toBe(1);
+    expect(await checkTicketsMain(['--checkout', clone], { log: (l) => out.push(l) })).toBe(1);
     expect(out.at(-1)).toBe('baton tickets check: 5 ticket(s), 2 finding(s)');
   });
 
@@ -671,7 +671,7 @@ describe('checkTickets: Trust and Invariants after check.sections_since (2026-11
 
   it('a sections_since that is not a day is the operator’s error', async () => {
     const dir = repo({ 'tickets/A-1.md': ticket('id: A-1') }, { check: { sections_since: 'yesterday' } });
-    await expect(checkTicketsMain(['--repo', dir], { log: () => {} })).rejects.toThrow('check.sections_since is a day, YYYY-MM-DD, not "yesterday"');
+    await expect(checkTicketsMain(['--checkout', dir], { log: () => {} })).rejects.toThrow('check.sections_since is a day, YYYY-MM-DD, not "yesterday"');
   });
 });
 

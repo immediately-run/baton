@@ -9,6 +9,7 @@ import { checkRegistration } from '../../src/core/registry';
 import { dropDerivedSchema } from '../lib/migrationRewind';
 import { MIGRATIONS } from '../../src/migrations';
 import { call, gitlabToken, withCore } from '../helpers';
+import { setArenaCiIdentity } from '../lib/arenaRows';
 
 const code = async (res: Response) => ((await res.json()) as { code: string }).code;
 
@@ -154,7 +155,7 @@ describe('GitLab CI tokens (R-BTN-93)', () => {
   it('the mirror audience reads events only where the identity says the repository has a GitLab mirror', async () => {
     await register();
     expect((await call('/v1/sync/events?after=0', { headers: { Authorization: `Bearer ${await gitlabToken({}, { role: 'mirror' })}` } })).status).toBe(403);
-    await withCore((c) => c.store.exec(`UPDATE arenas SET ci_identity = '{"kind":"gitlab-ci","issuer":"https://gitlab.test","mirror":true}' WHERE id = 'lab'`));
+    await setArenaCiIdentity('lab', { kind: 'gitlab-ci', issuer: 'https://gitlab.test', mirror: true });
     expect((await call('/v1/sync/events?after=0', { headers: { Authorization: `Bearer ${await gitlabToken({}, { role: 'mirror' })}` } })).status).toBe(200);
   });
 });

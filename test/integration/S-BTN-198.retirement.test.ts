@@ -24,6 +24,7 @@ import {
 } from '../helpers';
 import { makeKey, signedRequest, sshsig, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
+import { setArenaCutover } from '../lib/arenaRows';
 
 const T0 = Date.parse('2026-11-13T12:00:00Z');
 let admin: TestKey;
@@ -59,7 +60,7 @@ const beat = (over: Record<string, unknown> = {}) => signed(runner, '/v1/runner/
 /** Register ops, post its board as its sync key, and let a granted runner hold its one ticket. */
 async function aLiveRepository(): Promise<void> {
   expect((await keyCall(admin, '/v1/admin/arenas', { ...OPS, sync_keys: [{ public_key: opsSync.publicKey, role: 'sync' }], owner_keys: [opsOwner.publicKey, owner.publicKey] })).status).toBe(200);
-  await rows('UPDATE arenas SET cutover_at = 1 WHERE id = ?', 'ops');
+  await setArenaCutover(1, 'ops');
   // The board as its sync key posts it (R-BTN-93): one ticket, queued for its first leg.
   const obs = await signed(opsSync, '/v1/sync/observation', {});
   expect(obs.status, JSON.stringify(await obs.clone().json())).toBe(200);

@@ -1,10 +1,10 @@
 # How tickets work
 
-_Written by `baton repo init`; do not edit it here. `baton tickets check` reports a page
-that differs from this release's text, and `baton repo init --force` writes it again._
+_Written by `baton arena init`; do not edit it here. `baton tickets check` reports a page
+that differs from this release's text, and `baton arena init --force` writes it again._
 
 A ticket is one `.mdx` file in `tickets/`, named after its id, whose frontmatter carries
-an `id`. `baton repo sync` reads every file under that folder at any depth — done tickets sit
+an `id`. `baton arena sync` reads every file under that folder at any depth — done tickets sit
 in `archive/` — and posts the tickets to Baton; the body is for people, and Baton never stores it.
 
 ## Frontmatter

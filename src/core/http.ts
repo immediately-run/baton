@@ -23,27 +23,29 @@ export const CLIENT_HEADER = 'Baton-Client';
 export const VERSIONS_HEADER = 'Baton-Client-Versions';
 
 /** R-BTN-197: the oldest client whose requests this code still reads. A constant of the code —
- *  raised only in the change that drops what an older client sends, 14 days after `recommended`
- *  reached the new value — and by nothing else: no deploy variable and no administrator setting
- *  touches it, so the code alone decides and `recommended` alone is raisable at runtime.
- *  `0.0.0` at first (B-254): nothing in the field is refused by this change. */
-export const MIN_CLIENT = '0.0.0';
+ *  raised only in the change that drops what an older client sends, and by nothing else: no
+ *  deploy variable and no administrator setting touches it, so the code alone decides and
+ *  `recommended` alone is raisable at runtime. Before 1.0.0 a change raises it when it needs to;
+ *  from 1.0.0, only 14 days after `recommended` reached the new value. `0.2.0` since B-358:
+ *  the first release that names arenas, Baton no longer serving the names older clients send
+ *  (`/v1/repositories`, `repository` fields). */
+export const MIN_CLIENT = '0.2.0';
 
 /** R-BTN-197: the version this code recommends its clients run — the release this change ships
  *  in. The floor `admin settings set --recommended-client` is validated against (validate.ts);
  *  an administrator may raise it, never below this. */
-export const RECOMMENDED_CLIENT = '0.1.5';
+export const RECOMMENDED_CLIENT = '0.2.0';
 
 /** The versions this deployment serves, as the front and the core state them (R-BTN-197): `min`
  *  is the code's `MIN_CLIENT` — a constant, with no deploy word for it — except under the test
- *  bindings (§13a), where `TEST_MIN_CLIENT` plays a Baton whose code has dropped what an older
- *  client sends, so S-BTN-227's old clients are refused (a broken value falls back to the
- *  constant). `recommended` is the caller's — the code's default, or the instance's raised one —
+ *  bindings (§13a), where `TEST_MIN_CLIENT` plays a Baton with a floor of its own, below the
+ *  code's `recommended`, so S-BTN-227 has both a client it refuses and one it serves with a
+ *  warning (a broken value falls back to the constant). `recommended` is the caller's — the code's default, or the instance's raised one —
  *  clamped at or above `min` (R-BTN-197: `recommended` is at or above `min`), so a raised `min`
  *  can never name a window narrower than the code recommends. */
 export function servedClientVersions(config: { BATON_TEST_BINDINGS?: string; TEST_MIN_CLIENT?: string }, recommended: string = RECOMMENDED_CLIENT): { min: string; recommended: string } {
-  const raised = config.BATON_TEST_BINDINGS === 'true' ? config.TEST_MIN_CLIENT : undefined;
-  const min = raised != null && raised !== '' && parseVersion(raised) ? raised : MIN_CLIENT;
+  const played = config.BATON_TEST_BINDINGS === 'true' ? config.TEST_MIN_CLIENT : undefined;
+  const min = played != null && played !== '' && parseVersion(played) ? played : MIN_CLIENT;
   return { min, recommended: maxVersion(recommended, min) };
 }
 

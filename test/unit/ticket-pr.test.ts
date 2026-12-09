@@ -52,7 +52,7 @@ function repo(files: Record<string, string>, files2: Record<string, string>, mes
 /** `baton tickets check --pr main [--claimed-status-only]` over a fixture: its exit and lines. */
 async function run(dir: string, flags: string[] = []): Promise<{ code: number; lines: string[] }> {
   const lines: string[] = [];
-  const code = await ticketsCheckMain(['--repo', dir, '--pr', 'main', ...flags], { log: (l) => lines.push(l) });
+  const code = await ticketsCheckMain(['--checkout', dir, '--pr', 'main', ...flags], { log: (l) => lines.push(l) });
   return { code, lines };
 }
 
@@ -194,17 +194,17 @@ describe('B-133: the ticket-PR view', () => {
     const dir = repo({}, { 'tickets/B-2.mdx': ticket({ id: 'B-2' }) });
     const forge = join(dir, 'forge.json');
     writeFileSync(forge, '[]');
-    await expect(ticketsCheckMain(['--repo', dir, '--pr', 'main', '--forge', forge], { log: () => {} }))
+    await expect(ticketsCheckMain(['--checkout', dir, '--pr', 'main', '--forge', forge], { log: () => {} }))
       .rejects.toThrow(/--forge .* is not \{"pr_author": "…", "commits": \{"<sha>": \{author, committer\}\}\}/);
     writeFileSync(forge, 'not json');
-    await expect(ticketsCheckMain(['--repo', dir, '--pr', 'main', '--forge', forge], { log: () => {} }))
+    await expect(ticketsCheckMain(['--checkout', dir, '--pr', 'main', '--forge', forge], { log: () => {} }))
       .rejects.toThrow(/--forge .* does not parse/);
   });
 
   it('an unresolvable --pr base is a one-line finding, not a raw stack', async () => {
     const dir = repo({}, { 'tickets/B-2.mdx': ticket({ id: 'B-2' }) });
     const lines: string[] = [];
-    const code = await ticketsCheckMain(['--repo', dir, '--pr', 'no-such-ref'], { log: (l) => lines.push(l) });
+    const code = await ticketsCheckMain(['--checkout', dir, '--pr', 'no-such-ref'], { log: (l) => lines.push(l) });
     expect(code).toBe(1);
     expect(lines.some((l) => l.includes("ticket-pr: cannot resolve a merge-base with no-such-ref — is it fetched? (git fetch origin)") && l.includes('Not a valid object'))).toBe(true);
   });

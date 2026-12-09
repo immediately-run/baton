@@ -390,7 +390,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **The client says what it is.** Every request the CLI sends carries `Baton-Client:
     baton/<version>`, its package's version, with `+dev.<commit>` appended when it runs from a git
     working tree (`baton/0.1.4+dev.012345abcdef`, the first twelve hex digits of `HEAD`;
-    `+dev` when no `HEAD` can be read). A request without the header is compared as `0.0.0`.
+    `+dev` when no `HEAD` can be read). A request without the header names no client — a
+    browser on the dashboard, a forge's webhook — and is not compared; a header that names no
+    version Baton can read is compared as `0.0.0`.
   - **Baton says what it serves.** Every response under `/v1`, a refusal included, carries
     `Baton-Client-Versions: min=<version>, recommended=<version>`. `min` is a constant in
     Baton's code: the oldest client whose requests it still reads. `recommended` is at or above

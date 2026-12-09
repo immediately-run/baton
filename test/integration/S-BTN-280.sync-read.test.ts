@@ -19,8 +19,9 @@
 import { describe, it, expect, expectTypeOf, beforeEach } from 'vitest';
 import { logEvent } from '../../src/core/db';
 import type { History } from '../../src/core/history';
-import { rows, setClock, syncCall, withCore } from '../helpers';
+import { setClock, syncCall, withCore } from '../helpers';
 import { fixture, MIN, readAs, readSession, T0, type Fixture, type Json } from '../lib/needsYouFixture';
+import { setArenaCutover } from '../lib/arenaRows';
 
 let f: Fixture;
 const PATH = '/v1/arenas/docs/sync';
@@ -100,7 +101,7 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
   });
 
   it('adoptions are an administrator’s; allowed is the administrator’s session’s; a stranger’s repository is forbidden', async () => {
-    await rows(`UPDATE arenas SET cutover_at = NULL WHERE id = 'docs'`);
+    await setArenaCutover(null, 'docs');
     const session = (await readSession(f.cookie, PATH)).json;
     expect(session.adoptions).toEqual([]);
     expect(session.mode).toEqual({ mode: 'shadow', cutover_at: null });

@@ -403,15 +403,18 @@ export async function front(req: Request, env: Config, to: Forward, hasAdmin: ()
   // R-BTN-197: the one check that comes before every other — the client's own statement of its
   // version, read before the request's signature is checked and before anything of it is read or
   // written, so an old client gets this one answer and never a failure of a request shape it no
-  // longer matches. A request without the header compares as `0.0.0`. The floor is the code's
+  // longer matches. A request without the header names no client — a browser on the dashboard,
+  // a forge's webhook — and is not compared; a header with no version this reads compares as
+  // `0.0.0`. The floor is the code's
   // constant (a test binding raises it for the suite, §13a); `recommended` is what the front has
   // learned of the instance's raise, the code's default until an answer teaches it, never below
   // the floor.
   const { pathname } = new URL(req.url);
   const api = pathname.startsWith('/v1/');
-  if (api) {
+  const named = req.headers.get(CLIENT_HEADER);
+  if (api && named !== null) {
     const served = frontVersions(env);
-    const client = clientVersionOf(req.headers.get(CLIENT_HEADER)) ?? '0.0.0';
+    const client = clientVersionOf(named) ?? '0.0.0';
     if (compareVersions(client, served.min) < 0) {
       if (req.body && !req.bodyUsed) req.body.cancel().catch(() => {});
       const e = clientTooOld(client, served.min, served.recommended);

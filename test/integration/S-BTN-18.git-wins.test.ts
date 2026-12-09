@@ -128,7 +128,7 @@ describe('S-BTN-18 git wins', () => {
     const source = { kind: 'markdown', cli: '0.1.4' };
     // Seed the identical refresh with no unconfirmed ends. A declaration is not needed yet.
     expect(await git.refresh({ source })).toMatchObject({ status: 200 });
-    expect(await client()).toMatchObject({ version: '0.1.4', recommended: '0.1.5', behind: true, missing_evidence: false });
+    expect(await client()).toMatchObject({ version: '0.1.4', recommended: '0.2.0', behind: true, missing_evidence: false });
 
     const w = await register('vm-a', { lease_timeout_s: 86_400 });
     const { json: c } = await claimItem('vm-a', w.secret);

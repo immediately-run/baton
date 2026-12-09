@@ -21,13 +21,13 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 - **2026-12-08 — B-358's one cut: every name says arena, the CLI's three words, and `min` raised without notice before 1.0.**
   Rules changed: R-BTN-371, R-BTN-127, R-BTN-197, R-BTN-88, §11.3's scopes and command table, §11.4's screen paths, §13's
   arena tables and `repository_id` note, §14's arena paragraph, paths and fields, the front matter's terminology note,
-  S-BTN-225, S-BTN-412; added S-BTN-426, pending (B-358), and the vocabulary's *Checkout, profile*.
+  S-BTN-225, S-BTN-227, S-BTN-412; added S-BTN-426 and the vocabulary's *Checkout, profile*.
   - **The owner**, 2026-12-08, asked to start the one cut the 2026-12-07 ruling (G7) chose, and answered four
     questions on it.
     - On R-BTN-197's 14 days of notice before `min` rises: "this makes sense after baton 1.0 Right now, baton is
       in active development and I am the only user. Raise min whenever necessary for the time being." R-BTN-197's
       notice now applies from 1.0.0; before it, a change raises `min` when it needs to, to a version no higher
-      than its own. This cut raises `min` to its release.
+      than its own. This cut raises `min` to its release, 0.2.0.
     - On the CLI's checkout path: a new variable, `BATON_CHECKOUT`, the environment's form of `--checkout`,
       "BATON_CHECKOUT (Recommended)"; `BATON_ARENA` is only ever an arena id. Rejected: `BATON_ARENA` taking a
       path as `BATON_HOME` did, which gives one word two meanings.
@@ -52,6 +52,15 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
     stay: they are SQL names in some forty tables that no reader outside core sees except as an export's
     restore data, and a read projects them as `arena_id`. An export taken at schema 182 still imports, its old
     section names read as the new.
+  - **A request without `Baton-Client` is not compared (R-BTN-197, S-BTN-227, §14).** Raising `min` above
+    `0.0.0` for the first time would have refused every `/v1` request that names no client: the dashboard's
+    reads and sign-in in a browser, GitHub's webhook and the other forges' notifications, none of which send
+    the header, since R-BTN-197 compared a missing header as `0.0.0` (the 2026-11-18 review's finding,
+    `spec/review/2026-11-18/06-people-oauth.md`). The floor exists to refuse an old CLI before it sends a
+    shape Baton no longer reads, so it now compares only a request that names a client: one without the header
+    is served as any other, and one whose header names no readable version still compares as `0.0.0`. §14's
+    "every request carries `Baton-Client`" says the CLI's requests do. Taken by the implementing session under
+    the owner's "Raise min whenever necessary for the time being", and listed in the PR for the owner.
   - **Not changed.** The forge path column `github`, `ticket_repositories` (a ticket's git repositories) and
     `resource_instances.repositories` (a stored column; its wire field is `arenas`).
 - **2026-12-08 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you only through a stuck end (B-543).**

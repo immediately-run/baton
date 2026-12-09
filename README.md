@@ -138,7 +138,7 @@ They are described in [`docs/standard-courses.mdx`](docs/standard-courses.mdx).
 2. **Add Baton to a repository.** From the repository's checkout:
 
    ```sh
-   npx --yes @immediately-run/baton@0.1.4 repo init
+   npx --yes @immediately-run/baton@0.2.0 arena init
    ```
 
    This writes the `.baton/` folder with the standard courses and the sync workflow. Registering
@@ -148,7 +148,7 @@ They are described in [`docs/standard-courses.mdx`](docs/standard-courses.mdx).
 3. **Start a runner** on any machine, with its SSH key:
 
    ```sh
-   BATON_KEY_FILE=~/.ssh/baton_runner npx --yes @immediately-run/baton@0.1.4 run
+   BATON_KEY_FILE=~/.ssh/baton_runner npx --yes @immediately-run/baton@0.2.0 run
    ```
 
    Runners, owners and administrators run a pinned release, never a checkout's code.

@@ -153,3 +153,30 @@ export function seedLegacyOwnerConditions(sql: Pick<import('../../src/core/ports
   sql.exec("INSERT INTO suspension_samples (ticket_id, claim_id, state) VALUES ('docs:D', 2, ?)",
     JSON.stringify({ at: 1, facts: JSON.stringify(facts) }));
 }
+
+/** A database at 0182, before the arena names (B-358): the schema replayed to 0182, holding arena
+ *  `docs` with one owner and its policy log. Returns how many policy versions `docs` has. */
+export function seedPreArenaTables(sql: SqlStorage): number {
+  sql.exec('PRAGMA foreign_keys = OFF');
+  dropDerivedSchema(sql);
+  for (const t of sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").toArray()) {
+    sql.exec(`DROP TABLE "${(t as { name: string }).name}"`);
+  }
+  sql.exec('CREATE TABLE _baton_migrations (id INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
+  for (const m of MIGRATIONS.filter(({ id }) => id < 183)) {
+    sql.exec(m.sql);
+    sql.exec('INSERT INTO _baton_migrations VALUES (?, 1)', m.id);
+  }
+  sql.exec('PRAGMA foreign_keys = ON');
+  sql.exec("DELETE FROM repository_owners; DELETE FROM repositories WHERE id != 'docs'");
+  sql.exec(`INSERT OR IGNORE INTO repositories (id, github, default_branch, sync_workflow) VALUES ('docs', 'fixture/docs', 'main', 'sync.yml')`);
+  sql.exec(`INSERT INTO repository_owners (repository_id, fingerprint, public_key, added_by, added_at) VALUES ('docs', 'SHA256:o', 'ssh-ed25519 O', 'admin:x', 1)`);
+  if (!sql.exec("SELECT 1 FROM repository_policies WHERE repository_id = 'docs'").toArray().length) {
+    sql.exec(`INSERT INTO repository_policies (repository_id, version, policy_json, hash, previous_hash, changed_by, approver, preset, at)
+              VALUES ('docs', 1, '{}', '${'a'.repeat(64)}', NULL, 'server', NULL, 'cooperative', 1)`);
+  }
+  return sql.exec("SELECT COUNT(*) AS n FROM repository_policies WHERE repository_id = 'docs'").one().n as number;
+}
+
+/** The two writes an append-only policy log refuses (R-BTN-188): a rewrite, then a delete. */
+export const ARENA_POLICY_REWRITES = ["UPDATE arena_policies SET policy_json = '{}'", 'DELETE FROM arena_policies'] as const;

@@ -15,7 +15,7 @@ marked **a human** involve credentials or decisions the drill does not exercise.
 
 Commands run on the owner's machine, from your own terminal — never from a session that may
 have read agent-written tickets (the security model's reach 3). The CLI is the pinned release,
-`npx --yes @immediately-run/baton@0.1.3` below (B-138: never a checkout's `cli/baton.mjs`,
+`npx --yes @immediately-run/baton@0.2.0` below (B-138: never a checkout's `cli/baton.mjs`,
 whose owner and administrator commands refuse a key without `--dev`); it talks to
 `https://baton.immediately.run` unless `BATON_URL` says otherwise. The examples name the
 arena `baton` and the identity `immediately-run-worker`; put yours in their place. What
@@ -34,10 +34,10 @@ Find the key and every arena it is granted on — its grants, not its hostname a
 the blast radius (R-BTN-58: a key's capabilities live in each grant):
 
 ```sh
-npx --yes @immediately-run/baton@0.1.3 admin -i ~/.ssh/baton_admin state | \
+npx --yes @immediately-run/baton@0.2.0 admin -i ~/.ssh/baton_admin state | \
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);
     for (const g of j.limits.grants) console.log(g.repository_id, g.hostname, g.credential_id)})'
-npx --yes @immediately-run/baton@0.1.3 owner -i ~/.ssh/baton_repo_owner grants baton
+npx --yes @immediately-run/baton@0.2.0 owner -i ~/.ssh/baton_repo_owner grants baton
 ```
 
 The second command (one arena's owners, grants and the bars in force) is the one to use
@@ -46,19 +46,19 @@ when you hold only owner keys; it names the fingerprint each grant belongs to.
 Revoke — everywhere at once with an administrator key, which also ends the credential so no
 owner can re-grant it by accident:
 
-Both revocation commands require `@immediately-run/baton@0.1.8`, which sends the
+Both revocation commands require `@immediately-run/baton@0.2.0`, which sends the
 confirmation required by §12.2. The release must be published before these commands can
 be used; older releases do not send the confirmation. The read-only commands above
 still work. Do not use a working-tree CLI with incident credentials (B-138).
 
 ```sh
-npx --yes @immediately-run/baton@0.1.8 admin -i ~/.ssh/baton_admin revoke SHA256:FINGERPRINT
+npx --yes @immediately-run/baton@0.2.0 admin -i ~/.ssh/baton_admin revoke SHA256:FINGERPRINT
 ```
 
 or, per arena, with an owner key (the spec's `owner grant revoke`, R-BTN-58, §12.2):
 
 ```sh
-npx --yes @immediately-run/baton@0.1.8 owner -i ~/.ssh/baton_repo_owner revoke baton SHA256:FINGERPRINT
+npx --yes @immediately-run/baton@0.2.0 owner -i ~/.ssh/baton_repo_owner revoke baton SHA256:FINGERPRINT
 ```
 
 Review and accept Baton's confirmation prompt. The `npx --yes` flag only permits npm to install the package.
@@ -71,7 +71,7 @@ administrator uses **Force-reap** on the ticket page to end the lease and fence 
 (§9.5). Until then this answers `claimed` — that is the design, not a failure to revoke:
 
 ```sh
-npx --yes @immediately-run/baton@0.1.3 blocked -i ~/.ssh/baton_repo_owner baton:TICKET
+npx --yes @immediately-run/baton@0.2.0 blocked -i ~/.ssh/baton_repo_owner baton:TICKET
 ```
 
 Do not edit policy to remove `machine` from `inputs.board`. The
@@ -85,7 +85,7 @@ Nothing new should be claimed while you look. An owner bar per affected arena �
 command each (R-BTN-67), releasing every holder it matches:
 
 ```sh
-npx --yes @immediately-run/baton@0.1.3 owner -i ~/.ssh/baton_repo_owner bar baton \
+npx --yes @immediately-run/baton@0.2.0 owner -i ~/.ssh/baton_repo_owner bar baton \
   --course '*' --tag TAG --applies claim+advance --release-holders --reason compromise-20261116
 ```
 
@@ -119,7 +119,7 @@ Lift a bar with its id (step 5 does this when you resume); `owner grants REPO` l
 in force with their ids:
 
 ```sh
-npx --yes @immediately-run/baton@0.1.3 owner -i ~/.ssh/baton_repo_owner bar lift baton ID
+npx --yes @immediately-run/baton@0.2.0 owner -i ~/.ssh/baton_repo_owner bar lift baton ID
 ```
 
 ## 3. Cut the credentials — **a human**
@@ -188,11 +188,11 @@ Baton's own record beside the forge's — the discrepancies of the last seven da
 findings a leg reported outside its ticket, and a ticket's history and provenance:
 
 ```sh
-npx --yes @immediately-run/baton@0.1.3 admin -i ~/.ssh/baton_admin state | \
+npx --yes @immediately-run/baton@0.2.0 admin -i ~/.ssh/baton_admin state | \
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);
     console.log(JSON.stringify({discrepancies: j.discrepancies, scope: j.needs_you.scope}, null, 1))})'
-npx --yes @immediately-run/baton@0.1.3 ticket -i ~/.ssh/baton_repo_owner history baton:TICKET
-npx --yes @immediately-run/baton@0.1.3 ticket -i ~/.ssh/baton_repo_owner show baton:TICKET   # who last pushed it
+npx --yes @immediately-run/baton@0.2.0 ticket -i ~/.ssh/baton_repo_owner history baton:TICKET
+npx --yes @immediately-run/baton@0.2.0 ticket -i ~/.ssh/baton_repo_owner show baton:TICKET   # who last pushed it
 ```
 
 The git commands above are the whole story on a `cooperative` arena. Where the policy protects
@@ -221,13 +221,13 @@ push no course accounts for (B-264 builds it; until B-263 removes it, an arena w
   -C "$(hostname)"`), the same grants as before, checked:
 
   ```sh
-  npx --yes @immediately-run/baton@0.1.3 owner -i ~/.ssh/baton_repo_owner grant baton \
+  npx --yes @immediately-run/baton@0.2.0 owner -i ~/.ssh/baton_repo_owner grant baton \
     --key worker.pub --hostname HOSTNAME --capabilities create-pr,llm-call,agent-venue
-  npx --yes @immediately-run/baton@0.1.3 owner -i ~/.ssh/baton_repo_owner grants baton
+  npx --yes @immediately-run/baton@0.2.0 owner -i ~/.ssh/baton_repo_owner grants baton
   ```
 
 - **Resume.** Lift the bars (step 2's `bar lift`, one per bar), and let a sync run (the next
-  push or the schedule dispatches one; `repo sync` by hand from a checkout with
+  push or the schedule dispatches one; `arena sync` by hand from a checkout with
   `--sync-key`) — a released ticket is claimable again only after a snapshot observed after
   its last end (§6.7), so the released claims of step 2 come back one sync later.
 - **Redeploy** the server from a known-good commit if `baton` itself was pushed to (step 6).

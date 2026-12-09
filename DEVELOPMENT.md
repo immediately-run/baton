@@ -23,7 +23,7 @@ files from bare dotted identifiers such as `ui.view`.
 `@immediately-run/baton` is the `baton` command, published from this repository:
 
 ```sh
-npx --yes @immediately-run/baton@0.1.4 run   # a runner (§6.13), with BATON_KEY_FILE set
+npx --yes @immediately-run/baton@0.2.0 run   # a runner (§6.13), with BATON_KEY_FILE set
 ```
 
 From the package, `baton run`, `baton arena init`, `baton decision list` and the
@@ -300,8 +300,8 @@ baton key create ~/.config/baton/ops_owner                        # the owner's 
 ```
 
 ```
-baton admin -i ~/.config/baton/admin repo add immediately-run/ops --id ops --owner-key ops_owner.pub
-baton admin -i ~/.config/baton/admin repo set docs --weight 2
+baton admin -i ~/.config/baton/admin arena add immediately-run/ops --id ops --owner-key ops_owner.pub
+baton admin -i ~/.config/baton/admin arena set docs --weight 2
 baton admin -i ~/.config/baton/admin grant docs --key op.pub --hostname op-mac --capabilities human-operator
 baton admin -i ~/.config/baton/admin revoke SHA256:…|bak_…           # any key, at once
 baton admin -i ~/.config/baton/admin open                            # a one-time dashboard link (5 minutes)
@@ -342,7 +342,7 @@ the repository's `sync_workflow`/`mirror_workflow`, or a GitLab CI `id_tokens` J
 is `<origin>#sync` or `<origin>#mirror`, from an issuer `BATON_FORGE_SECRETS` lists
 (`{"<repository>": {"forge": "gitlab", "gitlab_issuer": "https://gitlab.example.com"}}`). A key
 holds one role: a sync key is never a runner's, nor the reverse. Register one with
-`baton admin arena add … --sync-key <the key's .pub>` (or `repo set <id> --add-sync-key`), beside
+`baton admin arena add … --sync-key <the key's .pub>` (or `arena set <id> --add-sync-key`), beside
 the CI identity when the repository has one, and post its board without CI by
 `baton arena sync --sync-key FILE` — or `BATON_SYNC_KEY=FILE`, which is the same flag from the
 environment (B-88). The flag signs the sync's observation, head and board calls as a runner signs;

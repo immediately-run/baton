@@ -1,6 +1,6 @@
 {
   "name": "@immediately-run/baton",
-  "version": "0.1.8",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "immediately.run": {
     "content": [
@@ -61,7 +61,7 @@
     "check:wiki": "node scripts/check-wiki.mjs",
     "check:api": "node scripts/check-api.mjs",
     "check:actions": "node scripts/check-actions.mjs",
-    "check:tickets": "node cli/baton.mjs tickets check --repo .",
+    "check:tickets": "node cli/baton.mjs tickets check --checkout .",
     "spec:impact": "node scripts/spec-tools.mjs impact",
     "spec:index": "node scripts/spec-files.mjs",
     "spec:frontmatter": "node scripts/spec-files.mjs --write-frontmatter",

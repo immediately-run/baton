@@ -20,7 +20,7 @@ import { makeKey } from '../lib/sshKeys';
 const T0 = Date.parse('2026-11-17T11:00:00Z');
 /** The run's deploy (vitest.config.ts): min above the old client, recommended above min. */
 const MIN = '0.1.4';
-const RECOMMENDED = '0.1.5';
+const RECOMMENDED = '0.2.0';
 /** This checkout's package version — what a real `baton run` names, with `+dev`. */
 const PACKAGE_VERSION = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
@@ -77,14 +77,14 @@ describe('S-BTN-227 the runner half', () => {
     // warns again — the header changed, not this runner.
     const adminKey = await makeKey('ssh-ed25519', 'admin');
     await setAdminKeys(adminKey);
-    expect((await keyCall(adminKey, '/v1/admin/settings', { recommended_client: '0.1.6' }, 'PUT')).status).toBe(200);
+    expect((await keyCall(adminKey, '/v1/admin/settings', { recommended_client: '0.2.1' }, 'PUT')).status).toBe(200);
     await a.heartbeat(body);
     expect(lines).toHaveLength(2);
-    expect(lines[1]).toBe(`baton: this runner is baton/0.1.4; Baton recommends 0.1.6 and refuses below ${MIN}`);
+    expect(lines[1]).toBe(`baton: this runner is baton/0.1.4; Baton recommends 0.2.1 and refuses below ${MIN}`);
     // A runner at or above the recommendation says nothing at all — the raise above stands, so
     // this one runs the very version Baton now recommends.
     lines.length = 0;
-    await api('baton/0.1.6').heartbeat(hbBody('vm-a', { session_name: 's-quite-new', secret_hash: await sha256('s-new') }));
+    await api('baton/0.2.1').heartbeat(hbBody('vm-a', { session_name: 's-quite-new', secret_hash: await sha256('s-new') }));
     expect(lines).toEqual([]);
     // The raise was this test's own act: clear it back to the code's default for the tests that
     // follow — the clear's own answer teaches the front the served value again (R-BTN-197).
