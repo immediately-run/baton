@@ -51,6 +51,11 @@ roster or change retention.
 **Errors** are `{ok: false, code, message}`, with these codes. A code with no rule is described
 here; every other cause is its rule's.
 
+Claim, advance, heartbeat, next and end errors also carry [§6.6's refusal envelope](06-prerequisites-blocks-advice.md#sec-6-6),
+as do nested preferred-ticket refusals and structured heartbeat refusals. The heartbeat keeps
+`reports_refused` as indices and the dropped-session strings for old clients; their envelopes
+are in `report_refusals: [{index, …}]`, `session_url_refusal` and `session_join_refusal`.
+
 | Code | Status and fields | Rule |
 |---|---|---|
 | `unauthenticated` | | no valid credential, or a bearer on a route its kind never reaches (§12.1) |

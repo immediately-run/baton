@@ -401,6 +401,28 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   (R-BTN-63) and `selection-pending` (R-BTN-205) are gates too; `trusted` is proposed (R-BTN-182). `isEligible`, in the shared decision
   library (R-BTN-37), is the reference for every rule; the SQL is tested against it (G-BTN-40).
 
+- **Refusal envelope (S-BTN-44).** Claim, advance and heartbeat refusals, including refused
+  entries, use `class`, `reason`, and optional `retry_at` (Unix epoch milliseconds). Omit
+  `retry_at` when there is no known retry instant. The same reason names the same cause in
+  prerequisite explanations and idle reports. Explanations still carry their more specific
+  prerequisite details; a reason never grants access to those details (R-BTN-179).
+
+  | Class | Reasons |
+  |---|---|
+  | `race` | `not-ready`, `claimed`, `awaiting-sync`, `not-queued`, `not-selected`, `gone`, `off-graph`, `claim-ended`, `not-holder`, `leg-timeout`, `no-eligible-ticket` |
+  | `waiting` | `blocked`, `backing-off`, `runner-backing-off`, `transcript-pending`, `rate-limited` |
+  | `capacity` | `capacity-full`, `max-claims`, `quota` |
+  | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
+  | `incompatible` | `missing-capability`, `no-live-runner`, `stale-skills`, `client-too-old`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
+  | `invalid` | `invalid-params`, `not-found`, `too-large`, `session-taken`, `runner-reaped`, `run-deadline`, `conflict` |
+  | `unavailable` | `unavailable`, `internal`, `sealed` |
+
+  `arena-not-granted` is the absence of an arena grant. `capability-not-granted` is a
+  declared capability the grant does not admit; a capability not declared or not understood
+  is `missing-capability`. An `intake` entry describes an offer filter, not a claim gate.
+  The envelope changes no decision, status or evidence. The legacy fields remain until the
+  R-BTN-197 floor admits only clients that can read the envelope without them.
+
 - **Matching** reads only `tickets` and Baton's tables (R-BTN-33). Candidates are one row per
   ticket, per (arena, course) group in the default order, 50 per group per page, merged by
   R-BTN-61. They are read by index from the `ready_tickets` projection (§13.4), each next page

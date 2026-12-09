@@ -1,6 +1,6 @@
 // S-BTN-44: stored blocks, runner-specific capability answers, and one wake per unblock.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Git, cutover, keyCall, placed, recommended, rows, setAdminKeys, setClock, tick, withCore } from '../helpers';
+import { Git, cutover, keyCall, placed, recommended, rows, seedTicketOverride, setAdminKeys, setClock, tick, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { grantedRunner, signed, type FleetRunner } from '../lib/fleet';
 import type { Workflow } from '../../src/core/ports';
@@ -56,6 +56,61 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-44 blocks and decisions', { timeout: 30_000 }, () => {
+  it('uses the same refusal reason for leg why, claim and idle reports without changing legacy fields', async () => {
+    const w = await grantedRunner(owner, 'docs', 'why-runner', CAPS);
+    const holder = await grantedRunner(owner, 'docs', 'why-holder', CAPS);
+    // Remove the other unblocked ticket from the untargeted offer so the idle report is served.
+    expect((await holder.call('/v1/runner/claim', { ticket_id: 'docs:B', request_id: 'why-hold-b' })).status).toBe(200);
+    const why = () => w.call('/v1/repositories/docs/tickets/C/prerequisites?runner=me', undefined, 'GET');
+    const claim = (request_id: string) => w.call('/v1/runner/claim', { request_id, ticket_id: 'docs:C' });
+    for (const [legacy, kind, reason] of [
+      ['not-declared', 'incompatible', 'missing-capability'],
+      ['not-granted', 'policy', 'capability-not-granted'],
+    ]) {
+      if (legacy === 'not-granted') expect((await w.beat({ capabilities: [...CAPS, 'real-iphone'] })).status).toBe(200);
+      expect((await why()).json).toMatchObject({ prerequisites: expect.arrayContaining([
+        expect.objectContaining({ kind: 'capability', why: legacy, class: kind, reason }),
+      ]) });
+      expect((await claim(`why-${legacy}`)).json).toMatchObject({ code: 'not-eligible', rule_code: 'missing-capability', class: kind, reason });
+      expect((await w.call('/v1/runner/next', undefined, 'GET')).json.detail?.repositories[0]?.gates).toEqual(expect.arrayContaining([
+        expect.objectContaining({ gate: 'missing-capability', class: kind, reason }),
+      ]));
+    }
+  });
+
+  it('reports advance races and heartbeat entry failures while preserving legacy answers', async () => {
+    const w = await grantedRunner(owner, 'docs', 'entry-runner', CAPS);
+    const claimed = await w.call('/v1/runner/claim', { ticket_id: 'docs:B', request_id: 'entry-claim-b' });
+    expect(claimed.status).toBe(200);
+    const path = `/v1/runner/claims/${claimed.json.claim_id}`;
+    expect((await w.call(`${path}/advance`, { leg: 'not-a-leg' })).json).toMatchObject({
+      code: 'not-eligible', rule_code: 'off-graph', class: 'race', reason: 'off-graph',
+    });
+    const beat = await w.beat({ reports: [{ claim_id: 99999, payload: 0 }], transcripts: [{}], couriers: [{}] });
+    expect(beat.status).toBe(200);
+    expect(beat.json).toMatchObject({
+      reports_refused: [0], report_refusals: [{ index: 0, class: 'race', reason: 'not-holder' }],
+      transcripts_refused: [{ index: 0, code: 'invalid-params', class: 'invalid', reason: 'invalid-params' }],
+      refused_couriers: [{ code: 'invalid-params', class: 'invalid', reason: 'invalid-params' }],
+    });
+  });
+
+  it('carries the same absolute retry time on an advance, claim and why read', async () => {
+    const w = await grantedRunner(owner, 'docs', 'backoff-runner', CAPS);
+    const claim = (request_id: string) => w.call('/v1/runner/claim', { ticket_id: 'docs:B', request_id });
+    const held = await claim('backoff-claim');
+    expect(held.status).toBe(200);
+    const path = `/v1/runner/claims/${held.json.claim_id}`;
+    const retry_at = T0 + MIN;
+    await seedTicketOverride({ ticket_id: 'docs:B', retry_after: retry_at, set_by: 'test', set_at: T0 });
+    const expected = { class: 'waiting', reason: 'backing-off', retry_at };
+    expect((await w.call(`${path}/advance`, { leg: 'implement' })).json).toMatchObject({ code: 'backing-off', ...expected });
+    expect((await w.call(`${path}/end`, { end_reason: 'released:requested' })).status).toBe(200);
+    expect((await claim('backoff-refused')).json).toMatchObject({ code: 'backing-off', ...expected });
+    expect((await w.call('/v1/repositories/docs/tickets/B/prerequisites?runner=me', undefined, 'GET')).json.other)
+      .toContainEqual({ kind: 'backoff', detail: { retry_after: retry_at }, ...expected });
+  });
+
   it('names every source of a block, answers per runner, refuses, unblocks with what cleared', async () => {
     const w1 = await grantedRunner(owner, 'docs', 'w1', CAPS);
     const w2 = await grantedRunner(owner, 'docs', 'w2', CAPS);
@@ -76,8 +131,8 @@ describe('S-BTN-44 blocks and decisions', { timeout: 30_000 }, () => {
     expect(held.status).toBe(200);
     const report = await w2.call('/v1/runner/next', undefined, 'GET');
     expect(report.json.detail?.repositories[0]?.gates).toEqual(expect.arrayContaining([
-      { gate: 'blocked', count: 2, tickets: ['docs:A', 'docs:E'] },
-      { gate: 'missing-capability', count: 1, tickets: ['docs:C'], capabilities: ['real-iphone'] },
+      { gate: 'blocked', class: 'waiting', reason: 'blocked', count: 2, tickets: ['docs:A', 'docs:E'] },
+      { gate: 'missing-capability', class: 'incompatible', reason: 'missing-capability', count: 1, tickets: ['docs:C'], capabilities: ['real-iphone'] },
     ]));
     expect((await w4.call(`/v1/runner/claims/${held.json.claim_id}/end`, { end_reason: 'released:requested' })).status).toBe(200);
 

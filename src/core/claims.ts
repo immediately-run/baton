@@ -8,7 +8,7 @@ import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
 import { expiredClaimFenceSql, expiredLeaseSql, isClaimFenceLive, isClaimLeaseLive, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
 import type { CapacitySample } from './soak';
-import { BatonError, type ErrorCode } from './http';
+import { BatonError, runnerRefusal, type ErrorCode } from './http';
 import { runnerKeyAllowed } from './runnerKeyPolicy';
 import { sessionLinkWhy, transcriptUrl, type SessionLinkView } from './links';
 import { groupBy, isUniqueViolation, logEvent, mintRunId, randomHex, type Random } from './db';
@@ -43,6 +43,7 @@ import { atRunLimit, countedRuns } from './runRestarts';
 import type { History } from './history';
 import type { RunnerFaults } from './runnerFaults';
 import type { IdleDetail, IdleGate } from './idleReasons';
+import { refusalEnvelope } from '../shared/refusals';
 import type { Diagnosis, QueueHealth, Queued } from './queueHealth';
 const EXPEDITE_BOUND = 2; // §7.2 rule 2, advice
 /** §14 Needs you: how long a bars-mismatch stays listed (spec-silent, recorded on R3-1232). */
@@ -1158,12 +1159,13 @@ export class Claims {
    *  capability and the holders the caller's key may see (R-BTN-178, R-BTN-99). */
   private refusal(ticketId: string, v: Exclude<GateVerdict, { ok: true }>, phase: Phase, w?: RunnerFacts, except: number | null = null): BatonError {
     const code = v.code === 'blocked' ? 'blocked' : gateRefusalCode(v.rule);
+    const extra = { rule: v.rule, rule_code: v.code, ...refusalEnvelope(v.reason, v.retry_at) };
     if (v.rule === 11 && v.capability) {
       const holders = this.seatHolders(v.capability, except, w);
       return new BatonError(code, `${ticketId}: ${v.capability}'s seats are full at ${phase === 'claim' ? 'a claim' : 'an advance'}${holders.length ? ` (held by ${holders.join(', ')})` : ''}`,
-        { rule: v.rule, rule_code: v.code, capability: v.capability });
+        { ...extra, capability: v.capability });
     }
-    return new BatonError(code, `${ticketId}: ${v.code} at ${phase === 'claim' ? 'a claim' : 'an advance'}`, { rule: v.rule, rule_code: v.code });
+    return new BatonError(code, `${ticketId}: ${v.code} at ${phase === 'claim' ? 'a claim' : 'an advance'}`, extra);
   }
 
   /** R-BTN-47 (B-173): a ticket of a repository not registered — retired, or never there — is
@@ -1342,7 +1344,8 @@ export class Claims {
         catch (error) {
           if (!(error instanceof BatonError)) throw error;
           const { rule } = error.extra;
-          refusals.push({ ticket_id, code: error.code, ...(rule == null ? {} : { rule }) });
+          const envelope = runnerRefusal(error.code, error.extra, this.c.now());
+          refusals.push({ ticket_id, code: error.code, ...(rule == null ? {} : { rule }), ...envelope });
         }
       }
       throw new BatonError('no-eligible-ticket', 'none of the preferred tickets can be claimed', { refusals });
@@ -1414,8 +1417,9 @@ export class Claims {
       if (!why) continue;
       const gates = groups.get(item.repository) ?? new Map<string, IdleGate>();
       groups.set(item.repository, gates);
-      const entry = gates.get(why.gate) ?? { gate: why.gate, count: 0, tickets: [] };
-      gates.set(why.gate, entry);
+      const key = `${why.gate}:${why.reason}:${why.retry_at ?? ''}`;
+      const entry = gates.get(key) ?? { gate: why.gate, ...refusalEnvelope(why.reason, why.retry_at), count: 0, tickets: [] };
+      gates.set(key, entry);
       entry.count++;
       if (entry.tickets.length < 5) entry.tickets.push(item.id);
       if (why.capabilities) entry.capabilities = [...new Set([...(entry.capabilities ?? []), ...why.capabilities])].sort();
@@ -1428,8 +1432,8 @@ export class Claims {
 
   private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): Omit<IdleGate, 'count' | 'tickets'> | null {
     const repo = item.repository;
-    if (this.unsignedControlBlocked().has(repo)) return { gate: 'unsigned-control' };
-    if (this.claimRoom(w, repo) <= 0) return { gate: 'max-claims' };
+    if (this.unsignedControlBlocked().has(repo)) return { gate: 'unsigned-control', ...refusalEnvelope('unsigned-control') };
+    if (this.claimRoom(w, repo) <= 0) return { gate: 'max-claims', ...refusalEnvelope('max-claims') };
     let unconfirmed = false;
     let missing: string[] | undefined;
     const verdict = this.gate(w, item, leg, 'claim', {
@@ -1437,17 +1441,17 @@ export class Claims {
       missingCapabilities: (names) => { missing = names; },
     });
     if (!verdict.ok) {
-      if (verdict.code === 'claimed' && unconfirmed) return { gate: 'unconfirmed-end' };
+      if (verdict.code === 'claimed' && unconfirmed) return { gate: 'unconfirmed-end', ...refusalEnvelope(verdict.reason) };
       if (verdict.code === 'held') {
         const retry = this.rows(`SELECT 1 FROM ticket_overrides o JOIN conditions d ON d.ticket_id = o.ticket_id
           AND d.type = 'baton.retries' AND d.outcome = 'open' WHERE o.ticket_id = ? AND o.hold_reason = 'attempts-exhausted'`, item.id);
-        if (retry.length) return { gate: 'attempts-exhausted' };
+        if (retry.length) return { gate: 'attempts-exhausted', ...refusalEnvelope(verdict.reason) };
       }
-      return { gate: verdict.code, ...(missing ? { capabilities: missing } : {}) };
+      return { gate: verdict.code, ...refusalEnvelope(verdict.reason, verdict.retry_at), ...(missing ? { capabilities: missing } : {}) };
     }
     if (gatesOnly) return null;
-    if (this.intakeClosed(item)) return { gate: 'intake' };
-    if (!this.canOffer(item.id, w)) return { gate: 'floor-broken' };
+    if (this.intakeClosed(item)) return { gate: 'intake', ...refusalEnvelope('intake') };
+    if (!this.canOffer(item.id, w)) return { gate: 'floor-broken', ...refusalEnvelope('floor-broken') };
     return null;
   }
 

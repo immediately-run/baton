@@ -15,8 +15,8 @@ it('reports the grant and retry gates, raises one idle dispatch, then claims aft
   // A client from before B-244 can still consume just the old fields and status.
   expect({ code, message }).toEqual({ code: 'no-eligible-ticket', message: 'no ready ticket fits this runner' });
   expect(detail).toEqual({ repositories: [{ repository: 'docs', arena: 'docs', gates: [
-    { gate: 'attempts-exhausted', count: 1, tickets: ['docs:RETRY'] },
-    { gate: 'missing-capability', count: 1, tickets: ['docs:HIGH'], capabilities: ['human-operator'] },
+    { gate: 'attempts-exhausted', class: 'policy', reason: 'held', count: 1, tickets: ['docs:RETRY'] },
+    { gate: 'missing-capability', class: 'incompatible', reason: 'missing-capability', count: 1, tickets: ['docs:HIGH'], capabilities: ['human-operator'] },
   ] }] });
   expect((await w.call('/v1/runner/next', undefined, 'GET')).json.detail).toEqual(detail);
   expect((await take(3)).json.detail).toEqual(detail);
@@ -59,7 +59,7 @@ it('keeps the stale-skills refusal and queues the retries alert behind a full un
   expect((await git.refresh()).status).toBe(200);
   expect((await w.beat({ courses })).status).toBe(200);
   const refusal = { status: 409, json: { code: 'stale-skills', rule: 9, detail: { repositories: [{ repository: 'docs', gates: [
-    { gate: 'attempts-exhausted', count: 1, tickets: ['docs:RETRY'] },
+    { gate: 'attempts-exhausted', class: 'policy', reason: 'held', count: 1, tickets: ['docs:RETRY'] },
     { gate: 'stale-skills', count: 1, tickets: ['docs:STALE'] },
   ] }] } } };
   expect(await take(2)).toMatchObject(refusal);
@@ -141,7 +141,7 @@ it('deduplicates each repository independently as the idle reasons change', asyn
     const notified: string[] = [];
     const notify = (repo: string) => { notified.push(repo); return true; };
     const poll = (after: number, ...repos: string[]) => c.store.transaction(() => noteIdle(c.store, w.id, start + after, 1000, {
-      repositories: repos.map((repository) => ({ repository, gates: [{ gate: 'held', count: 1, tickets: [`${repository}:A`] }] })),
+      repositories: repos.map((repository) => ({ repository, gates: [{ gate: 'held', class: 'policy', reason: 'held', count: 1, tickets: [`${repository}:A`] }] })),
     }, notify));
     poll(0, 'docs');
     poll(1000, 'docs');
@@ -172,5 +172,5 @@ it('counts only granted repositories and caps ticket samples independently of th
   expect((await w.beat()).status).toBe(200);
   const refusal = await w.call('/v1/runner/next', undefined, 'GET');
   expect(refusal.json.detail).toEqual({ repositories: [{ repository: 'docs', arena: 'docs', gates: [{ gate: 'missing-capability',
-    count: 7, tickets: [1, 2, 3, 4, 5].map((n) => `docs:HIGH-${n}`), capabilities: ['human-operator'] }] }] });
+    class: 'incompatible', reason: 'missing-capability', count: 7, tickets: [1, 2, 3, 4, 5].map((n) => `docs:HIGH-${n}`), capabilities: ['human-operator'] }] }] });
 });

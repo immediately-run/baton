@@ -1,7 +1,8 @@
 import type { Store } from './ports';
+import type { RefusalEnvelope } from '../shared/refusals';
 
 /** B-244 refusal detail: one first exclusion per queued ready leg; samples are deterministic. */
-export interface IdleGate {
+export interface IdleGate extends RefusalEnvelope {
   gate: string;
   count: number;
   tickets: string[];
