@@ -5179,3 +5179,26 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-504:** left held. A retry would only meet the same CI red at merge.
   - **Close-outs after landing:** B-452 archives review rounds 5–8 and files one follow-up (the live-rename and queue-health findings). B-496 archives rounds 2–4 and files one follow-up (the retest count lost on renumbering).
 - **Autonomous handling:** -
+
+## 2026-12-09 16:40 — land.sh: quick merge when main moves elsewhere; owner answers acted on
+
+- **Host:** bering, vltava2
+- **Tickets:** B-521, B-427, B-541, B-537, B-504
+- **Why it was needed:**
+  - **Main keeps moving:** with tickets merging again, main moved under each 90-minute hand-landing suite. #731 went green at 14:12, then again on 885c6f07f with one load timeout (`admin.test.ts`, which passes alone).
+  - **The owner's answers:**
+    - "yes": a landing may merge when main moved only by PRs touching none of its files, after a quick merge and the checks.
+    - #747 approved.
+    - B-504: "send it back".
+    - B-541: "keep in B-541".
+    - B-427: retry now.
+- **Resolution:**
+  - **`land.sh`** (the old one kept as `land.sh.bak-1209`):
+    - When main moved after a green suite and shares no file with the PR's merge (and no `package-lock.json` change), it merges main in and runs lint, typecheck, model:links, check:api, check:spec, check:wiki, link-spec-refs and the legs check instead of a full suite. Any overlap, conflict or red check falls back to the full suite.
+    - A suite red only on load timeouts reruns those files alone.
+    - `land.sh PR --finish` takes a tested merge straight to the guard and the merge.
+  - **The queue:** stopped the old chain, killing #758's suite. `landq-1209c.sh` runs `land.sh 731 --finish`, then 758, 634, 771, 662, 696 and 747.
+  - **B-427:** retried (it was held attempts-exhausted at reviewed).
+  - **B-541:** posted the owner's decision (option 0) on #789's review thread (discussion_r4859003765).
+  - **B-504:** Baton offers only retry or park, and a retry goes to merge, not fix. Asked the owner how to proceed.
+- **Autonomous handling:** -
