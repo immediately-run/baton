@@ -327,7 +327,8 @@ history row. R-BTN-122 governs a repeated host-side end.
   R-BTN-119 and R-BTN-44 say. A holder told to release (a `release` message, §6) stops as
   R-BTN-119 describes, ends `released:<reason>` and acknowledges. `owner-cancel` is read
   as `owner-stop` on legacy release requests and ends until R-BTN-197's `min` reaches the
-  first client release supporting Hold-and-stop.
+  first client release supporting Hold-and-stop. The two spellings are equivalent for
+  retrying an already-recorded end; the recorded reason is not rewritten.
 - Every end records a sync want (R-BTN-94).
 
 ### 9.5 Reaping and the fence

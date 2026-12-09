@@ -17,7 +17,7 @@ import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { afterFailure, countsAsFailed, lineageOf, nonRetryableClass, presentId, replayRetry, resumeRecord, retryHistory, type Lineage, type ResumeActivity } from './attempts';
 import { executorTypes, uncounted } from './executorCaps';
 import { legacyExhaustion } from './retryState';
-import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, checkTicketDependency, isGrantedKey, localOf, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
+import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, checkTicketDependency, isGrantedKey, localOf, normalizeEndReason, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
@@ -2181,7 +2181,7 @@ export class Claims {
       throw new BatonError('invalid-params', `spawned: a child is never the parent's own ticket (R-BTN-86)`);
     }
     if (c.status !== 'active') {
-      if (c.end_reason === e.end_reason) return { ok: true };
+      if (c.end_reason != null && normalizeEndReason(c.end_reason) === e.end_reason) return { ok: true };
       // R-BTN-8 pushes git first, so a sync can see the ticket closed and release the claim
       // stale-board (R-BTN-35) before the runner's own end arrives: that completion is the
       // truth, recorded as such, and the release it no longer needs is withdrawn.
@@ -3668,6 +3668,7 @@ export class Claims {
       `SELECT c.id, c.ticket_id, c.runner_id, w.incarnation, w.lease_timeout_ms,
               COALESCE(json_extract(m.payload_json, '$.reason') = 'leg-timeout', 0) AS timeout FROM messages m
        JOIN claims c ON c.runner_id = m.to_runner_id AND c.status = 'active' AND c.ticket_id = json_extract(m.payload_json, '$.ticket_id')
+         AND (json_extract(m.payload_json, '$.claim_id') IS NULL OR c.id = json_extract(m.payload_json, '$.claim_id'))
        JOIN runners w ON w.id = c.runner_id
        WHERE m.kind = 'release' AND m.status = 'delivered' AND m.delivered_at <= ?
          AND (timeout = 1 OR m.delivered_at <= ?) ORDER BY timeout DESC, m.id`, now - LEG_TIMEOUT_ACK_MS, now - RELEASE_ACK_MS);

@@ -747,11 +747,18 @@ export class RunnerApi {
    *  acknowledged are sent again, so a lost response loses nothing. */
   // @model deliverTimeout sha256:2b0dc82667b1
   private deliver(runnerId: number, now: number) {
-    const out = this.rows<{ id: number; kind: string; payload_json: string | null; sent_at: number }>(
-      `SELECT id, kind, payload_json, sent_at FROM messages WHERE to_runner_id = ? AND status IN ('pending','delivered')
+    // Older sidecars match by ticket alone. Do not send a bound release after its claim ends.
+    const out = this.rows<{ id: number; kind: string; payload_json: string | null; sent_at: number; obsolete: number }>(
+      `SELECT id, kind, payload_json, sent_at,
+         CASE WHEN kind = 'release' AND json_extract(payload_json, '$.claim_id') IS NOT NULL THEN NOT EXISTS (
+           SELECT 1 FROM claims c WHERE c.id = json_extract(m.payload_json, '$.claim_id')
+             AND c.runner_id = m.to_runner_id AND c.ticket_id = json_extract(m.payload_json, '$.ticket_id') AND c.status = 'active'
+         ) ELSE 0 END AS obsolete
+       FROM messages m WHERE to_runner_id = ? AND status IN ('pending','delivered')
        AND kind IN ('release','status_request','wind-down','unblocked') ORDER BY id`, runnerId);
+    for (const m of out) if (m.obsolete) this.exec(`UPDATE messages SET status = 'expired' WHERE id = ?`, m.id);
     this.exec(`UPDATE messages SET status = 'delivered', delivered_at = ? WHERE to_runner_id = ? AND status = 'pending'`, now, runnerId);
-    return out.map((m) => ({ id: m.id, kind: m.kind, payload: m.payload_json ? JSON.parse(m.payload_json) : null, sent_at: m.sent_at }));
+    return out.filter((m) => !m.obsolete).map((m) => ({ id: m.id, kind: m.kind, payload: m.payload_json ? JSON.parse(m.payload_json) : null, sent_at: m.sent_at }));
   }
 
   /** `POST /v1/ui/messages`: a release (`requested`, `provider-suspended`), a
@@ -761,10 +768,11 @@ export class RunnerApi {
     const m = checkMessage(body);
     if (!this.rows('SELECT 1 FROM runners WHERE id = ?', m.to_runner_id).length) throw new BatonError('not-found', 'no such runner');
     if (m.kind === 'release') {
-      const held = this.rows<{ repository_id: string }>(
-        `SELECT t.repository_id FROM claims c JOIN tickets t ON t.id = c.ticket_id
+      const held = this.rows<{ repository_id: string; id: number }>(
+        `SELECT t.repository_id, c.id FROM claims c JOIN tickets t ON t.id = c.ticket_id
          WHERE c.runner_id = ? AND c.ticket_id = ? AND c.status = 'active'`, m.to_runner_id, m.payload?.ticket_id as string)[0];
       if (!held || (scope && held.repository_id !== scope.repository)) throw new BatonError('forbidden', 'the runner does not hold this ticket in scope');
+      if (m.payload?.reason === 'owner-stop') m.payload.claim_id = held.id;
     } else if (scope) {
       // These messages affect the whole runner, not just work on the repository in the URL.
       const repos = this.rows<{ repository_id: string }>(

@@ -1,0 +1,12 @@
+---
+title: B-545 review round 1
+description: Disposition of the first Stop and Hold review, including the Needs-you prerequisite.
+---
+
+Reviewed [Baton #791](https://github.com/immediately-run/baton/pull/791) at `9cb26420b6ea643c3b2e53fc5de7db6ee2125791` ([review](https://github.com/immediately-run/baton/pull/791#pullrequestreview-6255569700)). Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [A stale Hold-and-stop can stop or reap a replacement claim](https://github.com/immediately-run/baton/pull/791#discussion_r4852804208) | Fixed: heartbeat delivery expires obsolete claim-bound releases, and the reap query requires the bound claim ID. S-BTN-323 tests pending and delivered releases across end, lift and reclaim. |
+| [A stored legacy end rejects an identical retry after upgrade](https://github.com/immediately-run/baton/pull/791#discussion_r4852804219) | Fixed: end retries compare normalized reasons without changing the saved reason. S-BTN-323 tests both spellings against a legacy row and checks that a different reason is still refused. |
+| [`park` does not yet share the Hold path](https://github.com/immediately-run/baton/pull/791#discussion_r4852804227) | Prerequisite recorded: B-544 owns the unified Needs-you entries, including person-leg entries that do not offer `park` today. B-545's row-equivalence and Lift criterion remains open until that action exists. |

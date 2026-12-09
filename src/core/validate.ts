@@ -606,6 +606,11 @@ export const RELEASE_REASONS = ['requested', 'provider-suspended'] as const;
 // B-545: remove the input alias at the R-BTN-197 floor for clients with Hold-and-stop.
 const LEGACY_OWNER_CANCEL = 'owner-cancel';
 
+/** Use the same spelling for new ends and comparisons against pre-upgrade history. */
+export function normalizeEndReason(reason: string): string {
+  return reason === `released:${LEGACY_OWNER_CANCEL}` ? 'released:owner-stop' : reason;
+}
+
 export function checkMessage(body: unknown): { to_runner_id: number; kind: 'release' | 'status_request' | 'wind-down'; payload: Record<string, unknown> | null } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
@@ -936,7 +941,7 @@ export function checkEnd(body: unknown): End {
   const b = body as Record<string, unknown>;
   const r = b.end_reason;
   if (typeof r !== 'string') bad('end_reason', 'must be a string');
-  const reason = r === `released:${LEGACY_OWNER_CANCEL}` ? 'released:owner-stop' : r as string;
+  const reason = normalizeEndReason(r as string);
   let status: 'completed' | 'released';
   let suspended_at: string | null = null;
   let ownerBar = false;

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { beat, claimItem, claimRow, endClaim, keyCall, rows } from '../helpers';
-import { fixture, postSession, readSession, running, type Fixture } from '../lib/needsYouFixture';
+import { beat, claimItem, claimRow, endClaim, keyCall, register, rows, setClock, tick, withCore } from '../helpers';
+import { fixture, postSession, readSession, running, T0, type Fixture } from '../lib/needsYouFixture';
 
 let f: Fixture;
 beforeEach(async () => { f = await fixture(); });
@@ -54,5 +54,49 @@ describe('S-BTN-323 Stop and Hold', () => {
     expect(await rows('SELECT * FROM closed_tickets')).toEqual([]);
     expect((await f.git.close('A', 'withdrawn').post()).status).toBe(200);
     expect(await rows('SELECT closed_as FROM closed_tickets WHERE ticket_id = ?', 'docs:A')).toEqual([{ closed_as: 'withdrawn' }]);
+  });
+
+  it.each(['pending', 'delivered', 'legacy'] as const)('a %s stop message does not target a replacement claim', async (state) => {
+    const lease = { lease_timeout_s: 43_200 };
+    const { id, secret } = await register('vm-a', lease);
+    const take = () => claimItem('vm-a', secret, { ticket_id: 'docs:A' });
+    const heartbeat = () => beat('vm-a', secret, lease);
+    const first = await take();
+    expect(first.status).toBe(200);
+    const stop = state === 'legacy' ? await postSession(f.cookie, '/v1/ui/messages', {
+      to_runner_id: id, kind: 'release', confirm: true, payload: { ticket_id: 'docs:A', reason: 'owner-cancel' },
+    }) : await override({ hold: true, stop_holder: true, confirm: true });
+    expect(stop.status).toBe(200);
+    if (state === 'delivered') expect((await heartbeat()).json.messages).toHaveLength(1);
+    expect(await rows("SELECT status FROM messages WHERE kind = 'release'")).toEqual([{ status: state === 'delivered' ? 'delivered' : 'pending' }]);
+
+    expect((await endClaim('vm-a', secret, first.json.claim_id, { end_reason: 'released:requested' })).status).toBe(200);
+    if (state !== 'legacy') expect((await override({ hold: false })).status).toBe(200);
+    expect((await f.git.post()).status).toBe(200);
+    const replacement = await take();
+    expect(replacement.status).toBe(200);
+    expect(replacement.json.claim_id).not.toBe(first.json.claim_id);
+
+    if (state === 'delivered') {
+      // Reap before heartbeating again: the obsolete message is still delivered in storage.
+      await setClock(T0 + 2 * 3_600_000);
+      await tick();
+      expect(await claimRow(replacement.json.claim_id)).toMatchObject({ status: 'active' });
+    }
+    expect((await heartbeat()).json.messages).toEqual([]);
+    expect(await rows("SELECT status FROM messages WHERE kind = 'release'")).toEqual([{ status: 'expired' }]);
+  });
+
+  it('accepts a legacy end retry without rewriting the stored end', async () => {
+    const { claimId, cred, secret } = await running();
+    expect((await endClaim(cred, secret, claimId, { end_reason: 'released:owner-stop' })).status).toBe(200);
+    const legacy = 'released:owner-cancel';
+    await withCore((core) => { core.store.exec('UPDATE claims SET end_reason = ? WHERE id = ?', legacy, claimId); });
+    const ended = await claimRow(claimId);
+    for (const reason of [legacy, 'released:owner-stop']) {
+      expect(await endClaim(cred, secret, claimId, { end_reason: reason })).toMatchObject({ status: 200, json: { ok: true } });
+    }
+    expect((await endClaim(cred, secret, claimId, { end_reason: 'released:requested' })).json.code).toBe('claim-ended');
+    expect(await claimRow(claimId)).toEqual(ended);
   });
 });
