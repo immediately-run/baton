@@ -3,18 +3,24 @@ title: "Proposal: reuse a verified Baton test run in GitHub Actions"
 description: "B-439 design for reusing an isolated run-tests result on the exact GitHub merge candidate, without trusting the PR or the runner that wrote it."
 ---
 
-**Status:** proposed for owner decision; nothing is enabled by this PR.
+**Status:** feasibility proposal for owner decision, not a recommendation to ship suite reuse.
+Nothing is enabled by this PR.
 See [B-439](../../tickets/B-439.mdx), [R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8)
 and the [security model](../../docs/security-model.mdx#3-instructions-to-agents).
 
 ## Decision
 
-Keep Actions as the fallback. Let an opted-in PR reuse only a clean full-suite result from an
-independent test host. That host performs the `run-tests` execution; it does not merely verify
-the implementing runner's report, nor run an extra copy just to endorse it. A second host is a
-rollout prerequisite, not proof of independence. If isolation or forge enforcement cannot be
-established, do not enable reuse. If [B-438](../../tickets/archive/B-438.mdx) made
-the remaining savings too small to justify another trust boundary, decline the proposal.
+Keep today's Actions suite and landing rules. Consider only shadow measurement and a feasibility
+investigation: a shadow match is diagnostic, cannot skip a check, and has no bearing on landing.
+The contract below describes what a later design would have to enforce, not an available GitHub
+landing path. Return for a separate owner decision with a concrete enforcement mechanism before
+proposing to enable reuse.
+
+Any future reuse would require a clean full-suite result from an independent test host. That
+host would perform the `run-tests` execution, not verify the implementing runner's report or
+run an extra copy just to endorse it. A second host is a prerequisite, not proof of independence.
+If [B-438](../../tickets/archive/B-438.mdx) made the remaining savings too small to justify
+another trust boundary, decline further work.
 
 ## What Baton verifies and retains
 
@@ -55,7 +61,7 @@ with the marker push. Keep the existing marker path for other runs. Verify in sh
 red and conflict still route to fix, green still releases the review gate, and a moved base or
 head still reopens it. Do not write reuse records against a guessed successor head.
 
-## How Actions consumes it
+## What a future Actions integration would consume
 
 The decision runs in a forge-enforced required workflow loaded from an owner-controlled source,
 not from the PR checkout. Pin its verifier code and actions; do the lookup before executing any
@@ -75,11 +81,28 @@ evidence ID on reuse). The landing gate reads that result from the trusted workf
 a PR job's output or an unauthenticated status with the same name. The skip result alone is
 never sufficient to land.
 
-## GitHub landing gate
+## Unresolved GitHub landing gate
 
-Use a dedicated landing GitHub App to request GitHub's **native PR merge**, not to push to the
-default ref. Do not use the merge queue for this opt-in: it checks a group commit, not the PR
-test-merge candidate. Restrict ordinary merges into the default branch to the landing service,
+GitHub's [native PR merge request](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
+can compare the expected head `H`, but takes neither an expected destination ref nor an expected
+base commit. A PR's target is mutable independently of the ref tips. For example, `main` and a
+release branch can both point to `B`: if the target changes after admission, the head, base SHA
+and tree can all still match while publication goes to the wrong branch. A lock on the landing
+App's ref writes does not lock the PR target. Native rules on `main` protect that branch, not the
+choice of destination. Neither another live read nor a post-merge audit closes this gap.
+
+No protected configuration or native operation is identified here that binds the admitted
+destination through publication while preserving native review and CI rules. Do not deploy the
+App or issue a skip on the strength of the sequence below. A follow-up design must name the
+forge-enforced operation or configuration, explain why PR target changes cannot invalidate its
+binding, and verify it on a disposable repository, including retargeting to a branch at the same
+SHA. A passing experiment without an enforcement mechanism is not sufficient. A direct ref
+write is not a substitute for native enforcement of current PR approvals.
+
+The candidate flow below is conditional on resolving that blocker. A dedicated landing App
+would request native PR merge, not push to the default ref. The merge queue does not solve this
+for the proposed tuple: it checks a group commit, not the PR test-merge candidate. The design
+would restrict ordinary merges into the default branch to the landing service,
 subject to the same required PR rules as anyone else, with no bypass permission. Only App-managed
 PR head refs are eligible for reuse: the author submits a commit from a working branch and the
 App publishes it to the protected PR head. The App serializes changes to those heads and all
@@ -98,9 +121,10 @@ reconcile in-flight requests and require full-suite results in place of prior sk
    the exact evidence ID for this one merge attempt. Baton compares and consumes it atomically
    against the current attempt, policy, key status, recipe and expiry, serialized with changes to
    that evidence. Admission is not reusable and does not grant any forge permission.
-3. The App immediately requests a native GitHub PR merge with expected head `H` and merge-commit
-   mode. The protected base must stay at `B`, and the request must be bound to the same PR and
-   destination ref through publication; a retargeted PR must not be merged on that admission.
+3. Only a native merge operation with the missing destination binding in place could publish
+   on this admission. It must compare expected head `H`, keep the protected base at `B`, use
+   merge-commit mode and bind the same PR and destination ref through publication; a retargeted
+   PR must not be merged on that admission.
    GitHub, not the App's preflight or a successful check, must enforce current PR eligibility
    (including open/non-draft state), required reviews, protected-path approvals and strict
    up-to-date required CI in the operation that publishes the merge. A dismissal or other
@@ -110,14 +134,10 @@ reconcile in-flight requests and require full-suite results in place of prior sk
    cannot be enforced there, reuse stays off. Audit the PR, candidate, workflow, admission and
    native merge result.
 
-The tested candidate is still exactly `M`; GitHub may create a different commit object when
-publishing. The native operation must publish a merge of `B` and `H` with exactly tree `T`;
+The tested candidate would still be exactly `M`; GitHub may create a different commit object
+when publishing. The native operation must publish a merge of `B` and `H` with exactly tree `T`;
 commit metadata may differ, but squash, rebase and landing against a different base are not
-eligible. GitHub's expected-head parameter alone does not bind the base or the PR target. Before
-enabling, demonstrate that the protected configuration and native operation together enforce all
-these constraints, including target stability, through publication. Checking parents or tree
-after publication is useful for audit but is not enforcement. If these properties cannot be
-established, keep reuse disabled; do not substitute a direct ref update or another live read.
+eligible. Checking parents or tree after publication is useful for audit but is not enforcement.
 
 The compare-and-consume is the final evidence decision for the one in-flight merge request. An
 expiry, newer pending or red attempt, revocation or disable ordered **before** it rejects the
@@ -131,7 +151,8 @@ update with the forge before unblocking the refs. Any new attempt starts with a 
 decision. An implementation must demonstrate those ordering and recovery properties, not assume
 that changing a published check asynchronously closes the race.
 
-Only the PR's full-suite step becomes conditional on reuse. Require `npm run check:static`
+In a future implementation, only the PR's full-suite step would become conditional on reuse.
+Require `npm run check:static`
 as an independent gate on every PR candidate, even on a reuse hit: it runs lint, model links,
 API, spec (including standalone), wiki and spec-reference link checks. [B-515](../../tickets/archive/B-515.mdx)
 landed the shared script, not its owner-only workflow wiring. Also require typecheck,
@@ -144,7 +165,7 @@ The release path is unchanged, and
 `baton-deploy.yml` still runs the suite on `main` before any deploy. Reuse never grants approval,
 posts a merge authorization, or relaxes protected paths or the deploy gate.
 
-## Trust and rollout
+## Trust and feasibility
 
 Today the implementing runner can lie about its leg, but an independent Actions suite can still
 catch a failure before landing. After this change, an ordinary compromised runner still cannot
@@ -160,21 +181,23 @@ credential or host trust boundary. Neither setup proves that PR-authored tests a
 depend on their execution environment. A verifier that shares the implementer's credentials,
 mutable caches or host trust boundary is not independent.
 
-Before enabling, require owner approval of this tradeoff, a second host serving tests under
-load, and verified isolation, suite parity and forge enforcement. Measure eligible matches,
-actual Actions suite runs saved, and fallback latency while the suite still runs. Start with a
-bounded lookup, not an unbounded wait for Baton: if Actions starts first, it may still run the
-suite. Count the new ticket-only suite runs and the cost of the landing App against the savings.
-Prove on a disposable GitHub repository that only the App can request a merge, that native merge
-publishes the tested tree without another PR suite run, and that GitHub refuses publication if
-a required review is dismissed or the PR becomes ineligible after the App's preflight. Exercise
-the race after admission as well, including PR retargeting. The fake forge is not proof of those
-guarantees. If the path cannot be enforced or the savings do not justify it, leave reuse disabled.
-To disable reuse or revoke the verifier, refuse new reuse admissions, reconcile any in-flight
-update, and require full-suite runs for all remaining candidates, including those with an
-already-green skip check.
+In shadow mode, measure exact matches and when they become available relative to Actions; use
+that to estimate savings, not to claim suite runs were saved. Count the proposed ticket-only
+fallback runs and the cost of a landing integration against those savings. Use a bounded lookup:
+if Actions starts first, a later green would not necessarily save a run. Keep current CI and
+merge authority unchanged while measuring.
 
-## Acceptance scenarios for an implementation PR
+A future enablement proposal would need owner approval, a second host serving tests under load,
+verified isolation and suite parity, and a concrete solution to the landing blocker. A disposable
+forge test must then verify that the solution publishes exactly the tested tree to the admitted
+ref, refuses publication after a target change or a disqualifying review or eligibility change,
+and cannot be bypassed by another ordinary merge path. The fake forge is not proof of those
+guarantees. If the path cannot be enforced or the savings do not justify it, stay with Actions.
+Any future implementation must support disabling reuse or revoking the verifier: refuse new
+reuse admissions, reconcile in-flight updates, then require full-suite runs for remaining
+candidates, including those with an already-green skip check.
+
+## Acceptance scenarios if enablement is later approved
 
 Use the fake forge and an isolated verifier fixture. Assert whether the Actions suite runs,
 not just whether a record is returned. Allocate scenario IDs with the implementation.
@@ -189,11 +212,12 @@ not just whether a record is returned. Allocate scenario IDs with the implementa
 | Revoked verifier, lost record, lookup failure or recipe change | Run |
 | Skip check already green, same candidate, then evidence expires, is superseded by pending or red, or is revoked before final admission | Ref stays put despite the green check; require an actual passing Actions suite for that candidate before landing |
 | Skip and independent checks already green, evidence admitted, then required approval dismissed or PR closed, drafted or retargeted before native publication | No publication on that attempt, even with unchanged commit IDs and CI results; re-evaluate eligibility and obtain fresh admission before another reuse attempt |
+| Target changes after admission from `main` to another branch at exactly `B` | No publication to either branch on that admission; matching base SHA, head and tree cannot substitute for matching the destination ref |
 | Reuse hit or full-suite fallback, including ticket-only PRs | Assert the shared static gate and all other independent checks ran on both paths; fail landing when any required result is missing or fails, even with a verified green or passing suite |
 | Uncertain ref update after admission | No second write on that admission; reconcile before allowing other ref writes |
 | Ticket-only PR with no verified green | Run the full suite and the independent PR checks |
 | Main deploy or a merge-queue group in shadow mode | Run before deploy or landing; the group does not inherit the PR's skip |
 
-**Owner decision requested in this design PR:** approve this boundary and staged rollout, or
-keep the independent Actions suite. Approval is not permission to start implementation before
-the second test host is serving tests.
+**Owner decision requested in this design PR:** pursue feasibility and shadow measurement only,
+once the second test host is serving tests, or stop here and retain the independent Actions suite.
+Neither choice approves suite skipping or a production landing gate.
