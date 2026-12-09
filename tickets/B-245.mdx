@@ -3,7 +3,7 @@ title: "B-245 — The runner confirms a leg's block — capability checks outsid
 id: B-245
 project: baton
 status: available
-updated: 2026-11-15
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -42,7 +42,7 @@ On 2026-11-15 the zai coding plan's weekly limit ran out and one runner spent an
 - Counter an administrator's or an instrument key's reading.
 - Change Baton's handling of a `blocked` end (B-21's).
 
-- **Provider exhaustion spends no attempt** (moved here from B-256 by the owner's ruling of 2026-11-17). On 2026-11-16 a review leg failed because DeepInfra's balance was exhausted ("Reviewer B's model (deepinfra) failed for lack of balance") and the leg ended `cannot-finish:transient`, spending the ticket's attempt. Per R-BTN-122 a provider at capacity is a blocked prerequisite: the runner confirms it with its own check and the leg ends `released:blocked` on the provider key, never a retry. Include the case where the exhaustion happens inside a sub-agent and the harness (`opencode run`) still exits 0 — B-256's findings. Done when a test shows a provider-exhaustion failure blocking on the key without spending the ticket's attempt.
+- **Provider exhaustion spends no attempt** (moved here from B-256 by the owner's ruling of 2026-11-17). On 2026-11-16 a review leg failed because DeepInfra's balance was exhausted ("Reviewer B's model (deepinfra) failed for lack of balance") and the leg ended `cannot-finish:transient`, spending the ticket's attempt. Per R-BTN-122 an account that cannot serve is never a retry: the runner confirms it with its own check, stops declaring the capability the account serves (B-549 builds the withdrawal), and the leg ends `released:blocked` on that capability. Include the case where the exhaustion happens inside a sub-agent and the harness (`opencode run`) still exits 0 — B-256's findings. Done when a test shows a provider-exhaustion failure blocking on the capability without spending the ticket's attempt.
 
 ### Trust
 
@@ -78,4 +78,8 @@ _filed 2026-11-15._
 
 _(2026-12-06: rules re-read: R-BTN-122)_
 
-_(2026-12-07: rules re-read: R-BTN-122, R-BTN-126 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: a provider at capacity ends the leg `released:provider-exhausted` (§9.4), no failed attempt and never a retry, and the leg then waits the policy's `backoff_s`, doubled per consecutive exhaustion up to `exhausted_retry_s`, raising nothing (R-BTN-76; B-540 builds it); where this ticket says `released:blocked` on the provider key or a blocked end, read `released:provider-exhausted`.)_
+_(2026-12-07: rules re-read: R-BTN-122, R-BTN-126 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: ~~a provider at capacity ends the leg `released:provider-exhausted` (§9.4), no failed attempt and never a retry, and the leg then waits the policy's `backoff_s`, doubled per consecutive exhaustion up to `exhausted_retry_s`, raising nothing (R-BTN-76; B-540 builds it); where this ticket says `released:blocked` on the provider key or a blocked end, read `released:provider-exhausted`.~~)_
+
+_(2026-12-08: the owner's ruling 5 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C1, "Withdraw need"; B-549, which supersedes B-540): an exhausted account makes its runner stop declaring the need, with a reason and a probe, and a leg in flight ends `released:blocked` on that capability; `released:provider-exhausted` and the leg-level wait retire. The struck clause of the note of 2026-12-07 no longer holds; the provider bullet under Do not is rewritten to block on the capability, not a key.)_
+
+_(2026-12-08: rules re-read: R-BTN-122, R-BTN-126, R-BTN-76, R-BTN-174)_

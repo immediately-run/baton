@@ -27,6 +27,26 @@ owners' `pushers`).
 
 **Depends on:** none.
 
+### Trust
+
+One new input: a `login[@host]` entry in `--pushers`, typed by an owner on their own machine. The
+CLI resolves it there, with that owner's own `<FORGE>_TOKEN`, and shows "login → id on host" before
+anything is sent. A forge answer that names the wrong account is caught by the owner at that
+question, as a mistyped id would be today. Baton receives what it receives now, `{host?, id}`, under
+the owner's key, validated as now; it never sees a login or a forge token for this. Reading the
+settings back looks up each id's current login for display only, and a login shown there never
+decides who counts.
+
+### Invariants
+
+- **[R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) (a pusher is an immutable
+  forge user id).** Only ids are stored and matched; a login is resolved before the write and never
+  kept, so a rename or a reused login cannot change who counts.
+- **R-BTN-33 (filter fields only).** No login is stored on the server; the stored field is the same
+  `pushers` list of ids.
+- **Validate before you write.** The server's validation of `pushers` is unchanged; the CLI's
+  resolution happens before the request, and a failed lookup sends nothing.
+
 ### Plan
 
 1. `--pushers` also takes a login: `login[@host]`, beside `id[@host]`. A login entry is resolved to its immutable id

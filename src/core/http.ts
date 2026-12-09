@@ -1,6 +1,7 @@
 // http.ts — responses, errors and the R-BTN-16 headers (BATON_SPEC §10.5, §11), and the client
 // versions Baton states on every /v1 response (R-BTN-197, B-254).
 import { clientVersionsValue, maxVersion, parseVersion } from '../shared/versions.mjs';
+import { withArena } from './arenaRoutes';
 
 /** Every response carries these (R-BTN-16): no framing, nothing loaded from elsewhere. */
 export const SECURITY_HEADERS: Record<string, string> = {
@@ -106,7 +107,8 @@ export function withClientVersions(res: Response, versions: { min: string; recom
 }
 
 export function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  // §14 *Arena routes* (B-358): every `repository` field is also named `arena`.
+  return new Response(JSON.stringify(body, withArena), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
 export function errorResponse(code: ErrorCode, message: string, extra: Record<string, unknown> = {}): Response {
