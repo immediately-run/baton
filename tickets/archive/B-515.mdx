@@ -1,6 +1,6 @@
 ---
 id: B-515
-status: available
+status: done
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/708]
@@ -11,6 +11,7 @@ tags: [roadmap-item]
 project: baton
 description: "`npm test`, which run-tests gates on, runs lint, model:links, check:api, check:spec, check:wiki and `link-spec-refs --check` after vitest; CI runs only some of them, and a tickets-only PR fewer still. One script holds the checks after vitest, `npm test` and CI both run it, and CI runs it on every scope, so a PR CI passes cannot turn main red for run-tests. The workflow edit is the owner's to land."
 repos: [baton]
+updated: 2026-12-09
 ---
 
 **Brief:** the owner, 2026-12-06 (in a Claude Code session on bering): "Yes, please file that as a ticket too", on the
@@ -20,12 +21,12 @@ On 2026-12-05 [#683](https://github.com/immediately-run/baton/pull/683), a ticke
 `link-spec-refs --check` wanted linked. CI was green: no CI job runs `link-spec-refs --check`. `npm test` does, so
 every run-tests on bering was red for about 90 minutes, until [#686](https://github.com/immediately-run/baton/pull/686).
 
-**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8)
-([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)): run-tests runs the repository's test script, here `npm test`.
+**Spec:** [BATON_SPEC §5.8](../../spec/BATON_SPEC/05-courses.md#sec-5-8)
+([R-BTN-131](../../spec/BATON_SPEC/05-courses.md#sec-5-8)): run-tests runs the repository's test script, here `npm test`.
 
 **Depends on:** none.
 
-**Related:** B-514 (a red that is `main`'s waits for `main`); [B-495](archive/B-495.mdx).
+**Related:** B-514 (a red that is `main`'s waits for `main`); [B-495](B-495.mdx).
 
 ## What differs today
 
@@ -64,3 +65,5 @@ No new input or credential. The same checks run in one more place.
 _filed 2026-12-06._
 
 _2026-12-06: available, https://github.com/immediately-run/baton/pull/708._
+
+_2026-12-09: Shared static checks landed. The owner-only CI workflow patch is in PR #708 and is not applied. Follow-up ticket allocation was unavailable to this merge leg, https://github.com/immediately-run/baton/pull/708._
