@@ -3,7 +3,7 @@ title: "B-38 — Baton positions held by Baton: the holder's provisional queued 
 id: B-38
 project: baton
 status: available
-updated: 2026-11-02
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -35,7 +35,7 @@ depends_on:
 ### What to build
 
 1. **The holder's `next`.** The only next leg a finishing result may name is a person's leg leaving `reached` (R-BTN-83, R-BTN-116), which Baton queues in the transaction that accepts the arrival, `next_source: baton` (B-521 builds it). No other `next` is stored, so no provisional queued leg is kept for a snapshot to confirm or replace.
-2. **The owner's re-route.** `POST /v1/owner/{repository}/tickets/{ticket}/route {leg}` and `baton owner route`: a leg leaving the ticket's station, stored in `ticket_overrides.route_leg` and `route_station` (item 3's migration). It wins over the posted pair until the station changes. The snapshot or advance that moves the ticket clears it and logs `route-overridden`. History row `re-routed`.
+2. ~~**The owner's re-route.** `POST /v1/owner/{repository}/tickets/{ticket}/route {leg}` and `baton owner route`: a leg leaving the ticket's station, stored in `ticket_overrides.route_leg` and `route_station` (item 3's migration). It wins over the posted pair until the station changes. The snapshot or advance that moves the ticket clears it and logs `route-overridden`. History row `re-routed`.~~
 3. **Held positions by kind (R-BTN-83).** The new migration that adds `route_leg` and `route_station` also adds `ticket_overrides.override_kind` (`route`, `choice`, `timer`, `retry`, `cancel` or `outbox`, §13.6) and widens `ticket_stations.next_source` past `0013_stations.sql`'s four values; the queued leg an override holds carries its kind as `next_source`. This ticket writes only `route`. One write-and-clear path in `src/core/` serves every kind, so B-11 (`retry`), B-63 (`choice`), B-61 (`timer`), B-65 (`cancel`) and B-64 (`outbox`) add a kind, not a mechanism. Every held position is in the ticket's history and the owner-state export (R-BTN-88).
 4. **The `route:<leg>` restart of `baton.retries`** (R-BTN-163): re-routes to a leg leaving the station and clears the hold. Whichever of this ticket and B-56 lands second wires it: before B-56, `route` with a `leg` on R3-1257's `resolve` of a `baton:retries` decision; after it, `baton owner resolve <ticket> route:<leg>`.
 5. **The runner:** a leg result whose `reached` is not an outcome of the leg suspends at the leg's `from` before Baton is called; a `next` that is not a person's leg leaving `reached` is ignored and logged (R-BTN-72).
@@ -43,8 +43,8 @@ depends_on:
 
 ### Tests
 
-- S-BTN-47's positions and re-route cases, on both hosts.
-- `positions.test.ts`: re-route and its clearing, and `override_kind` written and cleared with the station change.
+- S-BTN-47's positions ~~and re-route~~ cases, on both hosts.
+- `positions.test.ts`: ~~re-route and its clearing, and~~ `override_kind` written and cleared with the station change.
 
 ### Exit criteria
 
@@ -68,3 +68,7 @@ _(2026-11-27: R-BTN-205 ([B-351](B-351.mdx)) moves the choice of a ticket's next
 _(2026-12-06: rules re-read: R-BTN-83, R-BTN-72, R-BTN-163)_
 
 _(2026-12-06: rules re-read: R-BTN-205)_
+
+_(2026-12-08: B-544 (the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), findings A1, A2, B3, D3 and A6, under the owner's "Spec + tickets") makes every Needs-you item one entry answered by `resolve <entry> <option>`: `decision answer` and `decision list` go with no alias, `baton.missing-next`, `baton.selection-attention` and `baton.selection-failed` fold into one "what next?" entry, Baton's suspending conditions become one stop offering `go-on` and `park`, `park` is Hold (B-545), and the unbuilt `ticket route` is not built. Item 2, the owner's re-route (`ticket route`), is struck: a ticket with nothing selectable gets B-544's one entry, offering one option per runner leg leaving the station. Item 3's `route` kind and item 4's `route:<leg>` restart are read against B-544 items 3 and 4 before this ticket is claimed.)_
+
+_(2026-12-08: rules re-read: R-BTN-83, R-BTN-127, R-BTN-163)_
