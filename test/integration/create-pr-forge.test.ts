@@ -1113,12 +1113,12 @@ describe('merge retries and verification against a fake forge', () => {
     const advanced = gitText(remote, '-c', 'user.name=Baton Fixture', '-c', 'user.email=fixture@example.test',
       'commit-tree', `${head}^{tree}`, '-p', main, '-m', 'Concurrent update to main');
     const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-    // Print the old base, then advance the remote before the stub can act on that read.
+    // Let the base fetch capture the old SHA, then advance the remote before any merge write.
     const bin = join(dir, 'after-base-read');
     mkdirSync(bin);
     writeFileSync(join(bin, 'git'), `#!/bin/sh
 "$TEST_REAL_GIT" "$@" || exit $?
-if [ "$1" = rev-parse ] && [ "$2" = FETCH_HEAD ]; then
+if [ "$*" = 'fetch -q --no-tags origin refs/heads/main' ]; then
   "$TEST_REAL_GIT" --git-dir="$TEST_REMOTE" update-ref refs/heads/main "$TEST_ADVANCED" "$TEST_OLD_BASE"
 fi
 `, { mode: 0o755 });

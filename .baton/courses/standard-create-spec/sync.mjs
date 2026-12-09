@@ -788,9 +788,12 @@ function stationsPr(ctx) {
     if (ctx.closed.has(t.id)) continue;
     const mine = ctx.facts.filter((f) => f.state !== "closed" && ticketOwns(t, f, patterns, ctx.repository));
     const recorded = ctx.baton?.outside?.positions[t.id];
-    if (bounds.gate && graph.legs?.decide && recorded?.station === "reviewed" && recorded.path?.at(-1)?.leg === "decide") {
-      stations[t.id] = at("reviewed", recorded.path, [{ leg: "fix", state: mine.some((f) => f.state === "open") ? "ready" : "waiting", waiting_on: mine.some((f) => f.state === "open") ? null : "pr" }]);
-      continue;
+    if (bounds.gate && graph.legs?.decide && recorded?.path?.at(-1)?.leg === "decide") {
+      const next = recorded.station === "reviewed" ? "fix" : !mine.length && recorded.station === "fixed" ? "review" : !mine.length && recorded.station === "adjudicated" ? "run-tests" : null;
+      if (next && graph.legs[next]) {
+        stations[t.id] = at(recorded.station, recorded.path, [{ leg: next, state: "ready", waiting_on: null }]);
+        continue;
+      }
     }
     const question = stationQuestions.get(t.id);
     let questionPlacement;

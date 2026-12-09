@@ -377,6 +377,20 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     });
   });
 
+  it('S-BTN-381: a recorded decide accept requires a pre-merge gate', () => {
+    const accepted = [{ leg: 'implement', reached: 'pr-open' }, { leg: 'review', reached: 'reviewed' }, { leg: 'decide', reached: 'adjudicated' }];
+    const placeAccepted = (commits: BranchCommit[], legs: RecordedLeg[], path = accepted) => stationsPr({
+      tickets: [ticket('A')], facts: [pr({ number: 1, commits })], closed: new Set(), graph,
+      baton: { legs, outside: { sha: null, observed_at: T0, head_accepted_at: null, runner_pushers: null,
+        positions: { A: { station: 'adjudicated', changed_at: T0, path } }, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} } },
+    }).stations.A;
+    expect(placeAccepted(head, [])).toMatchObject({ station: 'adjudicated', next_leg: 'run-tests' });
+    const tested = [...accepted, { leg: 'run-tests', reached: 'adjudicated' }];
+    const record = [{ ...recorded(2), reached: 'adjudicated' }];
+    expect(placeAccepted([...head, marker(2, T0, 1, 'green')], record, tested)).toMatchObject({ next_leg: 'merge' });
+    expect(placeAccepted([...head, marker(2, T0, 1, 'red')], record, tested)).toMatchObject({ next_leg: 'fix' });
+  });
+
   it('a push after a green gate re-opens it, whatever the marker said — read by commit order, never dates (finding 17)', () => {
     expect(place([...head, marker(2, T0, 1, 'green'), work(3, T0 + 5, 2)], [recorded(2)])).toMatchObject({
       station: 'pr-open', next: [{ leg: 'run-tests', state: 'ready', waiting_on: null }],
@@ -446,7 +460,10 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(stationsPr({ tickets: [ticket('A', { repos: ['o/code'] })], facts: [pr({ number: 1, ...reviewed, ...elsewhere })], closed: new Set(), graph, repository: 'o/home', baton: { legs: reviewed.reviews.map(reviewRun) } }).stations.A)
       .toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready', waiting_on: null }] });
     // Two PRs in the home repository: the stub tests one branch, so the owner is still asked.
-    const two = stationsPr({ tickets: [ticket('A')], facts: [pr({ number: 1, head: 'claude/A-1', commits: head }), pr({ number: 2, head: 'claude/A-2', commits: head })], closed: new Set(), graph, repository: 'o/home', baton: { legs: [] } }).stations.A;
+    const input = { tickets: [ticket('A')], facts: [pr({ number: 1, head: 'claude/A-1', commits: head }), pr({ number: 2, head: 'claude/A-2', commits: head })], closed: new Set<string>(), repository: 'o/home', baton: { legs: [] } };
+    expect(stationsPr({ ...input, graph }).stations.A.next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+    const { decide: _decide, ...legacyLegs } = graph.legs;
+    const two = stationsPr({ ...input, graph: { ...graph, legs: legacyLegs } }).stations.A;
     expect(two.next).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'owner' }]);
     expect(two.decisions?.[0]).toMatchObject({ id: 'run-tests-unreachable', question: 'The test gate cannot run on o/home#1, o/home#2 — skip it for this ticket?', options: [{ id: 'skip' }] });
   });
