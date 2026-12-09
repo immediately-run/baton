@@ -14,7 +14,7 @@ it('reports the grant and retry gates, raises one idle dispatch, then claims aft
   expect(refused.status).toBe(404);
   // A client from before B-244 can still consume just the old fields and status.
   expect({ code, message }).toEqual({ code: 'no-eligible-ticket', message: 'no ready ticket fits this runner' });
-  expect(detail).toEqual({ repositories: [{ repository: 'docs', gates: [
+  expect(detail).toEqual({ repositories: [{ repository: 'docs', arena: 'docs', gates: [
     { gate: 'attempts-exhausted', count: 1, tickets: ['docs:RETRY'] },
     { gate: 'missing-capability', count: 1, tickets: ['docs:HIGH'], capabilities: ['human-operator'] },
   ] }] });
@@ -171,6 +171,6 @@ it('counts only granted repositories and caps ticket samples independently of th
   const w = await grantedRunner(owner, 'docs', 'scoped', ['agent-venue']);
   expect((await w.beat()).status).toBe(200);
   const refusal = await w.call('/v1/runner/next', undefined, 'GET');
-  expect(refusal.json.detail).toEqual({ repositories: [{ repository: 'docs', gates: [{ gate: 'missing-capability',
+  expect(refusal.json.detail).toEqual({ repositories: [{ repository: 'docs', arena: 'docs', gates: [{ gate: 'missing-capability',
     count: 7, tickets: [1, 2, 3, 4, 5].map((n) => `docs:HIGH-${n}`), capabilities: ['human-operator'] }] }] });
 });

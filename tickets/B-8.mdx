@@ -3,7 +3,7 @@ title: "B-8 — Baton registration tokens and API keys beside SSH keys"
 id: B-8
 project: baton
 status: available
-updated: 2026-11-29
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -94,3 +94,11 @@ _(2026-11-20: rules re-read: R-BTN-117, R-BTN-146)_
 _2026-11-23 — tiers retired (spec/retire-tiers: [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) gate 5, [R-BTN-66](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)): the struck tier clauses are gone from the spec — no ticket tier, runner ceiling, grant `max_tier`, ladder, `ready_by_tier` or `?tier=`. Build the rest without them._
 
 _(2026-11-29: **narrowed** at the owner's word. PR #321's eight review rounds each held the legacy credential cutover (old item 4) open. The PR's authors answered that the seed store holds only SSH public keys, so no database migration can hand a running runner a bearer secret, and retiring the old paths would strand it. Item 4 moves to [B-410](B-410.mdx); item 3 drops push, stream and MCP keys, as the PR's copy of this ticket already did. Of round 8's two blocking findings, the cutover is now out of scope and the `scripts/check-traces.mjs` one is left to fix. The owner, in a Claude Code session on bering, quoting the supervisor's recommendation to "narrow B-8 to the work that's done and move the blocked part into a new ticket": "please do this".)_
+
+_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. Where this ticket's notes name `approvers.members` or `approvers.policy`, or `pushers` as an owner setting, read the one `approvers` list and the `forge_identities` knob once B-560 lands.)_
+
+_(2026-12-08: rules re-read: R-BTN-188, R-BTN-139)_
+
+_(2026-12-08: the [complexity review](../docs/review/2026-12-08-complexity-review.mdx)'s finding A4 (B-563): the courier is marked for removal: its routes, CLI, heartbeat field, policy role and the `runner_couriers` and `notices` tables go; the delivery runner's grant duty and the outbox stay, so item 2's `baton owner courier add` for a forge courier goes too; a runner with the duty delivers. Ruling 6 (B-560): minting registration tokens is an action on the one `approvers` list.)_
+
+_(2026-12-08: rules re-read: R-BTN-115, R-BTN-188)_

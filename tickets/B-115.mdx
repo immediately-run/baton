@@ -53,9 +53,9 @@ deterministic part is a script, whose checks pass or fail, and the hosting part 
    - `BATON_KEY` (or `BATON_KEY_FILE`) and `BATON_HOSTNAME` set; `CLAUDE_CODE_SESSION_ID` set
      (the runner's `session_name`, R-BTN-3);
    - `claude -p` answers a one-line probe within 2 minutes;
-   - `gh auth status` succeeds, and `git push --dry-run` to a scratch ref of the home repository
+   - `gh auth status` succeeds, and `git push --dry-run` to a scratch ref of the arena's config repository
      succeeds;
-   - the home checkout (`--home`) is a clean clone of the registered repository.
+   - the arena's checkout (`--home`) is a clean clone of the registered repository.
 
    Then it starts `baton run --harness claude-code --hostname "$BATON_HOSTNAME" --session
    "$CLAUDE_CODE_SESSION_ID" --capabilities <list>` **detached** (`setsid nohup`), writing its

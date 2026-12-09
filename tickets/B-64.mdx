@@ -2,8 +2,8 @@
 title: "B-64 — The outbox and its couriers: every effect Baton intends outside itself, delivered by a key that holds the credential (R-BTN-171)"
 id: B-64
 project: baton
-status: available
-updated: 2026-11-03
+status: superseded
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -16,7 +16,6 @@ topics:
 owns: {}
 prs: []
 depends_on:
-  - B-58
   - B-56
   - B-38
   - B-42
@@ -38,8 +37,8 @@ superseded tickets (R-BTN-168), promoted light questions' files (R-BTN-173) and 
 [G-BTN-156](../spec/BATON_SPEC/15-verification.md#gates). After the adversarial review (`spec/BATON_SPEC_HISTORY.md`, "Adversarial review
 (2026-10-20)"): §4.4's top-level `bindings`, R-BTN-163's "Binding core's conditions" and §13's
 `condition_bindings` (adv-2 M12); R-BTN-171's `outbox-collision` (adv-2 m2); S-BTN-131.
-**Depends on:** B-58 (bindings, handler ticket frontmatter, the source's `file` export,
-`std:condition@1`), B-56 (`baton.<sub>` and `hitl.decision` conditions, which are what a
+**Depends on:** ~~B-58 (bindings, handler ticket frontmatter, the source's `file` export,
+`std:condition@1`),~~ B-56 (`baton.<sub>` and `hitl.decision` conditions, which are what a
 `handler` entry files), B-38 (route overrides stored with their `next_source` kind; this ticket
 adds `outbox`), B-42 (unchanged by the amendment; kept for the override store it shares).
 
@@ -73,21 +72,21 @@ and check runs travel through a second queue (`notices`, R3-1256) that does the 
    `src/core/validate.ts` (no free text, §12.3; a `forge-check`'s `summary` is rendered `plain`,
    R-BTN-112). Each queue, delivery and confirmation logs an `outbox {id, kind, state}` event in
    the ticket's history (`src/core/history.ts`).
-   - **`handler` entries.** When B-56/B-58 raise a bound `baton.*` or `hitl.decision`
+   - ~~**`handler` entries.** When B-56/B-58 raise a bound `baton.*` or `hitl.decision`
      condition, queue a `handler` entry and, in the same transaction, a provisional ticket row
      at the handler course's start station waiting on `outbox` (`next_source: outbox`, held as
      an override in B-38's store; no leg is queued). The id is `<local>.c<n>`, or
      `baton.<sub>.<condition_id>` for a repository-level condition; a runner's or the tenant's
      condition is never bound (item 7). The condition counts as handled from this moment. A
-     binding of `baton.outbox-late` is ignored.
+     binding of `baton.outbox-late` is ignored.~~
    - **`withdraw` entries** are queued by B-65; this ticket gives them their kind, ordering and
      delivery, and tests them with a fixture supersession.
    - **`forge-check` entries** are queued where `notices` were (B-5's check tickets), one copy
      per forge courier of the repository.
-   - **Dropping.** A `handler` entry still `queued` when its condition closes, and never claimed,
+   - ~~**Dropping.** A `handler` entry still `queued` when its condition closes, and never claimed,
      is `dropped`, its provisional row deleted, and no withdrawal follows; a claimed or delivered
      one is dropped and followed by a `withdraw` entry, the claimed one's row kept until its report
-     or its lease lapse.
+     or its lease lapse.~~
    - **Confirming.** In the snapshot transaction (`src/core/board.ts`), a git entry whose
      `delivered_ref` the accepted snapshot contains, and which the snapshot shows, turns
      `confirmed`; the posted ticket then rules and the override ends. After 3 accepted snapshots
@@ -103,8 +102,8 @@ and check runs travel through a second queue (`notices`, R3-1256) that does the 
    `POST /v1/courier/entries/{repository}/{id}` takes `delivered {ref}`, `skipped`, or `failed
    {transient | refused | collision}` from the claimer only. `transient` backs off 1, 5, 30
    minutes, then hourly; `refused` and `collision` hold the ticket and raise `baton.outbox-late`
-   naming the courier. `POST /v1/owner/{repository}/couriers` takes `delivers: "git" |
-   "forge-check"` and refuses a key that holds another role (`conflict`).
+   naming the courier. ~~`POST /v1/owner/{repository}/couriers` takes `delivers: "git" |
+   "forge-check"` and refuses a key that holds another role (`conflict`).~~
    - **Who may deliver.** ~~The repository policy's `outbox` section (R-BTN-188; B-145 builds the
      store and who may change it): per class, `deliverers` (`courier`, `runner`,
      `trusted-runner`), `trust` (`any` | `trusted`) and `min_release`,~~ Any runner with an accepted grant that declares the class, for `git` and `forge-check`; for `source`, only where the policy's `outbox.source` admits `runner` (R-BTN-188), read through
@@ -112,19 +111,19 @@ and check runs travel through a second queue (`notices`, R3-1256) that does the 
      until B-145 lands. The claim route admits a caller only as the policy of each repository
      allows (`forbidden` naming the unmet knob). A policy admitting runners adds the shared
      `forge-check` copy.
-4. **The courier (`src/courier/`, `baton courier run`).** A loop with its own SSH key, outside
-   any runner: claim, deliver, mark. Entries are unsigned (B-160). The claim carries `{limit?, release}`, refused below the policy's
+4. ~~**The courier (`src/courier/`, `baton courier run`).** A loop with its own SSH key, outside
+   any runner:~~ **The deliverer** (a runner, R-BTN-171): claim, deliver, mark. Entries are unsigned (B-160). The claim carries `{limit?, release}`, refused below the policy's
    `min_release` (a declaration, not a control). For `git`: fetch the head it writes to (the
    default branch, or under `tickets.created: proposed` the branch `baton/proposed/<ticket>`),
    skip an entry whose file already carries `baton_write: <id>` (or, for `withdraw`, already says
    withdrawn or is absent) and mark it `delivered` with the head's commit; else render it, commit,
-   push. A dedicated courier renders through the source's `file(ticket)` (`handler`, body generated
-   from `fields`), `withdraw(ticket, reason)` or `answer`; **a ~~trusted-runner~~ `git` deliverer** never
+   push. ~~A dedicated courier renders through the source's `file(ticket)` (`handler`, body generated
+   from `fields`), `withdraw(ticket, reason)` or `answer`;~~ **a ~~trusted-runner~~ `git` deliverer** never
    loads the source's exports and writes only from the CLI's own markdown-source templates, marking
    every git entry `failed refused` on a repository whose ticket source is ejected
    (`.baton/tickets.mjs`; R-BTN-171, R-BTN-182); on a rejected push fetch, check and write again at most 3 times, then
-   mark `failed transient`; a push the forge refuses marks `failed refused`; a foreign file at a
-   `handler`'s path marks `failed collision`. For `forge-check`: the existing courier's delivery
+   mark `failed transient`; a push the forge refuses marks `failed refused`; ~~a foreign file at a
+   `handler`'s path marks `failed collision`~~. For `forge-check`: the existing courier's delivery
    (R-BTN-115), moved onto the new routes, with `<repository>:<id>` as `external_id`.
 5. **The `withdraw` export.** `src/defaults/tickets-markdown.ts` (and the generated
    `.baton/tickets.mjs` wrapper in `src/defaults/cli.ts`) gains `withdraw(ticket, reason)`,
@@ -136,7 +135,7 @@ and check runs travel through a second queue (`notices`, R3-1256) that does the 
    courier lease and `written`/`landed` to `delivered`/`confirmed` (no change to what it checks);
    the `outbox` held position goes into `model/baton.qnt` with a `model:pr` report (R-BTN-68).
 7. **The adversarial review's fixes** (2026-10-20):
-   - **Bindings for core's handlers** (§4.4, R-BTN-163, adv-2 M12). The sync posts
+   - ~~**Bindings for core's handlers** (§4.4, R-BTN-163, adv-2 M12). The sync posts
      `.baton/baton.json`'s `conditions` as the board post's top-level `bindings` (`<type
      prefix>: <course> | {course, replaces}`); the sync is `src/shared/batonSync.mjs`, vendored,
      so that change goes to docs first, then `npm run vendor`. The board validator
@@ -144,16 +143,17 @@ and check runs travel through a second queue (`notices`, R3-1256) that does the 
      migration adds `condition_bindings` `(repository_id, ticket_id, prefix)` (`ticket_id` `''`
      for the repository scope) with `course_id`, `replaces` and `snapshot_sha`, rewritten in each
      accepted snapshot's transaction. Baton reads it only to file handler tickets for its own
-     conditions, walking scopes as R-BTN-161 does, and never for a leg's raise.
-   - **Never bound** (R-BTN-163, adv-2 M12). A condition on a runner or on the tenant has no
+     conditions, walking scopes as R-BTN-161 does, and never for a leg's raise.~~
+   - ~~**Never bound** (R-BTN-163, adv-2 M12). A condition on a runner or on the tenant has no
      repository whose bindings and outbox apply: it queues no entry, and Needs you lists it as
-     unhandled.
+     unhandled.~~
 
 ### Do not
 
 - Give Baton or the Worker an outbox delivery credential, or write git from core. A deliverer
-  performs each outbox effect from an unsigned entry. Workflow dispatch is not an outbox effect:
-  Baton holds the dispatch credential and calls the forge directly (R-BTN-94).
+  performs each outbox effect from an unsigned entry. ~~Workflow dispatch is not an outbox effect:
+  Baton holds the dispatch credential and calls the forge directly (R-BTN-94).~~ Baton starts no
+  workflow: a sync is a want a runner answers (R-BTN-94, B-559).
 - Let a key deliver that the policy's `outbox` does not admit, or hard-code a rule the policy
   owns (who delivers, trust, release).
 - Store a subject, body or any free text in `fields` beyond a `forge-check`'s rendered `summary`.
@@ -163,20 +163,20 @@ and check runs travel through a second queue (`notices`, R3-1256) that does the 
 
 ### Tests
 
-- **S-BTN-136** on both hosts, its trace replayed through the model: a bound
-  `baton.output-invalid`; no `git` courier, then one; a write pushed by a courier whose lease
+- **S-BTN-136** on both hosts, its trace replayed through the model: ~~a bound
+  `baton.output-invalid`;~~ no `git` courier, then one; a write pushed by a courier whose lease
   lapsed (the next courier writes nothing); a forge-refused push (held `outbox-refused`); a
   condition closing while queued (`dropped`) and while claimed (a `withdraw` follows); an entry
-  undelivered 24 h (`baton.outbox-late`); a foreign file at the handler's path (held
-  `outbox-collision`); a runner key registered as a courier (`conflict`); the outbox policy's cases ~~(a runner key `forbidden`, then admitted;
+  undelivered 24 h (`baton.outbox-late`); ~~a foreign file at the handler's path (held
+  `outbox-collision`); a runner key registered as a courier (`conflict`);~~ the outbox policy's cases ~~(a runner key `forbidden`, then admitted;
   `trust: trusted` against a shared trust domain; `min_release`; an MCP key's policy change refused)~~ (`outbox.source` only, B-189).
 - **S-BTN-81** and S-BTN-68 unchanged in outcome on the new routes.
 - Unit: entry ordering per ticket; the `fields` validator; `withdraw` on the
   markdown source; the `baton_write` idempotence check; the three-retry rejected push; the
   `notices` migration.
-- Item 7, on both hosts: S-BTN-131's `baton.output-invalid` filed with its binding taken from the
+- ~~Item 7, on both hosts: S-BTN-131's `baton.output-invalid` filed with its binding taken from the
   post's `bindings`, and a runner's condition never bound. Unit: `condition_bindings` rewritten
-  per snapshot and resolved innermost first.
+  per snapshot and resolved innermost first.~~
 
 ### Exit criteria
 
@@ -212,3 +212,18 @@ _(2026-11-27: R-BTN-205 ([B-351](B-351.mdx)) moves the choice of a ticket's next
 _(2026-12-06: rules re-read: R-BTN-83, R-BTN-163)_
 
 _(2026-12-06: rules re-read: R-BTN-205)_
+
+_(2026-12-08: the [complexity review](../docs/review/2026-12-08-complexity-review.mdx). Ruling 1 (A3): no condition has a handler course or ticket and Baton files none for a `baton.*` condition (R-BTN-161, R-BTN-163; B-58 superseded), so the `handler` entries, their dropping, item 7's core bindings and "never bound", and the handler test cases are struck, as the note of 2026-11-01 already said of the `handler` kind; B-58 leaves `depends_on`. Finding A4 (B-563): the courier goes, its routes and `POST …/couriers` with it; a deliverer is a runner on a grant declaring the class (R-BTN-171 in the conditions proposal), so item 4's courier and the courier-key cases are struck; where the plan still says "courier", read "deliverer". Ruling 4 (E7, B-559): Baton starts no workflow, so the Do-not line about dispatch is rewritten.)_
+
+_(2026-12-08: rules re-read: R-BTN-161, R-BTN-163, R-BTN-171, R-BTN-94)_
+
+_(2026-12-08: review round 3: superseded by [B-563](B-563.mdx), which removes the courier, and by the outbox's delivery by runners as [the conditions proposal](../spec/proposals/conditions.md) §5 designs it, which [B-65](B-65.mdx) builds as the first ticket that queues an entry. Where each item went:_
+
+- _Item 1, the schema: the `outbox` table and its indexes, to B-65 (conditions proposal §5; the tables in [the tables-and-routes proposal](../spec/proposals/data-model-and-api.md)); `couriers.delivers`, nowhere: no courier remains (B-563), and a runner's heartbeat `delivers` is B-65's; the `outbox-unlanded` and `outbox-collision` holds, nowhere: retired 2026-11-01; copying `forge-check` notices into the outbox, nowhere: `forge-check` retires (R-BTN-115, B-290), and the `notices` table is dropped by B-67._
+- _Item 2, `src/core/outbox.ts`: to B-65, with the `withdraw` entries and their confirmation; `handler` entries and their dropping, nowhere: retired by ruling 1; `forge-check` entries, nowhere: retiring with B-290._
+- _Item 3, the courier routes: removed by B-563 (`/v1/courier/*`, `POST …/couriers`); the claim and mark routes a runner uses (`POST /v1/runner/outbox/claim`, `…/outbox/{repository}/{id}`) and who may deliver (`outbox.source`, R-BTN-188), to B-65._
+- _Item 4, the deliverer: a runner declaring the class, to B-65; the courier loop, nowhere: B-563._
+- _Item 5, the source's `withdraw(ticket, reason)` export: to B-65._
+- _Item 6, `baton.outbox-late`, the export rows and the model: to B-65; `model/lightQuestion.qnt` is deleted by B-564._
+- _Item 7, core bindings and "never bound": nowhere: retired by ruling 1._
+- _Tests: S-BTN-136, G-BTN-156 and S-BTN-191's proposal delivery, to B-65; S-BTN-81, nowhere: retired with the `forge-check` kind; S-BTN-68, nowhere: it goes with the checks (B-290); the courier cases, nowhere: B-563._)_
