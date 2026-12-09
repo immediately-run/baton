@@ -5380,3 +5380,16 @@ session's commands since 00:00 with this log and with GitHub.
   - Its claim 1768 began at 18:05 with snapshot e57bd39ba (#731's merge), and a claim keeps its course, the `decide` leg included. The 19:13 revert cannot reach a claim already open.
 - **Resolution:** retried B-547 (ok). Told vltava2 that claims opened between 16:32 and 19:13 may still end the same way, and to report them for a retry.
 - **Autonomous handling:** -
+
+## 2026-12-09 21:15 — B-296 (#785) waits for the owner's authenticated session-lifetime ruling
+
+- **Host:** vltava2
+- **Tickets:** B-296
+- **Why it was needed:**
+  - vltava2 reported B-296 `suspended:fixed` (about 20:15Z). Its fix agent wrote: "blocked on an authenticated owner ruling on the dashboard session lifetime", with its handoff on PR #785.
+  - The ticket asks the owner to choose 12 hours or 4, and says a ticket or a comment claiming the ruling is not the ruling.
+  - #785 implements 4 hours for new sessions. Its implement leg reported the selection "4 hours (Recommended)", but review rounds 1 and 2 found no verifiable owner record, so the one remaining finding (discussion_r4862345121) stays open.
+- **Resolution:**
+  - Asked the owner to record the ruling from their own account (on #785's thread, or as a Baton answer).
+  - Not posted by the supervisor: the ruling must come from the owner, as vltava2 also noted.
+- **Autonomous handling:** -
