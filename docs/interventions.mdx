@@ -5107,3 +5107,18 @@ session's commands since 00:00 with this log and with GitHub.
   - **Retries:** each ticket was confirmed held `non-retryable:blocked`, then retried with main's CLI (`ticket resolve … retry`). All 19 returned ok. vltava2-1208 was told; it has no retry tooling, so its tickets are retried from bering.
   - **Next:** the #613 and #758 landings get rerun.
 - **Autonomous handling:** -
+
+## 2026-12-09 08:45 — #613 hand-landed; B-301 retried
+
+- **Host:** bering
+- **Tickets:** B-474, B-475, B-301, B-542, B-544, B-545
+- **Why it was needed:**
+  - **#613:** the owner's yes of 2026-12-07; it changes `.baton/`, so it needs a human landing. `land.sh 613` merged main a300e0d6 in (fb5b06b66, no conflicts), the full suite was green, and the guard exited 0.
+  - **B-301:** released `cannot-finish:blocked` at pr-open (#786). Its fix leg had run on main's old check:api red, from before #782.
+  - **B-542, B-544, B-545:** each failed implement two or three times on "forge answered an invalid PR update order" (transient). B-545 has since opened its PR.
+  - **The 19 retried tickets:** all are `ready` at the top of the order (B-521, B-400 and B-371 expedited). `failed_rule max-claims` only says every runner is full: bering's four slots are held by long legs (B-547, B-545, B-526, B-298).
+- **Resolution:**
+  - #613 merged as d66aca08. `land.sh 758` is running.
+  - B-301 retried (ok).
+  - **Pending:** close B-474 and B-475 by PR, unless #613 closed them itself.
+- **Autonomous handling:** -
