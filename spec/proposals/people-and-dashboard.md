@@ -163,7 +163,7 @@ BATON_SPEC's sections are named with a rule or as `§11.3`, `§12.2`.
 
 R-BTN-155 governs where it and this section differ: one cookie per browser, its value replaced at
 every sign-in (`__Host-baton_session`, not a `bds_` value per session), with a session per tab;
-sessions of 12 hours; an owner's or member's repositories read on every request; sign-in codes
+the session lifetime; an owner's or member's repositories read on every request; sign-in codes
 with no role, bound by `baton admin open`, `owner open` or `member open` (`POST
 /v1/member/login-links` for a member key) and taking the binding key's role; the key chosen after
 authentication; and the confirmed acts R-BTN-155 names.

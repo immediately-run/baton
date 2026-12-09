@@ -170,8 +170,9 @@ Every value below is validated on write; a value over its cap is refused `invali
 - **R-BTN-16 (same-site with the product).** `status: built` A Baton may share its registrable domain with
   origins that run untrusted code. So, on every host:
   - **Cookies.** Baton sets one cookie and reads no other: the dashboard's
-    `__Host-baton_session` (living as long as the longest session bound to it, R-BTN-155), `__Host-` prefixed, host-only, `Secure`,
-    `HttpOnly` and `SameSite=Strict`, so no other origin on the domain can set or shadow it. A
+    `__Host-baton_session`, for the lifetime of the longest session bound to it (R-BTN-155).
+    It is `__Host-` prefixed, host-only, `Secure`, `HttpOnly` and `SameSite=Strict`, so no
+    other origin on the domain can set or shadow it. A
     second cookie, for a pending sign-in by code, is proposed
     ([people and dashboard, §3](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions)).
   - **Headers.** Every response carries `Content-Security-Policy: default-src 'self';
