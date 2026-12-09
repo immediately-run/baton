@@ -5235,3 +5235,14 @@ session's commands since 00:00 with this log and with GitHub.
   - (c) explicitly deferring home-PR auto-merge.
 - **Resolution:** a design decision for the owner; put to the owner.
 - **Autonomous handling:** -
+
+## 2026-12-09 18:25 — #792 merged (B-225 needs, B-297 depends); B-297 depend; B-504 test fixed by hand
+
+- **Host:** bering
+- **Tickets:** B-225, B-297, B-504
+- **Why it was needed:** the owner's answers (about 17:00): B-225 "yes" to its `needs:` line; B-297 "depend on B-565"; B-504 "fix the test by hand".
+- **Resolution:**
+  - **#792:** B-225 gets `needs: person:Cloudflare account owner …`, and B-297 gets `depends_on: [B-565]`. Merged at 18:13 on CI green and guard 0.
+  - **B-297:** after the sync, `ticket resolve … depend --condition 1355` returned ok (18:15).
+  - **B-504 (#716):** the CI failure was the test, not the code. #716 masks the forge token in GraphQL errors, and the facts tests' `GITHUB_TOKEN` is `'t'`, so every "t" was masked ("Resource no*** accessible"). Pushed f396a3efe, which gives the test a token-length value (whole file: 139 passed). B-504 had no claim. Retried (ok); its new head goes through run-tests and review.
+- **Autonomous handling:** -
