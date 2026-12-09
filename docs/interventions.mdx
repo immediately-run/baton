@@ -5144,3 +5144,20 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** vltava2-1208 reports B-541 suspended:reviewed at about 10:0xZ, with an Owner-Question on #789 (comment 7547773880). The CLI and Board findings are closed. The remaining blocker, `tickets/B-541.mdx:64`, is owner-only: the live dispatch failure is not diagnosed, and there is no day of evidence that pushed ends confirm within 15 min without a manual dispatch. The question: keep both checks in B-541 (0, the reviewer's recommendation), or move them to an operator follow-up (1)?
 - **Resolution:** recorded; waits for the owner's answer.
 - **Autonomous handling:** -
+
+## 2026-12-09 12:50 — B-400 merged; three merge legs declined on human-only paths; hand-landing queue
+
+- **Host:** bering, vltava2
+- **Tickets:** B-400, B-521, B-394, B-534, B-298
+- **Why it was needed:**
+  - **B-400:** #666 merged; done at merged. The first of the retried tickets to merge.
+  - **B-394:** its merge agent declined #634 (55 files under `.baton/`, the merge launcher among them). It notes the exact head passed CI and was approved by Baton.
+  - **B-534:** its merge agent declined #771, which changes `CLAUDE.md`. It notes the exact head passed CI and review.
+  - **#731 (B-521):** `land.sh 731`'s suite (baffa64ee) was red on one test, `migrations-0181.test.ts`, "Hook timed out in 10000ms". Rerun alone, it passes. Main had moved meanwhile (B-400's #666).
+  - **#758:** `finish758.sh` stopped on "main moved" (#666). Its waiter, `after731.sh`, never fired: its pgrep for "land.sh 731" matched the launching shell. Stopped.
+  - **B-298:** released transient again on "the default branch moved while testing".
+- **Resolution:**
+  - **`landq-1209b.sh`:** runs `land.sh 731`, then 758, then 634. #731 has merged main 48eaedb4 in, with no conflicts (bf779a897).
+  - **#771:** waits for the owner's word, because `CLAUDE.md` is agent instruction, like `docs/context/`.
+  - B-504 and B-537 have reached merge; B-371 and B-547 are suspended:reviewed. The retried tickets are moving normally.
+- **Autonomous handling:** -
