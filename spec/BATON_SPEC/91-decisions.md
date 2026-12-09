@@ -73,6 +73,8 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 
 - Chose child tickets as the only parallelism over several positions in one ticket (R-BTN-4, R-BTN-86, R-BTN-165).
 - Chose one active claim per ticket and several per runner, each in a clone of its own under the runner's one lease, over one claim per runner and over lanes (R-BTN-4, R-BTN-58, R-BTN-72).
+- Chose one claim ceiling per key, default 32, set only with authority over every arena it is granted in (R-BTN-58), over a ceiling on each grant and over the lowest of each arena's owners' settings (R-BTN-4, R-BTN-58).
+- Chose a runner's concurrency changed live through a socket on its host, lasting until it exits, over a restart, a call to Baton and a file the next start reads (R-BTN-375).
 - Chose a runner-declared lease timeout over a per-claim duration (R-BTN-9).
 - Chose sidecar heartbeats with fencing over heartbeats from the agent thread (R-BTN-6, R-BTN-7, R-BTN-19).
 - Chose reaping (the alarm for a silent runner, a force-reap for a hung one) over a release message to a dead runner (R-BTN-19).
@@ -207,3 +209,4 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a session claim's arrival as the holder's, carried by its move with a writer `session` of its own that a policy admits or not, over admitting `owner` and `member` writers for `std:arrival@1`, which would let a key move a ticket outside any claim, and over the `runner` writer, which no policy could tell from a person (R-BTN-372, R-BTN-181).
 - Chose a brief of pointers at the claim's `snapshot_sha`, which the person's client reads, over Baton reading the leg's instructions from git (R-BTN-372).
 - Chose to end a session claim in the call that delivers a release or a stop, over waiting for an acknowledgement no process sends (R-BTN-372).
+- Chose to have a dependency target take its waiting tickets' expedite and rank, an inherited expedite sharing rule 2's lane after an owner's own, kept in a table of its own, and a wait reach Needs you only through the nearest ticket stuck for its own reason, over a person asked about each wait; on B-564's person leg for the dependency question, not on the retired dependency suspension (R-BTN-163, R-BTN-370).

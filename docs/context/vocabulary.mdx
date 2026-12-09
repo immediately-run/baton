@@ -107,6 +107,11 @@ its leg starts, for each such capability rule 4 matched for that leg (the ticket
 the leg's), and a claim past capacity is refused (R-BTN-178). Not the tenant's capacity envelope
 (R-BTN-87), which no claim is refused by.
 
+**Concurrency, key ceiling.** Two bounds on how many claims runners hold at once. A runner's
+**concurrency** is its own statement of what its host can run, which the host may change while
+the runner runs (R-BTN-375); a runner key's **ceiling** is one number for the key, set as
+R-BTN-58 says, counting its claims in every arena (R-BTN-4). Neither is a seat.
+
 **Claim.** A runner's lease on one ticket. It runs one or more legs and ends **done**,
 **suspended** at a station, or **released**.
 
@@ -140,6 +145,12 @@ stands from the moment Baton records it.
 
 **Block.** Why a leg cannot start — another ticket, a missing capability, an unmet outside need,
 a backoff, an open condition.
+
+**Waits on, dependency target, stuck.** A ticket **waits on** another, its **dependency
+target**, while a posted dependency holds it back, and a target takes the urgency of the tickets
+that wait on it (R-BTN-370). A ticket is **stuck** when it or a ticket it waits on has a hold, an
+open condition or a queued person's leg; a wait reaches Needs you only through the nearest
+ticket stuck for its own reason, not as an entry of its own (R-BTN-163).
 
 **Ticket state.** The one word the dashboard draws a ticket under, every other that applies
 listed beside it as a reason; the states, their precedence and the Tickets screen's tabs are
