@@ -21,7 +21,7 @@ The mockup draws the *content* of the screens and their visual language; the das
 
 - **The operator**, an instance administrator, most often on a laptop, sometimes on a phone.
   They check in a few times a day, want the exceptions first and rarely browse.
-- **A repository owner**, reading their course's record: what waits longest, which legs
+- **An arena owner**, reading their course's record: what waits longest, which legs
   fail.
 
 ## The questions it answers, in priority order
@@ -49,7 +49,7 @@ follows them.
    envelope — and the instance view runners rank from (shared resources and their readings).
 
 These are answered on the entity screens of [BATON_SPEC §11.4](../../spec/BATON_SPEC/11-people.md#sec-11-4):
-the overview strip on every repository screen — running now · ready · needs you — and Conditions
+the overview strip on every arena screen — running now · ready · needs you — and Conditions
 (1); Board (2); Runners (3); a runner's page (4); Board and Tickets (5); Courses (6); Sync (7);
 the tenant screens `/state`, `/instances` and `/resources` (8). Running, Ready and Needs you
 are no longer screens of their own (the owner, 2026-11-09): the task answers stay one glance
@@ -58,15 +58,15 @@ away on the strip, and each screen is one entity.
 ## What it does
 
 Expedite, hold, cancel (a hold plus a release message), stop a leg, request a runner's status,
-resync a repository and resolve a condition — an owner's session on its repositories, an
+resync an arena and resolve a condition — an owner's session on its arenas, an
 administrator's everywhere; answer a person's leg — an owner's session, or a member's holding the
 leg's `asks` label, where the policy admits its writer ([R-BTN-181](../../spec/BATON_SPEC/12-security.md#sec-12-8)), the
 `baton decision answer` line drawn beside the buttons; force-reap (with confirmation), confirm an adoption,
-confirm or release an unconfirmed completion, force a resync onto a rewritten head, and cut over a
-repository — an administrator's only (BATON_SPEC [R-BTN-155](../../spec/BATON_SPEC/11-people.md#sec-11-4)). Every control is a registry action
+confirm or release an unconfirmed completion, force a resync onto a rewritten head, and cut over an
+arena — an administrator's only (BATON_SPEC [R-BTN-155](../../spec/BATON_SPEC/11-people.md#sec-11-4)). Every control is a registry action
 behind the same `authorize` as the CLI and the API ([R-BTN-129](../../spec/BATON_SPEC/11-people.md#sec-11-3)). Every screen draws the controls
 its session's role may call, as the CLI offers them ([R-BTN-186](../../spec/BATON_SPEC/12-security.md#sec-12-8)), each also naming its CLI command:
-repositories, owners, members, grants, probes and bars included. Opening sessions, confirming,
+arenas, owners, members, grants, probes and bars included. Opening sessions, confirming,
 minting bearer credentials and export stay with the key, and authority-changing acts wait for the
 key's confirmation ([R-BTN-155](../../spec/BATON_SPEC/11-people.md#sec-11-4)).
 
@@ -82,12 +82,12 @@ key's confirmation ([R-BTN-155](../../spec/BATON_SPEC/11-people.md#sec-11-4)).
   exception is the confirmation-code dialog, which polls every 5 seconds for its two minutes
   ([BATON_SPEC §11.4](../../spec/BATON_SPEC/11-people.md#sec-11-4)).
 - **One entity per screen.** The dashboard is a walk down the tree the REST API, the CLI and MCP
-  already draw: sign in (`/login`), pick a repository (`/`), then one entity per screen under
+  already draw: sign in (`/login`), pick an arena (`/`), then one entity per screen under
   `/repositories/{r}/…` — Board, Tickets, Goals, Courses, Conditions, Runners, the credentials,
   the governance knobs, Sync — and the tenant screens for an administrator. Every screen is
   drawn from that entity's REST reads, and its controls are the registry actions `ui.view`
   places there (R-BTN-129), so what a session sees and what it can do come from one definition.
-  A control whose answer depends on the repository's policy is drawn only where the read says
+  A control whose answer depends on the arena's policy is drawn only where the read says
   the session may take it; the page never reads the policy to decide.
 - **React and TypeScript, one built bundle.** The owner's choice (2026-11-09) replaces the earlier
   dependency-free rule: React with no other runtime dependency, TypeScript, one esbuild bundle
@@ -128,7 +128,7 @@ TypeScript, built by `npm run build:ui` into the one bundle both hosts serve at
   [BATON_SPEC §14](../../spec/BATON_SPEC/14-api.md#sec-14). A screen's controls are the entries
   whose `ui.view` names it, as `GET /v1/actions` lists them to the session — never a button the
   screen knows of itself. `npm run check:actions` holds the two tables together.
-- **What V1's Needs you listed.** Conditions (`GET …/needs-you`) for a repository, State
+- **What V1's Needs you listed.** Conditions (`GET …/needs-you`) for an arena, State
   (`GET /v1/admin/tenant`) for the instance, Sync for an adoption; `test/lib/needsYouLedger.ts`
   is the list, key by key, and S-BTN-305 checks it against the state.
 - **The whole state in one request** is a terminal's: `GET /v1/admin/state`, an administrator's
