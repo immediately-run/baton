@@ -10,13 +10,24 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { answerPlan, confirmAsk, confirmCapacity, createApiKey, duration, main, parseArgs, plan, policyDiff, send, workingTreeOf } from '../../cli/baton.mjs';
 import { formatDecision, listOnce, plain, watch, WATCH_EVERY_MS } from '../../cli/decisions.mjs';
-import { Git, ORIGIN, setAdminKeys, setClock } from '../helpers';
-import type { TestKey } from '../lib/sshKeys';
+import { Git, ORIGIN, keyCall, setAdminKeys, setClock, setHumanKeys } from '../helpers';
+import { makeKey, type TestKey } from '../lib/sshKeys';
 import { ACTIONS, listsSession, matchAction } from '../../src/core/actions';
 import { call as hostCall } from '#host';
 
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner';
 const key = (p: string) => p;
+
+it('plans signed owner sync-key commands with explicit destructive confirmation', () => {
+  expect(plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'mirror'], key)).toMatchObject({
+    method: 'POST', path: '/v1/owner/docs/sync-keys', body: { public_key: PUB, role: 'mirror' },
+  });
+  expect(plan('owner', ['sync-key', 'revoke', 'docs', 'SHA256:a/b+', '--yes'])).toMatchObject({
+    method: 'POST', path: '/v1/owner/docs/sync-keys/SHA256%3Aa%2Fb%2B/revoke', body: { confirm: true }, confirm: { yes: true },
+  });
+  expect(plan('owner', ['sync-key', 'revoke', 'docs', 'SHA256:abc'])).toMatchObject({ confirm: { yes: false } });
+  expect(() => plan('owner', ['sync-key', 'add', 'docs', PUB])).toThrow('--role');
+});
 
 it.each(['owner', 'admin'])('%s grant sends only named changes', (role) => {
   const command = ['grant', 'docs', '--key', PUB];
@@ -493,6 +504,40 @@ describe('send: signed with a key file, verified by Baton', () => {
     expect(ok.status).toBe(200);
     expect(ok.json).toMatchObject({ url: expect.stringMatching(/\/login#[0-9a-f]{64}$/) });
     expect(await send(ORIGIN, plan('admin', ['open']), other, fetchImpl)).toMatchObject({ status: 401, json: { code: 'unauthenticated' } });
+  });
+
+  it('S-BTN-185: a non-FIDO human ownership approval displays the exact request without a code prompt', async () => {
+    const file = join(dir, 'human');
+    const added = join(dir, 'new-owner.pub');
+    expect(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]).status).toBe(0);
+    expect(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', join(dir, 'new-owner')]).status).toBe(0);
+    await setClock(Date.now());
+    const human = readFileSync(`${file}.pub`, 'utf8').trim();
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    await setHumanKeys(human);
+    await setAdminKeys(admin);
+    expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [human] })).toMatchObject({ status: 200 });
+    const stderr: string[] = [];
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { stderr.push(String(chunk)); return true; });
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') {
+        const headers = new Headers(init.headers);
+        expect(stderr.join('')).toContain(`"@method": POST\n"@authority": ${new URL(ORIGIN).host}\n"@path": /v1/owner/docs/owners`);
+        expect(stderr.join('')).toContain(`"content-digest": ${headers.get('Content-Digest')}`);
+        expect(stderr.join('')).toContain(`Request body:\n${JSON.stringify(JSON.parse(String(init.body)), null, 2)}`);
+        expect(stderr.join('')).not.toContain(' to sign:');
+      }
+      return hostCall(new Request(url, init));
+    });
+    try {
+      expect(await main(['owner', 'owners', 'docs', '--add', added, '--dev', '-i', file, '--url', ORIGIN]), stderr.join('')).toBe(0);
+      expect(fetch).toHaveBeenCalledWith(`${ORIGIN}/v1/owner/docs/owners`, expect.objectContaining({ method: 'POST' }));
+    } finally {
+      fetch.mockRestore();
+      out.mockRestore();
+      err.mockRestore();
+    }
   });
 
   it('baton key create makes an API key whose file -i sends as a bearer Baton accepts (R-BTN-159)', async () => {
