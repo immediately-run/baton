@@ -100,7 +100,8 @@ export class QueueHealth {
       for (const { repository_id } of this.rows<{ repository_id: string }>(`SELECT p.id AS repository_id FROM repositories p
         WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL AND EXISTS (
           SELECT 1 FROM queue_health_episodes q WHERE q.repository_id = p.id AND q.queued_since <= ?)`, now - WAIT_MS)) {
-        if (!open.delete(repository_id)) conditions.notifyCore(repository_id, QUEUE_HEALTH, null, {});
+        // Like the old queue notices, this is a projection, not a new mirror event.
+        if (!open.delete(repository_id)) conditions.notifyCore(repository_id, QUEUE_HEALTH, null, {}, { log: false });
       }
       for (const repo of open) conditions.closeCore(repo, QUEUE_HEALTH, null);
     });

@@ -2,7 +2,7 @@
 import { env, runInDurableObject } from 'cloudflare:test';
 import { expect, it } from 'vitest';
 import type { Baton } from '../../src/cloudflare/baton';
-import { rewindResourceRetirement, seedLegacyQueueHealthRunners, seedLegacyResourceBlocks } from '../lib/migrationRewind';
+import { rewindResourceRetirement, seedLegacyQueueHealth, seedLegacyResourceBlocks } from '../lib/migrationRewind';
 
 it('clears resource-only block ages silently and preserves surviving blocks and queue facts', async () => {
   await runInDurableObject(env.BATON.get(env.BATON.idFromName('migrations-0170')), (o: Baton, state: DurableObjectState) => {
@@ -42,19 +42,7 @@ it('retires old notices and resource evidence while retaining queue refusal coun
     seedLegacyResourceBlocks(sql);
     const now = 16 * 60_000;
     o.core.now = () => now;
-    seedLegacyQueueHealthRunners(sql, now);
-    sql.exec(`INSERT INTO queue_refusals VALUES
-      ('docs', 'docs:A', 'implement', 1, 7, 'resource', 1),
-      ('docs', 'docs:B', 'implement', 1, 8, 'resource', 1),
-      ('docs', 'docs:B', 'implement', 1, 8, 'blocked', 2)`);
-    sql.exec(`INSERT INTO runner_starvation VALUES (7, 'docs', 1, 'resource', 1)`);
-    sql.exec(`INSERT INTO conditions (repository_id, type, ticket_id, leg, disposition, raised_at, detail_json) VALUES
-      ('docs', 'baton.unclaimable', 'docs:A', 'implement', 'notify', 1, '{"codes":[{"code":"resource","count":1}]}'),
-      ('docs', 'baton.unclaimable', 'docs:B', 'implement', 'notify', 1, '{"codes":[{"code":"resource","count":1},{"code":"blocked","count":2}]}'),
-      ('docs', 'baton.no-runner', NULL, NULL, 'notify', 1, NULL),
-      ('docs', 'baton.runner-starved', NULL, NULL, 'notify', 1, NULL),
-      ('docs', 'baton.capability-missing', 'docs:C', 'implement', 'notify', 1, NULL),
-      ('docs', 'baton.other', NULL, NULL, 'notify', 1, NULL)`);
+    seedLegacyQueueHealth(sql, now);
     const health = o.core.queueHealth;
     const diagnosis = (ticket: string, code: string) => ({ repository_id: 'docs', ticket_id: `docs:${ticket}`, leg: 'implement', queued_since: 1, code });
     health.remember(7, [diagnosis('C', 'resource')]);

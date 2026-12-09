@@ -356,7 +356,7 @@ export class Conditions {
   }
 
   /** R-BTN-163: refresh an open repository/runner notice or reopen its recent entry. */
-  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>) {
+  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>, { log = true } = {}) {
     const now = this.c.now();
     const prior = this.rows<{ id: number; outcome: string }>(`SELECT id, outcome FROM conditions
       WHERE repository_id = ? AND type = ? AND ticket_id IS NULL AND COALESCE(ref, '') = ?
@@ -371,7 +371,7 @@ export class Conditions {
       detail_json = ?, reraised = reraised + 1 WHERE id = ?`, now, json, prior.id);
     else this.exec(`INSERT INTO conditions (repository_id, type, ref, disposition, raised_at, detail_json)
       VALUES (?, ?, ?, 'notify', ?, ?)`, repo, type, ref, now, json);
-    logEvent(this.c.store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
+    if (log) logEvent(this.c.store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
   }
 
   closeCore(repo: string, type: string, ref: string | null, ticket: string | null = null) {

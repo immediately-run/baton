@@ -71,6 +71,7 @@ it('reports a leg no runner has asked for and keeps it open after registration',
   expect(await report()).toMatchObject({ legs: [{ ticket_id: 'docs:T-1', codes: [] }], live_runners: [], by_runner: [] });
   const opened = await notices();
   expect(opened).toMatchObject([queueNotice]);
+  expect(await rows("SELECT seq FROM events WHERE kind = 'condition' AND detail_json->>'type' = ?", queueNotice.type)).toEqual([]);
   const a = await register('vm-a');
   await tick();
   expect(await notices()).toEqual(opened);
