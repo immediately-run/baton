@@ -357,6 +357,7 @@ export async function ticketsCheckMain(argv: string[], io: TicketsIo = {}): Prom
   let prBase: string | null = null;
   let claimedStatusOnly = false;
   let forgePath: string | null = null;
+  let filingId: string | undefined;
   let offline = io.offline;
   let identity = io.identity;
   let url = io.url;
@@ -375,6 +376,7 @@ export async function ticketsCheckMain(argv: string[], io: TicketsIo = {}): Prom
     else if (a === '--offline') offline = true;
     else if (a === '-i') identity = value();
     else if (a === '--url') url = value();
+    else if (!a.startsWith('-') && filingId === undefined) filingId = a;
     else throw new Error(`${a}: not a flag of baton tickets check`);
   }
   // The settings first: a repository with none has no page to judge, and the check says so.
@@ -384,6 +386,7 @@ export async function ticketsCheckMain(argv: string[], io: TicketsIo = {}): Prom
   const { keyFile, repository, url: boardUrl } = target ?? {};
   const code = await checkTicketsMain(['--repo', root], {
     log: (l) => lines.push(l),
+    filingId,
     ...(keyFile && repository && boardUrl ? { boardDone: () => readDoneTickets({ url: boardUrl, keyFile, repository, fetchImpl: io.fetchImpl }) } : {}),
   });
   const page = pageFinding(root, settings);
@@ -500,7 +503,8 @@ export function ticketsHelp(): string[] {
     'baton tickets order [REPO] [-i KEY] [--runner-state FILE]    show rank and ready position',
     'baton tickets order --ready -i KEY --runner-state FILE      show this runner’s offers and sort keys',
     'baton tickets filing-order [PARENT]    print an order for dibber new in this checkout',
-    'baton tickets check [--repo DIR] [--quiet]    check the tickets without posting them',
+    'baton tickets check [<id>] [--repo DIR] [--quiet]    check the store without posting it',
+    '  With <id>, also show filing warnings for that ticket only (never findings).',
     '  With -i KEY or BATON_KEY_FILE, report live files for board-done tickets; --offline skips this read.',
     '                   --pr BASE [--claimed-status-only] [--forge FILE]',
     '                                                  also print the computed ticket-PR view',
