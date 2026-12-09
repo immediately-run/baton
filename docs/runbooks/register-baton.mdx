@@ -210,16 +210,18 @@ windowed to one per 30 seconds plus one trailing (R-BTN-73). Configure it once, 
    npx wrangler secret put BATON_GITHUB_WEBHOOK_SECRET < ~/baton_github_webhook_secret
    ```
 
-1b. **`GITHUB_DISPATCH_TOKEN`** — every dispatch the webhook path makes is
-   sent with it (`src/cloudflare/baton.ts`; without it the dispatch fails and the ten-minute
-   backstop retries into the same missing token). A delivery dispatches not only its own
-   arena but every arena whose tickets name it, and this one token sends
-   them all — so its **Actions: write** must cover every arena's config repository the delivery may
-   dispatch: `baton` and `docs`:
+1b. **`BATON_GITHUB_APP_ID` and `BATON_GITHUB_APP_KEY`** — the host uses the App ID and
+   PEM private key to mint short-lived installation tokens for dispatch. Install the App with
+   **Actions: write** on each arena's GitHub config repository Baton may dispatch (here, `baton`
+   and `docs`). On Cloudflare, configure the ID as a binding and the PEM key as a secret:
 
    ```sh
-   npx wrangler secret put GITHUB_DISPATCH_TOKEN        # Actions: write on baton AND docs
+   npx wrangler secret put BATON_GITHUB_APP_KEY < /path/to/app-private-key.pem
    ```
+
+   On the local host, use `--github-app-id` and `--github-app-key <file>` or the same two names
+   in `--config`. Without either setting, GitHub dispatch is off; scheduled syncs and pulls
+   still work. The inbound webhook secret is separate from the dispatch key.
 
 2. The secret must also be the App's *current* webhook secret: GitHub signs every delivery with
    it, and Baton answers `401 unauthenticated` to every unsigned one when the secret is set
