@@ -2,8 +2,8 @@
 title: "B-328 — Session claims from the CLI: baton session claim holds a person's claim with claim.renew, fences the person's checkout, and serves the leg's channel"
 id: B-328
 project: operator-work
-status: in-progress
-updated: 2026-12-08
+status: in-review
+updated: 2026-12-09
 repos:
   - baton
 tags:
@@ -12,7 +12,7 @@ description: "Build ticket ownership's session claim in its CLI form: a claim ma
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/788]
 depends_on:
   - B-327
 ---
@@ -160,3 +160,4 @@ _2026-12-09: 0183 rebuilds `claims` and `messages` under `PRAGMA defer_foreign_k
 PostgreSQL's `DROP NOT NULL`, and a move starts from a schema, not a replay); `scripts/lib/sql-dialect.mjs`
 exempts them there and nowhere else, and 0061's allowance is gone with it. The lapse query
 searches the new `claims_session_lease` index (B-236)._
+_2026-12-09: in review, https://github.com/immediately-run/baton/pull/788 (status set by hand: dibber is not installed here)._
