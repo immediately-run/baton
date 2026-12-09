@@ -5254,3 +5254,20 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-427's open design decision (see 18:00). The owner leaned toward (b), to stay forge-agnostic, asked for the supervisor's recommendation, and then said "post your decision there".
 - **Resolution:** posted on #699 (discussion_r4860687400): (b), built as a non-forced fast-forward of main to the tested merge commit. A moved main refuses the push and the leg retests. Keep the refusal where both SHAs cannot be pinned. Amend B-427 and its spec rows, with a test of the refused push. B-427 is suspended:fixed, not held, so its next leg reads the decision.
 - **Autonomous handling:** -
+
+## 2026-12-09 18:55 — #731's landing broke every leg; revert PR #795
+
+- **Host:** bering, vltava2
+- **Tickets:** B-521, B-434, B-416, B-439, B-301, B-296, B-545, B-526
+- **Why it was needed:**
+  - **The cause, the supervisor's own:** #731 (B-521), hand-landed at 16:32 under the hand rule, added a `decide` leg and `std:owner-question@1` to the create-pr course. The runners' course follows main; both runners run CLI f7a69036, which does not know `decide`.
+  - **The effect:** from 16:54 every claimed leg ended `released:cannot-finish:contract-output` ("fix cannot queue decide at fixed"), and its ticket was held: B-434, B-416, B-439, B-301, B-296, B-545, B-526 on bering.
+  - **Why the checks missed it:** the hand rule's full suite tests the PR's own code, not the runners' pinned CLI against the new course.
+  - **Found by:** the owner noticed that no notifications had come since the morning.
+- **Resolution:**
+  - Paused the landing queue (`queue.hold`); #634 is next, with 55 more `.baton/` files.
+  - The owner's "yes": revert PR #795 (87c60c343 reverts e57bd39ba). Locally typecheck, check:api, check:spec and check:wiki pass, the create-pr legs match the standard ones, and course.json has no `decide`. `merge795.sh` merges on green CI and guard 0.
+  - **Then:** retry the held tickets, and ask vltava2 for its list.
+  - **Lesson for the hand rule:** a PR that changes `.baton/courses/` must also be checked against the runners' pinned CLI, not only by the suite; course changes land with the pin that supports them.
+  - **Notifications:** none were lost. ntfy carries only `interact` conditions. Dependency stops (B-264, B-412, B-415, B-542, B-544) and decisions (B-25, B-371, B-477) never reach it.
+- **Autonomous handling:** -
