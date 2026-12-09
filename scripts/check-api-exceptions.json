@@ -1,6 +1,8 @@
 {
   "routes": {
     "specifiedOnly": {
+      "POST /v1/admin/keys/{}/ceiling": "B-580",
+      "POST /v1/owner/{}/keys/{}/ceiling": "B-580",
       "POST /v1/owner/{}/members": "B-338",
       "POST /v1/runner/claims/{}/reselect": "B-352",
       "POST /v1/runner/selections": "B-352",
@@ -25,6 +27,7 @@
     "specifiedOnly": {
       "dashboard_cookies": "B-76",
       "human_challenges": "B-340",
+      "inherited_urgency": "B-543",
       "leg_attempts": "B-277",
       "repository_members": "B-338",
       "selection_handouts": "B-352",

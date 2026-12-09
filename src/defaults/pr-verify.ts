@@ -15,7 +15,7 @@ import { uneditedGithubComment, type GithubCommentText } from './forges/github-c
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
-import type { MergeMethod, OpenPrRef } from './forges/types';
+import type { OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
 import { verificationCause } from './verification-cause';
@@ -346,6 +346,14 @@ interface MergedRead {
   remote?: string;
 }
 
+export class MultipleHomePrs extends LegError {
+  constructor(prs: number[]) {
+    super('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
+    this.prs = prs;
+  }
+  readonly prs: number[];
+}
+
 export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   let target = targetOf(ask);
   if (!ask.forge_home) {
@@ -358,29 +366,11 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   const forge = forgeClient(target, { run, checkout: ask.checkout });
   const prs = (await forge.listOpenPrs())
     .filter((pr) => owns(ask, target.path, null, pr));
-  if (prs.length > 1) throw new LegError('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
+  if (prs.length > 1) throw new MultipleHomePrs(prs.map((pr) => pr.number));
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}),
-    merge: async (head: string, branch: string, method: MergeMethod, verifyBase: () => void) => {
-      const current = await forge.readPr(pr.number);
-      if (current.state !== 'open' || current.draft || !current.sameRepository || current.headRefName !== pr.headRefName || current.headRefOid !== head) {
-        throw new LegError('error.transient', 'refusing to merge: the gated PR changed during preflight');
-      }
-      if (current.baseRefName !== branch || await forge.defaultBranch() !== branch) {
-        throw new LegError('error.blocked', 'refusing to merge: the PR does not target the default branch');
-      }
-      // These forge APIs compare the head SHA on the write, but do not accept a base SHA.
-      verifyBase();
-      try { await forge.mergeAtHead(pr.number, head, method); }
-      catch (e) {
-        const detail = verificationCause(e);
-        const status = (e as { status?: number }).status;
-        const refused = [403, 405, 409, 422].includes(status ?? 0) || /HTTP (403|405|409|422)\b/.test(detail);
-        throw new LegError(refused ? 'error.blocked' : 'error.transient', `conditional home PR merge ${refused ? 'was refused' : 'was not confirmed'}: ${detail}`);
-      }
-    } };
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
 
 /** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
@@ -434,7 +424,7 @@ export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
  * or a repository the forge does not answer for fails the leg, naming it; a PR closed unmerged
  * counts as none, as the station function reads it. Returns the merged PRs, `#n` or
  * `owner/name#n`. */
-export async function verifyPrsMerged(ask: PrOpenAsk & { expectedHomeHead?: { branch: string; head: string } }, run: PrExec): Promise<string[]> {
+export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<string[]> {
   const id = bareId(ask.ticket);
   const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, id));
   const slug = ask.forge_home?.path ?? originSlug(run, ask.checkout);
@@ -473,10 +463,6 @@ export async function verifyPrsMerged(ask: PrOpenAsk & { expectedHomeHead?: { br
   const claimed = found.filter((f) => f.merged?.length);
   if (claimed.length === 0) {
     throw new LegError('error.blocked', `the merge agent exited 0, but no merged PR on a branch matching ${patterns.join(' or ')} for ticket ${id} exists in ${found.map((f) => label(f.repo)).join(' or ')} — the leg reports merged only when the forge shows one`);
-  }
-  const expected = ask.expectedHomeHead;
-  if (expected && !claimed.some((f) => f.repo === null && f.merged?.some((p) => p.headRefName === expected.branch && p.headRefOid === expected.head))) {
-    throw new LegError('error.blocked', 'the forge did not verify that the merged home PR used the green-gated head');
   }
   const facts = (await Promise.all(claimed.map(async (f) => {
     let defaultBranch: string;

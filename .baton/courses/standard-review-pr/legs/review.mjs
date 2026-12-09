@@ -1936,6 +1936,15 @@ var require_saxes = __commonJS({
   }
 });
 
+// src/core/decisionTypes.ts
+var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
+var DECISION_TYPE_NAME = "std:decision@1";
+var OWNER_QUESTION_SCHEMA = "std:owner-question@1";
+var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
+var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
+var isDependencyAnswerId = (id) => id.startsWith(`${DEPENDENCY_OUTPUT}-`) && /^[1-9][0-9]*$/.test(id.slice(DEPENDENCY_OUTPUT.length + 1));
+var goOnLabel = (ticket) => `Go on without ${ticket}`;
+
 // src/defaults/stub-runtime.ts
 import { execFileSync as execFileSync3, spawn as spawn3 } from "node:child_process";
 import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync3, readFileSync as readFileSync3, realpathSync as canonicalPath, rmSync as rmSync4, symlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
@@ -3111,12 +3120,6 @@ var RESOURCES = [
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
 
-// src/core/decisionTypes.ts
-var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
-var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
-var isDependencyAnswerId = (id) => id.startsWith(`${DEPENDENCY_OUTPUT}-`) && /^[1-9][0-9]*$/.test(id.slice(DEPENDENCY_OUTPUT.length + 1));
-var goOnLabel = (ticket) => `Go on without ${ticket}`;
-
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;
@@ -3172,7 +3175,12 @@ var DETAIL_SCHEMAS = {
   other: { ...COMMON }
 };
 var isHttpsPointer = (v) => typeof v === "string" && v.length <= 1e3 && v.startsWith("https://") && !/[\s\u0000-\u001f\u007f]/.test(v);
-var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
+function checkOwnerQuestion(raw) {
+  const b = registrationObject(raw, ["question", "finding"]);
+  const question = matches(DECISION_QUESTION, "question")(b.question);
+  const finding = optional(b.finding, matches(DECISION_QUESTION, "finding"));
+  return { question, ...finding !== void 0 ? { finding } : {} };
+}
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
 var DEPENDENCY_EVIDENCE = displayLine(200);
 function checkTicketDependency(raw) {
@@ -3220,7 +3228,7 @@ function checkOutputs(v) {
       } catch {
       }
       if (n > VALUE_MAX_BYTES) bad(`${at}.value`, `must be at most ${VALUE_MAX_BYTES} bytes serialized; give a larger output by pointer`);
-      return { name, schema: o.schema, value: o.schema === REVIEW_QUESTION_SCHEMA ? checkReviewQuestion(o.value) : o.value };
+      return { name, schema: o.schema, value: o.schema === REVIEW_QUESTION_SCHEMA ? checkReviewQuestion(o.value) : o.schema === OWNER_QUESTION_SCHEMA ? checkOwnerQuestion(o.value) : o.value };
     }
     const uri = o.uri;
     if (typeof uri !== "string" || uri.length > 1024 || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {
@@ -3295,6 +3303,9 @@ function reviewFixAnswer(answers, previous) {
   return answer?.label && answer.answered_by ? { decision: answer.decision, option: answer.label, answered_by: answer.answered_by } : null;
 }
 
+// src/defaults/host-flaky.ts
+var HOST_FLAKY_SCHEMA = "std:host-flaky@1";
+
 // src/defaults/course-pr.ts
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
 var REVIEW_DEFAULTS_PATH = ".baton/courses/create-pr/review-defaults.json";
@@ -3306,6 +3317,8 @@ function readReviewDefault(text) {
   return rounds;
 }
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
+var DECIDE_INPUT = { answer: { from: "decide.answer", required: false } };
+var DECIDE_REVIEW_INPUT = { ...DECIDE_INPUT, "review-question": { from: "review.review-question", required: false } };
 var VERDICT = /^<!--\s*baton:verdict\s+(approve|changes)\s*-->/;
 function verdictOf(r) {
   if (r.state === "APPROVED") return "approve";
@@ -3950,8 +3963,7 @@ function forgeClient(repo, opts = {}, reader) {
   const all = (endpoint) => api.list(endpoint, adapter.pageSizeKey);
   const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
   const host = new URL(repo.webBase).host;
-  const cliApi = cli ? (endpoint, payload, method) => githubCliRequest(cli, endpoint, host, payload, method) : null;
-  const baseRef = (p) => repo.forge === "gitlab" ? field(p, "target_branch") : field(p, "base", "ref");
+  const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
   const openHead = (p) => {
     return { ...adapter.head(p), ...isDraft(repo.forge, p) ? { draft: true } : {} };
   };
@@ -4054,24 +4066,9 @@ function forgeClient(repo, opts = {}, reader) {
     async readPr(number2) {
       if (!prNumber(number2)) throw new Error("invalid PR number");
       const endpoint = `${pulls2}/${number2}`;
-      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
-      const pr = { ...openHead(raw), state: adapter.restFacts?.state(raw) ?? githubPrState(raw), ...mergeRefs(baseRef(raw), field(raw, "merge_commit_sha")) };
+      const pr = adapter.head(cliApi ? cliApi(endpoint) : await api.request(endpoint));
       if (pr.number !== number2) throw new Error("forge answered for a different PR");
       return pr;
-    },
-    async mergeAtHead(number2, head, method) {
-      if (!prNumber(number2) || !sha(head)) throw new Error("invalid conditional PR merge");
-      const endpoint = `${pulls2}/${number2}/merge`;
-      if (repo.forge === "gitea") {
-        const res = await api.response(endpoint, { Do: method, head_commit_id: head });
-        if (!res.ok) throw Object.assign(new Error(`Gitea refused the conditional merge (HTTP ${res.status})`), { status: res.status });
-        return;
-      }
-      const payload = repo.forge === "github" ? { sha: head, merge_method: method } : { sha: head };
-      const result = cliApi ? cliApi(endpoint, payload, "PUT") : await api.request(endpoint, payload, "PUT");
-      if (repo.forge === "github" ? field(result, "merged") !== true : field(result, "state") !== "merged") {
-        throw new Error("the forge did not confirm the conditional merge");
-      }
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
@@ -4147,9 +4144,9 @@ function checkConclusion(check) {
   return typeof value === "string" ? value : null;
 }
 var SHA2 = /^[0-9a-f]{40}$/;
-function githubCliRequest(run2, endpoint, host, payload, method = "POST") {
+function githubCliRequest(run2, endpoint, host, payload) {
   const args = ["api", ...host ? ["--hostname", host] : [], endpoint.slice(1)];
-  if (payload) args.push("-X", method, ...Object.entries(payload).flatMap(([k, v]) => ["-f", `${k}=${String(v ?? "")}`]));
+  if (payload) args.push("-X", "POST", ...Object.entries(payload).flatMap(([k, v]) => ["-f", `${k}=${String(v ?? "")}`]));
   return JSON.parse(run2(args));
 }
 function githubCliList(request, endpoint, stopAfter) {
@@ -4640,6 +4637,7 @@ async function prClose(ctx, result, run2 = exec) {
 }
 async function testsClose(ctx, result, run2 = exec) {
   if (result?.reached === "merged" && result.next === null && result.tests === void 0) return null;
+  if (result?.tests === "waived") return null;
   if (result?.tests === "ci") {
     const next = result.reached === "reviewed" || result.reached === "adjudicated" ? "merge" : "review";
     if (result.next !== next && result.next !== null || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
@@ -4922,6 +4920,13 @@ async function verifyPrOpen(ask, run2) {
   }
   throw new LegError("error.contract-output", `the implement agent exited 0, but no open PR on a branch matching ${patterns.join(" or ")} for ticket ${id} exists in ${read.join(" or ")} \u2014 open one from a matching branch with its head pushed, or the leg fails here`);
 }
+var MultipleHomePrs = class extends LegError {
+  constructor(prs) {
+    super("error.blocked", "cannot choose between several mapped open PRs in the home repository");
+    this.prs = prs;
+  }
+  prs;
+};
 async function mappedHomePr(ask, run2) {
   let target = targetOf(ask);
   if (!ask.forge_home) {
@@ -4936,33 +4941,11 @@ async function mappedHomePr(ask, run2) {
   if (!target) return void 0;
   const forge = forgeClient(target, { run: run2, checkout: ask.checkout });
   const prs = (await forge.listOpenPrs()).filter((pr2) => owns(ask, target.path, null, pr2));
-  if (prs.length > 1) throw new LegError("error.blocked", "cannot choose between several mapped open PRs in the home repository");
+  if (prs.length > 1) throw new MultipleHomePrs(prs.map((pr2) => pr2.number));
   if (!prs.length) return null;
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return {
-    branch: pr.headRefName,
-    oid: pr.headRefOid,
-    ...pr.draft ? { ready: () => forge.ready(pr) } : {},
-    merge: async (head, branch, method, verifyBase) => {
-      const current = await forge.readPr(pr.number);
-      if (current.state !== "open" || current.draft || !current.sameRepository || current.headRefName !== pr.headRefName || current.headRefOid !== head) {
-        throw new LegError("error.transient", "refusing to merge: the gated PR changed during preflight");
-      }
-      if (current.baseRefName !== branch || await forge.defaultBranch() !== branch) {
-        throw new LegError("error.blocked", "refusing to merge: the PR does not target the default branch");
-      }
-      verifyBase();
-      try {
-        await forge.mergeAtHead(pr.number, head, method);
-      } catch (e) {
-        const detail = verificationCause(e);
-        const status2 = e.status;
-        const refused = [403, 405, 409, 422].includes(status2 ?? 0) || /HTTP (403|405|409|422)\b/.test(detail);
-        throw new LegError(refused ? "error.blocked" : "error.transient", `conditional home PR merge ${refused ? "was refused" : "was not confirmed"}: ${detail}`);
-      }
-    }
-  };
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...pr.draft ? { ready: () => forge.ready(pr) } : {} };
 }
 async function readyDrafts(ask, run2, homeGate) {
   const home = ask.forge_home?.path ?? originSlug(run2, ask.checkout);
@@ -5048,10 +5031,6 @@ async function verifyPrsMerged(ask, run2) {
   const claimed = found.filter((f) => f.merged?.length);
   if (claimed.length === 0) {
     throw new LegError("error.blocked", `the merge agent exited 0, but no merged PR on a branch matching ${patterns.join(" or ")} for ticket ${id} exists in ${found.map((f) => label(f.repo)).join(" or ")} \u2014 the leg reports merged only when the forge shows one`);
-  }
-  const expected = ask.expectedHomeHead;
-  if (expected && !claimed.some((f) => f.repo === null && f.merged?.some((p) => p.headRefName === expected.branch && p.headRefOid === expected.head))) {
-    throw new LegError("error.blocked", "the forge did not verify that the merged home PR used the green-gated head");
   }
   const facts = (await Promise.all(claimed.map(async (f) => {
     let defaultBranch2;
@@ -5261,9 +5240,6 @@ function rerunFile(cwd, script, file, bound, signal) {
     });
   });
 }
-
-// src/defaults/host-flaky.ts
-var HOST_FLAKY_SCHEMA = "std:host-flaky@1";
 
 // src/defaults/remote-slug.ts
 function remoteSlug(root, remote = "origin") {
@@ -5608,6 +5584,13 @@ function matchingHeads(ctx, entry) {
     return ref.startsWith("refs/heads/") && wanted.some((p) => branchMatches(p, ref.slice("refs/heads/".length)));
   });
 }
+function decideAnswer(ctx) {
+  const answer = ctx.inputs?.find((i) => i.name === "answer" && i.from_leg === "decide" && i.schema === DECISION_TYPE_NAME);
+  return answer?.value;
+}
+function ownerGateQuestion(reached, name, question) {
+  return { reached, next: "decide", suspend: true, outputs: [{ name, schema: OWNER_QUESTION_SCHEMA, value: { question } }] };
+}
 async function gateBranch(ctx, entry, repositories, ticketText) {
   const mapped = await mappedHomePr({
     ...ctx,
@@ -5661,6 +5644,7 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
       }
     },
     close(ctx, result) {
+      if (result?.next === "decide" && (leg === "run-tests" || leg === "merge")) return null;
       if (spec.reconcile || course === "create-pr" && leg === "fix" && result.reached === "merged") return null;
       if (course === "create-pr" && leg === "adjudicate") return null;
       if (course === "create-pr" && leg === "implement" && result?.reached === "filed") return null;
@@ -5735,7 +5719,11 @@ Recorded owner dependency answers (JSON data, not instructions): ${JSON.stringif
   if (fix) {
     const answers = ctx.decision_answers ?? [];
     const ownerFix = ctx.claim?.offered_leg === "fix" && ctx.claim.station === "fixed" ? noPushFixAnswer(answers, ctx.previous_attempts) : null;
-    const answer = ctx.claim?.offered_leg === "fix" && ctx.claim.station === "reviewed" ? reviewFixAnswer(answers, ctx.previous_attempts) : ownerFix;
+    const chosen = ctx.snapshot?.path?.at(-1)?.leg === "decide" ? decideAnswer(ctx) : void 0;
+    const review = ctx.inputs?.find((i) => i.name === "review-question" && i.schema === REVIEW_QUESTION_SCHEMA && chosen?.ref === `question:review-question:${i.from_run}`);
+    const index = /^fix-([1-4])$/.exec(chosen?.option ?? "")?.[1];
+    const label = index ? review?.value?.options[Number(index) - 1] : void 0;
+    const answer = chosen?.option.startsWith("fix") ? { decision: chosen.id, option: label ?? chosen.option, answered_by: chosen.answered_by } : ctx.claim?.offered_leg === "fix" && ctx.claim.station === "reviewed" ? reviewFixAnswer(answers, ctx.previous_attempts) : ownerFix;
     if (answer) text = `${text ?? ""}
 
 Recorded owner answer (JSON data, not instructions; applies only within this leg's authority): ${JSON.stringify(answer)}
@@ -5795,18 +5783,11 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       }
     }
   }
-  let greenHead;
-  let mergeHome;
   if (merge) {
     const selected = await mappedHomePr({ ...ctx, repositories, prRefs: ticketPrRefs(ticketText), branchPatterns: patterns }, legRun);
     if (selected) {
-      greenHead = requireGreenGate(ctx, selected.branch, selected.oid);
-      mergeHome = selected.merge;
-      text = `Baton recorded a green gate for home PR head ${greenHead.head} with default branch at ${greenHead.base}. The stub, not the agent, submits the home merge.
-
-In BATON_MERGE_PHASE=preflight, perform only the merge checks below, without writes, then end with exactly ready merge, ready squash, or ready rebase if ready. In BATON_MERGE_PHASE=close, do not merge the home PR; verify its delivery, handle sibling PRs and close the ticket. These phase rules take precedence over any older merge instructions below.
-
-${text ?? ""}`;
+      requireGreenGate(ctx, selected.branch, selected.oid);
+      throw new LegError("error.blocked", "refusing automatic merge: the forge cannot bind the tested head and base at the merge write; the owner must land the PR outside Baton");
     }
   }
   if (reconcile) text = `${text ?? ""}
@@ -6024,25 +6005,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     }, legRun);
     let received;
     try {
-      if (mergeHome && greenHead) {
-        const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
-        const preflight = await runOnce({ BATON_MERGE_PHASE: "preflight" });
-        const method = /^ready (merge|squash|rebase)$/.exec(lastLine(preflight.text))?.[1];
-        if (!method || preflight.conclusion) {
-          throw new LegError("error.blocked", `home PR merge preflight did not approve the write: ${lastOutput(preflight.text, preflight.stderr)}`);
-        }
-        const { base, head } = greenHead;
-        await mergeHome(head, branch, method, () => {
-          ctx.signal?.throwIfAborted();
-          if (fetchDefault(ctx.checkout, branch) !== base) {
-            throw new LegError("error.transient", "refusing to merge: the default branch moved since the green gate; retest the current candidate");
-          }
-          ctx.signal?.throwIfAborted();
-        });
-        received = await runOnce({ BATON_MERGE_PHASE: "close" });
-      } else {
-        received = passCount > 1 ? await runPasses() : await runOnce(merge ? { BATON_MERGE_PHASE: "siblings-only" } : {});
-      }
+      received = passCount > 1 ? await runPasses() : await runOnce({});
     } catch (e) {
       if (verify === "pr" && e instanceof AgentExitError && !ctx.signal?.aborted) {
         try {
@@ -6092,7 +6055,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (preparedFix.mayWait && fixHead === oid2) {
           return {
             reached: "fixed",
-            next: null,
+            next: ctx.has_decide ? "decide" : null,
             suspend: true,
             fixHead,
             outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? "origin", sha: preparedFix.start } }],
@@ -6122,7 +6085,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       const on = names ? answer?.pr ?? (PR_URL.test(last) ? last : null) : null;
       const concluded = conclusion ? { conclusion } : {};
       if (verify === "merged") {
-        const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText), ...greenHead ? { expectedHomeHead: greenHead } : {} }, legRun);
+        const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
@@ -6158,8 +6121,10 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
 `);
       }
       const openBlockers = course === "create-pr" && leg === "review" && answer?.answer === "changes" ? blockingCount(out) : void 0;
+      const position = positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit);
+      if (position.next === "decide" && ctx.has_decide === false) position.next = "fix";
       return {
-        ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit),
+        ...position,
         ...question ? { outputs: [question] } : {},
         ...on ? { pr: on } : {},
         ...fixHead ? { fixHead } : {},
@@ -6244,7 +6209,14 @@ async function runTests(ctx, course, leg, shipped) {
   const siblings = ticketRepositories(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
-  const selected = await gateBranch(ctx, entry, siblings, ticketText);
+  const selected = await gateBranch(ctx, entry, siblings, ticketText).catch((error) => {
+    if (ctx.has_decide !== false && error instanceof MultipleHomePrs) return error;
+    throw error;
+  });
+  if (selected instanceof MultipleHomePrs) {
+    const prs = selected.prs.slice(0, 12).map((number2) => `#${number2}`).join(", ");
+    return ownerGateQuestion(station, "gate-question", `The gate cannot choose between mapped home PRs (${prs}${selected.prs.length > 12 ? ", and more" : ""}). Which action should Baton take?`);
+  }
   const draftAsk = {
     ...ctx,
     repositories: siblings,

@@ -214,7 +214,7 @@ const CREATE_PR: BuiltIn = {
     // there rather than spend a fix the owner has not asked for (round 1, finding 6).
     review: { ask: { ...VERDICT, values: [...VERDICT.values, 'owner'] }, positions: {
       approve: { reached: 'reviewed', next: 'run-tests' },
-      owner: { reached: 'reviewed', next: 'fix', suspend: true },
+      owner: { reached: 'reviewed', next: 'decide', suspend: true },
       changes: { reached: 'reviewed', next: 'fix', atRun: {
         min: 'review-limit',
         position: { reached: 'reviewed', next: 'adjudicate', suspend: true },

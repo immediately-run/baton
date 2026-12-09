@@ -68,7 +68,23 @@
       ],
       "max_runs": 30,
       "autonomous": true,
-      "label": "Run the deterministic tests"
+      "label": "Run the deterministic tests",
+      "inputs": {
+        "answer": {
+          "from": "decide.answer",
+          "required": false
+        }
+      },
+      "outputs": {
+        "gate-question": {
+          "schema": "std:owner-question@1",
+          "required": false
+        },
+        "host-flaky": {
+          "schema": "std:host-flaky@1",
+          "required": false
+        }
+      }
     },
     "review": {
       "from": [
@@ -79,7 +95,13 @@
       "to": "reviewed",
       "max_runs": 8,
       "autonomous": true,
-      "label": "Review round"
+      "label": "Review round",
+      "outputs": {
+        "review-question": {
+          "schema": "std:review-question@1",
+          "required": false
+        }
+      }
     },
     "review-resolution": {
       "from": [
@@ -103,7 +125,17 @@
       ],
       "max_runs": 30,
       "max_duration": 10800,
-      "label": "Fix or answer the findings"
+      "label": "Fix or answer the findings",
+      "inputs": {
+        "answer": {
+          "from": "decide.answer",
+          "required": false
+        },
+        "review-question": {
+          "from": "review.review-question",
+          "required": false
+        }
+      }
     },
     "adjudicate": {
       "from": [
@@ -126,21 +158,23 @@
       ],
       "max_runs": 30,
       "autonomous": true,
-      "label": "Merge and close the ticket"
-    },
-    "confirm": {
-      "from": [
-        "delivered"
-      ],
-      "to": [
-        "confirmed",
-        "filed"
-      ],
-      "kind": "person",
-      "asks": "owner",
-      "answer_source": "person",
-      "max_runs": 3,
-      "label": "A person confirms it was already delivered"
+      "label": "Merge and close the ticket",
+      "inputs": {
+        "answer": {
+          "from": "decide.answer",
+          "required": false
+        }
+      },
+      "outputs": {
+        "merge-question": {
+          "schema": "std:owner-question@1",
+          "required": false
+        },
+        "gate-question": {
+          "schema": "std:owner-question@1",
+          "required": false
+        }
+      }
     },
     "archive": {
       "from": [
@@ -172,6 +206,69 @@
           "delivered": "confirm"
         }
       }
+    },
+    "decide": {
+      "kind": "person",
+      "asks": "owner",
+      "answer_source": "person",
+      "from": [
+        "pr-open",
+        "reviewed",
+        "fixed",
+        "adjudicated"
+      ],
+      "to": [
+        "reviewed",
+        "fixed",
+        "adjudicated"
+      ],
+      "options": [
+        {
+          "id": "fix",
+          "reached": "reviewed",
+          "grants": [
+            "review"
+          ]
+        },
+        {
+          "id": "retest",
+          "reached": "fixed",
+          "grants": [
+            "review"
+          ]
+        },
+        {
+          "id": "accept",
+          "reached": "adjudicated"
+        }
+      ],
+      "question_from": [
+        {
+          "output": "review-question",
+          "option": "fix"
+        },
+        {
+          "output": "merge-question"
+        },
+        {
+          "output": "gate-question"
+        }
+      ],
+      "label": "The owner decides"
+    },
+    "confirm": {
+      "from": [
+        "delivered"
+      ],
+      "to": [
+        "confirmed",
+        "filed"
+      ],
+      "kind": "person",
+      "asks": "owner",
+      "answer_source": "person",
+      "max_runs": 3,
+      "label": "A person confirms it was already delivered"
     },
     "reviewed-by-hand": {
       "from": [

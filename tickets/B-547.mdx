@@ -1,0 +1,52 @@
+---
+id: B-547
+status: available
+topics: [baton, runners]
+owns: {}
+prs: []
+title: "B-547 — A queue-health report replaces the four untaken-work conditions"
+depends_on: []
+order: 1326
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "baton.unclaimable, baton.no-runner, baton.runner-starved and baton.capability-missing, at two thresholds, say one thing: queued work nobody is taking. Replace them with one report per queued leg (how long, the refusal codes with counts, the live granted runners), grouped by arena and runner, on one threshold, gating nothing."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (`baton.unclaimable`, `baton.capability-missing`), [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3) (`baton.no-runner`, `baton.runner-starved`), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3), [R-BTN-79](../spec/BATON_SPEC/05-courses.md#sec-5-4) (queues), [§13.3](../spec/BATON_SPEC/13-data-model.md#sec-13-3) (`runner_starvation`).
+
+**Review:** B5.
+
+**Depends on:** none. **Related:** B-546 ("nobody can take it"), B-548 (the refusal words it counts).
+
+### What happens now
+
+Four conditions and a display say "queued work nobody is taking": `baton.unclaimable`, `baton.no-runner` and `baton.runner-starved` at 15 minutes, `baton.capability-missing` at 24 hours, and an untaken want shown with no condition. One dead runner can raise four entries on three subjects.
+
+### Plan
+
+1. **The report.** For each leg queued longer than one threshold (15 minutes): how long, the refusal codes runners met offering it, with counts, and the live runners granted on its arena. Grouped by arena and by runner. One read and one dashboard panel; B-546's "nobody can take it" reason links to it.
+2. **One Needs-you entry per arena** while any of its legs is past the threshold, closed when none is. Nothing gates on the report.
+3. **Delete** the four conditions, their thresholds and the `runner_starvation` table (a new numbered migration drops it).
+
+### Exit criteria
+
+- [ ] Scenarios (S-BTN-n): a leg no runner declares a capability for, a leg on an arena with no live runner and a dead runner's leg each appear in the report with their refusal counts, and raise one entry for the arena, not four.
+- [ ] `rg -n "baton\.(unclaimable|no-runner|runner-starved|capability-missing)" src` finds nothing.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+No new input: the report counts refusals Baton already records and runners it already knows. It shows runner names to those who may read the arena's runners today, and nothing more.
+
+### Invariants
+
+- R-BTN-45: Baton advises; the report gates nothing.
+- R-BTN-75: the capability block still records an unmet requirement on the leg.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

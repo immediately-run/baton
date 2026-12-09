@@ -1,0 +1,88 @@
+---
+id: B-582
+status: available
+topics: [baton, runners, dashboard]
+owns: {}
+prs: []
+title: B-582 — Say which ceiling refused a claim, and show both
+depends_on: [B-580, B-581]
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "A max-claims refusal names which ceiling refused it (limits: concurrency, key-ceiling) with the numbers; baton.unclaimable and baton.runner-starved count their max-claims refusals by ceiling; the heartbeat answer carries the key's ceiling and claims, which the runner logs at start and at each change; the arena's runner read and screen show each runner's concurrency and its key's claims."
+---
+
+**Brief:** the owner, 2026-12-08, after `leg-lab`'s probe showed only "not claimable" and both conditions said
+only `max-claims`: "I feel the max-claims mechanism is deeply unintuitive", and on the plan: "I like this plan."
+The plan is [the handoff](../docs/plans/handoff-2026-12-08-runner-claim-ceiling.mdx), *3. Visibility*.
+
+**Spec:** [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1) [R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1) (the refusal, what the reads show), [BATON_SPEC §14](../spec/BATON_SPEC/14-api.md#sec-14) (`not-eligible`'s `limits`,
+the runners read's `concurrency` and `key`), [BATON_SPEC §8.1](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat answer's `key`), [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3)
+[R-BTN-375](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the log line, the socket's answer) and [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3) (`baton.runner-starved`), [BATON_SPEC §6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) [R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)
+(`baton.unclaimable`), [BATON_SPEC §13](../spec/BATON_SPEC/13-data-model.md#sec-13) (`runner_starvation.limits_json`, `queue_refusals.limits_json`).
+
+**Depends on:** B-580 (the key's ceiling to show) and B-581 (the log line and the socket answer it extends).
+**Related:** B-457 (the board's `max-claims` wording, which can then name the ceiling); B-464 (in review), which
+also prints a value at the runner's start beside its concurrency: whichever lands second keeps both on one line.
+
+## Why
+
+Neither a runner's start nor the dashboard shows the key's ceiling or its claims across arenas, and a refusal is
+the first sign of either: on 2026-12-08 the runner's log named the numbers, but `baton.unclaimable`,
+`baton.runner-starved` and the dashboard said only `max-claims`.
+
+## What to build
+
+1. **The refusal.** `refuseFull` (`src/core/claims.ts`) adds `limits`: each ceiling the claim is past,
+   `concurrency` or `key-ceiling`, beside `held`, `concurrency`, `key_held` and `max_claims`; its message names the
+   ceiling that refused.
+2. **The conditions.** `queue_refusals` and `runner_starvation` gain `limits_json` (a new migration, its number from
+   `node cli/baton.mjs tickets next migration --for B-582`); `src/core/queueHealth.ts` counts a `max-claims`
+   refusal under each ceiling in `limits` and writes each condition's `detail.codes` entry with those counts.
+   `baton.runner-starved`'s entry also carries the latest refusal's `concurrency` and `max_claims`, never `held`
+   or `key_held`, which count claims in every arena: the condition is open to every reader of the arena.
+3. **The heartbeat answer and the runner.** The answer carries `key: {max_claims, held}`. The runner logs
+   `concurrency <n>; key ceiling <m>, key holds <k>` at start (after the first answer), at each change of its
+   concurrency (B-581's line) and when the key's ceiling changes; the socket's answer adds the key's ceiling and
+   claims.
+4. **The runners read and screen.** `GET /v1/repositories/{repository}/runners` (`src/core/reads/runners.ts`)
+   serves each runner's declared `concurrency` and `key: {max_claims, held_here, held_elsewhere}`,
+   `held_elsewhere` to the arena's owners and administrators only (null to every other reader), and never an
+   arena's name. Keep the read's statement count constant (S-BTN-286). The runner screens
+   (`src/dashboard/screens/runners/`) show them; check the change against [the UX rules](../docs/context/ux.mdx).
+   The board's and ticket list's `max-claims` wording is B-457's, not this ticket's.
+5. **Docs.** Retire S-BTN-425 from `spec/scenarios-pending/` when its test lands; set the status markers of
+   R-BTN-4, R-BTN-72, R-BTN-75 and R-BTN-375 for what is built; resolve every note in the spec naming this ticket
+   (`grep -n B-582 spec/BATON_SPEC/`); S-BTN-285 passes against the read's new fields.
+
+### Exit criteria
+
+- [ ] S-BTN-425 (what refused a claim): `limits` for a runner past its concurrency, its key's ceiling and both;
+  both conditions' counts by ceiling, and `baton.runner-starved`'s two ceilings with no count of claims; the
+  heartbeat's `key` and the runner's log line at start, at a change and when the ceiling changes; the runners read's
+  count elsewhere for an owner and an administrator, null for a member and another runner's key, no arena named.
+- [ ] S-BTN-285 and S-BTN-286 pass.
+- [ ] A dashboard test of the runner screen's concurrency and key fields; `npm test`, `npm run typecheck` and
+  `npm run check:spec` green.
+
+### Trust
+
+No new writer: every new field is Baton's own count or a number an owner, an administrator (the key's ceiling,
+B-580) or the runner (its declared concurrency) already wrote. What is new is who reads it. The key's claims in
+other arenas reach the runner's own key (the refusal and the heartbeat answer, its own claims) and an arena's owners
+and administrators (the runners read), never a member, another key or any reader of a condition, and no read names
+another arena (§12 *No existence oracle*; R-BTN-179's `other_repositories` stays the owners' only list of them).
+The dashboard renders every field with `textContent` (CLAUDE.md, *Text, never markup*).
+
+### Invariants
+
+- **R-BTN-4.** Counting is unchanged; the refusal only says more about it.
+- **R-BTN-58 (owning one arena confers nothing on another).** One arena's readers learn nothing of another's work
+  beyond `busy_elsewhere`, which they have now.
+- **R-BTN-163.** Both conditions stay reports: what they carry gates nothing.
+- **R-BTN-87 and S-BTN-286.** The read's statements stay constant with the number of runners.
+
+## Status
+
+_filed 2026-12-08 with the spec PR for the key's ceiling and live concurrency (the handoff's ticket 3); the id is
+Baton's sequence. Written by hand: `dibber` could not be installed in the filing session._

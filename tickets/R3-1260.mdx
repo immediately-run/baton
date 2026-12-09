@@ -3,7 +3,7 @@ title: "R3-1260 — Baton push doorbell: an optional hibernating WebSocket that 
 id: R3-1260
 project: baton
 status: available
-updated: 2026-10-20
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -33,7 +33,7 @@ interface), [§6.9](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-9
 
 ### Why
 
-A cancel, a `leg-timeout` (B-60), a due recurring run or a handler's `handled` message (B-59)
+A cancel, a `leg-timeout` (B-60), a due recurring run ~~or a handler's `handled` message (B-59)~~
 reaches a runner at its next heartbeat, up to
 2 minutes later. A ring makes it about a second, at no idle cost on Cloudflare, without a
 second delivery path. Tier: judgement — latency only; nothing depends on it.
@@ -83,3 +83,7 @@ _(filed 2026-10-15)_
 _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: the doorbell is part 4 of [the checks-and-executors proposal](../spec/proposals/checks-and-executors.md), with its route under "The runner's views and the doorbell" in [the tables-and-routes proposal](../spec/proposals/data-model-and-api.md). S-BTN-53 and G-BTN-81 are no longer rows of the verification section: they are in [the proposals' scenarios](../spec/proposals/scenarios.md), under "Runners: the doorbell, a fresh context, grant acceptance". Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
 
 _(2026-12-05: depends on B-352 instead of R3-1259. R3-1259 is re-scoped to schedules (the Baton-born tickets proposal, step 2); a ticket's time wait is R-BTN-89's `wait` verdict, whose alarm B-352 builds. Read "R3-1259's" unblocking below as that.)_
+
+_(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3): the suspend wait (R-BTN-162) and the handler courses retire, and B-58, B-59 and B-66 are superseded by B-564, so the `handled` message leaves the Why.)_
+
+_(2026-12-08: rules re-read: R-BTN-162)_

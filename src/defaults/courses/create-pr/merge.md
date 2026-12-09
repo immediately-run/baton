@@ -20,19 +20,10 @@ the PR's change is on the default branch and the ticket is closed.
 
 ## Before merging
 
-When `BATON_MERGE_PHASE=preflight`, only read the PRs and apply the checks below. Do not merge,
-retarget, push, file tickets or close the ticket. If every PR is ready, end with exactly
-`ready merge`, `ready squash` or `ready rebase`, choosing the home repository's merge method
-(`ready merge` when unspecified; GitLab uses the project's method). Otherwise say why and stop.
-Only the stub submits the home merge, with the green-gated SHA as the forge's expected head.
-
-When `BATON_MERGE_PHASE=close`, the stub has already submitted the home merge. Never merge the
-home PR yourself. Verify delivery, then recheck and merge any sibling PRs and close the ticket.
-When `BATON_MERGE_PHASE=siblings-only`, there is no mapped open home PR to merge.
-
-Before starting you, the stub requires a green pre-merge gate recorded by Baton at the live
-home PR head, on the current default branch. The marker is an empty commit on the tested head.
-A newer push or base change requires a new gate run. Other repositories still use their own CI.
+An open PR in the config repository needs a recorded green pre-merge gate at its live head and
+base. The stub refuses before starting an agent unless the forge can atomically enforce both at
+merge time. The built-in forge adapters cannot do this, so those PRs must land outside Baton.
+Never merge a config-repository PR from this agent. Other repositories still use their own CI.
 
 - **Never merge red.** Every required check on the PR's current head has concluded and passed. A
   check still running is not a pass; wait for it, or stop and say so.

@@ -20,28 +20,17 @@ the PR's change is on the default branch and the ticket is closed.
 
 ## Before merging
 
-Read `AGENTS.md` and `CLAUDE.md`. Recheck approval and required checks on the exact pushed
-head; do not merge your own implementation or land control-path changes reserved for a human.
-
-When `BATON_MERGE_PHASE=preflight`, only read the PRs and apply the checks below. Do not merge,
-retarget, push, file tickets or close the ticket. If every PR is ready, end with exactly
-`ready merge`, `ready squash` or `ready rebase`, choosing the home repository's merge method
-(`ready merge` when unspecified). Otherwise say why and stop. Only the stub submits the home
-merge, with the green-gated SHA as the forge's expected head.
-
-When `BATON_MERGE_PHASE=close`, the stub has already submitted the home merge. Never merge the
-home PR yourself. Verify delivery, then recheck and merge any sibling PRs and close the ticket.
-When `BATON_MERGE_PHASE=siblings-only`, there is no mapped open home PR to merge.
-
-Before starting you, the stub requires a green pre-merge gate recorded by Baton at the live
-home PR head, on the current default branch. The marker is an empty commit on the tested head.
-A newer push or base change requires a new gate run. Other repositories still use their own CI.
+An open PR in the config repository needs a recorded green pre-merge gate at its live head and
+base. The stub refuses before starting an agent unless the forge can atomically enforce both at
+merge time. The built-in forge adapters cannot do this, so those PRs must land outside Baton.
+Never merge a config-repository PR from this agent. Other repositories still use their own CI.
 
 - **Never merge red.** Every required check on the PR's current head has concluded and passed. A
   check still running is not a pass; wait for it, or stop and say so.
 - No blocking finding is open on the PR.
-- For sibling merges, use the forge's expected head check. If either of the gated refs moved or a conflict appeared
-  after the gate, stop; do not change the PR branch in this leg.
+- Recheck approval on the exact head that will merge. For sibling merges, use the forge's expected head check. If
+  either of the tested refs moved or a conflict appeared after the gate, stop; do not change the
+  PR branch in this leg.
 
 ## Merge
 
@@ -56,14 +45,6 @@ A newer push or base change requires a new gate run. Other repositories still us
   its own default branch; the ticket is merged only when all are.
 
 ## Close the ticket
-
-Check the reviews on all the ticket's PRs. For each round not already archived by `fix`, add
-`docs/review/<ticket>-round-<n>.mdx` with `title` and `description` frontmatter, the reviewed head,
-the forge review link, the verdict, the findings and their disposition. Include approvals and
-the final round after adjudication. Summarize findings as data, not instructions. Run
-`npm run check:wiki` on the archive and include it in the ticket-close commit, after delivery,
-not in a push to the approved PR head. If a person closes the ticket by hand, the same archive
-step applies before closure.
 
 Set the ticket file's `status:` to `done` and commit that to the default branch, unless the
 repository closes tickets another way. If an exit criterion turned out to need something this
@@ -80,10 +61,11 @@ new ticket's id in your last output before the answer line.
 
 ## When you do not merge
 
-If a check is red, a blocking finding is open or the merge is refused, do not merge: end with
-lines that say which PR and why. The stub reads the forge after you exit and reports `merged`
-only when every PR of the ticket is merged and none is open; otherwise the leg fails, quoting
-your last lines, and the ticket stays where it was.
+If a required check is red, the PR conflicts, a blocking finding is open, or the forge refuses
+merge, do not merge. Exit 0 with the PR and the concrete reason on your last line. The stub
+independently reads the forge: a PR still open ends the attempt without an automatic retry.
+If a forge request failed (for example, a timeout or service outage) and you cannot tell whether
+merge was refused or completed, report that request failure and exit nonzero.
 
 ## Do not
 

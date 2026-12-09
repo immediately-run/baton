@@ -3,7 +3,7 @@ title: "B-218 — The ticket detail read: GET …/tickets/{ticket} is one ticket
 id: B-218
 project: baton-ui-v2
 status: available
-updated: 2026-11-23
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -63,7 +63,7 @@ reads them) — and amends its §14 row; it does not add a second handler.
      ticket's page on its forge from `web_base`, R-BTN-92; null for a `git` forge);
    - `allowed: [<action id>]` — the target-dependent actions the caller may take on this ticket,
      computed by `authorize` with the caller as principal: today `ticket.unhold` (an approver on
-     `approvers.policy`, R-BTN-186, or the delegated key that set the hold); a later
+     `approvers`, R-BTN-186, or the delegated key that set the hold); a later
      target-dependent action joins the list in its own ticket.
    `not-found` for a ticket not in the repository, the same as for none.
 
@@ -108,3 +108,7 @@ should draw next to the head, as the CLI does._
 _(2026-11-19: rules re-read: R-BTN-194. The brief mark is retired with signed control (`spec/BATON_SPEC_HISTORY.md`, that date). The read keeps `last_written_by`, now served with `human` (R-BTN-194), and no `brief`: the mark is struck above, and the 2026-11-16 note's "and `brief`" no longer holds.)_
 
 _2026-11-23 — tiers retired (spec/retire-tiers: [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) gate 5, [R-BTN-66](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)): the struck tier clauses are gone from the spec — no ticket tier, runner ceiling, grant `max_tier`, ladder, `ready_by_tier` or `?tier=`. Build the rest without them._
+
+_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. So item 4's approver is on `approvers`.)_
+
+_(2026-12-08: rules re-read: R-BTN-188)_

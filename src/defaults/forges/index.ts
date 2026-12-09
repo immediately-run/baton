@@ -183,8 +183,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   const cli = adapter.cli && !given && opts.run && opts.checkout
     ? (args: string[]) => opts.run!('gh', args, opts.checkout!).trim() : null;
   const host = new URL(repo.webBase).host;
-  const cliApi = cli ? (endpoint: string, payload?: object, method?: string) => githubCliRequest(cli, endpoint, host, payload, method) : null;
-  const baseRef = (p: unknown) => repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref');
+  const cliApi = cli ? (endpoint: string, payload?: object) => githubCliRequest(cli, endpoint, host, payload) : null;
   const openHead = (p: unknown): OpenPrRef => {
     return { ...adapter.head(p), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
   };
@@ -288,25 +287,9 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     async readPr(number) {
       if (!prNumber(number)) throw new Error('invalid PR number');
       const endpoint = `${pulls}/${number}`;
-      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
-      const pr = { ...openHead(raw), state: adapter.restFacts?.state(raw) ?? githubPrState(raw), ...mergeRefs(baseRef(raw), field(raw, 'merge_commit_sha')) };
+      const pr = adapter.head(cliApi ? cliApi(endpoint) : await api.request(endpoint));
       if (pr.number !== number) throw new Error('forge answered for a different PR');
       return pr;
-    },
-    async mergeAtHead(number, head, method) {
-      if (!prNumber(number) || !sha(head)) throw new Error('invalid conditional PR merge');
-      const endpoint = `${pulls}/${number}/merge`;
-      if (repo.forge === 'gitea') {
-        // Gitea uses POST here and returns no JSON on success.
-        const res = await api.response(endpoint, { Do: method, head_commit_id: head });
-        if (!res.ok) throw Object.assign(new Error(`Gitea refused the conditional merge (HTTP ${res.status})`), { status: res.status });
-        return;
-      }
-      const payload = repo.forge === 'github' ? { sha: head, merge_method: method } : { sha: head };
-      const result = cliApi ? cliApi(endpoint, payload, 'PUT') : await api.request(endpoint, payload, 'PUT');
-      if (repo.forge === 'github' ? field(result, 'merged') !== true : field(result, 'state') !== 'merged') {
-        throw new Error('the forge did not confirm the conditional merge');
-      }
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
@@ -408,9 +391,9 @@ export function evidenceReader(home: ForgeRepo | null, known: readonly ForgeRepo
 }
 
 /** REST transport for the GitHub CLI's own stored credentials. Never resolve a PR through a subcommand. */
-export function githubCliRequest(run: (args: string[]) => string, endpoint: string, host?: string, payload?: object, method = 'POST'): unknown {
+export function githubCliRequest(run: (args: string[]) => string, endpoint: string, host?: string, payload?: object): unknown {
   const args = ['api', ...(host ? ['--hostname', host] : []), endpoint.slice(1)];
-  if (payload) args.push('-X', method, ...Object.entries(payload).flatMap(([k, v]) => ['-f', `${k}=${String(v ?? '')}`]));
+  if (payload) args.push('-X', 'POST', ...Object.entries(payload).flatMap(([k, v]) => ['-f', `${k}=${String(v ?? '')}`]));
   return JSON.parse(run(args));
 }
 
