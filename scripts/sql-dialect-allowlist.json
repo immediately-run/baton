@@ -49,7 +49,6 @@
   "src/core/policy.ts | unresolved SQL interpolation | b130982b689ba69d": 1,
   "src/core/policy.ts | unresolved SQL interpolation | dbba5d631858f37b": 1,
   "src/core/questions.ts | unresolved SQL interpolation | de8b0e38cd563ad5": 1,
-  "src/core/queueHealth.ts | unresolved SQL interpolation | 3b853109a0b3cb0f": 1,
   "src/core/reads/attestations.ts | unresolved SQL interpolation | 5ec95e4d7cbba3f3": 1,
   "src/core/reads/conditions.ts | unresolved SQL interpolation | 3f6a4d5f4d983710": 1,
   "src/core/reads/repositories.ts | unresolved SQL interpolation | f7e5959c5884cc4f": 1,

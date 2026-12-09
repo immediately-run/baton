@@ -2,13 +2,11 @@
 import type { QueueRefusalCount, QueueReport, QueueRunner } from '../shared/queueHealth';
 import type { Conditions } from './conditions';
 import type { Store } from './ports';
-import { claimFleetSql } from './runnerLiveness';
 import { nonScheduling } from './stateVersion';
-import { grantedKeySql } from './validate';
 
 export const QUEUE_HEALTH = 'baton.queue-health';
 const WAIT_MS = 15 * 60_000;
-const granted = `(NOT COALESCE(${grantedKeySql('c.created_by')}, 0) OR EXISTS (
+const granted = `(NOT COALESCE((c.created_by LIKE 'owner:%' OR c.created_by LIKE 'admin:%'), 0) OR EXISTS (
   SELECT 1 FROM runner_grants g WHERE g.credential_id = c.id AND g.repository_id = q.repository_id AND g.revoked_at IS NULL))`;
 
 export type Queued = { repository_id: string; ticket_id: string; leg: string; queued_since: number };
@@ -22,10 +20,14 @@ export class QueueHealth {
   }
 
   queuedFor(runner: number, now: number, tickets?: readonly string[]): Queued[] {
-    const filter = tickets ? ' AND q.ticket_id IN (SELECT value FROM json_each(?))' : '';
-    return this.rows<Queued>(`SELECT q.* FROM observed_queue q JOIN runners w ON w.id = ?
-      JOIN credentials c ON c.id = w.credential_id WHERE ${claimFleetSql()} AND ${granted}${filter}`,
-      runner, now, ...(tickets ? [JSON.stringify(tickets)] : []));
+    // Same live-claim-runner predicate as claimFleetSql, applied to this single runner.
+    const query = `SELECT q.* FROM observed_queue q JOIN runners w ON w.id = ?
+      JOIN credentials c ON c.id = w.credential_id
+      WHERE w.reaped_at IS NULL AND w.last_seen_at + w.lease_timeout_ms > ?
+        AND w.kind != 'legacy' AND c.revoked_at IS NULL AND ${granted}`;
+    return tickets
+      ? this.rows<Queued>(`${query} AND q.ticket_id IN (SELECT value FROM json_each(?))`, runner, now, JSON.stringify(tickets))
+      : this.rows<Queued>(query, runner, now);
   }
 
   /** A cached refusal still counts, but one poll must not read/write the entire queue again. */
