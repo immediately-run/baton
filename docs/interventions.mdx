@@ -5070,3 +5070,15 @@ session's commands since 00:00 with this log and with GitHub.
   - vltava2 asked whether to hold fitted tickets back. It was put to the owner with the merge decision.
   - B-427's fix leg has waited about 174 min on its question (published 23:52), close to the leg limit.
 - **Autonomous handling:** -
+
+## 2026-12-09 04:45 — main still red; four more tickets blocked; B-427 timed out on its question
+
+- **Host:** bering
+- **Tickets:** B-515, B-428, B-434, B-436, B-427, B-225, B-296
+- **Why it was needed:**
+  - **Main still red:** #782 still waits for the owner, and main has not moved (3d26ea74b). B-515, B-428, B-434 and B-436 were released `cannot-finish:blocked` at fixed: each fix leg pushed nothing, because main's check:api is the only red. B-417, B-439 and B-416 are cycling the same way.
+  - **B-427:** released `leg-timeout` at reviewed. Its question (published 23:52) was not answered within the leg limit.
+  - **Questions:** B-225's implement leg asked one, published 03:53; B-296's implement leg asked one, published 04:38. Both are waiting.
+  - "No placement capacity" came four times, briefly each; placement recovered each time.
+- **Resolution:** none. The retry list after #782 adds B-515, B-428, B-434 and B-436. B-427 is to be retried once the owner is back to answer its question.
+- **Autonomous handling:** -
