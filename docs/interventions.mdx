@@ -5308,3 +5308,20 @@ session's commands since 00:00 with this log and with GitHub.
   - **Fieldhouse PR #120:** FLDH-140 (a cluster alert by ntfy) and FLDH-141 (deliver dependency stops and decisions). The merge waits for the owner to name it, since Fieldhouse merges are not covered.
   - Ids came from Baton's coordinator.
 - **Autonomous handling:** -
+
+## 2026-12-09 19:20 — #795 merged; ten holds retried; queue split; B-553's need landing (#802)
+
+- **Host:** bering
+- **Tickets:** B-434, B-416, B-439, B-301, B-296, B-545, B-541, B-551, B-548, B-553, B-496
+- **Why it was needed:**
+  - **#795:** the revert of #731 merged at 19:13 (db61506e1). The last `contract-output` hold was B-548, at 18:57.
+  - **The queue's course risk** (diffs checked against CLI f7a69036):
+    - #696 adds `std:fix-not-the-change@1`, which f7a69036 does not know.
+    - #634, #662 and #703 change leg launchers (about 55 `.baton/` files each); #703 also adds a `default-ci` short wait.
+    - #771, #747, #763, #752 and #761 touch no course and no launcher.
+  - **B-553:** its implement leg asked the owner to confirm that its declared need is on main and synced. The owner: "yes, please do it now".
+- **Resolution:**
+  - **Retries:** B-434, B-416, B-439, B-301, B-296, B-545, B-541, B-551 and B-548, each held `non-retryable:contract-output` (all ok). B-526 had closed (its PR merged).
+  - **The queue:** stopped the old chain; `landq-1209d.sh` lands 771, 747, 763, 752 and 761; hold lifted. #696 waits for the CLI pin move; #634, #662 and #703 wait for the owner.
+  - **B-553:** PR #802 adds its `needs: person:confirm the compatible B-553 client cutoff …`. `merge802.sh` merges it on green CI and guard 0, then waits until Baton serves the need. The owner then answers "Landed and synced".
+- **Autonomous handling:** -
