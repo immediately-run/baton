@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { beat, claimItem, claimRow, endClaim, keyCall, register, rows, setClock, tick, withCore } from '../helpers';
+import { beat, claimItem, claimRow, endClaim, keyCall, register, rows, seedLegacyOwnerCancelEnd, setClock, tick } from '../helpers';
 import { fixture, postSession, readSession, running, T0, type Fixture } from '../lib/needsYouFixture';
 
 let f: Fixture;
@@ -91,7 +91,7 @@ describe('S-BTN-323 Stop and Hold', () => {
     const { claimId, cred, secret } = await running();
     expect((await endClaim(cred, secret, claimId, { end_reason: 'released:owner-stop' })).status).toBe(200);
     const legacy = 'released:owner-cancel';
-    await withCore((core) => { core.store.exec('UPDATE claims SET end_reason = ? WHERE id = ?', legacy, claimId); });
+    await seedLegacyOwnerCancelEnd(claimId);
     const ended = await claimRow(claimId);
     for (const reason of [legacy, 'released:owner-stop']) {
       expect(await endClaim(cred, secret, claimId, { end_reason: reason })).toMatchObject({ status: 200, json: { ok: true } });
