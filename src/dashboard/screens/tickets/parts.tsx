@@ -93,7 +93,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
 // The ready list's gate and offer-filter codes (§6.6), in dashboard words.
-const READY_RULE_TEXT: Record<string, string> = {
+export const READY_RULE_TEXT: Record<string, string> = {
   frozen: 'Baton has paused new claims',
   'not-cut-over': 'The arena has not switched to Baton for claims',
   'unsigned-control': 'The owner has not signed the control files',
@@ -117,10 +117,11 @@ const READY_RULE_TEXT: Record<string, string> = {
 };
 
 /** A ready row with no eligible runner: reaching the claim ceiling is a wait, not a warning (R-BTN-4). */
-export function readyRefusal(rule: TicketRow['failed_rule']): { label: ReactNode; tone: 'warn' | 'mut' } {
+export function readyRefusal(rule: TicketRow['failed_rule'], repository?: string): { label: ReactNode; tone: 'warn' | 'mut' } {
   if (rule === 'max-claims') return { label: 'Waiting for a free slot', tone: 'mut' };
   const explanation = rule && Object.hasOwn(READY_RULE_TEXT, rule) ? READY_RULE_TEXT[rule] : 'Baton did not explain why';
-  return { label: <>Nobody can take it — {explanation}{rule ? <> (<Text mono value={rule} />)</> : null}</>, tone: 'warn' };
+  const report = repository && pathOrNull('repository/queue-health', { repository });
+  return { label: <>{report ? <Link to={report}>Nobody can take it</Link> : 'Nobody can take it'} — {explanation}{rule ? <> (<Text mono value={rule} />)</> : null}</>, tone: 'warn' };
 }
 
 /** A lease drawn as the mockup's runner cards draw it: a bar from `from` to `to`, now marked,
@@ -149,7 +150,10 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
       return <>Held by <Text value={d.set_by ?? 'an operator'} />{str(d.reason) ? <>: <Text value={d.reason} /></> : null}{num(d.since) !== null ? <> · <RelTime at={d.since} /></> : null}</>;
     case 'blocked': {
       const ref = str(d.ref);
-      if (d.kind === 'capability') return <>No capable runner — needs <Text mono value={ref ?? '—'} /></>;
+      if (d.kind === 'capability') {
+        const report = pathOrNull('repository/queue-health', { repository });
+        return <>{report ? <Link to={report}>No capable runner</Link> : 'No capable runner'} — needs <Text mono value={ref ?? '—'} /></>;
+      }
       if (d.kind === 'ticket') return <>Waiting on <TicketLink id={ref} repository={repository} /></>;
       if (d.kind === 'decision') return <>Decision open: <Text mono value={ref ?? '—'} /></>;
       return <>Blocked on <Text value={d.kind ?? 'a block'} /> <Text mono value={ref ?? ''} /></>;
@@ -180,7 +184,7 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
       );
     }
     case 'ready':
-      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return readyRefusal(row.failed_rule).label;
+      if (Array.isArray(row.eligible_runners) && row.eligible_runners.length === 0) return readyRefusal(row.failed_rule, repository).label;
       return null;
     default:
       return null;

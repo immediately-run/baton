@@ -12,6 +12,7 @@ export const NAV_LABEL: Record<string, string> = {
   'repository/goals': 'Goals',
   'repository/courses': 'Courses',
   'repository/conditions': 'Conditions',
+  'repository/queue-health': 'Queue health',
   'repository/runners': 'Runners',
   'repository/grants': 'Grants',
   'repository/owners': 'Owners',
@@ -41,7 +42,7 @@ export interface NavGroup {
 
 /** One repository's screens, in the tree's order. */
 export const REPOSITORY_NAV: NavGroup[] = [
-  { ids: ['repository/board', 'repository/tickets', 'repository/goals', 'repository/courses', 'repository/conditions', 'repository/runners'] },
+  { ids: ['repository/board', 'repository/tickets', 'repository/goals', 'repository/courses', 'repository/conditions', 'repository/queue-health', 'repository/runners'] },
   { label: 'Credentials', ids: ['repository/grants', 'repository/owners', 'repository/tokens', 'repository/mcp-keys', 'repository/sync-keys'] },
   { label: 'Governance', ids: ['repository/policy', 'repository/settings', 'repository/bars', 'repository/consents', 'repository/attestations'] },
   { ids: ['repository/sync'] },

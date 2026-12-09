@@ -34,7 +34,7 @@ it('clears resource-only block ages silently and preserves surviving blocks and 
   });
 });
 
-it('drops retired queue-health evidence before the first alarm and keeps other counts', async () => {
+it('retires old notices and resource evidence while retaining queue refusal counts', async () => {
   const stub = env.BATON.get(env.BATON.idFromName('migrations-0170-queue-health'));
   await runInDurableObject(stub, (o: Baton, state: DurableObjectState) => {
     const sql = state.storage.sql;
@@ -43,39 +43,31 @@ it('drops retired queue-health evidence before the first alarm and keeps other c
     const now = 16 * 60_000;
     o.core.now = () => now;
     seedLegacyQueueHealthRunners(sql, now);
-    // Let the current alarm seed legacy notices on the rewound schema. It requires the
-    // newer partial index; drop it again before exercising the real upgrade.
-    sql.exec(`CREATE INDEX conditions_open_queue_health ON conditions(id)
-      WHERE outcome = 'open' AND type IN ('baton.unclaimable', 'baton.runner-starved', 'baton.no-runner')`);
-    const diagnosis = (ticket: string, code: string) => ({
-      repository_id: 'docs', ticket_id: `docs:${ticket}`, leg: 'implement', queued_since: 1, code,
-    });
+    sql.exec(`INSERT INTO queue_refusals VALUES
+      ('docs', 'docs:A', 'implement', 1, 7, 'resource', 1),
+      ('docs', 'docs:B', 'implement', 1, 8, 'resource', 1),
+      ('docs', 'docs:B', 'implement', 1, 8, 'blocked', 2)`);
+    sql.exec(`INSERT INTO runner_starvation VALUES (7, 'docs', 1, 'resource', 1)`);
+    sql.exec(`INSERT INTO conditions (repository_id, type, ticket_id, leg, disposition, raised_at, detail_json) VALUES
+      ('docs', 'baton.unclaimable', 'docs:A', 'implement', 'notify', 1, '{"codes":[{"code":"resource","count":1}]}'),
+      ('docs', 'baton.unclaimable', 'docs:B', 'implement', 'notify', 1, '{"codes":[{"code":"resource","count":1},{"code":"blocked","count":2}]}'),
+      ('docs', 'baton.no-runner', NULL, NULL, 'notify', 1, NULL),
+      ('docs', 'baton.runner-starved', NULL, NULL, 'notify', 1, NULL),
+      ('docs', 'baton.capability-missing', 'docs:C', 'implement', 'notify', 1, NULL),
+      ('docs', 'baton.other', NULL, NULL, 'notify', 1, NULL)`);
     const health = o.core.queueHealth;
-    health.record(7, 1, [diagnosis('A', 'resource')], 'no-eligible-ticket', true);
-    health.record(8, 1, [diagnosis('B', 'resource')], 'no-eligible-ticket', true);
-    health.record(8, 1, [diagnosis('B', 'blocked')], 'no-eligible-ticket', true, 2);
-    health.alarm(now);
-    const open = () => sql.exec(`SELECT COALESCE(ticket_id, ref) AS subject, detail_json->>'$.codes' AS codes
-      FROM conditions WHERE outcome = 'open' ORDER BY subject`).toArray();
-    expect(open()).toHaveLength(4);
-
-    health.remember(7, 1, [diagnosis('C', 'resource')], 'no-eligible-ticket');
-    const batch = health.remember(8, 1, [diagnosis('C', 'resource'), diagnosis('B', 'blocked')], 'no-eligible-ticket');
-    expect(health.repeat(batch)).toBe(true);
-    sql.exec('DROP INDEX conditions_open_queue_health');
+    const diagnosis = (ticket: string, code: string) => ({ repository_id: 'docs', ticket_id: `docs:${ticket}`, leg: 'implement', queued_since: 1, code });
+    health.remember(7, [diagnosis('C', 'resource')]);
+    expect(health.repeat(health.remember(8, [diagnosis('C', 'resource'), diagnosis('B', 'blocked')]))).toBe(true);
     o.core.migrate();
 
-    const remaining = (count: number) => ['8', 'docs:B'].map((subject) => ({
-      subject, codes: JSON.stringify([{ code: 'blocked', count }]),
-    }));
-    expect(open()).toEqual(remaining(2));
-    expect(sql.exec(`SELECT COALESCE(ticket_id, ref) AS subject, closed_at, closed_how
-      FROM conditions WHERE outcome = 'closed' ORDER BY subject`).toArray()).toEqual(
-      ['7', 'docs:A'].map((subject) => ({ subject, closed_at: now, closed_how: 'cause-ended' })),
-    );
-    health.alarm(now);
-    expect(open()).toEqual(remaining(4));
-    expect(sql.exec("SELECT code FROM queue_refusals UNION SELECT code FROM runner_starvation").toArray())
-      .toEqual([{ code: 'blocked' }]);
+    expect(sql.exec("SELECT name FROM sqlite_master WHERE name = 'runner_starvation'").toArray()).toEqual([]);
+    expect(sql.exec("SELECT type FROM conditions WHERE outcome = 'open' ORDER BY type").toArray()).toEqual([{ type: 'baton.other' }]);
+    expect(sql.exec("SELECT closed_at, closed_how FROM conditions WHERE outcome = 'closed'").toArray())
+      .toEqual(Array.from({ length: 5 }, () => ({ closed_at: now, closed_how: 'cause-ended' })));
+    health.alarm(now, o.core.conditions);
+    expect(sql.exec("SELECT code, count FROM queue_refusals").toArray()).toEqual([{ code: 'blocked', count: 4 }]);
+    expect(sql.exec("SELECT type FROM conditions WHERE outcome = 'open' ORDER BY type").toArray())
+      .toEqual([{ type: 'baton.other' }, { type: 'baton.queue-health' }]);
   });
 });

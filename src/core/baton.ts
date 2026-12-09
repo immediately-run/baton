@@ -526,7 +526,7 @@ export class BatonCore {
         stage = 'webhook rotation';
         webhookExpiry = this.checkWebhookRotation(now);
         stage = 'queue health';
-        this.queueHealth.alarm(this.now());
+        this.queueHealth.alarm(this.now(), this.conditions);
         this.provenance.prune(this.now());
         // R-BTN-81: the history of tickets closed 90 days ago goes.
         stage = 'history.purge';

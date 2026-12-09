@@ -1300,29 +1300,31 @@ export class Claims {
     });
   }
 
-  /** Diagnose candidates the recommendation query may not have visited (including cache hits). */
-  private queueExclusions(runnerId: number, tickets: ReturnType<QueueHealth['queuedFor']>, refusal: string | null, untargeted: boolean, only?: readonly string[]) {
-    return this.cached(() => {
-      const w = this.runner(runnerId);
-      return tickets.filter((q) => !only || only.includes(q.leg)).map((q) => {
-        const item = untargeted ? this.item(q.ticket_id) : null;
-        return { ...q, code: item ? (refusal === 'frozen' ? refusal : this.offerExclusion(w, item, q.leg)) : refusal };
-      });
-    });
-  }
-
   observeQueue(health: QueueHealth, runner: number, body: unknown, error: BatonError) {
     if (!SCHEDULING_REFUSALS.has(error.code)) return;
     const b = checkClaim(body);
     const untargeted = !b.ticket_id && !b.prefer;
-    const now = this.c.now();
     const code = String(error.extra.rule_code ?? (error.code === 'stale-skills' ? error.code : error.extra.rule) ?? error.code);
     const repeat = this.idleDiagnoses.get(error);
     if (repeat != null && health.repeat(repeat)) return;
     const evidence = untargeted && !b.legs ? this.idleEvidence.get(error.extra.detail as IdleDetail) : undefined;
-    const diagnoses = evidence ?? this.queueExclusions(runner, health.queuedFor(runner, now), code, untargeted, b.legs);
-    if (diagnoses.length) {
-      const id = health.remember(runner, now, diagnoses, code, untargeted);
+    const preferred = new Map((error.extra.refusals as { ticket_id: string; code: string; rule?: string }[] | undefined)
+      ?.map((r) => [r.ticket_id, r.rule ?? r.code]));
+    const diagnoses = evidence ?? this.cached(() => {
+      const w = this.runner(runner);
+      return health.queuedFor(runner, this.c.now()).flatMap((q) => {
+        if (b.legs && !b.legs.includes(q.leg)) return [];
+        if (b.ticket_id) return b.ticket_id === q.ticket_id ? [{ ...q, code }] : [];
+        if (b.prefer) {
+          const reason = preferred.get(q.ticket_id);
+          return reason && b.prefer.some((p) => p.ticket_id === q.ticket_id && (p.leg === undefined || p.leg === q.leg)) ? [{ ...q, code: reason }] : [];
+        }
+        const item = this.item(q.ticket_id);
+        return [{ ...q, code: item && code !== 'frozen' ? this.offerExclusion(w, item, q.leg) : code }];
+      });
+    });
+    if (diagnoses.some((d) => d.code !== null)) {
+      const id = health.remember(runner, diagnoses);
       if (evidence && diagnoses.every((d) => d.code !== null)) this.idleDiagnoses.set(error, id);
     }
   }

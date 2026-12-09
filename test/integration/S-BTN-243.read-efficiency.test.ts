@@ -236,9 +236,9 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     expect((await beat('vm-a', idle.secret)).status).toBe(200);
     await setClock(now + 15 * 60_000);
     await tick();
-    const reports = await withCore((c) => c.conditions.list('docs', { open: true, type: 'baton' }).conditions);
-    expect(reports.filter((n) => n.type === 'baton.unclaimable')).toMatchObject([
-      { ticket_id: 'docs:T-180', detail: { codes: [{ code: 'chain', count: 1 }] } },
+    const report = await withCore((c) => c.queueHealth.report('docs', c.now(), []));
+    expect(report.legs.filter((leg) => leg.codes.length)).toMatchObject([
+      { ticket_id: 'docs:T-180', codes: [{ code: 'chain', count: 1 }] },
     ]);
   });
 
