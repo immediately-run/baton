@@ -4,7 +4,7 @@ import { SESSION_COOKIE } from '../admin';
 import { checkAttestation, checkConditionResolve, checkNeedMet } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
-import { acceptsUnattestedHumanKey, type HumanKeyMinimum } from '../policy';
+import { type HumanKeyMinimum } from '../policy';
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite, liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 import { ACTIONS, admitsSession } from '../actions';
@@ -35,6 +35,13 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   if (!principal.breakGlass && !core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
   const actor = `owner:${fp}`;
   const rest = o[2];
+  const policy = core.policies.current(repo)?.policy;
+  if (m !== 'GET' && m !== 'HEAD' && policy) {
+    const facts = core.policies.facts(repo);
+    if ((principal.breakGlass || facts.humans.has(fp)) && !core.policies.humanKeyAllowed(fp, policy.human_key)) {
+      throw new BatonError('forbidden', 'this human-only key is suspended under the hardware minimum (R-BTN-185)');
+    }
+  }
   if (m === 'POST' && rest === 'tokens') {
     const b = await body();
     const authorize = await core.admin.tokenAuthorizer(repo, fp);
@@ -84,7 +91,7 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     const b = await body();
     const breakGlass = new Set((await core.humanBreakGlass()).keys());
     const admins = await core.admin.adminFingerprints();
-    const personAnswerStops = (minimum: HumanKeyMinimum) => acceptsUnattestedHumanKey(minimum) && core.admin.hasHumanDecisionWriter(repo, breakGlass, admins) ? []
+    const personAnswerStops = (minimum: HumanKeyMinimum) => core.admin.hasHumanDecisionWriter(repo, breakGlass, admins, minimum) ? []
       : core.questions.answerableLegs(repo);
     return json(core.store.transaction(() => core.policies.put(repo, b, forge, { credential: fp, label: actor }, { breakGlass, personAnswerStops })));
   }
@@ -159,11 +166,10 @@ export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin' | 'sto
  *  registered with a signature by an existing one, a revocation refused while a list or a
  *  floor needs the key. Signed by a human_only key: the tenant's registered ones and the
  *  host's BATON_HUMAN_KEYS lines. */
-export async function humanKeysRoute(core: Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'admin' | 'sql' | 'humanBreakGlass'>, req: Request): Promise<Response> {
+export async function humanKeysRoute(core: Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'admin' | 'humanBreakGlass'>, req: Request): Promise<Response> {
   if (!req.headers.has('X-Baton-Signed')) throw new BatonError('unauthenticated', 'sign with a human_only key (R-BTN-185)');
   const breakGlass = await core.humanBreakGlass();
-  const registered = new Map(core.sql<{ fingerprint: string; public_key: string }>('SELECT fingerprint, public_key FROM human_keys WHERE revoked_at IS NULL').map((k) => [k.fingerprint, k.public_key]));
-  const lookup = (fp: string) => breakGlass.get(fp) ?? registered.get(fp) ?? null;
+  const lookup = (fp: string) => breakGlass.get(fp) ?? core.admin.humanKeyLine(fp);
   const signed = await verifySigned(core, req, lookup);
   if (!lookup(signed.cred)) throw new BatonError('unauthenticated', 'the key is not registered or is revoked');
   const body = await readJson(signed.req);
