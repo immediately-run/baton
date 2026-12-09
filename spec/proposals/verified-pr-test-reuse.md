@@ -13,7 +13,7 @@ Keep Actions as the fallback. Let an opted-in PR reuse only a clean full-suite r
 independent test host. That host performs the `run-tests` execution; it does not merely verify
 the implementing runner's report, nor run an extra copy just to endorse it. A second host is a
 rollout prerequisite, not proof of independence. If isolation or forge enforcement cannot be
-established, keep both gates as they are today. If [B-438](../../tickets/archive/B-438.mdx) made
+established, do not enable reuse. If [B-438](../../tickets/archive/B-438.mdx) made
 the remaining savings too small to justify another trust boundary, decline the proposal.
 
 ## What Baton verifies and retains
@@ -39,14 +39,14 @@ the remaining savings too small to justify another trust boundary, decline the p
   board post or a new interpretation of a generic `run-tests` advance. Baton verifies the writer,
   scope and run binding, not that tests actually executed; the isolated supervisor vouches for
   that. GitHub independently checks the forge tuple. Core does not run tests or acquire course
-  or GitHub-specific policy; the reuse predicate belongs to the CI integration.
+  or GitHub-specific policy; the reuse predicate belongs to the CI and landing integration.
 - Only a current, unexpired green under the active recipe and verifier authorization counts.
   A push (even a tree-identical one), default-head move, newer red or pending run for the same
   tuple, revoked writer or lost record makes reuse unavailable. A failed, cancelled or superseded
   attempt cannot publish a reusable green late. Old records remain diagnostic; a ref returning
-  to its old SHA is not permission to resurrect one. Bind the run to a ref-update generation
-  supplied by the trusted forge integration; on a gap, invalidate the old generation. If the
-  integration cannot establish continuity, stay in shadow mode.
+  to its old SHA is not permission to resurrect one. Bind the run to the landing integration's
+  ref-update generation, advanced on every accepted update of either ref, including deletion
+  or recreation. If continuity cannot be established, invalidate reuse and stay in shadow mode.
 
 The current `run-tests` path pushes an empty marker commit *after* testing. That push changes
 the head and invalidates the old tuple; `Baton-Tested-Tree` is not an exception. For the opt-in
@@ -69,24 +69,60 @@ answers only for an exact, public candidate with a current qualifying record. Ex
 ticket, run log, key identity or private repository data; a negative answer need not distinguish
 missing evidence from ineligibility. There is no Baton secret in Actions. The verifier's write
 credential lives only on the supervisor, never in the test sandbox. The decision job uses only
-read-only forge access. Do not cache a positive reply across jobs. Treat malformed replies,
-mismatches and timeouts as misses. Neither the
-candidate job nor a PR-authored workflow may set the decision output or satisfy the required
-workflow in its place.
+read-only forge access. Treat malformed replies, mismatches and timeouts as misses. The protected
+workflow records which path ran (`suite ran` or `suite reused`, with the exact candidate and
+evidence ID on reuse). The landing gate reads that result from the trusted workflow run, not from
+a PR job's output or an unauthenticated status with the same name. The skip result alone is
+never sufficient to land.
 
-Require the forge to enforce freshness **at landing**, not just during lookup: a green job for
-an old head or base must not satisfy the gate for a new candidate. Require checks on the exact
-candidate being merged, for example through a merge queue that requires the workflow on
-`merge_group` and runs the full suite when that group is not the attested candidate. Do not
-enable reuse if the configured forge gate can reuse a PR-head check across base changes or if a
-runner can bypass the required workflow. A final live-ref check in Actions narrows races but is
-not a substitute for enforcement at landing.
+## GitHub landing gate
+
+Use a dedicated landing GitHub App, not GitHub's merge queue, for this opt-in. The queue creates
+its own group commit and is not a consumer of a PR test-merge result. On GitHub, protect the
+default ref so only the landing service can update it on the ordinary path. Only App-managed PR
+head refs are eligible for reuse: the author submits a commit from a working branch and the App
+publishes it to the protected PR head. The App serializes updates to those heads and the base
+with landing. No author, ordinary runner, workflow or test supervisor can write those refs or
+use the landing credential. Unmanaged PRs are never skip-eligible: they run the full suite and
+land through the ordinary protected PR merge path, with an expected head and strict up-to-date
+required checks. The landing service must serialize those default-ref writes too, using a
+credential without the direct-update exception on that path. For any separately authorized human
+break-glass path, turn off reuse and require the independent suite before accepting merges.
+Without enforceable ref restrictions, keep reuse disabled.
+
+1. For an eligible PR at head `H` over base `B`, pin the forge's two-parent test merge commit
+   `M`, tree `T`, for the verifier and the protected Actions run. Once the verifier completes
+   green, CI can skip the suite for exactly `M` and still finish the independent checks. A moved
+   base or head requires a new candidate, even if its tree is unchanged.
+2. Before dispatching the ref update, the App locks the candidate refs against its other writes,
+   reads them live, and verifies the PR is still open against that base and has the required
+   reviews, protected-path approvals and required CI results for this candidate. On the reuse path
+   the App authenticates to Baton with a separate admission credential and asks it to consume the
+   exact evidence ID for this single landing attempt. Baton compares and consumes it atomically
+   against the current attempt, policy, key status, recipe and expiry, serialized with changes to
+   that evidence. Admission is not reusable and does not grant any forge permission.
+3. If all checks pass, the App fast-forwards the default ref from `B` to `M`, with `B` as the
+   expected old value. It publishes the tested commit itself, not a squash, rebase or regenerated
+   merge. The forge still restricts the ref update to the App; the App enforces the review and
+   CI requirements before using that permission. An unexpected ref value aborts landing. Audit
+   the PR, candidate, workflow and attempted ref update with the admission identifier.
+
+The compare-and-consume is the final evidence decision for the one in-flight ref update. An
+expiry, newer pending or red attempt, revocation or disable ordered **before** it rejects the
+skip, even when GitHub still shows green on `M`. The App then requires a protected Actions run
+that actually executes and passes the suite for the current candidate before reconsidering
+landing. An invalidation ordered **after** admission cannot recall an in-flight write to GitHub;
+it blocks any subsequent attempt. Dispatch immediately under the ref lock; do not queue or retry
+an admitted write. On a timeout or crash, fence other ref writes and reconcile the uncertain
+update with the forge before unblocking the refs. Any new attempt starts with a new admission
+decision. An implementation must demonstrate those ordering and recovery properties, not assume
+that changing a published check asynchronously closes the race.
 
 Only the PR's full-suite step becomes conditional on reuse. Typecheck, every `check:*` that is
 part of PR CI (including the package check), and the ticket-PR view still run on every PR.
-Preserve the standalone ticket renderer check whenever the suite does not run; retain the
-existing ticket-only scope for the suite itself, not as evidence of test success. A PR otherwise
-due the suite runs it if no qualifying record is available. The release path is unchanged, and
+Preserve the standalone ticket renderer check whenever the suite does not run. The proposed PR
+gate replaces today's ticket-only suite exemption: without verified evidence, even a ticket-only
+PR runs the full suite. Measure that extra cost in rollout. The release path is unchanged, and
 `baton-deploy.yml` still runs the suite on `main` before any deploy. Reuse never grants approval,
 posts a merge authorization, or relaxes protected paths or the deploy gate.
 
@@ -99,17 +135,23 @@ authorize reuse. To suppress the independent suite without a real passing run re
 of the isolated verifier, Baton's record or the forge enforcement path. A compromised verifier
 could remove one defense that exists today: it could falsely report green for the current
 candidate, so a suite failure might first be caught by the main test job, after merge. The other
-PR checks and approvals still apply; no reuse result deploys code. Neither setup proves that
-PR-authored tests are adequate, and both depend on their execution environment. A verifier that
-shares the implementer's credentials, mutable caches or host trust boundary is not independent.
+PR checks and approvals still apply; no reuse result deploys code. Unlike the verifier, the
+landing App has authority to update the default ref. Compromise of that isolated App can bypass
+the checks it enforces; it must never execute candidate code or share the verifier's credential
+or host trust boundary. Neither setup proves that PR-authored tests are adequate, and both
+depend on their execution environment. A verifier that shares the implementer's credentials,
+mutable caches or host trust boundary is not independent.
 
 Before enabling, require owner approval of this tradeoff, a second host serving tests under
 load, and verified isolation, suite parity and forge enforcement. Measure eligible matches,
 actual Actions suite runs saved, and fallback latency while the suite still runs. Start with a
 bounded lookup, not an unbounded wait for Baton: if Actions starts first, it may still run the
-suite. Do not enable the optimization if races or merge queue candidates erase the savings.
-Disabling reuse or revoking the verifier restores the full-suite path for future candidates;
-before landing already-green candidates during an incident, require fresh full-suite runs.
+suite. Count the new ticket-only suite runs and the cost of the landing App against the savings.
+Prove on a disposable GitHub repository that only the App can publish the exact candidate,
+ordinary approvals and CI are preserved, and GitHub records the PR as merged. If that path does
+not work or the net savings do not justify it, leave reuse disabled. To disable reuse or revoke
+the verifier, refuse new reuse admissions, reconcile any in-flight update, and require full-suite
+runs for all remaining candidates, including those with an already-green skip check.
 
 ## Acceptance scenarios for an implementation PR
 
@@ -118,13 +160,16 @@ not just whether a record is returned. Allocate scenario IDs with the implementa
 
 | Candidate and evidence | Expected Actions suite |
 | --- | --- |
-| Current candidate, exact tuple, authorized verified full-suite green | Skip only the suite; the other PR checks run |
+| Current candidate, exact tuple, authorized verified full-suite green | Skip only the suite; after other checks and approvals, the App consumes that green and lands the same commit, with no second PR suite |
 | Green for another merged tree, base, head, repo or PR | Run |
 | Red, incomplete run, or timeout-file rerun green | Run |
 | Previously green, then head push or default advance (including unchanged tree) | Run; the old check cannot authorize landing |
 | PR text, comment, commit marker or ordinary runner claims green; no verified green | Run |
 | Revoked verifier, lost record, lookup failure or recipe change | Run |
-| Main deploy or merge group without an exact matching candidate | Run before deploy or landing |
+| Skip check already green, same candidate, then evidence expires, is superseded by pending or red, or is revoked before final admission | Ref stays put despite the green check; require an actual passing Actions suite for that candidate before landing |
+| Uncertain ref update after admission | No second write on that admission; reconcile before allowing other ref writes |
+| Ticket-only PR with no verified green | Run the full suite and the independent PR checks |
+| Main deploy or a merge-queue group in shadow mode | Run before deploy or landing; the group does not inherit the PR's skip |
 
 **Owner decision requested in this design PR:** approve this boundary and staged rollout, or
 keep the independent Actions suite. Approval is not permission to start implementation before
