@@ -5202,3 +5202,11 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-541:** posted the owner's decision (option 0) on #789's review thread (discussion_r4859003765).
   - **B-504:** Baton offers only retry or park, and a retry goes to merge, not fix. Asked the owner how to proceed.
 - **Autonomous handling:** -
+
+## 2026-12-09 16:50 — B-436 (#761) queued for a hand landing
+
+- **Host:** bering, vltava2
+- **Tickets:** B-436
+- **Why it was needed:** vltava2-1208 reports that B-436's merge leg declined #761 on purpose: it changes `.baton/tickets.mjs`, a human-only path. The tested head is approved and CI passed.
+- **Resolution:** queued `land.sh 761` (`then761.sh`) after `landq-1209c`. After it merges, archive review round 2 and close B-436.
+- **Autonomous handling:** -
