@@ -3,7 +3,7 @@ id: B-541
 status: available
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/789]
 title: "B-541 — A pushed end is confirmed within minutes: find why Baton's own sync dispatch does not fire on baton, and say so when it does not"
 depends_on: []
 order: 1320
@@ -62,3 +62,5 @@ _(2026-12-08: the owner's ruling 4 ([complexity review](../docs/review/2026-12-0
 _(2026-12-08: rules re-read: R-BTN-94, R-BTN-73)_
 
 _2026-12-09: 2026-12-09 implementation check: GitHub records a failed main-push sync at 12:59:53Z, a successful workflow_dispatch at 13:55:43Z by immediately-run-worker (the event does not distinguish an operator from automation), and a successful main-push sync at 14:02:19Z on 2026-12-07. Workflow-run records do not show when Baton accepted a snapshot or confirmed the claim. The leg has no Baton operator credential; dispatch target, stamps, refusals and alarms remain unverified. Local S-BTN-56 reproduces and answers an end want without a dispatch target or a new main SHA; no dispatch change is proposed._
+
+_2026-12-09: available, https://github.com/immediately-run/baton/pull/789._
