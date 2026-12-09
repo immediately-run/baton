@@ -82,8 +82,8 @@ is `active` until it ends `completed`, `released` or `reaped`.
   human-driven: its acts are the person's.
   - **Who may hold one.** A person holding an owner's or member's key of the ticket's arena
     (R-BTN-58, R-BTN-204), signing with it or through their MCP credential (driver `person`);
-    and, once the roster is built, a person on the arena's forge roster (proposed:
-    [people §5](../proposals/people-and-dashboard.md#5-people-identities-and-the-roster)). Until
+    and, once the roster is built, a person acting through their roster-scoped MCP credential
+    (R-BTN-66, R-BTN-130). Until
     then the person is the key: the claim's person, `chain` (R-BTN-106) and the ceiling below
     read its fingerprint. This admission takes rule 7's place (§6.6). A runner key, a delegated
     key (R-BTN-186) and a dashboard session are `forbidden`: a dashboard holds no checkout to

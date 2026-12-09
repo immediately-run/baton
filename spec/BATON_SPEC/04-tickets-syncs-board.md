@@ -492,7 +492,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   config repository. The read makes the post's own refusals (an unconsented target is `forbidden`), so
   the sync fails whole before it posts.
 - Free text and identifiers are validated on write (§12.3).
-- **R-BTN-194 (every ticket carries who last wrote it).** `status: built` Provenance is information, never a
+- **R-BTN-194 (every ticket carries who last wrote it).** `status: partly B-483` Provenance is information, never a
   gate: nothing is refused, held or raised for it. In the transaction that accepts a post
   moving the head, Baton reads its own record of the forge's push deliveries for the range
   (R-BTN-73), never the post's account, and records on each ticket whose file changed
@@ -501,6 +501,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   its login — never the commit author — and `at` the delivery's arrival.
   The GitHub App webhook secret authenticates those deliveries, and thus the pusher evidence for
   `human` (R-BTN-73, R-BTN-136).
+  - A verified link for the immutable pusher account may add `person` to `last_written_by`
+    (R-BTN-206). The link neither sets nor changes `human`.
   - **Unknown, never assumed.** A ticket whose row the post changed with no recorded commit
     accounting for it, or whose newest recorded change is followed by a push past the recording
     bounds, is `pusher-unknown` at the accepted head. A first snapshot has no range and records

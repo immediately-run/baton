@@ -7,7 +7,8 @@ description: "The routes Baton serves, each with its caller, body and response."
 The routes Baton serves, each with its caller, body and response. Under `/v1`, an unmatched
 request is `404 not-found`. A row cites the rules that own its behaviour, bounds and
 refusals. Routes of designs not built yet are in
-[the data model and API proposal](../proposals/data-model-and-api.md).
+[the data model and API proposal](../proposals/data-model-and-api.md) and in the pending
+contracts at the end of this section.
 
 A GET/HEAD row also accepts `HEAD` with the same status and headers as `GET`, but no body.
 
@@ -248,3 +249,29 @@ webhook ignores; and lagging mirrors among what a seal's `conflict` names.
 | `POST /v1/admin/cutover` | administrator | same as the session route above | same as the session route above |
 | `POST /v1/ui/adoptions/{ticket}/confirm` | session (administrator) | `{confirm: true}` | `{ok: true}` |
 | `POST /v1/admin/adoptions/{ticket}/confirm` | administrator | same as the session route above | same as the session route above |
+
+**Pending person and notification routes (not served).** B-483 builds forge sign-in and
+person records; B-486 builds preferences, channels, verification and secrets; B-487 builds
+the notifier due read, delivery path and test queue.
+
+| Pending route | Caller | Input | Result | Rule |
+|---|---|---|---|---|
+| `GET /v1/needs-you` | notifier | `?due=1` | Due events, pending tests with request ids, and separate verification work; no cursor | R-BTN-209 (not built, B-487) |
+| `GET /v1/login/forge/{host}` | public | sign-in request | provider redirect | R-BTN-155 |
+| `GET /v1/login/forge/{host}/callback` | public | OAuth callback for that request | roleless tab session after verification | R-BTN-155 |
+| `GET /v1/person` | person key or its session | — | own record | R-BTN-206 |
+| `POST /v1/person/attach-codes` | person key or its session; eligible forge session or administrator for first-key mint | — | one-time code | R-BTN-206 |
+| `POST /v1/person/keys` | new SSH key signing its redemption request | attach code | attachment | R-BTN-206 |
+| `GET/PUT /v1/notify/preferences` | person SSH key | preferences on write | own preferences | R-BTN-207 |
+| `GET/PUT/DELETE /v1/notify/channels/{channel}` | person SSH key | channel properties on write | own channel metadata or acknowledgement | R-BTN-207 |
+| `POST /v1/notify/verifications` | notifier | person, repository, channel, channel revision, secret version if applicable, and code hash | verification record | R-BTN-207 |
+| `POST /v1/notify/channels/{channel}/verify` | person SSH key | repository and code | verification acknowledgement for the named arena | R-BTN-207 |
+| `POST /v1/notify/channels/{channel}/test` | person SSH key | repository | queued test request id | R-BTN-207, R-BTN-209 (B-487) |
+| `DELETE /v1/repositories/{repository}/notification-tests/{request}` | current notifier for that arena | request id in path, no body | `204` acknowledging completion (including a no-op for an absent request in that arena) | R-BTN-209 (B-487) |
+| `GET /v1/repositories/{repository}/secrets` | person SSH key | — | own secret metadata only | R-BTN-208 |
+| `PUT/DELETE /v1/repositories/{repository}/secrets/{name}` | person SSH key | sealed upload on put | version metadata | R-BTN-208 |
+| `GET /v1/repositories/{repository}/notifier-keys` | person eligible to seal there, notifier or owner | — | public SSH keys with the arena’s current notifier duty | R-BTN-208 |
+| `GET/PUT /v1/repositories/{repository}/notification-secrets/{person}/{name}` | notifier | rewrap on write | ciphertext and metadata on read; acknowledgement on write | R-BTN-208 |
+
+The existing `POST /v1/repositories/{repository}/attestations` gains the notifier and
+sync or CI writers for the respective attestation types in R-BTN-181.

@@ -48,7 +48,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     serves only one of these. A collision one still produces is caught by the sync's duplicate-id
     refusal (R-BTN-74, R-BTN-147) or at merge.
 
-- **R-BTN-33 (Baton holds filter fields, never content).** `status: partly B-352` Per live ticket Baton stores what
+- **R-BTN-33 (Baton holds filter fields, never content).** `status: partly B-352 B-483 B-486` Per live ticket Baton stores what
   matching (§6) and the dashboard's lists read (the `tickets` columns, §13), the position it holds
   (R-BTN-39), and an opaque `display` object of which core reads only `project`, for the ticket's
   row, and `status`, by equality (R-BTN-85). It never stores a body, Status notes, exit
@@ -67,6 +67,8 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     verdict's `because` reasons and an `attention`'s reason (R-BTN-205), at most 128 characters
     each, so that a person can see why a leg was chosen or why none can be. A selector or a
     runner that puts ticket content there breaks this rule as an opaque blob's prose does.
+  Personal state is not ticket content: the people records, channels, preferences and sealed
+  ciphertext are stored separately (§13.2; R-BTN-206, R-BTN-207, R-BTN-208).
 - **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: partly B-557` Baton
   owns each ticket's course history and position (R-BTN-39), claims and leases, attestations
   (R-BTN-181), owner state (R-BTN-66), and a ticket's closure in a store that names Baton as its
@@ -174,10 +176,12 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   `claim=<nonce>`, so a person reading a PR can tell which claim wrote what; Baton reads markers
   only for the outputs they list (R-BTN-82), keeps no record of who else pushed to a ticket's
   branch and raises nothing about it.
-- **R-BTN-53 (runners and probes hold the secrets; Baton stores what they report).** `status: built` What a course
+- **R-BTN-53 (runners and probes hold the secrets; Baton stores what they report).** `status: partly B-483 B-486` What a course
   needs and cannot learn from git — a provider's remaining quota, a service's health — is
   learned outside Baton by a runner or a probe key with its own secrets and posted as
-  readings (R-BTN-101). Secrets never enter Baton. A reading nobody renews lapses to `unknown`,
+  readings (R-BTN-101). The credentials used to take those readings never enter Baton. The deployment holds the
+  OAuth client secrets for identity verification (R-BTN-57). A personal secret for notification
+  enters Baton only as sealed ciphertext (R-BTN-208). A reading nobody renews lapses to `unknown`,
   which blocks only a requirement with `missing: block` (R-BTN-76, R-BTN-181).
 - **R-BTN-50 (core acts only on its own vocabulary).** `status: partly B-352` `src/core/` may name only:
 
@@ -197,7 +201,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   enforces it: its list of course words may not appear in `src/core/` outside contract-test
   fixtures, beyond an exceptions list that only shrinks; `src/defaults/` is exempt and never
   imported by `src/core/`; the toy course `chore` runs the generic scenarios (S-BTN-28).
-- **R-BTN-66 (agents can change anything in git; what they must not change lives in Baton).** `status: built`
+- **R-BTN-66 (agents can change anything in git; what they must not change lives in Baton).** `status: partly B-484`
   An agent can change every byte of an arena's config repository — `.baton/`, the sync,
   requirements, computed bars and leg states, reviews. Baton does not
   replace or fortify git's security model: whoever can push, or is a pusher (R-BTN-139), is a
@@ -209,6 +213,28 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     an arena (§13, each defined by the rule that reads it); and the arena's policy
     (R-BTN-188), which holds every rule about authority and trust. What a delegated key may
     change of them is R-BTN-186's.
+  - **The roster.** A repository's roster is the people who may start a course there (`course.start`)
+    and hold a session claim. Its membership comes from the source, not a list editable in Baton:
+    - **Its source** is the arena's setting `roster.source`: `repo-writers`, the default,
+      the forge accounts that can push to the config repository; or `org-members`, the members of the
+      forge organisation that owns it. Choosing `org-members` is the owners' statement that they trust
+      every member of the organisation as far as the roster reaches — creating and claiming at once,
+      non-proposal starts, setting `requires` and the assignee — whether or not that member can push
+      to the config repository; no act is narrowed for them.
+    - **The sync posts it.** Baton holds no forge credential for reading membership, so the arena's sync,
+      which does, reads the list and posts it as an attestation, `std:roster@1`
+      (R-BTN-110, R-BTN-181). Each roster change is an event in the arena's
+      history naming the credential that posted it and the accounts it added or dropped.
+    - **Fresh, or nothing.** The latest roster counts for 24 hours. Every `course.start`, session
+      claim and renewal is checked against it; an older roster raises `baton.roster-stale` on the
+      arena and those acts are refused `unavailable` until a newer one arrives. A person dropped from
+      the roster can renew no session claim from the next post on.
+    - **Only people.** The roster gates people acting without a key's role; runners are gated by
+      their grants, as today. A session or grant an owner's or member's key opened is not
+      roster-gated, so a stale roster refuses it nothing.
+    - The roster adds no key role and is separate from repository members (R-BTN-204).
+    - **Plain git**, with no forge to ask: the roster is the arena's owners' people, unless the git
+      host posts `std:roster@1` itself with a `service:` key the policy admits.
   - **What stays in git**, where agents may improve it: course files,
     `branch_pattern`, `min_runner_version`, station functions, ranking code. They are protected
     paths (R-BTN-184), landed as the policy's `paths.control` says.

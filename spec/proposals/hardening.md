@@ -14,7 +14,7 @@ entry moves into its proposal, or into BATON_SPEC, when the owner takes it up.
 
 ## Personal secrets
 
-From [personal secrets](personal-secrets.md), *Accepted risk*.
+From [R-BTN-208](../BATON_SPEC/12-security.md#sec-12-10), *Trust and recovery*.
 
 - **Trusting the notifier key list.** Today whoever controls the list — an owner, or a compromised
   Baton — can add a key and read every secret sealed or re-encrypted after. To close it:
@@ -33,7 +33,7 @@ From [personal secrets](personal-secrets.md), *Accepted risk*.
 
 ## People and sessions
 
-From [people and dashboard §5](people-and-dashboard.md#5-people-identities-and-the-roster) and
+From [R-BTN-206](../BATON_SPEC/11-people.md#sec-11-5) and
 [ticket ownership](ticket-ownership.md), *Session claims*.
 
 - **A fence for MCP session claims.** A lapsed MCP session claim is not stopped from pushing: the
@@ -50,7 +50,7 @@ From [people and dashboard §5](people-and-dashboard.md#5-people-identities-and-
   compromised sync host or a CI identity reached through a pushed workflow can post a roster that
   adds an outsider, who then signs in with the forge and acts human-driven — starts, creates and
   claims at once, session claims. The roster change is recorded as an event naming its poster
-  (people §5), which detects it and does not stop it. To close it: an account a roster adds acts
+  (R-BTN-66), which detects it and does not stop it. To close it: an account a roster adds acts
   only once an owner confirms it on Needs you.
 - **A first key attached from a forge session.** Someone holding a keyless person's forge account
   can attach a key of their own, which outlives the account's recovery; the attach is announced on

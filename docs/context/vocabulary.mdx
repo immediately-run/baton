@@ -292,7 +292,7 @@ work, never the lock or the record; how strongly a person must prove an act is t
 separate axis ([human intent](human-intent.mdx)). An agent leg a person joins stays agent-driven.
 Not to be confused with an **autonomous leg**, which never asks for a person (R-BTN-195).
 
-**Person, roster** ([proposed, not built](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster)).
+**Person, roster** ([specified, not built](../../spec/BATON_SPEC/11-people.md#sec-11-5)).
 A person is the tenant's record of someone, for accountability and notification: their own keys
 and the identities linked to them, a forge account verified by signing in with the forge. A
 person confers no authority; roles stay on keys. An arena's **roster** is the people whose
@@ -300,7 +300,7 @@ forge sign-in may start a course and hold a session claim there: those whose lin
 can push to its config repository, or who belong to the forge organisation that owns it, as the
 arena chooses (`roster.source`); the arena's sync reads it from the forge and posts it. One table
 says which identity — a key, a roster entry, an MCP credential — gives which power
-([people](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster)).
+([people](../../spec/BATON_SPEC/11-people.md#sec-11-5)).
 
 **Session claim** (specified, not built: R-BTN-372). A claim held by a person's own session
 rather than a runner: over MCP with their MCP credential (driver `person`), or from the person's
@@ -321,7 +321,7 @@ admits beside running legs — delivering notifications, reading forge facts, re
 helper's attestations by its duty class, `duty:<duty>`, never by its key, so a new key is granted
 the duty again and the policy does not change.
 
-**Notifier, sealed secret** ([proposed, not built](../../spec/proposals/personal-secrets.md)). The
+**Notifier, sealed secret** ([specified, not built](../../spec/BATON_SPEC/07-conditions.md#sec-7-3)). The
 **notifier** tells a person of a Needs-you entry: a runner key with the notifier duty, on a host
 that runs no legs, that reads Needs you, sends, and attests that it told. A **sealed secret** is a person's
 secret signed with their SSH key and encrypted with age to an arena's notifier keys, which Baton

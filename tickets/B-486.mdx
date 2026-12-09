@@ -1,0 +1,47 @@
+---
+id: B-486
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-486 — Verified channels, preferences and sealed-secret storage
+description: Verified channels, preferences and sealed-secret storage.
+depends_on: [B-371, B-483]
+parent: B-371
+order: 270
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+---
+
+**Spec:** [R-BTN-207](../spec/BATON_SPEC/07-conditions.md#sec-7-3), [R-BTN-208](../spec/BATON_SPEC/12-security.md#sec-12-10), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8).
+
+### What to build
+
+Build channel and preferences writes, verification state, sealed-secret persistence and current-version rewrap checks. Keep provider sends outside the server.
+
+### Verification
+
+S-BTN-192 and S-BTN-310 extensions: guarded changes to the notifier duty, metadata-only self-reads, principal isolation, five tries, stale upload and rewrap refusals, retirement tombstones and redacted events. Replace a verified address at the same channel id: the old code cannot confirm it and the new address has no verified binding eligible for notices or tests. Also cover secret rotation and deletion/recreation, and check that rewrapping the same bundle does not invalidate verification.
+
+Use the same channel revision and secret version in two arenas, with a different sealed destination in each. A code registered in arena A cannot confirm arena B's challenge. After confirming A, only A has a verified binding eligible for B-487's test queue until B is independently verified. Rotating or deleting B's secret must not invalidate A's verification.
+
+### Exit criteria
+
+- The named rule's new behavior passes the listed cases on both hosts where applicable.
+- Existing role, repository and proof boundaries still pass their regression tests.
+- Update the corresponding spec statuses and regenerate the spec index.
+
+### Trust
+
+- The authenticated person writes only their own channels and preferences. Only their SSH key can set a sealed secret. Validate metadata, strictly increasing versions and the current recipient list before storage; the server cannot verify the encrypted contents. Only a current arena notifier can rewrap the current version with its existing hash and the current recipients.
+- Only a current arena notifier registers a verification hash for a current destination binding in its arena. The person's signed confirmation must name that arena and channel, match the current binding, and pass expiry and attempt checks. Only the arena’s approvers may change the grants carrying the notifier duty (R-BTN-188). Ticket text cannot authorize any of these writes (security model reach 3).
+
+### Invariants
+
+- A person confers no role. Roles remain on keys; Baton keeps no groups.
+- A notification neither authorizes an answer nor advances a ticket.
+
+## Status
+
+_filed 2026-12-04._

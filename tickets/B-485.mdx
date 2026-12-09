@@ -1,0 +1,45 @@
+---
+id: B-485
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-485 — Person-held claims and attestations over MCP
+description: Person-held claims and attestations over MCP.
+depends_on: [B-371, B-483, B-484, B-73]
+parent: B-371
+order: 270
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+---
+
+**Spec:** [R-BTN-130](../spec/BATON_SPEC/11-people.md#sec-11-3), [R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8), [BATON_MCP_OAUTH_SPEC](../spec/BATON_MCP_OAUTH_SPEC.md).
+
+### What to build
+
+B-73 builds issuance, self-consent, token lifetime and action authorization for MCP credentials with driver `person` in the unified `mcp_keys` record. Use those credentials for person-held claim actions and attestations: bind the holder to the authenticated person, project the permitted writers, and recheck live eligibility at the claim boundary. Do not add a second lock or a second grant store.
+
+### Verification
+
+S-BTN-124 and S-BTN-321 extensions: a keyless roster-scoped holder posts an arrival as `session` with driver `person`, never as `service:`, `owner`, `member` or `human`. Expiry of the original credential does not invalidate the arrival; a replacement credential with the same eligible holder and scope can continue a live claim. Removing the signing-in identity from the roster, unlinking it or letting the roster go stale makes its arrival stop counting as evidence and refuses new holder writes without undoing an already applied transition. Test the member label and human-proof boundaries with credentials approved from key-opened sessions. B-73 owns S-BTN-137's OAuth flow cases.
+
+### Exit criteria
+
+- The named rule's new behavior passes the listed cases on both hosts where applicable.
+- Existing role, repository and proof boundaries still pass their regression tests.
+- Update the corresponding spec statuses and regenerate the spec index.
+
+### Trust
+
+- The authenticated dashboard session approves the credential for its own person. Client-supplied scopes may narrow that session's permissions, not add a role or proof. Validate code and token bindings, expiry, refresh cap and inactivity before accepting a request, and obtain key confirmation where R-BTN-155 requires it.
+- A caller proposing an attestation or claim action cannot set the actor, writer role or claim holder. Derive those from the validated credential and Baton's claim record, not from ticket or client text (security model reach 3).
+
+### Invariants
+
+- A person confers no role. Roles remain on keys; Baton keeps no groups.
+- A notification neither authorizes an answer nor advances a ticket.
+
+## Status
+
+_filed 2026-12-04._

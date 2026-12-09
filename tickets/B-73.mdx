@@ -1,5 +1,5 @@
 ---
-title: "B-73 — OAuth 2.1 for MCP clients: Baton issues owner-approved MCP keys through the MCP authorization flow (R-BTN-172)"
+title: "B-73 — OAuth 2.1 for MCP clients: Baton issues personal MCP credentials through the MCP authorization flow (R-BTN-172)"
 id: B-73
 project: baton
 status: available
@@ -10,7 +10,7 @@ tags:
   - roadmap-item
 order: 1129
 tier: critical
-description: "Build BATON_MCP_OAUTH_SPEC (R-BTN-172, its parts §2 to §10): the three-scope 401 challenge and the two metadata documents; Client ID Metadata Documents and bounded dynamic registration, public clients only; the authorization request, exact redirect URIs and oauth_redirect_uris; standard OAuth consent on the dashboard, an owner's session approving in the browser that asked (owner.mcp-key.approve, leg.stop confirmed by code); a grant that is an mcp_keys row created at the code's first redemption; one-hour access tokens and refresh-token families with siblings and reuse detection; RFC 7009 revocation; the bounds; the rows and routes folded into BATON_SPEC §13, §14 and §15. S-BTN-137, G-BTN-157. Requires: a Claude account for the manual connection check."
+description: "Build R-BTN-172: MCP authorization discovery, public clients, exact redirects, dashboard self-consent, the unified MCP credential record, action-time authorization, token lifecycle and bounded revocation. S-BTN-137 and G-BTN-157. B-485 builds person-held claim and attestation integration."
 topics:
   - baton
 owns: {}
@@ -19,6 +19,9 @@ depends_on:
   - B-423
   - B-45
   - B-76
+  - B-338
+  - B-483
+  - B-484
 ---
 
 **Brief:** the owner, 2026-10-20: close the open question "OAuth for MCP clients (R-BTN-130)" so
@@ -29,11 +32,9 @@ and [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3) ([§11.3](../spec/BATO
 [R-BTN-16](../spec/BATON_SPEC/12-security.md#sec-12-4) (cookies, same-origin writes, the Access bypass list) and [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1)'s bearer rule ([§12](../spec/BATON_SPEC/12-security.md#sec-12)),
 [R-BTN-135](../spec/BATON_SPEC/02-deployments.md#sec-2-2) and [R-BTN-137](../spec/BATON_SPEC/02-deployments.md#sec-2-2) ([§2.2](../spec/BATON_SPEC/02-deployments.md#sec-2-2)), [§2.3](../spec/BATON_SPEC/02-deployments.md#sec-2-3)'s admission and failure buckets, [R-BTN-149](../spec/BATON_SPEC/02-deployments.md#sec-2-3)'s write budgets,
 [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5) (bearers over `http`), [§2.1](../spec/BATON_SPEC/02-deployments.md#sec-2-1)'s alarm, [§13.2](../spec/BATON_SPEC/13-data-model.md#sec-13-2) `mcp_keys`, [§13.8](../spec/BATON_SPEC/13-data-model.md#sec-13-8) `events.kind`, [§14](../spec/BATON_SPEC/14-api.md#sec-14).
-**Depends on:** B-423 (with B-422 under it: the registry, `authorize`, `POST /v1/mcp` and `mcp_keys`, which this ticket
-extends), B-45 (served only at the origin, per-tenant objects and refusal handling, which the
-issuer, resource and tenant binding rest on) and B-76 (owners' dashboard sessions, the `owner-session`
-principal consent runs on, and their confirmation codes, confirmed by the minting owner key
-through `POST /v1/owner/confirm`, which `leg.stop` approvals need).
+**Depends on:** B-423 for the MCP endpoint and tool registry, B-45 for the origin and tenant
+boundary, B-76 and B-338 for key-opened owner and member sessions, and B-483 and B-484 for
+person identity, forge sessions and roster eligibility.
 
 ### Requires
 
@@ -44,28 +45,26 @@ check to a human, saying so in the Status note.
 
 ### Why
 
-R-BTN-130's MCP key is a bearer an owner pastes into a client. Claude's hosted clients take a
-pasted bearer only in a beta for some organisations; every Claude surface supports the MCP
-authorization flow. This ticket lets a client obtain exactly an MCP key's authority through that
-flow, approved by an owner signed in to Baton's dashboard in the browser that asked, and nothing
-more. (A first draft had an owner key approve a code the page showed; its review found that a
-device-code phishing kit, so consent is now the standard OAuth shape: spec Decisions.)
+Clients that cannot be handed a bearer use the standard MCP authorization flow. The requesting
+person approves only their own MCP credential in the browser that asked. Fixed consent and the
+approving session's live authority jointly bound what the client can do. Delegated bearer keys
+and personal OAuth credentials share the same record shape. B-485 builds claim continuation and
+attestation writers with the credentials issued here, not a second OAuth flow.
 
 ### What to build
 
-1. **Fold the spec in.** Add the companion's rows to BATON_SPEC: [§13.2](../spec/BATON_SPEC/13-data-model.md#sec-13-2)'s `mcp_keys`
-   change (an immutable `id` as key), `oauth_clients`, `oauth_requests` and `oauth_tokens`,
+1. **Fold the spec in.** Add the companion's rows to BATON_SPEC: [§13.2](../spec/BATON_SPEC/13-data-model.md#sec-13-2)'s
+   `mcp_keys`, `oauth_clients`, `oauth_requests` and `oauth_tokens`,
    [§13.1](../spec/BATON_SPEC/13-data-model.md#sec-13-1)'s `oauth_redirect_uris`; [§2.1](../spec/BATON_SPEC/02-deployments.md#sec-2-1)'s alarm instants and [§13.8](../spec/BATON_SPEC/13-data-model.md#sec-13-8)'s `oauth` event kind; [§14](../spec/BATON_SPEC/14-api.md#sec-14)'s
    routes; [§15](../spec/BATON_SPEC/15-verification.md#sec-15)'s S-BTN-137 and G-BTN-157; R-BTN-172 itself, in [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) beside [R-BTN-130](../spec/BATON_SPEC/11-people.md#sec-11-3);
-   [R-BTN-130](../spec/BATON_SPEC/11-people.md#sec-11-3)'s new challenge; the four OAuth actions under [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3)'s `owner-session` principal
-   (which B-76 builds);
-   [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5)'s and [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1)'s new bearer prefixes (`bmo_`, `bmr_`, `bor_`); [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1)'s Public row
+   [R-BTN-130](../spec/BATON_SPEC/11-people.md#sec-11-3)'s new challenge; the four OAuth actions under [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3)'s `session` principal;
+   [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5)'s and [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1)'s token and handle formats (OAuth companion [§12](../spec/BATON_SPEC/12-security.md#sec-12)); [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1)'s Public row
    (`/oauth/authorize`, the OAuth machine routes). [§2.3](../spec/BATON_SPEC/02-deployments.md#sec-2-3)'s admission and [R-BTN-16](../spec/BATON_SPEC/12-security.md#sec-12-4)'s Access
    bypass already name the OAuth routes. Defining R-BTN-172 in `spec/BATON_SPEC.md` is what lets
    code cite it: `check-spec` reads only that file.
 2. **Discovery** (R-BTN-172 §2), in `src/core/oauth/metadata.ts`: both documents built from
    `Config` (the origin), served on both hosts, the root protected-resource document `404`; the
-   `401` challenge with `scope="read ticket.hold leg.stop"` on `POST /v1/mcp`; `404` for all of
+   `401` challenge advertising the supported scopes in the companion on `POST /v1/mcp`; `404` for all of
    it on a non-loopback `http` origin.
 3. **Clients** (R-BTN-172 §3):
    - `src/core/oauth/clients.ts`: the ASCII, reserialization-stable `client_id` and redirect URI
@@ -86,22 +85,16 @@ device-code phishing kit, so consent is now the standard OAuth shape: spec Decis
    on the page, a 43-character challenge); the exact redirect URI match with the loopback
    exception; `oauth_redirect_uris` in `PUT /v1/admin/settings`; errors shown on the page until
    the client and redirect URI validate, redirected after.
-5. **Consent** (R-BTN-172 §5, §6): `owner.oauth.request`, `owner.oauth.status`,
-   `owner.mcp-key.approve` and `owner.mcp-key.deny` in the registry, admitting only an owner's
-   dashboard session on its own repositories, `mcp: false`; the `/v1/ui/oauth/*` routes under
-   R-BTN-16's session rules, the request bound to its session and handle; the page: sign-in
-   prompt without a session, the client as an A-label host with its warning, the full redirect
-   URI, the loopback line, the repository picker, actions with `read` alone ticked and
-   `leg.stop` on its destructive line, Approve enabled after one second visible and focused,
-   `frame-ancestors 'none'` and `Cross-Origin-Opener-Policy: same-origin`, all text through
-   `textContent`; `leg.stop` approvals through R-BTN-155's confirmation code and `status`.
-6. **The grant** (R-BTN-172 §7): approval writes only the request row and the code; the first
-   successful exchange writes the `mcp_keys` row (immutable `id`, `key_hash` NULL, `client_id`,
-   `client_addr`, approving session and time) and the first tokens in one transaction;
-   `authorize` treats an access token exactly as the row's MCP key — reuse B-423's `mcp`
-   principal, do not add a principal. The row is B-423's one credential record, with its driver
-   (a person, for a grant approved on the dashboard) and its transport (`oauth`); there is no
-   separate interactive-grant record and no writer class `person`.
+5. **Consent** (R-BTN-172 §5, §6): register `mcp.request`, `mcp.status`, `mcp.approve`
+   and `mcp.deny` for eligible owner-key, member-key or forge sessions. Bind the request and its
+   handle to the session, keep the same-origin guards, and render the consent page as specified
+   in the companion. Require consent-time key confirmation for key-opened sessions, not for
+   forge sessions approving roster actions alone.
+6. **The credential** (R-BTN-172 §7): the first successful exchange writes the unified
+   `mcp_keys` row and the first tokens atomically, reusing B-423's MCP principal. Intersect fixed
+   consent with live session authority and token proof at every call. Consent does not replace
+   any opening-key confirmation R-BTN-155 requires at action time. A token never takes key-only
+   acts or supplies human proof; the driver is recorded beside the writer, not as a new class.
 7. **Tokens** (R-BTN-172 §8): `POST /v1/oauth/token` parsing `application/x-www-form-urlencoded`;
    the code consumed only by success, three wrong verifiers killing it, reuse with the right
    verifier revoking; `S256` verification; refresh families with generations and up to three
@@ -119,8 +112,8 @@ device-code phishing kit, so consent is now the standard OAuth shape: spec Decis
 
 ### Do not
 
-- Widen what MCP reaches: no new `mcp: true` entry, no step-up `403`, no scope beyond R-BTN-130's
-  `--actions` vocabulary (G-BTN-157).
+- Widen a grant beyond consent, the eligible MCP actions and the approving session's live
+  authority (G-BTN-157). An out-of-scope call is refused, not a request for more scopes.
 - Relax `SameSite=Strict` or add a cookie: the page's same-origin calls carry the session
   (R-BTN-172 §6). Let a key, the CLI or an administrator's session approve (R-BTN-172 §5).
 - Mint a grant at approval, or reference a grant by name from a token.
@@ -145,8 +138,9 @@ device-code phishing kit, so consent is now the standard OAuth shape: spec Decis
 - On both hosts, S-BTN-137's four parts, `test/integration/S-BTN-137.connect.test.ts`,
   `S-BTN-137.refusals.test.ts`, `S-BTN-137.grant-life.test.ts` and
   `S-BTN-137.registration.test.ts`, driving an MCP client through discovery, the page's routes
-  under an owner's session (B-76), the approval, the exchange and `POST /v1/mcp`, with a stub
-  client-document server.
+  under eligible owner-key, member-key and forge sessions, the approval, the exchange and
+  `POST /v1/mcp`, with a stub client-document server. Cover action-time key confirmation,
+  including no mutation before confirmation, and no authority increase on re-sign-in.
 - `check:actions` passes with the new entries; `check-spec` finds R-BTN-172 defined.
 - Manual, by a person with a Claude account: add `https://baton.immediately.run/v1/mcp` as a claude.ai
   custom connector and as `claude mcp add --transport http` in Claude Code; approve each in the
@@ -159,7 +153,7 @@ device-code phishing kit, so consent is now the standard OAuth shape: spec Decis
 ### Exit criteria
 
 - [ ] S-BTN-137's four parts pass on both hosts; G-BTN-157 holds
-- [ ] R-BTN-172 and the companion's rows are in `spec/BATON_SPEC.md`
+- [ ] R-BTN-172 and the companion's rows are in their owning BATON_SPEC sections and the index is regenerated
 - [ ] a claude.ai custom connector and Claude Code each connect to production and are
       refused after revocation (the manual check), its findings recorded in the Status note
 - [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:wiki` green

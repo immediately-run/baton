@@ -342,7 +342,8 @@ Not built, each a design its rule below still states:
     (R-BTN-39).
   - A leg never waits on a delivery, only on an effect: an answer attested in Baton, an answer in
     git the sync reads, or a forge effect (R-BTN-114). How a person learns of the question is a
-    delivery runner's (R-BTN-163), never core's.
+    deliverer's (R-BTN-163, R-BTN-209), never core's. The leg's `asks` is authority to
+    answer, not destination routing.
 
 ### 6.5 Waiting for a time
 

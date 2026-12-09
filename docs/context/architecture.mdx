@@ -35,9 +35,10 @@ for sync wants (B-559), and runners write git themselves.
   to be an outbox entry (proposed, above), delivered by runners that hold the credentials
   and confirmed by reading the effect back. A sync is a want that a runner, a cron job or a CI
   schedule answers (the owner, 2026-12-08), so once the workflow dispatch goes (B-559) Baton holds
-  no acting credential. Telling a person is not an effect of Baton's either: the notifier reads
+  no acting credential. For identity verification, the server calls registered OAuth providers
+  (R-BTN-57, R-BTN-155, R-BTN-206). Telling a person is not an effect of Baton's either: the notifier reads
   Needs you, sends, and attests that it told
-  ([proposed](../../spec/proposals/personal-secrets.md#delivering)). Baton's server is trusted,
+  (R-BTN-209). Baton's server is trusted,
   and its compromise is recovered, not resisted
   ([BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8), the owner, 2026-11-01).
 - **Replies stay replies.** The doorbell's ring, a recommendation and a policy read go to whoever

@@ -36,6 +36,8 @@ stated once, in the rule it cites.
 | Arena owner | `/v1/owner/{repository}/*`; the arena's reads and leg runs; a session claim, `branch-holder` and `operator-work.list` (R-BTN-372, R-BTN-373) | an owner key, SSH-signed or API key | R-BTN-58 |
 | Human-only key | `POST /v1/human-keys`; `POST`, `DELETE …/attestations` as writer `human` on an arena it is an owner of, or as a break-glass line (R-BTN-181); as an owner, the owner's routes; as a break-glass line, the routes R-BTN-188 admits | an SSH key registered `human_only` (R-BTN-185), on an owner key or a key of no other role | open human gates (R-BTN-185), `human-key.add` and `human-key.revoke` among them; as an owner, R-BTN-58; its session is a human, as one a `human_only` key opens always is (R-BTN-185) |
 | MCP credential (proposed, [people and dashboard, §2](../proposals/people-and-dashboard.md#2-mcp)) | `POST /v1/mcp` only | a `bmcp_…` token | within the ids listed when it is made (R-BTN-130): a delegated key (driver `agent`) as `owner` on one arena, R-BTN-186; a person's, as the session that approved it |
+| Person SSH key | own person, channel and secret routes | SSH-signed (R-BTN-13) | R-BTN-206, R-BTN-207, R-BTN-208 |
+| Forge sign-in session | roster-scoped reads, start and session claims | dashboard cookie and tab session (R-BTN-155) | R-BTN-66, R-BTN-155 |
 | Public | `POST /v1/login`, the dashboard shell's three assets — its page, its one script, its one stylesheet | none, or on `POST /v1/login` a verified Cloudflare Access assertion (R-BTN-155) | start a sign-in |
 
 The arena reads (`GET /v1/repositories/{repository}/…`) are open to any key granted on the
@@ -58,7 +60,8 @@ arena, its owners, its members and administrators, except where a route's rule n
   and is null for a key no grant binds there, an owner's or an administrator's included.
 
 - **One role per key.** In a tenant every key holds exactly one role: administrator, owner,
-  member, runner, check-runner, probe, sync or mirror; `human_only` is not a role but a property
+  member, runner, check-runner, probe, sync or mirror; personal key attachment is not a role (R-BTN-206);
+  `human_only` is not a role but a property
   of an owner key or of a key of no other role (R-BTN-185). Registering a key that holds
   another role is refused `conflict`, whatever its kind (SSH or API); the refusal does not name
   the role. A machine key whose every grant is pending and was never accepted holds no role yet,
@@ -576,7 +579,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   - **Baton's refs.** `refs/baton/*` is open to every writer, and Baton reads nothing from it
     that a trusted leg acts on; `baton-legs/*` is open to every runner and the human
     (R-BTN-190).
-- **R-BTN-181 (attestations: typed statements about work or about a resource).** `status: partly B-328` A typed
+- **R-BTN-181 (attestations: typed statements about work or about a resource).** `status: partly B-328 B-484 B-485 B-487` A typed
   statement Baton stores, which a leg may require: a review, a check run, a human's approval, a
   provider's remaining quota. Attestations differ only in their subject and their writer; an
   attestation about a resource instance is a **reading** (R-BTN-76).
@@ -589,14 +592,33 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     - `instrument`: a probe key; `runner`: a runner credential, a trusted runner's included;
       `session`: the holder of a session claim, on the arrival its move carries (R-BTN-372);
       `admin`: an administrator;
-    - `sync` (R-BTN-191).
+    - `sync` (R-BTN-191);
+    - `duty:notifier`: a runner key with the arena's current notifier duty, for `std:notified@1`
+      alone (R-BTN-209).
+
+    An MCP attestation records its credential's driver beside the writer, never as a writer class.
+    A person's MCP credential uses its approving session's live role, or `session` for a claim
+    arrival (R-BTN-372); it never writes as `human`. A delegated key writes no attestation.
+
+    Only that notifier writes `std:notified@1`. Only the repository's sync key or CI identity
+    posts `std:roster@1`, never a machine key that can post a board. On plain git a `service:`
+    key the policy admits may post the roster instead (R-BTN-66). Other policy writer entries
+    cannot widen either standard writer restriction.
 
     Any of them is also `service:<fingerprint>` for its own key, so a policy entry can name one
-    key (a trusted runner, a check-runner, one probe key).
+    key (a trusted runner, a check-runner, one probe key). A keyless token is not a `service:` key.
   - **Authenticated by the request.** An attestation is a statement by the credential that posted
     it (R-BTN-13, R-BTN-159; the sync's by its board post's authentication, R-BTN-191) and
     carries no signature of its own. It counts only while its writer's key, and for a `baton`
-    attestation the attested runner key, is unrevoked.
+    attestation the attested runner key, is unrevoked. For a keyless session claim arrival Baton
+    instead records the authenticated person, the verified forge identity of the opening sign-in
+    and, for an arrival, the person-held claim and run. Baton checks at posting that the session
+    or MCP credential is live and the person is the current eligible holder; to count the record as
+    evidence later, the same identity must still be verified for that non-retired person and
+    eligible on the arena's current roster (R-BTN-66). The claim and run identify the arrival;
+    their completion, or ordinary session or token expiry, does not invalidate historical
+    evidence. Loss of eligibility stops it counting as evidence but does not undo a transition
+    already recorded. A keyless writer acquires no owner, member, `service:` or `human` writer.
   - **A person's answer.** `POST /v1/repositories/{repository}/attestations` (`baton decision
     answer`, the dashboard; R-BTN-127) takes a `std:decision@1` (R-BTN-116) from an owner of the
     arena, a member whose `answers` hold the leg's `asks` label (R-BTN-204) or a human-only
@@ -604,6 +626,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     `human` alone, an owner's or member's key — it is refused `forbidden`, as is a member's
     answer to a label it does not hold. An
     administrator's key or session and a delegated key write none (R-BTN-57, R-BTN-130).
+    A person's MCP credential may answer as its live owner or member role only where the policy
+    admits that role and the label check passes; the `human`-only entry admits no token.
   - **Whose attestations count is the policy's to say** (R-BTN-188), never the course's. Baton
     admits, for a type `merge` or a trusted leg acts on, only `human`, `baton` and
     `service:<fingerprint>` keys the owner names — never an owner key or a runner grant as such. Readings are advice (R-BTN-76). It checks this both ways: a policy change is
@@ -846,3 +870,85 @@ course accounts for — and two more kinds of audit action are
 it confines a leg's forge reach from its own configuration (§12.8). The built signed reads
 `GET /v1/forge-scope/runner/{run}` and `GET /v1/forge-scope/broker/{run}` and their key setting,
 `BATON_FORGE_BROKER_KEYS` (B-131), go with B-562.
+
+### 12.10 Sealed personal secrets
+
+- **R-BTN-208 (write-only personal secrets).** `status: specified B-486 B-487 B-488`
+  A person seals a secret on their machine; only an authorized notifier can read it. Baton stores
+  metadata and ciphertext, never plaintext or the decryption key (R-BTN-53). The recipient keys are the SSH runner keys currently granted the notifier duty in that arena
+  (R-BTN-209); changing the duty is an `approvers` act (R-BTN-188).
+
+  `baton secret set <name> --purpose <purpose>` reads the value from stdin — never from the command
+  line, where a shell keeps it, and without echo when stdin is a terminal — and for each arena the
+  person is on (or the one `--repo` names):
+
+  1. **Builds the bundle**, canonical JSON: `{v: 1, baton, person, arena, name, purpose, version,
+     value, signed_at}`, `baton` the instance's origin. `version` is one more than the highest
+     version Baton has ever held for that person, arena and name, deletions included.
+  2. **Signs it** with the person's SSH key, `ssh-keygen -Y sign -n baton-secret` (through
+     `ssh-agent` where the key is there), so a signature made for anything else does not verify.
+  3. **Encrypts bundle and signature together** with age to every notifier key the arena lists,
+     ASCII-armoured.
+  4. **Uploads** `{name, purpose, version, recipients, inner_hash, ciphertext}`, `inner_hash` the
+     SHA-256 of the signed bundle, the request signed with the person's SSH key as every request is
+     (R-BTN-13). Secrets are set only by a person's SSH key, never by an MCP credential of either driver.
+
+  Baton refuses an upload whose `version` is not greater than every version it has held for that
+  name, and one whose `recipients` are not exactly the arena's current notifier keys; it stores the
+  rest as given. It cannot check the signature or the contents: they are inside the ciphertext.
+
+  `baton secret list` shows each name, purpose, version, recipients and update time; `baton secret
+  rm <name>` deletes one, leaving a tombstone of its version so the next is higher. Nothing shows a
+  value.
+
+  **Rotation.**
+
+  - **Adding a notifier key.** The arena's approvers grant the key the notifier duty. A notifier holding a current
+    key fetches each of the arena's secrets, decrypts it, and re-encrypts **the same signed bundle**
+    to the new list: `version` and `inner_hash` stay, the person's signature stays valid inside.
+    Baton accepts a re-encryption only from a notifier key on the current list, only with the version
+    and `inner_hash` it holds, and only while that is still the secret's newest version; it records a
+    `rewrapped` event.
+  - **Removing one** is the same, to the shorter list.
+
+  **Read projections and audit.**
+
+  - **The person**: their own secrets' metadata, their preferences, their channels.
+  - **A notifier key on the arena's list**: ciphertext, channel verification bindings (R-BTN-207)
+    and preferences of that arena's people — those on its roster and its owners' people — plus
+    the arena's due entries, with their session links. Ciphertext and bindings are scoped to that arena.
+  - **Owners and administrators**: through their own reads, who an entry will reach and on which
+    kinds of channel, never a contact identifier or ciphertext. An owner who adds a notifier key of
+    their own reads all a notifier reads (R-BTN-208).
+  - **No other runner key, no other person, no delegated credential** reads any of it.
+  - **Events** record each set, overwrite, delete, re-encryption, verification and notifier key
+    change, with the person, the name and the version — never a value, never a contact identifier.
+  - **Retirement** deletes a person's sealed secrets, channels and preferences; the version
+    tombstones stay. No retired version is accepted again.
+
+  **Trust and recovery.**
+
+  - **Whoever controls the notifier key list can read secrets.** The CLI seals to the list Baton
+    serves, and honest notifiers re-encrypt every secret to the list Baton serves. So an owner who
+    adds a notifier key whose private half they hold, or a compromised Baton that lists a key of its
+    own, can read every secret sealed or re-encrypted from then on — and every channel, preference
+    and due entry, session links included, that a notifier reads. The fix — the CLI and notifiers
+    confirming list changes out of band, and each person told when their secrets' recipients change
+    — is in the [hardening proposal](../proposals/hardening.md).
+  - **A compromised Baton can forge a person's secret.** Notifiers check signatures against the SSH
+    keys Baton says a person holds, so a Baton that adds a key of its own to a person can sign and
+    seal a secret in their name — redirecting their notifications, which carry session links, to a
+    topic it reads. Baton's own server is trusted and its compromise recovered from, not resisted
+    ([architecture](../../docs/context/architecture.mdx), *Four nouns at the boundary*).
+  - **A fresh notifier can be replayed to.** The rollback check rests on the highest version a
+    notifier has seen, kept on its host: a new or re-keyed notifier has seen none, so a compromised
+    Baton can serve it an older signed version, or one the person deleted. Durable marks carried
+    across rotation, and tombstones the person signs, are in the [hardening proposal](../proposals/hardening.md).
+  - **An administrator can enter as a person once.** An administrator mints the attach code for a
+    person's first key where nothing else lets the person in (plain git); the person is told on their
+    verified channels, and an administrator who keeps the code for themselves acts as that person.
+  - **What leaks in the clear:** each secret's name, purpose, version and size (age does not pad).
+
+  **Recovery.** Replace every notifier key; have every person **change** each secret at its source — a
+  new ntfy topic, a new webhook — and seal the new one, since sealing a leaked value again protects
+  nothing; and read the events for notifier keys and person keys added that nobody meant to add.

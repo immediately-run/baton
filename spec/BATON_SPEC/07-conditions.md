@@ -170,7 +170,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 ### 7.3 Needs you and Baton's own conditions
 
-- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-543 B-564`
+- **R-BTN-163 (Needs you: open conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-524 B-543 B-564 B-487`
   - **Needs you**, which the dashboard's Conditions screen draws (§11.4), lists, until each
     closes:
     - every open condition, with its type, restarts, default, detail and `url`;
@@ -263,20 +263,138 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   - **Delivery runners.** How a person learns of an entry is a delivery runner's: any runner, or
     a process with a key granted on the arena, that polls the list and sends each entry it
     has not yet sent by whatever channel it has, outside Baton. An `interact` entry is sent as its
-    ticket, leg and `url`, and nothing the leg wrote. Core names no channel and records no
-    delivery. The delivery poll for session capabilities (R-BTN-113) is
+    ticket, leg and `url`, and nothing the leg wrote. Core records delivery only from a notifier
+    (R-BTN-209). The delivery poll for session capabilities (R-BTN-113) is
     `GET …/conditions?open=1&type=interact`, which includes open interaction subtypes. Only a
     runner key explicitly authorized for delivery on that arena by its grant approver
     (R-BTN-188) gets the capabilities in this poll. Set `deliver_interactions: true` when
     writing the grant (R-BTN-58); `false` means no delivery authority. General reader access and
     runner-declared capabilities never authorize delivery. An arena with no delivery
     runner has the dashboard and the CLI. The proposed notifier takes delivery over
-    ([personal secrets](../proposals/personal-secrets.md#delivering)).
+    (R-BTN-209).
   - **Reading the list.** `GET /v1/repositories/{repository}/conditions` lists the arena's
     conditions, filtered by `open=1`, a `type` prefix and `ticket`, 100 per page with a cursor.
     Any key granted on the arena, an owner of it or an administrator may read it. The
     registry action is `condition.list`. `baton decision list` (R-BTN-127) prints what waits on a
     person; it marks nothing, and `--watch` asks once a minute.
+
+- **R-BTN-207 (verified channels and personal preferences).** `status: specified B-486`
+  A person administers their own channels and preferences (R-BTN-206).
+
+  Each channel kind says what the person supplies:
+
+  | Channel | The person supplies | Secret? | Sent with |
+  |---|---|---|---|
+  | ntfy, a public server | the topic | **yes**: knowing it is posting to it | nothing else |
+  | ntfy, with access control | the topic | no: an address | the notifier's write-only account |
+  | Slack | their Slack user id | no: an identifier | the team's bot token |
+  | Email | their address | no, but personal data | the team's SMTP |
+  | A personal webhook | its URL | **yes** | nothing else |
+
+  **Verification binds the destination in one arena.** The binding is the person, channel,
+  sending arena, current channel revision and, for a secret-backed channel, the version of the
+  live secret referenced by that revision in that arena (R-BTN-208). No live secret means no
+  binding for a secret-backed channel. A new channel starts unverified. Baton assigns a fresh
+  channel revision when its kind, destination identifier or secret reference changes, or when
+  the channel is deleted and recreated at the same id. That invalidates pending codes and
+  verification for that channel across arenas. Replacing or deleting the referenced secret
+  invalidates them only in that secret's arena; rewrapping the same bundle does not.
+
+  The arena's notifier mints a code — eight Crockford base32 characters, valid fifteen minutes —
+  registers its hash for the binding, and sends it only after Baton accepts the registration.
+  A stale binding or a second outstanding code for the same binding is refused `conflict`.
+  The person confirms with their SSH key, naming the arena and channel. Baton checks only that
+  person's challenge for the current binding in the named arena, with at most five tries per code,
+  and records success for that binding alone. The pending routes are in §14.
+
+  Notices and tests use only the current verified binding for the sending arena. A test request
+  names the arena and uses the test queue in R-BTN-209. Due work carries the binding to the
+  notifier. Before sending a queued notice or test, the notifier checks that the current
+  due projection still lists the work for the same binding.
+  If it fetches a secret, the fetched version must match the binding, in addition to the checks in
+  R-BTN-209. Stale work is dropped, never redirected to a replacement or another arena.
+
+  **A webhook is sent with care.** A notifier posts only to an `https` URL, resolves its host once,
+  refuses an address in a private, loopback or link-local network, connects only to the address it
+  checked, follows no redirect, and sends at most a
+  few requests a minute to one webhook. Verification sends on every channel, email included, are
+  limited the same way.
+
+  **Preferences.**
+
+  A person's own settings, plain text, self-serve: which events (interaction requests, person legs
+  waiting on them, their tickets closing, conditions on tickets they started) go to which channels,
+  and quiet hours. The CLI is R-BTN-127; a dashboard page is deferred. No one else edits them.
+
+- **R-BTN-209 (recipient resolution and notification delivery).** `status: specified B-487`
+  - **Recipient.** Resolve the ticket's assignee through verified linked identities (R-BTN-206),
+    only to a person on the repository's roster (R-BTN-66) or a person holding one of its owner
+    keys. Labels govern answers (R-BTN-204), not recipients. An assignee that cannot be resolved
+    to one of the repository's people gets no personal notification. A queued labelled person leg
+    on an unassigned ticket appears in Needs you (R-BTN-163) and yields no due event delivery:
+    neither a personal notification nor a shared-channel send. Other Needs-you entries with no
+    destination are shown rather than sent.
+  - **Teams.** A team pulls from Needs you or receives one notification on a shared channel;
+    a leg's label does not select a shared channel. Baton never fans an entry out by team
+    membership. This rule specifies no escalation.
+  - **Notifier.** An external process signs with an SSH runner key whose grant carries the
+    notifier duty for the arena (R-BTN-58, R-BTN-188). This duty replaces `deliver_interactions`
+    when the notifier is built; it does not authorize leg claims. The notifier runs no legs,
+    sends no runner heartbeat, and keeps its key and provider credentials on a host that runs no
+    legs. General runner grants and declared capabilities grant no notifier access.
+    A delivery never answers a leg or closes the entry it notified (R-BTN-116).
+  - **Events.** Interaction requests, queued person legs and other open conditions use their
+    Needs-you entry ids (R-BTN-163); the condition-on-a-ticket-you-started preference matches only
+    when the resolved recipient is its recorded starter. A ticket-source closure (`done` or
+    `withdrawn`, not `dropped`; §4.4) also produces due work even without a Needs-you entry.
+    Baton records one closure id and the last observed assignee when the live ticket closes,
+    before discarding the live row. Repeated closed snapshots do not create more work; reopening
+    removes the old closure from due work, and closing again gets a new id. Historical closures
+    without a live-to-closed transition produce no work. Closure notices do not appear in Needs you.
+  - **One read, no cursor.** `GET /v1/needs-you?due=1` answers notification work from those
+    events across the arenas the notifier serves, resolving eligible recipients and preferences,
+    and projecting only current verified destination bindings in each event's arena (R-BTN-207).
+    Quiet hours defer work; no matching route means no send.
+    A current `told` attestation suppresses further sends to that person for that event in that
+    arena, not a later closure of the same ticket. A notifier keeps no cursor: it
+    reads, sends, attests, and reads again a minute later; a restart or a second notifier needs no
+    place carried over, and two that race may both send. The one thing it keeps on its host is the
+    highest version it has seen of each secret (R-BTN-208).
+  - **Test sends.** Baton gives each accepted test request a fresh id and stores it against the
+    current verified binding in the named arena (R-BTN-207). The due read lists pending tests
+    separately from events, with their request ids and bindings, only while the binding is current.
+    Test sends use the same send limits as notices.
+    After the provider accepts a test send, a currently authorized notifier for that arena
+    acknowledges that request id (§14). Baton atomically removes only the matching pending
+    request in the authenticated arena; acknowledging an absent id there is a no-op. Once
+    acknowledged, the test is absent from subsequent polls, including after notifier restart.
+    A failed send is not acknowledged and may retry while the binding is current.
+    Invalidated requests are discarded, never rebound. A race or crash
+    before Baton accepts the acknowledgement can result in a duplicate send. Test completion
+    changes neither channel verification nor any event's delivery attestations, retry state or
+    silent-notifier timing; tests do not themselves produce those attestations or conditions.
+  - **The notifier's word.** For each event it worked, a notifier attests `std:notified@1`
+    (R-BTN-110, R-BTN-181), using the event's id as `entry`. Needs you shows who was told for its
+    own entries.
+  - **A silent notifier is a condition.** Where the arena lists a notifier key, an event unattested
+    for 15 minutes after becoming due raises `baton.notifier-silent` on the arena. A recipient attested only
+    `unreachable` is due again after 15 minutes, then hourly, so a channel the person fixes is used;
+    Needs you shows them unreachable meanwhile for its own entries.
+  - **Channels awaiting verification** are read too, by the same notifier, only to send their codes;
+    nothing else is sent to them.
+
+  For a channel that needs a secret, the notifier also:
+
+  1. **Fetches** the person's sealed secret for that arena.
+  2. **Decrypts** it with its notifier key.
+  3. **Checks the signature** against the person's SSH keys as Baton lists them, and checks every
+     field: the instance and the arena are its own, the person is the recipient, the name is the
+     channel's, the purpose admits notifications, the bundle's hash is `inner_hash`, and the inner
+     version equals the outer one and is not lower than the highest it has recorded for that
+     person, repository and name, which it keeps on its host. A failed check drops the secret,
+     sends nothing on that channel, and for event delivery lists the person as `unreachable`.
+  4. **Sends**, with the team's channel credential where the channel needs one, and keeps the
+     plaintext in memory only for the send.
 
 ### 7.4 Retries
 

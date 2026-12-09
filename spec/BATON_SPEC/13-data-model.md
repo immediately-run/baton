@@ -96,6 +96,28 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `webhook_syncs` | `repository_id` | `last_dispatch_at` | The backstop stamp for an arena enrolled by a forge delivery (R-BTN-94); goes with dispatch (B-559) |
 | `webhook_dispatch` | `repository_id` | `last_dispatch_at`, `trailing_at` (NULL when no trailing dispatch is pending) | The persisted sync dispatch window shared by all sync producers (R-BTN-94); goes with dispatch (B-559) |
 
+**Pending person and notification records (not migrated).**
+
+A roleless dashboard session records its person and provider, not a key fingerprint or a key role.
+Key-opened sessions record the attached person when known, separately from the opening key.
+These changes and the first four storage contracts are not built (B-483, R-BTN-155 and
+R-BTN-206); the remaining contracts are not built (B-486, R-BTN-207 and R-BTN-208).
+
+| Pending storage | Key | Other fields / meaning |
+|---|---|---|
+| `people` | `id` | display name, retirement |
+| `person_keys` | `fingerprint` | person, SSH public key reference, attachment path and time; not a role |
+| `linked_identities` | `(issuer, subject)` | person, kind, verification and attribution |
+| `attach_codes` | code hash | person, expiry, minting principal, used time |
+| `personal_channels` | `(person_id, channel_id)` | kind, identifier or secret reference, current channel revision |
+| `notification_preferences` | `person_id` | event routing and quiet hours |
+| `notification_verifications` | `(person_id, channel_id, repository_id)` | bound channel revision and secret version if applicable; pending code hash, expiry and attempts, or confirmed state (R-BTN-207) |
+| `sealed_secrets` | `(person_id, repository_id, name)` | purpose, version, recipient fingerprints, inner hash, ciphertext, update time |
+| `sealed_secret_versions` | `(person_id, repository_id, name)` | high-water version, including tombstones |
+
+Roster and notification delivery records are attestations (R-BTN-181), not another membership
+or delivery ledger. Notifier public keys are derived from runner grants (R-BTN-209).
+
 ### 13.3 Runners
 
 | Table | Key | Columns | Purpose |
@@ -151,6 +173,11 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `unblocked_dispatch` | `repository_id` | `last_sent_at`, `pending_json`, `due_at` | The unblocked trigger's coalescing window (R-BTN-94); goes with dispatch (B-559) |
 | `pending_owner_state` | `(repository_id, ticket_id, kind, key)` | `kind` (`override`\|`condition`\|`timer`\|`outbox`\|`station`\|`history`\|`run`\|`need`), `key` (`''`, or the row's own id within its kind; for `need`, the one-based index as text), `row_json` | Imported ticket-scoped rows awaiting their ticket's first snapshot (R-BTN-88) |
 | `scope_findings` | `id`; one open row per `(repository_id, COALESCE(ticket_id,''), kind, target)` | `ticket_id` (NULL for `unclaimed-write`), `claim_id`, `kind` (`scope-exceeded`\|`unclaimed-write`), `target`, `detail_json` (identifiers only), `raised_at`, `updated_at`, `resolved_at`, `resolved_by` (the owner's credential, or `baton`) | Scope findings (§12.9) |
+
+**Pending notification projection (not built, B-487).** The closed-ticket record also retains
+the closure event id and last observed assignee reference under R-BTN-209. The pending test
+queue stores only the request id and its verified binding (arena, person, channel, channel
+revision and applicable secret version) under R-BTN-209; it stores no message or destination.
 
 ### 13.5 Claims and leg runs
 
