@@ -33,7 +33,7 @@ import { execFileSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
-import { entries, joinParts, part, PART, SPEC_DIR, specParts as readParts } from './lib/spec-parts.mjs';
+import { entries, joinParts, part, PART, SPEC_DIR, specParts as readParts } from './lib/specParts.mjs';
 import { codeTexts, ruleDefinitions, ruleLedger, verificationRow } from './spec-ledger.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
