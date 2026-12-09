@@ -5406,3 +5406,14 @@ session's commands since 00:00 with this log and with GitHub.
   - Not retried: a retry would loop. It stays held `non-retryable:contract-output`.
   - Asked the owner whether to land the proposed `needs:` line, as for B-225 and B-553.
 - **Autonomous handling:** -
+
+## 2026-12-09 21:35 — B-541 (#789) cycles on owner-only production checks
+
+- **Host:** vltava2
+- **Tickets:** B-541
+- **Why it was needed:**
+  - vltava2 reported B-541 `suspended:reviewed` again (round 4, about 21:30Z) on the same open items: the live dispatch diagnosis, and 24 hours of automatic confirmations, each within 15 minutes. Only the operator can record those.
+  - Two rounds of tests, review and fix have now run without a code change, about an hour of runner time each.
+  - The owner ruled earlier that the production checks stay in B-541 (option 0 on #789). Parking it or adding a `person:` need is the owner's call.
+- **Resolution:** asked the owner whether to park B-541, or land a `needs: person:` line, until the checks are recorded.
+- **Autonomous handling:** -
