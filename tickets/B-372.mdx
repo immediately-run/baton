@@ -23,7 +23,7 @@ repos: [baton]
 
 B-314 made a running runner refresh its declared courses without a restart (#394). Round two of its review found three cases that still fail, each verified by the reviewer:
 
-1. **A stale `origin/HEAD` is trusted.** A clean home tracking `origin/trunk`, after the remote switched its default branch from `main` to `trunk`, kept declaring v1: the runner rejected `trunk` as the wrong branch. Deleting the stale symref let it refresh at once. `src/runner/main.ts` still reads `refs/remotes/origin/HEAD` first. ([thread](https://github.com/immediately-run/baton/pull/394#discussion_r4668979360))
+1. **A stale `origin/HEAD` is trusted.** A clean checkout tracking `origin/trunk`, after the remote switched its default branch from `main` to `trunk`, kept declaring v1: the runner rejected `trunk` as the wrong branch. Deleting the stale symref let it refresh at once. `src/runner/main.ts` still reads `refs/remotes/origin/HEAD` first. ([thread](https://github.com/immediately-run/baton/pull/394#discussion_r4668979360))
 2. **Removing the last declaration holds only for the current reader.** Deleting `courses` while leaving `skills_version` and the course's directory makes the running reader return an empty list, but a fresh reader advertises the removed course again, even with `--course`. The shared-checkout exit-75 path can restart before the empty declaration is sent. ([thread](https://github.com/immediately-run/baton/pull/394#discussion_r4668979369))
 3. **The spec still says courses are read at session start.** §8.1's heartbeat table describes `courses` as "read from the runner's checkout at session start"; it should cite rule 9 for when the list is read. ([thread](https://github.com/immediately-run/baton/pull/394#discussion_r4668979380))
 

@@ -1,0 +1,132 @@
+---
+title: "B-332 — Join requests: a person asks for an operator leg to be started for them to join, gets the request's page at once, and Open leg page as soon as the run reports its link"
+id: B-332
+project: operator-work
+status: available
+updated: 2026-12-08
+repos:
+  - baton
+tags:
+  - roadmap-item
+description: "POST /v1/ui/…/legs/{leg}/join-request (registry action leg.request, from an owner's or administrator's human dashboard session; the CLI prints its address) records an open request on a queued operator leg from a caller who may mint its join, one per ticket, expiring unclaimed. While open, the default order puts the leg first after expedited tickets and launch-candidates marks it. A runner's claim naming the request meets human-operator for that claim, and the runner raises interact once the run's link is reported. The request's page shows the request, the claim, and Open leg page through leg.join. Requires: none."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-329
+  - B-330
+  - B-340
+---
+
+**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "triggering a sandboxed
+opencode leg which they immediately get a link to so they can attach to the session and resolve
+the operator leg interactively".
+
+**Spec:** [the operator-work proposal §6.B](../spec/proposals/operator-work.md#6-two-ways-to-work-one)
+and [Fieldhouse](../spec/proposals/operator-work.md#fieldhouse), as B-327 places them in [R-BTN-374](../spec/BATON_SPEC/08-runners.md#sec-8-3);
+[R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the leg page, `leg.join`, who may read a
+link), [R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1) (`interact`),
+[R-BTN-201](../spec/BATON_SPEC/08-runners.md#sec-8-3) (`launch-candidates`),
+[R-BTN-12](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-8) (expedite, the advice this
+mirrors), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the default order);
+[leg sessions, decision 7](../spec/proposals/leg-sessions-acp.md#what-the-owner-settled-2026-11-28).
+
+**Depends on:** B-329 (operator legs, and the gate's join-request parameter), B-330 (the read
+that shows open requests).
+
+**Related:** B-333 (the screen and the request's page), B-340 (a dashboard session proves a
+human), B-34 and B-117 (sessions launched for a person), FLDH-83 (Spotter for joinable legs, in
+the fieldhouse repository).
+
+_Rewritten 2026-12-08: this ticket was operator orders served by a launcher, with a reference
+launcher. "Order" is R-BTN-202's word (B-248), Fieldhouse has no launcher, and R-BTN-113 already
+carries the leg's page to those who may join it; a request a running runner serves replaces it._
+
+### Requires
+
+None. The tests use the test bindings, a fake runner and a test signing key for `leg.join`.
+
+### What to build
+
+1. **The request.** `POST /v1/ui/repositories/{repository}/tickets/{ticket}/legs/{leg}/join-request`,
+   registry action `leg.request`, and `leg.request.withdraw` (the routes in the data model and API
+   proposal, as B-327 placed them):
+   - an owner's or administrator's dashboard session's that acts as `human` (R-BTN-185, B-340),
+     and no other caller's: the request leads only to a join, a dashboard session's alone as
+     `leg.join` is (R-BTN-113), the mechanical reason R-BTN-186 asks for — the owner's ruling of
+     2026-12-08 on open decision 3;
+   - refused `invalid-params` where the leg is not the queued leg or not an operator leg, and
+     with the gate's refusal where it fails a gate that does not depend on which runner claims
+     (all of §6.6's but rules 4, 7, 9, 11, `chain` and `isolation`: a block,
+     a hold, a claim already on the ticket);
+   - at most one live request per ticket, `open`, `claimed` or `served` (`conflict` naming it);
+   - a migration adds `join_requests`: id, arena, ticket, leg, the person, state (`open`,
+     `claimed`, `served`, `withdrawn`, `expired`, `ended`), the claim, and times. Filter fields
+     only (R-BTN-33);
+   - it expires after an hour unclaimed, and ends with its claim; while open, it also ends when
+     its ticket closes, is claimed without naming it, or its queued leg changes or
+     stops being an operator leg.
+2. **The order and the candidates.** While a request is open, the default order puts its leg first
+   in its group after expedited tickets: advice, never a gate. `GET /v1/runner/launch-candidates`
+   marks the entry `join_request: {id}`. Both mirrors of the order agree (G-BTN-40).
+3. **The runner's claim.** A recommendation and a claim answer name the open request
+   (`join_request: {id} | null`). A runner's claim that names it (`join_request` in §9.1's claim
+   body, echoed in its response) records the request as `claimed` and passes B-329's gate
+   parameter, so `human-operator` is met for that claim's run of the requested leg alone, where
+   the runner's grant admits it; a claim without `ticket_id` skips a leg only a request would
+   open to it, and names none; an advance into any other leg meets
+   rule 4 without it; a claim naming a request not open for its leg is refused `not-open`.
+   Recommendations and `launch-candidates` count `human-operator` met at the requested leg while
+   the request is open, in both mirrors (`isEligible` and the SQL, G-BTN-40), so a runner without
+   it is offered the leg. A runner names the request only when it can run a session a person can
+   join. The reference runner (`scripts/baton-run.mjs`) raises `interact` as soon as its run
+   reports a session link (R-BTN-195), and the request turns `served`; a run that ends without
+   reporting one ends the request with it (Fieldhouse's pass-through runner already claims only
+   autonomous legs).
+4. **The request's page.** `GET …/join-requests/{id}` answers the request and its claim's state,
+   and to its requester's dashboard session the claim's `session_link` and `session_join` as
+   R-BTN-113 discloses them to that session; its other readers see the state only. The request's
+   answer is the page's address, at once.
+5. **The CLI.** `baton leg request <ticket> [<leg>]` is local: it prints the dashboard address
+   where the caller makes the request (R-BTN-127's row), and never a session link. MCP has no
+   such tool.
+6. **Scenarios** from B-327: a request puts its leg first after expedited tickets; a runner
+   without `human-operator` claims it, raises `interact`, and the requester's page offers the
+   join; an agent-driven request is refused; a request on a held ticket is refused; an unclaimed
+   request expires and the order returns.
+
+### Do not
+
+- Start anything from Baton, or reserve the leg for a launch (R-BTN-201).
+- Widen who may read a session link or mint a join (R-BTN-113).
+- Call the record an order.
+
+### Trust
+
+- **The requester** is a human-driven dashboard session that may mint the join; an agent-driven
+  credential can never unlock an OP leg for a runner with no person.
+- **A request relaxes `human-operator` for one claim only**, and is recorded with who asked.
+- **The runner** is agent-driven, as every runner is; the person it invites joins its session.
+- **Leg sessions' decision 7** (only a runner's credential owner should prompt its legs) is
+  deferred; until it is built, the people who may request are those the instance has made owners
+  or administrators.
+
+### Invariants
+
+- **R-BTN-113:** links and joins go only to the readers it names.
+- **R-BTN-45:** the request's place in the order is advice; acting against it is recorded.
+- **R-BTN-33:** filter fields only.
+- **R-BTN-32:** expiry reads time only through `this.now`.
+
+### Exit criteria
+
+- [ ] `npm test` green with the scenarios above, each named.
+- [ ] `npm run typecheck` and `npm run check:wiki` green.
+- [ ] Merged under the review gate.
+
+## Status
+
+_filed 2026-11-24; rewritten 2026-12-08._
+
+_(2026-12-08: rules re-read: R-BTN-374, R-BTN-61, R-BTN-195, R-BTN-201; B-327 placed them, and items 1 and 5 now follow the owner's ruling on who may request.)_

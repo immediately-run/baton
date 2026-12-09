@@ -468,7 +468,7 @@ describe('R-BTN-48: the courses a heartbeat declares', () => {
 
   it('a runner that declares no course is stale on every registered course, and Needs you lists it', async () => {
     const { id, first } = await register('vm-a', { courses: [] });
-    expect(first.stale_courses).toEqual([{ repository: 'docs', course: 'roadmap-pr', version: null, min_runner_version: 3 }]);
+    expect(first.stale_courses).toEqual([{ repository: 'docs', arena: 'docs', course: 'roadmap-pr', version: null, min_runner_version: 3 }]);
     const state = (await stateView()) as { needs_you: { stale_skills: { id: number; course_id: string | null }[] } };
     expect(state.needs_you.stale_skills).toEqual([expect.objectContaining({ id, course_id: null })]);
   });

@@ -1,0 +1,54 @@
+---
+id: B-557
+status: available
+topics: [baton, tickets, sync]
+owns: {}
+prs: []
+title: "B-557 — Baton closes the ticket in a Dibber store that names it"
+depends_on: []
+order: 1336
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "For a Dibber store that names Baton as its coordinator, Baton's end station closes the ticket and the file stays where it is; the store writes only a withdrawal. No archive move and no status: done push after a merge: the archive push and its landing shape are deleted, with the status: position semantics of §4.2 and most of --claimable."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets", and on E1 and E2 chose "Baton closes". This reopens decision 91:40.
+
+**Spec:** [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (the ticket source; `status:`), [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (where a ticket is), [R-BTN-12](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-8) (owner state kept past a closing), [R-BTN-85](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7) (`position-disagrees`), [R-BTN-180](../spec/BATON_SPEC/12-security.md#sec-12-8) (what lands on the default branch), [R-BTN-193](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [R-BTN-199](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) (the coordinator), [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) (`tickets check --claimable`); Dibber's `SPEC.md` R-DIB-6 (`orchestrator`, closure as the coordinator's record).
+
+**Review:** E1, E2.
+
+**Depends on:** none. **Related:** B-149, B-140 (the merge course whose archive step goes), FLDH-135 (Fieldhouse's landing gate drops the archive shape), B-572.
+
+### What happens now
+
+`status: done` or an archived file closes a ticket. Two proposals flip that in two different ways. Dibber 1.1 says a ticket's file never moves, no tool writes `done` over a coordinator's record, and a store may name `coordinator.status`; no Baton section or agent file says so. The archive move costs a push after every merge, a fifth shape in Fieldhouse's landing gate, a retry loop and broken links.
+
+### Plan
+
+1. **Baton closes.** In a store whose `.dibber/config.json` names Baton as coordinator, a ticket is closed when Baton's record says it reached an end station. Nothing is written to the default branch at close. A live post of a ticket Baton closed never reopens it, and its kept owner state stays kept (§4.4's closing, R-BTN-12).
+2. **The store withdraws.** The store's only closing word is a withdrawal (`withdrawn`, `superseded`, `deferred`). A live `status:` is not a position; Baton reads it as evidence only (R-DIB-6).
+3. **Baton answers `coordinator.status`.** The CLI prints where a ticket stands from Baton's record, for Dibber's readers; Baton's `.dibber/config.json` names it.
+4. **Delete** the archive move and `status: done` push after a merge (the merge course's step and its retry loop), the landing shape that admits it, §4.2's `status:` position semantics, `position-disagrees`' remains, and the parts of `tickets check --claimable` that compare frontmatter with Baton. Files already in `tickets/archive/` stay there.
+
+### Exit criteria
+
+- [ ] Scenarios (S-BTN-n): a merged ticket is closed in Baton with no push to the default branch; a ticket file set `withdrawn` closes it withdrawn; a file still saying `in-progress` after Baton closed it changes nothing.
+- [ ] Baton's own store: `dibber check` passes with `coordinator.status` named, and a ticket merged after this lands keeps its file in `tickets/`.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+Closure now comes only from Baton's record of a confirmed end (R-BTN-10), which no pusher writes. A withdrawal is a pusher's write to a ticket file, admitted by the policy's ticket paths (R-BTN-184), as a close is today; it can stop a ticket, never move it. `coordinator.status` reads Baton with the caller's own key.
+
+### Invariants
+
+- R-BTN-39: where a ticket is, is Baton's record alone.
+- R-BTN-193: git is never a lock or a counter.
+- R-DIB-7: one ticket, one file; nothing writes another ticket's file.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

@@ -1,13 +1,13 @@
 ---
 title: The standard courses
-description: The eight courses Baton's CLI ships — create-pr, review-pr, bug-report, draft-ticket, decision, build-app, create-spec and spec-to-tickets — what each does, and how a repository adopts and changes one.
+description: The eight courses Baton's CLI ships — create-pr, review-pr, bug-report, draft-ticket, decision, build-app, create-spec and spec-to-tickets — what each does, and how an arena adopts and changes one.
 tags: [concepts]
 order: 15
 ---
 
-A course is the route a ticket takes: its stations, and the legs an agent runs between them. A
-repository can write its own, as the docs repository did with `roadmap-pr`, but most need one of
-a handful of routes. Baton's CLI ships eight, and a repository adopts each with one command.
+A course is the route a ticket takes: its stations, and the legs an agent runs between them. An
+arena can write its own, as the docs arena did with `roadmap-pr`, but most need one of
+a handful of routes. Baton's CLI ships eight, and an arena adopts each with one command.
 BATON_SPEC [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) says what a standard course is
 and what binds every course; this page and each course's own files are the courses' contract.
 Each course's stations and edges are its course file: `.baton/courses/<course>/course.json` once
@@ -27,10 +27,12 @@ rely on it.
 | `create-spec` | designs a specification in conversation with the owner, reviews it adversarially, addresses blocking findings in a second conversation, adjudicates what three rounds leave open, merges | converse, review, address, adjudicate, merge | `merged` |
 | `spec-to-tickets` | takes a merged specification a one-sentence request names, decomposes it into child tickets — one per section, each with tests and exit criteria from the spec's words — checks the set against the spec's coverage, and files the children under the request | decompose, check, file | `filed` |
 
-`create-pr` is the default. It replaced the `pr` course, which a repository scaffolded before
-keeps until it switches.
+`create-pr` is the default. It replaced the `pr` course, which an arena scaffolded before
+keeps until it switches. Its operator legs (BATON_SPEC [R-BTN-121](../spec/BATON_SPEC/05-courses.md#sec-5-6)) are `implement` and `fix`,
+each allowing a person's session claim ([R-BTN-372](../spec/BATON_SPEC/09-claims.md#sec-9-1)), so an `OP` ticket waits for a person only
+there; not built, B-329.
 
-The default order within a course and repository is expedite, then fewer legs to an end (`to_end`) before rank, then oldest ready time, then ticket id.
+The default order within a course and arena is [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6)'s, an open join request ([R-BTN-374](../spec/BATON_SPEC/08-runners.md#sec-8-3)) placed after expedite.
 
 ## `create-pr`'s test gate and its owner round
 
@@ -46,7 +48,7 @@ prerequisites. It looks for undeclared prerequisites in the ticket body and in t
 owning `specified` or `partly` rules the plan builds on. It records which can be worked
 around and which exit criteria cannot be met. `baton tickets check` can suggest missing edges
 from prose, but the advice neither declares an edge nor fails the check. If missing work
-belongs to another ticket in this repository, its last line may
+belongs to another ticket in this arena, its last line may
 be `dependency <local-ticket-id> <evidence>` (one line, at most 200 characters of evidence).
 Before returning the course's declared dependency suspension, the stub checks for unchanged
 local branch refs, mapped remote branches, PRs explicitly named in the ticket, and mapped
@@ -70,20 +72,20 @@ Two things in `create-pr` run without an agent (2026-10-24):
 
 - **`run-tests` — the gate before every review round.** After `implement` pushes, and after
   every `fix`, the stub uses the forge's mapped open PR (including an explicit `prs:` link), not
-  a matching stale branch. A plain-git home falls back to its branch pattern. The stub fetches the
-  head and the current default branch, and merges them in a scratch worktree. It runs the
-  repository's test script on that candidate (`npm run <test_script>`, default `test`), bounded
-  and non-interactive; your checkout is never touched. If the candidate's npm lockfile differs
-  from the home checkout's, the gate runs `npm ci --ignore-scripts` there instead of linking the
-  home's `node_modules`. A merge conflict is red with “conflicts with the default branch” as
-  the reason; no test runs. No model runs, so the outcome never depends on one: green advances
-  to the review round; red routes straight to `fix` — never back to `implement` — and the
-  marker it leaves on the branch, an empty commit on the original PR head, records the default
-  branch commit and the reason for a red result. Drafts are open PRs for the gate and review.
-  Drafts stay in draft until both the home tests (if applicable) and CI on every mapped sibling
-  PR head pass. Sync queues `run-tests` to recheck those heads using the leg's forge access and
-  mark the drafts ready before review.
-  A repository can opt in to isolated timeout reruns with `test_rerun: { timeout: "<pattern>" }`
+  a matching stale branch. A plain-git config repository falls back to its branch pattern. The stub
+  fetches the head and the current default branch, and merges them in a scratch worktree. It runs
+  the config repository's test script on that candidate (`npm run <test_script>`, default `test`),
+  bounded and non-interactive; your checkout is never touched. If the candidate's npm lockfile
+  differs from the config repository checkout's, the gate runs `npm ci --ignore-scripts` there
+  instead of linking the config repository's `node_modules`. A merge conflict is red with “conflicts
+  with the default branch” as the reason; no test runs. No model runs, so the outcome never depends
+  on one: green advances to the review round; red routes straight to `fix` — never back to
+  `implement` — and the marker it leaves on the branch, an empty commit on the original PR head,
+  records the default branch commit and the reason for a red result. Drafts are open PRs for the
+  gate and review. Drafts stay in draft until both the config repository's tests (if applicable) and
+  CI on every mapped sibling PR head pass. Sync queues `run-tests` to recheck those heads using the
+  leg's forge access and mark the drafts ready before review.
+  An arena can opt in to isolated timeout reruns with `test_rerun: { timeout: "<pattern>" }`
   in its `.baton/baton.json` course entry. Its script must accept a file argument and write
   JUnit XML to the freshly cleared `BATON_TEST_REPORT` path when set, recording every failure
   with a message and file. On a red with only matching timeouts in up to five distinct files
@@ -99,16 +101,16 @@ Two things in `create-pr` run without an agent (2026-10-24):
   declared and none installed, a command the script names not found (exit 127) or not
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no
   marker, and the ticket goes back to the board as an environment failure rather than to `fix`
-  (B-230). A `fix` after a red home gate first compares the merge candidate with the tree the red
-  tested, taking the red from Baton's record (the last finished `run-tests` run's marker), never
-  from a marker on the branch. A different tree, from a push by anyone since or a default-branch
-  move that changes the merge, reaches `fixed` with `run-tests` next and starts no agent (B-495).
-  The same tree runs the agent, which must push: a run that pushes nothing beyond the stub's
-  preparatory merge ends `error.blocked`, held at once, and sync does not count the
-  preparation-only push as a fix (B-231, B-347). A `fix` run to address review
-  findings may answer them without a push. The gate may run 30 times (and `fix` 30 with it) while the review
-  rounds stay at 3: the gate is deterministic and cheap, and spending retries there harms
-  nothing the way a wasted review round does. A repository whose suite runs longer than the
+  (B-230). A `fix` after a red gate on the config repository first compares the merge candidate with
+  the tree the red tested, taking the red from Baton's record
+  (the last finished `run-tests` run's marker), never from a marker on the branch. A different tree,
+  from a push by anyone since or a default-branch move that changes the merge, reaches `fixed` with
+  `run-tests` next and starts no agent (B-495). The same tree runs the agent, which must push: a run
+  that pushes nothing beyond the stub's preparatory merge ends `error.blocked`, held at once, and
+  sync does not count the preparation-only push as a fix (B-231, B-347). A `fix` run to address
+  review findings may answer them without a push. The gate may run 30 times (and `fix` 30 with it)
+  while the review rounds stay at 3: the gate is deterministic and cheap, and spending retries there
+  harms nothing the way a wasted review round does. An arena whose suite runs longer than the
   gate's bound raises it in its own copy of the leg script (`baton repo init --course create-pr
   --override run-tests`).
 - **The spent rounds are the owner's.** Each review that Baton recorded with a verdict since
@@ -131,12 +133,12 @@ Two things in `create-pr` run without an agent (2026-10-24):
   restarted rounds still asking for changes asks again. To take the change over by hand, the owner holds the
   ticket.
 
-Before the `fix` agent starts, the stub merges the current default branch into the home PR
-branch and pushes a clean merge. If the merge conflicts, the agent resolves it first, regenerates
-lockfiles and generated files with the repository's tooling, then commits and pushes. The
-branch is never rebased. Both `run-tests` and `fix` check the forge first: when it confirms all
-the ticket's PRs are merged, the leg checks that each merge commit is an ancestor of its
-repository's freshly fetched default branch. Only then does it end at `merged` without running
+Before the `fix` agent starts, the stub merges the current default branch into the config
+repository's PR branch and pushes a clean merge. If the merge conflicts, the agent resolves it
+first, regenerates lockfiles and generated files with the repository's tooling, then commits and
+pushes. The branch is never rebased. Both `run-tests` and `fix` check the forge first: when it
+confirms all the ticket's PRs are merged, the leg checks that each merge commit is an ancestor of
+its repository's freshly fetched default branch. Only then does it end at `merged` without running
 tests or starting an agent.
 
 **Owner-only review findings (B-437).** An autonomous review answers `owner` only when every
@@ -153,8 +155,8 @@ chosen option's text and who answered; the normal test gate and review budget st
 whether or not the rounds were spent. A later review can ask a different
 question, but the same finding and question text after an answer are treated as `changes`.
 
-**No-push fix on a green head (B-449).** On a single home PR, when a completed `fix`
-leaves the content last tested green and last reviewed as `changes` unchanged, it reaches
+**No-push fix on a green head (B-449).** On a single PR in the config repository, when a completed
+`fix` leaves the content last tested green and last reviewed as `changes` unchanged, it reaches
 `fixed` and queues `decide`. Counted gate markers and the stub's clean merge of the default
 branch are not content changes. No gate or review runs while the question is open. `fix` starts
 another fix with the recorded answer, `retest` requests a new gate and review, and `accept`
@@ -234,37 +236,38 @@ anyone else pushes is a push like any other and re-opens the gate. A change to t
 commit invalidates the previous verdict even without a PR push or after approval. A refreshed
 green verdict resumes the merge path without a new review; red routes to `fix`. A retest at
 `adjudicated` adds a step there, after the owner's answer. Before starting the merge agent, the
-stub also tests the live home candidate unless Baton recorded the owner's waiver (below). A conflict
-at this preflight or in a retest at `reviewed` or `adjudicated` records a red conflict marker and
-sends the ticket to `fix` without starting the merge agent or holding the ticket: `create-pr`'s
-selector chooses `fix` after a red conflict marker (B-356), and until it ships the leg's end names
-`fix` as its `next` ([BATON_SPEC §9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4)). The resolution is a merge on
-the PR branch, and the fix records the prior review head and resolution commit. The new head goes through testing
-and review; the previous round still counts. If the ordinary review budget is spent, the verified
-conflict earns a separate `review-resolution` run; ordinary red test results do not. An approval
-resumes merge; new findings go to the owner with all rounds still counted. If the default
+stub also tests the live config repository candidate unless Baton recorded the owner's waiver
+(below). A conflict at this preflight or in a retest at `reviewed` or `adjudicated` records a red
+conflict marker and sends the ticket to `fix` without starting the merge agent or holding the
+ticket: `create-pr`'s selector chooses `fix` after a red conflict marker (B-356), and until it ships
+the leg's end names `fix` as its `next`
+([BATON_SPEC §9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4)). The resolution is a merge on the PR
+branch, and the fix records the prior review head and resolution commit. The new head goes through
+testing and review; the previous round still counts. If the ordinary review budget is spent, the
+verified conflict earns a separate `review-resolution` run; ordinary red test results do not. An
+approval resumes merge; new findings go to the owner with all rounds still counted. If the default
 branch moves during testing, the stub retries under Baton's retry policy. A candidate whose tests
-fail on the unchanged base still ends `blocked`. A move since sync cannot carry an old green
-result into merge, and a waiver does not waive the forge's
-required checks or verification that the PRs merged. Nothing in git answers the
-owner's question either — no trailer, no comment line. The sync reads the branch's commits from
-the forge, or from the checkout's own git on a plain git repository. A PR in another repository
-(the ticket's `repos:` — every PR of a plain-git home's ticket) is gated by its own CI instead:
-every check the forge reports on its head green (`success`, `neutral` or `skipped`) passes, any
-concluded otherwise routes to `fix`, and
+fail on the unchanged base still ends `blocked`. A move since sync cannot carry an old green result
+into merge, and a waiver does not waive the forge's required checks or verification that the PRs
+merged. Nothing in git answers the owner's question either — no trailer, no comment line. The sync
+reads the branch's commits from the forge, or from the checkout's own git on a plain git repository.
+A PR in another repository (the ticket's `repos:` — every PR of a plain-git arena's ticket) is gated
+by its own CI instead: every check the forge reports on its head green
+(`success`, `neutral` or `skipped`) passes, any concluded otherwise routes to `fix`, and
 while checks run (or none has reported yet) the round waits on `ci` — never on the owner. A
-ticket with PRs both at home and elsewhere passes only when the home marker and the other PRs'
-CI are both green. With no PR branch at home and a `repos:` naming another repository, the stub
+ticket with PRs both in the config repository and elsewhere passes only when the config
+repository's marker and the other PRs' CI are both green. With no PR branch in the config
+repository and a `repos:` naming another repository, the stub
 runs nothing and leaves no marker: it suspends with `review` next, and the sync places the ticket
-from that CI. Only a ticket with several PRs at home, which the gate cannot choose between,
-waits on the owner: `run-tests` returns a `gate-question` output (`std:owner-question@1`) naming
-the PRs, reaches its station and names `decide`, at `pr-open` as at the later stations. A `retest`
-answer to the question built from a `gate-question` is the owner's waiver, recorded with that
-answer: it reaches `fixed`, where the gate passes without testing and a `review` follows, and the
-merge preflight skips the live home candidate. A `retest` to any other question waives nothing.
-`fix` reaches `reviewed` and runs a fix. `accept` admits no head there, since the gate tested
-none, so `merge` merges nothing and asks again; with several PRs open, the owner closes the
-extra ones and answers `retest`, or answers `fix`.
+from that CI. Only a ticket with several PRs in the config repository, which the gate cannot choose
+between, waits on the owner: `run-tests` returns a `gate-question` output (`std:owner-question@1`)
+naming the PRs, reaches its station and names `decide`, at `pr-open` as at the later stations. A
+`retest` answer to the question built from a `gate-question` is the owner's waiver, recorded with
+that answer: it reaches `fixed`, where the gate passes without testing and a `review` follows, and
+the merge preflight skips the live config repository candidate. A `retest` to any other question
+waives nothing. `fix` reaches `reviewed` and runs a fix. `accept` admits no head there, since the
+gate tested none, so `merge` merges nothing and asks again; with several PRs open, the owner closes
+the extra ones and answers `retest`, or answers `fix`.
 
 **Review may run under the credential that wrote the change.** `review` names nothing in
 `no_chain_from` ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3)): each leg runs in its own
@@ -294,6 +297,8 @@ or a rewritten link loses its existing target, it ends `error.spec` without push
 finds a ticket by its canonical name (`<id>.md` or `<id>.mdx`), so a file named otherwise is
 refused unwritten. The commit names the
 latest delivery's commits, and the next sync observes the closure without another person step.
+In a Dibber store that names Baton as its coordinator the `archive` leg goes: Baton's end station
+closes the ticket and its file stays where it is (R-BTN-74, B-557).
 On upgrade, a legacy git confirmation reopens the owner's question rather than queuing archive.
 If a legacy end truncated its commit list, the archive lists only the complete recorded commit
 ids and explicitly notes that the evidence is incomplete.
@@ -329,7 +334,7 @@ its fact. Its `from` list is the whole of what that hand act can do:
   the review enforced gates the merge at the forge (branch protection, a required check on Baton's
   state, Fieldhouse's forge gate) or narrows these `from` lists in its own course file.
 - **A runner's act is never a hand act.** No hand-opened PR, review or push counts while the
-  repository's `runner_pushers` is unset. Once it's set, these don't count:
+  arena's `runner_pushers` is unset. Once it's set, these don't count:
   - PRs, verdicts and pushes by those logins;
   - PRs, commits and verdicts Baton's record shows a claim of the ticket made;
   - verdicts by the PR's author or a pusher of its head.
@@ -346,12 +351,12 @@ its fact. Its `from` list is the whole of what that hand act can do:
 - **Only the sync's own board** (its sync key or the CI identity) carries hand acts and evidence.
   A runner's machine key can't.
 
-A repository changes which hand acts its course accepts in its own course file.
+An arena changes which hand acts its course accepts in its own course file.
 
 ## The reconcile leg
 
 Some evidence of outside work fits no fact leg: a pusher's merged PR or commit that names the
-ticket (`mention`), a PR merged where a repository's own course has no `merged-by-hand`
+ticket (`mention`), a PR merged where an arena's own course has no `merged-by-hand`
 (`merged-early`), or, where the policy refuses the sync's arrivals, a hand act no fact leg could
 take (`fact`). Baton keeps it, and the course's
 **reconcile leg** (`reconciles`) weighs it. Baton queues that leg in place of the queued one
@@ -382,14 +387,14 @@ person leg, a suspended leg, or a leg an owner's route, a retry or an expiry pla
   outside Baton, merged, or delivered by commits without a PR. It answers from the evidence, not
   from what the course would have preferred (values, #13). `delivered` without a PR still goes
   through a person's `confirm`, because no merge shows it; a merge it finds ends the ticket at
-  `merged`. A repository that wants a person to confirm every reconciled close drops `merged`
+  `merged`. An arena that wants a person to confirm every reconciled close drops `merged`
   from its reconcile leg's `reconciles.to`.
 - **Runs.** A reconcile leg has three runs per ticket. After that, new evidence waits on the
   ticket's page. Nothing yet lets a person settle it by hand, since the owner's route and adopt
   (B-120) aren't built. Evidence counts as weighed only when the leg finishes with an answer; a
   released or failed run leaves it to be weighed again. If something else moves the ticket while
   `reconcile` is queued, Baton records the leg it displaces afresh at the new station.
-- **Configuring it.** It's a leg like any other: a repository edits its instructions, overrides
+- **Configuring it.** It's a leg like any other: an arena edits its instructions, overrides
   its `run` (*Overriding a leg*, below), or changes its `reconciles.to` in the course file.
 - **The other standard courses** (`bug-report`, `draft-ticket`, `decision`, `build-app`,
   `spec-to-tickets`) have no reconcile leg yet. Evidence for their tickets waits on the ticket's
@@ -413,7 +418,7 @@ npx baton request "Decide the export format, so two implementations agree" --cou
 ticket and pushes it:
 
 - `<items>/<ID>.mdx` — `items` from `.baton/baton.json` (default `tickets`), `ID` the next number
-  of the repository's own prefix, asked of Baton (R-BTN-199); without Baton, the next free id
+  of the arena's own prefix, asked of Baton (R-BTN-199); without Baton, the next free id
   across the folder, its `archive/` and the open ticket branches — with the sentence as `title`
   and `description`, `course: <course>`, `status: available` and `tags: [request]`.
 - One commit, `<ID>: request — <the sentence> — <course>`, pushed straight to the default branch —
@@ -447,15 +452,15 @@ npx baton request "<one sentence>" --course create-spec   # start a course whose
 
 Each `init --course` writes `.baton/courses/<course>/`: the course file, one stub per leg, and
 one Markdown file of instructions per leg. It also adds the course to `.baton/baton.json`. A
-ticket picks its course with `course:` in its frontmatter, and the repository's `default_course`
+ticket picks its course with `course:` in its frontmatter, and the arena's `default_course`
 covers the rest.
 
-A runner serves every course its home checkout declares — any course its capabilities can serve —
-since the claim answer names the ticket's `course_id` and the runner loads that course from the
-claim's snapshot. One checkout on two courses is one runner on two courses; `--course` narrows it
-to one, for a machine that should serve only part of what the checkout declares. Its only limit
-is one leg at a time (at least for now): a runner's legs work in its checkout's working tree, so
-a second runner on the same checkout is still refused:
+A runner serves every course its config repository checkout declares — any course its capabilities
+can serve — since the claim answer names the ticket's `course_id` and the runner loads that course
+from the claim's snapshot. One checkout on two courses is one runner on two courses; `--course`
+narrows it to one, for a machine that should serve only part of what the checkout declares. Its only
+limit is one leg at a time (at least for now): a runner's legs work in its checkout's working tree,
+so a second runner on the same checkout is still refused:
 
 ```
 npx baton run                    --home ~/src/repo   # every course .baton/baton.json declares
@@ -496,7 +501,7 @@ claude -p --permission-mode bypassPermissions --model sonnet "You are a Baton le
 Three details carry weight:
 
 - **The model is pinned.** An unpinned agent runs whatever the machine defaults to, and the
-  default moves under you. Change the pin in the command when your repository should run another
+  default moves under you. Change the pin in the command when your arena should run another
   model.
 - **No shell, and stdin is already closed.** The stub splits the command itself and spawns the
   words as argv (B-84): a redirection like `< /dev/null` is refused — nothing executes it, and
@@ -539,7 +544,8 @@ its harness, and with no command named, it is the command.
 
 - **`create-pr`, `review-pr` and `create-spec` read the forge.** A ticket's PRs are the ones its
   `prs:` names plus the same-repository PRs, open or merged, whose head matches the course's
-  `branch_pattern` or `previous_branch_pattern`, in the home or a `repos:` repository, and no
+  `branch_pattern` or `previous_branch_pattern`, in the config repository or a `repos:` repository,
+  and no
   other. A PR closed unmerged counts as none. Each review's verdict is the forge's review state or
   a pusher's comment whose first line is
   `<!-- baton:verdict approve -->` or `<!-- baton:verdict changes -->`: approve queues `merge`,
@@ -555,8 +561,8 @@ its harness, and with no command named, it is the command.
   rounds run out, `conclude` is queued, and a pusher's `<!-- baton:concluded -->` is that leg.
 - **A ticket's PRs may be in other repositories.** A ticket that names repositories in its
   `repos:` (docs' roadmap items name the code repositories they change) gets one PR in each, on
-  a branch of the same name; its home may get none. The sync reads every repository a live
-  ticket names, and reads the ticket's PRs together, as one change: a verdict on any of them
+  a branch of the same name; its config repository may get none. The sync reads every repository a
+  live ticket names, and reads the ticket's PRs together, as one change: a verdict on any of them
   stands for all of them, and the ticket is merged when every PR is. A leg whose line goes on a
   PR names it after its answer (`approve https://github.com/<owner>/<name>/pull/<n>`) when the
   checkout's branch has none. The workflow's token reads public repositories; a private one
@@ -565,9 +571,9 @@ its harness, and with no command named, it is the command.
   bearer): a fine-grained token, read-only (Pull requests, Contents, Actions, Metadata — such a
   token cannot hold Checks, so a private repository's CI is read from its Actions workflow runs,
   B-226), over every
-  repository its `repos` map names, this one included — the home's own PR list and a
+  repository its `repos` map names, this one included — the config repository's own PR list and a
   collaborator's permission (R-BTN-139) are read through it too. The token expires: an expired
-  one fails the sync with a 401 on the home repository's PR list, and the remedy is a new token
+  one fails the sync with a 401 on the config repository's PR list, and the remedy is a new token
   in the same secret.
 - **`bug-report`, `draft-ticket`, `decision` and `build-app` open no PR.** Their legs commit their work to the
   default branch, and each leg's `close` appends a line to `.baton/markers.jsonl` saying where the
@@ -593,8 +599,9 @@ form: provider, owner, repository, commit, then the course.
 ```
 
 The default pin names the CLI's commit, so the name always means one graph. Sync and the runner
-load the course from its source, not from a home copy. Re-running `init` with a newer CLI moves
-the workflow and pinned standard sources without overwriting instructions or overrides.
+load the course from its source, not from a copy in the config repository. Re-running `init` with a
+newer CLI moves the workflow and pinned standard sources without overwriting instructions or
+overrides.
 
 During development a source may name a branch instead of a commit:
 `baton repo init --course create-pr --source-branch main` writes
@@ -602,8 +609,8 @@ During development a source may name a branch instead of a commit:
 of any repository. Each sync uses the committed selection to resolve the branch anew and loads
 `.baton/courses/<course>/` at that exact commit; the Sync read shows the branch and commit used.
 Claims keep their original resolved commit and fail closed if it is no longer reachable from the
-branch. If the course's graph or required facts change, advance the home commit so Baton can
-accept the new registry.
+branch. If the course's graph or required facts change, advance the config repository's commit so
+Baton can accept the new registry.
 
 There is no trust model for a branch source: no default-branch ancestry is checked, and the
 course runs whatever anyone who can push to that branch puts there. So every reader says so —
@@ -617,23 +624,24 @@ The sync workflow turns the line into an annotation, and the Sync read carries t
 beside the branch and commit. Branch fetches work with public sources by default; a private
 source needs separate Git read access configured outside the checkout. The sync's forge API token
 and the CLI checkout's local credentials are not reused. Pin a commit for production, and always
-for a protected home.
+for a protected arena.
 
 Run `baton repo init --check` to find what the sync would refuse before it does. A sourced
-course's home directory holds only your overrides — `legs/<leg>.md` and `legs/<leg>.run.mjs`,
-which are yours and are not compared — so the check reports any other file there: a copy that
-differs from the course's source, an identical copy (`baton repo init --prune` removes those), a
-file that is no part of the source, and a link or non-regular file. Run it with the CLI built from
-the recorded source commit (or a source checkout with unmodified build inputs); a pin this CLI
-cannot check is reported, and upgrading the course with `baton repo init` moves the pin. In a
-checkout that commits standard course sources (`.baton/courses/standard-<id>/`, as Baton's own
-repository does), it also compares each source tree with what the checkout builds, reporting
-changed, missing and extra files. It does not rewrite or execute anything. Add `--course <id>` to
-check one course rather than all of them. Any finding, or a pin it cannot check, exits nonzero.
+course's directory in the config repository holds only your overrides — `legs/<leg>.md` and
+`legs/<leg>.run.mjs`, which are yours and are not compared — so the check reports any other file
+there: a copy that differs from the course's source, an identical copy
+(`baton repo init --prune` removes those), a file that is no part of the source, and a link or
+non-regular file. Run it with the CLI built from the recorded source commit
+(or a source checkout with unmodified build inputs); a pin this CLI cannot check is reported, and
+upgrading the course with `baton repo init` moves the pin. In a checkout that commits standard
+course sources (`.baton/courses/standard-<id>/`, as Baton's own repository does), it also compares
+each source tree with what the checkout builds, reporting changed, missing and extra files. It does
+not rewrite or execute anything. Add `--course <id>` to check one course rather than all of them.
+Any finding, or a pin it cannot check, exits nonzero.
 
 ## Overriding a leg
 
-When your repository does a leg differently in code, not just in prose, replace that leg's run
+When your arena does a leg differently in code, not just in prose, replace that leg's run
 and keep everything else:
 
 ```
@@ -659,7 +667,7 @@ belongs in the leg's `.md` instead.
 ## Changing one
 
 The instructions are yours once scaffolded. Edit `.baton/courses/<course>/legs/<leg>.md` to
-match how your repository works: its checks, its review rubric, where its tickets live. A
+match how your arena works: its checks, its review rubric, where its tickets live. A
 release of the CLI never touches them. Which model a leg runs on is
 the runner host's: a leg's course requires an inference need (`inference:review`, R-BTN-121), and
 the runner's executor resolves it to a model (R-BTN-107). The stub runs `agent_command` exactly as
@@ -672,7 +680,7 @@ with the ticket, the leg and the checkout as its arguments. It hands
 the agent the instructions, read at the claim's snapshot, through `BATON_INSTRUCTIONS`, so a
 branch under review cannot rewrite its reviewer's instructions.
 
-The agent itself is the repository's too: `.baton/baton.json`'s `agent_command`. So is
+The agent itself is the arena's too: `.baton/baton.json`'s `agent_command`. So is
 everything around it. When you want every leg's output tee'd to a log, uploaded, timed or
 prefixed, name an `agent_wrapper` beside it — one command, split into words as `agent_command`
 is, whose words run in front of the agent's:
@@ -686,9 +694,9 @@ The stub runs `[.baton/leg-wrapper, opencode, run, …, <ticket>, <leg>, <checko
 receives the whole leg command as `"$@"` and owns its stdio, timing and log. Baton builds nothing
 around it — no capture, upload, retention or redaction is built in. `npx baton repo init` writes
 `.baton/leg-wrapper.example`, a `tee` to `.baton/logs/<ticket>-<leg>.log`; copy it to
-`.baton/leg-wrapper`, make it executable, and name it. The repository's setting applies wherever
+`.baton/leg-wrapper`, make it executable, and name it. The arena's setting applies wherever
 the leg runs; `BATON_AGENT_WRAPPER` in the runner's own environment overrides it, so one host can
-wrap while the repository stays unwrapped (it wins over the file, and it is read from the host,
+wrap while the arena stays unwrapped (it wins over the file, and it is read from the host,
 not the branch).
 
 Two rules, both B-84's contract: the wrapper must pass stdin through untouched — one that reads

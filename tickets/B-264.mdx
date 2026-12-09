@@ -3,14 +3,14 @@ title: "B-264 — Build the 2026-11-19 amendment: the out-of-course finding and 
 id: B-264
 project: baton
 status: available
-updated: 2026-11-19
+updated: 2026-12-08
 repos:
   - baton
 tags:
   - roadmap-item
 order: 1264
 tier: judgement
-description: "Build what the 2026-11-19 amendment adds: section 12.9's out-of-course finding (a default-branch push changing a control path whose head neither a trusted leg's end nor a ticket's merge by hand names, listed under Needs you after 15 minutes as 'Emergency interactive session'), last_written_by.human (R-BTN-194), and R-BTN-188's knob repos.unlisted (by-name or none: whether a home listing no code_repos reaches repos: by name, R-BTN-140). The knob executor.builtin left the spec in the simplification of 2026-11-19 and is not built. Scenarios S-BTN-239 and S-BTN-240."
+description: "Build what the 2026-11-19 amendment adds: section 12.9's out-of-course finding (a default-branch push changing a control path whose head neither a trusted leg's end nor a ticket's merge by hand names, listed under Needs you after 15 minutes as 'Emergency interactive session'), last_written_by.human (R-BTN-194), and R-BTN-188's knob repos.unlisted (by-name or none: whether an arena listing no code_repos reaches repos: by name, R-BTN-140). The knob executor.builtin left the spec in the simplification of 2026-11-19 and is not built. Scenarios S-BTN-239 and S-BTN-240."
 topics:
   - baton
   - security
@@ -37,9 +37,9 @@ The spec is the authority; where this list and a rule differ, the rule wins.
    name it reads `by-name`; no guarantee reads the knob. The dry run names, in
    `stops.unreached`, the live tickets whose `repos:` entries a change to `repos.unlisted`
    leaves without reach.
-2. **`repos.unlisted` (R-BTN-140).** `by-name` is the code's present reading for a home that
+2. **`repos.unlisted` (R-BTN-140).** `by-name` is the code's present reading for an arena that
    lists no `code_repos` (`src/core/codeRepos.ts`, `src/defaults/cli.ts`), with two things the
-   rule adds: Baton judges it from the posted path (host and owner equal to the home's), and a
+   rule adds: Baton judges it from the posted path (host and owner equal to the arena's), and a
    registered repository is reached by name only while its own policy says `by-name`. Under
    `none` the reading ends: the entry has no reach and its ticket raises
    `baton.repo-not-listed`. The observation hands the sync the knob as `repos_unlisted` (§4.3,
@@ -77,7 +77,7 @@ The spec is the authority; where this list and a rule differ, the rule wins.
 
 ### Trust
 
-- **The policy knob**: written only by an `approvers.policy` approver (R-BTN-188), validated
+- **The policy knob**: written only by an `approvers` approver (R-BTN-188), validated
   on write, never read from git.
 - ~~**A runner's `executor.source`**: the runner's own statement on its heartbeat (a machine key).
   Rule `executor` trusts it only to stop a misconfigured host; a lying runner passes, and the
@@ -89,7 +89,7 @@ The spec is the authority; where this list and a rule differ, the rule wins.
 - **`pr-merged` arrivals and a trusted leg's reported end**: written by the fact reader's
   `service:` key the owner named (R-BTN-192) and by a trusted runner's claim (R-BTN-182); a
   `sync`-written arrival accounts for nothing. Only a runner ~~granted `trusted-runner`~~ whose grant on the pushed repository admits a trusted leg's capability, and the fact reader its
-  own policy names, account for its pushes: another home's trusted runner does not. A
+  own policy names, account for its pushes: another arena's trusted runner does not. A
   compromised fact reader or merge runner of the repository can account a finding away; that
   is inside §12.8's
   "a compromised host of trusted runners".
@@ -122,3 +122,7 @@ _(2026-11-20: rules re-read: R-BTN-188, R-BTN-107)_
 _(2026-11-24: B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24), on the owner's rulings of 2026-11-09 and 2026-11-24 (runners trusted, legs not) retires the trusted-runner grant role: a trusted leg is routed by a capability its course requires, which the owner admits only on the grants of runners whose host holds its credential (R-BTN-180, R-BTN-182); [the security proposal](../spec/proposals/security.md), part 12, accounts by that grant. Items 5's and Trust's role clauses are rewritten accordingly.)_
 
 _(2026-11-24: rules re-read: R-BTN-180, R-BTN-182)_
+
+_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. So the knob's writer is an `approvers` approver.)_
+
+_(2026-12-08: rules re-read: R-BTN-188)_

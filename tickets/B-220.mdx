@@ -3,7 +3,7 @@ title: "B-220 — The Sync screen: /sync draws the mirror's view with Resync and
 id: B-220
 project: baton-ui-v2
 status: available
-updated: 2026-11-09
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -87,3 +87,7 @@ marked past 10 minutes; a hostile `git` value is text; `?since=` round-trips.
 ## Status
 
 _filed 2026-11-09, split from B-201 after the second review._
+
+_(2026-12-08: the owner's ruling 4 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E7, "Pull only"; B-559): the sync want is the one trigger; a webhook records it and a runner, a cron job or a CI schedule answers it; workflow dispatch, its App key and trigger tokens go once runners poll (R-BTN-94). The screen's "wants and dispatches" shows wants alone once B-559 lands.)_
+
+_(2026-12-08: rules re-read: R-BTN-94)_

@@ -3,7 +3,7 @@ title: "B-137 — Board posts are an attack surface: ~~machine keys out of the p
 id: B-137
 project: baton
 status: available
-updated: 2026-11-01
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -36,7 +36,7 @@ cannot observe, and no rule); `docs/security-model.mdx` (reach 7, reach 8).
 
 1. ~~**No machine-key posts below the human level**: on every repository with a runner below the
    human level, the policy's `inputs.board` excludes `machine` (the `protected` preset does; R-BTN-93,
-   R-BTN-188), changed only by an approver on `approvers.policy`. Existing homes are switched by
+   R-BTN-188), changed only by an approver on `approvers.policy`. Existing arenas are switched by
    their owners now (`machine_sync: false` until B-145 lands).~~
 2. **What Baton must trust, Baton computes.** Control-path changes (B-126) come from the push
    deliveries' `commits[].added/modified/removed` and `sender.id`, server-side; a missing delivery
@@ -56,7 +56,7 @@ cannot observe, and no rule); `docs/security-model.mdx` (reach 7, reach 8).
 
 ### Exit criteria
 
-- [ ] ~~`machine` out of `inputs.board` on every VM-runner home;~~ S-BTN-187 and the scenario pass on
+- [ ] ~~`machine` out of `inputs.board` on every VM-runner arena;~~ S-BTN-187 and the scenario pass on
   both hosts
 
 ## Status
@@ -76,3 +76,7 @@ _(2026-11-20: rules re-read: R-BTN-97)_
 _(2026-11-24: item 1, its test clause and its exit clause are struck: B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24) retires the policy's `inputs.board` on the owner's rulings of 2026-11-09 and 2026-11-24 — runners are trusted, and where the deployment keeps §12.8's duty no leg reaches its runner's key, so a machine key posts the board as any sync credential does (R-BTN-93, R-BTN-102). Under `builtin` a leg can still read the key, and Baton makes no security promise there. Items 2–4 (control-path changes and the facts a trusted leg acts on computed server-side, per-key limits, the security model) keep their value. The ticket's PR, baton#332, is held by another session: only the clauses are struck. The title's and description's `inputs.board` half is stale with them.)_
 
 _(2026-11-24: rules re-read: R-BTN-93, R-BTN-102, R-BTN-187, R-BTN-188)_
+
+_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. Where this ticket's notes name `approvers.members` or `approvers.policy`, or `pushers` as an owner setting, read the one `approvers` list and the `forge_identities` knob once B-560 lands.)_
+
+_(2026-12-08: rules re-read: R-BTN-188, R-BTN-139)_

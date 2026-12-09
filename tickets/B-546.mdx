@@ -1,0 +1,58 @@
+---
+id: B-546
+status: available
+topics: [baton, people, board]
+owns: {}
+prs: []
+title: "B-546 — Why a ticket is not moving: one read, one reason list, one sync-waiting state, the state renames"
+depends_on: [B-544]
+order: 1325
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Replace leg why, ticket why and ticket blocked with one read returning one ordered list of reasons, each with since, until, who clears it and the action; draw every ticket under one of seven reasons; fold unconfirmed into awaiting-sync; rename the claim sense of held, the state suspended and the cannot-finish end that says blocked."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (the `why` column), [R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) and [R-BTN-77](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (blocks), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (`awaiting-sync`), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (the ends), [R-BTN-10](../spec/BATON_SPEC/09-claims.md#sec-9-6) (`unconfirmed`), [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) (`leg why`, `ticket why`, `ticket blocked`), [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4) (the Blocked tab).
+
+**Review:** B1, B2, B4 (the renames), B6.
+
+**Depends on:** B-544 (its entries are the "waiting for a person" and "stopped" reasons). **Related:** B-547 (the "nobody can take it" reason reads its report), B-548 (the refusal words).
+
+### What happens now
+
+- Three commands (`leg why`, `ticket why`, `ticket blocked`) and three vocabularies: ten ticket-state words, five edge states, four board verdict kinds. A reason may be a block row, an `other` entry, a gate, a verdict or a condition. The precedence is cited to §11.4, which holds no list; the list is in `src/core/tickets.ts`.
+- `held` means "has a claim" in §6.2 and an owner hold on the dashboard. `released:blocked` spends no attempt and `released:cannot-finish:blocked` does. The state `suspended` means the selector is waiting, while a claim ending `suspended:x` leaves the ticket `ready`.
+- A completed end waiting for its evidence is `unconfirmed` (first in the precedence, its own tab); any other end waiting for a sync is `awaiting-sync` (second to last). For an end naming no evidence they are the same condition.
+
+### Plan
+
+1. **One read, one command.** `ticket why` returns one ordered list of reasons, each `{reason, cause, since, until?, clears, action}`. `leg why` and `ticket blocked` are removed in the release that is R-BTN-197's `min` for it. Whether a reason is stored as a block row is not shown.
+2. **Seven reasons, defined once in the spec** with their order: someone is working it; waiting for a sync; waiting for a person; stopped by a person or Baton; waiting on other work; waiting for a time; nobody can take it. The specific block kind, gate code or condition is the reason's `cause`. The board and the dashboard draw a ticket under one of the seven; the list in `src/core/tickets.ts` is derived from the spec's.
+3. **One sync-waiting state.** `unconfirmed` folds into `awaiting-sync` with a reason (evidence not yet seen, or the next sync). The administrator's confirm and release stay as the escape; the Unconfirmed tab goes.
+4. **Renames.** The spec says "claimed" for §6.2's sense of held. The state `suspended` becomes `waiting`. `released:cannot-finish:blocked` becomes `released:cannot-finish:prerequisite`. Old values are refused after the `min` release; stored rows are rewritten by a new numbered migration.
+
+Deletes: two commands, the `unconfirmed` state and its tab, and the second copy of the state list.
+
+### Exit criteria
+
+- [ ] Scenarios (S-BTN-n): one ticket per reason returns that reason first, with `since` and `clears`; a completed end with unseen evidence is `awaiting-sync` with its reason; `released:cannot-finish:prerequisite` spends an attempt and `released:blocked` does not.
+- [ ] `rg -n "'unconfirmed'|'suspended'" src/core` finds no ticket state.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+No new input: the read reports Baton's own records. Who may read it is who may read the ticket today (R-BTN-179); cause text from a leg is shown as text.
+
+### Invariants
+
+- R-BTN-10: an end is confirmed only by its evidence; folding the state changes no confirmation.
+- R-BTN-75: blocks stay stored, not recomputed per read.
+- R-BTN-122: only a failed attempt counts, under either end's new name.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

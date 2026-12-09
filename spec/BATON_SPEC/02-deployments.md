@@ -19,8 +19,8 @@ process for development and CI. Nothing crosses a tenant.
   - The Worker fetches CI identity key sets and verifies CI tokens, App deliveries and forge
     notifications before forwarding; every key's signature, a sync key's included (R-BTN-93),
     is verified inside the object.
-  - The object makes no outbound call. A workflow dispatch is the host shell's, after commit
-    (R-BTN-94), and no request awaits it. The outbox (R-BTN-171) and the doorbell (R-BTN-91)
+  - The object makes no outbound call. A workflow dispatch, which B-559 deletes, is the host
+    shell's, after commit (R-BTN-94), and no request awaits it. The outbox (R-BTN-171) and the doorbell (R-BTN-91)
     are not built.
   - A claim's repeated `request_id` returns the first request's committed result (G-BTN-2);
     `claims.request_id` is the only stored request id. Every other write is safe to retry by
@@ -33,11 +33,12 @@ process for development and CI. Nothing crosses a tenant.
   the interval that rule gives: reaps and unacknowledged releases (R-BTN-9, R-BTN-90, §9);
   unconfirmed completions (R-BTN-10); deadlines, expiries, `not_before` and `retry_after`
   (R-BTN-167, R-BTN-116, R-BTN-89, R-BTN-122); owner bars (R-BTN-67); readings (R-BTN-76); an
-  idle runner's liveness (R-BTN-75); coalescing windows (R-BTN-94, R-BTN-77); retention
+  idle runner's liveness (R-BTN-75); dispatch's coalescing windows and backstop, which B-559
+  deletes (R-BTN-94, R-BTN-77); retention
   (R-BTN-13, R-BTN-73, R-BTN-149); capacity crossings (R-BTN-87); and a fence-pending reap's
   seats (R-BTN-178).
 - **Code.** Schema migrations are numbered and append-only; the object refuses to serve until
-  all are applied. There is no staging instance: a home repository binds to one Baton
+  all are applied. There is no staging instance: an arena binds to one Baton
   (R-BTN-56).
 - **R-BTN-37 (shared modules are vendored by hash).** `status: built` Baton maintains `baton.mjs`, `vocabulary.mjs`,
   `sessionUsage.mjs`, `batonSync.mjs` and `ticketPr.mjs` as sources under `src/shared/`, alongside
@@ -65,7 +66,7 @@ process for development and CI. Nothing crosses a tenant.
   | serialization — one request at a time between awaits | the object's input gate | one in-process queue in front of the handler and the alarm, released only at the signature check |
   | `Scheduler` — the alarm | the object's alarm | a timer |
   | `Push` — the doorbell (not built, R-BTN-91) | hibernating WebSockets, by runner id | an HTTP upgrade, one socket per runner |
-  | `Dispatch` — a workflow dispatch with the tenant's dispatch credentials (R-BTN-94, §12.7) | the object class's wiring, after commit | the server process, after commit |
+  | `Dispatch` — a workflow dispatch with the tenant's dispatch credentials; B-559 deletes it (R-BTN-94, §12.7) | the object class's wiring, after commit | the server process, after commit |
   | `Clock` | `batonNow()` (R-BTN-32) | the same |
   | `Origin` | variable `BATON_ORIGIN` | `--origin` (default `http://127.0.0.1:<port>`) |
   | `AdminKeys` (R-BTN-57) | secret `BATON_ADMIN_KEYS` | `--admin-keys <file>` |
@@ -73,8 +74,8 @@ process for development and CI. Nothing crosses a tenant.
   | `AccessIdentities` (R-BTN-155), read on every request like `AdminKeys` | secret `ACCESS_IDENTITIES`, with variables `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and secret `OWNER_EMAILS` | `--access-identities <file>` |
   | `HumanKeys` (R-BTN-185) | secret `BATON_HUMAN_KEYS` | `--human-keys <file>` |
   | Human-key floor (R-BTN-185) | variable `BATON_HUMAN_KEY` | `BATON_HUMAN_KEY` in `--config` |
-  | `ForgeSecrets` — per-repository webhook secret and dispatch token (R-BTN-94, R-BTN-95) | secret `BATON_FORGE_SECRETS` | `--forge-secrets <file>` |
-  | `GitHubApp` (optional, §12.7) | `BATON_GITHUB_APP_ID`, secrets `BATON_GITHUB_WEBHOOK_SECRET` and `BATON_GITHUB_APP_KEY` | `--github-app-id`, `--github-webhook-secret`, `--github-app-key <file>` |
+  | `ForgeSecrets` — per-arena webhook secret, and the dispatch token B-559 deletes (R-BTN-94, R-BTN-95) | secret `BATON_FORGE_SECRETS` | `--forge-secrets <file>` |
+  | `GitHubApp` (optional, §12.7) — the webhook secret, and the App key, which only dispatches and B-559 deletes | `BATON_GITHUB_APP_ID`, secrets `BATON_GITHUB_WEBHOOK_SECRET` and `BATON_GITHUB_APP_KEY` | `--github-app-id`, `--github-webhook-secret`, `--github-app-key <file>` |
   | `LegJoinKeys` (R-BTN-113) | secret `BATON_LEG_JOIN_KEYS` | `BATON_LEG_JOIN_KEYS` in `--secret-dir` or `--config` |
   | `CursorKey` (not built, R-BTN-130) | secret `BATON_CURSOR_KEY` | `--cursor-key <file>` |
 
@@ -144,10 +145,10 @@ process for development and CI. Nothing crosses a tenant.
     then gives the old verifier up to five minutes of overlap. Staging sets a fixed 24-hour cutoff
     before the forge update is attempted; a retry cannot extend it. At the cutoff, only the replacement
     verifies. If the rotation is still staged, the alarm raises `baton.webhook-rotation-expired` on
-    each active GitHub repository until the operator repairs the binding. A legacy stage without a
+    each active arena on GitHub until the operator repairs the binding. A legacy stage without a
     cutoff is treated as expired. `baton owner owners --seed-file` pairs the signed database
     change with a platform write to `BATON_OWNER_SEED` using the committed public key list for that
-    repository. Other entries come from the canonical seed document, which the command advances
+    arena. Other entries come from the canonical seed document, which the command advances
     after publication. A source differing from the last recorded write is refused before the
     signed change. R-BTN-47 defines how this binding is read at start. See the
     [rotation runbook](../../docs/runbooks/rotate-secrets.mdx).
@@ -155,7 +156,7 @@ process for development and CI. Nothing crosses a tenant.
     administrator to it. An administrator's, a dashboard session's and every `instance`-scoped
     action's powers end at the tenant.
 - **R-BTN-137 (a credential is valid in one tenant; a key in two tenants is two keys).** `status: built`
-  - A signature verifies only at its origin; a bearer secret (API key, MCP key, registration
+  - A signature verifies only at its origin; a bearer secret (API key, MCP credential, registration
     token, pending sign-in, dashboard session) is stored hashed in one tenant and unknown in
     every other unless R-BTN-88 moved it; nonces, rate limits and revocations are per tenant.
   - Baton never refuses a key because another tenant holds it. The one-role rule (R-BTN-57,
@@ -167,18 +168,19 @@ process for development and CI. Nothing crosses a tenant.
     whose origin differs is skipped and logged; `--url` overrides. Every other command takes
     `--url`, `BATON_URL`, `runner.json`'s `origin` or the single origin in `keys.json`, and with
     none exits 2.
-  - A CLI runner and a sidecar talk only to their origin and refuse a ticket whose home checkout's
-    `baton_url` names another; a code repository in `repos:` may belong to another Baton.
+  - A CLI runner and a sidecar talk only to their origin and refuse a ticket whose config
+    repository checkout's `baton_url` names another; a code repository in `repos:` may belong to
+    another Baton.
     `baton runner register` and `start` record each origin and key fingerprint in
     `~/.config/baton/origins.json`; `start` exits 2, naming both origins, for a key listed
     under another origin.
   - `~/.config/baton/keys.json` maps each origin to its roles; the CLI offers only the called
     origin's.
-- **R-BTN-56 (one Baton per repository).** `status: built` Two Batons serving one repository are two lock
-  servers (R-BTN-18). `.baton/baton.json`'s `baton_url` names the repository's one Baton; its
+- **R-BTN-56 (one Baton per arena).** `status: built` Two Batons serving one arena are two lock
+  servers (R-BTN-18). `.baton/baton.json`'s `baton_url` names the arena's one Baton; its
   sync posts only there. Each Baton checks a CI token's audience against its origin (R-BTN-15),
   and the sync requests its token for `baton_url`, the same string: `BATON_ORIGIN` verbatim,
-  scheme included, no trailing slash (GitLab's adds `#sync`, R-BTN-15). Moving a repository is its owners' act: they have an
+  scheme included, no trailing slash (GitLab's adds `#sync`, R-BTN-15). Moving an arena is its owners' act: they have an
   administrator retire it on one Baton (R-BTN-47) and register it on the other, and change
   `baton_url`. Baton never checks this across tenants.
 
@@ -186,7 +188,7 @@ process for development and CI. Nothing crosses a tenant.
 
 - **R-BTN-87 (the capacity envelope: one Baton per team, not sharded).** `status: built` One Durable Object
   serializes every request of a tenant; readings and fleet counts are per tenant.
-  - **The envelope** (targets, not platform limits): 50 live runners, 20 repositories, 5,000
+  - **The envelope** (targets, not platform limits): 50 live runners, 20 arenas, 5,000
     live tickets, 1,000,000 history rows; 20 requests a second as a 5-minute mean; bursts of
     100 requests in any 5 seconds.
   - **Latency budgets** (p99 at the Worker): heartbeat, ends and reads 300 ms; claim and
@@ -200,11 +202,12 @@ process for development and CI. Nothing crosses a tenant.
     The alarm logs `capacity` when a figure crosses 80% upward and again when it falls back,
     and raises `baton.capacity` while it is over. The envelope refuses nothing; R-BTN-149's
     caps do. `npm run test:load` proves it (§15).
-  - Beyond the envelope the answer is another Baton: repositories partition across Batons
+  - Beyond the envelope the answer is another Baton: arenas partition across Batons
     (R-BTN-56).
-- **R-BTN-196 (an idle runner's beat reads about nothing).** `status: built B-287` Every write to a tenant's state
+- **R-BTN-196 (an idle runner's beat reads about nothing).** `status: partly B-580` Every write to a tenant's state
   moves the **state version** in the write's own commit, and a rollback takes the move back.
-  A write to an input of eligibility or advice — what a runner declares, a grant, a position,
+  A write to an input of eligibility or advice — what a runner declares, a grant, a key's
+  ceiling (R-BTN-4), a position,
   a claim, a block, an instance's availability — also moves the **scheduling version**, as
   does any write Baton cannot classify. Activity, event, message and transcript writes do not
   move the scheduling version. Handing out or consuming an observation number does not;
@@ -223,7 +226,7 @@ process for development and CI. Nothing crosses a tenant.
     anything it declares (harness, kind, model, lease timeout, isolation,
     concurrency, profile, capabilities, tags, courses) changed, it re-keys, or it carries
     something to record.
-- **R-BTN-149 (hard caps per repository).** `status: built` Safety limits at twice the envelope; none refuses
+- **R-BTN-149 (hard caps per arena).** `status: built` Safety limits at twice the envelope; none refuses
   lease upkeep.
 
   | Cap | Limit | Past it |
@@ -236,7 +239,7 @@ process for development and CI. Nothing crosses a tenant.
     [the proposal](../proposals/multi-tenancy.md).
   - **Retention.** Runner rows unseen for 30 days lose their capability, tag, course and report
     rows. The alarm deletes `board_snapshots` older than 90 days (never the head's) and
-    repository `events` older than 90 days, below every live mirror's `mirror_acked_seq` (§16).
+    arena `events` older than 90 days, below every live mirror's `mirror_acked_seq` (§16).
     Event deletion is off unless the instance configures an archive. The alarm deletes only
     events acknowledged by the archive, in the mirror feed's shape (§12); a failed archive
     batch leaves all its events in SQLite. The latest sequence remains as a cursor watermark.
@@ -266,4 +269,4 @@ process for development and CI. Nothing crosses a tenant.
     `retry_after_s`, and keeps its lease; a one-shot command waits at most 60 s, then exits
     non-zero naming the code. Neither marks a lease lost at once, but an unanswered heartbeat
     still runs the lease clock (G-BTN-4). `too-large` is reported, never retried. A capped forge
-    webhook is a lost trigger, covered by the sync's other triggers (R-BTN-94).
+    webhook records no want; a scheduled sync covers it (R-BTN-94).
