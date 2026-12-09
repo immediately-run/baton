@@ -456,8 +456,8 @@ describe('send: signed with a key file, verified by Baton', () => {
       };
       const waiting = await show('A');
       expect(waiting.filter((line) => line.startsWith('waits for')))
-        .toEqual(['waits for docs:P to be done before any leg can start']);
-      expect(JSON.parse(waiting.at(-1)!)).toMatchObject({ waits_for: ['docs:P'] });
+        .toEqual(['waits for P to be done before any leg can start']);
+      expect(JSON.parse(waiting.at(-1)!)).toMatchObject({ waits_for: ['P'] });
       const scoped = await show('B');
       expect(scoped.some((line) => line.startsWith('waits for'))).toBe(false);
       expect(JSON.parse(scoped.at(-1)!)).not.toHaveProperty('waits_for');

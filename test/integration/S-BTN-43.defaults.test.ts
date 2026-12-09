@@ -159,7 +159,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     expect(await blocks()).toEqual([{ leg: '', ref: 'docs:A-2@done' }]);
     expect(await recommendable('A-1')).toHaveLength(0);
     expect(await rows("SELECT depends_on, depends_at FROM tickets WHERE id = 'docs:A-3'"))
-      .toEqual([{ depends_on: '["docs:A-2"]', depends_at: '[]' }]);
+      .toEqual([{ depends_on: '["A-2"]', depends_at: '[]' }]);
 
     repo.write('tickets/A-2.mdx', '---\nid: A-2\nstatus: done\n---\n');
     repo.commit();
