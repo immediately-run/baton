@@ -167,7 +167,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   Baton's advice is accepted and logged `advice-overridden`. Only the gates — §6's matching
   rules — refuse, at claim and `advance`. A gate is the lock's answer to a cooperating worker,
   never enforcement of the work, which Baton neither does, verifies nor confines. A rule every
-  runner must obey is a barred tag or a bar (R-BTN-60, R-BTN-67).
+  runner must obey is a posted barred label or an owner bar (R-BTN-60, R-BTN-67).
 - **R-BTN-46 (gates bind cooperating runners).** `status: built B-46` Baton cannot refuse a push, comment or status
   write, and checks no commit or signature; fencing (§9) catches mistakes, not an uncooperative
   runner. What an arena's policy adds is R-BTN-66's. Every closing marker carries

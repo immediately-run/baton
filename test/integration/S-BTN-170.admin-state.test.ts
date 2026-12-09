@@ -151,7 +151,7 @@ describe('S-BTN-170 the state in one request equals the entity reads (B-216)', (
         seen.add(w.runner_id);
         const s = (state.runners as Json[]).find((x) => x.id === w.runner_id)!;
         expect([w.runner_id, s !== undefined]).toEqual([w.runner_id, true]);
-        const shared = ['hostname', 'session_name', 'harness', 'kind', 'isolation', 'last_seen_at', 'last_activity_at', 'reaped_at', 'alive', 'transcript_url'];
+        const shared = ['hostname', 'session_name', 'harness', 'labels', 'isolation', 'last_seen_at', 'last_activity_at', 'reaped_at', 'alive', 'transcript_url'];
         expect(pick(w, shared)).toEqual(pick(s, shared));
         expect(w.capabilities).toEqual((s.capabilities as Json[]).map((c) => pick(c, ['capability', 'declared'])));
         // The state lists every repository's courses and claims; the read, this repository's.

@@ -82,6 +82,7 @@ import executorReady from './0171_executor_ready.sql';
 import retireCheckSettings from './0174_retire_check_settings.sql';
 import retireResourceBlocks from './0170_retire_resource_blocks.sql';
 import retryConditions from './0175_retry_conditions.sql';
+import runnerLabels from './0183_runner_labels.sql';
 import sessionJoin from './0182_session_join.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
@@ -344,4 +345,5 @@ export const MIGRATIONS: Migration[] = [
   { id: 179, sql: runRestarts },
   { id: 181, sql: forgeNotifications },
   { id: 182, sql: sessionJoin },
+  { id: 183, sql: runnerLabels },
 ];

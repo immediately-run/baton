@@ -4,7 +4,6 @@ import { logEvent } from './db';
 import { extendsPath, graphOf, leaves, modelsOutsideWork, onGraph, resolveLeg, type Graph, type Step } from './graph';
 import { missingQueuedLeg, type PostedStation } from './board';
 import type { Store } from './ports';
-import { meetsRequiredBar, requiredBarCovers, type RequiredBar } from './admin';
 import { qualify } from './validate';
 import { repositoryOf } from './registry';
 import type { History } from './history';
@@ -16,7 +15,6 @@ import { legacyExhaustion } from './retryState';
 export interface Seen {
   station: string;
   path: Step[];
-  bars: Record<string, string[]>;
 }
 
 export type ClosingPosition = { parent: string | null; course_id: string; station: string | null; path: string | null };
@@ -42,7 +40,7 @@ function batonWait(on: string | null | undefined): boolean {
 export class Stations {
   private graphs = new Map<string, Graph | null>();
 
-  constructor(private readonly c: { store: Store; now: () => number; requiredBars: (repo: string) => RequiredBar[]; history: Pick<History, 'record' | 'discrepancy'> }) {}
+  constructor(private readonly c: { store: Store; now: () => number; history: Pick<History, 'record' | 'discrepancy'> }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -98,7 +96,7 @@ export class Stations {
     // leaves unchanged keeps its own, older `observation`, so the repository's stands for it.
     const placedBefore = this.rows<{ n: number | null }>('SELECT stations_observation AS n FROM board_head WHERE repository_id = ?', repo)[0]?.n ?? 0;
     nonScheduling(this.c.store, () => this.exec('UPDATE board_head SET stations_observation = ? WHERE repository_id = ?', observation, repo));
-    // B-241: the repository's stored stations, next legs and bars, and its required bars, read
+    // B-241: the repository's stored stations, next legs and bars, read
     // once for the post; each ticket's writes touch only its own rows, so what was read for the
     // others stays true while the loop runs.
     const stored = this.storedOf(repo);
@@ -108,7 +106,6 @@ export class Stations {
       `SELECT c.ticket_id FROM claims c INDEXED BY claims_unconfirmed CROSS JOIN ticket_stations s ON s.ticket_id = c.ticket_id
        WHERE c.status = 'completed' AND c.confirmed_at IS NULL AND c.ticket_id >= ? || ':' AND c.ticket_id < ? || ';'
          AND s.next_source = 'baton' AND s.station = c.station`, repo, repo).map((c) => c.ticket_id));
-    const required = this.c.requiredBars(repo);
     for (const [local, postedStation] of stations) {
       const id = qualify(repo, local);
       const t = stored.get(id);
@@ -125,8 +122,7 @@ export class Stations {
       const prevRow = t.station;
       const prev = prevRow ? (JSON.parse(prevRow.path) as Step[]) : null;
       let st = given;
-      // A holder's terminal arrival stands even after confirmation. The post still supplies
-      // bars for judgement, but cannot queue a continuation at an ordinary terminal station.
+      // A holder's terminal arrival stands even after confirmation. The post cannot queue a continuation at an ordinary terminal station.
       if (g && !outside && prevRow?.next_source === 'baton' && g.ends.has(prevRow.station)) {
         st = { ...given, station: prevRow.station, path: prev!, next_leg: null, next: [],
           next_source: 'baton', handoff_url: null };
@@ -195,7 +191,7 @@ export class Stations {
       // wins (§2e). A snapshot still placing the ticket where it stood before the answer — a
       // shorter path, or one sideways — does not undo the answer: the station function reads
       // the answer's `answer:` and catches up, and until it does, Baton's own record is the
-      // position — for the claims' judgement too, which reads `seen`: the stored position, not
+      // position — `seen` reports the stored position, not
       // the stale post. Nothing is logged — about what Baton owns there is no disagreement
       // (R-BTN-39).
       if (prevRow && prevRow.next_source === 'baton' && !extendsPath(g!, prev!, st.path, g!.start)) {
@@ -206,12 +202,12 @@ export class Stations {
           if (prevRow.implied_station !== given.station) {
             nonScheduling(this.c.store, () => this.exec('UPDATE ticket_stations SET implied_station = ? WHERE ticket_id = ?', given.station, id));
           }
-          seen.set(id, { station: prevRow.station, path: prev!, bars: st.bars });
+          seen.set(id, { station: prevRow.station, path: prev! });
           continue;
         }
       }
       if (!onGraph(g!, st.path)) this.offGraph(repo, id, { observation, why: 'the path does not follow the course file from its start', path: st.path });
-      this.write(id, g!, st, sha, observation, at, required, t);
+      this.write(id, g!, st, sha, observation, at, t);
       if (prevRow?.implied_station !== given.station) {
         nonScheduling(this.c.store, () => this.exec('UPDATE ticket_stations SET implied_station = ? WHERE ticket_id = ?', given.station, id));
       }
@@ -219,7 +215,7 @@ export class Stations {
       if (prevRow && (prevRow.station !== st.station || prevRow.path !== JSON.stringify(st.path)) && !this.claimMoved(id, st.station, Math.max(prevRow.observation, placedBefore))) {
         this.c.history.record(id, { kind: 'git-moved', reached: st.station, next_leg: st.next_leg, detail: { from: prevRow.station, to: st.station, path: st.path, observation, next_source: st.next_source } });
       }
-      seen.set(id, { station: st.station, path: st.path, bars: st.bars });
+      seen.set(id, { station: st.station, path: st.path });
     }
     for (const c of closed) {
       // The first snapshot to report a closure stands (R-BTN-10 compares its observation).
@@ -430,13 +426,10 @@ export class Stations {
     const ticket = this.rows<{ course_id: string }>('SELECT course_id FROM tickets WHERE id = ?', id)[0];
     const g = ticket && this.graph(repo, ticket.course_id);
     if (!g) return;
-    const required = this.c.requiredBars?.(repo) ?? [];
     for (const [leg, def] of g.legs) {
       if (!def.from.includes(station)) continue;
-      // No posted bars for this restored queue have been accepted yet.
-      const unmet = required.some((bar) => requiredBarCovers(bar, ticket.course_id, leg, g));
       this.exec(`INSERT INTO ticket_next_legs (ticket_id, leg, state, waiting_on, ready_since, waiting_since) VALUES (?, ?, ?, ?, ?, ?)`,
-        id, leg, unmet ? 'waiting' : 'ready', unmet ? 'policy' : null, unmet ? null : at, unmet ? at : null);
+        id, leg, 'ready', null, at, null);
     }
     if (queued != null) {
       const leg = resolveLeg(g, queued) ?? queued;
@@ -448,8 +441,7 @@ export class Stations {
   /** Store where a snapshot places the ticket, writing only what changed (R-BTN-70): the sync
    *  re-posts every live ticket on every push and every refresh, and rows rewritten unchanged
    *  are what spend a plan's rows written (R-BTN-2; S-BTN-188). */
-  private write(id: string, g: Graph, st: PostedStation, sha: string, observation: number, at: number, required: RequiredBar[], was: Stored) {
-    const course = was.course_id;
+  private write(id: string, g: Graph, st: PostedStation, sha: string, observation: number, at: number, was: Stored) {
     const before = new Map(was.next.map((r) => [r.leg, r]));
     const row = [st.station, JSON.stringify(st.path), st.path.length, g.toEnd.get(st.station) ?? 0, st.next_leg, st.next_source, st.handoff_url ?? null];
     const stored = was.station;
@@ -486,10 +478,7 @@ export class Stations {
     }
     const next = new Map<string, NextRow>();
     for (const posted of st.next) {
-      // R-BTN-67: a leg a required bar covers whose posted bars hold no tag with its prefix is
-      // stored waiting on `policy` — the board still moves — and listed under Needs you.
-      const unmet = required.some((r) => requiredBarCovers(r, course, posted.leg, g) && !meetsRequiredBar(r, Object.hasOwn(st.bars, posted.leg) ? st.bars[posted.leg] : []));
-      const wait = unmet ? 'policy' : posted.state === 'ready' ? ticketInputs(this.c.store, id, g, posted.leg).wait : undefined;
+      const wait = posted.state === 'ready' ? ticketInputs(this.c.store, id, g, posted.leg).wait : undefined;
       const n = wait ? { leg: posted.leg, state: 'waiting' as const, waiting_on: wait } : posted;
       const b = before.get(n.leg);
       // Age (the default order's fourth key) runs from the first snapshot that showed the leg

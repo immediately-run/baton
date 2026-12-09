@@ -216,7 +216,7 @@ describe('S-BTN-244 R-BTN-149 retention', () => {
 
   it('a runner unseen 30 days loses its capability, tag and course rows and keeps its row', async () => {
     const quiet = await register('vm-a', { tags: ['gpu'] });
-    const deps = async (id: number) => Promise.all(['runner_capabilities', 'runner_tags', 'runner_courses'].map((t) => count(`SELECT COUNT(*) AS n FROM ${t} WHERE runner_id = ?`, id)));
+    const deps = async (id: number) => Promise.all(['runner_capabilities', 'runner_labels', 'runner_courses'].map((t) => count(`SELECT COUNT(*) AS n FROM ${t} WHERE runner_id = ?`, id)));
     const before = await deps(quiet.id);
     expect(before.every((n) => n > 0)).toBe(true);
     await setClock(T0 + 29 * DAY);

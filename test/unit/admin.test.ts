@@ -3,12 +3,10 @@
 // owner bars per course (R-BTN-67: a bar on `chore` never bars a `roadmap-pr` leg, a `*` bar bars
 // both); and requiredBarCovers following `renamed_from` and `except`.
 import { describe, it, expect, beforeEach } from 'vitest';
-import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import chore from '../fixtures/courses/chore/course.json';
-import { requiredBarCovers, isOwnerBarReason, checkRetry } from '../../src/core/admin';
-import { graphOf } from '../../src/core/graph';
+import { isOwnerBarReason, checkRetry } from '../../src/core/admin';
 import {
-  accessToken as accessTokenFor, adminSession, ownerCall, runnerCall, call, captureDispatches, claimItem, hbBody,
+  accessToken as accessTokenFor, adminSession, ownerCall, runnerCall, call, claimItem, hbBody,
   ORIGIN, sessionCall, sha256, tick, withCore, course, cutover, Git, keyCall, placed, recommended, register,
   rows, setAdminKeys, setClock, clearSetting, seedCredential,
 } from '../helpers';
@@ -164,18 +162,13 @@ describe('R-BTN-58: owners', () => {
     expect(await code(own(`/bars/${json.id}/lift`, {}))).toBe('not-found');
   });
 
-  it('settings refuse an empty body, a named leg under *, except beside a named leg, a leg the course file lacks, a bad retry or trigger', async () => {
+  it('settings refuse an empty body or a bad retry or trigger', async () => {
     const put = (body: unknown) => code(own('/settings', body, 'PUT'));
     expect(await put({})).toBe('invalid-params');
-    expect(await put({ required_bars: [{ course: '*', leg: 'fix', tag_prefix: 'family:' }] })).toBe('invalid-params');
-    expect(await put({ required_bars: [{ course: 'roadmap-pr', leg: 'fix', except: ['merge'], tag_prefix: 'family:' }] })).toBe('invalid-params');
-    expect(await put({ required_bars: [{ course: 'roadmap-pr', leg: 'polish', tag_prefix: 'family:' }] })).toBe('invalid-params');
-    expect(await put({ required_bars: [{ course: 'roadmap-pr', leg: 'fix', tag_prefix: '' }] })).toBe('invalid-params');
     expect(await put({ retry: { backoff_ms: [1000], max_failed: 2 } })).toBe('invalid-params');
     expect(await put({ retry: { backoff_ms: [3_600_000], max_failed: 0 } })).toBe('invalid-params');
     expect(await put({ transcript_repos: ['not a repo'] })).toBe('invalid-params');
     expect(await put({ unblocked_trigger: { kind: 'github-app', workflow: 'x.yml' } })).toBe('invalid-params');
-    expect(await put({ required_bars: [{ course: 'roadmap-pr', leg: 'fix', tag_prefix: 'family:' }], retry: null })).toBe(200);
   });
 });
 
@@ -205,22 +198,7 @@ describe('R-BTN-67: owner bars per course', () => {
   });
 });
 
-describe('requiredBarCovers and the reason rule', () => {
-  const g = graphOf(roadmapPr);
-  const { fix, ...others } = roadmapPr.legs;
-  const renamed = graphOf({ ...roadmapPr, legs: { ...others, address: { ...fix, renamed_from: 'fix' } } });
-  it('a named leg follows renamed_from; * covers every leg but except’s; a course bar covers its course only', () => {
-    const bar = { course: 'roadmap-pr', leg: 'fix', tag_prefix: 'family:' };
-    expect(requiredBarCovers(bar, 'roadmap-pr', 'fix', g)).toBe(true);
-    expect(requiredBarCovers(bar, 'roadmap-pr', 'address', renamed)).toBe(true);
-    expect(requiredBarCovers(bar, 'chore', 'fix', null)).toBe(false);
-    const all = { course: '*', leg: '*', except: ['implement', 'fix'], tag_prefix: 'family:' };
-    expect(requiredBarCovers(all, 'chore', 'do', null)).toBe(true);
-    expect(requiredBarCovers(all, 'roadmap-pr', 'implement', g)).toBe(false);
-    expect(requiredBarCovers(all, 'roadmap-pr', 'address', renamed)).toBe(false);
-    // A missing except entry is dropped: it excepts nothing.
-    expect(requiredBarCovers({ ...all, except: ['polish'] }, 'roadmap-pr', 'merge', g)).toBe(true);
-  });
+describe('owner bar reasons', () => {
   it('an owner bar’s reason is never one of §6.5’s closed reasons', () => {
     expect(isOwnerBarReason('quota')).toBe(true);
     for (const r of ['done', 'cannot-finish', 'leg-timeout', 'awaiting-review-capacity', 'Bad Reason', '']) expect([r, isOwnerBarReason(r)]).toEqual([r, false]);
@@ -272,12 +250,8 @@ describe('round 1: one role per key, revocations that stay, bars that name what 
     expect(await code(own('/bars', { course: 'roadmap-pr', legs: ['fix'], tag: 'a:b', applies: 'claim', reason: 'x' }))).toBe(200);
   });
 
-  it('a retry policy has at least one backoff (1-B-4); a required-bar change dispatches the sync (1-A-8)', async () => {
+  it('a retry policy has at least one backoff (1-B-4)', async () => {
     expect(await code(own('/settings', { retry: { backoff_ms: [], max_failed: 2 } }, 'PUT'))).toBe('invalid-params');
-    const sent = await captureDispatches();
-    expect(await code(own('/settings', { required_bars: [{ course: 'roadmap-pr', leg: 'fix', tag_prefix: 'family:' }] }, 'PUT'))).toBe(200);
-    await tick();
-    expect(sent).toContain('docs:sync');
   });
 
   it('the dashboard: Access alone serves only while no administrator key is configured; a session always (1-A-6)', async () => {
@@ -294,11 +268,6 @@ describe('round 2', () => {
     expect(isOwnerBarReason('provider-suspended')).toBe(true);
     for (const r of ['stale-board', 'lease-lost', 'requested', 'owner-cancel', 'course-changed']) expect([r, isOwnerBarReason(r)]).toEqual([r, false]);
     expect(await code(own('/bars', { course: '*', tag: 'account:go_plus', applies: 'claim', reason: 'provider-suspended' }))).toBe(200);
-  });
-
-  it('a required bar names a course the repository registers (2-A-1)', async () => {
-    expect(await code(own('/settings', { required_bars: [{ course: 'roadmap-pr2', leg: '*', tag_prefix: 'family:' }] }, 'PUT'))).toBe('invalid-params');
-    expect(await code(own('/settings', { required_bars: [{ course: '*', leg: '*', tag_prefix: 'family:' }] }, 'PUT'))).toBe(200);
   });
 
   it('an administrator’s revoke of a token credential survives a later CREDENTIALS/TOKEN_HASHES edit (2-A-2)', async () => {

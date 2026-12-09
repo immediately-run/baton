@@ -170,7 +170,7 @@ async function fill(runner: number, tickets: string[], { active = true } = {}) {
   for (const [seq, leg, finished] of [[2, 'review', null], [1, 'implement', T0 - 4 * H]] as const) {
     await seedClaimLeg({
       claim_id: b, seq, run_id: `r-${b}-${seq}`, leg, from_station: 'filed', started_at: T0 - 5 * H + seq,
-      started_observation: 0, finished_at: finished, session_url: seq === 1 ? 'https://claude.ai/code/s1' : null,
+      finished_at: finished, session_url: seq === 1 ? 'https://claude.ai/code/s1' : null,
     });
   }
   if (!active) return;

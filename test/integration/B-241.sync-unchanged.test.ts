@@ -9,7 +9,7 @@
 // and the leg runs it judges are read through `claim_legs_unjudged` (0055). The sync scenarios
 // (S-BTN-40, -44, -45, -46, -47, -67, -188 and the rest) keep what a post does.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Git, HOST, cutover, placed, register, rows, setClock, withCore, seedClaim, seedClaimLeg } from '../helpers';
+import { Git, HOST, cutover, placed, rows, setClock, withCore, seedClaimLeg } from '../helpers';
 
 const T0 = Date.parse('2026-11-15T12:00:00Z');
 
@@ -99,30 +99,6 @@ describe('B-241 a board post reads its tickets once and skips the unchanged', { 
     const large = await quiet(git);
     expect(large.length).toBe(small.length);
     expect(large.length).toBeLessThanOrEqual(80);
-  });
-
-  it('a placed ticket with a leg run to judge is judged as before: its bars-mismatch logged once', async () => {
-    const git = board(8);
-    expect((await git.post()).status).toBe(200);
-    await cutover();
-    // A leg run on T-4 declaring a tag the snapshot's bars for `review` lack, started before
-    // the next reading: the first post after it logs one `bars-mismatch`, a later one none.
-    const w = await register('vm-a');
-    await seedClaim({
-      ticket_id: 'docs:T-4', runner_id: w.id, request_id: 'b241', nonce: 'n', snapshot_sha: '', claimed_at: T0 - 2,
-      status: 'released', ended_at: T0 - 1, end_reason: 'released:owner',
-    });
-    const claim = (await rows<{ id: number }>('SELECT MAX(id) AS id FROM claims'))[0].id;
-    await seedClaimLeg({ claim_id: claim, seq: 1, run_id: 'r-b241', leg: 'review', from_station: 'pr-open', bars: '["model:b"]', started_at: T0 - 2, started_observation: 0 });
-    const log = await captured(() => git.refresh());
-    const judged = log.filter((l) => /FROM claim_legs l CROSS JOIN claims c/.test(l.sql));
-    expect(judged).toHaveLength(1);
-    const plan = (await rows<{ detail: string }>(`EXPLAIN QUERY PLAN ${judged[0].sql}`, ...judged[0].params)).map((r) => r.detail);
-    expect(plan.some((d) => /USING INDEX claim_legs_unjudged/.test(d)), plan.join('\n')).toBe(true);
-    const mismatches = () => rows<{ detail_json: string }>(`SELECT detail_json FROM events WHERE kind = 'bars-mismatch' AND ticket_id = 'docs:T-4'`);
-    expect((await mismatches()).map((e) => JSON.parse(e.detail_json).declared_only)).toEqual([['model:b']]);
-    expect((await git.refresh()).status).toBe(200);
-    expect(await mismatches()).toHaveLength(1);
   });
 
   it.runIf(HOST === 'cloudflare')("an unchanged refresh's rows_read is a few rows per ticket", async () => {

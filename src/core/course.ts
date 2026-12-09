@@ -10,7 +10,7 @@
 
 export type CourseRule =
   | 'shape' | 'unknown-key' | 'id' | 'unknown-station' | 'start-leg' | 'unreachable' | 'no-end' | 'terminal'
-  | 'unbounded-cycle' | 'input' | 'bound' | 'renamed-from' | 'required-bar' | 'no-chain-from' | 'entry' | 'schema' | 'role-in-roles' | 'starts-from'
+  | 'unbounded-cycle' | 'input' | 'bound' | 'renamed-from' | 'no-chain-from' | 'entry' | 'schema' | 'role-in-roles' | 'starts-from'
   | 'policy' // §12.8 (B-145, R-BTN-181): the repository policy the snapshot is judged against
   | 'conditions' | 'autonomous' // R-BTN-160 (B-234): declared condition types, and a leg's `autonomous`
   | 'spawns'; // R-BTN-111 (B-52): a leg's declaration of the children it files

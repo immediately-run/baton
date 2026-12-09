@@ -10,7 +10,7 @@
 // What the model abstracts (model/README.md, "Not modelled": other repositories, other
 // courses, course changes, held histories and grants) the recorder already leaves out
 // of the projection. A step the model has no action for — a claim the harness wrote itself, a
-// course file that is not the model's, a required bar changed under a run — ends the part of
+// course file that is not the model's, a runner changed its labels under a run — ends the part of
 // the trace the model can judge; the checked prefix and the reason are printed for every trace,
 // every such stop is pinned in test/integration/trace-scope.json (a new or moved one fails), and
 // nothing is filtered to make a trace pass. `--write-scope` rewrites that list from a run.
@@ -98,17 +98,6 @@ function toEnd(path) {
   return null;
 }
 
-/** The legs a required bar covers in the model's course (R-BTN-67). */
-function requiredLegs(required) {
-  const legs = new Set();
-  for (const r of required) {
-    if (r.course !== '*' && r.course !== 'roadmap-pr') continue;
-    if (r.leg === '*') for (const l of LEGS) { if (!(r.except ?? []).includes(l)) legs.add(l); }
-    else legs.add(r.leg);
-  }
-  return [...legs].sort();
-}
-
 // ── one trace → one Quint run ────────────────────────────────────────────────────────────
 
 /**
@@ -123,9 +112,8 @@ function requiredLegs(required) {
 /** @param {{steps: readonly TraceStep[]}} trace @returns {Translation} */
 export function translate(trace) {
   const states = trace.steps.map((s) => s.state);
-  const empty = { counter: 0, lastAccepted: 0, outstanding: false, tickets: {}, claims: {}, held: {}, ownerBars: [], runners: {}, required: [], courseFile: null };
-  // The constants: every ticket and runner the trace names; each runner's tags as it first
-  // acts; the required bar in force at the first runner action.
+  const empty = { counter: 0, lastAccepted: 0, outstanding: false, tickets: {}, claims: {}, held: {}, ownerBars: [], runners: {}, courseFile: null };
+  // The constants: every ticket and runner the trace names; each runner's labels as it first acts.
   const tickets = new Set();
   const runners = new Set();
   for (const s of states) {
@@ -139,18 +127,17 @@ export function translate(trace) {
     const first = states.find((s) => Object.values(s.claims).some((c) => String(c.runner) === w));
     tags[w] = first?.runners[w] ?? [];
   }
-  const firstAct = states.findIndex((s) => Object.keys(s.claims).length > 0);
-  const required = firstAct >= 0 ? states[firstAct].required : (states.at(-1)?.required ?? []);
-  const prefixes = required.map((r) => r.tag_prefix);
-  const allTags = new Set();
+  const allLabels = new Set();
+  const postedLegs = new Set();
   for (const s of states) {
-    for (const ts of Object.values(s.runners)) ts.forEach((t) => allTags.add(t));
-    for (const tv of Object.values(s.tickets)) Object.values(tv.bars).flat().forEach((t) => allTags.add(t));
-    for (const c of Object.values(s.claims)) c.legBars.forEach((t) => allTags.add(t));
-    for (const b of s.ownerBars) allTags.add(b.tag);
+    for (const ls of Object.values(s.runners)) ls.forEach((l) => allLabels.add(l));
+    for (const tv of Object.values(s.tickets)) for (const [leg, ls] of Object.entries(tv.bars)) {
+      if (ls.length && LEGS.includes(leg)) postedLegs.add(leg);
+      ls.forEach((l) => allLabels.add(l));
+    }
+    for (const b of s.ownerBars) allLabels.add(b.tag);
   }
-  const REQUIRED = requiredLegs(required);
-  const FAMILIES = [...allTags].filter((t) => prefixes.some((p) => t.startsWith(p)));
+  const POSTED_LEGS = [...postedLegs].sort();
   const T = tickets.size ? [...tickets].sort() : ['t0'];
   const WS = runners.size ? [...runners].sort((a, b) => a - b).map(W) : ['w0'];
   const claimIds = Object.keys(states.at(-1)?.claims ?? {}).length;
@@ -161,9 +148,9 @@ export function translate(trace) {
     MAX_CLAIMS: claimIds + 2,
     GIT_BUDGET: 100000,
     OWNER_BUDGET: 100000,
-    FAMILIES: qSet(FAMILIES),
-    TAGS: `Map(${WS.map((w) => `${q(w)} -> ${qSet(tags[w.slice(1)] ?? [])}`).join(', ')})`,
-    REQUIRED: qSet(REQUIRED),
+    FAMILIES: qSet([...allLabels]),
+    LABELS: `Map(${WS.map((w) => `${q(w)} -> ${qSet(tags[w.slice(1)] ?? [])}`).join(', ')})`,
+    POSTED_LEGS: qSet(POSTED_LEGS),
     MAX_TIME: 100000,
     // retries per leg (R-BTN-122) and blocked ends (R-BTN-126) are off: the core keeps §6.10's
     // per-ticket policy, whose holds the traces carry as the owner's (setHold)
@@ -204,7 +191,7 @@ export function translate(trace) {
   let prev = empty;
   for (let i = 0; i < trace.steps.length; i++) {
     const step = trace.steps[i];
-    const r = translateStep(step, prev, env, { W, tags, required, REQUIRED });
+    const r = translateStep(step, prev, env, { W, tags, POSTED_LEGS });
     if (r.reject) return { consts, steps: out, end: null, reject: { index: i, label: label(step), reason: r.reject }, total: trace.steps.length };
     if (r.end) return { consts, steps: out, end: { index: i, reason: r.end }, total: trace.steps.length };
     out.push({ index: i, label: label(step), actions: r.actions, expect: expectations(step.state, env, T, W) });
@@ -223,7 +210,6 @@ function translateStep(step, P, env, k) {
   const origin = step.kind === 'request' ? path.replace(/\?.*$/, '') : step.kind;
   const course = Q.courseFile && JSON.parse(Q.courseFile);
   if (course && (!course.legs || JSON.stringify(withoutDeadlines(course)) !== COURSE_SHAPE)) return { end: 'a roadmap-pr course file other than the model’s (R-BTN-64, course changes: not modelled)' };
-  if (Object.keys(Q.claims).length && JSON.stringify(Q.required) !== JSON.stringify(k.required)) return { end: 'the required bar changed under a run (the model’s REQUIRED is constant)' };
   // A runner's tags matter to the model only at its own claims and advances (rule 8, R-BTN-67):
   // there they must be the tags it first claimed with.
   const sameTags = (runner) => JSON.stringify(Q.runners[String(runner)] ?? []) === JSON.stringify(k.tags[String(runner)] ?? []);
@@ -324,7 +310,7 @@ function translateStep(step, P, env, k) {
     if (!c) {
       if (origin === '/v1/ui/cutover') return { end: `claim ${id} imported at cutover (a legacy claim; §16.1, not modelled)` };
       if (step.kind !== 'request' || origin !== '/v1/runner/claim') return { reject: `claim ${id} made by ${origin}, which is no runner's claim` };
-      if (!sameTags(d.runner)) return { end: `runner ${d.runner} claims with other tags than at its first claim (the model’s TAGS are constant)` };
+      if (!sameTags(d.runner)) return { end: `runner ${d.runner} claims with other labels than at its first claim (the model’s LABELS are constant)` };
       if (d.leg !== '' || d.finished.length || d.status !== 'active') return { reject: `claim ${id} created already advanced or ended` };
       env.ids[id] = env.nextId++;
       acts.push(`heartbeat(${w})`, `claim(${w}, ${q(d.ticket)})`);
@@ -345,16 +331,13 @@ function translateStep(step, P, env, k) {
     }
     if (c.status === 'active' && d.status === 'active' && (d.leg !== c.leg || d.finished.length !== c.finished.length)) {
       if (!/\/advance$/.test(origin)) return { reject: `claim ${id}'s legs changed by ${origin}` };
-      if (!sameTags(d.runner)) return { end: `runner ${d.runner} advances with other tags than at its first claim (the model’s TAGS are constant)` };
-      // the bars are the ones the holder SENT (round 1, 1-B-2): a store that kept others is rejected
-      const sent = step.body?.bars ?? []; // absent is none (validate.ts)
-      if (!Array.isArray(sent)) return { reject: `claim ${id} advanced by a request whose bars are not a list` };
-      if (!sameSet(sent, d.legBars)) return { reject: `claim ${id}'s leg stored bars ${JSON.stringify(d.legBars)}, not the ${JSON.stringify(sent)} the holder sent` };
+      if (!sameTags(d.runner)) return { end: `runner ${d.runner} advances with other labels than at its first claim (the model’s LABELS are constant)` };
+      if (Object.hasOwn(step.body ?? {}, 'bars')) return { reject: `claim ${id} advanced with retired holder bars` };
       acts.push(`heartbeat(${w})`);
       if (c.leg !== '') acts.push(`pushEvidence(${w}, false)`);
       const deadlineS = course?.legs?.[d.leg]?.deadline_s ?? course?.legs?.[d.leg]?.max_duration;
       if (deadlineS != null && d.deadlineAt !== step.now + deadlineS * 1000) return { reject: `claim ${id}'s advance armed the wrong deadline` };
-      acts.push(deadlineS == null ? `advance(${w}, ${q(d.leg)}, ${qSet(sent)})` : `advanceRun(${w}, ${q(d.leg)}, ${qSet(sent)}, 2)`);
+      acts.push(deadlineS == null ? `advance(${w}, ${q(d.leg)})` : `advanceRun(${w}, ${q(d.leg)}, 2)`);
     } else if (c.status === 'active' && d.status !== 'active' && /\/end$/.test(origin)) {
       const reached = d.finished.length > c.finished.length;
       acts.push(`heartbeat(${w})`);
@@ -458,10 +441,10 @@ function applyPost(Q, env, k) {
       env.withdrawn[t] = true;
     }
     if (!gone && env.withdrawn[t]) return { end: `${t} returned after it was withdrawn (a closure undone; the model's withdrawal is final)` };
-    // the model's one bar set per ticket stands for its covered legs' (R-BTN-67)
+    // the model's one bar set per ticket stands for the legs in POSTED_LEGS
     let bars = [];
-    if (v?.present && k.REQUIRED.length) {
-      const sets = k.REQUIRED.filter((l) => v.bars[l]).map((l) => v.bars[l]);
+    if (v?.present && k.POSTED_LEGS.length) {
+      const sets = k.POSTED_LEGS.map((l) => v.bars[l] ?? []);
       if (sets.some((s) => !sameSet(s, sets[0]))) return { end: `${t}'s covered legs posted different bars (the model has one set per ticket)` };
       bars = sets[0] ?? [];
     }

@@ -1,6 +1,6 @@
 // B-235 — the dashboard's event lookups read their window, not the event log (BATON_SPEC §13's
 // indexes, §14's Needs you and Discrepancies). `GET /v1/ui/state` reads the recent
-// `bars-mismatch`, `unsigned-control` and `discrepancy` events; the event log is never pruned,
+// `unsigned-control` and `discrepancy` events; the event log is never pruned,
 // so a lookup that scans it costs every event on every poll (production passed Cloudflare's
 // 5,000,000 rows_read/day on 2026-11-14). Each lookup the state answer runs is captured from the
 // store and explained: it searches an index, scans no table and sorts nothing, and the served
@@ -70,11 +70,10 @@ beforeEach(async () => {
   // The window's own events — two at one instant each, so the order rests on `seq` too — and
   // older ones of the same kinds, outside every window.
   for (const [i, at] of [T0 - 2 * H, T0 - H, T0 - H, T0 - 1].entries()) {
-    await event(at, 'bars-mismatch', { leg: 'review', n: i }, 'docs:T-1');
     await event(at, 'unsigned-control', { sha: `s${i}`, changes: [] });
     await event(at, 'discrepancy', { sub: i % 2 ? 'regressed' : 'off-graph', n: i }, 'docs:T-1');
   }
-  for (const kind of ['bars-mismatch', 'unsigned-control', 'discrepancy']) await fill(200, kind, T0 - 30 * 86_400_000, '{"sub":"regressed"}');
+  for (const kind of ['unsigned-control', 'discrepancy']) await fill(200, kind, T0 - 30 * 86_400_000, '{"sub":"regressed"}');
   // The log's bulk: events of other kinds, inside the windows.
   await fill(2000, 'claimed', T0 - H, '{}');
 });
@@ -83,7 +82,7 @@ describe('B-235 the state answer reads its event windows through an index', () =
   it('every event lookup searches an index, scans no table and sorts nothing', async () => {
     const { lookups } = await stateLookups(session);
     const kinds = lookups.map((l) => /kind = '([a-z-]+)'/.exec(l.sql)?.[1]);
-    expect(kinds).toEqual(expect.arrayContaining(['bars-mismatch', 'unsigned-control', 'discrepancy']));
+    expect(kinds).toEqual(expect.arrayContaining(['unsigned-control', 'discrepancy']));
     expect(kinds.filter((k) => k === 'discrepancy')).toHaveLength(2);
     const plans: [string, unknown[]][] = [...lookups.map((l): [string, unknown[]] => [l.sql, l.params]), [PRIOR_NOTICES, ['docs', T0 - 7 * 86_400_000]]];
     for (const [sql, params] of plans) {
@@ -97,9 +96,6 @@ describe('B-235 the state answer reads its event windows through an index', () =
     const { state } = await stateLookups(session);
     const bySeq = <T,>(kind: string, since: number, dir: 'ASC' | 'DESC') =>
       rows<T>(`SELECT at, detail_json FROM events WHERE kind = ? AND at > ? ORDER BY seq ${dir}`, kind, since);
-    const bars = await bySeq<{ detail_json: string }>('bars-mismatch', T0 - 24 * H, 'ASC');
-    expect(bars).toHaveLength(4);
-    expect(state.needs_you.bars_mismatch.map((b: { detail_json: string }) => b.detail_json)).toEqual(bars.map((b) => b.detail_json));
     const unsigned = await bySeq<{ detail_json: string }>('unsigned-control', T0 - 7 * 86_400_000, 'DESC');
     expect(state.needs_you.unsigned_control.map((u: { sha: string }) => u.sha)).toEqual(unsigned.map((u) => JSON.parse(u.detail_json).sha));
     expect(state.needs_you.unsigned_control.map((u: { sha: string }) => u.sha)).toEqual(['s3', 's2', 's1', 's0']);

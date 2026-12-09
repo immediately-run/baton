@@ -9,8 +9,8 @@
 // into the leg the claim was offered (`not-queued`); ends naming the station reached (R-BTN-71); git first
 // (R-BTN-8); observation numbers and whole-post acceptance (R-BTN-62); confirmation by path
 // extension (R-BTN-10, R-BTN-71); staleness only when the ticket is taken away and
-// regressions flagged (R-BTN-35, §1); holds (§6.6, rule 3); barred tags — posted, owner and
-// holder bars (R-BTN-60, R-BTN-67, rule 8); required bars (R-BTN-67); reaping a dead runner
+// regressions flagged (R-BTN-35, §1); holds (§6.6, rule 3); posted and owner bars
+// (R-BTN-60, R-BTN-67, rule 8); reaping a dead runner
 // and force-reaping a live one, with the fence (§9.5, R-BTN-19, R-BTN-26); any pusher writing
 // git (R-BTN-66); the owner resolving a flagged completion (§9.6).
 // In sync with the spec's 2026-11-02 restructure, part 4 (B-167): rule 4 matches capabilities by
@@ -31,11 +31,10 @@ module baton {
   const MAX_CLAIMS: int          // bounds the state space
   const GIT_BUDGET: int          // foreign pushes, regressions and withdrawals per run
   const OWNER_BUDGET: int        // holds, owner bars and force-reaps per run
-  // Set by the instance too, so a scenario's trace replays with its own runners' tags and its
-  // repository's required bar (R3-1244); the checked instances keep R3-1243's values.
-  const FAMILIES: Set[str]       // the tags a required bar's prefix covers (R-BTN-67)
-  const TAGS: str -> Set[str]    // each runner's tags (R-BTN-60)
-  const REQUIRED: Set[str]       // the legs the required bar covers (R-BTN-67)
+  // The trace adapter supplies the observed labels and legs that share the model's posted set.
+  const FAMILIES: Set[str]       // sample labels the course may bar
+  const LABELS: str -> Set[str]  // each runner's labels (R-BTN-60)
+  const POSTED_LEGS: Set[str]    // legs sharing the ticket's posted label set in this instance
   const MAX_TIME: int            // ticks a run may last
   // R-BTN-122: a leg's retry policy in force — attempts before a hold, and the backoff after a
   // failed attempt in ticks (0: none, the instance that drives a core whose own policy is off);
@@ -140,11 +139,6 @@ module baton {
   pure val MARGIN = 2
   pure val MAX_DRIFT = 1
 
-  // ---- tags (R-BTN-60): course-defined strings core only compares; FAMILIES, TAGS and
-  // REQUIRED are constants above. R3-1243's instances: families a and b, w1 and w3 of a, w2 of
-  // b, and docs' required bar {course: 'roadmap-pr', leg: '*', except: [implement, review,
-  // adjudicate], tag_prefix: 'family:'} (R-BTN-67), covering fix and merge.
-
   // ---- path helpers ----
   pure def stationOf(p: List[str]): str = p.foldl(START, (s, l) => TO.get(l))
   pure def runs(p: List[str], leg: str): int = p.select(x => x == leg).length()
@@ -163,7 +157,7 @@ module baton {
     kind: str,           // "" | done | suspended | stale | release | fail | blocked | reap
     station: str,        // R-BTN-63: the last station it reached
     leg: str,            // the leg it is running; "" for none
-    startBars: Set[str], // the running leg's family bars when it started: posted plus the holder's
+    startBars: Set[str], // the running leg's posted and owner bars when it started
     startPath: List[str],
     finished: List[str], // claim_legs it finished, in order
     claimObs: int,       // counter at the claim or its latest advance (R-BTN-62)
@@ -197,7 +191,7 @@ module baton {
     lastAccepted: int,
     posted: str -> List[str],        // ticket_stations.path of the head snapshot
     postedGone: str -> bool,         // closed_tickets withdrawn
-    postedBars: str -> Set[str],     // ticket_bars for the writing legs (REQUIRED)
+    postedBars: str -> Set[str],     // ticket_bars for the writing legs (POSTED_LEGS)
     queued: str -> str,              // ticket_stations.next_leg: the queued leg ("" none) (R-BTN-83)
     postedDeps: str -> Set[Dep],     // the head snapshot's prerequisites (R-BTN-120)
     postedDecisions: str -> Set[str], // ... and its open decisions (ticket_decisions, R-BTN-78)
@@ -269,16 +263,13 @@ module baton {
 
   // R-BTN-60, R-BTN-67, rule 8: the tags barred from `leg` of `t` at a claim or an advance
   def postedBarsOf(t: str, leg: str): Set[str] =
-    if (REQUIRED.contains(leg)) st.postedBars.get(t) else Set()
+    if (POSTED_LEGS.contains(leg)) st.postedBars.get(t) else Set()
   def ownerBarTags(phase: str): Set[str] =
     st.ownerBars.filter(b => phase == "claim" or b.applies == "claim+advance").map(b => b.tag)
-  def barred(t: str, leg: str, phase: str, holderBars: Set[str]): Set[str] =
-    postedBarsOf(t, leg).union(ownerBarTags(phase)).union(holderBars)
-  // R-BTN-67: a covered leg whose bars hold no family tag is waiting on `policy`
-  def policyOk(t: str, leg: str, holderBars: Set[str]): bool =
-    not(REQUIRED.contains(leg)) or postedBarsOf(t, leg).union(holderBars).intersect(FAMILIES).size() > 0
-  // §5.3, R-BTN-70: the ready legs leaving the posted station
-  def readyLegs(t: str): Set[str] = nextLegs(st.posted.get(t)).filter(l => policyOk(t, l, Set()))
+  def barred(t: str, leg: str, phase: str): Set[str] =
+    postedBarsOf(t, leg).union(ownerBarTags(phase))
+
+  def readyLegs(t: str): Set[str] = nextLegs(st.posted.get(t))
   // R-BTN-83, §6.6 rule 1: a claim is offered the ticket's queued leg alone, when it is ready
   def queuedReady(t: str): bool = st.queued.get(t) != "" and readyLegs(t).contains(st.queued.get(t))
 
@@ -384,7 +375,7 @@ module baton {
   }
   // ... and rule 8 for this runner, on the queued leg (R-BTN-83)
   def claimableBy(t: str, w: str): bool =
-    ticketClaimable(t) and barred(t, st.queued.get(t), "claim", Set()).intersect(TAGS.get(w)).size() == 0
+    ticketClaimable(t) and barred(t, st.queued.get(t), "claim").intersect(LABELS.get(w)).size() == 0
   // §6.6 rule 4: the ticket's `requires` within what the runner has — its declarations the
   // grant admits, matched by name (R-BTN-174; nothing is derived, B-167). A leg's own
   // `requires.capabilities` join it for that leg once B-10 builds them.
@@ -455,7 +446,7 @@ module baton {
     not(seatsFull(t, -1)),                                  // rule 11 (R-BTN-178): a free seat
     // ghost, written apart from the guard: the gates as they stand at the grant
     val leg = st.queued.get(t)
-    val violated = not(ticketClaimable(t)) or barred(t, leg, "claim", Set()).intersect(TAGS.get(w)).size() > 0
+    val violated = not(ticketClaimable(t)) or barred(t, leg, "claim").intersect(LABELS.get(w)).size() > 0
                    or confirmedRowsIn(st, t, leg) or provisionalIn(st, t, leg)
                    or seatsFull(t, -1)
                    or not(REQUIRES.get(t).subseteq(st.declared.get(w).intersect(GRANTED.get(w))))
@@ -499,23 +490,22 @@ module baton {
   // R-BTN-63: finish the running leg (the claim moves to its `to`) and start `leg` when it
   // leaves that station, its runs — start_path plus claim_legs — are under max_runs, and the
   // gates that bind a holder hold (§6.6): the hold check of rule 3, rule 8 with claim+advance
-  // owner bars and the holder's own `bars`, and the required bar over posted plus holder bars.
+  // owner bars and posted barred labels.
   // The first advance is into the leg the claim was offered (R-BTN-83: `not-queued`). No leg
   // state is checked: the holder's word.
   // @impl src/core/claims.ts#advance
   // @impl pending — backoff and provisional rows as advance gates (R-BTN-122, B-11; R-BTN-126, B-21)
-  action advance(w: str, leg: str, bars: Set[str]): bool = advanceRun(w, leg, bars, 0)
+  action advance(w: str, leg: str): bool = advanceRun(w, leg, 0)
 
   // @impl src/core/claims.ts#advance
-  action advanceRun(w: str, leg: str, bars: Set[str], budget: int): bool = all {
+  action advanceRun(w: str, leg: str, budget: int): bool = all {
     runnerCanAct(w), runnerClaim(w).size() == 1,
     val c = theClaim(w)
     val fin = if (c.leg == "") c.finished else c.finished.append(c.leg)
     val stn = if (c.leg == "") c.station else TO.get(c.leg)
     val gatesOk = and {
       not(st.held.get(c.ticket)),
-      barred(c.ticket, leg, "advance", bars).intersect(TAGS.get(w)).size() == 0,
-      policyOk(c.ticket, leg, bars),
+      barred(c.ticket, leg, "advance").intersect(LABELS.get(w)).size() == 0,
       not(advanceRowsIn(st, c.ticket, leg)), not(provisionalIn(st, c.ticket, leg)), // decided, backing-off (§6.6; R-BTN-78, -122, -126)
       rule4(w, c.ticket),                                     // rule 4 at each advance (§6.6)
       not(seatsFull(c.ticket, c.id)),                         // rule 11 at each advance (R-BTN-178)
@@ -528,14 +518,14 @@ module baton {
       runs(c.startPath.concat(fin), leg) < MAX_RUNS.get(leg), // max-runs
       gatesOk,
       // ghost, written apart from the guard
-      val violated = st.held.get(c.ticket) or not(policyOk(c.ticket, leg, bars))
+      val violated = st.held.get(c.ticket)
                      or (c.leg == "" and c.finished.length() == 0 and leg != c.offered)
                      or advanceRowsIn(st, c.ticket, leg) or provisionalIn(st, c.ticket, leg)
-                     or TAGS.get(w).exists(g => barred(c.ticket, leg, "advance", bars).contains(g))
+                     or LABELS.get(w).exists(g => barred(c.ticket, leg, "advance").contains(g))
                      or seatsFull(c.ticket, c.id)
                      or not(REQUIRES.get(c.ticket).subseteq(st.declared.get(w).intersect(GRANTED.get(w))))
       st' = st.with("claims", st.claims.set(c.id, c.with("station", stn).with("finished", fin)
-                .with("leg", leg).with("startBars", postedBarsOf(c.ticket, leg).union(bars))
+                .with("leg", leg).with("startBars", barred(c.ticket, leg, "advance"))
                 .with("deadline", if (budget > 0) st.now + budget else -1)
                 .with("releasePhase", "none")
                 .with("rearmed", false).with("finishGraceUntil", -1)
@@ -1070,7 +1060,6 @@ module baton {
     nondet s = SLOTS.oneOf()
     nondet b = Set(true, false).oneOf()
     nondet kind = Set("done", "suspended", "release", "fail").oneOf()
-    nondet holderBars = FAMILIES.powerset().oneOf()
     nondet postBars = TICKETS.setOfMaps(FAMILIES.powerset()).oneOf()
     nondet picks = TICKETS.setOfMaps(LEGS).oneOf()
     nondet tag = FAMILIES.oneOf()
@@ -1083,8 +1072,8 @@ module baton {
     nondet x = RESOURCES.union(TICKETS.map(u => REQUIRES.get(u)).flatten()).union(Set("none")).oneOf()
     any {
       claim(w, t),
-      pushEvidence(w, b), advance(w, leg, holderBars), endClaim(w, kind, b), endBlocked(w, blockKind, d),
-      advanceRun(w, leg, holderBars, 2), queueTimeout(i), deliverTimeout(w), legFinished(w), timeoutReap(i), endClaim(w, "timeout", false),
+      pushEvidence(w, b), advance(w, leg), endClaim(w, kind, b), endBlocked(w, blockKind, d),
+      advanceRun(w, leg, 2), queueTimeout(i), deliverTimeout(w), legFinished(w), timeoutReap(i), endClaim(w, "timeout", false),
       heartbeat(w), sleep(w), wake(w), tick, timeUp, alarmReap(i),
       crash(w), reapDead(w), forceReap(w), fenceCleared(w), fenceTimeout(i), adminFenceClear(i),
       setHold(t, b), setOwnerBar(tag, applies), liftOwnerBars, ownerResolve(i),
@@ -1117,7 +1106,7 @@ module baton {
     nondet picks = TICKETS.setOfMaps(LEGS).oneOf()
     any {
       claim(w, t),
-      pushEvidence(w, true), advance(w, leg, Set("family:b")), endDoneAtEnd(w),
+      pushEvidence(w, true), advance(w, leg), endDoneAtEnd(w),
       syncNumber(1), syncRead(1, postBars, queuedFor(st.gitPath, picks)), syncPost(1), regress(t),
     }
   }

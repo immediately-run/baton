@@ -4,8 +4,8 @@
 module liveness {
   import baton(TICKETS = Set("t1"), RUNNERS = Set("w1", "w2"), SLOTS = Set(1),
                MAX_CLAIMS = 3, GIT_BUDGET = 1, OWNER_BUDGET = 1,
-               FAMILIES = Set("family:a", "family:b"), TAGS = Map("w1" -> Set("family:a"), "w2" -> Set("family:b"), "w3" -> Set("family:a")),
-               REQUIRED = Set("fix", "merge"), MAX_TIME = 12,
+               FAMILIES = Set("family:a", "family:b"), LABELS = Map("w1" -> Set("family:a"), "w2" -> Set("family:b"), "w3" -> Set("family:a")),
+               POSTED_LEGS = Set("fix", "merge"), MAX_TIME = 12,
                MAX_ATTEMPTS = 2, BACKOFF = 2, MAX_BLOCKED = 1,
                DECLARED = Map("w1" -> Set(), "w2" -> Set()), GRANTED = Map("w1" -> Set(), "w2" -> Set()),
                REQUIRES = Map("t1" -> Set()), RESOURCES = Set(),
@@ -41,7 +41,7 @@ module liveness {
   // them — becomes claimable by some runner once they lift, unless git or the posted bars
   // change it meanwhile (round 2, 2-A-1: the consequent is claimability, not the lift).
   def claimableButForOwner(t: str, w: str): bool =
-    ticketClaimable(t) and postedBarsOf(t, st.queued.get(t)).intersect(TAGS.get(w)).size() == 0
+    ticketClaimable(t) and postedBarsOf(t, st.queued.get(t)).intersect(LABELS.get(w)).size() == 0
   temporal barsLiftClaimable =
     weakFair(liftOwnerBars, st) implies
       always(TICKETS.forall(t =>

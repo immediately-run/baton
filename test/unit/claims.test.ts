@@ -551,7 +551,7 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
     for (const w of runners) {
       const { id } = await register(w.cred, { session_name: w.session, ...w.over });
       const decl = w.over.capabilities;
-      const facts = { declared: decl, tags: [], grants: null, courses: (w.over.courses ?? [{ repository: 'docs', course: 'roadmap-pr', version: 3 }]) as { repository: string; course: string; version: number }[] };
+      const facts = { declared: decl, labels: [], grants: null, courses: (w.over.courses ?? [{ repository: 'docs', course: 'roadmap-pr', version: 3 }]) as { repository: string; course: string; version: number }[] };
       // The reference: gatesFor over the snapshot's own items, in its ready order — each at its
       // course's start, its start leg ready (the interim post's placement).
       const expected = snap.ready.filter((rid: string) => {
@@ -596,7 +596,7 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
       const grants = Object.fromEntries(Object.entries(c.grants).map(([repo, g]) => [repo, {
         capabilities: [...new Set([...capabilitiesOf(g.capabilities), ...(g.capabilities.includes('human-operator') ? ['human-operator'] : [])])],
       }]));
-      const facts = { declared: c.declared, tags: [], grants, courses };
+      const facts = { declared: c.declared, labels: [], grants, courses };
       const expected = board.states.A.ready.filter((rid: string) => {
         const it = itemsOf('A').find((x) => x.id === rid)!;
         const ticket = { repository: 'docs', course: 'roadmap-pr', requires: it.requires, operator_only: it.tags.includes('OP') || (it.requires ?? []).includes('human-operator') };

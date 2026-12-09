@@ -268,7 +268,7 @@ describe('S-BTN-229 (the runner half): a runner holds several claims (R-BTN-4, R
         ticket_id: id, runner_id: runner, request_id: request, nonce: `n-${request}`, snapshot_sha: head!,
         claimed_at: clock.now(), status: 'active', station: 'built', start_path: '[]', course_id: 'relay', leg: 'check',
       });
-      await seedClaimLeg({ claim_id: claimId, seq: 1, leg: 'check', from_station: 'built', started_at: clock.now(), started_observation: 0 });
+      await seedClaimLeg({ claim_id: claimId, seq: 1, leg: 'check', from_station: 'built', started_at: clock.now(), });
       return claimId;
     };
     const one = await seed('docs:T-1', 'run-one-0001');
@@ -460,7 +460,7 @@ export const handoff = () => null;`);
       ticket_id: 'docs:T-1', runner_id: runner, request_id: 'run-one-0001', nonce: 'n-run-one-0001', snapshot_sha: head!,
       claimed_at: clock.now(), status: 'active', station: 'built', start_path: '[]', course_id: 'relay', leg: 'check',
     });
-    await seedClaimLeg({ claim_id: id, seq: 1, leg: 'check', from_station: 'built', started_at: clock.now(), started_observation: 0 });
+    await seedClaimLeg({ claim_id: id, seq: 1, leg: 'check', from_station: 'built', started_at: clock.now(), });
     const state = JSON.parse(readFileSync(stateFile, 'utf8')) as Record<string, unknown>;
     writeFileSync(stateFile, JSON.stringify({ ...state, claims: [{
       id, ticket_id: 'docs:T-1', nonce: 'n-run-one-0001', request_id: 'run-one-0001', checkout: homeDir,

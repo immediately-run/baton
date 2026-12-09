@@ -1,7 +1,7 @@
 // history.test.ts — each ticket's history and Baton's disagreements with git (BATON_SPEC §2h R-BTN-81,
 // R-BTN-85, §2g R-BTN-78; R3-1257): the rows each transaction writes, paging, the 2 KB cap and the
 // 90-day purge; a discrepancy for each trigger that exists before B-38 (off-graph,
-// bars-mismatch, closed-under-claim), logged in the transaction that adopts git's value; and
+// closed-under-claim), logged in the transaction that adopts git's value; and
 // Baton's own decisions — raised, answered by `resolve`, closed with the hold, never raised for a
 // wait Baton stores itself or a ticket an owner holds.
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -125,17 +125,6 @@ describe('R-BTN-85: a discrepancy before git wins', () => {
     expect(await rows(`SELECT station FROM ticket_stations WHERE ticket_id = 'docs:B'`)).toEqual([{ station: 'merged' }]);
   });
 
-  it('bars-mismatch: a holder-declared bar the posted bars lack', async () => {
-    git.place('B', placed('reviewed', REVIEWED, [['merge', 'ready']]));
-    await git.post();
-    const w = await register('vm-a');
-    const c = (await claimItem('vm-a', w.secret, { ticket_id: 'docs:B' })).json;
-    expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'merge', bars: ['family:glm'] })).status).toBe(200);
-    git.place('B', placed('reviewed', REVIEWED, [['merge', 'ready']], { bars: { merge: [] } }));
-    expect((await git.post()).status).toBe(200);
-    expect(await discrepancies('B')).toEqual([{ sub: 'bars-mismatch', baton: { bars: ['family:glm'], leg: 'merge', source: 'holder' }, git: { bars: [] }, observation: expect.any(Number) }]);
-  });
-
   it('closed-under-claim: a ticket withdrawn while a claim is active on it; a done closure is no discrepancy', async () => {
     const w = await register('vm-a');
     const c = (await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json;
@@ -183,7 +172,7 @@ describe('R-BTN-78: Baton’s own decisions', () => {
 
   it('baton:stalled: retry restarts the 72 hours; park holds the ticket parked; no stall for Baton’s own waits or a held ticket', async () => {
     git.place('B', placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']]));
-    git.add('P', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'policy']]));
+    git.add('P', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'time']]));
     git.add('H', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']]));
     await git.post();
     expect((await ui('/v1/ui/overrides/docs:H', { hold: true })).status).toBe(200);

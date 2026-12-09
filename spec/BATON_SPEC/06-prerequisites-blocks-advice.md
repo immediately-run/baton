@@ -78,7 +78,7 @@ Not built, each a design its rule below still states:
     verdict (R-BTN-205) — an author's push, CI's `short_waits`, a forge effect — shown under
     `other`. A verdict naming `dependencies`, `children`, `owner` or `policy` as a check is a
     failed selection. Baton stores a verdict's label prefixed `course:` and reserves `time`, `not-before-invalid`, `input-missing`, `input-version`,
-    `course-changed`, and `policy` for an unmet required bar (R-BTN-67).
+    and `course-changed`.
   - **Why a leg cannot start.** `GET
     /v1/repositories/{repository}/tickets/{ticket}/prerequisites[?leg=<leg>][&runner=me]`
     (default the queued leg) and `baton leg why <ticket> [<leg>]` return `{leg, ready,
@@ -382,7 +382,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | 3 | No other active, completed-unconfirmed or fence-pending claim on the ticket; no hold (§6.8) | claim; advance: the hold only | `claimed`, `held` |
   | 4 | `capabilitiesOf(ticket.requires ∪ leg.requires.capabilities ∪ verdict.requires) ⊆ declared ∩ grant(repository)`, matched by name or, for an at-least type, by value (R-BTN-174); `runner:` counts once declared (R-BTN-133); the ticket's `human-operator` only where R-BTN-121 counts it; a session claim's set is R-BTN-372's, and a runner's claim naming an open join request meets `human-operator` for the requested leg's run where its grant admits it, as recommendations and `launch-candidates` count it while the request is open (R-BTN-374); no clause is met by all | claim, advance | `missing-capability` |
   | 7 | The key holds a grant for the ticket's arena (R-BTN-58); a session claim's caller is admitted by R-BTN-372 instead | claim, advance | `not-granted` |
-  | 8 | Tags meet none of the leg's posted barred tags, the owner bars in force for its course or `*` (at an advance those with `applies: claim+advance`) and, at an advance, the holder's `bars`; required bars met by posted bars joined with the holder's `bars` (R-BTN-60, R-BTN-67) | claim, advance | `barred-tag`; rule 8 `policy` |
+  | 8 | Labels match none of the leg's posted barred labels or owner bars in force for its course or `*` (at an advance only owner bars with `applies: claim+advance`) (R-BTN-60, R-BTN-67) | claim, advance | `barred-tag` |
   | 9 | The runner declares the course at `min_runner_version` or later (R-BTN-22, R-BTN-65); not applied to a session claim (R-BTN-372) | claim | `stale-skills` |
   | 10 | No `retry` block on the leg | claim, advance | `backing-off` with `until` |
   | 11 | Every capability with a capacity in rule 4's set for the leg has a seat no other claim holds (R-BTN-178) | claim, advance | `capacity-full`, naming the holders where the caller may see them |

@@ -90,7 +90,7 @@ async function quiet(session: string): Promise<Captured[]> {
 async function oldRunnersView(now: number) {
   const out = [];
   for (const w of await rows<Record<string, any>>(
-    `SELECT id, hostname, session_name, harness, kind, isolation, model_id, lease_timeout_ms,
+    `SELECT id, hostname, session_name, harness, isolation, lease_timeout_ms,
             first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, client_version, legacy_names_at FROM runners ORDER BY hostname, id`)) {
     const id = w.id;
     const alive = w.reaped_at == null && now - w.last_seen_at < w.lease_timeout_ms;
@@ -100,6 +100,7 @@ async function oldRunnersView(now: number) {
     const claims = await rows(`SELECT id, ticket_id, nonce, claimed_at FROM claims WHERE runner_id = ? AND status = 'active' ORDER BY claimed_at, id`, id);
     out.push({
       ...w,
+      labels: (await rows<{ tag: string }>('SELECT tag FROM runner_labels WHERE runner_id = ? ORDER BY tag', id)).map((r) => r.tag),
       profile: w.profile_json == null ? null : JSON.parse(w.profile_json),
       alive,
       capabilities: await rows('SELECT capability, declared FROM runner_capabilities WHERE runner_id = ? ORDER BY capability', id),

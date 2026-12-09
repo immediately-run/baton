@@ -84,8 +84,8 @@ describe('S-BTN-261 the ticket’s read (B-218)', () => {
     // Before its first advance the claim names the leg it was offered, and no run.
     expect((await show('T-1')).json.claim).toMatchObject({ leg: 'implement', run_id: null, session_url: null, log_dir: null });
     await seedClaimLeg({
-      claim_id: claim, seq: 1, run_id: 'r_01TESTRUN', leg: 'implement', from_station: 'filed', bars: '[]',
-      started_at: T0, started_observation: 1, session_url: 'https://claude.ai/code/session_1',
+      claim_id: claim, seq: 1, run_id: 'r_01TESTRUN', leg: 'implement', from_station: 'filed',
+      started_at: T0, session_url: 'https://claude.ai/code/session_1',
       leg_log_dir: '/var/log/baton/T-1/implement',
     });
     await seedCondition({

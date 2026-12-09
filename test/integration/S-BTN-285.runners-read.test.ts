@@ -4,7 +4,7 @@
 //   1. it lists the runners whose key holds a live grant on the repository — alive or not —
 //      and a seed credential's runner that declares one of its courses, in R-BTN-3's order
 //      (hostname, then session name); a runner granted only elsewhere is absent;
-//   2. a runner's row carries its own statement (harness, kind, isolation, capabilities,
+//   2. a runner's row carries its own statement (harness, labels, isolation, capabilities,
 //      courses), the grant's capabilities, role and domain, `alive` by its lease, and the claim
 //      it holds here with its running leg, run id, lease end, run number, `max_runs` and
 //      current activity; `log_dir` and `session_url` as stored, null where absent;
@@ -70,9 +70,9 @@ describe('S-BTN-285 the repository’s runners (B-196)', () => {
     expect(rowOf(answer, elsewhere.id)).toBeUndefined();
 
     const ra = rowOf(answer, a.id);
-    expect(Object.keys(ra).sort()).toEqual(['alive', 'busy_elsewhere', 'capabilities', 'claim', 'claims', 'courses', 'credential', 'granted', 'harness', 'hostname', 'isolation', 'kind',
-      'last_activity_at', 'last_report', 'last_seen_at', 'lease_timeout_s', 'reaped_at', 'reaped_claim', 'runner_id', 'session_name', 'tags', 'transcript_url']);
-    expect(ra).toMatchObject({ hostname: 'host-a', session_name: 's-host-a', alive: true, reaped_at: null, harness: 'opencode', kind: 'vm', lease_timeout_s: 900,
+    expect(Object.keys(ra).sort()).toEqual(['alive', 'busy_elsewhere', 'capabilities', 'claim', 'claims', 'courses', 'credential', 'granted', 'harness', 'hostname', 'isolation', 'labels',
+      'last_activity_at', 'last_report', 'last_seen_at', 'lease_timeout_s', 'reaped_at', 'reaped_claim', 'runner_id', 'session_name', 'transcript_url']);
+    expect(ra).toMatchObject({ hostname: 'host-a', session_name: 's-host-a', alive: true, reaped_at: null, harness: 'opencode', labels: ['kind:vm', 'model:zai-coding-plan/glm-5.3'], lease_timeout_s: 900,
       busy_elsewhere: false, reaped_claim: null });
     expect(ra.credential).toMatchObject({ kind: 'runner', granted: true });
     // The grant's capabilities, expanded as it stores them (R-BTN-174).

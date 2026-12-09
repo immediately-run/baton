@@ -604,7 +604,6 @@ The fingerprint stores no ticket content and is an optimization, never authority
   | sub | when |
   |---|---|
   | `position-disagrees` | Legacy, removed with its code (R-BTN-193). A posted ticket whose `status` is `available` while Baton holds a non-empty path for it (R-BTN-74), in a store that does not name Baton as its coordinator (not built, B-557); once per station; both values are positions (R-BTN-33); listed on the dashboard's Sync screen (§11.4), nothing taken, never on Needs you |
-  | `bars-mismatch` | posted bars lack a tag the holder declared (R-BTN-63) |
   | `closed-under-claim` | a ticket closed while a claim is active on it |
   | `spawned-unposted` | a reported child the first snapshot after the end does not post (R-BTN-86) |
   | `output-invalid` | a posted output pointer failed its schema or digest (R-BTN-109): logged and raised, nothing taken |

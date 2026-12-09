@@ -124,8 +124,9 @@ The model checks the design; three checks hold the code to it.
   host, comparing its projection with the trace's state after every step. `REPLAY_TRACES` sets
   the count.
 
-To replay scenarios with their own runners and required bar, `FAMILIES`, `TAGS`, `REQUIRED` and
-`MAX_TIME` are constants of `baton.qnt`; every checked instance keeps R3-1243's values.
+`FAMILIES`, `LABELS`, `POSTED_LEGS` and `MAX_TIME` are constants of `baton.qnt`. The model
+uses one posted label set per ticket for the legs in `POSTED_LEGS`; a scenario using different
+sets on those legs exceeds that projection.
 
 **Where code and model differ, and why it is safe.** Baton renews a lease on every
 authenticated call, not only on heartbeats and claims (it reaps later); it force-reaps a runner
@@ -154,9 +155,8 @@ scenario traces read it from `ticket_stations.next_leg`, so both compare it afte
   on it, and the claim's first advance must be into it (`not-queued`).
 - **Advance** (R-BTN-63): finishes the running leg, starts the next along an edge under its
   `max_runs` (counted from `start_path` plus the claim's legs), on the holder's word, if the
-  holder gates hold: the hold (rule 3), barred tags — the sync's, the owner's `claim+advance`
-  bars, the holder's own `bars` (rule 8, R-BTN-60, R-BTN-67) — the required bar over posted plus
-  holder bars (R-BTN-67), for the first advance the queued leg, and no open decision, backoff or
+  holder gates hold: the hold (rule 3), posted barred labels and the owner's `claim+advance`
+  bars (rule 8, R-BTN-60, R-BTN-67), for the first advance the queued leg, and no open decision, backoff or
   provisional row on the leg entered (§6.6, R-BTN-78, R-BTN-122, R-BTN-126). Git first (R-BTN-8): a leg's evidence is
   pushed before the advance that finishes it, and may land, be rejected or be lost.
 - **Ends** (R-BTN-71, §6.5): `done`, `suspended` at the `to` reached or the `from` given up,
@@ -177,7 +177,7 @@ scenario traces read it from `ticket_stations.next_leg`, so both compare it afte
 - **The sync** (§4.3, R-BTN-62): number, then read, then post, as three actions, so every
   interleaving with runners and git is explored — with at most one reading in flight per
   repository: a second number is refused while one is outstanding, and a voided number's post
-  is refused (R-BTN-62 as amended 2026-10-15, after this model found the overlap); the barred tags it posts are any set
+  is refused (R-BTN-62 as amended 2026-10-15, after this model found the overlap); the barred labels it posts are any set
   consistent with the contract (course logic is nondeterministic, R-BTN-50). A post is accepted
   whole only when its number is greater than the last accepted; an accepted snapshot judges a
   claim only when its number is greater than the claim's or its end's: staleness only on
@@ -244,10 +244,10 @@ scenario traces read it from `ticket_stations.next_leg`, so both compare it afte
 | `confirmationAfterEnd` — no end confirmed by an observation not greater than its own | R-BTN-10, R-BTN-62 |
 | `staleOnlyWhenTakenAway` | R-BTN-35 |
 | `boundedLoops` — no claim runs a leg past its `max_runs` | R-BTN-63, R-BTN-69 |
-| `writingLegsBarred` — every writing leg started under the required bar, by a runner of no barred family | R-BTN-45, R-BTN-60, R-BTN-67 |
-| `gatesHeld` — every claim and advance was granted with every gate in force holding (hold, barred tags, required bar, rule 4, the queued leg, and the leg's rows: an unmet prerequisite at a claim, an open decision, a retry backoff, a provisional row), recorded at the grant apart from the guard | R-BTN-45, R-BTN-83, R-BTN-120, R-BTN-122, R-BTN-126, rules 1, 3, 8 |
+| `startedLegsNotBarred` — no leg starts with a matching posted or owner bar | R-BTN-45, R-BTN-60, R-BTN-67 |
+| `gatesHeld` — every claim and advance was granted with every gate in force holding (hold, barred labels, rule 4, the queued leg, and the leg's rows: an unmet prerequisite at a claim, an open decision, a retry backoff, a provisional row), recorded at the grant apart from the guard | R-BTN-45, R-BTN-83, R-BTN-120, R-BTN-122, R-BTN-126, rules 1, 3, 8 |
 | `noActAfterLoss` — no runner pushes for a claim the alarm reaped (unfenced) | R-BTN-6, R-BTN-26 |
-| `noStuckTicket` — no deadlock: a ticket git has not finished or withdrawn, once the syncs are idle and the head matches git, is held, fenced, owner-held, its queued leg waiting on `policy`, blocked (a row, listed by R-BTN-75) or held off by a provisional row (R-BTN-126), flagged, or claimable | §9.6, R-BTN-10, R-BTN-35, R-BTN-67, R-BTN-75, R-BTN-83, R-BTN-126 |
+| `noStuckTicket` — no deadlock: a ticket git has not finished or withdrawn, once the syncs are idle and the head matches git, is held, fenced, owner-held, blocked (a row, listed by R-BTN-75) or held off by a provisional row (R-BTN-126), flagged, or claimable | §9.6, R-BTN-10, R-BTN-35, R-BTN-67, R-BTN-75, R-BTN-83, R-BTN-126 |
 | `blockedIsStored` — `blocked_since` is what the rows, the queued leg and the held state say, after every transaction | R-BTN-75 |
 | `unblockedFollowsBlocked` — every `unblocked` event follows a `blocked` one | R-BTN-77, R-BTN-75 as amended by R3-1254 |
 | `capabilityRowsCounted` — the `capability` rows are what the live set and the declared sets Baton last counted say: no change to either leaves them behind | R-BTN-75, R-BTN-121 |

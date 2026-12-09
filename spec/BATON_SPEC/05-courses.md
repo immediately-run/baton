@@ -164,7 +164,7 @@ Designs for this section that are not built are on the proposal page
   leaves no leg queued until it is asked again; an `attention` queues the station's person's leg
   where the course has one (R-BTN-83), else leaves none until a person acts.
   Core never computes a verdict and never offers a leg no verdict, owner, Baton transition or
-  completed end's `next` (§9.4) queued. With the ticket the sync posts the barred tags of each leg it knows them for
+  completed end's `next` (§9.4) queued. With the ticket the sync posts the barred labels of each leg it knows them for
   (`ticket_bars`, per leg name); core keeps the bar rows of the newest accepted run, writing only
   the rows that changed. The claim response, every heartbeat and every `advance` response show
   the holder Baton's station, path, queued leg and latest verdict.
@@ -369,11 +369,8 @@ Designs for this section that are not built are on the proposal page
     answers, `ctx.position`, the default selector (R-BTN-205) and the soak's starts past
     `max_runs` (R-BTN-368) — counts from that restart. The
     traversal record itself is never erased.
-  - The holder pushes a leg's evidence before the `advance` that finishes it, and may pass, on
-    the `advance` that starts the next leg, `bars`, tags it bars from the new leg, which only add
-    to the posted bars (retiring, B-552). A later snapshot posting that leg's bars without a tag
-    the holder declared is the discrepancy `bars-mismatch` (R-BTN-85) and raises
-    `baton.bars-mismatch`; the sync's reading binds from then on.
+  - The holder pushes a leg's evidence before the `advance` that finishes it. An `advance`
+    carrying `bars` is refused `invalid-params`.
   - Baton does not check a leg's state: which leg comes next is the selector's verdict
     (R-BTN-205), and which station a run reached is the holder's word. An `advance` is checked
     against the newest snapshot's course file.
@@ -574,46 +571,32 @@ Designs for this section that are not built are on the proposal page
   - Core events are rendered by core's templates, each with one slot for the course's view of
     the relevant value.
 
-### 5.6 Gates a course can set: tags, bars and capabilities
+### 5.6 Gates a course can set: labels, bars and capabilities
 
-- **R-BTN-60 (tags: the one generic gate a course can set).** `status: partly B-552` A runner's heartbeat carries
-  `tags`, course-defined strings (`family:<name>`); every posted leg carries `barred_tags`. Core
-  refuses a claim or `advance` with `barred-tag` when the runner's tags meet the leg's barred
-  tags — those posted, joined by the owner bars in force on that leg (R-BTN-67) — without knowing
-  what a tag means.
-  - A course bars by what the **claimant** of a leg is, never by what a subagent it spawns
-    will be.
-  - Tags are self-reported and bind cooperating runners only (R-BTN-66).
-  - A tag matches `^[a-z0-9-]+:[A-Za-z0-9._/-]{1,96}$`; at most 32 per runner; free text under
-    §12.3.
-  - B-552 renames tags to **labels**, which also carry what the heartbeat sends today as `kind`
-    and `model_id` (§8) (not built).
-- **R-BTN-67 (owner bars and required bars).** `status: partly B-552` Two rules over tags, set only by owners
-  (R-BTN-66).
+- **R-BTN-60 (labels: the one generic gate a course can set).** `status: built` A runner's
+  heartbeat carries `labels`; every posted leg can name barred labels in `barred_tags`. Core
+  refuses a claim or `advance` with `barred-tag` when a runner label matches a posted barred
+  label or an owner bar in force on that leg (R-BTN-67), by exact string comparison.
+  - A course bars by what the **claimant** of a leg is, never by what a subagent it spawns will be.
+  - Labels are self-reported and bind cooperating runners only (R-BTN-66, R-BTN-174).
+  - A label matches `^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,205}$`; at most 66 per runner.
+- **R-BTN-67 (owner bars).** `status: built` Only owners set bars (R-BTN-66). An owner settings
+  call carrying `required_bars` is refused `invalid-params`.
   - **An owner bar** is `{course, tag, legs, applies: 'claim' | 'claim+advance', starts_at,
     ends_at?, release_holders, reason}`. `course` is a course id or `*`; named `legs` need a
     named course; empty `legs` is every leg. `reason` is a short id that becomes the release
     reason `released:<reason>` (an open set) and may not be one of the closed end reasons (§9),
-    so an owner bar's release is never a failed attempt. While in force its tag joins the
-    barred tags of the matching legs of the arena's tickets on that course, at claims only
+    so an owner bar's release is never a failed attempt. While in force its `tag` label joins the
+    barred labels of the matching legs of the arena's tickets on that course, at claims only
     or at claims and advances. With `release_holders`, when the bar starts the alarm sends
-    `release` to every holder whose runner carries the tag and whose claim is running or about
+    `release` to every holder whose runner carries that label and whose claim is running or about
     to run a matching leg. The heartbeat response, the sync's observation and the fleet view
     (R-BTN-99) carry the bars in force. Setting or lifting one is an `admin` event and
     records a sync want (R-BTN-94).
-  - **A required bar** (retiring, B-552, with what R-BTN-142 refuses for it) is
-    `{course, leg, except?, tag_prefix}`: `course` an id or `*`; `leg` a
-    leg name (only under a named course) or `*`, every leg but those in `except`. When a leg it
-    covers leaves a ticket's station, or a claim advances into it, and its bars — posted, joined
-    at an advance by the holder's `bars` (R-BTN-63) — hold no tag with the prefix, the leg is
-    stored `waiting` on `policy`, the advance is refused (`not-eligible`, `policy`), the board
-    still moves, and `baton.required-bar` is raised; so is a posted snapshot lacking the prefix
-    for a leg a claim ran on the holder's `bars`.
 - **R-BTN-142 (bars and renames).** `status: built` Bars name legs literally, as stored.
   - **Refused files** (R-BTN-69): two stations, or two legs, with the same `renamed_from`; a
     `renamed_from` naming a name the file still uses; a leg's `renamed_from` naming a station or
-    a station's naming a leg; and a file that has no leg an owner's required bar names, under
-    that name or as a `renamed_from`, until an owner changes or drops the bar.
+    a station's naming a leg. Renaming or dropping a leg does not change or invalidate an owner bar.
 - **R-BTN-121 (capability types are declared in the course file).** `status: partly B-354 B-329` A capability is
   `<type>:<value>`, compared as a string, or the built-in bare `human-operator`.
   - **The course declares its types and roles:**

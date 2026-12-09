@@ -5,13 +5,12 @@
 //   /policy    GET …/policy and GET /v1/owner/{r}/policy/log
 //   /settings  the grants read's `settings`, and the registry's `weight` from
 //              `repo.list` (the row the shell hands down)
-//   /bars      the grants read's `bars` and `settings.required_bars`
+//   /bars      the grants read's `bars`
 //   /consents  the grants read's `dependency_consents` and `settings.code_repos`
 // Nothing is computed here that the reads decide: a guarantee is met or not as the read says,
 // a floor is a floor because the read lists it. Every value is a read's text (§12.3) — the
 // policy document a pretty-printed blob.
 import { ReadGate } from '../../app/Refusal';
-import { Link, pathOrNull } from '../../app/router';
 import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
@@ -127,7 +126,7 @@ const SETTING_MEANING: Record<string, string> = {
   code_repos: 'The forge repositories this repository’s tickets’ work may change.',
 };
 /** The registry's own columns that ride in the read's `settings` row, drawn under The registry. */
-const REGISTRY_KEYS = new Set(['repository_id', 'forge', 'web_base', 'required_bars']);
+const REGISTRY_KEYS = new Set(['repository_id', 'forge', 'web_base']);
 
 /** The settings Baton stores as a flag (0 or 1): drawn as the word. */
 const FLAG_SETTINGS = new Set(['require_signed_control']);
@@ -156,7 +155,6 @@ function SettingValue({ name, value }: { name: string; value: unknown }) {
 
 export function SettingsScreen({ params, repository }: ScreenProps) {
   const read = useGrants(params.repository);
-  const bars = pathOrNull('repository/bars', { repository: params.repository });
   return (
     <>
       <PageHeader title="Settings" sub="What this repository’s owners set in Baton, which no push changes." />
@@ -179,7 +177,6 @@ export function SettingsScreen({ params, repository }: ScreenProps) {
                     { head: 'What it decides', cell: ([k]) => <span className="setting-meaning">{SETTING_MEANING[k] ?? '—'}</span> },
                   ]}
                 />
-                {bars ? <p className="hint">The required bars are on <Link to={bars}>Bars</Link>.</p> : null}
               </Section>
               <Section title="The registry’s" hint="An administrator’s, shown here so an owner need not ask.">
                 <KeyValues rows={[
@@ -199,34 +196,18 @@ export function SettingsScreen({ params, repository }: ScreenProps) {
 
 // ── /bars ────────────────────────────────────────────────────────────────────────────────
 
-interface RequiredBarRow { course?: string; leg?: string; except?: string[]; tag_prefix?: string }
-
-/** `settings.required_bars` arrives as the stored JSON text or as a list. */
-function requiredBarsOf(settings: Record<string, unknown> | null | undefined): RequiredBarRow[] {
-  const v = settings?.required_bars;
-  if (Array.isArray(v)) return v as RequiredBarRow[];
-  if (typeof v !== 'string') return [];
-  try {
-    const parsed: unknown = JSON.parse(v);
-    return Array.isArray(parsed) ? (parsed as RequiredBarRow[]) : [];
-  } catch {
-    return [];
-  }
-}
-
 export function BarsScreen({ params }: ScreenProps) {
   const read = useGrants(params.repository);
   return (
     <>
-      <PageHeader title="Bars" sub="Tags this repository’s owners bar from its legs, and the bars every leg must carry — limits no push changes." />
+      <PageHeader title="Bars" sub="Labels this repository’s owners bar from its legs — limits no push changes." />
       <ReadGate read={read} entity="repository" id={params.repository}>
         {(data) => {
           const bars = listOf<BarRow>(data.bars);
-          const required = requiredBarsOf(data.settings);
           const now = typeof data.server_time === 'number' ? data.server_time : null;
           return (
             <>
-              <HowToChange ids={['barAdd', 'barLift', 'requiredBarsSet', 'requiredBarsClear']}>
+              <HowToChange ids={['barAdd', 'barLift']}>
                 <p>Lifting a bar loosens: it is an approver’s, by key — never a session’s.</p>
               </HowToChange>
               <Section title="Owner bars" count={bars.length} hint="In force and scheduled.">
@@ -240,7 +221,7 @@ export function BarsScreen({ params }: ScreenProps) {
                     { head: 'State', cell: (b) => (now !== null && typeof b.starts_at === 'number' && b.starts_at > now
                       ? <StatusMark tone="mut" label="scheduled" /> : <StatusMark tone="warn" label="in force" />) },
                     { head: 'Course', cell: (b) => (b.course === '*' ? <span className="mut">every course</span> : <Text mono value={b.course} />) },
-                    { head: 'Tag', cell: (b) => <Text mono value={b.tag} /> },
+                    { head: 'Label', cell: (b) => <Text mono value={b.tag} /> },
                     { head: 'Legs', cell: (b) => <Chips values={b.legs} none="every leg" /> },
                     { head: 'Applies at', cell: (b) => <Text mono value={b.applies} /> },
                     { head: 'Starts', cell: (b) => <UtcTime at={b.starts_at} /> },
@@ -248,20 +229,6 @@ export function BarsScreen({ params }: ScreenProps) {
                     { head: 'Releases holders', cell: (b) => <YesNo value={b.release_holders} /> },
                     { head: 'Reason', cell: (b) => <Text value={b.reason} /> },
                     { head: 'Set by', cell: (b) => <Actor value={b.set_by} /> },
-                  ]}
-                />
-              </Section>
-              <Section title="Required bars" count={required.length} hint="A leg they cover must bar a tag with the prefix.">
-                <Table<RequiredBarRow>
-                  label="Required bars"
-                  rows={required}
-                  rowKey={(_, i) => i}
-                  empty="No bar is required of this repository’s legs."
-                  columns={[
-                    { head: 'Course', rowHeader: true, cell: (b) => <Text mono value={b.course} /> },
-                    { head: 'Leg', cell: (b) => <Text mono value={b.leg} /> },
-                    { head: 'Except legs', cell: (b) => <Chips values={b.except} none="none" /> },
-                    { head: 'Tag prefix', cell: (b) => <Text mono value={b.tag_prefix} /> },
                   ]}
                 />
               </Section>

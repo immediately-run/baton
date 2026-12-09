@@ -6,7 +6,7 @@
 //
 // The projection is the model's state, nothing more (the item's decision): the head's
 // observation numbers, each ticket of the model's repository and course as the head posts it,
-// claims with their legs, holds, owner bars, the runners' tags and the required bar — read from
+// claims with their legs, holds, owner bars, the runners' labels — read from
 // the Store, never from wall-clock time (the scenarios' fake clock is the model's clock, and the
 // model's time is abstract). What the model abstracts (other repositories, other courses — its
 // README's "Not modelled") is left out of the projection, not out of the trace: a step on them
@@ -36,7 +36,6 @@ export interface ClaimView {
   station: string;
   leg: string;
   finished: string[];
-  legBars: string[];               // the running leg's bars, as the holder gave them
   startPath: string[];
   claimObs: number;
   endObs: number;
@@ -58,7 +57,6 @@ export interface Projection {
   held: Record<string, boolean>;
   ownerBars: { tag: string; applies: string; course: string; legs: string[] }[];
   runners: Record<string, string[]>;
-  required: { course: string; leg: string; except?: string[]; tag_prefix: string }[];
   /** Courses of the model's repository whose file is not the model's (R-BTN-64: not modelled). */
   courseFile: string | null;
   /** Source entries and actual block refs, separately so replay can check the index. */
@@ -98,12 +96,12 @@ export function projectState(store: Store, now: number): Projection {
     `SELECT id, ticket_id, runner_id, status, end_reason, station, leg, start_path, claim_observation, end_observation,
             confirmed_at, fence_pending, deadline_at, fence_deadline, course_id, api_lease_cap_at, lease_recovered_at FROM claims ORDER BY id`)) {
     if (!inScope(c.ticket_id) || (c.course_id ?? MODEL_COURSE) !== MODEL_COURSE) continue;
-    const legs = rows<{ seq: number; leg: string; to_station: string | null; bars: string; finished_at: number | null; abandoned_at: number | null }>(
-      'SELECT seq, leg, to_station, bars, finished_at, abandoned_at FROM claim_legs WHERE claim_id = ? ORDER BY seq', c.id);
+    const legs = rows<{ seq: number; leg: string; to_station: string | null; finished_at: number | null; abandoned_at: number | null }>(
+      'SELECT seq, leg, to_station, finished_at, abandoned_at FROM claim_legs WHERE claim_id = ? ORDER BY seq', c.id);
     const running = legs.findLast((l) => l.to_station == null && l.abandoned_at == null && l.finished_at == null);
     claims[String(c.id)] = {
       ticket: c.ticket_id, runner: c.runner_id, status: c.status, endReason: c.end_reason, station: c.station ?? '', leg: c.leg ?? '',
-      finished: legs.filter((l) => l.to_station != null).map((l) => l.leg), legBars: running ? (JSON.parse(running.bars) as string[]) : [],
+      finished: legs.filter((l) => l.to_station != null).map((l) => l.leg),
       startPath: legsOf(c.start_path), claimObs: c.claim_observation, endObs: c.end_observation ?? -1,
       confirmed: c.confirmed_at != null, fencePending: c.fence_pending === 1,
       ...(running == null ? {} : { runningSeq: running.seq }),
@@ -134,8 +132,7 @@ export function projectState(store: Store, now: number): Projection {
     runners[String(w.id)] = [];
     liveness[String(w.id)] = { lastSeen: w.last_seen_at, lease: w.lease_timeout_ms };
   }
-  for (const t of rows<{ runner_id: number; tag: string }>('SELECT runner_id, tag FROM runner_tags ORDER BY runner_id, tag')) (runners[String(t.runner_id)] ??= []).push(t.tag);
-  const repo = rows<{ required_bars: string | null }>('SELECT required_bars FROM repositories WHERE id = ?', MODEL_REPOSITORY)[0];
+  for (const t of rows<{ runner_id: number; tag: string }>('SELECT runner_id, tag FROM runner_labels ORDER BY runner_id, tag')) (runners[String(t.runner_id)] ??= []).push(t.tag);
   const course = rows<{ course_json: string }>('SELECT course_json FROM courses WHERE repository_id = ? AND id = ?', MODEL_REPOSITORY, MODEL_COURSE)[0];
   const dependencies: Projection['dependencies'] = {};
   for (const t of rows<{ id: string; depends_at: string }>(`SELECT id, depends_at FROM tickets WHERE repository_id = ?
@@ -149,7 +146,6 @@ export function projectState(store: Store, now: number): Projection {
     lastAccepted: head?.observation ?? 0,
     outstanding: head?.handed_out_at != null && now - head.handed_out_at < 10 * 60_000,
     tickets, claims, held, ownerBars, runners,
-    required: repo?.required_bars ? JSON.parse(repo.required_bars) : [],
     courseFile: course?.course_json ?? null,
     dependencies,
     liveness,
@@ -259,7 +255,7 @@ export function recordingStore(inner: Store, origin: () => Origin | null, now: (
 }
 
 function empty(): Projection {
-  return { counter: 0, lastAccepted: 0, outstanding: false, tickets: {}, claims: {}, held: {}, ownerBars: [], runners: {}, required: [], courseFile: null, dependencies: {}, liveness: {} };
+  return { counter: 0, lastAccepted: 0, outstanding: false, tickets: {}, claims: {}, held: {}, ownerBars: [], runners: {}, courseFile: null, dependencies: {}, liveness: {} };
 }
 
 // ── ITF (https://apalache-mc.org/docs/adr/015adr-trace.html) ─────────────────────────────

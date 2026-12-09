@@ -261,7 +261,7 @@ export class Sidecar {
     const courses = this.courses();
     const provides = this.o.provides?.(courses) ?? [];
     const body: Record<string, unknown> = {
-      hostname: this.o.hostname, session_name: this.o.session, harness: this.o.harness, kind: 'vm',
+      hostname: this.o.hostname, session_name: this.o.session, harness: this.o.harness, labels: ['kind:vm'],
       capabilities: declaring,
       // R-BTN-107 (B-429): the executor's own statement, matched beside the declaration.
       ...(provides.length ? { executor: { provides: [...new Set(provides)] } } : {}),

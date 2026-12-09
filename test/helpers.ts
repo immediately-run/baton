@@ -455,7 +455,7 @@ export function seedActivity(fields: ActivitySeed): Promise<void> {
 
 type ClaimLegSeed = {
   claim_id: number; seq: number; run_id?: string; leg: string; from_station: string; started_at: number;
-  started_observation: number; finished_at?: number | null; session_url?: string | null; bars?: string; to_station?: string;
+  finished_at?: number | null; session_url?: string | null; to_station?: string;
   evidence?: string; leg_log_dir?: string;
 };
 export function seedClaimLeg(fields: ClaimLegSeed): Promise<void> {
@@ -467,8 +467,8 @@ export function seedSyncJournal(kind: 'legs' | 'answers', claim: number, ticket:
   return withCore(({ store }) => {
     const seq = 'WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?)';
     if (kind === 'legs') {
-      store.exec(`${seq} INSERT INTO claim_legs (claim_id, seq, leg, from_station, to_station, started_at, started_observation, finished_at, evidence)
-        SELECT ?, n, 'run-tests', 'fixed', 'fixed', ?, 0, ?, 'unrelated-' || n FROM seq`, count, claim, at, at).toArray();
+      store.exec(`${seq} INSERT INTO claim_legs (claim_id, seq, leg, from_station, to_station, started_at, finished_at, evidence)
+        SELECT ?, n, 'run-tests', 'fixed', 'fixed', ?, ?, 'unrelated-' || n FROM seq`, count, claim, at, at).toArray();
     } else {
       store.exec(`${seq} INSERT INTO decision_answers (ticket_id, decision_id, answer, answered_by, answered_at)
         SELECT ?, 'unrelated-' || n, 'option', 'owner', ? FROM seq`, count, ticket, at).toArray();
@@ -483,13 +483,13 @@ export async function seedRecordedReview(ticket: string, url: string, at: number
   const claimId = await seedClaim({ ticket_id: ticket, runner_id: runner.id, request_id: request, nonce: request,
     snapshot_sha: '', claimed_at: at - 1, status: 'released', ended_at: at, end_reason: 'released:requested' });
   await seedClaimLeg({ claim_id: claimId, seq: 1, leg: 'review', from_station: 'pr-open', to_station: 'reviewed',
-    started_at: at - 1, started_observation: 0, finished_at: at, evidence: url });
+    started_at: at - 1, finished_at: at, evidence: url });
 }
 
 /** S-BTN-243: give the bulk-seeded historical claims recorded runs, then reassign one holder. */
 export async function seedHistoricalChainRuns(runner: number, ticketId: string, requestId: string): Promise<void> {
-  await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation)
-    SELECT id, 1, 'old-fix', 'reviewed', claimed_at, 0 FROM claims WHERE request_id LIKE 'old-%'`);
+  await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at)
+    SELECT id, 1, 'old-fix', 'reviewed', claimed_at FROM claims WHERE request_id LIKE 'old-%'`);
   await rows('UPDATE claims SET runner_id = ? WHERE ticket_id = ? AND request_id = ?', runner, ticketId, requestId);
 }
 
@@ -499,8 +499,8 @@ export async function seedHistoricalFixRuns(runner: number, tickets: string[]): 
     AND ticket_id IN (SELECT value FROM json_each(?)) GROUP BY ticket_id`, JSON.stringify(tickets));
   const claims = JSON.stringify(ids.map(({ id }) => id));
   await rows(`UPDATE claims SET runner_id = ? WHERE id IN (SELECT value FROM json_each(?))`, runner, claims);
-  await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation)
-    SELECT id, 1, 'fix', 'reviewed', claimed_at, 0 FROM claims WHERE id IN (SELECT value FROM json_each(?))`, claims);
+  await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at)
+    SELECT id, 1, 'fix', 'reviewed', claimed_at FROM claims WHERE id IN (SELECT value FROM json_each(?))`, claims);
 }
 
 type ClaimSeatSeed = {

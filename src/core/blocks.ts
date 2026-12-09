@@ -76,9 +76,9 @@ export function decisionOptionActions(options: readonly PostedDecisionOption[] |
 /** R-BTN-78: a queued leg posted `waiting` this long without a break raises `baton.stalled`. */
 export const STALLED_AFTER_MS = 72 * 3_600_000;
 /** The waits Baton stores itself, which raise no `baton.stalled`: each is under Needs you
- *  already (`policy` R-BTN-67, `course-changed` R-BTN-83; `input-missing`, `input-version` and
+ *  already (`course-changed` R-BTN-83; `input-missing`, `input-version` and
  *  `not-before-invalid` arrive with B-39 and R3-1259), and `time` (R-BTN-89) is a wait by design. */
-export const BATON_WAITS = ['policy', 'course-changed', 'input-missing', 'input-version', 'not-before-invalid', 'time'] as const;
+export const BATON_WAITS = ['course-changed', 'input-missing', 'input-version', 'not-before-invalid', 'time'] as const;
 
 /** Rule 3's one definition of a held ticket, as SQL (R-BTN-39): a claim active, completed but
  *  unconfirmed, or reaped with its fence still pending. `Blocks.isHeld` reads it over one
@@ -689,7 +689,7 @@ export class Blocks {
            AND (course = '*' OR course = ?) ORDER BY id`, repo, now, now, course)) {
         const legs = JSON.parse(b.legs) as string[];
         if (legs.length && (queued == null || !legs.includes(queued))) continue;
-        if (live.every((w) => this.rows('SELECT 1 FROM runner_tags WHERE runner_id = ? AND tag = ?', w.id, b.tag).length)) other.push({ kind: 'bars', detail: { bar: b.id, tag: b.tag } });
+        if (live.every((w) => this.rows('SELECT 1 FROM runner_labels WHERE runner_id = ? AND tag = ?', w.id, b.tag).length)) other.push({ kind: 'bars', detail: { bar: b.id, tag: b.tag } });
       }
     }
     let blocked = t.blocked_since != null;
@@ -779,7 +779,7 @@ export class Blocks {
       AND b.starts_at <= :now AND (b.ends_at IS NULL OR b.ends_at > :now) AND b.course IN ('*', :course)
       AND (b.legs = '[]' OR EXISTS (SELECT 1 FROM json_each(b.legs) WHERE value = :leg))
       AND EXISTS (SELECT 1 FROM eligible) AND NOT EXISTS (SELECT 1 FROM eligible w WHERE NOT EXISTS (
-        SELECT 1 FROM runner_tags r WHERE r.runner_id = w.id AND r.tag = b.tag)) ORDER BY b.id`,
+        SELECT 1 FROM runner_labels r WHERE r.runner_id = w.id AND r.tag = b.tag)) ORDER BY b.id`,
       { repo, now, runner, course: t.course_id, leg })) other.push({ kind: 'bars', detail: { bar: b.id, tag: b.tag } });
     return { leg, ready: at?.state === 'ready' && !other.length && prerequisites.every((p) => p.met), prerequisites, other };
   }

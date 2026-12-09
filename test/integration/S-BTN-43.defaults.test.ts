@@ -129,7 +129,7 @@ async function recorded(...gates: Gate[]): Promise<void> {
     const [{ id }] = await rows<{ id: number }>('SELECT id FROM claims WHERE request_id = ?', `gate:${g.nonce}`);
     await seedClaimLeg({
       claim_id: id, seq: 1, leg: 'run-tests', from_station: 'pr-open', to_station: 'pr-open', started_at: 0,
-      started_observation: 0, finished_at: g.at, evidence: g.sha,
+      finished_at: g.at, evidence: g.sha,
     });
   }
 }
@@ -142,7 +142,7 @@ async function recordedReviews(...reviews: PrFact['reviews']): Promise<void> {
       claimed_at: 0, status: 'released', ended_at: review.submittedAt, end_reason: 'released:requested' });
     const [{ id }] = await rows<{ id: number }>('SELECT id FROM claims WHERE request_id = ?', request_id);
     await seedClaimLeg({ claim_id: id, seq: 1, leg: 'review', from_station: 'fixed', to_station: 'reviewed', started_at: 0,
-      started_observation: 0, finished_at: review.submittedAt, evidence: review.url });
+      finished_at: review.submittedAt, evidence: review.url });
   }
 }
 
@@ -409,7 +409,7 @@ describe('S-BTN-43 a repository with no course code', () => {
           claimed_at: T0 + 1, status: 'released', ended_at: T0 + 2, end_reason: 'released:requested' });
         const [{ id }] = await rows<{ id: number }>('SELECT id FROM claims WHERE request_id = ?', 'no-push-fix');
         await seedClaimLeg({ claim_id: id, seq: 1, leg: 'fix', from_station: 'reviewed', to_station: 'fixed', started_at: T0 + 1,
-          started_observation: 0, finished_at: T0 + 2, evidence: gates[0].sha });
+          finished_at: T0 + 2, evidence: gates[0].sha });
       }
       at(rounds(3));
       await repo.sync();

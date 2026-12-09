@@ -1,5 +1,5 @@
 // runner-protocol.test.ts — the runner's decisions over a leg script's result (BATON_SPEC §6.13
-// R-BTN-72; R3-1245): every result shape, the edge rule with `bars`, a bad pair (never inferring
+// R-BTN-72; R3-1245): every result shape, the edge rule without holder bars, a bad pair (never inferring
 // the only edge out — R-BTN-83's amendment), the short-waits wait that clears and the one that
 // times out at 30 minutes, and how an advance refusal settles. Pure and host-neutral: the graph
 // is graphOf over the real roadmap-pr fixture, the producer the runner itself loads per claim.
@@ -19,7 +19,7 @@ const multi = graphOf({
 describe('decide: the four result shapes', () => {
   it('a go-on result advances into the leg it names', () => {
     expect(decide({ reached: 'pr-open', next: 'review' }, g, 'implement', 'filed')).toEqual({
-      kind: 'advance', reached: 'pr-open', leg: 'review', bars: [],
+      kind: 'advance', reached: 'pr-open', leg: 'review',
     });
     // R-BTN-108: a result's outputs ride the advance and the done end unchanged.
     const outputs = [{ name: 'change', schema: 'std:url@1', value: { url: 'https://x.test/' } }];
@@ -64,7 +64,7 @@ describe('decide: the four result shapes', () => {
 describe('decide: the edge rule', () => {
   it('carries the result’s bars on the advance (adjudicated → merge)', () => {
     expect(decide({ reached: 'adjudicated', next: 'merge', bars: ['family:anthropic'] }, g, 'adjudicate', 'reviewed')).toEqual({
-      kind: 'advance', reached: 'adjudicated', leg: 'merge', bars: ['family:anthropic'],
+      kind: 'advance', reached: 'adjudicated', leg: 'merge',
     });
   });
 
@@ -104,7 +104,7 @@ describe('decide: the edge rule', () => {
     const { fix, ...others } = roadmapPr.legs as Record<string, { from: string[]; to: string | string[]; max_runs?: number }>;
     const renamed = graphOf({ ...roadmapPr, legs: { ...others, address: { ...fix, renamed_from: 'fix' } } });
     expect(decide({ reached: 'reviewed', next: 'fix' }, renamed, 'review', 'pr-open')).toEqual({
-      kind: 'advance', reached: 'reviewed', leg: 'address', bars: [],
+      kind: 'advance', reached: 'reviewed', leg: 'address',
     });
   });
 

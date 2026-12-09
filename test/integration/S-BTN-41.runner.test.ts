@@ -286,11 +286,11 @@ describe('S-BTN-41 the runner', () => {
     expect(adoptionCalls).toEqual([]);
     expect(out).toMatchObject({ ticket: 'docs:T-1', end_reason: 'done', reached: 'merged' });
     expect(await rows('SELECT status, end_reason FROM claims')).toEqual([{ status: 'completed', end_reason: 'done' }]);
-    // The merge advance carried the check result's bars on the edge (R-BTN-63).
-    expect(await rows('SELECT leg, to_station, bars FROM claim_legs ORDER BY seq')).toEqual([
-      { leg: 'build', to_station: 'built', bars: '[]' },
-      { leg: 'check', to_station: 'checked', bars: '[]' },
-      { leg: 'merge', to_station: 'merged', bars: '["family:anthropic"]' },
+    // A legacy script result's bars are not forwarded to the server.
+    expect(await rows('SELECT leg, to_station FROM claim_legs ORDER BY seq')).toEqual([
+      { leg: 'build', to_station: 'built' },
+      { leg: 'check', to_station: 'checked' },
+      { leg: 'merge', to_station: 'merged' },
     ]);
     // The leg session's env named its parent and the runner's state file (it registers no runner
     // of its own); the session token travelled from build's result into check's ctx. Each leg's

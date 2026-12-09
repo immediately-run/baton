@@ -129,7 +129,6 @@ describe('B-168 the resources: two scopes, no runner uses, one reading per instr
 
   it('a leg\'s `no_chain_from` is the one statement of independence: the owners have no setting for it', async () => {
     expect((await keyCall(owner, '/v1/owner/docs/settings', { required_independence: { review: ['implement'] } }, 'PUT')).json).toMatchObject({ code: 'invalid-params' });
-    expect((await keyCall(owner, '/v1/owner/docs/settings', { required_bars: [] }, 'PUT')).status).toBe(200);
     expect(await rows(`SELECT name FROM pragma_table_info('repositories') WHERE name = 'required_independence'`)).toEqual([]);
     // The gate itself is the course file's: the same key may take a leg the file does not name it
     // for, and is refused one it does.
@@ -168,7 +167,7 @@ describe('B-168 the settings: the unblocked trigger is a loosening, and the dash
     const settings = state.limits.settings.find((s) => s.repository_id === 'docs')!;
     // B-182's forge, web_base, code_repos and pushers and B-127's require_signed_control beside
     // them; required_independence is not among them.
-    expect(Object.keys(settings).sort()).toEqual(['api_keys', 'code_repos', 'exhausted_retry_s', 'forge', 'pushers', 'remind_after', 'repository_id', 'require_signed_control', 'required_bars', 'retry', 'runner_faults', 'runner_pushers', 'scope_policy',
+    expect(Object.keys(settings).sort()).toEqual(['api_keys', 'code_repos', 'exhausted_retry_s', 'forge', 'pushers', 'remind_after', 'repository_id', 'require_signed_control', 'retry', 'runner_faults', 'runner_pushers', 'scope_policy',
       'transcript_repos', 'unblocked_trigger', 'web_base']);
     expect(settings.exhausted_retry_s).toBe(86400);
     const path = '/v1/owner/docs/settings';

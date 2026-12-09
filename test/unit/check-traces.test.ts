@@ -17,9 +17,9 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 vi.mock('node:child_process', { spy: true });
 
 const T = 'docs:T-1';
-const base = (): Projection => ({ counter: 0, lastAccepted: 0, outstanding: false, tickets: {}, claims: {}, held: {}, ownerBars: [], runners: { 1: [] }, required: [], courseFile: null, dependencies: {}, liveness: { 1: { lastSeen: 0, lease: 900_000 } } });
+const base = (): Projection => ({ counter: 0, lastAccepted: 0, outstanding: false, tickets: {}, claims: {}, held: {}, ownerBars: [], runners: { 1: [] }, courseFile: null, dependencies: {}, liveness: { 1: { lastSeen: 0, lease: 900_000 } } });
 const claim = (over: Partial<ClaimView> = {}): ClaimView => ({
-  ticket: T, runner: 1, status: 'active', endReason: null, station: 'filed', leg: '', finished: [], legBars: [], startPath: [], claimObs: 1, endObs: -1,
+  ticket: T, runner: 1, status: 'active', endReason: null, station: 'filed', leg: '', finished: [], startPath: [], claimObs: 1, endObs: -1,
   confirmed: false, fencePending: false, ...over,
 });
 
@@ -136,9 +136,9 @@ function instanceFiles() {
   ];
 }
 
-it('groups recorder output by model instance, including runner tags and the claim bound', () => {
+it('groups recorder output by model instance, including runner labels and the claim bound', () => {
   const [a, b, unclaimed, aAgain] = instanceFiles().map((file) => translate(readTrace(file)));
-  expect(a.consts.TAGS).not.toBe(b.consts.TAGS);
+  expect(a.consts.LABELS).not.toBe(b.consts.LABELS);
   expect(a.consts.MAX_CLAIMS).not.toBe(unclaimed.consts.MAX_CLAIMS);
   expect(groupTraces([a, b, unclaimed, aAgain])).toEqual([[a, aAgain], [b], [unclaimed]]);
 });
@@ -211,9 +211,9 @@ describe('check-traces rejects each step round 1 found accepted (round 2, 2-r2-1
       [req('POST', '/v1/runner/heartbeat', { legs_finished: [finished] }),
         claimed({ ...running, deadlineAt: 40 * 60_000 })]], 'finishing beat did not name its current run');
   });
-  it('an advance whose stored bars are not the ones the holder sent', async () => {
-    await rejected('bars-not-sent', [[claimReq, claimed()],
-      [req('POST', '/v1/runner/claims/1/advance', { leg: 'implement', bars: ['family:a'] }), claimed({ leg: 'implement', legBars: ['family:b'] })]], 'not the ["family:a"] the holder sent');
+  it('an advance that accepted retired holder bars', async () => {
+    await rejected('retired-bars', [[claimReq, claimed()],
+      [req('POST', '/v1/runner/claims/1/advance', { leg: 'implement', bars: ['family:a'] }), claimed({ leg: 'implement' })]], 'advanced with retired holder bars');
   });
   it('the board changed outside a board post', async () => {
     await rejected('board-outside-post', [[req('POST', '/v1/runner/heartbeat'), (p) => ({ ...p, tickets: { [T]: { ...p.tickets[T], path: ['implement'] } } })]], 'outside a board post');

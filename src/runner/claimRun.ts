@@ -1355,7 +1355,7 @@ export class ClaimRun {
     const { course } = prepared;
     const { legName, handoffUrl } = state;
     const { ctx, script, run } = execution;
-    // The go-on decision: the advance carries the result's bars on the edge (R-BTN-63) and
+    // The go-on decision: the advance follows the edge (R-BTN-63) and
     // the evidence `close` wrote; it finishes this leg and starts the next. The finished leg
     // joins the evidenced path only now — the next leg's run number counts what ran. Its
     // scope audit (B-134) reports here, on the advance that finishes it — read after the
@@ -1378,7 +1378,7 @@ export class ClaimRun {
     this.auditLeg();
     // R-BTN-113 (B-4): the advance that finishes the leg carries its session link beside the
     // beats — the last word for the finished run, as the end's is for a claim's last one.
-    const answer = await this.advance(claimId, { reached: verdict.reached, leg: verdict.leg, bars: verdict.bars, ...(verdict.outputs ? { outputs: verdict.outputs } : {}), ...(closed ? { evidence: closed } : {}), ...(this.legSessionUrl != null ? { session_url: this.legSessionUrl } : {}), ...(this.pendingScope ? { scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } } : {}), ...this.runInputsReport(prepared.read) }, verdict.reached);
+    const answer = await this.advance(claimId, { reached: verdict.reached, leg: verdict.leg, ...(verdict.outputs ? { outputs: verdict.outputs } : {}), ...(closed ? { evidence: closed } : {}), ...(this.legSessionUrl != null ? { session_url: this.legSessionUrl } : {}), ...(this.pendingScope ? { scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } } : {}), ...this.runInputsReport(prepared.read) }, verdict.reached);
     // The parked report is cleared only when the advance DELIVERED it: a refused advance
     // (§6.13, settled below) never reached the core's report handling, and the end that
     // settles the claim carries it instead — the report rides "the advance or end that
@@ -1456,7 +1456,7 @@ export class ClaimRun {
    * `entry` refusal (R-BTN-109) ends `released:cannot-finish:contract-output`; a delivered
    * deadline ends `released:leg-timeout` (R-BTN-90); a bounded claim's passed run deadline
    * suspends at the station the claim reached; other refusals suspend. */
-  private async advance(claimId: number, body: { leg?: string; next?: string; reached?: string; bars?: string[]; evidence?: string; outputs?: unknown[]; run_inputs?: { ticket?: { version: string; read_digest: string }; inputs: unknown[] }; head_sha?: string | null; session_url?: string; local_order?: { by: string; ran_at: string } }, fallbackStation: string): Promise<AdvanceAnswer | { settle: Record<string, unknown>; deadline?: true }> {
+  private async advance(claimId: number, body: { leg?: string; next?: string; reached?: string; evidence?: string; outputs?: unknown[]; run_inputs?: { ticket?: { version: string; read_digest: string }; inputs: unknown[] }; head_sha?: string | null; session_url?: string; local_order?: { by: string; ran_at: string } }, fallbackStation: string): Promise<AdvanceAnswer | { settle: Record<string, unknown>; deadline?: true }> {
     // R-BTN-202 (B-248): the advance that finishes a leg run under a local order says who gave
     // it — once; a refused advance's settling end carries it instead (`finish`).
     if (this.localOrder && body.reached) {

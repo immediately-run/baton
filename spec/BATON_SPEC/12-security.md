@@ -790,8 +790,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     (R-BTN-188): an owner's under `[owner]`, a human's under a human-only list. A setting
     loosens when a change sets or changes `retry`, `runner_faults`, `transcript_repos`,
     `artifact_buckets` or `unblocked_trigger`, lowers `exhausted_retry_s`, turns `api_keys` on,
-    turns `require_signed_control` off (until B-263 removes it), or removes or narrows a
-    `required_bars` entry (until B-552); and, until B-560 moves them into the policy, when it
+    turns `require_signed_control` off (until B-263 removes it); and, until B-560 moves them into the policy, when it
     turns `scope_policy` from `hold` to `report`, removes a `runner_pushers` login, or adds a
     `pushers` or `code_repos` entry. Tightening is open to any owner credential.
 - **R-BTN-187 (what Baton trusts from a board post).** `status: partly B-137` Who may post the board is R-BTN-93's,

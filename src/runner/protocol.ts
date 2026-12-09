@@ -14,7 +14,7 @@ import { baseChain, PATTERN_STEPS_MAX, unboundedAt, validate, type Resolve } fro
 /** A leg script's result, one of §6.13's four shapes. `reached` names the station the leg rests
  * at: an outcome it reached, or its `from` when it gave the leg up (R-BTN-71). */
 export type LegResult =
-  | { reached: string; next?: string | null; bars?: string[]; session?: string; not_before?: number; outputs?: unknown[] }
+  | { reached: string; next?: string | null; session?: string; not_before?: number; outputs?: unknown[] }
   | { suspend: true; reached: string; next?: string | null; detail?: string; outputs?: unknown[] }
   | { end: 'done'; reached: string; next?: string | null; detail?: string; outputs?: unknown[] }
   | { release: string; reached: string; next?: string | null };
@@ -27,7 +27,7 @@ export const SCRIPT_RELEASE_REASONS = ['stale-board', 'cannot-finish:transient',
 
 /** What the runner does with a validated result. */
 export type Decision =
-  | { kind: 'advance'; reached: string; leg: string; bars: string[]; session?: string; notBefore?: number; outputs?: unknown[] }
+  | { kind: 'advance'; reached: string; leg: string; session?: string; notBefore?: number; outputs?: unknown[] }
   | { kind: 'done'; reached: string; next?: string | null; detail?: string; outputs?: unknown[] }
   | { kind: 'suspend'; reached: string; next: string | null; detail?: string; outputs?: unknown[] }
   | { kind: 'release'; reason: string; reached: string; next: string | null };
@@ -141,7 +141,6 @@ export function decide(result: unknown, g: Graph, legName: string, from: string)
   }
   return {
     kind: 'advance', reached, leg: next,
-    bars: Array.isArray(result.bars) ? result.bars.filter((b) => typeof b === 'string') : [],
     ...(result.session != null ? { session: String(result.session) } : {}),
     ...(result.not_before != null && Number.isFinite(result.not_before) ? { notBefore: result.not_before } : {}),
     ...outputsOf(result),
