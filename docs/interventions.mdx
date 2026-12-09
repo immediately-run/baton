@@ -5350,3 +5350,23 @@ session's commands since 00:00 with this log and with GitHub.
   - A `contract-output` end sets `queue.hold` and stops the chain, for a revert.
   - Two legs that end normally, or 60 minutes without a failure, let the next PR go.
 - **Autonomous handling:** -
+
+## 2026-12-09 20:43 — check: two late holds retried; B-553's need synced; three merge declines
+
+- **Host:** bering
+- **Tickets:** B-549, B-552, B-553, B-504, B-434, B-439, B-583, B-584
+- **Why it was needed:**
+  - **B-549, B-552:** held `contract-output` at 18:54 and 19:56, after the revert. Their claims took snapshot f796fa892 (before #795), and a claim keeps its course snapshot, so the old `decide` leg followed them. This is not a new failure.
+  - **B-553:** Baton's snapshot of it is 30595da4e, #802's merge, so the need has synced. (Baton's ticket read shows `needs` nowhere, as with B-225.)
+  - **#799:** the merge was refused ("Head branch was modified"); the job had read the head just before the 19:55 push showed.
+  - **Merge declines:**
+    - **B-504 (#716):** the approval covers an earlier head, and the merge changes 55 `.baton/` files.
+    - **B-434 (#756):** CI `test` failed on dcc274935: one real failure (an `AssertionError` on a leg's `reached` result), not a flake. A retry goes to merge, not fix.
+    - **B-439 (#760):** the ticket reserves the merge decision for the owner.
+- **Resolution:**
+  - Retried B-549 and B-552 (both ok).
+  - Stopped the sync-wait job. The owner can answer B-553's question "Landed and synced".
+  - Restarted `merge799.sh`.
+  - B-504, B-434 and B-439 wait for the owner.
+  - The landing queue is running: #771 merged at 20:32 (d7028c67b); #747 is next.
+- **Autonomous handling:** -
