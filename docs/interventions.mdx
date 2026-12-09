@@ -5370,3 +5370,13 @@ session's commands since 00:00 with this log and with GitHub.
   - B-504, B-434 and B-439 wait for the owner.
   - The landing queue is running: #771 merged at 20:32 (d7028c67b); #747 is next.
 - **Autonomous handling:** -
+
+## 2026-12-09 21:03 — B-547 (vltava2) retried: a claim from before the revert
+
+- **Host:** vltava2
+- **Tickets:** B-547
+- **Why it was needed:**
+  - vltava2 reported that B-547 was held `contract-output` at fixed, after a green run-tests.
+  - Its claim 1768 began at 18:05 with snapshot e57bd39ba (#731's merge), and a claim keeps its course, the `decide` leg included. The 19:13 revert cannot reach a claim already open.
+- **Resolution:** retried B-547 (ok). Told vltava2 that claims opened between 16:32 and 19:13 may still end the same way, and to report them for a retry.
+- **Autonomous handling:** -
