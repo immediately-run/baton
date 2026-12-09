@@ -122,6 +122,11 @@ export function claimHolds(c: { status: string; confirmed_at: number | null; fen
   return c.status === 'active' || (c.status === 'completed' && c.confirmed_at == null) || (c.status === 'reaped' && !!c.fence_pending);
 }
 
+/** Rule 9 (R-BTN-22): a missing declaration or course floor cannot admit a new claim. */
+export function meetsCourseFloor(version?: number | null, floor?: number | null): boolean {
+  return version != null && floor != null && version >= floor;
+}
+
 /**
  * Whether `runner` may take `leg` of `ticket` now, at a claim or at an advance, naming the first
  * rule that refuses. At a claim: the leg is ready and a sync has run since the ticket's last end
@@ -195,7 +200,7 @@ export function gatesFor(runner: GateRunner | null, ticket: GateTicket, leg: Gat
 
   if (phase === 'claim' && runner) {
     const declared = runner.courses.find((c) => c.repository === ticket.repository && c.course === ticket.course);
-    if (!declared || declared.version < facts.minRunnerVersion) return refuse(9);
+    if (!meetsCourseFloor(declared?.version, facts.minRunnerVersion)) return refuse(9);
   }
 
   if (facts.override?.retry_after != null && facts.override.retry_after > facts.now) return refuse(10, GATE_CODES[10], GATE_CODES[10], facts.override.retry_after);

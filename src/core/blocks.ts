@@ -17,6 +17,7 @@ import type { Store } from './ports';
 import type { History } from './history';
 import { TicketPrerequisites } from './ticketPrerequisites';
 import { isDependencyAnswerId } from './decisionTypes';
+import { GATE_CODES, meetsCourseFloor } from './gates';
 import { refusalEnvelope, type RefusalEnvelope, type RefusalReason } from '../shared/refusals';
 
 export const BLOCK_KINDS = ['ticket', 'capability', 'decision', 'need', 'condition'] as const;
@@ -762,6 +763,16 @@ export class Blocks {
     if (leg != null) prerequisites.unshift({ kind: 'station', ref: leg, met: !!at, why: at ? null : 'not-at', station: t.station, ...(!at && refusalEnvelope('not-ready')) });
     const now = this.c.now();
     const other: ({ kind: string; detail: unknown } & RefusalEnvelope)[] = [];
+    if (runner != null && at) {
+      // Rule 9 applies to the authenticated runner, not to the fleet's explanation.
+      const versions = this.rows<{ version: number | null; min_runner_version: number }>(
+        `SELECT r.version, c.min_runner_version FROM courses c LEFT JOIN runner_courses r
+         ON r.repository_id = c.repository_id AND r.course_id = c.id AND r.runner_id = ?
+         WHERE c.repository_id = ? AND c.id = ?`, runner, repo, t.course_id)[0];
+      if (!meetsCourseFloor(versions?.version, versions?.min_runner_version)) {
+        other.push({ kind: GATE_CODES[9], detail: versions ?? { version: null, min_runner_version: null }, ...refusalEnvelope(GATE_CODES[9]) });
+      }
+    }
     if (at?.state === 'waiting' && at.waiting_on) other.push({ kind: 'waiting_on', detail: { leg, on: at.waiting_on }, ...refusalEnvelope('not-ready') });
     for (const h of this.rows<{ id: number; status: string }>(`SELECT id, status FROM claims WHERE ticket_id = ? AND
       (status = 'active' OR (status = 'completed' AND confirmed_at IS NULL) OR (status = 'reaped' AND fence_pending = 1)) ORDER BY id`, id)) {

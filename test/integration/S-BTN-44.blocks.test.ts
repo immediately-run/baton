@@ -88,8 +88,9 @@ describe('S-BTN-44 blocks and decisions', { timeout: 30_000 }, () => {
     });
     const beat = await w.beat({ reports: [{ claim_id: 99999, payload: 0 }], transcripts: [{}], couriers: [{}] });
     expect(beat.status).toBe(200);
+    expect(beat.json.reports_refused).toEqual([0]);
+    expect(beat.json.report_refusals).toEqual([{ index: 0, class: 'race', reason: 'not-holder' }]);
     expect(beat.json).toMatchObject({
-      reports_refused: [0], report_refusals: [{ index: 0, class: 'race', reason: 'not-holder' }],
       transcripts_refused: [{ index: 0, code: 'invalid-params', class: 'invalid', reason: 'invalid-params' }],
       refused_couriers: [{ code: 'invalid-params', class: 'invalid', reason: 'invalid-params' }],
     });
