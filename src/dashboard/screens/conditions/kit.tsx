@@ -111,10 +111,12 @@ export function Options({ question }: { question: Question }) {
   const options = Array.isArray(question.options) ? question.options : [];
   return (
     <div className="needs-answer">
+      {question.text?.finding ? <p><Text value={question.text.finding} /></p> : null}
+      {question.text?.question ? <p><Text value={question.text.question} /></p> : null}
       <ul className="needs-options" aria-label="Options">
         {options.map((o) => (
           <li key={textOf(o.id)}>
-            <span className="needs-option"><Text mono value={o.id} />{o.action ? <> — <Text value={o.action} /></> : null}</span>
+            <span className="needs-option"><Text mono value={o.id} />{o.label ? <> — <Text value={o.label} /></> : null}{o.recommended ? ' (recommended)' : null}{o.action ? <> — <Text value={o.action} /></> : null}</span>
             <CliLine>baton decision answer -i KEY <Text value={question.ticket_id} /> <Text value={o.id} /></CliLine>
           </li>
         ))}
