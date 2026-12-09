@@ -5417,3 +5417,16 @@ session's commands since 00:00 with this log and with GitHub.
   - The owner ruled earlier that the production checks stay in B-541 (option 0 on #789). Parking it or adding a `person:` need is the owner's call.
 - **Resolution:** asked the owner whether to park B-541, or land a `needs: person:` line, until the checks are recorded.
 - **Autonomous handling:** -
+
+## 2026-12-09 22:43 — check: B-416 and B-301 merged; #799 merged; land.sh's overlap check fixed
+
+- **Host:** bering
+- **Tickets:** B-416, B-301, B-553, B-583, B-584
+- **Why it was needed:**
+  - **Merged by their own merge legs:** B-416 and B-301 (`done at merged`).
+  - **#799:** merged at 21:13 (B-583, B-584).
+  - **B-553:** its implement leg ended `released:leg-timeout`. Baton now shows it `blocked` (`baton.unclaimable`) on its `person:` need, which is what #802 asked for. It waits for the owner's client cutoff.
+  - **#747:** its landing found that main had moved through spec files the PR also touches, so it reran the full suite (started 21:47).
+  - **A land.sh bug:** the overlap check ran `comm` on lists that were not sorted under the shell's locale ("file 2 is not in sorted order"). It could miss a shared file, and so quick-merge where a full suite was due. Of the landings since the rewrite, only #747's log carries the warning, and there the check still found the overlap. #771's quick merge (20:31) shows no warning.
+- **Resolution:** the check now sorts both lists under `LC_ALL=C`. The next landing uses it.
+- **Autonomous handling:** -
