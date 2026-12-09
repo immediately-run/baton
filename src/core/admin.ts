@@ -18,7 +18,7 @@ import { parseTranscriptRepo } from './links';
 import { checkCodeRepos, checkPushers, codeReposOf, crossHostEntries, homeForgeOf, pushersOf, writeCodeRepos, type CodeRepo } from './codeRepos';
 import { checkRegistration, retiredPath, seedEntries, type Registration, type Registry } from './registry';
 import { graphOf, resolveLeg, type Graph } from './graph';
-import { humanOnlyList, type HumanKeyMinimum, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
+import { canonicalJson, humanOnlyList, type HumanKeyMinimum, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
 import type { Deprecated } from './deprecated';
 import type { Config, Row, Store } from './ports';
 import { sha256Hex } from './runnerApi';
@@ -480,9 +480,13 @@ export class Admin {
       if (forgeRepoId !== undefined) this.exec('UPDATE repositories SET forge_repo_id = ? WHERE id = ? AND forge_repo_id IS NULL', forgeRepoId, id);
       for (const fp of remove) this.exec('UPDATE sync_keys SET revoked_at = ? WHERE fingerprint = ? AND repository_id = ? AND revoked_at IS NULL', this.c.now(), fp, id);
       if (linked) {
-        this.exec('UPDATE repositories SET remote = ?, web_base = ?, ci_identity = ?, sync_workflow = ?, mirror_workflow = ?, dispatch = ? WHERE id = ?',
+        // The trigger belongs to this dispatch target, including the forge host in web_base.
+        const dispatchChanged = canonicalJson(this.dispatchSetting(id)) !== canonicalJson(linked.dispatch ?? null)
+          || this.c.registry.get(id)?.web_base !== linked.web_base;
+        this.exec(`UPDATE repositories SET remote = ?, web_base = ?, ci_identity = ?, sync_workflow = ?, mirror_workflow = ?, dispatch = ?,
+                   unblocked_trigger = CASE WHEN ? THEN NULL ELSE unblocked_trigger END WHERE id = ?`,
           linked.remote, linked.web_base, linked.ci_identity ? JSON.stringify(linked.ci_identity) : null, linked.sync_workflow, linked.mirror_workflow,
-          linked.dispatch ? JSON.stringify(linked.dispatch) : null, id);
+          linked.dispatch ? JSON.stringify(linked.dispatch) : null, Number(dispatchChanged), id);
       }
       this.event(actor, { act: 'repository-changed', repository: id, ...(weight !== undefined ? { weight } : {}),
         ...(mirrorPusher !== undefined ? { mirror_pusher: mirrorPusher } : {}), ...(forgeRepoId !== undefined ? { forge_repo_id: forgeRepoId } : {}),
