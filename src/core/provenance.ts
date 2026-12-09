@@ -13,19 +13,19 @@
 import type { TicketRow } from './board';
 import type { Repository } from './registry';
 import type { Store } from './ports';
+import type { LandingRole } from '../shared/provenanceLabel.mjs';
 
 /** R-BTN-194: who last changed a ticket — `pusher` the pusher's login (or `pusher-unknown`),
  *  `pusher_id` its immutable forge user id when the delivery named one, `commit` the commit, `at`
- *  the delivery's arrival (or the post's, for `pusher-unknown`). `human` and `owner_agent` name
- *  the landing account's configured role, not the author or who drove a session. The signer is the brief mark's
- *  (B-127), not repeated here. */
+ *  the delivery's arrival (or the post's, for `pusher-unknown`). `landing_role` names the
+ *  account's configured role, not the author or who drove a session. Never set the legacy
+ *  `human` authority flag from landing attribution. */
 export interface LastWrittenBy {
   pusher: string;
   pusher_id?: number;
   commit: string;
   at: number;
-  human?: boolean;
-  owner_agent?: boolean;
+  landing_role?: LandingRole;
 }
 
 /** The pusher Baton records when no delivery accounts for a change. */
@@ -136,8 +136,8 @@ export class Provenance {
       let lw: LastWrittenBy | null = null;
       if (last && last.push > lastTruncated) {
         lw = { pusher: last.login ?? (last.id != null ? String(last.id) : PUSHER_UNKNOWN), ...(last.id != null ? { pusher_id: last.id } : {}), commit: last.sha, at: last.at };
-        if (identities && last.id === identities.human) lw.human = true;
-        else if (identities && last.id === identities.owner_agent) lw.owner_agent = true;
+        if (identities && last.id === identities.human) lw.landing_role = 'human_owner';
+        else if (identities && last.id === identities.owner_agent) lw.landing_role = 'owner_agent';
       } else if (last || changed.has(row.id)) {
         lw = { pusher: PUSHER_UNKNOWN, commit: to, at };
       }

@@ -68,7 +68,7 @@ function Head({ t, repository }: { t: TicketShow; repository: string }) {
             <Text value={lw.pusher ?? '—'} />
             {lw.commit ? <span className="mut"> at <Text mono value={shortSha(lw.commit)} /></span> : null}
             {lw.at != null ? <span className="mut"> · <RelTime at={lw.at} /></span> : null}
-            {label ? <span className="chip tk-flag" title={PROVENANCE_LIMIT}>{label}</span> : null}
+            {label ? <><span className="chip tk-flag">{label}</span>{' '}<span className="mut">{PROVENANCE_LIMIT}</span></> : null}
           </>
         ) : <span className="mut">no one Baton could name</span>],
         ['Overrides', <>{t.overrides?.expedite ? <span className="chip">expedite</span> : null}{t.overrides?.hold ? <span className="chip">hold</span> : null}{!t.overrides?.expedite && !t.overrides?.hold ? <span className="mut">none</span> : null}</>],

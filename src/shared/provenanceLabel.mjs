@@ -1,7 +1,7 @@
 /** R-BTN-194: a forge label identifies the landing account, not the author or driver. */
 export function provenanceLabel(writtenBy) {
-  if (writtenBy?.human === true && writtenBy.owner_agent !== true) return 'human owner account';
-  if (writtenBy?.owner_agent === true && writtenBy.human !== true) return "owner's agent account";
+  if (writtenBy?.landing_role === 'human_owner') return 'human owner account';
+  if (writtenBy?.landing_role === 'owner_agent') return "owner's agent account";
   return null;
 }
 

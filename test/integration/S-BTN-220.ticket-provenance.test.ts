@@ -71,8 +71,8 @@ describe('S-BTN-220 ticket provenance', () => {
     await git.post();
     const one = await register('vm-a');
     for (const [id, login, label] of [
-      [1001, 'renamed-human', { human: true }],
-      [1002, 'owner-agent', { owner_agent: true }],
+      [1001, 'renamed-human', { landing_role: 'human_owner' }],
+      [1002, 'owner-agent', { landing_role: 'owner_agent' }],
       [WORKER_ID, 'worker', {}],
       [1003, 'renamed-human', {}],
       [1004, 'owner-agent', {}],
@@ -84,9 +84,11 @@ describe('S-BTN-220 ticket provenance', () => {
       expect(await lw()).toEqual(want);
       const shown = await keyCall(owner, '/v1/repositories/docs/tickets/T-1');
       expect(shown.json.last_written_by).toEqual(want);
+      expect(shown.json.last_written_by).not.toHaveProperty('human');
       if (id === 1001) {
         const claim = await claimItem('vm-a', one.secret, { ticket_id: 'docs:T-1' });
         expect(claim.json.last_written_by).toEqual(want);
+        expect(claim.json.last_written_by).not.toHaveProperty('human');
       }
     }
   });
