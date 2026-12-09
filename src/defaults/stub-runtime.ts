@@ -14,7 +14,7 @@ import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, readyDrafts, reconcileAnswer, redSiblingPushCheck, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
 import { rerunFile, timeoutFiles } from './test-rerun';
@@ -30,6 +30,7 @@ import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixA
 import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './dependency-verdict';
 import { verificationCause } from './verification-cause';
+import { failingFiles, GATE_FILES, GATE_REPORT, readGateFailures, sharedFailures } from './gate-failures';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
@@ -94,24 +95,26 @@ function previousConflict(ctx: LegCtx): string | undefined {
   }
 }
 
-/** B-495: the red the ticket's last home gate recorded, read from Baton's record: the newest
- *  finished `run-tests` run in `previous_attempts` and the marker its close passed as evidence —
+/** B-495/B-514: the red the ticket's last home gate recorded: the newest finished
+ *  `run-tests` (or a shared-red merge preflight) and the marker its close passed as evidence —
  *  never a marker found on the branch, which an agent can write. A review round since, a green
  *  gate, a marker this checkout cannot read, or one off the branch's history means none. */
-function recordedRed(ctx: LegCtx, head: string): { marker: string; tree: string } | undefined {
+function recordedRed(ctx: LegCtx, head: string): { marker: string; tree: string; defaultRed: boolean } | undefined {
   for (const attempt of ctx.previous_attempts ?? []) {
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== 'finished') continue;
       if (leg.leg === 'review' || leg.leg === 'review-resolution' || leg.leg === 'adjudicate') return undefined;
-      if (leg.leg !== 'run-tests') continue;
+      if (leg.leg !== 'run-tests' && leg.leg !== 'merge') continue;
       const marker = leg.evidence;
       if (typeof marker !== 'string' || !/^[0-9a-f]{40}$/.test(marker)) return undefined;
       try {
         if (!isAncestor(ctx.checkout, marker, head)) return undefined;
         const trailers = trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', marker]));
         const tree = trailers['Baton-Tested-Tree'];
+        const defaultRed = trailers['Baton-Default-Red'] === 'yes';
+        if (leg.leg === 'merge' && !defaultRed) return undefined;
         return trailers['Baton-Tests'] === 'red' && typeof tree === 'string' && (tree === 'conflict' || /^[0-9a-f]{40}$/.test(tree))
-          ? { marker, tree } : undefined;
+          ? { marker, tree, defaultRed } : undefined;
       } catch { return undefined; }
     }
   }
@@ -248,7 +251,7 @@ async function gateBranch(ctx: LegCtx, entry: Partial<CourseEntry>, repositories
   if (!gitAt(ctx.checkout, ['remote']).split('\n').includes('origin')) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-  return heads.length ? { branch: branchOf(heads[0]), ready: undefined } : null;
+  return heads.length ? { branch: branchOf(heads[0]), ready: undefined, oid: undefined, headChecks: undefined } : null;
 }
 
 const legRun: PrExec = (cmd, args, cwd) => {
@@ -301,7 +304,7 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       // went back to filed, have no closing marker either. Neither does a dependency verdict.
       if (spec.reconcile || (course === 'create-pr' && leg === 'fix' && result.reached === 'merged')) return null;
       if (course === 'create-pr' && leg === 'implement' && result?.reached === 'filed') return null;
-      if (course === 'create-pr' && leg === 'merge' && result.next === 'fix') {
+      if (course === 'create-pr' && leg === 'merge' && (result.next === 'fix' || ('tests' in result && result.tests === 'red'))) {
         return testsClose({ ...ctx, default_branch: defaultBranch(ctx) }, result);
       }
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
@@ -368,6 +371,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     .filter((r): r is string => typeof r === 'string' && r !== '').map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
   let preparedFix: { branch: string; oid: string; start: string; mayWait: boolean; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
+  let siblingPushed: (() => Promise<boolean>) | undefined;
   // B-127: instructions and settings use their respective owner-signed commits when required.
   const signedCourse = ctx.signed_control?.course;
   const courseSha = typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha;
@@ -433,14 +437,23 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       // B-495: the red Baton recorded, never a marker on the branch, names the tree a fix must
       // change. When the candidate is still that tree, B-231's check holds whatever markers anyone
       // has pushed since: a hand-written red naming another tree no longer switches it off.
-      const lastRed = redEdge && pushes && !ownerFix && outcome === 'clean' && !resolution ? recordedRed(ctx, head) : undefined;
+      const recorded = (redEdge || otherRepos.length > 0) && pushes && !ownerFix && outcome === 'clean' && !resolution
+        ? recordedRed(ctx, head) : undefined;
+      const siblingFix = otherRepos.length > 0 && recorded?.defaultRed
+        && (recorded.marker === head || recorded.marker === preparation?.sha);
+      if (siblingFix) {
+        siblingPushed = await redSiblingPushCheck({ ...ctx, repositories: otherRepos, prRefs: ticketPrRefs(ticketText),
+          branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) }, legRun);
+        text = `${text ?? ''}\n\nThe home gate's red marker records a failure shared by the default branch. For a red sibling PR, follow the sibling CI instructions; do not fix the shared failure in the home PR.\n`;
+      }
+      const lastRed = redEdge && !recorded?.defaultRed ? recorded : undefined;
       const now = lastRed ? gitAt(ctx.checkout, ['rev-parse', `${merged}^{tree}`]).trim() : undefined;
       const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = { branch, oid: merged, start: head, conflict: resolution,
         mayWait: !resolution && outcome === 'clean' && (ctx.claim?.station === 'reviewed' || !!ownerFix)
           && (red['Baton-Tests'] === 'green' || (!!ownerFix && !failedGate && !preparation)),
         mustPush: !!pushes && (unchangedSinceRed
-          || (!!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate)) };
+          || (!siblingFix && !!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate)) };
       // B-495: a fix after a red home gate whose candidate is no longer the tree that red tested —
       // a push since, by anyone (a person, a supervisor under a runner's login, an earlier claim),
       // or a default-branch move that changes the merge — has something for the gate to judge
@@ -471,6 +484,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         throw new LegError('error.transient', 'refusing to merge: the default branch moved while testing; retest the current candidate');
       }
       if (verdict.tests === 'red') {
+        if (candidate.shared) return defaultRedEnd(ctx, ctx.claim.station, selected.branch, candidate, script);
         if (candidateTree !== 'conflict') throw new LegError('error.blocked', `refusing to merge: ${verdict.tail}`);
         return { suspend: true, finished_self_loop: true, reached: ctx.claim.station, next: 'fix', detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}`,
           ...candidateMarker(ctx, selected.branch, candidate, script) };
@@ -741,6 +755,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     try {
       let fixHead: string | undefined;
       let fixDetail: string | undefined;
+      if (siblingPushed && !await siblingPushed()) {
+        throw new LegError('error.blocked', 'the fix leg did not move any mapped sibling PR head with red CI (B-231)');
+      }
       if (preparedFix) {
         const { branch, oid, mustPush, conflict } = preparedFix;
         fixHead = gitAt(ctx.checkout, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]).trim().split('\t')[0];
@@ -816,9 +833,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
 
 /** The script's verdict in `cwd`: green, red with its named cause and last lines, or a throw
  *  when npm could not give one (finding 14: not every failure is the script's red). */
-type TestsVerdict = { tests: 'green'; hostFlaky?: HostFlaky } | { tests: 'red'; tail: string; reported?: true };
+type TestsVerdict = { tests: 'green'; hostFlaky?: HostFlaky } | { tests: 'red'; tail: string; reported?: true; failures?: ReturnType<typeof readGateFailures> };
 
-function verdictOf(cwd: string, script: string, bound: TestsBound, report?: string): TestsVerdict {
+function verdictOf(cwd: string, script: string, bound: TestsBound, env: Record<string, string>): TestsVerdict {
   // B-464: the leg's bound, or the larger one the host's operator set; a value that did not
   // apply is said on stderr, which the runner's log carries.
   if (bound.ignored) process.stderr.write('baton: ' + bound.ignored + '\n');
@@ -826,15 +843,14 @@ function verdictOf(cwd: string, script: string, bound: TestsBound, report?: stri
     // One run, bounded, stdin never an open pipe (B-84's rule holds for any child), npm
     // inheriting git's non-interactive environment (B-94): a credential prompt or a host-key
     // question fails the run rather than waiting on a terminal the runner does not have.
-    execRaw('npm', ['run', script], cwd, { timeoutMs: bound.ms, maxBuffer: OUTPUT_MAX,
-      ...(report ? { env: { BATON_TEST_REPORT: report } } : {}) });
-    return { tests: 'green' };
+    execRaw('npm', ['run', script], cwd, { timeoutMs: bound.ms, maxBuffer: OUTPUT_MAX, env });
+    return { tests: 'green' as const };
   } catch (error) {
     const e = error as (NodeJS.ErrnoException & { status?: number; signal?: string; stderr?: string; stdout?: string }) | null;
     // The last lines of both streams, one paragraph (blank lines dropped), so the marker's
     // trailer block stays the message's last.
     const tail = [String(e?.stdout ?? ''), String(e?.stderr ?? '')].join('\n').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20).join('\n');
-    const named = (why: string) => ({ tests: 'red' as const, tail: 'npm run ' + script + ' ' + why + (tail ? '; its last lines:\n' + tail : '; it printed nothing') });
+    const named = (why: string, failures?: ReturnType<typeof readGateFailures>) => ({ tests: 'red' as const, tail: 'npm run ' + script + ' ' + why + (tail ? '; its last lines:\n' + tail : '; it printed nothing'), failures });
     // B-230: a run that never reached the tests is no verdict — red would send a fix leg after
     // code that was never tested (B-167: five red markers, every one `vitest: not found`). The
     // shell's own 126/127 (a command not executable, or not found: the test runner, a missing
@@ -847,7 +863,7 @@ function verdictOf(cwd: string, script: string, bound: TestsBound, report?: stri
     if (e?.code === 'ENOBUFS') return named('printed more than ' + OUTPUT_MAX + ' bytes');
     if (e?.status === 126 || e?.status === 127) throw setup('exited ' + e.status + ', a command its script names could not be run (not found, or not executable)');
     if (/\bMissing script:/.test(String(e?.stderr ?? ''))) throw setup('has no such script in package.json');
-    if (typeof e?.status === 'number') return { ...named('exited ' + e.status), reported: true };
+    if (typeof e?.status === 'number') return { ...named('exited ' + e.status), reported: true, failures: readGateFailures(env[GATE_REPORT]) };
     if (e?.signal) throw new Error('npm run ' + script + ' was killed by ' + e.signal + ', which the gate did not send — no verdict, no marker');
     throw new Error('npm run ' + script + ' could not run (' + (e?.code ?? e?.message ?? String(e)) + ') — no verdict, no marker');
   }
@@ -926,6 +942,7 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   const timeout = entry.test_rerun?.timeout;
   const candidate = await checkCandidate(ctx, selected, sha, script, typeof timeout === 'string' && timeout ? { timeout, ceiling } : undefined);
   const { base, tested, verdict, candidateTree } = candidate;
+  if (candidate.shared) return defaultRedEnd(ctx, station, branch, candidate, script);
   const verifyHome = () => {
     if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
       throw new LegError('error.transient', 'the default branch moved while testing; retest before marking the draft ready');
@@ -950,33 +967,46 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     ...candidateMarker(ctx, branch, candidate, script) };
 }
 
-function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, candidateTree }: Awaited<ReturnType<typeof checkCandidate>>, script: string) {
+type Candidate = Awaited<ReturnType<typeof checkCandidate>>;
+
+function defaultRedEnd(ctx: LegCtx, station: string, branch: string, candidate: Candidate, script: string) {
+  return { reached: station, next: null, suspend: true, finished_self_loop: true,
+    detail: `Waiting on default CI at ${candidate.base}: ${candidate.shared!.names}`,
+    ...candidateMarker(ctx, branch, candidate, script) };
+}
+
+function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, candidateTree, shared }: Candidate, script: string) {
   // The marker is an empty commit on the original PR head, not on the scratch merge.
   const flaky = verdict.tests === 'green' ? verdict.hostFlaky : undefined;
   const trailers = ['Baton-Tests: ' + verdict.tests, 'Baton-Tested: ' + tested, 'Baton-Tested-Base: ' + base, 'Baton-Tested-Tree: ' + candidateTree,
+    ...(shared ? ['Baton-Default-Red: yes'] : []),
     ...(flaky ? [`Baton-Tests-Host-Flaky: ${flaky.files.map(({ file, seconds }) => `${/\s/.test(file) ? JSON.stringify(file) : file} ${seconds}`).join(' ')}`,
       `Baton-Tests-Host: ${flaky.host}`] : []),
     ...(ctx.claim?.nonce ? ['Baton-Claim: ' + ctx.claim.nonce] : [])].join('\n');
-  const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + bareTicketId(ctx.ticket), ...(verdict.tests === 'red' ? [verdict.tail] : []), trailers];
+  const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + bareTicketId(ctx.ticket), ...(verdict.tests === 'red' ? [verdict.tail] : []),
+    ...(shared ? [`Reproduced at default ${base}: ${shared.names}`, shared.tail] : []), trailers];
   const marker = gitAt(ctx.checkout, ['commit-tree', tested + '^{tree}', '-p', tested, ...paragraphs.flatMap((m) => ['-m', m])]).trim();
   return { tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}),
     ...(flaky ? { outputs: [{ name: 'host-flaky', schema: HOST_FLAKY_SCHEMA, value: flaky }] } : {}) };
 }
 
-async function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oid?: string }, sha: string, script: string,
+async function checkCandidate(ctx: LegCtx, selected: NonNullable<Awaited<ReturnType<typeof gateBranch>>>, sha: string, script: string,
   rerun?: { timeout: string; ceiling: number }) {
+  const { branch } = selected;
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
-  const tested = fetchPrHead(ctx.checkout, branch, oid);
+  const tested = fetchPrHead(ctx.checkout, branch, selected.oid);
   const git = (...args: string[]) => gitAt(ctx.checkout, args);
   // Merge only in the scratch tree. The marker still belongs to the original PR head.
   const dir = mkdtempSync(join(canonicalPath(tmpdir()), 'baton-run-tests-'));
   const tree = join(dir, 'tree');
+  const baseline = join(dir, 'base');
   let verdict: TestsVerdict;
+  let shared: { names: string; tail: string } | undefined;
   let candidateTree = 'conflict';
   try {
     git('worktree', 'add', '-q', '--detach', tree, tested);
     if (mergeDefault(tree, base) === 'conflict') {
-      verdict = { tests: 'red' as const, tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran` };
+      verdict = { tests: 'red', tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran`, failures: undefined };
     } else {
       const candidate = gitAt(tree, ['rev-parse', 'HEAD']).trim();
       candidateTree = gitAt(tree, ['rev-parse', `${candidate}^{tree}`]).trim();
@@ -984,7 +1014,9 @@ async function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oi
       prepareCandidateTests(ctx.checkout, tree, sha, script, branch);
       const report = rerun && join(dir, 'tests.xml');
       if (report) rmSync(report, { force: true });
-      verdict = verdictOf(tree, script, bound, report);
+      verdict = verdictOf(tree, script, bound, {
+        [GATE_REPORT]: join(dir, 'candidate.json'), [GATE_FILES]: '', BATON_TEST_REPORT: report || '',
+      });
       if (rerun && report && verdict.tests === 'red' && verdict.reported) {
         const fits = (ms: number) => !ctx.signal?.aborted && performance.now() + ms < rerun.ceiling
           && (ctx.deadline_at == null || new Date().getTime() + ms < ctx.deadline_at);
@@ -1015,12 +1047,31 @@ async function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oi
           verdict = { tests: 'green', hostFlaky: { host, files: passed } };
         }
       }
+      const failures = verdict.tests === 'red' ? verdict.failures : undefined;
+      if (failures && selected.headChecks) {
+        try {
+          // A repository without a default gate must never acquire a wait it cannot lift.
+          if ((await selected.headChecks(base)).length) {
+            git('worktree', 'add', '-q', '--detach', baseline, base);
+            prepareCandidateTests(ctx.checkout, baseline, sha, script, 'default branch');
+            const compared = verdictOf(baseline, script, bound, {
+              BATON_TEST_REPORT: '',
+              [GATE_REPORT]: join(dir, 'base.json'), [GATE_FILES]: JSON.stringify(failingFiles(failures)),
+            });
+            if (compared.tests === 'red' && compared.failures && sharedFailures(failures, compared.failures)) {
+              const names = failures.map(({ name, file }) => file ? `${file}: ${name}` : name).join('; ');
+              shared = { names: names.slice(0, 800), tail: compared.tail };
+            }
+          }
+        } catch { /* Missing checks or an inconclusive comparison keeps the original red. */ }
+      }
     }
   } finally {
     try { git('worktree', 'remove', '--force', tree); } catch { /* never added */ }
+    if (existsSync(baseline)) try { git('worktree', 'remove', '--force', baseline); } catch { /* never added */ }
     rmSync(dir, { recursive: true, force: true });
   }
-  return { base, tested, verdict, candidateTree };
+  return { base, tested, verdict, candidateTree, shared };
 }
 
 function prepareCandidateTests(home: string, tree: string, snapshot: string, script: string, branch: string) {

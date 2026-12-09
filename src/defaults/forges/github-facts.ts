@@ -239,12 +239,19 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
     return out;
   };
-  return async (target: ForgeRepo, read: FactRead, token: string, rest: string): Promise<PrFact[]> => {
-    const conn = { rest, graphql: graphqlEndpoint(rest), host: new URL(target.webBase).host, token };
+  return { facts, headChecks: (target: ForgeRepo, oid: string, token: string, rest: string) =>
+    checksOf(connection(target, token, rest), target.path, oid) };
+
+  function connection(target: ForgeRepo, token: string, rest: string): Connection {
+    return { rest, graphql: graphqlEndpoint(rest), host: new URL(target.webBase).host, token };
+  }
+
+  async function facts(target: ForgeRepo, read: FactRead, token: string, rest: string): Promise<PrFact[]> {
+    const conn = connection(target, token, rest);
     const out = await repoFacts(conn, target.path, read.tickets, read.entry);
     log(`baton: read ${out.length} PRs of ${target.path} (${[...requests].map(([host, n]) => `${n} requests of ${host}`).join(', ')})`);
     return out;
-  };
+  }
 
   async function repoFacts(conn: Connection, repo: string, tickets: string[], entry?: CodeRepoEntry): Promise<PrFact[]> {
     // B-182 (R-BTN-138): the ids decide at every read. The forge's own ids for the repository

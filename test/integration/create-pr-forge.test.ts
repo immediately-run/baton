@@ -14,7 +14,7 @@ import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
 import { courseReader } from '../../src/runner/main';
-import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedRetryPolicy, setAdminKeys, setClock } from '../helpers';
+import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedClaim, seedRetryPolicy, seedSyncJournal, setAdminKeys, setClock, withCore } from '../helpers';
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
@@ -968,6 +968,178 @@ describe('merge preflight against a fake home forge', () => {
     const landed = await run('merge');
     expect(landed.outcome, landed.log.join('\n')).toMatchObject({ end_reason: 'done' });
     expect(gitText(remote, 'branch', '--contains', resolved)).toContain('main');
+  });
+});
+
+describe('S-BTN-385: a red shared by the default branch waits for its CI', () => {
+  function addUnrelatedTicket() {
+    pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Unrelated ticket\nstatus: available\n---\n' });
+  }
+
+  async function rollJournal() {
+    const [runner] = await rows<{ runner_id: number }>('SELECT runner_id FROM claims WHERE ticket_id = ? LIMIT 1', ticket);
+    const other = await seedClaim({ ticket_id: 'home:T-2', runner_id: runner.runner_id, request_id: 'journal-turnover',
+      nonce: 'unrelated', snapshot_sha: '', claimed_at: time, status: 'released', ended_at: time });
+    await seedSyncJournal('legs', other, 'home:T-2', time, 2000);
+    const recent = await withCore((core) => core.claims.syncRecord('home').legs.slice(0, 2000));
+    expect(recent).toHaveLength(2000);
+    expect(recent.every(({ ticket }) => ticket === 'T-2')).toBe(true);
+  }
+
+  function defaultChecks(sha: string, ...conclusions: (string | null)[]) {
+    forge!.routes[`/repos/${CODE_REPO}/commits/${sha}/check-runs`] = { check_runs: conclusions.map((conclusion) => ({ conclusion })) };
+  }
+
+  function breakMain(checks: (string | null)[] = ['failure']) {
+    const base = pushFiles('main', {
+      'package.json': '{"scripts":{"test":"node test.cjs"}}',
+      'broken': 'default\n',
+      'test.cjs': `const fs = require('node:fs');
+const filter = JSON.parse(process.env.BATON_GATE_FILES || '[]');
+if (filter.length && JSON.stringify(filter) !== '["test.cjs"]') throw Error('wrong file filter');
+const failures = ['broken', 'new-failure'].filter((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8')).map((name) => ({ file: 'test.cjs', name, fingerprint: 'a'.repeat(64) }));
+if (failures.length) {
+  fs.writeFileSync(process.env.BATON_GATE_FAILURES, JSON.stringify(failures));
+  console.log(failures.map((f) => f.name).join(', '));
+  process.exitCode = 1;
+}`,
+    });
+    defaultChecks(base, ...checks);
+    return base;
+  }
+
+  it.each(['run-tests', 'merge'] as const)('%s suspends, and sync queues a fresh test only after moved green CI', async (leg) => {
+    await setup(true, 3);
+    addUnrelatedTicket();
+    if (leg === 'merge') await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
+    else {
+      readPrHead();
+      await sync();
+      await run('implement');
+    }
+    const base = breakMain();
+    if (leg === 'run-tests') await sync();
+    const rest = leg === 'merge' ? 'reviewed' : 'pr-open';
+    const result = await run(leg);
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: `suspended:${rest}` });
+    expect(await end()).toMatchObject({ end_detail: expect.stringContaining(`${base}: test.cjs: broken`) });
+    const marker = gitText(remote, 'show', '-s', '--format=%B', branch);
+    expect(marker).toContain(`Reproduced at default ${base}`);
+    expect(marker).toContain('Baton-Default-Red: yes');
+    expect(forge!.merge.attempts).toBe(0);
+    readPrHead();
+    const next = () => (board as { stations: Record<string, { next: unknown }> }).stations['T-1'].next;
+    const waiting = [{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }];
+    // Churn before the first sync of the suspension, while the tested default head is still red.
+    await rollJournal();
+    await sync();
+    expect(next()).toEqual(waiting);
+    defaultChecks(base, 'success');
+    await sync();
+    expect(next()).toEqual(waiting);
+    const moved = pushFiles('main', { 'broken': '' });
+    defaultChecks(moved, 'failure');
+    await sync();
+    expect(next()).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }]);
+    defaultChecks(moved, null);
+    await sync();
+    expect(next()).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }]);
+    defaultChecks(moved, 'success');
+    await sync();
+    expect(next()).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+    expect(await station()).toEqual({ station: rest, next_leg: 'run-tests' });
+    expect((await run('run-tests')).outcome).toMatchObject({ end_reason: `suspended:${rest}` });
+    expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Tests: green');
+    expect(await rows("SELECT 1 FROM ticket_history WHERE ticket_id = ? AND leg = 'fix'", ticket)).toEqual([]);
+  });
+
+  it.each(['candidate-only', 'no-default-checks', 'repair'] as const)('%s keeps the ordinary gate routing', async (kind) => {
+    await setup(true, 3);
+    breakMain(kind === 'no-default-checks' ? [] : ['failure']);
+    if (kind === 'candidate-only') pushFiles(branch, { 'new-failure': 'new\n' });
+    if (kind === 'repair') {
+      // Include the actual broken base before repairing it on the PR.
+      gitText(remote, 'update-ref', `refs/heads/${branch}`, gitText(remote, 'rev-parse', 'main'));
+      pushFiles(branch, { 'broken': '' });
+    }
+    readPrHead();
+    const result = await stub('run-tests', 'pr-open', true);
+    expect(result).toMatchObject(kind === 'repair' ? { tests: 'green', next: 'review' } : { tests: 'red', next: 'fix' });
+    expect(result).not.toHaveProperty('suspend');
+  });
+
+  it.each([
+    { gateLeg: 'run-tests', push: false },
+    { gateLeg: 'run-tests', push: true },
+    { gateLeg: 'merge', push: true },
+  ])('$gateLeg shared red keeps the sibling fix route (sibling push: $push)', async ({ gateLeg, push }) => {
+    await setup(true, 3, true);
+    const siblingRemote = join(dir, 'sibling.git');
+    const siblingCheckout = join(dir, 'sibling');
+    gitText(dir, 'clone', '-q', '--bare', remote, siblingRemote);
+    gitText(dir, 'clone', '-q', '-b', branch, siblingRemote, siblingCheckout);
+    identity(siblingCheckout);
+    const siblingHead = () => gitText(siblingRemote, 'rev-parse', branch);
+    const originalSibling = siblingHead();
+    Object.defineProperty(sibling!.pr.head, 'sha', { get: siblingHead });
+    sibling!.routes[`/repos/${siblingRepo}/commits/${originalSibling}/check-runs`] = { check_runs: sibling!.checks };
+    const rest = gateLeg === 'merge' ? 'reviewed' : 'pr-open';
+    if (gateLeg === 'merge') {
+      addUnrelatedTicket();
+      readPrHead();
+      await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
+    } else {
+      await sync();
+      expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    }
+    const base = breakMain();
+    if (gateLeg === 'run-tests') await sync();
+    expect(await station()).toEqual({ station: rest, next_leg: gateLeg });
+    sibling!.checks[0].conclusion = 'failure';
+    expect((await run(gateLeg)).outcome).toMatchObject({ end_reason: `suspended:${rest}` });
+    expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Default-Red: yes');
+    readPrHead();
+    await sync();
+    expect(await station()).toEqual({ station: rest, next_leg: 'fix' });
+    vi.stubEnv(push ? 'TEST_FIX_SIBLING_CHECKOUT' : 'TEST_FIX_NOOP', push ? siblingCheckout : '1');
+    const result = await run('fix');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: push ? 'suspended:fixed' : refused });
+    if (push) expect(siblingHead()).not.toBe(originalSibling);
+    else {
+      expect(siblingHead()).toBe(originalSibling);
+      expect((await end()).end_detail).toContain('did not move any mapped sibling PR head');
+    }
+    // The home branch receives only the stub's preparation merge, never an agent fix.
+    expect(gitText(remote, 'show', '-s', '--format=%s', branch)).toMatch(/^Merge /);
+    if (push) {
+      readPrHead();
+      sibling!.routes[`/repos/${siblingRepo}/commits/${siblingHead()}/check-runs`] = { check_runs: [{ conclusion: 'success' }] };
+      const next = () => (board as { stations: Record<string, { next: unknown }> }).stations['T-1'].next;
+      const waiting = [{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }];
+      await sync();
+      expect(next()).toEqual(waiting);
+      if (gateLeg === 'merge') {
+        await rollJournal();
+        await sync();
+        expect(next()).toEqual(waiting);
+      }
+      defaultChecks(base, 'success');
+      await sync();
+      expect(next()).toEqual(waiting);
+      const moved = pushFiles('main', { broken: '' });
+      defaultChecks(moved, 'failure');
+      await sync();
+      expect(next()).toEqual(waiting);
+      defaultChecks(moved, 'success');
+      await sync();
+      expect(next()).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+      expect(await station()).toEqual({ station: 'fixed', next_leg: 'run-tests' });
+      expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
+      expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Tests: green');
+      readPrHead();
+      await sync();
+      expect(await station()).toEqual({ station: 'fixed', next_leg: 'review' });
+    }
   });
 });
 

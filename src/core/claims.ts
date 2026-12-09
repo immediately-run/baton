@@ -2771,7 +2771,8 @@ export class Claims {
    *  repository's live tickets (local ids): the owner's answers to the sync's posted decisions,
    *  and the legs claims finished with an evidence pointer, each with its claim's nonce — what a
    *  station function checks a marker in git against (a marker counts only as the evidence a
-   *  claim's own advance recorded). Newest first, bounded. */
+   *  claim's own advance recorded). Newest first, with current placement evidence kept beyond
+   *  the bounded recent history. */
   syncRecord(repo: string) {
     const local = (id: string) => id.slice(id.indexOf(':') + 1);
     const live = `t.repository_id = ? AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)`;
@@ -2789,8 +2790,8 @@ export class Claims {
          SELECT a.id FROM claims c JOIN claim_legs a ON a.claim_id = c.id
          WHERE c.ticket_id = t.id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station
          ORDER BY c.id DESC, a.seq DESC LIMIT 1)`, repo, REVIEW_QUESTION_SCHEMA);
-    // At fixed, the gate and review leading into this series of fixes are live placement
-    // evidence. Keep that suffix even if other tickets fill the repository journal.
+    // At fixed, the gate, review and any merge preflight leading into this series of fixes
+    // are live placement evidence. Keep that suffix even if other tickets fill the journal.
     const fixedWindow = `fixed AS (
       SELECT t.id, s.path, (SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
         WHERE c.ticket_id = t.id AND l.leg = 'fix' AND l.to_station = s.station
@@ -2812,6 +2813,8 @@ export class Claims {
        ORDER BY answered_at DESC`, repo, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
+    // S-BTN-385: a suspension at the current station can be live before the first sync sees it.
+    // Check the newest evidence-bearing run before filtering, so an older wait cannot be revived.
     const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number; outputs: string }>(
       `WITH ${fixedWindow}, reviewed AS (
          SELECT f.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
@@ -2826,18 +2829,27 @@ export class Claims {
        ), recent AS (
          SELECT l.id FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
          WHERE ${live} AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
-         ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ${SYNC_RECORD_MAX}
+         ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ?
+       ), suspended AS (
+         SELECT l.id FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
+         JOIN claim_legs l ON l.id = (
+           SELECT a.id FROM claims c JOIN claim_legs a ON a.claim_id = c.id
+           WHERE c.ticket_id = t.id AND a.evidence IS NOT NULL AND a.finished_at IS NOT NULL
+           ORDER BY a.finished_at DESC, a.claim_id DESC, a.seq DESC LIMIT 1)
+         JOIN claims k ON k.id = l.claim_id
+         WHERE ${live} AND l.from_station = s.station AND l.to_station = s.station
+           AND k.end_reason = 'suspended:' || s.station
        ), retained AS (
          SELECT l.id FROM anchors a JOIN claims c ON c.ticket_id = a.id JOIN claim_legs l ON l.claim_id = c.id
-         WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'fix')
+         WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'merge', 'fix')
            AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
        )
        SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,
           (SELECT json_group_array(json_object('name', o.name, 'schema', o.schema, 'value', json(o.value_json)))
            FROM leg_outputs o WHERE o.run_id = l.run_id AND o.value_json IS NOT NULL AND o.ticket_id = c.ticket_id) AS outputs
-       FROM (SELECT id FROM recent UNION SELECT id FROM retained) picked
+       FROM (SELECT id FROM recent UNION SELECT id FROM suspended UNION SELECT id FROM retained) picked
        JOIN claim_legs l ON l.id = picked.id JOIN claims c ON c.id = l.claim_id
-       ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC`, repo, repo);
+       ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC`, repo, repo, SYNC_RECORD_MAX, repo);
     // R-BTN-10 (§4.3): every unconfirmed end that named evidence, with what it named — what the
     // sync attests `std:git.evidence@1` for. Oldest first, as many as one post's attestations may carry.
     // Read through the holding index (its predicate restated), never a scan of the tickets: an

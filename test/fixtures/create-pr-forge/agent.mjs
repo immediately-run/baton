@@ -31,6 +31,14 @@ if (leg === 'implement') {
   // B-495: a fix that should have retested without an agent fails if its agent starts.
   if (process.env.TEST_FIX_NOT_RUN) { console.error('the fix agent ran'); process.exit(3); }
   if (process.env.TEST_FIX_NOOP) process.exit(0);
+  if (process.env.TEST_FIX_SIBLING_CHECKOUT) {
+    const cwd = process.env.TEST_FIX_SIBLING_CHECKOUT;
+    writeFileSync(`${cwd}/fixed.txt`, 'Sibling correction\n');
+    execFileSync('git', ['add', 'fixed.txt'], { cwd });
+    execFileSync('git', ['commit', '-m', 'Fix sibling CI'], { cwd });
+    execFileSync('git', ['push', 'origin', 'HEAD'], { cwd });
+    process.exit(0);
+  }
   const branch = process.env.TEST_FIX_BRANCH ?? 'claude/T-1-fixture';
   if (git('branch', '--show-current').trim() !== branch) throw new Error('fix did not start on the PR branch');
   if (process.env.TEST_FIX_BASE) {
