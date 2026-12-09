@@ -27,52 +27,26 @@
 // part's `text` is its body, the frontmatter stripped (scripts/lib/stripFrontmatter.mjs), so the
 // join, the ids and the checks read only the spec's text; `offset` keeps `locate` on the file's
 // own line numbers, and a part whose frontmatter is not the generated one is stale.
-import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
+import { entries, joinParts, part, PART, SPEC_DIR, specParts as readParts } from './lib/spec-parts.mjs';
 import { codeTexts, ruleDefinitions, ruleLedger, verificationRow } from './spec-ledger.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** The spec's directory and its index, relative to the repository. */
-export const SPEC_DIR = 'spec/BATON_SPEC';
+export { joinParts, part, SPEC_DIR };
 export const SPEC_INDEX = 'spec/BATON_SPEC.md';
 export const SPEC_FRONT = `${SPEC_DIR}/00-front.md`;
-
-/** A part file's name: two digits, a dash, a slug, `.md`. */
-const PART = /^\d{2}-[a-z0-9-]+\.md$/;
 
 /** The unnumbered parts after the sections, by prefix, and the heading each opens with. */
 const APPENDICES = { 90: 'Load-bearing assumptions', 91: 'Decisions', 92: 'Open questions' };
 
-/** The entries of `dir` (under `root`), sorted: the part files' names and every other name. */
-function entries(root, dir) {
-  const at = join(root, dir);
-  if (!existsSync(at)) throw new Error(`${dir}: no such directory — the spec lives there, one file per section (B-179)`);
-  const names = readdirSync(at).sort();
-  return { at, parts: names.filter((n) => PART.test(n)), others: names.filter((n) => !PART.test(n)) };
-}
-
-/** A part read from its file's `raw` text: `text` is the body with the frontmatter stripped,
- *  `frontmatter` the block itself and `offset` its line count (B-180). */
-export function part(name, path, raw) {
-  const frontmatter = frontmatterBlock(raw);
-  return { name, path, text: raw.slice(frontmatter.length), frontmatter, offset: frontmatter.split('\n').length - 1 };
-}
-
-/** The parts of the spec at `dir` (under `root`), in name order: [{name, path, text, frontmatter,
- *  offset}]. A name outside the grammar is no part; `layoutProblems` reports it rather than
- *  reading it. */
-export function specParts(root = REPO, dir = SPEC_DIR) {
-  const { at, parts } = entries(root, dir);
-  return parts.map((name) => part(name, `${dir}/${name}`, readFileSync(join(at, name), 'utf8')));
-}
-
-/** The spec as one text: its parts joined in order. */
-export const joinParts = (parts) => parts.map((p) => p.text).join('');
+export const specParts = (root = REPO, dir = SPEC_DIR) => readParts(root, dir);
 
 /** `file:line` for line `n` (1-based) of the join — the file's own line, past its frontmatter;
  *  past the end, `<dir>:n`. */

@@ -731,7 +731,7 @@ describe('S-BTN-172 filing warnings', () => {
   it('finds B-45’s eight numbered items and its real credential criterion', () => {
     expect(check(tenancy)).toEqual([
       expect.stringContaining('What to build: 8 numbered items'),
-      expect.stringContaining('exit criterion 2: “real GitHub Actions OIDC token”'),
+      expect.stringContaining('against a local Baton.": “real GitHub Actions OIDC token”'),
     ]);
     const narrow = tenancy.replace(/^7\..*\n8\..*\n/m, '');
     expect(check(narrow, { hasNeeds: true })).toEqual([]);
@@ -743,7 +743,7 @@ describe('S-BTN-172 filing warnings', () => {
     expect(check(`${six}\n\n~~~md\n7. The owner must sign\n~~~`)).toEqual([]);
     expect(check(`${six}\n7. The\n   owner must verify the live result`)).toEqual([
       expect.stringContaining('Exit criteria: 7 criteria'),
-      expect.stringContaining('exit criterion 7: “The owner must”'),
+      expect.stringContaining('exit criterion "The owner must verify the live result": “The owner must”'),
     ]);
   });
 
@@ -751,12 +751,26 @@ describe('S-BTN-172 filing warnings', () => {
     const text = `${merge}\n${tenancy}`;
     expect(check(`${text}\n\n**Not needed:** B-140 — Only the spec changes.`)).toEqual(check(tenancy));
     expect(check(`${text}\n\n**Not needed:** What to build — One inseparable change.`)).toEqual([
-      expect.stringContaining('B-140:'), expect.stringContaining('exit criterion 2:'),
+      expect.stringContaining('B-140:'), expect.stringContaining('exit criterion "One real GitHub Actions OIDC token'),
     ]);
-    expect(check(`${text}\n\n**Not needed:** exit criterion 2 — The test uses a stub.`)).toEqual([
+    expect(check(`${text}\n\n**Not needed:** exit criterion "One real GitHub Actions OIDC token, from a workflow in a scratch repository, verified by id against a local Baton." — The test uses a stub.`)).toEqual([
       expect.stringContaining('B-140:'), expect.stringContaining('What to build:'),
     ]);
     expect(check(`${text}\n\n**Not needed:** B-140 — \n~~~md\n**Not needed:** What to build — Example.\n~~~`)).toEqual(check(text));
     expect(check('**Not needed:** B-140 — R-BTN-184 is not a citation here.')).toEqual([]);
+  });
+
+  it('keeps an answer with its criterion when items are inserted, removed or reordered', () => {
+    const first = '- [ ] Verify with a live token — in the test arena.';
+    const second = '- Requires a person to sign off.';
+    const answer = '**Not needed:** exit criterion "Verify with a live token \\u2014 in the test arena." — The test uses a fixture — not a live token.';
+    const ticketWith = (...criteria: string[]) => ['### Exit criteria', ...criteria, '', answer].join('\n');
+    const warning = expect.stringContaining('exit criterion "Requires a person to sign off.":');
+    expect(check(ticketWith(first, second))).toEqual([warning]);
+    expect(check(ticketWith(second))).toEqual([warning]);
+    expect(check(ticketWith('- Run unit tests.', second, '- [x] Verify with a live\n  token — in the test arena.'))).toEqual([warning]);
+    expect(check(ticketWith(first.replace('test arena', 'production arena')))).toEqual([
+      expect.stringContaining('exit criterion "Verify with a live token \\u2014 in the production arena.":'),
+    ]);
   });
 });

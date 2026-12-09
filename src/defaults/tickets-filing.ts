@@ -75,9 +75,16 @@ export function filingWarnings(text: string, ticket: { id: string; hasNeeds: boo
   for (const [id, cited] of missing) warn(id, `the status of ${cited.join(', ')} names this open ticket, not declared in depends_on`);
   if (buildItems > FILING_ITEM_LIMIT) warn(BUILD, `${buildItems} numbered items exceed the limit of ${FILING_ITEM_LIMIT}; consider splitting the ticket`);
   if (criteria.length > FILING_ITEM_LIMIT) warn(EXIT, `${criteria.length} criteria exceed the limit of ${FILING_ITEM_LIMIT}; consider splitting the ticket`);
-  if (!ticket.hasNeeds) criteria.forEach((criterion, index) => {
-    const cue = OUTSIDE_CUES.map((pattern) => pattern.exec(criterion)?.[0]).find(Boolean);
-    if (cue) warn(`exit criterion ${index + 1}`, `“${cue}” suggests a person or live credential is needed, but no needs entry is declared`);
-  });
+  if (!ticket.hasNeeds) {
+    // Key by criterion text, not position. Ignore line wrapping and checkbox state.
+    const subjects = new Set(criteria.map((criterion) => criterion.replace(/^\[[ xX]\]\s+/, '').trim().replace(/\s+/g, ' ')));
+    for (const criterion of subjects) {
+      const cue = OUTSIDE_CUES.map((pattern) => pattern.exec(criterion)?.[0]).find(Boolean);
+      if (!cue) continue;
+      // Quote the text and escape the answer delimiter so the printed subject is unambiguous.
+      const subject = `exit criterion ${JSON.stringify(criterion).replaceAll('\u2014', '\\u2014')}`;
+      warn(subject, `“${cue}” suggests a person or live credential is needed, but no needs entry is declared`);
+    }
+  }
   return out;
 }

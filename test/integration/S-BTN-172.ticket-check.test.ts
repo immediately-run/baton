@@ -67,14 +67,14 @@ describe('S-BTN-172 the ticket check', () => {
     expect(result).toMatchObject({ status: 0, stderr: '' });
     expect(result.lines).toEqual([
       expect.stringContaining('tickets/B-1.md: filing warning: B-140:'),
-      expect.stringContaining('tickets/B-1.md: filing warning: exit criterion 1:'),
+      expect.stringContaining('tickets/B-1.md: filing warning: exit criterion "One live credential.":'),
       'baton tickets check: 3 ticket(s), ✓ no findings',
     ]);
     expect(check(dir).lines).toEqual(['baton tickets check: 3 ticket(s), ✓ no findings']);
     expect(check(dir, 'B-1', '--quiet').lines).toEqual([]);
     expect(check(dir, 'B-404')).toMatchObject({ status: 2, stderr: expect.stringContaining('no such ticket') });
     writeFileSync(join(dir, 'tickets/B-1.md'), ticket('id: B-1', `${body}\n\n**Not needed:** B-140 — Only the spec changes.`));
-    expect(check(dir, 'B-1').lines.filter((line) => line.includes('filing warning'))).toEqual([expect.stringContaining('exit criterion 1:')]);
+    expect(check(dir, 'B-1').lines.filter((line) => line.includes('filing warning'))).toEqual([expect.stringContaining('exit criterion "One live credential.":')]);
     expect(check(dir, 'B-2').lines.filter((line) => line.includes('filing warning'))).toHaveLength(2);
   });
 

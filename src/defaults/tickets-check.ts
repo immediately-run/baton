@@ -22,7 +22,7 @@ import { LOCAL_ID } from '../core/validate'; // the board's own grammar, cited b
 import { splitFrontmatter } from '../shared/ticketPr.mjs';
 import { readItems } from './read-items';
 import { ownRepositoryId } from './remote-slug';
-import { joinParts, SPEC_DIR, specParts } from '../../scripts/spec-files.mjs';
+import { joinParts, SPEC_DIR, specParts } from '../../scripts/lib/spec-parts.mjs';
 import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
 import { filingWarnings, ticketProse } from './tickets-filing';
 import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
