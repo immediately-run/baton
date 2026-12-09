@@ -5210,3 +5210,17 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** vltava2-1208 reports that B-436's merge leg declined #761 on purpose: it changes `.baton/tickets.mjs`, a human-only path. The tested head is approved and CI passed.
 - **Resolution:** queued `land.sh 761` (`then761.sh`) after `landq-1209c`. After it merges, archive review round 2 and close B-436.
 - **Autonomous handling:** -
+
+## 2026-12-09 16:50 — #731 (B-521) hand-landed; B-514 queued; B-417 asks for the owner
+
+- **Host:** bering
+- **Tickets:** B-521, B-514, B-417, B-439, B-434, B-416
+- **Why it was needed:**
+  - **#731:** `land.sh 731 --finish`: main was unchanged, the guard exited 0, merged e57bd39b at 16:32.
+  - **B-514 (#703):** its merge leg declined: `.baton/` course graph and launchers. The exact head was approved and CI passed.
+  - **B-417 (#763):** its merge leg declined: the PR changes `CLAUDE.md`. CI passed and the final review left no findings on be72c9ae.
+- **Resolution:**
+  - Queued `land.sh 703` (`then703.sh`) after #761.
+  - B-417 waits for the owner's word, as #771 did.
+  - **To close by PR:** B-521 (archive review rounds 3 and 4); later B-514 (round 6).
+- **Autonomous handling:** -
