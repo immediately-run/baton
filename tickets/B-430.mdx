@@ -3,7 +3,7 @@ title: "B-430 — Needs you lists every open decision, says what each answer doe
 id: B-430
 project: baton
 status: available
-updated: 2026-11-30
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -14,14 +14,14 @@ topics:
   - baton
 owns: {}
 prs: []
-depends_on: []
+depends_on: [B-524]
 ---
 
 **Brief:** the owner, 2026-11-30 (in a Claude Code session on bering): the "needs you experience is super hard to understand": "The mitigation options are not obvious", "Often the mitigations cannot be triggered on-page, they need a CLI command to be run". Asked whether to file this and B-431, the owner answered "yes, your proposed order is good".
 
 **Spec:** [BATON_SPEC §7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3)); [the UX rules](../docs/context/ux.mdx) 1, 3 and 4.
 
-**Depends on:** none. **Related:** B-431 (the batch), B-419 (what `round` runs), B-56 (Baton's own decisions become conditions) and B-161 (one way to ask a person): either may land first, and this ticket's read and buttons then read their rows. B-76 (owners' and members' sessions).
+**Depends on:** B-524. **Related:** B-431 (the batch), B-419 (what `round` runs), B-56 (Baton's own decisions become conditions) and B-161 (one way to ask a person): either may land first, and this ticket's read and buttons then read their rows. B-76 (owners' and members' sessions).
 
 ### What is wrong today
 
@@ -58,3 +58,7 @@ A course's `effect` text is repository data, shown as text (§10.4) and bounded.
 _filed 2026-11-30. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _(2026-12-06: rules re-read: R-BTN-163)_
+
+_(2026-12-08: B-544 (the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), findings A1, A2, B3, D3 and A6, under the owner's "Spec + tickets") makes every Needs-you item one entry answered by `resolve <entry> <option>`: `decision answer` and `decision list` go with no alias, `baton.missing-next`, `baton.selection-attention` and `baton.selection-failed` fold into one "what next?" entry, Baton's suspending conditions become one stop offering `go-on` and `park`, `park` is Hold (B-545), and the unbuilt `ticket route` is not built. This ticket's Needs-you answer overlaps B-544 items 1 and 2: read it against B-544 before claiming; where it says `baton decision answer`, the answer is B-544's `resolve`, and the CLI noun `decision` leaves (B-544 item 7).)_
+
+_(2026-12-08: rules re-read: R-BTN-116, R-BTN-127, R-BTN-163)_

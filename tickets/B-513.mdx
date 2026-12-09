@@ -10,7 +10,7 @@ tags:
   - roadmap-item
 order: 139
 tier: judgement
-description: "Baton's .baton/baton.json declares create-pr with no source, so the home carries a full hand-resynced copy of every leg script; a change to the standard legs reaches bering only when someone copies it. Source create-pr from a pinned Baton commit instead, keep only the adjudicate, merge and review instructions, and prove the path end to end first."
+description: "Baton's .baton/baton.json declares create-pr with no source, so the arena carries a full hand-resynced copy of every leg script; a change to the standard legs reaches bering only when someone copies it. Source create-pr from a pinned Baton commit instead, keep only the adjudicate, merge and review instructions, and prove the path end to end first."
 topics:
   - baton
   - simplification
@@ -27,7 +27,7 @@ was not, so its fix-leg change missed bering's legs until a hand resync. Each le
 every runtime change drifts all nine copies, and `course.json` already differs from the standard one by about 120 lines.
 
 **Spec:** [BATON_SPEC §5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) ([R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1): a
-source, leg instructions and leg overrides in the home, `baton repo init` `--prune` and `--check`);
+source, leg instructions and leg overrides in the arena, `baton repo init` `--prune` and `--check`);
 [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8): the standard
 courses and `run` overrides).
 
@@ -36,7 +36,7 @@ courses and `run` overrides).
 ## Plan
 
 1. **Prove the path first.** Confirm, on a runner and with a test on both hosts where it applies, that a course with a
-   pinned `source` is read by the sync and by a runner's claim at the claim's snapshot, and that the home's
+   pinned `source` is read by the sync and by a runner's claim at the claim's snapshot, and that the arena's
    `legs/<leg>.md` replaces the source's instructions for that leg. If any part is unbuilt, say which and stop: that
    part belongs to B-43 or B-353, and this ticket then depends on it.
 2. **Convert.** Give `create-pr` in `.baton/baton.json` a `source` naming Baton's standard create-pr bundle at a commit
@@ -44,7 +44,7 @@ courses and `run` overrides).
    `.baton/courses/create-pr/` that is not a leg instruction Baton changes: keep `adjudicate.md`, `merge.md` and
    `review.md`; `baton repo init --prune` and `--check` should then report nothing.
 3. **How a fix reaches the legs.** Write in `AGENTS.md` (*The supervising agent*) that a change to the standard legs
-   reaches Baton's runners by a PR moving that pin, and retire the hand rule's `cmp` of the home legs.
+   reaches Baton's runners by a PR moving that pin, and retire the hand rule's `cmp` of the arena's legs.
 
 ### Trust
 
@@ -55,7 +55,7 @@ moving it is a reviewed PR as a hand resync is now.
 ### Invariants
 
 - [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1): every reader — sync, runner claim, re-verification — reads
-  the course at the same snapshot; the home's sourced course directory holds only leg instructions and `run` overrides.
+  the course at the same snapshot; the arena's sourced course directory holds only leg instructions and `run` overrides.
 - [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8): an override replaces `run`, never `close`, and keeps the
   leg's contract version.
 
