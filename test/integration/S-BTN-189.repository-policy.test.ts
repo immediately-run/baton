@@ -184,25 +184,7 @@ describe('S-BTN-189 the repository policy', () => {
   it('S-BTN-185: enrolls a pinned authenticator and approves with touch and verification', async () => {
     await addHumanOwner('ops');
     const path = '/v1/owner/ops/policy';
-    const hardware = await makeKey('sk-ecdsa-sha2-nistp256@openssh.com', 'hardware');
-    const msg = new TextEncoder().encode(hardware.publicKey);
-    const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
-    const decode = (value: string) => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-    const attester = SSH_KEYS['vm-p256'].privateJwk;
-    const { x, y } = hardware.privateJwk;
-    const pin = Uint8Array.of(4, ...decode(attester.x!), ...decode(attester.y!));
-    const rp = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ssh:')));
-    const auth = Uint8Array.of(...rp, 0xc5, 0, 0, 0, 0, ...new Uint8Array(16), 0, 1, 0x42,
-      0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 0x20, ...decode(x!), 0x22, 0x58, 0x20, ...decode(y!),
-      ...decode('oWtjcmVkUHJvdGVjdAM=')); // {"credProtect": 3}
-    const hash = crypto.getRandomValues(new Uint8Array(32));
-    const signingKey = await crypto.subtle.importKey('jwk', attester, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
-    const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signingKey, Uint8Array.of(...auth, ...hash)));
-    const attestation = { attester: b64(pin), authenticator_data: b64(auth), client_data_hash: b64(hash), signature: b64(sig) };
-    const proof = b64(await sshsig(hardware, msg, 'baton-hardware-enrollment@1', 'sha512', { flags: 5 }));
-    const enroll = async (by: TestKey, overrides: Record<string, unknown> = {}) => as(by, '/v1/human-keys', {
-      public_key: hardware.publicKey, signature: b64(await sshsig(by, msg, 'baton-human-keys@1')), attestation, proof, ...overrides,
-    });
+    const { hardware, msg, b64, attestation, enroll } = await hardwareEnrollment();
     expect((await enroll(breakGlass, { attestation: { ...attestation, attester: b64(new Uint8Array(65)) } })).json.code).toBe('invalid-params');
     expect((await enroll(breakGlass, { attestation: { ...attestation, signature: b64(new Uint8Array(64)) } })).json.code).toBe('invalid-params');
     expect((await enroll(human)).status).toBe(403);
@@ -230,6 +212,53 @@ describe('S-BTN-189 the repository policy', () => {
     expect(await eligibleInOps()).toBe(false);
     expect((await enroll(breakGlass)).status).toBe(200);
     expect(await eligibleInOps()).toBe(true);
+  });
+
+  it('S-BTN-192: recovers a persisted hardware human gate without changing the minimum', async () => {
+    await addHumanOwner('ops');
+    const { hardware, enroll } = await hardwareEnrollment();
+    const policy = { ...COOPERATIVE, human_key: 'hardware', approvers: { members: ['human'], trust: ['human'], policy: ['human'] } };
+    const path = '/v1/owner/ops/policy';
+    const owners = '/v1/owner/ops/owners';
+    const replacement = { public_key: hardware.publicKey };
+    // Simulate legacy state. A normal policy write would refuse to install these lists.
+    const policy_json = canonicalJson(policy);
+    const previous = await policyRow('ops');
+    await withCore((c) => seedRepositoryPolicyIn(c.store, {
+      repository_id: 'ops', version: 2, policy_json, hash: sha256HexSync(policy_json), previous_hash: previous.hash,
+      changed_by: 'server', approver: null, preset: null, at: T0,
+    }));
+    const locked = await policyRow('ops');
+    const update = { base_version: 2, policy: { ...policy, paths: { ...policy.paths, protected: ['spec/**'] } } };
+    for (const key of [owner, human, breakGlass]) {
+      expect((await as(key, path, update, 'PUT')).json.code).toBe('forbidden');
+      expect((await as(key, owners, replacement)).json.code).toBe('forbidden');
+    }
+
+    // Even an sk-* key on a host line cannot approve until its attestation is verified.
+    await setHumanKeys(breakGlass, hardware);
+    expect((await as(hardware, owners, replacement, 'POST', 5)).json.code).toBe('forbidden');
+    await setHumanKeys(breakGlass);
+    expect((await enroll(breakGlass)).status).toBe(200);
+    // Enrollment alone does not make the key an owner-route credential.
+    expect((await as(hardware, owners, replacement, 'POST', 5)).json.code).toBe('unauthenticated');
+
+    await setHumanKeys(breakGlass, hardware);
+    expect((await as(breakGlass, owners, replacement)).json.code).toBe('forbidden');
+    expect((await as(hardware, owners, replacement, 'POST', 1)).status).toBe(401);
+    expect((await as(hardware, owners, replacement, 'POST', 5)).status).toBe(200);
+    await setHumanKeys(breakGlass);
+    expect(await policyRow('ops')).toEqual(locked);
+
+    // The new owner now approves normally, without relying on the temporary host line.
+    const approved = await as(hardware, path, update, 'PUT', 5);
+    expect(approved.status).toBe(200);
+    expect(approved.json.changed).toEqual(['paths.protected']);
+    expect(approved.json.guarantees['human-gates-hardware']).toBe(true);
+    expect(await policyRow('ops')).toMatchObject({
+      version: 3, policy_json: canonicalJson(update.policy), previous_hash: locked.hash,
+      approver: 'human', changed_by: `owner:${hardware.fingerprint}`,
+    });
   });
 
   it('protected applied without a human_only key is refused; with one, every guarantee but three holds once the checker reports', async () => {
@@ -440,6 +469,29 @@ describe('S-BTN-189 the repository policy', () => {
 async function sha256Of(text: string) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function hardwareEnrollment() {
+  const hardware = await makeKey('sk-ecdsa-sha2-nistp256@openssh.com', 'hardware');
+  const msg = new TextEncoder().encode(hardware.publicKey);
+  const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+  const decode = (value: string) => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const attester = SSH_KEYS['vm-p256'].privateJwk;
+  const { x, y } = hardware.privateJwk;
+  const pin = Uint8Array.of(4, ...decode(attester.x!), ...decode(attester.y!));
+  const rp = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ssh:')));
+  const auth = Uint8Array.of(...rp, 0xc5, 0, 0, 0, 0, ...new Uint8Array(16), 0, 1, 0x42,
+    0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 0x20, ...decode(x!), 0x22, 0x58, 0x20, ...decode(y!),
+    ...decode('oWtjcmVkUHJvdGVjdAM=')); // {"credProtect": 3}
+  const hash = crypto.getRandomValues(new Uint8Array(32));
+  const signingKey = await crypto.subtle.importKey('jwk', attester, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signingKey, Uint8Array.of(...auth, ...hash)));
+  const attestation = { attester: b64(pin), authenticator_data: b64(auth), client_data_hash: b64(hash), signature: b64(sig) };
+  const proof = b64(await sshsig(hardware, msg, 'baton-hardware-enrollment@1', 'sha512', { flags: 5 }));
+  const enroll = async (by: TestKey, overrides: Record<string, unknown> = {}) => as(by, '/v1/human-keys', {
+    public_key: hardware.publicKey, signature: b64(await sshsig(by, msg, 'baton-human-keys@1')), attestation, proof, ...overrides,
+  });
+  return { hardware, msg, b64, attestation, enroll };
 }
 
 /** Register `key` as a human-only key, signed by `by` (a live human_only key: the break-glass
