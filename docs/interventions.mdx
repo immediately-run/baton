@@ -5325,3 +5325,16 @@ session's commands since 00:00 with this log and with GitHub.
   - **The queue:** stopped the old chain; `landq-1209d.sh` lands 771, 747, 763, 752 and 761; hold lifted. #696 waits for the CLI pin move; #634, #662 and #703 wait for the owner.
   - **B-553:** PR #802 adds its `needs: person:confirm the compatible B-553 client cutoff …`. `merge802.sh` merges it on green CI and guard 0, then waits until Baton serves the need. The owner then answers "Landed and synced".
 - **Autonomous handling:** -
+
+## 2026-12-09 19:55 — Fieldhouse #120 merged; #799's ticket check fixed
+
+- **Host:** bering
+- **Tickets:** FLDH-140, FLDH-141, B-583, B-584
+- **Why it was needed:**
+  - **Fieldhouse #120:** the owner said "yes" (19:53) to merging it on green CI; its `check` and `integration` checks passed.
+  - **#799:** CI failed at 18:50 on `baton tickets check`: B-583 and B-584 had no `_filed` line in a `## Status` section. My filing missed it, and the local `check:wiki` does not run that check.
+- **Resolution:**
+  - Merged Fieldhouse #120 at its checked head (785a94f18).
+  - #799: added `### Trust`, `### Invariants` and `## Status` with the `_filed` line to both tickets (db30120a2). `baton tickets check` reports no findings. Restarted `merge799.sh`.
+  - **Lesson:** run `node cli/baton.mjs tickets check` as well as `check:wiki` before pushing a Baton ticket.
+- **Autonomous handling:** -
