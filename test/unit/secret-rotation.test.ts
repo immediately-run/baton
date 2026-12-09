@@ -16,6 +16,10 @@ import { openStore } from '../../src/local/store';
 import { BatonApi, envAuth } from '../../src/runner/api';
 import { hbBody } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
+import { RECOMMENDED_CLIENT } from '../../src/core/http';
+
+/** The version every CLI request names (R-BTN-197): a signed request without it is an old client's. */
+const CLI = { 'Baton-Client': `baton/${RECOMMENDED_CLIENT}` };
 
 const exec = promisify(execFile);
 const appId = 123;
@@ -249,7 +253,7 @@ it('S-BTN-339 expires the old verifier at the staged cutoff and raises one condi
   const conditions = () => host.core.conditions.needsYou().filter((c) => c.type === 'baton.webhook-rotation-expired');
   try {
     await host.start();
-    expect((await host.handle(await signedRequest(admin, `${origin}${adminRead.path}`, {}))).status).toBe(200);
+    expect((await host.handle(await signedRequest(admin, `${origin}${adminRead.path}`, { headers: CLI }))).status).toBe(200);
     let now = cutoff - 1;
     host.core.now = () => now;
     binding = staged(cutoff);

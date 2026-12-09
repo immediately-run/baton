@@ -115,7 +115,7 @@ Enterprise hosts.
     `arenas`; its actions' ids are `arena.*` and `admin.arena.*`, and their scope is `arena`
     (R-BTN-127). A git repository keeps its own names: the forge path (`github`), `repos:`,
     `code_repos` and the runner's `?repo=`. So does a course file's committed syntax: the
-    branch pattern's `{repository}` token (R-BTN-140), which a runner fills with the arena's
+    branch pattern's `{repository}` token (R-BTN-141), which a runner fills with the arena's
     id, keeps its spelling, since course files already in git use it.
   - **The old names are not served.** A request under `/v1/repositories`,
     `/v1/admin/repositories` or `/v1/ui/repositories` answers `not-found`, as any unmatched

@@ -15,6 +15,10 @@ import { LocalHost } from '../../src/local/host'
 ;
 import { openStore } from '../../src/local/store';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
+import { RECOMMENDED_CLIENT } from '../../src/core/http';
+
+/** The version every CLI request names (R-BTN-197): a signed request without it is an old client's. */
+const CLI = { 'Baton-Client': `baton/${RECOMMENDED_CLIENT}` };
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const ORIGIN = 'http://127.0.0.1';
@@ -46,7 +50,7 @@ async function fresh(seed: Record<string, unknown>[], admin: TestKey, store = op
 
 const ownerOf = (entry: Record<string, unknown>) => (entry.owner_keys as string[])[0];
 /** `GET /v1/admin/arenas` as B-90's `baton admin arenas` asks it, signed by `key`. */
-const registry = async (host: LocalHost, key: TestKey) => host.handle(await signedRequest(key, `${ORIGIN}/v1/admin/arenas`, {}));
+const registry = async (host: LocalHost, key: TestKey) => host.handle(await signedRequest(key, `${ORIGIN}/v1/admin/arenas`, { headers: CLI }));
 
 describe('B-91: a rebuilt instance serves the owner CLI without a manual re-add', () => {
   it('baton’s own entry registers it with the owner key it names, and the owner CLI works at once', async () => {
@@ -89,7 +93,7 @@ describe('B-91: a rebuilt instance serves the owner CLI without a manual re-add'
     const runner = await makeKey('ssh-ed25519', 'owner-route-runner');
     const host = await fresh([{ ...batonEntry(), owner_keys: [owner.publicKey] }], admin);
     const body = JSON.stringify({ public_key: runner.publicKey, hostname: 'seeded-owner-host', capabilities: ['agent-venue'] });
-    const res = await host.handle(await signedRequest(owner, `${ORIGIN}/v1/owner/baton/grants`, { body }));
+    const res = await host.handle(await signedRequest(owner, `${ORIGIN}/v1/owner/baton/grants`, { body, headers: CLI }));
     expect(res.status).toBe(200);
     expect(host.core.store.exec<{ credential_id: string; granted_by: string }>('SELECT credential_id, granted_by FROM runner_grants').toArray())
       .toEqual([{ credential_id: runner.fingerprint, granted_by: `owner:${owner.fingerprint}` }]);
@@ -103,7 +107,7 @@ describe('B-91: a rebuilt instance serves the owner CLI without a manual re-add'
     expect(((await res.json()) as { seed_owners?: string[] }).seed_owners).toEqual(['baton']);
     // And its owner CLI has no owner to sign as: the key of nobody on baton is `unauthenticated`.
     const stranger = await makeKey('ssh-ed25519', 'before-stranger');
-    expect((await host.handle(await signedRequest(stranger, `${ORIGIN}/v1/owner/baton/grants`, {}))).status).toBe(401);
+    expect((await host.handle(await signedRequest(stranger, `${ORIGIN}/v1/owner/baton/grants`, { headers: CLI }))).status).toBe(401);
   });
 
   it('a start whose seed names a malformed owner_keys registers nothing: a broken deploy is seen at once', async () => {
