@@ -49,6 +49,8 @@ export interface TicketSource {
   versions?: 'pinned' | 'current' | null;
   /** Report live tickets with no rank as missing orders, without changing source identity. */
   reportUnranked?: boolean;
+  /** The source's depends_at entries are Markdown waits_for, resolved and checked as such. */
+  markdownWaits?: boolean;
   /** One ticket as the leg reads it, at `version` for a pinned source. Required of a source
    *  that declares `versions`. */
   read?(id: string, o?: { version?: string | null; checkout?: string }): Promise<{ version?: string; ticket: unknown }>;

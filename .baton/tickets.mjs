@@ -250,6 +250,7 @@ function ticketsMarkdown(files, settings = {}) {
       throw new Error(`${f.path}: repos names ${unknown}, which the baton.json repos map does not resolve`);
     }
     const dep = strList(fm.depends_on);
+    const waits = [...new Set(strList(fm.waits_for))];
     const rawNeeds = fm.needs ?? [];
     if (!Array.isArray(rawNeeds) || rawNeeds.length > OUTSIDE_NEEDS_MAX) {
       throw new Error(`${f.path}: needs must be a list of at most ${OUTSIDE_NEEDS_MAX}`);
@@ -273,6 +274,7 @@ function ticketsMarkdown(files, settings = {}) {
       operator_only: tags.includes("OP"),
       expedite: tags.includes("EXPEDITE"),
       depends_on: dep,
+      ...waits.length ? { depends_at: waits.map((ticket) => ({ ticket, done: true })) } : {},
       ...needs.length ? { outside_needs: needs } : {},
       blocked_by: [],
       repos: resolved,
@@ -437,6 +439,7 @@ var entry_default = {
   // §12.3's grammar refuses).
   versions: "pinned",
   reportUnranked: true,
+  markdownWaits: true,
   async tickets(ctx) {
     const files = readItems(ctx.root, ctx.settings.items).filter((f) => /^(\w[\w-]*\.mdx|archive\/\w[\w-]*\.mdx)$/.test(f.path));
     const result = stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items);

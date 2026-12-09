@@ -147,6 +147,27 @@ async function recordedReviews(...reviews: PrFact['reviews']): Promise<void> {
 }
 
 describe('S-BTN-43 a repository with no course code', () => {
+  it('Baton’s Markdown override posts whole-ticket waits without rewriting depends_on', async () => {
+    await init(repo.dir, '--own');
+    repo.write('.baton/tickets.mjs', readFileSync('.baton/tickets.mjs', 'utf8'));
+    repo.write('tickets/A-1.mdx', '---\nid: A-1\nwaits_for: [A-2]\n---\n');
+    repo.write('tickets/A-2.mdx', '---\nid: A-2\n---\n');
+    repo.write('tickets/A-3.mdx', '---\nid: A-3\ndepends_on: [A-2]\n---\n');
+    repo.commit();
+    await repo.sync();
+    const blocks = () => rows("SELECT leg, ref FROM ticket_blocks WHERE ticket_id = ? AND kind = 'ticket'", 'docs:A-1');
+    expect(await blocks()).toEqual([{ leg: '', ref: 'docs:A-2@done' }]);
+    expect(await recommendable('A-1')).toHaveLength(0);
+    expect(await rows("SELECT depends_on, depends_at FROM tickets WHERE id = 'docs:A-3'"))
+      .toEqual([{ depends_on: '["docs:A-2"]', depends_at: '[]' }]);
+
+    repo.write('tickets/A-2.mdx', '---\nid: A-2\nstatus: done\n---\n');
+    repo.commit();
+    await repo.sync();
+    expect(await blocks()).toEqual([]);
+    expect(await recommendable('A-1')).toHaveLength(1);
+  });
+
   it('names unranked open tickets, updates one advisory condition and closes it when ranked', async () => {
     await init(repo.dir, '--own');
     for (let i = 10; i < 61; i++) repo.write(`tickets/extra-${i}.md`, `---\nid: T-${i}\n---\n`);

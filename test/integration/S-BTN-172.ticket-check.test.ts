@@ -8,7 +8,7 @@
 // the CLI, which writes a real git checkout and bundles the command with esbuild.
 import { describe, it, expect, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -48,15 +48,16 @@ afterAll(() => {
 });
 
 describe('S-BTN-172 the ticket check', () => {
-  it('refuses an unknown waits_for id and a mixed dependency cycle', () => {
+  it.each(['default', 'Baton override'])('%s source refuses an unknown waits_for id and a mixed dependency cycle', (source) => {
     const dir = repo({
-      'tickets/A-1.md': ticket('id: A-1\ndepends_on: [A-2]'),
-      'tickets/A-2.md': ticket('id: A-2\nwaits_for: [A-1, A-99]'),
+      'tickets/A-1.mdx': ticket('id: A-1\ndepends_on: [A-2]'),
+      'tickets/A-2.mdx': ticket('id: A-2\nwaits_for: [A-1, A-99]'),
+      ...(source === 'Baton override' ? { '.baton/tickets.mjs': readFileSync(join(ROOT, '.baton/tickets.mjs'), 'utf8') } : {}),
     });
     const r = check(dir);
     expect(r.status).toBe(1);
-    expect(r.lines).toContain('tickets/A-1.md: a dependency cycle: A-1 → A-2 → A-1');
-    expect(r.lines).toContain('tickets/A-2.md: waits_for names A-99, which is neither live nor closed');
+    expect(r.lines).toContain('tickets/A-1.mdx: a dependency cycle: A-1 → A-2 → A-1');
+    expect(r.lines).toContain('tickets/A-2.mdx: waits_for names A-99, which is neither live nor closed');
   });
 
   it('a clean repository: exit 0 and the count', () => {

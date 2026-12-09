@@ -182,14 +182,16 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   // store can tell a stale read to refuse one.
   let result: TicketsResult;
   let sourceKind: 'markdown' | 'custom' = 'markdown';
+  let markdownWaits = true;
   let reportUnranked = true;
   let sourceVersions: 'pinned' | 'current' | null = 'pinned';
   const own = join(root, '.baton', 'tickets.mjs');
   const ctx = { root, settings, ...(record?.versions != null ? { versions: record.versions } : {}) };
   if (existsSync(own)) {
-    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown } };
+    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown } };
     if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
     sourceKind = 'custom';
+    markdownWaits = mod.default.markdownWaits === true;
     reportUnranked = mod.default.reportUnranked === true;
     const declared = mod.default.versions;
     if (declared !== undefined && declared !== null) {
@@ -224,7 +226,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   // run here, before the forge is read, with the same words the post would be refused with.
   const ownRepoId = ownRepositoryId(root, batonJson.repos ?? {});
   const qualified = [...new Set(result.tickets.filter((t) => !closedIds.has(t.id)).flatMap((t) => [
-    ...t.depends_on, ...(sourceKind === 'markdown' ? (t.depends_at ?? []).map((d) => d.ticket) : []),
+    ...t.depends_on, ...(markdownWaits ? (t.depends_at ?? []).map((d) => d.ticket) : []),
   ].filter((d) => d.includes(':'))))];
   if (ownRepoId != null && qualified.some((d) => d.startsWith(`${ownRepoId}:`))) {
     for (const d of qualified) {
@@ -378,12 +380,13 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       course.legs.review.max_runs = readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`));
     }
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
-    const start = course.start_leg;
-    if (sourceKind === 'markdown' && start) scopedDependencies.add(c.id);
-    if (sourceKind === 'markdown') for (const t of tickets) {
-      if (!start && !t.depends_at) continue;
+    // An override can opt into Markdown waits without changing its legacy depends_on output.
+    const startLeg = sourceKind === 'markdown' ? course.start_leg : undefined;
+    if (startLeg) scopedDependencies.add(c.id);
+    if (markdownWaits) for (const t of tickets) {
+      if (!startLeg && !t.depends_at) continue;
       t.depends_at = [
-        ...(start ? [...new Set(t.depends_on)].map((ticket) => ({ ticket, done: true as const, leg: start })) : []),
+        ...(startLeg ? [...new Set(t.depends_on)].map((ticket) => ({ ticket, done: true as const, leg: startLeg })) : []),
         ...(t.depends_at ?? []),
       ].filter((d) => !doneIds.has(d.ticket));
     }
