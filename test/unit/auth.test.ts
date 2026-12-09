@@ -10,6 +10,7 @@ const envAtCodesFloor = { ...env, TEST_MIN_CLIENT: undefined } as typeof env;
 import { errors, generateKeyPair, SignJWT } from 'jose';
 import { authorityOf, contentDigest, KEY_TYPES, parseAdminKeys, parseSshKey, verifyFailure, verifyRequest, verifySyncToken } from '../../src/core/auth';
 import { front } from '../../src/core/front';
+import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import keygen from '../fixtures/sshsig/ssh-keygen.json';
 import { accessToken, call, keyCall, ORIGIN, ownerCall, putRunnerGrant, SSH_KEYS, syncCall, syncToken, withCore } from '../helpers';
@@ -354,6 +355,9 @@ describe('the front stops a bad signature before the object (R3-1239)', () => {
   const seen: string[] = [];
   const to = async (r: Request) => (seen.push(r.headers.get('X-Baton-Signed') ?? ''), new Response('{}'));
   const T = 1792065600;
+  // The CLI's every request names its version (R-BTN-197); a signed request without it is a
+  // client older than the header, refused before its signature is read.
+  const headers = { 'Baton-Client': `baton/${RECOMMENDED_CLIENT}` };
 
   it.each([
     ['unsigned in part', (h: Headers) => h.delete('Signature')],
@@ -361,7 +365,7 @@ describe('the front stops a bad signature before the object (R3-1239)', () => {
     ['mis-digested', (h: Headers) => h.set('Content-Digest', 'sha-256=:AAAA:')],
   ])('%s', async (_what, edit) => {
     seen.length = 0;
-    const req = await signedRequest(await makeKey('ssh-ed25519', 'x'), `${ORIGIN}/v1/runner/mode`, { created: T });
+    const req = await signedRequest(await makeKey('ssh-ed25519', 'x'), `${ORIGIN}/v1/runner/mode`, { created: T, headers });
     const h = new Headers(req.headers);
     edit(h);
     const res = await front(new Request(req.url, { headers: h }), envAtCodesFloor, to);
@@ -371,7 +375,7 @@ describe('the front stops a bad signature before the object (R3-1239)', () => {
 
   it('for another host', async () => {
     seen.length = 0;
-    const req = await signedRequest(await makeKey('ssh-ed25519', 'x'), 'https://another-baton.example/v1/runner/mode', { created: T });
+    const req = await signedRequest(await makeKey('ssh-ed25519', 'x'), 'https://another-baton.example/v1/runner/mode', { created: T, headers });
     expect((await front(req, envAtCodesFloor, to)).status).toBe(401);
     expect(seen).toEqual([]);
   });
@@ -379,7 +383,7 @@ describe('the front stops a bad signature before the object (R3-1239)', () => {
   it('a well-formed one goes on, with its keyid and its body, and a forged X-Baton-Signed is replaced', async () => {
     seen.length = 0;
     const k = await makeKey('ecdsa-sha2-nistp256', 'x');
-    const req = await signedRequest(k, `${ORIGIN}/v1/runner/heartbeat`, { body: '{"b":1}', created: T, headers: { 'X-Baton-Signed': 'SHA256:forged' } });
+    const req = await signedRequest(k, `${ORIGIN}/v1/runner/heartbeat`, { body: '{"b":1}', created: T, headers: { ...headers, 'X-Baton-Signed': 'SHA256:forged' } });
     let body = '';
     const res = await front(req, envAtCodesFloor, async (r) => ((body = await r.text()), to(r)));
     expect(res.status).toBe(200);
