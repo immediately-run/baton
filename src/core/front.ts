@@ -19,16 +19,19 @@ import { checkLogin, REPOSITORY_ID } from './validate';
 import page from '../dashboard/dist/index.html';
 import style from '../dashboard/dist/app.css';
 import script from '../dashboard/dist/app.js';
+import { FAVICON_SVG } from './brand';
 
 /** How the front reaches the one core (§3): the request carries only the principal headers
  *  the front set. */
 export type Forward = (req: Request) => Promise<Response>;
 
 /** The dashboard's two code assets (B-193): the one bundle `npm run build:ui` builds and this
- *  Worker and the local host embed as text (R-BTN-55) — never Workers assets. */
+ *  Worker and the local host embed as text (R-BTN-55) — never Workers assets — and the tab's
+ *  icon, Baton's mark (src/core/brand.ts). */
 const ASSETS: Record<string, [string, string]> = {
   '/dashboard/app.css': [style, 'text/css; charset=utf-8'],
   '/dashboard/app.js': [script, 'text/javascript; charset=utf-8'],
+  '/dashboard/favicon.svg': [FAVICON_SVG, 'image/svg+xml; charset=utf-8'],
 };
 const PAGE: [string, string] = [page, 'text/html; charset=utf-8'];
 
