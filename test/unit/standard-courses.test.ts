@@ -9,7 +9,8 @@
 // `address` rounds does (B-96 review round 1, 1-A-1: `review` at 3 refused that fourth
 // `max-runs` and left `adjudicate` unreachable).
 import { describe, it, expect } from 'vitest';
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { validateCourse } from '../../src/core/course';
 import { graphOf, onGraph, type Step } from '../../src/core/graph';
@@ -17,12 +18,38 @@ import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testC
 import { APPROVAL_STAGES, BUILT_INS, DEFAULT_COURSE, SPEC_TO_TICKETS_COURSE, buildAppWaits, builtIn, scaffoldable } from '../../src/defaults/courses';
 import { CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
-import { OWN_CREATE_PR_INSTRUCTIONS, stubBytes } from '../../src/defaults/stubs';
+import { OWN_CREATE_PR_INSTRUCTIONS, stubBytes, writeStandardSources } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
 import { GitRepo } from '../lib/gitRepo';
 
 const instructionsDir = (id: string) => join(__dirname, '..', '..', 'src', 'defaults', 'courses', id);
 const tosOf = (to: string | string[]): string[] => (Array.isArray(to) ? to : [to]);
+
+function legPaths(dir: string): string[] {
+  const legs = join(dir, 'legs');
+  try {
+    return readdirSync(legs, { recursive: true, withFileTypes: true })
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/'));
+  } catch (error) {
+    const { code, path } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT' && path === legs) return [];
+    throw error;
+  }
+}
+
+function createPrLegDifferences(own: string, standard: string): string[] {
+  const differences: string[] = [];
+  for (const path of [...new Set([...legPaths(own), ...legPaths(standard)])].sort()) {
+    if (OWN_CREATE_PR_INSTRUCTIONS.has(path)) continue;
+    const local = join(own, path);
+    const source = join(standard, path);
+    if (!lstatSync(local, { throwIfNoEntry: false })?.isFile()) differences.push(`${path}: missing or not a regular file in create-pr`);
+    else if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) differences.push(`${path}: missing or not a regular file in standard-create-pr`);
+    else if (!readFileSync(local).equals(readFileSync(source))) differences.push(`${path}: differs from standard-create-pr`);
+  }
+  return differences;
+}
 
 describe('the standard courses (R-BTN-131)', () => {
   it('are create-pr, review-pr, bug-report, draft-ticket, decision, build-app, create-spec and spec-to-tickets; create-pr is the default', () => {
@@ -189,19 +216,47 @@ describe('the standard courses (R-BTN-131)', () => {
     const courses = join(__dirname, '..', '..', '.baton', 'courses');
     const own = join(courses, 'create-pr');
     const standard = join(courses, 'standard-create-pr');
-    const legPaths = (dir: string) => readdirSync(join(dir, 'legs'), { recursive: true, withFileTypes: true })
-      .filter((entry) => !entry.isDirectory())
-      .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/'));
-    const differences: string[] = [];
-    for (const path of [...new Set([...legPaths(own), ...legPaths(standard)])].sort()) {
-      if (OWN_CREATE_PR_INSTRUCTIONS.has(path)) continue;
-      const local = join(own, path);
-      const source = join(standard, path);
-      if (!lstatSync(local, { throwIfNoEntry: false })?.isFile()) differences.push(`${path}: missing or not a regular file in create-pr`);
-      else if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) differences.push(`${path}: missing or not a regular file in standard-create-pr`);
-      else if (!readFileSync(local).equals(readFileSync(source))) differences.push(`${path}: differs from standard-create-pr`);
+    expect(createPrLegDifferences(own, standard), 'Run node scripts/write-standard-sources.mjs to refresh copied leg files').toEqual([]);
+  });
+
+  it("regeneration refreshes stale and missing create-pr legs without replacing Baton's graph or instructions (S-BTN-105, B-526)", async () => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-standard-sources-'));
+    try {
+      const courses = join(root, '.baton', 'courses');
+      const own = join(courses, 'create-pr');
+      const standard = join(courses, 'standard-create-pr');
+      mkdirSync(join(own, 'legs'), { recursive: true });
+      const preserved = new Map([...OWN_CREATE_PR_INSTRUCTIONS, 'course.json'].map((path) => [path, `Own ${path}\n`]));
+      for (const [path, text] of preserved) writeFileSync(join(own, path), text);
+      writeFileSync(join(own, 'legs/fix.mjs'), 'stale');
+
+      await writeStandardSources(root);
+
+      expect(readFileSync(join(own, 'legs/fix.mjs'))).toEqual(readFileSync(join(standard, 'legs/fix.mjs')));
+      expect(createPrLegDifferences(own, standard)).toEqual([]);
+      for (const [path, text] of preserved) expect(readFileSync(join(own, path), 'utf8'), path).toBe(text);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
-    expect(differences, 'Run node scripts/write-standard-sources.mjs to refresh copied leg files').toEqual([]);
+  }, 60_000);
+
+  it('names each non-exempt file when either create-pr leg directory is missing (S-BTN-105, B-526)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-create-pr-parity-'));
+    try {
+      const present = join(root, 'present');
+      const missing = join(root, 'missing');
+      mkdirSync(join(present, 'legs'), { recursive: true });
+      const files = ['legs/fix.md', 'legs/fix.mjs'];
+      for (const path of [...files, ...OWN_CREATE_PR_INSTRUCTIONS]) writeFileSync(join(present, path), path);
+      expect(createPrLegDifferences(missing, present)).toEqual(files.map((path) => `${path}: missing or not a regular file in create-pr`));
+      expect(createPrLegDifferences(present, missing)).toEqual(files.map((path) => `${path}: missing or not a regular file in standard-create-pr`));
+
+      mkdirSync(missing);
+      writeFileSync(join(missing, 'legs'), 'not a directory');
+      expect(() => createPrLegDifferences(missing, present)).toThrow(/ENOTDIR/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("create-pr's implement and fix instructions carry the shared-file rule, and this repository's own .baton copies with them (B-102)", () => {
