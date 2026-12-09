@@ -305,10 +305,18 @@ export class Registry {
   /** R-BTN-93: a sync key for `repository` in `role`. A key serves one repository and holds one
    *  role (R-BTN-57): one that is already a sync key, a runner, probe or courier credential, or an
    *  administrator's key is refused `conflict`. `adminKeys` are BATON_ADMIN_KEYS' lines. */
-  async addSyncKey(repository: string, publicKey: string, role: 'sync' | 'mirror', addedBy: string, adminKeys: string[]): Promise<string> {
+  async addSyncKey(repository: string, publicKey: string, role: 'sync' | 'mirror', addedBy: string, adminKeys: string[], beforeInsert?: (fingerprint: string) => void): Promise<string> {
     const key = await this.prepareSyncKey(publicKey, adminKeys);
-    this.c.store.transaction(() => this.insertSyncKey(repository, key, role, addedBy));
+    this.c.store.transaction(() => {
+      beforeInsert?.(key.fingerprint);
+      this.insertSyncKey(repository, key, role, addedBy);
+    });
     return key.fingerprint;
+  }
+
+  revokeSyncKey(repository: string, fingerprint: string): boolean {
+    return this.rows('UPDATE sync_keys SET revoked_at = ? WHERE fingerprint = ? AND repository_id = ? AND revoked_at IS NULL RETURNING fingerprint',
+      this.c.now(), fingerprint, repository).length > 0;
   }
 
   /** The awaited half of adding a sync key: its fingerprint, its stored line, and the
