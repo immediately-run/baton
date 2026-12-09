@@ -25,8 +25,8 @@ find out which before anything else:
   When you finish, every finding of that round is closed: fixed in a pushed commit, or answered
   on its own thread.
 
-The ticket's file is `$BATON_TICKET_FILE`. Any push is tested again by the gate before the next
-round reviews it.
+The ticket's file is `$BATON_TICKET_FILE`. Run the tests covering what you changed before pushing. Leave the full suite to CI and the
+pre-merge gate. The next review still waits for CI.
 
 > **How the stub runs you** — Baton's contract for the `agent_command` author: your command
 > line splits into words as `sh` would (quotes honoured, no substitutions) and executes
@@ -87,13 +87,12 @@ round reviews it.
   with any other fixes for that repository. Add commits; never rebase.
 - For each PR failure that does not reproduce on the base and was not already fixed there, fix
   the PR's cause, not the test: never skip, disable or weaken a test, and never make the gate's
-  script itself do less. Push one commit carrying those fixes; the gate runs again on the
-  pushed head.
+  script itself do less. Push one commit carrying those fixes for the next review.
 - After handling all failures, report any that still reproduce on the default branch and where.
   If there is nothing to fix or merge, do not push just to trigger the gate again.
 - You run after a red home gate only while the merge candidate is still the tree that red tested:
-  when anyone has pushed since, or a default-branch move changes the merge, the gate runs again
-  first, without you. So a run that pushes nothing beyond the stub's merge fixed nothing; it
+  when anyone has pushed since, or a default-branch move changes the merge, the ticket goes to review
+  without you. So a run that pushes nothing beyond the stub's merge fixed nothing; it
   ends `blocked`, and the ticket waits for the owner.
 
 ## For each finding, most severe first

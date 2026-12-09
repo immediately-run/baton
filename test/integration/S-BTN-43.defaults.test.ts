@@ -8,7 +8,7 @@
 // tickets on the `create-pr` course (the file without `id` is none, the `done` one closed); the
 // dependent ticket is not ready until its dependency is done; the ticket moves
 // filed → pr-open (run-tests ready, then review waiting on ci, then ready) → reviewed (fix
-// ready) → fixed (run-tests ready, then review ready) → reviewed (merge ready) → merged; after
+// ready) → fixed (review waits for CI) → reviewed (run-tests, then merge) → merged; after
 // the eject the edited source's tickets are posted; Baton's
 // src/core/ gains no line (the boundary test asserts the defaults' exemption and core's
 // non-import); a second run where the PR is authored and reviewed by one identity, with
@@ -118,7 +118,8 @@ function rev(author: string, state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTE
 let gateRunner: number | null = null;
 /** Baton's record of each gate's run: a finished claim on T-1 whose run-tests leg passed the
  *  marker's sha as its evidence (what a runner's advance records, R-BTN-63). */
-async function recorded(...gates: Gate[]): Promise<void> {
+const recorded = (...gates: Gate[]) => recordedAt('pr-open', ...gates);
+async function recordedAt(station: string, ...gates: Gate[]): Promise<void> {
   gateRunner ??= (await register('vm-a')).id;
   for (const g of gates) {
     if ((await rows('SELECT 1 FROM claims WHERE request_id = ?', `gate:${g.nonce}`)).length) continue;
@@ -128,7 +129,7 @@ async function recorded(...gates: Gate[]): Promise<void> {
     });
     const [{ id }] = await rows<{ id: number }>('SELECT id FROM claims WHERE request_id = ?', `gate:${g.nonce}`);
     await seedClaimLeg({
-      claim_id: id, seq: 1, leg: 'run-tests', from_station: 'pr-open', to_station: 'pr-open', started_at: 0,
+      claim_id: id, seq: 1, leg: 'run-tests', from_station: station, to_station: station, started_at: 0,
       started_observation: 0, finished_at: g.at, evidence: g.sha,
     });
   }
@@ -278,29 +279,26 @@ describe('S-BTN-43 a repository with no course code', () => {
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'pr-open', next_leg: 'review' });
     expect((await nextOf('T-1'))[0]).toMatchObject({ state: 'ready', waiting_on: null });
 
-    // A review requests changes; a fix is pushed — the push re-opens the gate, and its green
-    // marker queues the second round; a review approves; the PR merges.
+    // A fix goes straight to review; approval then queues the pre-merge gate.
     const changes = [rev('r1', 'CHANGES_REQUESTED', 100)];
     await recordedReviews(...changes);
     repo.facts = [fact(7, 'open', ['success'], changes, T0 - 200, [first])];
     await repo.sync();
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
-    repo.facts = [fact(7, 'open', ['success'], changes, T0 - 50, [first], [T0 - 200, T0 - 50])];
-    await repo.sync();
-    expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'fixed', next_leg: 'run-tests' });
-    expect((await nextOf('T-1'))[0]).toMatchObject({ leg: 'run-tests', state: 'ready' });
-    const second = gate(40);
-    await recorded(second);
-    repo.facts = [fact(7, 'open', ['success'], changes, T0 - 50, [first, second], [T0 - 200, T0 - 50])];
+    repo.facts = [fact(7, 'open', [null], changes, T0 - 50, [first], [T0 - 200, T0 - 50])];
     await repo.sync();
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'fixed', next_leg: 'review' });
-    expect((await nextOf('T-1'))[0]).toMatchObject({ leg: 'review', state: 'ready' });
+    expect((await nextOf('T-1'))[0]).toMatchObject({ leg: 'review', state: 'waiting', waiting_on: 'ci' });
     const approved = [...changes, rev('r1', 'APPROVED', 10)];
     await recordedReviews(approved[1]);
+    repo.facts = [fact(7, 'open', ['success'], approved, T0 - 50, [first], [T0 - 200, T0 - 50])];
+    await repo.sync();
+    expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'reviewed', next_leg: 'run-tests' });
+    const second = gate(5);
+    await recordedAt('reviewed', second);
     repo.facts = [fact(7, 'open', ['success'], approved, T0 - 50, [first, second], [T0 - 200, T0 - 50])];
     await repo.sync();
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
-    expect((await nextOf('T-1'))[0]).toMatchObject({ leg: 'merge', state: 'ready' });
     repo.facts = [fact(7, 'merged', ['success'], approved, T0 - 50, [first, second], [T0 - 200, T0 - 50])];
     await repo.sync();
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'merged' });
@@ -336,21 +334,20 @@ describe('S-BTN-43 a repository with no course code', () => {
     keepLegacyPrPlacement(repo.dir);
     repo.commit();
     // The same identity authors and reviews; GitHub refuses self-approval, so the verdict is
-    // the marker line a comment-only review opens with. The gate's green marker precedes each
-    // round (B-110), and the red check — a content check, not the gate's — never holds it.
+    // the marker line a comment-only review opens with. A finished red CI check does not hold review.
     repo.commit();
     await repo.sync();
-    await recorded(gate(190), gate(40));
+    await recorded(gate(190));
     await recordedReviews(rev('me', 'COMMENTED', 100));
     repo.facts = [fact(7, 'open', ['failure'], [rev('me', 'COMMENTED', 100, '<!-- baton:verdict changes --> one thing')], T0 - 200, [gate(190)])];
     await repo.sync();
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
     await recordedReviews(rev('me', 'COMMENTED', 10));
-    repo.facts = [fact(7, 'open', ['failure'], [rev('me', 'COMMENTED', 100, '<!-- baton:verdict changes --> one thing'), rev('me', 'COMMENTED', 10, '<!-- baton:verdict approve -->')], T0 - 50, [gate(190), gate(40)], [T0 - 200, T0 - 50])];
+    repo.facts = [fact(7, 'open', ['failure'], [rev('me', 'COMMENTED', 100, '<!-- baton:verdict changes --> one thing'), rev('me', 'COMMENTED', 10, '<!-- baton:verdict approve -->')], T0 - 50, [gate(190)], [T0 - 200, T0 - 50])];
     await repo.sync();
-    expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'reviewed', next_leg: 'run-tests' });
     // The red check made review ready all along — the review reads it and asks for a fix.
-    expect((await nextOf('T-1'))[0]).toMatchObject({ leg: 'merge', state: 'ready' });
+    expect((await nextOf('T-1'))[0]).toMatchObject({ leg: 'run-tests', state: 'ready' });
   }, 60_000);
 
   it.each(['reviewed with push', 'reviewed without push', 'fixed'] as const)('spent rounds at %s ask once, and the owner grants one review (B-419)', async (route) => {
@@ -374,14 +371,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     await recorded(...gates);
     await recordedReviews(...rounds(3));
     const at = (reviews: PrFact['reviews'], state: PrFact['state'] = 'open') => { repo.facts = [fact(7, state, ['success'], reviews, pushes.at(-1), gates, pushes)]; };
-    if (station === 'fixed') {
-      pushes.push(T0 - 70);
-      at(rounds(3));
-      await repo.sync();
-      expect(await nextOf('T-1')).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
-      gates.push(gate(60));
-      await recorded(gates.at(-1)!);
-    }
+    if (station === 'fixed') pushes.push(T0 - 70);
     at(rounds(3));
     await repo.sync();
     // The third round's blockers are the owner's: adjudicate waits on them, and the decision
@@ -414,11 +404,7 @@ describe('S-BTN-43 a repository with no course code', () => {
       at(rounds(3));
       await repo.sync();
       expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'fixed' });
-      expect(await nextOf('T-1')).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
-      gates.push(gate(-3));
-      await recorded(gates.at(-1)!);
-      at(rounds(3));
-      await repo.sync();
+
     }
     expect(await nextOf('T-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     expect(await rows('SELECT count(*) AS n FROM ticket_decisions WHERE ticket_id = ?', 'docs:T-1')).toEqual([{ n: 0 }]);

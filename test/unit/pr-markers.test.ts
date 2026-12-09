@@ -86,16 +86,19 @@ describe('markerOf, verifiedMarkers and gateOfBranch', () => {
     const fresh = { ...green, sha: sha('d'), at: 4, parent: first.sha, message: `${msg('green', first.sha, 'n2')}\nBaton-Tested-Base: ${sha('f')}` };
     const ticket = { id: 'B-1', depends_on: [], blocked_by: [] } as unknown as PostedTicket;
     const url = 'https://github.com/o/r/pull/1#issuecomment-1';
-    const baton = { legs: [...[first, fresh].map((m, i) => ({ ticket: ticket.id, leg: 'run-tests', claim_nonce: `n${i + 1}`, evidence: m.sha })),
-      { ticket: ticket.id, leg: 'review', claim_nonce: 'r', evidence: url }] };
+    const baton = { legs: [
+      { ticket: ticket.id, leg: 'run-tests', claim_nonce: 'n2', evidence: fresh.sha, reached: 'reviewed' },
+      { ticket: ticket.id, leg: 'review', claim_nonce: 'r', evidence: url, reached: 'reviewed' },
+      { ticket: ticket.id, leg: 'run-tests', claim_nonce: 'n1', evidence: first.sha, reached: 'pr-open' },
+    ] };
     const place = (defaultHead: string, commits: BranchCommit[]) => stationsPr({ tickets: [ticket],
       facts: [{ number: 1, state: 'open', head: 'claude/B-1-work', pushedAt: 1, checks: [], commits,
         reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: 3, url }] }],
       closed: new Set(), baton, graph: CREATE_PR_COURSE, defaultHead }).stations[ticket.id];
-    expect(place(sha('e'), [head, first])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(place(sha('e'), [head, first])).toMatchObject({ station: 'reviewed', next_leg: 'run-tests' });
     expect(place(sha('f'), [head, first])).toMatchObject({ station: 'reviewed', next_leg: 'run-tests' });
     expect(place(sha('f'), [head, first, fresh])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
-    expect(place(sha('e'), [head, first, fresh])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(place(sha('e'), [head, first, fresh])).toMatchObject({ station: 'reviewed', next_leg: 'run-tests' });
   });
 });
 
@@ -171,9 +174,9 @@ describe('the plain-git variant (B-110)', () => {
       const at = (legs: typeof record) => stationsPr({ tickets: [ticket], facts: [{ number: 1, head: 'claude/B-1-x', state: 'open', pushedAt: 0, checks: [], reviews: [], commits }], closed: new Set(), graph: CREATE_PR_COURSE, baton: { legs } }).stations['B-1'];
       // The green gate on the head: review queues — no checks at all on plain git.
       expect(at(record).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
-      expect(at(record).path.map((s) => `${s.leg}:${s.reached}`)).toEqual(['implement:pr-open', 'run-tests:pr-open', 'fix:fixed', 'run-tests:fixed']);
-      // Without Baton's record of the green run, its marker is a push like any other: the gate is open.
-      expect(at(record.slice(0, 1)).next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+      expect(at(record).path.map((s) => `${s.leg}:${s.reached}`)).toEqual(['implement:pr-open', 'run-tests:pr-open', 'fix:fixed']);
+      // Without Baton's record of the green run, its marker is a push like any other; fix still goes to review.
+      expect(at(record.slice(0, 1)).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     } finally {
       repo.dispose();
     }

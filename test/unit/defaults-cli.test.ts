@@ -1437,7 +1437,7 @@ exit 0
       writeFileSync(ticketFile, '---\nid: A-1\nrepos: o/r\n---\n');
       expect(await fix.run({ ...ctx, forge_home: { forge: 'gitea', path: 'o/home', webBase: 'https://tea.example/o/home' },
         forge_repositories: [{ forge: 'gitea', path: 'o/r', web_base: 'https://tea.example/o/r' }],
-        ticket: { ...ctx.ticket, file: ticketFile }, claim: { station: 'pr-open' } })).toEqual({ reached: 'fixed', next: 'run-tests' });
+        ticket: { ...ctx.ticket, file: ticketFile }, claim: { station: 'pr-open' } })).toEqual({ reached: 'fixed', next: 'review', suspend: true });
       green = true;
       expect(await place()).toMatchObject({ next_leg: 'review' });
       const review = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'review.mjs'));
@@ -1906,38 +1906,38 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       // The close pushes it to the branch it tested; its sha is the leg's evidence.
       expect(await stub.close(ctx('pr-open'), red)).toBe(red.marker);
       expect(execFileSync('git', ['-C', origin, 'rev-parse', 'refs/heads/claude/A-1-gate'], { encoding: 'utf8' }).trim()).toBe(red.marker);
-      // The fix lands on the branch (after the marker): green at fixed, review queued.
+      // The fix lands on the branch (after the marker): green at reviewed, merge queued.
       g('fetch', '-q', 'origin');
       g('checkout', '-q', '-B', 'claude/A-1-gate', 'origin/claude/A-1-gate');
       writeFileSync(join(root, 'gate.txt'), 'ok\n');
       const fixed = commitAll(root);
       g('push', '-q', 'origin', 'HEAD:refs/heads/claude/A-1-gate');
       g('checkout', '-q', 'main');
-      expect(await stub.run(ctx('fixed'))).toMatchObject({ reached: 'fixed', next: 'review', tests: 'green', tested: fixed });
+      expect(await stub.run(ctx('reviewed'))).toMatchObject({ reached: 'reviewed', next: 'merge', tests: 'green', tested: fixed });
       // The course file at the snapshot names another script — `test_script`, default `test`.
       writeFileSync(courseFile, `${JSON.stringify({ ...JSON.parse(courseBefore), test_script: 'verify' }, null, 2)}\n`);
       const other = commitAll(root);
-      expect(await stub.run(ctx('fixed', other))).toMatchObject({ tests: 'green', script: 'verify' });
+      expect(await stub.run(ctx('reviewed', other))).toMatchObject({ tests: 'green', script: 'verify' });
       // Failures told apart (finding 14), through a stand-in npm on PATH: an exit is red, named;
       // a kill the gate did not send, or npm that cannot start, is no verdict at all.
       execFileSync('ln', ['-s', execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), join(bin, 'git')]);
       process.env.PATH = bin;
-      await expect(stub.run(ctx('fixed'))).rejects.toMatchObject({ type: 'error.spec', message: expect.stringMatching(/npm run test .*ENOENT.*no verdict, no marker/) });
+      await expect(stub.run(ctx('reviewed'))).rejects.toMatchObject({ type: 'error.spec', message: expect.stringMatching(/npm run test .*ENOENT.*no verdict, no marker/) });
       writeFileSync(join(bin, 'npm'), '#!/bin/sh\necho "two failed"\nexit 2\n');
       chmodSync(join(bin, 'npm'), 0o755);
-      const exited = await stub.run(ctx('fixed'));
+      const exited = await stub.run(ctx('reviewed'));
       expect(exited).toMatchObject({ tests: 'red', next: 'fix' });
       expect(exited.tail).toBe('npm run test exited 2; its last lines:\ntwo failed');
       writeFileSync(join(bin, 'npm'), '#!/bin/sh\nkill -TERM $$\n');
-      await expect(stub.run(ctx('fixed'))).rejects.toThrow('npm run test was killed by SIGTERM, which the gate did not send');
+      await expect(stub.run(ctx('reviewed'))).rejects.toThrow('npm run test was killed by SIGTERM, which the gate did not send');
       // B-230: a run that never reached the tests is no verdict either — the shell's 127 and 126
       // (B-167's every gate: `vitest: not found`) and npm's missing script fail the leg, naming it.
       writeFileSync(join(bin, 'npm'), '#!/bin/sh\necho "sh: 1: vitest: not found" >&2\nexit 127\n');
-      await expect(stub.run(ctx('fixed'))).rejects.toThrow(/npm run test exited 127, a command its script names could not be run \(not found, or not executable\) — the tests never ran: no verdict, no marker; its last lines:\nsh: 1: vitest: not found/);
+      await expect(stub.run(ctx('reviewed'))).rejects.toThrow(/npm run test exited 127, a command its script names could not be run \(not found, or not executable\) — the tests never ran: no verdict, no marker; its last lines:\nsh: 1: vitest: not found/);
       writeFileSync(join(bin, 'npm'), '#!/bin/sh\nexit 126\n');
-      await expect(stub.run(ctx('fixed'))).rejects.toThrow('npm run test exited 126, a command its script names could not be run');
+      await expect(stub.run(ctx('reviewed'))).rejects.toThrow('npm run test exited 126, a command its script names could not be run');
       writeFileSync(join(bin, 'npm'), '#!/bin/sh\necho "npm error Missing script: \\"test\\"" >&2\nexit 1\n');
-      await expect(stub.run(ctx('fixed'))).rejects.toThrow('npm run test has no such script in package.json — the tests never ran');
+      await expect(stub.run(ctx('reviewed'))).rejects.toThrow('npm run test has no such script in package.json — the tests never ran');
       process.env.PATH = path;
       // B-230: dependencies declared and none installed — neither the tested tree nor the home
       // checkout has node_modules — is no verdict, before npm runs at all.
@@ -1947,19 +1947,19 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       g('push', '-q', 'origin', 'HEAD:refs/heads/claude/A-1-gate');
       g('checkout', '-q', 'main');
       expect(existsSync(join(root, 'node_modules'))).toBe(false);
-      await expect(stub.run(ctx('fixed'))).rejects.toThrow('npm run test cannot run: claude/A-1-gate declares dependencies and neither the tested tree nor the home checkout has node_modules');
+      await expect(stub.run(ctx('reviewed'))).rejects.toThrow('npm run test cannot run: claude/A-1-gate declares dependencies and neither the tested tree nor the home checkout has node_modules');
       // The gate runs only from its graph's stations, and only on a branch it can reach.
-      await expect(stub.run(ctx('filed'))).rejects.toThrow('the run-tests gate runs at pr-open, fixed, reviewed or adjudicated, not "filed"');
-      await expect(stub.run({ ticket: { id: 'A-1' }, checkout: root, snapshot: { sha: main } })).rejects.toThrow('the run-tests gate runs at pr-open, fixed, reviewed or adjudicated, not null');
+      await expect(stub.run(ctx('filed'))).rejects.toThrow('the run-tests gate runs at pr-open, reviewed or adjudicated, not "filed"');
+      await expect(stub.run({ ticket: { id: 'A-1' }, checkout: root, snapshot: { sha: main } })).rejects.toThrow('the run-tests gate runs at pr-open, reviewed or adjudicated, not null');
       await expect(stub.run({ ...ctx('pr-open'), ticket: { id: 'A-2' } })).rejects.toThrow('no mapped PR branch in the home repository for A-2');
       // B-255 (S-BTN-230): no PR branch at home and a ticket whose repos: names another
       // repository — its PRs are there, gated by their own CI: nothing runs, no marker, the claim
       // suspends at its station with the round queued, and the close pushes nothing.
       const ticketFile = join(bin, 'A-2.md');
       writeFileSync(ticketFile, '---\nid: A-2\ntitle: In the monorepo\nrepos: [acme/monorepo]\n---\n');
-      const deferred = await stub.run({ ...ctx('fixed'), ticket: { id: 'A-2', file: ticketFile } });
-      expect(deferred).toEqual({ reached: 'fixed', next: 'review', suspend: true, tests: 'ci', repositories: ['acme/monorepo'] });
-      expect(await stub.close(ctx('fixed'), deferred)).toBeNull();
+      const deferred = await stub.run({ ...ctx('pr-open'), ticket: { id: 'A-2', file: ticketFile } });
+      expect(deferred).toEqual({ reached: 'pr-open', next: 'review', suspend: true, tests: 'ci', repositories: ['acme/monorepo'] });
+      expect(await stub.close(ctx('pr-open'), deferred)).toBeNull();
       // S-BTN-389: two mapped home PRs, and only the answer to that gate can waive it.
       const pulls = [1, 2].map((number) => ({ number, state: 'open', head: { ref: `claude/A-1-${number}`, sha: tested, repo: { id: 1 } }, base: { repo: { id: 1 } } }));
       vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
@@ -1974,13 +1974,9 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const after = (station: string, option: string, output: string) => ({ ...gateCtx, claim: { station },
         snapshot: { sha: main, path: [{ leg: 'decide', reached: station }] },
         inputs: [{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: { option, ref: `question:${output}:1` } }] });
-      expect(await stub.run(after('fixed', 'retest', 'gate-question'))).toEqual({ reached: 'fixed', next: 'review', tests: 'waived' });
-      expect(await stub.run(after('fixed', 'retest', 'review-question'))).toMatchObject({ reached: 'fixed', next: 'decide' });
-      const merge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
-      const mergeCtx = after('adjudicated', 'accept', 'gate-question');
-      const askedAgain = await merge.run(mergeCtx);
-      expect(askedAgain).toMatchObject({ reached: 'adjudicated', next: 'decide', outputs: [{ name: 'gate-question', value: { question: expect.stringContaining('tested no head') } }] });
-      expect(await merge.close(mergeCtx, askedAgain)).toBeNull();
+      await expect(stub.run(after('fixed', 'retest', 'gate-question'))).rejects.toThrow('the run-tests gate runs at pr-open, reviewed or adjudicated');
+      expect(await stub.run(after('adjudicated', 'retest', 'gate-question'))).toMatchObject({ reached: 'adjudicated', next: 'decide' });
+      expect(await stub.run(after('adjudicated', 'accept', 'gate-question'))).toMatchObject({ reached: 'adjudicated', next: 'decide' });
       // No worktree is left behind.
       expect(g('worktree', 'list').split('\n')).toHaveLength(1);
     } finally {
@@ -2025,17 +2021,17 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       await expect(stub.run(ctx('fixed', quiet))).rejects.toThrow(`the fix leg pushed nothing: claude/A-1-fix at ${head.slice(0, 10)} has no fix beyond preparation`);
       await expect(stub.run(ctx('pr-open', quiet))).rejects.toThrow('the fix leg pushed nothing');
       // From a review's changes, a fix may answer the findings without a push: unchanged (B-110).
-      expect(await stub.run(ctx('reviewed', quiet))).toEqual({ reached: 'fixed', next: 'run-tests', fixHead: head });
+      expect(await stub.run(ctx('reviewed', quiet))).toEqual({ reached: 'fixed', next: 'review', suspend: true, fixHead: head });
       // A fix that pushed reaches fixed.
       const fixed = await stub.run(ctx('fixed', pushing));
       const pushed = remoteHead();
-      expect(fixed).toEqual({ reached: 'fixed', next: 'run-tests', fixHead: pushed });
+      expect(fixed).toEqual({ reached: 'fixed', next: 'review', suspend: true, fixHead: pushed });
       expect(pushed).not.toBe(head);
       // B-255: a ticket whose repos: names another repository may be red on that repository's
       // CI, and its fix may push there alone — where this check cannot see — so it is not made.
       const ticketFile = join(scratch, 'A-1.md');
       writeFileSync(ticketFile, '---\nid: A-1\ntitle: Also in the monorepo\nrepos: [acme/monorepo]\n---\n');
-      expect(await stub.run({ ...ctx('fixed', quiet), ticket: { id: 'A-1', file: ticketFile } })).toEqual({ reached: 'fixed', next: 'run-tests', fixHead: pushed });
+      expect(await stub.run({ ...ctx('fixed', quiet), ticket: { id: 'A-1', file: ticketFile } })).toEqual({ reached: 'fixed', next: 'review', suspend: true, fixHead: pushed });
       // …but `repos:` naming the home itself is no other repository (2026-11-26: nearly every Baton
       // ticket names `baton`, and a fix that pushed nothing looped with its gate for 30 runs).
       g('switch', '-q', 'main');
@@ -2044,7 +2040,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       writeFileSync(ticketFile, '---\nid: A-1\ntitle: Names its home\nrepos: [home]\n---\n');
       await expect(stub.run({ ...ctx('fixed', homeNamed), ticket: { id: 'A-1', home: 'home', file: ticketFile } })).rejects.toThrow('the fix leg pushed nothing');
       writeFileSync(ticketFile, '---\nid: A-1\ntitle: Names its home and another\nrepos: [home, acme/monorepo]\n---\n');
-      expect(await stub.run({ ...ctx('fixed', homeNamed), ticket: { id: 'A-1', home: 'home', file: ticketFile } })).toEqual({ reached: 'fixed', next: 'run-tests', fixHead: pushed });
+      expect(await stub.run({ ...ctx('fixed', homeNamed), ticket: { id: 'A-1', home: 'home', file: ticketFile } })).toEqual({ reached: 'fixed', next: 'review', suspend: true, fixHead: pushed });
     } finally {
       g('switch', '-q', 'main');
       g('reset', '-q', '--hard', main);
@@ -2081,13 +2077,13 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       expect(await (await load(file)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot, run: 4 })).toEqual({ suspend: true, reached: 'reviewed', next: 'adjudicate', verdict: 'changes' });
       expect(decide({ suspend: true, reached: 'reviewed', next: 'adjudicate', verdict: 'changes' }, graphOf(CREATE_PR_COURSE), 'review', 'fixed')).toMatchObject({ kind: 'suspend', reached: 'reviewed', next: 'adjudicate' });
       process.env.VERDICT = 'approve';
-      expect(await (await load(file)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
-      expect(await (await load(file)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot, run: 3 })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(file)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve' });
+      expect(await (await load(file)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot, run: 3 })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve' });
       process.env.VERDICT = 'maybe';
       await expect((await load(file)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).rejects.toThrow('no verdict');
       await expect((await load(file)).run({ ticket: { id: 'A-1' }, checkout: root })).rejects.toThrow('no snapshot');
       // The fix stub queues the gate, whose green marker stands before every review round (B-110).
-      expect(await (await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'fix.mjs'))).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'fixed', next: 'run-tests' });
+      expect(await (await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'fix.mjs'))).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'fixed', next: 'review', suspend: true });
     } finally {
       delete process.env.VERDICT;
       writeFileSync(settingsFile, before);
@@ -2328,7 +2324,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const snapshot = { sha: commitAll(root) };
       process.env.BATON_AGENT_COMMAND = agent;
       try {
-        expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'fixed', next: 'run-tests' });
+        expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'fixed', next: 'review', suspend: true });
         expect(readFileSync(args, 'utf8').trim()).toBe(`A-1 fix ${root}`);
       } finally {
         delete process.env.BATON_AGENT_COMMAND;
@@ -2340,7 +2336,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const named = { sha: commitAll(root) };
       process.env.BATON_AGENT_COMMAND = '/nonexistent-baton-agent';
       try {
-        expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: named })).toEqual({ reached: 'fixed', next: 'run-tests' });
+        expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: named })).toEqual({ reached: 'fixed', next: 'review', suspend: true });
         expect(readFileSync(args, 'utf8').trim()).toBe(`A-1 fix ${root}`);
       } finally {
         delete process.env.BATON_AGENT_COMMAND;
@@ -2503,7 +2499,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const snapshot = { sha: commitAll(root) };
       const started = Date.now();
       expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({
-        reached: 'fixed', next: 'run-tests',
+        reached: 'fixed', next: 'review', suspend: true,
         conclusion: { cause: 'agent_concluded_idle', idle_ms: 1000, quiet_signals: QUIET },
       });
       // Minutes, not the five hours of the B-86 incident — and no server change anywhere.
@@ -2616,7 +2612,7 @@ const timer = setInterval(() => {
       writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `${JSON.stringify(agent)} -p --model sonnet` }));
       const snapshot = { sha: commitAll(checkout) };
       if (mode === 'long checkout') expect(builtinAgentActivityPaths(agent, checkout)).toEqual([]);
-      expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: launchPath, snapshot })).toEqual({ reached: 'fixed', next: 'run-tests' });
+      expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: launchPath, snapshot })).toEqual({ reached: 'fixed', next: 'review', suspend: true });
       expect(readFileSync(join(project, session), 'utf8')).toBe('write\n'.repeat(20));
       if (mode === 'long checkout') {
         const second = join(projects, `${key.slice(0, 200)}-otherhash`);
@@ -2832,7 +2828,7 @@ setTimeout(() => clearInterval(timer), 5000);
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: `${JSON.stringify(process.execPath)} ${JSON.stringify(agent)}` }));
       const snapshot = { sha: commitAll(root) };
       expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({
-        reached: 'reviewed', next: 'merge', verdict: 'approve',
+        reached: 'reviewed', next: 'run-tests', verdict: 'approve',
         conclusion: { cause: 'agent_concluded_absolute', ceiling_ms: 750 },
       });
       expect(existsSync(queued)).toBe(true);
@@ -2868,7 +2864,7 @@ setTimeout(() => clearInterval(timer), 5000);
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: quiet }));
       const snapshot = { sha: commitAll(root) };
       expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({
-        reached: 'reviewed', next: 'merge', verdict: 'approve',
+        reached: 'reviewed', next: 'run-tests', verdict: 'approve',
         conclusion: { cause: 'agent_concluded_idle', idle_ms: 900, quiet_signals: QUIET },
       });
       // No line the reader would take: the concluded leg fails as any failed attempt would,
@@ -3052,25 +3048,25 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       // Unset, today's argv: the agent alone, its own words, the ticket, the leg and the checkout.
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: "/bin/sh -c 'echo approve'" }));
       let snapshot = { sha: commitAll(root) };
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve' });
       expect(existsSync(join(root, 'wrapper.ran'))).toBe(false);
       // With the setting: the wrapper's words go in front, split as sh would — quotes carry, so a
       // word holding a space arrives whole.
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: "/bin/sh -c 'echo approve'", agent_wrapper: `'${wrapper}'` }));
       snapshot = { sha: commitAll(root) };
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve' });
       expect(readFileSync(join(root, 'wrapper.args'), 'utf8')).toBe(`arg1=/bin/sh\narg2=-c\narg3=echo approve\narg4=A-1\narg5=review\narg6=${root}\n`);
       // A wrapper's own arguments, quoted as sh would carry them, come before the agent's words.
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: "/bin/sh -c 'echo approve'", agent_wrapper: `${wrapper} --its-flag 'its arg'` }));
       snapshot = { sha: commitAll(root) };
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve' });
       expect(readFileSync(join(root, 'wrapper.args'), 'utf8')).toBe(`arg1=--its-flag\narg2=its arg\narg3=/bin/sh\narg4=-c\narg5=echo approve\narg6=A-1\narg7=review\narg8=${root}\n`);
       // The host's environment wins over the file, and is read from the host, not the snapshot.
       const hostWrapper = join(root, 'host-wrapper.sh');
       writeFileSync(hostWrapper, '#!/bin/sh\necho "from the host wrapper" >> "$(dirname "$0")/host.ran"\nexec "$@"\n');
       chmodSync(hostWrapper, 0o755);
       process.env.BATON_AGENT_WRAPPER = hostWrapper;
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'run-tests', verdict: 'approve' });
       expect(readFileSync(join(root, 'host.ran'), 'utf8')).toBe('from the host wrapper\n');
       // The example init ships: named as the wrapper, it logs the agent's stdout byte for byte —
       // the answer line last, intact — and hands the same stdout on.
@@ -3119,7 +3115,7 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       const snapshot = { sha: commitAll(root) };
       process.env.BATON_VERBOSE = '1';
       try {
-        expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'fixed', next: 'run-tests' });
+        expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'fixed', next: 'review', suspend: true });
         expect(wrote.join('')).toContain('agent_command: ' + agent);
         expect(wrote.join('')).toContain('line one\n');
         expect(wrote.join('')).toContain('to stderr\n');
@@ -3128,7 +3124,7 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       }
       // Without the flag the streams are silent; the answer protocol is untouched either way.
       wrote.length = 0;
-      expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'fixed', next: 'run-tests' });
+      expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'fixed', next: 'review', suspend: true });
       expect(wrote.join('')).not.toContain('line one');
       // A failing agent's last stderr line names why it died.
       writeFileSync(agent, '#!/bin/sh\necho "boom: no quota left" >&2\nexit 3\n');
@@ -3905,18 +3901,18 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
       [sha('a'), null, false], [sha('b'), sha('a'), true], [sha('c'), sha('b'), false], [sha('d'), sha('c'), true], [sha('e'), sha('d'), false],
     ]);
     expect(fact.url).toBe('https://github.com/o/r/pull/1');
-    // The station function reads them back against Baton's record: the sneaky commit re-opened
-    // the gate the green marker closed.
+    // The station function reads them back against Baton's record: the forged marker is an ordinary
+    // push, and a fix goes to review regardless of its marker.
     const ticket = ticketsMarkdown([{ path: 'tickets/a1.md', text: '---\nid: A-1\ntitle: A\n---\n' }]).tickets[0];
     const legs = [{ ticket: 'A-1', leg: 'run-tests', claim_nonce: 'n1', evidence: sha('b') }, { ticket: 'A-1', leg: 'run-tests', claim_nonce: 'n2', evidence: sha('d') }];
     const placed = stationsPr({ tickets: [ticket], facts: [fact], closed: new Set(), graph: CREATE_PR_COURSE, baton: { legs } }).stations['A-1'];
-    expect(placed).toMatchObject({ station: 'fixed', next_leg: 'run-tests' });
+    expect(placed).toMatchObject({ station: 'fixed', next_leg: 'review' });
     // Without it, the green head reads green.
     const clean = { ...fact, commits: fact.commits!.slice(0, 4) };
     expect(stationsPr({ tickets: [ticket], facts: [clean], closed: new Set(), graph: CREATE_PR_COURSE, baton: { legs } }).stations['A-1']).toMatchObject({
       station: 'fixed', next_leg: 'review', path: [
         { leg: 'implement', reached: 'pr-open' }, { leg: 'run-tests', reached: 'pr-open' },
-        { leg: 'fix', reached: 'fixed' }, { leg: 'run-tests', reached: 'fixed' },
+        { leg: 'fix', reached: 'fixed' },
       ],
     });
   });

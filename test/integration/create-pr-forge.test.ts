@@ -14,7 +14,7 @@ import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
 import { courseReader } from '../../src/runner/main';
-import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedRetryPolicy, setAdminKeys, setClock } from '../helpers';
+import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedRetryPolicy, setAdminKeys, setClock, withCore } from '../helpers';
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
@@ -73,7 +73,10 @@ async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge', station = 
 }
 const gate = () => stub('run-tests');
 
+let homeHasForge = false;
+
 async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean) {
+  homeHasForge = forgeAtHome;
   time = Date.now();
   await setClock(time);
   dir = mkdtempSync(join(tmpdir(), 'baton-create-pr-forge-'));
@@ -148,6 +151,16 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
     gitText(mirror, 'remote', 'set-url', 'origin', `ssh://git@github.com/${CODE_REPO}`);
   }
   forge = await createPrForge(head, () => time);
+  if (forgeAtHome) forge.merge.land = () => {
+    const ref = `refs/heads/${forge!.pr.base.ref}`;
+    const base = gitText(remote, 'rev-parse', ref);
+    const head = forge!.pr.head.sha;
+    const tree = gitText(remote, 'merge-tree', '--write-tree', base, head);
+    const merge = gitText(remote, '-c', 'user.name=Baton Fixture', '-c', 'user.email=fixture@example.test',
+      'commit-tree', tree, '-p', base, '-p', head, '-m', 'Fixture forge merge');
+    gitText(remote, 'update-ref', ref, merge, base);
+    return merge;
+  };
   if (mixed) {
     sibling = await createPrForge('a'.repeat(40), () => time, siblingRepo);
     vi.stubEnv('TEST_SIBLING_URL', sibling.url);
@@ -235,7 +248,7 @@ async function openForReview() {
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 }
 
-async function review(verdict: 'approve' | 'changes', prepare = openForReview) {
+async function review(verdict: 'approve' | 'changes', prepare = openForReview, changesNext = 'fix') {
   await prepare();
   vi.stubEnv('TEST_VERDICT', verdict);
   const { outcome, log } = await run('review');
@@ -243,7 +256,7 @@ async function review(verdict: 'approve' | 'changes', prepare = openForReview) {
   const [comment] = forge!.comments;
   expect(comment?.body).toContain(`<!-- baton:verdict ${verdict} -->`);
   await confirmEvidence(comment.html_url);
-  expect(await station()).toEqual({ station: 'reviewed', next_leg: verdict === 'approve' ? 'merge' : 'fix' });
+  expect(await station()).toEqual({ station: 'reviewed', next_leg: verdict === 'approve' ? (homeHasForge ? 'run-tests' : 'merge') : changesNext });
 }
 
 describe('shipped create-pr against a fake forge', () => {
@@ -488,7 +501,7 @@ describe('shipped create-pr against a fake forge', () => {
   // S-BTN-380 (B-495), the stub's half: which red counts is Baton's record, never the branch.
   // The home's create-pr legs are the owner's to resync, so these runs use the shipped fix leg
   // this checkout builds (useShippedFix).
-  it('S-BTN-380: a newest gate that is green, none recorded, or a claim at reviewed leaves the fix as it was', async () => {
+  it('S-BTN-380: a newest gate that is green, none recorded, or a gate from the first review phase leaves the fix as it was', async () => {
     useShippedFix();
     pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
     const red = await gate();
@@ -506,13 +519,13 @@ describe('shipped create-pr against a fake forge', () => {
     await expect(stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: [] })).rejects.toMatchObject({
       stderr: expect.stringContaining('the fix agent ran'),
     });
-    // At reviewed the fix answers a review, not a red: the agent runs whatever the record holds.
+    // A first-review red does not authorize the no-agent shortcut at reviewed.
     await expect(stub('fix', 'reviewed', false, undefined, 'main', { previous_attempts: legs(green.marker, red.marker) })).rejects.toMatchObject({
       stderr: expect.stringContaining('the fix agent ran'),
     });
-    // The red recorded last, and the branch moved since: a retest, no agent.
+    // The red recorded last, and the branch moved since: go to review, no agent.
     expect(await stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: legs(green.marker, red.marker) })).toMatchObject({
-      reached: 'fixed', next: 'run-tests', suspend: true, detail: expect.stringContaining(`moved since the red at ${red.marker.slice(0, 12)}`),
+      reached: 'fixed', next: 'review', suspend: true, detail: expect.stringContaining(`moved since the red at ${red.marker.slice(0, 12)}`),
     });
   });
 
@@ -534,7 +547,7 @@ describe('shipped create-pr against a fake forge', () => {
       facts: [{ number: 1, state: 'open', head: branch, checks: [], reviews: [], pushedAt: 0, commits }],
       baton: { legs: [{ leg: 'run-tests', ticket: 'T-1', evidence: red.marker, claim_nonce: 'fixture-claim' }] },
     }).stations['T-1'];
-    expect(placed).toMatchObject(changed ? { station: 'fixed', next_leg: 'run-tests' } : { station: 'pr-open', next_leg: 'fix' });
+    expect(placed).toMatchObject(changed ? { station: 'fixed', next_leg: 'review' } : { station: 'pr-open', next_leg: 'fix' });
   });
 
   it('S-BTN-230: ignores repeated no-op preparations but counts a recorded same-tree conflict resolution', async () => {
@@ -563,8 +576,8 @@ describe('shipped create-pr against a fake forge', () => {
         commits: commitsOf((args) => gitText(remote, ...args), ['--first-parent', branch, '--not', 'main']),
       }],
       baton: { legs: [...fixes,
-        { leg: 'review', ticket: 'T-1', evidence: verdictUrl, claim_nonce: 'fixture-claim', reached: 'reviewed' },
         { leg: 'run-tests', ticket: 'T-1', evidence: red.marker, claim_nonce: 'fixture-claim', reached: 'reviewed' },
+        { leg: 'review', ticket: 'T-1', evidence: verdictUrl, claim_nonce: 'fixture-claim', reached: 'reviewed' },
       ] },
     }).stations['T-1'];
     const before = place(testedBase);
@@ -595,7 +608,7 @@ describe('shipped create-pr against a fake forge', () => {
     expect(gitText(remote, 'rev-parse', `${branch}^{tree}`)).toBe(gitText(remote, 'rev-parse', `${preparedAgain}^{tree}`));
     const fix = { leg: 'fix', ticket: 'T-1', evidence: resolved.evidence, claim_nonce: 'fixture-claim', reached: 'fixed' };
     expect(place(conflicting, [{ ...fix, ticket: 'OTHER' }])).toMatchObject({ station: 'reviewed', next_leg: 'run-tests', path: before.path });
-    expect(place(conflicting, [fix])).toMatchObject({ station: 'fixed', next_leg: 'run-tests',
+    expect(place(conflicting, [fix])).toMatchObject({ station: 'fixed', next_leg: 'review',
       path: [...before.path, { leg: 'fix', reached: 'fixed' }],
     });
   });
@@ -623,14 +636,7 @@ describe('shipped create-pr against a fake forge', () => {
     expect(await stub('fix', 'reviewed')).toMatchObject({ reached: 'fixed' });
   });
 
-  it('does not start the merge agent if a base-only advance made its candidate red', async () => {
-    expect(await stub('run-tests', 'pr-open', true)).toMatchObject({ tests: 'green' });
-    forge!.pr.head.sha = gitText(remote, 'rev-parse', branch);
-    pushFiles('main', { 'package.json': '{"scripts":{"test":"exit 1"}}' });
-    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('refusing to merge: npm run test exited 1');
-    expect(forge!.merge.attempts).toBe(0);
-    expect(await stub('run-tests', 'reviewed', true)).toMatchObject({ reached: 'reviewed', next: 'fix', tests: 'red' });
-  });
+
 
 });
 
@@ -690,13 +696,10 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
     vi.stubEnv('TEST_FIX_NOT_RUN', '1');
     const { outcome, log } = await run('fix');
     expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:fixed' });
-    expect((await end()).end_detail).toContain(`Retest, no agent (B-495): the candidate moved since the red at ${marker.slice(0, 12)}`);
+    expect((await end()).end_detail).toContain(`Review, no agent (B-495): the candidate moved since the red at ${marker.slice(0, 12)}`);
     readPrHead();
     await sync();
-    expect(await station()).toEqual({ station: 'fixed', next_leg: 'run-tests' });
-    vi.stubEnv('TEST_FIX_NOT_RUN', '');
-    expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
-    expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Tests: green');
+    expect(await station()).toEqual({ station: 'fixed', next_leg: 'review' });
   });
 
   it('a default-branch move that changes the merge retests without an agent', async () => {
@@ -706,7 +709,7 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
     vi.stubEnv('TEST_FIX_NOT_RUN', '1');
     const { outcome, log } = await run('fix');
     expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:fixed' });
-    expect((await end()).end_detail).toContain('Retest, no agent (B-495)');
+    expect((await end()).end_detail).toContain('Review, no agent (B-495)');
   });
 
   it.each(['empty', 'forged'] as const)('a %s push leaves the red tree, so the agent runs and B-231 holds', async (kind) => {
@@ -816,7 +819,7 @@ describe('S-BTN-382: the host-flaky test gate', () => {
     expect(invocations()[0]).toEqual({ args: [], fresh: optIn ? true : null });
   });
 
-  it('refuses to merge on matching timeouts without setting the report path or rerunning', async () => {
+  it('S-BTN-382: the pre-merge gate leaves matching timeouts red without setting the report path or rerunning', async () => {
     await setup(true, 3, false, true);
     await review('approve', async () => {
       await sync();
@@ -827,9 +830,13 @@ describe('S-BTN-382: the host-flaky test gate', () => {
       await sync();
     });
     suite('timeout', 'main');
-    const merge = await run('merge');
-    expect(merge.outcome, merge.log.join('\n')).toMatchObject({ end_reason: refused });
-    expect(merge.log.join('\n')).toContain('refusing to merge: npm run test exited 1');
+    await sync();
+    const gate = await run('run-tests');
+    expect(gate.outcome, gate.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+    readPrHead();
+    expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Tests: red');
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
     expect(forge!.merge.attempts).toBe(0);
     expect(invocations()).toEqual([{ args: [], fresh: null }]);
   });
@@ -859,11 +866,15 @@ describe('merge preflight against a fake home forge', () => {
     expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
     readPrHead();
     await sync();
-    expect(await station()).toEqual({ station: 'fixed', next_leg: 'run-tests' });
+    expect(await station()).toEqual({ station: 'fixed', next_leg: 'review' });
+    vi.stubEnv('TEST_VERDICT', 'approve');
+    expect((await run('review')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
+    await confirmEvidence(forge!.comments.at(-1)!.html_url);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
     await testHead();
-    await sync();
+    await confirmEvidence(forge!.pr.head.sha);
     expect(forge!.pr.draft).toBe(false);
-    expect((await station()).next_leg).toBe('review');
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
   });
 
   async function openHomeForReview() {
@@ -876,15 +887,90 @@ describe('merge preflight against a fake home forge', () => {
     expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
   }
 
-  it('S-BTN-7: still blocks if tests fail on the live merge candidate', async () => {
+  it('S-BTN-381: a second-round no-op fix asks the owner without another gate', async () => {
+    await review('changes', openHomeForReview);
+    vi.stubEnv('GIT_COMMITTER_DATE', new Date(time).toISOString());
+    vi.stubEnv('TEST_FIX_TEST_SCRIPT', '1');
+    expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
+    readPrHead();
+    const head = forge!.pr.head.sha;
+    await confirmEvidence(head);
+    expect(await station()).toEqual({ station: 'fixed', next_leg: 'review' });
+    vi.stubEnv('TEST_VERDICT', 'changes');
+    expect((await run('review')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
+    await confirmEvidence(forge!.comments.at(-1)!.html_url);
+    vi.stubEnv('TEST_FIX_NOOP', '1');
+    expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
+    await confirmEvidence(head);
+    expect(await station()).toEqual({ station: 'fixed', next_leg: 'decide' });
+  });
+
+  it('S-BTN-381: red pre-merge gate routes to fix and then review', async () => {
     await review('approve', openHomeForReview);
-    const approved = forge!.pr.head.sha;
     pushFiles('main', { 'package.json': '{"scripts":{"test":"exit 1"}}' });
-    const merge = await run('merge');
-    expect(merge.outcome, merge.log.join('\n')).toMatchObject({ end_reason: refused });
-    expect(merge.log.join('\n')).toContain('refusing to merge: npm run test exited 1');
+    await sync();
+    await testHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
+    vi.stubEnv('TEST_FIX_TEST_SCRIPT', '1');
+    expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
+    readPrHead();
+    await sync();
+    expect(await station()).toEqual({ station: 'fixed', next_leg: 'review' });
+    expect(forge!.comments).toHaveLength(1);
     expect(forge!.merge.attempts).toBe(0);
-    expect(gitText(remote, 'rev-parse', branch)).toBe(approved);
+  });
+
+  it.each(['green', 'red'] as const)('S-BTN-381: the owner merge answer runs the %s gate at adjudicated', async (verdict) => {
+    const courseFile = join(home, coursePath, 'course.json');
+    const graph = JSON.parse(readFileSync(courseFile, 'utf8'));
+    graph.legs.review.max_runs = 1;
+    writeFileSync(courseFile, JSON.stringify(graph));
+    gitText(home, 'commit', '-qam', 'Use a single review round');
+    gitText(home, 'push', '-q', 'origin', 'main');
+    await review('changes', openHomeForReview, 'adjudicate');
+    await withCore((core) => core.claims.resolveDecision('owner', ticket, { decision: 'review-rounds-1', answer: 'merge' }));
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'adjudicate' });
+    const adjudicated = await run('adjudicate');
+    expect(adjudicated.outcome, adjudicated.log.join('\n')).toMatchObject({ end_reason: 'suspended:adjudicated' });
+    if (verdict === 'red') pushFiles('main', { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    await sync();
+    expect(await station()).toEqual({ station: 'adjudicated', next_leg: 'run-tests' });
+    await testHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'adjudicated', next_leg: verdict === 'green' ? 'merge' : 'fix' });
+    if (verdict === 'green') {
+      vi.stubEnv('TEST_MERGE_BASE', 'main');
+      const landed = await run('merge');
+      expect(landed.outcome, landed.log.join('\n')).toMatchObject({ end_reason: refused });
+      expect(forge!.merge.attempts).toBe(0);
+    } else {
+      vi.stubEnv('TEST_FIX_TEST_SCRIPT', '1');
+      expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
+      readPrHead();
+      await sync();
+      expect(await station()).toEqual({ station: 'fixed', next_leg: 'adjudicate' });
+      await withCore((core) => core.claims.resolveDecision('owner', ticket, { decision: 'review-rounds-1-after-gate', answer: 'round' }));
+      await sync();
+      expect(await station()).toEqual({ station: 'fixed', next_leg: 'review' });
+      expect(forge!.comments).toHaveLength(1);
+    }
+  });
+
+  it('S-BTN-381: merge refuses unrecorded, superseded and stale-base green markers', async () => {
+    await review('approve', openHomeForReview);
+    const green = await stub('run-tests', 'reviewed', true);
+    readPrHead();
+    const previous_attempts = [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', evidence: green.marker, outcome: 'finished' }] }];
+    const merge = (record = true) => stub('merge', 'reviewed', true, undefined, 'main', record ? { previous_attempts } : {});
+    await expect(merge(false)).rejects.toThrow('no recorded green pre-merge gate');
+    pushFiles('main', { 'base.txt': 'Moved after the gate' });
+    await expect(merge()).rejects.toThrow('the default branch moved since the green gate');
+    pushFiles(branch, { 'late.txt': 'Pushed after the gate' });
+    readPrHead();
+    await expect(merge()).rejects.toThrow('no recorded green pre-merge gate');
+    expect(forge!.merge.attempts).toBe(0);
   });
 
   // These cases replay three complete review rounds before exercising the conflict.
@@ -892,44 +978,28 @@ describe('merge preflight against a fake home forge', () => {
   const requestedTimeout = Number(process.env.BATON_MERGE_PREFLIGHT_TEST_TIMEOUT_MS);
   const conflictTimeout = Number.isSafeInteger(requestedTimeout) && requestedTimeout >= 60_000 && requestedTimeout <= 180_000
     ? requestedTimeout : 60_000;
-  it.each([
-    ['merge', 'approve'],
-    ['merge', 'changes'],
-    ['run-tests', 'approve'],
-  ] as const)('S-BTN-12: reviews a last-round conflict found by %s (%s)', { timeout: conflictTimeout }, async (conflictLeg, verdict) => {
+  it.each(['approve', 'changes'] as const)('S-BTN-381: reviews a last-round gate conflict (%s)', { timeout: conflictTimeout }, async (verdict) => {
     await review('changes', openHomeForReview);
     for (const answer of ['changes', 'approve']) {
       vi.stubEnv('GIT_COMMITTER_DATE', new Date(time).toISOString());
       expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
       readPrHead();
       await sync();
-      await testHead();
-      await sync();
       vi.stubEnv('TEST_VERDICT', answer);
       expect((await run('review')).outcome).toMatchObject({ end_reason: 'suspended:reviewed' });
       await confirmEvidence(forge!.comments.at(-1)!.html_url);
     }
-    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
     const original = forge!.pr.head.sha;
-    if (conflictLeg === 'run-tests') {
-      pushFiles('main', { 'clean-base.txt': 'Non-conflicting change on main\n' });
-      await sync();
-      expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
-      vi.stubEnv('GIT_COMMITTER_DATE', new Date(time).toISOString());
-      await testHead();
-      expect(forge!.pr.head.sha).not.toBe(original);
-      await confirmEvidence(forge!.pr.head.sha);
-      expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
-      expect(forge!.comments).toHaveLength(3);
-    }
+    await testHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
     const tested = forge!.pr.head.sha;
     const base = pushFiles('main', { 'change.txt': 'Conflicting change on main\n' });
-    if (conflictLeg === 'run-tests') {
-      await sync();
-      expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
-    }
+    await sync();
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
     vi.stubEnv('GIT_COMMITTER_DATE', new Date(time).toISOString());
-    const conflict = await run(conflictLeg);
+    const conflict = await run('run-tests');
     expect(conflict.outcome, conflict.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
     const marker = gitText(remote, 'rev-parse', branch);
     expect(await end()).toMatchObject({ ended_at_sha: marker, end_detail: expect.stringContaining('conflicts with the default branch') });
@@ -949,9 +1019,6 @@ describe('merge preflight against a fake home forge', () => {
     expect(await end()).toMatchObject({ ended_at_sha: resolved, end_detail: `Merge-only fix: prior review head ${original}; resolution ${resolved}.` });
     readPrHead();
     await sync();
-    expect(await station()).toEqual({ station: 'fixed', next_leg: 'run-tests' });
-    await testHead();
-    await sync();
     expect(await station()).toEqual({ station: 'fixed', next_leg: 'review-resolution' });
     vi.stubEnv('TEST_VERDICT', verdict);
     const recovery = await run('review-resolution');
@@ -964,10 +1031,13 @@ describe('merge preflight against a fake home forge', () => {
       expect(forge!.merge.attempts).toBe(0);
       return;
     }
+    await testHead();
+    await confirmEvidence(forge!.pr.head.sha);
     vi.stubEnv('TEST_MERGE_BASE', 'main');
     const landed = await run('merge');
-    expect(landed.outcome, landed.log.join('\n')).toMatchObject({ end_reason: 'done' });
-    expect(gitText(remote, 'branch', '--contains', resolved)).toContain('main');
+    expect(landed.outcome, landed.log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(forge!.merge.attempts).toBe(0);
+    expect(forge!.pr.state).toBe('open');
   });
 });
 
@@ -1002,93 +1072,66 @@ it.each([
 });
 
 describe('merge retries and verification against a fake forge', () => {
-  beforeEach(() => setup());
-  it('S-BTN-5: retries and retests when main advances during merge testing', async () => {
-    await seedRetryPolicy({ backoff_ms: [1000], max_failed: 3 }, 'home');
-    await review('approve');
-    const logFile = join(dir, 'tested-bases');
-    const old = pushFiles('main', { 'package.json': JSON.stringify({ scripts: { test: 'node test.mjs' } }),
-      'test.mjs': `import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
-const base = git('rev-parse', 'HEAD^2');
-appendFileSync(${JSON.stringify(logFile)}, base + '\\n');
-git('--git-dir', ${JSON.stringify(remote)}, 'update-ref', 'refs/heads/main',
-  git('--git-dir', ${JSON.stringify(remote)}, 'rev-parse', 'refs/heads/advance'));` });
-    gitText(remote, 'branch', 'advance', old);
-    const advanced = pushFiles('advance', { 'base.txt': 'Advanced during testing\n' });
-    const first = await run('merge');
-    expect(first.outcome, first.log.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
-    expect(first.log.join('\n')).toContain('the default branch moved while testing');
-    expect(forge!.merge.attempts).toBe(0);
-    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
-    await sync();
-    // Let the agent reach the forge after the retest without landing anything.
-    forge!.merge.refusal = 'fixture refusal';
-    const second = await run('merge');
-    expect(second.outcome, second.log.join('\n')).toMatchObject({ end_reason: refused });
-    expect(forge!.merge.attempts).toBe(1);
-    expect(readFileSync(logFile, 'utf8').trim().split('\n')).toEqual([old, advanced]);
-  });
+  beforeEach(() => setup(true));
 
-  it('a recorded skip lets the merge agent run with two mapped home PRs', async () => {
+  async function approveAndGate() {
+    await review('approve', async () => {
+      await sync();
+      expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+      await sync();
+      await run('run-tests');
+      readPrHead();
+      await sync();
+    });
+    await run('run-tests');
+    readPrHead();
+    await confirmEvidence(forge!.pr.head.sha);
+    expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
+  }
+  it('S-BTN-381: an old skip answer cannot waive the home pre-merge gate', async () => {
     const f = forge!;
     f.prs.push({ ...f.pr, number: 8, html_url: PR_URL.replace(/7$/, '8'), head: { ...f.pr.head, ref: 'claude/T-1-second' } });
-    f.merge.refusal = 'fixture refusal';
-    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('several mapped open PRs');
+    await expect(stub('merge', 'reviewed', true, [{ decision: 'run-tests-unreachable', answer: 'skip' }])).rejects.toThrow('several mapped open PRs');
     expect(f.merge.attempts).toBe(0);
-    await expect(stub('merge', 'reviewed', true, [{ decision: 'run-tests-unreachable', answer: 'skip' }])).rejects.toThrow('is still open');
-    expect(f.merge.attempts).toBe(1); // Waiving the test gate does not waive merge verification.
   });
 
-  it.each(['still open', 'conflicting', 'red', 'pending'])('does not land when the PR is %s', async (state) => {
-    await review('approve');
-    const f = forge!;
-    if (state === 'still open' || state === 'conflicting') f.merge.refusal = state === 'conflicting' ? 'merge conflict' : 'merge refused';
-    else f.checks[0].conclusion = state === 'red' ? 'failure' : null;
+  it('S-BTN-381: refuses a valid gated pair without a forge-side base condition', async () => {
+    await approveAndGate();
+    const main = gitText(remote, 'rev-parse', 'main');
     const { outcome, log } = await run('merge');
-    expect(f.merge.attempts).toBe(1);
     expect(outcome, log.join('\n')).toMatchObject({ end_reason: refused });
-    expect(log.join('\n')).toContain('is still open');
-    expect(f.pr.state).toBe('open');
-    expect(await station()).toMatchObject({ station: 'reviewed' });
-    await sync();
-    expect(await station()).toMatchObject({ station: 'reviewed' });
-    expect((await end()).ended_at_sha).toBeNull();
+    expect(log.join('\n')).toContain('cannot bind the tested head and base at the merge write');
+    expect(forge!.merge.attempts).toBe(0);
+    expect(forge!.pr.state).toBe('open');
+    expect(gitText(remote, 'rev-parse', 'main')).toBe(main);
   });
 
-  it('confirms the successful merge by ticket closure', async () => {
-    await review('approve');
-    vi.stubEnv('TEST_MERGE_BASE', 'main');
-    const { outcome, log } = await run('merge');
-    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
-    expect(forge!.pr.merged_at).not.toBeNull();
-    expect(gitText(remote, 'branch', '--contains', forge!.pr.head.sha)).toContain('main');
-    const claim = await end();
-    expect(claim.confirmed_at).toBeNull();
-    await sync();
-    expect(await end()).toMatchObject({ id: claim.id, confirmed_at: time });
-    expect(board.closed).toContainEqual(expect.objectContaining({ id: 'T-1', as: 'done' }));
-    expect(await rows(`SELECT actor FROM events WHERE kind = 'confirmed' AND claim_id = ?`, claim.id)).toEqual([{ actor: 'sync' }]);
-  });
-
-  describe('when GitHub merged into staging, not main', () => {
-    let result: Awaited<ReturnType<typeof run>>;
-    beforeEach(async () => {
-      await review('approve');
-      forge!.pr.base.ref = 'staging';
-      forge!.pr.head.sha = gitText(remote, 'rev-parse', `refs/heads/${branch}`);
-      vi.stubEnv('TEST_MERGE_BASE', 'staging');
-      result = await run('merge');
-      expect(forge!.pr.merged_at).not.toBeNull();
-      expect(gitText(remote, 'rev-parse', 'staging')).toBe(forge!.pr.head.sha);
-      expect(gitText(remote, 'branch', '--contains', forge!.pr.head.sha)).not.toContain('main');
-    });
-    it('does not report merged', async () => {
-      expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: refused });
-      pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 0"}}' });
-      expect(await gate()).toMatchObject({ reached: 'pr-open', tests: 'green' });
-      expect(await stub('fix', 'reviewed')).toMatchObject({ reached: 'fixed' });
-    });
+  it('S-BTN-381: no write when only the base advances after the gate base read', async () => {
+    await approveAndGate();
+    const head = forge!.pr.head.sha;
+    const main = gitText(remote, 'rev-parse', 'main');
+    const advanced = gitText(remote, '-c', 'user.name=Baton Fixture', '-c', 'user.email=fixture@example.test',
+      'commit-tree', `${head}^{tree}`, '-p', main, '-m', 'Concurrent update to main');
+    const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    // Let the base fetch capture the old SHA, then advance the remote before any merge write.
+    const bin = join(dir, 'after-base-read');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh
+"$TEST_REAL_GIT" "$@" || exit $?
+if [ "$*" = 'fetch -q --no-tags origin refs/heads/main' ]; then
+  "$TEST_REAL_GIT" --git-dir="$TEST_REMOTE" update-ref refs/heads/main "$TEST_ADVANCED" "$TEST_OLD_BASE"
+fi
+`, { mode: 0o755 });
+    vi.stubEnv('TEST_REAL_GIT', git);
+    vi.stubEnv('TEST_REMOTE', remote);
+    vi.stubEnv('TEST_ADVANCED', advanced);
+    vi.stubEnv('TEST_OLD_BASE', main);
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    const previous_attempts = [{ legs: [{ leg: 'run-tests', from: 'reviewed', reached: 'reviewed', evidence: head, outcome: 'finished' }] }];
+    await expect(stub('merge', 'reviewed', true, undefined, 'main', { previous_attempts })).rejects.toThrow('cannot bind the tested head and base');
+    expect(forge!.merge.attempts).toBe(0);
+    expect(forge!.pr.state).toBe('open');
+    expect(forge!.pr.head.sha).toBe(head);
+    expect(gitText(remote, 'rev-parse', 'main')).toBe(advanced);
   });
 });

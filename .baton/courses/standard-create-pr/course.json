@@ -69,13 +69,11 @@
     "run-tests": {
       "from": [
         "pr-open",
-        "fixed",
         "reviewed",
         "adjudicated"
       ],
       "to": [
         "pr-open",
-        "fixed",
         "reviewed",
         "adjudicated",
         "merged"
@@ -310,7 +308,7 @@
       "arrives": {
         "fact": "pr-verdict",
         "next": {
-          "approve": "merge",
+          "approve": "run-tests",
           "changes": "fix"
         }
       }
@@ -325,7 +323,7 @@
       "max_runs": 3,
       "arrives": {
         "fact": "pr-pushed",
-        "next": "run-tests"
+        "next": "review"
       }
     },
     "merged-by-hand": {
@@ -353,8 +351,8 @@
       "reconciles": {
         "to": {
           "pr-open": "run-tests",
-          "fixed": "run-tests",
-          "reviewed": "merge",
+          "fixed": "review",
+          "reviewed": "run-tests",
           "merged": null,
           "delivered": "confirm"
         }

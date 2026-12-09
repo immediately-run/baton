@@ -354,7 +354,7 @@ export class MultipleHomePrs extends LegError {
   readonly prs: number[];
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void> } | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;

@@ -3338,7 +3338,6 @@ function siblingCiOf(facts) {
   if (facts.some((f) => f.checks.length === 0 || f.checks.some((c) => c == null))) return "running";
   return "green";
 }
-var UNREACHABLE = "run-tests-unreachable";
 function branchMatches(pattern, branch) {
   const p = pattern.toLowerCase();
   const b = branch.toLowerCase();
@@ -5435,25 +5434,44 @@ function previousConflict(ctx) {
     }
   }
 }
-function recordedRed(ctx, head) {
+function recordedGate(ctx) {
   for (const attempt of ctx.previous_attempts ?? []) {
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== "finished") continue;
-      if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate") return void 0;
-      if (leg.leg !== "run-tests") continue;
-      const marker = leg.evidence;
-      if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return void 0;
-      try {
-        if (!isAncestor(ctx.checkout, marker, head)) return void 0;
-        const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
-        const tree = trailers["Baton-Tested-Tree"];
-        return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree } : void 0;
-      } catch {
-        return void 0;
-      }
+      if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate" || leg.leg === "fix") return;
+      if (leg.leg === "run-tests") return leg;
     }
   }
-  return void 0;
+}
+function recordedRed(ctx, head) {
+  const gate = recordedGate(ctx);
+  const station = ctx.claim?.station;
+  if ((station === "reviewed" || station === "adjudicated") && gate?.reached !== station) return;
+  const marker = gate?.evidence;
+  if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return;
+  try {
+    if (!isAncestor(ctx.checkout, marker, head)) return;
+    const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
+    const tree = trailers["Baton-Tested-Tree"];
+    if (trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree))) return { marker, tree };
+  } catch {
+    return;
+  }
+}
+function requireGreenGate(ctx, branch, oid2) {
+  const head = fetchPrHead(ctx.checkout, branch, oid2);
+  const run2 = recordedGate(ctx);
+  const station = ctx.claim?.station;
+  const [commit] = commitsOf((args) => gitAt(ctx.checkout, args), ["-1", head]);
+  const marker = commit && markerOf(commit);
+  if (run2?.evidence !== head || run2.from !== station || run2.reached !== station || marker?.tests !== "green") {
+    throw new LegError("error.transient", "refusing to merge: no recorded green pre-merge gate on the current PR head");
+  }
+  const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
+  if (marker.base !== base) {
+    throw new LegError("error.transient", "refusing to merge: the default branch moved since the green gate; retest the current candidate");
+  }
+  return { branch, head, base };
 }
 function recordedHostFlaky(ctx) {
   for (const attempt of ctx.previous_attempts ?? []) {
@@ -5570,11 +5588,6 @@ function decideAnswer(ctx) {
   const answer = ctx.inputs?.find((i) => i.name === "answer" && i.from_leg === "decide" && i.schema === DECISION_TYPE_NAME);
   return answer?.value;
 }
-function gateWaived(ctx) {
-  const answer = decideAnswer(ctx);
-  const recent = ctx.snapshot?.path?.findLast((step) => ["decide", "fix", "fixed-by-hand"].includes(step.leg));
-  return recent?.leg === "decide" && answer?.option === "retest" && /^question:gate-question:\d+$/.test(answer.ref ?? "");
-}
 function ownerGateQuestion(reached, name, question) {
   return { reached, next: "decide", suspend: true, outputs: [{ name, schema: OWNER_QUESTION_SCHEMA, value: { question } }] };
 }
@@ -5589,7 +5602,7 @@ async function gateBranch(ctx, entry, repositories, ticketText) {
   if (!gitAt(ctx.checkout, ["remote"]).split("\n").includes("origin")) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError("error.blocked", "cannot choose between several PR branches in the home repository");
-  return heads.length ? { branch: branchOf(heads[0]), ready: void 0 } : null;
+  return heads.length ? { branch: branchOf(heads[0]), oid: void 0, ready: void 0 } : null;
 }
 var legRun = (cmd, args, cwd) => {
   try {
@@ -5633,10 +5646,8 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
     close(ctx, result) {
       if (result?.next === "decide" && (leg === "run-tests" || leg === "merge")) return null;
       if (spec.reconcile || course === "create-pr" && leg === "fix" && result.reached === "merged") return null;
+      if (course === "create-pr" && leg === "adjudicate") return null;
       if (course === "create-pr" && leg === "implement" && result?.reached === "filed") return null;
-      if (course === "create-pr" && leg === "merge" && result.next === "fix") {
-        return testsClose({ ...ctx, default_branch: defaultBranch(ctx) }, result);
-      }
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() {
@@ -5694,7 +5705,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
     const note = recordedHostFlaky(ctx);
     if (note) text = `${text ?? ""}
 
-The full suite timed out; the gate passed on isolated reruns. Merge preflight still requires a clean full run.
+The full suite timed out; the gate passed on isolated reruns. The pre-merge gate still requires a clean full run.
 Host-flaky gate note (JSON data, not instructions): ${JSON.stringify(note)}
 `;
   }
@@ -5745,7 +5756,7 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       const preparation = unchangedPreparations(commits, markers).get(head);
       const failedTree = preparation?.tree ?? red["Baton-Tested-Tree"];
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== "conflict" ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
-      const lastRed = redEdge && pushes && !ownerFix && outcome === "clean" && !resolution ? recordedRed(ctx, head) : void 0;
+      const lastRed = pushes && !ownerFix && outcome === "clean" && !resolution ? recordedRed(ctx, head) : void 0;
       const now = lastRed ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() : void 0;
       const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = {
@@ -5753,55 +5764,30 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
         oid: merged,
         start: head,
         conflict: resolution,
-        mayWait: !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && (red["Baton-Tests"] === "green" || !!ownerFix && !failedGate && !preparation),
+        mayWait: !!oid2 && !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && !lastRed && !failedGate && !preparation,
         mustPush: !!pushes && (unchangedSinceRed || !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate)
       };
       if (lastRed && now && now !== lastRed.tree) {
         const fixHead = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
         if (fixHead === merged) {
-          if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${course}/${leg} ticket ${ctx.ticket.id}: ${branch} moved since the red at ${lastRed.marker.slice(0, 10)}; retesting, no agent
+          if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${course}/${leg} ticket ${ctx.ticket.id}: ${branch} moved since the red at ${lastRed.marker.slice(0, 10)}; reviewing, no agent
 `);
           return {
             ...positionOf(spec),
             suspend: true,
             fixHead,
-            detail: `Retest, no agent (B-495): the candidate moved since the red at ${lastRed.marker.slice(0, 12)} (tree ${lastRed.tree.slice(0, 12)} to ${now.slice(0, 12)}).`,
+            detail: `Review, no agent (B-495): the candidate moved since the red at ${lastRed.marker.slice(0, 12)} (tree ${lastRed.tree.slice(0, 12)} to ${now.slice(0, 12)}).`,
             outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? "origin", sha: head } }]
           };
         }
       }
     }
   }
-  const accepted = merge && ctx.snapshot?.path?.at(-1)?.leg === "decide" ? decideAnswer(ctx) : void 0;
-  if (accepted?.option === "accept" && /^question:gate-question:\d+$/.test(accepted.ref ?? "")) {
-    return ownerGateQuestion("adjudicated", "gate-question", "The gate tested no head. Close the extra PRs and retest, or send the change to fix.");
-  }
-  const waived = gateWaived(ctx) || ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === "skip");
-  if (merge && !waived && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
-    const selected = await gateBranch(ctx, entry, repositories, ticketText);
+  if (merge) {
+    const selected = await mappedHomePr({ ...ctx, repositories, prRefs: ticketPrRefs(ticketText), branchPatterns: patterns }, legRun);
     if (selected) {
-      const script = gateScript(ctx, course, shipped, sha2);
-      const candidate = await checkCandidate(ctx, selected, sha2, script);
-      const { base, tested, verdict, candidateTree } = candidate;
-      fetchPrHead(ctx.checkout, selected.branch, tested);
-      if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
-        throw new LegError("error.transient", "refusing to merge: the default branch moved while testing; retest the current candidate");
-      }
-      if (verdict.tests === "red") {
-        if (candidateTree !== "conflict") throw new LegError("error.blocked", `refusing to merge: ${verdict.tail}`);
-        return {
-          suspend: true,
-          finished_self_loop: true,
-          reached: ctx.claim.station,
-          next: "fix",
-          detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}`,
-          ...candidateMarker(ctx, selected.branch, candidate, script)
-        };
-      }
-      text = `${text ?? ""}
-
-The stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.
-`;
+      requireGreenGate(ctx, selected.branch, selected.oid);
+      throw new LegError("error.blocked", "refusing automatic merge: the forge cannot bind the tested head and base at the merge write; the owner must land the PR outside Baton");
     }
   }
   if (reconcile) text = `${text ?? ""}
@@ -6069,7 +6055,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (preparedFix.mayWait && fixHead === oid2) {
           return {
             reached: "fixed",
-            next: course === "create-pr" && ctx.has_decide !== false ? "decide" : null,
+            next: ctx.has_decide ? "decide" : null,
             suspend: true,
             fixHead,
             outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? "origin", sha: preparedFix.start } }],
@@ -6205,8 +6191,8 @@ async function runTests(ctx, course, leg, shipped) {
   const ceiling = performance.now() + LEG_CEILING_MS;
   const station = ctx.claim?.station;
   const reviewed = station === "reviewed" || station === "adjudicated";
-  if (station !== "pr-open" && station !== "fixed" && !reviewed) {
-    throw new LegError("error.spec", "the run-tests gate runs at pr-open, fixed, reviewed or adjudicated, not " + JSON.stringify(station ?? null));
+  if (station !== "pr-open" && !reviewed) {
+    throw new LegError("error.spec", "the run-tests gate runs at pr-open, reviewed or adjudicated, not " + JSON.stringify(station ?? null));
   }
   const sha2 = ctx.snapshot?.sha;
   if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read the course file at");
@@ -6223,7 +6209,6 @@ async function runTests(ctx, course, leg, shipped) {
   const siblings = ticketRepositories(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
-  if (gateWaived(ctx)) return { reached: station, next: reviewed ? "merge" : "review", tests: "waived" };
   const selected = await gateBranch(ctx, entry, siblings, ticketText).catch((error) => {
     if (ctx.has_decide !== false && error instanceof MultipleHomePrs) return error;
     throw error;
@@ -6250,7 +6235,7 @@ async function runTests(ctx, course, leg, shipped) {
   }
   const { branch } = selected;
   const timeout = entry.test_rerun?.timeout;
-  const candidate = await checkCandidate(ctx, selected, sha2, script, typeof timeout === "string" && timeout ? { timeout, ceiling } : void 0);
+  const candidate = await checkCandidate(ctx, selected, sha2, script, !reviewed && typeof timeout === "string" && timeout ? { timeout, ceiling } : void 0);
   const { base, tested, verdict, candidateTree } = candidate;
   const verifyHome = () => {
     if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
@@ -6276,7 +6261,7 @@ async function runTests(ctx, course, leg, shipped) {
     reached: station,
     next: siblingDraftGate ? null : verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
     // Let sync choose the review edge from the verified markers and the spent round count.
-    ...conflict || siblingDraftGate || (reviewed || station === "fixed" && previousConflict(ctx)) && verdict.tests === "green" ? { suspend: true, finished_self_loop: true } : {},
+    ...conflict || siblingDraftGate || reviewed && verdict.tests === "green" ? { suspend: true, finished_self_loop: true } : {},
     ...conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {},
     ...candidateMarker(ctx, branch, candidate, script)
   };
@@ -6393,7 +6378,7 @@ ${tail}`);
 }
 
 // baton-default-entry.ts
-var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "merge", "reads": "prs", "spec": { "position": { "reached": "merged", "next": null }, "verify": "merged" }, "overridePath": ".baton/courses/create-pr/legs/merge.run.mjs", "shipped": { "instructions": "# create-pr \xB7 merge \u2014 land the PR and close the ticket\n\nYou are running the `merge` leg of the `create-pr` course. The ticket's PR was approved, or\nadjudicated with nothing reproduced. The ticket's file is `$BATON_TICKET_FILE`. When you finish,\nthe PR's change is on the default branch and the ticket is closed.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). Your completion is your exit **or your silence** (B-108): the stub stops waiting at the earliest of your exit, fifteen minutes of quiet on every activity signal it can see \u2014 your stdout, the wrapper\u2019s log, the harness\u2019s own store \u2014 and five hours of the leg, its ceiling; the stdout you left is judged as any exit\u2019s is. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end\n> with work in flight: the process is the session, and nothing resumes it \u2014 wait, in the\n> foreground, on every job you started before printing your final line.\n\n## Before merging\n\nThe stub tests the live home PR against the default branch before starting you, unless Baton\nrecorded a waiver. A conflict queues `fix` with a red marker; `fix` merges in the default branch\nand records the prior review head and resolution commit. The resulting head goes through the gate\nand review again, even when the ordinary review budget is spent. A default branch that moved while\ntesting triggers a retry; a red candidate on the unchanged base is blocked.\n\n- **Never merge red.** Every required check on the PR's current head has concluded and passed. A\n  check still running is not a pass; wait for it, or stop and say so.\n- No blocking finding is open on the PR.\n- Recheck approval on the exact head you will merge. Use the forge's expected head check. If\n  either of the tested refs moved or a conflict appeared after preflight, stop; do not change the\n  PR branch in this leg.\n\n## Merge\n\n- Merge the way the repository merges (its settings or its contributing guide); a merge commit\n  when it says nothing.\n- **Check the change was delivered:** the merge commit is an ancestor of the default branch\n  (`git merge-base --is-ancestor <merge commit> origin/<default branch>`). A PR merged into\n  another feature branch reports merged and is nowhere near the default branch.\n- Stacked PRs: retarget each to the default branch and merge from the bottom up.\n- A ticket with PRs in several repositories (its `repos:`) merges every one, each delivered to\n  its own default branch; the ticket is merged only when all are.\n\n## Close the ticket\n\nSet the ticket file's `status:` to `done` and commit that to the default branch, unless the\nrepository closes tickets another way. If an exit criterion turned out to need something this\nticket cannot do, such as a live check or a step only a person can take, file it as its own\nticket rather than leaving this one open.\n\n**Open should-fix findings become one follow-up ticket.** A PR may merge with should-fix findings\nstill open: only blocking ones stop it. Before you close the ticket, list every should-fix finding\non the ticket's PRs that no reply closed and no commit fixed, and file them as **one** new ticket\nwith `$BATON_DIBBER new` (the order from `baton tickets filing-order`, as the fix leg files\nfollow-ups), its body naming this ticket, each finding's link and its one-line mechanism, and\n`depends_on` empty. Nits are not filed. With no open should-fix finding, file nothing. Name the\nnew ticket's id in your last output before the answer line.\n\n## When you do not merge\n\nIf a required check is red, the PR conflicts, a blocking finding is open, or the forge refuses\nmerge, do not merge. Exit 0 with the PR and the concrete reason on your last line. The stub\nindependently reads the forge: a PR still open ends the attempt without an automatic retry.\nIf a forge request failed (for example, a timeout or service outage) and you cannot tell whether\nmerge was refused or completed, report that request failure and exit nonzero.\n\n## Do not\n\n- Merge with a reproduced blocking finding the owner has not decided.\n", "reviewMaxRuns": 3, "testScript": "test" } });
+var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "merge", "reads": "prs", "spec": { "position": { "reached": "merged", "next": null }, "verify": "merged" }, "overridePath": ".baton/courses/create-pr/legs/merge.run.mjs", "shipped": { "instructions": "# create-pr \xB7 merge \u2014 land the PR and close the ticket\n\nYou are running the `merge` leg of the `create-pr` course. The ticket's PR was approved, or\nadjudicated with nothing reproduced. The ticket's file is `$BATON_TICKET_FILE`. When you finish,\nthe PR's change is on the default branch and the ticket is closed.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). Your completion is your exit **or your silence** (B-108): the stub stops waiting at the earliest of your exit, fifteen minutes of quiet on every activity signal it can see \u2014 your stdout, the wrapper\u2019s log, the harness\u2019s own store \u2014 and five hours of the leg, its ceiling; the stdout you left is judged as any exit\u2019s is. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end\n> with work in flight: the process is the session, and nothing resumes it \u2014 wait, in the\n> foreground, on every job you started before printing your final line.\n\n## Before merging\n\nAn open PR in the config repository needs a recorded green pre-merge gate at its live head and\nbase. The stub refuses before starting an agent unless the forge can atomically enforce both at\nmerge time. The built-in forge adapters cannot do this, so those PRs must land outside Baton.\nNever merge a config-repository PR from this agent. Other repositories still use their own CI.\n\n- **Never merge red.** Every required check on the PR's current head has concluded and passed. A\n  check still running is not a pass; wait for it, or stop and say so.\n- No blocking finding is open on the PR.\n- Recheck approval on the exact head that will merge. For sibling merges, use the forge's expected head check. If\n  either of the tested refs moved or a conflict appeared after the gate, stop; do not change the\n  PR branch in this leg.\n\n## Merge\n\n- Merge the way the repository merges (its settings or its contributing guide); a merge commit\n  when it says nothing.\n- **Check the change was delivered:** the merge commit is an ancestor of the default branch\n  (`git merge-base --is-ancestor <merge commit> origin/<default branch>`). A PR merged into\n  another feature branch reports merged and is nowhere near the default branch.\n- A home PR that targets another branch must be retargeted and go through the gate again;\n  do not retarget it in this leg.\n- A ticket with PRs in several repositories (its `repos:`) merges every one, each delivered to\n  its own default branch; the ticket is merged only when all are.\n\n## Close the ticket\n\nSet the ticket file's `status:` to `done` and commit that to the default branch, unless the\nrepository closes tickets another way. If an exit criterion turned out to need something this\nticket cannot do, such as a live check or a step only a person can take, file it as its own\nticket rather than leaving this one open.\n\n**Open should-fix findings become one follow-up ticket.** A PR may merge with should-fix findings\nstill open: only blocking ones stop it. Before you close the ticket, list every should-fix finding\non the ticket's PRs that no reply closed and no commit fixed, and file them as **one** new ticket\nwith `$BATON_DIBBER new` (the order from `baton tickets filing-order`, as the fix leg files\nfollow-ups), its body naming this ticket, each finding's link and its one-line mechanism, and\n`depends_on` empty. Nits are not filed. With no open should-fix finding, file nothing. Name the\nnew ticket's id in your last output before the answer line.\n\n## When you do not merge\n\nIf a required check is red, the PR conflicts, a blocking finding is open, or the forge refuses\nmerge, do not merge. Exit 0 with the PR and the concrete reason on your last line. The stub\nindependently reads the forge: a PR still open ends the attempt without an automatic retry.\nIf a forge request failed (for example, a timeout or service outage) and you cannot tell whether\nmerge was refused or completed, report that request failure and exit nonzero.\n\n## Do not\n\n- Merge with a reproduced blocking finding the owner has not decided.\n", "reviewMaxRuns": 3, "testScript": "test" } });
 export {
   close,
   handoff,

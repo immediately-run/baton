@@ -19,12 +19,13 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
   const comments: { id: number; html_url: string; user: typeof author; author_association: string; body: string; created_at: string; updated_at: string }[] = [];
   const reviews: unknown[] = [];
   const checks: { conclusion: string | null }[] = [{ conclusion: 'success' }];
-  const merge = { refusal: null as string | null, attempts: 0 };
+  const merge = { refusal: null as string | null, attempts: 0, beforeWrite: undefined as (() => void) | undefined, land: undefined as (() => string) | undefined };
   const calls: string[] = [];
   const prs = [pr];
   const routes: Record<string, unknown> = {
     [api]: ids,
     [`${api}/pulls?state=all`]: prs,
+    [`${api}/pulls/7`]: pr,
     [`${api}/pulls/7/commits`]: [{ sha, commit: { committer: { date: new Date(now() - 1000).toISOString() }, message: 'fixture work' } }],
     [`${api}/pulls/7/reviews`]: reviews,
     [`${api}/issues/7/comments`]: comments,
@@ -51,12 +52,15 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
         answer = Response.json(pr);
       } else if (req.method === 'PUT' && path === `${api}/pulls/7/merge`) {
         merge.attempts++;
-        const refusal = merge.refusal ?? (checks.some((run) => run.conclusion !== 'success') ? 'required check did not pass' : null);
+        merge.beforeWrite?.();
+        const expected = body ? JSON.parse(body).sha : undefined;
+        const refusal = merge.refusal ?? (expected && expected !== pr.head.sha ? 'the expected head moved'
+          : checks.some((run) => run.conclusion !== 'success') ? 'required check did not pass' : null);
         if (refusal != null) answer = Response.json({ message: refusal }, { status: 405 });
         else {
           pr.state = 'closed';
           pr.merged_at = new Date(now()).toISOString();
-          pr.merge_commit_sha = pr.head.sha;
+          pr.merge_commit_sha = merge.land?.() ?? pr.head.sha;
           answer = Response.json({ merged: true });
         }
       } else if (req.method === 'GET') {

@@ -61,7 +61,7 @@ if (leg === 'implement') {
   if (attempt.status !== 0) {
     console.log(attempt.stderr.trim());
   } else if (base === 'main') {
-    git('merge', '--ff-only', ref);
+    git('merge', '--no-edit', ref);
     writeFileSync(ticket, readFileSync(ticket, 'utf8').replace('status: available', 'status: done'));
     git('commit', '-m', 'Close the merged ticket', '--', ticket);
     git('push', 'origin', 'HEAD:main');

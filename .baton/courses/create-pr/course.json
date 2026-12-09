@@ -57,13 +57,11 @@
     "run-tests": {
       "from": [
         "pr-open",
-        "fixed",
         "reviewed",
         "adjudicated"
       ],
       "to": [
         "pr-open",
-        "fixed",
         "reviewed",
         "adjudicated",
         "merged"
@@ -202,8 +200,8 @@
       "reconciles": {
         "to": {
           "pr-open": "run-tests",
-          "fixed": "run-tests",
-          "reviewed": "merge",
+          "fixed": "review",
+          "reviewed": "run-tests",
           "merged": null,
           "delivered": "confirm"
         }
@@ -271,6 +269,35 @@
       "answer_source": "person",
       "max_runs": 3,
       "label": "A person confirms it was already delivered"
+    },
+    "reviewed-by-hand": {
+      "from": [
+        "pr-open",
+        "fixed",
+        "reviewed"
+      ],
+      "to": "reviewed",
+      "max_runs": 3,
+      "arrives": {
+        "fact": "pr-verdict",
+        "next": {
+          "approve": "run-tests",
+          "changes": "fix"
+        }
+      }
+    },
+    "fixed-by-hand": {
+      "from": [
+        "pr-open",
+        "reviewed",
+        "fixed"
+      ],
+      "to": "fixed",
+      "max_runs": 3,
+      "arrives": {
+        "fact": "pr-pushed",
+        "next": "review"
+      }
     }
   }
 }
