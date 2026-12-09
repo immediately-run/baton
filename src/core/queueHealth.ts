@@ -21,9 +21,11 @@ export class QueueHealth {
     return this.store.exec<T>(sql, ...args).toArray();
   }
 
-  queuedFor(runner: number, now: number): Queued[] {
+  queuedFor(runner: number, now: number, tickets?: readonly string[]): Queued[] {
+    const filter = tickets ? ' AND q.ticket_id IN (SELECT value FROM json_each(?))' : '';
     return this.rows<Queued>(`SELECT q.* FROM observed_queue q JOIN runners w ON w.id = ?
-      JOIN credentials c ON c.id = w.credential_id WHERE ${claimFleetSql()} AND ${granted}`, runner, now);
+      JOIN credentials c ON c.id = w.credential_id WHERE ${claimFleetSql()} AND ${granted}${filter}`,
+      runner, now, ...(tickets ? [JSON.stringify(tickets)] : []));
   }
 
   /** A cached refusal still counts, but one poll must not read/write the entire queue again. */

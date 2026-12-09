@@ -1,8 +1,8 @@
 // S-BTN-338 (B-361): queue notices and a post-end snapshot wait, on both hosts.
 import { expect, it } from 'vitest';
 import roadmap from '../fixtures/courses/roadmap-pr/course.json';
-import { adminSession, beat, claimItem, course, cutover, endClaim, Git, keyCall, observe, placed, register,
-  rows, seedTicketOverride, sessionCall, setAdminKeys, setClock, syncCall, tick, withCore } from '../helpers';
+import { adminSession, beat, claimItem, course, cutover, endClaim, Git, grantRunnerConcurrency, keyCall, observe, placed, register,
+  rows, seedTicketOverride, sessionCall, setAdminKeys, setClock, syncCall, syncToken, tick, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
 const start = Date.parse('2026-11-25T12:00:00Z');
@@ -190,6 +190,27 @@ it('counts request-wide refusals once per requested queued leg', async () => {
   expect((await report()).legs).toMatchObject([
     { ticket_id: 'docs:BARRED', codes: [{ code: 'frozen', count: 1 }, { code: 'max-claims', count: 1 }] },
     { ticket_id: 'docs:UNTRIED', codes: [] },
+  ]);
+});
+
+it('diagnoses unnamed grant-ceiling refusals per arena', async () => {
+  await setup(new Git().add('HELD').add('WAITING'));
+  const token = await syncToken({ repository: 'immediately-run/baton', job_workflow_ref: 'immediately-run/baton/.github/workflows/baton-sync.yml@refs/heads/main' });
+  expect((await new Git(token).add('WAITING').post()).status).toBe(200);
+  await cutover(start, 'baton');
+  await setClock(start + 15 * minute);
+  const a = await register('vm-a', { concurrency: 2 }); // declares only the docs course
+  await grantRunnerConcurrency(a.id, 1, 'docs');
+  await grantRunnerConcurrency(a.id, 2, 'baton');
+  expect((await claimItem('vm-a', a.secret, { ticket_id: 'docs:HELD' })).status).toBe(200);
+  expect(await claimItem('vm-a', a.secret)).toMatchObject({ status: 409, json: { rule_code: 'max-claims', max_claims: 1 } });
+  await tick();
+  expect((await report()).legs).toMatchObject([
+    { ticket_id: 'docs:WAITING', codes: [{ code: 'max-claims', count: 1 }] },
+  ]);
+  const other = await withCore((c) => c.queueHealth.report('baton', c.now(), []));
+  expect(other.legs).toMatchObject([
+    { ticket_id: 'baton:WAITING', codes: [{ code: 'stale-skills', count: 1 }] },
   ]);
 });
 

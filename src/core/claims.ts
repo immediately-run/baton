@@ -1310,7 +1310,7 @@ export class Claims {
 
   private preferredEvidence(runner: number, refused: readonly PreferredRefusal[]): Diagnosis[] {
     if (!refused.length) return [];
-    const queued = new Map(this.c.queueHealth.queuedFor(runner, this.c.now())
+    const queued = new Map(this.c.queueHealth.queuedFor(runner, this.c.now(), refused.map((p) => p.ticket_id))
       .map((q) => [q.ticket_id, q]));
     return refused.flatMap(({ ticket_id, leg, code }) => {
       const q = queued.get(ticket_id);
@@ -1327,11 +1327,14 @@ export class Claims {
     if (repeat != null && health.repeat(repeat)) return;
     const evidence = untargeted && !b.legs ? this.idleEvidence.get(error.extra.detail as IdleDetail) : undefined;
     const refused = this.preferredRefusals.get(error);
-    const requestWide = code === 'frozen' || code === 'max-claims';
+    // Only the runner's own concurrency applies to every arena. A grant ceiling
+    // appears as max_claims in the refusal, and must be checked per arena.
+    const requestWide = code === 'frozen' || (code === 'max-claims' && error.extra.max_claims === undefined);
     const diagnoses = refused ? this.preferredEvidence(runner, refused) : evidence ?? this.cached(() => {
       if (b.prefer && (!requestWide || !b.prefer.length)) return [];
       const w = requestWide || b.ticket_id ? null : this.runner(runner);
-      return health.queuedFor(runner, this.c.now()).flatMap((q) => {
+      const tickets = b.ticket_id ? [b.ticket_id] : b.prefer?.map((p) => p.ticket_id);
+      return health.queuedFor(runner, this.c.now(), tickets).flatMap((q) => {
         if (b.legs && !b.legs.includes(q.leg)) return [];
         if (b.ticket_id) return b.ticket_id === q.ticket_id ? [{ ...q, code }] : [];
         if (b.prefer) {
