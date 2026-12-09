@@ -5095,3 +5095,15 @@ session's commands since 00:00 with this log and with GitHub.
   - **Questions published:** B-298 at 05:01, B-301 at 05:17. Both implements then opened PRs.
 - **Resolution:** #782 merges once the suite is green, main is unchanged and the guard exits 0. The retry list adds B-439, B-416 and B-296 (bering) and B-417 (vltava2).
 - **Autonomous handling:** -
+
+## 2026-12-09 07:15 — #782 merged; main green; 19 tickets retried
+
+- **Host:** bering, vltava2
+- **Tickets:** B-521, B-394, B-400, B-504, B-537, B-371, B-514, B-515, B-428, B-434, B-436, B-439, B-416, B-296; vltava2's B-534, B-452, B-496, B-444, B-417
+- **Why it was needed:** these tickets were held `non-retryable:blocked` only because main was red on check:api and check:standalone (see 23:15).
+- **Resolution:**
+  - **The suite:** #782's third full suite (22ca9b007, main b3b437542) failed 1 test: `S-BTN-66.entry.test.ts`, "Hook timed out in 10000ms". Rerun alone, it passes (12 tests).
+  - **The merge:** CI was green, the legs check passed and the guard exited 0. Merged with `--match-head-commit` under the owner's "Yes": a300e0d69 (06:09Z).
+  - **Retries:** each ticket was confirmed held `non-retryable:blocked`, then retried with main's CLI (`ticket resolve … retry`). All 19 returned ok. vltava2-1208 was told; it has no retry tooling, so its tickets are retried from bering.
+  - **Next:** the #613 and #758 landings get rerun.
+- **Autonomous handling:** -
