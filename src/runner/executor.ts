@@ -407,8 +407,13 @@ export async function loadExecutor(source: string, host: ExecutorHost): Promise<
   if (!ex || (ex.api !== 1 && ex.api !== EXECUTOR_API)) throw new Error(`the executor bundle speaks executor_api ${String(ex?.api)}, not 1 or ${EXECUTOR_API}`);
   const readProvides = () => {
     const names = ex.provides ?? [];
-    if (!Array.isArray(names) || names.length > 64 || names.some((p) => typeof p !== 'string' || p.startsWith('runner:') || !PROVIDES_NAME.test(p))) {
-      throw new Error('the executor provides invalid capability names (R-BTN-107)');
+    if (!Array.isArray(names) || names.length > 64) {
+      throw new Error('the executor provides must be an array of at most 64 capability names (R-BTN-107)');
+    }
+    for (const p of names) {
+      if (typeof p !== 'string' || p.startsWith('runner:') || !PROVIDES_NAME.test(p)) {
+        throw new Error('the executor provides an invalid name: a provides name is a capability name and never starts runner: (R-BTN-107)');
+      }
     }
     return [...new Set(names)];
   };
