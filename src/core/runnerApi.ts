@@ -748,12 +748,15 @@ export class RunnerApi {
   // @model deliverTimeout sha256:2b0dc82667b1
   private deliver(runnerId: number, now: number) {
     // Older sidecars match by ticket alone. Do not send a bound release after its claim ends.
+    // A pre-upgrade owner-cancel without a claim ID cannot safely be assigned to any holder.
     const out = this.rows<{ id: number; kind: string; payload_json: string | null; sent_at: number; obsolete: number }>(
       `SELECT id, kind, payload_json, sent_at,
-         CASE WHEN kind = 'release' AND json_extract(payload_json, '$.claim_id') IS NOT NULL THEN NOT EXISTS (
+         CASE WHEN kind != 'release' THEN 0
+         WHEN json_extract(payload_json, '$.claim_id') IS NOT NULL THEN NOT EXISTS (
            SELECT 1 FROM claims c WHERE c.id = json_extract(m.payload_json, '$.claim_id')
              AND c.runner_id = m.to_runner_id AND c.ticket_id = json_extract(m.payload_json, '$.ticket_id') AND c.status = 'active'
-         ) ELSE 0 END AS obsolete
+         ) WHEN from_principal GLOB 'owner:*' AND json_extract(payload_json, '$.reason') = 'owner-cancel' THEN 1
+         ELSE 0 END AS obsolete
        FROM messages m WHERE to_runner_id = ? AND status IN ('pending','delivered')
        AND kind IN ('release','status_request','wind-down','unblocked') ORDER BY id`, runnerId);
     for (const m of out) if (m.obsolete) this.exec(`UPDATE messages SET status = 'expired' WHERE id = ?`, m.id);

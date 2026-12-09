@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { beat, claimItem, claimRow, endClaim, keyCall, register, rows, seedLegacyOwnerCancelEnd, setClock, tick } from '../helpers';
+import { beat, claimItem, claimRow, endClaim, keyCall, register, rows, seedLegacyOwnerCancelEnd, seedMessage, setClock, tick } from '../helpers';
 import { fixture, postSession, readSession, running, T0, type Fixture } from '../lib/needsYouFixture';
 
 let f: Fixture;
@@ -56,22 +56,36 @@ describe('S-BTN-323 Stop and Hold', () => {
     expect(await rows('SELECT closed_as FROM closed_tickets WHERE ticket_id = ?', 'docs:A')).toEqual([{ closed_as: 'withdrawn' }]);
   });
 
-  it.each(['pending', 'delivered', 'legacy'] as const)('a %s stop message does not target a replacement claim', async (state) => {
+  it.each([
+    { source: 'Hold-and-stop', state: 'pending' },
+    { source: 'Hold-and-stop', state: 'delivered' },
+    { source: 'legacy request', state: 'pending' },
+    { source: 'pre-upgrade row', state: 'pending' },
+    { source: 'pre-upgrade row', state: 'delivered' },
+  ])('a $state stop from $source does not target a replacement claim', async ({ source, state }) => {
     const lease = { lease_timeout_s: 43_200 };
     const { id, secret } = await register('vm-a', lease);
     const take = () => claimItem('vm-a', secret, { ticket_id: 'docs:A' });
     const heartbeat = () => beat('vm-a', secret, lease);
     const first = await take();
     expect(first.status).toBe(200);
-    const stop = state === 'legacy' ? await postSession(f.cookie, '/v1/ui/messages', {
-      to_runner_id: id, kind: 'release', confirm: true, payload: { ticket_id: 'docs:A', reason: 'owner-cancel' },
-    }) : await override({ hold: true, stop_holder: true, confirm: true });
-    expect(stop.status).toBe(200);
-    if (state === 'delivered') expect((await heartbeat()).json.messages).toHaveLength(1);
-    expect(await rows("SELECT status FROM messages WHERE kind = 'release'")).toEqual([{ status: state === 'delivered' ? 'delivered' : 'pending' }]);
+    const legacy = { ticket_id: 'docs:A', reason: 'owner-cancel' };
+    if (source === 'pre-upgrade row') {
+      await seedMessage({ kind: 'release', from_principal: 'owner:test', to_runner_id: id, sent_at: T0,
+        payload_json: JSON.stringify(legacy), status: state, ...(state === 'delivered' ? { delivered_at: T0 } : {}) });
+    } else {
+      const stop = source === 'legacy request' ? await postSession(f.cookie, '/v1/ui/messages', {
+        to_runner_id: id, kind: 'release', confirm: true, payload: legacy,
+      }) : await override({ hold: true, stop_holder: true, confirm: true });
+      expect(stop.status).toBe(200);
+      if (state === 'delivered') expect((await heartbeat()).json.messages).toHaveLength(1);
+    }
+    const payload = source === 'pre-upgrade row' ? legacy : { ticket_id: 'docs:A', claim_id: first.json.claim_id, reason: 'owner-stop' };
+    const queued = await rows("SELECT status, payload_json FROM messages WHERE kind = 'release'");
+    expect(queued.map((m) => ({ status: m.status, payload: JSON.parse(String(m.payload_json)) }))).toEqual([{ status: state, payload }]);
 
     expect((await endClaim('vm-a', secret, first.json.claim_id, { end_reason: 'released:requested' })).status).toBe(200);
-    if (state !== 'legacy') expect((await override({ hold: false })).status).toBe(200);
+    if (source === 'Hold-and-stop') expect((await override({ hold: false })).status).toBe(200);
     expect((await f.git.post()).status).toBe(200);
     const replacement = await take();
     expect(replacement.status).toBe(200);

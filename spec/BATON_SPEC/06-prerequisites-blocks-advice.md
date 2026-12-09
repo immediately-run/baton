@@ -529,7 +529,8 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     (R-BTN-122). **Hold** leaves a running leg alone unless `stop_holder: true` is requested
     with confirmation (§12.2). In the same transaction, Baton sets the hold and queues a
     `release` for the current claim, if any, with reason `owner-stop` (§9.4). Delivery
-    and reaping for that release apply only to that claim. The hold stands after the
+    and reaping for that release apply only to that claim. A pre-upgrade `owner-cancel`
+    message without a claim id is not delivered or used to reap. The hold stands after the
     holder releases. Hold from a Needs-you entry uses the same override
     (not built, B-544).
   - Owners set and clear both with `POST /v1/owner/{repository}/overrides/{ticket}` or `baton

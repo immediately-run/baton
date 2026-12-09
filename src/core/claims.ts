@@ -3664,11 +3664,14 @@ export class Claims {
   /** §9.5: give an unacknowledged leg-timeout priority over a general release for the same claim. */
   // @model timeoutReap sha256:34b155431f49
   private reapUnacknowledged(now: number, each: (claimId: number, ticketId: string, fn: () => void) => void) {
+    // A pre-upgrade owner-cancel has no claim ID; never use it to reap by ticket alone.
     const stale = this.rows<{ id: number; ticket_id: string; runner_id: number; incarnation: number; lease_timeout_ms: number; timeout: number }>(
       `SELECT c.id, c.ticket_id, c.runner_id, w.incarnation, w.lease_timeout_ms,
               COALESCE(json_extract(m.payload_json, '$.reason') = 'leg-timeout', 0) AS timeout FROM messages m
        JOIN claims c ON c.runner_id = m.to_runner_id AND c.status = 'active' AND c.ticket_id = json_extract(m.payload_json, '$.ticket_id')
-         AND (json_extract(m.payload_json, '$.claim_id') IS NULL OR c.id = json_extract(m.payload_json, '$.claim_id'))
+         AND CASE WHEN json_extract(m.payload_json, '$.claim_id') IS NOT NULL THEN c.id = json_extract(m.payload_json, '$.claim_id')
+                  WHEN m.from_principal GLOB 'owner:*' AND json_extract(m.payload_json, '$.reason') = 'owner-cancel' THEN 0
+                  ELSE 1 END
        JOIN runners w ON w.id = c.runner_id
        WHERE m.kind = 'release' AND m.status = 'delivered' AND m.delivered_at <= ?
          AND (timeout = 1 OR m.delivered_at <= ?) ORDER BY timeout DESC, m.id`, now - LEG_TIMEOUT_ACK_MS, now - RELEASE_ACK_MS);
