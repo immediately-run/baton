@@ -133,6 +133,7 @@ pre {
 .brand-bg { fill: var(--clay); }
 .brand-ink { stroke: oklch(0.984 0.006 85); }
 .brand-fill { fill: oklch(0.984 0.006 85); }
+.brand-gap { stroke: var(--clay); }
 
 .brand-text {
   display: flex;
