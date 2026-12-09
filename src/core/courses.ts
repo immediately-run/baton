@@ -3,7 +3,7 @@
 // course): its version, the version a runner must declare (rule 9), its skill and its course
 // file. A posted file that fails `validateCourse` keeps the previous one in force and is listed
 // under Needs you; with no previous one there is nothing to keep, so the post is refused.
-import { arenaCapabilityTypes, executorTypesOf } from './executorCaps';
+import { arenaCapabilityTypes } from './executorCaps';
 import { canonicalJson } from './policy';
 import { parseCapabilityTypes, type CapabilityTypes } from './capabilityTypes';
 import { validateCourse, type CourseViolation } from './course';
@@ -270,8 +270,8 @@ export class Courses {
    *  passes is written whole and its refusal cleared; each whose file fails keeps the row it had
    *  and is recorded under Needs you. A failing course with no row in force refuses the post:
    *  its tickets would have no course. Returns the refused course ids. */
-  apply(repo: string, registry: RegistryEntry[], sha: string, now: number, types?: CapabilityTypes): string[] {
-    const arena = types === undefined ? undefined : parseCapabilityTypes(types);
+  apply(repo: string, registry: RegistryEntry[], sha: string, now: number, types: CapabilityTypes = {}): string[] {
+    const arena = parseCapabilityTypes(types);
     const listed = JSON.stringify(registry.map((e) => e.id));
     this.c.store.exec('DELETE FROM courses WHERE repository_id = ? AND id NOT IN (SELECT value FROM json_each(?))', repo, listed);
     this.c.store.exec('DELETE FROM course_refusals WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, listed);
@@ -323,7 +323,8 @@ export class Courses {
         if (v.length) { faults.set(e.id, v); changed = true; }
       }
     }
-    const typesChanged = types !== undefined && canonicalJson(arenaCapabilityTypes(this.c.store, repo)) !== canonicalJson(types);
+    // Do not reinterpret a retained course with declarations it was not accepted against.
+    const typesChanged = canonicalJson(arenaCapabilityTypes(this.c.store, repo)) !== canonicalJson(types);
     for (const e of registry) {
       const violations = faults.get(e.id)!;
       if (violations.length) {
@@ -359,7 +360,7 @@ export class Courses {
         // `graphOf` reads (`legNeedsOf`), for the candidate query's SQL — a view, kept in step with
         // the file by being written in the same statement. So is R-BTN-116's view (`personLegsOf`):
         // the person legs the candidate query's SQL leaves out, as rule `person` refuses them.
-        repo, e.id, e.version, e.skill, JSON.stringify(e.course), JSON.stringify(legNeedsOf(e.course)), JSON.stringify(personLegsOf(e.course)), JSON.stringify(executorTypesOf(e.course)), JSON.stringify(e.step_kinds), e.min_runner_version,
+        repo, e.id, e.version, e.skill, JSON.stringify(e.course), JSON.stringify(legNeedsOf(e.course)), JSON.stringify(personLegsOf(e.course)), '[]', JSON.stringify(e.step_kinds), e.min_runner_version,
         e.branch_pattern, e.previous_branch_pattern, JSON.stringify(e.facts));
       this.c.store.exec('DELETE FROM course_refusals WHERE repository_id = ? AND course_id = ?', repo, e.id);
       // Immutable: a schema already held has the same digest (schemaViolations), so it is kept.

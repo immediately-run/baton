@@ -1,4 +1,5 @@
 // `baton repo init` (R-BTN-74, R-BTN-131): scaffold standard courses and check their stubs.
+import { CREATE_PR_CAPABILITY_TYPES } from './course-pr';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -325,6 +326,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       return c;
     });
     settings = { ...existing, courses: listed ? next : [...next, entry] };
+    if (!listed && b.id === 'create-pr') settings.capability_types = { ...CREATE_PR_CAPABILITY_TYPES, ...existing.capability_types };
     // B-83: the bare `echo` stub never survives an init — a no-op agent whose every leg
     // "succeeds". An explicit `--agent-command` names any command (`echo` included, for tests);
     // an explicit `--agent` switches to that harness's command; without either, the old default
@@ -348,7 +350,8 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     if (chosen === 'echo' && agentCommand !== 'echo') {
       throw new Error('baton repo init refuses to write the no-op agent_command "echo" — pass --agent opencode or --agent claude-code for a real command, or --agent-command echo to name the stub explicitly');
     }
-    settings = { baton_url: process.env.BATON_URL ?? DEFAULT_URL, items: 'tickets', default_course: b.id, repos: {}, agent_command: chosen, courses: [entry] };
+    settings = { baton_url: process.env.BATON_URL ?? DEFAULT_URL, items: 'tickets', default_course: b.id, repos: {}, agent_command: chosen, courses: [entry],
+      ...(b.id === 'create-pr' ? { capability_types: CREATE_PR_CAPABILITY_TYPES } : {}) };
   }
   refusePin(settings.courses ?? []);
   if (changed) log(changed);

@@ -358,8 +358,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const markers: StationsResult['markers'] = [];
   const courseData: Record<string, unknown> = {};
   const registry: Record<string, unknown>[] = [];
-  const arena = batonJson.capability_types === undefined ? undefined : parseCapabilityTypes(batonJson.capability_types);
-  if (arena?.violations.length) throw new Error(`.baton/baton.json: ${arena.violations[0].path}: ${arena.violations[0].message}`);
+  const arena = parseCapabilityTypes(batonJson.capability_types === undefined ? {} : batonJson.capability_types);
+  if (arena.violations.length) throw new Error(`.baton/baton.json: ${arena.violations[0].path}: ${arena.violations[0].message}`);
   const attestations: ReturnType<typeof outsideAttestations> = [];
   for (const c of courses) {
     const src = sources.get(c.id);
@@ -473,7 +473,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       source: { kind: sourceKind, ...(sourceVersions ? { versions: sourceVersions } : {}), cli: cliVersion() },
       // R-BTN-139: station functions report observations, not forge authorship. None of
       // their raw markers may be promoted to a std:git.output attestation here.
-      registry, ...(arena ? { capability_types: arena.definitions } : {}), tickets: result.tickets.map((t) => sourceKind === 'markdown' && t.depends_at ? { ...t, depends_on: [] } : t),
+      registry, capability_types: arena.definitions, tickets: result.tickets.map((t) => sourceKind === 'markdown' && t.depends_at ? { ...t, depends_on: [] } : t),
       closed: result.closed, stations, markers, course_data: courseData, ...controlField,
       ...(Object.keys(courseSources).length ? { course_sources: courseSources } : {}),
       ...(attestations.length ? { attestations } : {}),

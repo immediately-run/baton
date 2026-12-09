@@ -121,15 +121,16 @@ export const DECIDE_LEG = {
   label: 'The owner decides',
 };
 
+// B-429 (R-BTN-121): scaffolding seeds the arena, not the course file.
+export const CREATE_PR_CAPABILITY_TYPES = {
+  inference: { description: "a class of model a leg's agent needs; the runner's executor resolves it to a model", values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' },
+} as const;
+
 export const CREATE_PR_COURSE = {
   start: 'filed',
   start_leg: 'implement',
   end: ['merged', 'archived'],
   short_waits: ['ci'],
-  // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
-  capability_types: {
-    inference: { description: "a class of model a leg's agent needs; the runner's executor resolves it to a model", values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' },
-  },
   // B-110: the deterministic gate's script — `npm run <test_script>` in the checkout.
   test_script: 'test',
   stations: {

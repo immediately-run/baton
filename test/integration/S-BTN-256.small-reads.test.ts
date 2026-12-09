@@ -79,17 +79,17 @@ describe('S-BTN-256 three small reads (B-217)', () => {
     expect((await session('/v1/repositories/nope/tickets/P/children')).json.code).toBe('forbidden');
   });
 
-  it('repo.courses: the accepted file with its types and roles, and the refused newer version', async () => {
+  it('repo.courses: the arena types, the accepted file and roles, and the refused newer version', async () => {
     const first = await session('/v1/repositories/docs/courses');
     expect(first.status).toBe(200);
     const [c] = first.json.courses as Json[];
     expect(first.json.courses.length).toBe(1);
-    expect(Object.keys(c).sort()).toEqual(['capability_types', 'file', 'id', 'intake', 'min_runner_version', 'queues', 'refused', 'roles', 'skill', 'version']);
+    expect(Object.keys(c).sort()).toEqual(['file', 'id', 'intake', 'min_runner_version', 'queues', 'refused', 'roles', 'skill', 'version']);
     expect(c).toMatchObject({ id: 'roadmap-pr', version: 3, min_runner_version: 3, skill: 'next-roadmap-item', intake: 'open', refused: null });
     // The file as last accepted — the course the sync posted, whole.
     const posted = (course() as { course: Json }).course;
     expect(c.file).toEqual(posted);
-    expect(c.capability_types).toEqual(posted.capability_types ?? {});
+    expect(first.json.capability_types).toEqual({});
     expect(c.roles).toEqual(posted.capability_roles ?? {});
     expect(Array.isArray(c.queues)).toBe(true);
 

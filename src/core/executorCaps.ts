@@ -5,11 +5,9 @@
 import type { CapabilityTypes } from './capabilityTypes';
 import type { Store } from './ports';
 
-/** The types a course file declares `"from": "executor"`, from the file as posted. */
-export function executorTypesOf(json: unknown): string[] {
-  const types = (json as { capability_types?: unknown } | null | undefined)?.capability_types;
-  if (typeof types !== 'object' || types === null || Array.isArray(types)) return [];
-  return Object.entries(types).filter(([, def]) => (def as { from?: unknown } | null)?.from === 'executor').map(([type]) => type).sort();
+/** The executor-provided type names in a validated arena declaration. */
+export function executorTypesOf(types: CapabilityTypes): string[] {
+  return Object.entries(types).filter(([, def]) => def.from === 'executor').map(([type]) => type);
 }
 
 /** Null means the arena has not synced its own declarations yet. */
@@ -21,7 +19,7 @@ export function arenaCapabilityTypes(store: Pick<Store, 'exec'>, repository: str
 /** Which types are executor-provided in this arena. */
 export function executorTypes(store: Pick<Store, 'exec'>, repository: string): Set<string> {
   const types = arenaCapabilityTypes(store, repository);
-  if (types) return new Set(executorTypesOf({ capability_types: types }));
+  if (types) return new Set(executorTypesOf(types));
   // Preserve the gates of pre-upgrade snapshots until the next accepted registry.
   return new Set(store.exec<{ executor_types: string }>('SELECT executor_types FROM courses WHERE repository_id = ?', repository)
     .toArray().flatMap((r) => JSON.parse(r.executor_types) as string[]));

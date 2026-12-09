@@ -101,7 +101,7 @@ Designs for this section that are not built are on the proposal page
   | `short_waits` | course | `check` ids of a `wait` verdict a holder waits on under its claim instead of suspending (R-BTN-205) | R-BTN-72 |
   | `stations`, `legs` | course | maps of id → station, id → leg | R-BTN-69 |
   | `conditions` | course | declared condition types | R-BTN-160 |
-  | `capability_types`, `capability_roles` | course | the capability types its legs may require, and named lists of capabilities | R-BTN-121 |
+  | `capability_roles` | course | named lists of capabilities | R-BTN-121 |
   | `operator_legs` | course | the runner legs a person works, where a ticket's `human-operator` counts | R-BTN-121 |
   | `starts_from` | course | `request`: the course is entered by a request ticket | R-BTN-131 |
   | `test_script` | course | an npm script name a course's own legs read; core stores it unread | — |
@@ -614,15 +614,15 @@ Designs for this section that are not built are on the proposal page
     `renamed_from` naming a name the file still uses; a leg's `renamed_from` naming a station or
     a station's naming a leg; and a file that has no leg an owner's required bar names, under
     that name or as a `renamed_from`, until an owner changes or drops the bar.
-- **R-BTN-121 (capability types are declared in the course file).** `status: partly B-354 B-329` A capability is
+- **R-BTN-121 (capability types are declared by the arena).** `status: partly B-354 B-329` A capability is
   `<type>:<value>`, compared as a string, or the built-in bare `human-operator`.
-  - **The course declares its types and roles:**
+  - **The arena declares its types** once in `.baton/baton.json` (R-BTN-51), a control input
+    (R-BTN-184). A course file may not contain `capability_types`. For example:
 
     ```json
     "capability_types": {
       "vpn":        {"description": "a tunnel to a named network", "values": "^[a-z0-9-]{1,32}$"},
-      "credential": {"description": "a named secret in the runner's env", "values": "^[A-Z0-9_]{1,64}$"} },
-    "capability_roles": {"deployer": ["vpn:corp", "credential:DEPLOY_TOKEN"]}
+      "credential": {"description": "a named secret in the runner's env", "values": "^[A-Z0-9_]{1,64}$"} }
     ```
 
     A type id matches `^[a-z][a-z0-9-]{0,31}$`; `values` is a pattern in R-BTN-108's engine. A
@@ -631,13 +631,16 @@ Designs for this section that are not built are on the proposal page
     8192 (not built, B-354). A type declared `"from": "executor"` stands for what a runner's executor does: a capability of
     it counts for a runner only when its heartbeat's `executor.provides` names it (R-BTN-107),
     never from what the runner or its grant declares, though the grant still has to admit it
-    (R-BTN-58). The rule holds for the type throughout an arena any of whose courses declares
-    it so. A role expands to its list once; roles do
-    not nest. Baton accepts the file only if every capability a leg lists, after expansion, is
-    of a declared type with a matching value, or is built-in. A role naming `human-operator` or
+    (R-BTN-58). The declaration applies throughout the arena. The reserved names `runner` and
+    `human-operator` are not declarable.
+  - **A course declares its roles**, e.g. `"capability_roles": {"deployer": ["vpn:corp"]}`. A
+    role expands to its list once; roles do not nest. At sync a course is refused if a typed
+    capability in a leg or role uses an undeclared type or fails its value pattern. The refusal
+    names the capability. Built-ins and legacy bare capability names still work. A change to the
+    arena declaration and its registry takes effect atomically: a refused course cannot keep its
+    previous file under changed declarations. A role naming `human-operator` or
     another role holds the file (R-BTN-157); so does a role named a vocabulary name — a
-    capability, `human-operator` or `none`. A course may not declare a type named `runner` or
-    `human-operator`.
+    capability, `human-operator` or `none`.
   - **Built-ins:** `human-operator`, the claimant's own statement that a person works the leg —
     a runner's that a person operates it, a session claim's (R-BTN-372), or, for the one claim
     that serves it, a join request's (R-BTN-374) — and the type `runner` (R-BTN-133).
@@ -651,8 +654,7 @@ Designs for this section that are not built are on the proposal page
     operator legs; on a course with none it counts at every leg. The scope is the course's:
     nothing of it is posted or stored with the ticket. For the proposed `credential:<NAME>` environment scoping,
     see R-BTN-144.
-  - A course's types and roles are served with its course file and shown on the **Courses**
-    view, which lists every type two courses define differently.
+  - The arena's types are served once beside the courses. The course's roles are served with its file.
   - **The runner declares what it has** when it starts. A capability it declares with a lock
     file is one that a single runner on the machine may use at a time: the runner declares it
     only while it holds the file's exclusive lock, and takes the lock before it claims, or
@@ -661,8 +663,7 @@ Designs for this section that are not built are on the proposal page
     the check at start, before claiming, and periodically while idle. Only a passing check
     contributes its capability to the runner’s declaration.
   - **Grants** list capabilities (R-BTN-58) and may name `<type>:*`, never a role: the CLI
-    expands roles from the latest accepted snapshot, and before signing `<type>:*` prints every
-    course defining the type and asks to confirm when their definitions differ (R-BTN-157).
+    uses the latest accepted snapshot for course roles (R-BTN-157).
 
 ### 5.7 Changing a course
 
@@ -728,7 +729,7 @@ Designs for this section that are not built are on the proposal page
   - a generic scenario fails against the course (§15, S-BTN-28).
 
   It warns where the owners' bounds cut a course's retry policy (R-BTN-122), and prints the
-  signature (R-BTN-111) and the capability types and roles (R-BTN-121).
+  signature (R-BTN-111) and the capability roles (R-BTN-121).
 - **A course can see how it performs.** `GET /v1/repositories/{repository}/stats`, readable by
   any key granted on the arena (R-BTN-58), returns over a window: per station and leg, how
   long tickets waited and legs ran; claims by end and detail; suspensions by station and what

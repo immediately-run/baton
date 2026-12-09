@@ -4,8 +4,9 @@
 // review with and without a verdict line, one identity authoring and reviewing — and the
 // three-fix limit. Pure and host-neutral.
 import { describe, it, expect } from 'vitest';
-import { CREATE_PR_COURSE, REVIEW_PR_COURSE, branchMatches, matchPatterns, prRefs, stationsPr, stationsReviewPr, ticketOwns, type BatonRecord, type PrFact } from '../../src/defaults/course-pr';
+import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE, REVIEW_PR_COURSE, branchMatches, matchPatterns, prRefs, stationsPr, stationsReviewPr, ticketOwns, type BatonRecord, type PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit, RecordedLeg } from '../../src/defaults/pr-markers';
+import { parseCapabilityTypes } from '../../src/core/capabilityTypes';
 import { validateCourse } from '../../src/core/course';
 import { legNeedsOf } from '../../src/core/graph';
 import { dependencyGitState, deliveredDetail, findDelivered, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
@@ -108,8 +109,8 @@ it('S-BTN-309 / B-421: a reserved ticket-only proposal does not prevent dependen
 });
 
 it('S-BTN-64: the shipped course leaves models to the executor, and its agent legs need a class of one', () => {
-  expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
-  expect(CREATE_PR_COURSE.capability_types.inference).toMatchObject({ values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' });
+  expect(validateCourse(CREATE_PR_COURSE, parseCapabilityTypes(CREATE_PR_CAPABILITY_TYPES))).toEqual([]);
+  expect(CREATE_PR_CAPABILITY_TYPES.inference).toMatchObject({ values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' });
   const needs = legNeedsOf(CREATE_PR_COURSE);
   expect(Object.fromEntries(Object.entries(needs).filter(([, n]) => n.length))).toEqual({
     implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement'],

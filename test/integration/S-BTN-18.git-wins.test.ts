@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, advance, claimItem, claimRow, course, cutover, endClaim, evidenceFound, Git, INFERS, observe, placed, recommended, register, rows, setAdminKeys, setClock, stateView, syncCall, tick } from '../helpers';
 import { readSession } from '../lib/needsYouFixture';
 import { makeKey } from '../lib/sshKeys';
-import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
+import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE } from '../../src/defaults/course-pr';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const H = 3_600_000;
@@ -18,6 +18,7 @@ let git: Git;
 beforeEach(async () => {
   await setClock(T0);
   git = new Git().add('T-1', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+  git.capabilityTypes = CREATE_PR_CAPABILITY_TYPES;
   await git.post();
   await cutover();
 });

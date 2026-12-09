@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { executorTypesOf } from '../core/executorCaps';
+import type { BatonJson } from '../defaults/repo-source';
 import { PR_FORGES } from '../core/forges';
 import { graphOf, legCapabilities, type Graph } from '../core/graph';
 import { isForgePath } from '../core/links';
@@ -301,8 +301,9 @@ export async function loadCourse(home: string, sha: string, course: string, sett
   };
 }
 
-function courseSettings(home: string, sha: string): { courses?: { id?: string; source?: string }[] } | null {
-  const file = sha ? readAt(home, sha, '.baton/baton.json') : null;
+function courseSettings(home: string, sha: string): BatonJson | null {
+  const path = '.baton/baton.json';
+  const file = sha ? readAt(home, sha, path) : existsSync(join(home, path)) ? readFileSync(join(home, path), 'utf8') : null;
   return file == null ? null : JSON.parse(file);
 }
 
@@ -342,11 +343,11 @@ export function legNeeds(home: string, sha: string, course: string): string[] {
   return needsOf(courseFileAt(home, sha, course));
 }
 
-/** R-BTN-107 (B-429): the `inference:*` needs a course's legs require, where the course leaves the
+/** R-BTN-107 (B-429): the `inference:*` needs a course's legs require, where the arena leaves the
  *  type to the executor (R-BTN-121). */
 export function inferenceNeeds(home: string, sha: string, course: string): string[] {
   const file = courseFileAt(home, sha, course);
-  return executorTypesOf(file).includes('inference') ? needsOf(file).filter(isInferenceNeed) : [];
+  return courseSettings(home, sha)?.capability_types?.inference?.from === 'executor' ? needsOf(file).filter(isInferenceNeed) : [];
 }
 
 /** A need the brief carries to the executor (R-BTN-107): a class of model, never a model. */

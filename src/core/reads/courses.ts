@@ -2,6 +2,7 @@
 // already served: ./repository.ts): `GET …/courses` (`repo.courses`), each course of the
 // repository as last accepted, and `GET …/schemas` (`repo.schemas`), the registry's schemas by
 // id for the dashboard's `View` (R-BTN-112's `ui` renderer needs the schema to draw a value).
+import { arenaCapabilityTypes } from '../executorCaps';
 import { BatonError } from '../http';
 import type { CourseViolation } from '../course';
 import type { ReadRoute } from './kit';
@@ -9,7 +10,7 @@ import type { ReadRoute } from './kit';
 /** At most this many ids a `repo.schemas` call (B-217). */
 export const SCHEMA_IDS_MAX = 50;
 
-type CourseFile = { capability_types?: unknown; capability_roles?: unknown } & Record<string, unknown>;
+type CourseFile = { capability_roles?: unknown } & Record<string, unknown>;
 
 export const COURSE_READS: ReadRoute[] = [
   {
@@ -32,7 +33,7 @@ export const COURSE_READS: ReadRoute[] = [
         const file = JSON.parse(c.course_json) as CourseFile;
         return {
           id: c.id, version: c.version as number | null, file: file as CourseFile | null,
-          capability_types: file.capability_types ?? {}, roles: file.capability_roles ?? {},
+          roles: file.capability_roles ?? {},
           skill: c.skill as string | null, min_runner_version: c.min_runner_version as number | null,
           intake: cx.core.queues.intake(repo, c.id) as unknown,
           queues: cx.core.queues.legs(repo, c.id).map(({ leg, depth, max_queue }) => ({ leg, depth, max_queue })),
@@ -41,10 +42,10 @@ export const COURSE_READS: ReadRoute[] = [
       });
       for (const [id, refused] of refusals) {
         if (rows.some((c) => c.id === id)) continue;
-        courses.push({ id, version: null, file: null, capability_types: {}, roles: {}, skill: null, min_runner_version: null, intake: null, queues: [], refused });
+        courses.push({ id, version: null, file: null, roles: {}, skill: null, min_runner_version: null, intake: null, queues: [], refused });
       }
       courses.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      return { courses };
+      return { capability_types: arenaCapabilityTypes(cx.core.store, repo) ?? {}, courses };
     },
   },
   {

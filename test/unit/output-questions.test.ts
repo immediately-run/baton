@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest';
+import { parseCapabilityTypes } from '../../src/core/capabilityTypes';
 import { validateCourse } from '../../src/core/course';
 import { checkOutputs } from '../../src/core/validate';
-import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
+import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE } from '../../src/defaults/course-pr';
 import { validate } from '../../src/shared/schema.mjs';
 import { stdSchema } from '../../src/shared/std.mjs';
 
 it('accepts the standard person options and bindings, and rejects invalid ones', () => {
-  expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
+  expect(validateCourse(CREATE_PR_COURSE, parseCapabilityTypes(CREATE_PR_CAPABILITY_TYPES))).toEqual([]);
   const def = CREATE_PR_COURSE.legs.decide;
   for (const [change, path] of [
     [{ options: [{ id: 'fix', reached: 'merged' }] }, 'options.0'],
@@ -14,7 +15,7 @@ it('accepts the standard person options and bindings, and rejects invalid ones',
     [{ question_from: [{ output: 'review-question', option: 'absent' }] }, 'question_from.0'],
     [{ options: [{ id: 'fix', reached: 'reviewed', grants: ['confirm'] }] }, 'options.0.grants'],
   ] as const) {
-    expect(validateCourse({ ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, decide: { ...def, ...change } } })).toEqual(expect.arrayContaining([
+    expect(validateCourse({ ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, decide: { ...def, ...change } } }, parseCapabilityTypes(CREATE_PR_CAPABILITY_TYPES))).toEqual(expect.arrayContaining([
       expect.objectContaining({ path: `legs.decide.${path}` }),
     ]));
   }

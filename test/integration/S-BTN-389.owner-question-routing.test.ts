@@ -1,6 +1,7 @@
 // S-BTN-389 (R-BTN-116): the finishing advance queues a person and builds the question atomically.
 import { beforeEach, expect, it } from 'vitest';
-import { CREATE_PR_COURSE, stationsPr, type PrFact } from '../../src/defaults/course-pr';
+import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE, stationsPr, type PrFact } from '../../src/defaults/course-pr';
+import { parseCapabilityTypes } from '../../src/core/capabilityTypes';
 import { validateCourse } from '../../src/core/course';
 import { outsideWorkRecord } from '../../src/core/sync';
 import { answerPlan } from '../../cli/baton.mjs';
@@ -25,6 +26,7 @@ beforeEach(async () => {
   owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   git = new Git();
+  git.capabilityTypes = CREATE_PR_CAPABILITY_TYPES;
   git.registry = [course(3, 3, { id: 'create-pr', course: { ...CREATE_PR_COURSE, legs: {
     ...ordinaryLegs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1,
       outputs: { ...CREATE_PR_COURSE.legs.review.outputs, 'merge-question': { schema: mergeQuestion.schema, required: false },
@@ -68,7 +70,7 @@ async function postStandardPlacement(facts: PrFact[] = [], maxRuns = CREATE_PR_C
 
 it('validates the shipped uncapped person leg', () => {
   expect(CREATE_PR_COURSE.legs.decide).not.toHaveProperty('max_runs');
-  expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
+  expect(validateCourse(CREATE_PR_COURSE, parseCapabilityTypes(CREATE_PR_CAPABILITY_TYPES))).toEqual([]);
 });
 
 it('takes the first matching output, refuses a run verdict while queued, and delivers fix-2 as the next input', async () => {

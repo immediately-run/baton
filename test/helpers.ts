@@ -334,6 +334,7 @@ export class Git {
   readonly stations: Record<string, unknown> = {};
   private closed: { id: string; as: 'done' | 'withdrawn' }[] = [];
   registry: unknown[] = [course()];
+  capabilityTypes: unknown = {};
   constructor(private readonly token?: string) {}
 
   add(id: string, over: Record<string, unknown> = {}, station: unknown = placed('filed', [], [['implement', 'ready']])) {
@@ -352,7 +353,7 @@ export class Git {
     return this;
   }
   body(sha: string, parent: string | null, extra: Record<string, unknown> = {}) {
-    return { registry: this.registry, sha, parent_sha: parent, tickets: [...this.tickets.values()], closed: this.closed, stations: this.stations, ...extra };
+    return { registry: this.registry, capability_types: this.capabilityTypes, sha, parent_sha: parent, tickets: [...this.tickets.values()], closed: this.closed, stations: this.stations, ...extra };
   }
   /** A new head; the response's JSON (with its status). */
   async post(extra: Record<string, unknown> = {}) {

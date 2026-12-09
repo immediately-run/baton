@@ -58,7 +58,7 @@ const COURSE_LIST_MAX = 64;
  *  you entry (spec-silent, recorded on R3-1231). The list is kept to this while it fills, so a
  *  hostile file's thousand faults cost no more memory than a hundred. */
 const COURSE_VIOLATIONS_MAX = 100;
-const TOP_KEYS = new Set(['start', 'start_leg', 'end', 'short_waits', 'stations', 'legs', 'capability_roles', 'capability_types', 'starts_from', 'test_script',
+const TOP_KEYS = new Set(['start', 'start_leg', 'end', 'short_waits', 'stations', 'legs', 'capability_roles', 'starts_from', 'test_script',
   'conditions']);
 /** R-BTN-131 (B-98): the one way a course is entered that is not a hand-filed ticket —
  *  `starts_from: request`, which `baton request` reads before it files the ticket that starts the
@@ -121,7 +121,7 @@ const own = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnPr
  * every cycle contains a leg with `max_runs`, `start_leg` leaves `start`, and every
  * `inputs.from` names a leg and one of its outputs.
  */
-export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): CourseViolation[] {
+export function validateCourse(json: unknown, arena: ParsedCapabilityTypes = parseCapabilityTypes({})): CourseViolation[] {
   const out: CourseViolation[] = [];
   const add = (rule: CourseRule, path: string, message: string) => {
     out.push({ rule, path, message });
@@ -135,16 +135,6 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     return out;
   }
   for (const k of Object.keys(json)) if (!TOP_KEYS.has(k)) add('unknown-key', k, `unknown key "${k}"`);
-  const local = 'capability_types' in json ? parseCapabilityTypes(json.capability_types) : undefined;
-  if (local) {
-    out.push(...local.violations);
-    if (arena) for (const [type, def] of Object.entries(local.definitions)) {
-      if (JSON.stringify(def) !== JSON.stringify(arena.definitions[type])) {
-        add('shape', `capability_types.${type}`, `"${type}" differs from the arena declaration (R-BTN-121)`);
-      }
-    }
-  }
-  const typePatterns = (arena ?? local)?.valueMatches;
   // R-BTN-120, R-BTN-121: a course's capability roles — named capability lists a leg's
   // `requires.capabilities` may name; `graphOf` expands them (`legCapabilities`), so rule 4, the
   // candidate query and the runner's never-eligible line all compare capabilities.
@@ -551,13 +541,15 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     // and a list that is fine element by element reports nothing.
     for (const [i, x] of v.entries()) {
       if (typeof x !== 'string' || !CAPABILITY.test(x)) add('shape', `${path}.${i}`, `${what}: "${String(x)}" is not a capability name (${CAPABILITY.source})`);
-      else if (typePatterns) {
+      else {
         const roles = (json as Record<string, unknown>).capability_roles;
         if (what === 'a leg' && isObject(roles) && own(roles, x)) continue;
         const colon = x.indexOf(':');
+        // Bare legacy capability names have no type declaration.
+        if (colon < 0) continue;
         const type = x.slice(0, colon);
         const value = x.slice(colon + 1);
-        if (x !== 'human-operator' && !(arena && colon < 0) && !(colon > 0 && (type === 'runner' || (typePatterns.get(type)?.(value) ?? (type === 'credential' && !arena))))) {
+        if (!(type === 'runner' || arena.valueMatches.get(type)?.(value))) {
           add('shape', `${path}.${i}`, `"${x}" is not a capability of a declared or built-in type (R-BTN-121)`);
         }
       }

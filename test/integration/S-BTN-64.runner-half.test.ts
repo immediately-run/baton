@@ -18,9 +18,9 @@ import { call as hostCall } from '#host';
 
 const T0 = Date.parse('2026-11-14T11:00:00Z');
 /** `implement` (by a role) and `review` each need a class of model the executor provides. */
+const TYPES = { inference: { description: 'A class of model', values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' } } as const;
 const COURSE = {
   ...roadmapPr,
-  capability_types: { inference: { description: 'A class of model', values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' } },
   capability_roles: { coder: ['inference:codegen-implement'] },
   legs: { ...roadmapPr.legs,
     implement: { ...roadmapPr.legs.implement, requires: { capabilities: ['coder'] } },
@@ -56,7 +56,7 @@ function writeHome(course: unknown = COURSE): { home: string; sha: string } {
     writeFileSync(join(home, path), text);
   };
   write('.baton/courses/roadmap-pr/course.json', `${JSON.stringify(course, null, 2)}\n`);
-  write('.baton/baton.json', `${JSON.stringify({ courses: [{ id: 'roadmap-pr', version: 3 }] }, null, 2)}\n`);
+  write('.baton/baton.json', `${JSON.stringify({ capability_types: TYPES, courses: [{ id: 'roadmap-pr', version: 3 }] }, null, 2)}\n`);
   for (const [name, text] of Object.entries(SCRIPTS)) write(`.baton/courses/roadmap-pr/legs/${name}.mjs`, text);
   g('add', '-A');
   g('-c', 'user.email=b4@test', '-c', 'user.name=b4 test', 'commit', '--no-gpg-sign', '-qm', 'courses');
@@ -70,7 +70,7 @@ let boardSha: string | null = null;
 let boardHead: string | null = null;
 async function postBoard() {
   const res = await syncCall('/v1/sync/board', {
-    registry: git.registry, sha: boardSha!, parent_sha: boardHead,
+    registry: git.registry, capability_types: TYPES, sha: boardSha!, parent_sha: boardHead,
     tickets: [ticket('A')], closed: [], stations: { A: placed('filed', [], [['implement', 'ready']]) },
   });
   if (res.status !== 200) throw new Error(`the board post failed: ${res.status} ${await res.text()}`);
@@ -84,6 +84,7 @@ beforeEach(async () => {
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   git = new Git();
+  git.capabilityTypes = TYPES;
   git.registry = [courseEntry(3, 3, { course: COURSE })];
   boardSha = null;
   boardHead = null;

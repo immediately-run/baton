@@ -29,8 +29,7 @@ export function parseCapabilityTypes(types: unknown) {
       try {
         valueMatches.set(type, compilePattern(def.values));
         definitions[type] = { description: def.description, values: def.values, ...(def.from === 'executor' ? { from: 'executor' } : {}) };
-      }
-      catch { add('shape', `capability_types.${type}.values`, 'must be a valid capability value pattern'); }
+      } catch { add('shape', `capability_types.${type}.values`, 'must be a valid capability value pattern'); }
     }
   }
   return { definitions, valueMatches, violations };

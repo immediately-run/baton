@@ -19,6 +19,7 @@ import { ClaimRun } from '../../src/runner/claimRun';
 import { Sidecar } from '../../src/runner/sidecar';
 import { StateFile } from '../../src/runner/state';
 import { declarationFrom } from '../../src/runner/runner';
+import { parseCapabilityTypes } from '../../src/core/capabilityTypes';
 import { validateCourse } from '../../src/core/course';
 import { beat, claimItem, course, cutover, Git, keyCall, ORIGIN, placed, register, rows, setAdminKeys, setClock, TOKENS } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
@@ -355,7 +356,9 @@ describe('the grant\'s declaration (B-86)', () => {
     expect(legNeeds(dir, '', 'no-such-course')).toEqual([]);
     // Review round 3, finding 3: the keys are the core's own — the file `legNeeds` reads is one
     // `validateCourse` accepts (a role a leg requires is no unknown key).
-    expect(validateCourse(JSON.parse(readFileSync(join(dir, '.baton', 'courses', 'relay', 'course.json'), 'utf8')))).toEqual([]);
+    expect(validateCourse(JSON.parse(readFileSync(join(dir, '.baton', 'courses', 'relay', 'course.json'), 'utf8')), parseCapabilityTypes({
+      vpn: { description: 'Network', values: '^corp$' }, credential: { description: 'Deploy token', values: '^DEPLOY_TOKEN$' },
+    }))).toEqual([]);
     // Review round 6, finding 0: `human-operator` is never expanded — a runner declaring the
     // agent venue is told it lacks it, and one declaring it by name has it.
     const before = JSON.parse(readFileSync(join(dir, '.baton', 'courses', 'relay', 'course.json'), 'utf8'));
@@ -1448,7 +1451,8 @@ it('S-BTN-73: a runner heartbeat withdraws a failed check from the claim and adv
   const base = course();
   const file = base.course;
   const git = new Git().add('B', { requires: ['vpn:corp'] }).add('C');
-  git.registry = [{ ...base, course: { ...file, capability_types: { vpn: { description: 'Network', values: '^corp$' } },
+  git.capabilityTypes = { vpn: { description: 'Network', values: '^corp$' } };
+  git.registry = [{ ...base, course: { ...file,
     legs: { ...file.legs, review: { ...file.legs.review, requires: { capabilities: ['vpn:corp'] } } } } }];
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover(time);

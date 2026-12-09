@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseCapabilityTypes } from '../core/capabilityTypes';
 import { validateCourse } from '../core/course';
 import { graphOf, onGraph, resolvePath, signatureOf, type Graph, type Step } from '../core/graph';
 import { executorTypesOf, uncounted } from '../core/executorCaps';
@@ -49,6 +50,8 @@ export interface Versions {
 }
 
 export interface KitInput {
+  capabilityTypes?: unknown;
+  baseCapabilityTypes?: unknown;
   course: string;
   /** The proposed course file, and the one in force (the PR's base), if any. */
   proposed: unknown;
@@ -124,7 +127,8 @@ export function removed(base: unknown, proposed: unknown): { stations: string[];
  *  schemas (R-BTN-108) with the refinement report, the entry contracts (R-BTN-109) and the
  *  spawns contracts (R-BTN-111). */
 export function staticViolations(k: KitInput): KitViolation[] {
-  const out: KitViolation[] = validateCourse(k.proposed).map((v) => ({ rule: 'course', message: `${v.path}: ${v.message} (${v.rule})` }));
+  const arena = parseCapabilityTypes(k.capabilityTypes === undefined ? {} : k.capabilityTypes);
+  const out: KitViolation[] = [...arena.violations, ...validateCourse(k.proposed, arena)].map((v) => ({ rule: 'course', message: `${v.path}: ${v.message} (${v.rule})` }));
   for (const v of legacyPathReport(k)) out.push(v);
   if (out.length) return out;
   const selectable = new Map([[k.course, k.proposed], ...(k.others ?? []).map((c): [string, unknown] => [c.id, c.file])]);
@@ -413,7 +417,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
   const proposed = graphOf(k.proposed);
   const route = shortestRoute(proposed) ?? [];
   // The synthetic runner's executor provides what the course leaves to one (R-BTN-121).
-  const provides = [...uncounted([...proposed.legs.values()].flatMap((l) => l.requires), new Set(), new Set(executorTypesOf(k.proposed)))];
+  const provides = [...uncounted([...proposed.legs.values()].flatMap((l) => l.requires), new Set(), new Set(executorTypesOf(parseCapabilityTypes(k.capabilityTypes ?? {}).definitions)))];
   // Each step can need at most one fresh synthetic credential.
   const credentials = Array.from({ length: Math.max(1, route.length) }, (_, i) => `test-course-${i + 1}`);
   let clock = Date.parse('2026-01-01T00:00:00Z');
@@ -439,13 +443,13 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
   const ticket = (id: string) => ({ id, course_id: k.course, path: `tickets/${id}.md`, title: id, requires: [], operator_only: false,
     expedite: false, depends_on: [], blocked_by: [], repos: [], rank: 1 });
   let n = 0;
-  const post = async (registry: unknown[], stations: Record<string, unknown>, attestations: EvidenceAttestation[] = []) => {
+  const post = async (registry: unknown[], stations: Record<string, unknown>, attestations: EvidenceAttestation[] = [], capability_types = k.capabilityTypes ?? {}) => {
     const repo = core.registry.get(REPO)!;
     // R-BTN-62: a number first, as the sync takes it; any refusal is the kit's failure (round 1, 1-A-8).
     const observation = core.observations.observe(REPO).observation;
     const tickets = Object.keys(stations).map(ticket);
     // checked as the sync route checks a post, then judged by the core's own board()
-    const p = checkPayload({ registry, sha: SHA(++n), parent_sha: n === 1 ? null : SHA(n - 1), tickets, stations, observation, attestations });
+    const p = checkPayload({ registry, capability_types, sha: SHA(++n), parent_sha: n === 1 ? null : SHA(n - 1), tickets, stations, observation, attestations });
     return (await core.board(repo, p)) as Record<string, unknown>;
   };
   const placedAt = (g: Graph, path: Step[], queued?: string) => {
@@ -461,7 +465,10 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
       entry(k.course, ownCourse, v, schemas),
     ];
     // The base file first, with the live tickets where it placed them; then the proposed one.
-    if (k.base) await post(registry(k.base, k.baseVersions ?? version, []), Object.fromEntries((k.live ?? []).filter((t) => onGraph(graphOf(k.base), t.path)).map((t) => [t.id, placedAt(graphOf(k.base), t.path)])));
+    if (k.base) {
+      const { capability_types: legacy, ...base } = asRecord(k.base);
+      await post(registry(base, k.baseVersions ?? version, []), Object.fromEntries((k.live ?? []).filter((t) => onGraph(graphOf(base), t.path)).map((t) => [t.id, placedAt(graphOf(base), t.path)])), [], k.baseCapabilityTypes ?? legacy ?? {});
+    }
     const proposedRegistry = registry(k.proposed, version, k.schemas ?? []);
     await post(proposedRegistry, { 'KIT-1': placedAt(proposed, []) });
     const refused = core.courses.refusals().filter((r) => r.course_id === k.course);
@@ -739,6 +746,7 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
   const gitAtRoot = (...args: string[]) => runGit(root, args);
   let base: unknown = null;
   let baseVersions: Versions | null = null;
+  let baseCapabilityTypes: unknown;
   if (opts.base) {
     // A base that does not resolve is an error, never "a new course" (round 1, 1-A-2/1-B-0).
     try {
@@ -756,6 +764,7 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
       return JSON.parse(gitAtRoot('show', `${opts.base}:${path}`));
     };
     const baseSettings = asRecord(show('.baton/baton.json'));
+    baseCapabilityTypes = baseSettings.capability_types;
     const baseEntry = (baseSettings.courses as unknown[] | undefined)?.map(asRecord).find((x) => x.id === course);
     const src = typeof baseEntry?.source === 'string' && scratch ? await resolveSource(course, baseEntry.source, scratch) : null;
     base = src ? JSON.parse(src.graph) : show(`${coursePath(course)}/course.json`);
@@ -797,5 +806,5 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
     live = Object.entries(asRecord(b.stations)).filter(([id]) => (courseOf.get(id) ?? course) === course)
       .map(([id, st]) => ({ id, path: (asRecord(st).path as Step[] | undefined) ?? [] }));
   }
-  return { course, proposed, base, proposedVersions, baseVersions, root, sourceDir, source: courseSource, legScripts, overrides, instructions, schemas, others, live };
+  return { course, proposed, base, capabilityTypes: settings.capability_types, baseCapabilityTypes, proposedVersions, baseVersions, root, sourceDir, source: courseSource, legScripts, overrides, instructions, schemas, others, live };
 }

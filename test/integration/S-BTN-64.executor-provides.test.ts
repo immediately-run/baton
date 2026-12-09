@@ -8,9 +8,9 @@ import { grantedRunner, type FleetRunner } from '../lib/fleet';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-11-30T12:00:00Z');
+const TYPES = { inference: { description: 'A class of model', values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' } } as const;
 const FILE = {
   ...roadmapPr,
-  capability_types: { inference: { description: 'A class of model', values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' } },
   legs: { ...roadmapPr.legs, review: { ...roadmapPr.legs.review, requires: { capabilities: ['inference:review'] } } },
 };
 const GRANT = ['agent-venue', 'inference:*'];
@@ -25,6 +25,7 @@ beforeEach(async () => {
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   git = new Git();
+  git.capabilityTypes = TYPES;
   git.registry = [course(3, 3, { course: FILE })];
   git.add('R-1', { rank: 1 }, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']])).add('F-1', { rank: 2 });
   expect((await git.post()).status).toBe(200);
@@ -76,9 +77,10 @@ describe('S-BTN-64 executor-only legs', () => {
     }
   });
 
-  it('a type no course leaves to the executor is still the runner\u2019s to declare', async () => {
-    const { from: _from, ...declared } = FILE.capability_types.inference;
-    git.registry = [course(4, 3, { course: { ...FILE, capability_types: { inference: declared } } })];
+  it('a type the arena does not leave to the executor is still the runner\u2019s to declare', async () => {
+    const { from: _from, ...declared } = TYPES.inference;
+    git.capabilityTypes = { inference: declared };
+    git.registry = [course(4, 3, { course: FILE })];
     expect((await git.post()).status).toBe(200);
     const w = await runner('declares', { capabilities: ['agent-venue', 'inference:review'] });
     expect(await recommended(w.id)).toEqual(['docs:R-1', 'docs:F-1']);

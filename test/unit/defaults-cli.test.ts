@@ -980,7 +980,7 @@ describe('baton repo init, through the built CLI', () => {
       const check = () => initMain(['--check'], { root: dir, log: (line) => log.push(line) });
       expect(await check()).toBe(0);
       const file = join(tree, 'course.json');
-      const { capability_types: _types, ...before } = JSON.parse(readFileSync(file, 'utf8'));
+      const before = JSON.parse(readFileSync(file, 'utf8'));
       for (const leg of ['implement', 'review', 'fix', 'merge']) delete before.legs[leg].requires;
       writeFileSync(file, JSON.stringify(before, null, 2));
       log.length = 0;
