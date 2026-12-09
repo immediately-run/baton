@@ -7,7 +7,7 @@
 //
 // Not built here, by design (B-234 is R-BTN-195's slice): handler tickets and bindings
 // (R-BTN-161) — no `handler` is filed for any type, and a binding of `interact` is ignored
-// —, the in-claim suspend wait and its restart (R-BTN-162), and an owner's resolve
+// —, the in-claim suspend wait and its restart (retired, B-564), and an owner's resolve
 // (R-BTN-163). A `suspend` raise is recorded and listed; nothing waits on it yet.
 import { BatonError } from './http';
 import { logEvent } from './db';
@@ -204,7 +204,7 @@ export class Conditions {
    * channel check passed, holding filter fields only — never the subject or body, which stay
    * with the runner (R-BTN-33). The disposition is Baton's own, from the standard table and the
    * course's declarations, never the report's word; a `handler` is not read (none is filed,
-   * R-BTN-161 being unbuilt). An `interact` (R-BTN-195) takes its `url` from the run's stored
+   * no condition having a handler course, R-BTN-161). An `interact` (R-BTN-195) takes its `url` from the run's stored
    * session link and refuses the raise when none is stored; the open `interact` of the same run
    * closes `superseded` in this transaction, one open per run.
    */
@@ -251,11 +251,11 @@ export class Conditions {
     }
     const restarts = b.restarts ?? {};
     // R-BTN-160's closing table, this slice's rows: an unbound leg-raised `notify` (warning and
-    // the like — no handler is filed, R-BTN-161 unbuilt) is only recorded, closing as it is
+    // the like — no handler is filed, R-BTN-161) is only recorded, closing as it is
     // raised; so is an `interrupt` ("closes when it is raised") — its record is the history's,
     // and the retry policy routes what follows. An `interact` stays open — its run's end or a
-    // new raise of the same run closes it — and a `suspend` waits for its handler (R-BTN-162
-    // unbuilt: it records open, the debugger's floor, and nothing waits).
+    // new raise of the same run closes it — and a `suspend` records open, the debugger's floor,
+    // and never waits (B-564 retires it).
     const closesAtRaise = (disposition === 'notify' || disposition === 'interrupt') && !isInteraction(b.type);
     // The id before the insert: the caller wraps this in one transaction, so SQLite's
     // serialized writes make the read-then-insert atomic.
@@ -303,7 +303,7 @@ export class Conditions {
    * R-BTN-47 (B-173): a retired repository's still-open conditions close with it — the last
    * thing that could close them. The retirement's reaps have ended its claims first, so their
    * open `interact`s are closed already (`runEnded`); what is still open is a `suspend` above
-   * all, which no run's end closes and nothing waits on yet (R-BTN-162 unbuilt) and would
+   * all, which no run's end closes and which never waits (B-564 retires it), and would
    * otherwise sit on the Needs-you list forever. Called from the retiring transaction, after
    * the reaps.
    */
@@ -497,7 +497,7 @@ export class Conditions {
 
   /**
    * §14 Needs you (R-BTN-163): every open condition with no handler ticket — here, every open
-   * condition, none being bound (R-BTN-161 unbuilt) — ordered by severity, then by age.
+   * condition, none being bound (R-BTN-161) — ordered by severity, then by age.
    *  Used by the admin state export, which never carries interaction links (R-BTN-113).
    */
   needsYou(): ConditionEntry[] {

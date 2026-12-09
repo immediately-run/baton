@@ -3,7 +3,7 @@ title: "B-120 — Baton owns a ticket's course history: no snapshot places a tic
 id: B-120
 project: baton
 status: available
-updated: 2026-12-02
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -44,7 +44,7 @@ and `create-spec`'s interactive legs write no machine state), [§9](../spec/BATO
 `docs/context/vocabulary.mdx` (*Path*, *Confirmation*, *Adopt*) is amended with it; values
 and architecture already say it (2026-10-28).
 
-**Depends on:** none. **Related:** B-140 (the fact reader, R-BTN-192), needed only for protected homes' fact legs; a `cooperative` home does not wait on it.
+**Depends on:** none. **Related:** B-140 (the fact reader, R-BTN-192), needed only for protected arenas' fact legs; a `cooperative` arena does not wait on it.
 
 ### The choices (the owner, 2026-10-31)
 
@@ -61,7 +61,7 @@ and architecture already say it (2026-10-28).
 
 ### Why
 
-Every accepted snapshot overwrites `ticket_stations` today, so anyone who can push to the home
+Every accepted snapshot overwrites `ticket_stations` today, so anyone who can push to the arena's config
 repository can rewrite where a ticket is and how it got there: ticket frontmatter and closes,
 markers, PR comments. Leases, retries, holds and run counts key off that traversal, so the
 write is a way around them (reset a path to escape `max_runs` or a retry hold).
@@ -117,3 +117,5 @@ _(2026-12-06: rules re-read: R-BTN-83, R-BTN-69, R-BTN-131)_
 _(2026-12-06: rules re-read: R-BTN-63, R-BTN-71)_
 
 _(2026-12-06: rules re-read: R-BTN-205)_
+
+_(2026-12-08: the complexity review's E8 (the owner chose "Spec + tickets" that day): the `arrival-unapplied` rows and the implied-station hint this ticket leaves are entries of one per-ticket differences list, settled only by the owner's `ticket adopt`; B-572 builds the list. Nothing in this plan changes.)_

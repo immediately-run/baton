@@ -264,7 +264,7 @@ describe('S-BTN-189 the repository policy', () => {
     const read = await policyRead('ops', owner);
     expect(read.status).toBe(200);
     expect(read.json).toEqual({
-      repository: 'ops', version: 2, hash: applied.json.hash,
+      repository: 'ops', arena: 'ops', version: 2, hash: applied.json.hash,
       policy: JSON.parse((await policyRow('ops')).policy_json),
       guarantees: applied.json.guarantees, floors: [], at: T0, valid_until: T0,
     });

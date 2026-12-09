@@ -1,0 +1,99 @@
+---
+title: "B-330 — The operator work a person could take now: GET …/operator-work, the brief a session claim answers with, and baton session work"
+id: B-330
+project: operator-work
+status: available
+updated: 2026-12-08
+repos:
+  - baton
+tags:
+  - roadmap-item
+description: "The read: GET /v1/repositories/{repository}/operator-work (registry action operator-work.list) lists the queued operator legs a session claim by the caller would pass every gate for, computed by isEligible with the caller as claimant, in the default order, with ?blocked=1 for the rest and their refusals. The brief: a session claim's answer carries the ticket, the leg's instructions, its hand-off and the outputs it must return. baton session work prints the read; baton session claim prints the brief. Requires: none."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-328
+  - B-329
+  - B-338
+---
+
+**Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "taking an -otherwise
+unblocked- operator ticket and completing it in their agent session".
+
+**Spec:** [the operator-work proposal §5 and §6.A](../spec/proposals/operator-work.md#5-operator-work-what-a-person-could-take-now),
+as B-327 places them in [R-BTN-373](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6); [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (gates
+and the default order), [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3) (the registry),
+[R-BTN-24](../spec/BATON_SPEC/09-claims.md#sec-9-8) (the hand-off),
+[R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (no ticket body stored).
+
+**Depends on:** B-328 (the session claim the read evaluates and the brief answers), B-329 (which
+legs are operator legs).
+
+**Related:** B-331 (the same read and brief over MCP), B-332 (open join requests shown in the
+read), B-333 (the screen).
+
+_Rewritten 2026-12-08: the read is now for a person's session claim, not an operator's runner
+key; the take is B-328's `baton session claim`; the attached-executor slice is gone._
+
+### Requires
+
+None.
+
+### What to build
+
+1. **The read.** `GET /v1/repositories/{repository}/operator-work`, registry action
+   `operator-work.list` (R-BTN-129, R-BTN-373), for an owner's or member's credential (key,
+   dashboard session, or person's MCP credential carrying one), and for an administrator:
+   - the queued operator legs of the arena's tickets that a session claim by the caller
+     would pass every gate for, evaluated by `isEligible` with the caller as the claimant
+     (B-328's session gates, B-329's rule 4), never a separate rule set; for an owner or an
+     administrator also the legs a join request could name (B-332's gates); each entry's
+     `open_to` says which (`session`, `request`);
+   - in the default order (§6.6); each entry: ticket, title, leg, station, `ready_since`,
+     `expedite`, the store's assignee where it posts one, shown and never a filter (the owner's
+     ruling on open decision 4), and `join_request` (the live request's id and state, or null;
+     null until B-332 lands);
+   - `?blocked=1` adds the operator legs that fail another gate, each with `rule` and
+     `rule_code` as the ready list names them;
+   - any other caller gets `forbidden`.
+
+   It claims nothing; a leg it lists may be claimed a moment later, and the claim says so.
+2. **The brief.** A session claim's answer carries the brief: the ticket's path and title, the
+   leg, the hand-off (R-BTN-24), the names of the outputs the leg returns, the branch and the
+   scope, with the claim's `snapshot_sha` and the paths of the leg's instructions and output
+   schemas there. Baton reads no file for it (values 4); the person's client reads them from git
+   as a runner does (R-BTN-143). Nothing new is stored.
+3. **The CLI.** `baton session work [<arena>] [--blocked] [--json]` prints the read;
+   `baton session claim` (B-328) prints the brief, reading the instructions and schemas from the
+   checkout at `snapshot_sha`, and `--json` gives it whole for an agent to read.
+4. **Scenarios** from B-327: the read lists an unblocked operator leg and leaves out a blocked
+   one, which `?blocked=1` shows with its refusal; a non-operator leg never appears; a person off
+   the roster with no key is `forbidden`.
+
+### Do not
+
+- Compute eligibility anywhere but `isEligible` and its SQL mirror.
+- Say "lease" or "take" in the read's fields: it lists, and claims nothing.
+
+### Trust
+
+- **The caller** is a person under R-BTN-204's and the roster's rules; the read discloses only
+  what the caller may already read on the Board.
+- **The brief** is the course's and git's text, served to the claim's holder.
+
+### Invariants
+
+- **R-BTN-33:** filter fields only.
+- **G-BTN-40:** the read's eligibility is the gate's.
+
+### Exit criteria
+
+- [ ] `npm test` green with the scenarios above, each named.
+- [ ] `npm run typecheck` and `npm run check:wiki` green.
+- [ ] Merged under the review gate.
+
+## Status
+
+_filed 2026-11-24; rewritten 2026-12-08._

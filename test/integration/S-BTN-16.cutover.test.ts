@@ -40,7 +40,7 @@ describe('S-BTN-16 cutover (server)', () => {
     expect((await owner('/v1/ui/cutover', {})).status).toBe(428); // names its confirmation
     expect((await owner('/v1/ui/cutover', { confirm: true })).status).toBe(400); // and its repository
     const res = await owner('/v1/ui/cutover', { repository: 'docs', confirm: true });
-    expect(await res.json()).toEqual({ ok: true, repository: 'docs', cutover_at: T0, imported: ['docs:R3-9001'] });
+    expect(await res.json()).toEqual({ ok: true, repository: 'docs', arena: 'docs', cutover_at: T0, imported: ['docs:R3-9001'] });
     expect(await mode(secret)).toEqual({ mode: 'cut-over', cutover_at: T0 });
 
     // G-BTN-19: one legacy runner per item, its claim reaped at the note's date + 7 days.
@@ -60,7 +60,7 @@ describe('S-BTN-16 cutover (server)', () => {
     await owner('/v1/ui/cutover', { repository: 'docs', confirm: true });
     await setClock(T0 + 60_000);
     await syncCall('/v1/sync/board', boardB());
-    expect(await (await owner('/v1/ui/cutover', { repository: 'docs', confirm: true })).json()).toEqual({ ok: true, repository: 'docs', cutover_at: T0, imported: [] });
+    expect(await (await owner('/v1/ui/cutover', { repository: 'docs', confirm: true })).json()).toEqual({ ok: true, repository: 'docs', arena: 'docs', cutover_at: T0, imported: [] });
     for (const body of [{ repository: 'docs', confirm: false }, { repository: 'docs', cutover: false }, { repository: 'docs', cutover_at: null }]) await owner('/v1/ui/cutover', body);
     expect(await mode(secret)).toEqual({ mode: 'cut-over', cutover_at: T0 });
     const shadow = await runnerCall('/v1/runner/shadow-report', { secret, body: { transition: 'claim', ticket_id: 'docs:R3-9002', status: 'in-progress', nonce: 'abcdef', at: T0 } });

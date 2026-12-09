@@ -50,7 +50,7 @@ Designs for this section that are not built are on the proposal page
     bullet above.
   - **A sourced course keeps its graph.** The sync reads the source's files, with the arena's
     entry fields taking precedence over defaults in `.baton/courses/<course>/entry.json` in the
-    source repository. The arena changes a sourced course only through its leg instructions and
+    source repository (B-555 moves these into `course.json`). The arena changes a sourced course only through its leg instructions and
     leg overrides (R-BTN-131). Any
     other file in the config repository's sourced course directory fails the sync, naming the path.
   - **Every reader goes through the snapshot.** The sync reads `.baton/` at the commit it posts
@@ -76,7 +76,7 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.2 The course file
 
-- **R-BTN-69 (the course file).** `status: partly B-353 B-354` `course.json` in the course directory is the course's whole
+- **R-BTN-69 (the course file).** `status: partly B-353 B-354 B-329` `course.json` in the course directory is the course's whole
   state machine, in a schema core owns. The sync posts it with every board (§4); the runner
   loads the same file at each claim's snapshot.
 
@@ -102,6 +102,7 @@ Designs for this section that are not built are on the proposal page
   | `stations`, `legs` | course | maps of id → station, id → leg | R-BTN-69 |
   | `conditions` | course | declared condition types | R-BTN-160 |
   | `capability_types`, `capability_roles` | course | the capability types its legs may require, and named lists of capabilities | R-BTN-121 |
+  | `operator_legs` | course | the runner legs a person works, where a ticket's `human-operator` counts | R-BTN-121 |
   | `starts_from` | course | `request`: the course is entered by a request ticket | R-BTN-131 |
   | `test_script` | course | an npm script name a course's own legs read; core stores it unread | — |
   | `label` | station, leg | display text | — |
@@ -119,13 +120,13 @@ Designs for this section that are not built are on the proposal page
   | `max_runs` | leg | how often one ticket may run it without a person | R-BTN-63 |
   | `max_queue` | leg | queue depth that raises a warning | R-BTN-79 |
   | `version`, `inputs`, `outputs` | leg | its contract | R-BTN-82 |
-  | `suspend_output` | runner leg | `{name, schema}`: opt in to an owner dependency question without completing the leg | R-BTN-71 |
+  | `suspend_output` | runner leg | `{name, schema}`: opt in to an owner dependency question without completing the leg; retiring (B-564) | R-BTN-71 |
   | `replay_safe` | leg | `false` when it has side effects outside git and its forge | R-BTN-82, R-BTN-84 |
-  | `requires` | leg | prerequisites: `{capabilities, tickets}` | R-BTN-120 |
-  | `host` | runner leg | `{memory_mb?, capabilities?}`: what the default selector asks of a runner for it (R-BTN-205, R-BTN-174) | R-BTN-174 |
-  | `deadline_s` | leg | how long one run may take before Baton takes the claim back | R-BTN-167, R-BTN-90 |
+  | `requires` | leg | prerequisites: `{capabilities, tickets}`, its one requirement list, a numeric need included (R-BTN-121) | R-BTN-120 |
+  | `max_duration` | leg | how long one run may take before Baton takes the claim back | R-BTN-167, R-BTN-90 |
   | `conditions` | leg | narrows the condition types it may raise (`[]`: none) | R-BTN-160 |
   | `autonomous` | leg | `true`: the leg never asks for a person | R-BTN-195 |
+  | `sessions` | runner leg | `allow`: a person's session may claim it; refused on a `trusted` leg or one with `"isolation": "session"` | R-BTN-372 |
   | `needs_person` | runner leg | a person's leg of the course that its `error.needs-person` queues | R-BTN-195 |
   | `reads_only` | runner leg | Boolean; `true` starts the agent in a read-only review workspace | R-BTN-183 |
   | `trusted` | runner leg | Boolean; carried to the executor as a declaration | R-BTN-107, R-BTN-182 |
@@ -143,9 +144,8 @@ Designs for this section that are not built are on the proposal page
       (R-BTN-116);
     - `start_leg` names a leg whose `from` includes `start`;
     - every `inputs.from` names a leg and one of its outputs;
-    - `selector.readings` names resources (R-BTN-76), at most 16; a leg's `host` has
-      `memory_mb` a positive integer and `capabilities` capability names (R-BTN-121); each
-      `short_waits` entry is a `check` id, `^[a-z][a-z0-9:._-]{0,63}$`;
+    - `selector.readings` names resources (R-BTN-76), at most 16; each `short_waits` entry is a
+      `check` id, `^[a-z][a-z0-9:._-]{0,63}$`;
     - each field passes its own rule in the table.
 
     An unknown field is refused. A file that fails keeps the previous one in force, and the
@@ -207,7 +207,7 @@ Designs for this section that are not built are on the proposal page
     R-BTN-39; a fresh question, R-BTN-64; a retry policy's `exhausted` leg, R-BTN-122; a person's
     leg a finishing `advance` names, R-BTN-116, one an end that leaves an arrival with nothing
     queued queues, one an `attention` queues, R-BTN-83, or one a leg's `error.needs-person` queues, R-BTN-195), `holder` (a
-    completed end's `next`, §9.4's interim until the standard courses' selectors ship, B-356) or
+    completed end's `next`, §9.4) or
     `owner` (a route, or an adopt, R-BTN-39). The
     reason is in the position's history row. An owner's route and Baton's own transitions stay
     queued until the ticket's station changes, whatever a later verdict says.
@@ -222,8 +222,8 @@ Designs for this section that are not built are on the proposal page
   - **Course changes** to a queued leg and an open want are R-BTN-64's.
 - **R-BTN-205 (the selector chooses the next leg).** `status: specified B-352 B-353 B-354 B-355 B-356 B-521 B-522`
   Which leg a ticket runs next, from the station Baton holds, is one function of the course's,
-  judged over Baton's record, but for a person's leg (R-BTN-116) and, until B-356, a completed
-  end's `next` (§9.4). Who may claim or advance it stays the gates' (§7.2): a verdict is
+  judged over Baton's record, but for a person's leg (R-BTN-116) and a completed end's `next`
+  (§9.4). Who may claim or advance it stays the gates' (§7.2): a verdict is
   never a gate, and nothing that protects work is a selector's to decide.
   - **The selector.** `select.mjs` in the course directory (own or the source's, R-BTN-134)
     default-exports `select(ctx)` → a verdict. It is pure: it reads `ctx` alone, with no network,
@@ -235,8 +235,7 @@ Designs for this section that are not built are on the proposal page
     `max_runs` the ticket has used, counted as R-BTN-63 says. With a `not_before` in `ctx` (R-BTN-89) still ahead, it waits
     until then. Otherwise: at `start` it takes `start_leg`; after a fact arrival or a reconcile
     conclusion, the leg that entry names (`arrives.next`, `reconciles.to`); else the first such
-    leg in the course file's order — each with that leg's `host` (R-BTN-174). With none, its
-    verdict is `attention`.
+    leg in the course file's order. With none, its verdict is `attention`.
   - **Its input is Baton's record.** Core builds `ctx` from the ticket's own arena's record
     alone; nothing in it is read from git by the selector:
     - `position`: the station, the path, the runs of each leg since its count last restarted
@@ -247,16 +246,16 @@ Designs for this section that are not built are on the proposal page
     - `facts`: what fact sources attested of the ticket (R-BTN-191), the git sync among them;
     - `readings`: those `course.json`'s `selector.readings` names, in force (R-BTN-76);
     - `dependencies`: the stations of the tickets it depends on, in that arena;
-    - `fleet`: per `host` dimension and per capability, how many live and how many registered
-      runners granted on the arena declare at least each value (R-BTN-174) — totals, never
-      a runner;
+    - `fleet`: per capability, how many live and how many registered runners granted on the
+      arena have it (R-BTN-174), at least each value for an at-least type (R-BTN-121) —
+      totals, never a runner;
     - `now` (R-BTN-32).
 
     What decides a branch is an inline output: a pointer's content is outside the selector's
     reach.
   - **The verdict** is one of:
-    - `{run: <leg>, host?}`: `leg` leaves the station; `host` is what a runner must have to take
-      it (R-BTN-174);
+    - `{run: <leg>, requires?}`: `leg` leaves the station; `requires` lists capabilities this run
+      needs beyond the leg's (R-BTN-174);
     - `{wait: {until?, on?}}`: when to ask again, at `until` (at most 400 days ahead, as
       R-BTN-89 bounds a time) or when one of `on` changes (an output, a fact type, a reading, a
       dependency); a `wait` naming neither, or naming a later `until`, is a failed selection;
@@ -287,8 +286,8 @@ Designs for this section that are not built are on the proposal page
     one a holder's end carries, which R-BTN-83 settles and which raises nothing. Each
     condition carries the check id and links the verdict. `baton.selection-failed` and an
     `attention`'s `baton.selection-attention` close when a verdict queues a leg, an owner routes
-    one, or the ticket reaches an end; the `host` case closes as R-BTN-174 says. A `wait` held
-    longer than the stalled time raises `baton.stalled` (R-BTN-167).
+    one, or the ticket reaches an end. A `wait` lasting longer than the stalled time raises
+    `baton.stalled` (R-BTN-167).
   - **Who runs it.** Core runs no arena code.
     - **The holder, for every arrival in its claim.** The finishing `advance` names no next leg
       but a person's, after which the arrival needs no verdict (R-BTN-63, R-BTN-116); core
@@ -305,8 +304,7 @@ Designs for this section that are not built are on the proposal page
       (§6.6 rule 1, `selection-pending`), and no claim withdraws it.
     - **A selection want** is made for every cause outside a claim: a new ticket, a fact
       arrival, Baton's own settlement, a course change (R-BTN-64), a `wait`'s time or trigger, a
-      session claim whose client ran no selector
-      ([ticket ownership](../proposals/ticket-ownership.md), proposed), a re-check release
+      session claim whose client ran no selector (R-BTN-372), a re-check release
       (above), and, when a claim ends, an arrival it left without a verdict that R-BTN-83 leaves to
       a selection or a cause deferred after its last one. A ticket has at most one open want: a new cause while one is open
       withdraws it and makes a new one with a new `ctx`, and a claim starting on the ticket
@@ -321,13 +319,13 @@ Designs for this section that are not built are on the proposal page
       runners from colliding and says why, and carries no mechanism whose only purpose is to
       catch a runner that lies.
   - **Seeing why.** `baton ticket why <ticket>` (R-BTN-127) prints the latest verdict, its
-    `because`, its `until` and triggers or its `host`, the course version and the posting key;
+    `because`, its `until` and triggers or its `requires`, the course version and the posting key;
     `--replay` rebuilds the `ctx` from Baton's record at the verdict's record position, while
     that record is retained (R-BTN-88), runs the selector through the local CLI's executor and
     says whether the verdict is the same. The ticket's dashboard view shows the same, and the
     board each ticket's verdict kind: queued, waiting (until when, on what), awaiting selection,
     or needs attention.
-- **R-BTN-63 (an advance follows an edge, on the holder's word).** `status: partly B-185 B-274 B-352 B-353 B-521` A claim **is at** a station
+- **R-BTN-63 (an advance follows an edge, on the holder's word).** `status: partly B-185 B-274 B-352 B-353 B-521 B-552` A claim **is at** a station
   — the last one it reached — and may be **running** one leg.
   - When claimed, it is at the ticket's station as Baton holds it (recorded as `start_path`) and
     runs nothing.
@@ -341,8 +339,8 @@ Designs for this section that are not built are on the proposal page
     - `advance {leg, verdict?}` starts `leg`: the claimed queued leg, with no `verdict`, as the
       claim's first `advance`; after an arrival, the `run` of the `verdict` it carries, which
       answers that arrival with its `ctx` digest. It starts `leg` if it leaves the claim's
-      station, the ticket's runs of it, counted as below, are fewer than its `max_runs`, the runner meets the
-      verdict's `host` (R-BTN-174) and every holder gate holds (§6); a `leg` that is neither the
+      station, the ticket's runs of it, counted as below, are fewer than its `max_runs`, and every
+      holder gate holds (§6), rule 4 over the verdict's `requires` included (R-BTN-174); a `leg` that is neither the
       queued leg nor the verdict's `run` is refused `not-eligible` with `rule_code`
       `not-selected` (§6.6), and a refused verdict refuses the `advance` with its own code
       (R-BTN-205).
@@ -372,14 +370,14 @@ Designs for this section that are not built are on the proposal page
     `max_runs` (R-BTN-368) — counts from that restart. The
     traversal record itself is never erased.
   - The holder pushes a leg's evidence before the `advance` that finishes it, and may pass, on
-    the `advance` that starts the next leg, `bars`, tags it bars from the new leg, which only add to the posted bars. A later snapshot
-    posting that leg's bars without a tag the holder declared is the discrepancy
-    `bars-mismatch` (R-BTN-85) and raises `baton.bars-mismatch`; the sync's reading binds from
-    then on.
+    the `advance` that starts the next leg, `bars`, tags it bars from the new leg, which only add
+    to the posted bars (retiring, B-552). A later snapshot posting that leg's bars without a tag
+    the holder declared is the discrepancy `bars-mismatch` (R-BTN-85) and raises
+    `baton.bars-mismatch`; the sync's reading binds from then on.
   - Baton does not check a leg's state: which leg comes next is the selector's verdict
     (R-BTN-205), and which station a run reached is the holder's word. An `advance` is checked
     against the newest snapshot's course file.
-- **R-BTN-71 (a suspension rests at a station).** `status: partly B-352 B-353 B-522` A claim that stops ends
+- **R-BTN-71 (a suspension rests at a station).** `status: partly B-352 B-353 B-522 B-564` A claim that stops ends
   `suspended:<station>`: the outcome its running leg reached if that leg finished, else the
   station it started that run at; any other station is refused. Baton records the station as the
   ticket's position at once; the end is confirmed as R-BTN-10 says. A suspension at the run's
@@ -393,8 +391,8 @@ Designs for this section that are not built are on the proposal page
   names is queued as §9.4 says, and without one R-BTN-83's arrival left with nothing queued
   applies.
   The next claimant starts at Baton's station.
-  - **Dependency suspensions.** An ordinary, non-autonomous runner leg may declare
-    `suspend_output: {name, schema: "std:ticket-dependency@1"}` (R-BTN-110). This is separate from
+  - **Dependency suspensions** (retiring, B-564). An ordinary, non-autonomous runner leg may
+    declare `suspend_output: {name, schema: "std:ticket-dependency@1"}` (R-BTN-110). This is separate from
     its completed-run outputs. The running leg may suspend at its current station with itself next,
     no end evidence, and only the declared output. Baton checks that the target is another live
     ticket in the same arena. It raises `baton.dependency` (R-BTN-163) without finishing the run,
@@ -402,6 +400,15 @@ Designs for this section that are not built are on the proposal page
     declared in the synced ticket; `go-on` allows retry and prevents another dependency suspension
     for that target; `park` holds the ticket until unparked. Neither the output nor an answer edits
     the ticket source.
+  - **The dependency question** (not built, B-564). A leg that finds its ticket cannot be built
+    before another ends by `needs_person` (R-BTN-195), its `detail` naming the other ticket. The
+    course's person leg `dependency` (`"asks": "owner"`, `"answer_source": "person"`, R-BTN-116)
+    has two outcomes in its `to`: `depend`, a station whose onward leg declares
+    `requires.tickets: [{"select": "posted", "done": true}]` (R-BTN-120), and `go-on`, the asking
+    leg's departure, from which that leg runs again. `depend` waits only on a posted dependency:
+    the person adds it to the ticket in its source before answering, Baton offers `depend` only
+    while the synced ticket posts a `depends_on`, and refuses it `invalid-params` otherwise; Baton
+    edits no ticket file. `park` is the Needs-you entry's (R-BTN-116).
 - **Disagreement, not movement.** A ticket moves only along edges. A snapshot whose facts
   disagree with Baton's position moves nothing: its arrival is recorded unapplied (R-BTN-39),
   and the selector sees the facts (R-BTN-205); the owner's adopt and route that would settle it
@@ -409,9 +416,9 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.4 Legs are queues
 
-- **R-BTN-79 (legs are queues; a course may bound them, as a warning).** `status: partly B-352` Leg L's **queue**, per
+- **R-BTN-79 (legs are queues; a course may bound them, as a warning).** `status: partly B-352 B-543` Leg L's **queue**, per
   arena, is the tickets of L's course whose queued leg is L (blocked or not) and that are
-  not held (R-BTN-75). Baton keeps its depth in `leg_queues`, in every
+  not claimed (R-BTN-75). Baton keeps its depth in `leg_queues`, in every
   transaction that changes it.
   - A leg's `max_queue` (1–10,000) is a **warning threshold**: a ticket always enters its
     queue. Depth above it raises `baton.queue-over`, closed when the depth is back within it.
@@ -420,7 +427,8 @@ Designs for this section that are not built are on the proposal page
     and `open` otherwise (logged `course-closed`, `course-opened`). While closed,
     recommendations leave out its new tickets (at `start` with an empty path). This is advice
     (R-BTN-45): a claim of a new ticket by id is accepted and recorded `advice-overridden`, and
-    an expedited ticket (R-BTN-12) is still recommended.
+    an expedited ticket (R-BTN-12), or a target that inherits expedite (R-BTN-370), is still
+    recommended.
   - Every leg's depth, bound and the intake state are in the fleet view (R-BTN-99), the
     dashboard's **Courses** view (§11) and the arena's stats (§5.7).
 
@@ -456,7 +464,7 @@ Designs for this section that are not built are on the proposal page
     `released:cannot-finish:contract-input`, not a failed attempt: the ticket is held at once
     (`hold_reason: non-retryable:contract-input`) and raises `baton.contract`, whose `detail`
     names the input, the schema, and the producing leg and version.
-- **R-BTN-108 (one envelope, named schemas, one validator).** `status: partly B-521` Leg outputs and instrument readings
+- **R-BTN-108 (one envelope, named schemas, one validator).** `status: partly B-521` Leg outputs and readings
   are one mechanism.
   - **Core owns the envelope.** A leg output is `{name, schema: "<id>@<version>", uri?,
     digest?, value?}`: `uri` and `digest` (R-BTN-82), or an inline `value` of at most 4 KB
@@ -504,7 +512,7 @@ Designs for this section that are not built are on the proposal page
     is refused `not-eligible` (rule `entry`), which the runner treats as
     `released:cannot-finish:contract-output`.
   - **The sync checks pointers:** it fetches each `uri` output from git or the forge, validates
-    it, and posts each verdict with the ticket. An invalid output is the discrepancy
+    it, and posts whether each is valid with the ticket. An invalid output is the discrepancy
     `output-invalid` (R-BTN-85), is never resolved as an input, and raises
     `baton.output-invalid`. Baton never fetches.
   - **A fact arrival** — an `std:arrival@1` or a person leg's `std:decision@1` (R-BTN-39,
@@ -528,7 +536,7 @@ Designs for this section that are not built are on the proposal page
   | `std:decision@1` | `{id, leg, option, reached, ref?, answered_by?, commit?}`, a person's answer (R-BTN-116) |
   | `std:review-question@1` | `{finding, question, options, recommended}`: bounded display text and the zero-based index of the recommended option; see [the standard courses](../../docs/standard-courses.mdx) |
   | `std:owner-question@1` | `{question, finding?}`: bounded display text, a leg's question for a person's leg whose options are the course's (R-BTN-116) |
-  | `std:ticket-dependency@1` | `{ticket, evidence}`: a local ticket id and bounded one-line evidence of a missing prerequisite |
+  | `std:ticket-dependency@1` | `{ticket, evidence}`: a local ticket id and bounded one-line evidence of a missing prerequisite; retiring with `suspend_output` (B-564) |
   | `std:host-flaky@1` | `{host, files: [{file, seconds}]}`: isolated test reruns that passed |
   | `std:arrival@1` | `{leg, reached, next?, ref?}`: a leg's arrival at one of its outcomes (R-BTN-39, R-BTN-191) |
   | `std:evidence@1` | `{ref, kind}`: work a ticket may have had done outside Baton, `kind` `merged-early` or `mention` (R-BTN-203); Baton also keeps a refused arrival as `fact` (R-BTN-39) |
@@ -567,7 +575,7 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.6 Gates a course can set: tags, bars and capabilities
 
-- **R-BTN-60 (tags: the one generic gate a course can set).** `status: built` A runner's heartbeat carries
+- **R-BTN-60 (tags: the one generic gate a course can set).** `status: partly B-552` A runner's heartbeat carries
   `tags`, course-defined strings (`family:<name>`); every posted leg carries `barred_tags`. Core
   refuses a claim or `advance` with `barred-tag` when the runner's tags meet the leg's barred
   tags — those posted, joined by the owner bars in force on that leg (R-BTN-67) — without knowing
@@ -577,7 +585,9 @@ Designs for this section that are not built are on the proposal page
   - Tags are self-reported and bind cooperating runners only (R-BTN-66).
   - A tag matches `^[a-z0-9-]+:[A-Za-z0-9._/-]{1,96}$`; at most 32 per runner; free text under
     §12.3.
-- **R-BTN-67 (owner bars and required bars).** `status: built` Two rules over tags, set only by owners
+  - B-552 renames tags to **labels**, which also carry what the heartbeat sends today as `kind`
+    and `model_id` (§8) (not built).
+- **R-BTN-67 (owner bars and required bars).** `status: partly B-552` Two rules over tags, set only by owners
   (R-BTN-66).
   - **An owner bar** is `{course, tag, legs, applies: 'claim' | 'claim+advance', starts_at,
     ends_at?, release_holders, reason}`. `course` is a course id or `*`; named `legs` need a
@@ -589,8 +599,9 @@ Designs for this section that are not built are on the proposal page
     `release` to every holder whose runner carries the tag and whose claim is running or about
     to run a matching leg. The heartbeat response, the sync's observation and the fleet view
     (R-BTN-99) carry the bars in force. Setting or lifting one is an `admin` event and
-    dispatches a sync.
-  - **A required bar** is `{course, leg, except?, tag_prefix}`: `course` an id or `*`; `leg` a
+    records a sync want (R-BTN-94).
+  - **A required bar** (retiring, B-552, with what R-BTN-142 refuses for it) is
+    `{course, leg, except?, tag_prefix}`: `course` an id or `*`; `leg` a
     leg name (only under a named course) or `*`, every leg but those in `except`. When a leg it
     covers leaves a ticket's station, or a claim advances into it, and its bars — posted, joined
     at an advance by the holder's `bars` (R-BTN-63) — hold no tag with the prefix, the leg is
@@ -602,7 +613,7 @@ Designs for this section that are not built are on the proposal page
     `renamed_from` naming a name the file still uses; a leg's `renamed_from` naming a station or
     a station's naming a leg; and a file that has no leg an owner's required bar names, under
     that name or as a `renamed_from`, until an owner changes or drops the bar.
-- **R-BTN-121 (capability types are declared in the course file).** `status: built` A capability is
+- **R-BTN-121 (capability types are declared in the course file).** `status: partly B-354 B-329` A capability is
   `<type>:<value>`, compared as a string, or the built-in bare `human-operator`.
   - **The course declares its types and roles:**
 
@@ -614,7 +625,9 @@ Designs for this section that are not built are on the proposal page
     ```
 
     A type id matches `^[a-z][a-z0-9-]{0,31}$`; `values` is a pattern in R-BTN-108's engine. A
-    type declared `"from": "executor"` stands for what a runner's executor does: a capability of
+    numeric need is a type declared `"compare": "at-least"`, whose values are whole numbers: a
+    requirement `memory-mb:8192` is met by a runner that has `memory-mb:<n>` with `n` at least
+    8192 (not built, B-354). A type declared `"from": "executor"` stands for what a runner's executor does: a capability of
     it counts for a runner only when its heartbeat's `executor.provides` names it (R-BTN-107),
     never from what the runner or its grant declares, though the grant still has to admit it
     (R-BTN-58). The rule holds for the type throughout an arena any of whose courses declares
@@ -624,8 +637,18 @@ Designs for this section that are not built are on the proposal page
     another role holds the file (R-BTN-157); so does a role named a vocabulary name — a
     capability, `human-operator` or `none`. A course may not declare a type named `runner` or
     `human-operator`.
-  - **Built-ins:** `human-operator`, a runner's own statement that a person operates it, and
-    the type `runner` (R-BTN-133). For the proposed `credential:<NAME>` environment scoping,
+  - **Built-ins:** `human-operator`, the claimant's own statement that a person works the leg —
+    a runner's that a person operates it, a session claim's (R-BTN-372), or, for the one claim
+    that serves it, a join request's (R-BTN-374) — and the type `runner` (R-BTN-133).
+  - **Operator legs.** A course may name the runner legs a person works,
+    `"operator_legs": [<leg>, …]`. With none named, its start leg is its operator leg when that
+    leg qualifies, and it has none otherwise. Baton accepts the file only if each named leg is a
+    runner leg of the course, not `autonomous`, not `trusted`, with a run deadline (R-BTN-167),
+    `"sessions": "allow"` (R-BTN-372) and, where it narrows its `conditions` (R-BTN-160), one
+    admitting `interact` (R-BTN-195). `"operator_legs": []` names none. A ticket's `human-operator`, whether its tags carried
+    `OP` (§4.2) or its `requires` names it, counts at rule 4 (§6.6) only at its course's
+    operator legs; on a course with none it counts at every leg. The scope is the course's:
+    nothing of it is posted or stored with the ticket. For the proposed `credential:<NAME>` environment scoping,
     see R-BTN-144.
   - A course's types and roles are served with its course file and shown on the **Courses**
     view, which lists every type two courses define differently.
@@ -728,7 +751,7 @@ Designs for this section that are not built are on the proposal page
     own `select.mjs` (R-BTN-205), choosing over the inline outputs its legs return and the
     facts the sync attests; the others use the default selector.
   - **Request courses.** A course whose file carries `starts_from: request` is entered by
-    `baton ticket request "<one sentence>" --course <course>` (R-BTN-127); no other course is.
+    `baton request "<one sentence>" --course <course>` (R-BTN-127); no other course is.
     The command files one ticket (R-BTN-74's source): the id from R-BTN-199's allocator, the
     sentence as `title` and `description`, `status: available` and `tags: [request]`. It pushes
     it as one commit to the default branch, from a throwaway worktree, retrying on a moved
@@ -813,22 +836,18 @@ Designs for this section that are not built are on the proposal page
 - **R-BTN-124 (the planning course, `epic`).** `status: specified B-13` Not built: `epic` is on the proposal page
   [courses](../proposals/courses.md).
 
-### 5.9 Capabilities are the runner's statement
+### 5.9 Capabilities are the claimant's statement
 
-- **R-BTN-174 (capabilities are matched by name; what a runner has is its own statement).** `status: partly B-354` Core
-  matches the capabilities a ticket and its leg require against what a runner declares, by name
-  (R-BTN-121); a grant's `<type>:*` admits every value of the type. A runner's capabilities for
+- **R-BTN-174 (capabilities are matched by name; what a runner has is its own statement).** `status: partly B-354 B-329` Core
+  matches the capabilities a ticket and its leg require against what a runner declares, by name,
+  or by value for an at-least type (R-BTN-121); a grant's `<type>:*` admits every value of the type. A runner's capabilities for
   an arena are its declared ones and its executor's `provides` (R-BTN-107) that its grant
-  there admits (R-BTN-58), together with its declared `runner:` capabilities (R-BTN-133). Rule
+  there admits (R-BTN-58), together with its declared `runner:` capabilities (R-BTN-133); a
+  session claim's are R-BTN-372's. Rule
   4 reads them (§6.6), `fleet_capabilities` counts them (R-BTN-75), and the model (R-BTN-68)
   receives them. Baton checks no declaration: a runner that declares a capability it lacks is
   only offered legs it cannot finish (R-BTN-66).
-  - **A verdict's `host`** (R-BTN-205) is matched at the offer, at the claim and at the
-    `advance` that starts the leg (§6.6 rule 1): its `capabilities` by name as above, and each
-    numeric dimension (`memory_mb`) against the value the runner declares in its heartbeat,
-    which must be at least the one asked; a runner that declares no value for a dimension does
-    not meet a requirement on it. A leg no live runner meets waits for capacity, shown with the
-    largest value live runners declare. One no registered runner granted on the arena meets
-
-    raises `baton.selection-attention`, which closes when a runner that meets it registers or a
-    later verdict for the ticket replaces it.
+  - **A run's own requirements.** A `run` verdict's `requires` (R-BTN-205) joins the leg's
+    capabilities for that run: Baton stores them as the leg's `capability` rows while it is
+    queued (R-BTN-75), and rule 4 matches them at the offer, the claim and the `advance` that
+    starts the leg (not built, B-354).
