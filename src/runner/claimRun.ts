@@ -28,6 +28,7 @@ import type { RunnerOptions } from './runner';
 import type { Sidecar } from './sidecar';
 import { msg } from './log';
 import type { AdvanceAnswer, ClaimAnswer, NextLegs } from '../shared/runner-wire';
+import { capabilitiesOf } from '../shared/vocabulary.mjs';
 
 export type { NextLegs } from '../shared/runner-wire';
 import { checkLegOutputs, readLegInputs } from './contracts';
@@ -87,6 +88,7 @@ interface PendingAbort {
   signal: 'release' | 'course-changed';
   reason?: string;
   error?: { type: string; message: string };
+  capability?: string;
 }
 
 /** The claim the loop is running, as the beat and a death line read it. */
@@ -94,6 +96,7 @@ interface Inflight {
   claimId: number;
   ticket: string;
   course: CourseLoad;
+  requirements?: string[];
   /** B-94: the leg this claim is running, so a death leaves a line naming it. */
   leg: string | null;
   /** B-108: when that leg started — the beat's liveness line reads its duration. */
@@ -416,17 +419,24 @@ export class ClaimRun {
    * signal is recorded whether or not a leg process is running — a release that lands in a
    * short wait or between legs is honoured just the same, never dropped. */
 
-  signalLeg(signal: PendingAbort['signal'], reason?: string, error?: PendingAbort['error']): void {
+  signalLeg(signal: PendingAbort['signal'], reason?: string, error?: PendingAbort['error'], capability?: string): void {
     if (!this.inflight) return;
     // A release is the strongest signal: it overrides a regression or a course change that
     // landed first, so its message is never acknowledged away (§6.13, §9).
     if (this.pendingAbort && !(signal === 'release' && this.pendingAbort.signal !== 'release')) return;
-    this.pendingAbort = { signal, reason, error };
+    this.pendingAbort = { signal, reason, error, capability };
     // The wire carries §6.13's closed reason set: a course change stops the leg the way a
     // release does — at its next safe point — so that is the signal it gets.
     const child = this.inflight.child;
     const wire = signal === 'course-changed' ? 'release' : signal;
     child?.running.write(JSON.stringify({ abort: wire }));
+  }
+
+  blockOn(capability: string): void {
+    const run = this.inflight;
+    if (!run?.claimId || !run.leg || this.ended) return;
+    const needs = [...(run.requirements ?? []), ...(run.course.graph.legs.get(run.leg)?.requires ?? [])];
+    if (capabilitiesOf(needs).has(capability)) this.signalLeg('release', 'released:blocked', undefined, capability);
   }
 
   killLeg(): void {
@@ -989,7 +999,7 @@ export class ClaimRun {
     } else if (!claim.path && typeof resumedFile === 'string') {
       ticketFile = resumedFile;
     }
-    this.inflight = { claimId, ticket, course, leg: null, legAt: this.o.now(), child: null, waiters: [] };
+    this.inflight = { claimId, ticket, course, requirements: claim.requires, leg: null, legAt: this.o.now(), child: null, waiters: [] };
     // B-134: the claim answer's scope — the ticket's home and its `repos:` — against which each
     // leg's pushes are audited at its end. A claim whose answer carried none audits nothing (a
     // Baton before B-134) and opens no window.
@@ -1213,6 +1223,13 @@ export class ClaimRun {
     if (outcome.kind === 'lease-lost' || this.claimLost()) {
       // The group is dead; no close, no hand-off (R-BTN-24's resume record covers the leg).
       return await this.finish(claimId, { end_reason: 'released:lease-lost', reached: at, next: legName }, null);
+    }
+    const capability = this.abortSignal()?.capability;
+    if (capability) {
+      // Land the declaration before ending; another claim may be releasing the same holding.
+      await this.sidecar.tick().catch(() => {});
+      return await this.finish(claimId, { end_reason: 'released:blocked', reached: at, next: legName,
+        prerequisite: { kind: 'capability', ref: capability } }, await this.callHandoff(script, ctx));
     }
     if (outcome.kind === 'past-deadline') {
       const end_reason = this.abortSignal()?.reason ?? `suspended:${at}`;

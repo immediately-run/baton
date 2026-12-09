@@ -153,7 +153,13 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       const prereq = (body as { prerequisite?: { kind?: string; ref?: unknown } }).prerequisite;
       if ((body as { end_reason?: string }).end_reason === 'released:blocked' && prereq?.kind === 'capability') {
         if (typeof prereq.ref !== 'string' || !CAPABILITY_NAME.test(prereq.ref)) throw new BatonError('invalid-params', 'prerequisite: must be a capability name (R-BTN-126)');
-        const declared = core.sql('SELECT 1 FROM runner_capabilities wc JOIN claims c ON c.runner_id = wc.runner_id WHERE c.id = ? AND c.runner_id = ? AND wc.capability = ?', Number(end[1]), runnerId, prereq.ref);
+        // The withdrawal heartbeat may arrive before the blocked end, including when
+        // several of this runner's claims use the same capability.
+        const declared = core.sql(`SELECT 1 FROM claims c JOIN runners w ON w.id = c.runner_id
+          WHERE c.id = ? AND c.runner_id = ? AND (
+            EXISTS (SELECT 1 FROM runner_capabilities wc WHERE wc.runner_id = w.id AND wc.capability = ?)
+            OR EXISTS (SELECT 1 FROM json_each(w.withdrawn_json) WHERE value->>'capability' = ?))`,
+        Number(end[1]), runnerId, prereq.ref, prereq.ref);
         if (!declared.length) {
           core.store.transaction(() => core.claims.invalidPrerequisiteEnd(runnerId, Number(end[1]), prereq.ref as string));
           throw new BatonError('invalid-prerequisite', `prerequisite: ${prereq.ref} is not a capability this runner declares (R-BTN-126)`);

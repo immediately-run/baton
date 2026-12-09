@@ -160,7 +160,7 @@ Not built, each a design its rule below still states:
     plus a trailing one, at most 100 entries then `{truncated: n}`. Every id and `ref` in it has
     passed §12.3's untrusted-text rules.
 
-- **R-BTN-126 (a prerequisite that fails during a leg blocks that leg's edge).** `status: partly B-21 B-549` The ticket stays
+- **R-BTN-126 (a prerequisite that fails during a leg blocks that leg's edge).** `status: partly B-21` The ticket stays
   at the station the leg leaves; no station is added.
   - **The end.** The runner pushes the work so far, `handoff` writes the hand-off (R-BTN-44), and
     the claim ends **`released:blocked`** with `prerequisite: {kind, ref}`. In that transaction:
@@ -178,6 +178,9 @@ Not built, each a design its rule below still states:
     same checks first.
   - **Not failed.** A valid `blocked` end is not a failed attempt, not a run for `max_runs`
     (R-BTN-69), and starts no backoff.
+  - **Re-offer.** A capability end for a capability reported withdrawn on the heartbeat, with
+    no arrival, completion evidence or spawned tickets, does not set an `end_observation` wait;
+    another runner may take the leg on the same snapshot.
   - **How a leg says so.** A script throws `LegError(type, message, {prerequisite, instance?,
     commit?})`; a session sends `baton leg release --blocked --kind <kind> --ref <ref>
     [--instance <i>] [--commit <sha>]` on the local channel (R-BTN-106). An error naming a
@@ -210,7 +213,7 @@ Not built, each a design its rule below still states:
 
 ### 6.3 External resources and readings
 
-- **R-BTN-76 / R-BTN-101 / R-BTN-151 (external resources, their instances and readings).** `status: partly B-352 B-549` `status: built` `status: built` A
+- **R-BTN-76 / R-BTN-101 / R-BTN-151 (external resources, their instances and readings).** `status: partly B-352` `status: built` `status: built` A
   resource is anything outside Baton that a course reads the state of: a provider's capacity, an
   API's rate limit, disk on a shared server. A **reading** is an attestation about one of its
   instances: R-BTN-181 owns its writers and authentication, and this rule adds what is particular
@@ -260,9 +263,11 @@ Not built, each a design its rule below still states:
   - **Advice only.** Baton stores readings and serves them (R-BTN-99) for a course's `rank.mjs`.
     A reading neither blocks a leg nor leaves it out of Baton's recommendations. Syncs do not
     post resource `needs`.
-  - **An account that runs out** makes the runner that uses it withdraw the need (R-BTN-72, not
-    built, B-549). A reading (above) is how runners on other hosts sharing the account learn of
-    it.
+  - **An account that runs out** makes the runner that uses it withdraw the need (R-BTN-72).
+    Runners on other hosts sharing that account read its state from `/v1/runner/instances`:
+    their host config's capability entry names the registered instance as `account`. They
+    withdraw on `unavailable` and restore after a reading reports recovery; the local check
+    or executor must also allow the capability. No claim gate reads the account state.
 
 ### 6.4 People
 

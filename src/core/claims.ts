@@ -1841,13 +1841,17 @@ export class Claims {
     // verify. `control.required` is Baton's own setting — never the post's word — and its keys
     // are the repository's owner signing keys, so a runner that trusts the record still checks
     // the signatures against keys the post did not choose.
-    const briefRow = this.rows<{ brief: string | null }>('SELECT brief FROM tickets WHERE id = ?', c.ticket_id)[0];
+    const briefRow = this.rows<{ brief: string | null; requirements: string }>(`SELECT brief,
+      (SELECT json_group_array(name) FROM ticket_requires WHERE ticket_id = tickets.id) AS requirements
+      FROM tickets WHERE id = ?`, c.ticket_id)[0];
+    const requires = JSON.parse(briefRow?.requirements ?? '[]') as string[];
     const graph = c.course_id ? this.stations.graph(repo, c.course_id) : null;
     const brief = briefRow?.brief ? JSON.parse(briefRow.brief) as { signed: boolean; signer?: string; commit: string } : null;
     const displaced = c.offered_leg && c.course_id && this.stations.graph(repo, c.course_id)?.legs.get(c.offered_leg)?.reconciles
       ? this.c.outsideWork?.displaced(c.ticket_id) : undefined;
     return {
       claim_id: c.id, ticket_id: c.ticket_id, course_id: c.course_id, course_version: courseVersion,
+      ...(requires.length ? { requires } : {}),
       ...(home ? { forge_home: forgeCoordinates(home) } : {}),
       ...(home ? { forge_repositories: codeReposOf(this.c.store, repo) } : {}),
       ...(c.course_source_json ? { course_source: JSON.parse(c.course_source_json) as CourseResolution } : {}),
@@ -2300,7 +2304,9 @@ export class Claims {
     // R-BTN-202 (B-248): an end finishing a leg run under a local order records its provenance
     // on the end's event, as an advance does.
     const localOrder = e.local_order && (finished || e.unsupported) ? { leg: this.runningLeg(c.id)?.leg ?? null, ...e.local_order } : null;
-    this.finish(c.id, c.ticket_id, e.status, e.end_reason, `runner:${runnerId}`, { ended_at_sha: e.ended_at_sha, detail: e.detail, error: e.error, reached, finished, evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: e.next, localOrder });
+    this.finish(c.id, c.ticket_id, e.status, e.end_reason, `runner:${runnerId}`, { ended_at_sha: e.ended_at_sha, detail: e.detail, error: e.error, reached, finished, evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: e.next, localOrder,
+      reofferNow: e.prerequisite?.kind === 'capability' && !finished && reached === c.station && !e.ended_at_sha && !e.verdict_ref && !e.spawned?.length
+        && this.rows(`SELECT 1 FROM runners w, json_each(w.withdrawn_json) WHERE w.id = ? AND value->>'capability' = ?`, runnerId, e.prerequisite.ref).length > 0 });
     if (e.unsupported) this.c.conditions.unsupported(c.ticket_id, c.id, endingRun, e.unsupported);
     return { ok: true, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
   }
@@ -2570,7 +2576,7 @@ export class Claims {
    *  `from` (R-BTN-71), open activities close `abandoned` (§6.9), the resume record is written
    *  for every end (R-BTN-24), and the end is logged. */
   private finish(claimId: number, ticketId: string, status: 'completed' | 'released' | 'reaped', reason: string, actor: string,
-    opts: { ended_at_sha?: string | null; fence?: { incarnation: number; deadline?: number } | null; detail?: string | null; error?: End['error']; reached?: string | null; finished?: boolean; evidence?: string | null; next?: string | null; localOrder?: { leg: string | null; by: string; ran_at: string } | null } = {}) {
+    opts: { ended_at_sha?: string | null; fence?: { incarnation: number; deadline?: number } | null; detail?: string | null; error?: End['error']; reached?: string | null; finished?: boolean; evidence?: string | null; next?: string | null; localOrder?: { leg: string | null; by: string; ran_at: string } | null; reofferNow?: boolean } = {}) {
     const now = this.c.now();
     const c = this.rows<{ station: string; runner_id: number; credential_id: string; course_id: string | null; fence_deadline: number | null }>(
       `SELECT c.station, c.runner_id, c.course_id, c.fence_deadline, r.credential_id FROM claims c JOIN runners r ON r.id = c.runner_id WHERE c.id = ?`, claimId)[0];
@@ -2603,7 +2609,7 @@ export class Claims {
     this.exec(`UPDATE claims SET status = ?, ended_at = ?, end_reason = ?, end_detail = ?, ended_at_sha = ?, fence_pending = ?, fence_incarnation = ?, fence_deadline = ?, end_observation = ?,
                  station = ?, leg = NULL, deadline_at = NULL WHERE id = ?`,
       status, now, reason, opts.detail ?? null, status === 'completed' ? opts.ended_at_sha ?? '' : null, fence ? 1 : 0, fence?.incarnation ?? null, fence ? fenceDeadline : null,
-      this.handedOut(repositoryOf(ticketId)), reached, claimId);
+      opts.reofferNow ? null : this.handedOut(repositoryOf(ticketId)), reached, claimId);
     this.settleDeadlineRelease(c.runner_id, ticketId, reason === 'released:leg-timeout' ? 'acknowledge' : 'end', now);
     this.exec(`UPDATE activities SET ended_at = ?, outcome = 'abandoned' WHERE claim_id = ? AND ended_at IS NULL`, now, claimId);
     // R-BTN-178: the claim's seats release at its end — except a fence-pending reap's, which a

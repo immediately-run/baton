@@ -239,7 +239,19 @@ export function checkRecommendedClient(v: unknown): string | null {
 
 // ── the heartbeat (§11) ──────────────────────────────────────────────────────────────────
 
+export interface CapabilityWithdrawal {
+  capability: string;
+  reason: string;
+  probe_at: number;
+}
+
+export function isCapabilityWithdrawal(value: unknown): value is CapabilityWithdrawal {
+  return isObj(value) && typeof value.capability === 'string' && isCapabilityName(value.capability)
+    && isFreeText(value.reason, 200) && Number.isSafeInteger(value.probe_at) && Number(value.probe_at) >= 0;
+}
+
 export interface Heartbeat {
+  withdrawn: CapabilityWithdrawal[];
   hostname: string;
   session_name: string;
   secret_hash?: string;
@@ -381,6 +393,11 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
   // `runner:` name comes only from the runner's own code (R-BTN-133).
   if (b.executor !== undefined && !isObj(b.executor)) bad('executor', 'must be an object');
   const provides = (b.executor as Record<string, unknown> | undefined)?.provides ?? [];
+  const withdrawn = b.withdrawn === undefined ? [] : b.withdrawn;
+  if (!Array.isArray(withdrawn) || withdrawn.length > 192 || !withdrawn.every(isCapabilityWithdrawal)
+    || new Set(withdrawn.map((entry) => entry.capability)).size !== withdrawn.length) {
+    bad('withdrawn', 'must be at most 192 distinct {capability, reason, probe_at} entries with bounded free text and epoch milliseconds');
+  }
   if (!Array.isArray(provides) || provides.length > 64 || !provides.every((c) => typeof c === 'string' && isCapabilityName(c) && !c.startsWith('runner:'))) {
     bad('executor.provides', 'must be a list of at most 64 capability names, none of them runner: names');
   }
@@ -433,6 +450,8 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     capabilities,
     tags,
     provides: [...new Set(provides as string[])].sort(),
+    withdrawn: (withdrawn as CapabilityWithdrawal[]).map(({ capability, reason, probe_at }) => ({ capability, reason, probe_at }))
+      .sort((a, b) => a.capability.localeCompare(b.capability)),
     isolation: (b.isolation ?? 'process') as Heartbeat['isolation'],
     lease_timeout_s: clampLease(b.lease_timeout_s),
     courses,

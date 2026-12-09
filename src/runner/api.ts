@@ -177,6 +177,14 @@ export class BatonApi {
   heartbeat(body: Record<string, unknown>): Promise<BeatAnswer> {
     return this.call('POST', '/v1/runner/heartbeat', body, isBeatAnswer);
   }
+  async accountInstances(): Promise<{ name: string; state: string; until: number | null }[]> {
+    const answer = await this.call('GET', '/v1/runner/instances');
+    return answer.instances;
+  }
+  async reading(instance: string, available: boolean): Promise<boolean> {
+    const answer = await this.call('POST', '/v1/runner/readings', { readings: [{ instance, available }] });
+    return Array.isArray(answer.refused) && answer.refused.length === 0;
+  }
   /** §11: the sorted legs this runner may take — what an idle runner asks for (R-BTN-45). */
   recommendations(limit = 10): Promise<Record<string, any>> {
     return this.call('GET', `/v1/runner/recommendations?limit=${limit}`);

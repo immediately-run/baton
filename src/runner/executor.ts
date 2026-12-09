@@ -22,6 +22,7 @@ import { registerHooks } from 'node:module';
 import { join, relative, resolve, sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import type { CapabilityWithdrawal } from '../core/validate';
 
 export const EXECUTOR_API = 2;
 export const LEG_PROCESS = fileURLToPath(new URL('./legProcess.mjs', import.meta.url));
@@ -142,6 +143,9 @@ export interface Executor {
   source: string;
   digest: string;
   provides: string[];
+  /** Host signal: update provides before calling the listener. A string restores that name;
+   *  a withdrawal also ends this runner's live legs that require it. */
+  onCapabilityChange?(listener: (change: CapabilityWithdrawal | string) => void): void;
   /** Fresh host placement capacity, checked before taking claims. */
   placementHealth?(): Promise<PlacementHealth>;
   authenticationHealth?(needs: readonly string[], signal: AbortSignal): Promise<boolean>;
@@ -401,10 +405,16 @@ export async function loadExecutor(source: string, host: ExecutorHost): Promise<
   if (typeof factory !== 'function') throw new Error(`the executor bundle's executor.mjs exports no createExecutor(host) (R-BTN-107)`);
   const ex = await factory({ ...host, withKeyFile: (file, request) => withKeyFile(file, request, host.log) });
   if (!ex || (ex.api !== 1 && ex.api !== EXECUTOR_API)) throw new Error(`the executor bundle speaks executor_api ${String(ex?.api)}, not 1 or ${EXECUTOR_API}`);
-  for (const p of ex.provides ?? []) {
-    if (typeof p !== 'string' || p.startsWith('runner:') || !PROVIDES_NAME.test(p)) throw new Error(`the executor provides ${JSON.stringify(p)}: a provides name is a capability name and never starts runner: (R-BTN-107)`);
-  }
-  return { ...ex, source: 'pinned', digest, provides: [...(ex.provides ?? [])], start: ex.start.bind(ex), exec: ex.exec.bind(ex), stop: ex.stop.bind(ex), end: ex.end.bind(ex), salvage: (ex.salvage ?? (async () => null)).bind(ex),
+  const readProvides = () => {
+    const names = ex.provides ?? [];
+    if (!Array.isArray(names) || names.length > 64 || names.some((p) => typeof p !== 'string' || p.startsWith('runner:') || !PROVIDES_NAME.test(p))) {
+      throw new Error('the executor provides invalid capability names (R-BTN-107)');
+    }
+    return [...new Set(names)];
+  };
+  readProvides();
+  return { ...ex, source: 'pinned', digest, get provides() { return readProvides(); }, start: ex.start.bind(ex), exec: ex.exec.bind(ex), stop: ex.stop.bind(ex), end: ex.end.bind(ex), salvage: (ex.salvage ?? (async () => null)).bind(ex),
+    ...(typeof ex.onCapabilityChange === 'function' ? { onCapabilityChange: ex.onCapabilityChange.bind(ex) } : {}),
     ...(typeof ex.placementHealth === 'function' ? { placementHealth: ex.placementHealth.bind(ex) } : {}),
     ...(typeof ex.authenticationHealth === 'function' ? { authenticationHealth: ex.authenticationHealth.bind(ex) } : {}),
     ...(typeof ex.reattach === 'function' ? { reattach: ex.reattach.bind(ex) } : {}) };
