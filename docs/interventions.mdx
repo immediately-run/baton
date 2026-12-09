@@ -5430,3 +5430,24 @@ session's commands since 00:00 with this log and with GitHub.
   - **A land.sh bug:** the overlap check ran `comm` on lists that were not sorted under the shell's locale ("file 2 is not in sorted order"). It could miss a shared file, and so quick-merge where a full suite was due. Of the landings since the rewrite, only #747's log carries the warning, and there the check still found the overlap. #771's quick merge (20:31) shows no warning.
 - **Resolution:** the check now sorts both lists under `LC_ALL=C`. The next landing uses it.
 - **Autonomous handling:** -
+
+## 2026-12-10 00:43 — check: #752, B-415 merged; #747 and #761 conflicts resolved by hand; #763 needs the owner
+
+- **Host:** bering
+- **Tickets:** B-444, B-415, B-537, B-436, B-417, B-545, B-547
+- **Why it was needed:**
+  - **Merged:** #752 (B-444) by land.sh (7247be8df); B-415 by its own merge leg.
+  - **#747 (B-537), first landing failed (23:13):** B-537's new comma-citation check refused B-301's ticket, merged meanwhile ("§12.2, R-BTN-127").
+  - **#747, second attempt:** I reworded B-301's line in the merge and finished it at 00:47. Main had moved again: B-301 was archived, and #752 brought a conflict in `12-security.md`. Main's side was #747's line plus two additions (check-runners, R-BTN-114).
+  - **#761 (B-436), 00:43:** conflicts in `cli/baton.mjs` and `src/defaults/tickets-check.ts`.
+    - `cli/baton.mjs`: main reworded the brief mark ("advisory … not independently verified"); #761 added the `waits_for` line.
+    - `tickets-check.ts`: main wrapped the prerequisite advice in `if (filingId == null)`; #761 counts every dependency field (`declaredIds`).
+  - **#763 (B-417):** conflicts in 7 files, among them `CLAUDE.md` (B-534's wording, already on main, on when a `**Brief:**` quote is the owner's), `src/runner/runner.ts`, `cli/baton.mjs`, and the spec.
+  - **B-545 (#791):** suspended at fixed, waiting on B-544, one of the owner's dependency stops.
+  - **B-547:** its merge refused because main moved while it was testing (`transient`); the runner retries it.
+- **Resolution:**
+  - **#747:** took main's side; lint, typecheck, model links, check:api, check:spec, check:wiki and the link check pass. B-301's exception no longer applies (the ticket is archived). `then747b.sh` runs the full suite after #634's, then `land.sh 747 --finish`.
+  - **#761:** kept both sides (main's wording and #761's `waits_for` line; main's guard and `declaredIds`); lint, typecheck, check:spec and check:wiki pass. `then761b.sh` runs the full suite after #747's, then `--finish`.
+  - **#763:** merge aborted. Its conflicts include agent-instruction wording on owner authority, so it waits for the owner: resolve it by hand, or send it back.
+  - **The launcher chain:** `launchers-1209.sh` started #634 (merge ea19d36f2, suite running).
+- **Autonomous handling:** -
