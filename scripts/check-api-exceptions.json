@@ -1,6 +1,8 @@
 {
   "routes": {
     "specifiedOnly": {
+      "POST /v1/admin/keys/{}/ceiling": "B-580",
+      "POST /v1/owner/{}/keys/{}/ceiling": "B-580",
       "POST /v1/owner/{}/members": "B-338",
       "POST /v1/runner/claims/{}/reselect": "B-352",
       "POST /v1/runner/selections": "B-352",
