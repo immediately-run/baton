@@ -4,12 +4,12 @@ status: available
 topics: [baton]
 owns: {}
 prs: []
-title: B-534 — What R-BTN-194's human attests, the pusher and never every line (owner ruling needed)
+title: "B-534 — What R-BTN-194's human attests: briefs move to an owner-signed record"
 depends_on: []
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: A ticket's human true says a human landed its last change, so agent-written lines in a PR a human merges read as the owner's; decide whether human attests only a direct push, or move briefs to an owner-signed record.
+description: "A ticket's human true says a human landed its last change, so agent-written lines in a PR a human merges read as the owner's; the owner ruled (b), 2026-12-08: briefs move to an owner-signed record (B-127)."
 order: 16
 ---
 
@@ -23,12 +23,12 @@ The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s row 26
 
 ## What to build
 
-**Decision needed (the owner):** one of
+**Decided (the owner, 2026-12-08): (b).** The owner chose between:
 
 - (a) `human` attests the last change's pusher only: a quote counts as the owner's only in a commit the human pushed directly, never through a merged PR; or
 - (b) briefs move to an owner-signed record (B-127), and `human` stops being read as authority for a quote.
 
-Then amend R-BTN-194 and the CLAUDE.md rule in each repository to match, in one spec PR.
+The owner's words, 2026-12-08: "Ok, let's go with (b)". So: amend R-BTN-194 and the CLAUDE.md rule in each repository to match (a quote is the owner's only in an owner-signed record, B-127; `human` stays a fact about the last change, never authority for a quote), in one spec PR, and quote the ruling in the history entry. Building the signed record itself is B-127's.
 
 ### Exit criteria
 
@@ -47,3 +47,5 @@ This decides what text an agent may treat as the owner's. Until ruled, read `hum
 ## Status
 
 _filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
+
+_(2026-12-08: the owner ruled (b), "Ok, let's go with (b)". The first claim (vltava2, claim 1599) released `contract-output` while the decision was open.)_

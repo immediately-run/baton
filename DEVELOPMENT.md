@@ -4,9 +4,7 @@ The reference for working on Baton's code and running an instance: the CLI, the 
 commands, credentials, syncs, local runs, deploying, moving and releasing. What Baton is and why it
 exists is in the [README](README.md).
 
-This page moved here from the README on 2026-12-01 unchanged, and parts of it are out of date
-(B-400 lists one: `GITHUB_DISPATCH_TOKEN`, which neither host reads any more). Where it and the
-specification differ, [`spec/BATON_SPEC/`](spec/BATON_SPEC/) wins.
+Where this page and the specification differ, [`spec/BATON_SPEC/`](spec/BATON_SPEC/) wins.
 
 The design is `BATON_SPEC`: [`spec/BATON_SPEC/`](spec/BATON_SPEC/), one file per section, indexed
 by [the spec front](spec/BATON_SPEC/00-front.md); the work is the tickets in [`tickets/`](tickets/).
@@ -98,7 +96,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `src/core/text.ts` | Pure: §10.4's free text as one predicate (`isFreeText`) — a length, no control characters, none of `< > { }` |
 | `src/cloudflare/` | The Cloudflare host: the Worker (`src/cloudflare/worker.ts`) and the `Baton` Durable Object (`src/cloudflare/baton.ts`), wiring `ctx.storage`, the alarm and `waitUntil` into the ports |
 | `src/local/` | The local host: `node:sqlite` as the `Store` (`src/local/store.ts`), one queue for every request and alarm tick (`src/local/queue.ts`), a timer as the alarm (`src/local/host.ts`), `node:http` (`src/local/server.ts`), the command line (`src/local/main.ts`); the course test kit (`src/local/testCourse.ts`, R3-1248) |
-| `src/runner/` | `baton run`'s runner loop (§6.13 R-BTN-72): the claim/leg loop (`src/runner/runner.ts`), the pure result protocol (`src/runner/protocol.ts`), the API client (`src/runner/api.ts`), the state file and spool (`src/runner/state.ts`), the home checkout's snapshot reads (`src/runner/home.ts`), the leg child wrapper (`src/runner/legProcess.mjs`), the CLI entry (`src/runner/main.ts`) and `baton leg replay` (§9.8 R-BTN-84, `src/runner/replay.ts`) |
+| `src/runner/` | `baton run`'s runner loop (§6.13 R-BTN-72): the claim/leg loop (`src/runner/runner.ts`), the pure result protocol (`src/runner/protocol.ts`), the API client (`src/runner/api.ts`), the state file and spool (`src/runner/state.ts`), the arena's checkout's snapshot reads (`src/runner/home.ts`), the leg child wrapper (`src/runner/legProcess.mjs`), the CLI entry (`src/runner/main.ts`) and `baton leg replay` (§9.8 R-BTN-84, `src/runner/replay.ts`) |
 | `src/migrations/` | Numbered schema migrations, applied before the object serves |
 | `src/dashboard/` | The dashboard (BATON-UI-V2), in React 19 and TypeScript with no other runtime dependency: a walk down the entity tree — sign in, pick a repository, then one entity a screen. `src/dashboard/app/` is the frame, the router, the sign-in and the controls drawn from the registry; `src/dashboard/screens/` one folder per entity (`root`, `board`, `tickets`, `goals`, `courses`, `conditions`, `runners`, `credentials`, `governance`, `attestations`, `sync`, `tenant`), each registered in `src/dashboard/screens/index.ts` under its id in `src/core/screens.ts` and kept to `src/dashboard/screens/README.md`'s contract; `src/dashboard/lib/` the shared pieces (`Text` and `View`, the polling store, the link rule). Every screen draws its entity's reads (`src/core/reads/`) and the registry entries `ui.view` places on it — never the whole state. Built by `npm run build:ui` (esbuild) into src/dashboard/dist/ (gitignored): one bundle served as text by both hosts (R-BTN-55), never Workers assets |
 | `test/ui/` | The dashboard's tests (vitest project `ui`, jsdom): each screen over a mocked `fetch`, the source gate (no markup-parsing API under `src/dashboard/**`, §12.3), hostile values through the real screens (S-BTN-76) and a screen drawing only its caller's actions (S-BTN-307) |
@@ -400,9 +398,11 @@ npm run start:local -- --db ./baton.db --port 8787 [--origin <url>] [--admin-key
   wins over `BATON_GITHUB_WEBHOOK_SECRET` in `--config`. Without either, every delivery is refused.
 - `--config` names a JSON object holding the Worker's other variables and secrets — `OIDC_*`,
   `BATON_REPOSITORIES`, `ACCESS_*`, `OWNER_EMAILS`, `BATON_KEYS`, `TOKEN_HASHES`,
-  `CREDENTIALS`, `BATON_GITHUB_WEBHOOK_SECRET`, `GITHUB_DISPATCH_TOKEN` — as strings. Without it every principal is unconfigured: the sync
-  and the owner are refused and no runner token is known, so the example above serves only
-  refusals. Nothing is read from `.dev.vars`, and the test bindings are refused.
+  `CREDENTIALS`, `BATON_GITHUB_WEBHOOK_SECRET`, `BATON_GITHUB_APP_ID`, `BATON_GITHUB_APP_KEY` — as
+  strings. Nothing is read from `.dev.vars`, and the test bindings are refused.
+- For optional GitHub dispatch, set the App ID and PEM private key in `--config` or supply
+  `--github-app-id` and `--github-app-key <file>` (a private file with mode `0600`). Without
+  either setting, GitHub dispatch is off, but scheduled syncs and pulls still work.
 
 One queue runs every request and alarm tick one at a time, as the Durable Object does. A local
 Baton trusts the hooks of the repositories it serves (R-BTN-59): register only repositories
@@ -414,7 +414,7 @@ whose writers you trust.
 `baton.immediately.run`) on every push to `main` that changes more than ticket files — read
 against the last commit it deployed (`scripts/ci-scope.mjs`), so a ticket-status commit neither
 runs the suite nor deploys, and a code change a ticket push displaced from the queue still
-does. There is no staging instance: a home
+does. There is no staging instance: an arena's config
 repository binds to one Baton, and every registered one binds to production (B-224). It needs
 the `CLOUDFLARE_API_TOKEN` secret in the `production` environment (R3-1208): Workers Scripts:
 Edit on the account, plus Zone: Read and Workers Routes: Edit on the `immediately.run` zone.

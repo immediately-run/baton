@@ -40,7 +40,7 @@ describe('S-BTN-275 one condition (B-195)', () => {
     });
     expect(session.json.ticket).toMatchObject({ ticket_id: 'docs:A', course_id: 'roadmap-pr', station: 'filed' });
     // R-BTN-33: no body, note or leg text — the fields above are all there is.
-    expect(Object.keys(session.json).sort()).toEqual(['allowed', 'claim_id', 'closed_at', 'closed_how', 'condition_id', 'default', 'disposition', 'leg', 'not_built',
+    expect(Object.keys(session.json).sort()).toEqual(['allowed', 'arena', 'claim_id', 'closed_at', 'closed_how', 'condition_id', 'default', 'disposition', 'leg', 'not_built',
       'outcome', 'raised_at', 'repository', 'resolve_url', 'restarts', 'run_id', 'severity', 'ticket', 'ticket_id', 'type', 'unblocks', 'url']);
     // The tickets blocked on its ticket, from `ticket_blocks`.
     const blocked = (await rows<{ ticket_id: string }>(`SELECT ticket_id FROM ticket_blocks WHERE kind = 'ticket'`)).map((r) => r.ticket_id);

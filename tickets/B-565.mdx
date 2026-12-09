@@ -1,0 +1,52 @@
+---
+id: B-565
+status: available
+topics: [baton, api]
+owns: {}
+prs: []
+title: "B-565 — Delete the undocumented routes and tables"
+depends_on: []
+order: 1344
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Eleven routes and fifteen tables are built, absent from §13 and §14, and pinned in scripts/check-api-exceptions.json to the closed B-277. Delete each, or give it a rule, and point every remaining exception at an open ticket."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [§13](../spec/BATON_SPEC/13-data-model.md#sec-13), [§14](../spec/BATON_SPEC/14-api.md#sec-14); the check is B-277's (`npm run check:api`).
+
+**Review:** H1.
+
+**Depends on:** none. **Related:** B-563 (the courier routes and tables), B-566 (owner-signed control and named floors), B-560 (`code_repos`), B-524 (`ticket_decisions`).
+
+### What happens now
+
+`scripts/check-api-exceptions.json` lists as built-only, against B-277 (done and archived): the routes `GET /v1/courier/decisions`, `GET /v1/owner/{}/signing-keys`, `GET /v1/sync/head`, `GET /v1/ui/session`, `POST /v1/courier/notices/claim`, `POST /v1/courier/notices/{}`, `POST /v1/owner/{}/couriers`, `POST /v1/owner/{}/dependency-consents`, `POST /v1/owner/{}/policy/floors`, `POST /v1/sync/dependencies`, `POST /v1/sync/foreign-claim`; and the tables `adoptions`, `code_repos`, `course_refusals`, `decision_answers`, `dependency_consents`, `deprecated_fields`, `notices`, `pending_transcripts`, `policy_conditions`, `policy_pins`, `protection_reports`, `runner_couriers`, `signed_control`, `spawned_children`, `ticket_decisions`.
+
+### Plan
+
+1. **Point each entry at its ticket.** Courier entries at B-563; `signing-keys`, `policy/floors` and `signed_control` at B-566; `code_repos` at B-560; `ticket_decisions` at B-524; the rest at this ticket.
+2. **For each of the rest,** read its callers: delete it (code, test, a new numbered migration for a table) when nothing the spec specifies uses it; otherwise the PR adds its row or route to §13 or §14 in the rule that owns it, and says why it is kept.
+3. **The check refuses a closed ticket.** `check:api` fails when an exception names a ticket whose status is `done`, `superseded`, `withdrawn` or `deferred`.
+
+### Exit criteria
+
+- [ ] No entry in `scripts/check-api-exceptions.json` names B-277 or another closed ticket, and `check:api` fails when one does.
+- [ ] Every route and table left in the code is in §13 or §14, or named by an open ticket's exception.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:api` green; merged under the review gate.
+
+### Trust
+
+Removes inputs; adds none. A route kept is given a rule with its callers, so its authorization is specified (R-BTN-129).
+
+### Invariants
+
+- Migrations are append-only: a dropped table is a new numbered file.
+- R-BTN-129: no caller gains an action.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

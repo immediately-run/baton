@@ -3,7 +3,7 @@ title: "B-56 — The debugger: Needs you lists unhandled conditions and the floo
 id: B-56
 project: baton
 status: available
-updated: 2026-11-02
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -96,29 +96,29 @@ the list of what nothing else handles.
      not on R-BTN-155's confirmed list — no `confirm_code`, no `baton admin confirm` (R-BTN-163,
      §11.4, adv-2 B1 and adv-4 B1). The Resolve page `/conditions/<condition_id>` that a core
      handler links to is B-75's.
-   - A leg-raised `suspend` closed this way records `{restart, reason: "resolved", answered_by}`
-     for B-59's resume.
+   - ~~A leg-raised `suspend` closed this way records `{restart, reason: "resolved", answered_by}`
+     for B-59's resume.~~
 5. **No `hitl.decision`.** A sync opens no owner decision (R-BTN-163, §4.4): a course asks a
    person through a person's leg (R-BTN-116), which Needs you lists with its question. No
    condition is raised for a posted decision, which B-524 retires.
 6. **The debugger.** `GET /v1/ui/state`'s `needs_you` gains `conditions`:
-   - every open condition with no `handler`, plus the floor;
+   - every open condition (R-BTN-161: none has a handler);
    - ordered by severity, then age;
    - each shown with type, restarts, default, `detail`, `url` and the tickets it would unblock.
 
    `src/ui/app.js` renders it through `textContent`. The old listings stay beside it until B-57
    converts them.
-7. **The floor**, which no binding removes:
-   - every open `hitl` and `hitl.*` condition;
+7. **The floor**~~, which no binding removes~~:
+   - ~~every open `hitl` and `hitl.*` condition;~~
    - every open `baton.retries`, `baton.contract` and `baton.stalled` condition;
    - every queued person leg, with its question (R-BTN-116);
-   - any `suspend` condition whose handler ticket has had no leg run for 24 hours (none can exist
-     before B-58).
+   - ~~any `suspend` condition whose handler ticket has had no leg run for 24 hours (none can exist
+     before B-58).~~
 8. **Reading the floor.**
    - `GET /v1/repositories/{repository}/conditions?open=1&person=1` returns the floor's
      conditions and queued person legs with their links.
    - `cli/decisions.mjs` (`baton decision list`, `--all`, `--watch` once a minute) reads it in
-     place of `GET /v1/courier/decisions`. The courier route stays for B-67 to delete.
+     place of `GET /v1/courier/decisions`. The courier route stays for B-563 to delete.
 9. **The model** (R-BTN-68): Baton-raised decisions become conditions in `model/baton.qnt`, with
    the `npm run model:pr` report in this PR. R3-1254 (in progress) models decisions in its part
    3. If that part has landed, change it here. If it has not, record in R3-1254's `## Status` that
@@ -129,8 +129,8 @@ the list of what nothing else handles.
 - Give `baton.retries`, `baton.contract` or `baton.stalled` a default. They never resolve
   themselves.
 - Let a handler close a core condition (G-BTN-149). Only its cause or `owner resolve` does.
-- Delete notices, couriers or `GET /v1/courier/decisions`; that is B-67, after B-66.
-- Convert the other Needs-you listings (B-57) or bind anything (B-58).
+- Delete notices, couriers or `GET /v1/courier/decisions`; that is B-563 (the courier and its routes) and then B-67 (the notices)~~, after B-66~~.
+- Convert the other Needs-you listings (B-57)~~ or bind anything (B-58)~~.
 - Accept a restart the condition did not offer.
 
 ### Tests
@@ -145,14 +145,14 @@ the list of what nothing else handles.
     `retry`.
   - `S-BTN-44.blocks.test.ts`: a posted decision raises no condition (B-524 retires it).
 - `test/integration/S-BTN-131.debugger.test.ts`, with no bindings:
-  - a `hitl` raise listed by severity and age with its restarts;
+  - ~~a `hitl` raise listed by severity and age with its restarts;~~
   - `baton.retries` offering `retry`, `route:<leg>` and `park`;
   - a restart not offered refused `invalid-params`;
   - a dashboard session resolving `baton.retries` with `retry` in one `POST
     /v1/ui/conditions/{condition}/resolve`, with no confirmation code;
   - `baton decision list` showing the floor.
 
-  The `hitl` raise's resume is B-59's case.
+  ~~The `hitl` raise's resume is B-59's case.~~
 - Unit (`test/unit/migrations.test.ts`): the migration converts an open `baton:retries` row and
   drops its block.
 - Unit: `park` keeps the hold and raises nothing more; clear-hold closes the condition.
@@ -187,3 +187,9 @@ _(2026-12-06: rules re-read: R-BTN-160)_
 _(2026-12-06: rules re-read: R-BTN-122)_
 
 _(2026-12-07: rules re-read: R-BTN-163 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: core's own owner decisions become conditions (B-527); item 3's clause keeping them in `ticket_decisions` struck.)_
+
+_(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3, "Drop them"): no condition has a handler course (R-BTN-161), R-BTN-162's suspend wait retires and `hitl` retires with B-564; B-58, B-59 and B-66 are superseded. So the floor's `hitl` and handler-ticket lines, the resolve's record for B-59's resume, the binding and B-66 references and the `hitl` test cases are struck, and item 6 lists every open condition. B-544 then folds this ticket's Needs-you list into one entry answered by `resolve <entry> <option>` (`decision list` goes) and makes Baton's suspending conditions one stop offering `go-on` and `park`: read items 2, 4, 6 and 8 against B-544 before claiming.)_
+
+_(2026-12-08: rules re-read: R-BTN-160, R-BTN-161, R-BTN-162, R-BTN-163, R-BTN-127)_
+
+_(2026-12-08: the courier half of B-67 moved to B-563, so `GET /v1/courier/decisions` is B-563's to delete.)_

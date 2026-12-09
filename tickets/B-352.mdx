@@ -88,3 +88,7 @@ _(2026-12-06: rules re-read: R-BTN-205)_
 _(2026-12-07: rules re-read: R-BTN-205, R-BTN-83 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: an `attention` queues the station's person's leg; item 4 rewritten.)_
 
 _(2026-12-07: rules re-read: R-BTN-83, R-BTN-116 — [#732](https://github.com/immediately-run/baton/pull/732)'s later review rounds: item 4's person's leg must have runs left, and a want's `attention` queues it too.)_
+
+_(2026-12-08: B-544 (the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), findings A1, A2, B3, D3 and A6, under the owner's "Spec + tickets") makes every Needs-you item one entry answered by `resolve <entry> <option>`: `decision answer` and `decision list` go with no alias, `baton.missing-next`, `baton.selection-attention` and `baton.selection-failed` fold into one "what next?" entry, Baton's suspending conditions become one stop offering `go-on` and `park`, `park` is Hold (B-545), and the unbuilt `ticket route` is not built. Item 4's `baton.selection-attention` and `baton.selection-failed`, item 8's `baton.missing-next` and "an owner route" are read against B-544 item 4 before this ticket is claimed; build them as the spec says now only if B-544 has not landed.)_
+
+_(2026-12-08: rules re-read: R-BTN-205, R-BTN-83, R-BTN-163)_

@@ -14,20 +14,24 @@ import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
 import { ID_SEGMENT, isScreenPath } from './screens';
 import { keyReadable, sessionReadable } from './actions';
+import { routedPath } from './arenaRoutes';
 import { checkLogin, REPOSITORY_ID } from './validate';
 import page from '../dashboard/dist/index.html';
 import style from '../dashboard/dist/app.css';
 import script from '../dashboard/dist/app.js';
+import { FAVICON_SVG } from './brand';
 
 /** How the front reaches the one core (§3): the request carries only the principal headers
  *  the front set. */
 export type Forward = (req: Request) => Promise<Response>;
 
 /** The dashboard's two code assets (B-193): the one bundle `npm run build:ui` builds and this
- *  Worker and the local host embed as text (R-BTN-55) — never Workers assets. */
+ *  Worker and the local host embed as text (R-BTN-55) — never Workers assets — and the tab's
+ *  icon, Baton's mark (src/core/brand.ts). */
 const ASSETS: Record<string, [string, string]> = {
   '/dashboard/app.css': [style, 'text/css; charset=utf-8'],
   '/dashboard/app.js': [script, 'text/javascript; charset=utf-8'],
+  '/dashboard/favicon.svg': [FAVICON_SVG, 'image/svg+xml; charset=utf-8'],
 };
 const PAGE: [string, string] = [page, 'text/html; charset=utf-8'];
 
@@ -172,7 +176,9 @@ function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
 }
 
 async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Promise<boolean>): Promise<Answer> {
-  const { pathname } = new URL(req.url);
+  // §14 *Arena routes* (B-358): `/v1/arenas/…` is routed as `/v1/repositories/…`; `req` goes on
+  // as it came, so the core checks the signature over the path the client signed.
+  const pathname = routedPath(new URL(req.url).pathname);
   if (pathname.startsWith('/v1/sync/')) {
     return under('private', async () => {
       // R-BTN-93: a sync key's signature is pre-checked here like every signed request, and its

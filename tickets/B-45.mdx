@@ -3,7 +3,7 @@ title: "B-45 — tenancy seams: a tenant is a Baton named by its origin, served 
 id: B-45
 project: baton
 status: available
-updated: 2026-10-20
+updated: 2026-12-08
 repos:
   - immediately-run/baton
 tags:
@@ -67,8 +67,8 @@ today and an interface change or a broken promise later.
      claim. No cap refuses an upkeep call or drops anything it carries. Ring-triggered
      heartbeats are coalesced to one every 10 seconds per session.
    - The per-IP rule is a Workers rate-limit binding keyed `<host>|<ip>`.
-4. **Refusals every client handles** (R-BTN-135, §2.3). The runner, sidecar, CLI, forge
-   courier, sync, mirror and dashboard each handle `rate-limited` and `quota` on every route:
+4. **Refusals every client handles** (R-BTN-135, §2.3). The runner, sidecar, CLI, ~~forge
+   courier,~~ sync, mirror and dashboard each handle `rate-limited` and `quota` on every route:
    - periodic loops back off, honouring `retry_after_s`, and keep their lease;
    - one-shot commands exit non-zero naming the code within 60 seconds;
    - a retry is re-signed;
@@ -85,7 +85,7 @@ today and an interface change or a broken promise later.
      replacing today's `https://baton.immediately.run` default (`cli/baton.mjs`,
      `src/runner/main.ts`, `docs/runbooks/register-baton.mdx`, `README.md`). `baton repo *` in
      a checkout takes `.baton/baton.json`'s `baton_url`.
-   - The `baton_url` refusal applies to the ticket's home checkout only.
+   - The `baton_url` refusal applies to the checkout of the ticket's arena only.
 6. **The secret sink** (R-BTN-136) — moved to [B-369](archive/B-369.mdx) (the owner, 2026-12-05, answering B-369's dependency stop: B-369 builds it). `baton admin github-app create`, `baton admin keys set
    --file` and `baton admin forge-secrets set --file` write whole values through a sink chosen
    by configuration: `wrangler` or `file`.
@@ -117,7 +117,7 @@ today and an interface change or a broken promise later.
      - a verified rename updates the path, `web_base` and a derived `remote` (`repo-renamed`);
      - a rename onto a live repository's path keeps the old path and raises
        `baton.rename-held`; §6.6 rule 13 (`not-eligible`, rule `rename-held`) refuses claims on tickets whose
-       home or `repos:` has a held rename, and their active claims are sent a `requested`
+       arena's config repository or `repos:` has a held rename, and their active claims are sent a `requested`
        release, until an administrator's `confirm`ed path change applies the same rewrite or
        a later rename no longer collides;
      - for the fence only, `?repo=` and tickets' `repos:` match current and former paths
@@ -182,3 +182,7 @@ _(2026-11-20: rules re-read: R-BTN-135)_
 _(2026-12-01: items 1 and 2 were split out as B-440, at the owner's word (in a Claude Code session on bering), "yes to all", to "split the shell slice from the rest". What is left is items 3 to 8 and their exit criteria, the real OIDC token included. #350 carried the shell slice and is replaced by B-440's pull request.)_
 
 _(2026-12-06: rules re-read: R-BTN-163)_
+
+_(2026-12-08: the [complexity review](../docs/review/2026-12-08-complexity-review.mdx)'s finding A4 (B-563): the courier is marked for removal: its routes, CLI, heartbeat field, policy role and the `runner_couriers` and `notices` tables go; the delivery runner's grant duty and the outbox stay, so the forge courier leaves item 4's clients. B-566 deletes the mirror once docs has cut over.)_
+
+_(2026-12-08: rules re-read: R-BTN-135)_

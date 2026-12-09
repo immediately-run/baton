@@ -1,0 +1,1290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script src="./_runtime/open-from-disk.js" data-key="2be81e67-fd8c-4dbb-af44-c01e370d53dd"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<title>Baton v3</title>
+<style>
+:root{--bg:oklch(0.984 0.006 85);--panel:oklch(0.996 0.003 85);--sunk:oklch(0.962 0.008 85);--line:oklch(0.905 0.01 80);--line2:oklch(0.84 0.012 80);--fg:oklch(0.25 0.01 70);--mut:oklch(0.47 0.012 70);--dim:oklch(0.55 0.01 70);--link:oklch(0.48 0.11 42);--clay:oklch(0.64 0.13 42);--ok:oklch(0.5 0.11 150);--warn:oklch(0.53 0.12 70);--bad:oklch(0.52 0.16 25);--warnbg:oklch(0.965 0.03 80);--bar:oklch(0.64 0.13 42 / .16);--barline:oklch(0.64 0.13 42 / .55);--term:oklch(0.22 0.006 70);--termfg:oklch(0.9 0.008 85);--termerr:oklch(0.76 0.13 30);--pad:9px;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:oklch(0.215 0.004 80);--panel:oklch(0.245 0.005 80);--sunk:oklch(0.195 0.004 80);--line:oklch(0.315 0.006 80);--line2:oklch(0.4 0.008 80);--fg:oklch(0.93 0.008 85);--mut:oklch(0.73 0.01 80);--dim:oklch(0.62 0.01 80);--link:oklch(0.79 0.09 52);--clay:oklch(0.7 0.13 42);--ok:oklch(0.78 0.12 150);--warn:oklch(0.81 0.11 78);--bad:oklch(0.74 0.14 25);--warnbg:oklch(0.81 0.11 78 / .08);--bar:oklch(0.7 0.13 42 / .2);--barline:oklch(0.7 0.13 42 / .6);--term:oklch(0.17 0.004 80);color-scheme:dark}}
+:root[data-theme=dark]{--bg:oklch(0.215 0.004 80);--panel:oklch(0.245 0.005 80);--sunk:oklch(0.195 0.004 80);--line:oklch(0.315 0.006 80);--line2:oklch(0.4 0.008 80);--fg:oklch(0.93 0.008 85);--mut:oklch(0.73 0.01 80);--dim:oklch(0.62 0.01 80);--link:oklch(0.79 0.09 52);--clay:oklch(0.7 0.13 42);--ok:oklch(0.78 0.12 150);--warn:oklch(0.81 0.11 78);--bad:oklch(0.74 0.14 25);--warnbg:oklch(0.81 0.11 78 / .08);--bar:oklch(0.7 0.13 42 / .2);--barline:oklch(0.7 0.13 42 / .6);--term:oklch(0.17 0.004 80);color-scheme:dark}
+:root[data-density=compact]{--pad:4px}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:3px}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--clay);outline-offset:2px;border-radius:4px}
+@keyframes pulse{0%{opacity:1}50%{opacity:.35}100%{opacity:1}}
+.bt-shell{display:flex;min-height:100vh;align-items:stretch}
+.bt-side{flex:0 0 248px;width:248px;box-sizing:border-box;background:var(--sunk);border-right:1px solid var(--line)}
+.bt-side-in{position:sticky;top:0;max-height:100vh;overflow-y:auto;box-sizing:border-box}
+.bt-top,.bt-scrim,.bt-close{display:none}
+@media (max-width:820px){
+  .bt-shell{flex-direction:column}
+  .bt-top{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:20;height:52px;padding:0 12px 0 8px;background:var(--sunk);border-bottom:1px solid var(--line)}
+  .bt-side{position:fixed;top:0;bottom:0;left:0;width:min(300px,86vw);z-index:40;transform:translateX(-100%);visibility:hidden;transition:transform .22s ease,visibility 0s linear .22s;box-shadow:0 0 40px rgba(0,0,0,.22)}
+  .bt-side[data-open=true]{transform:none;visibility:visible;transition:transform .22s ease}
+  .bt-side-in{position:static;height:100%;max-height:none}
+  .bt-close{display:flex}
+  .bt-scrim[data-open=true]{display:block;position:fixed;inset:0;z-index:30;border:0;padding:0;margin:0;background:oklch(0.15 0 0 / .4);cursor:pointer}
+}
+@media (prefers-reduced-motion:reduce){.bt-side,.bt-side[data-open=true]{transition:none}}
+</style>
+</helmet>
+
+<sc-if value="{{ pg.login }}" hint-placeholder-val="{{ false }}">
+  <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;box-sizing:border-box">
+    <div style="width:100%;max-width:380px;display:flex;flex-direction:column;gap:22px;padding:28px;border:1px solid var(--line);border-radius:16px;background:var(--panel);box-sizing:border-box">
+      <div style="display:flex;align-items:center;gap:10px">
+        <svg aria-hidden="true" viewBox="0 0 512 512" width="32" height="32" fill="none"><rect width="512" height="512" rx="112" fill="var(--clay)"></rect><path d="M406.688 169 A174 174 0 1 0 406.688 343" stroke="oklch(0.984 0.006 85)" stroke-width="20" stroke-linecap="round"></path><g transform="rotate(40 256 256)"><rect x="236" y="112" width="40" height="288" rx="20" fill="oklch(0.984 0.006 85)"></rect></g></svg>
+        <div style="display:flex;flex-direction:column;line-height:1.2"><span style="font:600 18px/1.2 ui-serif,'Iowan Old Style','Palatino Linotype',Georgia,serif">Sign in to Baton</span><span style="font:11.5px ui-monospace,Menlo,monospace;color:var(--dim)">baton.immediately.run</span></div>
+      </div>
+      <a href="#/" style="display:flex;align-items:center;justify-content:center;height:38px;border-radius:9px;border:1px solid var(--fg);background:var(--fg);color:var(--bg);font-size:14px;font-weight:550;text-decoration:none">Continue with GitHub</a>
+      <form onSubmit="{{ onLogin }}" style="display:flex;flex-direction:column;gap:10px;padding-top:16px;border-top:1px solid var(--line)">
+        <label for="tok" style="font-size:12.5px;color:var(--mut)">Or paste an owner token</label>
+        <input id="tok" type="password" placeholder="bt_owner_…" style="height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line2);background:var(--bg);font:13px ui-monospace,Menlo,monospace;box-sizing:border-box">
+        <button type="submit" style="height:36px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);font-size:13.5px;font-weight:550;cursor:pointer">Sign in</button>
+      </form>
+      <p style="margin:0;font-size:12.5px;color:var(--mut);text-wrap:pretty">Owners see the repositories they own. Admins also see the tenant: registry, instances, resources and state.</p>
+    </div>
+  </div>
+</sc-if>
+
+<sc-if value="{{ pg.shell }}" hint-placeholder-val="{{ true }}">
+<div class="bt-shell">
+
+  <div class="bt-top">
+    <button onClick="{{ openMenu }}" aria-label="Open menu" aria-expanded="{{ menuOpen }}" aria-controls="bt-side" style="flex:none;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border:0;border-radius:9px;background:transparent;cursor:pointer" style-hover="background:var(--line)">
+      <svg aria-hidden="true" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 5.5h14M3 10h14M3 14.5h14"></path></svg>
+    </button>
+    <button onClick="{{ sw.onOpen }}" aria-haspopup="dialog" aria-label="Repository: {{ sw.cur.short }}. Switch repository" style="flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:40px;padding:0 6px;border:0;border-radius:9px;background:transparent;text-align:left;cursor:pointer" style-hover="background:var(--line)">
+      <span aria-hidden="true" style="flex:none;display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:7px;background:{{ sw.cur.monoBg }};color:#fff;font:700 13px/1 ui-serif,Georgia,serif">{{ sw.cur.letter }}</span>
+      <span style="min-width:0;display:flex;flex-direction:column;line-height:1.2">
+        <span style="font:600 14px/1.25 ui-monospace,Menlo,monospace;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ sw.cur.short }}</span>
+        <span style="font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ head.title }}</span>
+      </span>
+      <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex:none;color:var(--mut)"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg>
+    </button>
+    <sc-if value="{{ inRepo }}" hint-placeholder-val="{{ true }}">
+      <a href="{{ strip.needsHref }}" style="flex:none;font:600 12px/24px ui-monospace,Menlo,monospace;padding:0 8px;border-radius:12px;border:1px solid var(--line2);color:{{ strip.needsInk }};text-decoration:none">{{ strip.needs }} need you</a>
+    </sc-if>
+  </div>
+
+  <aside id="bt-side" class="bt-side" data-open="{{ menuOpen }}" aria-label="Navigation">
+    <div class="bt-side-in" style="padding:18px 14px;display:flex;flex-direction:column;gap:18px">
+      <div style="display:flex;align-items:center;gap:6px">
+      <a href="#/" onClick="{{ closeMenu }}" style="flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:0 6px;color:var(--fg);text-decoration:none">
+        <svg aria-hidden="true" viewBox="0 0 512 512" width="28" height="28" fill="none" style="flex: none; display: block"><rect width="512" height="512" rx="112" fill="var(--clay)"></rect><path d="M406.688 169 A174 174 0 1 0 406.688 343" stroke="oklch(0.984 0.006 85)" stroke-width="20" stroke-linecap="round"></path><g transform="rotate(40 256 256)"><rect x="236" y="112" width="40" height="288" rx="20" fill="oklch(0.984 0.006 85)"></rect><g stroke-linecap="round" stroke-linejoin="round"><path d="M144 192 H208 M278 162 H234 Q208 162 208 188 V196 Q208 222 234 222 H278" stroke="var(--clay)" stroke-width="42"></path><path d="M144 192 H208 M278 162 H234 Q208 162 208 188 V196 Q208 222 234 222 H278" stroke="oklch(0.984 0.006 85)" stroke-width="24"></path><path d="M368 320 H304 M234 290 H278 Q304 290 304 316 V324 Q304 350 278 350 H234" stroke="var(--clay)" stroke-width="42"></path><path d="M368 320 H304 M234 290 H278 Q304 290 304 316 V324 Q304 350 278 350 H234" stroke="oklch(0.984 0.006 85)" stroke-width="24"></path></g></g></svg>
+        <span style="display:flex;flex-direction:column;line-height:1.2"><span style="font:600 17px/1.2 ui-serif,'Iowan Old Style','Palatino Linotype',Georgia,serif;letter-spacing:-0.01em">Baton</span><span style="font:11.5px ui-monospace,Menlo,monospace;color:var(--dim)">baton.immediately.run</span></span>
+      </a>
+      <button class="bt-close" onClick="{{ closeMenu }}" aria-label="Close menu" style="flex:none;align-items:center;justify-content:center;width:36px;height:36px;border:0;border-radius:9px;background:transparent;cursor:pointer" style-hover="background:var(--line)">
+        <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"></path></svg>
+      </button>
+      </div>
+
+      <button onClick="{{ sw.onOpen }}" aria-haspopup="dialog" aria-label="Repository: {{ sw.cur.short }}. Switch repository" style="display:flex;align-items:center;gap:10px;width:100%;padding:10px;border:1px solid var(--line2);border-radius:12px;background:var(--panel);text-align:left;cursor:pointer" style-hover="border-color:var(--fg)">
+        <span aria-hidden="true" style="flex:none;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;background:{{ sw.cur.monoBg }};color:#fff;font:700 16px/1 ui-serif,Georgia,serif">{{ sw.cur.letter }}</span>
+        <span style="flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25">
+          <span style="font-size:11.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ sw.cur.org }}</span>
+          <span style="font:600 15px/1.3 ui-monospace,Menlo,monospace;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ sw.cur.short }}</span>
+        </span>
+        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex:none;color:var(--mut)"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg>
+      </button>
+
+      <sc-for list="{{ side }}" as="g" hint-placeholder-count="3">
+        <nav aria-label="{{ g.label }}" style="display:flex;flex-direction:column;gap:1px">
+          <span style="padding:0 10px 4px;font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--dim)">{{ g.label }}</span>
+          <sc-for list="{{ g.items }}" as="n" hint-placeholder-count="4">
+            <a href="{{ n.href }}" onClick="{{ closeMenu }}" aria-current="{{ n.current }}" style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;background:{{ n.bg }};color:var(--fg);font-size:13.5px;font-weight:{{ n.weight }};text-decoration:none" style-hover="background:var(--line);text-decoration:none">
+              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ n.label }}</span>
+              <span style="font:12px ui-monospace,Menlo,monospace;color:{{ n.tone }}">{{ n.count }}</span>
+            </a>
+          </sc-for>
+        </nav>
+      </sc-for>
+
+      <div style="display:flex;flex-direction:column;gap:6px;padding:10px 8px 0;border-top:1px solid var(--line);font-size:12px;color:var(--mut)">
+        <span role="status" style="display:flex;align-items:center;gap:7px"><span aria-hidden="true" style="width:7px;height:7px;border-radius:50%;background:var(--ok);animation:pulse 2s ease-in-out infinite"></span>Live · updated <span style="font-family:ui-monospace,Menlo,monospace;color:var(--fg)">{{ ago }}s</span> ago</span>
+        <span>Signed in as <span style="color:var(--fg)">peter</span> · {{ roleLabel }} · <a href="#/login" onClick="{{ closeMenu }}">Sign out</a></span>
+      </div>
+    </div>
+  </aside>
+  <button class="bt-scrim" data-open="{{ menuOpen }}" onClick="{{ closeMenu }}" aria-label="Close menu" tabindex="-1"></button>
+
+  <main style="flex:1 1 auto;min-width:0;box-sizing:border-box;padding:24px clamp(16px,3.5vw,48px) 96px;max-width:1240px;display:flex;flex-direction:column;gap:26px">
+
+    <sc-if value="{{ inRepo }}" hint-placeholder-val="{{ true }}">
+      <section aria-label="Repository {{ repo.name }}" style="display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:14px 14px 12px 16px;border-top:4px solid {{ repo.monoBg }}">
+        <span aria-hidden="true" style="flex:none;display:flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:11px;background:{{ repo.monoBg }};color:#fff;font:700 20px/1 ui-serif,Georgia,serif">{{ repo.letter }}</span>
+        <div style="flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:2px">
+          <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;line-height:1.2"><span style="font-size:14px;color:var(--mut)">{{ repo.org }} /</span><span style="font:500 24px/1.2 ui-serif,'Iowan Old Style','Palatino Linotype',Georgia,serif;letter-spacing:-0.01em;overflow-wrap:anywhere">{{ repo.short }}</span></div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font:12px ui-monospace,Menlo,monospace;color:var(--mut)"><span style="padding:0 6px;border:1px {{ repo.modeBorder }} var(--line2);border-radius:5px;letter-spacing:.04em">{{ repo.modeLabel }}</span><span>head {{ repo.head }}</span><span>owner {{ repo.owner }}</span></div>
+        </div>
+        <button onClick="{{ sw.onOpen }}" aria-haspopup="dialog" style="display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--bg);font-size:13px;font-weight:550;cursor:pointer;white-space:nowrap" style-hover="border-color:var(--fg)">Switch repository<kbd style="font:11px ui-monospace,Menlo,monospace;padding:0 5px;border:1px solid var(--line2);border-radius:4px;color:var(--mut)">⌘K</kbd></button>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:9px 14px 9px 16px;border-top:1px solid var(--line);background:var(--bg);font-size:13px">
+        <a href="{{ strip.runHref }}" style="display:flex;align-items:center;gap:7px;color:var(--fg)"><span aria-hidden="true" style="width:7px;height:7px;border-radius:50%;background:var(--ok)"></span><span style="font-family:ui-monospace,Menlo,monospace">{{ strip.running }}</span> running now</a>
+        <span aria-hidden="true" style="color:var(--line2)">·</span>
+        <a href="{{ strip.readyHref }}" style="color:var(--fg)"><span style="font-family:ui-monospace,Menlo,monospace">{{ strip.ready }}</span> ready</a>
+        <span aria-hidden="true" style="color:var(--line2)">·</span>
+        <a href="{{ strip.needsHref }}" style="color:{{ strip.needsInk }};font-weight:600"><span style="font-family:ui-monospace,Menlo,monospace">{{ strip.needs }}</span> need you</a>
+        <span style="flex:1"></span>
+        <sc-if value="{{ strip.shadow }}" hint-placeholder-val="{{ true }}">
+          <span style="font-size:12.5px;color:var(--mut)">Shadow: git holds the claims, Baton records them.</span>
+          <button onClick="{{ strip.onCut }}" title="repository.cutover" style="height:28px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);font-size:12.5px;font-weight:550;cursor:pointer" style-hover="border-color:var(--fg)">Cut over…</button>
+        </sc-if>
+      </div>
+      </section>
+    </sc-if>
+
+    <header style="display:flex;flex-direction:column;gap:8px">
+      <nav aria-label="Breadcrumb" style="display:flex;flex-wrap:wrap;gap:4px 6px;font-size:12.5px;color:var(--dim)">
+        <sc-for list="{{ head.crumbs }}" as="c" hint-placeholder-count="2"><a href="{{ c.href }}" style="color:var(--mut)">{{ c.label }}</a><span aria-hidden="true">/</span></sc-for>
+      </nav>
+      <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px">
+        <h1 style="margin:0;font:500 28px/1.2 ui-serif,'Iowan Old Style','Palatino Linotype',Georgia,serif;letter-spacing:-0.015em;text-wrap:balance">{{ head.title }}</h1>
+        <sc-if value="{{ head.hasBadge }}" hint-placeholder-val="{{ false }}"><span style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:{{ head.badge.tone }}"><span aria-hidden="true">{{ head.badge.glyph }}</span>{{ head.badge.label }}</span></sc-if>
+      </div>
+      <sc-if value="{{ head.sub }}" hint-placeholder-val="{{ true }}"><p style="margin:0;font-size:13.5px;color:var(--mut);text-wrap:pretty;max-width:760px">{{ head.sub }}</p></sc-if>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding-top:4px">
+        <code style="font:12px ui-monospace,Menlo,monospace;color:var(--dim);overflow-wrap:anywhere">{{ head.api }}</code>
+        <span style="flex:1"></span>
+        <sc-if value="{{ head.confirming }}" hint-placeholder-val="{{ false }}">
+          <span style="font-size:13px;color:var(--fg)">{{ head.confirmText }}</span>
+          <button onClick="{{ head.onConfirm }}" style="height:30px;padding:0 14px;border-radius:8px;border:1px solid var(--bad);background:var(--bad);color:var(--bg);font-size:13px;font-weight:600;cursor:pointer">{{ head.confirmLabel }}</button>
+          <button onClick="{{ head.onBack }}" style="height:30px;padding:0 14px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);font-size:13px;cursor:pointer">Back</button>
+        </sc-if>
+        <sc-if value="{{ head.showActs }}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            <sc-for list="{{ head.acts }}" as="a" hint-placeholder-count="3">
+              <button onClick="{{ a.on }}" title="{{ a.id }}" style="height:30px;padding:0 13px;border-radius:8px;{{ a.css }};font-size:13px;font-weight:550;cursor:pointer;white-space:nowrap">{{ a.label }}</button>
+            </sc-for>
+          </div>
+        </sc-if>
+      </div>
+    </header>
+
+    <!-- ===== ROOT: repositories ===== -->
+    <sc-if value="{{ pg.root }}" hint-placeholder-val="{{ false }}">
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">
+        <sc-for list="{{ repoCards }}" as="r" hint-placeholder-count="4">
+          <a href="{{ r.href }}" style="display:flex;flex-direction:column;gap:12px;padding:16px 18px;border:1px solid {{ r.border }};border-radius:14px;background:var(--panel);color:var(--fg);text-decoration:none" style-hover="border-color:var(--fg);text-decoration:none">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <span aria-hidden="true" style="flex:none;display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;background:{{ r.monoBg }};color:#fff;font:700 15px/1 ui-serif,Georgia,serif">{{ r.letter }}</span>
+              <span style="font:600 14px ui-monospace,Menlo,monospace;overflow-wrap:anywhere">{{ r.name }}</span>
+              <span style="font:600 10.5px ui-monospace,Menlo,monospace;letter-spacing:.06em;padding:1px 6px;border:1px {{ r.modeBorder }} var(--line2);border-radius:5px;color:var(--mut)">{{ r.modeLabel }}</span>
+            </div>
+            <span style="font:12px ui-monospace,Menlo,monospace;color:var(--mut)">head {{ r.head }} · owner {{ r.owner }}</span>
+            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding-top:10px;border-top:1px solid var(--line)">
+              <span style="display:flex;flex-direction:column"><span style="font:500 20px/1.1 ui-monospace,Menlo,monospace">{{ r.ready }}</span><span style="font-size:12px;color:var(--mut)">ready</span></span>
+              <span style="display:flex;flex-direction:column"><span style="font:500 20px/1.1 ui-monospace,Menlo,monospace">{{ r.running }}</span><span style="font-size:12px;color:var(--mut)">running</span></span>
+              <span style="display:flex;flex-direction:column"><span style="font:500 20px/1.1 ui-monospace,Menlo,monospace;color:{{ r.condInk }}">{{ r.conds }}</span><span style="font-size:12px;color:var(--mut)">open conditions</span></span>
+            </div>
+          </a>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <!-- ===== BOARD ===== -->
+    <sc-if value="{{ pg.board }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;flex-direction:column;gap:36px">
+        <section aria-labelledby="h-ready" style="display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px"><h2 id="h-ready" style="margin:0;font:500 20px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Ready, in matching order</h2><span style="font-size:13px;color:var(--mut)">The order runners are offered work in, and who could take each now</span></div>
+          <div style="overflow-x:auto"><div role="table" aria-label="Ready tickets" style="min-width:720px;font-size:13.5px">
+            <div role="row" style="display:grid;grid-template-columns:48px minmax(0,1fr) 200px 200px;gap:14px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;font-weight:550;color:var(--mut)"><span role="columnheader">#</span><span role="columnheader">Ticket</span><span role="columnheader">Requires</span><span role="columnheader">Could be taken by</span></div>
+            <sc-for list="{{ board.ready }}" as="t" hint-placeholder-count="5">
+              <div role="row" style="display:grid;grid-template-columns:48px minmax(0,1fr) 200px 200px;gap:14px;padding:calc(var(--pad) + 3px) 0;border-bottom:1px solid var(--line);align-items:baseline">
+                <span role="cell" style="font:12.5px ui-monospace,Menlo,monospace;color:var(--dim)">{{ t.n }}</span>
+                <span role="cell" style="min-width:0;text-wrap:pretty"><span style="font:12.5px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:7px">{{ t.id }}</span><a href="{{ t.href }}">{{ t.title }}</a></span>
+                <span role="cell" style="font:12px ui-monospace,Menlo,monospace;color:var(--mut)">{{ t.req }}</span>
+                <span role="cell" style="font:12px ui-monospace,Menlo,monospace;color:{{ t.matchInk }}">{{ t.match }}</span>
+              </div>
+            </sc-for>
+          </div></div>
+        </section>
+
+        <section aria-labelledby="h-claims" style="display:flex;flex-direction:column;gap:12px">
+          <h2 id="h-claims" style="margin:0;font:500 20px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Live claims</h2>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px">
+            <sc-for list="{{ board.claims }}" as="c" hint-placeholder-count="2">
+              <div style="display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid {{ c.border }};border-radius:12px;background:var(--panel)">
+                <div style="text-wrap:pretty"><span style="font:12.5px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:7px">{{ c.id }}</span><a href="{{ c.href }}">{{ c.title }}</a></div>
+                <div style="display:flex;flex-wrap:wrap;gap:4px 14px;font:12.5px ui-monospace,Menlo,monospace;color:var(--mut)">
+                  <span>held by <a href="{{ c.runnerHref }}">{{ c.holder }}</a></span><span>{{ c.leg }} · {{ c.attempt }}</span><span style="color:{{ c.tone }}">{{ c.lease }}</span>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+          <sc-if value="{{ board.noClaims }}" hint-placeholder-val="{{ false }}"><p style="margin:0;color:var(--mut)">Nothing is claimed right now.</p></sc-if>
+        </section>
+
+        <section aria-labelledby="h-caps" style="display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px"><h2 id="h-caps" style="margin:0;font:500 20px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Granted capabilities</h2><span style="font-size:13px;color:var(--mut)">What the runners granted here can do, against what tickets here need</span></div>
+          <div role="table" aria-label="Capabilities" style="font-size:13.5px">
+            <sc-for list="{{ board.caps }}" as="k" hint-placeholder-count="5">
+              <div role="row" style="display:grid;grid-template-columns:minmax(120px,180px) minmax(0,1fr) minmax(0,1fr);gap:14px;padding:calc(var(--pad) + 1px) 0;border-bottom:1px solid var(--line);align-items:baseline">
+                <span role="cell" style="font:12.5px ui-monospace,Menlo,monospace;color:{{ k.ink }}">{{ k.cap }}</span>
+                <span role="cell" style="font:12.5px ui-monospace,Menlo,monospace;color:{{ k.ink }}">{{ k.holders }}</span>
+                <span role="cell" style="font-size:13px;color:var(--mut)">{{ k.need }}</span>
+              </div>
+            </sc-for>
+          </div>
+        </section>
+      </div>
+    </sc-if>
+
+    <!-- ===== TICKETS list ===== -->
+    <sc-if value="{{ pg.tickets }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;flex-direction:column;gap:18px">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;border-bottom:1px solid var(--line)">
+          <div role="tablist" aria-label="Ticket state" style="display:flex;flex-wrap:wrap;gap:2px;flex:1 1 auto">
+            <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="6">
+              <button role="tab" aria-selected="{{ t.sel }}" onClick="{{ t.on }}" style="display:flex;align-items:center;gap:7px;height:38px;padding:0 10px;border:0;border-bottom:2px solid {{ t.under }};margin-bottom:-1px;background:transparent;font-size:13.5px;font-weight:{{ t.weight }};color:{{ t.ink }};cursor:pointer">{{ t.label }}<span style="font:12px ui-monospace,Menlo,monospace;color:{{ t.tone }}">{{ t.count }}</span></button>
+            </sc-for>
+          </div>
+          <div style="padding-bottom:8px"><input type="search" value="{{ q }}" onInput="{{ onQ }}" placeholder="Filter by id, title or capability" aria-label="Filter tickets" style="height:32px;width:240px;max-width:100%;padding:0 10px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);font-size:13px;box-sizing:border-box"></div>
+        </div>
+        <div style="overflow-x:auto"><div role="table" aria-label="Tickets" style="min-width:820px;font-size:13.5px">
+          <div role="row" style="display:grid;grid-template-columns:minmax(0,1fr) 140px 160px 200px;gap:16px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;font-weight:550;color:var(--mut)"><span role="columnheader">Ticket</span><span role="columnheader">State</span><span role="columnheader">Position</span><span role="columnheader">Requires</span></div>
+          <sc-for list="{{ ticketRows }}" as="t" hint-placeholder-count="8">
+            <div role="row" style="display:grid;grid-template-columns:minmax(0,1fr) 140px 160px 200px;gap:16px;padding:calc(var(--pad) + 3px) 0;border-bottom:1px solid var(--line);align-items:start">
+              <div role="cell" style="min-width:0;display:flex;flex-direction:column;gap:6px">
+                <div style="text-wrap:pretty"><span style="font:12.5px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:7px">{{ t.id }}</span><a href="{{ t.href }}">{{ t.title }}</a></div>
+                <sc-if value="{{ t.why }}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:8px;align-items:baseline;padding:6px 10px;border-radius:8px;background:var(--warnbg);font-size:13px;text-wrap:pretty"><span style="font-weight:600;color:var(--warn);white-space:nowrap">{{ t.whyKind }}</span><span>{{ t.why }}</span></div></sc-if>
+              </div>
+              <span role="cell" style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:{{ t.tone }}"><span aria-hidden="true">{{ t.glyph }}</span>{{ t.state }}</span>
+              <span role="cell" style="display:flex;flex-direction:column;font:12.5px ui-monospace,Menlo,monospace"><span>{{ t.station }}</span><span style="color:var(--dim)">{{ t.pos2 }}</span></span>
+              <span role="cell" style="font:12px ui-monospace,Menlo,monospace;color:var(--mut)">{{ t.req }}</span>
+            </div>
+          </sc-for>
+          <sc-if value="{{ noTickets }}" hint-placeholder-val="{{ false }}"><p style="margin:0;padding:20px 0;color:var(--mut)">No ticket matches.</p></sc-if>
+        </div></div>
+      </div>
+    </sc-if>
+
+    <!-- ===== TICKET detail ===== -->
+    <sc-if value="{{ pg.ticket }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;flex-direction:column;gap:32px">
+        <sc-if value="{{ tk.blocked }}" hint-placeholder-val="{{ false }}">
+          <section aria-label="Why it can't move" style="display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid var(--warn);border-radius:12px;background:var(--warnbg)">
+            <span style="font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--warn)">Why it can't move</span>
+            <sc-if value="{{ tk.why }}" hint-placeholder-val="{{ true }}"><div style="text-wrap:pretty"><span style="font-weight:600">{{ tk.whyKind }}.</span> {{ tk.why }}</div></sc-if>
+            <sc-for list="{{ tk.prereqs }}" as="p" hint-placeholder-count="1"><div style="font-size:13px">Prerequisite <a href="{{ p.href }}" style="font-family:ui-monospace,Menlo,monospace">{{ p.id }}</a> <span style="color:var(--mut)">{{ p.title }}</span> · <span style="color:{{ p.tone }};font-weight:600">{{ p.state }}</span></div></sc-for>
+            <sc-if value="{{ tk.condHref }}" hint-placeholder-val="{{ false }}"><a href="{{ tk.condHref }}" style="font-size:13px;font-weight:600">Open condition {{ tk.condId }} →</a></sc-if>
+          </section>
+        </sc-if>
+
+        <section aria-labelledby="h-pos" style="display:flex;flex-direction:column;gap:12px">
+          <h2 id="h-pos" style="margin:0;font:500 19px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Position</h2>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+            <sc-for list="{{ tk.path }}" as="s" hint-placeholder-count="4">
+              <span style="font:12.5px/26px ui-monospace,Menlo,monospace;padding:0 10px;border-radius:13px;border:1px solid {{ s.line }};background:{{ s.bg }};color:{{ s.ink }}">{{ s.s }}</span>
+              <span aria-hidden="true" style="color:var(--dim);font-size:12px">{{ s.arrow }}</span>
+            </sc-for>
+          </div>
+          <dl style="margin:0;display:grid;grid-template-columns:minmax(110px,150px) minmax(0,1fr);border-top:1px solid var(--line);font-size:13.5px">
+            <sc-for list="{{ tk.facts }}" as="f" hint-placeholder-count="5">
+              <dt style="padding:7px 0;border-bottom:1px solid var(--line);color:var(--mut)">{{ f.k }}</dt>
+              <dd style="margin:0;padding:7px 0;border-bottom:1px solid var(--line);font:12.5px/1.7 ui-monospace,Menlo,monospace;overflow-wrap:anywhere">{{ f.v }}</dd>
+            </sc-for>
+          </dl>
+        </section>
+
+        <section aria-labelledby="h-runs" style="display:flex;flex-direction:column;gap:12px">
+          <h2 id="h-runs" style="margin:0;font:500 19px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Leg runs</h2>
+          <sc-if value="{{ tk.noRuns }}" hint-placeholder-val="{{ false }}"><p style="margin:0;color:var(--mut);font-size:13.5px">No leg has run on this ticket yet.</p></sc-if>
+          <div style="overflow-x:auto"><div role="table" aria-label="Leg runs" style="min-width:820px;font-size:13px">
+            <sc-for list="{{ tk.runs }}" as="r" hint-placeholder-count="2">
+              <div role="row" style="display:grid;grid-template-columns:110px 110px 110px minmax(0,1fr) 120px;gap:14px;padding:calc(var(--pad) + 2px) 0;border-bottom:1px solid var(--line);align-items:baseline">
+                <span role="cell" style="font:12.5px ui-monospace,Menlo,monospace;font-weight:600">{{ r.leg }} #{{ r.n }}</span>
+                <a role="cell" href="{{ r.runnerHref }}" style="font:12.5px ui-monospace,Menlo,monospace">{{ r.runner }}</a>
+                <span role="cell" style="font-weight:600;color:{{ r.tone }}">{{ r.outcome }}</span>
+                <span role="cell" style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="color:var(--mut);text-wrap:pretty">{{ r.note }}</span><span style="font:12px ui-monospace,Menlo,monospace;color:var(--dim);overflow-wrap:anywhere">{{ r.logs }}</span></span>
+                <span role="cell" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px;font:12px ui-monospace,Menlo,monospace;color:var(--mut)"><span>{{ r.at }} · {{ r.dur }}</span><a href="{{ r.transcript }}" target="_blank" rel="noopener">transcript ↗</a></span>
+              </div>
+            </sc-for>
+          </div></div>
+        </section>
+
+        <section aria-labelledby="h-hist" style="display:flex;flex-direction:column;gap:12px">
+          <h2 id="h-hist" style="margin:0;font:500 19px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">History</h2>
+          <div style="overflow-x:auto"><div role="table" aria-label="History" style="min-width:760px;font-size:13px">
+            <div role="row" style="display:grid;grid-template-columns:110px minmax(0,1fr) 110px minmax(0,1fr);gap:14px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;font-weight:550;color:var(--mut)"><span role="columnheader">When</span><span role="columnheader">Event</span><span role="columnheader">By</span><span role="columnheader">Input → output</span></div>
+            <sc-for list="{{ tk.hist }}" as="h" hint-placeholder-count="4">
+              <div role="row" style="display:grid;grid-template-columns:110px minmax(0,1fr) 110px minmax(0,1fr);gap:14px;padding:calc(var(--pad) + 1px) 0;border-bottom:1px solid var(--line);align-items:baseline">
+                <span role="cell" style="font:12px ui-monospace,Menlo,monospace;color:var(--mut)">{{ h.at }}</span>
+                <span role="cell" style="text-wrap:pretty">{{ h.ev }}</span>
+                <span role="cell" style="font:12px ui-monospace,Menlo,monospace;color:var(--mut)">{{ h.by }}</span>
+                <span role="cell" style="font:12px ui-monospace,Menlo,monospace;color:var(--mut);overflow-wrap:anywhere">{{ h.io }}</span>
+              </div>
+            </sc-for>
+          </div></div>
+        </section>
+
+        <sc-if value="{{ tk.hasChildren }}" hint-placeholder-val="{{ false }}">
+          <section aria-labelledby="h-kids" style="display:flex;flex-direction:column;gap:10px">
+            <h2 id="h-kids" style="margin:0;font:500 19px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Children</h2>
+            <sc-for list="{{ tk.children }}" as="c" hint-placeholder-count="2">
+              <div style="display:flex;flex-wrap:wrap;gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px"><a href="{{ c.href }}" style="font-family:ui-monospace,Menlo,monospace;font-size:12.5px">{{ c.id }}</a><span style="flex:1;min-width:200px">{{ c.title }}</span><span style="font-size:12.5px;font-weight:600;color:{{ c.tone }}">{{ c.state }}</span></div>
+            </sc-for>
+          </section>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <!-- ===== GOALS ===== -->
+    <sc-if value="{{ pg.goals }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <sc-for list="{{ goals }}" as="g" hint-placeholder-count="3">
+          <article aria-label="{{ g.title }}" style="display:flex;flex-direction:column;gap:12px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel)">
+            <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px">
+              <h2 style="margin:0;font:600 15px/1.35 system-ui,sans-serif">{{ g.title }}</h2>
+              <span style="font:12px ui-monospace,Menlo,monospace;color:var(--dim)">{{ g.id }}</span>
+              <span style="flex:1"></span>
+              <span style="font:12.5px ui-monospace,Menlo,monospace;color:var(--mut)">{{ g.done }} done · {{ g.open }} open</span>
+            </div>
+            <span aria-hidden="true" style="height:4px;border-radius:2px;background:var(--line);overflow:hidden"><span style="display:block;height:100%;width:{{ g.pct }};background:var(--ok)"></span></span>
+            <sc-if value="{{ g.blocker }}" hint-placeholder-val="{{ false }}"><div style="padding:6px 10px;border-radius:8px;background:var(--warnbg);font-size:13px;text-wrap:pretty"><span style="font-weight:600;color:var(--warn)">Blocked:</span> {{ g.blocker }}</div></sc-if>
+            <ol style="margin:0;padding:0 0 0 20px;display:flex;flex-direction:column;gap:4px;font-size:13.5px">
+              <sc-for list="{{ g.work }}" as="w" hint-placeholder-count="3"><li style="text-wrap:pretty"><a href="{{ w.href }}" style="font:12.5px ui-monospace,Menlo,monospace;margin-right:7px">{{ w.id }}</a>{{ w.title }} <span style="font-size:12.5px;font-weight:600;color:{{ w.tone }};margin-left:4px">{{ w.state }}</span></li></sc-for>
+            </ol>
+          </article>
+        </sc-for>
+        <sc-if value="{{ noGoals }}" hint-placeholder-val="{{ false }}"><p style="margin:0;color:var(--mut)">No goal is set for this repository.</p></sc-if>
+      </div>
+    </sc-if>
+
+    <!-- ===== COURSES list ===== -->
+    <sc-if value="{{ pg.courses }}" hint-placeholder-val="{{ false }}">
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px">
+        <sc-for list="{{ courseCards }}" as="c" hint-placeholder-count="2">
+          <a href="{{ c.href }}" style="display:flex;flex-direction:column;gap:10px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--fg);text-decoration:none" style-hover="border-color:var(--fg);text-decoration:none">
+            <span style="font:600 14px ui-monospace,Menlo,monospace">{{ c.name }}</span>
+            <span style="font:12.5px ui-monospace,Menlo,monospace;color:var(--mut);overflow-wrap:anywhere">{{ c.stations }}</span>
+            <span style="font-size:13px;color:var(--mut)">{{ c.live }} tickets on it · {{ c.through }}</span>
+          </a>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <!-- ===== COURSE detail ===== -->
+    <sc-if value="{{ pg.course }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;flex-direction:column;gap:30px">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
+          <sc-for list="{{ co.stats }}" as="s" hint-placeholder-count="4">
+            <div style="display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)"><span style="font-size:12.5px;color:var(--mut)">{{ s.k }}</span><span style="font:500 18px/1.2 ui-monospace,Menlo,monospace">{{ s.v }}</span></div>
+          </sc-for>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start">
+          <div style="flex:999 1 520px;min-width:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden">
+            <div style="overflow-x:auto;padding:14px 0 10px">
+              <div role="group" aria-label="Course map" style="position:relative;width:{{ gr.w }}px;height:{{ gr.h }}px;margin:0 auto">
+                <svg aria-hidden="true" width="{{ gr.w }}" height="{{ gr.h }}" style="position:absolute;left:0;top:0;overflow:visible">
+                  <defs>
+                    <marker id="cg-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 L10 5 L0 10 Z" style="fill:var(--ok)"></path></marker>
+                    <marker id="cg-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 L10 5 L0 10 Z" style="fill:var(--warn)"></path></marker>
+                    <marker id="cg-ready" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 L10 5 L0 10 Z" style="fill:var(--fg)"></path></marker>
+                    <marker id="cg-wait" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 L10 5 L0 10 Z" style="fill:var(--mut)"></path></marker>
+                    <marker id="cg-idle" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 L10 5 L0 10 Z" style="fill:var(--dim)"></path></marker>
+                  </defs>
+                  <sc-for list="{{ gr.edges }}" as="e" hint-placeholder-count="8"><path d="{{ e.d }}" style="fill:none;stroke:{{ e.stroke }};stroke-width:{{ e.sw }};stroke-dasharray:{{ e.dash }};stroke-linecap:round;marker-end:{{ e.marker }};opacity:{{ e.op }};transition:opacity .15s"></path></sc-for>
+                </svg>
+                <sc-for list="{{ gr.badges }}" as="b" hint-placeholder-count="3">
+                  <div style="position:absolute;left:{{ b.left }}px;top:{{ b.top }}px;width:{{ b.w }}px;display:flex;flex-direction:column;align-items:flex-end;gap:3px">
+                    <sc-for list="{{ b.items }}" as="i" hint-placeholder-count="2">
+                      <button onClick="{{ i.on }}" aria-pressed="{{ i.pressed }}" title="{{ i.tip }}" style="display:flex;align-items:center;gap:6px;max-width:100%;height:21px;padding:0 8px;border-radius:11px;border:1px {{ i.lineStyle }} {{ i.line }};background:var(--panel);opacity:{{ i.op }};font:11.5px ui-monospace,Menlo,monospace;color:var(--mut);cursor:pointer;white-space:nowrap;transition:opacity .15s"><span>{{ i.txt }}</span><sc-for list="{{ i.glyphs }}" as="g" hint-placeholder-count="1"><span style="color:{{ g.tone }}">{{ g.g }}{{ g.n }}</span></sc-for></button>
+                    </sc-for>
+                  </div>
+                </sc-for>
+                <sc-for list="{{ gr.chips }}" as="c" hint-placeholder-count="6">
+                  <button onClick="{{ c.on }}" aria-pressed="{{ c.pressed }}" aria-label="Leg {{ c.name }}: {{ c.summary }}" style="position:absolute;left:{{ c.left }}px;top:{{ c.top }}px;width:116px;height:38px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 6px;border-radius:9px;border:{{ c.border }};background:var(--panel);opacity:{{ c.op }};cursor:pointer;line-height:1.25;transition:opacity .15s">
+                    <span style="font:600 12px ui-monospace,Menlo,monospace;color:var(--fg)">{{ c.name }}</span>
+                    <span style="display:flex;gap:6px;font:11px ui-monospace,Menlo,monospace"><sc-for list="{{ c.glyphs }}" as="g" hint-placeholder-count="2"><span style="color:{{ g.tone }}">{{ g.g }}{{ g.n }}</span></sc-for></span>
+                  </button>
+                </sc-for>
+                <sc-for list="{{ gr.stations }}" as="s" hint-placeholder-count="5">
+                  <button onClick="{{ s.on }}" aria-pressed="{{ s.pressed }}" aria-label="Station {{ s.id }}: {{ s.resting }} tickets resting{{ s.endNote }}" style="position:absolute;left:{{ s.left }}px;top:{{ s.top }}px;width:168px;height:48px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:24px;border:{{ s.border }};background:var(--bg);opacity:{{ s.op }};cursor:pointer;transition:opacity .15s">
+                    <span style="flex:1;min-width:0;text-align:left;font:13px ui-monospace,Menlo,monospace;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ s.id }}</span>
+                    <span style="font:600 15px ui-monospace,Menlo,monospace;color:{{ s.countInk }}">{{ s.resting }}</span>
+                  </button>
+                </sc-for>
+              </div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:10px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--mut)">
+              <span>Arrows: forward legs, top to bottom</span>
+              <span>↻ check: runs, ticket stays</span>
+              <span>↩ rework: sends the ticket back</span>
+              <span><span style="color:var(--warn)">▲</span> blocked</span>
+              <span><span style="color:var(--ok)">●</span> running</span>
+              <span>○ ready</span>
+              <span>◌ waiting</span>
+              <span>Station number: tickets resting there</span>
+            </div>
+          </div>
+
+          <aside aria-label="Course details" style="flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:14px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel)">
+            <sc-if value="{{ gr.hasSel }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;align-items:baseline;gap:8px">
+                  <span style="flex:1;font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)">{{ gr.sel.kind }}</span>
+                  <button onClick="{{ gr.onClear }}" style="height:24px;padding:0 9px;border-radius:7px;border:1px solid var(--line2);background:var(--panel);font-size:12px;cursor:pointer">Show all</button>
+                </div>
+                <span style="font:600 17px/1.3 ui-monospace,Menlo,monospace">{{ gr.sel.title }}</span>
+                <span style="font-size:13px;color:var(--mut);text-wrap:pretty">{{ gr.sel.sub }}</span>
+                <dl style="margin:4px 0 0;display:grid;grid-template-columns:minmax(80px,110px) minmax(0,1fr);border-top:1px solid var(--line);font-size:13px">
+                  <sc-for list="{{ gr.sel.facts }}" as="f" hint-placeholder-count="4">
+                    <dt style="padding:6px 0;border-bottom:1px solid var(--line);color:var(--mut)">{{ f.k }}</dt>
+                    <dd style="margin:0;padding:6px 0;border-bottom:1px solid var(--line);font:12.5px/1.6 ui-monospace,Menlo,monospace;color:{{ f.ink }};overflow-wrap:anywhere;white-space:pre-line">{{ f.v }}</dd>
+                  </sc-for>
+                </dl>
+              </div>
+            </sc-if>
+            <sc-if value="{{ gr.noSel }}" hint-placeholder-val="{{ true }}">
+              <p style="margin:0;font-size:13px;color:var(--mut);text-wrap:pretty">Pick a leg or a station, here or on the map, to follow it through the course. Everything else fades.</p>
+            </sc-if>
+            <sc-for list="{{ gr.groups }}" as="grp" hint-placeholder-count="3">
+              <div style="display:flex;flex-direction:column;gap:2px">
+                <span style="padding:0 0 4px;font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--dim)">{{ grp.label }}</span>
+                <sc-for list="{{ grp.legs }}" as="l" hint-placeholder-count="3">
+                  <button onClick="{{ l.on }}" aria-pressed="{{ l.pressed }}" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:0;border-radius:8px;background:{{ l.bg }};text-align:left;cursor:pointer" style-hover="background:var(--sunk)">
+                    <span style="flex:1;min-width:0;font:12.5px ui-monospace,Menlo,monospace;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ l.glyph }} {{ l.name }}</span>
+                    <span style="display:flex;gap:6px;font:11.5px ui-monospace,Menlo,monospace"><sc-for list="{{ l.glyphs }}" as="g" hint-placeholder-count="1"><span style="color:{{ g.tone }}">{{ g.g }}{{ g.n }}</span></sc-for></span>
+                  </button>
+                </sc-for>
+              </div>
+            </sc-for>
+          </aside>
+        </div>
+        <div style="overflow-x:auto"><div role="table" aria-label="Legs" style="min-width:980px;font-size:13px">
+          <div role="row" style="display:grid;grid-template-columns:100px 160px 160px minmax(140px,1fr) 70px 70px 70px 70px 60px;gap:14px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;font-weight:550;color:var(--mut)"><span role="columnheader">Leg</span><span role="columnheader">From → to</span><span role="columnheader">Output</span><span role="columnheader">Requires</span><span role="columnheader">Timeout</span><span role="columnheader">Retries</span><span role="columnheader">Wait</span><span role="columnheader">Run</span><span role="columnheader">Fails</span></div>
+          <sc-for list="{{ co.legs }}" as="g" hint-placeholder-count="3">
+            <div role="row" style="display:grid;grid-template-columns:100px 160px 160px minmax(140px,1fr) 70px 70px 70px 70px 60px;gap:14px;padding:calc(var(--pad) + 2px) 0;border-bottom:1px solid var(--line);align-items:start;font:12.5px ui-monospace,Menlo,monospace">
+              <span role="cell" style="font-weight:600">{{ g.name }}</span><span role="cell" style="color:var(--mut)">{{ g.fromTo }}</span><span role="cell">{{ g.output }}</span><span role="cell" style="color:var(--mut)">{{ g.reqText }}</span><span role="cell">{{ g.timeout }}</span><span role="cell">{{ g.retries }}</span><span role="cell" style="color:{{ g.tone }}">{{ g.wait }}</span><span role="cell">{{ g.run }}</span><span role="cell">{{ g.fail }}</span>
+            </div>
+          </sc-for>
+        </div></div>
+        <sc-if value="{{ co.hasPaths }}" hint-placeholder-val="{{ true }}">
+        <section aria-labelledby="h-paths" style="display:flex;flex-direction:column;gap:10px">
+          <h2 id="h-paths" style="margin:0;font:500 19px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Tickets on this course</h2>
+          <div style="overflow-x:auto"><div role="table" aria-label="Ticket paths" style="min-width:720px;font-size:13px">
+            <sc-for list="{{ co.paths }}" as="p" hint-placeholder-count="5">
+              <div role="row" style="display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;padding:calc(var(--pad) + 1px) 0;border-bottom:1px solid var(--line);align-items:center">
+                <span role="cell" style="min-width:0;text-wrap:pretty"><a href="{{ p.href }}" style="font:12.5px ui-monospace,Menlo,monospace;margin-right:7px">{{ p.id }}</a>{{ p.title }}</span>
+                <span role="cell" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center"><sc-for list="{{ p.path }}" as="s" hint-placeholder-count="4"><span style="font:11.5px/20px ui-monospace,Menlo,monospace;padding:0 7px;border-radius:10px;border:1px solid {{ s.line }};background:{{ s.bg }};color:{{ s.ink }}">{{ s.s }}</span></sc-for></span>
+              </div>
+            </sc-for>
+          </div></div>
+        </section>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <!-- ===== CONDITIONS list ===== -->
+    <sc-if value="{{ pg.conditions }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden">
+        <sc-for list="{{ condRows }}" as="x" hint-placeholder-count="5">
+          <div style="display:flex;flex-wrap:wrap;gap:8px 18px;align-items:flex-start;padding:calc(var(--pad) + 5px) 16px;border-top:1px solid var(--line);margin-top:-1px">
+            <div style="flex:0 0 160px;display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:{{ x.tone }};padding-top:2px"><span aria-hidden="true" style="font-size:11px;width:12px;text-align:center">{{ x.glyph }}</span>{{ x.kind }}</div>
+            <div style="flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:2px">
+              <div style="text-wrap:pretty"><span style="font:12.5px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:7px">{{ x.subject }}</span><a href="{{ x.href }}">{{ x.title }}</a></div>
+              <div style="font-size:13px;color:var(--mut);text-wrap:pretty">{{ x.detail }}</div>
+            </div>
+            <a href="{{ x.href }}" style="display:flex;align-items:center;height:30px;padding:0 14px;border-radius:8px;border:1px solid var(--fg);background:var(--fg);color:var(--bg);font-size:13px;font-weight:550;white-space:nowrap;text-decoration:none">Resolve…</a>
+          </div>
+        </sc-for>
+      </div>
+      <sc-if value="{{ noConds }}" hint-placeholder-val="{{ false }}"><p style="margin:0;color:var(--mut)">Nothing waits on a person here.</p></sc-if>
+    </sc-if>
+
+    <!-- ===== CONDITION detail ===== -->
+    <sc-if value="{{ pg.condition }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;flex-direction:column;gap:24px;max-width:760px">
+        <dl style="margin:0;display:grid;grid-template-columns:minmax(110px,150px) minmax(0,1fr);border-top:1px solid var(--line);font-size:13.5px">
+          <sc-for list="{{ cd.facts }}" as="f" hint-placeholder-count="4">
+            <dt style="padding:8px 0;border-bottom:1px solid var(--line);color:var(--mut)">{{ f.k }}</dt>
+            <dd style="margin:0;padding:8px 0;border-bottom:1px solid var(--line);text-wrap:pretty">{{ f.v }}</dd>
+          </sc-for>
+        </dl>
+        <div style="display:flex;flex-direction:column;gap:6px;font-size:13.5px">
+          <span style="font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--dim)">Tickets waiting</span>
+          <sc-for list="{{ cd.tickets }}" as="t" hint-placeholder-count="1"><div style="text-wrap:pretty"><a href="{{ t.href }}" style="font:12.5px ui-monospace,Menlo,monospace;margin-right:7px">{{ t.id }}</a>{{ t.title }}</div></sc-for>
+        </div>
+        <sc-if value="{{ cd.open }}" hint-placeholder-val="{{ true }}">
+          <form onSubmit="{{ cd.onResolve }}" style="display:flex;flex-direction:column;gap:14px;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel)">
+            <fieldset style="margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:8px">
+              <legend style="padding:0 0 8px;font-weight:600;text-wrap:pretty">{{ cd.question }}</legend>
+              <sc-for list="{{ cd.options }}" as="o" hint-placeholder-count="2">
+                <label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid {{ o.line }};border-radius:10px;cursor:pointer;font-size:13.5px"><input type="radio" name="opt" checked="{{ o.sel }}" onChange="{{ o.on }}" style="margin:3px 0 0"><span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:550">{{ o.label }}</span><span style="font-size:12.5px;color:var(--mut)">{{ o.hint }}</span></span></label>
+              </sc-for>
+            </fieldset>
+            <label style="display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--mut)">Note for the record (optional)<input style="height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--line2);background:var(--bg);font-size:13px;color:var(--fg);box-sizing:border-box"></label>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+              <button type="submit" title="condition.resolve" style="height:36px;padding:0 18px;border-radius:9px;border:1px solid var(--fg);background:var(--fg);color:var(--bg);font-size:13.5px;font-weight:600;cursor:pointer">{{ cd.restartLabel }}</button>
+              <span style="font-size:12.5px;color:var(--mut)">One click: records the answer and restarts the waiting leg.</span>
+            </div>
+          </form>
+        </sc-if>
+        <sc-if value="{{ cd.closed }}" hint-placeholder-val="{{ false }}"><p style="margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ok);font-weight:600">{{ cd.closedText }}</p></sc-if>
+      </div>
+    </sc-if>
+
+    <!-- ===== RUNNERS list ===== -->
+    <sc-if value="{{ pg.runners }}" hint-placeholder-val="{{ false }}">
+      <div style="overflow-x:auto"><div role="table" aria-label="Runners" style="min-width:780px;font-size:13.5px">
+        <div role="row" style="display:grid;grid-template-columns:120px 130px minmax(0,1fr) 200px 100px;gap:14px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;font-weight:550;color:var(--mut)"><span role="columnheader">Runner</span><span role="columnheader">State</span><span role="columnheader">Claim held</span><span role="columnheader">Activity</span><span role="columnheader">Last report</span></div>
+        <sc-for list="{{ runnerRows }}" as="w" hint-placeholder-count="4">
+          <div role="row" style="display:grid;grid-template-columns:120px 130px minmax(0,1fr) 200px 100px;gap:14px;padding:calc(var(--pad) + 3px) 0;border-bottom:1px solid var(--line);align-items:baseline;color:{{ w.ink }}">
+            <a role="cell" href="{{ w.href }}" style="font:600 12.5px ui-monospace,Menlo,monospace">{{ w.name }}</a>
+            <span role="cell" style="display:flex;gap:6px;font-size:12.5px;font-weight:600;color:{{ w.tone }}"><span aria-hidden="true">{{ w.glyph }}</span>{{ w.state }}</span>
+            <span role="cell" style="min-width:0;text-wrap:pretty;font-size:13px">{{ w.claim }}</span>
+            <span role="cell" style="font:12px ui-monospace,Menlo,monospace;color:var(--mut)">{{ w.activity }}</span>
+            <span role="cell" style="font:12px ui-monospace,Menlo,monospace;color:var(--mut)">{{ w.last }}</span>
+          </div>
+        </sc-for>
+      </div></div>
+    </sc-if>
+
+    <!-- ===== RUNNER detail ===== -->
+    <sc-if value="{{ pg.runner }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;flex-direction:column;gap:30px">
+        <div style="display:flex;flex-wrap:wrap;gap:4px">
+          <sc-for list="{{ rn.tags }}" as="t" hint-placeholder-count="3"><span style="font:11.5px/20px ui-monospace,Menlo,monospace;padding:0 7px;border:1px solid var(--line);border-radius:6px;color:var(--mut)">{{ t }}</span></sc-for>
+        </div>
+
+        <sc-if value="{{ rn.leg }}" hint-placeholder-val="{{ false }}">
+          <section aria-label="Current claim" style="display:flex;flex-direction:column;gap:14px;padding:16px;border:1px solid {{ rn.border }};border-radius:12px;background:var(--panel)">
+            <div style="text-wrap:pretty"><span style="font:12.5px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:7px">{{ rn.leg.id }}</span><a href="{{ rn.leg.href }}">{{ rn.leg.title }}</a></div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px 20px">
+              <div style="display:flex;flex-direction:column;gap:1px"><span style="font-size:11.5px;color:var(--mut)">Leg</span><span style="font:12.5px ui-monospace,Menlo,monospace">{{ rn.leg.leg }} <span style="color:var(--mut)">{{ rn.leg.stations }}</span></span></div>
+              <div style="display:flex;flex-direction:column;gap:1px"><span style="font-size:11.5px;color:var(--mut)">Running for</span><span style="font:12.5px ui-monospace,Menlo,monospace">{{ rn.leg.for }}</span></div>
+              <div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:11.5px;color:var(--mut)">Lease reaps at</span><span style="font:12.5px ui-monospace,Menlo,monospace">{{ rn.leg.reap }} <span style="color:var(--mut)">· {{ rn.leg.left }}</span></span><span aria-hidden="true" style="height:3px;border-radius:2px;background:var(--line);overflow:hidden"><span style="display:block;height:100%;width:{{ rn.leg.leasePct }};background:{{ rn.tone }}"></span></span></div>
+              <div style="display:flex;flex-direction:column;gap:1px"><span style="font-size:11.5px;color:var(--mut)">Attempt</span><span style="font:12.5px ui-monospace,Menlo,monospace">{{ rn.leg.attempt }}</span></div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <button onClick="{{ rn.onStream }}" aria-expanded="{{ rn.streaming }}" style="height:30px;padding:0 14px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);font-size:13px;font-weight:550;cursor:pointer">{{ rn.streamLabel }}</button>
+            </div>
+          </section>
+        </sc-if>
+        <sc-if value="{{ rn.streaming }}" hint-placeholder-val="{{ false }}">
+          <div ref="{{ rn.logRef }}" role="log" aria-live="off" style="height:220px;overflow:auto;padding:10px 12px;border-radius:12px;background:var(--term);color:var(--termfg);font:12.5px/1.6 ui-monospace,Menlo,monospace">
+            <sc-for list="{{ rn.lines }}" as="l" hint-placeholder-count="5"><div style="display:flex;gap:12px;white-space:pre-wrap;word-break:break-word"><span style="flex:none;color:oklch(0.65 0.01 80)">{{ l.t }}</span><span style="color:{{ l.c }}">{{ l.text }}</span></div></sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{ rn.foot }}" hint-placeholder-val="{{ false }}"><p style="margin:0;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font-size:13.5px;color:var(--mut);text-wrap:pretty">{{ rn.foot }}</p></sc-if>
+
+        <section aria-labelledby="h-tl" style="display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px"><h2 id="h-tl" style="margin:0;font:500 19px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Last 24 hours</h2><span style="font-size:13px;color:var(--mut)">Claims as bars, activities inside</span></div>
+          <div style="overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)">
+            <div style="min-width:680px;padding:14px 16px 10px;display:flex;flex-direction:column;gap:6px">
+              <div style="position:relative;height:34px;border-radius:6px;background:var(--sunk)">
+                <sc-for list="{{ rn.claims }}" as="c" hint-placeholder-count="2">
+                  <div title="{{ c.tip }}" style="position:absolute;top:4px;bottom:4px;left:{{ c.left }};width:{{ c.width }};border-radius:5px;background:{{ c.bg }};box-shadow:inset 0 0 0 1px {{ c.line }};overflow:hidden;display:flex;align-items:center">
+                    <sc-for list="{{ c.acts }}" as="a" hint-placeholder-count="3"><span style="position:absolute;top:8px;bottom:8px;left:{{ a.left }};width:{{ a.width }};border-radius:2px;background:{{ c.line }}"></span></sc-for>
+                    <span style="position:relative;padding:0 6px;font:11px ui-monospace,Menlo,monospace;white-space:nowrap">{{ c.label }}</span>
+                  </div>
+                </sc-for>
+              </div>
+              <div style="position:relative;height:18px">
+                <sc-for list="{{ ticks }}" as="t" hint-placeholder-count="8"><span style="position:absolute;left:{{ t.left }};transform:translateX(-50%);font:11px ui-monospace,Menlo,monospace;color:var(--mut)">{{ t.label }}</span></sc-for>
+                <span style="position:absolute;right:0;font:600 11px ui-monospace,Menlo,monospace;color:var(--clay)">now</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section aria-labelledby="h-rr" style="display:flex;flex-direction:column;gap:10px">
+          <h2 id="h-rr" style="margin:0;font:500 19px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Recent leg runs</h2>
+          <sc-for list="{{ rn.runs }}" as="r" hint-placeholder-count="2">
+            <div style="display:flex;flex-wrap:wrap;gap:4px 14px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;align-items:baseline"><a href="{{ r.href }}" style="font:12.5px ui-monospace,Menlo,monospace">{{ r.ticket }}</a><span style="font:12.5px ui-monospace,Menlo,monospace">{{ r.leg }} #{{ r.n }}</span><span style="font-weight:600;color:{{ r.tone }}">{{ r.outcome }}</span><span style="color:var(--mut)">{{ r.at }} · {{ r.dur }}</span></div>
+          </sc-for>
+        </section>
+      </div>
+    </sc-if>
+
+    <!-- ===== SYNC ===== -->
+    <sc-if value="{{ pg.sync }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;flex-direction:column;gap:32px">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">
+          <sc-for list="{{ sy.heads }}" as="h" hint-placeholder-count="4"><div style="display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)"><span style="font-size:12.5px;color:var(--mut)">{{ h.k }}</span><span style="font:500 14px/1.4 ui-monospace,Menlo,monospace;overflow-wrap:anywhere">{{ h.v }}</span></div></sc-for>
+        </div>
+        <section aria-labelledby="h-disc" style="display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px"><h2 id="h-disc" style="margin:0;font:500 19px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Discrepancies</h2><span style="font:12px ui-monospace,Menlo,monospace;color:var(--warn)">{{ sy.discN }}</span><span style="font-size:13px;color:var(--mut)">Where git and Baton disagreed</span></div>
+          <sc-if value="{{ sy.noDisc }}" hint-placeholder-val="{{ false }}"><p style="margin:0;color:var(--mut)">Git and Baton agree.</p></sc-if>
+          <div style="overflow-x:auto"><div role="table" aria-label="Discrepancies" style="min-width:760px;font-size:13px">
+            <sc-for list="{{ sy.disc }}" as="d" hint-placeholder-count="2">
+              <div role="row" style="display:grid;grid-template-columns:120px 90px minmax(0,1fr) minmax(0,1fr) 60px 150px;gap:14px;padding:calc(var(--pad) + 3px) 0;border-bottom:1px solid var(--line);align-items:start">
+                <span role="cell" style="font:12.5px ui-monospace,Menlo,monospace">{{ d.kind }}</span>
+                <a role="cell" href="{{ d.href }}" style="font:12.5px ui-monospace,Menlo,monospace">{{ d.id }}</a>
+                <span role="cell" style="color:var(--mut);text-decoration:line-through;text-decoration-color:var(--dim)">{{ d.had }}</span>
+                <span role="cell">{{ d.git }}</span>
+                <span role="cell" style="font:12px ui-monospace,Menlo,monospace;color:var(--mut)">{{ d.age }}</span>
+                <span role="cell" style="text-align:right"><button onClick="{{ d.onAct }}" style="height:28px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);font-size:12.5px;font-weight:550;cursor:pointer;white-space:nowrap">{{ d.act }}</button></span>
+              </div>
+            </sc-for>
+          </div></div>
+        </section>
+        <section aria-labelledby="h-obs" style="display:flex;flex-direction:column;gap:10px">
+          <h2 id="h-obs" style="margin:0;font:500 19px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Observations</h2>
+          <sc-for list="{{ sy.obs }}" as="o" hint-placeholder-count="4"><div style="display:grid;grid-template-columns:80px minmax(0,1fr) minmax(0,1fr);gap:14px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;align-items:baseline"><span style="font:12px ui-monospace,Menlo,monospace;color:var(--mut)">{{ o.at }}</span><span style="font:12.5px ui-monospace,Menlo,monospace;overflow-wrap:anywhere">{{ o.what }}</span><span style="color:var(--mut)">{{ o.effect }}</span></div></sc-for>
+        </section>
+        <section aria-labelledby="h-want" style="display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px"><h2 id="h-want" style="margin:0;font:500 19px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Wanted</h2><span style="font-size:13px;color:var(--mut)">What Baton expects to see in git next</span></div>
+          <sc-for list="{{ sy.wanted }}" as="w" hint-placeholder-count="3"><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 90px;gap:14px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;align-items:baseline"><span style="font:12.5px ui-monospace,Menlo,monospace;overflow-wrap:anywhere">{{ w.what }}</span><span style="color:var(--mut)">{{ w.why }}</span><span style="font-weight:600;color:{{ w.tone }}">{{ w.state }}</span></div></sc-for>
+        </section>
+      </div>
+    </sc-if>
+
+    <!-- ===== GENERIC entity table (credentials, governance, tenant) ===== -->
+    <sc-if value="{{ pg.table }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <sc-if value="{{ tbl.note }}" hint-placeholder-val="{{ false }}"><p style="margin:0;padding:9px 12px;border:1px dashed var(--line2);border-radius:10px;font-size:13px;color:var(--mut);text-wrap:pretty">{{ tbl.note }}</p></sc-if>
+        <div style="overflow-x:auto"><div role="table" aria-label="{{ head.title }}" style="min-width:{{ tbl.minw }};font-size:13.5px">
+          <div role="row" style="display:grid;grid-template-columns:{{ tbl.grid }};gap:14px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;font-weight:550;color:var(--mut)">
+            <sc-for list="{{ tbl.cols }}" as="hc" hint-placeholder-count="4"><span role="columnheader">{{ hc }}</span></sc-for>
+          </div>
+          <sc-for list="{{ tbl.rows }}" as="r" hint-placeholder-count="4">
+            <div role="row" style="display:grid;grid-template-columns:{{ tbl.grid }};gap:14px;padding:calc(var(--pad) + 3px) 0;border-bottom:1px solid var(--line);align-items:baseline">
+              <sc-for list="{{ r.cells }}" as="c" hint-placeholder-count="4"><span role="cell" style="min-width:0;overflow-wrap:anywhere;font:{{ c.font }};color:{{ c.ink }}">{{ c.t }}</span></sc-for>
+              <sc-if value="{{ tbl.hasActs }}" hint-placeholder-val="{{ false }}"><span role="cell" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><sc-for list="{{ r.acts }}" as="a" hint-placeholder-count="2"><button onClick="{{ a.on }}" title="{{ a.id }}" style="height:28px;padding:0 11px;border-radius:8px;{{ a.css }};font-size:12.5px;font-weight:550;cursor:pointer;white-space:nowrap">{{ a.label }}</button></sc-for></span></sc-if>
+            </div>
+          </sc-for>
+          <sc-if value="{{ tbl.empty }}" hint-placeholder-val="{{ false }}"><p style="margin:0;padding:16px 0;color:var(--mut)">{{ tbl.emptyText }}</p></sc-if>
+        </div></div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ pg.missing }}" hint-placeholder-val="{{ false }}">
+      <p style="margin:0;color:var(--mut)"><a href="#/">Back to repositories</a></p>
+    </sc-if>
+  </main>
+</div>
+</sc-if>
+
+<sc-if value="{{ sw.open }}" hint-placeholder-val="{{ false }}">
+  <div style="position:fixed;inset:0;z-index:60;display:flex;justify-content:center;align-items:flex-start;padding:min(12vh,96px) 16px 16px;box-sizing:border-box">
+    <button onClick="{{ sw.onClose }}" aria-label="Close" tabindex="-1" style="position:absolute;inset:0;border:0;padding:0;margin:0;background:oklch(0.15 0 0 / .4);cursor:pointer"></button>
+    <div role="dialog" aria-modal="true" aria-labelledby="sw-h" style="position:relative;width:100%;max-width:520px;max-height:76vh;display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:16px;background:var(--panel);box-shadow:0 24px 60px rgba(0,0,0,.28);overflow:hidden">
+      <div style="display:flex;flex-direction:column;gap:10px;padding:16px 16px 12px;border-bottom:1px solid var(--line)">
+        <div style="display:flex;align-items:center;gap:8px"><h2 id="sw-h" style="flex:1;margin:0;font:500 18px/1.25 ui-serif,'Iowan Old Style',Georgia,serif">Switch repository</h2><span style="font-size:12px;color:var(--mut)">{{ sw.keepLine }}</span></div>
+        <input ref="{{ sw.inputRef }}" type="search" value="{{ sw.q }}" onInput="{{ sw.onQ }}" onKeyDown="{{ sw.onKey }}" placeholder="Filter repositories" aria-label="Filter repositories" style="height:38px;padding:0 12px;border-radius:9px;border:1px solid var(--line2);background:var(--bg);font-size:14px;box-sizing:border-box">
+      </div>
+      <div style="overflow-y:auto;padding:6px">
+        <sc-for list="{{ sw.items }}" as="r" hint-placeholder-count="4">
+          <a href="{{ r.href }}" onClick="{{ sw.onClose }}" aria-current="{{ r.current }}" style="display:flex;align-items:center;gap:12px;padding:10px;border-radius:10px;background:{{ r.bg }};color:var(--fg);text-decoration:none" style-hover="background:var(--sunk);text-decoration:none">
+            <span aria-hidden="true" style="flex:none;display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;background:{{ r.monoBg }};color:#fff;font:700 15px/1 ui-serif,Georgia,serif">{{ r.letter }}</span>
+            <span style="flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3">
+              <span style="font:600 13.5px ui-monospace,Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="font-weight:400;color:var(--mut)">{{ r.org }}/</span>{{ r.short }}</span>
+              <span style="font-size:12.5px;color:var(--mut)">{{ r.mode }} · {{ r.ready }} ready · {{ r.running }} running · <span style="color:{{ r.needsInk }};font-weight:{{ r.needsWeight }}">{{ r.needs }} need you</span></span>
+            </span>
+            <span aria-hidden="true" style="flex:none;width:16px;font-weight:700;color:var(--ok)">{{ r.check }}</span>
+          </a>
+        </sc-for>
+        <sc-if value="{{ sw.none }}" hint-placeholder-val="{{ false }}"><p style="margin:0;padding:14px 10px;color:var(--mut);font-size:13.5px">No repository matches.</p></sc-if>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px 16px;padding:10px 16px;border-top:1px solid var(--line);background:var(--sunk);font-size:12.5px">
+        <a href="#/" onClick="{{ sw.onClose }}">All repositories</a>
+        <sc-if value="{{ sw.admin }}" hint-placeholder-val="{{ true }}"><a href="#/repositories" onClick="{{ sw.onClose }}">Registry</a></sc-if>
+        <span style="flex:1"></span>
+        <span style="color:var(--mut)">↵ opens the first match · Esc closes</span>
+      </div>
+    </div>
+  </div>
+</sc-if>
+
+<sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
+  <div role="status" style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);padding:10px 16px;border-radius:10px;background:var(--fg);color:var(--bg);font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.18);z-index:10">{{ toast }}</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"role":{"editor":"enum","options":["admin","owner"],"default":"admin","tsType":"&#39;admin&#39;|&#39;owner&#39;"},"theme":{"editor":"enum","options":["system","light","dark"],"default":"system","tsType":"&#39;system&#39;|&#39;light&#39;|&#39;dark&#39;"},"density":{"editor":"enum","options":["comfortable","compact"],"default":"comfortable","tsType":"&#39;comfortable&#39;|&#39;compact&#39;"}}'>
+const RSCREENS = ['board', 'tickets', 'goals', 'courses', 'conditions', 'runners', 'grants', 'owners', 'tokens', 'mcp-keys', 'sync-keys', 'check-runners', 'policy', 'settings', 'bars', 'consents', 'attestations', 'sync'];
+const TENANT = ['repositories', 'instances', 'resources', 'capacities', 'settings', 'state', 'sessions'];
+const ME = 'peter';
+const OUT = ['Reading HARNESS_BRIEF.md (412 lines)', '$ git checkout -b baton/R3-1131', 'Edit design/harness/session-panel.tsx (+84 −12)', '$ pnpm -w run check:anchors', '✓ 214 anchors resolved', '$ pnpm test --filter harness', ' PASS  harness/session-panel.test.tsx (12 tests)', 'heartbeat ok · lease extended'];
+const ERR = ['warn: peer dependency react@19 not satisfied', 'warn: snapshot obsolete: tool-call-row › collapsed'];
+
+const REPOS = [
+  { slug: 'docs', name: 'immediately-run/docs', head: 'cabec94c', mode: 'shadow', owner: 'peter', course: 'roadmap-pr', hue: 255 },
+  { slug: 'sdk', name: 'immediately-run/sdk', head: '7e21d0b4', mode: 'authoritative', owner: 'peter', course: 'release', hue: 160 },
+  { slug: 'grove', name: 'immediately-run/grove', head: '3f1c0a9e', mode: 'authoritative', owner: 'ana', course: 'lib', hue: 315 },
+  { slug: 'claude-sessions', name: 'immediately-run/claude-sessions', head: '91aa02c7', mode: 'shadow', owner: 'ana', course: 'archive', hue: 30 },
+];
+const ident = r => ({ letter: r.slug[0].toUpperCase(), monoBg: `oklch(0.5 0.12 ${r.hue})`, org: r.name.split('/')[0], short: r.name.split('/')[1] });
+
+const T = (repo, id, title, st, station, x = {}) => ({ repo, id, title, st, station, tags: [], prereq: [], children: [], goal: '', ...x });
+const TICKETS = [
+  T('docs', 'R3-1131', 'Design the agent harness in Claude Design from HARNESS_BRIEF.md and commit the design', 'running', 'ready', { leg: 'implement', holder: 'mbp-ana-1', attempt: '1 of 3', lease: '30m left', goal: 'harness' }),
+  T('docs', 'R3-1250', 'Three spec anchors name tokens that moved: re-anchor AGENT_RUN_DURABILITY, LLM_AND_AGENTS and TOOLS_ACTIVITY', 'running', 'built', { leg: 'review', holder: 'vm-2', attempt: '2 of 3', lease: '12m left · silent 18m', goal: 'harness' }),
+  T('docs', 'R3-425', 'Host-brokered camera and microphone — capture task, frame stream, host-chrome indicator', 'unconfirmed', 'built', { leg: 'merge', tags: ['authentication', 'drivable-browser'], goal: 'caps', cond: 'C-41' }),
+  T('docs', 'R3-680', 'Tenancy phases 3–4 — drain, then the two-deploy cutover', 'held', 'ready', { leg: 'implement', tags: ['gcloud-admin'], goal: 'venue', whyKind: 'Held', why: 'By peter 2 h ago: “waiting on gcloud-admin grant”.', cond: 'C-43' }),
+  T('docs', 'R3-672', 'The agent venue, rung 2 — the live venue: the test identity, the provider key, the verify-onces and probes', 'blocked', 'ready', { leg: 'implement', tags: ['authentication', 'github-admin', 'llm-call'], goal: 'venue', children: ['R3-1140'], whyKind: 'Retries exhausted', why: 'implement failed 3 of 3. Last: lease expired at 13:24 when mbp-old stopped reporting.', cond: 'C-45' }),
+  T('docs', 'R3-1140', 'Spike: a live Vertex AI round from the host with a browser-obtained Google OAuth token', 'blocked', 'ready', { leg: 'explore', course: 'spike', tags: ['gcloud-admin', 'llm-call'], goal: 'venue', parent: 'R3-672', whyKind: 'Decision open', why: 'vm-3 asked which OAuth client to use.', cond: 'C-42' }),
+  T('docs', 'R3-517', 'Front door: live acceptance on the host, desktop and phone', 'blocked', 'ready', { leg: 'implement', tags: ['authentication', 'real-iphone'], goal: 'front', children: ['R3-1105', 'R3-1106'], whyKind: 'No capable runner', why: 'Needs real-iphone. Only mbp-old had it, and mbp-old is dead.', cond: 'C-44' }),
+  T('docs', 'R3-1105', 'Front door on a real iPhone: Safari share sheet hands a URL to the host', 'blocked', 'ready', { leg: 'implement', tags: ['real-iphone', 'drivable-browser'], goal: 'front', parent: 'R3-517', whyKind: 'No capable runner', why: 'Needs real-iphone. Only mbp-old had it, and mbp-old is dead.', cond: 'C-44' }),
+  T('docs', 'R3-1106', 'Front door on a real iPhone: install-to-home-screen and first launch', 'blocked', 'ready', { leg: 'implement', tags: ['real-iphone'], goal: 'front', parent: 'R3-517', whyKind: 'No capable runner', why: 'Needs real-iphone. Only mbp-old had it, and mbp-old is dead.', cond: 'C-44' }),
+  T('docs', 'R3-1210', 'Consume BOOT_DISPATCH_CANDIDATES from platform-constants in the SDK MainContent probe', 'blocked', 'ready', { leg: 'implement', goal: 'boot', prereq: ['R3-1200'], whyKind: 'Waiting on a prerequisite', why: 'R3-1200 moves the list this ticket reads; it must merge first.' }),
+  T('docs', 'R3-1005', "Remove the benchmark-case input from the reviewer prompt at the pilot window's start", 'ready', 'ready', { leg: 'implement', order: 1 }),
+  T('docs', 'R3-1200', 'Move the boot-dispatch candidate list to @immediately-run/platform-constants', 'ready', 'ready', { leg: 'implement', order: 2, goal: 'boot' }),
+  T('docs', 'R3-787', 'task-input is replayable: the callee polls request-task-input instead of racing a one-shot', 'ready', 'ready', { leg: 'implement', order: 3, tags: ['npm-publish'] }),
+  T('docs', 'R3-808', "openBundle host verb: the file manager's Open as … opens a new present-mode tab", 'ready', 'ready', { leg: 'implement', order: 4, tags: ['drivable-browser', 'npm-publish'], goal: 'caps' }),
+  T('docs', 'R3-1199', "Grove's export map lacks the parts a shell composes: Backlinks by key and Search", 'ready', 'ready', { leg: 'implement', order: 5 }),
+  T('docs', 'R3-1201', 'Grove: export Backlinks and Search from the package root', 'merged', 'merged', { goal: 'boot' }),
+  T('sdk', 'S-91', 'Export createHost from the package root', 'ready', 'ready', { leg: 'implement', order: 1 }),
+  T('sdk', 'S-92', 'Typed errors for host verbs that the shell refuses', 'ready', 'ready', { leg: 'implement', order: 2 }),
+  T('sdk', 'S-90', 'Release 3.4 with the boot-dispatch probe', 'held', 'verified', { leg: 'publish', tags: ['npm-publish'], whyKind: 'Held', why: 'By peter: “waiting on release notes”.', cond: 'C-12' }),
+  T('sdk', 'S-89', 'Release 3.3.2 — patch the bundle resolver', 'merged', 'published'),
+  T('grove', 'G-14', 'Search: rank exact key matches above fuzzy matches', 'ready', 'ready', { leg: 'implement', order: 1 }),
+  T('grove', 'G-12', 'Backlinks by key', 'merged', 'merged'),
+  T('claude-sessions', 'CS-3', 'Index transcripts by ticket id', 'ready', 'ready', { leg: 'collect', order: 1 }),
+];
+
+const L = (name, from, to, output, req, timeout, retries, wait, run, fail, slow) => ({ name, from, to, output, req, timeout, retries, wait, run, fail, slow });
+const COURSES = [
+  { repo: 'docs', slug: 'roadmap-pr', ver: 'v7', end: 'merged', endN: 18, through: '18 merged / 7 d', lead: '1 d 6 h', legs: [
+    L('implement', 'ready', 'built', 'implement.result v2', ['create-pr', 'llm-call'], '90m', '3', '4m', '38m', '6%'),
+    L('review', 'built', 'approved', 'review.verdict v1', ['llm-call'], '45m', '3', '12m', '9m', '14%'),
+    L('merge', 'approved', 'merged', 'merge.result v1', ['create-pr'], '15m', '2', '2h 10m', '3m', '2%', true)] },
+  { repo: 'docs', slug: 'create-pr', ver: 'v4', graph: 'create-pr', through: '7 merged / 24 h', lead: '1 d 2 h', legs: [] },
+  { repo: 'docs', slug: 'spike', ver: 'v1', end: 'reported', endN: 1, through: '3 reported / 7 d', lead: '9 h', legs: [
+    L('explore', 'ready', 'reported', 'spike.report v1', ['llm-call'], '120m', '1', '1d 2h', '54m', '0%', true)] },
+  { repo: 'sdk', slug: 'release', ver: 'v3', end: 'published', endN: 1, through: '2 published / 7 d', lead: '2 d', legs: [
+    L('implement', 'ready', 'built', 'implement.result v2', ['create-pr', 'llm-call'], '90m', '3', '22m', '41m', '9%'),
+    L('verify', 'built', 'verified', 'verify.report v1', ['drivable-browser'], '30m', '2', '8m', '14m', '11%'),
+    L('publish', 'verified', 'published', 'publish.result v1', ['npm-publish'], '10m', '1', '1m', '2m', '0%')] },
+  { repo: 'grove', slug: 'lib', ver: 'v2', end: 'merged', endN: 1, through: '4 merged / 7 d', lead: '7 h', legs: [
+    L('implement', 'ready', 'built', 'implement.result v2', ['create-pr', 'llm-call'], '60m', '3', '1h', '30m', '5%'),
+    L('merge', 'built', 'merged', 'merge.result v1', ['create-pr'], '15m', '2', '5m', '2m', '0%')] },
+  { repo: 'claude-sessions', slug: 'archive', ver: 'v1', end: 'filed', endN: 0, through: '12 filed / 7 d', lead: '20 m', legs: [
+    L('collect', 'ready', 'filed', 'archive.entry v1', [], '10m', '2', '3m', '1m', '0%')] },
+];
+
+// ---------- course map model
+// Forward legs are arrows between ranks; checks (↻) and rework (↩) are tags on the station they start from.
+const GSY = r => 48 + r * 136;
+const GMID = r => GSY(r) + 68;
+const GP = {
+  v: (a, b) => `M${a[0]} ${a[1]} C${a[0]} ${(a[1] + b[1]) / 2} ${b[0]} ${(a[1] + b[1]) / 2} ${b[0]} ${b[1]}`,
+  h: (a, b) => `M${a[0]} ${a[1]} C${(a[0] + b[0]) / 2} ${a[1]} ${(a[0] + b[0]) / 2} ${b[1]} ${b[0]} ${b[1]}`,
+  hv: (a, b) => `M${a[0]} ${a[1]} C${b[0]} ${a[1]} ${b[0]} ${a[1]} ${b[0]} ${b[1]}`,
+  vh: (a, b) => `M${a[0]} ${a[1]} C${a[0]} ${b[1]} ${a[0]} ${b[1]} ${b[0]} ${b[1]}`,
+};
+const GRAPHS = {
+  'create-pr': {
+    w: 740,
+    stations: [['filed', 405, 0, 186], ['pr-open', 250, 1, 0], ['delivered', 560, 1, 3], ['fixed', 250, 2, 24], ['confirmed', 560, 2, 0], ['reviewed', 250, 3, 7], ['archived', 560, 3, 0, true], ['adjudicated', 250, 4, 0], ['merged', 405, 5, 59, true]],
+    legs: [
+      { name: 'implement', kind: 'forward', from: ['filed'], to: ['pr-open', 'delivered'], chip: [405, GMID(0)], q: { blocked: 6, running: 1, ready: 27, waiting: 153 }, at: { filed: { blocked: 6, ready: 27, waiting: 153 } }, output: 'implement.result v2', req: ['create-pr', 'llm-call'], timeout: '3 h', retries: '—', wait: '10.9 h', run: '37 min', fail: '6%',
+        edges: [['v', 'st:filed:bottom', 'chip:top'], ['hv', 'chip:left', 'st:pr-open:top'], ['hv', 'chip:right', 'st:delivered:top']] },
+      { name: 'fix', kind: 'forward', from: ['pr-open'], to: ['fixed'], rework: ['reviewed', 'adjudicated'], chip: [250, GMID(1)], q: { running: 4, ready: 2 }, at: { reviewed: { ready: 2 } }, output: 'fix.result v1', req: ['create-pr', 'llm-call'], timeout: '90 min', retries: '12', wait: '6 min', run: '18 min', fail: '9%',
+        edges: [['v', 'st:pr-open:bottom', 'chip:top'], ['v', 'chip:bottom', 'st:fixed:top']] },
+      { name: 'confirm', kind: 'forward', from: ['delivered'], to: ['confirmed'], chip: [560, GMID(1)], q: { ready: 3 }, at: { delivered: { ready: 3 } }, output: 'confirm.verdict v1', req: ['drivable-browser'], timeout: '30 min', retries: '2', wait: '2 h', run: '8 min', fail: '0%',
+        edges: [['v', 'st:delivered:bottom', 'chip:top'], ['v', 'chip:bottom', 'st:confirmed:top']] },
+      { name: 'review', kind: 'forward', from: ['fixed'], to: ['reviewed'], chip: [250, GMID(2)], q: { waiting: 10 }, at: { fixed: { waiting: 10 } }, output: 'review.verdict v1', req: ['llm-call'], timeout: '45 min', retries: '8', wait: '0 s', run: '3 min', fail: '14%',
+        edges: [['v', 'st:fixed:bottom', 'chip:top'], ['v', 'chip:bottom', 'st:reviewed:top']] },
+      { name: 'archive', kind: 'forward', from: ['fixed', 'confirmed'], to: ['archived'], chip: [560, GMID(2)], q: {}, at: {}, output: 'archive.entry v1', req: [], timeout: '10 min', retries: '2', wait: '—', run: '1 min', fail: '0%',
+        edges: [['v', 'st:confirmed:bottom', 'chip:top'], ['h', 'st:fixed:right', 'chip:left'], ['v', 'chip:bottom', 'st:archived:top']] },
+      { name: 'adjudicate', kind: 'forward', from: ['reviewed'], to: ['adjudicated'], chip: [250, GMID(3)], q: { blocked: 2 }, at: { reviewed: { blocked: 2 } }, output: 'adjudication v1', req: ['llm-call', 'github-admin'], timeout: '30 min', retries: '3', wait: '4.2 h', run: '6 min', fail: '3%',
+        edges: [['v', 'st:reviewed:bottom', 'chip:top'], ['v', 'chip:bottom', 'st:adjudicated:top']] },
+      { name: 'merge', kind: 'forward', from: ['adjudicated', 'confirmed'], to: ['merged'], chip: [405, GMID(4)], q: {}, at: {}, output: 'merge.result v1', req: ['create-pr'], timeout: '15 min', retries: '2', wait: '5 min', run: '2 min', fail: '2%',
+        edges: [['vh', 'st:adjudicated:bottom', 'chip:left'], ['raw', `M644 ${GSY(2)} C700 ${GSY(2)} 700 ${GSY(2)} 700 ${GSY(2) + 56} L700 ${GMID(4) - 56} C700 ${GMID(4)} 700 ${GMID(4)} 644 ${GMID(4)} L463 ${GMID(4)}`], ['v', 'chip:bottom', 'st:merged:top']] },
+      { name: 'run-tests', kind: 'check', on: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], q: { ready: 17 }, at: { fixed: { ready: 14 }, reviewed: { ready: 3 } }, output: 'tests.report v1', req: [], timeout: '30 min', retries: '30', wait: '0 s', run: '24 min', fail: '11%' },
+      { name: 'review-resolution', kind: 'check', on: ['reviewed'], q: {}, at: {}, output: 'review.resolution v1', req: ['llm-call'], timeout: '30 min', retries: '4', wait: '—', run: '5 min', fail: '0%' },
+    ],
+  },
+};
+const GQ = [['blocked', '▲', 'var(--warn)'], ['running', '●', 'var(--ok)'], ['ready', '○', 'var(--fg)'], ['waiting', '◌', 'var(--mut)']];
+const gGlyphs = (q, idleText = 'idle') => { const g = GQ.filter(([k]) => q[k]).map(([k, g, tone]) => ({ g, n: String(q[k]), tone })); return g.length ? g : idleText ? [{ g: '', n: idleText, tone: 'var(--dim)' }] : []; };
+const gState = q => q.blocked ? 'warn' : q.running ? 'ok' : q.ready ? 'ready' : q.waiting ? 'wait' : 'idle';
+const G_TONE = { warn: 'var(--warn)', ok: 'var(--ok)', ready: 'var(--fg)', wait: 'var(--mut)', idle: 'var(--dim)' };
+
+// A linear course becomes the same model: one column, one arrow per leg.
+function linearGraph(c, on) {
+  const names = [c.legs[0].from, ...c.legs.map(l => l.to)];
+  const stations = names.map((id, r) => [id, 370, r, on.filter(t => t.station === id && t.st !== 'running').length, r === names.length - 1]);
+  const legs = c.legs.map((l, r) => {
+    const q = { blocked: on.filter(t => (t.st === 'blocked' || t.st === 'held') && t.station === l.from && t.leg === l.name).length, running: on.filter(t => t.st === 'running' && t.leg === l.name).length, ready: on.filter(t => t.st === 'ready' && t.station === l.from && t.leg === l.name).length, waiting: 0 };
+    return { ...l, kind: 'forward', from: [l.from], to: [l.to], chip: [370, GMID(r)], q, at: { [l.from]: { blocked: q.blocked, ready: q.ready } }, edges: [['v', `st:${l.from}:bottom`, 'chip:top'], ['v', 'chip:bottom', `st:${l.to}:top`]] };
+  });
+  return { w: 740, stations, legs };
+}
+
+const pct = h => (h / 24 * 100).toFixed(2) + '%';
+const mk = (s, e, id, kind = 'ok') => {
+  const n = Math.max(2, Math.round((e - s) * 1.6)), acts = [];
+  for (let i = 0; i < n; i++) { const p = ((i + 0.5) / n) * 100 + ((id.length * (i + 3)) % 7 - 3); acts.push({ left: Math.min(96, Math.max(2, p)).toFixed(1) + '%', width: (2 + (i * 5 + id.length) % 5) + '%' }); }
+  const bg = kind === 'silent' ? 'repeating-linear-gradient(135deg,var(--warnbg) 0 4px,transparent 4px 8px)' : kind === 'reaped' ? 'transparent' : 'var(--bar)';
+  const line = kind === 'silent' ? 'var(--warn)' : kind === 'reaped' ? 'var(--bad)' : 'var(--barline)';
+  return { left: pct(s), width: pct(e - s), label: e - s > 1.6 ? id : '', tip: `${id} · ${kind}`, bg, line, acts };
+};
+
+const RUNNERS = [
+  { name: 'mbp-ana-1', repos: ['docs', 'sdk'], model: 'claude-opus-4.1', harness: 'claude-code', st: 'working', last: '6s ago', tags: ['authentication', 'create-pr', 'drivable-browser', 'llm-call'], activity: 'Edit session-panel.tsx',
+    leg: { id: 'R3-1131', leg: 'implement', stations: 'ready → built', for: '1h 12m', reap: '17:40', left: '30m left', leasePct: '62%', attempt: '1 of 3' },
+    claims: [mk(1.2, 3.6, 'R3-1005'), mk(5, 9.5, 'R3-1090'), mk(14.2, 18, 'R3-1031'), mk(22.8, 24, 'R3-1131')] },
+  { name: 'vm-2', repos: ['docs'], model: 'glm-4.6', harness: 'opencode', st: 'silent', last: '18m ago', tags: ['create-pr', 'llm-call', 'npm-publish'], activity: '— silent 18 min',
+    leg: { id: 'R3-1250', leg: 'review', stations: 'built → approved', for: '48m', reap: '17:22', left: '12m left', leasePct: '18%', attempt: '2 of 3' },
+    claims: [mk(2, 4, 'R3-822'), mk(10, 13.5, 'R3-808'), mk(23.2, 24, 'R3-1250', 'silent')] },
+  { name: 'vm-3', repos: ['docs', 'grove'], model: 'deepseek-v3.2', harness: 'opencode', st: 'idle', last: '9s ago', tags: ['llm-call', 'npm-publish', 'github-admin', 'create-pr'], activity: 'idle since 16:58',
+    foot: 'Idle since 16:58. Last leg: merge on R3-1201, succeeded on attempt 1.', claims: [mk(0.5, 6, 'R3-787'), mk(16, 19.5, 'R3-1201')] },
+  { name: 'mbp-old', repos: ['docs'], model: 'claude-sonnet-4.5', harness: 'claude-code', st: 'dead', last: '3h 41m ago', tags: ['drivable-browser', 'local-host', 'real-iphone'], activity: 'lost heartbeat 13:24',
+    foot: 'Lost heartbeat at 13:24. Its claim on R3-672 (implement, attempt 3 of 3) was reaped. It was the only runner with real-iphone.', claims: [mk(3, 13.4, 'R3-672', 'reaped')] },
+];
+const RST = { working: ['Working', '●', 'var(--ok)'], silent: ['Silent 18 min', '◆', 'var(--warn)'], idle: ['Idle', '○', 'var(--mut)'], dead: ['Dead', '✕', 'var(--dim)'] };
+
+const R = (ticket, leg, n, runner, outcome, at, dur, note) => ({ ticket, leg, n, runner, outcome, at, dur, note });
+const RUNS = [
+  R('R3-1131', 'implement', 1, 'mbp-ana-1', 'Running', '16:28', '1h 12m', 'Branch baton/R3-1131, 3 commits so far.'),
+  R('R3-1250', 'implement', 1, 'vm-3', 'Succeeded', '14:50', '31m', 'implement.result v2 @ 8d01e2f'),
+  R('R3-1250', 'review', 1, 'vm-2', 'Failed', '16:04', '22m', 'Output rejected: review.verdict v1 requires findings[].anchor.'),
+  R('R3-1250', 'review', 2, 'vm-2', 'Running', '16:52', '48m', 'Silent for 18 min; lease reaps 17:22.'),
+  R('R3-425', 'implement', 1, 'mbp-ana-1', 'Succeeded', '15:58', '54m', 'implement.result v2 @ 41c9e2a — reported done, no merge seen.'),
+  R('R3-672', 'implement', 1, 'mbp-old', 'Failed', 'Oct 15', '1h 30m', 'Timed out after 90m.'),
+  R('R3-672', 'implement', 2, 'mbp-old', 'Failed', '07:10', '44m', 'Probe key missing in the venue.'),
+  R('R3-672', 'implement', 3, 'mbp-old', 'Reaped', '10:02', '3h 22m', 'Lease expired at 13:24 when mbp-old stopped reporting.'),
+  R('R3-1201', 'implement', 1, 'vm-3', 'Succeeded', '13:40', '28m', 'implement.result v2 @ 1a77b03'),
+  R('R3-1201', 'merge', 1, 'vm-3', 'Succeeded', '16:55', '3m', 'merge.result v1 @ 3f1c0a9e'),
+];
+const OUTC = { Running: 'var(--ok)', Succeeded: 'var(--ok)', Failed: 'var(--bad)', Reaped: 'var(--bad)' };
+
+const CONDS = [
+  { id: 'C-41', repo: 'docs', kind: 'Unconfirmed', glyph: '◆', tone: 'var(--warn)', tickets: ['R3-425'], title: 'Reported done, not merged', detail: 'mbp-ana-1 reported done 42 min ago; no merge on origin/main yet.', since: '42 min', question: 'Is the work on R3-425 done?', leg: 'merge',
+    options: [['Confirm — move to merged', 'Records the report as the outcome.'], ['Release — back to ready', 'Another runner takes implement again.']] },
+  { id: 'C-42', repo: 'docs', kind: 'Decision open', glyph: '?', tone: 'var(--warn)', tickets: ['R3-1140'], title: 'Which OAuth client?', detail: 'vm-3 asks: use the owner-provisioned OAuth client, or wait for a new one?', since: '1 d 2 h', question: 'vm-3 asks: use the owner-provisioned OAuth client, or wait for a new one?', leg: 'explore',
+    options: [['Use the owner-provisioned client', 'The spike runs today.'], ['Wait for a new client', 'The ticket stays here until one is registered.']] },
+  { id: 'C-43', repo: 'docs', kind: 'Held', glyph: '‖', tone: 'var(--mut)', tickets: ['R3-680'], title: 'Held by peter', detail: '“waiting on gcloud-admin grant” — 2 h ago.', since: '2 h', question: 'Release the hold on R3-680?', leg: 'implement',
+    options: [['Release hold', 'The ticket returns to ready in its old order.'], ['Keep holding', 'Nothing changes.']] },
+  { id: 'C-44', repo: 'docs', kind: 'Nobody can take', glyph: '▲', tone: 'var(--warn)', tickets: ['R3-517', 'R3-1105', 'R3-1106'], title: 'Need real-iphone', detail: 'No alive runner granted here has real-iphone. Oldest has waited 3 d 4 h.', since: '3 d 4 h', question: 'How should these three tickets move?', leg: 'implement',
+    options: [['Grant real-iphone to a runner…', 'Opens grants; the tickets restart when a capable runner is alive.'], ['Re-route without the clause', 'Drops real-iphone from the requires clause.'], ['Leave waiting', 'Nothing changes.']] },
+  { id: 'C-45', repo: 'docs', kind: 'Retries exhausted', glyph: '✕', tone: 'var(--bad)', tickets: ['R3-672'], title: 'implement failed 3 of 3', detail: 'Last: lease expired when mbp-old died.', since: '3 h 41 m', question: 'What should happen to R3-672?', leg: 'implement',
+    options: [['Retry once more', 'One more attempt, on any capable runner.'], ['Hold', 'Parks the ticket until you release it.']] },
+  { id: 'C-12', repo: 'sdk', kind: 'Held', glyph: '‖', tone: 'var(--mut)', tickets: ['S-90'], title: 'Held by peter', detail: '“waiting on release notes” — 5 h ago.', since: '5 h', question: 'Release the hold on S-90?', leg: 'publish',
+    options: [['Release hold', 'publish runs next.'], ['Keep holding', 'Nothing changes.']] },
+];
+
+const GOALS = [
+  { repo: 'docs', id: 'harness', title: 'The agent harness is designed and committed', done: 6 },
+  { repo: 'docs', id: 'venue', title: 'The agent venue is live', done: 2, blocker: 'R3-672 has exhausted its retries; R3-680 is held on a gcloud-admin grant.' },
+  { repo: 'docs', id: 'front', title: 'The front door works on a real iPhone', done: 4, blocker: 'No runner granted here has real-iphone.' },
+  { repo: 'docs', id: 'boot', title: 'Boot dispatch reads its candidates from platform-constants', done: 3 },
+  { repo: 'docs', id: 'caps', title: 'Browser capabilities are brokered by the host', done: 3 },
+];
+
+const ST = { running: ['Running', '●', 'var(--ok)'], unconfirmed: ['Unconfirmed', '◆', 'var(--warn)'], held: ['Held', '‖', 'var(--mut)'], blocked: ['Blocked', '▲', 'var(--warn)'], ready: ['Ready', '○', 'var(--mut)'], merged: ['Done', '✓', 'var(--ok)'] };
+
+class Component extends DCLogic {
+  state = { path: '/', ago: 3, tab: 'all', q: '', toast: '', confirm: null, streams: {}, logs: {}, opt: {}, resolved: {}, done: {}, menu: false, sw: false, swq: '', cfocus: null };
+  logEl = null;
+
+  componentDidMount() {
+    this.onHash = () => { const p = location.hash.replace(/^#/, '') || '/'; if (p !== this.state.path) { this.setState({ path: p, confirm: null, tab: 'all', q: '', menu: false, sw: false, swq: '' }); window.scrollTo(0, 0); } };
+    window.addEventListener('hashchange', this.onHash); this.onHash();
+    this.onKey = e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); this.setState(s => ({ sw: !s.sw, swq: '', menu: false })); return; }
+      if (e.key === 'Escape' && this.state.sw) { this.setState({ sw: false }); return; }
+      if (e.key === 'Escape' && this.state.menu) this.setState({ menu: false });
+    };
+    window.addEventListener('keydown', this.onKey);
+    this.timer = setInterval(() => this.setState(s => ({ ago: s.ago >= 9 ? 0 : s.ago + 1 })), 1000);
+    this.logTimer = setInterval(() => this.pump(), 650);
+    this.applyRoot();
+  }
+  componentDidUpdate() { this.applyRoot(); if (this.logEl) this.logEl.scrollTop = this.logEl.scrollHeight; }
+  componentWillUnmount() { window.removeEventListener('hashchange', this.onHash); window.removeEventListener('keydown', this.onKey); clearInterval(this.timer); clearInterval(this.logTimer); clearTimeout(this.tt); }
+  applyRoot() {
+    const r = document.documentElement, t = this.props.theme ?? 'system';
+    if (t === 'system') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', t);
+    r.setAttribute('data-density', this.props.density ?? 'comfortable');
+  }
+  stamp() { const d = new Date(); return [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()].map(n => String(n).padStart(2, '0')).join(':'); }
+  pump() {
+    const open = Object.keys(this.state.streams).filter(k => this.state.streams[k]);
+    if (!open.length) return;
+    this.setState(s => { const logs = { ...s.logs }; open.forEach(k => { const a = logs[k] || [], i = a.length, err = i % 5 === 3; logs[k] = [...a, { t: this.stamp(), err, text: err ? ERR[i % ERR.length] : OUT[i % OUT.length] }].slice(-200); }); return { logs }; });
+  }
+  say(msg) { clearTimeout(this.tt); this.setState({ toast: msg }); this.tt = setTimeout(() => this.setState({ toast: '' }), 2600); }
+
+  route() {
+    const segs = (this.state.path || '/').split('?')[0].split('/').filter(Boolean).map(decodeURIComponent);
+    if (!segs.length) return { v: 'root' };
+    if (segs[0] === 'login') return { v: 'login' };
+    if (segs[0] === 'repositories' && segs[1]) return { v: 'repo', r: segs[1], s: segs[2] || 'board', id: segs[3] || null };
+    if (TENANT.includes(segs[0])) return { v: 'tenant', s: segs[0] };
+    return { v: 'missing' };
+  }
+
+  renderVals() {
+    const S = this.state, admin = (this.props.role ?? 'admin') === 'admin';
+    const rt = this.route();
+    const visible = REPOS.filter(r => admin || r.owner === ME);
+    const repo = rt.v === 'repo' ? visible.find(r => r.slug === rt.r) : null;
+    const W = 'var(--warn)', D = 'var(--dim)', M = 'var(--mut)';
+    const css = k => k === 'primary' ? 'border:1px solid var(--fg);background:var(--fg);color:var(--bg)' : k === 'danger' ? 'border:1px solid var(--line2);background:var(--panel);color:var(--bad)' : 'border:1px solid var(--line2);background:var(--panel);color:var(--fg)';
+    const act = (label, id, kind = 'plain', confirmText = '', fn = null) => ({ label, id, css: css(kind), on: () => {
+      if (confirmText) this.setState({ confirm: { label: label.replace('…', ''), id, text: confirmText } });
+      else if (fn) fn(); else this.say(`${label.replace('…', '')} · ${id}`);
+    } });
+    const tHref = t => `#/repositories/${t.repo}/tickets/${t.id}`;
+    const rHref = (r, n) => `#/repositories/${r}/runners/${n}`;
+    const cell = (t, mono, ink) => ({ t: String(t), font: mono ? '12.5px/1.6 ui-monospace,Menlo,monospace' : 'inherit', ink: ink || 'var(--fg)' });
+
+    // per-repo derived
+    const condsOf = slug => CONDS.filter(c => c.repo === slug && !S.resolved[c.id]);
+    const ticketsOf = slug => TICKETS.filter(t => t.repo === slug).map(t => {
+      if (t.cond && S.resolved[t.cond]) return { ...t, st: t.st === 'unconfirmed' ? 'merged' : 'ready', station: t.st === 'unconfirmed' ? 'merged' : t.station, why: '', whyKind: '', cond: '' };
+      return t;
+    });
+    const runnersOf = slug => RUNNERS.filter(w => w.repos.includes(slug));
+    const courseOf = t => t.course || (REPOS.find(r => r.slug === t.repo) || {}).course;
+
+    // ---------- side nav
+    const item = (label, href, count = '', tone = D) => { const here = '#' + (S.path || '/'); const cur = here === href || (href.split('/').length > 3 && here.startsWith(href + '/')); return { label, href, count: String(count), tone, current: cur ? 'page' : 'false', bg: cur ? 'var(--line)' : 'transparent', weight: cur ? 600 : 450 }; };
+    const side = [];
+    if (repo) {
+      const b = `#/repositories/${repo.slug}`, tk = ticketsOf(repo.slug), cn = condsOf(repo.slug).length, rn = runnersOf(repo.slug);
+      side.push({ label: 'Work', items: [item('Board', b + '/board'), item('Tickets', b + '/tickets', tk.filter(t => t.st !== 'merged').length), item('Goals', b + '/goals', GOALS.filter(g => g.repo === repo.slug).length), item('Courses', b + '/courses', COURSES.filter(c => c.repo === repo.slug).length)] });
+      side.push({ label: 'People & fleet', items: [item('Conditions', b + '/conditions', cn, cn ? W : D), item('Runners', b + '/runners', `${rn.filter(w => w.st !== 'dead').length}/${rn.length}`)] });
+      side.push({ label: 'Credentials', items: [item('Grants', b + '/grants'), item('Owners', b + '/owners'), item('Tokens', b + '/tokens'), item('MCP keys', b + '/mcp-keys'), item('Sync keys', b + '/sync-keys'), item('Check runners', b + '/check-runners')] });
+      side.push({ label: 'Governance', items: [item('Policy', b + '/policy'), item('Settings', b + '/settings'), item('Bars', b + '/bars'), item('Consents', b + '/consents'), item('Attestations', b + '/attestations')] });
+      const dn = repo.slug === 'docs' ? DISC.filter(d => !S.done[d.key]).length : 0;
+      side.push({ label: 'Mirror', items: [item('Sync', b + '/sync', dn || '', dn ? W : D)] });
+    } else {
+      side.push({ label: admin ? 'All repositories' : 'Your repositories', items: visible.map(r => { const n = condsOf(r.slug).length; return item(r.name.split('/')[1], `#/repositories/${r.slug}`, n || '', n ? W : D); }) });
+    }
+    if (admin) side.push({ label: 'Tenant', items: [item('Registry', '#/repositories', REPOS.length), item('Instances', '#/instances'), item('Resources', '#/resources'), item('Capacities', '#/capacities'), item('Settings', '#/settings'), item('State', '#/state'), item('Sessions', '#/sessions')] });
+
+    // ---------- page flags & head
+    const pg = { login: rt.v === 'login', shell: rt.v !== 'login', root: false, board: false, tickets: false, ticket: false, goals: false, courses: false, course: false, conditions: false, condition: false, runners: false, runner: false, sync: false, table: false, missing: false };
+    const head = { crumbs: [], title: '', sub: '', api: '', hasBadge: false, badge: { label: '', glyph: '', tone: '' }, acts: [] };
+    const out = {};
+    const base = repo ? [{ label: admin ? 'Repositories' : 'Your repositories', href: '#/' }, { label: repo.name, href: `#/repositories/${repo.slug}/board` }] : [];
+    const api = p => 'GET /api' + p;
+    const missing = (title, sub) => { pg.missing = true; head.title = title; head.sub = sub; head.crumbs = [{ label: 'Repositories', href: '#/' }]; head.api = ''; };
+
+    if (rt.v === 'root') {
+      pg.root = true;
+      head.title = admin ? 'All repositories' : 'Your repositories';
+      head.sub = admin ? 'Every repository registered on this tenant. Pick one; every screen after that is about it.' : 'The repositories you own. Pick one; every screen after that is about it.';
+      head.api = api('/repositories');
+      if (admin) head.acts = [act('Register…', 'repository.register')];
+      out.repoCards = visible.map(r => { const tk = ticketsOf(r.slug), c = condsOf(r.slug).length; return { ...ident(r), name: r.name, href: `#/repositories/${r.slug}/board`, head: r.head, owner: r.owner, modeLabel: r.mode.toUpperCase(), modeBorder: r.mode === 'shadow' ? 'dashed' : 'solid', ready: String(tk.filter(t => t.st === 'ready').length), running: String(tk.filter(t => t.st === 'running').length), conds: String(c), condInk: c ? W : 'var(--fg)', border: c ? 'var(--line2)' : 'var(--line)' }; });
+    } else if (rt.v === 'repo' && !repo) {
+      missing('No such repository', admin ? `Nothing is registered as “${rt.r}”.` : `You don’t own a repository called “${rt.r}”.`);
+    } else if (rt.v === 'repo' && !RSCREENS.includes(rt.s)) {
+      missing('No such screen', `“${rt.s}” is not a screen of ${repo.name}.`);
+    } else if (rt.v === 'repo') {
+      const slug = repo.slug, b = `/repositories/${slug}`, tk = ticketsOf(slug), rn = runnersOf(slug);
+      head.crumbs = base;
+
+      if (rt.s === 'board') {
+        pg.board = true; head.title = 'Board'; head.sub = 'The repository as it stands: ready work in the order runners are offered it, live claims, and what the granted fleet can do.'; head.api = api(b + '/board');
+        const alive = rn.filter(w => w.st !== 'dead');
+        const ready = tk.filter(t => t.st === 'ready').sort((a, z) => (a.order || 99) - (z.order || 99)).map((t, i) => {
+          const m = alive.filter(w => t.tags.every(g => w.tags.includes(g))).map(w => w.name + (w.leg ? ' (busy)' : ''));
+          return { n: String(i + 1), id: t.id, title: t.title, href: tHref(t), req: t.tags.join(' · ') || 'no clause', match: m.join(', ') || 'no alive runner', matchInk: m.length ? M : W };
+        });
+        const claims = tk.filter(t => t.st === 'running').map(t => ({ id: t.id, title: t.title, href: tHref(t), holder: t.holder, runnerHref: rHref(slug, t.holder), leg: t.leg, attempt: 'attempt ' + t.attempt, lease: t.lease, tone: t.lease.includes('silent') ? W : M, border: t.lease.includes('silent') ? 'var(--warn)' : 'var(--line)' }));
+        const caps = {}; alive.forEach(w => w.tags.forEach(g => { (caps[g] = caps[g] || []).push(w.name); }));
+        const need = {}; tk.filter(t => t.st !== 'merged').forEach(t => t.tags.forEach(g => { need[g] = (need[g] || 0) + 1; }));
+        const keys = [...new Set([...Object.keys(caps), ...Object.keys(need)])].sort((a, z) => (caps[a] ? 1 : 0) - (caps[z] ? 1 : 0) || a.localeCompare(z));
+        out.board = { ready, claims, noClaims: claims.length === 0, caps: keys.map(k => ({ cap: k, holders: caps[k] ? caps[k].join(', ') : 'no alive runner', need: need[k] ? `${need[k]} open ticket${need[k] > 1 ? 's' : ''} need it` : 'no open ticket needs it', ink: caps[k] ? 'var(--fg)' : W })) };
+        head.acts = [act('Reorder…', 'board.reorder'), act('New ticket…', 'ticket.create', 'primary')];
+      }
+
+      if (rt.s === 'tickets' && !rt.id) {
+        pg.tickets = true; head.title = 'Tickets'; head.sub = 'Every ticket here, where it is on its course, and what is stopping it.'; head.api = api(b + '/tickets');
+        const tabDefs = [['all', 'All', () => true], ['ready', 'Ready', t => t.st === 'ready'], ['running', 'Running', t => t.st === 'running'], ['blocked', 'Blocked', t => t.st === 'blocked' || t.st === 'held'], ['unconfirmed', 'Unconfirmed', t => t.st === 'unconfirmed'], ['merged', 'Done', t => t.st === 'merged']];
+        const q = S.q.trim().toLowerCase(), f = (tabDefs.find(d => d[0] === S.tab) || tabDefs[0])[2];
+        const rows = tk.filter(f).filter(t => !q || (t.id + ' ' + t.title + ' ' + t.tags.join(' ')).toLowerCase().includes(q)).map(t => { const [state, glyph, tone] = ST[t.st]; return { id: t.id, title: t.title, href: tHref(t), state, glyph, tone, station: t.station, pos2: t.st === 'running' ? `${t.leg} · ${t.holder}` : t.leg ? `next: ${t.leg}` : '', req: t.tags.join(' · ') || 'no clause', why: t.why || '', whyKind: t.whyKind || '' }; });
+        out.tabs = tabDefs.map(([k, label, ff]) => { const n = tk.filter(ff).length, sel = S.tab === k; return { label, count: String(n), sel, under: sel ? 'var(--clay)' : 'transparent', weight: sel ? 600 : 450, ink: sel ? 'var(--fg)' : M, tone: k === 'blocked' && n ? W : D, on: () => this.setState({ tab: k }) }; });
+        out.ticketRows = rows; out.noTickets = rows.length === 0; out.q = S.q; out.onQ = e => this.setState({ q: e.target.value });
+        head.acts = [act('New ticket…', 'ticket.create', 'primary')];
+      }
+
+      if (rt.s === 'tickets' && rt.id) {
+        const t = tk.find(x => x.id === rt.id);
+        if (!t) missing('No such ticket', `${rt.id} is not a ticket of ${repo.name}.`);
+        else {
+          pg.ticket = true; head.crumbs = [...base, { label: 'Tickets', href: `#${b}/tickets` }]; head.title = t.title; head.api = api(`${b}/tickets/${t.id}`);
+          const [label, glyph, tone] = ST[t.st]; head.hasBadge = true; head.badge = { label: `${t.id} · ${label}`, glyph, tone };
+          const course = COURSES.find(c => c.repo === slug && c.slug === courseOf(t)) || COURSES[0];
+          const stations = [course.legs[0].from, ...course.legs.map(l => l.to)], at = Math.max(0, stations.indexOf(t.station));
+          const path = stations.map((s, i) => ({ s, arrow: i < stations.length - 1 ? '→' : '', bg: i === at ? 'var(--fg)' : 'transparent', ink: i === at ? 'var(--bg)' : i < at ? M : 'var(--fg)', line: i === at ? 'var(--fg)' : 'var(--line2)' }));
+          const runs = RUNS.filter(r => r.ticket === t.id).map(r => ({ ...r, n: String(r.n), tone: OUTC[r.outcome], runnerHref: rHref(slug, r.runner), logs: `~/.baton/runs/${slug}/${t.id}/${r.leg}-${r.n}/`, transcript: `https://github.com/immediately-run/claude-sessions/tree/main/${slug}/${t.id}/${r.leg}-${r.n}` }));
+          const hist = [{ at: 'Oct 12 09:14', ev: 'Created', by: 'peter', io: `ROADMAP.md → ${t.id}` }, { at: 'Oct 12 09:14', ev: `Routed to ${course.slug} ${course.ver}`, by: 'policy', io: `requires: ${t.tags.join(', ') || '—'}` }];
+          RUNS.filter(r => r.ticket === t.id).forEach(r => { hist.push({ at: r.at, ev: `Claimed ${r.leg} #${r.n}`, by: r.runner, io: `in: ${t.station === 'ready' ? 'brief @ ' + repo.head : 'implement.result v2'}` }); if (r.outcome !== 'Running') hist.push({ at: r.at, ev: `${r.leg} #${r.n} ${r.outcome.toLowerCase()}`, by: r.runner, io: r.note }); });
+          if (t.st === 'held') hist.push({ at: '15:01', ev: 'Held', by: 'peter', io: t.why });
+          if (t.st === 'merged') hist.push({ at: '16:58', ev: 'Reached ' + t.station, by: 'git', io: 'origin/main @ ' + repo.head });
+          const prereqs = t.prereq.map(id => tk.find(x => x.id === id)).filter(Boolean).map(p => ({ id: p.id, title: p.title, href: tHref(p), state: ST[p.st][0], tone: ST[p.st][2] }));
+          const children = t.children.map(id => tk.find(x => x.id === id)).filter(Boolean).map(c => ({ id: c.id, title: c.title, href: tHref(c), state: ST[c.st][0], tone: ST[c.st][2] }));
+          const goal = GOALS.find(g => g.repo === slug && g.id === t.goal);
+          const facts = [{ k: 'Station', v: `${t.station} on ${course.slug} ${course.ver}` }, { k: t.st === 'running' ? 'Current leg' : 'Queued leg', v: t.leg ? (t.st === 'running' ? `${t.leg} · ${t.holder} · attempt ${t.attempt}` : t.leg) : '—' }, { k: 'Requires', v: t.tags.join(' · ') || 'no clause' }, { k: 'Goal', v: goal ? goal.title : '—' }];
+          if (t.parent) facts.push({ k: 'Parent', v: t.parent });
+          if (t.order) facts.push({ k: 'Matching order', v: '#' + t.order });
+          out.tk = { path, facts, runs, noRuns: runs.length === 0, hist, prereqs, children, hasChildren: children.length > 0, blocked: !!(t.why || prereqs.length), why: t.why || '', whyKind: t.whyKind || '', condHref: t.cond ? `#${b}/conditions/${t.cond}` : '', condId: t.cond || '' };
+          const a = [];
+          if (t.st === 'held') a.push(act('Release hold', 'ticket.release', 'primary', '', () => this.say(`Released hold · ${t.id}`)));
+          else if (t.st !== 'merged') a.push(act('Hold', 'ticket.hold'));
+          if (t.st === 'ready' || t.st === 'blocked') a.push(act('Expedite', 'ticket.expedite'));
+          if (t.st !== 'merged') a.push(act('Route…', 'ticket.route'));
+          if (t.id === 'R3-1199' || t.id === 'R3-787') a.push(act('Adopt', 'ticket.adopt'));
+          if (t.cond) a.push(act('Resolve…', 'condition.resolve', 'primary', '', () => { location.hash = `#${b}/conditions/${t.cond}`; }));
+          if (t.st === 'running') a.push(act('Stop leg…', 'ticket.stop', 'danger', `Stop ${t.leg} on ${t.id}? The attempt counts as failed.`));
+          if (t.st !== 'merged') a.push(act('Cancel…', 'ticket.cancel', 'danger', `Cancel ${t.id}? It leaves the board for good.`));
+          head.acts = a;
+        }
+      }
+
+      if (rt.s === 'goals') {
+        pg.goals = true; head.title = 'Goals'; head.sub = 'The objectives work here serves: each goal’s open work in order, how much is done, and what blocks it.'; head.api = api(b + '/goals');
+        out.goals = GOALS.filter(g => g.repo === slug).map(g => { const w = tk.filter(t => t.goal === g.id); const open = w.filter(t => t.st !== 'merged'); const done = g.done + w.length - open.length; return { ...g, done: String(done), open: String(open.length), pct: Math.round(done / (done + open.length || 1) * 100) + '%', blocker: g.blocker || '', work: open.sort((a, z) => (a.order || 50) - (z.order || 50)).map(t => ({ id: t.id, title: t.title, href: tHref(t), state: ST[t.st][0], tone: ST[t.st][2] })) }; });
+        out.noGoals = out.goals.length === 0;
+        head.acts = [act('New goal…', 'goal.create')];
+      }
+
+      if (rt.s === 'courses' && !rt.id) {
+        pg.courses = true; head.title = 'Courses'; head.sub = 'The stations a ticket rests at and the legs that carry it between them.'; head.api = api(b + '/courses');
+        out.courseCards = COURSES.filter(c => c.repo === slug).sort((a, z) => (z.graph ? 1 : 0) - (a.graph ? 1 : 0)).map(c => { const g = c.graph && GRAPHS[c.graph]; return { name: `${c.slug} ${c.ver}`, href: `#${b}/courses/${c.slug}`, stations: g ? `${g.stations[0][0]} → … → ${g.stations[g.stations.length - 1][0]} · ${g.stations.length} stations · ${g.legs.length} legs` : [c.legs[0].from, ...c.legs.map(l => l.to)].join(' → '), live: g ? String(g.stations.reduce((n, s) => n + s[3], 0) + g.legs.reduce((n, l) => n + (l.q.running || 0), 0)) : String(tk.filter(t => courseOf(t) === c.slug && t.st !== 'merged').length), through: c.through }; });
+      }
+
+      if (rt.s === 'courses' && rt.id) {
+        const c = COURSES.find(x => x.repo === slug && x.slug === rt.id);
+        if (!c) missing('No such course', `${rt.id} is not a course of ${repo.name}.`);
+        else {
+          pg.course = true; head.crumbs = [...base, { label: 'Courses', href: `#${b}/courses` }]; head.title = `${c.slug} ${c.ver}`; head.api = api(`${b}/courses/${c.slug}`);
+          head.sub = 'Where tickets rest, which legs move them on, and what each leg’s queue holds. Pick a leg or a station to follow it.';
+          const on = tk.filter(t => courseOf(t) === c.slug);
+          const G = c.graph ? GRAPHS[c.graph] : linearGraph(c, on);
+          const stations = G.stations.map(([id, x, r, resting, terminal]) => ({ id, x, y: GSY(r), resting, terminal: !!terminal }));
+          const stBy = Object.fromEntries(stations.map(s => [s.id, s]));
+          const legsM = G.legs.map(l => ({ ...l, from: l.from || [], to: l.to || [], rework: l.rework || [], on: l.on || [], q: l.q || {}, at: l.at || {} }));
+          const touches = l => [...new Set([...l.from, ...l.to, ...l.rework, ...l.on])];
+          const focus = S.cfocus && S.cfocus.course === c.slug ? S.cfocus : null;
+          const legHot = l => !focus || (focus.kind === 'leg' ? focus.id === l.name : touches(l).includes(focus.id));
+          const hotStations = new Set(!focus ? stations.map(s => s.id) : focus.kind === 'leg' ? touches(legsM.find(l => l.name === focus.id) || { from: [], to: [], rework: [], on: [] }) : [focus.id, ...legsM.filter(l => touches(l).includes(focus.id)).flatMap(touches)]);
+          const pick = (kind, id) => () => this.setState(s => ({ cfocus: s.cfocus && s.cfocus.kind === kind && s.cfocus.id === id && s.cfocus.course === c.slug ? null : { course: c.slug, kind, id } }));
+          const isSel = (kind, id) => !!focus && focus.kind === kind && focus.id === id;
+          const FADE = '0.16';
+          const anchor = (ref, chip) => {
+            const [k, a, side] = ref.split(':');
+            if (k === 'chip') { const [x, y] = chip; return { top: [x, y - 19], bottom: [x, y + 19], left: [x - 58, y], right: [x + 58, y] }[a]; }
+            const s = stBy[a]; return { top: [s.x, s.y - 24], bottom: [s.x, s.y + 24], left: [s.x - 84, s.y], right: [s.x + 84, s.y] }[side];
+          };
+          const edges = [], chips = [], badgeMap = {};
+          legsM.forEach(l => {
+            const st = gState(l.q), hot = legHot(l), sel = isSel('leg', l.name), op = hot ? '1' : FADE;
+            (l.edges || []).forEach(([mode, a, bb]) => {
+              const intoStation = mode !== 'raw' ? bb.startsWith('st:') : true;
+              edges.push({ d: mode === 'raw' ? a : GP[mode](anchor(a, l.chip), anchor(bb, l.chip)), stroke: G_TONE[st], sw: sel ? '3' : '2', dash: st === 'warn' ? '6 5' : 'none', marker: intoStation ? `url(#cg-${st})` : 'none', op });
+            });
+            if (l.chip) chips.push({ name: l.name, left: l.chip[0] - 58, top: l.chip[1] - 19, glyphs: gGlyphs(l.q), summary: gGlyphs(l.q).map(g => g.g + g.n).join(' '), border: sel ? '2px solid var(--fg)' : `1px ${st === 'warn' ? 'dashed' : 'solid'} ${st === 'idle' ? 'var(--line2)' : G_TONE[st]}`, op, pressed: sel ? 'true' : 'false', on: pick('leg', l.name) });
+            const tag = (sid, txt, tip) => { (badgeMap[sid] = badgeMap[sid] || []).push({ txt, tip, glyphs: gGlyphs(l.at[sid] || {}, ''), line: sel ? 'var(--fg)' : 'var(--line2)', lineStyle: l.kind === 'check' ? 'solid' : 'dashed', op, pressed: sel ? 'true' : 'false', on: pick('leg', l.name) }); };
+            l.on.forEach(sid => tag(sid, `↻ ${l.name}`, `${l.name} runs at ${sid}; the ticket stays at ${sid}`));
+            l.rework.forEach(sid => tag(sid, `↩ ${l.name} → ${l.to[0]}`, `${l.name} sends tickets from ${sid} back to ${l.to[0]}`));
+          });
+          const badges = Object.entries(badgeMap).map(([sid, items]) => { const s = stBy[sid], w = Math.min(190, s.x - 84 - 16); return { left: s.x - 84 - 10 - w, top: s.y - 24, w, items }; });
+          const gStations = stations.map(s => { const sel = isSel('station', s.id); return { ...s, left: s.x - 84, top: s.y - 24, resting: String(s.resting), endNote: s.terminal ? ', end of course' : '', countInk: s.resting ? 'var(--fg)' : 'var(--dim)', border: sel ? '2px solid var(--fg)' : s.terminal ? '3px double var(--fg)' : '1px solid var(--line2)', op: hotStations.has(s.id) ? '1' : '0.3', pressed: sel ? 'true' : 'false', on: pick('station', s.id) }; });
+          const fmtQ = q => GQ.filter(([k]) => q[k]).map(([k]) => `${q[k]} ${k}`).join(' · ') || 'nothing queued';
+          let sel = null;
+          if (focus && focus.kind === 'leg') {
+            const l = legsM.find(x => x.name === focus.id);
+            if (l) {
+              const kindText = l.kind === 'check' ? 'Check leg ↻' : l.rework.length ? 'Forward leg, also rework ↩' : 'Forward leg';
+              const sub = l.kind === 'check' ? `Runs at ${l.on.join(', ')}; the ticket stays where it is.` : `Takes tickets from ${l.from.join(' or ')} to ${l.to.join(' or ')}.` + (l.rework.length ? ` Also sends tickets back from ${l.rework.join(' and ')} to ${l.to[0]}.` : '');
+              const where = Object.entries(l.at).map(([sid, q]) => `${sid}: ${fmtQ(q)}`).join('\n') || '—';
+              sel = { kind: kindText, title: l.name, sub, facts: [{ k: 'Queue', v: fmtQ(l.q), ink: G_TONE[gState(l.q)] === 'var(--dim)' ? 'var(--mut)' : G_TONE[gState(l.q)] }, { k: 'Queued at', v: where }, { k: 'Output', v: l.output || '—' }, { k: 'Requires', v: (l.req || []).join(' · ') || '—' }, { k: 'Timeout', v: l.timeout || '—' }, { k: 'Max runs', v: l.retries || '—' }, { k: 'p50 wait · run', v: `${l.wait || '—'} · ${l.run || '—'}` }].map(f => ({ ink: 'var(--fg)', ...f })) };
+            }
+          } else if (focus && focus.kind === 'station') {
+            const s = stBy[focus.id];
+            if (s) {
+              const leaves = legsM.filter(l => l.from.includes(s.id)).map(l => l.name), back = legsM.filter(l => l.rework.includes(s.id)).map(l => `${l.name} → ${l.to[0]}`), checks = legsM.filter(l => l.on.includes(s.id)).map(l => l.name), arrives = legsM.filter(l => l.to.includes(s.id)).map(l => l.name);
+              const waitingHere = legsM.filter(l => l.at[s.id]).map(l => `${l.name}: ${fmtQ(l.at[s.id])}`).join('\n');
+              sel = { kind: s.terminal ? 'Station · end of course' : 'Station', title: s.id, sub: s.terminal ? `${s.resting} tickets finished here.` : `${s.resting} tickets resting here.`, facts: [{ k: 'Waiting for', v: waitingHere || '—' }, { k: 'Arrives by', v: arrives.join(', ') || '— (entry)' }, { k: 'Leaves by', v: leaves.join(', ') || (s.terminal ? '— (end)' : '—') }, { k: 'Checks here', v: checks.join(', ') || '—' }, { k: 'Sent back by', v: back.join(', ') || '—' }].map(f => ({ ink: 'var(--fg)', ...f })) };
+            }
+          }
+          const groupDefs = [['Forward legs', l => l.kind === 'forward', '↓'], ['Checks', l => l.kind === 'check', '↻']];
+          const maxY = Math.max(...stations.map(s => s.y));
+          out.gr = { w: G.w, h: maxY + 24 + 26, edges, chips, badges, stations: gStations, hasSel: !!sel, noSel: !sel, sel: sel || { kind: '', title: '', sub: '', facts: [] }, onClear: () => this.setState({ cfocus: null }),
+            groups: groupDefs.map(([label, f, glyph]) => ({ label, legs: legsM.filter(f).map(l => { const s2 = isSel('leg', l.name); return { name: l.name, glyph: l.rework.length ? '↓↩' : glyph, glyphs: gGlyphs(l.q), pressed: s2 ? 'true' : 'false', bg: s2 ? 'var(--line)' : 'transparent', on: pick('leg', l.name) }; }) })).filter(g => g.legs.length) };
+          const legs = legsM.map(l => ({ ...l, fromTo: l.kind === 'check' ? `${l.on.join(', ')} → stays` : `${l.from.join(', ')} → ${l.to.join(', ')}` + (l.rework.length ? ` (↩ from ${l.rework.join(', ')})` : ''), reqText: (l.req || []).join(' · ') || '—', tone: gState(l.q) === 'warn' ? W : 'var(--fg)' }));
+          const pathStations = stations.map(s => s.id);
+          const gs = c.graph ? [{ k: 'Runners', v: '56 declaring · 2 alive' }, { k: 'On the course', v: '284 tickets' }, { k: 'Merged, 24 h', v: '7' }, { k: 'Archived, 24 h', v: '0' }] : [{ k: 'Throughput', v: c.through }, { k: 'Lead time p50', v: c.lead }, { k: 'On the course now', v: String(on.filter(t => t.st !== 'merged').length) }, { k: 'Slowest wait', v: c.legs.reduce((a, l) => l.slow ? l.name + ' · ' + l.wait : a, '—') }];
+          out.co = { legs, stats: gs, hasPaths: on.length > 0,
+            paths: on.map(t => { const at = Math.max(0, pathStations.indexOf(t.station)); return { id: t.id, title: t.title, href: tHref(t), path: pathStations.map((s, i) => ({ s, bg: i === at ? 'var(--fg)' : 'transparent', ink: i === at ? 'var(--bg)' : i < at ? D : M, line: i === at ? 'var(--fg)' : 'var(--line)' })) }; }) };
+          head.acts = [act('Edit course…', 'course.update')];
+        }
+      }
+
+      if (rt.s === 'conditions' && !rt.id) {
+        pg.conditions = true; head.title = 'Conditions'; head.sub = 'What waits on a person. Each one opens its resolve page; one click there records the answer and restarts the leg.'; head.api = api(b + '/conditions');
+        out.condRows = condsOf(slug).map(c => ({ ...c, subject: c.tickets.length > 1 ? `${c.tickets.length} tickets` : c.tickets[0], href: `#${b}/conditions/${c.id}` }));
+        out.noConds = out.condRows.length === 0;
+      }
+
+      if (rt.s === 'conditions' && rt.id) {
+        const c = CONDS.find(x => x.repo === slug && x.id === rt.id);
+        if (!c) missing('No such condition', `${rt.id} is not open on ${repo.name}.`);
+        else {
+          pg.condition = true; head.crumbs = [...base, { label: 'Conditions', href: `#${b}/conditions` }]; head.title = c.title; head.api = api(`${b}/conditions/${c.id}`);
+          head.hasBadge = true; head.badge = { label: `${c.id} · ${c.kind}`, glyph: c.glyph, tone: c.tone };
+          const sel = S.opt[c.id] ?? 0, done = S.resolved[c.id];
+          out.cd = { facts: [{ k: 'Waiting since', v: c.since + ' ago' }, { k: 'What happened', v: c.detail }, { k: 'Restarts', v: `${c.leg} on ${c.tickets.join(', ')}` }, { k: 'Who can resolve', v: 'Owners of ' + repo.name }],
+            tickets: c.tickets.map(id => tk.find(t => t.id === id)).filter(Boolean).map(t => ({ id: t.id, title: t.title, href: tHref(t) })),
+            question: c.question, open: !done, closed: !!done, closedText: done ? `Resolved: ${done}. ${c.leg} restarted.` : '',
+            options: c.options.map(([label, hint], i) => ({ label, hint, sel: i === sel, line: i === sel ? 'var(--fg)' : 'var(--line)', on: () => this.setState(s => ({ opt: { ...s.opt, [c.id]: i } })) })),
+            restartLabel: `${c.options[sel][0].replace('…', '')} and restart ${c.leg}`,
+            onResolve: e => { e.preventDefault(); this.setState(s => ({ resolved: { ...s.resolved, [c.id]: c.options[sel][0].replace('…', '') } })); this.say(`Resolved ${c.id} · ${c.leg} restarted`); } };
+        }
+      }
+
+      if (rt.s === 'runners' && !rt.id) {
+        pg.runners = true; head.title = 'Runners'; head.sub = 'The fleet granted to this repository: alive or not, the claim each holds, and what it is doing.'; head.api = api(b + '/runners');
+        out.runnerRows = rn.map(w => { const [state, glyph, tone] = RST[w.st]; const t = w.leg && tk.find(x => x.id === w.leg.id); return { name: w.name, href: rHref(slug, w.name), state, glyph, tone, ink: w.st === 'dead' ? D : 'var(--fg)', claim: t ? `${t.id} · ${w.leg.leg} · ${t.title}` : w.leg ? `${w.leg.id} (another repository)` : '—', activity: w.activity, last: w.last }; });
+      }
+
+      if (rt.s === 'runners' && rt.id) {
+        const w = rn.find(x => x.name === rt.id);
+        if (!w) missing('No such runner', `${rt.id} is not granted to ${repo.name}.`);
+        else {
+          pg.runner = true; head.crumbs = [...base, { label: 'Runners', href: `#${b}/runners` }]; head.title = w.name; head.api = api(`${b}/runners/${w.name}`);
+          const [state, glyph, tone] = RST[w.st]; head.hasBadge = true; head.badge = { label: state, glyph, tone };
+          head.sub = `${w.model} · ${w.harness} · last report ${w.last} · granted to ${w.repos.join(', ')}`;
+          const t = w.leg && tk.find(x => x.id === w.leg.id);
+          const streaming = !!(S.streams[w.name] && t);
+          out.rn = { tags: w.tags, tone, border: w.st === 'silent' ? 'var(--warn)' : 'var(--line)', foot: w.foot || '', claims: w.claims,
+            leg: t ? { ...w.leg, title: t.title, href: tHref(t) } : null,
+            streaming, streamLabel: streaming ? 'Stop streaming' : 'Stream stdout / stderr',
+            lines: (S.logs[w.name] || []).map(l => ({ ...l, c: l.err ? 'var(--termerr)' : 'var(--termfg)' })), logRef: el => { this.logEl = el; },
+            onStream: () => this.setState(s => ({ streams: { ...s.streams, [w.name]: !s.streams[w.name] } })),
+            runs: RUNS.filter(r => r.runner === w.name).map(r => ({ ...r, n: String(r.n), tone: OUTC[r.outcome], href: `#${b}/tickets/${r.ticket}` })) };
+          const a = [act('Request status', 'runner.status')];
+          if (t) a.push(act('Interrupt leg…', 'runner.interrupt', 'danger', `Interrupt ${w.leg.leg} on ${w.leg.id}? The attempt counts as failed.`));
+          head.acts = a;
+        }
+      }
+
+      if (rt.s === 'sync') {
+        pg.sync = true; head.title = 'Sync'; head.sub = 'The mirror’s view of git: the head it has seen, what it observed, what it expects next, and where the two disagreed.'; head.api = api(b + '/sync');
+        const docs = slug === 'docs';
+        const disc = docs ? DISC.filter(d => !S.done[d.key]).map(d => ({ ...d, href: `#${b}/tickets/${d.id}`, onAct: () => { this.setState(s => ({ done: { ...s.done, [d.key]: true } })); this.say(`${d.act} · ${d.id}`); } })) : [];
+        out.sy = { heads: [{ k: 'Git head', v: `origin/main @ ${repo.head}` }, { k: 'Baton head', v: `${repo.head} · in step` }, { k: 'Mode', v: repo.mode }, { k: 'Last observation', v: '9 s ago' }],
+          disc, discN: String(disc.length), noDisc: disc.length === 0,
+          obs: docs ? [{ at: '17:09:51', what: `push origin/main ${repo.head}`, effect: 'R3-1201 → merged' }, { at: '16:52:10', what: 'push baton/R3-1250 (+1)', effect: 'review #2 claimed by vm-2' }, { at: '16:28:44', what: 'create baton/R3-1131', effect: 'implement #1 claimed by mbp-ana-1' }, { at: '15:58:02', what: 'push baton/R3-425 41c9e2a', effect: 'reported done; merge awaited' }] : [{ at: '17:02:13', what: `push origin/main ${repo.head}`, effect: 'no ticket changed' }],
+          wanted: docs ? [{ what: 'merge of baton/R3-425 into main', why: 'R3-425 reported done', state: 'missing', tone: W }, { what: 'heartbeat commit on baton/R3-1250', why: 'vm-2 holds review', state: 'late 18m', tone: W }, { what: 'branch baton/R3-1131', why: 'mbp-ana-1 holds implement', state: 'present', tone: 'var(--ok)' }] : [{ what: 'nothing', why: 'no claim is live', state: '—', tone: M }] };
+        head.acts = [act('Force resync', 'repository.resync')];
+      }
+
+      const TB = REPO_TABLES(repo, rn, tk, cell, act);
+      if (TB[rt.s]) { pg.table = true; Object.assign(head, { title: TB[rt.s].title, sub: TB[rt.s].sub, api: api(`${b}/${rt.s}`), acts: TB[rt.s].acts || [] }); out.tbl = TB[rt.s]; }
+    } else if (rt.v === 'tenant') {
+      if (!admin) missing('Admins only', 'Tenant screens are for tenant admins. Owners see their repositories.');
+      else {
+        const TB = TENANT_TABLES(cell, act);
+        pg.table = true; const x = TB[rt.s]; head.crumbs = [{ label: 'Tenant', href: '#/repositories' }]; Object.assign(head, { title: x.title, sub: x.sub, api: api('/' + rt.s), acts: x.acts || [] }); out.tbl = x;
+      }
+    } else if (rt.v === 'missing') missing('No such screen', 'This address is not part of Baton.');
+
+    if (out.tbl) { const x = out.tbl; out.tbl = { ...x, note: x.note || '', hasActs: !!x.rows.some(r => r.acts && r.acts.length), rows: x.rows.map(r => ({ ...r, acts: r.acts || [] })), empty: x.rows.length === 0, emptyText: x.emptyText || 'Nothing here yet.', minw: x.minw || '640px' }; if (out.tbl.hasActs) out.tbl.grid += ' 190px', out.tbl.cols = [...x.cols, '']; }
+
+    const cf = S.confirm;
+    Object.assign(head, { confirming: !!cf, showActs: !cf && head.acts.length > 0, confirmText: cf ? cf.text : '', confirmLabel: cf ? cf.label : '', onConfirm: () => { this.say(`${cf.label} · sent (${cf.id})`); this.setState({ confirm: null }); }, onBack: () => this.setState({ confirm: null }) });
+
+    let strip = {};
+    if (repo) { const tk = ticketsOf(repo.slug), n = condsOf(repo.slug).length, b = `#/repositories/${repo.slug}`; strip = { running: String(tk.filter(t => t.st === 'running').length), ready: String(tk.filter(t => t.st === 'ready').length), needs: String(n), needsInk: n ? W : M, runHref: b + '/runners', readyHref: b + '/board', needsHref: b + '/conditions', shadow: repo.mode === 'shadow', onCut: () => this.say(`Cut-over of ${repo.name} needs a confirmed action: baton owner cutover`) }; }
+
+    // ---------- repository switcher
+    const keep = rt.v === 'repo' && RSCREENS.includes(rt.s) ? rt.s : 'board';
+    const sq = S.swq.trim().toLowerCase();
+    const swItems = visible.filter(r => !sq || r.name.toLowerCase().includes(sq)).map(r => {
+      const tk = ticketsOf(r.slug), n = condsOf(r.slug).length, cur = !!repo && repo.slug === r.slug;
+      return { ...ident(r), href: `#/repositories/${r.slug}/${keep}`, current: cur ? 'page' : 'false', check: cur ? '✓' : '', bg: cur ? 'var(--sunk)' : 'transparent', mode: r.mode,
+        ready: String(tk.filter(t => t.st === 'ready').length), running: String(tk.filter(t => t.st === 'running').length), needs: String(n), needsInk: n ? W : M, needsWeight: n ? 600 : 400 };
+    });
+    const closeSw = () => this.setState({ sw: false, swq: '' });
+    const sw = {
+      open: S.sw && pg.shell, q: S.swq, items: swItems, none: swItems.length === 0, admin,
+      keepLine: keep === 'board' ? 'opens its Board' : `stays on ${keep}`,
+      cur: repo ? ident(repo) : { letter: '∗', monoBg: 'var(--dim)', org: 'Baton', short: admin ? 'All repositories' : 'Your repositories' },
+      onOpen: () => this.setState({ sw: true, swq: '', menu: false }), onClose: closeSw,
+      onQ: e => this.setState({ swq: e.target.value }),
+      onKey: e => { if (e.key === 'Enter' && swItems[0]) { e.preventDefault(); closeSw(); location.hash = swItems[0].href; } },
+      inputRef: el => { if (el && !this.swFocused) { this.swFocused = true; setTimeout(() => el.focus(), 0); } if (!el) this.swFocused = false; },
+    };
+
+    return {
+      pg, side, head, sw, inRepo: !!repo && pg.shell && !pg.missing, repo: repo ? { ...repo, ...ident(repo), modeLabel: repo.mode.toUpperCase(), modeBorder: repo.mode === 'shadow' ? 'dashed' : 'solid' } : { name: '', head: '', modeLabel: '', letter: '', monoBg: 'transparent', org: '', short: '', modeBorder: 'solid' }, strip,
+      ago: S.ago, toast: S.toast, roleLabel: admin ? 'admin' : 'owner',
+      menuOpen: S.menu ? 'true' : 'false', openMenu: () => this.setState({ menu: true }), closeMenu: () => { if (this.state.menu) this.setState({ menu: false }); },
+      topTitle: repo ? repo.name.split('/')[1] : 'Baton',
+      ticks: ['18:00', '21:00', '00:00', '03:00', '06:00', '09:00', '12:00', '15:00'].map((label, i) => ({ label, left: pct(0.83 + i * 3) })),
+      onLogin: e => { e.preventDefault(); location.hash = '#/'; },
+      repoCards: [], board: { ready: [], claims: [], caps: [], noClaims: false }, tabs: [], ticketRows: [], noTickets: false, q: S.q, onQ: () => {},
+      tk: { path: [], facts: [], runs: [], hist: [], prereqs: [], children: [] }, goals: [], noGoals: false, courseCards: [], co: { legs: [], stats: [], paths: [], hasPaths: false }, gr: { w: 740, h: 400, edges: [], chips: [], badges: [], stations: [], groups: [], hasSel: false, noSel: true, sel: { kind: '', title: '', sub: '', facts: [] } },
+      condRows: [], noConds: false, cd: { facts: [], tickets: [], options: [] }, runnerRows: [], rn: { tags: [], claims: [], runs: [], lines: [] },
+      sy: { heads: [], disc: [], obs: [], wanted: [] }, tbl: { cols: [], rows: [], grid: '1fr' },
+      ...out,
+    };
+  }
+}
+
+const DISC = [
+  { key: 'd1', kind: 'claim-vanished', id: 'R3-787', had: 'claimed by vm-3, lease to 15:02', git: 'merged at 2b05f53a by another branch', age: '2h 14m', act: 'Accept history' },
+  { key: 'd2', kind: 'adoption', id: 'R3-1199', had: 'ready, unclaimed', git: 'branch baton/R3-1199 pushed by an unregistered runner', age: '41m', act: 'Confirm adoption' },
+];
+
+function REPO_TABLES(repo, rn, tk, c, act) {
+  const ro = 'Read-only. Change with baton owner … on the CLI, or a confirmed action.';
+  const M = 'var(--mut)', W = 'var(--warn)';
+  const grantsActs = [act('Grant…', 'grant.create', 'primary', `Grants change who may work on ${repo.name}. Continue to the CLI command?`)];
+  return {
+    grants: { title: 'Grants', sub: 'Which runners may claim work here, and with which capabilities.', note: ro, cols: ['Runner', 'Capabilities', 'Granted by', 'Since'], grid: '120px minmax(0,1fr) 110px 110px', acts: grantsActs,
+      rows: rn.map(w => ({ cells: [c(w.name, true), c(w.tags.join(' · '), true, M), c('peter', true, M), c(w.name === 'mbp-old' ? 'Aug 30' : 'Sep 21', true, M)] })) },
+    owners: { title: 'Owners', sub: 'People who may act on this repository.', note: ro, cols: ['Owner', 'Key', 'Added', 'Last used'], grid: '120px minmax(0,1fr) 110px 110px',
+      rows: [{ cells: [c(repo.owner, true), c('bt_owner_' + repo.slug.slice(0, 3) + '…4f1a', true, M), c('Aug 02', true, M), c('2 h ago', true, M)] }] },
+    tokens: { title: 'Tokens', sub: 'API tokens scoped to this repository.', note: ro, cols: ['Name', 'Scope', 'Created', 'Expires'], grid: 'minmax(0,1fr) 180px 110px 110px',
+      rows: [{ cells: [c('ci-status', true), c('read:board', true, M), c('Sep 12', true, M), c('Dec 12', true, M)] }, { cells: [c('dashboard-embed', true), c('read:*', true, M), c('Oct 01', true, M), c('never', true, W)] }] },
+    'mcp-keys': { title: 'MCP keys', sub: 'Keys that let an MCP client read or act on this repository.', note: ro, cols: ['Key', 'Client', 'Tools', 'Last used'], grid: '160px 160px minmax(0,1fr) 110px',
+      rows: [{ cells: [c('mcp_' + repo.slug + '_01', true), c('claude-code', true, M), c('tickets.read · conditions.resolve', true, M), c('6 min ago', true, M)] }] },
+    'sync-keys': { title: 'Sync keys', sub: 'Keys the mirror uses to read git.', note: ro, cols: ['Key', 'Remote', 'Direction', 'Last fetch'], grid: '160px minmax(0,1fr) 110px 110px',
+      rows: [{ cells: [c('deploy-' + repo.slug, true), c('git@github.com:' + repo.name + '.git', true, M), c('read', true, M), c('9 s ago', true, M)] }] },
+    'check-runners': { title: 'Check runners', sub: 'Runners that execute bars’ checks rather than legs.', note: ro, cols: ['Name', 'Checks', 'State', 'Last run'], grid: '140px minmax(0,1fr) 110px 110px',
+      rows: repo.slug === 'docs' ? [{ cells: [c('anchors-ci', true), c('check:anchors · check:links', true, M), c('● alive', false, 'var(--ok)'), c('17:08', true, M)] }] : [], emptyText: 'No check runner is registered here.' },
+    policy: { title: 'Policy', sub: 'The knobs that decide how work is offered and retried here.', cols: ['Rule', 'Value', 'Set by'], grid: 'minmax(140px,220px) minmax(0,1fr) 110px', acts: [act('Change…', 'policy.update', 'plain', 'Policy changes apply to every ticket here. Continue?')],
+      rows: [{ cells: [c('tier ceiling', true), c('critical'), c('peter', true, M)] }, { cells: [c('retry', true), c('3 attempts, backoff 5m ×2'), c('default', true, M)] }, { cells: [c('lease', true), c('60m, heartbeat every 2m, reap after 3 misses'), c('default', true, M)] }, { cells: [c('matching', true), c('order, then oldest; expedite jumps the order'), c('default', true, M)] }] },
+    settings: { title: 'Settings', sub: 'Repository settings.', cols: ['Setting', 'Value', 'Source'], grid: 'minmax(140px,220px) minmax(0,1fr) 110px', acts: [act('Change…', 'settings.update', 'plain', 'Change repository settings?')],
+      rows: [{ cells: [c('transcripts', true), c('immediately-run/claude-sessions', true, M), c('owner', true, M)] }, { cells: [c('default course', true), c(repo.course, true, M), c('owner', true, M)] }, { cells: [c('mode', true), c(repo.mode, true, M), c('admin', true, M)] }] },
+    bars: { title: 'Bars', sub: 'Floors work must clear before it reaches a station.', cols: ['Bar', 'Applies to', 'Floor', 'State'], grid: 'minmax(140px,1fr) 160px minmax(0,1fr) 100px',
+      rows: repo.slug === 'docs' ? [{ cells: [c('anchors resolve', true), c('built → approved', true, M), c('0 broken anchors'), c('in force', false, 'var(--ok)')] }, { cells: [c('owner review', true), c('approved → merged', true, M), c('one owner approval for tier critical'), c('scheduled Nov 15', false, W)] }] : [], emptyText: 'No bar is in force or scheduled.' },
+    consents: { title: 'Consents', sub: 'What people have agreed agents may do on their behalf.', cols: ['Person', 'Consents to', 'Signed', 'Expires'], grid: '110px minmax(0,1fr) 110px 110px',
+      rows: [{ cells: [c('peter', true), c('agents open PRs under my GitHub identity'), c('Aug 02', true, M), c('Feb 02', true, M)] }] },
+    attestations: { title: 'Attestations', sub: 'People’s signed statements about specific work.', cols: ['Statement', 'By', 'Ticket', 'Signed'], grid: 'minmax(0,1fr) 110px 110px 110px',
+      rows: tk.filter(t => t.st === 'merged').map(t => ({ cells: [c(`Reviewed and accept “${t.title}”`), c('peter', true, M), c(t.id, true), c('16:59', true, M)] })), emptyText: 'No attestation is signed yet.' },
+  };
+}
+
+function TENANT_TABLES(c, act) {
+  const M = 'var(--mut)', O = 'var(--ok)', W = 'var(--warn)';
+  return {
+    repositories: { title: 'Registry', sub: 'Every repository registered on this tenant.', cols: ['Repository', 'Owner', 'Mode', 'Head', 'Last sync'], grid: 'minmax(0,1fr) 80px 120px 90px 90px', minw: '860px', acts: [act('Register…', 'repository.register', 'primary')],
+      rows: REPOS.map(r => ({ cells: [c(r.name, true), c(r.owner, true, M), c(r.mode, true, M), c(r.head, true, M), c('9 s ago', true, M)], acts: [act('Force resync', 'repository.resync'), act('Retire…', 'repository.retire', 'danger', `Retire ${r.name}? Its tickets stop being offered.`)] })) },
+    instances: { title: 'Instances', sub: 'The Baton instances serving this tenant.', cols: ['Instance', 'Region', 'Version', 'State'], grid: 'minmax(0,1fr) 120px 110px 110px',
+      rows: [{ cells: [c('baton-eu-1', true), c('europe-west4', true, M), c('0.42.1', true, M), c('● serving', false, O)] }, { cells: [c('baton-eu-2', true), c('europe-west4', true, M), c('0.42.1', true, M), c('○ standby', false, M)] }] },
+    resources: { title: 'Resources', sub: 'Shared resources runners rank from, with their latest readings.', cols: ['Resource', 'Reading', 'State'], grid: 'minmax(140px,220px) minmax(0,1fr) 110px',
+      rows: [['anthropic · 5h window', '62% used · resets 19:40 UTC', '● OK', O], ['opencode · month', '41% used · 9 models with a monthly limit', '● OK', O], ['zai · peak schedule', 'Off-peak until 06:00 UTC', '● Off-peak', O], ['github api', '4,210 of 5,000 remaining', '● OK', O], ['real-iphone', 'No device attached to any alive runner', '▲ Unavailable', W]].map(([a, b, s, t]) => ({ cells: [c(a, true), c(b, false, M), c(s, false, t)] })) },
+    capacities: { title: 'Capacities', sub: 'Tenant ceilings.', cols: ['Capacity', 'Used', 'Limit', 'Share'], grid: 'minmax(0,1fr) 100px 100px 80px',
+      rows: [['Requests / min', '38', '600', '6%'], ['Live claims', '2', '7', '29%'], ['Alive runners', '3', '16', '19%'], ['Live tickets', '21', '5,000', '0%']].map(([a, b, l, p]) => ({ cells: [c(a), c(b, true), c(l, true, M), c(p, true, M)] })) },
+    settings: { title: 'Tenant settings', sub: 'Settings that apply to every repository.', cols: ['Setting', 'Value'], grid: 'minmax(140px,240px) minmax(0,1fr)', acts: [act('Change…', 'tenant.settings.update', 'plain', 'Tenant settings apply to every repository. Continue?')],
+      rows: [['sign-in', 'GitHub OAuth · owner tokens'], ['session length', '12 h'], ['default lease', '60m'], ['transcript store', 'immediately-run/claude-sessions']].map(([a, b]) => ({ cells: [c(a, true), c(b, false, M)] })) },
+    state: { title: 'State', sub: 'Freeze stops all new claims; seal makes the record read-only; export writes the full record.', cols: ['Aspect', 'Now'], grid: 'minmax(140px,240px) minmax(0,1fr)',
+      acts: [act('Export', 'state.export'), act('Freeze…', 'state.freeze', 'danger', 'Freeze the tenant? No runner can claim new work until you thaw it.'), act('Seal…', 'state.seal', 'danger', 'Seal the tenant? The record becomes read-only and this cannot be undone.')],
+      rows: [['frozen', 'no'], ['sealed', 'no'], ['last export', 'Nov 01 03:00 UTC · 14.2 MB'], ['record', '1,284 events today']].map(([a, b]) => ({ cells: [c(a, true), c(b, false, M)] })) },
+    sessions: { title: 'Sessions', sub: 'Who is signed in to the dashboard.', cols: ['Who', 'Role', 'Signed in', 'Last seen'], grid: 'minmax(0,1fr) 90px 110px 110px',
+      rows: [['peter', 'admin', '09:12', 'now'], ['ana', 'owner', 'Nov 06', '2 h ago']].map(([a, b, s, l]) => ({ cells: [c(a, true), c(b, true, M), c(s, true, M), c(l, true, M)], acts: a === 'peter' ? [] : [act('Revoke…', 'session.revoke', 'danger', `Sign ${a} out everywhere?`)] })) },
+  };
+}
+</script>
+</body>
+</html>
