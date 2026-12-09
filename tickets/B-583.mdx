@@ -35,3 +35,19 @@ PR, but reached the runner apart.
 - [ ] A test: a runner pinned to commit A claims while the default branch's course adds a leg A's CLI does
   not know; the leg it runs is A's course's, and nothing is held.
 - [ ] The start line names the course commit; `npm test` green.
+
+### Trust
+
+No new writer and no new reader: the course a runner runs comes from a commit the runner's operator already
+chose (the CLI pin, or a course pin beside it), instead of the default branch's tip, which any merger moves.
+That narrows who can change what a running runner does; it widens nothing.
+
+### Invariants
+
+- **R-BTN-22 (rule 9).** The course-version check still compares the checkout's course, now the pinned one.
+- **Following a branch** stays possible for development, with today's warning at every claim.
+
+## Status
+
+_filed 2026-12-09 from the postmortem of #731's landing, with the owner's "yes"; the id is Baton's sequence.
+Written by hand._
