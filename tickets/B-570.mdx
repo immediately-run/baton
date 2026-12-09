@@ -1,0 +1,52 @@
+---
+id: B-570
+status: available
+topics: [baton, api]
+owns: {}
+prs: []
+title: "B-570 — One cursor, one window grammar, one idempotency key"
+depends_on: []
+order: 1349
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Four pagers, three since grammars, request_id on some writes and nonce on others and nothing on most. One opaque cursor, one window grammar, and one optional idempotency key on every write. Additive first; the old dialects go when the client floor reads the new."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [§14](../spec/BATON_SPEC/14-api.md#sec-14) (paging, windows, write bodies), [R-BTN-25](../spec/BATON_SPEC/09-claims.md#sec-9-8) (idempotent side effects), [R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3).
+
+**Review:** H9.
+
+**Depends on:** none.
+
+### What happens now
+
+§14 has four pagers, three `since` grammars, `request_id` on some writes, `nonce` on others and nothing on most.
+
+### Plan
+
+1. **One cursor:** every list read takes `cursor` and answers `next_cursor`, opaque and signed as the MCP pager's are.
+2. **One window grammar:** `since` and `until` are RFC 3339 instants, everywhere.
+3. **One idempotency key:** every write accepts an optional `idempotency_key`; a repeat within its window answers the first result. Existing `request_id` and `nonce` are read as it.
+4. **Staging:** the new parameters are added beside the old; the old are refused from the release that is R-BTN-197's `min` for the new.
+
+### Exit criteria
+
+- [ ] A test over every list route pages a fixture with `cursor` alone; over every write, a repeated `idempotency_key` returns the first result and writes once.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:api` green; merged under the review gate.
+
+### Trust
+
+New input: `idempotency_key`, caller-chosen, scoped to the caller's principal so one caller cannot replay another's result; bounded in length in `src/core/validate.ts`. A cursor is signed, so a client cannot forge one to read past its scope.
+
+### Invariants
+
+- R-BTN-25: a side effect happens once per key.
+- R-BTN-179: a page shows nothing the caller may not read.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

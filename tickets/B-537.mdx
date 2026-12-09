@@ -1,0 +1,56 @@
+---
+id: B-537
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-537 — Spec hygiene from the 2026-12-07 review, history entries, stale references, stored-text exceptions
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: Write the missing history entries for the week's spec changes, fix stale references (§10.4, retired checks, S-BTN-230, G-BTN-111, B-524's pin), add question and need text to R-BTN-33's exceptions, correct human-intent.mdx.
+order: 40
+---
+
+**Spec:** [BATON_SPEC §1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) [R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [§12.3](../spec/BATON_SPEC/12-security.md#sec-12-3), [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4), [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([S-BTN-68](../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-230](../spec/BATON_SPEC/15-verification.md#scenarios), [G-BTN-93](../spec/BATON_SPEC/15-verification.md#gates), [G-BTN-103](../spec/BATON_SPEC/15-verification.md#gates), [G-BTN-111](../spec/BATON_SPEC/15-verification.md#gates)), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3); `spec/BATON_SPEC_HISTORY.md`; `docs/context/human-intent.mdx`.
+
+**Depends on:** none.
+
+## Why
+
+The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s rows 35, 36, 38, 39, 40, 41, 45 and 46 — none a 0.1 blocker, each a reader misled:
+
+- **35.** No changelog entry for B-517, B-369, B-391, B-466, B-318, B-502, B-421 or B-426, all of which changed spec text in the week before the review.
+- **36.** R-BTN-33 and R-BTN-116 cite "§10.4" for the rendering rule; it is §12.3.
+- **38.** §4.4's refusal of `stations[].decisions` reads as in force, but ships only after the sync pin moves (B-524).
+- **39.** Retired checks (B-502, B-503) are still cited as live: S-BTN-68, G-BTN-93, G-BTN-103, §12's check-runner principal, §11's `--delivers …forge-check…`, and §4, §6 and §91 mentions.
+- **40.** S-BTN-230 still tests the retired `skip` waiver.
+- **41.** G-BTN-111 "Only the runner's ranking uses readings" against the selector's `ctx.readings`.
+- **45.** R-BTN-33's stored-text exceptions omit a question's text (300 characters) and a person need's text (128 characters).
+- **46.** `docs/context/human-intent.mdx` says every session counts as human today; R-BTN-185 says that is not built.
+
+## What to build
+
+1. Write the history entries (item 35), and have `check:spec` warn when a diff to `spec/BATON_SPEC/` adds no history line.
+2. Fix items 36, 38, 39, 40 and 41 in place, moving retired ids to the history's *Retired* tables.
+3. Add both texts with their bounds to R-BTN-33 (item 45).
+4. Correct `human-intent.mdx` (item 46) in an owner-approved PR, since it is context corpus.
+
+### Exit criteria
+
+- [ ] `npm run check:spec` warns on a spec diff with no history line.
+- [ ] `grep -rn "§10.4" spec/BATON_SPEC/` finds nothing.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+Text only; no behaviour changes. The context page is standing guidance and changes only through an owner-approved PR.
+
+### Invariants
+
+- One home per statement (`docs/context/spec-writing.mdx`).
+
+## Status
+
+_filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._

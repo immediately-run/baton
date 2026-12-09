@@ -23,7 +23,7 @@ depends_on:
 **Brief:** see the description. The owner's ruling ("Retire it everywhere") and its reasons are in
 `spec/BATON_SPEC_HISTORY.md`'s 2026-11-19 entry.
 
-**Depends on:** B-264, so a `protected` home has the `out-of-course` finding before the
+**Depends on:** B-264, so a `protected` arena has the `out-of-course` finding before the
 `unsigned-control` notice goes.
 
 **Spec:** [BATON_SPEC §1](../spec/BATON_SPEC/01-what-baton-is.md) ([R-BTN-66](../spec/BATON_SPEC/01-what-baton-is.md)),
@@ -69,8 +69,8 @@ The spec is the authority; where this list and a rule differ, the rule wins.
    S-BTN-218 and S-BTN-219 out of `RETIRED_TESTS_ALLOWED` (`scripts/check-spec.mjs`); bring
    S-BTN-209 and S-BTN-220's tests to their rows as amended (S-BTN-233, leg events, is unbuilt
    and has no test: its row is in [the proposals' scenarios](../spec/proposals/scenarios.md)).
-9. **`CLAUDE.md` in each home**: baton's reads a brief by `last_written_by.human`; check the docs
-   and Fieldhouse homes' copies say the same, and ask their owners where they do not.
+9. **`CLAUDE.md` in each arena**: baton's reads a brief by `last_written_by.human`; check the docs
+   and Fieldhouse arenas' copies say the same, and ask their owners where they do not.
 
 ### Trust
 
@@ -78,9 +78,9 @@ No new input. This ticket removes inputs: the board post's `control` and `brief`
 by whoever may post the board, reach 7), the owner setting `require_signed_control` (an owner
 key), and commit signatures (anyone who pushes, reach 1). What remains is `last_written_by`,
 Baton's own record from the forge's push deliveries (R-BTN-194), which no post and no pusher
-writes. Removing the runner's verification widens what a push to a `cooperative` home's default
-branch executes on its runners (reach 1) to what it was before B-127: that is the ruling, and a
-home that needs the protection applies a policy under which `control-paths-human` holds.
+writes. Removing the runner's verification widens what a push to a `cooperative` arena's default
+branch executes on its runners (reach 1) to what it was before B-127: that is the ruling, and an
+arena that needs the protection applies a policy under which `control-paths-human` holds.
 
 ### Invariants
 
@@ -101,7 +101,7 @@ home that needs the protection applies a policy under which `control-paths-human
   src cli test --exclude-dir=migrations` finds nothing.
 - `npm test` green with S-BTN-218 and S-BTN-219's files deleted and `RETIRED_TESTS_ALLOWED`
   back to its two older entries.
-- A home with `require_signed_control` stored `on` upgrades without a refused claim.
+- An arena with `require_signed_control` stored `on` upgrades without a refused claim.
 
 ## Status
 

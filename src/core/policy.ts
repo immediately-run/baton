@@ -307,7 +307,7 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
   // admits a class (courier or trusted-runner) that `refs.default_branch` (under
   // `tickets.created: filed`) or `refs.other` (under `proposed`) excludes, and one whose
   // `refs.default_branch` excludes `runner` while `tickets.created` is `filed`, since a runner
-  // then files tickets nowhere (R-BTN-161, R-BTN-165).
+  // then files tickets nowhere (R-BTN-165).
   const landingRef = tickets.created === 'filed' ? 'default_branch' : 'other';
   for (const d of outboxGit.deliverers) {
     if (!refsOf[landingRef].includes(d)) {
@@ -784,6 +784,9 @@ export class Policies {
       if (typeof body.preset !== 'string' || !Object.hasOwn(PRESETS, body.preset)) bad('preset', `must be one of ${Object.keys(PRESETS).join(', ')}`);
       preset = body.preset as string;
       doc = policyForPreset(body.preset as PresetName, forge);
+      // R-BTN-188: repository identity belongs to the owner, not a preset. Floors live separately.
+      if (Object.hasOwn(cur.policy, 'human_identity')) doc.human_identity = cur.policy.human_identity;
+      else delete doc.human_identity;
     } else {
       doc = validatePolicyDocument(body.policy, { forge });
     }

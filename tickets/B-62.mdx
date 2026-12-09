@@ -3,7 +3,7 @@ title: "B-62 — Call legs: a leg that files children and waits for a completion
 id: B-62
 project: baton
 status: available
-updated: 2026-11-01
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -19,7 +19,6 @@ depends_on:
   - R3-1258
   - B-21
   - B-52
-  - B-58
 ---
 
 **Brief:** filed from the ticket plan for the current-state spec (PR #71). It follows the owner's
@@ -37,7 +36,7 @@ there is no `call` field and no `select: "run"`, and `spawns.course` may be one 
 - R3-1258 (child tickets and `spawned`);
 - B-21 (`released:blocked` and its provisional rows);
 - B-52 (`spawns` and course signatures in the kit);
-- B-58 (the source's `file(ticket)` export).
+- ~~B-58 (the source's `file(ticket)` export).~~ This ticket builds the source's `file(ticket)` export (R-BTN-74) itself.
 
 ### Requires
 
@@ -72,8 +71,8 @@ leg scopes the wait to one leg and one run's children.
      allows and `called_by: {leg, run}`, then returns `spawned` (≤ 50, never the parent).
    - The runner ends `released:blocked` on `{kind: "call", ref: <claim_legs seq>}`, carrying
      `spawned`.
-   - Baton writes a `ticket_blocks` row of kind `call`. It is not a failed attempt and does not
-     count toward `max_blocked`.
+   - Baton writes a `ticket_blocks` row of kind `call`. It is not a failed attempt ~~and does not
+     count toward `max_blocked`~~.
    - A `spawned` end naming no children is `invalid-params`.
    - A call never waits in its claim.
 3. **Settling** (a pure `settleCall(course, leg, children)` in a new `src/core/calls.ts`):
@@ -106,7 +105,7 @@ leg scopes the wait to one leg and one run's children.
 ### Do not
 
 - Wait for children inside the claim.
-- Count a `call` block toward `max_blocked`. A `condition` block (B-59) does count.
+- ~~Count a `call` block toward `max_blocked`. A `condition` block (B-59) does count.~~ Count a `call` block toward `baton.no-progress`'s repeat (R-BTN-163).
 - Write a second implementation of the table for the sync. Use one `settleCall`.
 - Move `build-app` or `epic` onto calls. That is B-41 phase 2 and B-13.
 
@@ -154,3 +153,7 @@ _(2026-11-27: R-BTN-205 ([B-351](B-351.mdx)) moves the choice of a ticket's next
 _(2026-12-06: rules re-read: R-BTN-83, R-BTN-69)_
 
 _(2026-12-06: rules re-read: R-BTN-205)_
+
+_(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3) supersedes B-58 and B-59 (B-564): no handler ticket and no `condition` block kind for a leg, so B-58 leaves `depends_on` and the `file(ticket)` export it would have built for handlers is this ticket's, for calls alone. `max_blocked` was dropped before it was built; repeated blocked ends raise `baton.no-progress` (R-BTN-126, R-BTN-163).)_
+
+_(2026-12-08: rules re-read: R-BTN-74, R-BTN-126, R-BTN-161, R-BTN-162, R-BTN-163, R-BTN-165)_

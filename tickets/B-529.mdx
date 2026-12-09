@@ -1,0 +1,47 @@
+---
+id: B-529
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-529 — An inline gate-question cannot waive the test gate on a head it did not name
+depends_on: [B-521]
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: question_from names the producing leg; the test-gate waiver gets its own option id bound to the heads the question named, applying only while several PRs in the config repository are open.
+order: 11
+---
+
+**Spec:** [BATON_SPEC §6.4](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (*A question from a leg's output*), [§5.4](../spec/BATON_SPEC/05-courses.md#sec-5-4)'s contracts, [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8); `docs/standard-courses.mdx`'s `gate-question` and `retest`.
+
+**Depends on:** B-521.
+
+## Why
+
+The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s row 13 (security, a 0.1 risk). The question is built from "the first entry whose output the run returned inline", by name and schema only, and a contract is optional, so any leg's agent, a `fix` among them, can return an inline `gate-question` and name `decide`. The owner's `retest` then waives the test gate and the merge preflight's live candidate. The waiver is bound to no head and lasts to merge, and the documented path ("close the extra ones and answer `retest`") waives tests on a PR that could now be tested. The option says `retest` and means "waive".
+
+## What to build
+
+1. Each `question_from` entry names the leg whose output it may be built from; an output from any other leg builds no question (R-BTN-116, `create-pr`'s `decide`).
+2. The waiver is its own option (`waive-tests`), recorded with the heads the question named, and applies only to those heads and only while the ticket has several open PRs in the config repository; a push or a single PR ends it.
+3. `retest` re-runs the gate and waives nothing. Update `docs/standard-courses.mdx`.
+
+### Exit criteria
+
+- [ ] A scenario: a `fix` returning an inline `gate-question` and naming `decide` builds no question from it.
+- [ ] A scenario: a waiver recorded for head A does not admit head B.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+The output is a leg's text; only its producing leg, checked by Baton from the run's claim, decides whether it may become a question. The waiver comes only from a person's authenticated answer.
+
+### Invariants
+
+- No leg's output alone can change what the test gate admits.
+- A waiver names the heads it waives.
+
+## Status
+
+_filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._

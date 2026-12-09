@@ -9,7 +9,7 @@ This page moved here from the README on 2026-12-01 unchanged, and parts of it ar
 specification differ, [`spec/BATON_SPEC/`](spec/BATON_SPEC/) wins.
 
 The design is `BATON_SPEC`: [`spec/BATON_SPEC/`](spec/BATON_SPEC/), one file per section, indexed
-by [`spec/BATON_SPEC.md`](spec/BATON_SPEC.md); the work is the tickets in [`tickets/`](tickets/).
+by [the spec front](spec/BATON_SPEC/00-front.md); the work is the tickets in [`tickets/`](tickets/).
 See [AGENTS.md](AGENTS.md) to work a ticket and [the deployment guide](docs/DEPLOY.md) to run
 Baton on Cloudflare. No other checkout is needed.
 
@@ -98,7 +98,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `src/core/text.ts` | Pure: §10.4's free text as one predicate (`isFreeText`) — a length, no control characters, none of `< > { }` |
 | `src/cloudflare/` | The Cloudflare host: the Worker (`src/cloudflare/worker.ts`) and the `Baton` Durable Object (`src/cloudflare/baton.ts`), wiring `ctx.storage`, the alarm and `waitUntil` into the ports |
 | `src/local/` | The local host: `node:sqlite` as the `Store` (`src/local/store.ts`), one queue for every request and alarm tick (`src/local/queue.ts`), a timer as the alarm (`src/local/host.ts`), `node:http` (`src/local/server.ts`), the command line (`src/local/main.ts`); the course test kit (`src/local/testCourse.ts`, R3-1248) |
-| `src/runner/` | `baton run`'s runner loop (§6.13 R-BTN-72): the claim/leg loop (`src/runner/runner.ts`), the pure result protocol (`src/runner/protocol.ts`), the API client (`src/runner/api.ts`), the state file and spool (`src/runner/state.ts`), the home checkout's snapshot reads (`src/runner/home.ts`), the leg child wrapper (`src/runner/legProcess.mjs`), the CLI entry (`src/runner/main.ts`) and `baton leg replay` (§9.8 R-BTN-84, `src/runner/replay.ts`) |
+| `src/runner/` | `baton run`'s runner loop (§6.13 R-BTN-72): the claim/leg loop (`src/runner/runner.ts`), the pure result protocol (`src/runner/protocol.ts`), the API client (`src/runner/api.ts`), the state file and spool (`src/runner/state.ts`), the arena's checkout's snapshot reads (`src/runner/home.ts`), the leg child wrapper (`src/runner/legProcess.mjs`), the CLI entry (`src/runner/main.ts`) and `baton leg replay` (§9.8 R-BTN-84, `src/runner/replay.ts`) |
 | `src/migrations/` | Numbered schema migrations, applied before the object serves |
 | `src/dashboard/` | The dashboard (BATON-UI-V2), in React 19 and TypeScript with no other runtime dependency: a walk down the entity tree — sign in, pick a repository, then one entity a screen. `src/dashboard/app/` is the frame, the router, the sign-in and the controls drawn from the registry; `src/dashboard/screens/` one folder per entity (`root`, `board`, `tickets`, `goals`, `courses`, `conditions`, `runners`, `credentials`, `governance`, `attestations`, `sync`, `tenant`), each registered in `src/dashboard/screens/index.ts` under its id in `src/core/screens.ts` and kept to `src/dashboard/screens/README.md`'s contract; `src/dashboard/lib/` the shared pieces (`Text` and `View`, the polling store, the link rule). Every screen draws its entity's reads (`src/core/reads/`) and the registry entries `ui.view` places on it — never the whole state. Built by `npm run build:ui` (esbuild) into src/dashboard/dist/ (gitignored): one bundle served as text by both hosts (R-BTN-55), never Workers assets |
 | `test/ui/` | The dashboard's tests (vitest project `ui`, jsdom): each screen over a mocked `fetch`, the source gate (no markup-parsing API under `src/dashboard/**`, §12.3), hostile values through the real screens (S-BTN-76) and a screen drawing only its caller's actions (S-BTN-307) |
@@ -230,9 +230,24 @@ lists them, and each folder's `immediately.run.json` opens it with the viewer it
   <https://immediately.run/present/github/immediately-run/baton/main/bundle/docs/home.mdx>.
 - **`spec/`**, the specification (B-180):
   <https://immediately.run/present/github/immediately-run/baton/main/bundle/spec/home.mdx>.
-  Its pages are `.md`: `spec/BATON_SPEC.md` (the generated index), `spec/BATON_SPEC/` (one file per
-  section), the history and the MCP OAuth companion. Tickets and docs link a section by a relative
+  Its tracked pages include `spec/BATON_SPEC/` (one file per section), the history and the MCP OAuth
+  companion. Tickets and docs link a section by a relative
   path to its file and heading (`node scripts/link-spec-refs.mjs` writes them).
+
+In a fresh clone or leg, `npm ci --ignore-scripts && npm run spec:index` writes the local
+`spec/BATON_SPEC.md`; with dependencies installed, rerun only `npm run spec:index` to refresh it.
+`npm run check:wiki` generates it before compiling the Grove bundles. Git-backed links point at
+tracked pages, not at the generated index. `npm run spec:frontmatter` refreshes section metadata
+if a section's title or description changes.
+
+On branches opened before B-413, merge main and take its deletion of the old
+`spec/BATON_SPEC.md` and `spec/scenarios-pending.json`. Replay only your pending-entry changes in
+`spec/scenarios-pending/` (delete retired files; add a file for each new entry with its ticket).
+Do not restore either aggregate. Regenerate the local index if you need it.
+
+Older test plans that still name the aggregate mean the files for the scenario IDs in that plan.
+For example, B-352 uses S-BTN-327 through S-BTN-330, S-BTN-332 and S-BTN-333, and B-353 uses
+S-BTN-331. Retire only the files for the scenarios your tests cover.
 
 Pages are MDX, so `<` and `{` in prose go in backticks or are escaped (`\<`, `\{`).
 
@@ -399,7 +414,7 @@ whose writers you trust.
 `baton.immediately.run`) on every push to `main` that changes more than ticket files — read
 against the last commit it deployed (`scripts/ci-scope.mjs`), so a ticket-status commit neither
 runs the suite nor deploys, and a code change a ticket push displaced from the queue still
-does. There is no staging instance: a home
+does. There is no staging instance: an arena's config
 repository binds to one Baton, and every registered one binds to production (B-224). It needs
 the `CLOUDFLARE_API_TOKEN` secret in the `production` environment (R3-1208): Workers Scripts:
 Edit on the account, plus Zone: Read and Workers Routes: Edit on the `immediately.run` zone.

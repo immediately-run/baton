@@ -154,7 +154,7 @@ owner ruled the same day that it is needed for Baton to be generally usable. Whe
 |---|---|---|
 | 138 | B-146 | Work attestations, which the merge runner acts on (D10) |
 | 139 | B-140 | The merge runner, which B-266 to B-268 wait on (D10) |
-| 140 | B-269 | The fact adapter and the standard stubs use REST, never GraphQL, which the forge gate refuses (D9) |
+| 140 | B-269 | The fact adapter and the standard stubs move to REST; B-517 restores fixed GraphQL reads for the sync's GitHub PR detail only (D9) |
 | 141 | B-265 | The executor brief carries the session's course, the claim's scope and the leg's trusted and check declarations, which a gate grant needs (D9) |
 | 142 | B-266 | The trusted runner pushes to a host-configured remote, the landing gate, and may hold no forge credential (D9) |
 | 143 | B-267 | A selector for the merge method: merge commit or squash (D9) |
@@ -176,7 +176,7 @@ Each has a default that this plan assumes until answered.
   - (a) Zero interventions, zero inversions, zero course deviations, idle capacity at most 5% of each runner's live time, no ticket stale for more than 24 hours. **Default.**
   - (b) Other numbers.
 - **D4 — `run-tests` installs a PR's own lockfile.** Asked in the 2026-11-22 13:20 entry and not answered.
-  - (a) Yes, when the PR's lockfile differs from the home's (B-364, item 2). **Default.**
+  - (a) Yes, when the PR's lockfile differs from the arena's (B-364, item 2). **Default.**
   - (b) No: B-364 leaves it out.
 - **D5 — B-240 and B-250** (dashboard query counts) are at `order` 2 and 3, ahead of all of phase A.
   - (a) Move them after phase A (ranks 85 and 86). **Default.** This plan's PR does not move them until answered.
@@ -203,7 +203,10 @@ Each has a default that this plan assumes until answered.
   (B-269), which also covers what the forge CLI did over GraphQL, the owner judging a few REST
   calls enough (2026-11-28). None is ranked yet.
   **Answered**, the owner, 2026-11-29: "rank B-265 to B-269 as D9's default says". Ranked 140 to
-  144 in phase C, B-269 first; the soak runs on stage-2 hosts once FLDH-61 has deployed the gate.
+  144 in phase C, B-269 first. B-517 narrows the original REST-only decision for the sync's
+  GitHub PR detail (R-BTN-96). The 0.1 soak on stage-2 hosts requires FLDH-61 to deploy the gate
+  and [FLDH-122](https://github.com/immediately-run/fieldhouse/blob/main/tickets/FLDH-122.mdx)
+  to admit the sync's fixed documents; the REST fallback is bounded and may not fit the full board.
 
 - **D10 — #470: is Baton's own git proxy in 0.1?** **Answered**, the owner, 2026-12-01 (in a Claude Code
   session on bering): "Your recommendations for all 3". (1) The relay that holds the forge credential is

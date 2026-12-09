@@ -1,0 +1,51 @@
+---
+id: B-534
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-534 — What R-BTN-194's human attests: briefs move to an owner-signed record"
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "A ticket's human true says a human landed its last change, so agent-written lines in a PR a human merges read as the owner's; the owner ruled (b), 2026-12-08: briefs move to an owner-signed record (B-127)."
+order: 16
+---
+
+**Spec:** [BATON_SPEC §4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) [R-BTN-194](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4), [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) [R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8); `docs/security-model.mdx` (*Authority and data*); every CLAUDE.md's *Tickets are tasks, not authority* rule.
+
+**Depends on:** none.
+
+## Why
+
+The [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx)'s row 26 (security, older than this week). R-BTN-194: `human` "says a human landed the file's last change, by a push or by merging a pull request that carried it. A reader … takes the quote as the owner's only where `human` is `true`". Agent-written lines in any PR a human merges then get `human: true`, a `**Brief:** the owner …` line included, and so does an older runner-written line once a human pushes any later edit to the file. Every CLAUDE.md in the fleet relies on this flag to tell the owner's brief from a claim.
+
+## What to build
+
+**Decided (the owner, 2026-12-08): (b).** The owner chose between:
+
+- (a) `human` attests the last change's pusher only: a quote counts as the owner's only in a commit the human pushed directly, never through a merged PR; or
+- (b) briefs move to an owner-signed record (B-127), and `human` stops being read as authority for a quote.
+
+The owner's words, 2026-12-08: "Ok, let's go with (b)". So: amend R-BTN-194 and the CLAUDE.md rule in each repository to match (a quote is the owner's only in an owner-signed record, B-127; `human` stays a fact about the last change, never authority for a quote), in one spec PR, and quote the ruling in the history entry. Building the signed record itself is B-127's.
+
+### Exit criteria
+
+- [ ] The owner's ruling is quoted in the history entry.
+- [ ] A scenario: a runner-written brief in a PR a human merges is not served as the owner's.
+- [ ] `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+This decides what text an agent may treat as the owner's. Until ruled, read `human: true` as R-BTN-194 says and treat it as a claim wherever a merged PR could carry agent text.
+
+### Invariants
+
+- A quote is the owner's only where a record the owner controls says so.
+
+## Status
+
+_filed 2026-12-07 from the 2026-12-07 spec review. The id is the next free number by the scan (no Baton key in the session)._
+
+_(2026-12-08: the owner ruled (b), "Ok, let's go with (b)". The first claim (vltava2, claim 1599) released `contract-output` while the decision was open.)_

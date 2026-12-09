@@ -143,6 +143,10 @@ export interface Config {
    *  100,000 each. The dashboard draws the day's usage against them; nothing is refused at a
    *  limit. */
   BATON_PLAN_LIMITS?: string;
+  /** R-BTN-113 (B-459): the leg-join signing keys — a Worker secret the owner provisions, never
+   *  in `wrangler.toml` or the repository: a JSON array of one or two Ed25519 private JWKs
+   *  `{kty: "OKP", crv: "Ed25519", kid, d, x}`, the first signing (src/core/legJoin.ts). */
+  BATON_LEG_JOIN_KEYS?: string;
   /** Test bindings only (vitest.config.ts, §13a): never set by a deploy or a local start. */
   BATON_TEST_BINDINGS?: string;
   TEST_OIDC_JWKS?: string;
@@ -179,6 +183,8 @@ export interface Ports {
   /** Without a host-configured archive, event retention never deletes. */
   archiveEvents?: EventArchive;
   config: Config;
+  /** Locally the managed webhook binding can change without restarting the host. */
+  webhookSecret?: () => string | undefined;
   dispatch: Dispatch;
   adminKeys: AdminKeys;
   accessIdentities?: AccessIdentities;

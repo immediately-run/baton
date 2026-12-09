@@ -1,0 +1,57 @@
+---
+id: B-540
+status: superseded
+topics: [baton]
+owns: {}
+prs: []
+title: B-540 — Provider exhaustion backs off, growing, and raises nothing
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: A released:provider-exhausted end writes the leg's retry row with the policy's backoff_s doubled per consecutive exhaustion up to exhausted_retry_s, counting no attempt and raising nothing; why shows provider-exhausted.
+order: 7
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-07, answering the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx): the review's row 10, and the PR's choice on it ("Provider exhaustion follows the code"), merged in #732.
+
+**Spec:** [BATON_SPEC §6.3](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3) [R-BTN-76](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3), [§7.4](../spec/BATON_SPEC/07-conditions.md#sec-7-4) [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4), [§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) [R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (the `retry` row), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) `released:provider-exhausted`, [S-BTN-20](../spec/BATON_SPEC/15-verification.md#scenarios).
+
+**Depends on:** none (B-11 is related: the per-leg `retry` row).
+
+## Why
+
+[#732](https://github.com/immediately-run/baton/pull/732) made a leg whose provider account runs out end `released:provider-exhausted` with no failed attempt, as the server does, and bounded repeats: the leg's `retry` prerequisite waits the policy's `backoff_s`, doubled for each consecutive such end of the leg on the ticket and capped at `exhausted_retry_s`, the count starting over at any other end of the leg; nothing is raised, so a provider window during the 0.1 soak needs no owner. Today the server writes no wait at all, so the ticket is offered again at once and a dry account loops.
+
+## Scope
+
+The first implement leg (2026-12-07) found that main stores only a ticket-wide `retry_after`: the per-leg policy and `retry` row are B-11's, and it proposed waiting on B-11. The owner, 2026-12-08, chose to go on without B-11: build this on the ticket-wide `retry_after` main has. Where this page says the leg's `retry` row, write the ticket's `retry_after`; B-11 moves the wait to the per-leg row when it lands.
+
+## What to build
+
+1. On a `released:provider-exhausted` end, write the leg's `retry` row (R-BTN-75) with `retry_after` = now + `backoff_s` × 2^(k−1), jittered as R-BTN-122's backoff is, capped at `exhausted_retry_s`, where `k` counts the consecutive such ends of that leg on the ticket. Count no attempt and raise no condition.
+2. Any other end of the leg resets `k`.
+3. `baton leg why` and the blocks read show `backing-off` with `provider-exhausted` (R-BTN-120's table), not `attempt: <n> of <max>`.
+4. Rewrite S-BTN-20's test to the scenario as it now reads.
+
+### Exit criteria
+
+- [ ] S-BTN-20 passes: one exhaustion waits `backoff_s`, a second consecutive one twice that, capped at `exhausted_retry_s`; another end resets it; no attempt counts and no condition is raised.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The end is the runner's own report (§9.4), as today; the change only makes Baton wait before offering the leg again, which bounds what a false report can cost. Nothing a leg writes sets the wait.
+
+### Invariants
+
+- R-BTN-122: only a failed attempt counts toward `max_attempts`.
+- R-BTN-75: the `retry` row is written in the end's transaction and lifted at `retry_after`.
+- R-BTN-32: the backoff reads time through `this.now` only.
+
+## Status
+
+_filed 2026-12-07 after [#732](https://github.com/immediately-run/baton/pull/732) merged, for amendments no ticket built. The id is the next free number by the scan (no Baton key in the session)._
+
+_(2026-12-08: superseded by B-549. The owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx) (finding C1), chose "Withdraw need": an exhausted account makes the runner stop declaring the capability, a leg in flight ends `released:blocked`, and `released:provider-exhausted` and the leg-level `retry` row go. Where each item went: item 1 (the growing `retry` row): nowhere: retired by that ruling, since the row refused the fallback runner too; item 2 (resetting `k`): nowhere, with item 1; item 3 (`why` shows `provider-exhausted`): the withdrawn capability shows as B-549's withdrawal and, when no runner declares it, the capability block; item 4 and the S-BTN-20 exit criterion: B-549 rewrites or retires S-BTN-20; the `npm test` criterion: B-549's.)_

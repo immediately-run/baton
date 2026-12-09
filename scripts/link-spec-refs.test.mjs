@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { headingId } from '@immediately-run/mdx-plugins';
 import { rewrite, specTargets } from './link-spec-refs.mjs';
+import { indexText, specParts } from './spec-files.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const PAGE = 'tickets/B-10.mdx';
@@ -41,7 +42,7 @@ const links = (text) => [...text.matchAll(/\[(BATON_SPEC )?(§[\d.]+|[RSG]-BTN-\
 // Split historical fixture ids so they are test data, not citations by this code.
 const B150 = [
   '---', 'title: "B-150"', 'description: "D."', '---', '',
-  '**Spec:** `spec/BATON_SPEC.md` R-BTN-35, R-BTN-116, R-BTN-161, R-BTN-165, R-BTN-171, R-BTN-' + '173.',
+  '**Spec:** `spec/BATON_SPEC.md` R-BTN-35, R-BTN-116, R-BTN-163, R-BTN-165, R-BTN-171, R-BTN-' + '173.',
   '',
 ].join('\n');
 
@@ -54,12 +55,17 @@ const B52 = [
 
 /** The index row (a section's or a subsection's) whose heading starts with `number`. */
 function indexRow(number) {
-  const index = readFileSync(join(ROOT, 'spec/BATON_SPEC.md'), 'utf8').split('\n');
+  const index = indexText(specParts(ROOT)).split('\n');
   return index.find((l) => l.startsWith(`| | ${number} `) || l.includes(`| **${number}. `));
 }
 
 describe('link-spec-refs (B-180)', () => {
   const targets = specTargets(ROOT);
+
+  it('links a whole-spec reference to the tracked front, not the local index', () => {
+    const { text } = rewrite('**Spec:** `spec/BATON_SPEC.md` whole.\n', PAGE, targets);
+    expect(text).toContain('[BATON_SPEC](../spec/BATON_SPEC/00-front.md)');
+  });
 
   it("turns B-10's Spec line into links whose files exist and whose anchors are Grove's for the heading", () => {
     const { text, linked, unmapped } = rewrite(B10, PAGE, targets);
@@ -94,7 +100,7 @@ describe('link-spec-refs (B-180)', () => {
   it("links B-150's rule ids to the section the index defines each in, and drops the dead code span", () => {
     const { text, linked, unmapped } = rewrite(B150, 'tickets/B-150.mdx', targets);
     const found = links(text);
-    expect(found.map((l) => l.ref)).toEqual(['R-BTN-35', 'R-BTN-116', 'R-BTN-161', 'R-BTN-165', 'R-BTN-171']);
+    expect(found.map((l) => l.ref)).toEqual(['R-BTN-35', 'R-BTN-116', 'R-BTN-163', 'R-BTN-165', 'R-BTN-171']);
     expect(linked.map((l) => l.ref)).toEqual(found.map((l) => l.ref));
     for (const l of found) {
       const rel = join('tickets', l.path).replace(/^spec/, 'spec');

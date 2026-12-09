@@ -3,7 +3,7 @@ title: "B-301 — §3 against the code: the owners' sync-key routes, dispatch co
 id: B-301
 project: baton
 status: available
-updated: 2026-11-20
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -50,7 +50,7 @@ stating them as built, the way §6 and §7 now open with a "Not built" list.
    build the owners' two routes. R-BTN-93 gives the reason: a sync key is a repository's
    credential, and its owners already manage the repository's grants and owner keys; today
    revoking a leaked sync key needs the tenant's administrator. The routes are owner actions
-   under R-BTN-188's `approvers.members` like the other credential changes, with
+   under R-BTN-188's `approvers` like the other credential changes, with
    `owner.sync-key.revoke` in §12.2's destructive list as the spec has it, and the CLI gains
    `baton owner sync-key add|revoke` (B-157's tree). The other answer is to amend R-BTN-93,
    §12.2, R-BTN-127 and §14 to "an administrator adds and removes sync keys"; then B-199's
@@ -83,7 +83,7 @@ stating them as built, the way §6 and §7 now open with a "Not built" list.
 
 One new input, if row 1 is built: a request that adds or revokes a sync key, written by an
 owner key of that repository and verified as every owner request is (SSH signature, nonce,
-`approvers.members` as the policy stood, R-BTN-188), its body validated in
+`approvers` as the policy stood, R-BTN-188), its body validated in
 `src/core/validate.ts` before any SQL. A sync key is the credential behind reach 7 of
 `docs/security-model.mdx` (whoever holds it posts the board), so the add is a loosening and
 needs the same approver class as a grant; a break-glass line must not reach it without being
@@ -113,3 +113,11 @@ B-189, B-199, B-264, B-288, B-293, B-294, B-299, R3-1263, R3-1264, R3-1270.
 _(2026-11-24: row 4's open question is answered: B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24) retires the policy's `inputs.board` and the machine-key board distinction on the owner's rulings of 2026-11-09 and 2026-11-24; a machine key granted on a repository syncs it (R-BTN-93, R-BTN-102), which R3-1270 builds. The clauses saying otherwise are struck in item 4 and row 4. Row 4 stays in the "Not built" list until R3-1270 lands.)_
 
 _(2026-11-24: rules re-read: R-BTN-93, R-BTN-102, R-BTN-188)_
+
+_(2026-12-08: the owner's ruling 6 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), F1 and F3, "Both"; B-560): one `approvers` list replaces `approvers.members` and `approvers.policy` (R-BTN-188, which names the built two lists until B-560), and `pushers`, `runner_pushers`, `human_identity`, `code_repos` and `scope_policy` become policy knobs, the identities as one `forge_identities` list with a class. So item 2 and Trust name `approvers`.)_
+
+_(2026-12-08: rules re-read: R-BTN-188)_
+
+_(2026-12-08: the owner's ruling 4 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), E7, "Pull only"; B-559): the sync want is the one trigger; a webhook records it and a runner, a cron job or a CI schedule answers it; workflow dispatch, its App key and trigger tokens go once runners poll (R-BTN-94). Rows 2, 3 and 8 settle dispatch, which goes once runners poll: rule only on what stays (the want), and mark the dispatch rows as going with B-559.)_
+
+_(2026-12-08: rules re-read: R-BTN-94)_

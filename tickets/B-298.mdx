@@ -3,7 +3,7 @@ title: "B-298 — The proposal pages: spec/proposals/ holds unbuilt designs, the
 id: B-298
 project: baton
 status: available
-updated: 2026-11-20
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -44,13 +44,13 @@ in `tickets/` that is not `superseded`.
 |---|---|---|---|
 | `branch-course.md` | §5 or `docs/standard-courses.mdx` | none | no ticket: file one or delete the page |
 | `checks-and-executors.md` | §8, §9, §10 | B-184, B-186, B-12, B-8, B-46, B-47 | the check-runner parts are cut (B-290 deletes them). Line 279 cites B-109 (done) as a message's origin, not as a builder |
-| `conditions.md` | §7, §6 | B-55, B-57, B-58, B-59, B-61, B-62, B-65, B-260 | Status line corrected: B-63 (superseded) out, B-58 (bindings, R-BTN-161) and B-59 (suspend, R-BTN-162) in. `R3-1205.c3` at line 73 is an example id, not a builder |
+| `conditions.md` | §7, §6 | B-55, B-57, ~~B-58, B-59,~~ B-61, B-62, B-65, B-260 | Status line corrected: B-63 (superseded) out, B-58 (bindings, R-BTN-161) and B-59 (suspend, R-BTN-162) in. `R3-1205.c3` at line 73 is an example id, not a builder |
 | `courses.md` | §5 | B-40, B-62, B-65, B-149, B-154 | Status line corrected: B-28 and B-29 (done) out; B-62 (call legs, R-BTN-165), B-65 (the `cancel` leg) and B-149 in. Still open: whether the text B-28 and B-29 were named for is built and returns to §5; line 276 cites B-99 (done) for `spec-to-tickets`; line 142 says the validator refuses a leg's `isolation`, while `src/core/course.ts:294` accepts `"session"` (B-70) |
 | `data-model-and-api.md` | §13, §14 | B-8, B-25, B-38, B-55, B-61, B-64, B-73, B-120, B-136, B-146, B-147, B-206 | Status line corrected: B-5 out (superseded 2026-11-20); its rows go with B-290 |
 | `multi-tenancy.md` | §2 | B-45, B-46 | the owner has not ruled whether this stays specified before B-45 (the review, *Left for tickets*, item 7) |
 | `people-and-dashboard.md` | §11 | B-25, B-124, B-192, B-204, B-206, B-207, B-208, B-221, B-73 | none on the Status line. Line 282 cites B-242 (done) as a reason, not as a builder |
 | `scenarios.md` | §15 | named per group | the Status line names no ticket. Checked 2026-11-20: `B-1` at line 71 is an example ticket id inside S-BTN-193's text, not a builder; the group lines are to be checked by step 2's script, which reads only tickets named as builders |
-| `security.md` | §12 | B-136, B-137, B-140, B-141, B-146, B-147, B-263, B-264, B-268 | B-264's `executor.builtin` half is cut |
+| `security.md` | §12 | B-136, B-137, B-140, B-141, B-146, B-147, B-263, B-264, ~~B-268~~ | B-264's `executor.builtin` half is cut |
 | `ticket-adopt.md` | §1 (R-BTN-39) | B-120 | none found |
 | `tickets-and-sources.md` | §4 | B-77, B-46, R3-1263 | no ticket builds the writer exports; R-BTN-200 is listed as retired by the review and still described here. Line 113 cites B-89 (done) as an origin. Status line corrected: R3-1263 in, for the sync wants the fix round moved here |
 
@@ -118,3 +118,7 @@ through the owner's review. The check reads repository files and runs no code fr
 _filed 2026-11-20._ From the spec simplification review of 2026-11-19, ruling 1 and *Applied on
 this branch* (PR #299). No earlier ticket or page states the convention; each proposal page
 states its own half in its Status line.
+
+_(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3) drops the conditions proposal's handler chain and suspend wait: B-58 and B-59 are superseded by B-564 and R-BTN-162 retires, so they leave the conditions row. `leg-conversations.md` is merged into `leg-sessions-acp.md` (finding H7). B-268 is superseded by B-557 (ruling 2), so it leaves the security row.)_
+
+_(2026-12-08: rules re-read: R-BTN-161, R-BTN-162)_

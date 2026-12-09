@@ -297,7 +297,7 @@ export class Notices {
       options = d.options_json ? (JSON.parse(d.options_json) as PostedDecisionOption[]) : null;
     } catch { /* stored by Blocks.posted from a checked post: never malformed */ }
     // B-110: the options the owner may answer, each with its computed action (B-133).
-    const computed = decisionOptionActions(decision, options);
+    const computed = decisionOptionActions(options);
     return {
       repository: d.repository_id, ticket: qualify(d.repository_id, d.local_id), title: d.title,
       decision: { id: decision, asks: d.asks, ...(d.url ? { url: d.url } : {}), ...(d.question ? { question: d.question } : {}), ...(computed.length ? { options: computed } : {}) },

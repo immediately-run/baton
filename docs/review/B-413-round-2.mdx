@@ -1,0 +1,12 @@
+---
+title: B-413 review round 2
+description: Reconcile the pending-scenario cutover and generated index deletion with main.
+---
+
+- Reviewed head: `e1d1f82c0f0939077c859210b9d599b7d9728f99`.
+- Forge review: [PR #693, round 2](https://github.com/immediately-run/baton/pull/693#pullrequestreview-6215244636).
+- Verdict: changes (one blocker).
+
+- [Blocker](https://github.com/immediately-run/baton/pull/693#discussion_r4820554793): Fixed in the merge with main. Both aggregates stay deleted, S-BTN-125 stays retired, and S-BTN-386 through S-BTN-392 retain main's ticket IDs. Compared all 44 records against main's old ledger.
+- [Earlier ticket ID finding](https://github.com/immediately-run/baton/pull/693#discussion_r4815643593): Fixed. Every per-scenario record now requires `null` or a valid `B-<n>` string; the open-ticket requirement still applies only to new entries. Tests cover empty and malformed strings.
+- [Earlier test plan finding](https://github.com/immediately-run/baton/pull/693#discussion_r4815643599): Fixed in the cutover guide, which maps the older B-352 and B-353 references without editing either ticket.
