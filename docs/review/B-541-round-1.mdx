@@ -1,0 +1,13 @@
+---
+title: B-541 review round 1
+description: Findings and disposition for the first review of overdue sync confirmations.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/789#pullrequestreview-6256866012) reviewed
+`65d8a82908b5f76fc155d27663f83d2af883a54e` and returned **changes**.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: live dispatch diagnosis and confirmation timing](https://github.com/immediately-run/baton/pull/789#discussion_r4853826106) | Owner decision, left open. The local scenario does not establish either production result. |
+| [Blocking: unsupported `--if-wanted` flag in the operator hand-off](https://github.com/immediately-run/baton/pull/789#discussion_r4853826116) | The PR hand-off now gives a scheduled sync command that runs every time. Want-gated automation remains B-559. |
+| [Should-fix: misleading Board guidance without dispatch](https://github.com/immediately-run/baton/pull/789#discussion_r4853826123) | The Board distinguishes queuing a request from posting a snapshot and says who must post without working dispatch. S-BTN-56 checks this guidance. |

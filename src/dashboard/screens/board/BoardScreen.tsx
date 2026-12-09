@@ -113,7 +113,8 @@ export function BoardScreen({ params }: ScreenProps) {
             <TicketLink id={end.ticket_id} repository={repo} />: claim #{end.claim_id} ended as <Text mono value={end.end_reason} />;
             {' '}unconfirmed for {span(end.age_s * 1000)}.
           </li>)}</ul>
-          <p>An administrator can request a fresh snapshot from {sync ? <Link to={sync}>Sync</Link> : 'the Sync screen'}.</p>
+          <p>An administrator can queue a sync request from {sync ? <Link to={sync}>Sync</Link> : 'the Sync screen'}.
+            {' '}If workflow dispatch is not configured or is not working, an external sync host or scheduled job must post a fresh snapshot.</p>
         </Section>
       ) : null}
       <SoakPanel key={repo} base={base} />
