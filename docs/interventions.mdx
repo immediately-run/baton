@@ -5236,7 +5236,7 @@ session's commands since 00:00 with this log and with GitHub.
 - **Resolution:** a design decision for the owner; put to the owner.
 - **Autonomous handling:** -
 
-## 2026-12-09 18:25 — #792 merged (B-225 needs, B-297 depends); B-297 depend; B-504 test fixed by hand
+## 2026-12-09 18:15 — #792 merged (B-225 needs, B-297 depends); B-297 depend; B-504 test fixed by hand
 
 - **Host:** bering
 - **Tickets:** B-225, B-297, B-504
@@ -5247,7 +5247,7 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-504 (#716):** the CI failure was the test, not the code. #716 masks the forge token in GraphQL errors, and the facts tests' `GITHUB_TOKEN` is `'t'`, so every "t" was masked ("Resource no*** accessible"). Pushed f396a3efe, which gives the test a token-length value (whole file: 139 passed). B-504 had no claim. Retried (ok); its new head goes through run-tests and review.
 - **Autonomous handling:** -
 
-## 2026-12-09 18:40 — B-427: owner decision posted
+## 2026-12-09 18:25 — B-427: owner decision posted
 
 - **Host:** vltava2
 - **Tickets:** B-427
@@ -5255,7 +5255,7 @@ session's commands since 00:00 with this log and with GitHub.
 - **Resolution:** posted on #699 (discussion_r4860687400): (b), built as a non-forced fast-forward of main to the tested merge commit. A moved main refuses the push and the leg retests. Keep the refusal where both SHAs cannot be pinned. Amend B-427 and its spec rows, with a test of the refused push. B-427 is suspended:fixed, not held, so its next leg reads the decision.
 - **Autonomous handling:** -
 
-## 2026-12-09 18:55 — #731's landing broke every leg; revert PR #795
+## 2026-12-09 18:40 — #731's landing broke every leg; revert PR #795
 
 - **Host:** bering, vltava2
 - **Tickets:** B-521, B-434, B-416, B-439, B-301, B-296, B-545, B-526
@@ -5270,4 +5270,16 @@ session's commands since 00:00 with this log and with GitHub.
   - **Then:** retry the held tickets, and ask vltava2 for its list.
   - **Lesson for the hand rule:** a PR that changes `.baton/courses/` must also be checked against the runners' pinned CLI, not only by the suite; course changes land with the pin that supports them.
   - **Notifications:** none were lost. ntfy carries only `interact` conditions. Dependency stops (B-264, B-412, B-415, B-542, B-544) and decisions (B-25, B-371, B-477) never reach it.
+- **Autonomous handling:** -
+
+## 2026-12-09 18:45 — check: #795 waits for CI; B-444 (#752) asks for the owner
+
+- **Host:** bering, vltava2
+- **Tickets:** B-444, B-541
+- **Why it was needed:**
+  - **#795:** CI still pending; `merge795.sh` waits.
+  - **No new contract-output** since B-526 at 18:12: bering has claimed only B-541, whose claim ended `released:lease-lost`. Baton lists B-541's claim on another runner.
+  - **B-444 (#752):** its merge agent declined because the PR changes `AGENTS.md`, a human-only path. CI passed on the reviewed head.
+  - **Times corrected:** the three entries before this one carried estimated times, now set to the clock. The owner reported the missing notifications at about 18:25, and the revert PR opened at about 18:40.
+- **Resolution:** #752 waits for the owner's word, as #771 and #763 did for `CLAUDE.md`.
 - **Autonomous handling:** -
