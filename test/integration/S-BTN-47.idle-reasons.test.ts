@@ -1,11 +1,39 @@
 // B-244 extends S-BTN-47's retries queue and S-BTN-44's owner dispatch on both hosts.
 import { expect, it } from 'vitest';
-import { Git, course, cutover, keyCall, seedUnblockedDispatchIn, setAdminKeys, setClock, syncToken, tick, withCore } from '../helpers';
+import { Git, course, cutover, keyCall, seedTicketOverride, seedUnblockedDispatchIn, setAdminKeys, setClock, syncToken, tick, withCore } from '../helpers';
 import { grantedRunner } from '../lib/fleet';
 import { makeKey } from '../lib/sshKeys';
 import { idleFixture } from '../lib/idleFixture';
 import { noteIdle } from '../../src/core/idleReasons';
 import type { Workflow } from '../../src/core/ports';
+import { idleReason } from '../../src/runner/idle';
+import { BatonRefusal } from '../../src/runner/api';
+
+it('keeps one legacy idle bucket and five samples even with distinct retry times', async () => {
+  const start = Date.parse('2026-11-15T12:00:00Z');
+  await setClock(start);
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  const owner = await makeKey('ssh-ed25519', 'owner');
+  await setAdminKeys(admin);
+  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  const git = new Git();
+  const tickets = Array.from({ length: 7 }, (_, i) => `RETRY-${i}`);
+  for (const id of tickets) git.add(id);
+  expect((await git.post()).status).toBe(200);
+  await cutover(start);
+  const w = await grantedRunner(owner, 'docs', 'backoff-bucket', ['agent-venue']);
+  const early = start + 60_000;
+  const late = start + 120_000;
+  for (const [i, id] of tickets.entries()) await seedTicketOverride({ ticket_id: `docs:${id}`, retry_after: i === 0 ? late : early, set_by: 'test', set_at: start });
+  const { status, json } = await w.call('/v1/runner/next', undefined, 'GET');
+  const samples = tickets.slice(0, 5).map((id) => `docs:${id}`);
+  expect(json.detail.repositories[0].gates).toEqual([{ gate: 'backing-off', count: 7, tickets: samples,
+    class: 'waiting', reason: 'backing-off', retry_at: early, breakdown: [
+      { count: 7, class: 'waiting', reason: 'backing-off', retry_at: early, latest_retry_at: late },
+    ] }]);
+  expect(idleReason(new BatonRefusal(json.code, json.rule_code, json.message, status, undefined, json.detail)))
+    .toBe(`no ready ticket fits this worker: 7 backing-off (${samples.join(', ')}, …)`);
+});
 
 it('reports the grant and retry gates, raises one idle dispatch, then claims after retry', async () => {
   const { start, w, take, sent, retry } = await idleFixture();

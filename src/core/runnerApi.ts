@@ -565,7 +565,7 @@ export class RunnerApi {
       // R-BTN-67: the owner bars in force on its repositories, so harness hooks can act on them offline.
       bars: this.c.bars(now, credentialId),
       // R-BTN-22: the declared courses below their min_runner_version — no new claim on them.
-      stale_courses: this.staleCourses(w.id),
+      stale_courses: this.staleCourses(w.id).map((stale) => ({ ...stale, ...refusalEnvelope('stale-skills') })),
       // §11: each repository's mode (R-BTN-28, per repository).
       mode: Object.fromEntries(repositories.map((r) => [r.id, r.cutover_at == null ? 'shadow' : 'cut-over'])),
       server_time: now,

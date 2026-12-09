@@ -104,11 +104,19 @@ describe('S-BTN-44 blocks and decisions', { timeout: 30_000 }, () => {
     const retry_at = T0 + MIN;
     await seedTicketOverride({ ticket_id: 'docs:B', retry_after: retry_at, set_by: 'test', set_at: T0 });
     const expected = { class: 'waiting', reason: 'backing-off', retry_at };
-    expect((await w.call(`${path}/advance`, { leg: 'implement' })).json).toMatchObject({ code: 'backing-off', ...expected });
+    expect((await w.call(`${path}/advance`, { leg: 'implement' })).json).toMatchObject({ code: 'backing-off', rule: 10, rule_code: 'backing-off', ...expected });
     expect((await w.call(`${path}/end`, { end_reason: 'released:requested' })).status).toBe(200);
-    expect((await claim('backoff-refused')).json).toMatchObject({ code: 'backing-off', ...expected });
+    expect((await claim('backoff-refused')).json).toMatchObject({ code: 'backing-off', rule: 10, rule_code: 'backing-off', ...expected });
     expect((await w.call('/v1/repositories/docs/tickets/B/prerequisites?runner=me', undefined, 'GET')).json.other)
       .toContainEqual({ kind: 'backoff', detail: { retry_after: retry_at }, ...expected });
+    const preferred = await w.call('/v1/runner/claim', { request_id: 'backoff-preferred', prefer: [
+      { ticket_id: 'docs:B', leg: 'implement' }, { ticket_id: 'docs:C', leg: 'implement' },
+    ] });
+    expect(preferred).toMatchObject({ status: 404, json: { code: 'no-eligible-ticket', class: 'race', reason: 'no-eligible-ticket' } });
+    expect(preferred.json.refusals).toEqual([
+      { ticket_id: 'docs:B', code: 'backing-off', rule: 10, ...expected },
+      { ticket_id: 'docs:C', code: 'not-eligible', rule: 4, class: 'incompatible', reason: 'missing-capability' },
+    ]);
   });
 
   it('names every source of a block, answers per runner, refuses, unblocks with what cleared', async () => {

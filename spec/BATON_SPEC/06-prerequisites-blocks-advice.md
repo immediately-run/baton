@@ -87,6 +87,8 @@ Not built, each a design its rule below still states:
     blocks index, never the board. A runner key granted on the arena, its owners and a
     dashboard session may ask; the dashboard's **Ready** (§11) shows it for a ticket no runner is
     eligible for.
+    `baton leg why --runner-state FILE` uses the session secret from that runner's private
+    state file and asks as `runner=me`; without the option the command keeps the fleet view.
 
 ### 6.2 Blocks
 
@@ -406,6 +408,10 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   `retry_at` when there is no known retry instant. The same reason names the same cause in
   prerequisite explanations and idle reports. Explanations still carry their more specific
   prerequisite details; a reason never grants access to those details (R-BTN-179).
+  An idle gate bucket keeps its legacy total and up to five ticket samples. When reasons or
+  retry times differ within the bucket, `breakdown` gives one count per reason and, where
+  known, the earliest `retry_at` and a distinct `latest_retry_at`. A single-reason bucket
+  also carries that reason's envelope directly.
 
   | Class | Reasons |
   |---|---|

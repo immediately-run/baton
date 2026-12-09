@@ -2676,60 +2676,6 @@ function commitsOf(run2, range = ["HEAD"]) {
 // src/defaults/review-question.ts
 import { createHash as createHash2 } from "node:crypto";
 
-// src/shared/refusals.ts
-var REFUSAL_CLASSES = {
-  race: [
-    "not-ready",
-    "claimed",
-    "awaiting-sync",
-    "not-queued",
-    "not-selected",
-    "gone",
-    "off-graph",
-    "claim-ended",
-    "not-holder",
-    "leg-timeout",
-    "no-eligible-ticket"
-  ],
-  waiting: ["blocked", "backing-off", "runner-backing-off", "transcript-pending", "rate-limited"],
-  capacity: ["capacity-full", "max-claims", "quota"],
-  policy: [
-    "held",
-    "arena-not-granted",
-    "capability-not-granted",
-    "barred-tag",
-    "policy",
-    "chain",
-    "isolation",
-    "person",
-    "unsigned-control",
-    "floor-broken",
-    "not-cut-over",
-    "frozen",
-    "forbidden",
-    "unauthenticated",
-    "not-checker",
-    "intake"
-  ],
-  incompatible: [
-    "missing-capability",
-    "no-live-runner",
-    "stale-skills",
-    "client-too-old",
-    "max-runs",
-    "entry",
-    "output-invalid",
-    "input-missing",
-    "input-version"
-  ],
-  invalid: ["invalid-params", "not-found", "too-large", "session-taken", "runner-reaped", "run-deadline", "conflict"],
-  unavailable: ["unavailable", "internal", "sealed"]
-};
-var classes = /* @__PURE__ */ new Map();
-for (const [kind, reasons] of Object.entries(REFUSAL_CLASSES)) {
-  for (const reason of reasons) classes.set(reason, kind);
-}
-
 // src/core/http.ts
 var BatonError = class extends Error {
   /** `extra` rides in the error body beside `code` and `message` — `not-eligible` names its `rule` (§11). */

@@ -92,7 +92,7 @@ export interface BeatAnswer {
   claim?: BeatClaim | null;
   messages: BeatMessage[];
   bars: unknown[];
-  stale_courses: { repository: string; course: string; version: number | null; min_runner_version: number | null }[];
+  stale_courses: ({ repository: string; course: string; version: number | null; min_runner_version: number | null } & Partial<RefusalEnvelope>)[];
   server_time: number;
   reports_refused?: number[];
   report_refusals?: ({ index: number } & RefusalEnvelope)[];

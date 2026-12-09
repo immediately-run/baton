@@ -21,10 +21,8 @@ export interface RefusalEnvelope {
   retry_at?: number;
 }
 
-const classes = new Map<string, RefusalClass>();
-for (const [kind, reasons] of Object.entries(REFUSAL_CLASSES)) {
-  for (const reason of reasons) classes.set(reason, kind as RefusalClass);
-}
+const classes = /* @__PURE__ */ new Map<string, RefusalClass>(Object.entries(REFUSAL_CLASSES)
+  .flatMap(([kind, reasons]) => reasons.map((reason) => [reason, kind as RefusalClass])));
 
 export const isRefusalReason = (reason: unknown): reason is RefusalReason => typeof reason === 'string' && classes.has(reason);
 

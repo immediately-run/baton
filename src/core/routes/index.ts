@@ -1,5 +1,6 @@
 import type { BatonCore } from '../baton';
-import { BatonError, runnerErrorResponse, json, readJson } from '../http';
+import { BatonError, json, readJson } from '../http';
+import { runnerErrorResponse } from '../runnerRefusal';
 import { dispatchRead } from '../reads';
 import { adminRoute } from './admin';
 import { admitsBreakGlass, attestationRoute, dashboardSessionRoute, humanKeysRoute, ownerRoute } from './owner';

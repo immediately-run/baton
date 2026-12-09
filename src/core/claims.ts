@@ -8,7 +8,8 @@ import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
 import { expiredClaimFenceSql, expiredLeaseSql, isClaimFenceLive, isClaimLeaseLive, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
 import type { CapacitySample } from './soak';
-import { BatonError, runnerRefusal, type ErrorCode } from './http';
+import { BatonError, type ErrorCode } from './http';
+import { runnerRefusal } from './runnerRefusal';
 import { runnerKeyAllowed } from './runnerKeyPolicy';
 import { sessionLinkWhy, transcriptUrl, type SessionLinkView } from './links';
 import { groupBy, isUniqueViolation, logEvent, mintRunId, randomHex, type Random } from './db';
@@ -42,8 +43,8 @@ import { DEPENDENCY, NO_PROGRESS, type Conditions } from './conditions';
 import { countedRuns } from './runRestarts';
 import type { History } from './history';
 import type { RunnerFaults } from './runnerFaults';
-import type { IdleDetail, IdleGate } from './idleReasons';
-import { refusalEnvelope } from '../shared/refusals';
+import type { IdleBreakdown, IdleDetail, IdleGate } from './idleReasons';
+import { refusalEnvelope, type RefusalEnvelope, type RefusalReason } from '../shared/refusals';
 import type { Diagnosis, QueueHealth, Queued } from './queueHealth';
 const EXPEDITE_BOUND = 2; // §7.2 rule 2, advice
 /** §14 Needs you: how long a bars-mismatch stays listed (spec-silent, recorded on R3-1232). */
@@ -1396,7 +1397,7 @@ export class Claims {
    *  refusal only, look back at the posted ready set and use the same gate and advice verdicts.
    *  Start with the key's visible repositories, never with other workers' grants or holdings. */
   private idleDetail(w: RunnerFacts): IdleDetail {
-    const groups = new Map<string, Map<string, IdleGate>>();
+    const groups = new Map<string, Map<string, { legacy: IdleGate; reasons: Map<RefusalReason, IdleBreakdown> }>>();
     const evidence: Diagnosis[] = [];
     for (const q of this.rows<Queued & { active: number }>(`SELECT t.id AS ticket_id, t.repository_id, n.leg,
       COALESCE((SELECT MAX(c.ended_at) FROM claims c WHERE c.ticket_id = t.id AND c.ended_at > n.ready_since), n.ready_since) AS queued_since,
@@ -1414,22 +1415,35 @@ export class Claims {
         evidence.push({ repository_id: q.repository_id, ticket_id: q.ticket_id, leg: q.leg, queued_since: q.queued_since, code });
       }
       if (!why) continue;
-      const gates = groups.get(item.repository) ?? new Map<string, IdleGate>();
+      const gates = groups.get(item.repository) ?? new Map<string, { legacy: IdleGate; reasons: Map<RefusalReason, IdleBreakdown> }>();
       groups.set(item.repository, gates);
-      const key = `${why.gate}:${why.reason}:${why.retry_at ?? ''}`;
-      const entry = gates.get(key) ?? { gate: why.gate, ...refusalEnvelope(why.reason, why.retry_at), count: 0, tickets: [] };
-      gates.set(key, entry);
+      const bucket = gates.get(why.gate) ?? { legacy: { gate: why.gate, count: 0, tickets: [] }, reasons: new Map<RefusalReason, IdleBreakdown>() };
+      gates.set(why.gate, bucket);
+      const { legacy: entry, reasons } = bucket;
       entry.count++;
       if (entry.tickets.length < 5) entry.tickets.push(item.id);
       if (why.capabilities) entry.capabilities = [...new Set([...(entry.capabilities ?? []), ...why.capabilities])].sort();
-
+      // One row per reason, not per ticket or retry instant. Keep the known retry range.
+      const reason = reasons.get(why.reason) ?? { ...refusalEnvelope(why.reason, why.retry_at), count: 0 };
+      reason.count++;
+      if (why.retry_at != null) {
+        const latest = Math.max(reason.latest_retry_at ?? reason.retry_at ?? why.retry_at, why.retry_at);
+        reason.retry_at = Math.min(reason.retry_at ?? why.retry_at, why.retry_at);
+        if (latest !== reason.retry_at) reason.latest_retry_at = latest;
+      }
+      reasons.set(why.reason, reason);
     }
-    const detail = { repositories: [...groups].map(([repository, gates]) => ({ repository, gates: [...gates.values()].sort((a, b) => a.gate.localeCompare(b.gate)) })) };
+    const detail = { repositories: [...groups].map(([repository, gates]) => ({ repository, gates: [...gates.values()].map(({ legacy, reasons }): IdleGate => {
+      const breakdown = [...reasons.values()];
+      const { reason, retry_at, latest_retry_at } = breakdown[0];
+      return { ...legacy, ...(breakdown.length === 1 && refusalEnvelope(reason, retry_at)),
+        ...(breakdown.length > 1 || latest_retry_at != null ? { breakdown } : {}) };
+    }).sort((a, b) => a.gate.localeCompare(b.gate)) })) };
     this.idleEvidence.set(detail, evidence);
     return detail;
   }
 
-  private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): Omit<IdleGate, 'count' | 'tickets'> | null {
+  private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): RefusalEnvelope & Pick<IdleGate, 'gate' | 'capabilities'> | null {
     const repo = item.repository;
     if (this.unsignedControlBlocked().has(repo)) return { gate: 'unsigned-control', ...refusalEnvelope('unsigned-control') };
     if (this.claimRoom(w, repo) <= 0) return { gate: 'max-claims', ...refusalEnvelope('max-claims') };

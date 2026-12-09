@@ -13,6 +13,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { beginTrace, recordingStore, takeSteps, toItf, type Origin } from '../integration/trace';
+import { assertRefusalResponse } from '../lib/refusalMatrix';
 
 type _Host = AssertHost<typeof import('./local')>;
 
@@ -72,7 +73,7 @@ export async function raw(req: Request): Promise<Response> {
   const res = await origins.run(origin, () => host.handle(req));
   origin.status = res.status;
   origin.response = parse(await res.clone().text());
-  return res;
+  return assertRefusalResponse(req, res, origin.response);
 }
 
 function parse(text: string | undefined): unknown {

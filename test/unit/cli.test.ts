@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { answerPlan, confirmAsk, confirmCapacity, createApiKey, duration, main, parseArgs, plan, policyDiff, send, workingTreeOf } from '../../cli/baton.mjs';
 import { formatDecision, listOnce, plain, watch, WATCH_EVERY_MS } from '../../cli/decisions.mjs';
-import { Git, ORIGIN, keyCall, setAdminKeys, setClock, setHumanKeys } from '../helpers';
+import { Git, ORIGIN, cutover, hbBody, keyCall, setAdminKeys, setClock, setHumanKeys, sha256 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { ACTIONS, listsSession, matchAction } from '../../src/core/actions';
 import { call as hostCall } from '#host';
@@ -471,6 +471,44 @@ describe('send: signed with a key file, verified by Baton', () => {
       expect(await main(['leg', 'why', 'docs:B', 'review', '-i', identity, '--url', ORIGIN])).toBe(0);
       expect(JSON.parse(String(output.mock.calls.at(-1)?.[0]))).toMatchObject({ leg: 'review', ready: false,
         prerequisites: expect.arrayContaining([expect.objectContaining({ ref: 'docs:P@done', why: 'not-done' })]) });
+    } finally {
+      output.mockRestore();
+      fetch.mockRestore();
+    }
+  });
+
+  it('S-BTN-44: leg why keeps the fleet default and can explain the authenticated runner’s claim refusal', async () => {
+    await setClock(Date.now());
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    const owner = await makeKey('ssh-ed25519', 'owner');
+    await setAdminKeys(admin);
+    expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).toMatchObject({ status: 200 });
+    expect(await new Git().add('B', { requires: ['real-iphone'] }).post()).toMatchObject({ status: 200 });
+    await cutover();
+    const identity = join(dir, 'runner');
+    expect(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', identity]).status).toBe(0);
+    expect(await keyCall(owner, '/v1/owner/docs/grants', { public_key: readFileSync(`${identity}.pub`, 'utf8').trim(),
+      hostname: 'vm-a', capabilities: ['agent-venue'] })).toMatchObject({ status: 200 });
+    const state = join(dir, 'runner.json');
+    const secret = 'fixture-runner-secret';
+    writeFileSync(state, JSON.stringify({ secret }), { mode: 0o600 });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => hostCall(new Request(url, init)));
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const heartbeat = (extra: object, runnerSecret?: string) => send(ORIGIN, { method: 'POST', path: '/v1/runner/heartbeat', runnerSecret,
+        body: hbBody('vm-a', { capabilities: ['agent-venue'], ...extra }) }, identity);
+      expect(await heartbeat({ secret_hash: await sha256(secret) })).toMatchObject({ status: 200 });
+      const why = async (...args: string[]) => {
+        expect(await main(['leg', 'why', 'docs:B', 'implement', '-i', identity, '--url', ORIGIN, ...args])).toBe(0);
+        return JSON.parse(String(output.mock.calls.at(-1)?.[0])).prerequisites.find((p: { ref: string }) => p.ref === 'real-iphone');
+      };
+      expect(await why()).toMatchObject({ why: 'no-live-runner', reason: 'no-live-runner' });
+      for (const [legacy, reason] of [['not-declared', 'missing-capability'], ['not-granted', 'capability-not-granted']]) {
+        if (legacy === 'not-granted') expect(await heartbeat({ capabilities: ['agent-venue', 'real-iphone'] }, secret)).toMatchObject({ status: 200 });
+        expect(await why('--runner-state', state)).toMatchObject({ why: legacy, reason });
+        expect(await send(ORIGIN, { method: 'POST', path: '/v1/runner/claim', runnerSecret: secret,
+          body: { request_id: `why-${legacy}`, ticket_id: 'docs:B' } }, identity)).toMatchObject({ status: 409, json: { rule_code: 'missing-capability', reason } });
+      }
     } finally {
       output.mockRestore();
       fetch.mockRestore();
