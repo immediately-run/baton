@@ -108,10 +108,20 @@ export const BLOCK_SQL = {
   page: 'SELECT id, blocked_since FROM tickets INDEXED BY tickets_blocked WHERE repository_id = ? AND blocked_since IS NOT NULL AND id > ? ORDER BY id LIMIT ?',
 } as const;
 
-// Whole-ticket and leg-specific requirements share the same fleet counts.
+// Whole-ticket and leg-specific requirements share the same fleet counts. R-BTN-75 (B-329): on a
+// course with operator legs the ticket's `human-operator` has no row — it counts only there
+// (R-BTN-121), where a session claim or a join request may meet it, so no count of runners blocks it.
 const CAPABILITY_NEEDS = `SELECT t.repository_id, t.id AS ticket_id, '' AS leg, r.name FROM tickets t JOIN ticket_requires r ON r.ticket_id = t.id
+    WHERE r.name <> 'human-operator' OR NOT EXISTS (SELECT 1 FROM courses k WHERE k.repository_id = t.repository_id
+      AND k.id = t.course_id AND json_array_length(k.operator_legs_json) > 0)
   UNION ALL SELECT t.repository_id, t.id, c.leg, c.capability FROM tickets t JOIN course_leg_capabilities c
     ON c.repository_id = t.repository_id AND c.course_id = t.course_id`;
+// What rule 4 asks at each leg, for the readers that explain it (`prerequisitesOf`, one runner's
+// answer): the needs above, and on a course with operator legs the ticket's `human-operator` at
+// each of them, where it binds (R-BTN-121, B-329). Never a row or a count.
+const CAPABILITY_ASKED = `${CAPABILITY_NEEDS}
+  UNION ALL SELECT t.repository_id, t.id, o.value, r.name FROM tickets t JOIN ticket_requires r ON r.ticket_id = t.id AND r.name = 'human-operator'
+    JOIN courses k ON k.repository_id = t.repository_id AND k.id = t.course_id, json_each(k.operator_legs_json) o`;
 
 export class Blocks {
   private readonly ticketPrerequisites: TicketPrerequisites;
@@ -131,7 +141,8 @@ export class Blocks {
   courseCapabilitiesChanged(repo: string) {
     const ids = this.rows<{ id: string }>(`SELECT t.id FROM tickets t WHERE t.repository_id = ? AND (
       EXISTS (SELECT 1 FROM course_leg_capabilities c WHERE c.repository_id = t.repository_id AND c.course_id = t.course_id)
-      OR EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'capability' AND b.leg <> ''))`, repo);
+      OR EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'capability' AND b.leg <> '')
+      OR EXISTS (SELECT 1 FROM ticket_requires r WHERE r.ticket_id = t.id AND r.name = 'human-operator'))`, repo);  // B-329: its course's operator legs may have moved
     if (!ids.length) return;
     this.recount();
     this.write(ids.map((t) => t.id), ['capability']);
@@ -655,7 +666,7 @@ export class Blocks {
     // beside; an interim credential's map entry is its allow-list, never null.
     const grantAdmits = (c: string) => g !== undefined && (g === null || g.has(c));
     const caps = new Set([...w.caps].filter((c) => c.startsWith('runner:') || grantAdmits(c)));
-    return this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_NEEDS}) WHERE ticket_id = ? ORDER BY name`, ticketId)
+    return this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_ASKED}) WHERE ticket_id = ? ORDER BY name`, ticketId)
       .filter((r) => !caps.has(r.name)).map((r) => ({ kind: 'capability' as const, ref: r.name, since: now, ...(r.leg ? { leg: r.leg } : {}) }));
   }
 
@@ -724,7 +735,7 @@ export class Blocks {
       indexedTicketRefs.add(rowKey({ kind: 'ticket', ref: r.ref, leg: r.leg }));
     }
     const typed = runner == null ? new Set<string>() : executorTypes(this.c.store, repo);
-    for (const r of this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_NEEDS}) WHERE ticket_id = ? AND leg IN ('', ?) ORDER BY leg, name`, id, leg)) {
+    for (const r of this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_ASKED}) WHERE ticket_id = ? AND leg IN ('', ?) ORDER BY leg, name`, id, leg)) {
       const key = rowKey({ kind: 'capability', ref: r.name, leg: r.leg });
       const personal = runner == null ? null : this.named<{ declared: number; granted: number }>(`SELECT
         EXISTS (SELECT 1 FROM runner_capabilities WHERE runner_id = w.id AND capability = :cap AND (provided = 1 OR :executor = 0)) AS declared,

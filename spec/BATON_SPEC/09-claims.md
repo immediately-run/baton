@@ -10,7 +10,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
 
 ### 9.1 The lock and claiming
 
-- **R-BTN-4 (the lock).** `status: partly B-352 B-328 B-580 B-582` At most one `active` claim per ticket, enforced by a partial unique
+- **R-BTN-4 (the lock).** `status: partly B-352 B-580 B-582` At most one `active` claim per ticket, enforced by a partial unique
   index. A claim holds one ticket through a run of its legs. A new runner's claim must fit both
   ceilings, each counting active claims across every arena (a session claim fits R-BTN-372's
   instead):
@@ -77,7 +77,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
   through a session's context, so any session can run any leg whose input is in place. What git
   does not carry goes in the hand-off document (R-BTN-44).
 
-- **R-BTN-372 (a person's own session may hold a claim).** `status: specified B-328 B-331` A
+- **R-BTN-372 (a person's own session may hold a claim).** `status: partly B-331 B-338` A
   **session claim** is a claim a person holds from their own session instead of a runner. It is
   human-driven: its acts are the person's.
   - **Who may hold one.** A person holding an owner's or member's key of the ticket's arena
@@ -154,7 +154,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
   - A heartbeat refused `session-taken`, `runner-reaped` or `forbidden` marks the lease lost at
     once. `rate-limited` and `quota` do not: the sidecar backs off and retries, but an unaccepted
     heartbeat never renews `last_ok`.
-- **R-BTN-26 (every fence check computes the lease itself).** `status: partly B-328` The lease-lost flag is a
+- **R-BTN-26 (every fence check computes the lease itself).** `status: partly B-338` The lease-lost flag is a
   shortcut. Each harness hook and the `pre-push` hook computes R-BTN-6's condition from the
   state file and the **wall clock** (never a monotonic clock), and treats the lease as lost when
   it holds or when the flag is set. When the state file is missing or unreadable while the
@@ -178,7 +178,9 @@ is `active` until it ends `completed`, `released` or `reaped`.
   The holder queries (this one and R-BTN-7's) answer `held_by_other` relative to the runner the
   request names; asked by the key alone, Baton counts every active claim as another's, since
   several runners may share one credential, but for a person's key its own session claims, which
-  are its holder's (R-BTN-372). Baton maps a branch to tickets through every
+  are its holder's (R-BTN-372); a person's key is also answered `held_by_you`, whether they hold a
+  live session claim on a ticket the branch maps to, and their session's `pre-push` hook refuses
+  a push to a branch that maps to tickets unless it is true, so a lapsed claim's push is refused. Baton maps a branch to tickets through every
   course's current or previous `branch_pattern`, among tickets whose arena's config repository or
   `repos:` entries reach that repository (R-BTN-140), naming only tickets of arenas granted to the
   key, or for an owner's or member's key the arenas it owns or belongs to, and following former
@@ -354,7 +356,7 @@ history row. R-BTN-122 governs a repeated host-side end.
   the dashboard (`POST /v1/ui/claims/{id}/reap`, confirmed per R-BTN-155), shown the runner's
   last-seen and last-activity times. The next claimant concludes from what git holds and the
   resume record.
-- **R-BTN-19 (fence before re-issue).** `status: partly B-79 B-328` A claim reaped while its runner was **alive** — a
+- **R-BTN-19 (fence before re-issue).** `status: partly B-79` A claim reaped while its runner was **alive** — a
   force-reap (a retirement's included, R-BTN-47), an unacknowledged-release reap, a `leg-timeout`
   reap — is `fence_pending` with its `fence_incarnation`. A session claim's never is
   (R-BTN-372): no sidecar reports a fence for it, and the CLI's `pre-push` computes the lease

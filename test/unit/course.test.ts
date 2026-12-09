@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { validateCourse, type CourseRule } from '../../src/core/course';
+import { graphOf, operatorLegsOf } from '../../src/core/graph';
 
 type Course = Record<string, any>;
 const copy = (): Course => JSON.parse(JSON.stringify(roadmapPr));
@@ -495,5 +496,56 @@ describe('person legs (R-BTN-116)', () => {
     const deadline = personCourse();
     deadline.legs.decide = { ...deadline.legs.decide, max_duration: 3600 };
     expect(rules(deadline)).toEqual(['bound legs.decide.max_duration']);
+  });
+});
+
+// B-329 (R-BTN-121, S-BTN-413): `operator_legs`, the runner legs a person works.
+describe('operator legs (S-BTN-413)', () => {
+  const operable = () => {
+    const c = copy();
+    c.legs.implement = { ...c.legs.implement, max_duration: 3600, sessions: 'allow' };
+    c.legs.fix = { ...c.legs.fix, max_duration: 3600, sessions: 'allow' };
+    return c;
+  };
+
+  it('accepts runner legs with a deadline that admit sessions, and [] naming none', () => {
+    const c = operable();
+    c.operator_legs = ['implement', 'fix'];
+    expect(validateCourse(c)).toEqual([]);
+    expect(operatorLegsOf(c)).toEqual(['implement', 'fix']);
+    c.operator_legs = [];
+    expect(validateCourse(c)).toEqual([]);
+    expect(operatorLegsOf(c)).toEqual([]);
+  });
+
+  it('refuses an operator leg that is autonomous, trusted, a person\'s, unknown, without a deadline, without sessions, or narrowing conditions without interact', () => {
+    const refused = (change: (c: Course) => void) => {
+      const c = operable();
+      c.operator_legs = ['implement'];
+      change(c);
+      return validateCourse(c).filter((v) => v.rule === 'operator-legs').map((v) => v.message);
+    };
+    expect(refused(() => {})).toEqual([]);
+    expect(refused((c) => { c.legs.implement.autonomous = true; })).toEqual([expect.stringContaining('is autonomous')]);
+    expect(refused((c) => { c.legs.implement.trusted = true; delete c.legs.implement.sessions; })).toEqual([expect.stringContaining('is trusted')]);
+    expect(refused((c) => { delete c.legs.implement.max_duration; })).toEqual([expect.stringContaining('no run deadline')]);
+    expect(refused((c) => { delete c.legs.implement.sessions; })).toEqual([expect.stringContaining('"sessions": "allow"')]);
+    expect(refused((c) => { c.legs.implement.conditions = ['warning']; })).toEqual([expect.stringContaining('without interact')]);
+    expect(refused((c) => { c.legs.implement.conditions = ['warning', 'interact']; })).toEqual([]);
+    expect(refused((c) => { c.operator_legs = ['ghost']; })).toEqual([expect.stringContaining('is not a leg')]);
+    expect(refused((c) => { c.legs.adjudicate = { from: ['reviewed'], to: 'adjudicated', kind: 'person', asks: { question: 'q?', options: ['ok'] } }; c.operator_legs = ['adjudicate']; }))
+      .toEqual([expect.stringContaining('is not a runner leg')]);
+    const shape = operable();
+    shape.operator_legs = 'implement';
+    expect(rules(shape)).toContain('shape operator_legs');
+  });
+
+  it('with no operator_legs, the start leg is the operator leg when it qualifies, and none otherwise', () => {
+    expect(operatorLegsOf(operable())).toEqual(['implement']);
+    expect(operatorLegsOf(copy())).toEqual([]);
+    const auto = operable();
+    auto.legs.implement.autonomous = true;
+    expect(operatorLegsOf(auto)).toEqual([]);
+    expect(graphOf(operable()).operatorLegs).toEqual(new Set(['implement']));
   });
 });

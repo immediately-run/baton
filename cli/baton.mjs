@@ -292,7 +292,7 @@ function workingTreeRefusal(argv) {
  *  `--yes --dev` still counts. An unknown boolean is read as value-taking, which refuses rather
  *  than bypasses — the safe direction. */
 const GRANT_SWITCHES = ['deliver-interactions', 'no-deliver-interactions'];
-const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'admin', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
+const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'admin', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', 'no-hold', ...GRANT_SWITCHES]);
 function devFlagPositions(argv) {
   const at = [];
   for (let i = 1; i < argv.length; i++) {
@@ -1350,10 +1350,14 @@ Example: baton report soak docs --max-idle-share 10 --json
   // other roles (the reads, the runner, the repository commands) run from a checkout still.
   const writeVerbs = { ticket: ['hold', 'unhold', 'expedite'], leg: ['stop'], runner: ['status', 'wind-down'] };
   const verb = argv.slice(1).find((arg, i) => !['-i', '--url', '--home'].includes(argv[i]) && !arg.startsWith('-'));
-  if (argv[0] === 'admin' || argv[0] === 'owner' || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
+  // R-BTN-372 (B-328): a session claim signs with the person's own key — an owner's — so it is
+  // a pinned release's too, and the hook and holder it starts run as it was run.
+  let devOverride = false;
+  if (argv[0] === 'admin' || argv[0] === 'owner' || argv[0] === 'session' || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
     const dev = devFlagPositions(argv);
     const end = argv.indexOf('--') === -1 ? argv.length : argv.indexOf('--');
     if (dev.length > 0 && dev.length === argv.slice(0, end).reduce((n, a) => n + (a === '--dev' ? 1 : 0), 0)) {
+      devOverride = true;
       argv = argv.filter((_, i) => !dev.includes(i));   // every --dev sits in flag position: the override
     } else if (workingTreeOf() != null) {
       throw new Error(workingTreeRefusal(argv));
@@ -1499,6 +1503,12 @@ Example: baton report soak docs --max-idle-share 10 --json
     // the runner checks each and answers it, and reports what passes.
     const { legMain } = (await import('../scripts/baton-leg.mjs')).default;
     return legMain(argv.slice(1));
+  }
+  if (argv[0] === 'session') {
+    // R-BTN-372, R-BTN-26 (B-328): a person's session claim — claim, status, release; `hold` and
+    // `fence` are the holder's and the pre-push hook's own, started by `claim`.
+    const { sessionMain } = (await import('../scripts/baton-session.mjs')).default;
+    return sessionMain(argv.slice(1), { cli: fileURLToPath(import.meta.url), dev: devOverride });
   }
   if (argv[0] === 'repo' && (argv[1] === 'sync' || argv[1] === 'init' || argv[1] === 'migrate-markers')) {
     // §2f, R-BTN-127's names: the defaults are TypeScript under src/defaults, bundled the same way.

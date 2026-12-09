@@ -208,12 +208,14 @@ export class Conditions {
    * session link and refuses the raise when none is stored; the open `interact` of the same run
    * closes `superseded` in this transaction, one open per run.
    */
-  report(runnerId: number, claimId: number, body: unknown): { ok: true; condition_id: number; disposition: string } {
+  report(holder: number | { person: string }, claimId: number, body: unknown): { ok: true; condition_id: number; disposition: string } {
+    // R-BTN-372: a session claim raises as its person — the move a runner's raise is.
+    const runnerId = typeof holder === 'number' ? holder : null;
     const b: ConditionReport = checkConditionReport(body);
     const now = this.c.now();
-    const c = this.rows<{ ticket_id: string; status: string; runner_id: number; course_id: string | null }>(
-      'SELECT ticket_id, status, runner_id, course_id FROM claims WHERE id = ?', claimId)[0];
-    if (!c || c.runner_id !== runnerId) throw new BatonError('claim-ended', 'no such claim of this runner');
+    const c = this.rows<{ ticket_id: string; status: string; runner_id: number | null; person: string | null; course_id: string | null }>(
+      'SELECT ticket_id, status, runner_id, person, course_id FROM claims WHERE id = ?', claimId)[0];
+    if (!c || (runnerId != null ? c.runner_id !== runnerId : c.person !== (holder as { person: string }).person)) throw new BatonError('claim-ended', 'no such claim of this holder');
     if (c.status !== 'active') throw new BatonError('claim-ended', `the claim already ended (${c.status})`);
     const repo = repositoryOf(c.ticket_id);
     // The raising run: the claim's running leg row, whose run id and session link the condition
@@ -265,12 +267,15 @@ export class Conditions {
       id, repo, c.ticket_id, claimId, run.run_id, run.leg, b.type, disposition, b.severity, url, JSON.stringify(restarts), b.default ?? null, now,
       closesAtRaise ? 'recorded' : 'open', closesAtRaise ? now : null, closesAtRaise ? 'raised' : null);
     const detail = { condition_id: id, type: b.type, disposition, ...(b.severity !== 'normal' ? { severity: b.severity } : {}) };
-    // '/' is outside the client activity-id grammar, so a runner cannot preempt this row.
-    this.exec(`INSERT INTO activities (runner_id, id, claim_id, run_id, kind, label, source, started_at, ended_at, outcome, received_at, detail_json)
-               VALUES (?, ?, ?, ?, 'condition', ?, 'baton', ?, ?, 'succeeded', ?, ?)`,
-      runnerId, `condition/${id}`, claimId, run.run_id, b.type, now, now, now, JSON.stringify(detail));
+    // '/' is outside the client activity-id grammar, so a runner cannot preempt this row. A
+    // session claim has no runner's activity log to write it in.
+    if (runnerId != null) {
+      this.exec(`INSERT INTO activities (runner_id, id, claim_id, run_id, kind, label, source, started_at, ended_at, outcome, received_at, detail_json)
+                 VALUES (?, ?, ?, ?, 'condition', ?, 'baton', ?, ?, 'succeeded', ?, ?)`,
+        runnerId, `condition/${id}`, claimId, run.run_id, b.type, now, now, now, JSON.stringify(detail));
+    }
     const recorded = { ...detail, ...(url && !isInteraction(b.type) ? { url } : {}) };
-    logEvent(this.c.store, now, 'condition', `runner:${runnerId}`,
+    logEvent(this.c.store, now, 'condition', runnerId != null ? `runner:${runnerId}` : `session:${(holder as { person: string }).person}`,
       { ...recorded, ticket: c.ticket_id, leg: run.leg, run_id: run.run_id }, c.ticket_id, claimId, repo);
     this.c.history.record(c.ticket_id, { kind: 'condition', claim_id: claimId, leg: run.leg, run_id: run.run_id, detail: recorded });
     return { ok: true, condition_id: id, disposition };

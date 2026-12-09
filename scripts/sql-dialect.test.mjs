@@ -48,6 +48,16 @@ it('detects the eight SQLite constructs, including nested scalar MAX and quoted 
   ]);
 });
 
+it('allows a table rebuild\'s two pragmas in a migration, and no other pragma or place (B-328)', () => {
+  const rebuild = 'PRAGMA defer_foreign_keys = ON;\nPRAGMA "legacy_alter_table" = ON;\nALTER TABLE t_0 RENAME TO t;\nPRAGMA defer_foreign_keys = OFF;';
+  const kinds = (path, sql) => sourceUses(path, sql).map(({ key }) => key.split(' | ')[1]);
+  expect(kinds('src/migrations/0999_rebuild.sql', rebuild)).toEqual([]);
+  expect(kinds('src/migrations/0999_rebuild.sql', `${rebuild}\nPRAGMA foreign_keys = OFF;`)).toEqual(['PRAGMA']);
+  expect(kinds('src/core/example.ts', 'const q = "PRAGMA defer_foreign_keys = ON"')).toEqual(['PRAGMA']);
+  expect(kinds('src/migrations/nested/0999.sql', rebuild)).toEqual(['PRAGMA', 'PRAGMA', 'PRAGMA']);
+  expect(dialectUses(rebuild).uses).toEqual(['PRAGMA', 'PRAGMA', 'PRAGMA']);
+});
+
 it('ignores comments, SQL string values, and aggregate MAX', () => {
   expect(dialectUses(`-- PRAGMA and rowid
     SELECT 'x''rowid', MAX(COALESCE(a, b)) FROM t WHERE a IS NULL /* INSERT OR */`).uses).toEqual([]);

@@ -40,7 +40,7 @@ Ids under `R3-` are still accepted — a ticket may be named by one — but Bato
 ## Tags Baton reads
 
 - `EXPEDITE` — expedited: first in every claim’s order (BATON_SPEC §6, R-BTN-12).
-- `OP` — `human-operator` in the ticket’s `requires`, so a runner must hold that capability to be offered it.
+- `OP` — `human-operator` in the ticket’s `requires`: at the course’s operator legs (every leg, on a course with none) a runner must hold that capability, or a person take it in a session claim.
 
 Another tag is the repository’s own ranking word; Baton reads it nowhere.
 

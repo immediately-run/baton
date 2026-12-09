@@ -91,7 +91,6 @@
   "src/migrations/0006_repositories.sql | COLLATE NOCASE | b7752a1774803bda": 1,
   "src/migrations/0025_ontology.sql | rowid | 3ee7d681e19aef77": 3,
   "src/migrations/0030_capacity_seats.sql | rowid | 456bc2d471eaf8cd": 1,
-  "src/migrations/0061_runners.sql | PRAGMA | b67103b7da4f6c9e": 1,
   "src/migrations/0065_read_efficiency.sql | INSERT OR | 71cad513278486a6": 3,
   "src/migrations/0065_read_efficiency.sql | rowid | 71cad513278486a6": 4,
   "src/migrations/0065_read_efficiency.sql | scalar MAX | 71cad513278486a6": 1,

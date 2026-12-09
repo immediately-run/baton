@@ -2,20 +2,19 @@
 title: "B-328 — Session claims from the CLI: baton session claim holds a person's claim with claim.renew, fences the person's checkout, and serves the leg's channel"
 id: B-328
 project: operator-work
-status: available
-updated: 2026-12-08
+status: in-review
+updated: 2026-12-09
 repos:
   - baton
 tags:
   - roadmap-item
-description: "Build ticket ownership's session claim in its CLI form: a claim made with a person's own key on a leg that admits sessions, admitted by an owner's or member's key (the roster once built) instead of rule 7's grant, at most 2 per person; claim.renew with the lease the claim names; messages addressed to the claim; the arrival carried by its move with writer session; a condition raised on the claim; the leg-timeout end; branch-holder answering 'yours' for the person's own session claims, over the arenas the key owns or belongs to; baton session claim, which holds the lease with a small process, installs the pre-push fence in the checkout, serves the leg's channel so baton leg done/suspend/release work, and prints the brief; a lapsed claim reaped and requeued without a failed attempt. Requires: none."
+description: "Build ticket ownership's session claim in its CLI form: a claim made with a person's own key on a leg that admits sessions, admitted by an owner's key (a member's once B-338 builds members; the roster once built) instead of rule 7's grant, at most 2 per person; claim.renew with the lease the claim names; messages addressed to the claim; the arrival carried by its move with writer session; a condition raised on the claim; the leg-timeout end; branch-holder answering 'yours' for the person's own session claims, over the arenas the key owns; baton session claim, which holds the lease with a small process, installs the pre-push fence in the checkout, serves the leg's channel so baton leg done/suspend/release work, and prints the brief; a lapsed claim reaped and requeued without a failed attempt. Requires: none."
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/788]
 depends_on:
   - B-327
-  - B-338
 ---
 
 **Brief:** the owner, 2026-11-24 (the `operator-work` project's brief): "taking an -otherwise
@@ -30,7 +29,8 @@ their CLI or over MCP.
 attempt), [R-BTN-204](../spec/BATON_SPEC/11-people.md#sec-11-2) (members),
 [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the gates).
 
-**Depends on:** B-327 (the rules).
+**Depends on:** B-327 (the rules). B-338 (members) is not a dependency: this ticket admits
+owner keys, and B-338 extends the claim and `branch-holder` to member keys.
 
 **Related:** B-331 (the MCP form of the same claim), B-129 (a pickup asks Baton first).
 
@@ -114,13 +114,50 @@ None. The tests run against the test bindings; no real key or forge is used.
 
 ### Exit criteria
 
-- [ ] `npm test` green with the scenarios above, each named.
-- [ ] `npm run typecheck` and `npm run check:wiki` green.
-- [ ] A test claims, pushes through the fence, lets the lease lapse, and sees the push refused.
+- [x] `npm test` green with the scenarios above, each named.
+- [x] `npm run typecheck` and `npm run check:wiki` green.
+- [x] A test claims, pushes through the fence, lets the lease lapse, and sees the push refused.
 - [ ] Merged under the review gate.
 
 ## Status
 
 _filed 2026-11-24; rewritten 2026-12-08._
 
+_(2026-12-08: scoped to owner keys. The owner chose "B-328 first", whose option read "Build B-328
+next, limited to owner keys, and leave member keys for B-338." Every member clause below (the
+member's key at the claim, R-BTN-204's and §12.1's lists, `branch-holder` over the arenas a key
+belongs to) moves to B-338, and B-338 leaves `depends_on`.)_
+
 _(2026-12-08: rules re-read: R-BTN-4. Still true: R-BTN-372's ceiling of 2 session claims a person is untouched; R-BTN-4's ceilings, now a runner's concurrency and its key's ceiling (B-580), bind runners only.)_
+
+_(2026-12-08: built for owner keys.
+**Server:** migration 0183 (a session claim: `person`, no runner, `lease_timeout_s`,
+`renewed_at`; `messages.to_claim_id`); the `/v1/session/claims` routes (claim, read, `renew`,
+`advance`, `end`, `conditions`), admitted for an owner key on the arena it owns and `forbidden`
+to an administrator's, a runner's or a dashboard session; the gates as R-BTN-372 states them
+(`sessions`, `max-claims`, rule 3); writer `session` in `cooperative` and stored policies; the
+leg-timeout end; the lapse reaped `reaped:session` by `alarm:session` with no failed attempt,
+and the next claim's `lapsed_head`; `branch-holder` asked with an owner key, answering
+`held_by_you`.
+**CLI:** `baton session claim | status | release` (`src/session/`), the detached holder process
+that renews and serves the leg's channel (`baton leg done | suspend | release` checked as a
+runner checks them), and the `pre-push` fence (`baton session fence`), which chains an existing
+hook and fails closed.
+**Tests:** S-BTN-414 (`test/integration/S-BTN-414.session-claims.test.ts`, both hosts) and
+S-BTN-418 (the server half in the same file; the CLI half in
+`test/integration/S-BTN-418.session-cli.test.ts`, local host, which feeds the fence the push's
+lines as git feeds the hook).
+**Left:** member keys (B-338); the MCP form (B-331); `human-operator` (B-329). The board,
+fleet and holders reads join on runners, so a session claim does not show there yet. A
+delegated key is refused by construction, since none exists. `claim.renew` is the §14 route;
+its registry entry waits for B-25, since `src/core/actions.ts` lists only routes a dashboard
+session calls. **For the owner:** the stored-policy migration (a policy version stored before 0183 admits a
+session claim's `std:arrival@1` wherever it admits writer `sync`; the history's migration entry
+"Writer `session` for stored policies") is an amendment made here, and is yours to confirm.)_
+_2026-12-09: 0183 rebuilds `claims` and `messages` under `PRAGMA defer_foreign_keys` and
+`legacy_alter_table`, which B-278's dialect lint counted as new debt. The owner ruled on
+2026-12-09 that these two pragmas are not debt in a numbered migration (they stand in for
+PostgreSQL's `DROP NOT NULL`, and a move starts from a schema, not a replay); `scripts/lib/sql-dialect.mjs`
+exempts them there and nowhere else, and 0061's allowance is gone with it. The lapse query
+searches the new `claims_session_lease` index (B-236)._
+_2026-12-09: in review, https://github.com/immediately-run/baton/pull/788 (status set by hand: dibber is not installed here)._

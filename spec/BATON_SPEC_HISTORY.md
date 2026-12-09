@@ -18,6 +18,26 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-08 — Operator legs, and `human-operator` met by a person (B-329).**
+  Rules changed: none. B-327 wrote them. Built: R-BTN-69's `operator_legs` and the validator's
+  refusals, R-BTN-121's scope (a ticket's `human-operator` counts at rule 4 only at its course's
+  operator legs, its start leg by default where it qualifies), R-BTN-75's no-row clause, §13's
+  `ready_tickets.required_caps`, R-BTN-372's rule-4 set (`human-operator` beside the executor
+  types), and R-BTN-374's clause in the gate (a claim naming a join request for the leg), which no
+  claim exercises until B-332 stores requests. Statuses of R-BTN-69, R-BTN-75, R-BTN-121,
+  R-BTN-174 and R-BTN-372; S-BTN-413 and S-BTN-415 built. `create-pr` 7 names `implement` and
+  `fix`.
+- **2026-12-08 — Session claims from the CLI, for owner keys (B-328).**
+  Rules changed: R-BTN-26 (a person's key is also answered `held_by_you`, which their session's
+  `pre-push` fence requires), R-BTN-188's `attestations` row (a policy stored before writer
+  `session` existed admits it for `std:arrival@1` where it admits `sync`), §11.3's `session` row,
+  §14's `branch-holder` row and its new *Session claims* routes (`POST /v1/session/claims`, its
+  `renew`, `advance`, `end` and `conditions` moves, and `GET` of one); statuses of R-BTN-4,
+  R-BTN-19, R-BTN-26, R-BTN-127, R-BTN-160, R-BTN-181, R-BTN-188, R-BTN-204 and R-BTN-372. The
+  owner chose to build B-328 for owner keys first and leave member keys to B-338 (2026-12-08), so
+  R-BTN-372, R-BTN-26 and R-BTN-181 stay partly built under B-338, and R-BTN-372 under B-329
+  (`human-operator`) and B-331 (MCP) too. S-BTN-414 and S-BTN-418 are built for owner keys; B-338's
+  exit criteria add a member's.
 - **2026-12-08 — A dependency target takes its waiting tickets' urgency, and a wait reaches Needs you only through a stuck end (B-543).**
   Rules changed: R-BTN-61, R-BTN-79, R-BTN-163 (and its `baton.no-progress` `park`'s `hold_reason`), rule 2 of §6.6's
   gates, §6.6's default order and its Board and Tickets rank; added R-BTN-370 (§6.6); §13's `ready_tickets` and new
@@ -5409,6 +5429,11 @@ The simplification of 2026-11-19 moved the scenarios and gates of unbuilt design
 Each entry is a transition the specification no longer describes. The code keeps the old form
 working until the stated condition holds, then removes it.
 
+- **Writer `session` for stored policies (2026-12-08, B-328).** Migration 0183 records
+  `session_writer_at`; a policy version stored before it admits a session claim's
+  `std:arrival@1` wherever it admits `sync` (`Policies.admitsSessionArrival`), as the
+  `cooperative` preset of that time would have named `session` had it existed. Removed once every
+  live arena has stored a policy version since, or the owner rules each arena's stored policy.
 - **Posted owner questions move to `decide` (2026-12-06, owner-question routing, D6).** A
   migration moves each open posted decision on a live `create-pr` ticket — `review-question-<n>`,
   `fix-question-<n>`, `review-rounds-<n>` and `run-tests-unreachable` — to `decide` queued at
