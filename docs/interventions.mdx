@@ -5246,3 +5246,11 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-297:** after the sync, `ticket resolve … depend --condition 1355` returned ok (18:15).
   - **B-504 (#716):** the CI failure was the test, not the code. #716 masks the forge token in GraphQL errors, and the facts tests' `GITHUB_TOKEN` is `'t'`, so every "t" was masked ("Resource no*** accessible"). Pushed f396a3efe, which gives the test a token-length value (whole file: 139 passed). B-504 had no claim. Retried (ok); its new head goes through run-tests and review.
 - **Autonomous handling:** -
+
+## 2026-12-09 18:40 — B-427: owner decision posted
+
+- **Host:** vltava2
+- **Tickets:** B-427
+- **Why it was needed:** B-427's open design decision (see 18:00). The owner leaned toward (b), to stay forge-agnostic, asked for the supervisor's recommendation, and then said "post your decision there".
+- **Resolution:** posted on #699 (discussion_r4860687400): (b), built as a non-forced fast-forward of main to the tested merge commit. A moved main refuses the push and the leg retests. Keep the refusal where both SHAs cannot be pinned. Amend B-427 and its spec rows, with a test of the refused push. B-427 is suspended:fixed, not held, so its next leg reads the decision.
+- **Autonomous handling:** -
