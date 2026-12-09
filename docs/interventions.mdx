@@ -5297,3 +5297,14 @@ session's commands since 00:00 with this log and with GitHub.
   - Queued `land.sh 752` (`then752.sh`) after #763.
   - Before the hold comes off: #795 merged, and #634's course changes (and every later `.baton/courses/` PR) checked against CLI f7a69036.
 - **Autonomous handling:** -
+
+## 2026-12-09 18:50 — postmortem tickets filed: B-583, B-584, FLDH-140, FLDH-141
+
+- **Host:** bering
+- **Tickets:** B-583, B-584, FLDH-140, FLDH-141
+- **Why it was needed:** the owner's "yes" to filing the postmortem's items 4–7 (#731's landing).
+- **Resolution:**
+  - **Baton PR #799:** B-583 (a runner runs a pinned course) and B-584 (a runner is not offered a leg its CLI cannot run). It merges on green CI and guard 0 (`merge799.sh`).
+  - **Fieldhouse PR #120:** FLDH-140 (a cluster alert by ntfy) and FLDH-141 (deliver dependency stops and decisions). The merge waits for the owner to name it, since Fieldhouse merges are not covered.
+  - Ids came from Baton's coordinator.
+- **Autonomous handling:** -
