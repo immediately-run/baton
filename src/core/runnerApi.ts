@@ -754,7 +754,7 @@ export class RunnerApi {
     return out.map((m) => ({ id: m.id, kind: m.kind, payload: m.payload_json ? JSON.parse(m.payload_json) : null, sent_at: m.sent_at }));
   }
 
-  /** `POST /v1/ui/messages`: a release (`requested`, `owner-cancel`, `provider-suspended`), a
+  /** `POST /v1/ui/messages`: a release (`requested`, `provider-suspended`), a
    *  status request, or a wind-down (B-109: the runner drains — its current leg completes, then
    *  it exits without claiming again), from the owner to one runner. */
   sendMessage(owner: string, body: unknown, scope?: { repository: string; owns: (id: string) => boolean }) {
@@ -776,9 +776,21 @@ export class RunnerApi {
         throw new BatonError('forbidden', 'the runner is outside this owner’s scope');
       }
     }
+    return this.enqueueMessage(owner, m.to_runner_id, m.kind, m.payload);
+  }
+
+  /** R-BTN-12: called in the same transaction as the authorized hold. A ticket without a
+   *  holder is still held; a delayed stop must not stop a later claim after a lift. */
+  stopHolder(owner: string, ticket: string) {
+    const held = this.rows<{ id: number; runner_id: number }>(
+      `SELECT id, runner_id FROM claims WHERE ticket_id = ? AND status = 'active'`, ticket)[0];
+    if (held) this.enqueueMessage(owner, held.runner_id, 'release', { ticket_id: ticket, claim_id: held.id, reason: 'owner-stop' });
+  }
+
+  private enqueueMessage(owner: string, runner: number, kind: string, payload: Record<string, unknown> | null) {
     return this.exec<{ id: number }>(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status)
       VALUES (?, ?, ?, ?, ?, 'pending') RETURNING id`,
-      m.kind, m.payload ? JSON.stringify(m.payload) : null, `owner:${owner}`, m.to_runner_id, this.c.now()).one();
+      kind, payload ? JSON.stringify(payload) : null, `owner:${owner}`, runner, this.c.now()).one();
   }
 
   /** `POST /v1/runner/messages/{id}/ack`: the runner acknowledges; a status request's reply is

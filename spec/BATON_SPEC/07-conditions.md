@@ -417,7 +417,8 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
 
 ### 7.7 Cancellation
 
-- **R-BTN-168 (supersession, lifetime and the cancel leg).** `status: specified B-65` Not built. A ticket its source posts
+- **R-BTN-168 (supersession, lifetime and the cancel leg).** `status: specified B-65` Cancel
+  means withdrawing the ticket, not setting a hold (R-BTN-12). A ticket its source posts
   withdrawn closes `withdrawn` (R-BTN-74); Baton supersedes no ticket and queues no `cancel` leg.
   The validator accepts a `spawns` declaration's `"lifetime": "parent" | "station"` and nothing
   reads it. The design is in the [conditions proposal](../proposals/conditions.md).

@@ -526,10 +526,13 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   with its code, R-BTN-193).
   - A **hold** means "do not hand this ticket out" (rule 3), with `hold_reason` `owner`,
     `mcp:<name>`, `parked` (R-BTN-163), `attempts-exhausted` or `non-retryable:<class>`
-    (R-BTN-122). The dashboard's **Cancel** sets a hold and
-    sends the holder a `release` with reason `owner-cancel`.
+    (R-BTN-122). **Hold** leaves a running leg alone unless `stop_holder: true` is requested
+    with confirmation (§12.2). In the same transaction, Baton sets the hold and queues a
+    `release` for the current claim, if any, with reason `owner-stop` (§9.4). The hold
+    stands after the holder releases. Hold from a Needs-you entry uses the same override
+    (not built, B-544).
   - Owners set and clear both with `POST /v1/owner/{repository}/overrides/{ticket}` or `baton
-    ticket hold | unhold | expedite | cancel` (R-BTN-127), as does the dashboard; a delegated key
+    ticket hold | unhold | expedite` (R-BTN-127), as does the dashboard; a delegated key
     sets a hold and lifts only its own (R-BTN-186). Lifting a hold resets the leg's attempt
     count (R-BTN-122).
   - Each change is logged `override`; each hold also `held` with its `hold_reason`.

@@ -258,7 +258,7 @@ export const ACTIONS: Action[] = [
       confirm: CONFIRM,
       payload: { type: 'object', required: ['ticket_id', 'reason'], properties: {
         ticket_id: { type: 'string', description: 'The qualified ticket the runner holds.' },
-        reason: { type: 'string', enum: ['requested', 'owner-cancel', 'provider-suspended'] },
+        reason: { type: 'string', enum: ['requested', 'provider-suspended'] },
       } },
     } },
     ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['repository/tickets/{ticket}', 'repository/runners/{runner}'] },
@@ -280,11 +280,15 @@ export const ACTIONS: Action[] = [
     ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['repository/runners/{runner}'] },
   },
   {
-    id: 'ticket.hold', summary: 'Hold a ticket: nothing claims it until the hold is lifted.',
+    id: 'ticket.hold', summary: 'Hold: do not offer this ticket until the hold is lifted. Optionally stop its current holder.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/overrides/{ticket}', match: { hold: true } },
     ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/overrides/{ticket}' },
     callers: [ADMIN, OWNER, SESSION_ANY],
-    input: { type: 'object', required: ['hold'], properties: { hold: { type: 'boolean', const: true } } },
+    input: { type: 'object', required: ['hold'], properties: {
+      hold: { type: 'boolean', const: true },
+      stop_holder: { type: 'boolean', description: 'Also ask the current holder, if any, to release the running leg.' },
+      confirm: CONFIRM,
+    } },
     ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['repository/tickets/{ticket}'] },
   },
   {

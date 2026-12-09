@@ -602,7 +602,9 @@ export function checkActivity(a: unknown, field: string): ActivityReport {
 
 // ── owner input (§9, §7.4) ───────────────────────────────────────────────────────────────
 
-export const RELEASE_REASONS = ['requested', 'owner-cancel', 'provider-suspended'] as const;
+export const RELEASE_REASONS = ['requested', 'provider-suspended'] as const;
+// B-545: remove the input alias at the R-BTN-197 floor for clients with Hold-and-stop.
+const LEGACY_OWNER_CANCEL = 'owner-cancel';
 
 export function checkMessage(body: unknown): { to_runner_id: number; kind: 'release' | 'status_request' | 'wind-down'; payload: Record<string, unknown> | null } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
@@ -617,9 +619,9 @@ export function checkMessage(body: unknown): { to_runner_id: number; kind: 'rele
   if (!isObj(p)) bad('payload', 'a release names {ticket_id, reason}');
   const x = p as Record<string, unknown>;
   const ticket_id = matches(TICKET_ID, 'payload.ticket_id')(x.ticket_id);
-  if (!RELEASE_REASONS.includes(x.reason as never)) bad('payload.reason', `must be one of ${RELEASE_REASONS.join(', ')}`);
+  if (!RELEASE_REASONS.includes(x.reason as never) && x.reason !== LEGACY_OWNER_CANCEL) bad('payload.reason', `must be one of ${RELEASE_REASONS.join(', ')}`);
   checkConfirm(b);
-  return { to_runner_id: b.to_runner_id as number, kind: 'release', payload: { ticket_id, reason: x.reason } };
+  return { to_runner_id: b.to_runner_id as number, kind: 'release', payload: { ticket_id, reason: x.reason === LEGACY_OWNER_CANCEL ? 'owner-stop' : x.reason } };
 }
 
 export function checkShadowReport(body: unknown) {
@@ -663,7 +665,7 @@ export function checkOwnerStateStation(row: Record<string, unknown>, path: unkno
 }
 /** §6.5: the `released:` reasons, exactly. */
 export const RELEASE_END_REASONS = ['blocked', 'stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'cannot-finish:blocked', 'cannot-finish:contract-output', 'cannot-finish:contract-input',
-  'lease-lost', 'requested', 'owner-cancel', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
+  'lease-lost', 'requested', 'owner-stop', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
 
 /** A claim's request (§6.2). `bills` is retired (B-168: a `prefer` entry bills no account once
  *  route choices are gone, R-BTN-100): a request carrying one is read as if it did not, the
@@ -934,7 +936,7 @@ export function checkEnd(body: unknown): End {
   const b = body as Record<string, unknown>;
   const r = b.end_reason;
   if (typeof r !== 'string') bad('end_reason', 'must be a string');
-  const reason = r as string;
+  const reason = r === `released:${LEGACY_OWNER_CANCEL}` ? 'released:owner-stop' : r as string;
   let status: 'completed' | 'released';
   let suspended_at: string | null = null;
   let ownerBar = false;
@@ -1381,13 +1383,15 @@ export function checkGrantMaxClaims(value: unknown): number | undefined {
   return bad('max_claims', `must be an integer from 1 to ${MAX_CLAIMS_CAP}`);
 }
 
-/** §8, §11: `{expedite?, hold?}` — booleans, at least one. */
-export function checkOverride(body: unknown): { expedite?: boolean; hold?: boolean } {
+/** R-BTN-12: stop_holder is an option on setting a hold, never on lifting one. */
+export function checkOverride(body: unknown): { expedite?: boolean; hold?: boolean; stop_holder?: boolean } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
-  for (const k of ['expedite', 'hold']) if (b[k] !== undefined && typeof b[k] !== 'boolean') bad(k, 'must be a boolean');
+  for (const k of ['expedite', 'hold', 'stop_holder']) if (b[k] !== undefined && typeof b[k] !== 'boolean') bad(k, 'must be a boolean');
   if (b.expedite === undefined && b.hold === undefined) bad('body', 'names expedite or hold');
-  return { expedite: b.expedite as boolean | undefined, hold: b.hold as boolean | undefined };
+  if (b.stop_holder !== undefined && b.hold !== true) bad('stop_holder', 'requires hold: true');
+  if (b.stop_holder === true) checkConfirm(b);
+  return { expedite: b.expedite as boolean | undefined, hold: b.hold as boolean | undefined, stop_holder: b.stop_holder as boolean | undefined };
 }
 
 /** What `POST /v1/repositories/{repository}/attestations` reads of R-BTN-181's envelope (§14):

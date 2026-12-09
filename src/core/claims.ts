@@ -2753,8 +2753,7 @@ export class Claims {
   /** `POST /v1/ui/overrides/{item}` (§8, §11): `{expedite?, hold?}`. Lifting a hold clears its
    *  reason and any backoff, and resets the attempt count (§6.10). */
   // @model setHold sha256:c3daaaa055dd
-  setOverride(owner: string, item: string, body: unknown) {
-    const o = checkOverride(body);
+  setOverride(owner: string, item: string, o: ReturnType<typeof checkOverride>) {
     const actor = `owner:${owner}`;
     if (o.expedite !== undefined) {
       if (o.expedite) this.c.dispatch('mirror', item); // §8: the mirror writes the EXPEDITE tag

@@ -82,13 +82,13 @@ These actions take `confirm: true` in the body, or are refused `confirm-required
 CLI offers the action it asks or takes `--yes`; where the dashboard offers it its dialog sends
 the confirmation. Confirmation does not grant authority to perform the action.
 
-- `leg.stop`, `claim.force-reap`, `claim.fence-clear`, `claim.confirm`, `claim.release`;
+- `leg.stop`, `ticket.hold` with `stop_holder: true`, `claim.force-reap`, `claim.fence-clear`, `claim.confirm`, `claim.release`;
 - `repo.cutover`, `adoption.confirm` (legacy, R-BTN-28);
 - `owner.owner.remove`, `owner.grant.revoke`, `human-key.revoke`;
 - removal of a policy floor (R-BTN-189);
 - `admin.key.revoke`, `admin.repo.retire`.
 
-Not built: `ticket.cancel` (R-BTN-12), `owner.sync-key.revoke` (B-301), `owner.member.remove`
+Not built: `owner.sync-key.revoke` (B-301), `owner.member.remove`
 (B-338), and an administrator's change of an arena's config repository path (R-BTN-138, B-45). Each takes the same confirmation when built.
 
 Proposed, each with the design that brings its action: a `code_repos` consent (R-BTN-140;

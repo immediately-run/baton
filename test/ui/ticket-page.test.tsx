@@ -205,7 +205,7 @@ describe('the ticket page’s controls (B-222)', () => {
     await screen.findByRole('heading', { level: 1 });
     await waitFor(() => expect(controlNames().length).toBeGreaterThan(0));
     const names = controlNames().join(' | ');
-    expect(names).toMatch(/Hold a ticket/);
+    expect(names).toMatch(/Hold…/);
     expect(names).toMatch(/Stop/);
     expect(names).toMatch(/expedite/);
     expect(names).not.toMatch(/Force-reap/);
@@ -242,14 +242,17 @@ describe('the ticket page’s controls (B-222)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('hold sends one click to the ticket’s override route; a refusal is drawn beside it as text', async () => {
+  it('S-BTN-323: Hold and stop sends one confirmed override; a refusal is drawn beside it as text', async () => {
     const { calls } = serve(show(), 'owner', { 'POST /v1/ui/overrides/docs%3AT-1': () => ({ status: 409, body: { ok: false, code: 'conflict', message: HOSTILE } }) });
     renderApp('/repositories/docs/tickets/T-1');
     await screen.findByRole('heading', { level: 1 });
-    fireEvent.click(await screen.findByRole('button', { name: 'Hold a ticket' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'stop holder' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hold…' }));
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hold' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
     const sent = calls.find((c) => c.method === 'POST')!;
-    expect([sent.path, sent.body]).toEqual(['/v1/ui/overrides/docs%3AT-1', { hold: true }]);
+    expect([sent.path, sent.body]).toEqual(['/v1/ui/overrides/docs%3AT-1', { hold: true, stop_holder: true, confirm: true }]);
     expect((await screen.findByRole('alert')).textContent).toContain(HOSTILE);
     expect(document.querySelector('img')).toBeNull();
   });

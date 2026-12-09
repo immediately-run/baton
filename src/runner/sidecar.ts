@@ -487,7 +487,8 @@ export class Sidecar {
   private deliverMessages(messages: BeatAnswer['messages'], live: readonly HeartbeatClaim[]): void {
     for (const m of messages) {
       // R-BTN-119 (B-188): a release names its ticket — it stops that claim alone.
-      const target = m.kind === 'release' ? this.slotFor(live, m.payload?.ticket_id) : null;
+      const slot = m.kind === 'release' ? this.slotFor(live, m.payload?.ticket_id) : null;
+      const target = m.payload?.claim_id === undefined || m.payload.claim_id === slot?.claimId ? slot : null;
       const about = target?.ticket || m.payload?.ticket_id || (live.length === 1 ? live[0].ticket || live[0].heartbeatLeg?.ticket : '') || this.state.get().claim?.ticket_id || '';
       // 2026-10-24: every message is logged on receipt — a release or cue the runner acts on
       // silently was the hardest class to debug from the log alone.
@@ -497,12 +498,14 @@ export class Sidecar {
         this.o.log(`baton: message ${m.kind}${m.payload?.reason ? ` (${m.payload.reason})` : ''} received${about ? ` for ${about}` : ''}`);
       }
       if (m.kind === 'release') {
-        // A release message's payload reason is one of §6.5's own ('requested', 'owner-cancel',
+        // A release message's payload reason is one of §6.5's own ('requested', 'owner-stop',
         // 'provider-suspended') — it names the end directly. (A releasing owner bar arrives
         // the same way, as a release message — §11's heartbeat bars carry no release flag.)
-        // One for a ticket no claim here holds is acknowledged with the idle beat.
         if (target) {
           target.receiveRelease(m.id, `released:${m.payload?.reason ?? 'requested'}`);
+        } else if (m.payload?.claim_id !== undefined) {
+          // A claim-bound release for a claim no longer held is stale, even if another runs.
+          if (!this.ackNow.includes(m.id)) this.ackNow.push(m.id);
         } else if (!this.toAck.includes(m.id)) {
           this.toAck.push(m.id);
         }

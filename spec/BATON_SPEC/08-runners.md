@@ -753,10 +753,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     If the leg is still running when the timer expires, the runner kills the active call, if
     any, and awaits the executor's `stop` (R-BTN-107). The timer does not bound the preceding
     poll delay or the subsequent cleanup, so it does not enforce R-BTN-145's deadline.
-    There is no separate signal ladder for `requested`, `owner-cancel` or `floor`.
+    There is no separate signal ladder for `requested`, `owner-stop` or `floor`.
   - If Baton has already ended the claim, the lost-claim path stops the leg without a hand-off
     (R-BTN-6). Otherwise the runner settles the release (§9.4).
   - The owner or administrator requests Stop with `baton leg stop` (R-BTN-127) or from the dashboard.
+    Stop alone neither sets a hold nor withdraws the ticket.
 
 ### 8.5 A running leg's output
 
