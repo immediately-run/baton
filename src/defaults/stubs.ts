@@ -203,12 +203,25 @@ export async function standardSourceFiles(b: BuiltIn): Promise<Map<string, Buffe
   return files;
 }
 
-/** Regenerate the committed source trees. No consumer needs esbuild to read a pin. */
-export async function writeStandardSources(): Promise<void> {
+/** Baton's own create-pr instructions, relative to its course directory. */
+export const OWN_CREATE_PR_INSTRUCTIONS: ReadonlySet<string> = new Set([
+  'legs/adjudicate.md', 'legs/merge.md', 'legs/review.md',
+]);
+
+/** Regenerate the committed source trees and Baton's copies of the create-pr legs.
+ * No consumer needs esbuild to read a pin. */
+export async function writeStandardSources(destination = packageRoot()): Promise<void> {
   for (const b of BUILT_INS) {
-    const dir = join(packageRoot(), coursePath(`standard-${b.id}`));
+    const dir = join(destination, coursePath(`standard-${b.id}`));
+    const own = b.id === 'create-pr' ? join(destination, coursePath(b.id)) : null;
     mkdirSync(join(dir, 'legs'), { recursive: true });
-    for (const [path, bytes] of await standardSourceFiles(b)) writeFileSync(join(dir, path), bytes);
+    if (own) mkdirSync(join(own, 'legs'), { recursive: true });
+    for (const [path, bytes] of await standardSourceFiles(b)) {
+      writeFileSync(join(dir, path), bytes);
+      if (own && path.startsWith('legs/') && !OWN_CREATE_PR_INSTRUCTIONS.has(path)) {
+        writeFileSync(join(own, path), bytes);
+      }
+    }
   }
 }
 

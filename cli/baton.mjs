@@ -1629,12 +1629,11 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   if (role === 'admin' && args[0] === 'open' && json?.url) process.stdout.write(`${json.url}\n`);
   else if (role === 'ticket' && args[0] === 'show' && json && status >= 200 && status < 300) {
-    // B-126 (R-BTN-194): the provenance first — a privileged session sees whose words steer the
-    // ticket before it reads anything else of it.
+    // R-BTN-194: the landing provenance and the advisory brief mark, not proof of authorship.
     const lw = json.last_written_by ?? null;
     const brief = json.brief ?? null;
     process.stdout.write(`last written by ${lw ? `${lw.pusher}${lw.commit ? ` at ${String(lw.commit).slice(0, 8)}` : ''}${lw.at ? ` (${new Date(lw.at).toISOString()})` : ''}` : 'no one Baton could name'}`
-      + `${brief ? ` — brief ${brief.signed ? `owner-signed${brief.signer ? ` by ${brief.signer}` : ''}` : 'unsigned'}` : ''}\n`);
+      + `${brief ? ` — advisory brief mark: ${brief.signed ? `signed${brief.signer ? ` by ${brief.signer}` : ''}` : 'unsigned'} (not independently verified)` : ''}\n`);
     process.stdout.write(`${JSON.stringify(json)}\n`);
   }
   else process.stdout.write(`${JSON.stringify(json)}\n`);

@@ -492,7 +492,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   config repository. The read makes the post's own refusals (an unconsented target is `forbidden`), so
   the sync fails whole before it posts.
 - Free text and identifiers are validated on write (§12.3).
-- **R-BTN-194 (every ticket carries who last wrote it).** `status: built` Provenance is information, never a
+- **R-BTN-194 (every ticket carries who last wrote it).** `status: partly B-264` Provenance is information, never a
   gate: nothing is refused, held or raised for it. In the transaction that accepts a post
   moving the head, Baton reads its own record of the forge's push deliveries for the range
   (R-BTN-73), never the post's account, and records on each ticket whose file changed
@@ -508,12 +508,23 @@ The fingerprint stores no ticket content and is an optimization, never authority
   - **`human`** is decided once, in the recording transaction, against the policy then in
     force: `true` only when `pusher_id` is recorded and equals the human identity that policy
     names (R-BTN-188). It says a human landed the file's last change, by a push or by merging a
-    pull request that carried it. A reader that would act on an owner's quote in a ticket for
-    a privileged action takes the quote as the owner's only where `human` is `true`.
+    pull request that carried it, not who wrote or endorsed any of the text.
   - `last_written_by` is Baton's own record, no input of `row_hash`, and is served wherever
     the ticket is: the board read (§11), the dashboard's ready rows, recommendations, the claim
     answer, each heartbeat's claims and the ticket read
     (`GET /v1/repositories/{repository}/tickets/{ticket}`, `baton ticket show`).
+  - **Owner briefs.** The sync posts B-127's advisory `brief: {signed, signer?, commit}` mark
+    beside the provenance. Baton checks its shape, not the signature. A reader takes a
+    `**Brief:** the owner …` quote as the owner's only after independently verifying that the
+    commit that last changed that paragraph in the first-parent history of the ticket version
+    being read is signed by a human-only SSH key eligible to sign for the arena (R-BTN-185),
+    and that the exact paragraph at that ticket path matches the paragraph in the signed tree.
+    The reader uses the arena's signing-key register in Baton, not keys supplied by the post or
+    the ticket. If the history, text, signature or key eligibility cannot be verified or does
+    not match, the quote is a claim, not authority, even with `signed: true`. Neither a human
+    merge nor a later edit elsewhere in the ticket grants authority to an unsigned brief.
+    This proof is independent of the signed-control setting and is not a work attestation
+    (R-BTN-181).
 
 ### 4.5 Reading the ticket
 
