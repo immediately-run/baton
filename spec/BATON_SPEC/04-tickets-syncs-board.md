@@ -486,7 +486,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
     naming the board that crossed it.
 - **The sync resolves qualified dependencies first.** After its number and before it reads the
   forge, the sync sends `POST /v1/sync/dependencies {ids}` with the qualified ids its live
-  tickets name. The answer per id is `{ticket, repository, local, done, withdrawn, closed,
+  tickets name. The answer per id is `{ticket, arena, local, done, withdrawn, closed,
   station, url}`: the doneness station functions gate a leg on (R-BTN-120), and `url`, the
   target file's link built from its registration, null for a closed target or a `git`
   config repository. The read makes the post's own refusals (an unconsented target is `forbidden`), so

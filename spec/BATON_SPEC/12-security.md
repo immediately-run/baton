@@ -117,7 +117,7 @@ Every value below is validated on write; a value over its cap is refused `invali
   `/pulls/<n>` on Gitea, `/-/merge_requests/<n>` on GitLab, none on a plain `git` repository of its
   own.
 - **Identifiers.** A ticket's local id matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` and is
-  qualified as `<repository id>:<local id>` (R-BTN-47); a decision id or restart id matches
+  qualified as `<arena>:<local id>` (R-BTN-47); a decision id or restart id matches
   `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`, the prefix `baton.` reserved to core; an `asks` label
   matches `^[a-z][a-z0-9-]{0,31}$`; a condition type follows R-BTN-160. This is the ticket-id rule
   the other sections cite.
@@ -552,9 +552,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     `floor-broken`), and sends every running claim on such a ticket a `release` with reason `floor`,
     which ends it `released:floor`. Baton enforces this itself, never by asking runners.
   - **The read.** `GET /v1/arenas/{arena}/policy` answers owners, administrators and
-    keys granted on the arena with `{repository, version, hash, policy, guarantees: {<name>:
-    held | broken}, floors, at, valid_until}`. The response is unsigned; `valid_until` equals `at` for CLI 0.1.3 and
-    0.1.4 compatibility, not as a validity guarantee. A trusted runner and a deployment's
+    keys granted on the arena with `{arena, version, hash, policy, guarantees: {<name>:
+    held | broken}, floors, at, valid_until}`. The response is unsigned; `valid_until` equals `at`,
+    a field kept from the releases before 0.2.0, not a validity guarantee. A trusted runner and a deployment's
     audit read the same route, each with its own key. `held` says the guarantee's conditions are met as
     R-BTN-189 evaluates them, never that the deployment keeps §12.8's duty, which Baton cannot see:
     under `builtin` a held guarantee protects nothing.

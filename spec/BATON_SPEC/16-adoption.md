@@ -20,7 +20,7 @@ code, in one change once docs has cut over.
     tool reports each transition to `POST /v1/runner/shadow-report` (`{transition: claim | set,
     ticket_id, status, nonce, at}`). Baton records and decides nothing; a report its
     constraints refuse is logged `shadow-conflict`.
-  - **The act.** An administrator sends `POST /v1/ui/cutover {repository, confirm: true}`,
+  - **The act.** An administrator sends `POST /v1/ui/cutover {arena, confirm: true}`,
     confirmed per R-BTN-155. `GET /v1/runner/mode?arena=` answers `{mode, cutover_at?}`,
     and the heartbeat carries the legacy mode map (§8.1). Baton runners neither call the mode
     or shadow-report routes nor require the mode map to claim and finish a leg (S-BTN-41).

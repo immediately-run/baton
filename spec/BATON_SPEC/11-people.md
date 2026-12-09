@@ -270,11 +270,12 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     - `profile add` with `--checkout` reads the origin from the checkout's `.baton/baton.json`
       `baton_url` and refuses an `--origin` that differs; without `--checkout`, `--origin` is
       required. `profile use` refuses an unknown name.
-    - **Old names are refused, never read.** `--home`, `--repo` and `--repository` as flags,
+    - **Old names are refused, never read.** `--home`, `--repo`, `--repository` and
+      `--repositories` as flags,
       `BATON_HOME` or `BATON_REPOSITORY` set in the environment, and the nouns `home`, `repo` and `repos` (also after
       `admin` and `owner`) exit 2 before any request, naming what replaces them: `--arena`,
-      `--checkout` or `--profile`; `BATON_ARENA` or `BATON_CHECKOUT`; `profile`, `arena` and
-      `arenas`. A `~/.config/baton/homes.json` beside no `~/.config/baton/profiles.json` exits 2
+      `--checkout`, `--profile` or `--arenas`; `BATON_ARENA` or `BATON_CHECKOUT`; `profile`,
+      `arena` and `arenas`. A `~/.config/baton/homes.json` beside no `~/.config/baton/profiles.json` exits 2
       any command that reads the saved entries, naming `profile import-homes`, which writes the
       profiles from it, each entry's `repository` as its `arena`, and refuses where the profiles
       file exists.
@@ -390,9 +391,12 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **The client says what it is.** Every request the CLI sends carries `Baton-Client:
     baton/<version>`, its package's version, with `+dev.<commit>` appended when it runs from a git
     working tree (`baton/0.1.4+dev.012345abcdef`, the first twelve hex digits of `HEAD`;
-    `+dev` when no `HEAD` can be read). A request without the header names no client — a
-    browser on the dashboard, a forge's webhook — and is not compared; a header that names no
-    version Baton can read is compared as `0.0.0`.
+    `+dev` when no `HEAD` can be read). A request that carries a key's or a CI identity's
+    credential — a signature (R-BTN-13) or an `Authorization` bearer — is a client's: without
+    the header, as from a client older than it, or with one that names no version Baton can
+    read, it is compared as `0.0.0`. A request with neither the header nor such a credential —
+    a browser on the dashboard, whose session is a cookie, or a forge's webhook, verified by its
+    own secret — names no client and is not compared.
   - **Baton says what it serves.** Every response under `/v1`, a refusal included, carries
     `Baton-Client-Versions: min=<version>, recommended=<version>`. `min` is a constant in
     Baton's code: the oldest client whose requests it still reads. `recommended` is at or above

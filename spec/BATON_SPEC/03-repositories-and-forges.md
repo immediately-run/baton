@@ -85,7 +85,7 @@ Enterprise hosts.
     id and can seed owners on a live registration without an embedded seed entry. The overlay
     never registers an arena or restores a removed owner. Its keys undergo the same validation.
   - **A ticket's arena.** Every ticket belongs to one arena. Baton's API, events and dashboard
-    name a ticket by its qualified id `<repository id>:<local id>`; runners, branch names and git
+    name a ticket by its qualified id `<arena>:<local id>`; runners, branch names and git
     use the local id. Two arenas may share local ids.
   - **One board per arena**: its own head and compare-and-set (R-BTN-11), observation
     counter (R-BTN-62) and sync run. A sync credential posts only its own arena's board.
@@ -100,7 +100,7 @@ Enterprise hosts.
       wherever the dependent's board is seen, and no other field of the target. It is accepted
       when every owner key and runner grant that sees the dependent's board sees the target's
       too. Otherwise it needs the target arena's owners' consent: one row on the target naming
-      the dependent, given by `POST /v1/owner/{arena}/dependency-consents {repository:
+      the dependent, given by `POST /v1/owner/{arena}/dependency-consents {arena:
       <dependent>, confirm: true}` (`withdraw: true` takes it back), judged by id at every use
       and never written by the dependent's own settings. Without it the post is refused
       `invalid-params` and the sync's dependencies read `forbidden`, both naming the consent.
@@ -114,14 +114,17 @@ Enterprise hosts.
     arena's id is `arena`, or `arena_id` in a row whose other ids end in `_id`; a list of them is
     `arenas`; its actions' ids are `arena.*` and `admin.arena.*`, and their scope is `arena`
     (R-BTN-127). A git repository keeps its own names: the forge path (`github`), `repos:`,
-    `code_repos` and the runner's `?repo=`.
+    `code_repos` and the runner's `?repo=`. So does a course file's committed syntax: the
+    branch pattern's `{repository}` token (R-BTN-140), which a runner fills with the arena's
+    id, keeps its spelling, since course files already in git use it.
   - **The old names are not served.** A request under `/v1/repositories`,
     `/v1/admin/repositories` or `/v1/ui/repositories` answers `not-found`, as any unmatched
     route does (§14), and records nothing. Baton reads no `repository` field or query key as an
     arena's id.
   - **The client floor carries the change.** The release that drops the old names raises `min`
     (R-BTN-197) to its own version, so a CLI or runner that still sends them is refused
-    `client-too-old` before its route is matched.
+    `client-too-old` before its route is matched; one older than the header, which names no
+    version but signs or carries a token, is compared as `0.0.0` and refused the same way.
 
 - **R-BTN-92 (a config repository is a forge, a forge path, a remote and a web base).** `status: built`
   - **`forge`**: `github`, `gitlab`, `gitea` or `git` (none), fixed for the arena's life.
@@ -212,7 +215,7 @@ Enterprise hosts.
     Revocation takes effect at the next request.
   - A sync key is bound to no branch: whoever holds it is the sync. `baton arena init` writes a CI
     configuration in which only default-branch runs can read it.
-  - **`verifySync(req) → {repository, role}`** is the only check. It refuses `unauthenticated`
+  - **`verifySync(req) → {arena, role}`** is the only check. It refuses `unauthenticated`
     (no credential, bad signature, unknown or revoked key, a token that fails) or `forbidden`
     (another role, a key that is no sync credential, a machine key with no grant
     there). Every `/v1/sync/*` route uses only its answer.

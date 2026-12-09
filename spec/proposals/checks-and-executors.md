@@ -1,6 +1,6 @@
 ---
 title: "Proposal: checks, executors and the runner designs not built"
-description: "Unbuilt designs moved out of BATON_SPEC §8 and §9: the executor's Baton-side declaration, the `home` source, salvage and the shipped session executors; context refresh; the doorbell; grant acceptance and registration tokens; the launcher; leg trees; leg logs."
+description: "Unbuilt designs moved out of BATON_SPEC §8 and §9: the executor's Baton-side declaration, the `arena` source, salvage and the shipped session executors; context refresh; the doorbell; grant acceptance and registration tokens; the launcher; leg trees; leg logs."
 ---
 **Status:** scheduled — [B-184](../../tickets/B-184.mdx), [B-186](../../tickets/B-186.mdx), [B-12](../../tickets/B-12.mdx), [B-8](../../tickets/B-8.mdx), [B-46](../../tickets/B-46.mdx), [B-47](../../tickets/B-47.mdx)
 
@@ -21,7 +21,7 @@ Not to be built: the owner ruled out the check-runner and the forge-check delive
 
 Built, and stated in §8.3: the interface (`start`, `exec`, `stop`, `end`, and a `salvage` that
 returns null), the `builtin` and `pinned` sources, and every call into repository code going
-through `exec`. A runner started with `--executor home` refuses to start. Of an executor, Baton's
+through `exec`. A runner started with `--executor arena` refuses to start. Of an executor, Baton's
 server records what it `provides` (the heartbeat's `executor: {provides}`, §8.3) and nothing else:
 a heartbeat carries no `source`, `digest` or `api`, and an `advance` no `executor_digest`,
 `environment` or `instance`. As designed, `brief` also holds the leg's input
@@ -37,9 +37,9 @@ move.
   down, on every end where that environment still exists; an executor whose environment
   outlives the leg, as `builtin`'s does, may leave it to the runner.
 
-### 2.2 The `home` source
+### 2.2 The `arena` source
 
-- **`home`**: the arena's `.baton/executor.mjs` at the claim's `snapshot_sha` (R-BTN-143); for
+- **`arena`**: the arena's `.baton/executor.mjs` at the claim's `snapshot_sha` (R-BTN-143); for
   a session with no claim (`rank`, `source`, `sync`), at the head of the default branch the
   runner verified, as `rank.mjs` is read (R-BTN-98). It runs at the runner's level, so a host
   chooses it only where the repository and the host are one trust domain.
@@ -82,7 +82,7 @@ with. Legs under `attached` are never refreshed (part 3).
 ### 2.6 The declaration and the run's record
 
 - **The runner declares; Baton records and matches.** The heartbeat's `executor` is `{source,
-  digest, api, provides: [<name>…]}`: `source` one of `builtin`, `home`,
+  digest, api, provides: [<name>…]}`: `source` one of `builtin`, `arena`,
   `pinned`; `digest` the SHA-256 of the code loaded (absent for `builtin`); `api` the
   interface version; `provides` the capability names the executor states. `provides` are
   matched like declared capabilities (R-BTN-174) and are, like them, the runner's word: a name

@@ -45,7 +45,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `tags` | optional (R-BTN-60) |
   | `lease_timeout_s` | R-BTN-9 |
   | `concurrency` | R-BTN-4, R-BTN-375 |
-  | `courses` | `[{repository, course, version}]`, declared under [R-BTN-22, Rule 9](05-courses.md#sec-5-7) |
+  | `courses` | `[{arena, course, version}]`, declared under [R-BTN-22, Rule 9](05-courses.md#sec-5-7) |
   | `isolation` | optional: `attached`, `process` (the default) or `session`. Retiring with its rule (B-553), the one place Baton reads how a leg is kept apart (R-BTN-107): a claim or `advance` into a leg whose course file sets `"isolation": "session"` by a runner declaring anything else is refused `not-eligible`, rule `isolation` |
   | `profile` | optional: a JSON object of at most 4096 characters serialized, stored and never read (R-BTN-72) |
   | `last_activity_at` | optional: the time of the runner's newest activity signal |
@@ -357,7 +357,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       arena, across sessions on the same checkout and uses it only for the same Baton instance and
       arena. No field is derived from the
       checkout's ticket file. These additions are optional in API 1: older runners may omit them.
-      `builtin` and `home` ignore them; a `pinned` executor may read them but supplies none of
+      The `builtin` and `arena` sources ignore them; a `pinned` executor may read them but supplies none of
       them back to the runner. The claim id, runner secret and Baton credentials are not brief fields;
       credential inheritance is governed by R-BTN-144. `channel` is the address of the leg's
       channel (R-BTN-106). A handle may name

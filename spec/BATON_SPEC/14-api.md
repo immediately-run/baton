@@ -17,7 +17,7 @@ A GET/HEAD row also accepts `HEAD` with the same status and headers as `GET`, bu
 `X-Runner-Secret` to every call after its first heartbeat (R-BTN-14), and every runner call
 updates its `last_seen_at`. A destructive action takes `confirm: true` in its body, else
 `confirm-required` (§12.2). The CLI command that calls each route is R-BTN-127's. Any route may
-answer `rate-limited` or `quota` (R-BTN-135). Every request the CLI sends carries `Baton-Client`,
+answer `rate-limited` or `quota` (R-BTN-135). Every request the CLI and its runner send carries `Baton-Client`,
 and every response `Baton-Client-Versions` (R-BTN-197).
 
 **Arena names.** An arena's routes are under `/v1/arenas`, and every field, query key, path

@@ -14,7 +14,7 @@ contract (§5), runs no repository code (R-BTN-98) and writes no git itself (R-B
 collects information (the sync, readings, claims) and recommends legs. Nothing else supervises a
 leg's process. One Baton is one tenant (§2).
 
-**Names.** A **ticket** is the unit Baton hands out, `<repository id>:<local id>` to Baton
+**Names.** A **ticket** is the unit Baton hands out, `<arena>:<local id>` to Baton
 (R-BTN-47). A **course** is the process it follows: **stations**, where a ticket rests and a
 hand-off is written, joined by **legs**, one step each (§5). A **claim** is a runner's lease
 on one ticket, running its legs one at a time; a runner may hold several (§9, R-BTN-4). A

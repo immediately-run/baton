@@ -25,7 +25,8 @@ in [`spec/BATON_SPEC_HISTORY.md`](../BATON_SPEC_HISTORY.md).
 > repository is named as one, and "repository" alone means a git repository. The API, the CLI,
 > the runner, the dashboard and the stored names visible outside core all say `arena`
 > (R-BTN-371, R-BTN-127, R-BTN-88); the CLI names a working copy `--checkout` and a saved entry
-> a profile. Internal SQL names no one outside core sees keep `repository` (§13).
+> a profile. SQL column names keep `repository` (§13): no read serves them, and an export
+> carries them only as its restore data.
 
 ## Contents
 
