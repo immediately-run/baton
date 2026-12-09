@@ -5122,3 +5122,17 @@ session's commands since 00:00 with this log and with GitHub.
   - B-301 retried (ok).
   - **Pending:** close B-474 and B-475 by PR, unless #613 closed them itself.
 - **Autonomous handling:** -
+
+## 2026-12-09 10:50 — #758 landing finished by hand; #731 (B-521) hand-landing
+
+- **Host:** bering
+- **Tickets:** B-521, B-298, B-526
+- **Why it was needed:**
+  - **#758:** `land.sh 758`'s suite (23e806cfe, main d66aca08) was red on 3 tests, each "Hook timed out in 10000ms": `S-BTN-260.tickets-list`, `S-BTN-69.registration-tokens` and `sync.test.ts`. land.sh stopped, because the failures spanned three files. Rerun alone, the 3 files pass (84 tests). The post-vitest checks and the legs check pass. The owner asked for #758 (09:22 on 2026-12-08), with the condition that 0.1.8 be on npm; it is. CI is green.
+  - **B-521:** its merge leg declined #731 on purpose: the PR changes `.baton/courses/`. The exact tested head was approved and CI passed.
+  - **B-298:** released transient: "the default branch moved while testing".
+  - **B-526:** suspended:reviewed (the review asked for changes).
+- **Resolution:**
+  - **#758:** `finish758.sh` waits for the guard (B-394's merge leg was running), checks that main and the branch are unchanged, pushes the merge commit, waits for the guard again, then merges with `--match-head-commit`.
+  - **#731:** `land.sh 731` is running. It merged main d66aca08 in, with no conflicts (baffa64ee). Next, B-521 is closed by PR (archive review rounds 3 and 4).
+- **Autonomous handling:** -
