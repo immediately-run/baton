@@ -5338,3 +5338,15 @@ session's commands since 00:00 with this log and with GitHub.
   - #799: added `### Trust`, `### Invariants` and `## Status` with the `_filed` line to both tickets (db30120a2). `baton tickets check` reports no findings. Restarted `merge799.sh`.
   - **Lesson:** run `node cli/baton.mjs tickets check` as well as `check:wiki` before pushing a Baton ticket.
 - **Autonomous handling:** -
+
+## 2026-12-09 19:57 — #634, #662, #703 queued one at a time, with a watch
+
+- **Host:** bering
+- **Tickets:** B-394 and the tickets of #662 and #703
+- **Why it was needed:** the owner said "yes" (19:56) to landing the three leg-launcher PRs one at a time, watching the next legs and reverting on failure.
+- **Resolution:**
+  - `launchers-1209.sh` runs after the current queue (771, 747, 763, 752, 761).
+  - It lands each PR with `land.sh`, then watches bering's runner log.
+  - A `contract-output` end sets `queue.hold` and stops the chain, for a revert.
+  - Two legs that end normally, or 60 minutes without a failure, let the next PR go.
+- **Autonomous handling:** -
