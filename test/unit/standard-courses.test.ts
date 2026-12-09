@@ -9,15 +9,15 @@
 // `address` rounds does (B-96 review round 1, 1-A-1: `review` at 3 refused that fourth
 // `max-runs` and left `adjudicate` unreachable).
 import { describe, it, expect } from 'vitest';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import { validateCourse } from '../../src/core/course';
 import { graphOf, onGraph, type Step } from '../../src/core/graph';
 import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testCourse';
 import { APPROVAL_STAGES, BUILT_INS, DEFAULT_COURSE, SPEC_TO_TICKETS_COURSE, buildAppWaits, builtIn, scaffoldable } from '../../src/defaults/courses';
 import { CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
-import { stubBytes } from '../../src/defaults/stubs';
+import { OWN_CREATE_PR_INSTRUCTIONS, stubBytes } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
 import { GitRepo } from '../lib/gitRepo';
 
@@ -183,6 +183,25 @@ describe('the standard courses (R-BTN-131)', () => {
       expect(text).toMatch(/cancelled or dismissed[\s\S]*reading the spec supports best/);
       expect(text).toMatch(/nobody answers[\s\S]*`deadline_s`[\s\S]*offers the ticket again if retries remain/);
     }
+  });
+
+  it("Baton's create-pr legs match the standard source except for its own instructions (S-BTN-105, B-526)", () => {
+    const courses = join(__dirname, '..', '..', '.baton', 'courses');
+    const own = join(courses, 'create-pr');
+    const standard = join(courses, 'standard-create-pr');
+    const legPaths = (dir: string) => readdirSync(join(dir, 'legs'), { recursive: true, withFileTypes: true })
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/'));
+    const differences: string[] = [];
+    for (const path of [...new Set([...legPaths(own), ...legPaths(standard)])].sort()) {
+      if (OWN_CREATE_PR_INSTRUCTIONS.has(path)) continue;
+      const local = join(own, path);
+      const source = join(standard, path);
+      if (!lstatSync(local, { throwIfNoEntry: false })?.isFile()) differences.push(`${path}: missing or not a regular file in create-pr`);
+      else if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) differences.push(`${path}: missing or not a regular file in standard-create-pr`);
+      else if (!readFileSync(local).equals(readFileSync(source))) differences.push(`${path}: differs from standard-create-pr`);
+    }
+    expect(differences, 'Run node scripts/write-standard-sources.mjs to refresh copied leg files').toEqual([]);
   });
 
   it("create-pr's implement and fix instructions carry the shared-file rule, and this repository's own .baton copies with them (B-102)", () => {
