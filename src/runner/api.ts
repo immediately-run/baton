@@ -214,7 +214,7 @@ export class BatonApi {
   claim(body: { request_id: string; ticket_id?: string; legs?: string[] }): Promise<ClaimAnswer> {
     return this.call('POST', '/v1/runner/claim', body, isClaimAnswer);
   }
-  advance(claimId: number, body: { reached?: string; leg: string; bars?: string[]; evidence?: string; outputs?: unknown[]; taken?: { choice: string; alternative: string; dead: string[] }[]; run_inputs?: { ticket?: { version: string; read_digest: string }; inputs: unknown[] }; head_sha?: string | null; session_url?: string; local_order?: { by: string; ran_at: string }; start_before?: number }): Promise<AdvanceAnswer> {
+  advance(claimId: number, body: { reached?: string; leg?: string; next?: string; bars?: string[]; evidence?: string; outputs?: unknown[]; taken?: { choice: string; alternative: string; dead: string[] }[]; run_inputs?: { ticket?: { version: string; read_digest: string }; inputs: unknown[] }; head_sha?: string | null; session_url?: string; local_order?: { by: string; ran_at: string }; start_before?: number }): Promise<AdvanceAnswer> {
     return this.call('POST', `/v1/runner/claims/${claimId}/advance`, body, isAdvanceAnswer);
   }
   async end(claimId: number, body: Record<string, unknown>): Promise<Record<string, any>> {
