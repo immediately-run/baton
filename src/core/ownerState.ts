@@ -262,6 +262,21 @@ export class OwnerState {
     const sections: Record<string, Record<string, unknown>[]> = {};
     for (const s of [...SECTIONS, ...(withHistory ? HISTORY_SECTIONS : [])]) {
       const rows = this.sectionRows(s.table, s.order);
+      if (s.table === 'repositories') {
+        // Older link edits could leave a trigger pointing at a removed or replaced
+        // dispatch target. Repair the exported row, not the sealed source (S-BTN-56).
+        for (const r of rows) {
+          if (typeof r.unblocked_trigger !== 'string') continue;
+          const trigger = JSON.parse(r.unblocked_trigger);
+          const dispatch = typeof r.dispatch === 'string' ? JSON.parse(r.dispatch) : null;
+          try {
+            checkUnblockedTrigger(trigger, String(r.forge), String(r.default_branch), dispatch);
+          } catch (e) {
+            if (!(e instanceof BatonError) || e.code !== 'invalid-params') throw e;
+            r.unblocked_trigger = null;
+          }
+        }
+      }
       if (!s.ticketScoped) {
         sections[s.table] = rows;
         continue;

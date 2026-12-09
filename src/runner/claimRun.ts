@@ -1907,7 +1907,7 @@ export class ClaimRun {
    * masked (R-BTN-33, R-BTN-144) and never sent. An `interact` needs no answer the runner can
    * give — the raise returns at once (R-BTN-116: nothing waits on it) — and an autonomous leg's
    * substitute is `error.needs-person`, which it raises like any error. The suspend wait
-   * (R-BTN-162) is not built: a `suspend` raise records and returns, nothing waits.
+   * (retired; B-564) is not built: a `suspend` raise records and returns, nothing waits.
    */
   private channelHandler(course: CourseLoad, leg: string, ctx: Record<string, unknown>) {
     const staged = new Map<string, Output>();
@@ -2007,7 +2007,7 @@ export class ClaimRun {
     // the loop ends the claim at its next safe point with its hand-off written — the retry
     // policy routes what follows. A `notify` — `interact` among them — returns at once and the
     // leg goes on (R-BTN-116: nothing waits on it). A `suspend` records and returns too: its
-    // wait (R-BTN-162) is not built.
+    // wait (retired; B-564) is not built.
     const end = disposition === 'interrupt' ? `released:cannot-finish:${errorClassOf(type, declared)}` : null;
     if (end != null) this.signalLeg('release', end, { type, message: typedMessage ?? `The leg raised ${type}.` });
     return { ok: true, condition_id: answer.condition_id, disposition: answer.disposition ?? disposition, ...(severity !== 'normal' ? { severity } : {}), ...(end != null ? { end } : {}) };

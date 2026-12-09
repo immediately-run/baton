@@ -1,0 +1,54 @@
+---
+id: B-568
+status: available
+topics: [baton, clocks]
+owns: {}
+prs: []
+title: "B-568 — One unacknowledged-release time, one backoff shape, one unit suffix"
+depends_on: []
+order: 1347
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "A release the runner ignores is reaped after 2 hours, or 15 minutes for a deadline, with no reason for the difference; there are five backoff shapes; exhausted_retry_s means two things; the lease is _s on the wire and _ms in the table. One unacknowledged-release time, one backoff value (first, factor, cap) used everywhere, and one unit suffix at every user-facing knob."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4) (retries and their backoff, `exhausted_retry_s`), [R-BTN-167](../spec/BATON_SPEC/07-conditions.md#sec-7-5) (the stalled notice), [R-BTN-90](../spec/BATON_SPEC/07-conditions.md#sec-7-5) (the deadline), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) and [§9.5](../spec/BATON_SPEC/09-claims.md#sec-9-5) (reaping a release), [R-BTN-76](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3) (reading backoff), [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (`lease_timeout_s`), [§13.6](../spec/BATON_SPEC/13-data-model.md#sec-13-6).
+
+**Review:** H5.
+
+**Depends on:** none. **Related:** B-549 (removes the provider half of `exhausted_retry_s`; whichever lands second keeps one name).
+
+### What happens now
+
+A release the runner does not acknowledge is reaped after 2 hours, or after 15 minutes if the reason is a deadline. Backoff comes in five shapes: a scalar in seconds, a list in milliseconds, doubling to a cap, five minutes doubling to an hour, and a proposed 1, 5, 30 minutes then hourly. `exhausted_retry_s` both retries held tickets and caps provider waits. The lease is `_s` on the wire and `_ms` in the table.
+
+### Plan
+
+1. **One unacknowledged-release time** for every reason, the spec's single value.
+2. **One backoff value** `{first_s, factor, cap_s}`, with the jitter R-BTN-122 states, used by every retry, reading and re-arm. The built settings migrate by a new numbered migration that maps each to the equivalent triple.
+3. **Names.** `exhausted_retry_s` keeps only the held-ticket retry; any provider cap that survives B-549 has its own name.
+4. **Units.** Every user-facing knob, field and flag ends `_s` (or `_ms` where the spec says sub-second matters); internal column names may differ and are not shown.
+
+### Exit criteria
+
+- [ ] Scenarios (S-BTN-n): a release ignored for any reason is reaped at the one time; two different retries with the same triple wait the same.
+- [ ] A test lists every user-facing duration knob and asserts its suffix.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+No new input; the triple is owner or course configuration validated in `src/core/validate.ts`, as the values it replaces are.
+
+### Invariants
+
+- R-BTN-32: every timer reads time through `this.now`.
+- R-BTN-122: only a failed attempt counts; backoff never changes the count.
+- R-BTN-26: every fence check computes the lease itself.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

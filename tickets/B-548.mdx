@@ -1,0 +1,51 @@
+---
+id: B-548
+status: available
+topics: [baton, api]
+owns: {}
+prs: []
+title: "B-548 — One refusal envelope for gates"
+depends_on: []
+order: 1327
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Gate refusals come in two shapes and three spellings. Give every refusal one envelope: a class of about six, one reason word from one list every surface uses, and retry_at. Staged: add the fields beside today's, then remove the old ones when the client floor reads the new."
+updated: 2026-12-08
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (gates and their refusals), [R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (the `why` words), [§9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1) (claim refusals), [§14](../spec/BATON_SPEC/14-api.md#sec-14) (the error body), [R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3) (the client floor); the staging is the [protocol-skew proposal](../spec/proposals/protocol-skew.md)'s.
+
+**Review:** B7.
+
+**Depends on:** none. **Related:** B-546, B-547 (both read the reason words).
+
+### What happens now
+
+Some gates refuse with a top-level `code`, others with `not-eligible` and a `rule_code` (`src/core/gates.ts`). `leg why` says `not-declared` and `full` where the claim says `missing-capability` and `capacity-full`. `not-granted` means two things. "Lost a race" has eleven codes. A retry hint is `retry_after_s`, `until`, or absent.
+
+### Plan
+
+1. **Stage 1, additive.** Every refusal from a gate, a claim, an `advance` or a heartbeat entry carries `class` (one of about six the spec lists in §6.6), `reason` (one word from one list in §6.6, the same word `ticket why`, the claim and the report use), and `retry_at` when waiting can help. Today's `code`, `rule_code`, `retry_after_s` and `until` stay beside them. The eleven lost-race codes become one class with a reason each; `not-granted`'s two meanings get two reasons.
+2. **Stage 2, removal.** When R-BTN-197's `min` is a release whose CLI reads only the new fields, the old ones go.
+
+### Exit criteria
+
+- [ ] Stage 1: a test over every refusal site asserts the three fields and that `reason` is on the §6.6 list; `leg why` and the claim say the same word for the same gate.
+- [ ] Stage 2: the old fields are gone, and a client below `min` is refused as R-BTN-197 says.
+- [ ] `npm test` and `npm run typecheck` green at each stage; merged under the review gate.
+
+### Trust
+
+No new input. Refusals are Baton's own output; the change is their shape. A refusal still names nothing the caller may not read (R-BTN-179).
+
+### Invariants
+
+- R-BTN-45: gates protect the lock; a new field changes no gate's decision.
+- R-BTN-197: a client is refused only below `min`.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

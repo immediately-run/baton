@@ -105,7 +105,7 @@ const SPAWNS_LIFETIMES = new Set(['parent', 'station']);
  * `disposition` is required; a restart id matches §12.3's decision-id pattern. */
 const CONDITION_KEYS = new Set(['disposition', 'restarts', 'default', 'wait_s', 'retryable', 'description']);
 const DISPOSITIONS = new Set(['interrupt', 'suspend', 'notify']);
-/** R-BTN-162: a declared wait is never more than 900 s. */
+/** Retiring (B-564): a declared wait is never more than 900 s. */
 const WAIT_S_MAX = 900;
 /** A declaration's restarts: ids with one-line descriptions — a question's options. */
 
@@ -227,7 +227,7 @@ export function validateCourse(json: unknown): CourseViolation[] {
         add('shape', `${at}.default`, 'default names one of the declaration\'s restarts (R-BTN-160)');
       }
       if ('wait_s' in def && !(isInt(def.wait_s) && def.wait_s >= 0 && def.wait_s <= WAIT_S_MAX)) {
-        add('bound', `${at}.wait_s`, `wait_s is an integer from 0 to ${WAIT_S_MAX} seconds (R-BTN-162)`);
+        add('bound', `${at}.wait_s`, `wait_s is an integer from 0 to ${WAIT_S_MAX} seconds (retiring, B-564)`);
       }
       if ('retryable' in def && typeof def.retryable !== 'boolean') add('bound', `${at}.retryable`, 'retryable is true or false (R-BTN-122)');
       if ('description' in def && !isFreeText(def.description)) add('bound', `${at}.description`, 'a description is §10.4 free text');
