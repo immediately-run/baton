@@ -107,8 +107,7 @@ export async function listFloor(request, write, repository) {
     }
     for (const q of questions) {
       write([`${plain(q.ticket_id)} — ${plain(q.title)}`, `  ${plain(q.question_id ?? q.leg)} (asks ${plain(q.asks ?? 'owner')})`,
-        ...(q.text?.finding ? [`  ${plain(q.text.finding)}`] : []), ...(q.text?.question ? [`  ${plain(q.text.question)}`] : []),
-        ...q.options.map((o) => `  (${plain(o.id)}) ${o.label ? `${plain(o.label)}${o.recommended ? ' [recommended]' : ''} — ` : ''}${plain(o.action)}`), ...(q.url ? [`  ${plain(q.url)}`] : [])].join('\n'));
+        ...q.options.map((o) => `  (${plain(o.id)}) ${plain(o.action)}`), ...(q.url ? [`  ${plain(q.url)}`] : [])].join('\n'));
       count++;
     }
   } while (cursor != null);
