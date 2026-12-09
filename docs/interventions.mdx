@@ -5161,3 +5161,21 @@ session's commands since 00:00 with this log and with GitHub.
   - **#771:** waits for the owner's word, because `CLAUDE.md` is agent instruction, like `docs/context/`.
   - B-504 and B-537 have reached merge; B-371 and B-547 are suspended:reviewed. The retried tickets are moving normally.
 - **Autonomous handling:** -
+
+## 2026-12-09 14:50 — B-515 merged; four merge declines; #731 chasing main
+
+- **Host:** bering, vltava2
+- **Tickets:** B-515, B-504, B-537, B-452, B-496, B-521
+- **Why it was needed:**
+  - **B-515:** done at merged.
+  - **#731 (B-521):** its suite went green at 14:12 on bf779a897. Main then moved (B-515), so land.sh merged 8d21c62e in (885c6f07f) and runs the suite again.
+  - **B-452 (#662) and B-496 (#696):** their merge agents declined because the PRs change `.baton/`. CI passed on the reviewed heads.
+  - **B-537 (#747):** its merge agent declined: the PR changes the context corpus and the spec's decisions, which need the owner's approval.
+  - **B-504 (#716):** its merge agent declined because CI failed on the exact head e5bd392a. The failure is real, not a timeout: `test/unit/defaults-cli.test.ts`, githubFacts on a private repository, expects 'Resource not accessible …' but got 'GitHub GraphQL BatonPrDetail (o/priv)…'. Baton's run-tests passed it, so the test may differ between CI's environment and the leg's.
+  - **Transients:** B-452, B-496 and B-444 were released at times on "the default branch moved while testing".
+- **Resolution:**
+  - **`then662.sh`:** runs `land.sh 662`, then `land.sh 696`, after #771. The whole queue: 731, 758, 634, 771, 662, 696.
+  - **B-537:** asked the owner.
+  - **B-504:** left held. A retry would only meet the same CI red at merge.
+  - **Close-outs after landing:** B-452 archives review rounds 5–8 and files one follow-up (the live-rename and queue-health findings). B-496 archives rounds 2–4 and files one follow-up (the retest count lost on renumbering).
+- **Autonomous handling:** -
