@@ -209,7 +209,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
  * the day — acting as a runner courier on that repository's pool, with no runner secret. A key in
  * any other role is `forbidden`.
  */
-export async function courierRoute(core: Pick<BatonCore, 'admin' | 'config' | 'notices' | 'now' | 'outside' | 'ownerState' | 'runners' | 'sql' | 'store'>, req: Request, url: URL): Promise<Response> {
+export async function courierRoute(core: Pick<BatonCore, 'admin' | 'config' | 'notices' | 'now' | 'outside' | 'ownerState' | 'policies' | 'runners' | 'sql' | 'store'>, req: Request, url: URL): Promise<Response> {
   if (!req.headers.has('X-Baton-Signed')) throw new BatonError('unauthenticated', 'sign with a courier key or a machine key (R-BTN-13)');
   const signed = await verifySigned(core, req);
   const fp = signed.cred;
