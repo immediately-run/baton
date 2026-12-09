@@ -1,7 +1,7 @@
 // S-BTN-338 (B-361): queue notices and a post-end snapshot wait, on both hosts.
 import { expect, it } from 'vitest';
 import roadmap from '../fixtures/courses/roadmap-pr/course.json';
-import { adminSession, beat, claimItem, course, cutover, endClaim, Git, observe, placed, register,
+import { adminSession, beat, claimItem, course, cutover, endClaim, Git, keyCall, observe, placed, register,
   rows, seedTicketOverride, sessionCall, setAdminKeys, setClock, syncCall, tick, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
@@ -132,6 +132,64 @@ it('counts a named refusal only on the leg the runner asked for', async () => {
   expect((await report()).legs).toMatchObject([
     { ticket_id: 'docs:T-1', codes: [{ code: 'barred-tag', count: 1 }] },
     { ticket_id: 'docs:T-2', codes: [] },
+  ]);
+});
+
+function preferredQueue() {
+  return new Git().add('BARRED').place('BARRED', {
+    ...placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]), bars: { review: ['worker:test'] },
+  }).add('FITS').add('UNTRIED', { requires: ['other-capability'] });
+}
+
+it('counts canonical preferred refusals only for the matching queued leg', async () => {
+  await setup(preferredQueue());
+  await setClock(start + 15 * minute);
+  const a = await register('vm-a', { tags: ['worker:test'] });
+  expect(await claimItem('vm-a', a.secret, { prefer: [
+    { ticket_id: 'docs:BARRED', leg: 'review' }, { ticket_id: 'docs:BARRED', leg: 'fix' },
+    { ticket_id: 'docs:UNTRIED' },
+  ] })).toMatchObject({ status: 404, json: { code: 'no-eligible-ticket' } });
+  await tick();
+  expect((await report()).legs).toMatchObject([
+    { ticket_id: 'docs:BARRED', codes: [{ code: 'barred-tag', count: 1 }] },
+    { ticket_id: 'docs:FITS', codes: [] },
+    { ticket_id: 'docs:UNTRIED', codes: [{ code: 'missing-capability', count: 1 }] },
+  ]);
+});
+
+it('counts earlier preferred refusals on success without counting the untried suffix or a replay', async () => {
+  await setup(preferredQueue());
+  await setClock(start + 15 * minute);
+  const a = await register('vm-a', { tags: ['worker:test'] });
+  const request = { request_id: 'preferred-queue-health', prefer: [
+    { ticket_id: 'docs:BARRED', leg: 'review' }, { ticket_id: 'docs:FITS' }, { ticket_id: 'docs:UNTRIED' },
+  ] };
+  const winner = await claimItem('vm-a', a.secret, request);
+  expect(winner).toMatchObject({ status: 200, json: { ticket_id: 'docs:FITS' } });
+  expect(await claimItem('vm-a', a.secret, request)).toMatchObject({ status: 200, json: { claim_id: winner.json.claim_id } });
+  await tick();
+  expect((await report()).legs).toMatchObject([
+    { ticket_id: 'docs:BARRED', codes: [{ code: 'barred-tag', count: 1 }] },
+    { ticket_id: 'docs:UNTRIED', codes: [] },
+  ]);
+});
+
+it('counts request-wide refusals once per requested queued leg', async () => {
+  await setup(preferredQueue());
+  await setClock(start + 15 * minute);
+  const a = await register('vm-a', { concurrency: 1 });
+  expect((await claimItem('vm-a', a.secret, { ticket_id: 'docs:FITS' })).status).toBe(200);
+  const prefer = [{ ticket_id: 'docs:BARRED', leg: 'review' }, { ticket_id: 'docs:BARRED' },
+    { ticket_id: 'docs:UNTRIED', leg: 'fix' }];
+  expect((await claimItem('vm-a', a.secret, { prefer })).json).toMatchObject({ code: 'not-eligible', rule_code: 'max-claims' });
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  await setAdminKeys(admin);
+  expect((await keyCall(admin, '/v1/admin/freeze', {})).status).toBe(200);
+  expect((await claimItem('vm-a', a.secret, { prefer })).json.code).toBe('frozen');
+  await tick();
+  expect((await report()).legs).toMatchObject([
+    { ticket_id: 'docs:BARRED', codes: [{ code: 'frozen', count: 1 }, { code: 'max-claims', count: 1 }] },
+    { ticket_id: 'docs:UNTRIED', codes: [] },
   ]);
 });
 

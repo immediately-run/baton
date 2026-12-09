@@ -111,6 +111,7 @@ export const READY_RULE_TEXT: Record<string, string> = {
   'stale-skills': 'Runners do not have a recent enough course version',
   'backing-off': 'The retry delay has not elapsed',
   'capacity-full': 'All seats for a required capability are occupied',
+  'max-claims': 'Waiting for a free slot',
   'awaiting-sync': 'Baton has not synced since the last claim ended',
   intake: 'The course has paused new offers',
   'floor-broken': 'A required policy guarantee is not met',
@@ -118,7 +119,7 @@ export const READY_RULE_TEXT: Record<string, string> = {
 
 /** A ready row with no eligible runner: reaching the claim ceiling is a wait, not a warning (R-BTN-4). */
 export function readyRefusal(rule: TicketRow['failed_rule'], repository?: string): { label: ReactNode; tone: 'warn' | 'mut' } {
-  if (rule === 'max-claims') return { label: 'Waiting for a free slot', tone: 'mut' };
+  if (rule === 'max-claims') return { label: READY_RULE_TEXT[rule], tone: 'mut' };
   const explanation = rule && Object.hasOwn(READY_RULE_TEXT, rule) ? READY_RULE_TEXT[rule] : 'Baton did not explain why';
   const report = repository && pathOrNull('repository/queue-health', { repository });
   return { label: <>{report ? <Link to={report}>Nobody can take it</Link> : 'Nobody can take it'} — {explanation}{rule ? <> (<Text mono value={rule} />)</> : null}</>, tone: 'warn' };

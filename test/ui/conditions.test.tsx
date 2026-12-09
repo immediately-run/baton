@@ -75,7 +75,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     mockFetch({ '/v1/repositories': repos, '/v1/actions': { actions },
       '/v1/repositories/docs/needs-you': needs({ conditions: [condition(9, { type: 'baton.queue-health', disposition: 'notify', ticket_id: undefined, leg: undefined, restarts: null })] }),
       '/v1/repositories/docs/queue-health': { repository: 'docs', live_runners: [{ runner_id: 3, hostname: HOSTILE, alive: true }],
-        legs: [{ ticket_id: 'docs:A', leg: 'review', queued_ms: 900_000, codes: [{ code: 'chain', count: 2 }] }],
+        legs: [{ ticket_id: 'docs:A', leg: 'review', queued_ms: 900_000, codes: [{ code: 'chain', count: 2 }, { code: 'max-claims', count: 1 }] }],
         by_runner: [{ runner: { runner_id: 4, hostname: 'runner-four', alive: false }, refusals: [{ ticket_id: 'docs:A', leg: 'review', code: 'chain', count: 2 }] }],
       },
     });
@@ -83,6 +83,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     fireEvent.click(await screen.findByRole('link', { name: 'Open queue health report' }));
     expect(await screen.findByText(/waiting 15 min/)).toBeDefined();
     expect(screen.getAllByText('chain')).toHaveLength(2);
+    expect(screen.getByText('max-claims').parentElement?.textContent).toContain('Waiting for a free slot');
     expect(screen.getByText('runner-four')).toBeDefined();
     expect(screen.getByRole('link', { name: HOSTILE })).toBeDefined();
     expect(document.querySelector('img[src="x"]')).toBeNull();
