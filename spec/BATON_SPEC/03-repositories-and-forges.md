@@ -274,6 +274,9 @@ Enterprise hosts.
     default-branch workflow of the arena's config repository that declares a `tickets` input (on
     GitLab, only whether to call it), any other target being `invalid-params`; its credentials
     are host secrets, never in SQLite or an export (§12.8).
+    If a post answers a sync want before its trailing dispatch is due, Baton clears the
+    trailing marker without opening a new window or advancing the backstop's dispatch stamp.
+    Changing or removing the arena's dispatch target clears the unblocked trigger in the same write.
   - **What Baton holds.** `BATON_FORGE_SECRETS` is JSON keyed by arena id, `{forge,
     gitlab_issuer?, webhook?, webhook_sources?, trigger_token?}`, beside the GitHub App's secrets (R-BTN-55). A
     webhook secret verifies an inbound delivery. A trigger token and the App's key act only to
