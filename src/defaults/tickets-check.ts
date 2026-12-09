@@ -22,7 +22,7 @@ import { LOCAL_ID } from '../core/validate'; // the board's own grammar, cited b
 import { splitFrontmatter } from '../shared/ticketPr.mjs';
 import { readItems } from './read-items';
 import { ownRepositoryId } from './remote-slug';
-import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
+import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, proposalRuleLinks, proposalRuleNotes, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
 import { parseFrontmatter, ticketsMarkdown, type MarkdownFile, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
 
 /** The ids a `**Depends on:**` line may name, as prose writes them (B-111, round 1): an
@@ -291,11 +291,13 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const stale: NonNullable<TicketsCheckResult['stale']> = [];
   const undetermined: string[] = [];
   const notes: string[] = [];
+  const proposalLinks = proposalRuleLinks(root);
   for (const t of live) {
     // A pathless ticket (a tracker source's) has no file to read: the sections and stale-rule
     // checks are over files, so it is not judged by them.
     if (t.path == null || !/\.mdx?$/i.test(t.path) || !existsSync(join(root, t.path))) continue;
     const text = readFileSync(join(root, t.path), 'utf8');
+    for (const note of proposalRuleNotes(text, proposalLinks)) notes.push(`${t.path}: ${note}`);
     const declared = new Set((t.depends_on ?? []).map(selfAsLocal));
     const cited = new Set([...prosePrerequisites(text)].map(selfAsLocal));
     for (const id of cited) {

@@ -84,3 +84,6 @@ Not built (B-46): the Worker forwards every request that passes its route's firs
   identity. A heartbeat writes `last_seen_at` only, unless its declared capabilities, tags,
   courses or settings hash changed or it carries reports; those further writes are what the
   declaration budget counts.
+
+Still to verify with two local hosts: credentials and sessions from one tenant are refused by
+the other, and a request for a foreign origin leaves the tenant unchanged.

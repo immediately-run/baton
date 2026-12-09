@@ -1,81 +1,21 @@
 ---
-title: "Proposal: ticket source writers, the store's display, and stricter sync ordering"
-description: "Unbuilt designs moved out of BATON_SPEC §4: a ticket source's writer exports and the store showing Baton's position (R-BTN-200), observation renewal, voiding and the lapse bar, the founded-head check with its conditions, and the administrator's forced Resync."
+title: "Proposal: ticket source writers and stricter sync ordering"
+description: "Unbuilt designs moved out of BATON_SPEC §4: a ticket source's file and withdraw exports, observation renewal, voiding and the lapse bar, the founded-head check with its conditions, and the administrator's forced Resync."
 ---
-**Status:** scheduled — [B-77](../../tickets/B-77.mdx), [B-46](../../tickets/B-46.mdx), [B-559](../../tickets/B-559.mdx), and `R3-1263` in the docs roadmap
+**Status:** scheduled — [B-65](../../tickets/B-65.mdx), [B-77](../../tickets/B-77.mdx), [B-46](../../tickets/B-46.mdx), [B-511](../../tickets/B-511.mdx), [B-559](../../tickets/B-559.mdx)
 
-Its parts move into BATON_SPEC §4 when built. No ticket yet builds the writer exports or R-BTN-200.
+Its parts move into BATON_SPEC §4 when built.
 
 Each part below names the rule of [BATON_SPEC §4](../BATON_SPEC/04-tickets-syncs-board.md) it
 would extend. The rule ids that stay defined there are written here as `R-BTN-n (proposed)`.
 
 ## 1. The ticket source's writer (R-BTN-74, proposed)
 
-The ticket source is a reader and, optionally, a **writer** of one ticket store.
-
-
-- **The writer** is the exports that change the store, each optional: `file(ticket)` writes
-  a new ticket (call children, R-BTN-165; the file of a
-  [Baton-created ticket](baton-born-tickets.md#4-baton-created-tickets), its §4.2); `withdraw(ticket,
-  reason)` writes a withdrawal (R-BTN-168, R-BTN-171); `show(ticket, value)` sets the status
-  the store shows people to a station's `display_status` (R-BTN-69, R-BTN-200); and
-  `note(ticket, {entry, reason, station})` adds a note for people, its text the source's own,
-  written once per `entry`. `show` and `note` run only in an outbox deliverer (R-BTN-171).
-  `show` never closes a ticket: it refuses, marking its entry `refused`, a value its reader
-  would post as closed. The sync posts which writer exports the source has (`source.writes`,
-  §4.4); Baton queues an outbox entry only for an export the post names, and a runner asked
-  to `file` through a source that lacks it fails that write, naming the export.
-- **A write is confirmed through the same source's reader** (R-BTN-171): a later snapshot
-  posts the ticket withdrawn, filed or showing the value, as its kind says.
-
-The board post's `source` gains `writes?`: the writer's exports among `file`, `withdraw`, `show`,
-`note`. The markdown source's writer is `file(ticket)`, which writes `<items>/<local id>.md`, and
-`withdraw`, which sets `status: withdrawn` and `withdrawn_reason`; its `source.writes` is
-`[file, withdraw]`. It exports no `show` and no `note`, so a markdown ticket's position is shown
-by Baton alone. The `changes` source is a reader alone. A source's own `show` or `note` must not
-change a ticket's `version`.
-
-## 2. The store shows Baton's position (R-BTN-200, proposed)
-
-
-- **A ticket source that shows positions shows Baton's.** Where the last accepted
-  post's `source.writes` names `show` (R-BTN-74) and a live ticket's current station (R-BTN-39)
-  has a `display_status` (R-BTN-69), Baton keeps the ticket's store showing that value through
-  `source-show` entries (R-BTN-171). Its record per ticket, `display_refresh` (§13), holds the
-  arrival it applies to (the history row that placed the ticket at its station), the observation
-  number (R-BTN-62) last handed out when the latest `source-show` was marked delivered, how many
-  of that arrival's deliveries no snapshot confirmed, and whether one was confirmed and whether
-  one note was queued at that arrival.
-  - **On a move.** The transaction that places or moves the ticket at such a station starts the
-    record afresh at the new arrival, drops the ticket's `queued` source entries and queues one
-    `source-show`.
-  - **Which snapshots judge.** An accepted snapshot judges the ticket's posted `display.status`
-    only when no `source-show` of the ticket is queued or claimed, the snapshot did not place the
-    ticket, and its observation number is greater than the one recorded at the latest delivery,
-    so it read the store after the write.
-  - **Confirmed.** A judging snapshot that posts the value confirms a delivered `source-show`.
-  - **Drift.** A judging snapshot that posts another value drops a delivered `source-show`,
-    counting it unconfirmed, and queues one `source-show`. The first drift at an arrival whose
-    show was confirmed — a person changed the status in the store — also queues one
-    `source-note` with reason `display-drift`, the station and the arrival, so that person reads
-    how to steer instead; no other drift at that arrival queues a note.
-  - **Given up.** After 3 unconfirmed deliveries at one arrival — a value the reader never posts
-    back as written — Baton queues nothing more for that arrival and logs the discrepancy
-    `display-unconfirmed` (R-BTN-85). A `source-show` or `source-note` entry marked `refused`, or
-    late by its kind's column (R-BTN-171), is dropped and logged as `display-unwritable`. Neither holds the ticket or raises a
-    condition; the next move starts afresh.
-  - **What it is not.** It keeps a view of Baton's position current: it moves no ticket, holds
-    or stales no claim, raises no condition, puts nothing on Needs you and names no writer of
-    the status. A status set in the store steers nothing (R-BTN-39); a person steers through
-    Baton's own commands — hold, route, adopt, cancel.
-  - A station without `display_status`, a closed ticket, or a post whose source exports no `show`
-    queues nothing.
-
-With it: the discrepancy subs `display-unconfirmed` and `display-unwritable` (R-BTN-85) — a
-ticket store that never shows, or cannot be written to show, the station's `display_status`:
-logged and listed on the Sync screen (§11.4), nothing taken, nothing raised, never on Needs
-you — and source entries are not exported (R-BTN-88): R-BTN-200 queues again any a snapshot
-still needs.
+The ticket source is a reader and may expose optional writes. B-511 builds `file(ticket)`
+for a [Baton-created ticket](baton-born-tickets.md#4-baton-created-tickets) in the default
+markdown source. B-65 builds `withdraw(ticket, reason)` for the same source, through the
+[withdrawal outbox](conditions.md#5-the-outbox); a later snapshot confirms the withdrawal.
+The `changes` source is read-only.
 
 ## 3. Observation renewal, voiding and the bar (R-BTN-62 / R-BTN-150, proposed)
 

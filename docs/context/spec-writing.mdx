@@ -45,3 +45,18 @@ laid out across files.</Lede>
    in the PR body. Scenarios and gates that test the rule change in the same PR.
 7. **Use core's words.** A term is used as [the vocabulary](vocabulary.mdx) defines it; a new
    core word lands on that page in the same PR.
+
+## Proposals
+
+`spec/proposals/` holds unbuilt designs. They bind nothing. Start a new design there by PR;
+when a ticket needs an owner's ruling, decide it in the spec before building it. A rule whose
+design is on a proposal page keeps its id in its owning section, with a one-line stub such as
+`Not built: [the design](../proposals/design.md)` instead of rule text.
+
+The PR that builds a design moves the rule text into its owning section and the scenarios and
+gates it makes pass into §15, keeping the ids. Remove those parts from the proposal and delete
+the page if nothing remains. On each proposal's `**Status:**` line list only live builders, or
+say `tickets: none yet`; historical ticket citations belong in the prose. The scenarios page
+also lists builders on its group `Tickets:` lines. `npm run check:spec` checks and prints the
+current proposal inventory; `npm run check:tickets` flags proposal stubs cited on a live
+ticket's **Spec:** line as advice, not a finding.

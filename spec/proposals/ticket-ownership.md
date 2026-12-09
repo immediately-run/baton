@@ -4,7 +4,7 @@ description: "A recommendation, not built: one owner per ticket field across eve
 ---
 # Proposal — who owns a ticket: Baton its course state, the store the work
 
-**Status:** unscheduled
+**Status:** tickets: none yet
 
 A recommendation. An **arena** is the unit Baton
 coordinates — one ticket source, its configuration and everything Baton owns about its tickets

@@ -34,6 +34,7 @@ import { basePending, citedIds, codeTexts, definedIds, fileScenario, ledgerProbl
 export { citedIds, definedIds, fileScenario, scenarioIds };
 import { exceptionProblems, newExceptionProblems, openTickets, priorExceptions } from './lib/check-exceptions.mjs';
 import { readSpecCode } from './lib/spec-code.mjs';
+import { checkProposals, proposalScenarioTests, readProposals } from './check-proposals.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -236,11 +237,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // check() owns citation matching; validate against the independently committed ceiling here.
   problems.push(...newExceptionProblems('retired rule citation', exceptions, priorExceptions(REPO, file)));
   // B-276: the rule ledger — each rule's status token and each scenario's evidence.
-  const ledger = ruleLedger(spec, codeTexts(REPO));
+  const texts = codeTexts(REPO);
+  const ledger = ruleLedger(spec, texts);
+  const open = openTickets(REPO);
+  const proposals = checkProposals(readProposals(REPO), open, scenarioIds(spec), proposalScenarioTests(REPO, texts));
+  problems.push(...proposals.problems);
+  for (const line of proposals.listing) console.log(line);
   try {
     const pending = readPending(REPO);
     const baseline = basePending(REPO, pendingBaseRef(REPO), 'spec/BATON_SPEC/15-verification.md');
-    problems.push(...ledgerProblems(ledger, archived, pending, baseline, openTickets(REPO)));
+    problems.push(...ledgerProblems(ledger, archived, pending, baseline, open));
   } catch (e) {
     problems.push(`could not check the pending list against the default-branch baseline: ${e.message}`);
   }

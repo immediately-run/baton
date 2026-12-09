@@ -12,8 +12,8 @@
 // is given, apart from the git readers at the bottom, so the decisions are tested without a
 // repository. Course code in the CLI, never core (§2b).
 import { git } from './git.mjs';
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { CLOSE_TIMEOUT_MS } from './ticket-state';
 
 /** Where the amendments are, and the rule ids they name: the shape spec-tools.mjs's CONFIG has
@@ -100,6 +100,38 @@ export const entryIds = (e: HistoryEntry, prefix = RULES_DEFAULTS.prefix): strin
 
 /** A ticket's body: its text with the frontmatter cut. */
 const bodyOf = (text: string): string => text.replace(/^---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/, '');
+
+/** Index only stub rules: one paragraph introducing a proposal link, not a normative rule
+ * with a proposal citation among its details. A stub paragraph may be soft-wrapped. */
+export function proposalRuleLinks(root: string): Map<string, string> {
+  const sectionDir = join(root, 'spec/BATON_SPEC');
+  const links = new Map<string, string>();
+  if (!existsSync(sectionDir)) return links;
+  for (const entry of readdirSync(sectionDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
+    const lines = bodyOf(readFileSync(join(sectionDir, entry.name), 'utf8')).split(/\r?\n/);
+    for (const [i, line] of lines.entries()) {
+      const match = /^- \*\*(R-BTN-\d+(?: \/ R-BTN-\d+)*)\b.*?\*\*(.*)$/.exec(line);
+      if (!match) continue;
+      const parts = [match[2]];
+      let end = i + 1;
+      while (/^ {2}(?![-*] )\S/.test(lines[end] ?? '')) parts.push(lines[end++]);
+      if (/^ +\S/.test(lines[end] ?? '') || (!lines[end]?.trim() && /^ +\S/.test(lines[end + 1] ?? ''))) continue;
+      const body = parts.map((part) => part.trim()).join(' ').replace(/^`status: [^`]+`\s*/, '').trim();
+      const stub = /^(?:Not built: [^\[]*)?\[[^\]]+\]\(\.\.\/(proposals\/[^\s)#]+\.mdx?)(?:#[^\s)]+)?\)\.?$/i.exec(body);
+      if (stub) for (const id of ruleIds(match[1])) links.set(id, `spec/${stub[1]}`);
+    }
+  }
+  return links;
+}
+
+export function proposalRuleNotes(text: string, links: ReadonlyMap<string, string>): string[] {
+  const spec = /^\*\*Spec:\*\*([^\n]*(?:\r?\n(?!\s*$|\*\*[^*]+:\*\*)[^\n]+)*)/m.exec(bodyOf(text));
+  return spec ? ruleIds(spec[1]).flatMap((id) => {
+    const path = links.get(id);
+    return path ? [`${id} is a proposal stub; see ${path}`] : [];
+  }) : [];
+}
 
 /** One cited rule amended after the ticket's date: the id and the entry that names it. */
 export interface StaleRule {
