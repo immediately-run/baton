@@ -134,7 +134,8 @@ export class BatonCore {
     this.deprecated = new Deprecated(this.store);
     this.outside = ports.gate ? (work) => ports.gate!.outside(work) : (work) => work();
     const store = this.store;
-    this.registry = new Registry({ store, now: () => this.now(), forgeSecretEntry: (repository) => forgeSecrets(ports.config)[repository], ensurePolicy: (repository, forge) => this.policies.ensure(repository, forge) });
+    this.registry = new Registry({ store, now: () => this.now(), forgeSecretEntry: (repository) => forgeSecrets(ports.config)[repository],
+      ensurePolicy: (repository, forge) => this.policies.ensure(repository, forge), humanBreakGlass: () => this.humanBreakGlass() });
     // §12.8 (B-145): the policy store, before everything that reads a knob — the claims' floor
     // rule, the heartbeat's reports and pins, the owner routes' approver checks.
     this.policies = new Policies({ store, now: () => this.now(), releaseForFloor: (repository) => this.claims.releaseForFloor(repository) }, ports.config.BATON_HUMAN_KEY, attestationPins(ports.config));

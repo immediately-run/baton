@@ -46,6 +46,8 @@
 //   baton admin -i KEY revoke FINGERPRINT [--yes]                  baton admin -i KEY open
 //   baton admin -i KEY state      — what the dashboard draws, as JSON, read with the key (B-118)
 //   baton owner -i KEY grant REPO --key PUB [--hostname H] [--label L] [--max-claims N]
+//   baton owner -i KEY sync-key add REPO PUB --role sync|mirror
+//   baton owner -i KEY sync-key revoke REPO FINGERPRINT [--yes]
 //     [--capabilities a,b | [--add-capabilities a,b] [--remove-capabilities a,b]]
 //     [--deliver-interactions | --no-deliver-interactions]
 //   baton owner -i KEY revoke REPO FINGERPRINT [--yes]
@@ -611,6 +613,20 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     throw new Error('baton admin repos|repo|grant|probe|resource|instance|capacity|settings|revoke|open');
   }
   if (role === 'owner') {
+    if (cmd === 'sync-key') {
+      const [action, ...args] = rest;
+      if (action !== 'add' && action !== 'revoke') throw new Error('baton owner sync-key add|revoke');
+      const { flags, positional } = parseArgs(args, action === 'revoke' ? ['yes'] : [], action === 'add' ? ['role'] : [], 2);
+      const repo = repoOrHome(positional.length === 2 ? positional[0] : undefined, home);
+      const key = need(positional.at(-1), action === 'add' ? 'the public key' : 'the key fingerprint');
+      const path = `/v1/owner/${encodeURIComponent(repo)}/sync-keys`;
+      if (action === 'add') {
+        if (flags.role !== 'sync' && flags.role !== 'mirror') throw new Error('--role must be sync or mirror');
+        return { method: 'POST', path, body: { public_key: readKey(key), role: flags.role } };
+      }
+      return { method: 'POST', path: `${path}/${encodeURIComponent(key)}/revoke`, body: { confirm: true },
+        confirm: { question: `revoke sync key ${key} on ${repo}?`, yes: !!flags.yes } };
+    }
     if (cmd === 'token' && rest[0] === 'create') {
       const { flags, positional } = parseArgs(rest.slice(1), [], ['repo', 'role', 'capabilities', 'ttl', 'uses', 'grant-ttl'], 1);
       if (flags.repo && positional.length) throw new Error('name the repository once');
@@ -778,7 +794,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local.includes(':') ? local : `${repository}:${local}`)}/resolve`,
         body: { decision: need(decision, 'the decision id'), answer: need(answer, "one of the decision's options") } };
     }
-    throw new Error('baton owner grants|grant|revoke|owners|bar|settings|courier|resolve|need met');
+    throw new Error('baton owner grants|grant|revoke|owners|sync-key|bar|settings|courier|resolve|need met');
   }
   throw new Error('baton admin … | baton owner … | baton board REPO | baton report soak REPO');
 }

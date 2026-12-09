@@ -18,6 +18,17 @@ import { call as hostCall } from '#host';
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner';
 const key = (p: string) => p;
 
+it('plans signed owner sync-key commands with explicit destructive confirmation', () => {
+  expect(plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'mirror'], key)).toMatchObject({
+    method: 'POST', path: '/v1/owner/docs/sync-keys', body: { public_key: PUB, role: 'mirror' },
+  });
+  expect(plan('owner', ['sync-key', 'revoke', 'docs', 'SHA256:a/b+', '--yes'])).toMatchObject({
+    method: 'POST', path: '/v1/owner/docs/sync-keys/SHA256%3Aa%2Fb%2B/revoke', body: { confirm: true }, confirm: { yes: true },
+  });
+  expect(plan('owner', ['sync-key', 'revoke', 'docs', 'SHA256:abc'])).toMatchObject({ confirm: { yes: false } });
+  expect(() => plan('owner', ['sync-key', 'add', 'docs', PUB])).toThrow('--role');
+});
+
 it.each(['owner', 'admin'])('%s grant sends only named changes', (role) => {
   const command = ['grant', 'docs', '--key', PUB];
   const scope = role === 'admin' ? { repository: 'docs' } : {};

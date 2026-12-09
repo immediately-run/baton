@@ -1,7 +1,7 @@
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { SESSION_COOKIE } from '../admin';
-import { checkAttestation, checkConditionResolve, checkNeedMet } from '../validate';
+import { checkAttestation, checkConditionResolve, checkNeedMet, checkSyncKeyAdd, checkSyncKeyRevoke } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
 import { type HumanKeyMinimum } from '../policy';
@@ -11,7 +11,7 @@ import { ACTIONS, admitsSession } from '../actions';
 import { mintLegJoin } from '../legJoin';
 import { authenticated, verifySigned, type PersonPrincipal } from './principal';
 
-type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState'>;
+type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'adminKeys' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState'>;
 
 export function admitsBreakGlass(method: string, pathname: string): boolean {
   return (method === 'PUT' && /^\/v1\/owner\/[^/]+\/policy$/.test(pathname))
@@ -44,7 +44,7 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   }
   if (m === 'POST' && rest === 'tokens') {
     const b = await body();
-    const authorize = await core.admin.tokenAuthorizer(repo, fp);
+    const authorize = await core.admin.memberAuthorizer(repo, fp);
     return json(await new RegistrationTokens(core.store, () => core.now()).mint(repo, actor, b, () => {
       requireOwnerWrite(core.ownerState);
       authorize();
@@ -55,7 +55,7 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   const token = /^tokens\/([^/]+)\/revoke$/.exec(rest);
   if (m === 'POST' && token) {
     const b = await body();
-    const authorize = await core.admin.tokenAuthorizer(repo, fp);
+    const authorize = await core.admin.memberAuthorizer(repo, fp);
     return json(new RegistrationTokens(core.store, () => core.now()).revoke(repo, seg(token[1]), actor, b, () => {
       requireOwnerWrite(core.ownerState);
       authorize();
@@ -75,6 +75,33 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   const rg = /^grants\/([^/]+)\/revoke$/.exec(rest);
   if (m === 'POST' && rg) return json(await core.admin.revokeGrant(actor, repo, seg(rg[1]), await optionalBody()));
   if (m === 'POST' && rest === 'owners') return json(await core.admin.owners(actor, repo, await body()));
+  const syncKey = /^sync-keys\/([^/]+)\/revoke$/.exec(rest);
+  if (m === 'POST' && (rest === 'sync-keys' || syncKey)) {
+    // Not in admitsBreakGlass: a human-only line must also be a current owner here.
+    if (!req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key')) {
+      throw new BatonError('forbidden', 'sync key changes require a signed owner key (R-BTN-93)');
+    }
+    if (syncKey) {
+      const fingerprint = seg(syncKey[1]);
+      checkSyncKeyRevoke(fingerprint, await optionalBody());
+      const authorize = await core.admin.memberAuthorizer(repo, fp);
+      return json(core.store.transaction(() => {
+        requireOwnerWrite(core.ownerState);
+        authorize();
+        if (!core.registry.revokeSyncKey(repo, fingerprint)) throw new BatonError('not-found', `no live sync key ${fingerprint} on ${repo}`);
+        logEvent(core.store, core.now(), 'admin', actor, { act: 'sync-key-revoked', key: fingerprint, repository: repo }, null, null, repo);
+        return { ok: true };
+      }));
+    }
+    const { public_key, role } = checkSyncKeyAdd(await body());
+    const authorize = await core.admin.memberAuthorizer(repo, fp);
+    const fingerprint = await core.registry.addSyncKey(repo, public_key, role, actor, core.adminKeys(), (key) => {
+      requireOwnerWrite(core.ownerState);
+      authorize();
+      logEvent(core.store, core.now(), 'admin', actor, { act: 'sync-key-added', key, role, repository: repo }, null, null, repo);
+    });
+    return json({ ok: true, fingerprint });
+  }
   // B-113 (R-BTN-140's precedent): the repository's owners' consent to another repository's
   // tickets depending on theirs — the consent a dependency on a less visible repository needs
   // (§3.1). Given here, never by the dependent's own settings; `{withdraw: true}` takes it back.
