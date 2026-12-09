@@ -97,6 +97,7 @@ export async function reviewScope(prs: ReviewPr[], opts: { dir: string; previous
     try { conversations.set(pr.pr, await pr.conversation()); }
     catch { opts.log(`cannot read review conversation for ${pr.pr}; use the forge directly`); }
   }
+  if (!conversations.size) return {};
   const priorPr = opts.previous?.split('#')[0];
   const previous = priorPr ? conversations.get(priorPr)?.verdicts.find((v) => v.url === opts.previous) : undefined;
   const env: Record<string, string> = {};

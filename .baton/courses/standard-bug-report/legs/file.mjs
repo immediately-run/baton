@@ -5185,6 +5185,7 @@ async function reviewScope(prs, opts, run2) {
       opts.log(`cannot read review conversation for ${pr.pr}; use the forge directly`);
     }
   }
+  if (!conversations.size) return {};
   const priorPr = opts.previous?.split("#")[0];
   const previous = priorPr ? conversations.get(priorPr)?.verdicts.find((v) => v.url === opts.previous) : void 0;
   const env = {};

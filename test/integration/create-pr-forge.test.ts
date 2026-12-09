@@ -432,7 +432,19 @@ describe('shipped create-pr against a fake forge', () => {
     }));
   });
 
-  it('S-BTN-370 keeps the counted verdict and replies when their PR has merged', async () => {
+  it('S-BTN-370 omits the findings handoff when the only conversation is unavailable', async () => {
+    const output = join(dir, 'scope.json');
+    vi.stubEnv('TEST_REVIEW_SCOPE', output);
+    vi.stubEnv('TEST_VERDICT', 'changes');
+    const first = await stub('review');
+    expect(first.evidence).toBe(forge!.comments[0].html_url);
+    delete forge!.routes[`/repos/${CODE_REPO}/pulls/7/comments`];
+    const { stderr } = await stub('review', 'fixed', false, undefined, 'main', { run: 2, previous_attempts: [{ legs: [{ leg: 'review', outcome: 'finished', evidence: first.evidence }] }] });
+    expect(stderr).toContain(`cannot read review conversation for ${PR_URL}`);
+    expect(JSON.parse(readFileSync(output, 'utf8'))).toEqual({ since: {}, findings: null, patches: null, files: [] });
+  });
+
+  it.each([true, false])('S-BTN-370 hands off the merged verdict PR (conversation available: %s)', async (available) => {
     const output = join(dir, 'scope.json');
     vi.stubEnv('TEST_REVIEW_SCOPE', output);
     vi.stubEnv('TEST_VERDICT', 'changes');
@@ -447,17 +459,24 @@ describe('shipped create-pr against a fake forge', () => {
     const first = await stub('review');
     expect(first.evidence).toBe(forge!.comments[0].html_url);
     const inline = [{ id: 21, pull_request_review_id: 12, body: 'Finding' }, { id: 22, in_reply_to_id: 21, body: 'Fixed' }];
-    forge!.routes[`/repos/${CODE_REPO}/pulls/7/comments`] = inline;
+    const endpoint = `/repos/${CODE_REPO}/pulls/7/comments`;
+    if (available) forge!.routes[endpoint] = inline;
+    else delete forge!.routes[endpoint];
     forge!.pr.state = 'closed';
     forge!.pr.merged_at = new Date(time).toISOString();
     const head = pushFiles(siblingBranch, { 'sibling.txt': 'Fixed finding\n' });
     sibling.pr.head.sha = head;
     vi.stubEnv('TEST_PR_URL', sibling.pr.html_url);
-    await stub('review', 'fixed', false, undefined, 'main', { run: 2, previous_attempts: [{ legs: [{ leg: 'review', outcome: 'finished', evidence: first.evidence }] }] });
+    const { stderr } = await stub('review', 'fixed', false, undefined, 'main', { run: 2, previous_attempts: [{ legs: [{ leg: 'review', outcome: 'finished', evidence: first.evidence }] }] });
     expect(JSON.parse(readFileSync(output, 'utf8'))).toMatchObject({
-      since: { BATON_REVIEW_SINCE: since }, patches: `${gitText(home, 'diff', `${since}..${head}`)}\n`,
-      findings: [{ pr: sibling.pr.html_url, merged: false }, { pr: PR_URL, merged: true, conversation: { inline } }],
+      since: available ? { BATON_REVIEW_SINCE: since } : {},
+      patches: available ? `${gitText(home, 'diff', `${since}..${head}`)}\n` : null,
+      findings: [
+        { pr: sibling.pr.html_url, merged: false, conversation: { inline: [] } },
+        { pr: PR_URL, merged: true, conversation: available ? { inline } : null },
+      ],
     });
+    if (!available) expect(stderr).toContain(`cannot read review conversation for ${PR_URL}`);
     expect(sibling.comments[0].body).toContain(JSON.stringify([{ pr: sibling.pr.html_url, head }]));
   });
 
