@@ -5283,3 +5283,17 @@ session's commands since 00:00 with this log and with GitHub.
   - **Times corrected:** the three entries before this one carried estimated times, now set to the clock. The owner reported the missing notifications at about 18:25, and the revert PR opened at about 18:40.
 - **Resolution:** #752 waits for the owner's word, as #771 and #763 did for `CLAUDE.md`.
 - **Autonomous handling:** -
+
+## 2026-12-09 18:45 — #634's landing stopped; the pause now also holds merges; #752 queued
+
+- **Host:** bering
+- **Tickets:** B-394, B-444
+- **Why it was needed:**
+  - **#634:** `land.sh 634` had started at 18:16, before `queue.hold` existed, and land.sh checked the hold only at a landing's start. Its suite would have run on to the merge of 55 `.baton/` files, the merge launcher among them, which is exactly what the pause was for.
+  - **#752 (B-444, `AGENTS.md`):** the owner said "yes" (18:45).
+- **Resolution:**
+  - Stopped `land.sh 634` and its suite at 18:45. #634 is still open. `land.sh 771` has started and waits on the hold.
+  - land.sh now waits on `queue.hold` before every merge attempt too, not only at a landing's start.
+  - Queued `land.sh 752` (`then752.sh`) after #763.
+  - Before the hold comes off: #795 merged, and #634's course changes (and every later `.baton/courses/` PR) checked against CLI f7a69036.
+- **Autonomous handling:** -
