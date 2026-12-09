@@ -5136,3 +5136,11 @@ session's commands since 00:00 with this log and with GitHub.
   - **#758:** `finish758.sh` waits for the guard (B-394's merge leg was running), checks that main and the branch are unchanged, pushes the merge commit, waits for the guard again, then merges with `--match-head-commit`.
   - **#731:** `land.sh 731` is running. It merged main d66aca08 in, with no conflicts (baffa64ee). Next, B-521 is closed by PR (archive review rounds 3 and 4).
 - **Autonomous handling:** -
+
+## 2026-12-09 11:00 — B-541: owner question on #789
+
+- **Host:** vltava2
+- **Tickets:** B-541
+- **Why it was needed:** vltava2-1208 reports B-541 suspended:reviewed at about 10:0xZ, with an Owner-Question on #789 (comment 7547773880). The CLI and Board findings are closed. The remaining blocker, `tickets/B-541.mdx:64`, is owner-only: the live dispatch failure is not diagnosed, and there is no day of evidence that pushed ends confirm within 15 min without a manual dispatch. The question: keep both checks in B-541 (0, the reviewer's recommendation), or move them to an operator follow-up (1)?
+- **Resolution:** recorded; waits for the owner's answer.
+- **Autonomous handling:** -
