@@ -5054,3 +5054,19 @@ session's commands since 00:00 with this log and with GitHub.
   - B-427's fix leg asked a question; the notifier published it to ntfy at 23:52:05.
   - The previous entry's time is corrected to 23:15.
 - **Autonomous handling:** -
+
+## 2026-12-09 02:45 — #782 passes the hand rule's suite (timeouts rerun alone); more tickets blocked by main
+
+- **Host:** bering, vltava2
+- **Tickets:** B-504, B-537, B-371, B-514, B-452, B-496, B-427
+- **Why it was needed:**
+  - **#782's second full suite (ecf756c09, main 3d26ea74b):** 2 failures, both "Hook timed out in 10000ms" in `claims.test.ts`. Rerun alone, that file passes (41 tests). GitHub CI passed (test job 28m15s). Main has not moved since.
+  - **Main still red:** B-504, B-537, B-371 and B-514 were released `cannot-finish:blocked` at fixed. Each fix leg pushed nothing ("no position (B-231)"), because main's check:api is the only red. vltava2-1208 reports B-452 and B-496 the same way.
+- **Resolution:**
+  - None yet. #782 is a hand-built PR, so its merge waits for the owner's approval.
+  - **Retry after #782 merges:**
+    - bering: B-521, B-394, B-400, B-504, B-537, B-371, B-514;
+    - vltava2: B-534, B-452, B-496.
+  - vltava2 asked whether to hold fitted tickets back. It was put to the owner with the merge decision.
+  - B-427's fix leg has waited about 174 min on its question (published 23:52), close to the leg limit.
+- **Autonomous handling:** -
