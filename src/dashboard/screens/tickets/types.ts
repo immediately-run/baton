@@ -156,6 +156,7 @@ export interface RunsAnswer {
 
 export interface BoardAnswer {
   granted_capabilities?: string[] | null;
+  overdue_ends?: { ticket_id: string; claim_id: number; end_reason: string; age_s: number }[];
   host_flaky?: {
     since: number;
     truncated?: boolean;
