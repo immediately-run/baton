@@ -1,6 +1,7 @@
 import { verdictOf, type CodeRepoEntry, type PrFact } from '../course-pr';
 import { pushChangesWork } from '../push-work';
 import type { BranchCommit } from '../pr-markers';
+import { verificationCause } from '../verification-cause';
 import { uneditedGithubComment, type GithubCommentText } from './github-comment';
 import type { FactContext, FactRead, ForgeRepo } from './types';
 import { isDraft, sameRepository, sha } from './rest';
@@ -25,7 +26,7 @@ class GraphqlRefused extends Error {}
 const CANNOT_PUSH = new Set(['NONE', 'FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'MANNEQUIN']);
 /** R-BTN-139: the collaborator permissions that can push to the base. */
 const PUSHERS = new Set(['admin', 'write']);
-type Connection = { host: string; rest: string; graphql: string; token: string };
+type Connection = { host: string; rest: string; graphql: string; token: () => string; fetchImpl: typeof fetch };
 type GithubActor = { login: string; id?: number };
 type GithubCheck = { status: string; conclusion?: string | null };
 type GithubRef = { ref: string; repo?: { id?: number; node_id?: string } | null };
@@ -92,7 +93,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
   };
   const get = async (conn: Connection, url: string): Promise<Response> => {
     spend(conn.host);
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${conn.token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'baton-sync' }, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const res = await conn.fetchImpl(url, { headers: { Authorization: `Bearer ${conn.token()}`, Accept: 'application/vnd.github+json', 'User-Agent': 'baton-sync' }, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (res.ok && res.headers.get('x-ratelimit-resource') === 'core') {
       const current = Number(res.headers.get('x-ratelimit-limit')) >= 5000;
       highQuota.set(conn.host, current && highQuota.get(conn.host) !== false);
@@ -109,7 +110,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
   const graphql = async <T>(conn: Connection, query: GithubSyncQuery, variables: Record<string, unknown>): Promise<{ data?: T | null; checksRefused: boolean }> => {
     const body = JSON.stringify({ query: query.document, variables: checkVariables(query, variables) });
     spend(conn.host);
-    const res = await fetch(conn.graphql, { method: 'POST', headers: { Authorization: `Bearer ${conn.token}`, 'Content-Type': 'application/json', 'User-Agent': 'baton-sync' }, body, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const token = conn.token();
+    const res = await conn.fetchImpl(conn.graphql, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'baton-sync' }, body, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     try {
       checked(res, `${conn.graphql} ${query.name} (${String(variables.owner)}/${String(variables.name)})`);
     } catch (e) {
@@ -124,7 +126,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     const errors = answer.errors ?? [];
     const checksRefused = errors.length > 0 && answer.data != null && errors.every((e) => e.type === 'FORBIDDEN' && (e.path ?? []).includes('checkSuites'));
     if (errors.length && !checksRefused) {
-      throw new Error(`GitHub GraphQL ${query.name} (${String(variables.owner)}/${String(variables.name)}): ${errors.map((e) => `${e.message ?? '?'}${e.path?.length ? ` (at ${e.path.join('.')})` : ''}`).join('; ')}`);
+      const detail = errors.map((e) => `${e.message ?? '?'}${e.path?.length ? ` (at ${e.path.join('.')})` : ''}`).join('; ');
+      throw new Error(`GitHub GraphQL ${query.name} (${String(variables.owner)}/${String(variables.name)}): ${verificationCause(detail, [token])}`);
     }
     return { data: answer.data, checksRefused };
   };
@@ -239,14 +242,15 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
     return out;
   };
-  return async (target: ForgeRepo, read: FactRead, token: string, rest: string): Promise<PrFact[]> => {
-    const conn = { rest, graphql: graphqlEndpoint(rest), host: new URL(target.webBase).host, token };
-    const out = await repoFacts(conn, target.path, read.tickets, read.entry);
+  return async (target: ForgeRepo, read: FactRead, connection: { api: () => string; token: () => string; routed: boolean }, fetchImpl = fetch): Promise<PrFact[]> => {
+    const rest = connection.api();
+    const conn = { rest, graphql: graphqlEndpoint(rest), host: new URL(target.webBase).host, token: connection.token, fetchImpl };
+    const out = await repoFacts(conn, target.path, read.tickets, read.entry, connection.routed);
     log(`baton: read ${out.length} PRs of ${target.path} (${[...requests].map(([host, n]) => `${n} requests of ${host}`).join(', ')})`);
     return out;
   };
 
-  async function repoFacts(conn: Connection, repo: string, tickets: string[], entry?: CodeRepoEntry): Promise<PrFact[]> {
+  async function repoFacts(conn: Connection, repo: string, tickets: string[], entry: CodeRepoEntry | undefined, routed: boolean): Promise<PrFact[]> {
     // B-182 (R-BTN-138): the ids decide at every read. The forge's own ids for the repository
     // are compared with the entry's; a mismatch — a path re-created by someone else — fails the
     // sync naming the entry, so the re-created path never gains reach.
@@ -309,8 +313,9 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
             const changes = fact.reviews.some((v) => verdictOf(v) === 'changes' && v.submittedAt < at);
             const latest = fact.reviews.some((v) => verdictOf(v) && v.submittedAt >= at && (!v.headSha || v.headSha === fact.headSha));
             const hand = !obs.outside.runner_pushers.some((r) => r.toLowerCase() === actor.toLowerCase());
+            // The routed REST token is not a Git credential. Use host Git authentication.
             fact.headPush = { actor, at, changesWork: changes && !latest && hand
-              && pushChangesWork(conn, repo, defaultBranch!, event.before, event.after) };
+              && pushChangesWork({ host: conn.host, token: routed ? undefined : conn.token() }, repo, defaultBranch!, event.before, event.after) };
           }
         }
       }

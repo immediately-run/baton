@@ -713,14 +713,15 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     path to earlier claimants' text, and scoping `credential:<NAME>` variables to the leg's
     `requires` ([B-46](../../tickets/B-46.mdx)). The latter includes refusing course declarations
     of reserved environment names.
-  - **Masking.** The runner replaces matches with `***`. Classes 5–7 are built; class 7 can
+  - **Masking.** The runner replaces matches with `***`. Classes 5–7 and the forge token file in class 4 are built; class 7 can
     cover values from other classes when their environment names match.
     1. the runner secret (the claim nonce is public and authenticates nothing) — not built ([B-299](../../tickets/B-299.mdx));
     2. the runner's Baton credentials (`BATON_KEY`, the contents of the file `BATON_KEY_FILE`
        names, `BATON_TOKEN`, an API key) — dedicated masking not built ([B-299](../../tickets/B-299.mdx));
     3. the value of every declared `credential:<NAME>` variable, given to the leg or not — not built ([B-46](../../tickets/B-46.mdx));
-    4. the git and forge tokens the runner holds, the content of the file `BATON_<FORGE>_TOKEN_FILE`
-       names (R-BTN-369) among them — dedicated masking not built ([B-504](../../tickets/B-504.mdx));
+    4. the git and forge tokens the runner holds. The content of the file `BATON_<FORGE>_TOKEN_FILE`
+       names (R-BTN-369) is read afresh when the runner loads masking values. Dedicated masking of
+       other git and forge tokens is not built ([B-131](../../tickets/B-131.mdx));
     5. by pattern, every bearer prefix Baton issues or reserves — `brt_`, `bak_`, `bmcp_`, `bps_` and `bds_`
        (§12.1), and `bor_` (`BATON_MCP_OAUTH_SPEC` §12), and the retired `bmo_` and `bmr_` until
        B-73 — followed by `[A-Za-z0-9_-]*`;
@@ -733,7 +734,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
        is computed once, at leg start, from the environment the leg is given.
 
     Masking runs on the byte stream, holding back the longest literal's length minus one byte.
-    A literal value under 8 bytes is not masked (logged once). A credential under a name class 7
+    A class 7 value under 8 bytes is not masked (logged once). A credential under a name class 7
     does not match is masked only once `mask_env` names it. An archiver running under a runner
     (`BATON_PARENT` set) masks classes 5, 6 and 7 in transcripts before pushing (R-BTN-20),
     computing class 7 from its own environment.

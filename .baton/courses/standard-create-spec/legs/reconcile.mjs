@@ -3417,9 +3417,72 @@ function isPullRequestUrl(forge, url, webBase) {
   return hasPrs(forge) && prSuffix(forge).test(rest2) && !url.includes("?");
 }
 
-// src/defaults/forges/github-comment.ts
-function uneditedGithubComment(comment) {
-  return typeof comment.created_at === "string" && comment.created_at === comment.updated_at && Number.isFinite(Date.parse(comment.created_at));
+// src/defaults/forges/connection.mjs
+import { closeSync, constants as constants2, fstatSync, openSync, readSync } from "node:fs";
+var tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
+var apiName = (forge) => `BATON_${forge.toUpperCase()}_API_URL`;
+var fileName = (forge) => `BATON_${tokenOf(forge)}_FILE`;
+var publicHost = (forge) => `${forge}.com`;
+function forgeApi(forge, host) {
+  if (forge === "github") return host === publicHost(forge) ? "https://api.github.com" : `https://${host}/api/v3`;
+  return `https://${host}${forge === "gitlab" ? "/api/v4" : "/api/v1"}`;
+}
+var hasForgeRoute = (forge, env) => env[apiName(forge)] !== void 0 || env[fileName(forge)] !== void 0;
+var forges = ["github", "gitlab", "gitea"];
+var routeNames = new Set(forges.flatMap((forge) => [apiName(forge), fileName(forge)]));
+var ForgeRouteError = class extends Error {
+};
+function readToken(file, name) {
+  try {
+    const fd = openSync(file, constants2.O_RDONLY | constants2.O_NONBLOCK);
+    try {
+      if (fstatSync(fd).isFile()) {
+        const bytes = Buffer.alloc(258);
+        let length = 0;
+        while (length < bytes.length) {
+          const n = readSync(fd, bytes, length, bytes.length - length, null);
+          if (!n) break;
+          length += n;
+        }
+        const token = bytes.subarray(0, length).toString("latin1").replace(/\n$/, "");
+        if (token.length >= 1 && token.length <= 256 && !/[^!-~]/.test(token)) return token;
+      }
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+  }
+  throw new ForgeRouteError(`${name} must name a readable file with one line of 1 to 256 printable ASCII characters without spaces`);
+}
+function forgeFileSecrets(env) {
+  return forges.flatMap((forge) => {
+    const name = fileName(forge);
+    if (env[name] === void 0) return [];
+    try {
+      return [readToken(env[name], name)];
+    } catch {
+      return [];
+    }
+  });
+}
+function forgeConnection(forge, host, env, ordinaryToken) {
+  const configured = hasForgeRoute(forge, env);
+  const urlName = apiName(forge);
+  const tokenName = fileName(forge);
+  const routed = configured && host === publicHost(forge);
+  const api = () => {
+    if (configured && (env[urlName] === void 0 || env[tokenName] === void 0)) {
+      throw new ForgeRouteError(`${urlName} and ${tokenName} must be set together`);
+    }
+    if (!routed) return forgeApi(forge, host);
+    const raw = env[urlName];
+    const url = URL.parse(raw);
+    if (!url || url.protocol !== "https:" || !/^https:\/\/[^/]+/i.test(raw) || /[\s\\?#]/.test(raw) || /^https:\/\/[^/]*@/i.test(raw)) {
+      throw new Error(`${urlName} must be an HTTPS URL without user info, query or fragment`);
+    }
+    return url.href.replace(/\/+$/, "");
+  };
+  return { configured, routed, api, token: routed ? () => readToken(env[tokenName], tokenName) : ordinaryToken };
 }
 
 // src/shared/mask.mjs
@@ -3464,7 +3527,7 @@ function legMaskEnv(env) {
 var namesASecret = (name) => name === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name.endsWith(suffix2));
 function secretValues(env, maskEnv = []) {
   const named = new Set(maskEnv);
-  const out = /* @__PURE__ */ new Set();
+  const out = new Set(forgeFileSecrets(env));
   for (const [name, value] of Object.entries(env)) {
     if (typeof value !== "string" || !(named.has(name) || namesASecret(name))) continue;
     if (Buffer.byteLength(value, "utf8") >= MIN_SECRET_BYTES) out.add(value);
@@ -3536,6 +3599,11 @@ function verificationCause(error, extraSecrets = []) {
   if (maskEnv === null) return "diagnostic withheld: invalid masking metadata";
   const text = maskLegOutput(status2 + message, [...secretValues(process.env, maskEnv), ...extraSecrets]).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
   return text.length > 200 ? `${text.slice(0, 199)}\u2026` : text;
+}
+
+// src/defaults/forges/github-comment.ts
+function uneditedGithubComment(comment) {
+  return typeof comment.created_at === "string" && comment.created_at === comment.updated_at && Number.isFinite(Date.parse(comment.created_at));
 }
 
 // src/defaults/forges/rest.ts
@@ -3610,12 +3678,14 @@ function freshDispatcher() {
     return void 0;
   }
 }
-function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
+function rest({ api, token }, name, fetchImpl, auth = "Bearer", budget = () => {
 }) {
   const send = async (path, payload, method = "POST") => {
+    const base = api();
+    let credential = token();
+    const secrets = [credential];
     budget();
-    const credential = token();
-    const once = (dispatcher) => fetchImpl(`${api}${path}`, {
+    const once = (dispatcher) => fetchImpl(`${base}${path}`, {
       headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
       ...payload ? { method, body: JSON.stringify(payload) } : {},
       redirect: "error",
@@ -3628,6 +3698,8 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
         res = await once();
       } catch (e) {
         if (payload || !closedConnection(e)) throw e;
+        credential = token();
+        secrets.push(credential);
         const fresh = freshDispatcher();
         try {
           res = await once(fresh);
@@ -3638,8 +3710,8 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
       }
       return { res, credential };
     } catch (e) {
+      if (e instanceof ForgeRouteError) throw e;
       const cause = e instanceof Error ? e.cause : void 0;
-      const secrets = [credential];
       const detail = verificationCause(e, secrets) + (cause == null ? "" : ` (${verificationCause(cause, secrets)})`);
       throw new Error(`${name} was not reached: ${detail}`);
     }
@@ -3737,6 +3809,9 @@ fragment BatonComments on IssueCommentConnection { pageInfo { hasNextPage endCur
 `
 });
 var GITHUB_SYNC_QUERIES = Object.freeze([PR_DETAIL, PR_COMMENTS]);
+
+// src/defaults/forges/github-facts.ts
+var graphqlEndpoint = (rest2) => /\/api\/v3\/?$/.test(rest2) ? rest2.replace(/\/api\/v3\/?$/, "/api/graphql") : `${rest2.replace(/\/$/, "")}/graphql`;
 
 // src/defaults/forges/rest-facts.ts
 var time = (v) => Date.parse(String(v));
@@ -3836,16 +3911,12 @@ var pullHead = (p, branch = field(p, "head", "ref")) => ({ ...openRef(field(p, "
 var pullBody = ({ title, head, base, body }) => ({ title, head, base, body });
 var project = (path) => `/projects/${encodeURIComponent(path)}`;
 var mergeRequests = (path) => `${project(path)}/merge_requests`;
-var publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
-var publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
 var readyTitle = (p) => {
   const title = field(p, "title");
   return typeof title === "string" ? title.replace(draftPrefix, "") : "";
 };
 var ADAPTERS = {
   github: {
-    publicHost: new URL(publicOrigin).host,
-    api: (origin) => origin === publicOrigin ? publicApi : `${origin}/api/v3`,
     prs: pulls,
     comments: issues,
     openBody: pullBody,
@@ -3857,8 +3928,6 @@ var ADAPTERS = {
     protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
   },
   gitlab: {
-    publicHost: "gitlab.com",
-    api: (origin) => `${origin}/api/v4`,
     prs: mergeRequests,
     comments: (path, n) => `${mergeRequests(path)}/${n}/notes`,
     openBody: ({ title, head, base, body }) => ({ title, source_branch: head, target_branch: base, description: body }),
@@ -3890,8 +3959,6 @@ var ADAPTERS = {
     }
   },
   gitea: {
-    publicHost: "gitea.com",
-    api: (origin) => `${origin}/api/v1`,
     prs: pulls,
     comments: issues,
     openBody: pullBody,
@@ -3937,34 +4004,50 @@ function status(v) {
   if (v === "failed" || v === "failure" || v === "error" || v === "canceled" || v === "cancelled") return "failure";
   return null;
 }
-var tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
-var publicHost = (forge) => ADAPTERS[forge].publicHost;
 var inferForge = (host) => PR_FORGES.find((f) => publicHost(f) === host) ?? null;
 function prRepo(r) {
   if (!hasPrs(r.forge)) return null;
   if (!r.webBase || !isWebBase(r.forge, r.webBase, r.path)) throw new Error(`invalid registered web base for ${r.path}`);
   return { ...r, forge: r.forge, webBase: r.webBase };
 }
-function forgeClient(repo, opts = {}, reader) {
+function forgeTransport(repo, opts, spend) {
   const adapter = ADAPTERS[repo.forge];
   const env = opts.env ?? process.env;
   const given = (adapter.cli ? env.GH_TOKEN : void 0) || env[tokenOf(repo.forge)];
-  const token = () => {
+  const { host, origin } = new URL(repo.webBase);
+  const connection = forgeConnection(repo.forge, host, env, () => {
     if (!given) throw new Error(`no ${tokenOf(repo.forge)} to read or write ${repo.path}`);
     return given;
-  };
-  const origin = new URL(repo.webBase).origin;
+  });
   let requests = 0;
-  const api = rest(adapter.api(origin), repo.forge, token, opts.fetchImpl ?? fetch, adapter.auth, () => {
-    if (reader) reader.spend();
+  const api = rest(connection, repo.forge, opts.fetchImpl ?? fetch, adapter.auth, () => {
+    if (spend) spend();
     else if (++requests > 200) throw new Error(`${repo.forge} exceeded its request budget for ${repo.path}`);
   });
+  const cli = adapter.cli && !connection.configured && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
+  const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
+  return { api, cli, cliApi, connection, given, host, origin };
+}
+function githubRepoReads(repo, opts) {
+  const { api, cli, cliApi, host } = forgeTransport(repo, opts);
+  const endpoint = (suffix2) => `/repos/${repo.path}${suffix2 ? `/${suffix2}` : ""}`;
+  return {
+    request: async (suffix2) => cliApi ? cliApi(endpoint(suffix2)) : api.request(endpoint(suffix2)),
+    list: async (suffix2) => {
+      const path = endpoint(suffix2);
+      if (!cli) return api.list(path);
+      const pages = JSON.parse(cli(["api", "--hostname", host, "--paginate", "--slurp", `${path.slice(1)}${path.includes("?") ? "&" : "?"}per_page=100`]));
+      if (!Array.isArray(pages) || pages.some((p) => !Array.isArray(p))) throw new Error("forge did not return a complete PR reading");
+      return pages.flat();
+    }
+  };
+}
+function forgeClient(repo, opts = {}, reader) {
+  const adapter = ADAPTERS[repo.forge];
+  const { api, cli, cliApi, connection, given, host, origin } = forgeTransport(repo, opts, reader?.spend);
   const path = repo.path;
   const pulls2 = adapter.prs(path);
   const all = (endpoint) => api.list(endpoint, adapter.pageSizeKey);
-  const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
-  const host = new URL(repo.webBase).host;
-  const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
   const openHead = (p) => {
     return { ...adapter.head(p), ...isDraft(repo.forge, p) ? { draft: true } : {} };
   };
@@ -4018,6 +4101,34 @@ function forgeClient(repo, opts = {}, reader) {
       if (!current || current.sameRepository !== pr.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error("the tested PR is no longer current");
       if (!current.draft) return;
       if (repo.forge === "github") {
+        if (connection.configured) {
+          const raw = await api.request(endpoint);
+          const head = openHead(raw);
+          if (head.number !== pr.number || head.headRefOid !== pr.headRefOid || head.headRefName !== pr.headRefName || head.sameRepository !== pr.sameRepository || githubPrState(raw) !== "open") throw new Error("the tested PR is no longer current");
+          if (!head.draft) return;
+          const id = field(raw, "node_id");
+          if (typeof id !== "string" || !id) throw new Error("the forge answered no GitHub PR node id");
+          const route = "/graphql";
+          const graphql = rest({ api: () => graphqlEndpoint(connection.api()).slice(0, -route.length), token: connection.token }, repo.forge, opts.fetchImpl ?? fetch);
+          let result;
+          try {
+            result = await graphql.request(route, {
+              query: "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { id isDraft } } }",
+              variables: { id }
+            });
+          } catch (e) {
+            const { status: status2, limited } = e;
+            if (connection.routed && !limited && (status2 === 404 || status2 === 405 || status2 === 501)) {
+              throw new Error(`the configured GitHub route does not support GraphQL draft readiness (HTTP ${status2}); the gate cannot promote the draft`);
+            }
+            throw e;
+          }
+          const updated = field(result, "data", "markPullRequestReadyForReview", "pullRequest");
+          if (field(result, "errors") !== void 0 || field(updated, "id") !== id || field(updated, "isDraft") !== false) {
+            throw new Error("GitHub did not confirm marking the draft ready");
+          }
+          return;
+        }
         if (!opts.run || !opts.checkout) throw new Error("no GitHub CLI to mark the draft ready");
         opts.run("gh", ["pr", "ready", `${repo.webBase}/pull/${pr.number}`], opts.checkout);
       } else {
@@ -4090,7 +4201,7 @@ function forgeClient(repo, opts = {}, reader) {
     },
     async facts(read) {
       if (!reader) throw new Error("no fact context");
-      if (!adapter.restFacts) return reader.github(repo, read, token(), adapter.api(origin));
+      if (!adapter.restFacts) return reader.github(repo, read, connection, opts.fetchImpl);
       const shape = adapter.restFacts;
       const canPush = (id, login) => {
         if (!immutableId(id)) return Promise.resolve(false);
@@ -4115,7 +4226,7 @@ function forgeClient(repo, opts = {}, reader) {
     },
     evidence(ref) {
       const attest = adapter.attest;
-      if (!attest || !given) return null;
+      if (!attest || !given && !connection.configured) return null;
       let at;
       if (SHA2.test(ref)) at = attest.commit(path, ref);
       else {
@@ -4132,7 +4243,8 @@ function forgeClient(repo, opts = {}, reader) {
       return async () => {
         try {
           return (await api.response(at)).status;
-        } catch {
+        } catch (e) {
+          if (e instanceof ForgeRouteError) throw e;
           return null;
         }
       };
@@ -4666,28 +4778,23 @@ function mappedMerges(facts, repos, home) {
 }
 
 // src/defaults/pr-verify.ts
-function reconcileAnswer(out, ask, run2) {
+async function reconcileAnswer(out, ask, run2) {
   const line = out.trim().split("\n").at(-1)?.trim() ?? "";
   if (/^unchanged\s+\S/.test(line)) return { end: "done", reached: ask.from, next: ask.displaced };
   const home = originSlug(run2, ask.checkout);
-  const repos = [home, ...ask.repositories ?? []].map((r) => r?.toLowerCase());
+  const repos = [home, ...ask.repositories ?? []].filter((r) => r != null && isForgePath("github", r)).map((r) => r.toLowerCase());
   const prs = parseFrontmatter(ask.ticketText ?? "")?.prs;
   const ticket = { id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: Array.isArray(prs) ? prs : [] } };
   const owns2 = (number2, head, repository) => ticketOwns(ticket, { number: number2, head, repository }, matchPatterns(ask.branchPatterns), home);
-  const apiRun = (host, repo, path) => run2("gh", ["api", "--hostname", host, `repos/${repo}${path ? `/${path}` : ""}`], ask.checkout);
-  const list = (host, repo, path) => {
-    const pages = JSON.parse(run2("gh", ["api", "--hostname", host, "--paginate", "--slurp", `repos/${repo}/${path}`], ask.checkout));
-    if (!Array.isArray(pages) || pages.some((p) => !Array.isArray(p))) throw new Error("forge did not return a complete PR reading");
-    return pages.flat();
-  };
-  const readPr = (ref, owned) => {
+  const reads = (host, path) => githubRepoReads({ forge: "github", path, webBase: `https://${host}/${path}` }, { run: run2, checkout: ask.checkout });
+  const readPr = async (ref, owned) => {
     const m2 = /^https:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:#(issuecomment|pullrequestreview)-(\d+))?$/.exec(ref);
     if (!m2 || !repos.includes(m2[2].toLowerCase())) throw new LegError("error.contract-output", "name a PR in the ticket repositories");
     const remote = run2("git", ["remote", "get-url", "origin"], ask.checkout);
     const host = /^(?:https?:\/\/|ssh:\/\/(?:[^@/]+@)?|[^@/]+@)([\w.-]+)[/:]/.exec(remote)?.[1];
     if (m2[1] !== host) throw new LegError("error.contract-output", "PR is not on the checkout forge");
-    const api2 = (path) => JSON.parse(apiRun(m2[1], m2[2], path));
-    const raw = api2(`pulls/${m2[3]}`);
+    const api2 = reads(m2[1], m2[2]);
+    const raw = await api2.request(`pulls/${m2[3]}`);
     const pr2 = {
       state: githubPrState(raw)?.toUpperCase(),
       headRefName: raw.head.ref,
@@ -4695,33 +4802,37 @@ function reconcileAnswer(out, ask, run2) {
       baseRefName: raw.base.ref,
       mergeCommit: { oid: raw.merge_commit_sha }
     };
-    if (pr2.baseRefName !== api2("").default_branch) throw new LegError("error.contract-output", "PR does not target the default branch");
+    if (pr2.baseRefName !== field(await api2.request(""), "default_branch")) throw new LegError("error.contract-output", "PR does not target the default branch");
     if (owned && !owns2(Number(m2[3]), pr2.headRefName, m2[2])) throw new LegError("error.contract-output", "PR is not mapped to this ticket");
     return { pr: pr2, m: m2, api: api2 };
   };
   const delivered = /^delivered\s+(\S+)\s+(\S.*)$/.exec(line);
   if (delivered && ask.to.delivered === "confirm") {
-    const shas = delivered[1].split(",").map((ref) => {
-      if (/^[a-f0-9]{7,40}$/i.test(ref)) return ref;
-      const { pr: pr2, m: m2 } = readPr(ref, false);
+    const shas = [];
+    for (const ref of delivered[1].split(",")) {
+      if (/^[a-f0-9]{7,40}$/i.test(ref)) {
+        shas.push(ref);
+        continue;
+      }
+      const { pr: pr2, m: m2 } = await readPr(ref, false);
       if (m2[4] || pr2.state !== "MERGED" || !pr2.mergeCommit?.oid) throw new LegError("error.contract-output", "delivered requires a merged PR or commit");
-      if (m2[2].toLowerCase() !== home?.toLowerCase()) return null;
-      return String(pr2.mergeCommit.oid);
-    }).filter((sha2) => sha2 != null);
+      if (m2[2].toLowerCase() === home?.toLowerCase()) shas.push(String(pr2.mergeCommit.oid));
+    }
     const checked = shas.length ? verifyDelivered({ checkout: ask.checkout, branch: ask.branch, shas }, run2) : [];
     return { end: "done", reached: "delivered", next: "confirm", detail: deliveredDetail(checked.length ? checked : delivered[1].split(","), delivered[2]) };
   }
   const at = /^at\s+(\S+)\s+(\S+)/.exec(line);
   if (!at || !Object.hasOwn(ask.to, at[1]) || at[1] === "delivered") throw new LegError("error.contract-output", "expected unchanged <reason>, at <station> <ref>, or delivered <refs> <evidence>");
   const station = at[1];
-  const { pr, m, api } = readPr(at[2], true);
+  const { pr, m, api } = await readPr(at[2], true);
   if (station === "merged" ? pr.state !== "MERGED" : station !== "concluded" && pr.state !== "OPEN") throw new LegError("error.contract-output", `PR does not support ${station}`);
   if (station === "concluded" && pr.state === "OPEN") throw new LegError("error.contract-output", "PR is still open");
   if (station === "merged") {
-    const mapped = [...new Set(repos.filter((r) => r != null))].flatMap((repository) => {
-      const defaultBranch2 = JSON.parse(apiRun(m[1], repository, "")).default_branch;
+    const mapped = (await Promise.all([...new Set(repos)].map(async (repository) => {
+      const sibling = reads(m[1], repository);
+      const defaultBranch2 = field(await sibling.request(""), "default_branch");
       if (typeof defaultBranch2 !== "string" || !defaultBranch2) throw new Error("cannot verify the default branch");
-      return list(m[1], repository, "pulls?state=all&per_page=100").filter((p) => owns2(p.number, p.head.ref, repository)).map((p) => ({
+      return (await sibling.list("pulls?state=all")).filter((p) => owns2(p.number, p.head.ref, repository)).map((p) => ({
         repository,
         state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
         base: p.base.ref,
@@ -4729,7 +4840,7 @@ function reconcileAnswer(out, ask, run2) {
         mergeSha: p.merge_commit_sha,
         number: p.number
       }));
-    });
+    }))).flat();
     const { complete, merged } = mappedMerges(mapped, ticket.repos, home);
     if (m[4] || !complete || !merged.some((p) => p.repository === m[2].toLowerCase() && p.number === Number(m[3]))) {
       throw new LegError("error.contract-output", "not all mapped repositories have merged PRs, or a mapped PR is still open");
@@ -4738,23 +4849,28 @@ function reconcileAnswer(out, ask, run2) {
   if (["reviewed", "approved", "changes-requested"].includes(station)) {
     if (m[4] !== "pullrequestreview") throw new LegError("error.contract-output", "name a review on the current PR head");
     const permissions = /* @__PURE__ */ new Map();
-    const counts = (r) => {
-      if (!verdictOf(r) || !/^[\w-]+$/.test(r.author)) return false;
-      if (!permissions.has(r.author)) {
-        permissions.set(r.author, ["write", "maintain", "admin"].includes(api(`collaborators/${r.author}/permission`).permission));
+    const trusted = async (reviews) => {
+      const out2 = [];
+      for (const r of reviews) {
+        if (!verdictOf(r) || !/^[\w-]+$/.test(r.author)) continue;
+        if (!permissions.has(r.author)) {
+          const permission = field(await api.request(`collaborators/${r.author}/permission`), "permission");
+          permissions.set(r.author, typeof permission === "string" && ["write", "maintain", "admin"].includes(permission));
+        }
+        if (permissions.get(r.author)) out2.push(r);
       }
-      return permissions.get(r.author);
+      return out2;
     };
-    const native = list(m[1], m[2], `pulls/${m[3]}/reviews?per_page=100`).map((r) => ({ author: r.user?.login ?? "", state: r.state, headSha: r.commit_id, submittedAt: Date.parse(r.submitted_at ?? ""), url: r.html_url })).filter(counts);
+    const native = await trusted((await api.list(`pulls/${m[3]}/reviews`)).map((r) => ({ author: r.user?.login ?? "", state: r.state, headSha: r.commit_id, submittedAt: Date.parse(r.submitted_at ?? ""), url: r.html_url })));
     const named = native.find((r) => r.url === at[2] && r.headSha === pr.headRefOid);
     if (!named) throw new LegError("error.contract-output", "review is not a qualifying verdict on the current PR head");
-    const comments = list(m[1], m[2], `issues/${m[3]}/comments?per_page=100`).flatMap((c) => uneditedGithubComment(c) ? [{
+    const comments = await trusted((await api.list(`issues/${m[3]}/comments`)).flatMap((c) => uneditedGithubComment(c) ? [{
       author: c.user?.login ?? "",
       state: "COMMENTED",
       body: c.body ?? void 0,
       submittedAt: Date.parse(c.created_at),
       url: c.html_url
-    }] : []).filter((r) => r.submittedAt >= named.submittedAt).filter(counts);
+    }] : []).filter((r) => r.submittedAt >= named.submittedAt));
     const latest = latestHeadVerdict({ headSha: pr.headRefOid, reviews: [...native, ...comments] }, named.submittedAt - 1);
     if (latest?.url !== at[2] || verdictOf(latest) !== (station === "changes-requested" ? "changes" : "approve")) {
       throw new LegError("error.contract-output", "review is not the latest qualifying verdict on the current PR head");
@@ -5133,22 +5249,22 @@ function positionOf(spec, answer, run2 = 1, reviewLimit = Infinity) {
 // src/defaults/test-rerun.ts
 var import_saxes = __toESM(require_saxes(), 1);
 import { spawn as spawn2 } from "node:child_process";
-import { closeSync, constants as constants2, fstatSync, openSync, readSync, realpathSync as realpathSync3, statSync as statSync2 } from "node:fs";
+import { closeSync as closeSync2, constants as constants3, fstatSync as fstatSync2, openSync as openSync2, readSync as readSync2, realpathSync as realpathSync3, statSync as statSync2 } from "node:fs";
 import { isAbsolute as isAbsolute2, relative as relative2, resolve as resolve3, sep as sep2 } from "node:path";
 var MAX_FILES = 5;
 var MAX_REPORT_BYTES = 16 * 1024 * 1024;
 function reportText(report) {
-  const fd = openSync(report, constants2.O_RDONLY | constants2.O_NOFOLLOW | constants2.O_NONBLOCK);
+  const fd = openSync2(report, constants3.O_RDONLY | constants3.O_NOFOLLOW | constants3.O_NONBLOCK);
   try {
-    const stat = fstatSync(fd);
+    const stat = fstatSync2(fd);
     if (!stat.isFile() || stat.size > MAX_REPORT_BYTES) throw new Error("not a bounded report file");
     const bytes = Buffer.alloc(stat.size + 1);
     let read = 0;
-    for (let n; read < bytes.length && (n = readSync(fd, bytes, read, bytes.length - read, null)); ) read += n;
+    for (let n; read < bytes.length && (n = readSync2(fd, bytes, read, bytes.length - read, null)); ) read += n;
     if (read !== stat.size) throw new Error("report changed while reading");
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes.subarray(0, read));
   } finally {
-    closeSync(fd);
+    closeSync2(fd);
   }
 }
 function inside(file) {
@@ -6043,7 +6159,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     if (reconcile) {
       try {
         const graph = JSON.parse(show(ctx.checkout, courseSha, `.baton/courses/${course}/course.json`));
-        return reconcileAnswer(out, {
+        return await reconcileAnswer(out, {
           checkout: ctx.checkout,
           ticket: ctx.ticket,
           ticketText,

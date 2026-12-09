@@ -13,6 +13,7 @@ import { stdSchema } from '../shared/std.mjs';
 import { type CourseLoad } from './home';
 import { checkKnownStd } from './protocol';
 import { git, gitBuffer } from '../defaults/git.mjs';
+import { forgeApi } from '../defaults/forges/connection.mjs';
 
 const MAX_BYTES = 16 << 20;
 export const sha256 = (bytes: Buffer): string => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
@@ -33,8 +34,7 @@ export function slugOf(url: string): string {
 export async function verifiedArtifactBase(repo: PointerRepository): Promise<string> {
   if (!/^[1-9][0-9]{0,19}$/.test(repo.repo_id) || !/^[1-9][0-9]{0,19}$/.test(repo.owner_id)
     || repo.host !== new URL(repo.web_base).host) throw new Error('invalid artifact repository identity');
-  const rest = repo.forge === 'github' ? (repo.host === 'github.com' ? 'https://api.github.com' : `https://${repo.host}/api/v3`)
-    : repo.forge === 'gitlab' ? `https://${repo.host}/api/v4` : `https://${repo.host}/api/v1`;
+  const rest = forgeApi(repo.forge, repo.host);
   const endpoint = repo.forge === 'gitlab' ? 'projects' : 'repositories';
   const response = await fetch(`${rest}/${endpoint}/${repo.repo_id}`, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error('the artifact repository identity could not be read');

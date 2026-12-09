@@ -1094,6 +1094,38 @@ describe('a leg\'s output leaves the runner masked (B-170, R-BTN-144 class 7)', 
   };
   const legOf = (r: ClaimRun) => (r as unknown as { runLeg(course: { scripts: Map<string, string>; scratch?: string }, leg: string, ctx: Record<string, unknown>, scratch: string): Promise<{ kind: string; result?: unknown; error?: string }> });
 
+  it('S-BTN-386: the executor environment omits host routes and the leg log masks rotated file contents', async () => {
+    const lines: string[] = [];
+    const { r, home } = maskRunner(lines, { runner_id: 1, claim: null });
+    const file = join(home, 'forge-token');
+    const script = join(home, 'rotate.mjs');
+    writeFileSync(file, 'reader-initial\n');
+    vi.stubEnv('BATON_GITHUB_API_URL', 'https://gate.example/api/v3');
+    vi.stubEnv('BATON_GITHUB_TOKEN_FILE', file);
+    try {
+      writeFileSync(script, `import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+export function run() {
+  if ('BATON_GITHUB_API_URL' in process.env || 'BATON_GITHUB_TOKEN_FILE' in process.env) throw new Error('inherited host forge route');
+  const file = ${JSON.stringify(file)};
+  process.stderr.write('first: ' + readFileSync(file, 'utf8'));
+  writeFileSync(file + '.new', 'reader-rotated\\n');
+  renameSync(file + '.new', file);
+  process.stderr.write('second: ' + readFileSync(file, 'utf8'));
+  return { done: true };
+}`);
+      const out = await legOf(r).runLeg({ scripts: new Map([['implement', script]]) }, 'implement', { leg: 'implement' }, join(home, 'scratch'));
+      expect(out).toEqual({ kind: 'ok', result: { done: true } });
+      const log = lines.join('\n');
+      expect(log).toContain('first: ***');
+      expect(log).toContain('second: ***');
+      expect(log).not.toMatch(/reader-(initial|rotated)/);
+    } finally {
+      vi.unstubAllEnvs();
+      await r.stopSession('test complete');
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it('the leg\'s stderr goes through the class 7 sink: whole, split and mask_env values, a bearer token, and a held tail the call\'s end releases', async () => {
     const saved = ENV_NAMES.map((n) => [n, process.env[n]] as const);
     process.env.BATON170_TEST_API_KEY = KEY;

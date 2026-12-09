@@ -1,4 +1,4 @@
-// mask.ts — R-BTN-144 classes 5, 6 and 7: what a leg's output may not carry, as it leaves the
+// mask.ts — R-BTN-144 classes 4–7: what a leg's output may not carry, as it leaves the
 // runner for a leg log (R-BTN-128) or a transcript repository (R-BTN-20). Class 5's bearer
 // prefixes and class 6's private key block are one pattern, `src/shared/mask.mjs`; class 7 is by
 // name (B-170): the value of every variable of an environment whose name ends `_KEY`, `_TOKEN`,
@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BEARER_TOKEN, createMasker, KEY_BEGIN, KEY_END, KEY_HOLD, maskKeys } from '../shared/mask.mjs';
+import { forgeFileSecrets } from '../defaults/forges/connection.mjs';
 
 /** R-BTN-144 class 7: the name endings the environment decides, compared case-sensitively. */
 export const SECRET_NAME_SUFFIXES = ['_KEY', '_TOKEN', '_SECRET', '_PASSWORD', '_PAT'];
@@ -43,7 +44,7 @@ export const namesASecret = (name: string): boolean =>
  *  names, of `MIN_SECRET_BYTES` bytes or more, each once. A `mask_env` name is taken as written. */
 export function secretValues(env: Record<string, string | undefined>, maskEnv: readonly string[] = []): string[] {
   const named = new Set(maskEnv);
-  const out = new Set<string>();
+  const out = new Set<string>(forgeFileSecrets(env));
   for (const [name, value] of Object.entries(env)) {
     if (typeof value !== 'string' || !(named.has(name) || namesASecret(name))) continue;
     if (Buffer.byteLength(value, 'utf8') >= MIN_SECRET_BYTES) out.add(value);
@@ -353,13 +354,14 @@ function completeLiterals(text: string, literals: readonly string[]) {
  *  `push` takes one line (never with its `\n`: the stream's own) and returns what may leave
  *  now, joined by `\n` — `''` while a block, or a tail, is held; `flush` returns the rest at
  *  the stream's end: the `***` a held tail leaves and an unclosed block's. */
-export function createLegMasker(secrets: readonly string[]) {
+export function createLegMasker(secrets: readonly string[], refresh: () => readonly string[] = () => []) {
   // Keep raw CR as a matchable character, as well as the LF spelling for normalized output.
   // Drop a final LF so a value can be masked without waiting for another line.
   const literals = [...new Set(secrets.flatMap((secret) => [secret, secret.replace(/\r\n/g, '\n')])
     .map((secret) => secret.replace(/\n$/, '')).filter((secret) => secret !== ''))];
   const block = createMasker();
   const matchers = literals.map(createBoundaryMatcher);
+  const known = new Set(literals);
   let offset = 0;
   let boundary: '' | '\n' | '\r\n' = '';
   // What is held back, unlogged: a tail some literal may still extend.
@@ -367,6 +369,16 @@ export function createLegMasker(secrets: readonly string[]) {
   // How many of `held`'s leading bytes already left, as part of a `***` (a literal the hold's
   // cut crossed): those bytes leave again as nothing, never in clear and never as more `***`.
   let gone = 0;
+  const load = () => {
+    for (const token of refresh()) {
+      if (known.has(token)) continue;
+      known.add(token);
+      literals.push(token);
+      const matcher = createBoundaryMatcher(token);
+      if (held) matcher.push(held, offset - held.length, '');
+      matchers.push(matcher);
+    }
+  };
   const said: string[] = [];
   const out = (text: string) => {
     for (const line of text.split('\n')) said.push(block.push(line));
@@ -423,6 +435,7 @@ export function createLegMasker(secrets: readonly string[]) {
   };
   return {
     push(line: string, frame: '\n' | '\r\n' = '\n'): string {
+      load();
       said.length = 0;
       if (keyBytes >= 0) {
         keyBytes += line.length + 1;

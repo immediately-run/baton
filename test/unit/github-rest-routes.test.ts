@@ -134,7 +134,7 @@ assert.equal(await close(ctx, { verdict: 'approve', pr: 'https://github.com/pull
 assert.equal((await reconcileReview({ ...ctx, leg: 'reconcile' })).reached, 'approved');
 process.env.ROUTE_FIXTURE_MERGED = '1';
 assert.equal((await reconcileMerge({ ...ctx, leg: 'reconcile' })).reached, 'merged');
-`], { cwd: checkout, env: { ...process.env, PATH: `${checkout}:${process.env.PATH}`, BATON_AGENT_WRAPPER: '', ROUTE_FIXTURE_MERGED: '0' } });
+`], { cwd: checkout, env: { ...process.env, PATH: `${checkout}:${process.env.PATH}`, BATON_AGENT_WRAPPER: '', ROUTE_FIXTURE_MERGED: '0', GH_TOKEN: '', GITHUB_TOKEN: '' } });
     const mergeLists: string[][] = [];
     for (const line of readFileSync(journal, 'utf8').trim().split('\n')) {
       const [cmd, method, path, merge, args] = JSON.parse(line);
@@ -143,6 +143,40 @@ assert.equal((await reconcileMerge({ ...ctx, leg: 'reconcile' })).reached, 'merg
       if (merge && path === `${base}/pulls`) mergeLists.push(args);
     }
     expect(mergeLists).toEqual([['api', '--hostname', 'github.com', '--paginate', '--slurp', 'repos/unit/project/pulls?state=all&per_page=100']]);
+
+    // S-BTN-386: a session with only a token file can reconcile, including a mapped
+    // merge on a later page. The fake gh's journal must not receive another command.
+    const before = readFileSync(journal, 'utf8');
+    const tokenFile = join(checkout, 'token');
+    writeFileSync(tokenFile, 'fixture-session-token\n');
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { run } from ${JSON.stringify(resolve('.baton/courses/standard-create-pr/legs/reconcile.mjs'))};
+const calls = [];
+globalThis.fetch = async (input, init) => {
+  const url = new URL(input);
+  assert.equal(url.origin, 'https://gate.example');
+  assert.equal(new Headers(init.headers).get('authorization'), 'Bearer fixture-' + (url.searchParams.get('page') === '2' ? 'rotated-token' : 'session-token'));
+  calls.push(url.pathname + (url.searchParams.get('page') ?? ''));
+  switch (url.pathname) {
+    case '/api/v3${base}/pulls/7': return Response.json(${JSON.stringify(merged)});
+    case '/api/v3${base}': return Response.json({ default_branch: 'main' });
+    case '/api/v3${base}/pulls':
+      if (url.searchParams.get('page') === '1') {
+        writeFileSync(process.env.BATON_GITHUB_TOKEN_FILE, 'fixture-rotated-token');
+        return Response.json([], { headers: { link: '<https://other.example/ignored>; rel="next"' } });
+      }
+      return Response.json([${JSON.stringify(merged)}]);
+    default: throw new Error('unexpected path: ' + url.pathname);
+  }
+};
+assert.equal((await run(${JSON.stringify({ checkout, ticket: { id: 'A-1' }, leg: 'reconcile', snapshot: { sha: git('rev-parse', 'HEAD') },
+      claim: { station: 'pr-open' }, default_branch: 'main' })})).reached, 'merged');
+assert.deepEqual(calls, ${JSON.stringify([`/api/v3${base}/pulls/7`, `/api/v3${base}`, `/api/v3${base}`, `/api/v3${base}/pulls1`, `/api/v3${base}/pulls2`])});
+`], { cwd: checkout, env: { ...process.env, PATH: `${checkout}:${process.env.PATH}`, BATON_AGENT_WRAPPER: '', ROUTE_FIXTURE_MERGED: '1',
+      GH_TOKEN: '', GITHUB_TOKEN: '', BATON_GITHUB_API_URL: 'https://gate.example/api/v3', BATON_GITHUB_TOKEN_FILE: tokenFile } });
+    expect(readFileSync(journal, 'utf8')).toBe(before);
   } finally {
     rmSync(checkout, { recursive: true, force: true });
   }

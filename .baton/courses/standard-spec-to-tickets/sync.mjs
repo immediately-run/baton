@@ -1012,6 +1012,13 @@ var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
 // src/shared/mask.mjs
 var KEY_HOLD = 16 * 1024;
 
+// src/defaults/forges/connection.mjs
+var tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
+var apiName = (forge) => `BATON_${forge.toUpperCase()}_API_URL`;
+var fileName = (forge) => `BATON_${tokenOf(forge)}_FILE`;
+var forges = ["github", "gitlab", "gitea"];
+var routeNames = new Set(forges.flatMap((forge) => [apiName(forge), fileName(forge)]));
+
 // src/defaults/ticket-state.ts
 function machineOf(fm) {
   if (fm == null) return {};
