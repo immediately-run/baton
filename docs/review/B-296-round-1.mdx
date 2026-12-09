@@ -1,0 +1,13 @@
+---
+title: B-296 review round 1
+description: Owner decision and session expiry findings for the administrator dashboard.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/785#pullrequestreview-6263841158)
+reviewed `25a425ffb91f2351f528d6437153c61022758039`. Verdict: owner.
+
+- [Blocking: verify the owner decision](https://github.com/immediately-run/baton/pull/785#discussion_r4859280595).
+  Left open for a recorded Baton owner decision. The ticket and PR body are not that record.
+- [Should-fix: state the lifetime at minting](https://github.com/immediately-run/baton/pull/785#discussion_r4859280610).
+  R-BTN-155 now states that the lifetime applies at minting and existing sessions retain their
+  stored expiry. The fix does not change the duration, stored rows, or key-removal behavior.
