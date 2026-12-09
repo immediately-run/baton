@@ -5224,3 +5224,14 @@ session's commands since 00:00 with this log and with GitHub.
   - B-417 waits for the owner's word, as #771 did.
   - **To close by PR:** B-521 (archive review rounds 3 and 4); later B-514 (round 6).
 - **Autonomous handling:** -
+
+## 2026-12-09 18:00 — B-427: an owner decision on home-PR auto-merge
+
+- **Host:** vltava2
+- **Tickets:** B-427
+- **Why it was needed:** vltava2-1208 reports B-427 suspended:fixed at about 16:55Z. The review's blocker, `stub-runtime.ts:506`, is that the merge leg refuses every home-PR merge. The fix agent kept that refusal: GitHub's merge API pins the PR head but not the tested base, and restoring the head-only merge reopens round 2's finding. #699's body records the decision needed:
+  - (a) a forge merge queue with a required exact-candidate gate;
+  - (b) a conditional merge service;
+  - (c) explicitly deferring home-PR auto-merge.
+- **Resolution:** a design decision for the owner; put to the owner.
+- **Autonomous handling:** -
