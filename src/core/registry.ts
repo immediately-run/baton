@@ -246,7 +246,8 @@ const REPO_COLUMNS = 'id, github, forge, remote, web_base, ci_identity, default_
 
 export class Registry {
   constructor(private readonly c: { store: Store; now: () => number; ensurePolicy: (repository: string, forge: Forge) => void;
-    forgeSecretEntry: (repository: string) => ForgeSecretEntry | undefined }) {}
+    forgeSecretEntry: (repository: string) => ForgeSecretEntry | undefined;
+    humanBreakGlass: () => Promise<ReadonlyMap<string, string>> }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -303,20 +304,30 @@ export class Registry {
   }
 
   /** R-BTN-93: a sync key for `repository` in `role`. A key serves one repository and holds one
-   *  role (R-BTN-57): one that is already a sync key, a runner, probe or courier credential, or an
-   *  administrator's key is refused `conflict`. `adminKeys` are BATON_ADMIN_KEYS' lines. */
-  async addSyncKey(repository: string, publicKey: string, role: 'sync' | 'mirror', addedBy: string, adminKeys: string[]): Promise<string> {
+   *  role (R-BTN-57); a human-only key cannot serve as a sync or mirror credential (R-BTN-185).
+   *  `adminKeys` are BATON_ADMIN_KEYS' lines. */
+  async addSyncKey(repository: string, publicKey: string, role: 'sync' | 'mirror', addedBy: string, adminKeys: string[], beforeInsert?: (fingerprint: string) => void): Promise<string> {
     const key = await this.prepareSyncKey(publicKey, adminKeys);
-    this.c.store.transaction(() => this.insertSyncKey(repository, key, role, addedBy));
+    this.c.store.transaction(() => {
+      beforeInsert?.(key.fingerprint);
+      this.insertSyncKey(repository, key, role, addedBy);
+    });
     return key.fingerprint;
   }
 
-  /** The awaited half of adding a sync key: its fingerprint, its stored line, and the
-   *  administrators' check (WebCrypto). */
+  revokeSyncKey(repository: string, fingerprint: string): boolean {
+    return this.rows('UPDATE sync_keys SET revoked_at = ? WHERE fingerprint = ? AND repository_id = ? AND revoked_at IS NULL RETURNING fingerprint',
+      this.c.now(), fingerprint, repository).length > 0;
+  }
+
+  /** The awaited half of adding a sync key: its fingerprint, its stored line and the host key checks. */
   private async prepareSyncKey(publicKey: string, adminKeys: string[]): Promise<{ fingerprint: string; line: string }> {
     const key = await parseSshKey(publicKey);
     const admins = await Promise.all(adminKeys.map((k) => parseSshKey(k).then((p) => p.fingerprint, () => null)));
     if (admins.includes(key.fingerprint)) throw new BatonError('conflict', 'an administrator key holds no other role (R-BTN-57)');
+    if ((await this.c.humanBreakGlass()).has(key.fingerprint)) {
+      throw new BatonError('conflict', 'this key is already in use');
+    }
     return { fingerprint: key.fingerprint, line: `${key.type} ${publicKey.trim().split(/\s+/)[1]}` };
   }
 
@@ -329,6 +340,9 @@ export class Registry {
       }
       if (this.rows('SELECT 1 FROM repository_owners WHERE fingerprint = ? AND removed_at IS NULL', key.fingerprint).length) {
         throw new BatonError('conflict', 'this key is an owner key (R-BTN-57: one role per key)');
+      }
+      if (this.rows('SELECT 1 FROM human_keys WHERE fingerprint = ? AND revoked_at IS NULL', key.fingerprint).length) {
+        throw new BatonError('conflict', 'this key is already in use');
       }
       if (this.rows('SELECT 1 FROM sync_keys WHERE fingerprint = ?', key.fingerprint).length) {
         throw new BatonError('conflict', 'this key is already a sync key: a sync key serves one repository in one role (R-BTN-93)');
