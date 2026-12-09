@@ -5393,3 +5393,16 @@ session's commands since 00:00 with this log and with GitHub.
   - Asked the owner to record the ruling from their own account (on #785's thread, or as a Baton answer).
   - Not posted by the supervisor: the ruling must come from the owner, as vltava2 also noted.
 - **Autonomous handling:** -
+
+## 2026-12-09 21:20 — B-418 claimed by a runner despite `OP`; held, not retried
+
+- **Host:** vltava2
+- **Tickets:** B-418
+- **Why it was needed:**
+  - vltava2 reported B-418 `released:cannot-finish:contract-output` at filed (about 21:00Z).
+  - Its implement agent opened no PR on purpose. The ticket is the owner's live acceptance (identity separation, key enrollment, the fixture refusals), and it proposed `needs: ["person:Owner completes and records B-418 live acceptance"]`.
+  - Baton shows B-418 `operator_only: true` (the `OP` tag), and yet a runner without `human-operator` was given its implement leg. Spec §4.2 and §5 bind `OP` at a course's operator legs, the start leg by default, so this looks like a gap in that binding, to report.
+- **Resolution:**
+  - Not retried: a retry would loop. It stays held `non-retryable:contract-output`.
+  - Asked the owner whether to land the proposed `needs:` line, as for B-225 and B-553.
+- **Autonomous handling:** -
