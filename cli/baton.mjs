@@ -1322,7 +1322,7 @@ const connectionFlags = (args) => parseArgs(args.filter(isConnectionArg), [], CO
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** R-BTN-127 (B-358): the names the arena cut retired, each with what replaces it. They are
  *  refused, never read: before any request, any file read or any bundle loaded. */
-const OLD_FLAGS = { '--home': '--arena, --checkout or --profile', '--repo': '--checkout', '--repository': '--arena' };
+const OLD_FLAGS = { '--home': '--arena, --checkout or --profile', '--repo': '--checkout', '--repository': '--arena', '--repositories': '--arenas' };
 const OLD_ENV = { BATON_HOME: 'BATON_ARENA or BATON_CHECKOUT', BATON_REPOSITORY: 'BATON_ARENA' };
 const OLD_NOUNS = { home: 'profile', repo: 'arena', repos: 'arenas' };
 export function refuseOldNames(argv, env = process.env) {

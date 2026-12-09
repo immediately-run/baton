@@ -2,10 +2,11 @@
 // half, on both hosts. Must hold: a Baton that under the test bindings serves `min` 0.1.4
 // (vitest.config.ts's TEST_MIN_CLIENT, in place of the code's MIN_CLIENT constant, so the suite
 // has room below `recommended`) and `recommended` 0.2.0 (the code's RECOMMENDED_CLIENT) answers a
-// client below `min` — `baton/0.1.3`, or a claim no short validated string would make
-// (R-BTN-33), compared as `0.0.0` — with one `client-too-old` (426) naming the client's
-// version, `min` and `recommended`, before its signature is checked and with nothing written;
-// a request with no `Baton-Client` at all names no client (a browser, a webhook) and is not
+// client below `min` — `baton/0.1.3`, a signed or bearer request with no `Baton-Client` (a
+// client older than the header), or a claim no short validated string would make (R-BTN-33),
+// those two compared as `0.0.0` — with one `client-too-old` (426) naming the client's version,
+// `min` and `recommended`, before its signature is checked and with nothing written; a request
+// with neither the header nor a credential (a browser, a webhook) names no client and is not
 // compared; `baton/0.1.4`, `baton/0.1.4+dev` (`+dev` no part of the comparison) and
 // `baton/0.2.0` are served, every response under /v1 carrying `Baton-Client-Versions:
 // min=0.1.4, recommended=0.2.0`; `admin settings set --recommended-client` raises the
@@ -50,10 +51,12 @@ describe(`S-BTN-227 the client versions Baton serves (${HOST})`, () => {
   it('a client below min is answered client-too-old naming the versions, unsigned or signed alike, and nothing is written', async () => {
     const eventsBefore = (await rows<{ n: number }>('SELECT COUNT(*) AS n FROM events'))[0].n;
     // A claim longer than the short validated string R-BTN-33 makes `client_version` is no
-    // statement of a version: it compares as 0.0.0 and is never stored or echoed.
+    // statement of a version: it compares as 0.0.0 and is never stored or echoed. A signed or
+    // bearer request with no header at all is a client older than it: 0.0.0 too.
     const overlong = `baton/0.1.3-${'a'.repeat(80)}`;
     const claims = [
       { header: 'baton/0.1.3', claimed: '0.1.3' },
+      { header: null, claimed: '0.0.0' },
       { header: overlong, claimed: '0.0.0' },
     ];
     for (const { header, claimed } of claims) {
@@ -72,14 +75,13 @@ describe(`S-BTN-227 the client versions Baton serves (${HOST})`, () => {
   });
 
   it('clients at min and above are served — +dev no part of the comparison — and every /v1 response carries the versions', async () => {
-    // No header names no client — a browser on the dashboard, a forge's webhook — and is not
-    // compared: the floor refuses only a client that says it is older (R-BTN-197).
-    for (const answer of [read, readSigned]) {
-      const res = await answer(null);
-      expect(res.status).not.toBe(426);
-      expect(res.headers.get('Baton-Client-Versions')).toBe(SERVED);
-    }
-    expect((await read(null)).status).toBe(200);
+    // Neither the header nor a credential names no client — a browser on the dashboard, whose
+    // session is a cookie; a forge's webhook, verified by its own secret — and is not compared:
+    // the route answers as it would anyone (R-BTN-197).
+    const anonymous = await at(null, '/v1/sync/head');
+    expect([anonymous.status, anonymous.headers.get('Baton-Client-Versions')]).toEqual([401, SERVED]);
+    const hook = await at(null, '/v1/github/webhook', { method: 'POST', body: '{}', headers: { 'X-GitHub-Event': 'push' } });
+    expect(hook.status).not.toBe(426);
     for (const client of ['baton/0.1.4', 'baton/0.1.4+dev', 'baton/0.2.0']) {
       const unsigned = await read(client);
       expect([client, unsigned.status, unsigned.headers.get('Baton-Client-Versions')]).toEqual([client, 200, SERVED]);

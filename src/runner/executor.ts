@@ -6,8 +6,9 @@
 //
 // Built here: the versioned interface, `builtin` (the default — today's child
 // processes, exactly), and `pinned:<path>@sha256:<digest>` (a host bundle, loaded only when its
-// canonical listing's digest matches, its imports resolved only inside it). `home` is refused
-// at start until its part of B-184 is built; `home-signed` is refused naming B-127.
+// canonical listing's digest matches, its imports resolved only inside it). `arena` (the arena's
+// own executor module) is refused at start until its part of B-184 is built; `arena-signed` is
+// refused naming B-127. `home` and `home-signed`, their names before B-358, are refused naming them.
 //
 // One deliberate widening of the spec's `exec(handle, argv, {cwd, timeout_s, stdin}) →
 // {status, stdout, stderr}`: `exec` returns a running call — `result` is that promise, and
@@ -373,21 +374,22 @@ function fenceImports(dir: string) {
 }
 
 /** Parse `--executor`/`runner.json` `executor` into what the runner loads. */
-export function parseSource(source: string): { kind: 'builtin' } | { kind: 'home' } | { kind: 'home-signed' } | { kind: 'pinned'; path: string; digest: string } {
+export function parseSource(source: string): { kind: 'builtin' } | { kind: 'arena' } | { kind: 'arena-signed' } | { kind: 'pinned'; path: string; digest: string } {
   if (source === 'builtin') return { kind: 'builtin' };
-  if (source === 'home') return { kind: 'home' };
-  if (source === 'home-signed') return { kind: 'home-signed' };
+  if (source === 'arena') return { kind: 'arena' };
+  if (source === 'arena-signed') return { kind: 'arena-signed' };
+  if (source === 'home' || source === 'home-signed') throw new Error(`--executor ${source} is no longer a source — use ${source.replace('home', 'arena')} (R-BTN-127, B-358)`);
   const m = /^pinned:(.+)@sha256:([0-9a-f]{64})$/.exec(source);
   if (m) return { kind: 'pinned', path: m[1], digest: m[2] };
-  throw new Error(`--executor ${source}: builtin, home, home-signed or pinned:<path>@sha256:<64 hex> (R-BTN-107)`);
+  throw new Error(`--executor ${source}: builtin, arena, arena-signed or pinned:<path>@sha256:<64 hex> (R-BTN-107)`);
 }
 
 /** Load the executor the host chose, or refuse to start (R-BTN-107). */
 export async function loadExecutor(source: string, host: ExecutorHost): Promise<Executor> {
   const s = parseSource(source);
   if (s.kind === 'builtin') return builtinExecutor();
-  if (s.kind === 'home-signed') throw new Error('--executor home-signed needs owner-signed control inputs (B-127), which are not built: this runner will not start with it');
-  if (s.kind === 'home') throw new Error('--executor home is not built yet (B-184): use builtin or a pinned bundle');
+  if (s.kind === 'arena-signed') throw new Error('--executor arena-signed needs owner-signed control inputs (B-127), which are not built: this runner will not start with it');
+  if (s.kind === 'arena') throw new Error('--executor arena is not built yet (B-184): use builtin or a pinned bundle');
   const dir = realpathSync(resolve(s.path));
   const digest = bundleDigest(dir);
   if (digest !== s.digest) {

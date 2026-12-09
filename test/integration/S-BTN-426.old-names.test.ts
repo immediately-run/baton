@@ -1,7 +1,7 @@
 // S-BTN-426 the CLI's old names (BATON_SPEC §15, §11.3 R-BTN-127, B-358): the arena cut gave
 // the CLI three words — `--arena <id>`, `--checkout <path>`, `--profile <name>` — and retired the
 // names they replace. Old names are refused, never read. Must hold: `--home`, `--repo`,
-// `--repository`, BATON_HOME, BATON_REPOSITORY, `baton home`, `baton repo`, `admin repos` and
+// `--repository`, `--repositories`, BATON_HOME, BATON_REPOSITORY, `baton home`, `baton repo`, `admin repos` and
 // `owner repo` each exit 2 before any request, naming their replacement (`--arena`, `--checkout`
 // or `--profile`; BATON_ARENA or BATON_CHECKOUT; `profile`, `arena` and `arenas`); a
 // `~/.config/baton/homes.json` beside no `~/.config/baton/profiles.json` exits 2 naming
@@ -80,11 +80,12 @@ describe('S-BTN-426 the CLI\'s old names (R-BTN-127)', () => {
     expect(baton(['board', 'docs', '-i', key], { BATON_ARENA: 'docs' }).requests).toHaveLength(1);
   });
 
-  it('--home, --repo and --repository exit 2 before any request, naming --arena, --checkout or --profile', () => {
+  it('--home, --repo, --repository and --repositories exit 2 before any request, naming --arena, --checkout or --profile', () => {
     const cases: [string[], string][] = [
       [['board', '--home', 'docs', '-i', key], 'baton: --home is no longer a flag — use --arena, --checkout or --profile (R-BTN-127)\n'],
       [['board', 'docs', '--repo', dir, '-i', key], 'baton: --repo is no longer a flag — use --checkout (R-BTN-127)\n'],
       [['board', '--repository', 'docs', '-i', key], 'baton: --repository is no longer a flag — use --arena (R-BTN-127)\n'],
+      [['admin', 'instance', 'add', 'vm', '--repositories', 'docs', '-i', key], 'baton: --repositories is no longer a flag — use --arenas (R-BTN-127)\n'],
       // The `--flag=value` spelling, and a flag after the command's own, refuse the same.
       [['board', '-i', key, '--home=docs'], 'baton: --home is no longer a flag — use --arena, --checkout or --profile (R-BTN-127)\n'],
       [['ticket', 'show', 'docs:B-5', '-i', key, '--repository=docs'], 'baton: --repository is no longer a flag — use --arena (R-BTN-127)\n'],

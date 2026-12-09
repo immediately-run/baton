@@ -1,7 +1,7 @@
 // S-BTN-209 executor sources (BATON_SPEC §15; §8.3 R-BTN-107; B-184), Node only: the source is
 // the runner host's choice — `builtin` by default; `pinned:<dir>@sha256:<digest>` loaded only when
-// the bundle's canonical listing matches, a symlink or a foreign import refusing it; `home-signed`
-// refused naming B-127 while it is unbuilt. (`home` is refused too until its part of B-184 lands.)
+// the bundle's canonical listing matches, a symlink or a foreign import refusing it; `arena-signed`
+// refused naming B-127 while it is unbuilt. (`arena` is refused too until its part of B-184 lands.)
 import { describe, it, expect, vi } from 'vitest';
 import * as childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
@@ -38,9 +38,12 @@ describe('S-BTN-209: the executor source is the host\'s choice (R-BTN-107)', () 
   it('builtin is the default; --executor and BATON_EXECUTOR name another; a malformed source is refused', async () => {
     expect(parseRunArgs([], {}).executor).toBe('builtin');
     expect(parseRunArgs([], { BATON_EXECUTOR: 'pinned:/b@sha256:' + 'a'.repeat(64) }).executor).toBe('pinned:/b@sha256:' + 'a'.repeat(64));
-    expect(parseRunArgs(['--executor', 'home'], { BATON_EXECUTOR: 'builtin' }).executor).toBe('home');
+    expect(parseRunArgs(['--executor', 'arena'], { BATON_EXECUTOR: 'builtin' }).executor).toBe('arena');
     expect(() => parseSource('pinned:/b@sha256:abc')).toThrow(/pinned:<path>@sha256:<64 hex>/);
-    expect(() => parseSource('docker')).toThrow(/builtin, home, home-signed or pinned/);
+    expect(() => parseSource('docker')).toThrow(/builtin, arena, arena-signed or pinned/);
+    // B-358: the names before the rename are refused, naming theirs.
+    expect(() => parseSource('home')).toThrow('--executor home is no longer a source — use arena');
+    expect(() => parseSource('home-signed')).toThrow('--executor home-signed is no longer a source — use arena-signed');
     const b = await loadExecutor('builtin', host);
     expect({ api: b.api, source: b.source, provides: b.provides }).toEqual({ api: 1, source: 'builtin', provides: [] });
   });
@@ -71,9 +74,9 @@ describe('S-BTN-209: the executor source is the host\'s choice (R-BTN-107)', () 
     }
   });
 
-  it('home-signed is refused at start naming B-127; home is refused until built', async () => {
-    await expect(loadExecutor('home-signed', host)).rejects.toThrow(/B-127/);
-    await expect(loadExecutor('home', host)).rejects.toThrow(/not built/);
+  it('arena-signed is refused at start naming B-127; arena is refused until built', async () => {
+    await expect(loadExecutor('arena-signed', host)).rejects.toThrow(/B-127/);
+    await expect(loadExecutor('arena', host)).rejects.toThrow(/not built/);
   });
 
   it('a pinned bundle loads only when its digest matches, and its imports stay inside it', async () => {
