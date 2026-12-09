@@ -14,7 +14,7 @@ import { canonicalJson, checkFloorGuarantees, checkFloorName, guaranteesOf, PRES
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { logEvent } from './db';
-import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
+import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
 import type { Forge } from './links';
 import type { Store } from './ports';
@@ -57,6 +57,7 @@ export const SECTIONS: readonly Section[] = [
   { table: 'instance_settings', order: 'id' },
   { table: 'ticket_stations', order: 'ticket_id', ticketScoped: { kind: 'station' } },
   { table: 'person_needs_met', order: 'ticket_id, idx', ticketScoped: { kind: 'need' } },
+  { table: 'run_restarts', order: 'ticket_id, leg' },
 ];
 
 /** The tables `--with-history` adds (§4.8): the history and the outputs and inputs replay reads.
@@ -247,7 +248,7 @@ export class OwnerState {
     const cols = this.columns(table).filter((c) => table !== 'repositories' || !SYNC_WANT_COLUMNS.has(c));
     if (!cols.length) throw new BatonError('internal', `the export finds no table ${table}`);
     const where = table === 'ticket_stations' ? `WHERE next_source = 'baton' AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
-      : table === 'person_needs_met' ? `WHERE substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
+      : table === 'person_needs_met' || table === 'run_restarts' ? `WHERE substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
       : table === 'repository_policies' || table === 'policy_floors' ? 'WHERE repository_id IN (SELECT id FROM repositories WHERE retired_at IS NULL)' : '';
     return this.rows<Record<string, unknown>>(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM ${table} ${where} ORDER BY ${order}`);
   }
@@ -261,6 +262,21 @@ export class OwnerState {
     const sections: Record<string, Record<string, unknown>[]> = {};
     for (const s of [...SECTIONS, ...(withHistory ? HISTORY_SECTIONS : [])]) {
       const rows = this.sectionRows(s.table, s.order);
+      if (s.table === 'repositories') {
+        // Older link edits could leave a trigger pointing at a removed or replaced
+        // dispatch target. Repair the exported row, not the sealed source (S-BTN-56).
+        for (const r of rows) {
+          if (typeof r.unblocked_trigger !== 'string') continue;
+          const trigger = JSON.parse(r.unblocked_trigger);
+          const dispatch = typeof r.dispatch === 'string' ? JSON.parse(r.dispatch) : null;
+          try {
+            checkUnblockedTrigger(trigger, String(r.forge), String(r.default_branch), dispatch);
+          } catch (e) {
+            if (!(e instanceof BatonError) || e.code !== 'invalid-params') throw e;
+            r.unblocked_trigger = null;
+          }
+        }
+      }
       if (!s.ticketScoped) {
         sections[s.table] = rows;
         continue;
@@ -376,6 +392,16 @@ export class OwnerState {
       }
     }
     const liveRepos = new Set((sections.repositories ?? []).filter((r) => r.retired_at == null).map((r) => r.id));
+    const restarts = new Set<string>();
+    for (const { ticket_id, leg, history_id, cause, at, path_len } of sections.run_restarts ?? []) {
+      const key = `${ticket_id}/${leg}`;
+      if (!str(ticket_id) || !TICKET_ID.test(ticket_id) || !liveRepos.has(ticket_id.split(':', 1)[0])
+        || !str(leg) || !COURSE_ID.test(leg) || !instant(history_id) || !instant(at) || !instant(path_len)
+        || !['route', 'adopt', 'grant'].some((c) => c === cause) || restarts.has(key)) {
+        bad('run_restarts row', 'must name a unique restart and valid history and path boundaries for a ticket in a live repository');
+      }
+      restarts.add(key);
+    }
     const needs = new Set<string>();
     for (const { ticket_id, idx, text } of sections.person_needs_met ?? []) {
       const key = `${ticket_id}/${idx}`;

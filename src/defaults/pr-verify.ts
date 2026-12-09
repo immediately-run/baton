@@ -346,6 +346,14 @@ interface MergedRead {
   remote?: string;
 }
 
+export class MultipleHomePrs extends LegError {
+  constructor(prs: number[]) {
+    super('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
+    this.prs = prs;
+  }
+  readonly prs: number[];
+}
+
 export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void> } | null | undefined> {
   let target = targetOf(ask);
   if (!ask.forge_home) {
@@ -358,7 +366,7 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   const forge = forgeClient(target, { run, checkout: ask.checkout });
   const prs = (await forge.listOpenPrs())
     .filter((pr) => owns(ask, target.path, null, pr));
-  if (prs.length > 1) throw new LegError('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
+  if (prs.length > 1) throw new MultipleHomePrs(prs.map((pr) => pr.number));
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;

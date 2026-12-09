@@ -55,6 +55,71 @@ async function wipe() {
 }
 
 describe('S-BTN-50 owner state exported (R3-1258)', () => {
+  it('S-BTN-56: round-trips after disabling dispatch and refuses an older mismatched bundle', async () => {
+    const trigger = { kind: 'github-app', workflow: '.github/workflows/unblocked.yml' };
+    const triggerRows = () => rows("SELECT unblocked_trigger FROM repositories WHERE id = 'docs'");
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { unblocked_trigger: trigger }, 'PUT')).status).toBe(200);
+    expect((await adminPost('/v1/admin/repositories', { id: 'docs', dispatch: { kind: 'github-app' } })).status).toBe(200);
+    expect(await triggerRows()).toEqual([{ unblocked_trigger: JSON.stringify(trigger) }]);
+    expect((await adminPost('/v1/admin/repositories', { id: 'docs', dispatch: null })).status).toBe(200);
+    expect(await triggerRows()).toEqual([{ unblocked_trigger: null }]);
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    await mirrorCall('/v1/sync/events?after=1000000');
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const exported = await keyCall(admin, '/v1/admin/export');
+    expect(exported.status).toBe(200);
+    expect(exported.json.sections.repositories).toContainEqual(expect.objectContaining({ id: 'docs', dispatch: null, unblocked_trigger: null }));
+
+    await wipe();
+    await setClock(T0 + 60_000);
+    const { digest: _digest, ...older } = structuredClone(exported.json);
+    older.sections.repositories.find((r: { id: string }) => r.id === 'docs').unblocked_trigger = JSON.stringify(trigger);
+    const refused = await adminPost('/v1/admin/import', withDigest(older));
+    expect(refused.json).toMatchObject({ code: 'invalid-params', message: expect.stringMatching(/unblocked_trigger.*own dispatch target/) });
+    expect(await rows('SELECT id FROM repositories')).toEqual([]);
+    expect((await adminPost('/v1/admin/import', exported.json)).status).toBe(200);
+    expect(await triggerRows()).toEqual([{ unblocked_trigger: null }]);
+  });
+
+  it.each([false, true])('S-BTN-56: round-trips a stored trigger (legacy mismatch: %s)', async (mismatch) => {
+    const trigger = { kind: 'github-app', workflow: '.github/workflows/unblocked.yml' };
+    const stored = JSON.stringify(trigger);
+    const triggerRows = () => rows("SELECT unblocked_trigger FROM repositories WHERE id = 'docs'");
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { unblocked_trigger: trigger }, 'PUT')).status).toBe(200);
+    // The pre-upgrade registry edit left the trigger behind when dispatch was disabled.
+    if (mismatch) await clearRepositoryDispatch('docs');
+    expect(await triggerRows()).toEqual([{ unblocked_trigger: stored }]);
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    await mirrorCall('/v1/sync/events?after=1000000');
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+
+    const exported = await keyCall(admin, '/v1/admin/export');
+    expect(exported.status).toBe(200);
+    const expected = { unblocked_trigger: mismatch ? null : stored };
+    expect(exported.json.sections.repositories).toContainEqual(expect.objectContaining({ id: 'docs', ...expected }));
+    expect(await triggerRows()).toEqual([{ unblocked_trigger: stored }]);
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', exported.json)).status).toBe(200);
+    expect(await triggerRows()).toEqual([expected]);
+  });
+
+  it('S-BTN-56: replacing a GitLab project clears the trigger for the old project', async () => {
+    const sync = await makeKey('ssh-ed25519', 'lab-sync');
+    const labOwner = await makeKey('ssh-ed25519', 'lab-owner');
+    const original = { kind: 'gitlab-trigger', project_id: 1, ref: 'main' };
+    const replacement = { ...original, project_id: 2 };
+    expect((await adminPost('/v1/admin/repositories', {
+      id: 'lab', github: 'team/lab', forge: 'gitlab', remote: 'https://gitlab.test/team/lab.git',
+      web_base: 'https://gitlab.test/team/lab', default_branch: 'main', dispatch: original,
+      owner_keys: [labOwner.publicKey], sync_keys: [{ public_key: sync.publicKey, role: 'sync' }],
+    })).status).toBe(200);
+    expect((await keyCall(labOwner, '/v1/owner/lab/settings', { unblocked_trigger: original }, 'PUT')).status).toBe(200);
+    expect((await adminPost('/v1/admin/repositories', { id: 'lab', dispatch: replacement })).status).toBe(200);
+    expect(await rows("SELECT dispatch, unblocked_trigger FROM repositories WHERE id = 'lab'"))
+      .toEqual([{ dispatch: JSON.stringify(replacement), unblocked_trigger: null }]);
+  });
+
   it('preserves protected policy versions, floors and registered human keys on a move', async () => {
     const root = await makeKey('ssh-ed25519', 'test-break-glass');
     const human = await makeKey('ssh-ed25519', 'test-human');
@@ -134,10 +199,12 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
   it.each(['first post', 'refresh', 'new head'])('restores a person-leg arrival across two moves on a stale placement at %s', async (when) => {
     const person = {
       ...roadmapPr,
-      legs: { ...roadmapPr.legs, decide: { from: ['reviewed'], to: ['adjudicated'], kind: 'person', asks: 'owner' } },
+      legs: { ...roadmapPr.legs, decide: { from: ['reviewed'], to: ['adjudicated'], kind: 'person', asks: 'owner',
+        options: [{ id: 'ship', reached: 'adjudicated', grants: ['review'] }],
+      } },
     };
     const registry = [course(4, 4, { course: person })];
-    const question = { id: 'q-1', options: [{ id: 'ship', reached: 'adjudicated' }] };
+    const question = { id: 'q-1' };
     const stale = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['decide', 'ready']]);
     git.registry = registry;
     git.add('A', { question }, stale);
@@ -149,6 +216,8 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const backup = (await keyCall(admin, '/v1/admin/export')).json;
     expect(backup.sections.ticket_stations).toMatchObject([{ ticket_id: 'docs:A', station: 'adjudicated', next_source: 'baton' }]);
+    expect(backup.sections.run_restarts).toMatchObject([{ ticket_id: 'docs:A', leg: 'review', cause: 'grant', path_len: 2 }]);
+    expect(backup.sections).not.toHaveProperty('ticket_history');
     await wipe();
     await setClock(T0 + 60_000);
     expect((await adminPost('/v1/admin/import', backup)).status).toBe(200);
@@ -158,6 +227,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const secondBackup = (await keyCall(admin, '/v1/admin/export')).json;
     expect(secondBackup.sections.ticket_stations).toEqual(backup.sections.ticket_stations);
+    expect(secondBackup.sections.run_restarts).toEqual(backup.sections.run_restarts);
     await wipe();
     await setClock(T0 + 120_000);
     expect((await adminPost('/v1/admin/import', secondBackup)).status).toBe(200);
