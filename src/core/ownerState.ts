@@ -1,3 +1,4 @@
+import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
 // ownerState.ts — owner state exported and imported (BATON_SPEC §4.8 R-BTN-88; R3-1258): the
 // state git does not hold, moved between Batons. Baton rebuilds tickets and readiness from git;
@@ -10,11 +11,11 @@ import { isForge } from './forges';
 // B-64, check runners B-5, MCP keys B-25, registration tokens and instance settings B-8/B-46).
 import { BatonError } from './http';
 import { HAS_MIRROR } from './syncWants';
-import { canonicalJson, checkFloorGuarantees, checkFloorName, guaranteesOf, PRESETS, projectStoredPolicy, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
+import { canonicalJson, checkFloorGuarantees, checkFloorName, PRESETS, projectStoredPolicy, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { logEvent } from './db';
-import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, COURSE_ID, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
+import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
 import type { Forge } from './links';
 import type { Store } from './ports';
@@ -57,7 +58,6 @@ export const SECTIONS: readonly Section[] = [
   { table: 'instance_settings', order: 'id' },
   { table: 'ticket_stations', order: 'ticket_id', ticketScoped: { kind: 'station' } },
   { table: 'person_needs_met', order: 'ticket_id, idx', ticketScoped: { kind: 'need' } },
-  { table: 'run_restarts', order: 'ticket_id, leg' },
 ];
 
 /** The tables `--with-history` adds (§4.8): the history and the outputs and inputs replay reads.
@@ -109,7 +109,7 @@ function storedJson(value: unknown, at: string): unknown {
   try { return JSON.parse(value); } catch { return bad(at, 'must be valid JSON'); }
 }
 
-async function validatePolicySections(sections: OwnerStateExport['sections'], admins: ReadonlySet<string>) {
+async function validatePolicySections(sections: OwnerStateExport['sections'], admins: ReadonlySet<string>, pins: ReadonlySet<string>) {
   const repos = new Map((sections.repositories ?? []).map((r) => [r.id, r]));
   const versions = [...(sections.repository_policies ?? [])];
   for (const row of versions) {
@@ -153,6 +153,7 @@ async function validatePolicySections(sections: OwnerStateExport['sections'], ad
       || !str(row.added_by) || !row.added_by || (row.revoked_at !== null && !instant(row.revoked_at))) {
       bad('human_keys row', 'invalid fingerprint, role or audit fields');
     }
+    if (row.hardware_attestation != null) await verifySshAttestation(storedJson(row.hardware_attestation, 'human_keys.hardware_attestation'), pins, key);
     keys.add(key.fingerprint);
   }
 }
@@ -248,7 +249,7 @@ export class OwnerState {
     const cols = this.columns(table).filter((c) => table !== 'repositories' || !SYNC_WANT_COLUMNS.has(c));
     if (!cols.length) throw new BatonError('internal', `the export finds no table ${table}`);
     const where = table === 'ticket_stations' ? `WHERE next_source = 'baton' AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
-      : table === 'person_needs_met' || table === 'run_restarts' ? `WHERE substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
+      : table === 'person_needs_met' ? `WHERE substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
       : table === 'repository_policies' || table === 'policy_floors' ? 'WHERE repository_id IN (SELECT id FROM repositories WHERE retired_at IS NULL)' : '';
     return this.rows<Record<string, unknown>>(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM ${table} ${where} ORDER BY ${order}`);
   }
@@ -392,16 +393,6 @@ export class OwnerState {
       }
     }
     const liveRepos = new Set((sections.repositories ?? []).filter((r) => r.retired_at == null).map((r) => r.id));
-    const restarts = new Set<string>();
-    for (const { ticket_id, leg, history_id, cause, at, path_len } of sections.run_restarts ?? []) {
-      const key = `${ticket_id}/${leg}`;
-      if (!str(ticket_id) || !TICKET_ID.test(ticket_id) || !liveRepos.has(ticket_id.split(':', 1)[0])
-        || !str(leg) || !COURSE_ID.test(leg) || !instant(history_id) || !instant(at) || !instant(path_len)
-        || !['route', 'adopt', 'grant'].some((c) => c === cause) || restarts.has(key)) {
-        bad('run_restarts row', 'must name a unique restart and valid history and path boundaries for a ticket in a live repository');
-      }
-      restarts.add(key);
-    }
     const needs = new Set<string>();
     for (const { ticket_id, idx, text } of sections.person_needs_met ?? []) {
       const key = `${ticket_id}/${idx}`;
@@ -461,7 +452,7 @@ export class OwnerState {
     if (!this.isEmpty()) throw new BatonError('conflict', 'the import is into an empty Baton alone (R-BTN-88)');
     for (const { table } of SECTIONS) if (!Object.hasOwn(sections, table)) bad('sections', `missing ${table}; export again from an updated source`);
     this.validate(sections);
-    await validatePolicySections(sections, admins);
+    await validatePolicySections(sections, admins, this.c.policies.attestationPins);
     // Recheck under the transaction after asynchronous SSH key validation.
     return this.c.store.transaction(() => {
       if (!this.isEmpty() || this.sealedAt() != null) throw new BatonError('conflict', 'the import is into an empty, unsealed Baton alone (R-BTN-88)');
@@ -506,8 +497,7 @@ export class OwnerState {
     // Use the write path's authority facts, without a live protection report. A failing
     // floor rolls back the entire import, including the policy and the pending rows.
     for (const repository of new Set((b.sections.policy_floors ?? []).map((row) => String(row.repository_id)))) {
-      const { policy } = this.c.policies.current(repository)!;
-      const holds = guaranteesOf(policy);
+      const holds = this.c.policies.guaranteesFor(repository, false);
       for (const floor of this.c.policies.floors(repository)) {
         for (const guarantee of floor.guarantees) {
           if (!holds[guarantee as keyof typeof holds]) {

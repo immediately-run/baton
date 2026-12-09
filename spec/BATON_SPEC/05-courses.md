@@ -436,8 +436,7 @@ Designs for this section that are not built are on the proposal page
 
 - **R-BTN-82 (leg contracts: declared inputs and outputs, as pointers, checked by the runner).** `status: built`
   - **A contract** is optional, per leg: `version` (an integer, raised whenever its inputs or
-    outputs change meaning); named `outputs`, each with a `schema` (`<id>@<version>`, R-BTN-108)
-    and `required` (default true; false allows omission, not a different schema);
+    outputs change meaning); named `outputs`, each with a `schema` (`<id>@<version>`, R-BTN-108);
     named `inputs`, each reading one leg's output (`from: "<leg>.<output>"`) with the producer
     versions it `accepts` (default: the producer's current) and `required` (default true).
   - **Outputs** are envelopes (R-BTN-108). A pointer `uri` is `git:<owner>/<name>@<commit>:<path>`,
