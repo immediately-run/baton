@@ -70,12 +70,8 @@ export class History {
    *  the maintained history count (R-BTN-87's figure — a scan of a growing table is B-236's
    *  to refuse, so the count is kept, not counted). */
   record(ticket: string, r: HistoryRow, at = this.c.now()) {
-    // A default import carries restart boundaries even when the older history is omitted.
-    this.c.store.exec(`INSERT INTO ticket_history (id, repository_id, ticket_id, at, kind, claim_id, runner_id, leg, reached, next_leg, run, run_id, snapshot_sha,
-                         head_sha, course_version, leg_version, detail_json, rationale_json)
-      VALUES (1 + COALESCE((SELECT MAX(boundary) FROM (SELECT MAX(id) AS boundary FROM ticket_history
-        UNION ALL SELECT MAX(history_id) FROM run_restarts) AS boundaries), 0),
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    this.c.store.exec(`INSERT INTO ticket_history (repository_id, ticket_id, at, kind, claim_id, runner_id, leg, reached, next_leg, run, run_id, snapshot_sha,
+                         head_sha, course_version, leg_version, detail_json, rationale_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       repositoryOf(ticket), ticket, at, r.kind, r.claim_id ?? null, r.runner_id ?? null, r.leg ?? null, r.reached ?? null, r.next_leg ?? null,
       r.run ?? null, r.run_id ?? null, r.snapshot_sha ?? null, r.head_sha ?? null, r.course_version ?? null, r.leg_version ?? null, detailJson(r.detail), r.rationale_json ?? null);
     adjustCounts(this.c.store, { history: 1 });
