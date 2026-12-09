@@ -154,3 +154,9 @@ its registry entry waits for B-25, since `src/core/actions.ts` lists only routes
 session calls. **For the owner:** the stored-policy migration (a policy version stored before 0183 admits a
 session claim's `std:arrival@1` wherever it admits writer `sync`; the history's migration entry
 "Writer `session` for stored policies") is an amendment made here, and is yours to confirm.)_
+_2026-12-09: 0183 rebuilds `claims` and `messages` under `PRAGMA defer_foreign_keys` and
+`legacy_alter_table`, which B-278's dialect lint counted as new debt. The owner ruled on
+2026-12-09 that these two pragmas are not debt in a numbered migration (they stand in for
+PostgreSQL's `DROP NOT NULL`, and a move starts from a schema, not a replay); `scripts/lib/sql-dialect.mjs`
+exempts them there and nowhere else, and 0061's allowance is gone with it. The lapse query
+searches the new `claims_session_lease` index (B-236)._
