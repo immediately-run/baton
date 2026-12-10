@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { comparisonProblems, migratedTables, registeredReadRoutes, specifiedRoutes, specifiedTables } from './check-api.mjs';
+import { comparisonProblems, migratedTables, openApiTickets, registeredReadRoutes, specifiedRoutes, specifiedTables } from './check-api.mjs';
 import { openTickets } from './lib/check-exceptions.mjs';
 import { legacyRoutes, readMethods } from './lib/core-routes.mjs';
+import { ledgerProblems } from './spec-ledger.mjs';
 
 const routeTable = (row) => `| Route | Caller |\n|---|---|\n${row}`;
 
@@ -156,9 +157,8 @@ describe('check:api', () => {
     expect(comparisonProblems('route', new Set(['GET /v1/spec']), new Set(['GET /v1/core']), {
       specifiedOnly: { 'GET /v1/spec': 'B-277' }, builtOnly: { 'GET /v1/core': null },
     }, { specifiedOnly: {}, builtOnly: {} })).toEqual([
-      'route specified but not built: new exception GET /v1/spec; the list may only shrink',
+      'route specified but not built: exception GET /v1/spec; B-277 is not an open ticket in tickets/',
       'route built but not specified: invalid ticket for exception GET /v1/core',
-      'route built but not specified: new exception GET /v1/core; the list may only shrink',
     ]);
   });
 
@@ -169,14 +169,13 @@ describe('check:api', () => {
       specifiedOnly: { 'GET /v1/spec': ticket }, builtOnly: {},
     }, prior, open);
     expect(check('B-338')).toEqual([]);
-    expect(check('B-1')).toEqual(['route specified but not built: new exception GET /v1/spec; B-1 is not an open ticket in tickets/']);
+    expect(check('B-1')).toEqual(['route specified but not built: exception GET /v1/spec; B-1 is not an open ticket in tickets/']);
     expect(check(null)).toEqual([
       'route specified but not built: invalid ticket for exception GET /v1/spec',
-      'route specified but not built: new exception GET /v1/spec; a new entry names the open ticket that builds it',
     ]);
   });
 
-  it('reads open tickets from tickets/, not tickets/archive/, and not done, superseded or withdrawn', () => {
+  it('rejects inherited exceptions owned by closed, deferred or archived tickets', () => {
     const root = mkdtempSync(join(tmpdir(), 'baton-open-tickets-'));
     try {
       mkdirSync(join(root, 'tickets/archive'), { recursive: true });
@@ -187,10 +186,31 @@ describe('check:api', () => {
       ticket('tickets/B-4.mdx', 'superseded');
       ticket('tickets/B-5.mdx', 'withdrawn');
       ticket('tickets/archive/B-6.mdx', 'available');
-      expect(openTickets(root)).toEqual(new Set(['B-1', 'B-2']));
+      ticket('tickets/B-7.mdx', '"deferred"');
+      const open = openApiTickets(root);
+      expect(open).toEqual(new Set(['B-1', 'B-2']));
+      const exception = (id) => ({ specifiedOnly: { planned: id }, builtOnly: { undocumented: id } });
+      for (const id of ['B-3', 'B-4', 'B-5', 'B-6', 'B-7']) {
+        expect(comparisonProblems('table', new Set(['planned']), new Set(['undocumented']), exception(id), exception(id), open)).toEqual([
+          `table specified but not built: exception planned; ${id} is not an open ticket in tickets/`,
+          `table built but not specified: exception undocumented; ${id} is not an open ticket in tickets/`,
+        ]);
+      }
+      // The same deferred ticket can still own a new pending scenario under R-BTN-30.
+      const scenario = 'S-BTN-908';
+      const ledger = { rules: new Map(), scenarios: new Map([[scenario, new Set(['R-BTN-30'])]]), covered: new Set(), problems: [] };
+      expect(ledgerProblems(ledger, new Set(), new Map([[scenario, 'B-7']]), new Set(), openTickets(root))).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('allows replacing a closed exception owner, but not an open one', () => {
+    const exception = (id) => ({ specifiedOnly: {}, builtOnly: { 'GET /v1/core': id } });
+    const check = (was, now) => comparisonProblems('route', new Set(), new Set(['GET /v1/core']),
+      exception(now), exception(was), new Set(['B-338', 'B-565']));
+    expect(check('B-277', 'B-565')).toEqual([]);
+    expect(check('B-338', 'B-565')).toEqual(['route built but not specified: changed ticket for exception GET /v1/core']);
   });
 
   it('compares methods and path shapes, including abbreviated routes and regex alternatives', () => {
@@ -225,7 +245,7 @@ describe('check:api', () => {
       { sql: 'DROP TABLE dropped; ALTER TABLE old RENAME TO renamed' },
     ]);
     expect([...built]).toEqual(['renamed']);
-    expect(comparisonProblems('table', specifiedTables(spec), built, { specifiedOnly: { renamed: 'B-277' }, builtOnly: {} }))
+    expect(comparisonProblems('table', specifiedTables(spec), built, { specifiedOnly: { renamed: 'B-338' }, builtOnly: {} }, undefined, new Set(['B-338'])))
       .toEqual(['table specified but not built: remove stale exception renamed']);
   });
 });
