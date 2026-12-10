@@ -200,7 +200,8 @@ export function codeTexts(root) {
     .map((path) => [path, readFileSync(join(root, path), 'utf8')]);
 }
 
-export function ruleLedger(spec, code) {
+/** Status tokens alone, shared with the filing check (no code or scenario scan). */
+export function ruleStatuses(spec) {
   const rules = new Map();
   const problems = [];
   for (const { ids, rest } of ruleDefinitions(spec).values()) {
@@ -211,9 +212,15 @@ export function ruleLedger(spec, code) {
     ids.forEach((id, i) => {
       if (rules.has(id)) problems.push(`${id} is defined more than once`);
       const [, status, tickets = ''] = tokens[i] ?? [];
-      rules.set(id, { status, tickets: tickets.trim().split(/ +/).filter(Boolean), sources: [], tests: [] });
+      rules.set(id, { status, tickets: tickets.trim().split(/ +/).filter(Boolean) });
     });
   }
+  return { rules, problems };
+}
+
+export function ruleLedger(spec, code) {
+  const { rules: statuses, problems } = ruleStatuses(spec);
+  const rules = new Map([...statuses].map(([id, status]) => [id, { ...status, sources: [], tests: [] }]));
   const scenarios = scenarioRules(spec);
   const covered = new Set();
   for (const [path, text] of code) {

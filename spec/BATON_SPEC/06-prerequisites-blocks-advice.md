@@ -129,18 +129,8 @@ Not built, each a design its rule below still states:
     `human-operator` has no row: it counts only there (R-BTN-121), where a session claim or a
     join request may meet it (R-BTN-372, R-BTN-374), so no count of runners blocks it. Rows are rewritten only when a count
     crosses zero, for the tickets requiring the capability; a snapshot writing a ticket's
-    `ticket_requires` writes its rows in the same transaction. A ticket blocked 24 hours on a
-    capability no live runner has raises `baton.capability-missing`. One runner's answer is
-    rule 4, computed on the spot.
-  - **Queue health.** A leg posted `ready` and queued for 15 minutes raises ticket condition
-    `baton.unclaimable` if at least one live runner granted on the arena has asked and all
-    asking runners were refused it. For each untargeted claim, Baton counts the exclusion code
-    for each queued leg in scope. The condition's `detail.codes` lists codes and counts, most
-    frequent first; a `max-claims` entry also counts its refusals by ceiling (the refusal's
-    `limits`, §14; not built, B-582). A claim, a departure from the queue, or an ask that passes for the leg clears
-    that evidence and closes the condition. Queued work with no live granted runner for 15 minutes
-    raises arena condition `baton.no-runner`; it closes when the queue empties or a granted
-    runner is live. Both are reports (R-BTN-163), not prerequisites.
+    `ticket_requires` writes its rows in the same transaction. One runner's answer is rule 4,
+    computed on the spot. Queue health reports aged work separately (R-BTN-79).
   - **`found`.** A row a `blocked` end writes is `during-run`; every other row, including one
     present at the claim's start, is `before-start`.
   - Rows and the messages they cause count against the write budget (§2).

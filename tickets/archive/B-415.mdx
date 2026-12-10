@@ -2,8 +2,8 @@
 title: "B-415 — Recover a persisted hardware policy that no existing key satisfies, and reorder the mixed-floor upgrade"
 id: B-415
 project: baton
-status: available
-updated: 2026-11-29
+status: done
+updated: 2026-12-09
 repos:
   - baton
 tags:
@@ -19,11 +19,11 @@ depends_on: []
 
 **Brief:** the owner, 2026-11-29 (in a Claude Code session on bering): "follow-up tickets, and close B-136 once #50 is merged", on the findings left open on Baton #331 after it merged.
 
-**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-185](../spec/BATON_SPEC/12-security.md#sec-12-8), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8)); part 10 of [the security proposal](../spec/proposals/security.md).
+**Spec:** [BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-185](../../spec/BATON_SPEC/12-security.md#sec-12-8), [R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8)); part 10 of [the security proposal](../../spec/proposals/security.md).
 
 **Depends on:** none.
 
-**Related:** [B-136](archive/B-136.mdx), [B-341](archive/B-341.mdx) (the instance floor and break-glass checks), [B-416](archive/B-416.mdx) (the hardware path itself).
+**Related:** [B-136](B-136.mdx), [B-341](B-341.mdx) (the instance floor and break-glass checks), [B-416](B-416.mdx) (the hardware path itself).
 
 ### What to build
 
@@ -49,3 +49,5 @@ This decides who may approve. The recovery's authority must be one the host alre
 _filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _2026-12-09: available, https://github.com/immediately-run/baton/pull/803._
+
+_2026-12-09: done, https://github.com/immediately-run/baton/pull/803._
