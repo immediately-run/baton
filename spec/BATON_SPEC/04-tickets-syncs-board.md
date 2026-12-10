@@ -99,7 +99,7 @@ numbers.
     and `course_data` keyed by course id. It posts no readiness and no
     time to wait: which leg runs next, and when, is the course's selector's (R-BTN-205), over
     what the sync attested.
-  - **CLI default ticket sources** (`src/defaults/`), used when the config repository has no
+  - **CLI default ticket source** (`src/defaults/`), used when the config repository has no
     `tickets.mjs`: **markdown** (below). `baton repo init --eject tickets` copies it into
     `.baton/`.
     Defaults are CLI code run in the sync, never core: `src/core/` may not import
@@ -484,8 +484,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   config repository's owner.
 - Every ticket with a ready leg is ranked, a suspended one included.
 - A `question` is stored only where R-BTN-116 admits one; any other is dropped and logged
-  `question-dropped`. A sync's post names no condition and queues no person's leg (R-BTN-163): a post whose `stations` entry
-  carries `decisions` is refused `invalid-params`.
+  `question-dropped`. A sync's post names no condition and queues no person's leg (R-BTN-163).
+  **Not built (B-524):** Baton refuses a post carrying `stations[].decisions` with `invalid-params`
+  only after every posting sync's pin has moved to a CLI that no longer sends the field.
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
   board clears it and gets its kept owner state back (R-BTN-12). In a store that names Baton as
   its coordinator, a closing as done is recorded from the end station instead, and a live post
