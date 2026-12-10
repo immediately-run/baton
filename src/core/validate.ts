@@ -351,6 +351,12 @@ export function checkDeclaredCourses(rawCourses: unknown): Heartbeat['courses'] 
   });
 }
 
+export function checkHeartbeatActivity(at: number | undefined, startedAt: number, latestAt: number): void {
+  if (at === undefined) return;
+  if (at < startedAt) bad('last_activity_at', 'must not predate the runner session');
+  if (at > latestAt) bad('last_activity_at', 'is ahead of the server clock beyond allowed skew');
+}
+
 export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartbeat {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
