@@ -133,8 +133,8 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(await r.runOnce()).toBeNull();
     expect(await rows('SELECT version FROM runner_courses')).toEqual([]);
     expect(await courseReader(home, 'docs')()).toEqual([]);
-    await expect(await courseReader(home, 'docs', 'relay')()).rejects.toThrow('--course relay: the home checkout declares');
-    await expect(await courseReader(home, 'docs', 'realy')()).rejects.toThrow('--course realy: the home checkout declares');
+    await expect(courseReader(home, 'docs', 'relay')()).rejects.toThrow('--course relay: the home checkout declares');
+    await expect(courseReader(home, 'docs', 'realy')()).rejects.toThrow('--course realy: the home checkout declares');
   }, 30_000);
 
   it.each([{ courses: [{ id: 'relay', version: 1 }] }, { course: 'relay', skills_version: 1 }])(
@@ -153,7 +153,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
       commit(source);
       expect(refreshHome(home, log)).toBe(true);
       expect(existsSync(join(home, '.git/baton-explicit-courses'))).toBe(false);
-      await expect(await courseReader(home, 'docs', 'relay')()).rejects.toThrow('--course relay: the home checkout declares');
+      await expect(courseReader(home, 'docs', 'relay')()).rejects.toThrow('--course relay: the home checkout declares');
       expect(await courseReader(home, 'docs')()).toEqual([]);
     },
   );
@@ -220,7 +220,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(refreshHome(fallback, log)).toBe(true);
     expect(refreshHome(both, log)).toBe(true);
     expect(await courseReader(inline, 'docs')()).toEqual([]);
-    await expect(await courseReader(fallback, 'docs')()).rejects.toThrow(expect.objectContaining({ code: 'ENOBUFS' }));
+    await expect(courseReader(fallback, 'docs')()).rejects.toThrow(expect.objectContaining({ code: 'ENOBUFS' }));
     // This checkout saw both declarations. The inline one alone proves explicit mode.
     expect(existsSync(join(both, '.git/baton-explicit-courses'))).toBe(false);
     expect(await courseReader(both, 'docs')()).toEqual([]);
@@ -300,7 +300,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     writeFileSync(join(source, settings), '{"skills_version":2}');
     commit(source);
     expect(refreshHome(selected, log)).toBe(true);
-    await expect(await courseReader(selected, 'docs', 'relay')()).rejects.toThrow('--course relay: the home checkout declares');
+    await expect(courseReader(selected, 'docs', 'relay')()).rejects.toThrow('--course relay: the home checkout declares');
     expect(existsSync(join(selected, '.git/baton-explicit-courses'))).toBe(false);
     expect(await courseReader(selected, 'docs')()).toEqual([]);
   });
@@ -336,7 +336,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
       commit(source);
       const legacy = join(dir, 'legacy');
       git(dir, ['clone', '-q', source, legacy]);
-      await expect(await courseReader(legacy, 'docs')()).rejects.toThrow();
+      await expect(courseReader(legacy, 'docs')()).rejects.toThrow();
       writeFileSync(join(source, settings), '{"skills_version":2}');
       commit(source);
       expect(refreshHome(legacy, log)).toBe(true);
@@ -422,7 +422,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(await rows('SELECT id FROM claims')).toEqual([]);
     expect(await r.work()).toBe(75);
     expect(await courseReader(home, 'docs')()).toEqual([]);
-    await expect(await courseReader(home, 'docs', 'relay')()).rejects.toThrow('--course relay: the home checkout declares');
+    await expect(courseReader(home, 'docs', 'relay')()).rejects.toThrow('--course relay: the home checkout declares');
   });
 
   it.each(['ahead', 'diverged', 'edited'] as const)('keeps the last declaration when the home is %s', async (kind) => {

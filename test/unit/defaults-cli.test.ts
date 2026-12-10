@@ -4198,7 +4198,7 @@ describe('course sources and leg overrides (B-33)', () => {
         gitInit(fresh);
         baton(fresh, 'repo', 'init', '--course', 'create-pr');
         const defaults = JSON.parse(readFileSync(join(fresh, '.baton', 'baton.json'), 'utf8'));
-        moved.courses[0].version = defaults.courses[0].version;
+        delete moved.courses[0].version;
         moved.agent_command += ` ${defaults.agent_command.slice(defaults.agent_command.indexOf(' "You are a Baton leg agent.'))}`;
         writeFileSync(settingsFile, JSON.stringify(moved));
         for (const file of instructions) {
@@ -4210,7 +4210,7 @@ describe('course sources and leg overrides (B-33)', () => {
         baton(root, 'repo', 'init', '--pin', PIN);
         expect(JSON.parse(readFileSync(settingsFile, 'utf8'))).toMatchObject({
           agent_command: expect.stringMatching(/^mine .*harness's question tool/),
-          courses: [{ version: defaults.courses[0].version, source: sourceOf('create-pr') }],
+          courses: [{ id: 'create-pr', source: sourceOf('create-pr') }],
         });
         expect(local()).toEqual(carried);
         for (const file of instructions) {
