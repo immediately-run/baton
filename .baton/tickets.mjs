@@ -440,6 +440,7 @@ var entry_default = {
   versions: "pinned",
   reportUnranked: true,
   markdownWaits: true,
+  dibberStore: true,
   async tickets(ctx) {
     const files = readItems(ctx.root, ctx.settings.items).filter((f) => /^(\w[\w-]*\.mdx|archive\/\w[\w-]*\.mdx)$/.test(f.path));
     const result = stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items);

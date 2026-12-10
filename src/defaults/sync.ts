@@ -174,7 +174,7 @@ export interface ResolvedDep {
  *  input it posts is (§4.3); its doneness joins `done`, so each course's station function gates
  *  on a cross-repository dependency as on a local one (R-BTN-120). */
 async function readBoard(root: string, at: string, batonJson: BatonJson, args: SyncArgs, log: (l: string) => void, record?: BatonRecord, resolveDeps?: (ids: readonly string[]) => Promise<readonly ResolvedDep[]>): Promise<Board> {
-  const settings: MarkdownSettings = { items: storeSettings(readDibberConfig(root, at), batonJson).items, default_course: batonJson.default_course, repos: batonJson.repos };
+  const settings: MarkdownSettings = { items: batonJson.items, default_course: batonJson.default_course, repos: batonJson.repos };
 
   // The ticket source: the repository's own, else the markdown default. B-183 (R-BTN-74): a
   // source declares how it reads a ticket (`versions`: 'pinned' at a version, 'current' as it is
@@ -190,7 +190,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const own = join(root, '.baton', 'tickets.mjs');
   const ctx = { root, settings, ...(record?.versions != null ? { versions: record.versions } : {}) };
   if (existsSync(own)) {
-    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown } };
+    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; dibberStore?: unknown } };
     if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
     sourceKind = 'custom';
     markdownWaits = mod.default.markdownWaits === true;
@@ -207,8 +207,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     } else {
       sourceVersions = null;
     }
+    if (mod.default.dibberStore === true) settings.items = storeSettings(readDibberConfig(root, at), batonJson).items;
     result = await mod.default.tickets(ctx);
   } else {
+    settings.items = storeSettings(readDibberConfig(root, at), batonJson).items;
     result = await observeMarkdownNeeds(stampMarkdownVersions(root, ticketsMarkdown(readItems(root, settings.items), settings), settings.items));
   }
   const closedIds = new Set(result.closed.map((c) => c.id));
@@ -623,10 +625,18 @@ export async function migrateMarkersMain(argv: string[], io: { root?: string; lo
     log('baton: this checkout is detached — nothing was written. Check out the branch the board syncs, then run the migration there.');
     return 1;
   }
-  const settings: MarkdownSettings = { items: storeSettings(readDibberConfig(root), batonJson).items, default_course: batonJson.default_course, repos: batonJson.repos };
-  const result = existsSync(join(root, '.baton', 'tickets.mjs'))
-    ? await ((await import(`${pathToFileURL(join(root, '.baton', 'tickets.mjs')).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default: { tickets: (ctx: unknown) => Promise<TicketsResult> } }).default.tickets({ root, settings })
-    : ticketsMarkdown(readItems(root, settings.items), settings);
+  const settings: MarkdownSettings = { items: batonJson.items, default_course: batonJson.default_course, repos: batonJson.repos };
+  const own = join(root, '.baton', 'tickets.mjs');
+  let result: TicketsResult;
+  if (existsSync(own)) {
+    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; dibberStore?: unknown } };
+    if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
+    if (mod.default.dibberStore === true) settings.items = storeSettings(readDibberConfig(root), batonJson).items;
+    result = await mod.default.tickets({ root, settings });
+  } else {
+    settings.items = storeSettings(readDibberConfig(root), batonJson).items;
+    result = ticketsMarkdown(readItems(root, settings.items), settings);
+  }
   const closedIds = new Set(result.closed.map((c) => c.id));
   const byTicket = new Map<string, typeof lines>();
   for (const l of lines) byTicket.set(l.ticket, [...(byTicket.get(l.ticket) ?? []), l]);

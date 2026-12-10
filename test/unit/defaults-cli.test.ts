@@ -387,6 +387,28 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     expect(board.tickets).toEqual([expect.objectContaining({ id: 'DIB-1', path: 'roadmap/DIB-1.mdx' })]);
   });
 
+  it.each([false, true])('S-BTN-189: sync uses Dibber for a custom reader only when opted in (%s)', async (dibberStore) => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    const settingsPath = join(dir, '.baton/baton.json');
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
+    writeFileSync(settingsPath, JSON.stringify({ ...settings, items: 'roadmap' }));
+    writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'dibber-tickets', prefix: 'T' }));
+    const want = dibberStore ? 'dibber-tickets' : 'roadmap';
+    writeFileSync(join(dir, '.baton/tickets.mjs'), `export default {
+      dibberStore: ${dibberStore},
+      tickets({settings}) {
+        if (settings.items !== ${JSON.stringify(want)}) throw new Error('unexpected store: ' + settings.items);
+        return { tickets: [], closed: [] };
+      }
+    };`);
+    commitAll(dir);
+    const { transport } = recording();
+    expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: () => {} })).toBe(0);
+  });
+
   it('S-BTN-72: repo sync posts a fresh release observation from the shipped source at the same git head', async () => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-needs-facts-'));

@@ -51,6 +51,8 @@ export interface TicketSource {
   reportUnranked?: boolean;
   /** The source's depends_at entries are Markdown waits_for, resolved and checked as such. */
   markdownWaits?: boolean;
+  /** Reads the Dibber Markdown store: use its store folder and leave file-only dependencies to Dibber. */
+  dibberStore?: boolean;
   /** One ticket as the leg reads it, at `version` for a pinned source. Required of a source
    *  that declares `versions`. */
   read?(id: string, o?: { version?: string | null; checkout?: string }): Promise<{ version?: string; ticket: unknown }>;

@@ -62,7 +62,7 @@
     "check:wiki": "node scripts/check-wiki.mjs",
     "check:api": "node scripts/check-api.mjs",
     "check:actions": "node scripts/check-actions.mjs",
-    "check:tickets": "node cli/baton.mjs tickets check --repo .",
+    "check:tickets": "npm run check:dibber && node cli/baton.mjs tickets check --repo .",
     "check:dibber": "npx --yes --ignore-scripts @immediately-run/dibber@0.7.1 check",
     "spec:impact": "node scripts/spec-tools.mjs impact",
     "spec:index": "node scripts/spec-files.mjs",

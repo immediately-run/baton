@@ -19,4 +19,11 @@ describe('B-515: shared static checks', () => {
       'node scripts/link-spec-refs.mjs --check',
     ]);
   });
+
+  it('S-BTN-189: checks the Dibber schema on the ticket-only CI path too', () => {
+    expect(scripts['check:tickets']?.split(/\s*&&\s*/)).toEqual([
+      'npm run check:dibber',
+      'node cli/baton.mjs tickets check --repo .',
+    ]);
+  });
 });

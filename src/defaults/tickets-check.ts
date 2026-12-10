@@ -152,10 +152,9 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   } catch (e) {
     throw new Error(`.baton/baton.json is not JSON: ${(e as Error).message.split('\n')[0]}`);
   }
-  // The settings as the sync reads them (cli.ts readBoard): the caller's, else the file's.
-  const dibber = readDibberConfig(root);
+  // Custom sources get the old context unless they declare that they read the Dibber store.
   const used: MarkdownSettings = {
-    items: settings.items ?? storeSettings(dibber, batonJson).items ?? 'tickets',
+    items: settings.items ?? batonJson.items ?? 'tickets',
     default_course: settings.default_course ?? batonJson.default_course,
     repos: settings.repos ?? batonJson.repos,
   };
@@ -169,15 +168,24 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const ownSource = existsSync(own);
   const markdown = !ownSource;
   let markdownWaits = markdown;
+  let dibberManaged = false;
+  const useDibberStore = () => {
+    const config = readDibberConfig(root);
+    const items = storeSettings(config, batonJson).items ?? 'tickets';
+    used.items = settings.items ?? items;
+    dibberManaged = config !== null && used.items === items;
+  };
   let result: TicketsResult;
   let files: MarkdownFile[] = [];
   try {
     if (ownSource) {
-      const mod = (await import(`${pathToFileURL(own).href}?at=${headOf(root)}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; markdownWaits?: unknown } };
+      const mod = (await import(`${pathToFileURL(own).href}?at=${headOf(root)}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; markdownWaits?: unknown; dibberStore?: unknown } };
       if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
       markdownWaits = mod.default.markdownWaits === true;
+      if (mod.default.dibberStore === true) useDibberStore();
       result = await mod.default.tickets(ctx);
     } else {
+      useDibberStore();
       files = readItems(root, used.items);
       result = ticketsMarkdown(files, used);
     }
@@ -187,7 +195,8 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
     // folder it was read from; a source that fails without naming one is `.baton/tickets.mjs`'s
     // (`default-exports no tickets(ctx)`), and its own path is the finding's.
     const message = (e as Error)?.message ?? String(e);
-    const path = message.startsWith('.baton/tickets.mjs') ? '.baton/tickets.mjs' : (used.items ?? 'tickets');
+    const path = message.startsWith('.baton/tickets.mjs') ? '.baton/tickets.mjs'
+      : message.startsWith('.dibber/config.json:') ? '.dibber/config.json' : (used.items ?? 'tickets');
     return { findings: [{ path, message }], counts: { tickets: 0, closed: 0 } };
   }
   if (!result || !Array.isArray(result.tickets) || !Array.isArray(result.closed)) {
@@ -214,11 +223,18 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const declaredIds = (t: (typeof live)[number]) => Object.values(dependencyFields(t)).flat().map(selfAsLocal);
   const loops = dependsCycles(live.map((t) => ({ id: t.id, depends_on: declaredIds(t) })));
   const cycles = loops.map((loop) => `a dependency cycle: ${loop.join(' → ')}`);
+  const plainDeps = new Map(live.map((t) => [t.id, new Set(t.depends_on)]));
   // Each cycle is checked first so that its finding takes a file, and the board's own answer for
   // it — the same sentence, after `tickets.depends_on:` — is then not printed a second time (the
   // board names the first, so a second loop is the check's alone: round 1, 1-A-2). A cycle does
   // not stop the rest: the validator is one throw, and the findings after it are the same post's.
-  for (const [i, message] of cycles.entries()) findings.push({ path: fileOf.get(loops[i][0]) ?? 'board', message });
+  for (const [i, message] of cycles.entries()) {
+    const loop = loops[i];
+    // Dibber checks cycles formed entirely by unqualified depends_on edges, not waits_for
+    // or an arena's own qualified ids. Keep validating the original board payload below.
+    if (dibberManaged && loop.slice(1).every((id, j) => plainDeps.get(loop[j])?.has(id))) continue;
+    findings.push({ path: fileOf.get(loop[0]) ?? 'board', message });
+  }
   try {
     checkPayload({ sha: '0'.repeat(40), parent_sha: null, observation: 1, tickets: result.tickets, closed: result.closed }, ownId ?? undefined);
   } catch (e) {
@@ -228,7 +244,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
 
   // 1-A-6: a repository with its own source has no markdown body to compare — the setting does
   // nothing there, and saying so once beats a silent no-op for the operator who set it.
-  if (dibber === null && check?.depends_line && ownSource) findings.push({ path: '.baton/tickets.mjs', message: 'check.depends_line is on, but this repository\'s tickets come from its own source — there is no markdown **Depends on:** line to compare' });
+  if (!dibberManaged && check?.depends_line && ownSource) findings.push({ path: '.baton/tickets.mjs', message: 'check.depends_line is on, but this repository\'s tickets come from its own source — there is no markdown **Depends on:** line to compare' });
 
   // Every dependency names a live or a closed ticket of this repository (all of these are). A
   // source may post an id twice (the board says so), so the same sentence on the same file is
@@ -249,13 +265,14 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   for (const t of live) {
     const at = t.path ?? (used.items ?? 'tickets');
     for (const [field, ids] of Object.entries(dependencyFields(t))) for (const dep of ids) {
+      if (dibberManaged && field === 'depends_on' && !dep.includes(':')) continue;
       const local = selfAsLocal(dep);
       if (!local.includes(':') && !known.has(local)) add({ path: at, message: `${field} names ${dep}, which is neither live nor closed` });
     }
   }
 
   // The markdown source's body line (B-111): `**Depends on:**` names exactly `depends_on`.
-  if (dibber === null && markdown && check.depends_line === true) {
+  if (!dibberManaged && markdown && check.depends_line === true) {
     // 4-r2-1: only this repository's own ticket ids count. A line cites requirement and scenario
     // ids too (`R-FH-40/41/42`, `S-BTN-62`) — fieldhouse's check reads ids of its own prefix
     // (`^FLDH-\d+$`, `.baton/baton.json`'s ticket_prefix), so those are prose there and here.

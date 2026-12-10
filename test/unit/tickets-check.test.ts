@@ -6,10 +6,11 @@
 // behind `check.depends_line`, each body's `**Depends on:**` line against its `depends_on`. Node
 // only, with real fixture repositories: an ejected `.baton/tickets.mjs` is imported by path.
 import { describe, it, expect, afterEach } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { bodyDependencies, checkPayload, dependsCycle } from '../../src/core/board';
 
 import { checkTickets, checkTicketsMain, dependsLine } from '../../src/defaults/tickets-check';
@@ -78,6 +79,61 @@ describe('checkTickets: a clean repository', () => {
 });
 
 describe('checkTickets: dependencies', () => {
+  it('S-BTN-189: Dibber checks the store graph; Baton checks qualified ids and leg waits', async () => {
+    const dir = repo({
+      'roadmap/A-1.md': ticket('id: A-1\nstatus: available\ndepends_on: [A-99, local:A-98]\nwaits_for: [A-97]'),
+      'roadmap/A-2.md': ticket('id: A-2\nstatus: available\ndepends_on: [A-3]'),
+      'roadmap/A-3.md': ticket('id: A-3\nstatus: available\ndepends_on: [A-2]'),
+      'roadmap/A-4.md': ticket('id: A-4\nstatus: available\ndepends_on: [local:A-5]'),
+      'roadmap/A-5.md': ticket('id: A-5\nstatus: available\ndepends_on: [A-4]'),
+    }, { repos: { local: 'owner/home' } });
+    execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/owner/home.git']);
+    mkdirSync(join(dir, '.dibber'));
+    writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'roadmap', prefix: 'A' }));
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    const output = dibber.stdout + dibber.stderr;
+    expect(dibber.status, output).toBe(1);
+    expect(output).toMatch(/R-DIB-8.*depends_on.*A-99/);
+    expect(output).toMatch(/R-DIB-8.*dependencies form a cycle: A-2/);
+    expect(output).not.toMatch(/R-DIB-8.*(?:A-98|A-97|cycle: A-4)/);
+    expect(lines(await checkTickets(dir))).toEqual([
+      'roadmap/A-4.md: a dependency cycle: A-4 → A-5 → A-4',
+      'roadmap/A-1.md: depends_on names local:A-98, which is neither live nor closed',
+      'roadmap/A-1.md: waits_for names A-97, which is neither live nor closed',
+    ]);
+  }, 35_000);
+
+  it('S-BTN-189: the required npm ticket check rejects a ticket that only Dibber finds invalid', async () => {
+    const dir = repo({
+      'tickets/A-1.md': ticket('id: A-1\nstatus: available\nunrecognised: true'),
+      'tickets/item.schema.json': JSON.stringify({ type: 'object', properties: { id: {}, title: {}, status: {} }, additionalProperties: false }),
+    });
+    mkdirSync(join(dir, '.dibber'));
+    writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'tickets', prefix: 'A' }));
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    symlinkSync(fileURLToPath(new URL('../../cli', import.meta.url)), join(dir, 'cli'), 'dir');
+    expect(lines(await checkTickets(dir))).toEqual([]);
+    const check = () => spawnSync('npm', ['run', 'check:tickets'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    const invalid = check();
+    expect(invalid.status, invalid.stdout + invalid.stderr).toBe(1);
+    expect(invalid.stdout + invalid.stderr).toMatch(/R-DIB-3.*unrecognised/);
+    writeFileSync(join(dir, 'tickets/A-1.md'), ticket('id: A-1\nstatus: available'));
+    const valid = check();
+    expect(valid.status, valid.stdout + valid.stderr).toBe(0);
+  }, 65_000);
+
+  it('S-BTN-189: checks a custom projection using its own store even if Dibber is configured', async () => {
+    const dir = repo({
+      '.dibber/config.json': JSON.stringify({ store: 'dibber-tickets', prefix: 'A' }),
+      '.baton/tickets.mjs': `export default { tickets({settings}) {
+        if (settings.items !== 'roadmap') throw new Error('unexpected store: ' + settings.items);
+        return { tickets: [{id: 'A-1', title: 'Custom ticket', course_id: 'create-pr', requires: [], tags: [], depends_on: ['A-99'], blocked_by: [], path: 'roadmap/A-1.md'}], closed: [] };
+      } };`,
+    }, { items: 'roadmap' });
+    expect(lines(await checkTickets(dir))).toEqual(['roadmap/A-1.md: depends_on names A-99, which is neither live nor closed']);
+  });
+
   it('a cycle is reported once, as its path', async () => {
     const dir = repo({
       'tickets/A-1.md': ticket('id: A-1\ndepends_on: [A-2]'),

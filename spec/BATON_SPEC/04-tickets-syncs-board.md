@@ -108,7 +108,10 @@ numbers.
     `store` sets the folder (default `tickets/`) and `prefix` sets the allocating prefix (default
     `B` for Baton's coordinator). Baton does not run code named by that file. Without the file,
     the CLI still reads the legacy `items` and `ticket_prefix` settings; the refusal of these
-    keys waits for all registered arenas to migrate (B-558).
+    keys waits for all registered arenas to migrate (B-558). A custom source still receives
+    `items` from Baton settings unless its default export declares `dibberStore: true`, as the
+    ejected Markdown reader does. That declaration means it reads its tickets from the Dibber
+    store and uses the same folder selection as the default reader.
     Every `*.md` or `*.mdx` under the store whose
     frontmatter has an `id`, no `page` (Dibber's page marker), and either omits `kind` or sets it
     to `ticket` is a ticket. It is
@@ -158,7 +161,8 @@ numbers.
     `check` settings are in `.baton/baton.json`, each off by default. Findings:
     - the source's own refusals and the board post's validation (§4.4);
     - a `depends_on` or `waits_for` entry that names no live or closed ticket of this arena
-      (another arena's qualified id is the sync's to resolve, §4.4), or a cycle across the two lists;
+      (another arena's qualified id is the sync's to resolve, §4.4), or a cycle across the two lists,
+      except the file-only checks delegated to Dibber below;
     - for a store without Dibber configuration, with `check.depends_line`, a markdown ticket whose
       `**Depends on:**` body line — it runs to the next blank line or `**Label:**` line — differs
       from its `depends_on`; a ticket with no such line is not compared;
@@ -170,9 +174,11 @@ numbers.
       numbered `n` or above that has no `_filed` line;
     - a `HOW-TICKETS-WORK.md` that differs from the release's text.
 
-    In a Dibber store, `dibber check` checks frontmatter against the store schema and compares
-    the dependency line with `depends_on`. Baton's check still validates the source and what
-    it would post, including an arena's own id used in a qualified dependency.
+    For the default reader or a custom reader declaring `dibberStore: true`, when Dibber is
+    configured, `dibber check` checks the store schema, compares the dependency line with
+    `depends_on`, and checks that unqualified `depends_on` targets exist and form no cycle.
+    Baton's check still validates the source and its board projection, including leg waits,
+    self-qualified targets, and cycles not composed entirely of unqualified `depends_on` edges.
 
     A ticket's filing day is its `## Status` `_filed YYYY-MM-DD` line, else the author day of
     its file's first commit, else today; the sections check takes the later of the line and
