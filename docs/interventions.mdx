@@ -5600,3 +5600,14 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-552 and B-549:** suspended at reviewed again, each on its owner question (the preflight; the cutover split).
 - **Resolution:** B-555 is added to the owner's list.
 - **Autonomous handling:** -
+
+## 2026-12-10 16:23 — B-566 held: it needs the owner's production arena report
+
+- **Host:** vltava2
+- **Tickets:** B-566, B-559
+- **Why it was needed:**
+  - vltava2 reported B-566 `released:cannot-finish:contract-output` at filed, with no PR.
+  - Its implement agent needs the owner's production `baton admin repos` report, confirming that every registered arena has cut over (the repository records disagree about `docs`). It proposed `needs: ["person:owner confirms all production Baton arenas are cut over"]`.
+  - B-559 partly waits on B-566.
+- **Resolution:** not retried: it is held non-retryable, so it does not loop. Asked the owner for the report, or for the `needs:` line, as for B-553.
+- **Autonomous handling:** -
