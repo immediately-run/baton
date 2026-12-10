@@ -17,6 +17,11 @@ import { parseMarkdown } from './lib/markdown.mjs';
 const ROOT = resolve(import.meta.dirname, '..');
 const read = (path) => readFileSync(resolve(ROOT, path), 'utf8');
 
+/** §90 excludes deferred tickets from the API inventory, but not from R-BTN-30's pending scenarios. */
+export function openApiTickets(root) {
+  return openTickets(root, ['deferred']);
+}
+
 async function load(entry) {
   const out = await build({ entryPoints: [resolve(ROOT, entry)], bundle: true, format: 'esm', platform: 'node', loader: LOCAL_LOADERS, write: false });
   return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
@@ -132,7 +137,7 @@ async function run() {
   const file = 'scripts/check-api-exceptions.json';
   const exceptions = JSON.parse(read(file));
   const prior = priorExceptions(ROOT, file);
-  const open = openTickets(ROOT);
+  const open = openApiTickets(ROOT);
   const problems = [
     ...comparisonProblems('route', specRoutes, routes, exceptions.routes, prior.routes, open),
     ...comparisonProblems('table', specTables, tables, exceptions.tables, prior.tables, open),

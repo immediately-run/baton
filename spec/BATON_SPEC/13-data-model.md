@@ -242,7 +242,7 @@ column above that holds it.
 `repositories`, `mirror_workflow`, `mirror_acked_seq` and `cutover_at`; the
 `credentials` row and kind `legacy` (its `public_key` NULL); the `sync_keys.role` `mirror`; the
 `runners.kind` `legacy`, whose rows are outside the `(hostname, session_name)` uniqueness;
-`claims.reap_after`, the only instant a legacy runner's claim ends at; the table
-`adoption_requests`, key `(claim_id, runner_id)`, columns `requested_at`, `confirmed_at` (R-BTN-28);
+`claims.reap_after`, the only instant a legacy runner's claim ends at; the `adoptions` table
+listed under [Claims and leg runs](#sec-13-5);
 `events.seq` as the mirror's cursor; and the event kinds `adopted`, `cutover`, `shadow-conflict`
 and `foreign-claim`.

@@ -6,17 +6,18 @@ import { parse } from 'yaml';
 // Ticketed growth (owner ruling 2026-11-26, R-BTN-30): a list that otherwise only shrinks —
 // the pending scenarios, the check:api inventory — may gain an entry that names an open ticket
 // building it: a file tickets/<id>.mdx (not tickets/archive/) whose status is not one of these.
-export const CLOSED_STATUSES = new Set(['done', 'superseded', 'withdrawn', 'deferred']);
+const CLOSED_STATUSES = new Set(['done', 'superseded', 'withdrawn']);
 export const TICKET_ID = /^(?:B-[1-9]\d*|R3-\d+[a-z]?\d*)$/;
 
 /** The ids of the open tickets in `<root>/tickets/`, read from each file's frontmatter status. */
-export function openTickets(root) {
+export function openTickets(root, extraClosedStatuses = []) {
   const dir = join(root, 'tickets');
   if (!existsSync(dir)) return new Set();
   return new Set(readdirSync(dir).filter((name) => name.endsWith('.mdx')).flatMap((name) => {
     const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(readFileSync(join(dir, name), 'utf8'))?.[1];
     const status = front && parse(front)?.status;
-    return typeof status === 'string' && status && !CLOSED_STATUSES.has(status) ? [name.slice(0, -4)] : [];
+    return typeof status === 'string' && status && !CLOSED_STATUSES.has(status) && !extraClosedStatuses.includes(status)
+      ? [name.slice(0, -4)] : [];
   }));
 }
 

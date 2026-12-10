@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { comparisonProblems, migratedTables, registeredReadRoutes, specifiedRoutes, specifiedTables } from './check-api.mjs';
+import { comparisonProblems, migratedTables, openApiTickets, registeredReadRoutes, specifiedRoutes, specifiedTables } from './check-api.mjs';
 import { openTickets } from './lib/check-exceptions.mjs';
 import { legacyRoutes, readMethods } from './lib/core-routes.mjs';
+import { ledgerProblems } from './spec-ledger.mjs';
 
 const routeTable = (row) => `| Route | Caller |\n|---|---|\n${row}`;
 
@@ -186,7 +187,7 @@ describe('check:api', () => {
       ticket('tickets/B-5.mdx', 'withdrawn');
       ticket('tickets/archive/B-6.mdx', 'available');
       ticket('tickets/B-7.mdx', '"deferred"');
-      const open = openTickets(root);
+      const open = openApiTickets(root);
       expect(open).toEqual(new Set(['B-1', 'B-2']));
       const exception = (id) => ({ specifiedOnly: { planned: id }, builtOnly: { undocumented: id } });
       for (const id of ['B-3', 'B-4', 'B-5', 'B-6', 'B-7']) {
@@ -195,6 +196,10 @@ describe('check:api', () => {
           `table built but not specified: exception undocumented; ${id} is not an open ticket in tickets/`,
         ]);
       }
+      // The same deferred ticket can still own a new pending scenario under R-BTN-30.
+      const scenario = 'S-BTN-908';
+      const ledger = { rules: new Map(), scenarios: new Map([[scenario, new Set(['R-BTN-30'])]]), covered: new Set(), problems: [] };
+      expect(ledgerProblems(ledger, new Set(), new Map([[scenario, 'B-7']]), new Set(), openTickets(root))).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
