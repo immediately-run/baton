@@ -128,7 +128,7 @@ describe('checkTickets: dependencies', () => {
       '.dibber/config.json': JSON.stringify({ store: 'dibber-tickets', prefix: 'A' }),
       '.baton/tickets.mjs': `export default { tickets({settings}) {
         if (settings.items !== 'roadmap') throw new Error('unexpected store: ' + settings.items);
-        return { tickets: [{id: 'A-1', title: 'Custom ticket', course_id: 'create-pr', requires: [], tags: [], depends_on: ['A-99'], blocked_by: [], path: 'roadmap/A-1.md'}], closed: [] };
+        return { tickets: [{id: 'A-1', title: 'Custom ticket', course_id: 'create-pr', requires: [], operator_only: false, expedite: false, repos: [], depends_on: ['A-99'], blocked_by: [], path: 'roadmap/A-1.md'}], closed: [] };
       } };`,
     }, { items: 'roadmap' });
     expect(lines(await checkTickets(dir))).toEqual(['roadmap/A-1.md: depends_on names A-99, which is neither live nor closed']);
