@@ -5688,3 +5688,23 @@ session's commands since 00:00 with this log and with GitHub.
   - **Landings:** #760 merged main at 19:26 and is in its suite. `land756.sh`, `land811.sh`, `suite763.sh` and `suite696.sh` wait in turn.
 - **Resolution:** #805 is a course-graph change like #731's, with server-side closing behind it. Not hand-landed: put to the owner, with the proposal to land it in the #696 pin-move window.
 - **Autonomous handling:** -
+
+## 2026-12-10 22:26 — the owner's second batch: #801, #763, #731, B-296, the #797 split, B-587–B-589
+
+- **Host:** bering
+- **Tickets:** B-552, B-417, B-521, B-296, B-551, B-587, B-588, B-589
+- **Why it was needed:** the owner answered the 20:43 list.
+- **Resolution:**
+  - **B-552 (#801):** posted the owner's preflight on #801 (first query 0, 0, 0; second no rows), marked as relayed by the supervisor. Round 6 had no other blocker. `land801.sh` lands it on green CI, after #811.
+  - **B-417 (#763):** the owner approved the CLAUDE.md paragraph. `finish763.sh` runs `land.sh 763 --finish` once `suite763.sh` is green.
+  - **B-521 (#731):** re-land approved. Draft #817 (`reland/731-owner-question`) reverts #795's revert:
+    - `Claims` takes both `questions` and main's `queueHealth`;
+    - migrations 176 and 179 return beside main's 177;
+    - the launchers are regenerated, and the static checks pass.
+
+    `suite817.sh` runs the full suite. #817 merges only in the drain window, with #696 and the CLI pin move.
+  - **B-296:** the owner ruled 12 hours. #819 closes B-296: two test comments, a history entry quoting the ruling, and the ticket archived (links fixed). #785, which would have made sessions 4 hours, is closed unmerged with a comment.
+  - **B-551 (#797):** split as ruled. #820 is stage 1: #797's first commit (b93a80bd6) on main, its migration renumbered from 0183 to 0190. Static checks pass, and S-BTN-73, S-BTN-64 and defaults-cli pass (149 tests). `land820.sh` lands it after the queue. #797 becomes stage 2 (comment posted).
+  - **B-587, B-588, B-589 (#818):** filed with the owner's "yes": a leg posts an outside need, a review blocked only on an owner question waits on it, and the ticket check flags owner-only criteria. `merge818.sh` merges on green CI.
+  - **Migration id clash:** #801 and #804 both add 0187. Whichever lands second must renumber.
+- **Autonomous handling:** -
