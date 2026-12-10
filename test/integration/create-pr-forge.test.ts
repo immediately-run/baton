@@ -116,6 +116,8 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   const course = JSON.parse(readFileSync(courseFile, 'utf8'));
   course.legs.review.passes = { count: 2, on: 'first-run' };
   if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
+  // S-BTN-382's opt-out fixture must remove the course default, not just omit the arena override.
+  if (timeoutReruns === false) delete course.test_rerun;
   writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
     items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
