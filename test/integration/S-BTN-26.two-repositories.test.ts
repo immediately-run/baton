@@ -225,7 +225,8 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     await rows(`UPDATE ticket_next_legs SET state = 'ready' WHERE ticket_id IN (SELECT id FROM tickets WHERE repository_id = 'docs' AND rank IS NOT NULL)`);
     // A runbook change older runners would misbehave under.
     await opsCall('/v1/sync/board', payload('e'.repeat(40), OPS_SHA, { ...opsBoard, registry: [runbook(2)] }));
-    expect((await beat('vm-a', w2.secret, BOTH)).json.stale_courses).toEqual([{ repository: 'ops', arena: 'ops', course: 'runbook', version: 1, min_runner_version: 2 }]);
+    expect((await beat('vm-a', w2.secret, BOTH)).json.stale_courses).toEqual([{ repository: 'ops', arena: 'ops', course: 'runbook', version: 1, min_runner_version: 2,
+      class: 'incompatible', reason: 'stale-skills' }]);
     expect((await candidates(w2.id)).filter((t) => t.startsWith('ops:'))).toEqual([]);
     expect((await candidates(w2.id)).some((t) => t.startsWith('docs:'))).toBe(true);
     await beat('vm-a', w2.secret, { courses: [BOTH.courses[0], { ...BOTH.courses[1], version: 2 }] });

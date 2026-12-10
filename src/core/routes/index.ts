@@ -1,5 +1,6 @@
 import type { BatonCore } from '../baton';
-import { BatonError, errorResponse, json, readJson } from '../http';
+import { BatonError, json, readJson } from '../http';
+import { runnerErrorResponse } from '../runnerRefusal';
 import { dispatchRead } from '../reads';
 import { adminRoute } from './admin';
 import { admitsBreakGlass, attestationRoute, dashboardSessionRoute, humanKeysRoute, ownerRoute } from './owner';
@@ -80,7 +81,7 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
   } catch (e) {
     // Drain an unread body so the forwarded stream completes before the response does.
     if (req.body && !req.bodyUsed) await req.arrayBuffer().catch(() => {});
-    if (e instanceof BatonError) return errorResponse(e.code, e.message, e.extra);
+    if (e instanceof BatonError) return runnerErrorResponse(url.pathname, e.code, e.message, e.extra, core.now());
     throw e;
   }
 }
