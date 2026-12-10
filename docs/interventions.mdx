@@ -5549,3 +5549,18 @@ session's commands since 00:00 with this log and with GitHub.
   - **#761:** kept both sides in all three (f06010b99). All static checks pass. `then761c.sh` runs the full suite after #794, then `--finish`.
   - **Tickets:** none to retry.
 - **Autonomous handling:** -
+
+## 2026-12-10 10:43 — check: #794 merged; #761 conflicted again, now merged onto its resolution
+
+- **Host:** bering
+- **Tickets:** B-548, B-436, B-552, B-558, B-562
+- **Why it was needed:**
+  - **#794 (B-548):** merged at 09:03 (316e2b169).
+  - **#761 (B-436):** `--finish` quit at 09:55 on another `cli/baton.mjs` conflict: #794 moved main. Each re-merge from the branch head repeated the same resolutions.
+  - **B-552 (#801):** `suspended:reviewed`. Its only blocker is the owner's production preflight: read-only counts recorded on #801 before migration 0187 drops the bar columns. It asks this as an Owner-Question.
+  - **B-558:** suspended at fixed after a normal fix.
+  - **B-562:** opened its PR.
+- **Resolution:**
+  - **#761:** merged main 316e2b169 onto the resolved merge f06010b99, which went cleanly (d50a786f3). `--finish` pushes it, so the branch carries the resolutions from now on. `then761d.sh` runs the full suite, then `--finish`.
+  - **B-552:** waits for the owner.
+- **Autonomous handling:** -
