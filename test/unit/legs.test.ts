@@ -53,7 +53,7 @@ describe('§6.7, G-BTN-40: claimable again only after a sync since the last end'
       const w = k.runner(b.id);
       return { query: k.candidates(w, 0).map((r) => r.id), gate: k.gate(w, k.item('docs:T-1'), 'fix', 'claim') };
     });
-    expect(await agree()).toEqual({ query: [], gate: { ok: false, rule: 1, code: 'awaiting-sync' } });
+    expect(await agree()).toEqual({ query: [], gate: { ok: false, rule: 1, code: 'awaiting-sync', class: 'race', reason: 'awaiting-sync' } });
     expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:T-1' })).json).toMatchObject({ code: 'not-eligible', rule: 1, rule_code: 'awaiting-sync' });
     await git.refresh();
     expect(await agree()).toEqual({ query: ['docs:T-1'], gate: { ok: true } });

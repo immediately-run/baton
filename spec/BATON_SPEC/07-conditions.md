@@ -242,7 +242,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.
       - It carries a `detail` of identifiers and numbers only (§12.3).
-      - It closes when its cause ends, including the queue-health reports (R-BTN-75, R-BTN-72). One raised within an hour of an earlier one of the same
+      - It closes when its cause ends, including the queue-health advisory (R-BTN-79). One raised within an hour of an earlier one of the same
         `(type, ticket, ref)` closing is the same entry, its `detail` counting the raises
         (`reraised`).
       - `baton.runner-faulting` is one notice per runner key in each arena with an

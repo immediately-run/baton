@@ -1,0 +1,15 @@
+---
+title: B-547 review round 1
+description: Findings and fixes for preferred claim refusals in queue health.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/790#pullrequestreview-6256889297)
+reviewed `d541b6fd1eb5490ed7e982548f39421111c3d455`. Verdict: changes.
+
+- [Blocking: preserve refusal codes and their requested legs](https://github.com/immediately-run/baton/pull/790#discussion_r4853844963).
+  Fixed: keep canonical codes and attempted legs separate from the public refusal response;
+  count request-wide refusals once per matching queued leg.
+- [Blocking: count refusals before a preferred claim succeeds](https://github.com/immediately-run/baton/pull/790#discussion_r4853844971).
+  Fixed: record only the refused prefix before claiming the winner, with no count on replay.
+- [Should-fix: explain the claim ceiling](https://github.com/immediately-run/baton/pull/790#discussion_r4853844975).
+  Fixed: share the Board's "Waiting for a free slot" wording with the report.

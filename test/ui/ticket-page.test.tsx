@@ -74,6 +74,15 @@ const section = (name: string) => screen.getByRole('region', { name }) as HTMLEl
 const controlNames = () => [...document.querySelectorAll('.tp-controls button, .tp-controls summary')].map((b) => b.textContent);
 
 describe('the ticket page’s sections (B-210)', () => {
+  it('S-BTN-43: links the ticket that must finish before any leg can start', async () => {
+    serve(show({ waits_for: ['docs:T-4'] }));
+    renderApp('/repositories/docs/tickets/T-1');
+    await screen.findByText('Waits for');
+    const head = document.querySelector('.kv') as HTMLElement;
+    expect(within(head).getByRole('link', { name: 'docs:T-4' }).getAttribute('href')).toBe('/repositories/docs/tickets/T-4');
+    expect(head.textContent).toContain('docs:T-4 to be done before any leg can start.');
+  });
+
   it('reads the legs the path names, the claim’s and the queued one, each once', () => {
     expect(legsOf(show())).toEqual(['leg-a', 'leg-b']);
     expect(legsOf(show({ station: null, claim: null, position: null }))).toEqual([]);

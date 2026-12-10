@@ -10,13 +10,24 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { answerPlan, confirmAsk, confirmCapacity, createApiKey, duration, main, parseArgs, plan, policyDiff, send, workingTreeOf } from '../../cli/baton.mjs';
 import { formatDecision, listOnce, plain, watch, WATCH_EVERY_MS } from '../../cli/decisions.mjs';
-import { Git, ORIGIN, setAdminKeys, setClock } from '../helpers';
-import type { TestKey } from '../lib/sshKeys';
+import { Git, ORIGIN, course, cutover, hbBody, keyCall, setAdminKeys, setClock, setHumanKeys, sha256 } from '../helpers';
+import { makeKey, type TestKey } from '../lib/sshKeys';
 import { ACTIONS, listsSession, matchAction } from '../../src/core/actions';
 import { call as hostCall } from '#host';
 
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner';
 const key = (p: string) => p;
+
+it('plans signed owner sync-key commands with explicit destructive confirmation', () => {
+  expect(plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'mirror'], key)).toMatchObject({
+    method: 'POST', path: '/v1/owner/docs/sync-keys', body: { public_key: PUB, role: 'mirror' },
+  });
+  expect(plan('owner', ['sync-key', 'revoke', 'docs', 'SHA256:a/b+', '--yes'])).toMatchObject({
+    method: 'POST', path: '/v1/owner/docs/sync-keys/SHA256%3Aa%2Fb%2B/revoke', body: { confirm: true }, confirm: { yes: true },
+  });
+  expect(plan('owner', ['sync-key', 'revoke', 'docs', 'SHA256:abc'])).toMatchObject({ confirm: { yes: false } });
+  expect(() => plan('owner', ['sync-key', 'add', 'docs', PUB])).toThrow('--role');
+});
 
 it.each(['owner', 'admin'])('%s grant sends only named changes', (role) => {
   const command = ['grant', 'docs', '--key', PUB];
@@ -439,6 +450,34 @@ describe('send: signed with a key file, verified by Baton', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+  it('S-BTN-43: ticket show prints whole-ticket done waits, not start-leg dependencies', async () => {
+    const identity = join(dir, 'admin.key');
+    await setAdminKeys(createApiKey(identity, 'admin'));
+    const git = new Git().add('P').add('Q')
+      .add('A', { depends_at: [{ ticket: 'P', done: true }, { ticket: 'Q', done: true, leg: 'implement' }] })
+      .add('B', { depends_at: [{ ticket: 'Q', done: true, leg: 'implement' }] });
+    expect(await git.post()).toMatchObject({ status: 200 });
+    const transport = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => hostCall(new Request(url, init)));
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const show = async (id: string) => {
+        output.mockClear();
+        expect(await main(['ticket', 'show', `docs:${id}`, '-i', identity, '--url', ORIGIN])).toBe(0);
+        return output.mock.calls.map(([line]) => String(line).trimEnd());
+      };
+      const waiting = await show('A');
+      expect(waiting.filter((line) => line.startsWith('waits for')))
+        .toEqual(['waits for P to be done before any leg can start']);
+      expect(JSON.parse(waiting.at(-1)!)).toMatchObject({ waits_for: ['P'] });
+      const scoped = await show('B');
+      expect(scoped.some((line) => line.startsWith('waits for'))).toBe(false);
+      expect(JSON.parse(scoped.at(-1)!)).not.toHaveProperty('waits_for');
+    } finally {
+      output.mockRestore();
+      transport.mockRestore();
+    }
+  });
+
   it('S-BTN-125: the CLI sends a bearer only over HTTPS or loopback HTTP', async () => {
     const file = join(dir, 'admin.key');
     const fixture = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
@@ -477,6 +516,58 @@ describe('send: signed with a key file, verified by Baton', () => {
     }
   });
 
+  it('S-BTN-44 / S-BTN-15: leg why keeps the fleet default and explains the runner’s capability and course refusals', async () => {
+    await setClock(Date.now());
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    const owner = await makeKey('ssh-ed25519', 'owner');
+    await setAdminKeys(admin);
+    expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).toMatchObject({ status: 200 });
+    expect(await new Git().add('B', { requires: ['real-iphone'] }).add('C').post({ registry: [course(4)] })).toMatchObject({ status: 200 });
+    await cutover();
+    const identity = join(dir, 'runner');
+    expect(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', identity]).status).toBe(0);
+    expect(await keyCall(owner, '/v1/owner/docs/grants', { public_key: readFileSync(`${identity}.pub`, 'utf8').trim(),
+      hostname: 'vm-a', capabilities: ['agent-venue'] })).toMatchObject({ status: 200 });
+    const state = join(dir, 'runner.json');
+    const secret = 'fixture-runner-secret';
+    writeFileSync(state, JSON.stringify({ secret }), { mode: 0o600 });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => hostCall(new Request(url, init)));
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const heartbeat = (extra: object, runnerSecret?: string) => send(ORIGIN, { method: 'POST', path: '/v1/runner/heartbeat', runnerSecret,
+        body: hbBody('vm-a', { capabilities: ['agent-venue'], ...extra }) }, identity);
+      expect(await heartbeat({ secret_hash: await sha256(secret) })).toMatchObject({ status: 200 });
+      const why = async (ticket: string, ...args: string[]) => {
+        expect(await main(['leg', 'why', ticket, 'implement', '-i', identity, '--url', ORIGIN, ...args])).toBe(0);
+        return JSON.parse(String(output.mock.calls.at(-1)?.[0]));
+      };
+      const claim = (ticket_id: string, request_id: string) => send(ORIGIN, { method: 'POST', path: '/v1/runner/claim', runnerSecret: secret,
+        body: { request_id, ticket_id } }, identity);
+      const iphone = (answer: { prerequisites: { ref: string }[] }) => answer.prerequisites.find((p) => p.ref === 'real-iphone');
+      expect(iphone(await why('docs:B'))).toMatchObject({ why: 'no-live-runner', reason: 'no-live-runner' });
+      for (const [legacy, reason] of [['not-declared', 'missing-capability'], ['not-granted', 'capability-not-granted']]) {
+        if (legacy === 'not-granted') expect(await heartbeat({ capabilities: ['agent-venue', 'real-iphone'] }, secret)).toMatchObject({ status: 200 });
+        expect(iphone(await why('docs:B', '--runner-state', state))).toMatchObject({ why: legacy, reason });
+        expect(await claim('docs:B', `why-${legacy}`)).toMatchObject({ status: 409, json: { rule_code: 'missing-capability', reason } });
+      }
+      const stale = { class: 'incompatible', reason: 'stale-skills' };
+      expect(await why('docs:C')).toMatchObject({ ready: true, other: [] });
+      expect(await why('docs:C', '--runner-state', state)).toMatchObject({ ready: false,
+        other: [{ kind: 'stale-skills', detail: { version: 3, min_runner_version: 4 }, ...stale }] });
+      expect(await claim('docs:C', 'why-stale')).toMatchObject({ status: 409, json: { code: 'stale-skills', rule: 9, ...stale } });
+      expect(await heartbeat({ courses: [] }, secret)).toMatchObject({ status: 200 });
+      expect(await why('docs:C', '--runner-state', state)).toMatchObject({ ready: false,
+        other: [{ kind: 'stale-skills', detail: { version: null, min_runner_version: 4 }, ...stale }] });
+      expect(await claim('docs:C', 'why-undeclared')).toMatchObject({ status: 409, json: { code: 'stale-skills', rule: 9, ...stale } });
+      expect(await heartbeat({ courses: [{ repository: 'docs', course: 'roadmap-pr', version: 4 }] }, secret)).toMatchObject({ status: 200 });
+      expect(await why('docs:C', '--runner-state', state)).toMatchObject({ ready: true, other: [] });
+      expect(await claim('docs:C', 'why-current')).toMatchObject({ status: 200 });
+    } finally {
+      output.mockRestore();
+      fetch.mockRestore();
+    }
+  });
+
   it('an administrator’s key file signs a request Baton accepts; another key is unauthenticated', async () => {
     const file = join(dir, 'admin');
     expect(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]).status).toBe(0);
@@ -490,6 +581,40 @@ describe('send: signed with a key file, verified by Baton', () => {
     expect(ok.status).toBe(200);
     expect(ok.json).toMatchObject({ url: expect.stringMatching(/\/login#[0-9a-f]{64}$/) });
     expect(await send(ORIGIN, plan('admin', ['open']), other, fetchImpl)).toMatchObject({ status: 401, json: { code: 'unauthenticated' } });
+  });
+
+  it('S-BTN-185: a non-FIDO human ownership approval displays the exact request without a code prompt', async () => {
+    const file = join(dir, 'human');
+    const added = join(dir, 'new-owner.pub');
+    expect(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]).status).toBe(0);
+    expect(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', join(dir, 'new-owner')]).status).toBe(0);
+    await setClock(Date.now());
+    const human = readFileSync(`${file}.pub`, 'utf8').trim();
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    await setHumanKeys(human);
+    await setAdminKeys(admin);
+    expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [human] })).toMatchObject({ status: 200 });
+    const stderr: string[] = [];
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { stderr.push(String(chunk)); return true; });
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') {
+        const headers = new Headers(init.headers);
+        expect(stderr.join('')).toContain(`"@method": POST\n"@authority": ${new URL(ORIGIN).host}\n"@path": /v1/owner/docs/owners`);
+        expect(stderr.join('')).toContain(`"content-digest": ${headers.get('Content-Digest')}`);
+        expect(stderr.join('')).toContain(`Request body:\n${JSON.stringify(JSON.parse(String(init.body)), null, 2)}`);
+        expect(stderr.join('')).not.toContain(' to sign:');
+      }
+      return hostCall(new Request(url, init));
+    });
+    try {
+      expect(await main(['owner', 'owners', 'docs', '--add', added, '--dev', '-i', file, '--url', ORIGIN]), stderr.join('')).toBe(0);
+      expect(fetch).toHaveBeenCalledWith(`${ORIGIN}/v1/owner/docs/owners`, expect.objectContaining({ method: 'POST' }));
+    } finally {
+      fetch.mockRestore();
+      out.mockRestore();
+      err.mockRestore();
+    }
   });
 
   it('baton key create makes an API key whose file -i sends as a bearer Baton accepts (R-BTN-159)', async () => {

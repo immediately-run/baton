@@ -1,3 +1,4 @@
+import { verifySshAttestation } from './fido';
 import { hasPrs } from './forges';
 // admin.ts — Baton's administration, the one set of validated functions behind `/v1/admin/*`,
 // `/v1/owner/{repository}/*` and `POST /v1/login`, which `baton admin` and `baton owner` call on
@@ -17,7 +18,7 @@ import { parseTranscriptRepo } from './links';
 import { checkCodeRepos, checkPushers, codeReposOf, crossHostEntries, homeForgeOf, pushersOf, writeCodeRepos, type CodeRepo } from './codeRepos';
 import { checkRegistration, retiredPath, seedEntries, type Registration, type Registry } from './registry';
 import { graphOf, resolveLeg, type Graph } from './graph';
-import { acceptsUnattestedHumanKey, humanOnlyList, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
+import { canonicalJson, humanOnlyList, type HumanKeyMinimum, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
 import type { Deprecated } from './deprecated';
 import type { Config, Row, Store } from './ports';
 import { sha256Hex } from './runnerApi';
@@ -136,7 +137,7 @@ export class Admin {
     /** R-BTN-80: a courier registered or revoked queues or closes its notices. */
     notices: Pick<Notices, 'registered' | 'revoked' | 'couriers'>;
     /** §12.8 (B-145): the repository policies — the approver lists the owner routes read. */
-    policies: Pick<Policies, 'current' | 'effectiveHumanKey' | 'facts' | 'entryMatches' | 'listSatisfiable' | 'floors'>;
+    policies: Pick<Policies, 'current' | 'facts' | 'entryMatches' | 'listSatisfiable' | 'floors' | 'humanKeyAllowed' | 'attestationPins' | 'meetsHardware' | 'effectiveHumanKey'>;
     /** R-BTN-185 (B-145): BATON_HUMAN_KEYS' fingerprints (break-glass), parsed per call. */
     humanBreakGlass: () => Promise<Map<string, string>>;
   }) {}
@@ -209,7 +210,7 @@ export class Admin {
     const writer = this.decisionWriter(repository, fingerprint, proof.administrator, proof.breakGlass);
     if (proof.administrator) return { writer: null, why: 'an administrator’s key is never an owner key (R-BTN-57)' };
     if (!writer) return { writer: null, why: `this key does not own ${repository}; only a signed break-glass line can answer without ownership (R-BTN-181)` };
-    if (writer === 'human' && !acceptsUnattestedHumanKey(this.c.policies.effectiveHumanKey(policy?.human_key))) {
+    if (writer === 'human' && !this.c.policies.humanKeyAllowed(fingerprint, policy?.human_key)) {
       return { writer: null, why: `${repository}'s policy requires an attested hardware key for a human answer (R-BTN-185)` };
     }
     if (writer === 'owner' && policy?.inputs.answers === 'attestation') {
@@ -219,10 +220,11 @@ export class Admin {
   }
 
   /** Match the decision writer classification when previewing attestation-only answers. */
-  hasHumanDecisionWriter(repository: string, breakGlass: ReadonlySet<string>, admins: ReadonlyMap<string, string>): boolean {
+  hasHumanDecisionWriter(repository: string, breakGlass: ReadonlySet<string>, admins: ReadonlyMap<string, string>, minimum?: HumanKeyMinimum): boolean {
+    const eligible = (fp: string, root: boolean) => this.c.policies.humanKeyAllowed(fp, minimum) && this.decisionWriter(repository, fp, admins.has(fp), root) === 'human';
     const registered = this.rows<{ fingerprint: string }>('SELECT fingerprint FROM human_keys WHERE revoked_at IS NULL');
-    return [...breakGlass].some((fp) => this.decisionWriter(repository, fp, admins.has(fp), true) === 'human') ||
-      registered.some(({ fingerprint }) => this.decisionWriter(repository, fingerprint, admins.has(fingerprint), false) === 'human');
+    return [...breakGlass].some((fp) => eligible(fp, true)) ||
+      registered.some(({ fingerprint }) => eligible(fingerprint, false));
   }
 
   /** R-BTN-57: the role a key already holds, if any — one role per key. A key whose only
@@ -303,7 +305,7 @@ export class Admin {
     throw new BatonError('forbidden', `this credential is not an approver on approvers.members (${list.join(', ')}) (R-BTN-188)`);
   }
 
-  async tokenAuthorizer(repository: string, fp: string) {
+  async memberAuthorizer(repository: string, fp: string) {
     const breakGlass = await this.breakGlassSet();
     return () => {
       if (!this.owns(fp, repository)) throw new BatonError('forbidden', `this key does not own ${repository}`);
@@ -351,7 +353,7 @@ export class Admin {
     const facts = policies.facts(repository, breakGlass);
     if (remaining == null) return facts;
     const owners = new Map([...facts.owners].filter(([fp]) => remaining.includes(fp)));
-    return { owners, humans: facts.humans, breakGlass, humanOwners: new Set([...facts.humanOwners].filter((fp) => remaining.includes(fp))) };
+    return { ...facts, owners, humanOwners: new Set([...facts.humanOwners].filter((fp) => remaining.includes(fp))) };
   }
 
   // ── administrators (R-BTN-57) ───────────────────────────────────────────────────────────
@@ -476,11 +478,15 @@ export class Admin {
       if (weight !== undefined) this.exec('UPDATE repositories SET weight = ? WHERE id = ?', weight, id);
       if (mirrorPusher !== undefined) this.exec('UPDATE repositories SET mirror_pusher = ? WHERE id = ?', mirrorPusher, id);
       if (forgeRepoId !== undefined) this.exec('UPDATE repositories SET forge_repo_id = ? WHERE id = ? AND forge_repo_id IS NULL', forgeRepoId, id);
-      for (const fp of remove) this.exec('UPDATE sync_keys SET revoked_at = ? WHERE fingerprint = ? AND repository_id = ? AND revoked_at IS NULL', this.c.now(), fp, id);
+      for (const fp of remove) this.c.registry.revokeSyncKey(id, fp);
       if (linked) {
-        this.exec('UPDATE repositories SET remote = ?, web_base = ?, ci_identity = ?, sync_workflow = ?, mirror_workflow = ?, dispatch = ? WHERE id = ?',
+        // The trigger belongs to this dispatch target, including the forge host in web_base.
+        const dispatchChanged = canonicalJson(this.dispatchSetting(id)) !== canonicalJson(linked.dispatch ?? null)
+          || this.c.registry.get(id)?.web_base !== linked.web_base;
+        this.exec(`UPDATE repositories SET remote = ?, web_base = ?, ci_identity = ?, sync_workflow = ?, mirror_workflow = ?, dispatch = ?,
+                   unblocked_trigger = CASE WHEN ? THEN NULL ELSE unblocked_trigger END WHERE id = ?`,
           linked.remote, linked.web_base, linked.ci_identity ? JSON.stringify(linked.ci_identity) : null, linked.sync_workflow, linked.mirror_workflow,
-          linked.dispatch ? JSON.stringify(linked.dispatch) : null, id);
+          linked.dispatch ? JSON.stringify(linked.dispatch) : null, Number(dispatchChanged), id);
       }
       this.event(actor, { act: 'repository-changed', repository: id, ...(weight !== undefined ? { weight } : {}),
         ...(mirrorPusher !== undefined ? { mirror_pusher: mirrorPusher } : {}), ...(forgeRepoId !== undefined ? { forge_repo_id: forgeRepoId } : {}),
@@ -913,7 +919,7 @@ export class Admin {
         }
         if (left.length === 1) throw new BatonError('conflict', 'a repository keeps at least one owner (R-BTN-58)');
         // R-BTN-188: no list, and no floor's remove_by, left without a live credential.
-        this.refuseUnsatisfiableLists(repository, { owners: new Map([...facts.owners].filter(([fp2]) => fp2 !== fp)), humans: facts.humans, breakGlass: facts.breakGlass, humanOwners: new Set([...facts.humanOwners].filter((fp2) => fp2 !== fp)) });
+        this.refuseUnsatisfiableLists(repository, { owners: new Map([...facts.owners].filter(([fp2]) => fp2 !== fp)), humans: facts.humans, breakGlass: facts.breakGlass, hardware: facts.hardware, humanOwners: new Set([...facts.humanOwners].filter((fp2) => fp2 !== fp)) });
         this.exec('UPDATE repository_owners SET removed_at = ? WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NULL', this.c.now(), repository, fp);
         this.event(actor, { act: 'owner-removed', key: fp, repository }, repository);
         this.c.dependencyVisibilityChanged?.();
@@ -1026,6 +1032,7 @@ export class Admin {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
     if (b.revoke === true) {
+      if (!this.c.policies.humanKeyAllowed(actor)) throw new BatonError('forbidden', 'the signing key is suspended under the instance hardware minimum');
       only(b, ['fingerprint', 'revoke', 'confirm'], 'body');
       checkConfirm(b);
       const fp = fingerprintOf(b.fingerprint, 'fingerprint');
@@ -1036,7 +1043,7 @@ export class Admin {
         `SELECT DISTINCT o.repository_id FROM repository_owners o JOIN repositories r ON r.id = o.repository_id
          WHERE o.fingerprint = ? AND o.removed_at IS NULL AND r.retired_at IS NULL`, fp)) {
         const facts = await this.factsWithout(repository_id, null);
-        this.refuseUnsatisfiableLists(repository_id, { owners: new Map([...facts.owners].filter(([fp2]) => fp2 !== fp)), humans: facts.humans, breakGlass: facts.breakGlass, humanOwners: new Set([...facts.humanOwners].filter((fp2) => fp2 !== fp)) });
+        this.refuseUnsatisfiableLists(repository_id, { owners: new Map([...facts.owners].filter(([fp2]) => fp2 !== fp)), humans: facts.humans, breakGlass: facts.breakGlass, hardware: facts.hardware, humanOwners: new Set([...facts.humanOwners].filter((fp2) => fp2 !== fp)) });
       }
       return this.c.store.transaction(() => {
         const row = this.rows<{ revoked_at: number | null }>('SELECT revoked_at FROM human_keys WHERE fingerprint = ?', fp)[0];
@@ -1050,7 +1057,7 @@ export class Admin {
         return { ok: true };
       });
     }
-    only(b, ['public_key', 'signature'], 'body');
+    only(b, ['public_key', 'signature', 'attestation', 'proof'], 'body');
     const publicKey = typeof b.public_key === 'string' ? b.public_key : bad('public_key', 'must be an OpenSSH public key line');
     const signature = typeof b.signature === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(b.signature) ? b.signature : bad('signature', 'must be the base64 SSHSIG over the new key’s public line');
     const key = await this.parseKey(publicKey, 'public_key');
@@ -1065,10 +1072,26 @@ export class Admin {
       ?? (await this.c.humanBreakGlass().then((m) => m.get(actor)) ?? null);
     if (!signerLine) throw new BatonError('unauthenticated', 'the acting key is not a live human_only key');
     const sig = Uint8Array.from(atob(signature), (c) => c.charCodeAt(0));
-    await verifyNamespacedSignature(signerLine, sig, new TextEncoder().encode(publicKey.trim()), 'baton-human-keys@1');
+    const message = new TextEncoder().encode(publicKey.trim());
+    if (b.attestation !== undefined && !breakGlass.has(actor) && !this.c.policies.meetsHardware(actor)) throw new BatonError('forbidden', 'hardware enrollment needs an enrolled hardware key or a host human key');
+    await verifyNamespacedSignature(signerLine, sig, message, 'baton-human-keys@1', b.attestation !== undefined && !breakGlass.has(actor));
+    let evidence: string | null = null;
+    if (b.attestation !== undefined) {
+      await verifySshAttestation(b.attestation, this.c.policies.attestationPins, await parseSshKey(key.line));
+      const proof = typeof b.proof === 'string' && b.proof.length <= 4096 && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b.proof) && b.proof ? b.proof : bad('proof', 'must be the new key’s base64 SSHSIG');
+      await verifyNamespacedSignature(key.line, Uint8Array.from(atob(proof), (c) => c.charCodeAt(0)), message, 'baton-hardware-enrollment@1', true);
+      evidence = JSON.stringify(b.attestation);
+    } else if (b.proof !== undefined) bad('proof', 'requires attestation');
     this.c.store.transaction(() => {
-      this.exec('INSERT INTO human_keys (fingerprint, public_key, added_by, added_at) VALUES (?, ?, ?, ?) ON CONFLICT (fingerprint) DO UPDATE SET revoked_at = NULL, added_by = excluded.added_by',
-        key.fingerprint, key.line, `human:${actor}`, this.c.now());
+      if (!breakGlass.has(actor) && (!this.humanKeyLine(actor) || (evidence && !this.c.policies.meetsHardware(actor)))) throw new BatonError('forbidden', 'the enrolling key is no longer eligible');
+      if (this.c.policies.effectiveHumanKey() === 'hardware' && !evidence) throw new BatonError('forbidden', 'the instance requires hardware enrollment');
+      if (!evidence && this.rows('SELECT 1 FROM human_keys WHERE fingerprint = ? AND revoked_at IS NOT NULL AND hardware_attestation IS NOT NULL', key.fingerprint).length) {
+        throw new BatonError('forbidden', 'reactivating a revoked hardware enrollment requires hardware enrollment proof');
+      }
+      this.exec(`INSERT INTO human_keys (fingerprint, public_key, added_by, added_at, hardware_attestation) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (fingerprint) DO UPDATE SET revoked_at = NULL, added_by = excluded.added_by,
+        hardware_attestation = coalesce(excluded.hardware_attestation, human_keys.hardware_attestation)`,
+        key.fingerprint, key.line, `human:${actor}`, this.c.now(), evidence);
       this.event(`human:${actor}`, { act: 'human-key-added', key: key.fingerprint }, null);
     });
     return { ok: true };

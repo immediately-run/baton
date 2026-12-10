@@ -1,0 +1,13 @@
+---
+title: B-400 review round 1
+description: Disposition of the legacy export blocker and the open polling decision for B-400.
+---
+
+Reviewed [Baton #666](https://github.com/immediately-run/baton/pull/666) at `3609a1b1`
+([review](https://github.com/immediately-run/baton/pull/666#pullrequestreview-6203189923)).
+Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a new export can carry a pre-upgrade trigger mismatch](https://github.com/immediately-run/baton/pull/666#discussion_r4811129978) | Fixed. Before digesting the bundle, export clears a legacy trigger that no longer validates against the stored target. This changes neither the sealed source nor import validation. S-BTN-56 checks a round trip with a pre-existing mismatch and preserves matching triggers, on both hosts. |
+| [Blocking, owner decision: may polling repair the alarm?](https://github.com/immediately-run/baton/pull/666#discussion_r4811129983) | Open. No recorded owner answer; the fix leg leaves the provisional polling behavior and spec text untouched. |

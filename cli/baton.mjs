@@ -40,12 +40,14 @@
 //                B-254 R-BTN-197 — raiseable, never below the code's)
 //   baton admin -i KEY resource set INSTANCE (--available | --unavailable [--until ISO]) [--valid-for 1h] [--detail FILE|JSON]
 //   baton blocked -i KEY TICKET                           baton blocked -i KEY --repository R --on KIND:REF [--transitive]
-//   baton leg why -i KEY TICKET [LEG]
+//   baton leg why -i KEY TICKET [LEG] [--runner-state FILE]
 //                — why a ticket cannot move, or what waits on a ticket, a capability or a
 //                decision (R-BTN-75); `--on decision:*` is every decision waiting on a person
 //   baton admin -i KEY revoke FINGERPRINT [--yes]                  baton admin -i KEY open
 //   baton admin -i KEY state      — what the dashboard draws, as JSON, read with the key (B-118)
 //   baton owner -i KEY grant REPO --key PUB [--hostname H] [--label L] [--max-claims N]
+//   baton owner -i KEY sync-key add REPO PUB --role sync|mirror
+//   baton owner -i KEY sync-key revoke REPO FINGERPRINT [--yes]
 //     [--capabilities a,b | [--add-capabilities a,b] [--remove-capabilities a,b]]
 //     [--deliver-interactions | --no-deliver-interactions]
 //   baton owner -i KEY revoke REPO FINGERPRINT [--yes]
@@ -138,14 +140,15 @@
 //                rule amended since the ticket answered for it (until a rules re-read note) is
 //                not claimable either. Exit 0 and `dibber claim <id>`, 1 and why not; an
 //                unanswered read exits 2 unless --offline
-//   baton tickets check [--repo DIR] [--quiet]
+//   baton tickets check [<id>] [--repo DIR] [--quiet]
 //                — check this repository's ticket source without posting it: ids, the board
 //                post's validation, depends_on targets and cycles, (with check.depends_line in
 //                .baton/baton.json) each **Depends on:** line, (with check.sections_since) the
 //                ### Trust and ### Invariants sections (with check.sections_from_id, the _filed
 //                line from that id on), and the generated "How tickets work" page;
 //                exit 1 naming every finding (B-111, B-112); live tickets citing a rule amended
-//                since they were filed are listed, never a finding (R-BTN-74)
+//                since they were filed are listed, never a finding (R-BTN-74).
+//                With <id>, report non-blocking filing warnings for that ticket (B-444).
 //   baton tickets --help
 //                — the commands, the tags Baton reads and their meanings, the Requires: clause (B-112)
 //   baton request "<one sentence>" --course C [--repo DIR] [--branch B] [--remote R]
@@ -180,7 +183,8 @@ import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { signingKey } from '../src/client/sign.mjs';
+import { signMessage, signingKey } from '../src/client/sign.mjs';
+import { confirmSigning } from '../src/client/confirmSigning.mjs';
 import { send } from '../src/client/send.mjs';
 import { listSecrets, replaceRunnerKey, secretAdmin, updateOwnerSeed } from './secretCommands.mjs';
 /** @typedef {import('../src/client/send.mjs').BatonFetch} BatonFetch */
@@ -389,10 +393,11 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     return { method: 'POST', path: `${role === 'owner' ? owner(repository) : admin}/resync`, body: { repository } };
   }
   if (role === 'leg' && cmd === 'why') {
-    const { positional } = parseArgs(rest, [], [], 2);
+    const { flags, positional } = parseArgs(rest, [], ['runner-state'], 2);
     const { repository, local } = ticketArg(need(positional[0], 'the ticket, <repository>:<id>'), home);
-    const leg = positional[1] ? `?${new URLSearchParams({ leg: positional[1] })}` : '';
-    return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local)}/prerequisites${leg}` };
+    const query = new URLSearchParams({ ...(positional[1] && { leg: positional[1] }), ...(flags['runner-state'] && { runner: 'me' }) });
+    return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local)}/prerequisites${query.size ? `?${query}` : ''}`,
+      ...(flags['runner-state'] && { runnerState: flags['runner-state'] }) };
   }
   if (role === 'blocked') {
     // R-BTN-75: a GET any key granted on the repository, an owner of it or an administrator signs.
@@ -610,6 +615,20 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     throw new Error('baton admin repos|repo|grant|probe|resource|instance|capacity|settings|revoke|open');
   }
   if (role === 'owner') {
+    if (cmd === 'sync-key') {
+      const [action, ...args] = rest;
+      if (action !== 'add' && action !== 'revoke') throw new Error('baton owner sync-key add|revoke');
+      const { flags, positional } = parseArgs(args, action === 'revoke' ? ['yes'] : [], action === 'add' ? ['role'] : [], 2);
+      const repo = repoOrHome(positional.length === 2 ? positional[0] : undefined, home);
+      const key = need(positional.at(-1), action === 'add' ? 'the public key' : 'the key fingerprint');
+      const path = `/v1/owner/${encodeURIComponent(repo)}/sync-keys`;
+      if (action === 'add') {
+        if (flags.role !== 'sync' && flags.role !== 'mirror') throw new Error('--role must be sync or mirror');
+        return { method: 'POST', path, body: { public_key: readKey(key), role: flags.role } };
+      }
+      return { method: 'POST', path: `${path}/${encodeURIComponent(key)}/revoke`, body: { confirm: true },
+        confirm: { question: `revoke sync key ${key} on ${repo}?`, yes: !!flags.yes } };
+    }
     if (cmd === 'token' && rest[0] === 'create') {
       const { flags, positional } = parseArgs(rest.slice(1), [], ['repo', 'role', 'capabilities', 'ttl', 'uses', 'grant-ttl'], 1);
       if (flags.repo && positional.length) throw new Error('name the repository once');
@@ -777,7 +796,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local.includes(':') ? local : `${repository}:${local}`)}/resolve`,
         body: { decision: need(decision, 'the decision id'), answer: need(answer, "one of the decision's options") } };
     }
-    throw new Error('baton owner grants|grant|revoke|owners|bar|settings|courier|resolve|need met');
+    throw new Error('baton owner grants|grant|revoke|owners|sync-key|bar|settings|courier|resolve|need met');
   }
   throw new Error('baton admin … | baton owner … | baton board REPO | baton report soak REPO');
 }
@@ -1149,6 +1168,28 @@ async function decisionAnswer(argv) {
   return 0;
 }
 
+async function humanKeyMain(argv) {
+  const [verb, ...args] = argv;
+  if (verb !== 'add') throw new Error('baton human-key add PUBLIC_KEY --attestation FILE --challenge FILE --new-key KEY -i ENROLLER');
+  const { flags, positional } = parseArgs(args, [], ['identity', 'url', 'home', 'attestation', 'challenge', 'new-key'], 1);
+  const enroller = need(flags.identity, '-i ENROLLER');
+  const urlOption = flags.url ?? process.env.BATON_URL ?? null;
+  const homes = await homesContext(flags.home, urlOption);
+  const url = urlOption ?? homes.inForce?.home.origin ?? DEFAULT_URL;
+  const publicKey = readFileSync(need(positional[0], 'PUBLIC_KEY'), 'utf8').trim();
+  const { opensshAttestation } = await import('./fidoEnrollment.mjs');
+  const attestation = opensshAttestation(readFileSync(need(flags.attestation, '--attestation FILE')), readFileSync(need(flags.challenge, '--challenge FILE')));
+  const newKey = need(flags['new-key'], '--new-key KEY');
+  await confirmSigning('Proof of possession: baton-hardware-enrollment@1', JSON.stringify(publicKey), true);
+  const proof = signMessage(newKey, 'baton-hardware-enrollment@1', publicKey);
+  await confirmSigning('Enrollment approval: baton-human-keys@1', JSON.stringify(publicKey), signingKey(enroller).securityKey);
+  const signature = signMessage(enroller, 'baton-human-keys@1', publicKey);
+  const out = await send(url, { method: 'POST', path: '/v1/human-keys', body: { public_key: publicKey, signature, attestation, proof } }, enroller);
+  if (out.status !== 200) throw new Error(`${out.json?.code ?? out.status}: ${out.json?.message ?? 'enrollment refused'}`);
+  process.stdout.write('Human key enrolled; grant repository ownership separately.\n');
+  return 0;
+}
+
 // ── `baton owner policy …` (§12.8 R-BTN-188/R-BTN-189, B-145) ────────────────────────────
 
 /** The policy's knobs, dotted, in the spec table's order — the CLI's own copy of
@@ -1350,7 +1391,7 @@ Example: baton report soak docs --max-idle-share 10 --json
   // other roles (the reads, the runner, the repository commands) run from a checkout still.
   const writeVerbs = { ticket: ['hold', 'unhold', 'expedite'], leg: ['stop'], runner: ['status', 'wind-down'] };
   const verb = argv.slice(1).find((arg, i) => !['-i', '--url', '--home'].includes(argv[i]) && !arg.startsWith('-'));
-  if (argv[0] === 'admin' || argv[0] === 'owner' || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
+  if (argv[0] === 'admin' || argv[0] === 'owner' || argv[0] === 'human-key' || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
     const dev = devFlagPositions(argv);
     const end = argv.indexOf('--') === -1 ? argv.length : argv.indexOf('--');
     if (dev.length > 0 && dev.length === argv.slice(0, end).reduce((n, a) => n + (a === '--dev' ? 1 : 0), 0)) {
@@ -1373,6 +1414,7 @@ Example: baton report soak docs --max-idle-share 10 --json
     process.stderr.write(`baton: the key is in ${argv[2]} (keep it secret; -i ${argv[2]}), its public line above and in ${argv[2]}.pub\n`);
     return 0;
   }
+  if (argv[0] === 'human-key') return humanKeyMain(argv.slice(1));
   if (argv[0] === 'decision') {
     // R-BTN-116, R-BTN-127: a person's answer to a queued person leg, or the courier's list.
     if (argv[1] === 'answer') return decisionAnswer(argv.slice(2));
@@ -1613,12 +1655,12 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   if (role === 'admin' && args[0] === 'open' && json?.url) process.stdout.write(`${json.url}\n`);
   else if (role === 'ticket' && args[0] === 'show' && json && status >= 200 && status < 300) {
-    // B-126 (R-BTN-194): the provenance first — a privileged session sees whose words steer the
-    // ticket before it reads anything else of it.
+    // R-BTN-194: the landing provenance and the advisory brief mark, not proof of authorship.
     const lw = json.last_written_by ?? null;
     const brief = json.brief ?? null;
     process.stdout.write(`last written by ${lw ? `${lw.pusher}${lw.commit ? ` at ${String(lw.commit).slice(0, 8)}` : ''}${lw.at ? ` (${new Date(lw.at).toISOString()})` : ''}` : 'no one Baton could name'}`
-      + `${brief ? ` — brief ${brief.signed ? `owner-signed${brief.signer ? ` by ${brief.signer}` : ''}` : 'unsigned'}` : ''}\n`);
+      + `${brief ? ` — advisory brief mark: ${brief.signed ? `signed${brief.signer ? ` by ${brief.signer}` : ''}` : 'unsigned'} (not independently verified)` : ''}\n`);
+    if (Array.isArray(json.waits_for) && json.waits_for.length) process.stdout.write(`waits for ${json.waits_for.join(', ')} to be done before any leg can start\n`);
     process.stdout.write(`${JSON.stringify(json)}\n`);
   }
   else process.stdout.write(`${JSON.stringify(json)}\n`);

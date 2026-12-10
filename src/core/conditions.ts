@@ -89,7 +89,7 @@ export interface ConditionEntry {
 }
 
 export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
-  const served = r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === UNSUPPORTED || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.unclaimable' || r.type === 'baton.runner-starved' || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
+  const served = r.type === NO_PROGRESS || r.type === DEPENDENCY || r.type === UNSUPPORTED || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
   const detail: NonNullable<ConditionEntry['detail']> = { ...(r.type === DEPENDENCY && r.ref ? { target: r.ref } : {}), ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
     ...(r.reraised ? { reraised: r.reraised } : {}) };
@@ -102,7 +102,7 @@ export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detai
     detail.reason = `Dependency on ${detail.target}${detail.reason ? `: ${detail.reason}` : '.'}`;
   }
   return { ...(Object.keys(detail).length ? { detail } : {}),
-    ...((r.type === 'baton.runner-starved' || r.type === UNSUPPORTED) && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
+    ...(r.type === UNSUPPORTED && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
 }
 
 export function isInteraction(type: string): boolean {
@@ -356,7 +356,7 @@ export class Conditions {
   }
 
   /** R-BTN-163: refresh an open repository/runner notice or reopen its recent entry. */
-  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>) {
+  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>, { log = true } = {}) {
     const now = this.c.now();
     const prior = this.rows<{ id: number; outcome: string }>(`SELECT id, outcome FROM conditions
       WHERE repository_id = ? AND type = ? AND ticket_id IS NULL AND COALESCE(ref, '') = ?
@@ -371,7 +371,7 @@ export class Conditions {
       detail_json = ?, reraised = reraised + 1 WHERE id = ?`, now, json, prior.id);
     else this.exec(`INSERT INTO conditions (repository_id, type, ref, disposition, raised_at, detail_json)
       VALUES (?, ?, ?, 'notify', ?, ?)`, repo, type, ref, now, json);
-    logEvent(this.c.store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
+    if (log) logEvent(this.c.store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
   }
 
   closeCore(repo: string, type: string, ref: string | null, ticket: string | null = null) {
