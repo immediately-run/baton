@@ -142,17 +142,14 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
     id: string; title: string; course_id: string; tags: string; ord: string | null; rank: number | null; to_end: number | null; ready_since: number | null; parent: string | null; expedite: number; blocked_since: number | null;
     station: string | null; path_len: number | null; next_leg: string | null; leg_state: string | null; waiting_on: string | null; awaiting_sync: number;
     hold: number | null; hold_reason: string | null; retry_after: number | null; set_by: string | null; set_at: number | null; o_expedite: number | null;
-    closed_as: string | null; final_station: string | null; closed_at: number | null;
   }>(
-    `SELECT t.id, t.title, COALESCE(c.course_id, t.course_id) AS course_id, t.tags, t.ord, t.rank, s.to_end, a.ready_since, t.parent, t.expedite, t.blocked_since,
-            COALESCE(c.final_station, s.station) AS station, COALESCE(json_array_length(c.final_path), s.path_len) AS path_len,
-            s.next_leg, a.state AS leg_state, a.waiting_on, c.closed_as, c.final_station, c.closed_at,
+    `SELECT t.id, t.title, t.course_id, t.tags, t.ord, t.rank, s.to_end, a.ready_since, t.parent, t.expedite, t.blocked_since,
+            s.station, s.path_len, s.next_leg, a.state AS leg_state, a.waiting_on,
             ${awaitingSnapshotSql('t.id', 't.repository_id')} AS awaiting_sync,
             o.hold, o.hold_reason, o.retry_after, o.set_by, o.set_at, o.expedite AS o_expedite
      FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id
      LEFT JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg
      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
-     LEFT JOIN closed_tickets c ON c.ticket_id = t.id AND c.baton_owned = 1
      WHERE t.repository_id = ? ORDER BY (t.expedite OR COALESCE(o.expedite, 0)) DESC, s.to_end, t.rank IS NULL, t.rank, a.ready_since, t.id`, repo);
   const requires = new Map<string, string[]>();
   for (const r of cx.sql<{ ticket_id: string; name: string }>(
@@ -218,15 +215,22 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
 
   const rows: TicketRow[] = [];
   const seen = new Set<string>();
+  const closures = cx.sql<{ ticket_id: string; closed_as: string; closed_at: number; parent: string | null;
+    baton_owned: number; final_station: string | null; course_id: string | null; path_len: number | null }>(
+    `SELECT ticket_id, closed_as, closed_at, parent, baton_owned, final_station, course_id, json_array_length(final_path) AS path_len
+     FROM closed_tickets WHERE ticket_id >= ? AND ticket_id < ? AND (closed_at > ? OR baton_owned = 1)
+     ORDER BY closed_at DESC, ticket_id`, lo, hi, now - CLOSED_LISTED_MS);
+  const batonEnds = new Map(closures.filter((c) => c.baton_owned).map((c) => [c.ticket_id, c]));
   for (const t of tickets) {
     seen.add(t.id);
     const c = claims.get(t.id) ?? {};
+    const end = batonEnds.get(t.id);
     const facts: StateFacts = {
       unconfirmed: !!c.unconfirmed, running: !!c.active, person: isPerson(t.course_id, t.next_leg), held: !!t.hold, blocked: t.blocked_since != null,
       backingOff: t.retry_after != null && t.retry_after > now,
       awaitingSync: !!t.awaiting_sync,
       queued: t.station == null ? 'unplaced' : t.next_leg == null ? 'none' : t.leg_state === 'ready' ? 'ready' : 'waiting',
-      closed: t.closed_as != null,
+      closed: end != null,
     };
     const { state, reasons } = ticketState(facts);
     const block = blocks.get(t.id);
@@ -239,19 +243,20 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
       : state === 'blocked' ? { kind: block?.kind ?? null, ref: block?.ref ?? null, since: block?.since ?? t.blocked_since }
       : state === 'backing-off' ? { attempt: cx.core.claims.failedAttempts(t.id).length, max_runs: retryMax, until: t.retry_after }
       : state === 'suspended' ? { station: t.station, waits_for: t.waiting_on }
-      : state === 'closed' ? { at: t.closed_at, end: facts.closed ? t.final_station ?? t.closed_as : t.station }
+      : state === 'closed' ? { at: end?.closed_at ?? null, end: end ? end.final_station ?? end.closed_as : t.station }
       : {};
     const req = requires.get(t.id) ?? [];
     rows.push({
-      ticket_id: t.id, title: t.title, course: t.course_id, requires: req, requires_unmet: req.filter((r) => !held.has(r)),
+      ticket_id: t.id, title: t.title, course: end?.course_id ?? t.course_id, requires: req, requires_unmet: req.filter((r) => !held.has(r)),
       tags: list(t.tags), order: t.ord, rank: t.rank, to_end: t.to_end, ready_since: t.ready_since, parent: t.parent, expedite: !!t.expedite || !!t.o_expedite,
-      position: t.station == null ? null : { station: t.station, path_len: t.path_len ?? 0, next_leg: t.next_leg },
+      position: end?.final_station != null ? { station: end.final_station, path_len: end.path_len ?? 0, next_leg: null }
+        : t.station == null ? null : { station: t.station, path_len: t.path_len ?? 0, next_leg: t.next_leg },
       state, reasons, detail, closed: facts.closed,
     });
   }
   // A claim on a ticket git has dropped stays (R-BTN-35): its row is the claim alone.
   for (const [id, c] of claims) {
-    if (seen.has(id)) continue;
+    if (seen.has(id) || batonEnds.has(id)) continue;
     seen.add(id);
     const state: TicketState = c.unconfirmed ? 'unconfirmed' : 'running';
     rows.push({
@@ -262,9 +267,7 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
   const rank = (s: TicketState) => TICKET_STATES.indexOf(s);
   const ready = rows.filter((r) => r.state === 'ready').map((r, i) => ({ ...r, ready_position: i + 1 }));
   const rest = rows.filter((r) => r.state !== 'ready').sort((a, b) => rank(a.state) - rank(b.state) || (a.ticket_id < b.ticket_id ? -1 : a.ticket_id > b.ticket_id ? 1 : 0));
-  const closed: TicketRow[] = cx.sql<{ ticket_id: string; closed_as: string; closed_at: number; parent: string | null; baton_owned: number; final_station: string | null }>(
-    `SELECT ticket_id, closed_as, closed_at, parent, baton_owned, final_station FROM closed_tickets
-     WHERE ticket_id >= ? AND ticket_id < ? AND (closed_at > ? OR baton_owned = 1) ORDER BY closed_at DESC, ticket_id`, lo, hi, now - CLOSED_LISTED_MS)
+  const closed: TicketRow[] = closures
     .filter((c) => !seen.has(c.ticket_id))
     .map((c) => ({
       ticket_id: c.ticket_id, title: null, course: null, requires: [], requires_unmet: [], tags: [], order: null, rank: null, parent: c.parent, expedite: false, position: null,
