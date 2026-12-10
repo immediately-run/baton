@@ -46,7 +46,8 @@ it.each(['provider-exhausted', 'provider-suspended'])('S-BTN-20: %s retires with
   expect(() => checkEnd(end, '0.1.9')).toThrow('provider account failures must use released:blocked');
 });
 
-it.skipIf(HOST !== 'local')('S-BTN-20: an in-flight pre-withdrawal heartbeat cannot race the executor blocked end', async () => {
+it.skipIf(HOST !== 'local').each(['outage', 'recovery', 'recovery with failed withdrawal beat', 'recovery with failed end'])(
+  'S-BTN-20: an in-flight pre-withdrawal heartbeat cannot race the executor blocked end (%s)', async (mode) => {
   const [{ BatonApi }, { Runner }, { builtinExecutor }, { mkdtempSync, rmSync }, { join }, { tmpdir }] = await Promise.all([
     import('../../src/runner/api'), import('../../src/runner/runner'), import('../../src/runner/executor'),
     import('node:fs'), import('node:path'), import('node:os'),
@@ -64,13 +65,20 @@ it.skipIf(HOST !== 'local')('S-BTN-20: an in-flight pre-withdrawal heartbeat can
   const arrivedOldBeat = new Promise<void>((resolve) => { arrived = resolve; });
   const releaseOldBeat = new Promise<void>((resolve) => { release = resolve; });
   const wire: string[] = [];
+  let failWithdrawal = mode === 'recovery with failed withdrawal beat';
+  let failEnd = mode === 'recovery with failed end';
   const api = new BatonApi({ url: ORIGIN, auth: (_m, _u, _b, s) => { secret = s ?? undefined; return {}; }, transport: async (req) => {
     const path = new URL(req.url).pathname;
-    const body = await req.json() as { withdrawn?: unknown[] };
+    const body = await req.json() as { withdrawn?: unknown[]; executor?: { provides: string[] } };
     if (path.endsWith('/heartbeat')) {
-      wire.push(body.withdrawn?.length ? 'withdrawal' : 'heartbeat');
       if (hold) { hold = false; arrived(); await releaseOldBeat; }
-    } else if (path.endsWith('/end')) wire.push('end');
+      if (body.withdrawn?.length && failWithdrawal) { failWithdrawal = false; throw new Error('dropped heartbeat'); }
+      wire.push(body.withdrawn?.length ? 'withdrawal' : body.executor?.provides.includes(capability) ? 'provided' : 'heartbeat');
+    }
+    if (path.endsWith('/end')) {
+      if (failEnd) { failEnd = false; throw new Error('dropped end'); }
+      wire.push('end');
+    }
     return runnerCall(path, { body, secret, method: req.method });
   } });
   let provides = [capability];
@@ -101,13 +109,23 @@ it.skipIf(HOST !== 'local')('S-BTN-20: an in-flight pre-withdrawal heartbeat can
     provides = [];
     signal({ capability, reason: 'Account exhausted', probe_at: now + 60_000 });
     const running = slot as unknown as { settleLeg(...args: unknown[]): Promise<unknown> };
+    if (mode !== 'outage') Object.assign(slot, { callHandoff: async () => {
+      provides = [capability];
+      signal(capability);
+      return null;
+    } });
     end = running.settleLeg(id, 'docs:WORK', { course }, { at: 'filed', legName: leg }, { outcome: { kind: 'ok' }, script: null, ctx: {} });
     release();
     expect(await end).toMatchObject({ end_reason: 'released:blocked' });
-    expect(wire.slice(-3)).toEqual(['heartbeat', 'withdrawal', 'end']);
+    if (mode.includes('failed')) await runner.tick();
+    expect(wire.slice(2)).toEqual(mode === 'recovery with failed end' ? ['withdrawal', 'withdrawal', 'end'] : ['withdrawal', 'end']);
     expect(await rows('SELECT failed_attempt, end_observation FROM claims WHERE id = ?', id))
       .toEqual([{ failed_attempt: 0, end_observation: null }]);
     expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:WORK' })).status).toBe(200);
+    if (mode !== 'outage') {
+      await runner.tick();
+      expect(wire.at(-1)).toBe('provided');
+    }
   } finally {
     release();
     await Promise.allSettled([oldBeat, end]);

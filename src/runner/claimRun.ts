@@ -17,7 +17,7 @@ import { SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
 import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
-import { checkEnd, type Output } from '../core/validate';
+import { checkEnd, type CapabilityWithdrawal, type Output } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
 import { passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
@@ -358,7 +358,7 @@ export class ClaimRun {
     private readonly o: ClaimOptions,
     private readonly state: Pick<StateFile, 'get' | 'view'>,
     private readonly executor: Pick<Executor, 'source' | 'start' | 'stop' | 'exec' | 'end' | 'authenticationHealth' | 'placementHealth'> & Partial<Pick<Executor, 'api'>>,
-    private readonly sidecar: Pick<Sidecar, 'tick' | 'leaseLost' | 'parkEnd' | 'ackEnd' | 'landWithdrawal'>,
+    private readonly sidecar: Pick<Sidecar, 'tick' | 'leaseLost' | 'parkEnd' | 'ackEnd' | 'landWithdrawal' | 'holdWithdrawal' | 'releaseWithdrawal'>,
     private readonly host: ClaimHost,
   ) {}
 
@@ -432,11 +432,15 @@ export class ClaimRun {
     child?.running.write(JSON.stringify({ abort: wire }));
   }
 
-  blockOn(capability: string): void {
+  blockOn(entry: CapabilityWithdrawal): void {
+    const { capability } = entry;
     const run = this.inflight;
-    if (!run?.claimId || !run.leg || this.ended) return;
+    if (!run?.claimId || !run.leg || this.ended || this.pendingAbort?.signal === 'release') return;
     const needs = [...(run.requirements ?? []), ...(run.course.graph.legs.get(run.leg)?.requires ?? [])];
-    if (capabilitiesOf(needs).has(capability)) this.signalLeg('release', 'released:blocked', undefined, capability);
+    if (capabilitiesOf(needs).has(capability)) {
+      this.sidecar.holdWithdrawal(run.claimId, entry);
+      this.signalLeg('release', 'released:blocked', undefined, capability);
+    }
   }
 
   killLeg(): void {
@@ -878,6 +882,7 @@ export class ClaimRun {
     try {
       return await this.legLoop(claim, prepared, reattached);
     } finally {
+      this.sidecar.releaseWithdrawal(claim.claim_id);
       await this.cleanupClaim(prepared);
     }
   }
@@ -2173,6 +2178,8 @@ export class ClaimRun {
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${msg(e)}) — retried on every beat`);
         this.sidecar.parkEnd(claimId, body, settle, withdrawal);
       }
+    } finally {
+      this.sidecar.releaseWithdrawal(claimId);
     }
     this.ended = true;
     await this.sidecar.ackEnd(this.toAck.splice(0));

@@ -1453,7 +1453,8 @@ it('S-BTN-20: pinned executor signals update the next heartbeat and block a leg 
       async stop() { provide = true; for (const name of names) changed(name); }, exec() {}, end() {} };
   }`);
   const beats: Record<string, unknown>[] = [];
-  const api = { setSecret: () => {}, heartbeat: async (body: Record<string, unknown>) => {
+  const end = vi.fn(async () => ({ ok: true }));
+  const api = { end, setSecret: () => {}, heartbeat: async (body: Record<string, unknown>) => {
     beats.push(body);
     return { runner_id: 1, incarnation: 1, messages: [], stale_courses: [], grant: { capabilities: [] } };
   } } as unknown as BatonApi;
@@ -1481,6 +1482,14 @@ it('S-BTN-20: pinned executor signals update the next heartbeat and block a leg 
       expect(beats.at(-1)).toMatchObject({ capabilities: [], withdrawn: names.map((capability) => ({ capability, reason: 'Account exhausted', probe_at: 2000 })) });
       expect(beats.at(-1)?.executor).toBeUndefined();
       await executor.stop(session, 'recovered');
+      await runner.tick();
+      expect(beats.at(-1)?.executor).toBeUndefined();
+      for (const [i, slot] of runs.entries()) {
+        const running = slot as unknown as { settleLeg(...args: unknown[]): Promise<unknown> };
+        expect(await running.settleLeg(i + 1, 'docs:WORK', { course: {} }, { at: 'filed', legName: 'review' },
+          { outcome: { kind: 'ok' }, script: null, ctx: {} })).toMatchObject({ end_reason: 'released:blocked' });
+      }
+      expect(end).toHaveBeenCalledTimes(2);
       await runner.tick();
       expect(beats.at(-1)?.executor).toEqual({ provides: names });
       expect(beats.at(-1)?.withdrawn).toBeUndefined();
@@ -1814,7 +1823,8 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     const options = { api, home: dir, repository: 'docs', stateFile, courses: [], beatEvery: 100,
       now: () => 0, verbose: false, homeScope: [], log: vi.fn() };
     const host = { retire: vi.fn(), savePlace: vi.fn(), ensureLegLocks: async () => true, isStopping: () => false, isDraining: () => false };
-    const sidecar = { tick: vi.fn(), leaseLost: false, parkEnd: vi.fn(), ackEnd: vi.fn(), landWithdrawal: vi.fn() };
+    const sidecar = { tick: vi.fn(), leaseLost: false, parkEnd: vi.fn(), ackEnd: vi.fn(), landWithdrawal: vi.fn(),
+      holdWithdrawal: vi.fn(), releaseWithdrawal: vi.fn() };
     const run = new ClaimRun(dir, options, state, { source: 'test', start: vi.fn(), stop: vi.fn(), exec: vi.fn(), end: vi.fn() }, sidecar, host);
     return { run, state, host, sidecar };
   }

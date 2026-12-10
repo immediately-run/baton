@@ -44,7 +44,7 @@ type SidecarOptions = Pick<RunnerOptions, 'api' | 'apiFor' | 'stateFile' | 'host
 };
 
 interface HeartbeatClaim {
-  blockOn?(capability: string): void;
+  blockOn?(entry: CapabilityWithdrawal): void;
   readonly claimId: number | null;
   readonly ticket: string;
   readonly checkout: string;
@@ -97,6 +97,7 @@ export class Sidecar {
   /** The ends Baton never answered (the network went with the lease), by claim: retried on
    *  every beat. */
   private pendingEnds = new Map<number, { body: Record<string, unknown>; settle?: EndSettlement; withdrawal?: string }>();
+  private readonly withdrawalsForEnds = new Map<number, CapabilityWithdrawal>();
   private sentWithdrawals = new Set<string>();
   private accountOutageSeen = new Map<string, number>();
   /** B-86: the capabilities the beats declare — null until the grant is known; a restart reads
@@ -173,11 +174,27 @@ export class Sidecar {
   withdraw(entry: CapabilityWithdrawal): void { this.executorWithdrawals.set(entry.capability, entry); }
   provide(capability: string): void { this.executorWithdrawals.delete(capability); }
 
-  private availability(courses = this.courses()) {
+  holdWithdrawal(claimId: number, entry: CapabilityWithdrawal): void {
+    this.withdrawalsForEnds.set(claimId, entry);
+  }
+
+  releaseWithdrawal(claimId: number): void {
+    if (!this.pendingEnds.has(claimId)) this.withdrawalsForEnds.delete(claimId);
+  }
+
+  private withdrawals() {
     const withdrawals = new Map(this.accountWithdrawals);
     for (const entry of [...(this.o.capabilityChecks?.withdrawals?.() ?? []), ...this.executorWithdrawals.values()]) {
       withdrawals.set(entry.capability, entry);
     }
+    return withdrawals;
+  }
+
+  private availability(courses = this.courses()) {
+    // Recovery may arrive during hand-off or a retry. Keep declaring the loss until the
+    // blocked end answers, so core can re-offer the leg without waiting for a snapshot.
+    const withdrawals = new Map([...this.withdrawalsForEnds.values()].map((entry) => [entry.capability, entry]));
+    for (const [name, entry] of this.withdrawals()) withdrawals.set(name, entry);
     const withdrawn = [...withdrawals.values()];
     const provides = [...new Set(this.o.provides?.(courses) ?? [])].filter((name) => !withdrawals.has(name));
     return { withdrawn, provides };
@@ -241,16 +258,12 @@ export class Sidecar {
     this.pendingEnds.set(id, { body, settle, withdrawal });
   }
 
-  private withdrawalSettled(name: string): boolean {
-    return this.sentWithdrawals.has(name) === this.availability().withdrawn.some((entry) => entry.capability === name);
-  }
-
   async landWithdrawal(name: string): Promise<boolean> {
-    if (this.sentWithdrawals.has(name) && this.withdrawalSettled(name)) return true;
+    if (!this.ticking && this.sentWithdrawals.has(name)) return true;
     // The first tick may join one whose body was built before the withdrawal.
     for (let n = 0; n < 2; n++) {
       try { await this.tick(); } catch { break; }
-      if (this.withdrawalSettled(name)) return true;
+      if (this.sentWithdrawals.has(name)) return true;
     }
     return false;
   }
@@ -316,6 +329,7 @@ export class Sidecar {
     if (this.locks && !live.some((x) => x.heartbeatLeg)) await this.locks.takeAll();
     await this.o.capabilityChecks?.refresh(() => this.o.now());
     await this.refreshAccounts();
+    for (const entry of this.withdrawals().values()) for (const slot of live) slot.blockOn?.(entry);
     const declaring = this.declaringList();
     // R-BTN-113, R-BTN-90 (B-188): each claim's running leg's link and finished run, by claim;
     // read at build time, so the answer below clears only what this beat carried.
@@ -332,7 +346,6 @@ export class Sidecar {
     const courses = this.courses();
     const availability = this.availability(courses);
     const { provides, withdrawn } = availability;
-    for (const entry of withdrawn) for (const slot of live) slot.blockOn?.(entry.capability);
     const body: Record<string, unknown> = {
       hostname: this.o.hostname, session_name: this.o.session, harness: this.o.harness, kind: 'vm',
       capabilities: declaring,
@@ -364,6 +377,8 @@ export class Sidecar {
       ...(fences.length ? { fenced: one && fences.length === 1 ? { claim_id: fences[0], terminated: true } : fences.map((id) => ({ claim_id: id, terminated: true })) } : {}),
       transcripts: spool.transcripts,
     };
+    // A recovery beat can clear a withdrawal even when its reply is lost.
+    this.sentWithdrawals.clear();
     const result = await this.sendHeartbeat(body, spool);
     if (!result) return;
     this.sentCourses = courses;
@@ -781,7 +796,7 @@ export class Sidecar {
   private async retryEnd(afterHeartbeat = false): Promise<void> {
     for (const [claimId, pending] of this.pendingEnds) {
       // Unlike ordinary retries, a withdrawal end needs the beat's declaration to land first.
-      if (pending.withdrawal ? !afterHeartbeat || !this.withdrawalSettled(pending.withdrawal) : afterHeartbeat) continue;
+      if (pending.withdrawal ? !afterHeartbeat || !this.sentWithdrawals.has(pending.withdrawal) : afterHeartbeat) continue;
       try {
         try {
           await this.o.api.end(claimId, pending.body);
@@ -796,6 +811,8 @@ export class Sidecar {
       } catch (e) {
         if (e instanceof BatonRefusal && e.code === 'claim-ended') this.pendingEnds.delete(claimId);
         else this.o.log(`baton: retrying the end Baton never answered (${msg(e)})`);
+      } finally {
+        this.releaseWithdrawal(claimId);
       }
     }
   }

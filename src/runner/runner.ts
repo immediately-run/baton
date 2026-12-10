@@ -215,7 +215,7 @@ export class Runner {
       } else if (isCapabilityWithdrawal(change) && !change.capability.startsWith('runner:')
         && !next.has(change.capability) && provided.delete(change.capability)) {
         this.sidecar.withdraw(change);
-        for (const slot of this.slots) slot.blockOn(change.capability);
+        for (const slot of this.slots) slot.blockOn(change);
       }
     });
   }
