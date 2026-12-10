@@ -298,7 +298,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `ticket show <ticket>` | reads one ticket | R-BTN-194 |
   | `ticket history <ticket>` | a ticket's history | R-BTN-81 |
   | `ticket why <ticket> [--replay]` | the latest selection verdict and why | R-BTN-205 |
-  | `ticket hold <ticket>`, `ticket unhold <ticket>`, `ticket expedite <ticket> [--clear]` (each `[--admin]`), `ticket cancel <ticket>` | the overrides | R-BTN-12, R-BTN-186 |
+  | `ticket hold <ticket> [--stop-holder [--yes]]`, `ticket unhold <ticket>`, `ticket expedite <ticket> [--clear]` (each `[--admin]`) | the overrides | R-BTN-12, R-BTN-186 |
   | `ticket route <ticket> <leg> \| --clear` | queues or clears a leg (proposed: [data model and API](../proposals/data-model-and-api.md#other-reads-and-owner-routes)) | R-BTN-83 |
   | `ticket adopt <ticket> [--at <station>] [--next <leg>] [--ran <leg>,…]` | places a ticket on its course (proposed: [ticket adopt](../proposals/ticket-adopt.md)) | R-BTN-39 |
   | `ticket resolve <ticket> <restart> [--condition <id>]` | resolves a condition | R-BTN-163 |

@@ -25,7 +25,7 @@ describe('the policy, pure', () => {
     }
     expect(countsAsFailed('released:lease-lost', true)).toBe(false);
     for (const r of ['reaped:owner', 'reaped:release-unacknowledged', 'reaped:legacy', 'released:stale-board', 'released:requested',
-      'released:owner-cancel', 'released:provider-suspended', 'released:provider-exhausted', 'released:course-changed', 'done', 'suspended:pr-open']) {
+      'released:owner-stop', 'released:provider-suspended', 'released:provider-exhausted', 'released:course-changed', 'done', 'suspended:pr-open']) {
       expect([r, countsAsFailed(r)]).toEqual([r, false]);
     }
   });

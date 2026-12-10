@@ -302,7 +302,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 | `released:blocked` | `released` | a prerequisite failed during the leg, or the account behind a capability it uses cannot serve, the runner's or its executor's end (R-BTN-126, R-BTN-72, R-BTN-107; the account case not built, B-549) | no |
 | `released:leg-timeout` | `released` | the running leg's deadline passed (R-BTN-167, R-BTN-90) | yes |
 | `released:requested` | `released` | an owner's release message, Stop leg, the runner's own stop signal (R-BTN-119, R-BTN-72), a session claim's `session release` (R-BTN-372) | no |
-| `released:owner-cancel` | `released` | Cancel: hold plus release (§6) | no |
+| `released:owner-stop` | `released` | Hold and stop the holder (R-BTN-12) | no |
 | `released:floor` | `released` | a guarantee a floor names broke on an arena the ticket reaches, and Baton released the claim (R-BTN-189) | no |
 | `released:provider-suspended` | `released` | retiring (B-549): a release message reports that the leg's provider account was suspended | no |
 | `released:provider-exhausted` | `released` | retiring (B-549): the leg reports that its provider account was exhausted | no |
@@ -325,7 +325,10 @@ history row. R-BTN-122 governs a repeated host-side end.
   class triggers is R-BTN-122's.
 - **A release** pushes the work done so far, then `close`, then `handoff` (R-BTN-72), except as
   R-BTN-119 and R-BTN-44 say. A holder told to release (a `release` message, §6) stops as
-  R-BTN-119 describes, ends `released:<reason>` and acknowledges.
+  R-BTN-119 describes, ends `released:<reason>` and acknowledges. `owner-cancel` is read
+  as `owner-stop` on legacy release requests and ends until R-BTN-197's `min` reaches the
+  first client release supporting Hold-and-stop. The two spellings are equivalent for
+  retrying an already-recorded end; the recorded reason is not rewritten.
 - Every end records a sync want (R-BTN-94).
 
 ### 9.5 Reaping and the fence

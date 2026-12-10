@@ -148,6 +148,9 @@ describe('plan: one request per command', () => {
       if (hit?.action.effect === 'destructive') expect(p).toMatchObject({ body: { confirm: true }, confirm: { yes: true } });
     }
     expect(plan('leg', ['stop', 'docs:A'])).toMatchObject({ stopLookup: '/v1/repositories/docs/tickets/A', confirm: { yes: false } });
+    expect(plan('ticket', ['hold', 'docs:A', '--stop-holder', '--yes'])).toMatchObject({
+      path: '/v1/owner/docs/overrides/A', body: { hold: true, stop_holder: true, confirm: true }, confirm: { yes: true },
+    });
     expect(() => plan('admin', ['repo', 'resync', 'docs', '--force'])).toThrow('not a flag');
     expect(() => plan('runner', ['status', 'NaN'])).toThrow('positive integer');
     expect(() => plan('owner', ['scope', 'resolve', 'docs'])).toThrow('positive integer');

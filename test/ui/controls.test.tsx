@@ -115,10 +115,11 @@ describe('controls from the registry (B-207 items 1, 3)', () => {
     }
     renderWithShell(<Stub />, { actions: actionsFor('owner', { ownsRepository: true }).filter((a) => a.id === 'ticket.hold') as Action[] });
     await screen.findByText('held: false');
-    fireEvent.click(screen.getByRole('button', { name: 'Hold a ticket' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hold…' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hold' }));
     await screen.findByText('held: true');
     const post = calls.find((c) => c.method === 'POST')!;
-    expect([post.path, post.body, post.headers['content-type']]).toEqual(['/v1/ui/overrides/docs%3AR3-1', { hold: true }, 'application/json']);
+    expect([post.path, post.body, post.headers['content-type']]).toEqual(['/v1/ui/overrides/docs%3AR3-1', { hold: true, stop_holder: false, confirm: true }, 'application/json']);
   });
 
   it('validates a required field before it sends, and sends the form’s values with the context', async () => {
@@ -274,15 +275,15 @@ describe('B-191’s scenario, the DOM half (B-207 item 6)', () => {
   it('an owner’s entries draw hold, expedite and stop; an administrator’s force-reap too', () => {
     mockFetch({});
     const owner = renderWithShell(<Controls view={TICKET} target={TARGET} />, { actions: actionsFor('owner', { ownsRepository: true }) as Action[] });
-    expect(names()).toEqual(expect.arrayContaining(['Hold a ticket', 'Lift a ticket’s hold', 'Stop…']));
+    expect(names()).toEqual(expect.arrayContaining(['Hold…', 'Lift a ticket’s hold', 'Stop…']));
     expect(names()).not.toContain('Force-reap a live claim…');
     owner.unmount();
     renderWithShell(<Controls view={TICKET} target={TARGET} />, { actions: actionsFor('administrator', { ownsRepository: true }) as Action[] });
-    expect(names()).toEqual(expect.arrayContaining(['Hold a ticket', 'Stop…', 'Force-reap a live claim…']));
+    expect(names()).toEqual(expect.arrayContaining(['Hold…', 'Stop…', 'Force-reap a live claim…']));
     // The destructive ones, each with a dialog, come last (B-222 placed the fence clear and the
     // completion's confirm and release on this screen too; the ticket's page draws those
     // against their own claims).
-    expect(names().indexOf('Force-reap a live claim…')).toBeGreaterThan(names().indexOf('Hold a ticket'));
+    expect(names().indexOf('Force-reap a live claim…')).toBeGreaterThan(names().indexOf('Hold…'));
     expect(names().slice(names().indexOf('Stop…')).every((n) => n === 'Stop…' || n!.endsWith('…'))).toBe(true);
   });
 
@@ -290,7 +291,7 @@ describe('B-191’s scenario, the DOM half (B-207 item 6)', () => {
     mockFetch({});
     const actions = actionsFor('owner', { ownsRepository: true }) as Action[];
     renderWithShell(<Controls view={TICKET} target={TARGET} allowed={['ticket.hold', 'leg.stop']} />, { actions });
-    expect(names()).toEqual(['Hold a ticket', 'Stop…']);
+    expect(names()).toEqual(['Hold…', 'Stop…']);
   });
 
   it('draws nothing where the session has no entry for the screen', () => {

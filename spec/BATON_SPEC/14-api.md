@@ -214,9 +214,9 @@ here; every other cause is its rule's.
 | `POST /v1/ui/messages` | session (administrator, owner) | `{to_runner_id, kind: "release" \| "status_request" \| "wind-down", payload}`; Stop is `{kind: "release", payload: {ticket_id, reason: "requested"}, confirm: true}` | `{id}`; `forbidden` for a `release` whose ticket `to_runner_id` does not hold; any other kind `invalid-params` | §6, §12.2, R-BTN-119 |
 | `POST /v1/admin/messages` | administrator | `{to_runner_id, kind: "release" \| "status_request" \| "wind-down", payload}`; Stop is `{kind: "release", payload: {ticket_id, reason: "requested"}, confirm: true}` | `{id}`; `forbidden` for a `release` whose ticket `to_runner_id` does not hold; any other kind `invalid-params` | §6, §12.2, R-BTN-119 |
 | `POST /v1/owner/{repository}/messages` | owner | `{to_runner_id, kind: "release" \| "status_request" \| "wind-down", payload}`; Stop is `{kind: "release", payload: {ticket_id, reason: "requested"}, confirm: true}` | `{id}`; `forbidden` for a `release` whose ticket `to_runner_id` does not hold; any other kind `invalid-params` Stop names a ticket here; status and wind-down require ownership of every arena the runner is granted on or holds a claim in. | §6, §12.2, R-BTN-119 |
-| `POST /v1/ui/overrides/{ticket}` | session (administrator, owner) | `{expedite}` or `{hold}` | `{ok: true}` | §6 |
-| `POST /v1/admin/overrides/{ticket}` | administrator | `{expedite}` or `{hold}` | `{ok: true}` | §6 |
-| `POST /v1/owner/{repository}/overrides/{ticket}` | owner | `{expedite}` or `{hold}` | `{ok: true}` The ticket must be in this arena. | §6 |
+| `POST /v1/ui/overrides/{ticket}` | session (administrator, owner) | `{expedite}` or `{hold, stop_holder?, confirm?}` | `{ok: true}` | R-BTN-12 |
+| `POST /v1/admin/overrides/{ticket}` | administrator | `{expedite}` or `{hold, stop_holder?, confirm?}` | `{ok: true}` | R-BTN-12 |
+| `POST /v1/owner/{repository}/overrides/{ticket}` | owner | `{expedite}` or `{hold, stop_holder?, confirm?}` | `{ok: true}` The ticket must be in this arena. | R-BTN-12 |
 | `POST /v1/owner/{repository}/tickets/{ticket}/needs/met` | person answer writer (R-BTN-120) | `{index, text}` | `{ok: true}` Acknowledges a current person need. | R-BTN-120 |
 | `POST /v1/ui/board/accept` | session (administrator) | `{repository, sha}` | `{ok: true}` (`repo.accept-post`); `not-found` for no such held history | R-BTN-11 |
 | `POST /v1/admin/board/accept` | administrator | `{repository, sha}` | `{ok: true}` (`repo.accept-post`); `not-found` for no such held history | R-BTN-11 |

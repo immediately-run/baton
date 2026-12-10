@@ -747,24 +747,35 @@ export class RunnerApi {
    *  acknowledged are sent again, so a lost response loses nothing. */
   // @model deliverTimeout sha256:2b0dc82667b1
   private deliver(runnerId: number, now: number) {
-    const out = this.rows<{ id: number; kind: string; payload_json: string | null; sent_at: number }>(
-      `SELECT id, kind, payload_json, sent_at FROM messages WHERE to_runner_id = ? AND status IN ('pending','delivered')
+    // Older sidecars match by ticket alone. Do not send a bound release after its claim ends.
+    // A pre-upgrade owner-cancel without a claim ID cannot safely be assigned to any holder.
+    const out = this.rows<{ id: number; kind: string; payload_json: string | null; sent_at: number; obsolete: number }>(
+      `SELECT id, kind, payload_json, sent_at,
+         CASE WHEN kind != 'release' THEN 0
+         WHEN json_extract(payload_json, '$.claim_id') IS NOT NULL THEN NOT EXISTS (
+           SELECT 1 FROM claims c WHERE c.id = json_extract(m.payload_json, '$.claim_id')
+             AND c.runner_id = m.to_runner_id AND c.ticket_id = json_extract(m.payload_json, '$.ticket_id') AND c.status = 'active'
+         ) WHEN from_principal GLOB 'owner:*' AND json_extract(payload_json, '$.reason') = 'owner-cancel' THEN 1
+         ELSE 0 END AS obsolete
+       FROM messages m WHERE to_runner_id = ? AND status IN ('pending','delivered')
        AND kind IN ('release','status_request','wind-down','unblocked') ORDER BY id`, runnerId);
+    for (const m of out) if (m.obsolete) this.exec(`UPDATE messages SET status = 'expired' WHERE id = ?`, m.id);
     this.exec(`UPDATE messages SET status = 'delivered', delivered_at = ? WHERE to_runner_id = ? AND status = 'pending'`, now, runnerId);
-    return out.map((m) => ({ id: m.id, kind: m.kind, payload: m.payload_json ? JSON.parse(m.payload_json) : null, sent_at: m.sent_at }));
+    return out.filter((m) => !m.obsolete).map((m) => ({ id: m.id, kind: m.kind, payload: m.payload_json ? JSON.parse(m.payload_json) : null, sent_at: m.sent_at }));
   }
 
-  /** `POST /v1/ui/messages`: a release (`requested`, `owner-cancel`, `provider-suspended`), a
+  /** `POST /v1/ui/messages`: a release (`requested`, `provider-suspended`), a
    *  status request, or a wind-down (B-109: the runner drains — its current leg completes, then
    *  it exits without claiming again), from the owner to one runner. */
   sendMessage(owner: string, body: unknown, scope?: { repository: string; owns: (id: string) => boolean }) {
     const m = checkMessage(body);
     if (!this.rows('SELECT 1 FROM runners WHERE id = ?', m.to_runner_id).length) throw new BatonError('not-found', 'no such runner');
     if (m.kind === 'release') {
-      const held = this.rows<{ repository_id: string }>(
-        `SELECT t.repository_id FROM claims c JOIN tickets t ON t.id = c.ticket_id
+      const held = this.rows<{ repository_id: string; id: number }>(
+        `SELECT t.repository_id, c.id FROM claims c JOIN tickets t ON t.id = c.ticket_id
          WHERE c.runner_id = ? AND c.ticket_id = ? AND c.status = 'active'`, m.to_runner_id, m.payload?.ticket_id as string)[0];
       if (!held || (scope && held.repository_id !== scope.repository)) throw new BatonError('forbidden', 'the runner does not hold this ticket in scope');
+      if (m.payload?.reason === 'owner-stop') m.payload.claim_id = held.id;
     } else if (scope) {
       // These messages affect the whole runner, not just work on the repository in the URL.
       const repos = this.rows<{ repository_id: string }>(
@@ -776,9 +787,21 @@ export class RunnerApi {
         throw new BatonError('forbidden', 'the runner is outside this owner’s scope');
       }
     }
+    return this.enqueueMessage(owner, m.to_runner_id, m.kind, m.payload);
+  }
+
+  /** R-BTN-12: called in the same transaction as the authorized hold. A ticket without a
+   *  holder is still held; a delayed stop must not stop a later claim after a lift. */
+  stopHolder(owner: string, ticket: string) {
+    const held = this.rows<{ id: number; runner_id: number }>(
+      `SELECT id, runner_id FROM claims WHERE ticket_id = ? AND status = 'active'`, ticket)[0];
+    if (held) this.enqueueMessage(owner, held.runner_id, 'release', { ticket_id: ticket, claim_id: held.id, reason: 'owner-stop' });
+  }
+
+  private enqueueMessage(owner: string, runner: number, kind: string, payload: Record<string, unknown> | null) {
     return this.exec<{ id: number }>(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status)
       VALUES (?, ?, ?, ?, ?, 'pending') RETURNING id`,
-      m.kind, m.payload ? JSON.stringify(m.payload) : null, `owner:${owner}`, m.to_runner_id, this.c.now()).one();
+      kind, payload ? JSON.stringify(payload) : null, `owner:${owner}`, runner, this.c.now()).one();
   }
 
   /** `POST /v1/runner/messages/{id}/ack`: the runner acknowledges; a status request's reply is
