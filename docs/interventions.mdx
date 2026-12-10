@@ -5519,3 +5519,17 @@ session's commands since 00:00 with this log and with GitHub.
   - `redo-1210.sh` runs each full suite, reruns failing files alone, then `land.sh --finish`; then `land.sh 794` in a new hm794 worktree.
   - Aborted #703's merge. B-556 and B-552 are asked of the owner.
 - **Autonomous handling:** -
+
+## 2026-12-10 06:56 — the model provider's usage limit is reached until 07:48Z
+
+- **Host:** bering, vltava2
+- **Tickets:** B-552, B-555, B-565, B-562, B-566
+- **Why it was needed:**
+  - vltava2 reported its agents failing with `litellm.RateLimitError … usage_limit_reached` ("plan_type":"prolite"), resetting at 2026-12-10T07:48:17Z (08:48 bering local).
+  - Bering shares the account: B-552's review and B-565's implement failed the same way, and B-555's review failed too. Each ended `released:cannot-finish:transient`, so Baton re-offers them.
+  - Until the reset, every agent leg on either host fails at its first model call.
+- **Resolution:**
+  - No drain: that is the owner's call; asked.
+  - After 08:48, retry anything Baton has held rather than re-offered (`baton.retries`, `attempts-exhausted`).
+  - The hand landings' local test suites do not use the model and go on.
+- **Autonomous handling:** -
