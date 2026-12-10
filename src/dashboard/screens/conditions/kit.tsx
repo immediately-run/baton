@@ -42,9 +42,7 @@ const CORE_KINDS: [type: string, kind: Kind][] = [
   ['baton.contract', { name: 'Contract refused', glyph: '■', tone: 'bad' }],
   ['baton.unranked', { name: 'Tickets missing a rank', glyph: '▲', tone: 'warn' }],
   ['baton.stalled', { name: 'Stalled', glyph: '▲', tone: 'warn' }],
-  ['baton.unclaimable', { name: 'No asking runner could take this leg', glyph: '▲', tone: 'warn' }],
-  ['baton.runner-starved', { name: 'Runner unable to claim queued work', glyph: '▲', tone: 'warn' }],
-  ['baton.no-runner', { name: 'Queued work has no live runner', glyph: '▲', tone: 'warn' }],
+  ['baton.queue-health', { name: 'Queued legs waiting 15 minutes or more', glyph: '▲', tone: 'warn' }],
   ['error', { name: 'Error', glyph: '■', tone: 'bad' }],
   ['warning', { name: 'Warning', glyph: '▲', tone: 'warn' }],
 ];
@@ -111,12 +109,10 @@ export function Options({ question }: { question: Question }) {
   const options = Array.isArray(question.options) ? question.options : [];
   return (
     <div className="needs-answer">
-      {question.text?.finding ? <p><Text value={question.text.finding} /></p> : null}
-      {question.text?.question ? <p><Text value={question.text.question} /></p> : null}
       <ul className="needs-options" aria-label="Options">
         {options.map((o) => (
           <li key={textOf(o.id)}>
-            <span className="needs-option"><Text mono value={o.id} />{o.label ? <> — <Text value={o.label} /></> : null}{o.recommended ? ' (recommended)' : null}{o.action ? <> — <Text value={o.action} /></> : null}</span>
+            <span className="needs-option"><Text mono value={o.id} />{o.action ? <> — <Text value={o.action} /></> : null}</span>
             <CliLine>baton decision answer -i KEY <Text value={question.ticket_id} /> <Text value={o.id} /></CliLine>
           </li>
         ))}

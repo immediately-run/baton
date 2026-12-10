@@ -1,3 +1,4 @@
+import { attestationPins } from './fido';
 // baton.ts — the host-neutral composition root (R-BTN-55): wire the core modules to the
 // host's ports and sequence startup, requests and the alarm. The front verifies what it can;
 // signed requests finish verification in the core before their route acts.
@@ -18,7 +19,6 @@ import { batonNow } from '../shared/baton.mjs';
 import { RunnerApi } from './runnerApi';
 import { Claims } from './claims';
 import { NoProgress } from './noProgress';
-import { forgeScope } from './forgeScope';
 import { Cutover } from './cutover';
 import { Mirror } from './mirror';
 import { hiddenSessionLink } from './links';
@@ -133,10 +133,11 @@ export class BatonCore {
     this.deprecated = new Deprecated(this.store);
     this.outside = ports.gate ? (work) => ports.gate!.outside(work) : (work) => work();
     const store = this.store;
-    this.registry = new Registry({ store, now: () => this.now(), forgeSecretEntry: (repository) => forgeSecrets(ports.config)[repository], ensurePolicy: (repository, forge) => this.policies.ensure(repository, forge) });
+    this.registry = new Registry({ store, now: () => this.now(), forgeSecretEntry: (repository) => forgeSecrets(ports.config)[repository],
+      ensurePolicy: (repository, forge) => this.policies.ensure(repository, forge), humanBreakGlass: () => this.humanBreakGlass() });
     // §12.8 (B-145): the policy store, before everything that reads a knob — the claims' floor
     // rule, the heartbeat's reports and pins, the owner routes' approver checks.
-    this.policies = new Policies({ store, now: () => this.now(), releaseForFloor: (repository) => this.claims.releaseForFloor(repository) }, ports.config.BATON_HUMAN_KEY);
+    this.policies = new Policies({ store, now: () => this.now(), releaseForFloor: (repository) => this.claims.releaseForFloor(repository) }, ports.config.BATON_HUMAN_KEY, attestationPins(ports.config));
     // R3-1258: the capacity envelope (R-BTN-87) and owner state (R-BTN-88).
     this.capacity = new Capacity({ store, now: () => this.now(), config: ports.config });
     this.syncWants = new SyncWants({ store, now: () => this.now() });
@@ -194,7 +195,7 @@ export class BatonCore {
     // R-BTN-116: a person leg's question and answer. Its arrival moves the ticket as a claim's
     // does — the queues' membership follows (R-BTN-79), the blocks are re-evaluated (R-BTN-75),
     // a sync is asked (R-BTN-73) — and what it may not apply it records, never refusing (R-BTN-39).
-    this.questions = new Questions({ store, restartRuns: (ticket, leg) => this.claims.restartRuns(ticket, leg), now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
+    this.questions = new Questions({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
       queued: (ticket) => this.queues.touch(ticket), reevaluate: (ticket) => {
         if (this.conditions.dependencyEnded(ticket)) this.conditions.settleDependencies(repositoryOf(ticket), ticket);
         this.noProgress.settle(ticket);
@@ -218,8 +219,8 @@ export class BatonCore {
       linkBases: (ticket) => this.blocks.linkBases(ticket), conditionBlocks: (ticket) => this.blocks.write([ticket], ['condition']) });
     this.noProgress = new NoProgress(store, this.conditions, (repo, course) => this.stations.graph(repo, course), () => this.now());
     this.queueHealth = new QueueHealth(store);
-    this.claims = new Claims({ store, questions: this.questions, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
-      schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course),
+    this.claims = new Claims({ store, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
+      schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course), queueHealth: this.queueHealth,
       dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) ,
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
       conditions: this.conditions, runnerFaults: new RunnerFaults(store, () => this.now(), this.conditions),
@@ -526,7 +527,7 @@ export class BatonCore {
         stage = 'webhook rotation';
         webhookExpiry = this.checkWebhookRotation(now);
         stage = 'queue health';
-        this.queueHealth.alarm(this.now());
+        this.queueHealth.alarm(this.now(), this.conditions);
         this.provenance.prune(this.now());
         // R-BTN-81: the history of tickets closed 90 days ago goes.
         stage = 'history.purge';

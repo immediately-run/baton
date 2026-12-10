@@ -1,3 +1,9 @@
+var __defProp = Object.defineProperty;
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
+
 // src/core/forges.ts
 var FORGE_SHAPES = {
   github: { depth: [2, 2], pr: "/pull/", blob: "/blob/", commit: "/commit/", dispatch: "github-app", dispatchOrigin: "https://api.github.com", dispatchInput: "workflow-path", defaultOrigin: "https://github.com", ci: "github-actions" },
@@ -83,7 +89,7 @@ function unchangedPreparations(commits, markers, fixed) {
 function contentHeads(commits, markers, preparations) {
   const unchanged = /* @__PURE__ */ new Map();
   if (preparations?.size) {
-    for (const { sha, parent } of commits) if (parent && preparations.get(sha) === parent) unchanged.set(sha, parent);
+    for (const { sha: sha2, parent } of commits) if (parent && preparations.get(sha2) === parent) unchanged.set(sha2, parent);
   }
   for (const m of markers) unchanged.set(m.sha, m.tested);
   return (head) => {
@@ -98,12 +104,6 @@ function contentHeads(commits, markers, preparations) {
 
 // src/defaults/review-question.ts
 import { createHash } from "node:crypto";
-
-// src/core/decisionTypes.ts
-var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
-var OWNER_QUESTION_SCHEMA = "std:owner-question@1";
-var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
-var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
 
 // src/core/http.ts
 var BatonError = class extends Error {
@@ -161,6 +161,10 @@ var RESOURCES = [
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
 
+// src/core/decisionTypes.ts
+var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
+var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
+
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;
@@ -202,6 +206,7 @@ var DETAIL_SCHEMAS = {
   "decision-packet": { ...COMMON, item: TEXT },
   other: { ...COMMON }
 };
+var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
 var DEPENDENCY_EVIDENCE = displayLine(200);
 var DECISION_OPTION_LABEL = displayLine(100);
@@ -267,25 +272,10 @@ function fixQuestionDecision(round, blockers, url, spent) {
   };
 }
 
-// src/defaults/host-flaky.ts
-var HOST_FLAKY_SCHEMA = "std:host-flaky@1";
-
 // src/defaults/course-pr.ts
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
 var DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
-var DECIDE_INPUT = { answer: { from: "decide.answer", required: false } };
-var DECIDE_REVIEW_INPUT = { ...DECIDE_INPUT, "review-question": { from: "review.review-question", required: false } };
-var DECIDE_LEG = {
-  kind: "person",
-  asks: "owner",
-  answer_source: "person",
-  from: ["pr-open", "reviewed", "fixed", "adjudicated"],
-  to: ["reviewed", "fixed", "adjudicated"],
-  options: [{ id: "fix", reached: "reviewed", grants: ["review"] }, { id: "retest", reached: "fixed", grants: ["review"] }, { id: "accept", reached: "adjudicated" }],
-  question_from: [{ output: "review-question", option: "fix" }, { output: "merge-question" }, { output: "gate-question" }],
-  label: "The owner decides"
-};
 var CREATE_PR_COURSE = {
   start: "filed",
   start_leg: "implement",
@@ -310,21 +300,17 @@ var CREATE_PR_COURSE = {
   },
   legs: {
     implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
-    "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: {
-      "gate-question": { schema: OWNER_QUESTION_SCHEMA, required: false },
-      "host-flaky": { schema: HOST_FLAKY_SCHEMA, required: false }
-    }, autonomous: true, label: "Run the deterministic tests" },
+    "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
     // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
     // findings goes through fix and the gate first; the answer itself grants its one review.
     // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
     // make sense now that legs are sandboxed and isolated); a deployment with one runner could
     // review nothing. The review instructions still ask for a different model when one is offered.
-    review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, outputs: { "review-question": { schema: REVIEW_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
+    review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
     "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
-    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
+    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
     adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
-    merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, inputs: DECIDE_INPUT, outputs: { "merge-question": { schema: OWNER_QUESTION_SCHEMA, required: false }, "gate-question": { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
-    decide: DECIDE_LEG,
+    merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
     confirm: { from: ["delivered"], to: ["confirmed", "filed"], kind: "person", asks: "owner", answer_source: "person", max_runs: 3, label: "A person confirms it was already delivered" },
@@ -578,7 +564,7 @@ function noPushPlacement(path, pr, markers, journal, input, bounds) {
   }));
   const content = contentHeads(pr.commits, markers, prepared);
   if (!marker || !lastGate || !pr.commits.some((c) => c.sha === fix.evidence) || content(marker.sha) !== content(lastGate.sha) || content(marker.sha) !== content(fix.evidence) || content(marker.sha) !== content(head) || review.headSha && content(review.headSha) !== content(head)) return fallback();
-  const decision = fixQuestionDecision(path.filter((s) => s.leg === "fix").length, blockingCount(review.body ?? ""), pr.url ?? null, (input.reviewRuns ?? rounds) >= bounds.rounds);
+  const decision = fixQuestionDecision(path.filter((s) => s.leg === "fix").length, blockingCount(review.body ?? ""), pr.url ?? null, rounds >= bounds.rounds);
   switch (input.answers.get(decision.id)) {
     case "park":
       return at("fixed", path, []);
@@ -631,7 +617,7 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   const last = position?.station ?? path.at(-1).reached;
   const verdict = bounds.gate ? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
   const replacementAtReviewed = bounds.gate && isReplacementAtReviewed(last, input.reviews);
-  const spent = (input.reviewRuns ?? rounds) >= bounds.rounds;
+  const spent = rounds >= bounds.rounds;
   const answer = bounds.gate ? input.answers.get(`review-rounds-${rounds}`) : void 0;
   const fixed = last === "fixed" || replacementAtReviewed;
   const reReview = last === "fixed" && input.pendingConflictReview && graph.legs?.["review-resolution"] != null;
@@ -749,9 +735,9 @@ var readsRepo = (t, f, home) => {
   const repo = f.repository ?? home ?? null;
   return repo == null || home == null || sameRepo(repo, home) || (t.repos ?? []).some((r) => sameRepo(r, repo));
 };
-function ticketOwns(t, pr, patterns, repository) {
-  if (!readsRepo(t, pr, repository)) return false;
-  return prRefs(t.course?.prs ?? [], repository).some((r) => refNames(r, pr, repository)) || pr.sameRepository !== false && patterns.some((p) => branchMatches(p.replace(/\{ticket\}/g, t.id), pr.head));
+function ticketOwns(t, pr, patterns, repository2) {
+  if (!readsRepo(t, pr, repository2)) return false;
+  return prRefs(t.course?.prs ?? [], repository2).some((r) => refNames(r, pr, repository2)) || pr.sameRepository !== false && patterns.some((p) => branchMatches(p.replace(/\{ticket\}/g, t.id), pr.head));
 }
 function together(facts) {
   if (facts.length === 1) return facts[0];
@@ -787,14 +773,6 @@ function stationsPr(ctx) {
     if (ctx.closed.has(t.id)) continue;
     const mine = ctx.facts.filter((f) => f.state !== "closed" && ticketOwns(t, f, patterns, ctx.repository));
     const recorded = ctx.baton?.outside?.positions[t.id];
-    const last = recorded?.path?.at(-1);
-    if (bounds.gate && graph.legs?.decide && recorded?.path && last?.leg === "decide" && last.reached === recorded.station) {
-      const next = { reviewed: "fix", fixed: "run-tests", adjudicated: "merge" }[last.reached];
-      if (next && graph.legs[next]) {
-        stations[t.id] = at(recorded.station, recorded.path, [{ leg: next, state: "ready", waiting_on: null }]);
-        continue;
-      }
-    }
     const question = stationQuestions.get(t.id);
     let questionPlacement;
     if (bounds.gate && recorded?.station === "reviewed" && recorded.path?.at(-1)?.leg === "review" && question) {
@@ -901,8 +879,7 @@ function stationsPr(ctx) {
       position,
       questionFix,
       questionFixes,
-      pendingConflictReview,
-      reviewRuns: recorded?.run_counts?.review
+      pendingConflictReview
     };
     const fixedPlacement = position?.station !== "fixed" || fact.state !== "open" || pendingConflictReview ? void 0 : open.length === 1 && home.length === 1 && home[0].sameRepository !== false ? noPushPlacement(position.path, home[0], counted.get(home[0]), journal, input, bounds) : gate !== "red" && home.length === 1 && position.path.at(-1)?.leg === "fix" && journal[0]?.leg === "fix" && fixStart(journal[0]) ? at("fixed", position.path, [{ leg: "run-tests", state: "ready", waiting_on: null }]) : void 0;
     const placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
@@ -968,7 +945,7 @@ function stationsReviewPr(ctx) {
     const verdicts = verdictsOf(fact);
     const path = verdicts.map((v) => ({ leg: "review", reached: verdictOf(v) === "approve" ? "approved" : "changes-requested" }));
     const station = path.at(-1)?.reached ?? "requested";
-    if (station === "approved") {
+    if (station === "approved" && fact.state === "open") {
       stations[t.id] = at("approved", path, []);
       continue;
     }
@@ -994,6 +971,343 @@ function stationsReviewPr(ctx) {
   }
   return { stations, markers: [], course_data: {} };
 }
+
+// node_modules/jose/dist/webapi/util/errors.js
+var errors_exports = {};
+__export(errors_exports, {
+  JOSEAlgNotAllowed: () => JOSEAlgNotAllowed,
+  JOSEError: () => JOSEError,
+  JOSENotSupported: () => JOSENotSupported,
+  JWEDecryptionFailed: () => JWEDecryptionFailed,
+  JWEInvalid: () => JWEInvalid,
+  JWKInvalid: () => JWKInvalid,
+  JWKSInvalid: () => JWKSInvalid,
+  JWKSMultipleMatchingKeys: () => JWKSMultipleMatchingKeys,
+  JWKSNoMatchingKey: () => JWKSNoMatchingKey,
+  JWKSTimeout: () => JWKSTimeout,
+  JWSInvalid: () => JWSInvalid,
+  JWSSignatureVerificationFailed: () => JWSSignatureVerificationFailed,
+  JWTClaimValidationFailed: () => JWTClaimValidationFailed,
+  JWTExpired: () => JWTExpired,
+  JWTInvalid: () => JWTInvalid
+});
+var JOSEError = class extends Error {
+  static code = "ERR_JOSE_GENERIC";
+  code = "ERR_JOSE_GENERIC";
+  constructor(message, options) {
+    super(message, options), this.name = this.constructor.name, Error.captureStackTrace?.(this, this.constructor);
+  }
+};
+var JWTClaimValidationFailed = class extends JOSEError {
+  static code = "ERR_JWT_CLAIM_VALIDATION_FAILED";
+  code = "ERR_JWT_CLAIM_VALIDATION_FAILED";
+  claim;
+  reason;
+  payload;
+  constructor(message, payload, claim = "unspecified", reason = "unspecified") {
+    super(message, { cause: { claim, reason, payload } }), this.claim = claim, this.reason = reason, this.payload = payload;
+  }
+};
+var JWTExpired = class extends JOSEError {
+  static code = "ERR_JWT_EXPIRED";
+  code = "ERR_JWT_EXPIRED";
+  claim;
+  reason;
+  payload;
+  constructor(message, payload, claim = "unspecified", reason = "unspecified") {
+    super(message, { cause: { claim, reason, payload } }), this.claim = claim, this.reason = reason, this.payload = payload;
+  }
+};
+var JOSEAlgNotAllowed = class extends JOSEError {
+  static code = "ERR_JOSE_ALG_NOT_ALLOWED";
+  code = "ERR_JOSE_ALG_NOT_ALLOWED";
+};
+var JOSENotSupported = class extends JOSEError {
+  static code = "ERR_JOSE_NOT_SUPPORTED";
+  code = "ERR_JOSE_NOT_SUPPORTED";
+};
+var JWEDecryptionFailed = class extends JOSEError {
+  static code = "ERR_JWE_DECRYPTION_FAILED";
+  code = "ERR_JWE_DECRYPTION_FAILED";
+  constructor(message = "decryption operation failed", options) {
+    super(message, options);
+  }
+};
+var JWEInvalid = class extends JOSEError {
+  static code = "ERR_JWE_INVALID";
+  code = "ERR_JWE_INVALID";
+};
+var JWSInvalid = class extends JOSEError {
+  static code = "ERR_JWS_INVALID";
+  code = "ERR_JWS_INVALID";
+};
+var JWTInvalid = class extends JOSEError {
+  static code = "ERR_JWT_INVALID";
+  code = "ERR_JWT_INVALID";
+};
+var JWKInvalid = class extends JOSEError {
+  static code = "ERR_JWK_INVALID";
+  code = "ERR_JWK_INVALID";
+};
+var JWKSInvalid = class extends JOSEError {
+  static code = "ERR_JWKS_INVALID";
+  code = "ERR_JWKS_INVALID";
+};
+var JWKSNoMatchingKey = class extends JOSEError {
+  static code = "ERR_JWKS_NO_MATCHING_KEY";
+  code = "ERR_JWKS_NO_MATCHING_KEY";
+  constructor(message = "no applicable key found in the JSON Web Key Set", options) {
+    super(message, options);
+  }
+};
+var JWKSMultipleMatchingKeys = class extends JOSEError {
+  [Symbol.asyncIterator] = async function* () {
+  };
+  static code = "ERR_JWKS_MULTIPLE_MATCHING_KEYS";
+  code = "ERR_JWKS_MULTIPLE_MATCHING_KEYS";
+  constructor(message = "multiple matching keys found in the JSON Web Key Set", options) {
+    super(message, options);
+  }
+};
+var JWKSTimeout = class extends JOSEError {
+  static code = "ERR_JWKS_TIMEOUT";
+  code = "ERR_JWKS_TIMEOUT";
+  constructor(message = "request timed out", options) {
+    super(message, options);
+  }
+};
+var JWSSignatureVerificationFailed = class extends JOSEError {
+  static code = "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
+  code = "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
+  constructor(message = "signature verification failed", options) {
+    super(message, options);
+  }
+};
+
+// src/core/auth.ts
+var TOKEN_FAULTS = [
+  errors_exports.JWTExpired,
+  errors_exports.JWTClaimValidationFailed,
+  errors_exports.JWTInvalid,
+  errors_exports.JWSInvalid,
+  errors_exports.JWSSignatureVerificationFailed,
+  errors_exports.JWKSNoMatchingKey,
+  errors_exports.JWKSMultipleMatchingKeys,
+  errors_exports.JOSEAlgNotAllowed,
+  errors_exports.JOSENotSupported
+];
+var SIGNATURE_WINDOW_MS = 5 * 6e4;
+var NONCE_TTL_MS = 2 * SIGNATURE_WINDOW_MS + 6e4;
+var MAX_SIGNED_BODY = 1 << 20;
+var SSHSIG_MAGIC = new TextEncoder().encode("SSHSIG");
+
+// src/core/policy.ts
+var COOPERATIVE = {
+  approvers: { members: ["owner"], trust: ["owner"], policy: ["owner"] },
+  human_key: "any",
+  grants: { default_trust: "trusted", one_per_domain: false, trusted_domain: "shared" },
+  refs: {
+    default_branch: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    tags: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    other: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    baton: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    legs: ["runner", "trusted-runner", "human"]
+  },
+  paths: { protected: [], control: "any", tickets: "any" },
+  merge: { trusted: false, reviews: { count: 0, distinct: [] }, checks: "optional" },
+  authorship: "any",
+  tickets: { created: "filed" },
+  outbox: {
+    git: { deliverers: ["courier"], trust: "any" }
+  },
+  inputs: { board: ["sync-key", "ci-identity", "machine"], answers: "git" },
+  // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
+  // executor's `service:` key.
+  attestations: {
+    "std:wrote@1": ["baton"],
+    "std:ran@1": ["baton"],
+    "std:review@1": ["baton"],
+    "std:approval@1": ["human"],
+    "std:branch-deletion@1": ["baton"],
+    "std:arrival@1": ["runner", "sync"],
+    "std:evidence@1": ["sync"]
+  },
+  readings: { "*": { writers: ["admin", "instrument", "runner"] } }
+};
+var PROTECTED = {
+  ...COOPERATIVE,
+  repos: { unlisted: "none" },
+  approvers: { members: ["human"], trust: ["human"], policy: ["human"] },
+  grants: { default_trust: "untrusted", one_per_domain: true, trusted_domain: "separate" },
+  refs: {
+    ...COOPERATIVE.refs,
+    default_branch: ["trusted-runner", "human"],
+    tags: ["trusted-runner", "human"],
+    other: ["trusted-runner", "human"]
+  },
+  paths: { protected: [], control: "human", tickets: "approval" },
+  merge: { trusted: true, reviews: { count: 2, distinct: ["trust_domain", "model_family"] }, checks: "required" },
+  tickets: { created: "proposed" },
+  outbox: {
+    git: { deliverers: ["trusted-runner"], trust: "trusted" }
+  },
+  inputs: { board: ["sync-key", "ci-identity"], answers: "attestation" },
+  attestations: { ...COOPERATIVE.attestations, "std:arrival@1": ["runner"] }
+};
+var PROTECTED_SIGNED = { ...PROTECTED, human_key: "hardware", authorship: "signed" };
+var PLAIN_GIT = {
+  ...COOPERATIVE,
+  inputs: { board: ["sync-key", "machine"], answers: "git" }
+};
+var PROTECTION_WINDOW_MS = 24 * 36e5;
+
+// src/shared/std.mjs
+var str = (extra = {}) => ({ type: "string", minLength: 1, maxLength: 256, ...extra });
+var sha = str({ pattern: "^[0-9a-f]{40}([0-9a-f]{24})?$" });
+var repository = str({ description: "the repository as the course names it" });
+var closed = (properties, required) => ({ type: "object", additionalProperties: false, properties, required });
+var STD = Object.freeze({
+  "std:git.commit@1": {
+    ...closed({ repository, sha }, ["repository", "sha"]),
+    "x-baton-view": { title: "a commit in {/repository}", summary: "{/sha}", fields: [{ label: "sha", pointer: "/sha", as: "text" }] }
+  },
+  "std:git.file@1": {
+    ...closed({ repository, commit: sha, path: str(), blob: sha }, ["repository", "commit", "path"]),
+    "x-baton-view": { title: "{/path}", summary: "at {/commit} in {/repository}", fields: [{ label: "path", pointer: "/path", as: "text" }] }
+  },
+  "std:forge.change@1": {
+    ...closed({
+      repository,
+      number: { type: "integer", minimum: 1 },
+      url: str({ format: "uri" }),
+      head_sha: sha,
+      state: { type: "string", enum: ["open", "closed", "merged", "draft"] }
+    }, ["repository", "number", "url", "head_sha", "state"]),
+    "x-baton-view": {
+      title: "change #{/number} in {/repository}",
+      fields: [
+        { label: "state", pointer: "/state", as: "status", tones: { open: "info", merged: "ok", closed: "warn", draft: "info" } },
+        { label: "url", pointer: "/url", as: "link" },
+        { label: "head", pointer: "/head_sha", as: "text" }
+      ]
+    }
+  },
+  "std:forge.comment@1": {
+    ...closed({ url: str({ format: "uri" }), change: str({ format: "uri" }), author: str() }, ["url"]),
+    "x-baton-view": { title: "a comment", fields: [{ label: "url", pointer: "/url", as: "link" }, { label: "author", pointer: "/author", as: "text" }] }
+  },
+  "std:forge.check@1": {
+    ...closed({
+      repository,
+      sha,
+      name: str(),
+      conclusion: { type: "string", enum: ["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required"] },
+      check_id: str()
+    }, ["repository", "sha", "name", "conclusion"]),
+    "x-baton-view": {
+      title: "{/name}",
+      summary: "a check in {/repository} at {/sha}",
+      fields: [{ label: "conclusion", pointer: "/conclusion", as: "status", tones: {
+        success: "ok",
+        failure: "bad",
+        timed_out: "bad",
+        action_required: "warn",
+        cancelled: "warn",
+        skipped: "info",
+        neutral: "info"
+      } }]
+    }
+  },
+  "std:object@1": {
+    ...closed({
+      uri: str({ format: "uri" }),
+      digest: str({ pattern: "^sha256:[0-9a-f]{64}$" }),
+      media_type: str(),
+      size: { type: "integer", minimum: 0 }
+    }, ["uri", "digest", "media_type", "size"]),
+    "x-baton-view": {
+      title: "{/media_type}",
+      summary: "{/digest}",
+      fields: [{ label: "size", pointer: "/size", as: "number", unit: "bytes" }, { label: "uri", pointer: "/uri", as: "link" }]
+    }
+  },
+  "std:url@1": {
+    ...closed({ url: str({ format: "uri" }) }, ["url"]),
+    "x-baton-view": { title: "a url", fields: [{ label: "url", pointer: "/url", as: "link" }] }
+  },
+  "std:effect@1": {
+    ...closed({ kind: str(), ref: str(), at: str({ format: "date-time" }) }, ["kind", "at"]),
+    "x-baton-view": { title: "{/kind}", fields: [{ label: "at", pointer: "/at", as: "time" }, { label: "ref", pointer: "/ref", as: "text" }] }
+  },
+  // R-BTN-116: a person's answer to a person leg — `{id, leg, option, reached, ref?, answered_by?,
+  // commit?}`. `ref` names the answer for R-BTN-39's idempotence and is required of a sync
+  // attestation (the commit that wrote it), optional of a person's own; the fields are checked
+  // against the leg's question and options when the answer is applied, not by this shape.
+  "std:decision@1": {
+    ...closed({
+      id: str(),
+      leg: str(),
+      option: str(),
+      reached: str(),
+      ref: str(),
+      answered_by: str(),
+      commit: sha
+    }, ["id", "leg", "option", "reached"]),
+    "x-baton-view": { title: "{/option}", summary: "decision {/id}", fields: [{ label: "answered by", pointer: "/answered_by", as: "text" }, { label: "reached", pointer: "/reached", as: "text" }, { label: "leg", pointer: "/leg", as: "text" }] }
+  },
+  "std:review-question@1": {
+    ...closed({
+      finding: str({ maxLength: 300 }),
+      question: str({ maxLength: 300 }),
+      options: { type: "array", minItems: 2, maxItems: 4, items: str({ maxLength: 100 }) },
+      recommended: { type: "integer", minimum: 0, maximum: 3 }
+    }, ["finding", "question", "options", "recommended"]),
+    "x-baton-view": { title: "{/question}", fields: [{ label: "finding", pointer: "/finding", as: "text" }] }
+  },
+  "std:ticket-dependency@1": {
+    ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ["ticket", "evidence"]),
+    "x-baton-view": { title: "Missing prerequisite {/ticket}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
+  },
+  "std:host-flaky@1": {
+    ...closed({ host: str(), files: {
+      type: "array",
+      minItems: 1,
+      maxItems: 5,
+      items: closed({ file: str(), seconds: { type: "number", minimum: 0, maximum: 18e3 } }, ["file", "seconds"])
+    } }, ["host", "files"]),
+    "x-baton-view": { title: "Passed on isolated reruns", summary: "on {/host}", fields: [{ label: "first file", pointer: "/files/0/file", as: "text" }] }
+  },
+  // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
+  // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only
+  // that subset's keywords (no `pattern`, no `format`) and a fraction in fixed point
+  // (`remaining_permille`). The library's one OPEN schema: a provider's resource schema refines
+  // it by adding fields, so `additionalProperties` is not false and a refinement must restate
+  // the base's own bounds (R-BTN-108).
+  "std:api-capacity@1": {
+    type: "object",
+    properties: {
+      window_s: { type: "integer", minimum: 1 },
+      remaining_permille: { type: "integer", minimum: 0, maximum: 1e3 },
+      resets_at_min: { type: "integer", minimum: 0 }
+    },
+    required: ["window_s", "remaining_permille"],
+    "x-baton-view": {
+      title: "API capacity",
+      fields: [
+        { label: "remaining", pointer: "/remaining_permille", as: "gauge", max: 1e3, unit: "\u2030" },
+        { label: "window", pointer: "/window_s", as: "number", unit: "s" },
+        { label: "resets at", pointer: "/resets_at_min", as: "number", unit: "min" }
+      ]
+    }
+  }
+});
+
+// src/core/courses.ts
+var COURSE_FILE_MAX_BYTES = 64 * 1024;
+var REGISTRY_SCHEMA_BYTES_MAX = 2 * 1024 * 1024;
+
+// src/core/board.ts
+var SYNC_ATTESTATION_BYTES = 1 << 20;
 
 // src/defaults/output-evidence.ts
 var MAX = 256 * 1024;
@@ -1223,7 +1537,7 @@ var CREATE_PR = {
     // there rather than spend a fix the owner has not asked for (round 1, finding 6).
     review: { ask: { ...VERDICT2, values: [...VERDICT2.values, "owner"] }, positions: {
       approve: { reached: "reviewed", next: "merge" },
-      owner: { reached: "reviewed", next: "decide", suspend: true },
+      owner: { reached: "reviewed", next: "fix", suspend: true },
       changes: { reached: "reviewed", next: "fix", atRun: {
         min: "review-limit",
         position: { reached: "reviewed", next: "adjudicate", suspend: true }

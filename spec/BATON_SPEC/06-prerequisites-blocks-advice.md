@@ -53,11 +53,14 @@ Not built, each a design its rule below still states:
     named station exists in the selectable course.
   - **The ticket source decides which dependencies are open** and posts only those; Baton keeps
     no second dependency store. The default markdown source translates `depends_on: [<id>]` to
-    `{ticket: <id>, done: true, leg: <start_leg>}`, a qualified id as written, resolved by the
-    sync's dependencies read (§4.4). `parent` is a link, never a block.
-  - **Outside needs.** A ticket posts at most 32 ordered entries, each with `kind` and at most
-    128 characters of nonempty plain `text`. For a `release` the text is an exact npm package
-    and version, and the sync posts the boolean `met`. A `person` entry cannot post `met`.
+    `{ticket: <id>, done: true, leg: <start_leg>}` and `waits_for: [<id>]` to
+    `{ticket: <id>, done: true}`. Either list posts qualified ids as written, resolved by the
+    sync's dependencies read (§4.4). A new `waits_for` on an accepted post gates the next leg,
+    not a leg already running. `parent` is a link, never a block.
+  - **Outside needs.** A ticket posts at most 32 ordered entries, each with `kind` and nonempty
+    plain `text` limited to the person-need bound in R-BTN-33 for either kind. For a `release`
+    the text is an exact npm package and version, and the sync posts the boolean `met`. A
+    `person` entry cannot post `met`.
     `baton owner need met <repository> <ticket> <index> [--] <text>` acknowledges a current `person`
     entry by its one-based index and exact text. Use `--` before the single text argument to
     pass flag-shaped text literally. If that index no longer names a person need
@@ -87,6 +90,8 @@ Not built, each a design its rule below still states:
     blocks index, never the board. A runner key granted on the arena, its owners and a
     dashboard session may ask; the dashboard's **Ready** (§11) shows it for a ticket no runner is
     eligible for.
+    `baton leg why --runner-state FILE` uses the session secret from that runner's private
+    state file and asks as `runner=me`; without the option the command keeps the fleet view.
 
 ### 6.2 Blocks
 
@@ -127,18 +132,8 @@ Not built, each a design its rule below still states:
     `human-operator` has no row: it counts only there (R-BTN-121), where a session claim or a
     join request may meet it (R-BTN-372, R-BTN-374), so no count of runners blocks it. Rows are rewritten only when a count
     crosses zero, for the tickets requiring the capability; a snapshot writing a ticket's
-    `ticket_requires` writes its rows in the same transaction. A ticket blocked 24 hours on a
-    capability no live runner has raises `baton.capability-missing`. One runner's answer is
-    rule 4, computed on the spot.
-  - **Queue health.** A leg posted `ready` and queued for 15 minutes raises ticket condition
-    `baton.unclaimable` if at least one live runner granted on the arena has asked and all
-    asking runners were refused it. For each untargeted claim, Baton counts the exclusion code
-    for each queued leg in scope. The condition's `detail.codes` lists codes and counts, most
-    frequent first; a `max-claims` entry also counts its refusals by ceiling (the refusal's
-    `limits`, §14; not built, B-582). A claim, a departure from the queue, or an ask that passes for the leg clears
-    that evidence and closes the condition. Queued work with no live granted runner for 15 minutes
-    raises arena condition `baton.no-runner`; it closes when the queue empties or a granted
-    runner is live. Both are reports (R-BTN-163), not prerequisites.
+    `ticket_requires` writes its rows in the same transaction. One runner's answer is rule 4,
+    computed on the spot. Queue health reports aged work separately (R-BTN-79).
   - **`found`.** A row a `blocked` end writes is `during-run`; every other row, including one
     present at the claim's start, is `before-start`.
   - Rows and the messages they cause count against the write budget (§2).
@@ -309,7 +304,7 @@ Not built, each a design its rule below still states:
     times the leg has been queued on the ticket (§12.3's decision-id rule), no `url`, and the
     leg's own options, the output replacing one only in the question built from it. Baton records it in `ticket_questions` with
     its source and the run whose output or end holds its text, serves that text from the record,
-    drawn as text (§10.4), and stores no copy (R-BTN-33). A question the ticket source posts
+    drawn as text (§12.3), and stores no copy (R-BTN-33). A question the ticket source posts
     while Baton's is in force is dropped and logged `question-dropped`.
   - **The answer** is a `std:decision@1` attestation (R-BTN-191), `{id, leg, option, reached,
     ref?, answered_by?, commit?}`: `leg` a `kind: person` leg leaving Baton's station, `option` one
@@ -341,7 +336,7 @@ Not built, each a design its rule below still states:
     logs `question-expired`; an answer attested after the expiry applied is unapplied
     (R-BTN-39).
   - A leg never waits on a delivery, only on an effect: an answer attested in Baton, an answer in
-    git the sync reads, or a forge effect (R-BTN-114). How a person learns of the question is a
+    git the sync reads, or a forge effect. How a person learns of the question is a
     delivery runner's (R-BTN-163), never core's.
 
 ### 6.5 Waiting for a time
@@ -400,6 +395,32 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   Rules `chain` (R-BTN-106), `isolation` (R-BTN-107), `entry` (R-BTN-109), `not-selected`
   (R-BTN-63) and `selection-pending` (R-BTN-205) are gates too; `trusted` is proposed (R-BTN-182). `isEligible`, in the shared decision
   library (R-BTN-37), is the reference for every rule; the SQL is tested against it (G-BTN-40).
+
+- **Refusal envelope (S-BTN-44).** Claim, advance and heartbeat refusals, including refused
+  entries, use `class`, `reason`, and optional `retry_at` (Unix epoch milliseconds). Omit
+  `retry_at` when there is no known retry instant. The same reason names the same cause in
+  prerequisite explanations and idle reports. Explanations still carry their more specific
+  prerequisite details; a reason never grants access to those details (R-BTN-179).
+  An idle gate bucket keeps its legacy total and up to five ticket samples. When reasons or
+  retry times differ within the bucket, `breakdown` gives one count per reason and, where
+  known, the earliest `retry_at` and a distinct `latest_retry_at`. A single-reason bucket
+  also carries that reason's envelope directly.
+
+  | Class | Reasons |
+  |---|---|
+  | `race` | `not-ready`, `claimed`, `awaiting-sync`, `not-queued`, `not-selected`, `gone`, `off-graph`, `claim-ended`, `not-holder`, `leg-timeout`, `no-eligible-ticket` |
+  | `waiting` | `blocked`, `backing-off`, `runner-backing-off`, `transcript-pending`, `rate-limited` |
+  | `capacity` | `capacity-full`, `max-claims`, `quota` |
+  | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
+  | `incompatible` | `missing-capability`, `no-live-runner`, `stale-skills`, `client-too-old`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
+  | `invalid` | `invalid-params`, `not-found`, `too-large`, `session-taken`, `runner-reaped`, `run-deadline`, `conflict` |
+  | `unavailable` | `unavailable`, `internal`, `sealed` |
+
+  `arena-not-granted` is the absence of an arena grant. `capability-not-granted` is a
+  declared capability the grant does not admit; a capability not declared or not understood
+  is `missing-capability`. An `intake` entry describes an offer filter, not a claim gate.
+  The envelope changes no decision, status or evidence. The legacy fields remain until the
+  R-BTN-197 floor admits only clients that can read the envelope without them.
 
 - **Matching** reads only `tickets` and Baton's tables (R-BTN-33). Candidates are one row per
   ticket, per (arena, course) group in the default order, 50 per group per page, merged by

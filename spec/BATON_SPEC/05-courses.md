@@ -431,13 +431,20 @@ Designs for this section that are not built are on the proposal page
     recommended.
   - Every leg's depth, bound and the intake state are in the fleet view (R-BTN-99), the
     dashboard's **Courses** view (§11) and the arena's stats (§5.7).
+  - **Queue health.** A ready, unclaimed leg with a recorded queue age of at least 15 minutes
+    appears in its arena's queue-health report. The report shows its age and the refusal codes
+    with counts for this queue episode, also grouped by runner. Baton counts exclusions at the
+    offer, not inferred from later runner declarations. If no runner has asked, counts are empty.
+    A claim or departure from the queue ends the episode. The report includes the arena's live
+    runners; it identifies a runner only where the arena's runner read shows it (R-BTN-3).
+    At each alarm, Baton raises one `baton.queue-health` advisory for each arena with any such
+    leg and closes it when none remains (R-BTN-163). Nothing gates or reorders on this report.
 
 ### 5.5 Contracts, schemas and views
 
 - **R-BTN-82 (leg contracts: declared inputs and outputs, as pointers, checked by the runner).** `status: built`
   - **A contract** is optional, per leg: `version` (an integer, raised whenever its inputs or
-    outputs change meaning); named `outputs`, each with a `schema` (`<id>@<version>`, R-BTN-108)
-    and `required` (default true; false allows omission, not a different schema);
+    outputs change meaning); named `outputs`, each with a `schema` (`<id>@<version>`, R-BTN-108);
     named `inputs`, each reading one leg's output (`from: "<leg>.<output>"`) with the producer
     versions it `accepts` (default: the producer's current) and `required` (default true).
   - **Outputs** are envelopes (R-BTN-108). A pointer `uri` is `git:<owner>/<name>@<commit>:<path>`,
@@ -474,8 +481,8 @@ Designs for this section that are not built are on the proposal page
     `detail` is proposed ([security](../proposals/security.md)).
   - **An inline value is bounded.** Baton stores a `value` only when its schema chain sets
     `additionalProperties: false` on every object and a `maxLength` ≤ 256 on every string
-    (≤ 300 for the `question` and `finding` fields of `std:review-question@1` and
-    `std:owner-question@1`);
+    (the R-BTN-33 question text bound for the `question` and `finding` fields of
+    `std:review-question@1` and `std:owner-question@1`);
     anything else goes by pointer. Stored values are course data, in the owner-state export
     (R-BTN-88).
   - **Names.** `std:<name>@<n>` is the standard library's (R-BTN-110); a course's are

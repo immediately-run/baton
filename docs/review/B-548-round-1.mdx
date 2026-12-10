@@ -1,0 +1,21 @@
+---
+title: B-548 review round 1
+description: Refusal envelopes at the local adapter and heartbeat, compatible idle buckets, CLI parity, and wire coverage.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/794#pullrequestreview-6269436425)
+reviewed `c88049489aa15e7fb93aa7953b114420b85307f2`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/794#issuecomment-7566169940).
+
+- [Blocking: local HTTP refusals bypassed the envelope](https://github.com/immediately-run/baton/pull/794#discussion_r4863798474).
+  Fixed at the adapter and tested with an oversized loopback heartbeat request.
+- [Blocking: stale heartbeat course entries lacked an envelope](https://github.com/immediately-run/baton/pull/794#discussion_r4863798490).
+  Fixed; S-BTN-15 checks parity with the rule-9 claim refusal.
+- [Blocking: idle reports split legacy buckets](https://github.com/immediately-run/baton/pull/794#discussion_r4863798501).
+  Fixed with bounded reason breakdowns and retry ranges; S-BTN-47 checks the old formatter and five-sample bound.
+- [Blocking: the parity test bypassed the CLI](https://github.com/immediately-run/baton/pull/794#discussion_r4863798512).
+  Fixed with `leg why --runner-state FILE`; the CLI test exercises both perspectives and compares the runner's actual claim refusal.
+- [Blocking: refusal producer coverage was incomplete](https://github.com/immediately-run/baton/pull/794#discussion_r4863798519).
+  Fixed with a wire contract matrix over both scenario hosts, the §6.6 catalog check, and explicit regressions for preferred-ticket and runner backoff refusals.
+- [Should-fix: unused server lookup shipped in standard legs](https://github.com/immediately-run/baton/pull/794#discussion_r4863798530).
+  Fixed by separating server refusal serialization from `BatonError` and regenerating the course bundles.

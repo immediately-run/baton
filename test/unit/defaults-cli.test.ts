@@ -1,4 +1,4 @@
-import { syncAttestationBatch } from '../../src/defaults/output-evidence';
+import { syncAttestations } from '../../src/defaults/output-evidence';
 // defaults-cli.test.ts — `baton repo sync`'s argument parser, `baton repo init`'s scaffolding
 // and `close` (BATON_SPEC §2f R-BTN-74, R-BTN-83; R3-1249): the flags; the scaffold's every
 // file, run through the BUILT CLI (the esbuild bundle production runs, not the source); the leg
@@ -1117,7 +1117,7 @@ describe('baton repo init, through the built CLI', () => {
     expect(settings.agent_command).not.toMatch(/[<>|]/);
     expect(splitWords(settings.agent_command).at(0)).toBe('opencode');
     expect(settings).toMatchObject({ items: 'tickets', default_course: 'create-pr' });
-    expect(settings.courses).toEqual([{ id: 'create-pr', version: 6, min_runner_version: 3, skill: 'baton-create-pr', step_kinds: ['implement', 'run-tests', 'review', 'review-resolution', 'fix', 'adjudicate', 'merge', 'decide', 'confirm', 'archive', 'opened-by-hand', 'reviewed-by-hand', 'fixed-by-hand', 'merged-by-hand', 'reconcile'], branch_pattern: 'claude/{ticket}-*', protocol_files: [] }]);
+    expect(settings.courses).toEqual([{ id: 'create-pr', version: 6, min_runner_version: 3, skill: 'baton-create-pr', step_kinds: ['implement', 'run-tests', 'review', 'review-resolution', 'fix', 'adjudicate', 'merge', 'confirm', 'archive', 'opened-by-hand', 'reviewed-by-hand', 'fixed-by-hand', 'merged-by-hand', 'reconcile'], branch_pattern: 'claude/{ticket}-*', protocol_files: [] }]);
     expect(JSON.parse(readFileSync(join(root, '.baton', 'courses', 'create-pr', 'course.json'), 'utf8'))).toEqual(JSON.parse(JSON.stringify(CREATE_PR_COURSE)));
     const workflow = readFileSync(join(root, '.github', 'workflows', 'baton-sync.yml'), 'utf8');
     expect(workflow).toBe(syncWorkflow(PIN));
@@ -1960,32 +1960,9 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const deferred = await stub.run({ ...ctx('fixed'), ticket: { id: 'A-2', file: ticketFile } });
       expect(deferred).toEqual({ reached: 'fixed', next: 'review', suspend: true, tests: 'ci', repositories: ['acme/monorepo'] });
       expect(await stub.close(ctx('fixed'), deferred)).toBeNull();
-      // S-BTN-389: two mapped home PRs, and only the answer to that gate can waive it.
-      const pulls = [1, 2].map((number) => ({ number, state: 'open', head: { ref: `claude/A-1-${number}`, sha: tested, repo: { id: 1 } }, base: { repo: { id: 1 } } }));
-      vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
-      // The forge client reads through the stubbed fetch only with a token; without one it runs the
-      // real `gh` (as on a developer's machine or in CI), which would reach github.com.
-      vi.stubEnv('GH_TOKEN', 'test-token');
-      const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
-      const gateCtx = { ...ctx('pr-open'), forge_home: home, has_decide: true };
-      const ask = await stub.run(gateCtx);
-      expect(ask).toMatchObject({ reached: 'pr-open', next: 'decide', suspend: true, outputs: [{ name: 'gate-question', value: { question: expect.stringContaining('#1, #2') } }] });
-      expect(await stub.close(gateCtx, ask)).toBeNull();
-      const after = (station: string, option: string, output: string) => ({ ...gateCtx, claim: { station },
-        snapshot: { sha: main, path: [{ leg: 'decide', reached: station }] },
-        inputs: [{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: { option, ref: `question:${output}:1` } }] });
-      expect(await stub.run(after('fixed', 'retest', 'gate-question'))).toEqual({ reached: 'fixed', next: 'review', tests: 'waived' });
-      expect(await stub.run(after('fixed', 'retest', 'review-question'))).toMatchObject({ reached: 'fixed', next: 'decide' });
-      const merge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
-      const mergeCtx = after('adjudicated', 'accept', 'gate-question');
-      const askedAgain = await merge.run(mergeCtx);
-      expect(askedAgain).toMatchObject({ reached: 'adjudicated', next: 'decide', outputs: [{ name: 'gate-question', value: { question: expect.stringContaining('tested no head') } }] });
-      expect(await merge.close(mergeCtx, askedAgain)).toBeNull();
       // No worktree is left behind.
       expect(g('worktree', 'list').split('\n')).toHaveLength(1);
     } finally {
-      vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
       process.env.PATH = path;
       g('checkout', '-q', 'main');
       g('reset', '-q', '--hard', main);
@@ -2107,7 +2084,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const ctx = { ticket: { id: 'A-1' }, checkout: root, snapshot: { sha: commitAll(root) } };
       const review = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'review.mjs'));
       process.env.OWNER_REVIEW = JSON.stringify({ ...question, ordinary_blockers: 0 });
-      expect(await review.run(ctx)).toEqual({ verdict: 'owner', reached: 'reviewed', next: 'decide', suspend: true,
+      expect(await review.run(ctx)).toEqual({ verdict: 'owner', reached: 'reviewed', next: 'fix', suspend: true,
         outputs: [{ name: 'review-question', schema: 'std:review-question@1', value: question }] });
       const { reviewQuestionDecision } = await import('../../src/defaults/review-question');
       const prior = reviewQuestionDecision(1, question, null);
@@ -3550,8 +3527,8 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   it('S-BTN-48: successive observations post beyond a full historical output prefix', () => {
     const confirmation = [{ type: 'std:git.evidence@1', ticket: 'A-1', value: {} }];
     const outputs = Array.from({ length: 101 }, (_, i) => ({ type: 'std:git.output@1', ticket: 'A-1', ref: `ref-${i}`, value: {} }));
-    const first = syncAttestationBatch(confirmation, outputs, 1);
-    const second = syncAttestationBatch(confirmation, outputs, 2);
+    const first = syncAttestations([], confirmation, outputs, 1);
+    const second = syncAttestations([], confirmation, outputs, 2);
     expect(first).toHaveLength(100);
     expect(first).not.toContain(outputs.at(-1));
     expect(second).toEqual([...confirmation, ...outputs.slice(99)]);

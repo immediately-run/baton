@@ -1,6 +1,6 @@
 // S-BTN-309: the sync filters forge and git facts to pointers; it never chooses a position.
 import type { PostedAttestation } from '../core/board';
-import type { Graph, Step } from '../core/graph';
+import { runsOf, type Graph, type Step } from '../core/graph';
 import { LOCAL_ID } from '../core/validate';
 import { latestHeadVerdict, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import type { SourceTicket } from './tickets-markdown';
@@ -10,7 +10,7 @@ export interface OutsideRecord {
   observed_at: number;
   head_accepted_at: number | null;
   runner_pushers: string[] | null;
-  positions: Record<string, { station: string; changed_at: number; path?: Step[]; next_leg?: string | null; run_counts?: Record<string, number> }>;
+  positions: Record<string, { station: string; changed_at: number; path?: Step[]; next_leg?: string | null }>;
   verdict_refs: Record<string, string[]>;
   claim_prs: Record<string, string[]>;
   claim_shas: Record<string, string[]>;
@@ -66,6 +66,8 @@ export function outsideAttestations(input: {
     const claimShas = new Set(record.claim_shas[ticket.id]);
     const mergeRefs = new Set(record.merge_refs[ticket.id]);
     const verdictRefs = new Set(record.verdict_refs[ticket.id]);
+    const path = position?.path?.map((step) => step.leg) ?? [];
+    const canRun = (leg: string, maxRuns: number | null) => maxRuns == null || runsOf(graph, leg, path) < maxRuns;
     const postEvidence = (ref: string, kind: 'mention' | 'merged-early') => out.push({ type: 'std:evidence@1', ticket: ticket.id, ref, value: { ref, kind } });
     const arrive = (fact: NonNullable<ReturnType<Graph['legs']['get']>>['arrives'], ref: string, verdict?: 'approve' | 'changes') => {
       let found = false;
@@ -74,7 +76,10 @@ export function outsideAttestations(input: {
         if (!a || a.fact !== fact?.fact || !def.from.includes(station) || (a.verdict != null && a.verdict !== verdict)) continue;
         const next = typeof a.next === 'string' ? a.next : verdict ? a.next?.[verdict] : undefined;
         out.push({ type: 'std:arrival@1', ticket: ticket.id, ref, value: { ref, leg, reached: def.to[0], ...(next ? { next } : {}) } });
-        found = true;
+        // Even a spent verdict is posted for Baton's record, but it cannot supersede a push.
+        const continuation = next ? graph.legs.get(next) : undefined;
+        if (!verdict || (canRun(leg, def.maxRuns) && (!next || (continuation && !continuation.arrives && !continuation.reconciles
+          && continuation.from.includes(def.to[0]) && canRun(next, continuation.maxRuns))))) found = true;
       }
       return found;
     };
@@ -87,20 +92,23 @@ export function outsideAttestations(input: {
       if (!mergeArrived) postEvidence(last.mergeSha, 'merged-early');
     }
     if (runners.size && !mergeArrived) {
-      const heads = new Set<string>();
+      const verdictHeads = new Set<string>();
       for (const f of mine) {
         if (f.state !== 'open' || f.pusher !== true) continue;
         if (f.url && f.author && !runners.has(lower(f.author)) && !claimPrs.has(f.url)) arrive({ fact: 'pr-opened' }, f.url);
         const push = f.headPush;
         const latest = latestHeadVerdict(f, push?.at ?? f.pushedAt);
         if (latest?.url && push && latest.submittedAt > (position?.changed_at ?? 0)
-          && latest.submittedAt >= push.at && f.headSha && !heads.has(f.headSha) && !verdictRefs.has(latest.url)
+          && latest.submittedAt >= push.at && f.headSha && !verdictHeads.has(f.headSha) && !verdictRefs.has(latest.url)
           && !runners.has(lower(latest.author)) && lower(latest.author) !== lower(f.author) && lower(latest.author) !== lower(push.actor)) {
-          heads.add(f.headSha);
-          arrive({ fact: 'pr-verdict' }, latest.url, verdictOf(latest)!);
+          if (arrive({ fact: 'pr-verdict' }, latest.url, verdictOf(latest)!)) verdictHeads.add(f.headSha);
         }
+      }
+      for (const f of mine) {
+        if (f.state !== 'open' || f.pusher !== true) continue;
+        const push = f.headPush;
         const changes = f.reviews.filter((v) => verdictOf(v) === 'changes').sort((a, b) => b.submittedAt - a.submittedAt)[0];
-        if (changes && push && f.headSha && push.at > changes.submittedAt && (!latest || latest.submittedAt < push.at)
+        if (changes && push && f.headSha && push.at > changes.submittedAt && !verdictHeads.has(f.headSha)
           && !runners.has(lower(push.actor)) && !claimShas.has(f.headSha) && push.changesWork) {
           arrive({ fact: 'pr-pushed' }, f.headSha);
         }

@@ -114,12 +114,6 @@ export class BatonApi {
     this.secret = s;
   }
 
-  /** Host-only proof for a pinned executor's credential broker, never part of a leg brief. */
-  forgeProof(run: string): Record<string, string> {
-    const url = new URL(`/v1/forge-scope/runner/${encodeURIComponent(run)}`, this.o.url);
-    return this.o.auth('GET', url.toString(), '', this.secret);
-  }
-
   private async call(method: string, path: string, body?: unknown): Promise<Record<string, any>>;
   private async call<T>(method: string, path: string, body: unknown, check: (v: unknown) => v is T): Promise<T>;
   private async call(method: string, path: string, body?: unknown, check?: (v: unknown) => boolean): Promise<unknown> {
@@ -214,7 +208,7 @@ export class BatonApi {
   claim(body: { request_id: string; ticket_id?: string; legs?: string[] }): Promise<ClaimAnswer> {
     return this.call('POST', '/v1/runner/claim', body, isClaimAnswer);
   }
-  advance(claimId: number, body: { reached?: string; leg?: string; next?: string; bars?: string[]; evidence?: string; outputs?: unknown[]; taken?: { choice: string; alternative: string; dead: string[] }[]; run_inputs?: { ticket?: { version: string; read_digest: string }; inputs: unknown[] }; head_sha?: string | null; session_url?: string; local_order?: { by: string; ran_at: string }; start_before?: number }): Promise<AdvanceAnswer> {
+  advance(claimId: number, body: { reached?: string; leg: string; bars?: string[]; evidence?: string; outputs?: unknown[]; taken?: { choice: string; alternative: string; dead: string[] }[]; run_inputs?: { ticket?: { version: string; read_digest: string }; inputs: unknown[] }; head_sha?: string | null; session_url?: string; local_order?: { by: string; ran_at: string }; start_before?: number }): Promise<AdvanceAnswer> {
     return this.call('POST', `/v1/runner/claims/${claimId}/advance`, body, isAdvanceAnswer);
   }
   async end(claimId: number, body: Record<string, unknown>): Promise<Record<string, any>> {

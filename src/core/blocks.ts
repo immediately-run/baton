@@ -17,6 +17,8 @@ import type { Store } from './ports';
 import type { History } from './history';
 import { TicketPrerequisites } from './ticketPrerequisites';
 import { isDependencyAnswerId } from './decisionTypes';
+import { GATE_CODES, meetsCourseFloor } from './gates';
+import { refusalEnvelope, type RefusalEnvelope, type RefusalReason } from '../shared/refusals';
 
 export const BLOCK_KINDS = ['ticket', 'capability', 'decision', 'need', 'condition'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
@@ -40,7 +42,6 @@ const rowKey = (r: { kind: BlockKind; ref: string; leg?: string }) => `${r.kind}
 export const UNBLOCKED_DISPATCH_MAX = 100;
 export const UNBLOCKED_MESSAGE_MAX = 20;
 /** R-BTN-75, §14: how long a capability block waits before Needs you. */
-export const NEEDS_YOU_AFTER_MS = 24 * 3_600_000;
 /** `blocked` with no `on`: a page's size; `transitive=1`: at most this many levels. */
 export const BLOCKED_PAGE = 100;
 export const TRANSITIVE_LEVELS = 5;
@@ -709,11 +710,12 @@ export class Blocks {
     const repo = repositoryOf(id);
     const applies = (legOf: string | undefined) => !legOf || legOf === leg;
     const blocks = new Map(this.blockRows(id).filter((b) => applies(b.leg)).map((b) => [rowKey(b), b]));
-    const prerequisites: { kind: string; ref: string; met: boolean; why: string | null; since?: number; until?: number; station?: string | null }[] = [];
-    const add = (kind: BlockKind, ref: string, leg: string, why: string | null, detail = {}) => {
+    const prerequisites: ({ kind: string; ref: string; met: boolean; why: string | null; since?: number; until?: number; station?: string | null } & Partial<RefusalEnvelope>)[] = [];
+    const add = (kind: BlockKind, ref: string, leg: string, why: string | null, detail = {}, reason: RefusalReason = 'blocked') => {
       const key = rowKey({ kind, ref, leg });
       const block = why == null ? undefined : blocks.get(key);
-      prerequisites.push({ kind, ref, met: why == null, why, ...(block && { since: block.since, ...(block.until != null ? { until: block.until } : {}) }), ...detail });
+      prerequisites.push({ kind, ref, met: why == null, why, ...(block && { since: block.since, ...(block.until != null ? { until: block.until } : {}) }),
+        ...(why != null && refusalEnvelope(reason, block?.until)), ...detail });
       if (why != null) blocks.delete(key);
     };
     const indexedTicketRefs = new Set<string>();
@@ -745,7 +747,7 @@ export class Blocks {
       if (seats.length && seats.length >= seats[0].capacity) why = 'full';
       add('capability', r.name, r.leg, why, why === 'full' ? {
         holders: seats.filter((s) => repositoryOf(s.ticket_id) === repositoryOf(id)).map(({ id: claim_id, ticket_id }) => ({ claim_id, ticket_id })),
-      } : {});
+      } : {}, why === 'full' ? 'capacity-full' : why === 'not-granted' ? 'capability-not-granted' : why === 'no-live-runner' ? why : 'missing-capability');
       blocks.delete(key);
     }
     for (const key of indexedTicketRefs) blocks.delete(key);
@@ -757,18 +759,28 @@ export class Blocks {
     }
     const at = leg == null ? null : this.rows<{ state: string; waiting_on: string | null }>(
       'SELECT state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', id, leg)[0];
-    if (leg != null) prerequisites.unshift({ kind: 'station', ref: leg, met: !!at, why: at ? null : 'not-at', station: t.station });
+    if (leg != null) prerequisites.unshift({ kind: 'station', ref: leg, met: !!at, why: at ? null : 'not-at', station: t.station, ...(!at && refusalEnvelope('not-ready')) });
     const now = this.c.now();
-    const other: { kind: string; detail: unknown }[] = [];
-    if (at?.state === 'waiting' && at.waiting_on) other.push({ kind: 'waiting_on', detail: { leg, on: at.waiting_on } });
+    const other: ({ kind: string; detail: unknown } & RefusalEnvelope)[] = [];
+    if (runner != null && at) {
+      // Rule 9 applies to the authenticated runner, not to the fleet's explanation.
+      const versions = this.rows<{ version: number | null; min_runner_version: number }>(
+        `SELECT r.version, c.min_runner_version FROM courses c LEFT JOIN runner_courses r
+         ON r.repository_id = c.repository_id AND r.course_id = c.id AND r.runner_id = ?
+         WHERE c.repository_id = ? AND c.id = ?`, runner, repo, t.course_id)[0];
+      if (!meetsCourseFloor(versions?.version, versions?.min_runner_version)) {
+        other.push({ kind: GATE_CODES[9], detail: versions ?? { version: null, min_runner_version: null }, ...refusalEnvelope(GATE_CODES[9]) });
+      }
+    }
+    if (at?.state === 'waiting' && at.waiting_on) other.push({ kind: 'waiting_on', detail: { leg, on: at.waiting_on }, ...refusalEnvelope('not-ready') });
     for (const h of this.rows<{ id: number; status: string }>(`SELECT id, status FROM claims WHERE ticket_id = ? AND
       (status = 'active' OR (status = 'completed' AND confirmed_at IS NULL) OR (status = 'reaped' AND fence_pending = 1)) ORDER BY id`, id)) {
-      other.push({ kind: h.status === 'active' ? 'claimed' : h.status === 'completed' ? 'unconfirmed-end' : 'fence-pending', detail: { claim_id: h.id } });
+      other.push({ kind: h.status === 'active' ? 'claimed' : h.status === 'completed' ? 'unconfirmed-end' : 'fence-pending', detail: { claim_id: h.id }, ...refusalEnvelope('claimed') });
     }
     const o = this.rows<{ hold: number; hold_reason: string | null; retry_after: number | null }>(
       'SELECT hold, hold_reason, retry_after FROM ticket_overrides WHERE ticket_id = ?', id)[0];
-    if (o?.hold) other.push({ kind: 'hold', detail: { reason: o.hold_reason } });
-    if (o?.retry_after != null && o.retry_after > now) other.push({ kind: 'backoff', detail: { retry_after: o.retry_after } });
+    if (o?.hold) other.push({ kind: 'hold', detail: { reason: o.hold_reason }, ...refusalEnvelope('held') });
+    if (o?.retry_after != null && o.retry_after > now) other.push({ kind: 'backoff', detail: { retry_after: o.retry_after }, ...refusalEnvelope('backing-off', o.retry_after) });
     // Match the requested leg and use only the eligibility facts needed for the bar, not fleet holdings.
     for (const b of this.named<{ id: number; tag: string }>(`WITH eligible AS (
       SELECT w.id FROM runners w JOIN credentials c ON c.id = w.credential_id WHERE ${claimFleetSql(':now')}
@@ -780,7 +792,7 @@ export class Blocks {
       AND (b.legs = '[]' OR EXISTS (SELECT 1 FROM json_each(b.legs) WHERE value = :leg))
       AND EXISTS (SELECT 1 FROM eligible) AND NOT EXISTS (SELECT 1 FROM eligible w WHERE NOT EXISTS (
         SELECT 1 FROM runner_tags r WHERE r.runner_id = w.id AND r.tag = b.tag)) ORDER BY b.id`,
-      { repo, now, runner, course: t.course_id, leg })) other.push({ kind: 'bars', detail: { bar: b.id, tag: b.tag } });
+      { repo, now, runner, course: t.course_id, leg })) other.push({ kind: 'bars', detail: { bar: b.id, tag: b.tag }, ...refusalEnvelope('barred-tag') });
     return { leg, ready: at?.state === 'ready' && !other.length && prerequisites.every((p) => p.met), prerequisites, other };
   }
 
@@ -830,14 +842,6 @@ export class Blocks {
       }
     }
     return { tickets, groups: [...groups.values()], ...(more ? { next_cursor: tickets.at(-1)!.ticket_id } : {}) };
-  }
-
-  /** §14 Needs you: tickets blocked a day on a capability no live runner has. */
-  needsYou(now: number) {
-    return {
-      blocked_capability: this.rows(`SELECT b.ticket_id, b.ref AS capability, b.since FROM ticket_blocks b JOIN tickets t ON t.id = b.ticket_id
-                                     WHERE b.kind = 'capability' AND b.since <= ? AND t.blocked_since IS NOT NULL ORDER BY b.since, b.ticket_id`, now - NEEDS_YOU_AFTER_MS),
-    };
   }
 
   /** The dashboard: each repository's blocked tickets with their blocks (§14). A decision block
