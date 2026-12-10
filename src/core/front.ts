@@ -13,7 +13,7 @@ import { forgeSecrets } from './forgeSecrets';
 import { clientVersionOf, compareVersions, maxVersion, parseClientVersions } from '../shared/versions.mjs';
 import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
-import { ID_SEGMENT, isScreenPath } from './screens';
+import { ID_SEGMENT, isScreenPath, legacyScreenTarget } from './screens';
 import { keyReadable, sessionReadable } from './actions';
 import { routedPath } from './arenaRoutes';
 import { checkLogin, REPOSITORY_ID } from './validate';
@@ -311,6 +311,10 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
   }
   const located = await conditionRedirect(req, env, to, pathname);
   if (located) return located;
+  const target = req.method === 'GET' || req.method === 'HEAD' ? legacyScreenTarget(pathname) : null;
+  if (target) {
+    return { res: new Response(null, { status: 308, headers: { Location: target + new URL(req.url).search } }), cache: 'public' };
+  }
   if (ASSETS[pathname] || isShell(pathname)) return { res: serve(pathname, req), cache: 'public' };
   // A session's own routes — `/v1/ui/*` — until B-203 retires them with V1's state read: the
   // principal decides whether even the not-found is named (the dashboard's own pages are in the

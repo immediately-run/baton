@@ -7,6 +7,7 @@
 // the page as a text child (§12.3). The shell holds no key: the session cookie is the only
 // credential, and `unauthenticated` on any read draws the sign-in in place, the URL kept.
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { legacyScreenTarget } from '../../core/screens';
 import { ApiError, apiSend, asApiError } from '../lib/api';
 import { LinkProvider, type LinkContext } from '../lib/links';
 import { ReadStore, ReadsProvider, useNow, useRead, useReadStore } from '../lib/reads';
@@ -78,6 +79,11 @@ function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
   const route = path === '/login' ? null : matchScreen(path);
+  const legacyTarget = legacyScreenTarget(path);
+
+  useEffect(() => {
+    if (legacyTarget) navigate(legacyTarget + window.location.search, { replace: true });
+  }, [legacyTarget]);
 
   // `/login` with a session standing: there is nothing to sign in to — the root.
   useEffect(() => {
@@ -95,6 +101,7 @@ function SignedIn({ path, onLogout }: { path: string; onLogout: () => void }) {
   const row = route?.params.repository && repos ? repos.repositories.find((r) => r.id === route.params.repository) ?? null : null;
   let body: ReactNode;
   if (path === '/login') body = <Loading what="the session" />;
+  else if (legacyTarget) body = <Loading />;
   else if (!state) body = reposRead.error ? <ErrorNote error={reposRead.error} what="Baton did not answer the repositories read" /> : <Loading />;
   else body = <ScreenOutlet route={route} path={path} state={state} />;
 

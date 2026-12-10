@@ -573,15 +573,19 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   open it. The front serves the dashboard's shell at each path, every `{param}` one id-shaped
   segment, and at `/login`; the shell draws no data.
   - `/` is `root`.
-  - Under `/repositories/{repository}`: `/board`, `/tickets`, `/tickets/{ticket}`, `/goals`,
+  - Under `/repositories/{repository}`: `/board`, `/tickets`, `/tickets/{ticket}`,
     `/courses`, `/courses/{course}`, `/conditions`, `/conditions/{condition}`, `/runners`,
-    `/runners/{runner}`, `/grants`, `/owners`, `/members`, `/tokens`, `/mcp-keys`, `/sync-keys`,
-    `/policy`, `/settings`, `/bars`, `/consents`, `/attestations`, `/sync`; not built,
-    `/operator-work` (R-BTN-373, for R-BTN-373's callers) and
-    `/operator-work/requests/{request}` (R-BTN-374), B-333.
+    `/runners/{runner}`, `/queue-health`, `/access`, `/policy`, `/rules`, `/attestations`, `/sync`.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 
-  What each screen draws, its controls, polling and wording are not built:
-  [the proposal, §4](../proposals/people-and-dashboard.md#4-the-screens) (B-207, B-208, B-221).
+  Access and Rules each draw `GET /v1/owner/{repository}/grants` (§14): Access shows who or
+  what may act (owner keys, runner grants and sync keys); Rules shows what the arena enforces
+  (settings, bars and consents). Neither adds write controls: the signed commands and requests
+  keep their existing authority and confirmation (§12.2). Policy keeps its own reads.
+  Under `/repositories/{repository}`, the former grants, owners, members, tokens, MCP keys
+  and sync keys addresses redirect to Access; the former settings, bars and consents addresses
+  redirect to Rules. These addresses are not screens. Goals and unbuilt features have no screen;
+  a credential kind is shown in Access only when its read is built.
+  For remaining screen design, see [the proposal, §4](../proposals/people-and-dashboard.md#4-the-screens).
   Every value a screen draws reaches it as a text node (§12.3).

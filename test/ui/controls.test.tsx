@@ -294,7 +294,7 @@ describe('B-191’s scenario, the DOM half (B-207 item 6)', () => {
   });
 
   it('draws nothing where the session has no entry for the screen', () => {
-    const { container } = renderWithShell(<Controls view="repository/goals" target={TARGET} />, { actions: actionsFor('administrator', { ownsRepository: true }) as Action[] });
+    const { container } = renderWithShell(<Controls view="repository/access" target={TARGET} />, { actions: actionsFor('administrator', { ownsRepository: true }) as Action[] });
     expect(container.textContent).toBe('');
   });
 
