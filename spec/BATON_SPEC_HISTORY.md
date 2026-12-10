@@ -5227,6 +5227,14 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   (#297), merged the same day, made the runner's claim one unnamed request with no
   recommendations read, so the queue holds only orders and an offline order names its leg.
 
+- **2026-12-10 — §11.4 R-BTN-155: a dashboard session lives 12 hours, by the owner's ruling
+  (B-296).** Rules changed: none in substance; R-BTN-155 already says 12 hours, and R-BTN-16's
+  cookie sentence cites it. The spec said 4 hours before the 2026-11-19 simplification, which wrote
+  down what the code did; B-296 asked the owner to choose. The owner, 2026-12-10, in the
+  supervisor's session: "B-296, the session lifetime: 12 hours is good". Two test comments that
+  still said 4 hours now say 12; `SESSION_MS` is unchanged. PR #785, which would have made new
+  sessions 4 hours, is closed unmerged.
+
 ## Retired requirements
 
 | Id | Title | Retired by | What replaced it |

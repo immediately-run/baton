@@ -1,0 +1,49 @@
+---
+id: B-588
+status: available
+topics: [baton, tickets]
+owns: {}
+prs: []
+title: "B-588 — A review blocked only on an owner question waits on it, instead of cycling fix and review"
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "When a review's only open finding is an Owner-Question, the ticket blocks on that question (a person need naming it) rather than queuing fix and review again; the owner's answer meets it and the next leg resumes; no attempt is spent while it waits."
+updated: 2026-12-10
+---
+
+**Brief:** the owner, 2026-12-10, asked "how can we avoid this class of intervention in the future?"
+after several tickets needed a hand-landed `needs:` line (B-566, B-418, B-541, B-296, B-553); "yes" to filing this.
+
+**Spec:** [§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (outside needs, `person` entries),
+[R-BTN-163](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (notify conditions).
+
+**Depends on:** none. **Related:** B-587, B-588, B-589 (the three filed together); FLDH-141 (delivery).
+
+## Why
+
+On 2026-12-10 B-549, B-296 and B-552 each cycled tests, review and fix six to eight times, an hour of runner time a round, with no code change: each review's only blocker was an Owner-Question the owner had not yet answered.
+
+## What to build
+
+1. **The detection.** A review whose verdict is changes and whose only open findings are Owner-Questions ends with those questions as the ticket's wait, not a next leg.
+2. **The wait.** The ticket blocks on a person need naming each question (B-587's mechanism, if built first); the owner's answer meets it.
+3. **Resumption.** Meeting it queues the leg the review would have named.
+
+### Exit criteria
+
+- [ ] A test: a review with one Owner-Question and no other finding leaves the ticket blocked, spends no attempt and queues no fix; the answer queues the next leg.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+Nothing new: the question is the review's, the answer the owner's, as now.
+
+### Invariants
+
+- A review with any ordinary finding still queues fix.
+
+## Status
+
+_filed 2026-12-10 with the owner's "yes"; the id is Baton's sequence. Written by hand._

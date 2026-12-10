@@ -6,6 +6,7 @@
 // spool of transcript pointers and activity rows sits beside it (never in it, R-BTN-20).
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { AdvanceAnswer, NextLegs } from '../shared/runner-wire';
 
 export interface RunnerState {
   runner_id: number | null;
@@ -18,6 +19,10 @@ export interface RunnerState {
    *  restart within the lease needs to reattach to its running leg (`run_id`, the executor's
    *  `handle`, and the leg's place). Absent in a file written before B-188: its `claim` alone. */
   claims?: PersistedClaim[];
+  /** S-BTN-210: cleanup-only handles, private even after their claim ends. */
+  kept_sessions_to_stop?: KeptSessionCleanup[];
+  /** S-BTN-210: an end prepared after hand-off, retained until delivery, independent of stop. */
+  kept_claim_ends?: Record<number, Record<string, unknown>>;
   /** Epoch ms of the last heartbeat Baton answered (R-BTN-6). */
   last_ok: number | null;
   /** The lease the server granted, in seconds. */
@@ -28,6 +33,11 @@ export interface RunnerState {
   /** B-86: the capabilities the last answered heartbeat declared — what `--capabilities`
    *  chose, narrowed from the grant. Null until a beat answers. */
   declared: string[] | null;
+}
+
+export interface KeptSessionCleanup {
+  claim_id: number;
+  handle: Record<string, unknown>;
 }
 
 /** R-BTN-72 (B-188): one held claim as the state file keeps it — the claim, and, while a leg
@@ -52,6 +62,18 @@ export interface PersistedClaim {
   at?: string | null;
   handle?: Record<string, unknown> | null;
   ctx?: Record<string, unknown> | null;
+  /** S-BTN-210: the saved handle/ctx still name the finished leg, not this successor. */
+  kept?: {
+    script: string;
+    leg: string;
+    at: string;
+    next: NextLegs;
+    runId: string | null;
+    seq: number | null;
+    run: number | null;
+    inputs: AdvanceAnswer['inputs'];
+    since: number;
+  };
 }
 
 export const emptyState = (): RunnerState => ({ runner_id: null, incarnation: null, secret: '', claim: null, last_ok: null, lease_timeout_s: null, lease_lost: false, lease_lost_because: null, declared: null });
@@ -80,12 +102,36 @@ export class StateFile {
   set(patch: Partial<RunnerState>): void {
     this.s = { ...this.s, ...patch };
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
-    writeFileSync(this.path, JSON.stringify(this.s), { mode: 0o600 });
-    chmodSync(this.path, 0o600);
-    const { secret: _secret, claims, ...view } = this.s;
+    writeFileSync(`${this.path}.tmp`, JSON.stringify(this.s), { mode: 0o600 });
+    chmodSync(`${this.path}.tmp`, 0o600);
+    renameSync(`${this.path}.tmp`, this.path);
+    const { secret: _secret, claims, kept_sessions_to_stop: _stops, kept_claim_ends: _ends, ...view } = this.s;
     const publicClaims = claims?.map(({ id, ticket_id, nonce, run_id, leg, at }) => ({ id, ticket_id, nonce, run_id, leg, at }));
     writeFileSync(`${this.view}.tmp`, JSON.stringify({ ...view, claims: publicClaims }), { mode: 0o600 });
     renameSync(`${this.view}.tmp`, this.view);
+  }
+  rememberKeptStop(claim_id: number, handle: Record<string, unknown> | null, end?: Record<string, unknown>): void {
+    const stops = this.s.kept_sessions_to_stop ?? [];
+    const addStop = handle != null && !stops.some((s) => s.handle.session_id === handle.session_id);
+    if (addStop || end) this.set({
+      ...(addStop ? { kept_sessions_to_stop: [...stops, { claim_id, handle }] } : {}),
+      ...(end ? { kept_claim_ends: { ...this.s.kept_claim_ends, [claim_id]: end } } : {}),
+    });
+  }
+  keptEnd(claimId: number): Record<string, unknown> | undefined {
+    return this.s.kept_claim_ends?.[claimId];
+  }
+  forgetKeptEnd(claimId: number): void {
+    if (!this.keptEnd(claimId)) return;
+    const ends = { ...this.s.kept_claim_ends };
+    delete ends[claimId];
+    this.set({ kept_claim_ends: ends });
+  }
+  forgetKeptStop(session: unknown): void {
+    const stops = this.s.kept_sessions_to_stop;
+    if (stops?.some((s) => s.handle.session_id === session)) {
+      this.set({ kept_sessions_to_stop: stops.filter((s) => s.handle.session_id !== session) });
+    }
   }
   get view(): string { return `${this.path}.view`; }
   /** The spool beside the state file (§6.8): JSON lines a leg session appends, the runner drains. */
