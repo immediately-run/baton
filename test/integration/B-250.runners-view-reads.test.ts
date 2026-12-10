@@ -295,7 +295,7 @@ describe('B-250 the Runners view in one read per list', { timeout: 180_000 }, ()
     // Later: the lease lapses on the held claims too — the alarm has not run (B-229's window).
     await setClock(T0 + 21 * H);
     await setRunnerLastSeen(a.id, T0 + 21 * H);
-    session = await adminSession(admin); // a session lives 4 hours (R-BTN-155)
+    session = await adminSession(admin); // a session lives 12 hours (R-BTN-155)
     await sameAsBefore(session, T0 + 21 * H);
     // However many runners were ever registered: the rows R-BTN-3 keeps are served the same.
     await seedRunners(300);
