@@ -14,6 +14,7 @@
 // never a finding, so a ruling cannot turn every older ticket's pull request red.
 // Course code in the CLI, never core (§2b): defaults import core, never the reverse.
 import { git } from './git.mjs';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -21,13 +22,13 @@ import { bodyDependencies, checkPayload, dependsCycle, dependsCycles } from '../
 import { LOCAL_ID } from '../core/validate'; // the board's own grammar, cited below (§4.4)
 import { splitFrontmatter } from '../shared/ticketPr.mjs';
 import { readItems } from './read-items';
-import { readDibberConfig, storeSettings } from './dibber';
+import { DIBBER_PACKAGE, DIBBER_VERSION, readDibberConfig, storeSettings } from './dibber';
 import { ownRepositoryId } from './remote-slug';
 import { joinParts, SPEC_DIR, specParts } from '../../scripts/lib/specParts.mjs';
 import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
 import { filingWarnings, ticketProse } from './tickets-filing';
 import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
-import { parseFrontmatter, strList, ticketsMarkdown, type MarkdownFile, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
+import { parseFrontmatter, ticketsMarkdown, type MarkdownFile, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
 
 /** The ids a `**Depends on:**` line may name, as prose writes them (B-111, round 1): an
  *  id-shaped token — a prefix and a number, `B-2`, `R3-1205`, `R-BTN-83` — which the board
@@ -128,18 +129,23 @@ export interface CheckSettings {
   rules?: Partial<RulesConfig>;
 }
 
-/** Use the unfiltered store, not the source's projection, when deciding which file diagnostics
- *  to leave to Dibber (S-BTN-189). Only delegate for ordinary Dibber ticket files. */
-function storeTicketFiles(files: MarkdownFile[]) {
-  const entries = new Map<string, { id: string; dependsOn: Set<string> }>();
-  for (const { path, text } of files) {
-    if (!/\.mdx?$/.test(path) || path.split('/').some((part) => part === '.git' || part === 'node_modules')) continue;
-    const fm = parseFrontmatter(text);
-    if (typeof fm?.id !== 'string' || fm.status === undefined || fm.page !== undefined) continue;
-    const deps = Array.isArray(fm.depends_on) ? strList(fm.depends_on) : [];
-    entries.set(path, { id: fm.id, dependsOn: new Set(deps) });
+interface DibberFinding { rule: string; file: string; message: string }
+
+/** S-BTN-189: let the pinned checker decide what it owns. `check` never calls the
+ * coordinator. If its result is unavailable or unrecognised, keep Baton's finding. */
+function dibberFindings(root: string): DibberFinding[] {
+  const run = spawnSync('npx', ['--yes', '--ignore-scripts', `${DIBBER_PACKAGE}@${DIBBER_VERSION}`, 'check', '--json'], {
+    cwd: root, encoding: 'utf8', timeout: 30_000, killSignal: 'SIGKILL', maxBuffer: 8 << 20,
+  });
+  if (run.error || run.status !== 1) return [];
+  try {
+    const report = JSON.parse(run.stdout);
+    if (report?.ok !== false || !Array.isArray(report.errors)) return [];
+    return report.errors.filter((entry: Partial<DibberFinding> | null) =>
+      typeof entry?.rule === 'string' && typeof entry.file === 'string' && typeof entry.message === 'string');
+  } catch {
+    return [];
   }
-  return entries;
 }
 
 /** Check a repository's ticket source without posting it, as `baton tickets check` does (B-111):
@@ -191,8 +197,10 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   };
   let result: TicketsResult;
   let files: MarkdownFile[] = [];
-  let storeFiles: ReturnType<typeof storeTicketFiles> | undefined;
-  const inventory = () => storeFiles ??= storeTicketFiles(markdown ? files : readItems(root, used.items));
+  let dibberErrors: DibberFinding[] | undefined;
+  const dibberReports = (match: (entry: DibberFinding) => boolean) =>
+    dibberManaged && (dibberErrors ??= dibberFindings(root)).some(match);
+  const repoPath = (...path: string[]) => relative(root, join(root, ...path)).split(sep).join('/');
   try {
     if (ownSource) {
       const mod = (await import(`${pathToFileURL(own).href}?at=${headOf(root)}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; markdownWaits?: unknown; dibberStore?: unknown } };
@@ -209,10 +217,16 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
     // The marker survives bundling an ejected reader (unlike instanceof). Do not delegate a
     // duplicate involving files Dibber does not consider tickets, or one in a custom store.
     const cause = (e as Error)?.cause as { code?: string; id?: string; files?: string[] } | undefined;
-    if (dibberManaged && cause?.code === 'markdown-duplicate-id' && typeof cause.id === 'string'
+    if (cause?.code === 'markdown-duplicate-id' && typeof cause.id === 'string'
       && Array.isArray(cause.files) && cause.files.length === 2 && cause.files[0] !== cause.files[1]
-      && cause.files.every((path) => inventory().get(path)?.id === cause.id)) {
-      return { findings: [], counts: { tickets: 0, closed: 0 }, notes: ['baton tickets check: projection unavailable; run dibber check for the duplicate ticket id'] };
+      && cause.files.every((file) => typeof file === 'string')) {
+      const [a, b] = cause.files.map((file) => repoPath(used.items ?? 'tickets', file));
+      const duplicateOf = (file: string) => `the id \`${cause.id}\` is already taken by ${file}; an id is never reused`;
+      if (dibberReports(({ rule, file, message }) => rule === 'R-DIB-4' && (
+        (file === a && message === duplicateOf(b)) || (file === b && message === duplicateOf(a))
+      ))) {
+        return { findings: [], counts: { tickets: 0, closed: 0 }, notes: ['baton tickets check: projection unavailable; run dibber check for the duplicate ticket id'] };
+      }
     }
     // The source's own message, passed through as it came — the markdown source names the file
     // to fix (`tickets/B-4.mdx: id B-4 already appears in …`), so the finding's path is the
@@ -239,12 +253,6 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const liveIds = new Set(result.tickets.map((t) => t.id));
   for (const c of result.closed) liveIds.delete(c.id);
   const live = result.tickets.filter((t) => liveIds.has(t.id));
-  const fileDeclares = (t: (typeof live)[number], dep: string): boolean => {
-    if (!dibberManaged || typeof t.path !== 'string' || dep.includes(':')) return false;
-    const path = relative(join(root, used.items ?? 'tickets'), join(root, t.path)).split(sep).join('/');
-    const entry = inventory().get(path);
-    return entry?.id === t.id && entry.dependsOn.has(dep);
-  };
   const fileOf = new Map(result.tickets.map((t) => [t.id, t.path]));
   const dependencyFields = (t: (typeof live)[number]) => ({
     depends_on: t.depends_on ?? [],
@@ -260,12 +268,11 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // not stop the rest: the validator is one throw, and the findings after it are the same post's.
   for (const [i, message] of cycles.entries()) {
     const loop = loops[i];
-    // Dibber checks cycles formed entirely by unqualified depends_on edges, not waits_for
-    // or an arena's own qualified ids. Keep validating the original board payload below.
-    if (loop.slice(1).every((id, j) => {
-      const ticket = byId.get(loop[j]);
-      return ticket?.depends_on?.includes(id) && fileDeclares(ticket, id);
-    })) continue;
+    // The same directed cycle may start at a different vertex in Dibber's report.
+    const ring = loop.slice(0, -1);
+    if (ring.every((id, j) => byId.get(id)?.depends_on?.includes(loop[j + 1])) &&
+      dibberReports(({ rule, message }) => rule === 'R-DIB-8' && ring.some((id, j) =>
+        message === `dependencies form a cycle: ${[...ring.slice(j), ...ring.slice(0, j), id].join(' → ')}`))) continue;
     findings.push({ path: fileOf.get(loop[0]) ?? 'board', message });
   }
   try {
@@ -283,7 +290,6 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // source may post an id twice (the board says so), so the same sentence on the same file is
   // printed once, never once per posting.
   const known = new Set([...liveIds, ...result.closed.map((c) => c.id)]);
-  let storeIds: Set<string> | undefined;
   const filingId = opts.filingId == null ? undefined : selfAsLocal(opts.filingId);
   if (filingId != null && !known.has(filingId)) throw new Error(`${opts.filingId}: no such ticket in this store`);
   const said = new Set(findings.map((f) => `${f.path}\u0000${f.message}`));
@@ -298,14 +304,13 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // repository's own id spelled qualified is the local id's own (§3.1), checked as one.
   for (const t of live) {
     const at = t.path ?? (used.items ?? 'tickets');
+    const filePath = t.path && repoPath(t.path);
     for (const [field, ids] of Object.entries(dependencyFields(t))) for (const dep of ids) {
       const local = selfAsLocal(dep);
       if (local.includes(':') || known.has(local)) continue;
-      if (field === 'depends_on' && fileDeclares(t, dep)) {
-        // Dibber finds missing files. Baton finds missing projected tickets even when the file exists.
-        storeIds ??= new Set([...inventory().values()].map((entry) => entry.id));
-        if (!storeIds.has(local)) continue;
-      }
+      if (field === 'depends_on' && filePath && !dep.includes(':') &&
+        dibberReports(({ rule, file, message }) => rule === 'R-DIB-8' && file === filePath &&
+          message === `\`depends_on\` names \`${dep}\`, which is not a ticket in this store`)) continue;
       add({ path: at, message: `${field} names ${dep}, which is neither live nor closed` });
     }
   }

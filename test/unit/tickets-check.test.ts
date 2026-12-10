@@ -95,6 +95,21 @@ describe('checkTickets: dependencies', () => {
     ]);
   }, 35_000);
 
+  it('S-BTN-189: finds a dependency on a ticket with a quoted YAML id omitted from the projection', async () => {
+    const dir = repo({
+      '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
+      'tickets/A-1.mdx': ticket('id: A-1\nstatus: available\ndepends_on: [A-2]'),
+      'tickets/A-2.mdx': ticket('"id": A-2\nstatus: available'),
+    });
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    expect(dibber.status, dibber.stdout + dibber.stderr).toBe(0);
+    expect(dibber.stdout).toContain('2 tickets, no problems');
+    expect(lines(await checkTickets(dir))).toEqual([
+      'tickets/A-1.mdx: depends_on names A-2, which is neither live nor closed',
+    ]);
+  }, 65_000);
+
   it('S-BTN-189: leaves duplicate file IDs to Dibber without returning an ambiguous projection', async () => {
     const dir = repo({
       '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
@@ -119,16 +134,20 @@ describe('checkTickets: dependencies', () => {
     }
   }, 35_000);
 
-  it('S-BTN-189: keeps a duplicate projection finding if only one file is a Dibber ticket', async () => {
+  it('S-BTN-189: keeps a duplicate projection finding when Dibber treats one file as a page', async () => {
     const dir = repo({
       '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
       'tickets/A-1.md': ticket('id: A-1\nstatus: available'),
-      'tickets/archive/A-1.md': ticket('id: A-1'),
+      'tickets/archive/A-1.md': ticket('id: A-1\nstatus: done\n"page": doc'),
     });
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    expect(dibber.status, dibber.stdout + dibber.stderr).toBe(0);
+    expect(dibber.stdout).toContain('1 ticket, no problems');
     expect(lines(await checkTickets(dir))).toEqual([
       'tickets: archive/A-1.md: id A-1 already appears in A-1.md',
     ]);
-  });
+  }, 65_000);
 
   it('S-BTN-189: Dibber checks the store graph; Baton checks qualified ids and leg waits', async () => {
     const dir = repo({
