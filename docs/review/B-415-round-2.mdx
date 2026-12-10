@@ -1,0 +1,17 @@
+---
+title: B-415 review round 2
+description: Final approval of the hardware policy recovery runbook and regression test.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/803#pullrequestreview-6270489430)
+reviewed `15d890ab5e9ecb1a5e7d1ed8c4c4a5fed8003329`. Verdict:
+[approve](https://github.com/immediately-run/baton/pull/803#issuecomment-7568113658).
+
+No new or outstanding findings. The reviewer confirmed that every exit from the temporary
+break-glass step requires verified restoration of the original host list, the OpenSSH
+enrollment inputs are documented, and the regression test follows the runbook order and
+verifies that the enrolled owner can approve after cleanup without changing the hardware minimum.
+
+The focused tests, typecheck, and wiki check passed in review. The reviewer confirmed that
+the Baton full-test result covered the candidate on `62a6c455582870fd6169efb74322ab299f7f39a6`;
+the forge `test` check also passed on the reviewed head. No live recovery was performed.

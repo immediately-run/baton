@@ -502,7 +502,7 @@ export function checkTranscript(t: unknown, field: string, allowed: string[]): T
   if (x.claim_id !== undefined && !isInt(x.claim_id)) bad(`${field}.claim_id`, 'must be a claim id');
   if (x.refused_run !== undefined) {
     if (typeof x.refused_run !== 'string' || x.claim_id === undefined) bad(`${field}.refused_run`, 'must be a run id with claim_id');
-    checkForgeRun(x.refused_run as string);
+    if (!/^r_[0-9A-HJKMNP-TV-Z]{26}$/.test(x.refused_run as string)) bad('run', 'must be a leg run id');
   }
   return { repo: x.repo as string, path: x.path as string, role: role as TranscriptReport['role'], activity_id: optional(x.activity_id, matches(ACTIVITY_ID, `${field}.activity_id`)), pushed_at: x.pushed_at as number | undefined,
     ...(x.claim_id !== undefined ? { claim_id: x.claim_id as number } : {}),
@@ -1282,6 +1282,19 @@ export function checkConfirm(body: unknown): void {
   if (!isObj(body) || body.confirm !== true) throw new BatonError('confirm-required', 'this action takes confirm: true');
 }
 
+export function checkSyncKeyAdd(body: unknown): { public_key: string; role: 'sync' | 'mirror' } {
+  if (!isObj(body) || Object.keys(body).some((k) => k !== 'public_key' && k !== 'role')) return bad('body', 'must be {public_key, role}');
+  if (typeof body.public_key !== 'string') return bad('public_key', 'must be a public SSH key');
+  if (body.role !== 'sync' && body.role !== 'mirror') return bad('role', 'must be sync or mirror');
+  return { public_key: body.public_key, role: body.role };
+}
+
+export function checkSyncKeyRevoke(fingerprint: string, body: unknown): void {
+  if (!KEY_FINGERPRINT.test(fingerprint)) bad('fingerprint', 'must be an SSH key fingerprint, SHA256:…');
+  checkConfirm(body);
+  if (Object.keys(body as object).some((k) => k !== 'confirm')) bad('body', 'must contain only confirm');
+}
+
 export function checkAccept(body: unknown): { repository: string; sha: string } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
@@ -1694,8 +1707,4 @@ export function checkNoticeClaim(v: unknown): number {
   if (b.limit === undefined) return CLAIM_MAX;
   if (!Number.isInteger(b.limit) || (b.limit as number) < 1 || (b.limit as number) > CLAIM_MAX) bad('limit', `must be an integer from 1 to ${CLAIM_MAX}`);
   return b.limit as number;
-}
-/** B-131: the opaque R-BTN-63 run id selects one leg, not all claims of a key. */
-export function checkForgeRun(run: string): void {
-  if (!/^r_[0-9A-HJKMNP-TV-Z]{26}$/.test(run)) bad('run', 'must be a leg run id');
 }

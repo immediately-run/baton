@@ -14,6 +14,7 @@ const board = (observation: number, sha: string, parent: string | null, force = 
   syncCall('/v1/sync/board', payload(sha, parent, { items: [], ready: [] }, { observation, force }));
 const ciWait = placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']]);
 const backstop = () => withCore((c) => c.webhooks.nextDue());
+const push = { repository: { full_name: 'immediately-run/docs' }, pusher: { name: 'alice' }, head_commit: null };
 
 describe(`S-BTN-56 sync wants (${HOST})`, () => {
   it('sends a suspended CI wait without a webhook, keeping the deadline after failure', async () => {
@@ -74,9 +75,9 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     await tick();
     expect(sent).toEqual(['docs:sync']);
     expect(await rows('SELECT last_dispatch_at, trailing_at FROM webhook_dispatch WHERE repository_id = ?', 'docs'))
-      .toEqual([{ last_dispatch_at: enrolled ? T0 + 30_000 : T0, trailing_at: null }]);
+      .toEqual([{ last_dispatch_at: T0, trailing_at: null }]);
 
-    const due = T0 + SYNC_STALE_MS + (enrolled ? 30_001 : 20_000);
+    const due = T0 + SYNC_STALE_MS + (enrolled ? 1 : 20_000);
     expect(await backstop()).toBe(due);
     await setClock(due - 1);
     await tick();
@@ -85,6 +86,48 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     await setClock(due);
     await tick();
     expect(sent).toEqual(['docs:sync', 'docs:sync']);
+  });
+
+  it('sends a fresh webhook hint immediately after skipping an answered trailing hint', async () => {
+    await setClock(T0);
+    const sent = await captureDispatches();
+    expect((await webhookCall('push', push, { id: 'initial' })).status).toBe(204);
+    expect(sent).toEqual(['docs:sync']);
+    await setClock(T0 + 1_000);
+    expect((await webhookCall('push', push, { id: 'coalesced' })).status).toBe(204);
+    expect(await withCore((c) => c.webhooks.nextTrailing())).toBe(T0 + 30_000);
+    expect((await board(await observe(), 'a'.repeat(40), null)).status).toBe(200);
+    expect(await wanted()).toMatchObject({ wanted: false });
+    await setClock(T0 + 30_000);
+    await tick();
+    expect(sent).toEqual(['docs:sync']);
+    expect(await rows('SELECT last_dispatch_at FROM webhook_syncs WHERE repository_id = ?', 'docs'))
+      .toEqual([{ last_dispatch_at: T0 }]);
+    await setClock(T0 + 30_001);
+    expect((await webhookCall('push', push, { id: 'fresh' })).status).toBe(204);
+    expect(sent).toEqual(['docs:sync', 'docs:sync']);
+  });
+
+  it.each([null, T0 - 120_001])('does not repair a missing or overdue alarm (%s) during a poll', async (initial) => {
+    // Bind the tenant before simulating a lost alarm on an already-serving host.
+    await setClock(T0 - 60_000);
+    expect((await syncCall('/v1/sync/head')).status).toBe(200);
+    await setClock(T0);
+    const restore = await withCore((c) => {
+      const { ports } = c as unknown as { ports: Ports };
+      const previous = ports.scheduler;
+      let alarm = initial;
+      ports.scheduler = { get: async () => alarm, set: async (at) => { alarm = at; } };
+      return () => { ports.scheduler = previous; };
+    });
+    try {
+      expect(await wanted()).toEqual({ wanted: false, head_sha: null });
+      expect(await armedAt()).toBe(initial);
+      expect((await syncCall('/v1/sync/head')).status).toBe(200);
+      expect(await armedAt()).toBe(T0 + 60_000);
+    } finally {
+      await withCore(restore);
+    }
   });
 
   it('backs off conservatively after upgrade when a failed read replaced the refresh result', async () => {
@@ -200,7 +243,6 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     const a = 'a'.repeat(40);
     const b = 'b'.repeat(40);
     expect(await wanted()).toEqual({ wanted: false, head_sha: null });
-    const push = { repository: { full_name: 'immediately-run/docs' }, pusher: { name: 'alice' }, head_commit: null };
     expect((await webhookCall('push', push, { id: 'want-first' })).status).toBe(204);
     await Promise.all(work.splice(0));
     expect(calls).toEqual(Array(2).fill({ wanted: true, since: T0, head_sha: null }));
@@ -265,7 +307,6 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     await setAdminKeys(admin);
     expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     const sent = await captureDispatches();
-    const push = { repository: { full_name: 'immediately-run/docs' }, pusher: { name: 'alice' }, head_commit: null };
     expect((await webhookCall('push', push)).status).toBe(204);
     await setClock(T0 + 1_000);
     expect((await syncCall('/v1/sync/want', {})).status).toBe(200);

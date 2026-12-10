@@ -6,6 +6,13 @@ To browse the spec index in a fresh checkout, use `npm ci --ignore-scripts && np
 and open `spec/BATON_SPEC.md`. The index is local, not committed; citations open the tracked
 section files directly without generation.
 
+## File a ticket
+
+After `dibber new`, run `baton tickets check <id>` before opening the filing PR. Address every
+filing warning: declare the missing prerequisite, split or narrow the work, or write
+`**Not needed:** <subject> — <why>` in that ticket using the exact subject the warning prints.
+See [How tickets work](tickets/HOW-TICKETS-WORK.md) for what the check looks for.
+
 ## Work a ticket by hand
 
 1. Read `baton board baton` or `baton ticket history baton:<ID>` before claiming. Continue the
