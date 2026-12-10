@@ -424,7 +424,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
 ```
 { sha, parent_sha, observation, force?,                                   -- R-BTN-11, R-BTN-62
   read_sha?,                                                      -- the commit the tickets were read at (§4.3)
-  source: { kind: 'markdown' | 'custom', versions?, cli },         -- R-BTN-74
+  source: { kind: 'markdown' | 'custom', versions?, cli, baton_closure?: boolean }, -- R-BTN-74
   course_sources?: { <course>: { branch, sha } },                  -- R-BTN-134
   contains?: [<sha>],                                            -- the provisional commits (R-BTN-126) this post contains
   registry: [{ id, version, min_runner_version, skill?,
@@ -484,8 +484,10 @@ The fingerprint stores no ticket content and is an optimization, never authority
   only after every posting sync's pin has moved to a CLI that no longer sends the field.
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
   board clears it and gets its kept owner state back (R-BTN-12). In a store that names Baton as
-  its coordinator, a closing as done is recorded from the end station instead, and a live post
-  never reopens it (R-BTN-74).
+  its coordinator (`source.baton_closure`), a closing as done is recorded when Baton confirms a
+  runner's terminal arrival or applies a terminal fact or person arrival. Releasing a completion
+  does not confirm it. The recorded ending course, station and path stand even if a later post
+  omits or withdraws the ticket, or posts it live under a different course (R-BTN-74).
 - **Dependencies.** A `depends_on` entry is a local id or another arena's qualified id
   (§3.1); this arena's own id spelled qualified is read as the local id. `blocked_by`
   and `parent` stay local. Judged in the transaction that accepts the post, before anything is

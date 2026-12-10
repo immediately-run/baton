@@ -137,7 +137,7 @@ export async function readDoneTickets(o: { url: string; keyFile: string; reposit
   return done;
 }
 
-type StatusRow = { state?: unknown; detail?: Record<string, unknown> };
+type StatusRow = { state?: unknown; closed?: unknown; detail?: Record<string, unknown> };
 
 async function* ticketPages(o: { url: string; keyFile: string; repository: string; fetchImpl?: typeof fetch }, query = '') {
   checkKey(o.keyFile);
@@ -165,8 +165,9 @@ export async function readTicketStatuses(o: Parameters<typeof ticketPages>[0], i
   if (pending.size) for await (const page of ticketPages(o)) {
     for (const [id, row] of page) {
       if (typeof row.state !== 'string' || !pending.delete(id)) continue;
-      const reason = row.detail?.end;
-      tickets[id] = { state: row.state, closed: row.state === 'closed', reason: typeof reason === 'string' ? reason : '' };
+      if (typeof row.closed !== 'boolean') throw new Undetermined(`status of ${id}`, 'Baton did not report authoritative closure');
+      const reason = row.closed ? row.detail?.end : undefined;
+      tickets[id] = { state: row.state, closed: row.closed, reason: typeof reason === 'string' ? reason : '' };
     }
     if (!pending.size) break;
   }

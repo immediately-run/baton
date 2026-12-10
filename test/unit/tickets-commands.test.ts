@@ -845,15 +845,17 @@ describe('baton tickets check --claimable asks Baton first (B-129, B-326, S-BTN-
   it('S-BTN-426: coordinator.status reports terminal and withdrawn ids, omitting unknown ids', async () => {
     const f = namedRepo();
     const baton = await fakeBaton({ tickets: [
-      { ticket_id: 'baton:B-91', state: 'closed', detail: { at: null, end: 'merged' } },
-      { ticket_id: 'baton:B-92', state: 'closed', detail: { at: 1, end: 'withdrawn' } },
+      { ticket_id: 'baton:B-91', state: 'closed', closed: true, detail: { at: 1, end: 'merged' } },
+      { ticket_id: 'baton:B-92', state: 'closed', closed: true, detail: { at: 1, end: 'withdrawn' } },
+      { ticket_id: 'baton:B-93', state: 'closed', closed: false, detail: { at: null, end: 'nonterminal' } },
     ] });
     try {
-      const r = await runAsync(f.dir, 'status', '--coordinator', 'B-91', 'B-92', 'B-93', '-i', keyFile, '--url', baton.url);
+      const r = await runAsync(f.dir, 'status', '--coordinator', 'B-91', 'B-92', 'B-93', 'B-94', '-i', keyFile, '--url', baton.url);
       expect(r.code, r.err).toBe(0);
       expect(JSON.parse(r.out)).toEqual({ tickets: {
         'B-91': { state: 'closed', closed: true, reason: 'merged' },
         'B-92': { state: 'closed', closed: true, reason: 'withdrawn' },
+        'B-93': { state: 'closed', closed: false, reason: '' },
       } });
       expect(baton.asked).toEqual(['GET /v1/repositories/baton/tickets']);
     } finally { baton.close(); }

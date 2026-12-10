@@ -379,8 +379,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
     const start = course.start_leg;
     if ((sourceKind === 'markdown' || settings.batonClosure) && start) for (const t of tickets) {
-      t.depends_at = [...new Set(t.depends_on)].filter((id) => !doneIds.has(id))
-        .map((ticket) => ({ ticket, done: true, leg: start }));
+      t.depends_at = [...(t.depends_at ?? []), ...[...new Set(t.depends_on)].filter((id) => !doneIds.has(id))
+        .map((ticket) => ({ ticket, done: true as const, leg: start }))];
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];
     const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
@@ -469,7 +469,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     // B-183 (§4.4): the source's declaration — `kind`, how it reads (`versions`) and the CLI
     // that posts — beside its tickets, each stamped with its `version` and `key` above.
     payload: {
-      source: { kind: sourceKind, ...(sourceVersions ? { versions: sourceVersions } : {}), cli: cliVersion() },
+      source: { kind: sourceKind, ...(sourceVersions ? { versions: sourceVersions } : {}), cli: cliVersion(),
+        ...(settings.batonClosure ? { baton_closure: true } : {}) },
       // R-BTN-139: station functions report observations, not forge authorship. None of
       // their raw markers may be promoted to a std:git.output attestation here.
       registry, tickets: result.tickets.map((t) => (sourceKind === 'markdown' || settings.batonClosure) && t.depends_at ? { ...t, depends_on: [] } : t),

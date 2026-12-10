@@ -5,7 +5,7 @@ import { DEFAULT_COURSE, matchesPreTierDropHash, resolveParents, rowFor, rowForT
 import { BatonError } from './http';
 import { nonScheduling, schedulingVersion } from './stateVersion';
 import { checkConfirmations } from './validate';
-import { checkCrossBoardCycle, checkCrossRepository, livePosition } from './dependencies';
+import { checkCrossBoardCycle, checkCrossRepository } from './dependencies';
 import { qualify, type Repository } from './registry';
 import { DEFAULT_FORGE, FORGE_SHAPES } from './forges';
 import { canonicalJson, sha256HexSync } from './policy';
@@ -184,6 +184,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       acceptObservation();
       core.syncWants.posted(r, n, p.sha);
       if (readAtHead) {
+        rememberClosureMode(core, r, p);
         rememberSource(core, r, p, at);
         if (p.course_sources) core.store.exec(`UPDATE board_snapshots SET course_sources_json = ?
           WHERE repository_id = ? AND sha = ? AND course_sources_json IS NOT ?`,
@@ -244,6 +245,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       throw new BatonError('conflict', 'a branch course registry was refused; the snapshot must use one exact source');
     }
     checkPrerequisiteLegs(core, r, p);
+    rememberClosureMode(core, r, p);
     if (refused.length) changed.courses_refused = refused;
     const legsBefore = queuedLegs(core, r);
     // The repository's own tickets, keyed by their local ids (R-BTN-47) — upserts by
@@ -387,8 +389,9 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
   const upserted: string[] = [];
   const renumbered: { from: string; to: string; key: string }[] = [];
   const closingPositions = new Map<string, ClosingPosition>();
-  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null }>(
-    'SELECT local_id, row_hash, key, path, parent FROM tickets WHERE repository_id = ?', r).map((x) => [x.local_id, x]));
+  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null; baton_owned: number | null }>(
+    `SELECT t.local_id, t.row_hash, t.key, t.path, t.parent, c.baton_owned FROM tickets t
+     LEFT JOIN closed_tickets c ON c.ticket_id = t.id WHERE t.repository_id = ?`, r).map((x) => [x.local_id, x]));
   // R-BTN-86 (§4.6): each posted parent becomes a stored qualified id — or none, logged
   // `parent-invalid` — judged here, inside the transaction, against the board it holds: this
   // post's parents beside the stored ones (the closed tickets count as known, leaves of the
@@ -468,9 +471,6 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
   // Tickets no longer live leave the cache (R-BTN-35); their claims and events stay.
   for (const [gone, had] of have) {
     const id = qualify(r, gone);
-    // Omission drops a live cache entry, not Baton's confirmed terminal record. An explicit
-    // withdrawal still takes the source's closure path below.
-    if (!closing.has(gone) && livePosition(core.sql.bind(core), id)?.closed_as === 'done') continue;
     if (closing.has(gone)) {
       const position = core.sql<ClosingPosition>(`SELECT t.parent, t.course_id, s.station, s.path FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, id)[0];
       if (position) closingPositions.set(gone, position);
@@ -480,7 +480,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     // and the move is logged as an event `renumbered`.
     const key = had.key ?? had.path;
     const to = key != null ? byKey.get(key) : undefined;
-    if (key != null && to != null && to !== gone) {
+    if (!had.baton_owned && key != null && to != null && to !== gone) {
       core.store.exec(
         `INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position)
          SELECT ?, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position FROM ticket_overrides WHERE ticket_id = ?
@@ -544,6 +544,12 @@ function rememberSource(core: Pick<BatonCore, 'store' | 'conditions'>, r: string
   if (p.course_data !== undefined) core.store.exec('UPDATE board_head SET course_data = ? WHERE repository_id = ?', JSON.stringify(p.course_data), r);
   if (!p.source) return;
   core.store.exec('UPDATE board_head SET source_kind = ?, source_versions = ? WHERE repository_id = ?', p.source.kind, p.source.versions ?? null, r);
+}
+
+function rememberClosureMode(core: Pick<BatonCore, 'store'>, repo: string, p: BoardPayload) {
+  if (p.source?.baton_closure === undefined) return;
+  const mode = +p.source.baton_closure;
+  core.store.exec('UPDATE board_head SET baton_closure = ? WHERE repository_id = ? AND baton_closure <> ?', mode, repo, mode);
 }
 
 /** B-183 (§4.3): each live ticket's last accepted version, keyed by local id, for the

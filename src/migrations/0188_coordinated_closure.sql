@@ -1,0 +1,3 @@
+ALTER TABLE board_head ADD COLUMN baton_closure INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE closed_tickets ADD COLUMN baton_owned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE claims ADD COLUMN terminal_position TEXT;

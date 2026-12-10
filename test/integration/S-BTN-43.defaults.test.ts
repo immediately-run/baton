@@ -152,6 +152,20 @@ async function recordedReviews(...reviews: PrFact['reviews']): Promise<void> {
 }
 
 describe('S-BTN-43 a repository with no course code', () => {
+  it('S-BTN-426: coordinated sync preserves an ejected source prerequisite on a later leg', async () => {
+    expect(await init(repo.dir, '--own', '--eject', 'tickets')).toBe(0);
+    repo.write('.dibber/config.json', JSON.stringify({ coordinator: { status: ['baton', 'tickets', 'status', '--coordinator', '<ids>'] } }));
+    repo.write('.baton/tickets.mjs', `export default { async tickets() {
+      return { closed: [], tickets: ['T-1', 'T-2'].map(id => ({ id, course_id: 'create-pr', title: id,
+        requires: [], depends_on: [], blocked_by: [], repos: [], rank: 1,
+        ...(id === 'T-2' ? { depends_at: [{ ticket: 'T-1', at: ['merged'], leg: 'review' }] } : {}) })) };
+    } };`);
+    repo.commit();
+    await repo.sync();
+    expect(await rows('SELECT baton_closure FROM board_head WHERE repository_id = ?', 'docs')).toEqual([{ baton_closure: 1 }]);
+    expect(await rows('SELECT leg, on_ticket, why FROM ticket_dependents WHERE ticket_id = ?', 'docs:T-2'))
+      .toEqual([{ leg: 'review', on_ticket: 'docs:T-1', why: 'not-at' }]);
+  });
   it('names unranked open tickets, updates one advisory condition and closes it when ranked', async () => {
     await init(repo.dir, '--own');
     for (let i = 10; i < 61; i++) repo.write(`tickets/extra-${i}.md`, `---\nid: T-${i}\n---\n`);
