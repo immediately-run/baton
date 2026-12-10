@@ -5,13 +5,13 @@ topics: [baton, people]
 owns: {}
 prs: []
 title: "B-545 — Stop and Hold: two verbs"
-depends_on: []
+depends_on: [B-544]
 order: 1324
 tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "Stop, Cancel, Hold, park and withdraw are five verbs for two effects. Keep two: Stop releases the running leg; Hold holds the ticket, optionally stopping its holder. The dashboard's Cancel becomes Hold, park is Hold from a Needs-you entry, and Cancel keeps only R-BTN-168's withdrawal."
-updated: 2026-12-08
+updated: 2026-12-10
 ---
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
@@ -20,7 +20,7 @@ updated: 2026-12-08
 
 **Review:** A7.
 
-**Depends on:** none. **Related:** B-544 (`park` is Hold on an entry).
+**Depends on:** B-544 (`park` is Hold on an entry; the owner, 2026-12-10).
 
 ### What happens now
 
