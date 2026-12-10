@@ -1,0 +1,45 @@
+---
+id: B-585
+status: available
+topics: [baton, runners]
+owns: {}
+prs: []
+title: "B-585 — Retire the legacy provider ends after B-549's notice window"
+depends_on: [B-549]
+needs:
+  - "person:owner confirms 14 days have passed with the withdrawal release recommended (R-BTN-197)"
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "B-549's step 5, split out by the owner: delete released:provider-exhausted, released:provider-suspended and every provider-exhaustion writer of released:cannot-finish:capability, once R-BTN-197's 14-day notice has passed with the withdrawal-capable release recommended."
+updated: 2026-12-10
+---
+
+**Brief:** the owner, 2026-12-10, on PR #796's question "Should legacy provider-end removal move to a separately
+tracked cutover, or remain a B-549 exit criterion?": "separate cutover ticket".
+
+**Spec:** [R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3) (the client floor and its notice), and B-549's.
+
+**Depends on:** B-549 (the withdrawal it retires the old ends for).
+
+## What to build
+
+1. **Delete** `released:provider-exhausted` and `released:provider-suspended`, and every provider-exhaustion writer of `released:cannot-finish:capability`. The two ends are refused after the release that is R-BTN-197's `min` for the withdrawal; no wait row was ever written for them, so nothing migrates, and past claims keep their end reasons as history. `released:cannot-finish:capability` stays for a course source the runner cannot fetch (S-BTN-110) and a leg script's release.
+
+### Exit criteria
+
+- [ ] `rg -n "provider-exhausted|provider-suspended" src cli` finds nothing, and `rg -n "cannot-finish:capability" src cli` finds only the course-source end and the leg scripts' release list.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+Nothing new: this removes two end reasons once no supported client sends them.
+
+### Invariants
+
+- **R-BTN-197.** The ends are refused only from the release that is the floor after the notice.
+- Past claims keep their end reasons as history.
+
+## Status
+
+_filed 2026-12-10 from B-549 with the owner's ruling; the id is Baton's sequence. Written by hand._
