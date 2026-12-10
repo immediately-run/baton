@@ -88,7 +88,7 @@ describe('R-BTN-75 as amended by R3-1254, B-26: held versus blocked', () => {
   // A claim's start stays silent (R-BTN-77); its end is never an unblocking, and one that leaves
   // the ticket blocked logs `blocked` — which wakes no one: only `unblocked` sends a message or
   // a trigger. Every later `unblocked` then follows a `blocked`.
-  it('an end that leaves the ticket blocked logs blocked; the claim that started it logged nothing', async () => {
+  it('S-BTN-44: an end that leaves the ticket blocked logs blocked; the claim that started it logged nothing', async () => {
     git.add('B').add('A', { blocked_by: ['B'] });
     await git.post();
     await cutover(T0);
