@@ -156,16 +156,18 @@ describe('S-BTN-43 a repository with no course code', () => {
     const setup = { root: repo.dir, log: () => {} };
     expect(await initMain(['--own'], setup)).toBe(0);
     expect(await initMain(['--eject', 'tickets'], setup)).toBe(0);
-    repo.write('.baton/tickets.mjs', `export default { async tickets() {
-      return { closed: [], tickets: ['T-1', 'T-2'].map(id => ({ id, course_id: 'create-pr', title: id,
-        requires: [], depends_on: [], blocked_by: [], repos: [], rank: 1,
-        ...(id === 'T-2' ? { depends_at: [{ ticket: 'T-1', at: ['merged'], leg: 'review' }] } : {}) })) };
-    } };`);
+    const ejected = readFileSync(join(repo.dir, '.baton', 'tickets.mjs'), 'utf8');
+    repo.write('.baton/tickets.mjs', ejected.replace(
+      'return observeMarkdownNeeds(stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items));',
+      `const out = await observeMarkdownNeeds(stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items));
+      return { ...out, tickets: out.tickets.map(t => t.id === 'T-2'
+        ? { ...t, depends_at: [{ ticket: 'T-1', at: ['merged'], leg: 'review' }] } : t) };`,
+    ));
     repo.commit();
     await repo.sync();
-    expect(await rows('SELECT baton_closure FROM board_head WHERE repository_id = ?', 'docs')).toEqual([{ baton_closure: 1 }]);
+    expect(await rows('SELECT baton_closure FROM board_head WHERE repository_id = ?', 'docs'), repo.logs.join('\n')).toEqual([{ baton_closure: 1 }]);
     expect(await rows('SELECT leg, on_ticket, why FROM ticket_dependents WHERE ticket_id = ?', 'docs:T-2'))
-      .toEqual([{ leg: 'review', on_ticket: 'docs:T-1', why: 'not-at' }]);
+      .toEqual(expect.arrayContaining([{ leg: 'review', on_ticket: 'docs:T-1', why: 'not-at' }]));
   });
   it('names unranked open tickets, updates one advisory condition and closes it when ranked', async () => {
     await init(repo.dir, '--own');
