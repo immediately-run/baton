@@ -152,7 +152,7 @@ async function recordedReviews(...reviews: PrFact['reviews']): Promise<void> {
 }
 
 describe('S-BTN-43 a repository with no course code', () => {
-  it('S-BTN-426: removing the Baton status coordinator disables closure for subsequent arrivals', async () => {
+  it('S-BTN-426: only committed removal of the Baton status coordinator disables closure', async () => {
     expect(await initMain(['--own'], { root: repo.dir, log: () => {} })).toBe(0);
     repo.commit();
     await repo.sync();
@@ -160,8 +160,16 @@ describe('S-BTN-43 a repository with no course code', () => {
     const mode = () => rows('SELECT baton_closure FROM board_head WHERE repository_id = ?', 'docs');
     expect(await mode()).toEqual([{ baton_closure: 1 }]);
 
+    const config = '.dibber/config.json';
+    const original = readFileSync(join(repo.dir, config), 'utf8');
+    rmSync(join(repo.dir, config));
+    await repo.sync();
+    expect(await mode()).toEqual([{ baton_closure: 1 }]);
+
+    repo.write(config, original);
     keepLegacyTicketClosure(repo.dir);
     repo.commit();
+    repo.write(config, original);
     await repo.sync();
     expect(await mode()).toEqual([{ baton_closure: 0 }]);
     repo.facts = [{ ...fact(7, 'merged', ['success'], []), mergeSha: repo.sha() }];
