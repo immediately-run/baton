@@ -5492,3 +5492,14 @@ session's commands since 00:00 with this log and with GitHub.
   - **Still cycling on owner answers:** B-541, B-296, B-545.
 - **Resolution:** queued `land.sh 794` (`then794.sh`) after #703's watched landing. Order: #747, #761, #703, #794.
 - **Autonomous handling:** -
+
+## 2026-12-10 07:00 — B-559 stops on a partial dependency on B-566
+
+- **Host:** vltava2
+- **Tickets:** B-559, B-566
+- **Why it was needed:**
+  - vltava2 reported B-559 (pull-only sync) `suspended:filed` at about 06:00Z, with a `baton.dependency` condition and no branch or PR.
+  - Its implement agent found that only the last criterion waits on B-566: no dispatch and no App key. B-566's mirror removal is unmerged; main 33269ecc8 still has mirror dispatch in `src/core/sync.ts` and App-key checks in `src/core/baton.ts`.
+  - The runner poll, the scheduled CI sync and the removal of ordinary dispatch can go ahead now.
+- **Resolution:** dependency decisions are the owner's. Asked whether to split B-559 (the last criterion into a ticket depending on B-566), depend it on B-566 whole, or go on.
+- **Autonomous handling:** -
