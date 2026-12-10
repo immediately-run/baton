@@ -77,6 +77,28 @@ export function handoff(ctx) { return ctx.ticket; }
   if (home.status !== 0 || !/no homes configured/.test(home.stdout)) fail(`the installed \`baton home list\` did not run:\n${home.stdout}${home.stderr}`);
   const homed = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['board', 'none'], { cwd: app, env: { ...env, BATON_HOME: 'none' }, encoding: 'utf8', maxBuffer: 64 << 20 });
   if (/is not a function/.test(homed.stderr)) fail(`the installed \`baton\` misses a prebuilt export:\n${homed.stdout}${homed.stderr}`);
+
+  // S-BTN-172: the filing check must read the consumer's spec parts, without running a
+  // bundled script entry point before the CLI dispatches (B-444).
+  const filingRepo = join(dir, 'filing');
+  git(null, ['init', '-q', '-b', 'main', filingRepo]);
+  for (const [file, text] of Object.entries({
+    '.baton/baton.json': JSON.stringify({ items: 'tickets', default_course: 'create-pr', repos: {} }),
+    'spec/BATON_SPEC/01-rules.md': '- **R-BTN-183 (review input).** `status: partly B-2`\n',
+    'tickets/B-1.md': '---\ntitle: Filing check\nid: B-1\n---\n\n**Spec:** R-BTN-183\n',
+    'tickets/B-2.md': '---\ntitle: Prerequisite\nid: B-2\n---\n',
+  })) {
+    const at = join(filingRepo, file);
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, text);
+  }
+  git(filingRepo, ['add', '.baton', 'spec', 'tickets']);
+  git(filingRepo, ['-c', 'user.name=Package check', '-c', 'user.email=package@example.test', 'commit', '-qm', 'filing fixture']);
+  const filing = spawnSync(join(app, 'node_modules', '.bin', 'baton'), ['tickets', 'check', 'B-1', '--offline'], { cwd: filingRepo, env, encoding: 'utf8', maxBuffer: 64 << 20 });
+  if (filing.status !== 0 || !filing.stdout.includes('tickets/B-1.md: filing warning: B-2: the status of R-BTN-183')) {
+    fail(`the installed CLI did not report the named ticket's filing warning:\n${filing.stdout}${filing.stderr}`);
+  }
+
   // `baton repo init` (G1 of the 2026-10-19 gap run): the installed package scaffolds create-pr
   // with no checkout and no esbuild, naming the commit it was built from as the course's source.
   const buildFile = join(app, 'node_modules', '@immediately-run', 'baton', 'dist', 'build.json');
