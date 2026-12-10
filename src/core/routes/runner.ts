@@ -105,7 +105,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // `cannot-finish:spec`, a counted, non-retryable attempt, where the stale board's
       // release is unpenalised.
       const answer = claimWithIdle(core, runnerId, body, () => {
-        const a = core.claims.claim(runnerId, body, (ticket, evidence) => core.queueHealth.claimed(runnerId, ticket, core.now(), evidence));
+        const a = core.claims.claim(runnerId, body, (ticket, evidence) => core.queueHealth.claimed(runnerId, ticket, evidence));
         const ticket = String(a.ticket_id ?? '');
         if (ticket.includes(':')) {
           requireClaimKeyPolicy(core, cred, runnerId, Number(a.claim_id));
