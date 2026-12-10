@@ -1,8 +1,8 @@
 ---
-title: "15. Verification: the model, the harness, scenarios and gates"
-description: "BATON_SPEC — 15. Verification: the model, the harness, scenarios and gates."
+title: "15. Verification: the harness, scenarios and gates"
+description: "BATON_SPEC — 15. Verification: the harness, scenarios and gates."
 ---
-## 15. Verification: the model, the harness, scenarios and gates
+## 15. Verification: the harness, scenarios and gates
 
 - **R-BTN-29 (the harness).** `status: built` `test/integration/` runs the real Worker and Durable Object locally
   on a fake clock the test advances: R-BTN-32's injected clock, plus a `clock-offset` file the
@@ -29,7 +29,7 @@ description: "BATON_SPEC — 15. Verification: the model, the harness, scenarios
   a ticket file in `tickets/`, not `tickets/archive/`, whose status is not `done`, `superseded`
   or `withdrawn`. Only inherited entries may contain `null` instead. So a spec change may add
   a scenario its ticket builds later. When a scenario gains a test or is retired, delete its file. A gate
-  `G-BTN-<n>` is an invariant the implementation must establish, proved by the scenarios or
+  `G-BTN-<n>` is an invariant the implementation must establish, checked by the scenarios or
   tests its row names. Every scenario that has a test passes on the hosts it runs on (G-BTN-37).
 - **R-BTN-31 (scenarios are part of drafting).** `status: built` Every ticket that changes Baton's behaviour
   names, under **Tests**, the scenarios it adds or makes pass. A new scenario's number comes from
@@ -37,23 +37,14 @@ description: "BATON_SPEC — 15. Verification: the model, the harness, scenarios
   lands in the table below in the same change, and the ticket's exit criteria require `npm test`
   green with it. A behaviour change without a scenario is incomplete. Legacy, removed with its
   code (R-BTN-193): a session without Baton takes the next free number at merge.
-- **R-BTN-68 (the core is a checked model).** `status: partly B-48 B-50 B-51`
-  - The core's state machine — claims, fencing, stations and legs, observations, ends and their
-    confirmation, bars and gates — is a Quint model (`model/baton.qnt`), with the sync's output
-    nondeterministic within its contract, so its properties hold for every course.
-  - Safety: one live holder per ticket; no end confirmed by an earlier observation;
-    observations only increase; a claim goes stale only when git takes the ticket back; every
-    gate holds at claim and advance. Liveness: every end is confirmed or flagged; every fence
-    clears; a ready leg with an eligible idle runner is eventually taken.
-  - Every scenario's event log is checked against the model. A change to a requirement the
-    model cites changes the model in the same PR.
-  - CI and the deploy check only the `@impl`/`@model` links (`npm run model:links`); hosted CI
-    runs no Quint. A PR that changes what the checks read carries `npm run model:pr`'s report
-    for its head when a machine to run it is available. The report is advisory, never a merge
-    requirement: the CI job `model-report` is red only for a pasted report that shows a failed
-    check.
-  - `npm run model:full` (simulation, witnesses, model-drawn traces, the proof, the scenario
-    traces) is run by hand. Running it weekly as a Baton series is not built (B-50).
+- **R-BTN-68 (verification of the implementation).** `status: built`
+  - Scenarios exercise the behaviour the rules require (R-BTN-31). Shrinkable property tests
+    exercise the real core across interleavings of requests and clock ticks (S-BTN-334, B-345).
+  - Course tests run the shipped legs against a scripted forge (B-343). Contract checks detect
+    protocol skew and check the sync workflow's release pin (B-346).
+  - Start a new concurrency protocol, such as allocation, fencing, observation numbering or
+    lease recovery, with a short-lived model of the design question. Archive it once the design
+    is settled; the model is never a verification, merge or deployment gate.
 
 ### Scenarios
 
@@ -351,9 +342,9 @@ for its gate references, not as evidence in the active scenarios table.
 
 ### Gates
 
-Each gate is an invariant, the rule that owns it, and the scenarios or tests that prove it.
+Each gate is an invariant, the rule that owns it, and the scenarios or tests that check it.
 
-| Gate | Must hold | Proved by |
+| Gate | Must hold | Checked by |
 |---|---|---|
 | **§1** | | |
 | G-BTN-41 | Legacy (R-BTN-193): no mirrored note, subject or export names a session, runner or host | tests |

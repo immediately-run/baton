@@ -852,8 +852,7 @@ Designs for this section that are not built are on the proposal page
   an arena are its declared ones and its executor's `provides` (R-BTN-107) that its grant
   there admits (R-BTN-58), together with its declared `runner:` capabilities (R-BTN-133); a
   session claim's are R-BTN-372's. Rule
-  4 reads them (§6.6), `fleet_capabilities` counts them (R-BTN-75), and the model (R-BTN-68)
-  receives them. Baton checks no declaration: a runner that declares a capability it lacks is
+  4 reads them (§6.6), `fleet_capabilities` counts them (R-BTN-75). Baton checks no declaration: a runner that declares a capability it lacks is
   only offered legs it cannot finish (R-BTN-66).
   - **A run's own requirements.** A `run` verdict's `requires` (R-BTN-205) joins the leg's
     capabilities for that run: Baton stores them as the leg's `capability` rows while it is
