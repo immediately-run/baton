@@ -64,6 +64,9 @@ describe(`S-BTN-227 the client versions Baton serves (${HOST})`, () => {
         expect(await res.json()).toMatchObject({ ok: false, code: 'client-too-old', client: claimed, min: '0.1.4', recommended: '0.1.5' });
       }
     }
+    const runner = await at('baton/0.1.3', '/v1/runner/claim', { method: 'POST', body: 'not JSON' });
+    expect(runner.status).toBe(426);
+    expect(await runner.json()).toMatchObject({ code: 'client-too-old', class: 'incompatible', reason: 'client-too-old' });
     // Before the signature is checked (the signed requests above were well formed) and before
     // anything is read or written: no nonce row, no event, no credential or runner row.
     expect(await rows('SELECT COUNT(*) AS n FROM request_nonces')).toEqual([{ n: 0 }]);

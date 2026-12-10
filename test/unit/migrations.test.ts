@@ -223,7 +223,7 @@ describe('migration 0076: retire reviewer settings (B-285, S-BTN-26)', () => {
 });
 
 describe('migration 0070: retire policy pins (B-160, S-BTN-190)', () => {
-  it('removes retired conditions and keeps the preceding server’s pin query working on rollback', async () => {
+  it('keeps rollback pins in 0070 and drops only the unused pin table in 0188', async () => {
     const stub = env.BATON.get(env.BATON.idFromName('migrations-0070'));
     await runInDurableObject(stub, (_o: unknown, state: DurableObjectState) => {
       const sql = state.storage.sql;
@@ -248,6 +248,10 @@ describe('migration 0070: retire policy pins (B-160, S-BTN-190)', () => {
       const pin = 'SELECT hash, floors_hash FROM policy_pins WHERE runner_id = ? AND repository_id = ?';
       expect(sql.exec(pin, 7, 'docs').toArray()).toEqual([{ hash: 'old', floors_hash: null }]);
       expect(sql.exec(pin, 8, 'docs').toArray()).toEqual([]);
+      expect(sql.exec('SELECT type, closed_at FROM policy_conditions').toArray()).toEqual([{ type: 'baton.unprotected', closed_at: null }]);
+
+      sql.exec(MIGRATIONS.find((m) => m.id === 188)!.sql);
+      expect(sql.exec("SELECT name FROM sqlite_schema WHERE name = 'policy_pins'").toArray()).toEqual([]);
       expect(sql.exec('SELECT type, closed_at FROM policy_conditions').toArray()).toEqual([{ type: 'baton.unprotected', closed_at: null }]);
       expect(sql.exec('PRAGMA foreign_key_check').toArray()).toEqual([]);
     });

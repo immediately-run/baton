@@ -47,7 +47,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   either an SSH key, whose every request is signed (R-BTN-13), or an API key, sent as a bearer.
   Role, grants, revocation and the one-role rule (§12.1) are the same for both kinds. The kinds
   differ only as this rule says.
-  - **Where only an SSH key serves.** Sync, mirror, probe, check-runner and `human_only`
+  - **Where only an SSH key serves.** Sync, mirror, probe and `human_only`
     (R-BTN-185) keys are SSH keys, and so is a runner's that takes a trusted leg (rule
     `trusted`, R-BTN-182); a sync may use a CI identity instead (R-BTN-93). An API-key
     runner never syncs or delivers (R-BTN-171): `/v1/sync/*`, `/v1/probe/*` and
@@ -204,7 +204,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   the principals that may call it with their scopes, and an effect.
   - **Principals.** `administrator`, `owner`, `member` (a member key, R-BTN-204), `session` (a
     dashboard session carrying its key's role, R-BTN-155),
-    `runner`, `check-runner`, `probe` (a probe key), `sync`, `mirror`, `token` (a
+    `runner`, `probe` (a probe key), `sync`, `mirror`, `token` (a
     registration token), `webhook` (the GitHub App's signature), `forge` (a forge verifier),
     `human` (a `human_only` key, R-BTN-185) and `public` (no credential). §12.1 says how each
     authenticates and what it may do.
@@ -309,7 +309,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `decision list [--all] [--watch]` | `condition.list`: what waits for a person | R-BTN-163 |
   | `decision answer <ticket> <option>` | `attestation.add`: a person leg's answer | R-BTN-116, R-BTN-181 |
   | `attestation add <repository> --type <type> --subject <json> --value <json> [--lapses <duration>]`, `attestation revoke <repository> <id>` | writes or revokes an attestation (proposed: [security](../proposals/security.md)) | R-BTN-181 |
-  | `human-key add <pub>`, `human-key revoke <fingerprint>` | registers or revokes a human-only key: `POST /v1/human-keys` is built, the command is proposed | R-BTN-185 |
+  | `human-key add <pub> --attestation FILE --challenge FILE --new-key KEY -i ENROLLER`, `human-key revoke <fingerprint>` | enrolls a qualifying OpenSSH FIDO key using its `ssh-keygen -t ecdsa-sk -O verify-required -O challenge=FILE -O write-attestation=FILE` evidence (the challenge file contains 32 random bytes); revocation is API-only | R-BTN-185 |
   | `board <repository>` | the board | R-BTN-179 |
   | `report soak <repository> [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]` | the release soak for one arena | R-BTN-368 |
   | `repo policy <repository>` | the policy | R-BTN-189 |
@@ -319,7 +319,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `repo sync [--if-wanted] [--defaults-only]`, `repo mirror [--if-wanted]` | runs a sync, or the mirror | R-BTN-93, R-BTN-102 |
   | `repo spool <repository>` | local | R-BTN-105 |
   | `course test <root> <course> [--base <ref>] [--board <file>]` (also `test-course`), `course show` | local: tests or shows a course | R-BTN-69 |
-  | `runner start [--delivers git,forge-check,source]` (also `run`) | runs a runner | R-BTN-72, R-BTN-171 |
+  | `runner start [--delivers git,source]` (also `run`) | runs a runner | R-BTN-72, R-BTN-171 |
   | `runner concurrency [<n>] [--session <name>]` | local: sets or prints a running runner's concurrency (proposed: B-581) | R-BTN-375 |
   | `archive-refused <state-view> <run-id> <tenant-host> <transcript-repo> <git-remote>` | archives a refused run's masked outputs | R-BTN-20 |
   | `runner register --token <t> --name <name> [--key ssh\|api] [--out <file>]` | registers with a token; `-i <current-key>` re-keys | R-BTN-117 |
@@ -344,7 +344,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner policy show <repository>`, `owner policy diff <repository> [<version>]`, `owner policy log <repository>`, `owner policy set <repository> <file>`, `owner policy apply <repository> <preset>` | reads (`repo.policy`, `owner.policy.log`) or sets the policy | R-BTN-188 |
   | `owner policy floor add <repository> <name> --guarantees <list> [--remove-by <class>]`, `owner policy floor remove <repository> <name>` | adds or removes a policy floor | R-BTN-189 |
   | `owner consent add <repository> <arena>`, `owner consent withdraw <repository> <arena>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
-  | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint>` | sync and mirror keys | R-BTN-93 |
+  | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint> [--yes]` | signed sync and mirror key changes | R-BTN-93 |
   | `owner sync want <repository>` | records a sync want | R-BTN-105 |
   | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl <d>] [--uses <n>] [--max-claims <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens; `--max-claims` is the ceiling of the keys it registers (proposed: B-580) | R-BTN-117, R-BTN-4 |
   | `admin repos` | the registry | R-BTN-179 |

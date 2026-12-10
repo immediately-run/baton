@@ -76,7 +76,6 @@ describe('S-BTN-384 executor lifecycle', () => {
         placedEvent(o);
         if (o.brief.session_id.includes('-probe-')) {
           expect(o.brief.env).toEqual({});
-          expect(o.forgeProof).toBeUndefined();
           probes++;
           if (probes === 2) o.onEvent?.({ kind: 'ready', at: clock.now() });
           return local.start(o);

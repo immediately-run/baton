@@ -99,7 +99,7 @@ numbers.
     and `course_data` keyed by course id. It posts no readiness and no
     time to wait: which leg runs next, and when, is the course's selector's (R-BTN-205), over
     what the sync attested.
-  - **CLI default ticket sources** (`src/defaults/`), used when the config repository has no
+  - **CLI default ticket source** (`src/defaults/`), used when the config repository has no
     `tickets.mjs`: **markdown** (below). `baton repo init --eject tickets` copies it into
     `.baton/`.
     Defaults are CLI code run in the sync, never core: `src/core/` may not import
@@ -118,7 +118,8 @@ numbers.
     | `course` | `course_id` (default `default_course`, else `create-pr`) |
     | `requires` | capability names, expanded |
     | `tags` | `EXPEDITE` → `expedite`; `OP` → `human-operator` in `requires`, counted where R-BTN-121 counts it |
-    | `depends_on` | `depends_at: {ticket, done: true, leg: <the course's start_leg>}` per id (R-BTN-120); a qualified id (§3.1) is posted as written |
+    | `depends_on` | `depends_at` entries for the start leg (R-BTN-120) |
+    | `waits_for` | `depends_at` entries for every leg (R-BTN-120) |
     | `needs` | `outside_needs` (R-BTN-120); one entry per `release:package@version` or `person:text` in the frontmatter list |
     | `repos` | forge paths, short names resolved through the `repos` setting (`owner/name` stands) |
     | `order` | `rank` (by `order`, then id) |
@@ -151,8 +152,8 @@ numbers.
     line per finding, 0 with none, 2 for an unreadable root or a malformed `baton.json`. The
     `check` settings are in `.baton/baton.json`, each off by default. Findings:
     - the source's own refusals and the board post's validation (§4.4);
-    - a `depends_on` entry that names no live or closed ticket of this arena (another
-      arena's qualified id is the sync's to resolve, §4.4);
+    - a `depends_on` or `waits_for` entry that names no live or closed ticket of this arena
+      (another arena's qualified id is the sync's to resolve, §4.4), or a cycle across the two lists;
     - with `check.depends_line`, a markdown ticket whose `**Depends on:**` body line — it runs
       to the next blank line or `**Label:**` line — differs from its `depends_on`; a ticket
       with no such line is not compared;
@@ -335,6 +336,7 @@ numbers.
     the post carries it back. A post is accepted or refused **whole**, and refused
     `stale-observation` unless its number is the outstanding one and greater than the last
     accepted one's. A number is used once, by the post that carries it, accepted or refused.
+    Staging a fragment of that post (§4.4) does not use or extend its number.
   - A snapshot confirms an end (R-BTN-10) or makes a claim stale (R-BTN-35) only when its number
     is **strictly greater** than the counter's last handed-out value recorded at that end,
     claim or `advance`.
@@ -450,6 +452,14 @@ The fingerprint stores no ticket content and is an optimization, never authority
   named must be in the course file. Each attestation is validated by its type's schema and
   accepted with the post (R-BTN-191), and an arrival Baton does not apply is recorded unapplied (R-BTN-39). Confirmations are not
   posted; Baton derives them from the run's attestations (R-BTN-10).
+- **Attestation transport.** The UTF-8 JSON encoding of the `attestations` list is at most
+  1 MiB per request. A larger reading sends its earlier parts to the board endpoint as
+  `{observation, attestation_part, attestations}`, numbered consecutively from one, in order,
+  by that observation's issuer. An identical retry is allowed. The final board names the count
+  of staged parts with `attestation_parts` and carries the last part in `attestations`. Baton
+  joins those lists in order and judges them with the board, never moving the head or applying
+  evidence for a fragment alone. Consuming, releasing or voiding the observation discards its
+  staged parts (R-BTN-62); a failed upload leaves the window available to read again.
 - **The source declaration.** `source` names the ticket source — `markdown`, the CLI's
   default, or `custom`, the arena's own — and its `versions`, when it declares one
   (R-BTN-74). Baton keeps the last accepted declaration and hands it to the claim answer
@@ -465,8 +475,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   config repository's owner.
 - Every ticket with a ready leg is ranked, a suspended one included.
 - A `question` is stored only where R-BTN-116 admits one; any other is dropped and logged
-  `question-dropped`. A sync's post names no condition and queues no person's leg (R-BTN-163): a post whose `stations` entry
-  carries `decisions` is refused `invalid-params`.
+  `question-dropped`. A sync's post names no condition and queues no person's leg (R-BTN-163).
+  **Not built (B-524):** Baton refuses a post carrying `stations[].decisions` with `invalid-params`
+  only after every posting sync's pin has moved to a CLI that no longer sends the field.
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
   board clears it and gets its kept owner state back (R-BTN-12). In a store that names Baton as
   its coordinator, a closing as done is recorded from the end station instead, and a live post
@@ -492,7 +503,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   config repository. The read makes the post's own refusals (an unconsented target is `forbidden`), so
   the sync fails whole before it posts.
 - Free text and identifiers are validated on write (§12.3).
-- **R-BTN-194 (every ticket carries who last wrote it).** `status: built` Provenance is information, never a
+- **R-BTN-194 (every ticket carries who last wrote it).** `status: partly B-264` Provenance is information, never a
   gate: nothing is refused, held or raised for it. In the transaction that accepts a post
   moving the head, Baton reads its own record of the forge's push deliveries for the range
   (R-BTN-73), never the post's account, and records on each ticket whose file changed
@@ -518,6 +529,18 @@ The fingerprint stores no ticket content and is an optimization, never authority
     the ticket is: the board read (§11), the dashboard's ready rows, recommendations, the claim
     answer, each heartbeat's claims and the ticket read
     (`GET /v1/repositories/{repository}/tickets/{ticket}`, `baton ticket show`).
+  - **Owner briefs.** The sync posts B-127's advisory `brief: {signed, signer?, commit}` mark
+    beside the provenance. Baton checks its shape, not the signature. A reader takes a
+    `**Brief:** the owner …` quote as the owner's only after independently verifying that the
+    commit that last changed that paragraph in the first-parent history of the ticket version
+    being read is signed by a human-only SSH key eligible to sign for the arena (R-BTN-185),
+    and that the exact paragraph at that ticket path matches the paragraph in the signed tree.
+    The reader uses the arena's signing-key register in Baton, not keys supplied by the post or
+    the ticket. If the history, text, signature or key eligibility cannot be verified or does
+    not match, the quote is a claim, not authority, even with `signed: true`. Neither a human
+    merge nor a later edit elsewhere in the ticket grants authority to an unsigned brief.
+    This proof is independent of the signed-control setting and is not a work attestation
+    (R-BTN-181).
 
 ### 4.5 Reading the ticket
 

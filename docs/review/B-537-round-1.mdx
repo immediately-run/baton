@@ -1,0 +1,16 @@
+---
+title: B-537 review round 1
+description: Disposition of the history warning and test gate waiver findings.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/747#pullrequestreview-6230573661)
+reviewed `cfa73981291a3a9eb7d547a4e34e8f451781dbb7`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/747#issuecomment-7497835720).
+
+- [Blocking: history warning baseline](https://github.com/immediately-run/baton/pull/747#discussion_r4832839640).
+  Fixed: the warning compares a topic's working tree to its merge base with main. A main push
+  still compares directly with the previous tip, even when CI has not fetched their ancestry.
+  A regression test reproduces main's deletion masking a spec-only topic diff.
+- [Blocking: shipped versus specified waiver](https://github.com/immediately-run/baton/pull/747#discussion_r4832839656).
+  Fixed: S-BTN-230 points to S-BTN-389 for the pending `retest` waiver, and notes that the legacy
+  waiver remains until B-524. The runtime and tests are unchanged.
