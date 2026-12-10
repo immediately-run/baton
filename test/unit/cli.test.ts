@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { answerPlan, confirmAsk, confirmCapacity, createApiKey, duration, main, parseArgs, plan, policyDiff, send, workingTreeOf } from '../../cli/baton.mjs';
 import { formatDecision, listOnce, plain, watch, WATCH_EVERY_MS } from '../../cli/decisions.mjs';
-import { Git, ORIGIN, keyCall, setAdminKeys, setClock, setHumanKeys } from '../helpers';
+import { Git, ORIGIN, course, cutover, hbBody, keyCall, setAdminKeys, setClock, setHumanKeys, sha256 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { ACTIONS, listsSession, matchAction } from '../../src/core/actions';
 import { call as hostCall } from '#host';
@@ -510,6 +510,58 @@ describe('send: signed with a key file, verified by Baton', () => {
       expect(await main(['leg', 'why', 'docs:B', 'review', '-i', identity, '--url', ORIGIN])).toBe(0);
       expect(JSON.parse(String(output.mock.calls.at(-1)?.[0]))).toMatchObject({ leg: 'review', ready: false,
         prerequisites: expect.arrayContaining([expect.objectContaining({ ref: 'docs:P@done', why: 'not-done' })]) });
+    } finally {
+      output.mockRestore();
+      fetch.mockRestore();
+    }
+  });
+
+  it('S-BTN-44 / S-BTN-15: leg why keeps the fleet default and explains the runner’s capability and course refusals', async () => {
+    await setClock(Date.now());
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    const owner = await makeKey('ssh-ed25519', 'owner');
+    await setAdminKeys(admin);
+    expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).toMatchObject({ status: 200 });
+    expect(await new Git().add('B', { requires: ['real-iphone'] }).add('C').post({ registry: [course(4)] })).toMatchObject({ status: 200 });
+    await cutover();
+    const identity = join(dir, 'runner');
+    expect(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', identity]).status).toBe(0);
+    expect(await keyCall(owner, '/v1/owner/docs/grants', { public_key: readFileSync(`${identity}.pub`, 'utf8').trim(),
+      hostname: 'vm-a', capabilities: ['agent-venue'] })).toMatchObject({ status: 200 });
+    const state = join(dir, 'runner.json');
+    const secret = 'fixture-runner-secret';
+    writeFileSync(state, JSON.stringify({ secret }), { mode: 0o600 });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => hostCall(new Request(url, init)));
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const heartbeat = (extra: object, runnerSecret?: string) => send(ORIGIN, { method: 'POST', path: '/v1/runner/heartbeat', runnerSecret,
+        body: hbBody('vm-a', { capabilities: ['agent-venue'], ...extra }) }, identity);
+      expect(await heartbeat({ secret_hash: await sha256(secret) })).toMatchObject({ status: 200 });
+      const why = async (ticket: string, ...args: string[]) => {
+        expect(await main(['leg', 'why', ticket, 'implement', '-i', identity, '--url', ORIGIN, ...args])).toBe(0);
+        return JSON.parse(String(output.mock.calls.at(-1)?.[0]));
+      };
+      const claim = (ticket_id: string, request_id: string) => send(ORIGIN, { method: 'POST', path: '/v1/runner/claim', runnerSecret: secret,
+        body: { request_id, ticket_id } }, identity);
+      const iphone = (answer: { prerequisites: { ref: string }[] }) => answer.prerequisites.find((p) => p.ref === 'real-iphone');
+      expect(iphone(await why('docs:B'))).toMatchObject({ why: 'no-live-runner', reason: 'no-live-runner' });
+      for (const [legacy, reason] of [['not-declared', 'missing-capability'], ['not-granted', 'capability-not-granted']]) {
+        if (legacy === 'not-granted') expect(await heartbeat({ capabilities: ['agent-venue', 'real-iphone'] }, secret)).toMatchObject({ status: 200 });
+        expect(iphone(await why('docs:B', '--runner-state', state))).toMatchObject({ why: legacy, reason });
+        expect(await claim('docs:B', `why-${legacy}`)).toMatchObject({ status: 409, json: { rule_code: 'missing-capability', reason } });
+      }
+      const stale = { class: 'incompatible', reason: 'stale-skills' };
+      expect(await why('docs:C')).toMatchObject({ ready: true, other: [] });
+      expect(await why('docs:C', '--runner-state', state)).toMatchObject({ ready: false,
+        other: [{ kind: 'stale-skills', detail: { version: 3, min_runner_version: 4 }, ...stale }] });
+      expect(await claim('docs:C', 'why-stale')).toMatchObject({ status: 409, json: { code: 'stale-skills', rule: 9, ...stale } });
+      expect(await heartbeat({ courses: [] }, secret)).toMatchObject({ status: 200 });
+      expect(await why('docs:C', '--runner-state', state)).toMatchObject({ ready: false,
+        other: [{ kind: 'stale-skills', detail: { version: null, min_runner_version: 4 }, ...stale }] });
+      expect(await claim('docs:C', 'why-undeclared')).toMatchObject({ status: 409, json: { code: 'stale-skills', rule: 9, ...stale } });
+      expect(await heartbeat({ courses: [{ repository: 'docs', course: 'roadmap-pr', version: 4 }] }, secret)).toMatchObject({ status: 200 });
+      expect(await why('docs:C', '--runner-state', state)).toMatchObject({ ready: true, other: [] });
+      expect(await claim('docs:C', 'why-current')).toMatchObject({ status: 200 });
     } finally {
       output.mockRestore();
       fetch.mockRestore();

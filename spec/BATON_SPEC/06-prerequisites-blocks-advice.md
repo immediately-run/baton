@@ -90,6 +90,8 @@ Not built, each a design its rule below still states:
     blocks index, never the board. A runner key granted on the arena, its owners and a
     dashboard session may ask; the dashboard's **Ready** (§11) shows it for a ticket no runner is
     eligible for.
+    `baton leg why --runner-state FILE` uses the session secret from that runner's private
+    state file and asks as `runner=me`; without the option the command keeps the fleet view.
 
 ### 6.2 Blocks
 
@@ -393,6 +395,32 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   Rules `chain` (R-BTN-106), `isolation` (R-BTN-107), `entry` (R-BTN-109), `not-selected`
   (R-BTN-63) and `selection-pending` (R-BTN-205) are gates too; `trusted` is proposed (R-BTN-182). `isEligible`, in the shared decision
   library (R-BTN-37), is the reference for every rule; the SQL is tested against it (G-BTN-40).
+
+- **Refusal envelope (S-BTN-44).** Claim, advance and heartbeat refusals, including refused
+  entries, use `class`, `reason`, and optional `retry_at` (Unix epoch milliseconds). Omit
+  `retry_at` when there is no known retry instant. The same reason names the same cause in
+  prerequisite explanations and idle reports. Explanations still carry their more specific
+  prerequisite details; a reason never grants access to those details (R-BTN-179).
+  An idle gate bucket keeps its legacy total and up to five ticket samples. When reasons or
+  retry times differ within the bucket, `breakdown` gives one count per reason and, where
+  known, the earliest `retry_at` and a distinct `latest_retry_at`. A single-reason bucket
+  also carries that reason's envelope directly.
+
+  | Class | Reasons |
+  |---|---|
+  | `race` | `not-ready`, `claimed`, `awaiting-sync`, `not-queued`, `not-selected`, `gone`, `off-graph`, `claim-ended`, `not-holder`, `leg-timeout`, `no-eligible-ticket` |
+  | `waiting` | `blocked`, `backing-off`, `runner-backing-off`, `transcript-pending`, `rate-limited` |
+  | `capacity` | `capacity-full`, `max-claims`, `quota` |
+  | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
+  | `incompatible` | `missing-capability`, `no-live-runner`, `stale-skills`, `client-too-old`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
+  | `invalid` | `invalid-params`, `not-found`, `too-large`, `session-taken`, `runner-reaped`, `run-deadline`, `conflict` |
+  | `unavailable` | `unavailable`, `internal`, `sealed` |
+
+  `arena-not-granted` is the absence of an arena grant. `capability-not-granted` is a
+  declared capability the grant does not admit; a capability not declared or not understood
+  is `missing-capability`. An `intake` entry describes an offer filter, not a claim gate.
+  The envelope changes no decision, status or evidence. The legacy fields remain until the
+  R-BTN-197 floor admits only clients that can read the envelope without them.
 
 - **Matching** reads only `tickets` and Baton's tables (R-BTN-33). Candidates are one row per
   ticket, per (arena, course) group in the default order, 50 per group per page, merged by

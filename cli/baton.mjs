@@ -40,7 +40,7 @@
 //                B-254 R-BTN-197 — raiseable, never below the code's)
 //   baton admin -i KEY resource set INSTANCE (--available | --unavailable [--until ISO]) [--valid-for 1h] [--detail FILE|JSON]
 //   baton blocked -i KEY TICKET                           baton blocked -i KEY --repository R --on KIND:REF [--transitive]
-//   baton leg why -i KEY TICKET [LEG]
+//   baton leg why -i KEY TICKET [LEG] [--runner-state FILE]
 //                — why a ticket cannot move, or what waits on a ticket, a capability or a
 //                decision (R-BTN-75); `--on decision:*` is every decision waiting on a person
 //   baton admin -i KEY revoke FINGERPRINT [--yes]                  baton admin -i KEY open
@@ -393,10 +393,11 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     return { method: 'POST', path: `${role === 'owner' ? owner(repository) : admin}/resync`, body: { repository } };
   }
   if (role === 'leg' && cmd === 'why') {
-    const { positional } = parseArgs(rest, [], [], 2);
+    const { flags, positional } = parseArgs(rest, [], ['runner-state'], 2);
     const { repository, local } = ticketArg(need(positional[0], 'the ticket, <repository>:<id>'), home);
-    const leg = positional[1] ? `?${new URLSearchParams({ leg: positional[1] })}` : '';
-    return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local)}/prerequisites${leg}` };
+    const query = new URLSearchParams({ ...(positional[1] && { leg: positional[1] }), ...(flags['runner-state'] && { runner: 'me' }) });
+    return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local)}/prerequisites${query.size ? `?${query}` : ''}`,
+      ...(flags['runner-state'] && { runnerState: flags['runner-state'] }) };
   }
   if (role === 'blocked') {
     // R-BTN-75: a GET any key granted on the repository, an owner of it or an administrator signs.
