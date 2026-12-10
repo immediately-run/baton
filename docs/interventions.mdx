@@ -5503,3 +5503,19 @@ session's commands since 00:00 with this log and with GitHub.
   - The runner poll, the scheduled CI sync and the removal of ordinary dispatch can go ahead now.
 - **Resolution:** dependency decisions are the owner's. Asked whether to split B-559 (the last criterion into a ticket depending on B-566), depend it on B-566 whole, or go on.
 - **Autonomous handling:** -
+
+## 2026-12-10 06:48 — check: #747 and #761 re-merged; #794 restarted; #703 conflicts with #634
+
+- **Host:** bering, vltava2
+- **Tickets:** B-537, B-436, B-548, B-556, B-552, and #703's ticket
+- **Why it was needed:**
+  - **#747 and #761:** their full suites were red only in `scripts/sql-dialect.test.mjs` ("the allowlist may only shrink", 5 entries). The merges were with main 7247be8d, and the test compares against current main 33269ecc8, where #634 had shrunk the list. My suite script had also not rerun a failing file alone, as land.sh does.
+  - **#794:** `land.sh 794` failed at once: there was no hm794 worktree. My queuing error.
+  - **#703:** merging main conflicts in 41 generated leg launchers (`.baton/courses/*/legs/*.mjs`), against #634's regenerated ones. It needs regenerating, not a hand resolution.
+  - **B-556:** stopped on a partial dependency on B-352 (the selector's result field is specified, not built). The fact-type and outside-work parts could proceed.
+  - **B-552 (#801):** fixed, CI green; it says the owner must run and record the production preflight before the merge.
+- **Resolution:**
+  - Re-merged #747 (cf989021a) and #761 (6163f23a8) with 33269ecc8, with the same resolutions as before. The static checks and the SQL test pass.
+  - `redo-1210.sh` runs each full suite, reruns failing files alone, then `land.sh --finish`; then `land.sh 794` in a new hm794 worktree.
+  - Aborted #703's merge. B-556 and B-552 are asked of the owner.
+- **Autonomous handling:** -
