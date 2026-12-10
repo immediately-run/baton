@@ -5664,3 +5664,14 @@ session's commands since 00:00 with this log and with GitHub.
     - #797 holds both stage 1 (accept arena declarations) and stage 2 (refuse course-local ones). "Move first" needs stage 1 deployed alone, so #797 must split. Put to the owner.
   - **B-552 (#801):** blocked on the owner's two read-only production queries, which need the production database credentials the supervisor does not hold.
 - **Autonomous handling:** -
+
+## 2026-12-10 20:20 — B-567 (#811) queued for a hand landing
+
+- **Host:** vltava2
+- **Tickets:** B-567
+- **Why it was needed:**
+  - vltava2 reported B-567's merge leg `released:cannot-finish:blocked`. The leg declined because #811 adds its own URL to `prs:` in `tickets/B-567.mdx`.
+  - Review round 2 approved the exact head 90510ee1c with no findings, and CI `test` passed.
+  - Its other changes: `cli/baton.mjs`, `scripts/check-api.mjs`, and a package version bump to 0.1.10.
+- **Resolution:** the hand rule, as #794 (B-548): `land811.sh` runs `land.sh 811` after #760 and #756.
+- **Autonomous handling:** -
