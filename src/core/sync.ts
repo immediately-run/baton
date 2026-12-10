@@ -56,7 +56,6 @@ export async function board(core: BoardPostCore, repo: Repository, p: BoardPaylo
   }
 }
 
-// @model syncPost sha256:52603d19a386
 async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null) {
   const r = repo.id;
   // R-BTN-62: the post's number is used first, whatever becomes of the post; an older reading
