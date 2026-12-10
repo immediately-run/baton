@@ -1,0 +1,14 @@
+---
+title: B-439 review round 2
+description: Findings and disposition for the second review of verified pull request suite reuse.
+---
+
+Reviewed [Baton #760](https://github.com/immediately-run/baton/pull/760) at
+`f0429c2f222d053d804e15da8e6c507d36745c4a`
+([review](https://github.com/immediately-run/baton/pull/760#pullrequestreview-6261658191)).
+Verdict: changes. Both findings were blocking; the fixes are design-only.
+
+| Finding | Disposition |
+| --- | --- |
+| [Approval can be dismissed before publication](https://github.com/immediately-run/baton/pull/760#discussion_r4857661883) | Removed the direct ref update. Require native PR merge to enforce live eligibility and approvals at publication, separately from Baton's evidence admission. Require proof of the tested-tree and destination binding before enabling. Added refusal cases after admission with unchanged SHAs. |
+| [Independent checks are underspecified](https://github.com/immediately-run/baton/pull/760#discussion_r4857661898) | Require the B-515 shared static gate and the other independent PR checks regardless of suite reuse or scope. Added acceptance coverage for both paths and required-check failures or omissions. |
