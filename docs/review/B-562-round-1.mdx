@@ -1,0 +1,18 @@
+---
+title: B-562 review round 1
+description: Approval of the retired forge scope reads and the runner hand-off checks.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/808#pullrequestreview-6277403138)
+reviewed `5475af7a50b0af59a533afbf2f237d1fc40be914`. Verdict:
+[approve](https://github.com/immediately-run/baton/pull/808#issuecomment-7581973107).
+No findings; no fixes or follow-up needed.
+
+The review confirmed that both retired routes return the ordinary not-found response and that
+the broker key setting and executor proof contract were removed. The finished leg still uses
+its own session and run ID for hand-off while its successor waits, including after reattachment.
+Claim repository reach and lock enforcement were unchanged.
+
+Targeted tests, type checking, and API checks passed in review. The required CI `test` check
+passed on the reviewed head. The reviewer did not exercise the live Fieldhouse gate, which this
+PR does not change, or verify implementation model independence.
