@@ -2,7 +2,7 @@
 title: "B-296 — The administrator's dashboard session: the owner rules on 12 hours or 4, and the spec, the code and the test comments say one number"
 id: B-296
 project: baton
-status: available
+status: done
 updated: 2026-12-10
 repos:
   - baton
@@ -17,23 +17,21 @@ topics:
 owns: {}
 prs: []
 depends_on: []
-needs:
-  - "person:owner rules 12 hours or 4 for the dashboard session, from the owner's own account"
 ---
 
 **Brief:** how long an administrator's dashboard session lives is stated three ways. `SESSION_MS`
 in `src/core/admin.ts` is `12 * 3_600_000`, used for the row's `expires_at` and the cookie's
-`Max-Age` in `src/core/baton.ts`. BATON_SPEC [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4) ([§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4)) says "It lives 12 hours" since
+`Max-Age` in `src/core/baton.ts`. BATON_SPEC [R-BTN-155](../../spec/BATON_SPEC/11-people.md#sec-11-4) ([§11.4](../../spec/BATON_SPEC/11-people.md#sec-11-4)) says "It lives 12 hours" since
 the spec simplification, which wrote down what the code does; the spec said 4 hours before.
-[R-BTN-16](../spec/BATON_SPEC/12-security.md#sec-12-4) ([§12.4](../spec/BATON_SPEC/12-security.md#sec-12-4)) still says the cookie `__Host-baton_session` lasts "at most 4 hours", and the
+[R-BTN-16](../../spec/BATON_SPEC/12-security.md#sec-12-4) ([§12.4](../../spec/BATON_SPEC/12-security.md#sec-12-4)) still says the cookie `__Host-baton_session` lasts "at most 4 hours", and the
 comments in `test/integration/B-250.runners-view-reads.test.ts` (line 256) and
-`B-240.dashboard-queries.test.ts` (line 213) say "a session lives 4 hours ([R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4))". The
+`B-240.dashboard-queries.test.ts` (line 213) say "a session lives 4 hours ([R-BTN-155](../../spec/BATON_SPEC/11-people.md#sec-11-4))". The
 spec must not be settled by whichever side was edited last: see
-[the review](../docs/review/spec-simplification-review-2026-11-19.mdx), *Where the spec and the
+[the review](../../docs/review/spec-simplification-review-2026-11-19.mdx), *Where the spec and the
 code disagree*.
 
-**Spec:** [BATON_SPEC §11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) ([R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4)), [§12.4](../spec/BATON_SPEC/12-security.md#sec-12-4) ([R-BTN-16](../spec/BATON_SPEC/12-security.md#sec-12-4)), [§13.2](../spec/BATON_SPEC/13-data-model.md#sec-13-2) (`dashboard_sessions`), [§15](../spec/BATON_SPEC/15-verification.md#sec-15)
-([S-BTN-170](../spec/BATON_SPEC/15-verification.md#scenarios)).
+**Spec:** [BATON_SPEC §11.4](../../spec/BATON_SPEC/11-people.md#sec-11-4) ([R-BTN-155](../../spec/BATON_SPEC/11-people.md#sec-11-4)), [§12.4](../../spec/BATON_SPEC/12-security.md#sec-12-4) ([R-BTN-16](../../spec/BATON_SPEC/12-security.md#sec-12-4)), [§13.2](../../spec/BATON_SPEC/13-data-model.md#sec-13-2) (`dashboard_sessions`), [§15](../../spec/BATON_SPEC/15-verification.md#sec-15)
+([S-BTN-170](../../spec/BATON_SPEC/15-verification.md#scenarios)).
 
 ## Plan
 
@@ -65,9 +63,9 @@ authority*). No key, grant or host setting changes.
 
 ### Invariants
 
-- BATON_SPEC [R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4): a session ends as soon as its minting key leaves `BATON_ADMIN_KEYS`,
+- BATON_SPEC [R-BTN-155](../../spec/BATON_SPEC/11-people.md#sec-11-4): a session ends as soon as its minting key leaves `BATON_ADMIN_KEYS`,
   whatever its length. Untouched and re-tested beside the new case.
-- BATON_SPEC [R-BTN-16](../spec/BATON_SPEC/12-security.md#sec-12-4): the cookie stays `__Host-` prefixed, host-only, `Secure`, `HttpOnly` and
+- BATON_SPEC [R-BTN-16](../../spec/BATON_SPEC/12-security.md#sec-12-4): the cookie stays `__Host-` prefixed, host-only, `Secure`, `HttpOnly` and
   `SameSite=Strict`; only `Max-Age` may change.
 - One clock (R-BTN-32): expiry is read through `this.now`; the test sets it with `setClock`.
 - One home per statement (`docs/context/spec-writing.mdx`): the length is stated in R-BTN-155
@@ -77,3 +75,7 @@ authority*). No key, grant or host setting changes.
 
 _filed 2026-11-20._ From the spec simplification review of 2026-11-19, *Where the spec and the
 code disagree* (PR #299). Waits on the owner's answer to step 1.
+
+_closed 2026-12-10: the owner ruled 12 hours ("B-296, the session lifetime: 12 hours is good"), the
+number the code and R-BTN-155 already carry; the two test comments now say 12. PR #785 (4 hours)
+closed unmerged._
