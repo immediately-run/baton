@@ -1,0 +1,13 @@
+---
+title: B-445 review round 4
+description: Approval of kept-session recovery, with one restart cleanup follow-up.
+---
+
+[Round 4](https://github.com/immediately-run/baton/pull/809#pullrequestreview-6287699462)
+reviewed `0266908771520b65725146577863106cbbaa0883`. Verdict: approve.
+
+- The two round 3 blockers were closed. Stop attempts share a deadline and retain unconfirmed
+  cleanup for restart. Recovery persists and retries a delivered timeout end without replaying
+  the hand-off.
+- [Should-fix: restart cleanup can stall before the stop deadline starts](https://github.com/immediately-run/baton/pull/809#discussion_r4878740454).
+  An unresolved executor lookup blocks startup from settling other saved records. Tracked as B-586.
