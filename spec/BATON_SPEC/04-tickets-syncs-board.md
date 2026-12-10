@@ -118,7 +118,8 @@ numbers.
     | `course` | `course_id` (default `default_course`, else `create-pr`) |
     | `requires` | capability names, expanded |
     | `tags` | `EXPEDITE` → `expedite`; `OP` → `human-operator` in `requires`, counted where R-BTN-121 counts it |
-    | `depends_on` | `depends_at: {ticket, done: true, leg: <the course's start_leg>}` per id (R-BTN-120); a qualified id (§3.1) is posted as written |
+    | `depends_on` | `depends_at` entries for the start leg (R-BTN-120) |
+    | `waits_for` | `depends_at` entries for every leg (R-BTN-120) |
     | `needs` | `outside_needs` (R-BTN-120); one entry per `release:package@version` or `person:text` in the frontmatter list |
     | `repos` | forge paths, short names resolved through the `repos` setting (`owner/name` stands) |
     | `order` | `rank` (by `order`, then id) |
@@ -151,8 +152,8 @@ numbers.
     line per finding, 0 with none, 2 for an unreadable root or a malformed `baton.json`. The
     `check` settings are in `.baton/baton.json`, each off by default. Findings:
     - the source's own refusals and the board post's validation (§4.4);
-    - a `depends_on` entry that names no live or closed ticket of this arena (another
-      arena's qualified id is the sync's to resolve, §4.4);
+    - a `depends_on` or `waits_for` entry that names no live or closed ticket of this arena
+      (another arena's qualified id is the sync's to resolve, §4.4), or a cycle across the two lists;
     - with `check.depends_line`, a markdown ticket whose `**Depends on:**` body line — it runs
       to the next blank line or `**Label:**` line — differs from its `depends_on`; a ticket
       with no such line is not compared;

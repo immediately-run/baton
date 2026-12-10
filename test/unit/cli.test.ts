@@ -442,6 +442,34 @@ describe('send: signed with a key file, verified by Baton', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+  it('S-BTN-43: ticket show prints whole-ticket done waits, not start-leg dependencies', async () => {
+    const identity = join(dir, 'admin.key');
+    await setAdminKeys(createApiKey(identity, 'admin'));
+    const git = new Git().add('P').add('Q')
+      .add('A', { depends_at: [{ ticket: 'P', done: true }, { ticket: 'Q', done: true, leg: 'implement' }] })
+      .add('B', { depends_at: [{ ticket: 'Q', done: true, leg: 'implement' }] });
+    expect(await git.post()).toMatchObject({ status: 200 });
+    const transport = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => hostCall(new Request(url, init)));
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const show = async (id: string) => {
+        output.mockClear();
+        expect(await main(['ticket', 'show', `docs:${id}`, '-i', identity, '--url', ORIGIN])).toBe(0);
+        return output.mock.calls.map(([line]) => String(line).trimEnd());
+      };
+      const waiting = await show('A');
+      expect(waiting.filter((line) => line.startsWith('waits for')))
+        .toEqual(['waits for P to be done before any leg can start']);
+      expect(JSON.parse(waiting.at(-1)!)).toMatchObject({ waits_for: ['P'] });
+      const scoped = await show('B');
+      expect(scoped.some((line) => line.startsWith('waits for'))).toBe(false);
+      expect(JSON.parse(scoped.at(-1)!)).not.toHaveProperty('waits_for');
+    } finally {
+      output.mockRestore();
+      transport.mockRestore();
+    }
+  });
+
   it('S-BTN-125: the CLI sends a bearer only over HTTPS or loopback HTTP', async () => {
     const file = join(dir, 'admin.key');
     const fixture = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;

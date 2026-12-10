@@ -1646,6 +1646,7 @@ Example: baton report soak docs --max-idle-share 10 --json
     const brief = json.brief ?? null;
     process.stdout.write(`last written by ${lw ? `${lw.pusher}${lw.commit ? ` at ${String(lw.commit).slice(0, 8)}` : ''}${lw.at ? ` (${new Date(lw.at).toISOString()})` : ''}` : 'no one Baton could name'}`
       + `${brief ? ` — advisory brief mark: ${brief.signed ? `signed${brief.signer ? ` by ${brief.signer}` : ''}` : 'unsigned'} (not independently verified)` : ''}\n`);
+    if (Array.isArray(json.waits_for) && json.waits_for.length) process.stdout.write(`waits for ${json.waits_for.join(', ')} to be done before any leg can start\n`);
     process.stdout.write(`${JSON.stringify(json)}\n`);
   }
   else process.stdout.write(`${JSON.stringify(json)}\n`);

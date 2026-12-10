@@ -53,8 +53,10 @@ Not built, each a design its rule below still states:
     named station exists in the selectable course.
   - **The ticket source decides which dependencies are open** and posts only those; Baton keeps
     no second dependency store. The default markdown source translates `depends_on: [<id>]` to
-    `{ticket: <id>, done: true, leg: <start_leg>}`, a qualified id as written, resolved by the
-    sync's dependencies read (§4.4). `parent` is a link, never a block.
+    `{ticket: <id>, done: true, leg: <start_leg>}` and `waits_for: [<id>]` to
+    `{ticket: <id>, done: true}`. Either list posts qualified ids as written, resolved by the
+    sync's dependencies read (§4.4). A new `waits_for` on an accepted post gates the next leg,
+    not a leg already running. `parent` is a link, never a block.
   - **Outside needs.** A ticket posts at most 32 ordered entries, each with `kind` and nonempty
     plain `text` limited to the person-need bound in R-BTN-33 for either kind. For a `release`
     the text is an exact npm package and version, and the sync posts the boolean `met`. A

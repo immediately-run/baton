@@ -59,6 +59,7 @@ function Head({ t, repository }: { t: TicketShow; repository: string }) {
         ['Course', <Text mono value={t.course ?? t.course_id ?? '—'} />],
         ['Tags', <Chips names={t.tags ?? []} empty="none" />],
         ['Requires', <Chips names={t.requires ?? []} unmet={t.requires_unmet} empty="none" />],
+        ...(t.waits_for?.length ? [['Waits for', <>{t.waits_for.map((id, i) => <span key={id}>{i ? ', ' : ''}<TicketLink id={id} repository={repository} /></span>)} to be done before any leg can start.</>] as const] : []),
         ['Parent', t.parent ? <TicketLink id={t.parent} repository={repository} /> : dash],
         ['On the forge', t.web_url ? <ExtLink href={t.web_url} showHost><Text mono value={t.path ?? t.web_url} /></ExtLink> : <span className="mut">{t.path ? <Text mono value={t.path} /> : 'no forge page'}</span>],
         ['Last written by', lw ? (
