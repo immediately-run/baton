@@ -1,0 +1,11 @@
+---
+title: B-555 review round 3
+description: Findings and disposition for the course settings cutover.
+---
+
+Reviewed head: `8441ff5da6b639e11e3720afe5c1af52faf1d7f7`.
+[Forge review](https://github.com/immediately-run/baton/pull/804#pullrequestreview-6278739383).
+Verdict: changes (two blockers).
+
+- [Station snapshot bytes](https://github.com/immediately-run/baton/pull/804#discussion_r4871452702): populate the detached worktree from raw Git blobs, without checkout conversions. S-BTN-426 checks that a station reads the committed LF bytes even when `.gitattributes` requests CRLF at checkout.
+- [Owner decision: workflow pin](https://github.com/immediately-run/baton/pull/804#discussion_r4871452718): still open. The owner must coordinate the workflow pin update with the config cutover before merge, or defer the cutover. No workflow was changed.

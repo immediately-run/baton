@@ -1,7 +1,7 @@
 // B-139 / R-BTN-134: read Git objects, never a cached working tree or filters.
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { COURSE_ID } from '../core/course';
 import { GIT_SHA } from '../core/validate';
@@ -110,15 +110,72 @@ export function writeCourseTree(dir: string, files: CourseFile[], seal = true): 
   return blobs;
 }
 
-/** Preserve the whole repository's layout for own station imports, without using the live checkout. */
+function populateStationWorktree(dir: string, sha: string, env: ReturnType<typeof gitEnv>): void {
+  const git = (...args: string[]) => ['-C', dir, ...args];
+  const opts = { ...options(env), timeout: 120_000 };
+  execFileSync('git', git('-c', 'core.sparseCheckout=false', 'read-tree', sha), { ...opts, stdio: ['ignore', 'pipe', 'pipe'] });
+  const listing = execFileSync('git', git('ls-tree', '-rlz', sha), { ...opts, stdio: ['ignore', 'pipe', 'pipe'] });
+  // Batch small blobs to avoid one Git process per file; stream oversized files straight to disk.
+  const budget = 8 << 20;
+  let pending: { object: string; size: number; mode: string; to: string }[] = [];
+  let total = 0;
+  const flush = () => {
+    if (pending.length === 0) return;
+    const input = pending.map(({ object }) => `${object}\n`).join('');
+    const bytes = execFileSync('git', git('cat-file', '--batch=%(objectname)'), { ...opts, input, stdio: ['pipe', 'pipe', 'pipe'] });
+    let offset = 0;
+    for (const { object, size, mode, to } of pending) {
+      const start = offset + object.length + 1;
+      const end = start + size;
+      if (bytes.toString('ascii', offset, start) !== `${object}\n` || bytes[end] !== 0x0a) {
+        throw new Error(`unexpected Git blob response for ${object}`);
+      }
+      const blob = bytes.subarray(start, end);
+      if (mode === '120000') symlinkSync(blob, to);
+      else writeFileSync(to, blob, { mode: mode === '100755' ? 0o555 : 0o444, flag: 'wx' });
+      offset = end + 1;
+    }
+    pending = [];
+    total = 0;
+  };
+  for (const line of new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(listing).split('\0').filter(Boolean)) {
+    const tab = line.indexOf('\t');
+    const [mode, , object, length] = line.slice(0, tab).trim().split(/ +/);
+    const path = line.slice(tab + 1);
+    if (path.split('/').some((part) => !part || part === '.' || part === '..' || part.toLowerCase() === '.git')) {
+      throw new Error(`unsupported station tree path ${JSON.stringify(path)}`);
+    }
+    const to = join(dir, path);
+    mkdirSync(dirname(to), { recursive: true });
+    if (mode === '160000') { mkdirSync(to); continue; } // A normal checkout leaves submodules empty.
+    const size = Number(length);
+    const framedSize = object.length + 2 + size;
+    if (total + framedSize > budget) flush();
+    if (framedSize > budget && mode !== '120000') {
+      const fd = openSync(to, 'wx', mode === '100755' ? 0o555 : 0o444);
+      try {
+        execFileSync('git', git('cat-file', 'blob', object), { ...opts, stdio: ['ignore', fd, 'pipe'] });
+      } finally {
+        closeSync(fd);
+      }
+    } else {
+      pending.push({ object, size, mode, to });
+      total += framedSize;
+    }
+  }
+  flush();
+}
+
+/** Preserve the repository layout and raw blob bytes, without running checkout conversions. */
 export function withStationWorktree<T>(root: string, sha: string, cache: string, run: (dir: string) => T): T {
   const dir = join(mkdtempSync(join(cache, 'stations-')), 'snapshot');
   const env = gitEnv();
   const call = (...args: string[]) => execFileSync('git', ['-C', root, '-c', 'core.hooksPath=/dev/null', '-c', 'core.sparseCheckout=false', ...args], {
     ...options(env), timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'],
   });
-  call('worktree', 'add', '--quiet', '--detach', dir, sha);
+  call('worktree', 'add', '--quiet', '--detach', '--no-checkout', dir, sha);
   try {
+    populateStationWorktree(dir, sha, env);
     const seal = (path: string): void => {
       for (const entry of readdirSync(path, { withFileTypes: true })) {
         const child = join(path, entry.name);

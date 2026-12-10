@@ -333,6 +333,8 @@ export async function run(ctx, standard) {
     const stationFile = join(courseDir, 'sync.mjs');
     const helper = join(dir, '.baton/station-output.mjs');
     writeFileSync(helper, `export const pattern = 'work/{ticket}-*';`);
+    writeFileSync(join(dir, '.gitattributes'), 'station-data.txt text eol=crlf\n');
+    writeFileSync(join(dir, 'station-data.txt'), 'status\n');
     writeFileSync(stationFile, `import { readFileSync, statSync } from 'node:fs';
     import { pattern } from '../../station-output.mjs';
     export default { stations({ branchPatterns, root }) {
@@ -342,6 +344,9 @@ export async function run(ctx, standard) {
       }
       if ((statSync(root).mode | statSync('.baton/station-output.mjs').mode) & 0o222) {
         throw new Error('not a read-only snapshot');
+      }
+      if (readFileSync('station-data.txt', 'utf8') !== 'status\\n') {
+        throw new Error('not the committed station data bytes');
       }
       return { stations: { 'T-1': { station: 'filed', path: [], next_leg: 'review', next_source: 'course', next: [], bars: {} } }, markers: [], course_data: null };
     } };`);
