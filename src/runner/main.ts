@@ -20,6 +20,9 @@ import { cliBehind, cliPinLines, cliProfile, readCliPin } from './cliPin';
 import { Runner, stampLine, withTimestamps, type RunnerOptions } from './runner';
 import { LEG_PROCESS as LEG_WRAPPER, loadExecutor } from './executor';
 import { readMaskEnv, runnerConfigPath, underBatonDirectory } from './mask';
+import { coursePath } from '../defaults/course-tree';
+import { resolveSource } from '../defaults/sync';
+import { rejectRetiredCourseFields } from '../defaults/repo-source';
 import { runnerHome } from '../defaults/homes';
 import { RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS, runTestsBound } from '../defaults/ticket-state';
 import { LocalQueue, queueMain, queuePath } from './queue';
@@ -209,15 +212,17 @@ const settingsVersion = (batonJson: Record<string, unknown> | null, readInterim:
   return typeof data?.skills_version === 'number' ? data.skills_version : null;
 };
 
-function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: () => number | null): RunnerOptions['courses'] | null {
+function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: () => number | null, courseVersion?: (id: string) => unknown): RunnerOptions['courses'] | null {
   if (batonJson?.courses !== undefined) {
     if (!Array.isArray(batonJson.courses)) throw new Error('.baton/baton.json courses must be an array');
     const named: { course: string; version: number | null }[] = [];
     let fallback: number | null | undefined;
     for (const c of batonJson.courses as Record<string, unknown>[]) {
       if (!c || typeof c.id !== 'string' || (c.version !== undefined && typeof c.version !== 'number')) throw new Error('.baton/baton.json courses[] entries must be {id, version?, ...}');
-      if (c.version === undefined && fallback === undefined) fallback = versionOf();
-      named.push({ course: c.id, version: typeof c.version === 'number' ? c.version : fallback ?? null });
+      const version = c.version ?? courseVersion?.(c.id);
+      if (version === undefined && fallback === undefined) fallback = versionOf();
+      if (version !== undefined && typeof version !== 'number') throw new Error(`course ${c.id}: version must be a number`);
+      named.push({ course: c.id, version: version ?? fallback ?? null });
     }
     const missing = named.filter((c) => c.version == null).map((c) => c.course);
     if (missing.length) throw new Error(`the home checkout names no course version for ${missing.join(', ')} (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)`);
@@ -239,14 +244,15 @@ function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: (
  * the version the home names — skills_version is every course's version — never at a guess. */
 export function declareCourses(home: string, batonJson = settingsOf(home, COURSE_SETTINGS), inferLegacy = true): RunnerOptions['courses'] {
   const versionOf = () => settingsVersion(batonJson, () => settingsOf(home, INTERIM_SETTINGS));
-  const explicit = explicitCourses(batonJson, versionOf);
+  const explicit = explicitCourses(batonJson, versionOf, (id) => settingsOf(home, `${coursePath(id)}/course.json`)?.version);
   if (explicit !== null) return explicit;
   if (!inferLegacy) return [];
   const coursesDir = join(home, '.baton', 'courses');
   if (!existsSync(coursesDir)) throw new Error(`${home} has no .baton/courses`);
   const listed = readdirSync(coursesDir).filter((d) => existsSync(join(coursesDir, d, 'course.json')));
   if (listed.length !== 1) throw new Error(`the home checkout runs ${listed.length} courses and .baton/baton.json names none: ${listed.join(', ')}`);
-  const version = versionOf();
+  const declared = settingsOf(home, `${coursePath(listed[0])}/course.json`)?.version;
+  const version = typeof declared === 'number' ? declared : versionOf();
   if (version == null) throw new Error('the home checkout names no course version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
   return [{ course: listed[0], version }];
 }
@@ -462,14 +468,25 @@ function hadExplicitCourses(home: string, repository: string): boolean {
 }
 
 /** Once the home uses explicit declarations, removing them must not revive leftover directories. */
-export function courseReader(home: string, repository: string, chosen?: string): () => RunnerOptions['courses'] {
+export function courseReader(home: string, repository: string, chosen?: string, log?: (line: string) => void): () => Promise<RunnerOptions['courses']> {
   // Like the runner lock, keep this per checkout and outside the working tree. Record it
   // before a fast-forward can trigger exit 75, even if no empty heartbeat has been sent.
   const marker = join(gitText(home, 'rev-parse', '--absolute-git-dir'), 'baton-explicit-courses');
   let sawExplicit = existsSync(marker);
   let refreshing = false;
-  return () => {
-    const config = settingsOf(home, COURSE_SETTINGS);
+  return async () => {
+    let config = settingsOf(home, COURSE_SETTINGS);
+    if (Array.isArray(config?.courses)) {
+      const courses = [];
+      for (const entry of config.courses) {
+        if (entry && typeof entry === 'object') rejectRetiredCourseFields(entry, `.baton/baton.json courses[${entry.id}]`);
+        if (typeof entry?.id === 'string' && typeof entry.source === 'string' && entry.version === undefined) {
+          const { entry: defaults } = await resolveSource(entry.id, entry.source, join(dirname(marker), 'baton-sources'), undefined, log);
+          courses.push({ ...entry, version: defaults.version ?? 1 });
+        } else courses.push(entry);
+      }
+      config = { ...config, courses };
+    }
     const explicit = config?.courses !== undefined || typeof config?.course === 'string';
     const fromHistory = !explicit && !sawExplicit && !refreshing && hadExplicitCourses(home, repository);
     const declared = declareCourses(home, config, !sawExplicit && !fromHistory);
@@ -668,8 +685,8 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   });
   // Every course the home declares, or the one `--course` narrows to (B-103): refused at startup,
   // loudly, when the flag names one the home does not declare — not per claim.
-  const readCourses = courseReader(home, a.repository, a.course);
-  const courses = readCourses();
+  const readCourses = courseReader(home, a.repository, a.course, log);
+  const courses = await readCourses();
   // R-BTN-144 class 7 (B-170): the names this host's `runner.json` `mask_env` lists are masked
   // with the ones that say a secret by their ending. A repository's own settings file is never
   // read for it: only the runner host's configuration names what its legs must not print. The

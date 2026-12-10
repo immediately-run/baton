@@ -308,7 +308,7 @@ it('keeps a renumbered ticket backing off after reconcile is queued in front of 
   await setClock(start);
   const git = new Git();
   const legs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs as Record<string, object>).map(([name, leg]) => [name, { ...leg, requires: undefined }]));
-  git.registry = [course(3, 2, { course: { ...CREATE_PR_COURSE, legs }, step_kinds: Object.keys(legs) })];
+  git.registry = [course(3, 2, { course: { ...CREATE_PR_COURSE, legs } })];
   git.add('FAULT-0');
   expect((await git.post()).status).toBe(200);
   await cutover();
@@ -377,7 +377,7 @@ it.each(['idle', 'requested', 'failed', 'failed-advance'] as const)('reoffers re
   const legs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs as Record<string, object>).map(([name, leg]) => [name, { ...leg, requires: undefined }]));
   const graph = { ...CREATE_PR_COURSE, legs: { ...legs,
     reconcile: { ...CREATE_PR_COURSE.legs.reconcile, max_runs: 4 } } };
-  git.registry = [course(3, 2, { course: graph, step_kinds: Object.keys(graph.legs) })];
+  git.registry = [course(3, 2, { course: graph })];
   for (let n = 0; n < 3; n++) git.add(`FAULT-${n}`);
   expect((await git.post()).status).toBe(200);
   await cutover();

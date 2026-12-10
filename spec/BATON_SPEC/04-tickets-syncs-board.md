@@ -17,9 +17,7 @@ numbers.
 
   ```
   .baton/
-    baton.json          # baton_url; courses: [{id, version, min_runner_version, skill?, step_kinds,
-                        #   branch_pattern, previous_branch_pattern?,
-                        #   protocol_files, source?, facts?}];
+    baton.json          # baton_url; courses: [{id, source?, ...explicit overrides}] (R-BTN-134);
                         #   and the CLI's settings (R-BTN-74): items, default_course, repos,
                         #   agent_command, agent_wrapper, check, ticket_prefix, legacy_ids,
                         #   prefixes, project, tags, projects
@@ -422,9 +420,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   source: { kind: 'markdown' | 'custom', versions?, cli },         -- R-BTN-74
   course_sources?: { <course>: { branch, sha } },                  -- R-BTN-134
   contains?: [<sha>],                                            -- the provisional commits (R-BTN-126) this post contains
-  registry: [{ id, version, min_runner_version, skill?,
-               course: <course.json with its schemas>,           -- R-BTN-69, R-BTN-108
-               step_kinds, branch_pattern, previous_branch_pattern? }],
+  registry: [{ id, version, min_runner_version,
+               course: <graph and its schemas>,           -- R-BTN-69, R-BTN-108
+               branch_pattern, previous_branch_pattern?, facts? }],
   tickets:  [{ id,                                               -- local id
                course_id, version?, key?, path?, title,          -- version: R-BTN-74; key: R-BTN-147
                requires[], expedite, repos[], rank?,             -- requires expanded; repos are forge paths

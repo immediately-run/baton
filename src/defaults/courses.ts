@@ -39,8 +39,6 @@ export interface BuiltIn {
   reads: 'prs' | 'markers';
   stations: (ctx: StationCtx) => StationsResult;
   legs: Record<string, LegStub>;
-  /** The skill a `courses` entry names (R-BTN-51). */
-  skill: string;
 }
 
 /** The `bug-report` course (R-BTN-131), from the docs `bug-report` skill: trace a reported
@@ -241,7 +239,6 @@ const CREATE_PR: BuiltIn = {
     archive: { position: { reached: 'archived', next: null }, archive: true },
     reconcile: { reconcile: true },
   },
-  skill: 'baton-create-pr',
 };
 
 export const BUILT_INS: BuiltIn[] = [
@@ -262,7 +259,6 @@ export const BUILT_INS: BuiltIn[] = [
       reconcile: { reconcile: true },
       conclude: { position: { reached: 'concluded', next: null } },
     },
-    skill: 'baton-review-pr',
   },
   {
     id: 'bug-report',
@@ -281,7 +277,6 @@ export const BUILT_INS: BuiltIn[] = [
       fold: { position: { reached: 'folded', next: 'prevent' } },
       prevent: { position: { reached: 'closed', next: null } },
     },
-    skill: 'baton-bug-report',
   },
   {
     id: 'draft-ticket',
@@ -294,7 +289,6 @@ export const BUILT_INS: BuiltIn[] = [
       draft: { position: { reached: 'drafted', next: 'check' } },
       check: { position: { reached: 'filed', next: null } },
     },
-    skill: 'baton-draft-ticket',
   },
   {
     id: 'decision',
@@ -308,7 +302,6 @@ export const BUILT_INS: BuiltIn[] = [
       prepare: { position: { suspend: true, reached: 'asked', next: 'carry-out' } },
       'carry-out': { position: { reached: 'decided', next: null } },
     },
-    skill: 'baton-decision',
   },
   {
     id: 'build-app',
@@ -330,7 +323,6 @@ export const BUILT_INS: BuiltIn[] = [
         building: { reached: 'building', next: 'verify', suspend: true },
       } },
     },
-    skill: 'baton-build-app',
   },
   {
     id: 'create-spec',
@@ -358,7 +350,6 @@ export const BUILT_INS: BuiltIn[] = [
       merge: { position: { reached: 'merged', next: null } },
       reconcile: { reconcile: true },
     },
-    skill: 'baton-create-spec',
   },
   {
     id: 'spec-to-tickets',
@@ -371,7 +362,6 @@ export const BUILT_INS: BuiltIn[] = [
       check: { position: { reached: 'checked', next: 'file' } },
       file: { position: { reached: 'filed', next: null } },
     },
-    skill: 'baton-spec-to-tickets',
   },
 ];
 

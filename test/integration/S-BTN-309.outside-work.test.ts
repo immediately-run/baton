@@ -31,7 +31,7 @@ const placement = () => rows<{ station: string; next_leg: string | null }>('SELE
 const setup = async (graph = CREATE_PR_COURSE as object) => {
   const git = new Git();
   const { start, startLeg, legs } = graphOf(graph);
-  git.registry = [course(3, 2, { course: graph, step_kinds: [...legs.keys()] })];
+  git.registry = [course(3, 2, { course: graph })];
   expect(await git.add('B-166', {}, placed(start, [], [[startLeg, 'ready']])).post()).toMatchObject({ status: 200 });
   await cutover();
   return git;
@@ -576,7 +576,7 @@ it('restores and offers the displaced leg after repeated pre-start reconcile fai
 it.each(['closed', 'closed after approval', 'rounds spent'] as const)('queues conclude from the new review-pr station function when %s', async (when) => {
   const graph = REVIEW_PR_COURSE;
   const git = new Git();
-  git.registry = [course(3, 2, { course: graph, step_kinds: [...graphOf(graph).legs.keys()] })];
+  git.registry = [course(3, 2, { course: graph })];
   const ticket = { id: 'B-166', repos: [], course: { prs: ['https://github.com/org/repo/pull/1'] }, depends_on: [], blocked_by: [] } as unknown as SourceTicket;
   const stations = (extra: Partial<PrFact>) => stationsReviewPr({ tickets: [ticket], facts: [pr(1, extra)], closed: new Set(), repository: 'org/repo', graph }).stations['B-166'];
   expect(await git.add('B-166', {}, stations({ state: 'open' })).post()).toMatchObject({ status: 200 });

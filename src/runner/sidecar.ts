@@ -33,7 +33,8 @@ export function declarationFrom(held: string[]): string[] {
 }
 
 type SidecarOptions = Pick<RunnerOptions, 'api' | 'apiFor' | 'stateFile' | 'hostname' | 'session' |
-  'harness' | 'activityPaths' | 'capabilities' | 'capabilityChecks' | 'profile' | 'testHarness' | 'courses' | 'readCourses' | 'repository' | 'legNeeds' | 'queue'> & {
+  'harness' | 'activityPaths' | 'capabilities' | 'capabilityChecks' | 'profile' | 'testHarness' | 'courses' | 'repository' | 'legNeeds' | 'queue'> & {
+  readCourses?: () => RunnerOptions['courses'];
   /** R-BTN-107 (B-429): what the runner's executor provides for the courses it serves. */
   provides?: (courses: RunnerOptions['courses']) => string[];
   beatEvery: number;

@@ -169,7 +169,7 @@ interface ClaimHost {
   retire(run: ClaimRun): void;
   isStopping(): boolean;
   isDraining(): boolean;
-  homeAdvanced?(): void;
+  homeAdvanced?(): void | Promise<void>;
   placementFailed?(kind: SessionKind): void;
   legPlaced?(): void;
   sessionReady?(ticket: string): void;
@@ -924,7 +924,7 @@ export class ClaimRun {
           stays = `the fast-forward failed (${msg(e)})`;
         }
         if (stays) this.o.log(`baton: the home stays at its own commit for ${ticket}, not the snapshot ${String(claim.snapshot_sha).slice(0, 10)}: ${stays}`);
-        else this.host.homeAdvanced?.();
+        else await this.host.homeAdvanced?.();
       }
     } catch (e) {
       this.o.log(`baton: the claim's course would not load (${msg(e)})`);

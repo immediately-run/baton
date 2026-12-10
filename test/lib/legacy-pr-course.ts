@@ -15,7 +15,6 @@ export function keepLegacyPrPlacement(root: string, id = 'create-pr') {
   for (const [name, leg] of Object.entries(graph.legs as Record<string, { arrives?: unknown; reconciles?: unknown }>)) {
     if (leg.arrives || leg.reconciles) delete graph.legs[name];
   }
-  entry.step_kinds = Object.keys(graph.legs);
   writeFileSync(settings, JSON.stringify(config, null, 2));
   writeFileSync(file, JSON.stringify(graph, null, 2));
 }

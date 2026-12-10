@@ -63,7 +63,7 @@ export interface RunnerOptions {
    *  serves several courses, one leg at a time (rule 3). */
   courses: { course: string; version: number }[];
   /** Re-read the home declaration after a successful advance. */
-  readCourses?: () => RunnerOptions['courses'];
+  readCourses?: () => RunnerOptions['courses'] | Promise<RunnerOptions['courses']>;
   /** Bring an idle home to its default branch's fetched snapshot. True when safe to re-read. */
   refreshHome?: () => boolean;
   /** Return the reason to restart, or null. Called only with no claim or leg in flight. */
@@ -363,10 +363,10 @@ export class Runner {
     return this.restartRequested ? 75 : 0;
   }
 
-  private refreshCourses(): void {
+  private async refreshCourses(): Promise<void> {
     if (!this.o.readCourses) return;
     try {
-      const next = this.o.readCourses();
+      const next = await this.o.readCourses();
       const previous = new Map(this.o.courses.map(({ course, version }) => [course, version]));
       let changed = false;
       for (const { course, version } of next) {
@@ -475,7 +475,7 @@ export class Runner {
     await this.sidecar.endEarlierSessions();
     if (this.stopped || this.draining) return null;
     if (this.slots.size === 0 && this.claimsOut === 0 && !this.offlineSlot) {
-      if (this.o.refreshHome?.()) this.refreshCourses();
+      if (this.o.refreshHome?.()) await this.refreshCourses();
       // The home fetch may also move the CLI's upstream when they share a checkout.
       const reason = !this.sidecar.hasPendingEnds && this.o.restartReason?.();
       if (reason) {

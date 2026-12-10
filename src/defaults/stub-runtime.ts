@@ -19,7 +19,7 @@ import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
 import { rerunFile, timeoutFiles } from './test-rerun';
 import { HOST_FLAKY_SCHEMA, type HostFlaky } from './host-flaky';
-import type { BatonJson, CourseEntry } from './repo-source';
+import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSettings } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
@@ -71,6 +71,7 @@ interface LegCtx extends CloseCtx {
   replay?: { against?: string };
   /** B-139: the run is of a sourced course — the home holds no course copy to read. */
   sourced_course?: boolean;
+  source_course_settings?: CourseSettings;
   /** B-139: the leg's instructions, a file the runner's leg process wrote from the snapshot. */
   instructions?: string;
   /** B-311: what the reconcile leg is handed — the leg the outside work displaced, and why. */
@@ -211,11 +212,17 @@ function verifyNeedDeclaration(ctx: LegCtx, previous: string | null, entry: stri
   }
 }
 
-function courseEntry(settings: BatonJson, course: string): Partial<CourseEntry> {
-  return (Array.isArray(settings.courses) ? settings.courses : []).find((c) => c && c.id === course) ?? {};
+function courseSettings(ctx: LegCtx, settings: BatonJson, course: string, sha: string): CourseSettings {
+  const overrides = settings.courses?.find((c) => c?.id === course) ?? {};
+  let defaults = ctx.source_course_settings ?? {};
+  if (!ctx.sourced_course) {
+    const path = `.baton/courses/${course}/course.json`;
+    if (hasPath(ctx.checkout, sha, path)) defaults = splitCourseFile(JSON.parse(show(ctx.checkout, sha, path))).settings;
+  }
+  return effectiveCourseSettings(defaults, overrides);
 }
 
-async function alreadyMerged(ctx: LegCtx, entry: Partial<CourseEntry>, repositories: string[], ticketText: string | null) {
+async function alreadyMerged(ctx: LegCtx, entry: CourseSettings, repositories: string[], ticketText: string | null) {
   try {
     const prs = await verifyPrsMerged({ ...ctx, repositories, prRefs: ticketPrRefs(ticketText),
       branchPatterns: [entry.branch_pattern, entry.previous_branch_pattern].filter((p): p is string => !!p) }, legRun);
@@ -231,7 +238,7 @@ async function alreadyMerged(ctx: LegCtx, entry: Partial<CourseEntry>, repositor
   }
 }
 
-function matchingHeads(ctx: LegCtx, entry: Partial<CourseEntry>): string[] {
+function matchingHeads(ctx: LegCtx, entry: CourseSettings): string[] {
   const id = bareTicketId(ctx.ticket);
   const wanted = matchPatterns([entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern]
     .filter((p): p is string => typeof p === 'string' && p !== '')).map((p) => p.replace(/\{ticket\}/g, id));
@@ -241,7 +248,7 @@ function matchingHeads(ctx: LegCtx, entry: Partial<CourseEntry>): string[] {
   });
 }
 
-async function gateBranch(ctx: LegCtx, entry: Partial<CourseEntry>, repositories: string[], ticketText: string | null) {
+async function gateBranch(ctx: LegCtx, entry: CourseSettings, repositories: string[], ticketText: string | null) {
   const mapped = await mappedHomePr({ ...ctx, repositories, prRefs: ticketPrRefs(ticketText),
     branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) }, legRun);
   if (mapped !== undefined) return mapped;
@@ -333,7 +340,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // so an unsigned change to the settings never picks the agent every leg runs.
   const settingsSha = typeof ctx.signed_control?.agent_command === 'string' && ctx.signed_control.agent_command !== '' ? ctx.signed_control.agent_command : sha;
   const settings: BatonJson = JSON.parse(show(ctx.checkout, settingsSha, '.baton/baton.json'));
-  const entry = courseEntry(settings, course);
+  const entry = courseSettings(ctx, settings, course, sha);
   const ticketText = verify || pushes || reconcile ? ticketTextOf(ctx) : null;
   const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === 'create-pr' && leg === 'fix';
@@ -900,7 +907,7 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   let settings: BatonJson = {};
   try { settings = JSON.parse(show(ctx.checkout, sha, '.baton/baton.json', 1024 * 1024)); } catch { /* none: the default pattern */ }
   const id = bareTicketId(ctx.ticket);
-  const entry = courseEntry(settings, course);
+  const entry = courseSettings(ctx, settings, course, sha);
   const ticketText = ticketTextOf(ctx);
   const siblings = ticketRepositories(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);

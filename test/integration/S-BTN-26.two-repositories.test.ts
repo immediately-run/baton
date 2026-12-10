@@ -33,7 +33,7 @@ const RUNBOOK_FILE = {
   legs: { prepare: { from: ['filed'], to: 'prepared' }, run: { from: ['prepared'], to: 'done' } },
 };
 const runbook = (version = 1, min = version, branch_pattern = 'claude/{ticket}-*', previous_branch_pattern?: string) =>
-  course(version, min, { id: 'runbook', skill: 'run-runbook', course: RUNBOOK_FILE, step_kinds: ['orient', 'other-step'], branch_pattern, ...(previous_branch_pattern ? { previous_branch_pattern } : {}) });
+  course(version, min, { id: 'runbook', course: RUNBOOK_FILE, branch_pattern, ...(previous_branch_pattern ? { previous_branch_pattern } : {}) });
 const opsBoard = {
   items: [{ ...fixture, title: 'ops: same local id', course: 'runbook' }, { ...fixture, id: 'T-1', title: 'ops: its own ticket', order: 20, course: 'runbook' }],
   ready: ['R3-9001', 'T-1'],

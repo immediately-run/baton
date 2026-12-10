@@ -31,7 +31,7 @@ import { FORGE_SHAPES } from '../core/forges';
 import { evidenceReader, prRepo, registration } from './forges';
 import { fromRemote } from './forges/targets';
 import type { ForgeRepo } from './forges/types';
-import { cliSelf, cliVersion, courseFileText, defaultSkill, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sameRepo, sourceFileOfLegacyStation, type BatonJson, type CourseEntry } from './repo-source';
+import { cliSelf, cliVersion, courseFileText, effectiveCourseSettings, rejectRetiredCourseFields, splitCourseFile, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sameRepo, sourceFileOfLegacyStation, type BatonJson, type CourseEntry, type CourseSettings } from './repo-source';
 import { graphOf } from '../core/graph';
 import { validateCourse } from '../core/course';
 import { outsideAttestations, type MentionCommit, type OutsideRecord } from './outside-work';
@@ -238,23 +238,48 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
 
   // Every live ticket's course must be one this repository lists (R-BTN-74: a ticket on a course
   // with no station function fails the sync — nothing is posted).
-  const homeEntries = batonJson.courses ?? [{ id: batonJson.default_course ?? DEFAULT_COURSE, version: 1 }];
+  const homeEntries = batonJson.courses ?? [{ id: batonJson.default_course ?? DEFAULT_COURSE }];
   const sources = new Map<string, Awaited<ReturnType<typeof resolveSource>>>();
   const courseSources: NonNullable<BoardPayload['course_sources']> = Object.create(null);
+  type CourseGraph = { start_leg?: string; legs?: Record<string, { max_runs?: number }> };
+  const graphs = new Map<string, CourseGraph>();
   const courses: CourseEntry[] = [];
   for (const c of homeEntries) {
-    if (c.source === undefined) { courses.push(c); continue; }
-    const runs = new Set<string>();
-    for (const f of courseFiles(root, at, c.id)) {
-      if (!f.regular || !isOverride(f.path)) throw new Error(`${coursePath(c.id)}/${f.path}: not an override of sourced course ${c.id}; use baton repo init --prune to remove identical copies`);
-      const run = f.path.match(/^(.*\.run)\./)?.[1];
-      if (run && runs.has(run)) throw new Error(`${coursePath(c.id)}/${f.path}: multiple run overrides for ${run}`);
-      if (run) runs.add(run);
+    rejectRetiredCourseFields(c, `.baton/baton.json courses[${c.id}]`);
+    if (c.source !== undefined) {
+      const runs = new Set<string>();
+      for (const f of courseFiles(root, at, c.id)) {
+        if (!f.regular || !isOverride(f.path)) throw new Error(`${coursePath(c.id)}/${f.path}: not an override of sourced course ${c.id}; use baton repo init --prune to remove identical copies`);
+        const run = f.path.match(/^(.*\.run)\./)?.[1];
+        if (run && runs.has(run)) throw new Error(`${coursePath(c.id)}/${f.path}: multiple run overrides for ${run}`);
+        if (run) runs.add(run);
+      }
+      const source = await resolveSource(c.id, c.source, args.sourceCache!, undefined, log);
+      if (source.resolution) courseSources[c.id] = source.resolution;
+      sources.set(c.id, source);
+      graphs.set(c.id, JSON.parse(source.graph));
+      courses.push({ ...c, ...effectiveCourseSettings(source.entry, c) });
+      continue;
     }
-    const source = await resolveSource(c.id, c.source, args.sourceCache!, undefined, log);
-    if (source.resolution) courseSources[c.id] = source.resolution;
-    sources.set(c.id, source);
-    courses.push({ ...source.entry, ...c });
+    const courseFile = `${coursePath(c.id)}/course.json`;
+    const snapshotFiles = c.id === 'create-pr'
+      ? gitText(root, 'ls-tree', '--name-only', at, '--', courseFile, REVIEW_DEFAULTS_PATH).split('\n') : null;
+    if (!(snapshotFiles ? snapshotFiles.includes(courseFile) : existsSync(join(root, courseFile)))) {
+      throw new Error(`${courseFile} is missing${snapshotFiles ? ` at ${at}` : ''} — run \`baton repo init --course ${c.id}\`${snapshotFiles ? ' and commit it' : ''}`);
+    }
+    if (existsSync(join(root, coursePath(c.id), 'entry.json'))) log(`baton: ${coursePath(c.id)}/entry.json is unused; move its settings into course.json`);
+    const raw = JSON.parse(snapshotFiles ? gitRaw(root, 'show', `${at}:${courseFile}`) : readFileSync(join(root, courseFile), 'utf8'));
+    rejectRetiredCourseFields(raw, courseFile);
+    const { graph, settings } = splitCourseFile(raw as CourseGraph);
+    // B-395: local create-pr takes the review fallback from the same snapshot as its graph.
+    if (snapshotFiles && graph.legs?.review && graph.legs.review.max_runs == null) {
+      if (!snapshotFiles.includes(REVIEW_DEFAULTS_PATH)) {
+        throw new Error(`${courseFile} omits legs.review.max_runs and ${REVIEW_DEFAULTS_PATH} is missing at ${at} — commit an explicit review limit or the fallback file`);
+      }
+      graph.legs.review.max_runs = readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`));
+    }
+    graphs.set(c.id, graph);
+    courses.push({ ...c, ...effectiveCourseSettings(settings, c) });
   }
   const listed = new Set(courses.map((c) => c.id));
   const stray = result.tickets.find((t) => !closedIds.has(t.id) && !listed.has(t.course_id));
@@ -280,7 +305,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   // them, so it gets them too.
   const readsPrsOf = (c: CourseEntry): boolean => {
     const src = sources.get(c.id);
-    return src ? src.standard?.reads === 'prs' || (Array.isArray(src.entry.facts) && src.entry.facts.includes('prs')) : existsSync(syncMjsOf(c.id)) || builtIn(c.id)?.reads === 'prs';
+    if (c.facts !== undefined) return Array.isArray(c.facts) && c.facts.includes('prs');
+    return src ? builtIn(c.id)?.reads === 'prs' : existsSync(syncMjsOf(c.id)) || builtIn(c.id)?.reads === 'prs';
   };
   const outside = record?.outside;
   const readsPrs = courses.some(readsPrsOf) || (!!outside && result.tickets.some((t) => !closedIds.has(t.id)));
@@ -361,20 +387,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const attestations: ReturnType<typeof outsideAttestations> = [];
   for (const c of courses) {
     const src = sources.get(c.id);
-    const courseFile = `.baton/courses/${c.id}/course.json`;
-    // B-395: local create-pr's graph and fallback come from the snapshot the review stub reads.
-    const snapshotFiles = !src && c.id === 'create-pr'
-      ? gitText(root, 'ls-tree', '--name-only', at, '--', courseFile, REVIEW_DEFAULTS_PATH).split('\n') : null;
-    if (!src && !(snapshotFiles ? snapshotFiles.includes(courseFile) : existsSync(join(root, courseFile)))) {
-      throw new Error(`${courseFile} is missing${snapshotFiles ? ` at ${at}` : ''} — run \`baton repo init --course ${c.id}\`${snapshotFiles ? ' and commit it' : ''}`);
-    }
-    const course = JSON.parse(src?.graph ?? (snapshotFiles ? gitRaw(root, 'show', `${at}:${courseFile}`) : readFileSync(join(root, courseFile), 'utf8'))) as { start_leg?: string; legs?: Record<string, { max_runs?: number }> };
-    if (snapshotFiles && course.legs?.review && course.legs.review.max_runs == null) {
-      if (!snapshotFiles.includes(REVIEW_DEFAULTS_PATH)) {
-        throw new Error(`${courseFile} omits legs.review.max_runs and ${REVIEW_DEFAULTS_PATH} is missing at ${at} — commit an explicit review limit or the fallback file`);
-      }
-      course.legs.review.max_runs = readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`));
-    }
+    const course = graphs.get(c.id)!;
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
     const start = course.start_leg;
     if (sourceKind === 'markdown' && start) for (const t of tickets) {
@@ -420,15 +433,9 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     courseData[c.id] = out.course_data;
     registry.push({
       ...(src ? schemas : courseSchemas(root, c.id)),
-      // B-68's window: a file still carrying `min_worker_version` keeps its floor — the new
-      // name wins when both are set — instead of silently falling back to `version`.
-      id: c.id, version: c.version, min_runner_version: c.min_runner_version ?? c.min_worker_version ?? c.version, skill: c.skill ?? defaultSkill(c.id), course,
-      step_kinds: c.step_kinds ?? Object.keys(course.legs ?? {}),
+      id: c.id, version: c.version ?? 1, min_runner_version: c.min_runner_version, course,
       branch_pattern: branchPatterns[0], ...(c.previous_branch_pattern ? { previous_branch_pattern: c.previous_branch_pattern } : {}),
-      // B-182 (R-BTN-134): what the course's entry declares it reads — `prs` when this sync reads
-      // PR facts for it, nothing when it does not — so R-BTN-190 can follow the PRs without a
-      // policy knob, a `git` home's PR course among them.
-      facts: readsPrsOf(c) ? ['prs'] : [],
+      facts: c.facts ?? (readsPrsOf(c) ? ['prs'] : []),
     });
   }
   const status = new Map(result.tickets.map((t) => [t.id, t.display?.status ?? 'live']));
@@ -507,12 +514,18 @@ const warnOnStderr = (line: string): void => { process.stderr.write(`${line}\n`)
 /** A course from its source (R-BTN-134). A branch source (B-315) is read at `resolved`, or at the
  * branch's head, with no trust check: `warn` says so each time, naming the commit read. */
 export async function resolveSource(id: string, source: string, cache: string, resolved?: string, warn: (line: string) => void = warnOnStderr): Promise<{
-  graph: string; entry: Partial<CourseEntry> & { facts?: string[] }; standard?: BuiltIn; files?: CourseFile[]; legacy?: true;
+  file: string; graph: string; entry: CourseSettings; standard?: BuiltIn; files?: CourseFile[]; legacy?: true;
   resolution?: { branch: string; sha: string };
 }> {
   const pin = parseSource(source);
   const standard = builtInSource(id, source);
-  if (standard && pin.course === id) return { graph: courseFileText(standard), entry: {}, standard };
+  const readCourse = (text: string) => {
+    const raw = JSON.parse(text);
+    rejectRetiredCourseFields(raw, `${source}/course.json`);
+    const { graph, settings: entry } = splitCourseFile(raw);
+    return { file: text, graph: JSON.stringify(graph), entry };
+  };
+  if (standard && pin.course === id) return { ...readCourse(courseFileText(standard)), standard };
   try {
     const fetched = standard ? null : await fetchCourse(pin, cache, resolved);
     if (!pin.pinned && fetched) warn(unpinnedWarning(id, pin, fetched.sha));
@@ -522,17 +535,19 @@ export async function resolveSource(id: string, source: string, cache: string, r
         : packagedSource(prebuilt('sources', pin.course))
       : fetched!.files;
     const text = (path: string): string | undefined => files.find((f) => f.path === path && f.regular)?.read().toString('utf8');
-    const graph = text('course.json');
-    if (graph === undefined) throw new Error(`${coursePath(parseSource(source).course)}/course.json is missing`);
+    const course = text('course.json');
+    if (course === undefined) throw new Error(`${coursePath(parseSource(source).course)}/course.json is missing`);
+    if (files.some((f) => f.path === 'entry.json')) warn(`baton: ${source}/entry.json is unused; move its settings into course.json`);
+    const parsed = readCourse(course);
     // This deployed pin predates portable station modules. Its station function was
     // bundled from that exact revision, and is usable only after ancestry verification.
     if (source.toLowerCase() === 'github/immediately-run/baton/17ae8cce1411b71c413a123e54e4030b967a6e13/create-pr' &&
         !files.some((file) => file.path === 'sync.mjs')) {
       const file = fromSource() ? sourceFileOfLegacyStation() : prebuilt('legacy', LEGACY_CREATE_PR);
       files.push({ path: 'sync.mjs', regular: true, read: () => readFileSync(file) });
-      return { graph, entry: { facts: ['prs'] }, files, legacy: true };
+      return { ...parsed, files, legacy: true };
     }
-    return { graph, entry: JSON.parse(text('entry.json') ?? '{}'), files,
+    return { ...parsed, files,
       ...(!pin.pinned && fetched ? { resolution: { branch: pin.ref, sha: fetched.sha } } : {}) };
   } catch (e) {
     const detail = pin.pinned ? `cannot load ${source}; CLI commit ${cliSelf()?.sha ?? '(unknown)'}` : `cannot load course source branch ${pin.ref} (${source})`;

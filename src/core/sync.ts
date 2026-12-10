@@ -548,11 +548,11 @@ function refuseCurrentUnderApprovalFloor(core: Pick<BatonCore, 'policies'>, repo
 function requireBranchRegistryInForce(core: BoardPostCore, r: string, p: BoardPayload): void {
   for (const id of Object.keys(p.course_sources ?? {})) {
     const entry = p.registry?.find((e) => e.id === id);
-    const current = core.sql<{ course_json: string; facts: string; version: number; skill: string; step_kinds: string; min_runner_version: number; branch_pattern: string | null; previous_branch_pattern: string | null }>(
-      `SELECT course_json, facts, version, skill, step_kinds, min_runner_version, branch_pattern, previous_branch_pattern FROM courses WHERE repository_id = ? AND id = ?`, r, id)[0];
-    if (!entry || !current || current.version !== entry.version || current.skill !== entry.skill ||
+    const current = core.sql<{ course_json: string; facts: string; version: number; min_runner_version: number; branch_pattern: string | null; previous_branch_pattern: string | null }>(
+      `SELECT course_json, facts, version, min_runner_version, branch_pattern, previous_branch_pattern FROM courses WHERE repository_id = ? AND id = ?`, r, id)[0];
+    if (!entry || !current || current.version !== entry.version ||
         current.min_runner_version !== entry.min_runner_version || current.branch_pattern !== entry.branch_pattern ||
-        current.previous_branch_pattern !== entry.previous_branch_pattern || current.step_kinds !== JSON.stringify(entry.step_kinds) ||
+        current.previous_branch_pattern !== entry.previous_branch_pattern ||
         canonicalJson(JSON.parse(current.course_json)) !== canonicalJson(entry.course) || current.facts !== JSON.stringify(entry.facts)) {
       throw new BatonError('conflict', `course ${id}'s branch registry differs from the one in force — advance the home commit before syncing`);
     }

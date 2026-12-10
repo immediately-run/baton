@@ -5588,6 +5588,37 @@ function remoteSlug(root, remote = "origin") {
   }
 }
 
+// src/defaults/repo-source.ts
+function splitCourseFile(file) {
+  const {
+    version,
+    min_runner_version,
+    min_worker_version,
+    branch_pattern,
+    previous_branch_pattern,
+    protocol_files,
+    test_rerun,
+    facts,
+    ...graph
+  } = file;
+  const settings = {
+    version,
+    min_runner_version,
+    min_worker_version,
+    branch_pattern,
+    previous_branch_pattern,
+    protocol_files,
+    test_rerun,
+    facts
+  };
+  return { graph, settings };
+}
+function effectiveCourseSettings(defaults, overrides) {
+  const merged = { ...defaults, ...overrides };
+  merged.min_runner_version = overrides.min_runner_version ?? overrides.min_worker_version ?? defaults.min_runner_version ?? defaults.min_worker_version ?? merged.version ?? 1;
+  return merged;
+}
+
 // src/defaults/pr-merge-candidate.ts
 var checkoutGit = (cwd, ...args) => execRaw("git", args, cwd).trim();
 function fetchDefault(checkout, named) {
@@ -5865,8 +5896,14 @@ function verifyNeedDeclaration(ctx, previous, entry, run2) {
     throw new LegError("error.contract-output", "need-declared requires a new declaration on the default branch");
   }
 }
-function courseEntry(settings, course) {
-  return (Array.isArray(settings.courses) ? settings.courses : []).find((c) => c && c.id === course) ?? {};
+function courseSettings(ctx, settings, course, sha3) {
+  const overrides = settings.courses?.find((c) => c?.id === course) ?? {};
+  let defaults = ctx.source_course_settings ?? {};
+  if (!ctx.sourced_course) {
+    const path = `.baton/courses/${course}/course.json`;
+    if (hasPath(ctx.checkout, sha3, path)) defaults = splitCourseFile(JSON.parse(show(ctx.checkout, sha3, path))).settings;
+  }
+  return effectiveCourseSettings(defaults, overrides);
 }
 async function alreadyMerged(ctx, entry, repositories, ticketText) {
   try {
@@ -5978,7 +6015,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const canInteract = course === "create-pr" && (leg === "implement" || leg === "fix") && ctx.can_interact === true;
   const settingsSha = typeof ctx.signed_control?.agent_command === "string" && ctx.signed_control.agent_command !== "" ? ctx.signed_control.agent_command : sha3;
   const settings = JSON.parse(show(ctx.checkout, settingsSha, ".baton/baton.json"));
-  const entry = courseEntry(settings, course);
+  const entry = courseSettings(ctx, settings, course, sha3);
   const ticketText = verify || pushes || reconcile ? ticketTextOf(ctx) : null;
   const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === "create-pr" && leg === "fix";
@@ -6527,7 +6564,7 @@ async function runTests(ctx, course, leg, shipped) {
   } catch {
   }
   const id = bareTicketId(ctx.ticket);
-  const entry = courseEntry(settings, course);
+  const entry = courseSettings(ctx, settings, course, sha3);
   const ticketText = ticketTextOf(ctx);
   const siblings = ticketRepositories(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);

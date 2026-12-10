@@ -1563,8 +1563,7 @@ var CREATE_PR = {
     merge: { position: { reached: "merged", next: null }, verify: "merged" },
     archive: { position: { reached: "archived", next: null }, archive: true },
     reconcile: { reconcile: true }
-  },
-  skill: "baton-create-pr"
+  }
 };
 var BUILT_INS = [
   CREATE_PR,
@@ -1583,8 +1582,7 @@ var BUILT_INS = [
       } },
       reconcile: { reconcile: true },
       conclude: { position: { reached: "concluded", next: null } }
-    },
-    skill: "baton-review-pr"
+    }
   },
   {
     id: "bug-report",
@@ -1602,8 +1600,7 @@ var BUILT_INS = [
       file: { position: { reached: "ticketed", next: "prevent" } },
       fold: { position: { reached: "folded", next: "prevent" } },
       prevent: { position: { reached: "closed", next: null } }
-    },
-    skill: "baton-bug-report"
+    }
   },
   {
     id: "draft-ticket",
@@ -1615,8 +1612,7 @@ var BUILT_INS = [
       research: { position: { reached: "researched", next: "draft" } },
       draft: { position: { reached: "drafted", next: "check" } },
       check: { position: { reached: "filed", next: null } }
-    },
-    skill: "baton-draft-ticket"
+    }
   },
   {
     id: "decision",
@@ -1629,8 +1625,7 @@ var BUILT_INS = [
       // The packet is written; carry-out waits on the owner's answer, so the claim suspends.
       prepare: { position: { suspend: true, reached: "asked", next: "carry-out" } },
       "carry-out": { position: { reached: "decided", next: null } }
-    },
-    skill: "baton-decision"
+    }
   },
   {
     id: "build-app",
@@ -1651,8 +1646,7 @@ var BUILT_INS = [
         shipped: { reached: "shipped", next: null },
         building: { reached: "building", next: "verify", suspend: true }
       } }
-    },
-    skill: "baton-build-app"
+    }
   },
   {
     id: "create-spec",
@@ -1679,8 +1673,7 @@ var BUILT_INS = [
       adjudicate: ADJUDICATE,
       merge: { position: { reached: "merged", next: null } },
       reconcile: { reconcile: true }
-    },
-    skill: "baton-create-spec"
+    }
   },
   {
     id: "spec-to-tickets",
@@ -1692,8 +1685,7 @@ var BUILT_INS = [
       decompose: { position: { reached: "drafted", next: "check" } },
       check: { position: { reached: "checked", next: "file" } },
       file: { position: { reached: "filed", next: null } }
-    },
-    skill: "baton-spec-to-tickets"
+    }
   }
 ];
 var REPLACED = { pr: "create-pr" };

@@ -32,25 +32,46 @@ export const prebuilt = (...path: string[]): string => join(packageRoot(), 'dist
 export const LEGACY_CREATE_PR = 'create-pr-17ae8cce.mjs';
 export const sourceFileOfLegacyStation = (): string => join(packageRoot(), 'src', 'defaults', 'legacy', LEGACY_CREATE_PR);
 
-/** One `courses` entry of `.baton/baton.json` (R-BTN-51). An older file's `{id, version}` takes
- * the defaults below. */
-export interface CourseEntry {
-  id: string;
-  version: number;
+/** Defaults from course.json, or explicit overrides on the arena's course entry. */
+export interface CourseSettings {
+  version?: number;
   min_runner_version?: number;
-  /** B-68's dual-read window: an older file spells the floor `min_worker_version` — this
-   *  repository's own still does — read beside the new name until B-69 retires it. */
+  /** Historical spelling, retained on read. */
   min_worker_version?: number;
-  skill?: string;
-  step_kinds?: string[];
   branch_pattern?: string;
   previous_branch_pattern?: string;
   protocol_files?: string[];
   test_rerun?: { timeout: string };
-  /** Where the course comes from (B-33): `github/<owner>/<name>/<commit>/<course>`. The sync holds
-   * the repository's course file to the source's, and places its tickets with the source's
-   * station function. */
+  facts?: string[];
+}
+
+export interface CourseEntry extends CourseSettings {
+  id: string;
   source?: string;
+}
+
+export function rejectRetiredCourseFields(value: object, at: string): void {
+  for (const field of ['step_kinds', 'skill']) {
+    if (Object.hasOwn(value, field)) throw new Error(`${at}.${field}: no longer accepted`);
+  }
+}
+
+/** Separate the runner/sync settings from the graph that core validates. Leave unknown
+ * keys in the graph so its validator can still name them. */
+export function splitCourseFile<T extends object>(file: T & CourseSettings) {
+  const { version, min_runner_version, min_worker_version, branch_pattern, previous_branch_pattern,
+    protocol_files, test_rerun, facts, ...graph } = file;
+  const settings = { version, min_runner_version, min_worker_version, branch_pattern, previous_branch_pattern,
+    protocol_files, test_rerun, facts };
+  return { graph, settings };
+}
+
+export function effectiveCourseSettings(defaults: CourseSettings, overrides: CourseSettings): CourseSettings {
+  const merged = { ...defaults, ...overrides };
+  // An arena override in the old spelling still wins over a source default.
+  merged.min_runner_version = overrides.min_runner_version ?? overrides.min_worker_version
+    ?? defaults.min_runner_version ?? defaults.min_worker_version ?? merged.version ?? 1;
+  return merged;
 }
 
 /** `.baton/baton.json`'s shape (R-BTN-51): the settings these commands read. */
@@ -80,9 +101,6 @@ export interface BatonJson {
   projects?: string;
 }
 
-/** The skill a course entry names when its file names none: the course's own (`baton-create-pr`). */
-export const defaultSkill = (course: string): string => `baton-${course}`;
-
 /** The CLI's own version, for the workflow's pin: `owner/name@<commit>` of the checkout this
  * CLI runs from, or, in the npm package, of the commit `build:cli` built it from. Outside both,
  * `--pin` must name one. */
@@ -107,16 +125,16 @@ export function cliPin(): string {
 }
 
 
-/** The `courses` entry `baton repo init` writes: every R-BTN-51 field, so a repository edits
- * them where the spec says rather than discovering them. Never `min_worker_version`: init
- * writes the new name only; the window is on the read (above). */
-export function courseEntry(b: BuiltIn): Required<Omit<CourseEntry, 'previous_branch_pattern' | 'source' | 'min_worker_version' | 'test_rerun'>> {
-  // B-311: a course with a reconcile leg needs a runner that hands it `displaced` and `evidence`.
-  return { id: b.id, version: b.version ?? 1, min_runner_version: b.course.legs.reconcile ? (b.id === 'create-pr' ? 3 : 2) : b.id === 'create-pr' ? 2 : 1, skill: b.skill, step_kinds: Object.keys(b.course.legs), branch_pattern: DEFAULT_BRANCH_PATTERN, protocol_files: [] };
-}
-
-/** A standard course's file as init writes it, and as the sync holds a sourced course to. */
-export const courseFileText = (b: BuiltIn): string => `${JSON.stringify(b.course, null, 2)}\n`;
+/** A standard course's file as init writes it, including source-owned defaults. */
+export const courseFileText = (b: BuiltIn): string => `${JSON.stringify({
+  version: b.version ?? 1,
+  // B-311: reconcilers need a runner that hands them displaced and evidence.
+  min_runner_version: b.course.legs.reconcile ? (b.id === 'create-pr' ? 3 : 2) : b.id === 'create-pr' ? 2 : 1,
+  branch_pattern: DEFAULT_BRANCH_PATTERN,
+  protocol_files: [],
+  facts: b.reads === 'prs' ? ['prs'] : [],
+  ...b.course,
+}, null, 2)}\n`;
 
 /** This CLI's repository and commit, or null outside a git checkout with a GitHub origin and
  * outside a package that names its build's commit. */

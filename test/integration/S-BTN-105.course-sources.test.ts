@@ -38,11 +38,11 @@ const commit = (): string => {
 const settingsFile = () => join(dir, '.baton', 'baton.json');
 const facts = join(tmpdir(), `baton-s105-facts-${process.pid}.json`);
 /** One sync through the local host, with the recorded PR facts. */
-const sync = async () => {
+const sync = async (log: (line: string) => void = () => {}) => {
   setClock(T0 + (minutes += 11) * 60_000);
   const token = await syncToken();
   const args = parseSyncArgs(['--root', dir, '--url', ORIGIN, '--facts', facts], {});
-  await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: (req) => hostCall(req), log: () => {} });
+  await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: (req) => hostCall(req), log });
 };
 
 beforeEach(async () => {
@@ -312,7 +312,15 @@ export async function run(ctx, standard) {
     }
   }, 60_000);
 
-  it('S-BTN-110 reads a fetched pin and rechecks ancestry even when its objects are cached', async () => {
+  it.each(['step_kinds', 'skill'])('S-BTN-426 refuses the arena course field %s by name', async (field) => {
+    const settings = JSON.parse(readFileSync(settingsFile(), 'utf8'));
+    settings.courses[0][field] = null;
+    writeFileSync(settingsFile(), JSON.stringify(settings));
+    commit();
+    await expect(sync()).rejects.toThrow(`courses[create-pr].${field}: no longer accepted`);
+  });
+
+  it('S-BTN-426 syncs course.json settings without entry.json; S-BTN-110 rechecks the fetched pin ancestry', async () => {
     const upstream = mkdtempSync(join(tmpdir(), 'baton-s105-source-'));
     const env = { GIT_CONFIG_COUNT: process.env.GIT_CONFIG_COUNT, GIT_CONFIG_KEY_0: process.env.GIT_CONFIG_KEY_0, GIT_CONFIG_VALUE_0: process.env.GIT_CONFIG_VALUE_0 };
     const remote = (...args: string[]) => execFileSync('git', ['-C', upstream, ...args], { encoding: 'utf8' }).trim();
@@ -324,8 +332,7 @@ export async function run(ctx, standard) {
       remote('branch', 'unrelated');
       const courseDir = join(upstream, '.baton', 'courses', 'create-pr');
       mkdirSync(join(courseDir, 'legs'), { recursive: true });
-      writeFileSync(join(courseDir, 'course.json'), JSON.stringify({ start: 'filed', start_leg: 'implement', end: ['done'], stations: { filed: {}, done: {} }, legs: { implement: { from: ['filed'], to: 'done' } } }));
-      writeFileSync(join(courseDir, 'entry.json'), '{"skill":"fetched-skill"}');
+      writeFileSync(join(courseDir, 'course.json'), JSON.stringify({ version: 7, min_runner_version: 2, branch_pattern: 'work/{ticket}-*', previous_branch_pattern: 'old/{ticket}-*', facts: ['prs', 'branches'], protocol_files: ['protocol.md'], test_rerun: { timeout: 'fixture timeout' }, start: 'filed', start_leg: 'implement', end: ['done'], stations: { filed: {}, done: {} }, legs: { implement: { from: ['filed'], to: 'done' } } }));
       writeFileSync(join(courseDir, 'sync.mjs'), `export function stations() {
   return { stations: { 'T-1': { station: 'filed', path: [], next_leg: 'implement', next_source: 'course', next: [{ leg: 'implement', state: 'ready' }], bars: {} } }, markers: [], course_data: null };
 }`);
@@ -340,12 +347,13 @@ export const close = () => 'source close';`);
       process.env.GIT_CONFIG_KEY_0 = `url.${upstream}.insteadOf`;
       process.env.GIT_CONFIG_VALUE_0 = 'https://github.com/fixture/course.git';
       const settings = JSON.parse(readFileSync(settingsFile(), 'utf8'));
-      delete settings.courses[0].skill;
       settings.courses[0].source = `github/fixture/course/${pin}/create-pr`;
       writeFileSync(settingsFile(), JSON.stringify(settings));
       const sha = commit();
       await cutover();
       await sync();
+      expect((await rows('SELECT version, min_runner_version, branch_pattern, previous_branch_pattern, facts FROM courses WHERE id = ?', 'create-pr'))[0])
+        .toEqual({ version: 7, min_runner_version: 2, branch_pattern: 'work/{ticket}-*', previous_branch_pattern: 'old/{ticket}-*', facts: '["prs","branches"]' });
       const legs = join(dir, '.baton', 'courses', 'create-pr', 'legs');
       writeFileSync(join(legs, 'implement.md'), 'home instructions');
       writeFileSync(join(legs, 'implement.run.mjs'), 'export async function run(ctx, standard) { return { ...await standard(ctx), override: true }; }');
@@ -353,6 +361,7 @@ export const close = () => 'source close';`);
       writeFileSync(join(legs, 'implement.md'), 'uncommitted instructions');
       const loaded = await loadCourse(dir, sha, 'create-pr');
       try {
+        expect(loaded.sourceSettings).toMatchObject({ protocol_files: ['protocol.md'], test_rerun: { timeout: 'fixture timeout' } });
         const script = loaded.scripts.get('implement')!;
         const run = (call: string, at: string, signed_control?: Record<string, string>) => {
           const ctx = { ...sourceContext(loaded), snapshot: { sha: at }, signed_control, checkout: dir, leg: 'implement' };
@@ -377,8 +386,7 @@ export const close = () => 'source close';`);
       const runner = new Runner({
         api: new BatonApi({ url: ORIGIN, transport: hostCall, auth: (_m, _u, _b, secret) => ({ Authorization: `Bearer ${TOKENS['vm-a']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}) }) }),
         home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 's105-source',
-        // create-pr's entry asks runner course version 2 since B-258 (min_runner_version).
-        courses: [{ course: 'create-pr', version: settings.courses[0].min_runner_version ?? 1 }], stateFile: join(dir, '.git', 'runner-test.json'), beatEvery: 60_000, log: () => {},
+        courses: [{ course: 'create-pr', version: 2 }], stateFile: join(dir, '.git', 'runner-test.json'), beatEvery: 60_000, log: () => {},
       });
       git('update-ref', 'refs/baton/docs/default', sha);
       try {
