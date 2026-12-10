@@ -5468,3 +5468,16 @@ session's commands since 00:00 with this log and with GitHub.
     Each waits on an owner answer that has not come since about 21:00.
 - **Resolution:** none yet. Parking or `needs:` lines for B-541, B-296 and B-545 are asked of the owner. B-545 will hold `attempts-exhausted` after one more review.
 - **Autonomous handling:** -
+
+## 2026-12-10 03:53 — #634 merged and watched; #662 conflicts; #703 queued
+
+- **Host:** bering
+- **Tickets:** B-394, B-452, and #703's ticket
+- **Why it was needed:**
+  - **#634:** its suite was red only in `S-BTN-252.read-etags`, green alone, then green on 61b917e03; it merged at 03:45 (33269ecc8). The watch saw two legs end normally after it, and no `contract-output`.
+  - **#662 (B-452, work attestations):** merging main in conflicts in 8 files, among them `src/core/admin.ts`, `baton.ts`, `board.ts`, `routes/owner.ts`, `defaults/sync.ts` and `migrations/index.ts`. That is a real rebase of core code, not a hand resolution.
+- **Resolution:**
+  - Aborted #662's merge.
+  - #703 runs after #747 and #761 (`launchers703.sh`, with the same watch).
+  - #662 waits for the owner: send it back to a fix leg to merge main.
+- **Autonomous handling:** -
