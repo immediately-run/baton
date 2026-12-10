@@ -5481,3 +5481,14 @@ session's commands since 00:00 with this log and with GitHub.
   - #703 runs after #747 and #761 (`launchers703.sh`, with the same watch).
   - #662 waits for the owner: send it back to a fix leg to merge main.
 - **Autonomous handling:** -
+
+## 2026-12-10 04:43 — check: B-548 (#794) queued for a hand landing
+
+- **Host:** bering
+- **Tickets:** B-548, B-541, B-296, B-545, B-537
+- **Why it was needed:**
+  - **B-548 (#794):** the merge leg declined only because the PR adds its own URL to `prs:` in `tickets/B-548.mdx`. The PR otherwise touches `cli/baton.mjs` and src, test and spec files. Review round 3 found nothing on b05563826 and CI `test` passed on it: the hand rule's approved exact head.
+  - **#747:** its full suite has run since about 03:45 (after #634).
+  - **Still cycling on owner answers:** B-541, B-296, B-545.
+- **Resolution:** queued `land.sh 794` (`then794.sh`) after #703's watched landing. Order: #747, #761, #703, #794.
+- **Autonomous handling:** -
