@@ -1,0 +1,54 @@
+---
+id: B-553
+status: available
+topics: [baton, runners]
+owns: {}
+prs: []
+title: "B-553 — Version checks named for what they compare; runner fields that carry no decision go"
+depends_on: []
+needs:
+  - "person:confirm the compatible B-553 client cutoff and its 14-day R-BTN-197 notice"
+order: 1332
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Name each version refusal for what it compares (course-too-old for the checkout's course, client-too-old for the client floor). Delete the runner fields no rule reads or that contradict Baton's agnosticism (isolation, profile), and remove executor API 1, the worker spellings and the singular heartbeat forms in one stated release."
+updated: 2026-12-09
+---
+
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
+
+**Spec:** [R-BTN-22](../spec/BATON_SPEC/05-courses.md#sec-5-7) (rule 9, `min_runner_version`, `stale-skills`), [R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3) (the client floor), [R-BTN-9](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the heartbeat's fields and singular forms), [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the executor API), [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3) (`profile`); the [protocol-skew proposal](../spec/proposals/protocol-skew.md).
+
+**Review:** C6, C7 (`kind` and `model_id` are B-552's; the legacy `mode` map is B-566's).
+
+**Depends on:** none.
+
+### What happens now
+
+"Is this runner new enough" has five mechanisms, with a sixth proposed. `min_runner_version` and the refusal `stale-skills` are named for the runner but compare the checkout's course. On the heartbeat, `isolation` contradicts "Baton is agnostic about isolation" (decision 91:138), `profile` is stored and never read, executor API 1 stands beside API 2, and one fact has two wire shapes (`session_url` beside `session_urls`, and the like).
+
+### Plan
+
+1. **Names.** `stale-skills` becomes `course-too-old`; R-BTN-197's refusal is `client-too-old`; a missing capability is `missing-capability`. `min_runner_version` keeps its name until the protocol-skew proposal lands and retires rule 9; no fourth family is added.
+2. **Delete** the heartbeat's `isolation` and `profile`, and the course file's `isolation`.
+3. **One release ends the old forms:** executor API 1, the `worker` spellings and the singular heartbeat forms are refused from the release that is R-BTN-197's `min` after this ticket, which the spec names.
+
+### Exit criteria
+
+- [ ] Scenarios (S-BTN-n): a runner whose checkout's course is behind is refused `course-too-old`; a heartbeat with `isolation` or a singular `session_url` from a client at `min` is refused `invalid-params`.
+- [ ] `rg -n "stale-skills|isolation|apiVersion: 1" src cli` finds nothing live.
+- [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
+
+### Trust
+
+No new input; fields are removed. A refusal names only what the runner sent.
+
+### Invariants
+
+- R-BTN-197: a client below `min` is refused before any other check.
+- R-BTN-107: how a leg runs stays the host's choice; Baton reads nothing about isolation.
+
+## Status
+
+_filed 2026-12-08 by the complexity-review session._

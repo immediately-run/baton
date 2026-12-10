@@ -4,7 +4,7 @@ status: available
 topics: [baton]
 owns: {}
 prs: []
-title: "B-404 — This home's create-pr takes the standard course's fact legs and reconcile leg, so a merge outside the merge leg arrives on the course"
+title: "B-404 — This arena's create-pr takes the standard course's fact legs and reconcile leg, so a merge outside the merge leg arrives on the course"
 depends_on: []
 order: 82
 tags: [roadmap-item]
@@ -21,13 +21,13 @@ repos: [baton]
 
 ### Why
 
-B-311 shipped `merged-by-hand` and `reconcile` in the kit (`src/defaults/course-pr.ts`), in `standard-create-pr/course.json` and in `docs/standard-courses.mdx`. This home's own `.baton/courses/create-pr` has neither, so a PR merged outside the merge leg has no edge to arrive on here.
+B-311 shipped `merged-by-hand` and `reconcile` in the kit (`src/defaults/course-pr.ts`), in `standard-create-pr/course.json` and in `docs/standard-courses.mdx`. This arena's own `.baton/courses/create-pr` has neither, so a PR merged outside the merge leg has no edge to arrive on here.
 
 ### What to build
 
 1. **The kit's fact legs and reconcile leg**, taken as `standard-create-pr` has them (`course.json`, `legs/reconcile.md`, `legs/reconcile.mjs`), in `.baton/courses/create-pr`, with `filed` among the stations `merged-by-hand` leaves. The kit's form is `arrives: {fact: "pr-merged"}`.
 2. **`.baton/baton.json`**: the step kinds they need, the course version, and `min_runner_version` as `standard-create-pr/entry.json` has it.
-3. Nothing else of this home's course changes: `merged` stays the end station until B-374, and the other stubs are not regenerated.
+3. Nothing else of this arena's course changes: `merged` stays the end station until B-374, and the other stubs are not regenerated.
 
 ### Exit criteria
 

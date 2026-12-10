@@ -1,9 +1,12 @@
+import { attestationPins } from './fido';
 // baton.ts — the host-neutral composition root (R-BTN-55): wire the core modules to the
 // host's ports and sequence startup, requests and the alarm. The front verifies what it can;
 // signed requests finish verification in the core before their route acts.
 import { MIGRATIONS } from '../migrations';
 import { versionedStore, type VersionedStore } from './stateVersion';
 import { servedClientVersions, withClientVersions } from './http';
+import { routedPath, usesRepositoryPrefix } from './arenaRoutes';
+import { REPOSITORY_ID } from './validate';
 import type { BoardPayload } from './board';
 import { Stations } from './stations';
 import { Questions } from './questions';
@@ -131,10 +134,11 @@ export class BatonCore {
     this.deprecated = new Deprecated(this.store);
     this.outside = ports.gate ? (work) => ports.gate!.outside(work) : (work) => work();
     const store = this.store;
-    this.registry = new Registry({ store, now: () => this.now(), forgeSecretEntry: (repository) => forgeSecrets(ports.config)[repository], ensurePolicy: (repository, forge) => this.policies.ensure(repository, forge) });
+    this.registry = new Registry({ store, now: () => this.now(), forgeSecretEntry: (repository) => forgeSecrets(ports.config)[repository],
+      ensurePolicy: (repository, forge) => this.policies.ensure(repository, forge), humanBreakGlass: () => this.humanBreakGlass() });
     // §12.8 (B-145): the policy store, before everything that reads a knob — the claims' floor
     // rule, the heartbeat's reports and pins, the owner routes' approver checks.
-    this.policies = new Policies({ store, now: () => this.now(), releaseForFloor: (repository) => this.claims.releaseForFloor(repository) }, ports.config.BATON_HUMAN_KEY);
+    this.policies = new Policies({ store, now: () => this.now(), releaseForFloor: (repository) => this.claims.releaseForFloor(repository) }, ports.config.BATON_HUMAN_KEY, attestationPins(ports.config));
     // R3-1258: the capacity envelope (R-BTN-87) and owner state (R-BTN-88).
     this.capacity = new Capacity({ store, now: () => this.now(), config: ports.config });
     this.syncWants = new SyncWants({ store, now: () => this.now() });
@@ -217,7 +221,7 @@ export class BatonCore {
     this.noProgress = new NoProgress(store, this.conditions, (repo, course) => this.stations.graph(repo, course), () => this.now());
     this.queueHealth = new QueueHealth(store);
     this.claims = new Claims({ store, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
-      schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course),
+      schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course), queueHealth: this.queueHealth,
       dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) ,
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
       conditions: this.conditions, runnerFaults: new RunnerFaults(store, () => this.now(), this.conditions),
@@ -369,7 +373,7 @@ export class BatonCore {
     if (repositories.length) this.ports.dispatch.defer(Promise.all(repositories.map((repository) => this.dispatcher({ repository, kind: 'sync', own: true }).catch(() => false))));
   }
 
-  /** B-229 (§2.1): the one alarm is kept by every request and every start, not only a start
+  /** B-229 (§2.1): the one alarm is kept by non-poll requests and every start, not only a start
    *  that finds none. An alarm that is missing, or overdue by more than two periods (a platform
    *  that gave up retrying a failing handler, or never fired it), is set again for the next
    *  period — found live: no tick ran for days while requests kept arriving, so nothing reaped.
@@ -524,7 +528,7 @@ export class BatonCore {
         stage = 'webhook rotation';
         webhookExpiry = this.checkWebhookRotation(now);
         stage = 'queue health';
-        this.queueHealth.alarm(this.now());
+        this.queueHealth.alarm(this.now(), this.conditions);
         this.provenance.prune(this.now());
         // R-BTN-81: the history of tickets closed 90 days ago goes.
         stage = 'history.purge';
@@ -604,17 +608,22 @@ export class BatonCore {
 
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    // §14 *Arena routes* (B-358): routed by `/v1/repositories/…`, whichever name it came by; the
+    // old name's use is logged once the request is served.
+    const oldPrefix = usesRepositoryPrefix(url.pathname);
+    url.pathname = routedPath(url.pathname);
     this.pendingDispatch.clear();
     this.syncTrailingQueued = false;
     const polling = req.method === 'GET' && url.pathname === '/v1/sync/wanted';
     // R-BTN-87 (R3-1258): every request the object handles counts, for the envelope's rates and
     // the day's usage (R-BTN-2).
     this.requests.count(this.now());
-    await this.keepAlarm(true);
+    if (!polling) await this.keepAlarm(true);
     try {
       const res = await dispatchRoute(this, req, url, polling);
       // An error answer means its transaction rolled back: nothing changed to mirror.
       if (res.ok && !polling) {
+        if (oldPrefix) this.noteRepositoryPrefix(url.pathname);
         // R-BTN-77: the unblocked dispatches this request made due, coalesced per window.
         this.store.transaction(() => this.takeUnblocked());
         this.flushDispatch();
@@ -651,6 +660,15 @@ export class BatonCore {
     if (requests + polls.requests === 0) return;
     this.store.liveness(() => this.capacity.count(requests + polls.requests, rows + polls.rows));
     this.pollUsage = { requests: 0, rows: 0 };
+  }
+
+  /** R-BTN-371 (B-358): a served request by the old `/v1/repositories` prefix records a
+   *  `deprecated_fields` sighting once a day per arena (`api:<arena>`) — bookkeeping that moves
+   *  no version. Only a request that was served — so authorized, its arena readable — writes. */
+  private noteRepositoryPrefix(pathname: string): void {
+    const arena = /^\/v1\/repositories\/([^/]+)/.exec(pathname)?.[1];
+    const id = arena !== undefined && REPOSITORY_ID.test(arena) ? arena : null;
+    this.deprecated.sighting(this.now(), `api:${id ?? 'registry'}`, 'route.repositories');
   }
 
   private recordUsage(polling: boolean): void {

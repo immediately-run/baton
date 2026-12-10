@@ -1,0 +1,18 @@
+---
+title: B-416 review round 1
+description: OpenSSH attestation compatibility, revoked hardware eligibility, and the CLI signing view.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/764#pullrequestreview-6242939488)
+reviewed `0dadf331d46cafb4dd90be8015ccd25abe1ab510`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/764#issuecomment-7520656342).
+
+- [Blocking: OpenSSH verify-required attestation was refused](https://github.com/immediately-run/baton/pull/764#discussion_r4842556763).
+  Fixed: accept the exact signed `credProtect: 3` extension map, without trailing bytes.
+  S-BTN-185 tests the CLI decoder and server verifier against a file emitted by OpenSSH with a synthetic provider.
+- [Blocking: ordinary registration could restore revoked hardware eligibility](https://github.com/immediately-run/baton/pull/764#discussion_r4842556785).
+  Fixed: require hardware enrollment proof before reactivating a revoked attested key.
+  S-BTN-185 checks revocation, refusal, and fresh enrollment with a repository hardware minimum.
+- [Blocking: ordinary SSH ownership and grant approvals had no signing view](https://github.com/immediately-run/baton/pull/764#discussion_r4842556800).
+  Fixed: show the canonical fields and body for signed owner writes and administrator membership changes as well as policy, human-key and decision writes.
+  S-BTN-185 exercises a non-FIDO ownership approval through the CLI; it shows the view without prompting for a code.

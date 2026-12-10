@@ -1,3 +1,4 @@
+import { verifySshAttestation } from './fido';
 import { isForge } from './forges';
 // ownerState.ts — owner state exported and imported (BATON_SPEC §4.8 R-BTN-88; R3-1258): the
 // state git does not hold, moved between Batons. Baton rebuilds tickets and readiness from git;
@@ -10,7 +11,7 @@ import { isForge } from './forges';
 // B-64, check runners B-5, MCP keys B-25, registration tokens and instance settings B-8/B-46).
 import { BatonError } from './http';
 import { HAS_MIRROR } from './syncWants';
-import { canonicalJson, checkFloorGuarantees, checkFloorName, guaranteesOf, PRESETS, projectStoredPolicy, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
+import { canonicalJson, checkFloorGuarantees, checkFloorName, PRESETS, projectStoredPolicy, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { logEvent } from './db';
@@ -108,7 +109,7 @@ function storedJson(value: unknown, at: string): unknown {
   try { return JSON.parse(value); } catch { return bad(at, 'must be valid JSON'); }
 }
 
-async function validatePolicySections(sections: OwnerStateExport['sections'], admins: ReadonlySet<string>) {
+async function validatePolicySections(sections: OwnerStateExport['sections'], admins: ReadonlySet<string>, pins: ReadonlySet<string>) {
   const repos = new Map((sections.repositories ?? []).map((r) => [r.id, r]));
   const versions = [...(sections.repository_policies ?? [])];
   for (const row of versions) {
@@ -152,6 +153,7 @@ async function validatePolicySections(sections: OwnerStateExport['sections'], ad
       || !str(row.added_by) || !row.added_by || (row.revoked_at !== null && !instant(row.revoked_at))) {
       bad('human_keys row', 'invalid fingerprint, role or audit fields');
     }
+    if (row.hardware_attestation != null) await verifySshAttestation(storedJson(row.hardware_attestation, 'human_keys.hardware_attestation'), pins, key);
     keys.add(key.fingerprint);
   }
 }
@@ -261,6 +263,21 @@ export class OwnerState {
     const sections: Record<string, Record<string, unknown>[]> = {};
     for (const s of [...SECTIONS, ...(withHistory ? HISTORY_SECTIONS : [])]) {
       const rows = this.sectionRows(s.table, s.order);
+      if (s.table === 'repositories') {
+        // Older link edits could leave a trigger pointing at a removed or replaced
+        // dispatch target. Repair the exported row, not the sealed source (S-BTN-56).
+        for (const r of rows) {
+          if (typeof r.unblocked_trigger !== 'string') continue;
+          const trigger = JSON.parse(r.unblocked_trigger);
+          const dispatch = typeof r.dispatch === 'string' ? JSON.parse(r.dispatch) : null;
+          try {
+            checkUnblockedTrigger(trigger, String(r.forge), String(r.default_branch), dispatch);
+          } catch (e) {
+            if (!(e instanceof BatonError) || e.code !== 'invalid-params') throw e;
+            r.unblocked_trigger = null;
+          }
+        }
+      }
       if (!s.ticketScoped) {
         sections[s.table] = rows;
         continue;
@@ -435,7 +452,7 @@ export class OwnerState {
     if (!this.isEmpty()) throw new BatonError('conflict', 'the import is into an empty Baton alone (R-BTN-88)');
     for (const { table } of SECTIONS) if (!Object.hasOwn(sections, table)) bad('sections', `missing ${table}; export again from an updated source`);
     this.validate(sections);
-    await validatePolicySections(sections, admins);
+    await validatePolicySections(sections, admins, this.c.policies.attestationPins);
     // Recheck under the transaction after asynchronous SSH key validation.
     return this.c.store.transaction(() => {
       if (!this.isEmpty() || this.sealedAt() != null) throw new BatonError('conflict', 'the import is into an empty, unsealed Baton alone (R-BTN-88)');
@@ -480,8 +497,7 @@ export class OwnerState {
     // Use the write path's authority facts, without a live protection report. A failing
     // floor rolls back the entire import, including the policy and the pending rows.
     for (const repository of new Set((b.sections.policy_floors ?? []).map((row) => String(row.repository_id)))) {
-      const { policy } = this.c.policies.current(repository)!;
-      const holds = guaranteesOf(policy);
+      const holds = this.c.policies.guaranteesFor(repository, false);
       for (const floor of this.c.policies.floors(repository)) {
         for (const guarantee of floor.guarantees) {
           if (!holds[guarantee as keyof typeof holds]) {

@@ -100,11 +100,6 @@ export const BOARD_INPUTS = ['sync-key', 'ci-identity', 'machine'] as const;
 export type ApproverEntry = 'owner' | 'human' | `key:${string}`;
 export type HumanKeyMinimum = 'any' | 'hardware';
 
-/** R-BTN-185: no credential proves hardware custody until Baton verifies FIDO attestation.
- *  A configured key, an SK public-key prefix, or an opaque stored value is not that proof. */
-export function acceptsUnattestedHumanKey(minimum: HumanKeyMinimum): boolean {
-  return minimum === 'any';
-}
 /** An attestation's or reading's writer class (R-BTN-181). */
 export type WriterClass = 'human' | 'owner' | 'baton' | 'runner' | 'instrument' | 'admin' | 'sync' | `service:${string}`;
 
@@ -307,7 +302,7 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
   // admits a class (courier or trusted-runner) that `refs.default_branch` (under
   // `tickets.created: filed`) or `refs.other` (under `proposed`) excludes, and one whose
   // `refs.default_branch` excludes `runner` while `tickets.created` is `filed`, since a runner
-  // then files tickets nowhere (R-BTN-161, R-BTN-165).
+  // then files tickets nowhere (R-BTN-165).
   const landingRef = tickets.created === 'filed' ? 'default_branch' : 'other';
   for (const d of outboxGit.deliverers) {
     if (!refsOf[landingRef].includes(d)) {
@@ -505,7 +500,7 @@ export function humanOnlyList(list: ApproverEntry[], humanKeys: ReadonlySet<stri
  *  `protection` true, `no-runner-lands` needs the checker's latest report to have matched
  *  within 24 hours; with `protection` undefined the guarantee is judged on the policy alone —
  *  the mode a floor is judged in, the report never being a policy condition. */
-export function guaranteesOf(policy: PolicyDocument, opts: { protection?: boolean } = {}): Record<GuaranteeName, boolean> {
+export function guaranteesOf(policy: PolicyDocument, opts: { protection?: boolean; approvers?: ApproverFacts } = {}): Record<GuaranteeName, boolean> {
   const refsLand = admitsOnly(policy.refs.default_branch, ['trusted-runner', 'human'])
     && admitsOnly(policy.refs.tags, ['trusted-runner', 'human'])
     && admitsOnly(policy.refs.other, ['trusted-runner', 'human']);
@@ -526,10 +521,12 @@ export function guaranteesOf(policy: PolicyDocument, opts: { protection?: boolea
       && ['std:review@1', 'std:wrote@1', 'std:ran@1'].every((t) => attOnly(t, 'baton')),
     'signed-authorship': noRunnerLands && policy.authorship === 'signed',
     'trusted-domain-separate': policy.grants.trusted_domain === 'separate' && policy.grants.default_trust === 'untrusted',
-    // Neither custody intent nor an unverified hardware policy establishes R-BTN-189.
-    // Keep both names readable for previously registered floors.
+    // The custody-only guarantee remains pending B-189; the hardware one needs live evidence.
     'human-gates': false,
-    'human-gates-hardware': false,
+    'human-gates-hardware': policy.human_key === 'hardware' && !!opts.approvers
+      && humanOnlyList(policy.approvers.policy, opts.approvers.humans)
+      && humanOnlyList(policy.approvers.members, opts.approvers.humans)
+      && [...opts.approvers.humanOwners].some((fp) => opts.approvers!.hardware?.has(fp)),
     'board-from-trusted': noRunnerLands && !policy.inputs.board.includes('machine') && policy.inputs.answers === 'attestation',
   };
 }
@@ -575,6 +572,7 @@ export interface ApproverFacts {
   humans: Set<string>;
   breakGlass: Set<string>;
   humanOwners: Set<string>;
+  hardware?: ReadonlySet<string>;
 }
 
 const FLOOR_NAME = /^[a-z][a-z0-9-]{0,39}$/;
@@ -598,13 +596,27 @@ export class Policies {
     now: () => number;
     /** R-BTN-189: a broken floor releases the running claims on tickets that reach it. */
     releaseForFloor: (repository: string) => void;
-  }, humanKeyFloor = 'any') {
+  }, humanKeyFloor = 'any', readonly attestationPins: ReadonlySet<string> = new Set()) {
     if (humanKeyFloor !== 'any' && humanKeyFloor !== 'hardware') throw new Error("BATON_HUMAN_KEY: must be 'any' or 'hardware'");
     this.humanKeyFloor = humanKeyFloor;
   }
 
   effectiveHumanKey(minimum: HumanKeyMinimum = 'any'): HumanKeyMinimum {
     return this.humanKeyFloor === 'hardware' ? 'hardware' : minimum;
+  }
+
+  hasHardwareEnrollment(fp: string): boolean {
+    return this.rows('SELECT 1 FROM human_keys WHERE fingerprint = ? AND revoked_at IS NULL AND hardware_attestation IS NOT NULL', fp).length > 0;
+  }
+
+  meetsHardware(fp: string): boolean {
+    const row = this.rows<{ pin: string }>(`SELECT json_extract(hardware_attestation, '$.attester') AS pin FROM human_keys
+      WHERE fingerprint = ? AND revoked_at IS NULL AND json_valid(hardware_attestation)`, fp)[0];
+    return !!row && this.attestationPins.has(row.pin);
+  }
+
+  humanKeyAllowed(fp: string, minimum?: HumanKeyMinimum): boolean {
+    return this.effectiveHumanKey(minimum) === 'any' || this.meetsHardware(fp);
   }
 
   private rows<T = Record<string, unknown>>(q: string, ...p: unknown[]): T[] {
@@ -688,9 +700,9 @@ export class Policies {
   }
 
   /** The guarantees over the current version, the protection report applied. */
-  guaranteesFor(repository: string): Record<GuaranteeName, boolean> {
+  guaranteesFor(repository: string, report = true): Record<GuaranteeName, boolean> {
     const cur = this.current(repository);
-    return guaranteesOf(cur?.policy ?? COOPERATIVE, { protection: this.protectionOk(repository) });
+    return guaranteesOf(cur?.policy ?? COOPERATIVE, { protection: report ? this.protectionOk(repository) : undefined, approvers: this.facts(repository) });
   }
 
   // ── approvers (R-BTN-188) ──────────────────────────────────────────────────────────────
@@ -714,7 +726,7 @@ export class Policies {
         humanOwners.add(fp);
       }
     }
-    return { owners, humans, breakGlass: new Set(breakGlass), humanOwners };
+    return { owners, humans, breakGlass: new Set(breakGlass), humanOwners, hardware: new Set([...humans].filter((fp) => this.meetsHardware(fp))) };
   }
 
   /** Whether `credential` matches an approver entry of `list`, as it stands (R-BTN-188): an
@@ -727,7 +739,7 @@ export class Policies {
   }
 
   private matchesApprover(list: ApproverEntry[], credential: string, facts: ApproverFacts, humanKey: HumanKeyMinimum): boolean {
-    const humanAllowed = acceptsUnattestedHumanKey(humanKey);
+    const humanAllowed = humanKey === 'any' || facts.hardware?.has(credential);
     const owner = facts.owners.get(credential);
     return list.some((e) => {
       if (e === 'human') return humanAllowed && (facts.breakGlass.has(credential) || facts.humanOwners.has(credential));
@@ -804,7 +816,11 @@ export class Policies {
 
     // No gate without a key to open it (R-BTN-188, R-BTN-185): the new lists must be
     // satisfiable, under the new `human_key` for their `human` entries.
-    for (const [name, list] of [['approvers.members', doc.approvers.members], ['approvers.trust', doc.approvers.trust], ['approvers.policy', doc.approvers.policy]] as const) {
+    const lists: [string, ApproverEntry[]][] = Object.entries(doc.approvers).map(([name, list]) => [`approvers.${name}`, list]);
+    if (this.effectiveHumanKey(cur.policy.human_key) !== this.effectiveHumanKey(doc.human_key)) {
+      lists.push(...this.floors(repository).map((floor): [string, ApproverEntry[]] => [`floor:${floor.name}`, [floor.remove_by]]));
+    }
+    for (const [name, list] of lists) {
       if (!this.listSatisfiable(list, factsNow, doc.human_key)) {
         throw new BatonError('unsatisfiable-approvers', `${name}: no live credential can satisfy it (R-BTN-188)`, { list: name });
       }
@@ -839,7 +855,7 @@ export class Policies {
 
     // The floors (R-BTN-189): judged on the policy alone — the protection report is not a
     // policy condition, so a lapsed or failed report never refuses a change.
-    const nextGuarantees = guaranteesOf(doc);
+    const nextGuarantees = guaranteesOf(doc, { approvers: factsNow });
     for (const floor of this.floors(repository)) {
       for (const g of floor.guarantees) {
         if ((GUARANTEE_NAMES as readonly string[]).includes(g) && !nextGuarantees[g as GuaranteeName]) {
@@ -855,7 +871,7 @@ export class Policies {
     const cleared = [...trust.grants.map((id) => `grant:${id}`), ...trust.couriers.map((id) => `courier:${id}`)];
     const hash = hashOfDocument(doc);
     const changed = diffPolicies(cur.policy, doc);
-    const guarantees = guaranteesOf(doc, { protection: this.protectionOk(repository) });
+    const guarantees = guaranteesOf(doc, { protection: this.protectionOk(repository), approvers: factsNow });
     if (body.dry_run === true) {
       const legs = cur.policy.inputs.answers === 'git' && doc.inputs.answers === 'attestation' ? personAnswerStops(this.effectiveHumanKey(doc.human_key)) : [];
       // Core cannot predict effects of gates it doesn't enforce. Name those gaps rather than
@@ -957,7 +973,7 @@ export class Policies {
     }
     // Refused when a named guarantee's policy conditions are not met now — judged on the policy
     // alone, the report never a policy condition.
-    const now = guaranteesOf(cur.policy);
+    const now = guaranteesOf(cur.policy, { approvers: facts });
     for (const g of guarantees) {
       if (!now[g as GuaranteeName]) throw new BatonError('floor-violated', `${g} does not hold now (R-BTN-189)`, { guarantee: g });
     }
@@ -974,7 +990,7 @@ export class Policies {
   brokenUnderFloors(repository: string): { floor: string; guarantee: string }[] {
     const cur = this.current(repository);
     if (!cur) return [];
-    const guarantees = guaranteesOf(cur.policy, { protection: this.protectionOk(repository) });
+    const guarantees = this.guaranteesFor(repository);
     const out: { floor: string; guarantee: string }[] = [];
     for (const floor of this.floors(repository)) {
       for (const g of floor.guarantees) {

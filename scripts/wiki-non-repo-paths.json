@@ -12,7 +12,6 @@
   "spec/BATON_SPEC/02-deployments.md ticketPr.mjs": "B-277",
   "spec/BATON_SPEC/02-deployments.md vocabulary.mjs": "B-277",
   "spec/BATON_SPEC/03-repositories-and-forges.md .baton/package.json": "B-277",
-  "spec/BATON_SPEC/03-repositories-and-forges.md .gitea/workflows/": "B-277",
   "spec/BATON_SPEC/03-repositories-and-forges.md claude/T-12-1-impl": "B-277",
   "spec/BATON_SPEC/03-repositories-and-forges.md course.json": "B-277",
   "spec/BATON_SPEC/03-repositories-and-forges.md entry.json": "B-277",

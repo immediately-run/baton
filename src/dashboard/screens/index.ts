@@ -14,6 +14,7 @@ export { TicketPage as 'repository/tickets/{ticket}' } from './tickets/TicketPag
 export { GoalsScreen as 'repository/goals' } from './goals/GoalsScreen';
 export { CoursesScreen as 'repository/courses' } from './courses/CoursesScreen';
 export { CoursePage as 'repository/courses/{course}' } from './courses/CoursePage';
+export { QueueHealthScreen as 'repository/queue-health' } from './queueHealth/QueueHealthScreen';
 export { RunnersScreen as 'repository/runners' } from './runners/RunnersScreen';
 export { RunnerScreen as 'repository/runners/{runner}' } from './runners/RunnerScreen';
 export { GrantsScreen as 'repository/grants' } from './credentials/CredentialScreens';

@@ -133,7 +133,6 @@ function listingsOf(cx: ReadCtx, repository: string, now: number, administrator:
   const here = (r: Row) => r.repository_id === repository;
   const byTicket = (r: Row) => mine(r.ticket_id);
   const claims = cx.core.claims.needsYou(now);
-  const blocks = cx.core.blocks.needsYou(now);
   const notices = cx.core.notices.needsYou(now);
   const stations = cx.core.stations.needsYou();
   const syncWait = cx.sql<{ waiting_tickets: number }>(`SELECT COUNT(*) AS waiting_tickets FROM observed_queue q
@@ -158,7 +157,6 @@ function listingsOf(cx: ReadCtx, repository: string, now: number, administrator:
     policy: (claims.policy as Row[]).filter(byTicket),
     bars_mismatch: (claims.bars_mismatch as Row[]).filter(byTicket).map(({ detail_json, ...e }) => ({ ...e, detail: parsed(detail_json) })),
     held_items: claims.held_items.filter((h) => mine(h.ticket_id)),
-    blocked_capability: (blocks.blocked_capability as Row[]).filter(byTicket),
     prerequisite_issues: cx.sql(`SELECT ticket_id, leg, ref, why,
       CASE WHEN cycle = 1 THEN 'baton.prerequisite-cycle' ELSE 'baton.prerequisite-unmet' END AS type
       FROM ticket_dependents WHERE ticket_id >= ? || ':' AND ticket_id < ? || ';'

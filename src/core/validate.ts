@@ -1215,7 +1215,7 @@ export function checkAdvance(body: unknown): Advance {
  * sends for each raise its channel check passed. Filter fields only (R-BTN-33): the subject and
  * body stay with the runner, and `url` is the runner's own word — kept for none but an unbound
  * `suspend`, and ignored for an `interact`, whose url Baton sets from the session link it holds.
- * `handler` is accepted and unread: no handler ticket is filed (R-BTN-161 unbuilt), and a
+ * `handler` is accepted and unread: no handler ticket is filed (R-BTN-161), and a
  * binding of `interact` is ignored anyway (R-BTN-195). */
 export interface ConditionReport {
   type: string;
@@ -1280,6 +1280,19 @@ export function checkFenced(v: unknown): { claim_id: number }[] {
 /** §12.2: only an explicit JSON boolean true confirms a destructive action. */
 export function checkConfirm(body: unknown): void {
   if (!isObj(body) || body.confirm !== true) throw new BatonError('confirm-required', 'this action takes confirm: true');
+}
+
+export function checkSyncKeyAdd(body: unknown): { public_key: string; role: 'sync' | 'mirror' } {
+  if (!isObj(body) || Object.keys(body).some((k) => k !== 'public_key' && k !== 'role')) return bad('body', 'must be {public_key, role}');
+  if (typeof body.public_key !== 'string') return bad('public_key', 'must be a public SSH key');
+  if (body.role !== 'sync' && body.role !== 'mirror') return bad('role', 'must be sync or mirror');
+  return { public_key: body.public_key, role: body.role };
+}
+
+export function checkSyncKeyRevoke(fingerprint: string, body: unknown): void {
+  if (!KEY_FINGERPRINT.test(fingerprint)) bad('fingerprint', 'must be an SSH key fingerprint, SHA256:…');
+  checkConfirm(body);
+  if (Object.keys(body as object).some((k) => k !== 'confirm')) bad('body', 'must contain only confirm');
 }
 
 export function checkAccept(body: unknown): { repository: string; sha: string } {

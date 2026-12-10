@@ -3,7 +3,7 @@ title: "B-422 — The complete action registry: one authorize behind every surfa
 id: B-422
 project: baton
 status: available
-updated: 2026-11-29
+updated: 2026-12-08
 repos:
   - baton
 tags:
@@ -37,6 +37,8 @@ From [B-25](B-25.mdx)'s plan, read with its dated status notes:
 4. **Parity.** `npm run check:actions` fails when a route, command or tool is outside the registry, and when `delegated` and R-BTN-186 disagree.
 5. **The remaining entries**: B-25's *Hardening* and *Conditions and routes* lists that #382 does not register, but `ticket.cancel` (B-424). `ticket.resolve` (one step from the Resolve page, not confirmed by code) is registered by whichever of this ticket and B-56 lands second, `ticket.route` by whichever of this ticket and B-38 does.
 6. The check that replaces B-297's route-literal check.
+7. **The generated CLI keeps R-BTN-127's grammar** (the complexity review's H4): no top-level verb but `help` and `version`, no aliases (decision 91:143), one noun for tickets (the spec writes `ticket`; the agent files and `tickets next` write `tickets`), as R-BTN-127 names it, and one confirmation flag. Each command that breaks it today is moved or removed in the release that is R-BTN-197's `min` for the generated tree. One route per action is B-567's; whichever lands second keeps one list.
+8. **The vocabulary's tense.** Until this lands, `docs/context/vocabulary.mdx` says the surfaces "will be" generated from the registry; this ticket's PR makes it present tense.
 
 ### Do not
 
@@ -47,6 +49,7 @@ From [B-25](B-25.mdx)'s plan, read with its dated status notes:
 
 - [ ] S-BTN-100 in full and G-BTN-120 pass on both hosts, and move from [the proposals' scenarios](../spec/proposals/scenarios.md) into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), the rules with them.
 - [ ] every route and command comes from the registry, checked by `check:actions`; removing any one dispatch branch fails it.
+- [ ] `baton help` lists only `help` and `version` at the top level, and no alias and no second ticket noun answers.
 - [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:actions` green; merged under the review gate.
 
 ### Trust
@@ -61,3 +64,5 @@ No new input: requests keep the credentials and proofs they carry today. What ch
 ## Status
 
 _filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_(2026-12-08: the complexity review's H4 (the owner chose "Spec + tickets" that day): items 7 and 8 and the second exit criterion are added. The registry is not yet the source of every surface, so the vocabulary says "will be" until this ticket lands; the generated CLI keeps the grammar R-BTN-127 states.)_

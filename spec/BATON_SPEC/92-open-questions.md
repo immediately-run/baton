@@ -7,7 +7,7 @@ description: "BATON_SPEC — Open questions."
 - **§12.8's remaining items.** Each is to be settled before the rule it names is built:
   - **Foreign-commit resets race honest work** (R-BTN-183): a reset can discard an honest leg's
     unreported pushes, and any runner can trigger one through the shared forge identity until
-    each claim has its own push credential (B-131).
+    each claim has its own push credential.
   - **Multi-repository tickets** (R-BTN-140) under `tickets-approved`: one chain and one approval per
     repository, or one per ticket.
   - **Deleted paths in `std:approval@1`**, which have no blob; **sync imports** reached transitively
@@ -25,7 +25,7 @@ description: "BATON_SPEC — Open questions."
 
 - **A human act over MCP (R-BTN-185, R-BTN-186).** A dashboard session can be a human (R-BTN-185); a
   delegated key never is, so where the policy counts a person's answer from `human` alone (`protected`), or
-  an `approvers.*` list is human-only, MCP cannot take the act. R-BTN-186 makes that a defect
+  the `approvers` list is human-only, MCP cannot take the act. R-BTN-186 makes that a defect
   unless it is mechanical. The recommendation: MCP hands such an act to the person — a dashboard
   page that shows it and takes it as a session does, with R-BTN-185's security-key touch under
   `hardware` — instead of refusing it.
@@ -40,9 +40,9 @@ description: "BATON_SPEC — Open questions."
 - **Members' Access lines (R-BTN-155, R-BTN-204).** Only whoever controls the deployment writes
   `ACCESS_IDENTITIES`, so a member who signs in through Access needs an administrator as well as
   an owner. Should an owner bind a member's email to the member's key in Baton's state, for that
-  repository only? It widens the second root of trust (R-BTN-57) from the Access configuration to
+  arena only? It widens the second root of trust (R-BTN-57) from the Access configuration to
   an owner's word about an email, within what a member may do.
-- **MCP for administrators and members (R-BTN-130, R-BTN-186).** An MCP key is an owner's
-  delegated key, so MCP carries no administrator's and no member's role, and R-BTN-186 makes that
-  a defect. Should an administrator and a member mint MCP keys of their own, delegated within
-  their role as R-BTN-186 narrows an owner's?
+- **MCP for administrators and members (R-BTN-130, R-BTN-186).** A delegated key is an owner's,
+  so it carries no administrator's and no member's role, and R-BTN-186 makes that a defect.
+  Should an administrator and a member mint delegated keys of their own, narrowed within their
+  role as R-BTN-186 narrows an owner's?

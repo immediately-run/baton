@@ -16,8 +16,8 @@ const ROOT = resolve(import.meta.dirname, '..', '..');
 const CLI = join(ROOT, 'cli', 'baton.mjs');
 
 /** `baton tickets check --repo <dir>` as the CLI runs it: its exit code, stdout's lines, stderr. */
-const check = (dir: string): { status: number | null; lines: string[]; stderr: string } => {
-  const out = spawnSync(process.execPath, [CLI, 'tickets', 'check', '--repo', dir], { encoding: 'utf8', cwd: ROOT, env: { PATH: process.env.PATH } });
+const check = (dir: string, ...args: string[]): { status: number | null; lines: string[]; stderr: string } => {
+  const out = spawnSync(process.execPath, [CLI, 'tickets', 'check', '--repo', dir, ...args], { encoding: 'utf8', cwd: ROOT, env: { PATH: process.env.PATH } });
   return { status: out.status, lines: out.stdout.split('\n').filter(Boolean), stderr: out.stderr };
 };
 
@@ -53,6 +53,29 @@ describe('S-BTN-172 the ticket check', () => {
     const r = check(dir);
     expect(r).toMatchObject({ status: 0, stderr: '' });
     expect(r.lines).toEqual(['baton tickets check: 2 ticket(s), ✓ no findings']);
+  });
+
+  it('only reports filing warnings for the named ticket, without affecting exit status', () => {
+    const body = '**Spec:** R-BTN-183\n\n### Exit criteria\n\n- One live credential.';
+    const dir = repo({
+      'tickets/B-1.md': ticket('id: B-1', body),
+      'tickets/B-2.md': ticket('id: B-2', body),
+      'tickets/B-140.md': ticket('id: B-140'),
+      'spec/BATON_SPEC/12-security.md': '- **R-BTN-183 (review input).** `status: partly B-140`\n',
+    });
+    const result = check(dir, 'B-1');
+    expect(result).toMatchObject({ status: 0, stderr: '' });
+    expect(result.lines).toEqual([
+      expect.stringContaining('tickets/B-1.md: filing warning: B-140:'),
+      expect.stringContaining('tickets/B-1.md: filing warning: exit criterion "One live credential.":'),
+      'baton tickets check: 3 ticket(s), ✓ no findings',
+    ]);
+    expect(check(dir).lines).toEqual(['baton tickets check: 3 ticket(s), ✓ no findings']);
+    expect(check(dir, 'B-1', '--quiet').lines).toEqual([]);
+    expect(check(dir, 'B-404')).toMatchObject({ status: 2, stderr: expect.stringContaining('no such ticket') });
+    writeFileSync(join(dir, 'tickets/B-1.md'), ticket('id: B-1', `${body}\n\n**Not needed:** B-140 — Only the spec changes.`));
+    expect(check(dir, 'B-1').lines.filter((line) => line.includes('filing warning'))).toEqual([expect.stringContaining('exit criterion "One live credential.":')]);
+    expect(check(dir, 'B-2').lines.filter((line) => line.includes('filing warning'))).toHaveLength(2);
   });
 
   it('advises on undeclared open prerequisites, not ordinary mentions, without failing', () => {
