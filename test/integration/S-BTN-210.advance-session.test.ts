@@ -1,6 +1,6 @@
-// S-BTN-210, the session across an advance (BATON_SPEC §15; R-BTN-107, R-BTN-133, R-BTN-44; B-131):
+// S-BTN-210, the session across an advance (BATON_SPEC §15; R-BTN-107, R-BTN-133, R-BTN-44):
 // a finished leg's session is kept until its hand-off has run when the successor does not start at
-// once, never past the end of its run when it was given a forge proof (or may have been), and the
+// once, and the
 // hand-off never runs in, or with the run id of, the successor.
 import { describe, it, expect, beforeEach, inject } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -28,7 +28,7 @@ beforeEach(async () => {
 });
 
 /** `builtin`, with every start, exec and stop recorded. */
-function recording(useForgeProof: boolean): { executor: Executor; log: { op: string; session: string; kind?: string; argv?: string[] }[] } {
+function recording(): { executor: Executor; log: { op: string; session: string; kind?: string; argv?: string[] }[] } {
   const inner = builtinExecutor();
   const log: { op: string; session: string; kind?: string; argv?: string[] }[] = [];
   const live = new Set<string>();
@@ -37,10 +37,6 @@ function recording(useForgeProof: boolean): { executor: Executor; log: { op: str
     source: 'pinned', digest: 'test',
     async start(o) {
       log.push({ op: 'start', session: o.brief.session_id, kind: o.brief.kind });
-      if (useForgeProof && o.forgeProof) {
-        o.forgeProof();
-        log.push({ op: 'proof', session: o.brief.session_id });
-      }
       live.add(o.brief.session_id);
       return await inner.start(o);
     },
@@ -59,7 +55,7 @@ function recording(useForgeProof: boolean): { executor: Executor; log: { op: str
 }
 
 describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)', () => {
-  it.each(['run', 'wait', 'scoped-wait'] as const)('routes run, close and handoff through the right session (successor: %s)', async (successor) => {
+  it.each(['run', 'wait'] as const)('routes run, close and handoff through the right session (successor: %s)', async (successor) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-210-'));
     const stateFile = join(tmpdir(), `baton-210-${process.pid}.json`);
     try {
@@ -100,7 +96,7 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
         },
         auth: (_m, _u, _b, secret) => ({ Authorization: `Bearer ${TOKENS['vm-a']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}) }),
       });
-      const { executor, log } = recording(successor === 'scoped-wait');
+      const { executor, log } = recording();
       const runner = new Runner({
         api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', capabilities: ['key:zai'], executor,
         session: 'b184-exec', courses: [{ course: 'roadmap-pr', version: 3 }], stateFile, beatEvery: 60_000, log: () => {},
@@ -111,19 +107,6 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
 
       const runIds = (await rows<{ leg: string; run_id: string }>('SELECT leg, run_id FROM claim_legs ORDER BY id'));
       expect(runIds.map((r) => r.leg)).toEqual(['implement', 'review']);
-      if (successor === 'scoped-wait') {
-        const old = `${runIds[0].run_id}.r0`;
-        const fallback = log.find((e) => e.op === 'start' && e.session !== old)?.session;
-        expect(fallback).toMatch(/^leg-/);
-        expect(log.filter((e) => e.op === 'proof')).toEqual([{ op: 'proof', session: old }]);
-        expect(log.map((e) => [e.op, e.session, e.argv?.[2] ?? e.kind])).toEqual([
-          ['start', old, 'leg'], ['proof', old, undefined], ['exec', old, 'run'], ['exec', old, 'close'],
-          ['stop', old, 'next-leg'], ['start', fallback, 'leg'], ['exec', fallback, 'handoff'],
-          ['stop', fallback, 'claim-ended'],
-        ]);
-        expect(outcome).toMatchObject({ end_reason: 'suspended:pr-open', handoff: 'https://example.test/handoff' });
-        return;
-      }
       if (successor === 'wait') {
         expect(outcome).toMatchObject({ end_reason: 'suspended:pr-open', handoff: 'https://example.test/handoff' });
         const first = `${runIds[0].run_id}.r0`;
@@ -136,6 +119,10 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
           })),
           { op: 'stop', session: first, kind: 'claim-ended' },
         ]);
+        const calls = readFileSync(join(dir, '.baton', 'calls.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+        expect(calls.map(({ call, run_id }) => [call, run_id])).toEqual(
+          ['run', 'close', 'handoff'].map((call) => [call, runIds[0].run_id]),
+        );
         return;
       }
       // Each leg's session starts keyed by its run id's first session, of kind `leg`…
