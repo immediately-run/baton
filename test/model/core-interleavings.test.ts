@@ -31,7 +31,7 @@ const actions = fc.array(fc.record({ kind: fc.constantFrom(...kinds), ticket: fc
   runner: fc.nat(creds.length - 1), choice: fc.nat(5) }), { maxLength: 60, size: 'large' });
 
 async function play(list: Action[], admin: TestKey, owner?: TestKey) {
-  await reset({ trace: false });
+  await reset();
   let now = T0;
   await setClock(now);
   await setAdminKeys(admin);
