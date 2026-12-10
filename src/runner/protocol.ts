@@ -23,7 +23,7 @@ export type LegResult =
  * `lease-lost` and `course-changed`, the server's are `owner-cancel` and `provider-suspended`,
  * and an owner bar's reason is the bar's, never a script's guess. */
 export const SCRIPT_RELEASE_REASONS = ['stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec',
-  'requested', 'provider-exhausted'] as const;
+  'requested'] as const;
 
 /** What the runner does with a validated result. */
 export type Decision =

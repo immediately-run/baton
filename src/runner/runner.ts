@@ -9,6 +9,7 @@ import type { RefState } from './audit';
 import { BatonApi, BatonRefusal, batonUnreachable } from './api';
 import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
 import { builtinExecutor, type Executor, type Handle } from './executor';
+import { isCapabilityWithdrawal, type CapabilityWithdrawal } from '../core/validate';
 import { StateFile, leaseLostFrom, type PersistedClaim } from './state';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
 import { Sidecar, BEAT_MS } from './sidecar';
@@ -49,7 +50,8 @@ export interface RunnerOptions {
   /** B-86: what the heartbeat declares — `--capabilities`, which narrows. Absent, the runner asks
    *  once (a beat declaring nothing) and declares the grant the answer carries. */
   capabilities?: string[];
-  capabilityChecks?: { passes(name: string): boolean; refresh(now: () => number, force?: boolean): Promise<void> };
+  capabilityChecks?: { passes(name: string): boolean; refresh(now: () => number, force?: boolean): Promise<void>;
+    withdrawals?(): CapabilityWithdrawal[]; passedAt?(name: string): number | undefined; accounts?: { name: string; account: string }[] };
   /** B-86: the rule 4 names the legs of the courses it serves require, read from the home checkout
    *  each time it is asked, so a runner whose declaration lacks one says so at startup. Injected by
    *  `baton run`; absent, no such line. B-103: every served course's legs, not one course's. */
@@ -203,6 +205,19 @@ export class Runner {
       provides: (courses) => this.executor.source === 'builtin' ? this.o.inferenceNeeds?.(courses) ?? [] : this.executor.provides }, this.state, this.locks,
       () => ({ live: [...this.slots], persisted: this.persisted, epoch: this.epoch, pendingRequests: this.claimsOut, placementPaused: this.placement.paused }),
       (why) => this.drain(why));
+    // Keep removed names eligible for their notification until each one is consumed.
+    const provided = new Set(this.executor.provides);
+    this.executor.onCapabilityChange?.((change) => {
+      const next = new Set(this.executor.provides);
+      for (const name of next) provided.add(name);
+      if (typeof change === 'string') {
+        if (next.has(change)) this.sidecar.provide(change);
+      } else if (isCapabilityWithdrawal(change) && !change.capability.startsWith('runner:')
+        && !next.has(change.capability) && provided.delete(change.capability)) {
+        this.sidecar.withdraw(change);
+        for (const slot of this.slots) slot.blockOn(change);
+      }
+    });
   }
 
   start(): void { this.sidecar.start(); }

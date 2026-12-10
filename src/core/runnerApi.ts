@@ -343,6 +343,7 @@ export class RunnerApi {
       profile: hb.profile ?? null,
       // Added only when stated, so a runner with no executor keeps the hash it had.
       ...(hb.provides.length ? { provides: hb.provides } : {}),
+      ...(hb.withdrawn.length ? { withdrawn: hb.withdrawn } : {}),
     }));
     const answer = this.c.store.transaction(() => this.heartbeatTx(credentialId, presented, settingsHash, hb, clientVersion, legacyName));
     return {
@@ -651,15 +652,16 @@ export class RunnerApi {
   private rewriteSettings(runnerId: number, hb: Heartbeat, hash: string) {
     this.exec('DELETE FROM runner_capabilities WHERE runner_id = ?', runnerId);
     const seen = new Set<string>();
+    const withdrawn = new Set(hb.withdrawn.map((entry) => entry.capability));
     for (const declared of hb.capabilities) {
       // A role is stored as its capabilities (§7.2 rule 4), each row naming what was declared;
       // a name that expands to nothing (`none`) stores no row.
       for (const cap of capabilitiesOf([declared])) {
-        if (seen.has(cap)) continue;
+        if (seen.has(cap) || withdrawn.has(cap)) continue;
         seen.add(cap);
         this.exec('INSERT INTO runner_capabilities (runner_id, capability, declared) VALUES (?, ?, ?)', runnerId, cap, declared);
       }
-      if (declared === 'human-operator' && !seen.has('human-operator')) {
+      if (declared === 'human-operator' && !seen.has('human-operator') && !withdrawn.has(declared)) {
         // Rule 6 reads the declared role itself (§7.2), so it gets a row of its own.
         seen.add('human-operator');
         this.exec('INSERT INTO runner_capabilities (runner_id, capability, declared) VALUES (?, ?, ?)', runnerId, 'human-operator', declared);
@@ -667,6 +669,7 @@ export class RunnerApi {
     }
     // R-BTN-107 (B-429): what its executor provides, matched by name beside the declaration.
     for (const cap of hb.provides) {
+      if (withdrawn.has(cap)) continue;
       this.exec(`INSERT INTO runner_capabilities (runner_id, capability, declared, provided) VALUES (?, ?, ?, 1)
                  ON CONFLICT (runner_id, capability) DO UPDATE SET provided = 1`, runnerId, cap, cap);
     }
@@ -678,7 +681,8 @@ export class RunnerApi {
     for (const c of hb.courses) {
       this.exec('INSERT INTO runner_courses (runner_id, repository_id, course_id, version) VALUES (?, ?, ?, ?)', runnerId, c.repository, c.course, c.version);
     }
-    this.exec('UPDATE runners SET settings_hash = ? WHERE id = ?', hash, runnerId);
+    this.exec('UPDATE runners SET settings_hash = ?, withdrawn_json = ? WHERE id = ?', hash,
+      hb.withdrawn.length ? JSON.stringify(hb.withdrawn) : null, runnerId);
   }
 
   /** §6.8: a path reported under a claim is linked to it; one reported with none waits for the
@@ -995,7 +999,7 @@ export class RunnerApi {
    *  read through `runners_live`, without a second roster query. */
   runnersView(now: number, page?: { repository: string; after: number; limit: number }) {
     const runners = this.rows<Row & Lease & { reaped_at: number | null }>(`SELECT id, hostname, session_name, harness, kind, isolation, model_id, lease_timeout_ms,
-                                       first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, client_version, legacy_names_at FROM runners ${page ? `w WHERE w.id IN (SELECT DISTINCT runner_id FROM runner_courses WHERE repository_id = ? AND runner_id > ? ORDER BY runner_id LIMIT ?)
+                                       first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, withdrawn_json, client_version, legacy_names_at FROM runners ${page ? `w WHERE w.id IN (SELECT DISTINCT runner_id FROM runner_courses WHERE repository_id = ? AND runner_id > ? ORDER BY runner_id LIMIT ?)
                                        ORDER BY w.id` : 'ORDER BY hostname, id'}`, ...(page ? [page.repository, page.after, page.limit] : []));
     const ids = JSON.stringify(runners.map((r) => r.id));
     if (!runners.length) return [];
@@ -1014,7 +1018,7 @@ export class RunnerApi {
     }
     const liveIds = JSON.stringify(runners.filter((w) => isLive(w, now)).map((w) => w.id));
     const { transcript, reports } = runnerLatest((q, ids) => this.rows(q, ids), liveIds);
-    return runners.map((w) => {
+    return runners.map(({ withdrawn_json, ...w }) => {
       const id = w.id as number;
       const alive = isLive(w, now);
       const claimsList = claims.get(id) ?? [];
@@ -1028,6 +1032,7 @@ export class RunnerApi {
         profile: w.profile_json == null ? null : JSON.parse(w.profile_json as string) as Record<string, unknown>,
         alive,
         capabilities: capabilities.get(id) ?? [],
+        ...(typeof withdrawn_json === 'string' ? { withdrawn: JSON.parse(withdrawn_json) } : {}),
         courses: courses.get(id) ?? [],
         // R-BTN-4 (B-188): every claim the runner holds; `claim`, the oldest, for readers before it.
         claims: claimsList,

@@ -3,7 +3,7 @@ id: B-549
 status: available
 topics: [baton, runners]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/796]
 title: "B-549 — An exhausted account withdraws the need"
 depends_on: []
 order: 1328
@@ -59,3 +59,5 @@ _filed 2026-12-08 by the complexity-review session._
 _(2026-12-08: review round 2: the provider `retry` wait was never built, so nothing migrates; `released:cannot-finish:capability` stays for a course source and leg scripts, only its provider writers go; repeated blocked ends raise no `baton.no-progress`; the withdrawal travels in the heartbeat's `withdrawn`.)_
 
 _(2026-12-08: review round 3: the executor's withdraw and provide signal, on which the runner re-reads `provides`, and the executor-made `released:blocked` end (R-BTN-107); Trust says a reading withdraws the need on every runner sharing the account.)_
+
+_2026-12-09: available, https://github.com/immediately-run/baton/pull/796._

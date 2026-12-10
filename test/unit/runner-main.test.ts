@@ -27,6 +27,7 @@ import { graphOf } from '../../src/core/graph';
 import { checkLegOutputs } from '../../src/runner/contracts';
 import { checkEnd } from '../../src/core/validate';
 import { stdSchema } from '../../src/shared/std.mjs';
+import { bundleDigest, loadExecutor } from '../../src/runner/executor';
 
 function home(): string {
   const dir = mkdtempSync(join(tmpdir(), 'baton-main-'));
@@ -1429,12 +1430,118 @@ it('S-BTN-73 withholds a failed check, then restores it after an idle check pass
   expect(checks.passes('human-operator')).toBe(true);
   await checks.refresh(clock);
   expect(checks.passes('vpn:corp')).toBe(false);
+  expect(checks.withdrawals()).toEqual([{ capability: 'vpn:corp', reason: 'Host capability check failed', probe_at: 2000 }]);
   env.CHECK_RESULT = '0';
   await checks.refresh(clock, true);
   expect(checks.passes('vpn:corp')).toBe(false);
   time = 2000;
   await checks.refresh(clock);
   expect(checks.passes('vpn:corp')).toBe(true);
+  expect(checks.withdrawals()).toEqual([]);
+});
+
+it('S-BTN-20: pinned executor signals update the next heartbeat and block a leg needing the withdrawn capability', async () => {
+  const dir = home();
+  const bundle = join(dir, 'bundle');
+  mkdirSync(bundle);
+  writeFileSync(join(bundle, 'executor.mjs'), `export function createExecutor() {
+    let provide = true, changed;
+    const names = ['inference:review', 'inference:plan'];
+    return { api: 2, get provides() { return provide ? names : []; },
+      onCapabilityChange(listener) { changed = listener; },
+      async start() { provide = false; for (const capability of names) changed({ capability, reason: 'Account exhausted', probe_at: 2000 }); return { session_id: 'test' }; },
+      async stop() { provide = true; for (const name of names) changed(name); }, exec() {}, end() {} };
+  }`);
+  const beats: Record<string, unknown>[] = [];
+  const end = vi.fn(async () => ({ ok: true }));
+  const api = { end, setSecret: () => {}, heartbeat: async (body: Record<string, unknown>) => {
+    beats.push(body);
+    return { runner_id: 1, incarnation: 1, messages: [], stale_courses: [], grant: { capabilities: [] } };
+  } } as unknown as BatonApi;
+  try {
+    const executor = await loadExecutor(`pinned:${bundle}@sha256:${bundleDigest(bundle)}`, { log: () => {}, wrapper: '', node: process.execPath });
+    const runner = new Runner({ api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 'withdrawal', executor,
+      courses: [], capabilities: ['inference:review'], stateFile: join(dir, 'withdrawal.json'), beatEvery: 1000, now: () => 1000, log: () => {} });
+    try {
+      await runner.tick();
+      const names = ['inference:review', 'inference:plan'];
+      expect(beats.at(-1)?.executor).toEqual({ provides: names });
+      const { makeRun, slots } = runner as unknown as { makeRun(path: string): ClaimRun; slots: Set<ClaimRun> };
+      const runs = names.map((capability, i) => {
+        const slot = makeRun.call(runner, dir);
+        Object.assign(slot, { inflight: { claimId: i + 1, leg: 'review', course: { graph: { legs: new Map([['review', { requires: [capability] }]]) } } } });
+        slots.add(slot);
+        return slot;
+      });
+      const session = await executor.start({} as Parameters<typeof executor.start>[0]);
+      for (const [i, slot] of runs.entries()) {
+        expect(slot).toMatchObject({ pendingAbort: { reason: 'released:blocked', capability: names[i] } });
+        slots.delete(slot);
+      }
+      await runner.tick();
+      expect(beats.at(-1)).toMatchObject({ capabilities: [], withdrawn: names.map((capability) => ({ capability, reason: 'Account exhausted', probe_at: 2000 })) });
+      expect(beats.at(-1)?.executor).toBeUndefined();
+      await executor.stop(session, 'recovered');
+      await runner.tick();
+      expect(beats.at(-1)?.executor).toBeUndefined();
+      for (const [i, slot] of runs.entries()) {
+        const running = slot as unknown as { settleLeg(...args: unknown[]): Promise<unknown> };
+        expect(await running.settleLeg(i + 1, 'docs:WORK', { course: {} }, { at: 'filed', legName: 'review' },
+          { outcome: { kind: 'ok' }, script: null, ctx: {} })).toMatchObject({ end_reason: 'released:blocked' });
+      }
+      expect(end).toHaveBeenCalledTimes(2);
+      await runner.tick();
+      expect(beats.at(-1)?.executor).toEqual({ provides: names });
+      expect(beats.at(-1)?.withdrawn).toBeUndefined();
+    } finally { runner.stop(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('S-BTN-20: runners sharing an account withdraw on its reading and do not withdraw a different account', async () => {
+  const dir = home();
+  const states = new Map<string, string>([['shared', 'available'], ['other', 'available']]);
+  let now = 1000;
+  const peers = ['shared', 'other', 'shared'].map((account, id) => {
+    const capability = 'inference:review';
+    const checks = capabilityChecks({ capabilities: [{ name: capability, account,
+      ...(id === 0 ? { check: [process.execPath, '-e', 'void 0'], every_s: 1 } : {}) }] }, dir, {});
+    const beats: Record<string, unknown>[] = [];
+    const api = new BatonApi({ url: ORIGIN, auth: () => ({}), transport: async (req) => {
+      if (new URL(req.url).pathname.endsWith('/instances')) {
+        return Response.json({ instances: [...states].map(([name, state]) => ({ name, state, until: null })) });
+      }
+      beats.push(await req.json() as Record<string, unknown>);
+      return Response.json({ runner_id: id + 1, incarnation: 1, claims: [], messages: [], bars: [], stale_courses: [], server_time: now,
+        grant: { capabilities: [capability] } });
+    } });
+    const runner = new Runner({ api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: account,
+      courses: [], capabilities: [capability], capabilityChecks: checks, stateFile: join(dir, `${id}.json`), beatEvery: 1000, now: () => now, log: () => {} });
+    return { runner, beats };
+  });
+  const tick = async () => { await Promise.all(peers.map(({ runner }) => runner.tick())); };
+  const last = (peer: number) => peers[peer].beats.at(-1);
+  try {
+    await tick();
+    states.set('shared', 'unavailable');
+    await tick();
+    expect(last(0)).toMatchObject({ capabilities: [], withdrawn: [{ capability: 'inference:review', probe_at: 2000 }] });
+    expect(last(1)?.capabilities).toEqual(['inference:review']);
+    now = 2000;
+    await tick();
+    expect(last(0)?.capabilities).toEqual([]); // A passing probe cannot override a live negative reading.
+    states.set('shared', 'unknown');
+    await tick();
+    expect(last(0)?.capabilities).toEqual(['inference:review']);
+    expect(last(0)?.withdrawn).toBeUndefined();
+    expect(last(2)?.capabilities).toEqual([]); // No configured probe is not a pass.
+    states.set('shared', 'available');
+    await tick();
+    expect(last(2)?.capabilities).toEqual(['inference:review']);
+    expect(last(2)?.withdrawn).toBeUndefined();
+  } finally {
+    for (const { runner } of peers) runner.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 it('S-BTN-73: a runner heartbeat withdraws a failed check from the claim and advance gates', async () => {
@@ -1716,7 +1823,8 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     const options = { api, home: dir, repository: 'docs', stateFile, courses: [], beatEvery: 100,
       now: () => 0, verbose: false, homeScope: [], log: vi.fn() };
     const host = { retire: vi.fn(), savePlace: vi.fn(), ensureLegLocks: async () => true, isStopping: () => false, isDraining: () => false };
-    const sidecar = { tick: vi.fn(), leaseLost: false, parkEnd: vi.fn(), ackEnd: vi.fn() };
+    const sidecar = { tick: vi.fn(), leaseLost: false, parkEnd: vi.fn(), ackEnd: vi.fn(), landWithdrawal: vi.fn(),
+      holdWithdrawal: vi.fn(), releaseWithdrawal: vi.fn() };
     const run = new ClaimRun(dir, options, state, { source: 'test', start: vi.fn(), stop: vi.fn(), exec: vi.fn(), end: vi.fn() }, sidecar, host);
     return { run, state, host, sidecar };
   }
