@@ -95,6 +95,8 @@ it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue f
   expect(labelOf('FULL').textContent).toBe('Waiting for a free slot');
   expect(messageOf('FULL').classList.contains(isBoard ? 'tone-mut' : 'tk-band-mut')).toBe(true);
   expect(labelOf('GATE').textContent).toBe('Nobody can take it — Runners lack a required capability (missing-capability)');
+  expect(within(labelOf('GATE') as HTMLElement).getByRole('link', { name: 'Nobody can take it' }).getAttribute('href'))
+    .toBe('/repositories/docs/queue-health');
   expect(labelOf('GATE').querySelector('.mono')?.textContent).toBe('missing-capability');
   expect(messageOf('GATE').classList.contains(isBoard ? 'tone-warn' : 'tk-band-warn')).toBe(true);
 });

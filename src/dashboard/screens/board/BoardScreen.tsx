@@ -33,7 +33,7 @@ function TicketCell({ row, repository }: { row: TicketRow; repository: string })
 
 function ReadyRow({ row, repository, runner }: { row: TicketRow; repository: string; runner: string }) {
   const runners = Array.isArray(row.eligible_runners) ? row.eligible_runners : null;
-  const refusal = runners?.length === 0 ? readyRefusal(row.failed_rule) : null;
+  const refusal = runners?.length === 0 ? readyRefusal(row.failed_rule, repository) : null;
   return (
     <tr className="tk-row">
       <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} />{row.expedite ? <span className="chip tk-flag">expedite</span> : null}</th>
