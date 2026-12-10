@@ -478,8 +478,8 @@ Designs for this section that are not built are on the proposal page
     `detail` is proposed ([security](../proposals/security.md)).
   - **An inline value is bounded.** Baton stores a `value` only when its schema chain sets
     `additionalProperties: false` on every object and a `maxLength` ≤ 256 on every string
-    (≤ 300 for the `question` and `finding` fields of `std:review-question@1` and
-    `std:owner-question@1`);
+    (the R-BTN-33 question text bound for the `question` and `finding` fields of
+    `std:review-question@1` and `std:owner-question@1`);
     anything else goes by pointer. Stored values are course data, in the owner-state export
     (R-BTN-88).
   - **Names.** `std:<name>@<n>` is the standard library's (R-BTN-110); a course's are

@@ -9,6 +9,7 @@ import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../
 import { expiredClaimFenceSql, expiredLeaseSql, isClaimFenceLive, isClaimLeaseLive, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
 import type { CapacitySample } from './soak';
 import { BatonError, type ErrorCode } from './http';
+import { runnerRefusal } from './runnerRefusal';
 import { runnerKeyAllowed } from './runnerKeyPolicy';
 import { sessionLinkWhy, transcriptUrl, type SessionLinkView } from './links';
 import { groupBy, isUniqueViolation, logEvent, mintRunId, randomHex, type Random } from './db';
@@ -42,7 +43,8 @@ import { DEPENDENCY, NO_PROGRESS, type Conditions } from './conditions';
 import { countedRuns } from './runRestarts';
 import type { History } from './history';
 import type { RunnerFaults } from './runnerFaults';
-import type { IdleDetail, IdleGate } from './idleReasons';
+import type { IdleBreakdown, IdleDetail, IdleGate } from './idleReasons';
+import { refusalEnvelope, type RefusalEnvelope, type RefusalReason } from '../shared/refusals';
 import type { Diagnosis, QueueHealth, Queued } from './queueHealth';
 const EXPEDITE_BOUND = 2; // §7.2 rule 2, advice
 const RELEASE_ACK_MS = 2 * 3_600_000; // §9: a delivered release unacknowledged for 2 h reaps the claim
@@ -1160,12 +1162,13 @@ export class Claims {
    *  capability and the holders the caller's key may see (R-BTN-178, R-BTN-99). */
   private refusal(ticketId: string, v: Exclude<GateVerdict, { ok: true }>, phase: Phase, w?: RunnerFacts, except: number | null = null): BatonError {
     const code = v.code === 'blocked' ? 'blocked' : gateRefusalCode(v.rule);
+    const extra = { rule: v.rule, rule_code: v.code, ...refusalEnvelope(v.reason, v.retry_at) };
     if (v.rule === 11 && v.capability) {
       const holders = this.seatHolders(v.capability, except, w);
       return new BatonError(code, `${ticketId}: ${v.capability}'s seats are full at ${phase === 'claim' ? 'a claim' : 'an advance'}${holders.length ? ` (held by ${holders.join(', ')})` : ''}`,
-        { rule: v.rule, rule_code: v.code, capability: v.capability });
+        { ...extra, capability: v.capability });
     }
-    return new BatonError(code, `${ticketId}: ${v.code} at ${phase === 'claim' ? 'a claim' : 'an advance'}`, { rule: v.rule, rule_code: v.code });
+    return new BatonError(code, `${ticketId}: ${v.code} at ${phase === 'claim' ? 'a claim' : 'an advance'}`, extra);
   }
 
   /** R-BTN-47 (B-173): a ticket of a repository not registered — retired, or never there — is
@@ -1361,7 +1364,8 @@ export class Claims {
         catch (error) {
           if (!(error instanceof BatonError)) throw error;
           const { rule } = error.extra;
-          refusals.push({ ticket_id, code: error.code, ...(rule == null ? {} : { rule }) });
+          const envelope = runnerRefusal(error.code, error.extra, this.c.now());
+          refusals.push({ ticket_id, code: error.code, ...(rule == null ? {} : { rule }), ...envelope });
           refused.push({ ticket_id, leg, code: queueRefusalCode(error) });
         }
       }
@@ -1417,7 +1421,7 @@ export class Claims {
    *  refusal only, look back at the posted ready set and use the same gate and advice verdicts.
    *  Start with the key's visible repositories, never with other workers' grants or holdings. */
   private idleDetail(w: RunnerFacts): IdleDetail {
-    const groups = new Map<string, Map<string, IdleGate>>();
+    const groups = new Map<string, Map<string, { legacy: IdleGate; reasons: Map<RefusalReason, IdleBreakdown> }>>();
     const evidence: Diagnosis[] = [];
     for (const q of this.rows<Queued & { active: number }>(`SELECT t.id AS ticket_id, t.repository_id, n.leg,
       COALESCE((SELECT MAX(c.ended_at) FROM claims c WHERE c.ticket_id = t.id AND c.ended_at > n.ready_since), n.ready_since) AS queued_since,
@@ -1435,24 +1439,38 @@ export class Claims {
         evidence.push({ repository_id: q.repository_id, ticket_id: q.ticket_id, leg: q.leg, queued_since: q.queued_since, code });
       }
       if (!why) continue;
-      const gates = groups.get(item.repository) ?? new Map<string, IdleGate>();
+      const gates = groups.get(item.repository) ?? new Map<string, { legacy: IdleGate; reasons: Map<RefusalReason, IdleBreakdown> }>();
       groups.set(item.repository, gates);
-      const entry = gates.get(why.gate) ?? { gate: why.gate, count: 0, tickets: [] };
-      gates.set(why.gate, entry);
+      const bucket = gates.get(why.gate) ?? { legacy: { gate: why.gate, count: 0, tickets: [] }, reasons: new Map<RefusalReason, IdleBreakdown>() };
+      gates.set(why.gate, bucket);
+      const { legacy: entry, reasons } = bucket;
       entry.count++;
       if (entry.tickets.length < 5) entry.tickets.push(item.id);
       if (why.capabilities) entry.capabilities = [...new Set([...(entry.capabilities ?? []), ...why.capabilities])].sort();
-
+      // One row per reason, not per ticket or retry instant. Keep the known retry range.
+      const reason = reasons.get(why.reason) ?? { ...refusalEnvelope(why.reason, why.retry_at), count: 0 };
+      reason.count++;
+      if (why.retry_at != null) {
+        const latest = Math.max(reason.latest_retry_at ?? reason.retry_at ?? why.retry_at, why.retry_at);
+        reason.retry_at = Math.min(reason.retry_at ?? why.retry_at, why.retry_at);
+        if (latest !== reason.retry_at) reason.latest_retry_at = latest;
+      }
+      reasons.set(why.reason, reason);
     }
-    const detail = { repositories: [...groups].map(([repository, gates]) => ({ repository, gates: [...gates.values()].sort((a, b) => a.gate.localeCompare(b.gate)) })) };
+    const detail = { repositories: [...groups].map(([repository, gates]) => ({ repository, gates: [...gates.values()].map(({ legacy, reasons }): IdleGate => {
+      const breakdown = [...reasons.values()];
+      const { reason, retry_at, latest_retry_at } = breakdown[0];
+      return { ...legacy, ...(breakdown.length === 1 && refusalEnvelope(reason, retry_at)),
+        ...(breakdown.length > 1 || latest_retry_at != null ? { breakdown } : {}) };
+    }).sort((a, b) => a.gate.localeCompare(b.gate)) })) };
     this.idleEvidence.set(detail, evidence);
     return detail;
   }
 
-  private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): Omit<IdleGate, 'count' | 'tickets'> | null {
+  private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): RefusalEnvelope & Pick<IdleGate, 'gate' | 'capabilities'> | null {
     const repo = item.repository;
-    if (this.unsignedControlBlocked().has(repo)) return { gate: 'unsigned-control' };
-    if (this.claimRoom(w, repo) <= 0) return { gate: 'max-claims' };
+    if (this.unsignedControlBlocked().has(repo)) return { gate: 'unsigned-control', ...refusalEnvelope('unsigned-control') };
+    if (this.claimRoom(w, repo) <= 0) return { gate: 'max-claims', ...refusalEnvelope('max-claims') };
     let unconfirmed = false;
     let missing: string[] | undefined;
     const verdict = this.gate(w, item, leg, 'claim', {
@@ -1460,17 +1478,17 @@ export class Claims {
       missingCapabilities: (names) => { missing = names; },
     });
     if (!verdict.ok) {
-      if (verdict.code === 'claimed' && unconfirmed) return { gate: 'unconfirmed-end' };
+      if (verdict.code === 'claimed' && unconfirmed) return { gate: 'unconfirmed-end', ...refusalEnvelope(verdict.reason) };
       if (verdict.code === 'held') {
         const retry = this.rows(`SELECT 1 FROM ticket_overrides o JOIN conditions d ON d.ticket_id = o.ticket_id
           AND d.type = 'baton.retries' AND d.outcome = 'open' WHERE o.ticket_id = ? AND o.hold_reason = 'attempts-exhausted'`, item.id);
-        if (retry.length) return { gate: 'attempts-exhausted' };
+        if (retry.length) return { gate: 'attempts-exhausted', ...refusalEnvelope(verdict.reason) };
       }
-      return { gate: verdict.code, ...(missing ? { capabilities: missing } : {}) };
+      return { gate: verdict.code, ...refusalEnvelope(verdict.reason, verdict.retry_at), ...(missing ? { capabilities: missing } : {}) };
     }
     if (gatesOnly) return null;
-    if (this.intakeClosed(item)) return { gate: 'intake' };
-    if (!this.canOffer(item.id, w)) return { gate: 'floor-broken' };
+    if (this.intakeClosed(item)) return { gate: 'intake', ...refusalEnvelope('intake') };
+    if (!this.canOffer(item.id, w)) return { gate: 'floor-broken', ...refusalEnvelope('floor-broken') };
     return null;
   }
 
@@ -3368,7 +3386,6 @@ export class Claims {
         JSON.stringify({ ticket_id: c.ticket_id, reason: 'leg-timeout', deadline_at: c.deadline_at }), c.runner_id, now);
       // The claim's deadline is spent: one release, never one a tick (the claim's end clears
       // the column too, and a new run's advance arms its own).
-      this.exec('UPDATE claim_legs SET forge_deadline_at = ? WHERE claim_id = ? AND finished_at IS NULL AND abandoned_at IS NULL', c.deadline_at, c.id);
       this.exec('UPDATE claims SET deadline_at = NULL WHERE id = ?', c.id);
       this.event('leg-timeout', 'alarm', { deadline_at: c.deadline_at }, c.ticket_id, c.id);
     }

@@ -134,8 +134,6 @@ export interface Config {
   BATON_HUMAN_KEY?: string;
   BATON_FIDO_ATTESTERS?: string;
   TEST_FIDO_ATTESTERS?: string;
-  /** B-131: host broker OpenSSH public keys, one per line; forge-scope reads only. */
-  BATON_FORGE_BROKER_KEYS?: string;
   /** R-BTN-113 (B-234): the hosts whose session links the instance accepts — `session_hosts`,
    *  a comma- or JSON-separated list. An administrator's setting, as the human keys are; the
    *  default is `claude.ai` alone. */

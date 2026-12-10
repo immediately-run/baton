@@ -449,7 +449,7 @@ export const handoff = () => null;`);
     expect(readFileSync(sourceReads, 'utf8')).toBe('read\n');
   }, 60_000);
 
-  it('a pinned session reattached after a restart ends at its run\'s advance, its forge proof counted as asked for (B-131)', async () => {
+  it('a reattached pinned session stays live for its own hand-off when the successor waits (S-BTN-210)', async () => {
     await post(['T-1']);
     const first = makeRunner();
     await grant(first, 1);
@@ -489,11 +489,12 @@ export const handoff = () => null;`);
     } });
     const out = await makeRunner({ session, stateFile, executor, api }).runOnce();
     expect(out).toMatchObject({ end_reason: 'suspended:checked' });
-    const stopped = log.findIndex(([op, s, why]) => op === 'stop' && s === 's-old' && why === 'next-leg');
     const handoff = log.findIndex(([op, , call]) => op === 'exec' && call === 'handoff');
-    expect(stopped).toBeGreaterThanOrEqual(0);
-    expect(handoff).toBeGreaterThan(stopped);
-    expect(log[handoff][1]).not.toBe('s-old');
+    const stopped = log.findIndex(([op, s]) => op === 'stop' && s === 's-old');
+    expect(handoff).toBeGreaterThanOrEqual(0);
+    expect(log[handoff][1]).toBe('s-old');
+    expect(stopped).toBeGreaterThan(handoff);
+    expect(log[stopped]).toEqual(['stop', 's-old', 'claim-ended']);
   }, 60_000);
 
   it('a runner at the default 1 works its one claim in the home checkout, its beats keeping the one-claim shapes beside the new', async () => {

@@ -1,9 +1,9 @@
 ---
 id: B-562
-status: available
+status: done
 topics: [baton, security]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/808]
 title: "B-562 — Retire the host forge broker read"
 depends_on: []
 order: 1341
@@ -11,12 +11,12 @@ tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "Baton serves a host forge broker read (GET /v1/forge-scope/runner/{run} and /broker/{run}, with BATON_FORGE_BROKER_KEYS) that Fieldhouse's forge gate never calls. Delete both routes, the key setting and their test; the box is called the forge gate on both sides. Supersedes B-131."
-updated: 2026-12-08
+updated: 2026-12-10
 ---
 
-**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets", and on G2 chose "Retire read": the read and its key retire, B-131 closes as superseded, and Fieldhouse's forge gate keeps reading its own file.
+**Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets", and on G2 chose "Retire read": the read and its key retire, B-131 closes as superseded, and Fieldhouse's forge gate keeps reading its own file.
 
-**Spec:** [§12.9](../spec/BATON_SPEC/12-security.md#sec-12-9) (the host forge broker paragraph), [R-BTN-140](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [§14](../spec/BATON_SPEC/14-api.md#sec-14) (the two routes); FIELDHOUSE_SPEC R-FH-90 and R-FH-91 (the forge gate and its grants).
+**Spec:** [§12.9](../../spec/BATON_SPEC/12-security.md#sec-12-9) (the host forge broker paragraph), [R-BTN-140](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [§14](../../spec/BATON_SPEC/14-api.md#sec-14) (the two routes); FIELDHOUSE_SPEC R-FH-90 and R-FH-91 (the forge gate and its grants).
 
 **Review:** G2.
 
@@ -51,3 +51,7 @@ Removes an input: a broker's signed read of a claim's repositories. No new input
 _filed 2026-12-08 by the complexity-review session._
 
 _(2026-12-08: B-441, superseded today, folds in: its items 2 and 3 (the `forgeProof` fields and the forge-proof guard), its route exit criterion and its hand-off invariant.)_
+
+_2026-12-10: available, https://github.com/immediately-run/baton/pull/808._
+
+_2026-12-10: done, https://github.com/immediately-run/baton/pull/808._
