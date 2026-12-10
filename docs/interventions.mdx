@@ -5746,3 +5746,15 @@ session's commands since 00:00 with this log and with GitHub.
   - Trial merges conflict with #817 (`standard-create-pr/entry.json`, `stub-runtime.ts`, `defaults-cli.test.ts`) and with #805 (`.baton/baton.json`, `entry.json`, `defaults-cli.test.ts`). Each is resolved on the new main in the window.
   - Window order: #696, #817, #805, #804; then build the CLI and restart.
 - **Autonomous handling:** -
+
+## 2026-12-10 23:32 — B-568 stopped on a partial dependency and two spec gaps
+
+- **Host:** vltava2 (reported by its session)
+- **Tickets:** B-568, B-11
+- **Why it was needed:** the implement leg ended `suspended:filed` with no branch.
+  - **Partial dependency:** the course-configured half of the shared-backoff scenario needs B-11 (`validateCourse` accepts no per-leg retry policy yet). The rest (release reaping, duration suffix, the shared retry calculator) can proceed.
+  - **Spec gaps:**
+    - The unacknowledged-release time is 2 hours (09-claims.md:315) and 15 minutes for `leg-timeout` (:317), but B-568 wants one value.
+    - Legacy retry lists that no capped geometric triple represents, such as [60, 180, 240, 300] s, have no migration rule.
+- **Resolution:** dependency and spec decisions are the owner's. Put to the owner with recommendations; B-568 is not retried until then.
+- **Autonomous handling:** -
