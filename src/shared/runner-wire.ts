@@ -1,5 +1,6 @@
 // Successful replies on the runner wire (§11). Opaque or extensible data still needs
 // validation where it is consumed; these types do not validate JSON.
+import type { RefusalEnvelope } from './refusals';
 import type { Forge } from '../core/forges';
 import type { CodeRepo } from '../core/codeRepos';
 import type { LastWrittenBy } from '../core/provenance';
@@ -91,18 +92,21 @@ export interface BeatAnswer {
   claim?: BeatClaim | null;
   messages: BeatMessage[];
   bars: unknown[];
-  stale_courses: { repository: string; course: string; version: number | null; min_runner_version: number | null }[];
+  stale_courses: ({ repository: string; course: string; version: number | null; min_runner_version: number | null } & Partial<RefusalEnvelope>)[];
   server_time: number;
   reports_refused?: number[];
+  report_refusals?: ({ index: number } & RefusalEnvelope)[];
   tier_ceilings_unregistered?: string[];
   courses_retired?: string[];
-  protection_refused?: { repository: string; code: string }[];
+  protection_refused?: ({ repository: string; code: string } & Partial<RefusalEnvelope>)[];
   session_url_dropped?: string;
+  session_url_refusal?: RefusalEnvelope;
   /** R-BTN-113 (B-459): a `session_join` the beat carried was malformed or named no claim. */
   session_join_dropped?: string;
-  transcripts_refused?: { index: number; code: string; message: string }[];
+  session_join_refusal?: RefusalEnvelope;
+  transcripts_refused?: ({ index: number; code: string; message: string } & Partial<RefusalEnvelope>)[];
   transcripts_unlinked?: number[];
-  refused_couriers?: { repository: string; code: string }[];
+  refused_couriers?: ({ repository: string; code: string } & Partial<RefusalEnvelope>)[];
 }
 
 export interface AdvanceAnswer {
