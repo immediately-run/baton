@@ -3,7 +3,7 @@
 // exactly as `baton repo sync` reads it, and checks what it would post, without posting: the
 // source's own refusals, the board post's validation (the core's `checkPayload`, so a pull
 // request fails on what the sync would refuse), every `depends_on` naming a live or closed
-// ticket, and the dependencies forming no cycle. For the markdown source, behind
+// ticket, and the dependencies forming no cycle (including Markdown waits_for). For the built-in source, behind
 // `.baton/baton.json`'s `check.depends_line`, each body's `**Depends on:**` line against its
 // `depends_on` — a dependency written only in prose hides a loop the cycle check cannot see.
 // Two process guards over the live tickets' files (tickets-rules.ts, 2026-11-03): behind
@@ -135,7 +135,7 @@ export interface CheckSettings {
  *    not a number), which the sync throws and a pull request must fail on instead;
  *  - the board post's validation, run locally (`checkPayload`, §4.4): ids, courses, paths, lists,
  *    and the dependency cycle the board refuses — once, against the first ticket's file;
- *  - a `depends_on` naming no live or closed ticket of this repository;
+ *  - a `depends_on` or Markdown `waits_for` naming no live or closed ticket of this repository;
  *  - with `check.depends_line` (the markdown source only), each body's `**Depends on:**` line
  *    against its `depends_on`, both ways.
  *  The `parent` edge is not read as a dependency: the markdown source turns a parent into its
@@ -168,12 +168,14 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // so no optimisation of this module can turn the path into `false` (it did once, in esbuild).
   const ownSource = existsSync(own);
   const markdown = !ownSource;
+  let markdownWaits = markdown;
   let result: TicketsResult;
   let files: MarkdownFile[] = [];
   try {
     if (ownSource) {
-      const mod = (await import(`${pathToFileURL(own).href}?at=${headOf(root)}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult> } };
+      const mod = (await import(`${pathToFileURL(own).href}?at=${headOf(root)}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; markdownWaits?: unknown } };
       if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
+      markdownWaits = mod.default.markdownWaits === true;
       result = await mod.default.tickets(ctx);
     } else {
       files = readItems(root, used.items);
@@ -205,7 +207,12 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   for (const c of result.closed) liveIds.delete(c.id);
   const live = result.tickets.filter((t) => liveIds.has(t.id));
   const fileOf = new Map(result.tickets.map((t) => [t.id, t.path]));
-  const loops = dependsCycles(live.map((t) => ({ id: t.id, depends_on: (t.depends_on ?? []).map(selfAsLocal) })));
+  const dependencyFields = (t: (typeof live)[number]) => ({
+    depends_on: t.depends_on ?? [],
+    waits_for: markdownWaits ? (t.depends_at ?? []).map((d) => d.ticket) : [],
+  });
+  const declaredIds = (t: (typeof live)[number]) => Object.values(dependencyFields(t)).flat().map(selfAsLocal);
+  const loops = dependsCycles(live.map((t) => ({ id: t.id, depends_on: declaredIds(t) })));
   const cycles = loops.map((loop) => `a dependency cycle: ${loop.join(' → ')}`);
   // Each cycle is checked first so that its finding takes a file, and the board's own answer for
   // it — the same sentence, after `tickets.depends_on:` — is then not printed a second time (the
@@ -241,9 +248,9 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // repository's own id spelled qualified is the local id's own (§3.1), checked as one.
   for (const t of live) {
     const at = t.path ?? (used.items ?? 'tickets');
-    for (const dep of t.depends_on ?? []) {
-      const local = dep.includes(':') ? (ownId != null && dep.startsWith(`${ownId}:`) ? dep.slice(ownId.length + 1) : null) : dep;
-      if (local != null && !known.has(local)) add({ path: at, message: `depends_on names ${dep}, which is neither live nor closed` });
+    for (const [field, ids] of Object.entries(dependencyFields(t))) for (const dep of ids) {
+      const local = selfAsLocal(dep);
+      if (!local.includes(':') && !known.has(local)) add({ path: at, message: `${field} names ${dep}, which is neither live nor closed` });
     }
   }
 
@@ -299,7 +306,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
     const text = readFileSync(join(root, t.path), 'utf8');
     if (t.id === filingId) filing = { ticket: t, path: t.path, text };
     if (filingId == null) {
-      const declared = new Set((t.depends_on ?? []).map(selfAsLocal));
+      const declared = new Set(declaredIds(t));
       const cited = new Set([...prosePrerequisites(text)].map(selfAsLocal));
       for (const id of cited) {
         if (id !== t.id && liveIds.has(id) && !declared.has(id)) {

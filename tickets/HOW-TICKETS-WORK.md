@@ -14,7 +14,8 @@ in `archive/` — and posts the tickets to Baton; the body is for people, and Ba
 | `id` | the ticket’s id; the file is named after it |
 | `title` | its title on the board |
 | `status` | `available`, `in-progress`, `in-review` and `deprioritized` are live; `done` is done, in place or in `archive/`; `deferred`, `withdrawn` and `superseded` are closed as withdrawn |
-| `depends_on` | the tickets this one waits for: it is offered only once each is done — another repository’s by its qualified id `<repository>:<id>` |
+| `depends_on` | use when each named ticket must be done before this ticket starts its first leg |
+| `waits_for` | use when each named ticket must be done before this ticket starts any leg, even after work has begun |
 | `order` | where it ranks on the board, lower first |
 | `tags` | the tags Baton reads, below |
 | `requires` | capability names a runner must hold to be offered the ticket |
@@ -50,12 +51,12 @@ Another tag is the repository’s own ranking word; Baton reads it nowhere.
   there is nothing to wait for. It runs to the next blank line or `**Label:**` line, and a
   dependency written only in prose is one the cycle check cannot see. `dibber check`
   compares the line with the frontmatter in a Dibber store.
-- A dependency on **another repository’s ticket** is `depends_on: [<repository>:<id>]` — as
-  `baton:B-111` — named the same way on the `**Depends on:**` line: the ticket is offered
-  once the target is done on its own board, and the repository must be one `.baton/baton.json`’s
-  `repos` map names. `parent` stays inside this repository, and so does every unqualified id.
+- In either list, name **another repository’s ticket** by its qualified id `<repository>:<id>` — as
+  `baton:B-111`. The target must be done on its own board, and the repository must be one
+  `.baton/baton.json`’s `repos` map names. Copy qualified ids onto `**Depends on:**` only from
+  `depends_on`. `parent` stays inside this repository, and so does every unqualified id.
 - `**Waits on:**` names work no dependency can carry — a spec, a decision — since every
-  ticket-to-ticket wait is `depends_on`, local or qualified (`BATON_SPEC` §4).
+  ticket-to-ticket wait is `depends_on` or `waits_for`, local or qualified (`BATON_SPEC` §4).
 
 ## Projects
 
