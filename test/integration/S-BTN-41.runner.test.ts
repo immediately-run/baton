@@ -245,9 +245,9 @@ describe('S-BTN-41 the runner', () => {
     ], { harnesses: [...HARNESS_ADAPTERS, third], transport: hostCall, fetch: () => {}, log: () => {} })
       .then((code) => ({ code }), (error: unknown) => ({ error }))
       .finally(() => { finished = true; });
-    const drain = process.listeners('SIGTERM').find((handler) => !handlers.has(handler)) as ((s: NodeJS.Signals) => void) | undefined;
+    const drain = () => process.listeners('SIGTERM').find((handler) => !handlers.has(handler));
     try {
-      expect(drain).toBeDefined();
+      await vi.waitFor(() => expect(drain()).toBeDefined());
       await until(async () => {
         if (finished) throw new Error('runner stopped before completing its leg');
         return rows('SELECT end_reason FROM claims WHERE end_reason IS NOT NULL');
@@ -257,7 +257,7 @@ describe('S-BTN-41 the runner', () => {
       expect(readFileSync(join(executorData, store), 'utf8')).toBe('active\n'.repeat(24));
       if (executorKind === 'pinned') expect(existsSync(join(runnerData, store))).toBe(false);
     } finally {
-      if (!finished) drain?.('SIGTERM');
+      if (!finished) drain()?.('SIGTERM');
       try { expect(await running).toEqual({ code: 0 }); } finally { vi.unstubAllEnvs(); }
     }
   }, 30_000);
