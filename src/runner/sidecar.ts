@@ -475,7 +475,7 @@ export class Sidecar {
     if (steady && epoch === this.claims().epoch && this.claims().pendingRequests === 0) {
       const mine = new Set(this.claims().live.map((x) => x.claimId));
       for (const [id, c] of byId) {
-        if (mine.has(id) || this.pendingEnds.has(id) || this.claims().persisted.some((p) => p.id === id)) continue;
+        if (mine.has(id) || this.pendingEnds.has(id) || this.state.keptEnd(id) || this.claims().persisted.some((p) => p.id === id)) continue;
         this.o.log(`baton: Baton lists claim ${id} on ${String(c.ticket_id ?? '?')}, which this runner does not hold — ending it released:lease-lost (R-BTN-6)`);
         await this.endQuietly(id, { end_reason: 'released:lease-lost', next: null });
       }
@@ -588,17 +588,18 @@ export class Sidecar {
     try {
       await this.o.api.end(claimId, body);
     } catch (e) {
-      if (e instanceof BatonRefusal && e.code === 'claim-ended') return;
       if (e instanceof BatonRefusal && (e.code === 'unavailable' || e.status >= 500)) {
         this.parkEnd(claimId, body);
         return;
       }
       if (e instanceof BatonRefusal) {
-        this.o.log(`baton: the orphaned claim ${claimId} was refused (${e.message})`);
+        if (e.code !== 'claim-ended') this.o.log(`baton: the orphaned claim ${claimId} was refused (${e.message})`);
+      } else {
+        this.parkEnd(claimId, body);
         return;
       }
-      this.parkEnd(claimId, body);
     }
+    this.state.forgetKeptEnd(claimId);
   }
 
   /** B-86: a runner whose declaration lacks a capability a leg of its course requires says so —
@@ -713,11 +714,14 @@ export class Sidecar {
           pending.body = replacement;
           await this.o.api.end(claimId, replacement);
         }
-        this.pendingEnds.delete(claimId);
       } catch (e) {
-        if (e instanceof BatonRefusal && e.code === 'claim-ended') this.pendingEnds.delete(claimId);
-        else this.o.log(`baton: retrying the end Baton never answered (${msg(e)})`);
+        if (!(e instanceof BatonRefusal && e.code === 'claim-ended')) {
+          this.o.log(`baton: retrying the end Baton never answered (${msg(e)})`);
+          continue;
+        }
       }
+      this.state.forgetKeptEnd(claimId);
+      this.pendingEnds.delete(claimId);
     }
   }
   async settleDeclaration(): Promise<boolean> {

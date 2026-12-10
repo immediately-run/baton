@@ -764,7 +764,8 @@ export class Runner {
   private async settlePersisted(): Promise<void> {
     if (this.settledPersisted) return;
     this.settledPersisted = true;
-    const stops = this.state.get().kept_sessions_to_stop ?? [];
+    const saved = this.state.get();
+    const stops = saved.kept_sessions_to_stop ?? [];
     // Drop a matching claim record before forgetting the cleanup marker, so a crash
     // cannot turn the marker back into a resumable session.
     const stopped = new Set<unknown>();
@@ -790,6 +791,11 @@ export class Runner {
       }
       if (listed === false) {
         this.log(`baton: claim ${p.id} on ${p.ticket_id}, held before this restart, is no longer Baton's to give back — let go`);
+        drop();
+        continue;
+      }
+      if (saved.kept_claim_ends?.[p.id]) {
+        // The private end record survives dropping the claim and any further restart.
         drop();
         continue;
       }
@@ -822,6 +828,16 @@ export class Runner {
       await this.sidecar.endQuietly(p.id, { end_reason: 'released:cannot-finish:transient', ...(p.kept ? { reached: p.kept.at, next: p.kept.leg } : { next: null }) });
     }
     for (const session of stopped) this.state.forgetKeptStop(session);
+    // An end can outlive both the local claim record and the sandbox if the wire was down.
+    for (const [id, body] of Object.entries(saved.kept_claim_ends ?? {})) {
+      const claimId = Number(id);
+      if (!this.startedInLease || this.legacy.has(claimId) || this.sidecar.claimListed(claimId) === false) {
+        this.state.forgetKeptEnd(claimId);
+      } else {
+        this.log(`baton: resending the saved end of claim ${claimId} (${String(body.end_reason)}) after restart (S-BTN-210)`);
+        await this.sidecar.endQuietly(claimId, body);
+      }
+    }
   }
 
   private async stopPersistedSession(saved: Record<string, unknown>, attached?: Handle): Promise<boolean> {

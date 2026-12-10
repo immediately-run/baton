@@ -355,7 +355,7 @@ export class ClaimRun {
   constructor(
     readonly checkout: string,
     private readonly o: ClaimOptions,
-    private readonly state: Pick<StateFile, 'get' | 'view' | 'rememberKeptStop' | 'forgetKeptStop'>,
+    private readonly state: Pick<StateFile, 'get' | 'view' | 'rememberKeptStop' | 'forgetKeptStop' | 'forgetKeptEnd'>,
     private readonly executor: Pick<Executor, 'source' | 'start' | 'stop' | 'exec' | 'end' | 'authenticationHealth' | 'placementHealth'> & Partial<Pick<Executor, 'api'>>,
     private readonly sidecar: Pick<Sidecar, 'tick' | 'leaseLost' | 'parkEnd' | 'ackEnd'>,
     private readonly host: ClaimHost,
@@ -551,9 +551,9 @@ export class ClaimRun {
   }
   private stoppingSession: Promise<void> | null = null;
 
-  private rememberKeptStop(): void {
-    if (this.claimId != null && this.place.kept && this.place.handle) {
-      this.state.rememberKeptStop(this.claimId, this.place.handle);
+  private rememberKeptStop(end?: Record<string, unknown>): void {
+    if (this.claimId != null && this.place.kept) {
+      this.state.rememberKeptStop(this.claimId, this.place.handle ?? null, end);
     }
   }
 
@@ -566,11 +566,16 @@ export class ClaimRun {
     this.rememberKeptStop();
     this.session = null;
     this.stoppingSession = (async () => {
-      try {
-        await this.executor.stop(s.handle, reason);
-      } catch (e) {
-        this.o.log(`baton: the executor's stop failed (${msg(e)})`);
-        return;
+      // Do not offer the retiring session to another hook, but keep its handle here for one retry.
+      const attempts = kept ? 2 : 1;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await this.executor.stop(s.handle, reason);
+          break;
+        } catch (e) {
+          this.o.log(`baton: the executor's stop failed (${msg(e)})${attempt < attempts ? ' — retrying once' : kept && saved ? ' — saved for the next restart' : ''}`);
+          if (attempt === attempts) return;
+        }
       }
       if (saved && this.place.handle === saved) {
         this.place = { ...this.place, handle: null };
@@ -2170,9 +2175,10 @@ export class ClaimRun {
       if (replacement) this.o.log(`baton: ${ticket}'s outputs were refused (${replacement.detail}) — the leg is given up`);
       return replacement;
     };
-    // The hand-off is over. Even if Baton accepts the end and we crash before stop,
-    // the next runner has the handle for cleanup, not for resuming repository code.
-    this.rememberKeptStop();
+    // The hand-off is over. Save the end and cleanup together before sending either:
+    // a restart can deliver the end and stop the session, but cannot run another hook.
+    this.rememberKeptStop(body);
+    let delivered = true;
     try {
       const reply = await this.o.api.end(claimId, body);
       if (reply?.end_reason === 'released:course-changed' || reply?.end_reason === 'released:cannot-finish:transient') body = { ...body, end_reason: reply.end_reason };
@@ -2185,6 +2191,7 @@ export class ClaimRun {
         // transport failure, or the orphan path would re-end the claim with another reason.
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${e.message}) — retried on every beat`);
         this.sidecar.parkEnd(claimId, body, settle);
+        delivered = false;
       } else if (e instanceof BatonRefusal && e.ruleCode === 'leg-timeout' && body.end_reason !== 'released:leg-timeout') {
         // Delivery may win even after close, without the heartbeat reply reaching us yet.
         // Keep the audit and provenance, but do not report the refused leg outcome.
@@ -2200,8 +2207,10 @@ export class ClaimRun {
       } else {
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${msg(e)}) — retried on every beat`);
         this.sidecar.parkEnd(claimId, body, settle);
+        delivered = false;
       }
     }
+    if (delivered) this.state.forgetKeptEnd(claimId);
     this.ended = true;
     await this.sidecar.ackEnd(this.toAck.splice(0));
     this.legSessionUrl = null;

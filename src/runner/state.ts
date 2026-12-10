@@ -21,6 +21,8 @@ export interface RunnerState {
   claims?: PersistedClaim[];
   /** S-BTN-210: cleanup-only handles, private even after their claim ends. */
   kept_sessions_to_stop?: KeptSessionCleanup[];
+  /** S-BTN-210: an end prepared after hand-off, retained until delivery, independent of stop. */
+  kept_claim_ends?: Record<number, Record<string, unknown>>;
   /** Epoch ms of the last heartbeat Baton answered (R-BTN-6). */
   last_ok: number | null;
   /** The lease the server granted, in seconds. */
@@ -103,16 +105,27 @@ export class StateFile {
     writeFileSync(`${this.path}.tmp`, JSON.stringify(this.s), { mode: 0o600 });
     chmodSync(`${this.path}.tmp`, 0o600);
     renameSync(`${this.path}.tmp`, this.path);
-    const { secret: _secret, claims, kept_sessions_to_stop: _stops, ...view } = this.s;
+    const { secret: _secret, claims, kept_sessions_to_stop: _stops, kept_claim_ends: _ends, ...view } = this.s;
     const publicClaims = claims?.map(({ id, ticket_id, nonce, run_id, leg, at }) => ({ id, ticket_id, nonce, run_id, leg, at }));
     writeFileSync(`${this.view}.tmp`, JSON.stringify({ ...view, claims: publicClaims }), { mode: 0o600 });
     renameSync(`${this.view}.tmp`, this.view);
   }
-  rememberKeptStop(claim_id: number, handle: Record<string, unknown>): void {
+  rememberKeptStop(claim_id: number, handle: Record<string, unknown> | null, end?: Record<string, unknown>): void {
     const stops = this.s.kept_sessions_to_stop ?? [];
-    if (!stops.some((s) => s.handle.session_id === handle.session_id)) {
-      this.set({ kept_sessions_to_stop: [...stops, { claim_id, handle }] });
-    }
+    const addStop = handle != null && !stops.some((s) => s.handle.session_id === handle.session_id);
+    if (addStop || end) this.set({
+      ...(addStop ? { kept_sessions_to_stop: [...stops, { claim_id, handle }] } : {}),
+      ...(end ? { kept_claim_ends: { ...this.s.kept_claim_ends, [claim_id]: end } } : {}),
+    });
+  }
+  keptEnd(claimId: number): Record<string, unknown> | undefined {
+    return this.s.kept_claim_ends?.[claimId];
+  }
+  forgetKeptEnd(claimId: number): void {
+    if (!this.keptEnd(claimId)) return;
+    const ends = { ...this.s.kept_claim_ends };
+    delete ends[claimId];
+    this.set({ kept_claim_ends: ends });
   }
   forgetKeptStop(session: unknown): void {
     const stops = this.s.kept_sessions_to_stop;
