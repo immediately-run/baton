@@ -2,8 +2,8 @@
 title: "B-445 — A session kept through a wait survives a crash, a drain and a signal"
 id: B-445
 project: baton
-status: available
-updated: 2026-12-08
+status: done
+updated: 2026-12-10
 repos:
   - baton
 tags:
@@ -13,14 +13,14 @@ description: "The independent review of #467 found three gaps in the finished le
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/809]
 depends_on:
   - B-562
 ---
 
 **Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), to "file its remaining work as a new ticket and then close #467": "yes"; split from B-441 the same day.
 
-**Spec:** [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3) (what an executor and its session are).
+**Spec:** [R-BTN-107](../../spec/BATON_SPEC/08-runners.md#sec-8-3) (what an executor and its session are).
 
 **Depends on:** B-562 (which took B-441's work, superseded 2026-12-08), which removes the forge-proof guard from the same code.
 
@@ -49,3 +49,7 @@ The state file is the runner's own. The handle names a session; a session never 
 _filed 2026-12-01, split from B-441. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _(2026-12-08: B-441 is superseded by B-562 (the owner's ruling 8 on the complexity review, "Retire read"), which now removes the forge-proof guard, so this ticket depends on B-562.)_
+
+_2026-12-10: available, https://github.com/immediately-run/baton/pull/809._
+
+_2026-12-10: done, https://github.com/immediately-run/baton/pull/809._
