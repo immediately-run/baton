@@ -5719,3 +5719,17 @@ session's commands since 00:00 with this log and with GitHub.
   - A trial merge with #817 conflicts in `create-pr/course.json` (#817's `decide` leg against #805's removed `archive` leg, with `reconcile` placed differently), in a `defaults-cli` assertion, and in 49 launchers.
   - Window order: #696, then #817, then #805. #805 then merges the new main, resolves `course.json` by hand (main's legs plus `decide`, without `archive`), regenerates the launchers, and reruns the checks before its merge. The CLI is built at the last merge.
 - **Autonomous handling:** -
+
+## 2026-12-10 22:45 — check: B-261 closed, B-262 needs the owner, B-555 (#804) declined
+
+- **Host:** bering
+- **Tickets:** B-261, B-262, B-555, B-552, B-445
+- **Why it was needed:**
+  - **B-261:** the implement leg answered `delivered aafd92b0`, a docs commit (docs#232) that Baton's checkout does not know, so it ended `contract-output`. The work is done: docs' `ci` on main is green.
+  - **B-262:** the implement leg found only the owner's live verification left, proposed a `needs:` entry, and ended `contract-output` (no PR).
+  - **B-555 (#804):** the merge leg declined because the PR changes `.github/workflows/baton-sync.yml` (the pin moved at the owner's word) and course definitions. CI and the review are clean. Its migration 0187 clashes with #801's.
+  - Executor placement was briefly short (log line 11957) and recovered.
+  - B-445 done. #819 (B-296) merged at 22:38.
+  - #756's landing merged main again at 22:21 and runs its suite.
+- **Resolution:** #821 archives B-261 as delivered and adds B-262's `needs:` line (the owner's standing direction on the same pattern); `merge821.sh` merges it on green CI. #804's hand landing is put to the owner, with the window.
+- **Autonomous handling:** -
