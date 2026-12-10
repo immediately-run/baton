@@ -51,6 +51,18 @@ function repo(files: Record<string, string>, settings: Record<string, unknown> =
 const lines = (r: { findings: { path: string; message: string }[] }) => r.findings.map((f) => `${f.path}: ${f.message}`);
 
 describe('checkTickets: a clean repository', () => {
+  it('S-BTN-189: uses the Dibber store and leaves its Depends on line to Dibber', async () => {
+    const dir = repo({
+      'roadmap/A-1.md': ticket('id: A-1', '**Depends on:** A-2\n'),
+      'roadmap/A-2.md': ticket('id: A-2'),
+    });
+    mkdirSync(join(dir, '.dibber'));
+    writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'roadmap', prefix: 'A' }));
+    expect(await checkTickets(dir, {}, { depends_line: true })).toMatchObject({
+      counts: { tickets: 2, closed: 0 }, findings: [],
+    });
+  });
+
   it('a set of tickets that depend on one another sanely has no findings', async () => {
     const dir = repo({
       'tickets/A-1.md': ticket('id: A-1'),

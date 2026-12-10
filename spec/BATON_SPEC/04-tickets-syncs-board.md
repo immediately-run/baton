@@ -20,8 +20,8 @@ numbers.
     baton.json          # baton_url; courses: [{id, version, min_runner_version, skill?, step_kinds,
                         #   branch_pattern, previous_branch_pattern?,
                         #   protocol_files, source?, facts?}];
-                        #   and the CLI's settings (R-BTN-74): items, default_course, repos,
-                        #   agent_command, agent_wrapper, check, ticket_prefix, legacy_ids,
+                        #   and the CLI's settings (R-BTN-74): default_course, repos,
+                        #   agent_command, agent_wrapper, check, legacy_ids,
                         #   prefixes, project, tags, projects
     tickets.mjs         # optional ticket source; absent, the CLI's markdown source (R-BTN-74)
     courses/<course>/   # an own course; a sourced course's course.json is its source's (R-BTN-134)
@@ -104,7 +104,12 @@ numbers.
     `.baton/`.
     Defaults are CLI code run in the sync, never core: `src/core/` may not import
     `src/defaults/`.
-  - **The markdown source.** Every `*.md` or `*.mdx` under `items` (default `tickets/`) whose
+  - **The markdown source.** The sync reads `.dibber/config.json` at the commit it posts;
+    `store` sets the folder (default `tickets/`) and `prefix` sets the allocating prefix (default
+    `B` for Baton's coordinator). Baton does not run code named by that file. Without the file,
+    the CLI still reads the legacy `items` and `ticket_prefix` settings; the refusal of these
+    keys waits for all registered arenas to migrate (B-558).
+    Every `*.md` or `*.mdx` under the store whose
     frontmatter has an `id`, no `page` (Dibber's page marker), and either omits `kind` or sets it
     to `ticket` is a ticket. It is
     **pinned**: a live ticket's `version` is its
@@ -153,7 +158,7 @@ numbers.
     - the source's own refusals and the board post's validation (§4.4);
     - a `depends_on` entry that names no live or closed ticket of this arena (another
       arena's qualified id is the sync's to resolve, §4.4);
-    - with `check.depends_line`, a markdown ticket whose `**Depends on:**` body line — it runs
+    - for a store without Dibber configuration, with `check.depends_line`, a markdown ticket whose `**Depends on:**` body line — it runs
       to the next blank line or `**Label:**` line — differs from its `depends_on`; a ticket
       with no such line is not compared;
     - with `check.sections_since: "<YYYY-MM-DD>"`, a live ticket filed on or after that day
@@ -163,6 +168,10 @@ numbers.
     - with `check.sections_from_id: "<prefix>-<n>"` beside it, a live ticket under that prefix
       numbered `n` or above that has no `_filed` line;
     - a `HOW-TICKETS-WORK.md` that differs from the release's text.
+
+    In a Dibber store, `dibber check` checks frontmatter against the store schema and compares
+    the dependency line with `depends_on`. Baton's check still validates the source and what
+    it would post, including an arena's own id used in a qualified dependency.
 
     A ticket's filing day is its `## Status` `_filed YYYY-MM-DD` line, else the author day of
     its file's first commit, else today; the sections check takes the later of the line and
@@ -203,10 +212,11 @@ numbers.
     `baton tickets new | claim | set | done` are refused, each naming its `dibber` command. A
     ticket is filed with `dibber new`, under the whole id Dibber's coordinator gives
     (R-BTN-199), which Dibber takes as it is, and its status written with `dibber claim | set | done`.
-    - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store` from
-      `items`, `prefix` from `ticket_prefix`, and `coordinator.next`,
+    - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store`,
+      `prefix`, and `coordinator.next`,
       `baton tickets next ticket-<prefix> --coordinator` run from the release's package. Over an existing file it adds what is
-      missing, never overwrites a value, and says what it changed.
+      missing, never overwrites a value, and says what it changed. It copies legacy
+      `items` and `ticket_prefix` into missing store settings when migrating an existing arena.
     - A course leg that files or changes a ticket runs the `dibber` its stub pins, handed to its
       agent as `BATON_DIBBER`: the host's `BATON_DIBBER`, else the release version
       `.baton/baton.json`'s `dibber` names, else the release's own; never a command a ticket or a
@@ -215,8 +225,8 @@ numbers.
       `bug-report` filing alone, on `baton-ticket/<id>` — a reserved namespace no `branch_pattern`
       may match (R-BTN-190). A leg's close still writes its marker keys itself (R-BTN-83).
   - **The "How tickets work" page.** `baton repo init` writes `HOW-TICKETS-WORK.md` into the
-    items folder, the same text in every config repository but for the id prefix, legacy patterns and
-    default project read from its `.baton/baton.json`, and writes it again when it differs.
+    store, the same text in every config repository but for the store settings, legacy patterns
+    and default project, and writes it again when it differs.
   - **The run's outcome is its line and its exit code.** `baton repo sync` ends with
     `baton: <outcome> at <sha> — <steps>`. `advanced` and `confirmed` posted, and exit 0.
     `held` — a force post refused into holding — posted nothing and exits 0. Every other

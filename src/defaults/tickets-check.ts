@@ -21,6 +21,7 @@ import { bodyDependencies, checkPayload, dependsCycle, dependsCycles } from '../
 import { LOCAL_ID } from '../core/validate'; // the board's own grammar, cited below (§4.4)
 import { splitFrontmatter } from '../shared/ticketPr.mjs';
 import { readItems } from './read-items';
+import { readDibberConfig, storeSettings } from './dibber';
 import { ownRepositoryId } from './remote-slug';
 import { joinParts, SPEC_DIR, specParts } from '../../scripts/lib/specParts.mjs';
 import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
@@ -152,8 +153,9 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
     throw new Error(`.baton/baton.json is not JSON: ${(e as Error).message.split('\n')[0]}`);
   }
   // The settings as the sync reads them (cli.ts readBoard): the caller's, else the file's.
+  const dibber = readDibberConfig(root);
   const used: MarkdownSettings = {
-    items: settings.items ?? batonJson.items ?? 'tickets',
+    items: settings.items ?? storeSettings(dibber, batonJson).items ?? 'tickets',
     default_course: settings.default_course ?? batonJson.default_course,
     repos: settings.repos ?? batonJson.repos,
   };
@@ -219,7 +221,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
 
   // 1-A-6: a repository with its own source has no markdown body to compare — the setting does
   // nothing there, and saying so once beats a silent no-op for the operator who set it.
-  if (check?.depends_line && ownSource) findings.push({ path: '.baton/tickets.mjs', message: 'check.depends_line is on, but this repository\'s tickets come from its own source — there is no markdown **Depends on:** line to compare' });
+  if (dibber === null && check?.depends_line && ownSource) findings.push({ path: '.baton/tickets.mjs', message: 'check.depends_line is on, but this repository\'s tickets come from its own source — there is no markdown **Depends on:** line to compare' });
 
   // Every dependency names a live or a closed ticket of this repository (all of these are). A
   // source may post an id twice (the board says so), so the same sentence on the same file is
@@ -246,7 +248,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   }
 
   // The markdown source's body line (B-111): `**Depends on:**` names exactly `depends_on`.
-  if (markdown && check.depends_line === true) {
+  if (dibber === null && markdown && check.depends_line === true) {
     // 4-r2-1: only this repository's own ticket ids count. A line cites requirement and scenario
     // ids too (`R-FH-40/41/42`, `S-BTN-62`) — fieldhouse's check reads ids of its own prefix
     // (`^FLDH-\d+$`, `.baton/baton.json`'s ticket_prefix), so those are prose there and here.
