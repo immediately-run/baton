@@ -5451,3 +5451,20 @@ session's commands since 00:00 with this log and with GitHub.
   - **#763:** merge aborted. Its conflicts include agent-instruction wording on owner authority, so it waits for the owner: resolve it by hand, or send it back.
   - **The launcher chain:** `launchers-1209.sh` started #634 (merge ea19d36f2, suite running).
 - **Autonomous handling:** -
+
+## 2026-12-10 02:43 — check: B-547 merged; #634 re-suited; three tickets cycle on owner answers
+
+- **Host:** bering, vltava2
+- **Tickets:** B-547, B-548, B-541, B-296, B-545
+- **Why it was needed:**
+  - **Merged:** B-547, by its own merge leg.
+  - **B-548 (#794):** its fix pushed 65ca6f94c with CI green; it is at run-tests again.
+  - **#634:** its suite went green at 02:14 on ea19d36f2. Main had moved through files it touches (`claims.ts`, `migrations/index.ts`, spec 13 and 14), so the suite is running again on 61b917e03. #747 and #761 wait behind it.
+  - **Cycling with no code change, each round tests, review and fix:**
+    - B-541: tests run 7, on its production checks.
+    - B-296: tests run 8, on the session-lifetime ruling.
+    - B-545: review run 7 of 8, on B-544.
+
+    Each waits on an owner answer that has not come since about 21:00.
+- **Resolution:** none yet. Parking or `needs:` lines for B-541, B-296 and B-545 are asked of the owner. B-545 will hold `attempts-exhausted` after one more review.
+- **Autonomous handling:** -
