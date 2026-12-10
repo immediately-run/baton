@@ -347,16 +347,18 @@ function ecdsaRaw(sig: Uint8Array): Uint8Array {
 /** An SSH signature (`string type, string blob` and, for a FIDO key, its flags and counter) by
  *  `key` over `data`. A FIDO signature covers sha256(application)‖flags‖counter‖sha256(data)
  *  (PROTOCOL.u2f), and must assert the user's presence, as OpenSSH requires by default. */
-async function verifySshSignature(key: SshKey, sig: Uint8Array, data: Uint8Array): Promise<boolean> {
+async function verifySshSignature(key: SshKey, sig: Uint8Array, data: Uint8Array, requireUv: boolean): Promise<boolean> {
   try {
     const w = new Wire(sig);
     if (w.text() !== key.type) return false;
     const raw = w.string();
     let message = data;
+    if (requireUv && key.application === null) return false;
     if (key.application !== null) {
       const flags = w.bytes(1);
       const counter = w.bytes(4);
-      if (!(flags[0] & 0x01)) return false;
+      const required = requireUv ? 0x05 : 0x01;
+      if ((flags[0] & required) !== required) return false;
       message = concat(await sha('SHA-256', new TextEncoder().encode(key.application)), flags, counter, await sha('SHA-256', data));
     }
     w.end();
@@ -380,7 +382,7 @@ export async function sshsigSignedData(namespace: string, hashAlg: 'sha256' | 's
 }
 
 /** An SSHSIG blob by `key` over `message` in the `baton-request` namespace. */
-async function verifySshsig(key: SshKey, blob: Uint8Array, message: Uint8Array, namespace: string = REQUEST_NAMESPACE): Promise<void> {
+async function verifySshsig(key: SshKey, blob: Uint8Array, message: Uint8Array, namespace: string = REQUEST_NAMESPACE, requireUv = false): Promise<void> {
   let ns: string, reserved: Uint8Array, hashAlg: string, signature: Uint8Array;
   try {
     const w = new Wire(blob);
@@ -402,14 +404,14 @@ async function verifySshsig(key: SshKey, blob: Uint8Array, message: Uint8Array, 
   if (ns !== namespace) throw unauthenticated(`the signature is in the namespace ${JSON.stringify(ns.slice(0, 64))}, not ${namespace}`);
   if (hashAlg !== 'sha256' && hashAlg !== 'sha512') throw unauthenticated('the SSHSIG hash is neither sha256 nor sha512');
   const data = await sshsigSignedData(ns, hashAlg, message, reserved);
-  if (!(await verifySshSignature(key, signature, data))) throw unauthenticated('the signature does not verify');
+  if (!(await verifySshSignature(key, signature, data, requireUv))) throw unauthenticated('the signature does not verify');
 }
 
 /** An SSHSIG by the key `publicKeyLine` over `message` in `namespace` (R-BTN-185, B-145: a
  *  human-only key registers each later one with a signature over the new key's public line in
  *  `baton-human-keys@1`). The line is an OpenSSH public key as stored. */
-export async function verifyNamespacedSignature(publicKeyLine: string, blob: Uint8Array, message: Uint8Array, namespace: string): Promise<void> {
-  await verifySshsig(await parseSshKey(publicKeyLine), blob, message, namespace);
+export async function verifyNamespacedSignature(publicKeyLine: string, blob: Uint8Array, message: Uint8Array, namespace: string, requireUv = false): Promise<void> {
+  await verifySshsig(await parseSshKey(publicKeyLine), blob, message, namespace, requireUv);
 }
 
 /** An origin's RFC 9421 `@authority`: its host, lower-case, and its port only when not the
@@ -458,7 +460,7 @@ export async function contentDigest(body: Uint8Array): Promise<string> {
 export async function verifyRequest(
   req: Request,
   lookupKey: ((fingerprint: string) => string | null) | null,
-  opts: { origin: string; now?: number },
+  opts: { origin: string; now?: number; requireUv?: (fp: string) => boolean },
 ): Promise<SignedRequest> {
   const input = req.headers.get('Signature-Input');
   const sigHeader = req.headers.get('Signature');
@@ -509,7 +511,7 @@ export async function verifyRequest(
   } catch {
     throw unauthenticated('the Signature is not base64');
   }
-  await verifySshsig(key, blob, new TextEncoder().encode(base));
+  await verifySshsig(key, blob, new TextEncoder().encode(base), REQUEST_NAMESPACE, opts.requireUv?.(p.keyid));
   return signed;
 }
 

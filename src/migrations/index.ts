@@ -1,6 +1,4 @@
-import questionSources from './0176_question_sources.sql';
 import ownerConditions from './0178_owner_conditions.sql';
-import runRestarts from './0179_run_restarts.sql';
 import { DROP_TIERS_MIGRATION } from '../core/deprecated';
 import dropTiers from './0142_drop_tiers.sql';
 // The numbered schema migrations, applied in order before the object serves (BATON_SPEC §3).
@@ -82,8 +80,9 @@ import executorReady from './0171_executor_ready.sql';
 import retireCheckSettings from './0174_retire_check_settings.sql';
 import retireResourceBlocks from './0170_retire_resource_blocks.sql';
 import retryConditions from './0175_retry_conditions.sql';
-import runnerLabels from './0183_runner_labels.sql';
 import sessionJoin from './0182_session_join.sql';
+import hardwareEnrollment from './0183_hardware_enrollment.sql';
+import runnerLabels from './0187_runner_labels.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -341,9 +340,8 @@ export const MIGRATIONS: Migration[] = [
       WHERE kind = 'runner' AND revoked_at IS NULL AND public_key GLOB 'bak_* sha256:*'`, at + 90 * DAY_MS, at);
   } },
   { id: 174, sql: retireCheckSettings },
-  { id: 176, sql: questionSources },
-  { id: 179, sql: runRestarts },
   { id: 181, sql: forgeNotifications },
   { id: 182, sql: sessionJoin },
-  { id: 183, sql: runnerLabels },
+  { id: 183, sql: hardwareEnrollment },
+  { id: 187, sql: runnerLabels },
 ];

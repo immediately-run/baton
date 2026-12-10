@@ -199,12 +199,10 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
   it.each(['first post', 'refresh', 'new head'])('restores a person-leg arrival across two moves on a stale placement at %s', async (when) => {
     const person = {
       ...roadmapPr,
-      legs: { ...roadmapPr.legs, decide: { from: ['reviewed'], to: ['adjudicated'], kind: 'person', asks: 'owner',
-        options: [{ id: 'ship', reached: 'adjudicated', grants: ['review'] }],
-      } },
+      legs: { ...roadmapPr.legs, decide: { from: ['reviewed'], to: ['adjudicated'], kind: 'person', asks: 'owner' } },
     };
     const registry = [course(4, 4, { course: person })];
-    const question = { id: 'q-1' };
+    const question = { id: 'q-1', options: [{ id: 'ship', reached: 'adjudicated' }] };
     const stale = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['decide', 'ready']]);
     git.registry = registry;
     git.add('A', { question }, stale);
@@ -216,8 +214,6 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const backup = (await keyCall(admin, '/v1/admin/export')).json;
     expect(backup.sections.ticket_stations).toMatchObject([{ ticket_id: 'docs:A', station: 'adjudicated', next_source: 'baton' }]);
-    expect(backup.sections.run_restarts).toMatchObject([{ ticket_id: 'docs:A', leg: 'review', cause: 'grant', path_len: 2 }]);
-    expect(backup.sections).not.toHaveProperty('ticket_history');
     await wipe();
     await setClock(T0 + 60_000);
     expect((await adminPost('/v1/admin/import', backup)).status).toBe(200);
@@ -227,7 +223,6 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const secondBackup = (await keyCall(admin, '/v1/admin/export')).json;
     expect(secondBackup.sections.ticket_stations).toEqual(backup.sections.ticket_stations);
-    expect(secondBackup.sections.run_restarts).toEqual(backup.sections.run_restarts);
     await wipe();
     await setClock(T0 + 120_000);
     expect((await adminPost('/v1/admin/import', secondBackup)).status).toBe(200);

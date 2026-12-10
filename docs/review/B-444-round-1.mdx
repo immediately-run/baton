@@ -1,0 +1,15 @@
+---
+title: B-444 review round 1
+description: Two blocking findings on the packaged CLI and filing warning answers, both fixed.
+---
+
+- Reviewed head: `ee50a975aa38271f0c7287512db62124a8179f2d`.
+- Forge review: [PR #752, round 1](https://github.com/immediately-run/baton/pull/752#pullrequestreview-6262643136).
+- Verdict: [changes](https://github.com/immediately-run/baton/pull/752#issuecomment-7555002379).
+
+1. [Blocking: the packaged CLI enters the spec script before dispatch](https://github.com/immediately-run/baton/pull/752#discussion_r4858412942).
+   Fixed by separating the spec-part reader from the script entry point. The package check now
+   runs a named filing check with the installed binary and verifies its rule-status warning.
+2. [Blocking: a criterion answer transfers to a different item when the list is edited](https://github.com/immediately-run/baton/pull/752#discussion_r4858412958).
+   Fixed by naming the criterion by its normalized text, not its ordinal. The regression
+   covers deletion, insertion, reordering, rewrapping, and a change to the criterion text.

@@ -126,18 +126,6 @@ export class Stations {
       if (g && !outside && prevRow?.next_source === 'baton' && g.ends.has(prevRow.station)) {
         st = { ...given, station: prevRow.station, path: prev!, next_leg: null, next: [],
           next_source: 'baton', handoff_url: null };
-      } else if (g && prevRow?.next_source === 'baton' && prevRow.next_leg && g.legs.get(prevRow.next_leg)?.person) {
-        // A sync cannot replace the person's queued turn with a runner leg (R-BTN-116).
-        st = { ...given, station: prevRow.station, path: prev!, next_leg: prevRow.next_leg, next_source: 'baton',
-          handoff_url: prevRow.handoff_url, next: [{ leg: prevRow.next_leg, state: 'ready', waiting_on: null }] };
-      } else if (g && !outside && prevRow?.next_source === 'baton' && prevRow.next_leg == null
-        && g.legs.get(prev?.at(-1)?.leg ?? '')?.answerSource === 'person') {
-        // A placement after a direct answer must extend the accepted arrival, not undo it.
-        const next = given.next_leg == null ? undefined : g.legs.get(given.next_leg);
-        const matches = given.station === prevRow.station && JSON.stringify(given.path) === prevRow.path
-          && next?.from.includes(prevRow.station) && !next.person && !next.arrives && !next.reconciles;
-        st = { ...given, station: prevRow.station, path: prev!, next_leg: matches ? given.next_leg : null,
-          next: matches ? given.next.filter((n) => n.leg === given.next_leg) : [], next_source: 'baton', handoff_url: null };
       } else if (!outside && pending.has(id) && prevRow?.station === given.station
         && prevRow.path === JSON.stringify(given.path)
         && (prevRow.next_leg == null || given.next_leg === prevRow.next_leg)) {

@@ -1,17 +1,17 @@
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { SESSION_COOKIE } from '../admin';
-import { checkAttestation, checkConditionResolve, checkNeedMet } from '../validate';
+import { checkAttestation, checkConditionResolve, checkNeedMet, checkSyncKeyAdd, checkSyncKeyRevoke } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
-import { acceptsUnattestedHumanKey, type HumanKeyMinimum } from '../policy';
+import { type HumanKeyMinimum } from '../policy';
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite, liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 import { ACTIONS, admitsSession } from '../actions';
 import { mintLegJoin } from '../legJoin';
 import { authenticated, verifySigned, type PersonPrincipal } from './principal';
 
-type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState'>;
+type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'adminKeys' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState'>;
 
 export function admitsBreakGlass(method: string, pathname: string): boolean {
   return (method === 'PUT' && /^\/v1\/owner\/[^/]+\/policy$/.test(pathname))
@@ -35,9 +35,16 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   if (!principal.breakGlass && !core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
   const actor = `owner:${fp}`;
   const rest = o[2];
+  const policy = core.policies.current(repo)?.policy;
+  if (m !== 'GET' && m !== 'HEAD' && policy) {
+    const facts = core.policies.facts(repo);
+    if ((principal.breakGlass || facts.humans.has(fp)) && !core.policies.humanKeyAllowed(fp, policy.human_key)) {
+      throw new BatonError('forbidden', 'this human-only key is suspended under the hardware minimum (R-BTN-185)');
+    }
+  }
   if (m === 'POST' && rest === 'tokens') {
     const b = await body();
-    const authorize = await core.admin.tokenAuthorizer(repo, fp);
+    const authorize = await core.admin.memberAuthorizer(repo, fp);
     return json(await new RegistrationTokens(core.store, () => core.now()).mint(repo, actor, b, () => {
       requireOwnerWrite(core.ownerState);
       authorize();
@@ -48,7 +55,7 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   const token = /^tokens\/([^/]+)\/revoke$/.exec(rest);
   if (m === 'POST' && token) {
     const b = await body();
-    const authorize = await core.admin.tokenAuthorizer(repo, fp);
+    const authorize = await core.admin.memberAuthorizer(repo, fp);
     return json(new RegistrationTokens(core.store, () => core.now()).revoke(repo, seg(token[1]), actor, b, () => {
       requireOwnerWrite(core.ownerState);
       authorize();
@@ -68,6 +75,33 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   const rg = /^grants\/([^/]+)\/revoke$/.exec(rest);
   if (m === 'POST' && rg) return json(await core.admin.revokeGrant(actor, repo, seg(rg[1]), await optionalBody()));
   if (m === 'POST' && rest === 'owners') return json(await core.admin.owners(actor, repo, await body()));
+  const syncKey = /^sync-keys\/([^/]+)\/revoke$/.exec(rest);
+  if (m === 'POST' && (rest === 'sync-keys' || syncKey)) {
+    // Not in admitsBreakGlass: a human-only line must also be a current owner here.
+    if (!req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key')) {
+      throw new BatonError('forbidden', 'sync key changes require a signed owner key (R-BTN-93)');
+    }
+    if (syncKey) {
+      const fingerprint = seg(syncKey[1]);
+      checkSyncKeyRevoke(fingerprint, await optionalBody());
+      const authorize = await core.admin.memberAuthorizer(repo, fp);
+      return json(core.store.transaction(() => {
+        requireOwnerWrite(core.ownerState);
+        authorize();
+        if (!core.registry.revokeSyncKey(repo, fingerprint)) throw new BatonError('not-found', `no live sync key ${fingerprint} on ${repo}`);
+        logEvent(core.store, core.now(), 'admin', actor, { act: 'sync-key-revoked', key: fingerprint, repository: repo }, null, null, repo);
+        return { ok: true };
+      }));
+    }
+    const { public_key, role } = checkSyncKeyAdd(await body());
+    const authorize = await core.admin.memberAuthorizer(repo, fp);
+    const fingerprint = await core.registry.addSyncKey(repo, public_key, role, actor, core.adminKeys(), (key) => {
+      requireOwnerWrite(core.ownerState);
+      authorize();
+      logEvent(core.store, core.now(), 'admin', actor, { act: 'sync-key-added', key, role, repository: repo }, null, null, repo);
+    });
+    return json({ ok: true, fingerprint });
+  }
   // B-113 (R-BTN-140's precedent): the repository's owners' consent to another repository's
   // tickets depending on theirs — the consent a dependency on a less visible repository needs
   // (§3.1). Given here, never by the dependent's own settings; `{withdraw: true}` takes it back.
@@ -84,7 +118,7 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     const b = await body();
     const breakGlass = new Set((await core.humanBreakGlass()).keys());
     const admins = await core.admin.adminFingerprints();
-    const personAnswerStops = (minimum: HumanKeyMinimum) => acceptsUnattestedHumanKey(minimum) && core.admin.hasHumanDecisionWriter(repo, breakGlass, admins) ? []
+    const personAnswerStops = (minimum: HumanKeyMinimum) => core.admin.hasHumanDecisionWriter(repo, breakGlass, admins, minimum) ? []
       : core.questions.answerableLegs(repo);
     return json(core.store.transaction(() => core.policies.put(repo, b, forge, { credential: fp, label: actor }, { breakGlass, personAnswerStops })));
   }
@@ -159,11 +193,10 @@ export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin' | 'sto
  *  registered with a signature by an existing one, a revocation refused while a list or a
  *  floor needs the key. Signed by a human_only key: the tenant's registered ones and the
  *  host's BATON_HUMAN_KEYS lines. */
-export async function humanKeysRoute(core: Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'admin' | 'sql' | 'humanBreakGlass'>, req: Request): Promise<Response> {
+export async function humanKeysRoute(core: Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'admin' | 'humanBreakGlass'>, req: Request): Promise<Response> {
   if (!req.headers.has('X-Baton-Signed')) throw new BatonError('unauthenticated', 'sign with a human_only key (R-BTN-185)');
   const breakGlass = await core.humanBreakGlass();
-  const registered = new Map(core.sql<{ fingerprint: string; public_key: string }>('SELECT fingerprint, public_key FROM human_keys WHERE revoked_at IS NULL').map((k) => [k.fingerprint, k.public_key]));
-  const lookup = (fp: string) => breakGlass.get(fp) ?? registered.get(fp) ?? null;
+  const lookup = (fp: string) => breakGlass.get(fp) ?? core.admin.humanKeyLine(fp);
   const signed = await verifySigned(core, req, lookup);
   if (!lookup(signed.cred)) throw new BatonError('unauthenticated', 'the key is not registered or is revoked');
   const body = await readJson(signed.req);

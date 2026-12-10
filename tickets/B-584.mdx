@@ -1,0 +1,52 @@
+---
+id: B-584
+status: available
+topics: [baton, runners, claims]
+owns: {}
+prs: []
+title: B-584 — A runner is not offered a leg its CLI cannot run
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Before a claim, Baton compares the leg the ticket's course queues next with what the runner's CLI declares it can run; a mismatch refuses the claim as not eligible (named, counted like a missing capability) instead of handing out a claim whose output ends contract-output and holds the ticket."
+---
+
+**Brief:** the owner, 2026-12-09, after the postmortem of #731's landing: "yes" to filing this.
+
+## Why
+
+On 2026-12-09, after #731 added a `decide` leg the runners' CLI did not know, Baton kept handing bering
+claims. Each ended `released:cannot-finish:contract-output`, and each ticket was held, non-retryable: seven
+tickets in an hour and a half, each needing a retry by hand after the fix. A runner that cannot run a leg
+should not be offered it: the ticket should stay ready for one that can, and the refusal should say why.
+
+## What to build
+
+1. **The declaration.** A runner's heartbeat or claim names the leg kinds and output schemas its CLI runs
+   (for example `std:owner-question@1`).
+2. **The refusal.** When the leg the course queues next needs one the runner does not declare, the claim is
+   refused `not-eligible` with the missing leg or schema named, and `baton.unclaimable` counts it, as a
+   missing capability is counted. The ticket is not held.
+3. **The read.** The board and the runner's log show which runners cannot run a ticket's next leg.
+
+### Exit criteria
+
+- [ ] A test: a runner without `std:owner-question@1` asks for a ticket whose next leg needs it; the claim is
+  refused naming it, and the ticket stays ready.
+- [ ] `npm test` green.
+
+### Trust
+
+The runner's declaration of what its CLI runs is the runner key's own statement, as its capabilities are; Baton
+uses it only to refuse a claim, never to grant one, so a false declaration can lose the runner work, not gain it.
+
+### Invariants
+
+- **R-BTN-4.** Claim counting is unchanged; one more reason refuses a claim.
+- **R-BTN-75.** `baton.unclaimable` stays a report: what it counts gates nothing.
+
+## Status
+
+_filed 2026-12-09 from the postmortem of #731's landing, with the owner's "yes"; the id is Baton's sequence.
+Written by hand._

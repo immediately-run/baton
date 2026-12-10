@@ -39,7 +39,7 @@ import type { Blocks } from './blocks';
 import { dependencyAnswerId, goOnLabel, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
 import type { NoProgress } from './noProgress';
 import { DEPENDENCY, NO_PROGRESS, type Conditions } from './conditions';
-import { atRunLimit, countedRuns } from './runRestarts';
+import { countedRuns } from './runRestarts';
 import type { History } from './history';
 import type { RunnerFaults } from './runnerFaults';
 import type { IdleDetail, IdleGate } from './idleReasons';
@@ -66,7 +66,6 @@ export interface Ctx {
   random: Random;
   /** Where each ticket is, and its course's graph (R-BTN-70). */
   stations: Stations;
-  questions?: Pick<import('./questions').Questions, 'fromRun'>;
   outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queue' | 'pending' | 'restore' | 'refreshRetry' | 'retryAfterArrival'>;
   /** The owners' bars and settings (R-BTN-66, R-BTN-67). */
   admin: Admin;
@@ -1952,13 +1951,6 @@ export class Claims {
     return this.c.sessionHosts();
   }
 
-  /** R-BTN-63: the legs a claim's ticket has run as Baton counts them for `max_runs` — the path
-   *  it held at the claim (`start_path`) and the runs this claim started (B-335: the advance
-   *  reply's `run` reads the same list, so the holder's number and the bound agree). */
-  private countedRuns(g: Graph, leg: string, c: HeldClaim): number {
-    return countedRuns(this.c.store, g, c.ticket_id, leg, JSON.parse(c.start_path) as Step[], c.id);
-  }
-
   /** R-BTN-81: what a leg row of the history carries — the leg's run number on the ticket (its
    *  runs under any claim, this one included), the claim's snapshot and the course's version. */
   private legFacts(claimId: number, leg: string, runId: string | null = null) {
@@ -2012,16 +2004,6 @@ export class Claims {
     const offGraph = (why: string) => new BatonError('not-eligible', `off-graph: ${why}`, { rule: 1, rule_code: 'off-graph' });
     const station = resolveStation(g, c.station);
     if (!station) throw offGraph(`the claim's station ${c.station} is no longer in the course file`);
-    const queued = item.station?.next_leg;
-    if (queued && g.legs.get(resolveLeg(g, queued) ?? queued)?.person && b.leg != null) {
-      throw new BatonError('not-eligible', `not-selected: ${queued} is waiting for a person`, { rule: 1, rule_code: 'not-selected' });
-    }
-    if (b.next != null) {
-      const next = resolveLeg(g, b.next);
-      if (b.leg != null || !next || !g.legs.get(next)?.person) throw offGraph(`${b.next} is not a person continuation on a finishing advance`);
-      return this.advanceToPerson(c, g, station, next, b);
-    }
-    if (b.leg == null) throw offGraph('no starting leg');
     const leg = resolveLeg(g, b.leg);
     if (!leg) throw offGraph(`${b.leg} is not a leg of the course file`);
     const run = this.runningLeg(claimId);
@@ -2050,10 +2032,8 @@ export class Claims {
     }
     const max = g.legs.get(leg)!.maxRuns;
     if (max != null) {
-      const ran = this.countedRuns(g, leg, c);
-      // B-110 (§6.8): an owner's granted runs of this leg sit beside its `max_runs` for this
-      // ticket alone. This legacy `round` adjudication grant buys one round, not a restart.
-      if (atRunLimit(g, leg, ran, this.grantedRuns(c.ticket_id, leg))) throw new BatonError('not-eligible', `max-runs: ${leg} has run ${max} times`, { rule: 1, rule_code: 'max-runs' });
+      const used = countedRuns(this.c.store, g, c.ticket_id, leg, JSON.parse(c.start_path) as Step[], claimId);
+      if (used >= max + this.grantedRuns(c.ticket_id, leg)) throw new BatonError('not-eligible', `max-runs: ${leg} has run ${max} times`, { rule: 1, rule_code: 'max-runs' });
     }
     const advancing = this.runner(runnerId);
     // S-BTN-336: a finishing advance must gate the destination before recording the arrival.
@@ -2141,7 +2121,6 @@ export class Claims {
         claimId, seq, c.ticket_id, b.run_inputs.ticket.version, b.run_inputs.ticket.read_digest);
     }
     const started = this.legFacts(claimId, leg, runId);
-    const runNumber = this.countedRuns(g, leg, c);
     const contractVersion = contract.graph.legs.get(scriptLeg)!.version;
     const courseVersion = contract.version ?? started.row.course_version;
     this.exec('UPDATE claim_legs SET contract_version = ?, contract_course_version = ?, contract_leg = ? WHERE claim_id = ? AND seq = ?',
@@ -2153,8 +2132,7 @@ export class Claims {
     }
     if (resolved.inputs.length) this.c.history.record(started.ticket, { kind: 'inputs', ...started.row, course_version: courseVersion, leg_version: contractVersion,
       detail: { seq, names: resolved.inputs.map((i) => i.name) } });
-    this.c.history.record(started.ticket, { kind: 'leg-started', ...started.row,
-      detail: { from: at, ...(runNumber !== started.row.run ? { run_count: runNumber } : {}) } });
+    this.c.history.record(started.ticket, { kind: 'leg-started', ...started.row, detail: { from: at } });
     // R-BTN-62: only a reading numbered above the counter now can judge the claim stale.
     // R-BTN-90 (B-234): the advance that starts a run arms the claim's deadline when the leg
     // carries one (`deadline_s`, the file's `max_duration`) and clears it when it does not —
@@ -2176,7 +2154,7 @@ export class Claims {
     // dropped link says so, as a beat's answer does.
     // B-335 (R-BTN-63): and the run's number — the ticket's runs of the leg, this one included,
     // counted as the max-runs check above counts them, so the holder never recounts.
-    return { ok: true, station: at, next: this.nextLegs(c.ticket_id, at), run_id: runId, seq, inputs: resolved.inputs, run: runNumber, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
+    return { ok: true, station: at, next: this.nextLegs(c.ticket_id, at), run_id: runId, seq, inputs: resolved.inputs, run: countedRuns(this.c.store, g, c.ticket_id, leg, JSON.parse(c.start_path) as Step[], claimId), ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
   }
 
   /** `POST /v1/runner/claims/{id}/end` (§6.5, R-BTN-8, R-BTN-71). A retried identical end is a no-op. */
@@ -2294,37 +2272,6 @@ export class Claims {
     this.finish(c.id, c.ticket_id, e.status, e.end_reason, `runner:${runnerId}`, { ended_at_sha: e.ended_at_sha, detail: e.detail, error: e.error, reached, finished, evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: e.next, localOrder });
     if (e.unsupported) this.c.conditions.unsupported(c.ticket_id, c.id, endingRun, e.unsupported);
     return { ok: true, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
-  }
-
-  /** R-BTN-116: an arrival that queues a person has no corresponding starting run. */
-  private advanceToPerson(c: HeldClaim, g: Graph, station: string, next: string, b: ReturnType<typeof checkAdvance>): AdvanceAnswer {
-    const run = this.runningLeg(c.id);
-    const running = run && resolveLeg(g, run.leg);
-    const reached = b.reached && resolveStation(g, b.reached);
-    if (!run || !running || !reached || !g.legs.get(running)?.to.includes(reached) || !leaves(g, next, reached)) {
-      throw new BatonError('not-eligible', `off-graph: cannot finish at ${b.reached} and queue ${next}`, { rule: 1, rule_code: 'off-graph' });
-    }
-    this.checkPosition(c.ticket_id, g, running, station, reached, next);
-    this.checkEntry(repositoryOf(c.ticket_id), g, reached, b.outputs);
-    this.recordOutputs(c.ticket_id, c.id, run, this.contract(c.id, g).graph, b.outputs);
-    const runner = this.runner(c.runner_id);
-    const dropped = b.session_url != null ? sessionLinkWhy(b.session_url, this.sessionHosts()) : null;
-    if (dropped) this.event('discrepancy', `runner:${c.runner_id}`, { sub: 'session-url', why: dropped }, c.ticket_id, c.id);
-    const path = modelsOutsideWork(g) ? undefined : this.completedPath(c.id, c.start_path);
-    this.exec('UPDATE claim_legs SET to_station = ?, finished_at = ?, evidence = ? WHERE claim_id = ? AND seq = ?', reached, this.c.now(), b.evidence, c.id, run.seq);
-    if (b.session_url != null && !dropped) this.exec('UPDATE claim_legs SET session_url = ?, session_incarnation = ? WHERE claim_id = ? AND seq = ?', b.session_url, runner.incarnation, c.id, run.seq);
-    this.exec('UPDATE claims SET station = ?, leg = NULL, deadline_at = NULL WHERE id = ?', reached, c.id);
-    this.c.runnerFaults.outcome(runner.credential_id);
-    this.finishExhaustedRetry(c.ticket_id, c.course_id, run.leg);
-    if (run.run_id != null) this.c.conditions.runEnded(c.id, run.run_id);
-    const f = this.legFacts(c.id, run.leg, run.run_id);
-    this.c.history.record(f.ticket, { kind: 'leg-finished', ...f.row, reached, next_leg: next,
-      ...(b.evidence ? { detail: { evidence: b.evidence } } : {}) });
-    this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg: running, reached }, next, path);
-    this.c.questions?.fromRun(c.ticket_id, next, g.legs.get(next)!, run.run_id);
-    this.c.scope.exceeded(c.id, b.scope_exceeded);
-    if (b.scope_exceeded?.dropped) this.event('scope-invalid', `runner:${c.runner_id}`, { dropped: b.scope_exceeded.dropped, claim: c.id }, c.ticket_id, c.id);
-    return { ok: true, station: reached, ...(dropped ? { session_url_dropped: dropped } : {}) };
   }
 
   private checkPosition(id: string, g: Graph, leg: string, from: string, reached: string, next: string | null) {
@@ -2918,23 +2865,9 @@ export class Claims {
     return this.grants(item)[leg] ?? 0;
   }
 
-  /** R-BTN-63 (S-BTN-389): the option starts a fresh allowance, without renumbering outputs. */
-  restartRuns(ticket: string, leg: string): void {
-    this.exec(`INSERT INTO run_restarts (ticket_id, leg, history_id, cause, at, path_len)
-      SELECT ticket_id, ?, COALESCE((SELECT MAX(id) FROM ticket_history WHERE ticket_id = ?), 0), 'grant', ?, path_len
-      FROM ticket_stations WHERE ticket_id = ?
-      ON CONFLICT (ticket_id, leg) DO UPDATE SET history_id = excluded.history_id, cause = excluded.cause,
-        at = excluded.at, path_len = excluded.path_len`, leg, ticket, this.c.now(), ticket);
-    const grants = this.grants(ticket);
-    if (Object.hasOwn(grants, leg)) {
-      delete grants[leg];
-      this.exec('UPDATE ticket_overrides SET runs_json = ? WHERE ticket_id = ?', JSON.stringify(grants), ticket);
-    }
-  }
-
   /** B-110 (§6.8): an answer's grant — `runs` more of `leg` for this ticket, beside every other
    *  leg's grant (each leg its own key: granting one never resets another). */
-  grantRuns(item: string, actor: string, leg: string, runs: number): void {
+  private grantRuns(item: string, actor: string, leg: string, runs: number): void {
     const ticket = this.item(item);
     const graph = ticket?.course ? this.stations.graph(repositoryOf(item), ticket.course) : null;
     const max = graph?.legs.get(leg)?.maxRuns;
@@ -3096,7 +3029,13 @@ export class Claims {
         if (restart === 'park') this.hold(id, 'parked', actor);
         if (row.type === NO_PROGRESS && restart === 'grant') {
           const { leg } = JSON.parse(row.detail_json ?? '{}') as { leg: string };
-          this.restartRuns(id, leg);
+          const boundary = this.rows<{ id: number }>('SELECT MAX(id) AS id FROM ticket_history WHERE ticket_id = ?', id)[0].id;
+          this.exec(`INSERT INTO run_restarts (ticket_id, leg, history_id, cause, at) VALUES (?, ?, ?, 'grant', ?)
+            ON CONFLICT(ticket_id, leg) DO UPDATE SET history_id = excluded.history_id, cause = excluded.cause, at = excluded.at`,
+          id, leg, boundary, this.c.now());
+          const grants = this.grants(id);
+          delete grants[leg];
+          this.exec('UPDATE ticket_overrides SET runs_json = ? WHERE ticket_id = ?', JSON.stringify(grants), id);
         }
         this.c.blocks.write([id], ['condition']);
       } else if (row.type === 'baton.retries' || row.type === 'baton.contract') {

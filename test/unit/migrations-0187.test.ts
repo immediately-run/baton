@@ -5,12 +5,12 @@ import type { Baton } from '../../src/cloudflare/baton';
 import { MIGRATIONS } from '../../src/migrations';
 import { rewindOutsideNeeds, seedLegacyQueueHealthRunners } from '../lib/migrationRewind';
 
-it('backfills runner labels from a database on 0182 without reclassifying legacy leases', async () => {
-  const stub = env.BATON.get(env.BATON.idFromName('migrations-0183'));
+it('backfills runner labels after hardware enrollment without reclassifying legacy leases', async () => {
+  const stub = env.BATON.get(env.BATON.idFromName('migrations-0187'));
   await runInDurableObject(stub, (o: Baton, state: DurableObjectState) => {
     const sql = state.storage.sql;
     rewindOutsideNeeds(sql);
-    for (const m of MIGRATIONS.filter(({ id }) => id > 155 && id < 183)) {
+    for (const m of MIGRATIONS.filter(({ id }) => id > 155 && id < 187)) {
       sql.exec(m.sql);
       sql.exec('INSERT INTO _baton_migrations VALUES (?, 1)', m.id);
     }
