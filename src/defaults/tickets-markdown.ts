@@ -50,6 +50,8 @@ export interface TicketSource {
   versions?: 'pinned' | 'current' | null;
   /** Report live tickets with no rank as missing orders, without changing source identity. */
   reportUnranked?: boolean;
+  /** The source's depends_at entries are Markdown waits_for, resolved and checked as such. */
+  markdownWaits?: boolean;
   /** One ticket as the leg reads it, at `version` for a pinned source. Required of a source
    *  that declares `versions`. */
   read?(id: string, o?: { version?: string | null; checkout?: string }): Promise<{ version?: string; ticket: unknown }>;
@@ -212,6 +214,7 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
       throw new Error(`${f.path}: repos names ${unknown}, which the baton.json repos map does not resolve`);
     }
     const dep = strList(fm.depends_on);
+    const waits = [...new Set(strList(fm.waits_for))];
     const rawNeeds = fm.needs ?? [];
     if (!Array.isArray(rawNeeds) || rawNeeds.length > OUTSIDE_NEEDS_MAX) {
       throw new Error(`${f.path}: needs must be a list of at most ${OUTSIDE_NEEDS_MAX}`);
@@ -235,6 +238,7 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
       operator_only: tags.includes('OP'),
       expedite: tags.includes('EXPEDITE'),
       depends_on: dep,
+      ...(waits.length ? { depends_at: waits.map((ticket) => ({ ticket, done: true as const })) } : {}),
       ...(needs.length ? { outside_needs: needs } : {}),
       blocked_by: [],
       repos: resolved as string[],

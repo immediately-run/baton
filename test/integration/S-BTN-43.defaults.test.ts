@@ -169,6 +169,27 @@ describe('S-BTN-43 a repository with no course code', () => {
     expect(await rows('SELECT leg, on_ticket, why FROM ticket_dependents WHERE ticket_id = ?', 'docs:T-2'))
       .toEqual(expect.arrayContaining([{ leg: 'review', on_ticket: 'docs:T-1', why: 'not-at' }]));
   });
+  it('Baton’s Markdown override posts whole-ticket waits without rewriting depends_on', async () => {
+    await init(repo.dir, '--own');
+    repo.write('.baton/tickets.mjs', readFileSync('.baton/tickets.mjs', 'utf8'));
+    repo.write('tickets/A-1.mdx', '---\nid: A-1\nwaits_for: [A-2]\n---\n');
+    repo.write('tickets/A-2.mdx', '---\nid: A-2\n---\n');
+    repo.write('tickets/A-3.mdx', '---\nid: A-3\ndepends_on: [A-2]\n---\n');
+    repo.commit();
+    await repo.sync();
+    const blocks = () => rows("SELECT leg, ref FROM ticket_blocks WHERE ticket_id = ? AND kind = 'ticket'", 'docs:A-1');
+    expect(await blocks()).toEqual([{ leg: '', ref: 'docs:A-2@done' }]);
+    expect(await recommendable('A-1')).toHaveLength(0);
+    expect(await rows("SELECT depends_on, depends_at FROM tickets WHERE id = 'docs:A-3'"))
+      .toEqual([{ depends_on: '["A-2"]', depends_at: '[]' }]);
+
+    repo.write('tickets/A-2.mdx', '---\nid: A-2\nstatus: done\n---\n');
+    repo.commit();
+    await repo.sync();
+    expect(await blocks()).toEqual([]);
+    expect(await recommendable('A-1')).toHaveLength(1);
+  });
+
   it('names unranked open tickets, updates one advisory condition and closes it when ranked', async () => {
     await init(repo.dir, '--own');
     for (let i = 10; i < 61; i++) repo.write(`tickets/extra-${i}.md`, `---\nid: T-${i}\n---\n`);
@@ -311,6 +332,19 @@ describe('S-BTN-43 a repository with no course code', () => {
     await repo.sync();
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'fixed', next_leg: 'run-tests' });
     expect((await nextOf('T-1'))[0]).toMatchObject({ leg: 'run-tests', state: 'ready' });
+    // S-BTN-72: a new wait gates a later leg without changing its station.
+    expect(await recommendable('T-1')).toHaveLength(1);
+    repo.write('tickets/first.md', '---\nid: T-1\ntitle: First\nwaits_for: [T-3]\n---\n');
+    repo.commit();
+    await repo.sync();
+    expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'fixed', next_leg: 'run-tests' });
+    expect(await rows("SELECT leg, ref FROM ticket_blocks WHERE ticket_id = ? AND kind = 'ticket'", 'docs:T-1'))
+      .toEqual([{ leg: '', ref: 'docs:T-3@done' }]);
+    expect(await recommendable('T-1')).toHaveLength(0);
+    repo.write('tickets/third.md', '---\nid: T-3\nstatus: done\n---\n');
+    repo.commit();
+    await repo.sync();
+    expect(await recommendable('T-1')).toHaveLength(1);
     const second = gate(40);
     await recorded(second);
     repo.facts = [fact(7, 'open', ['success'], changes, T0 - 50, [first, second], [T0 - 200, T0 - 50])];
@@ -530,11 +564,13 @@ describe('S-BTN-43 --latest, as the workflow runs it', () => {
       execFileSync('git', ['clone', '-q', '--bare', repo.dir, bare], { stdio: 'ignore' });
       execFileSync('git', ['-C', repo.dir, 'remote', 'add', 'origin', bare], { stdio: 'ignore' });
       execFileSync('git', ['clone', '-q', bare, other], { stdio: 'ignore' });
-      writeFileSync(join(other, 'tickets', 'fifth.md'), '---\nid: T-5\ntitle: Fifth\n---\n');
+      writeFileSync(join(other, 'tickets', 'fifth.md'), '---\nid: T-5\ntitle: Fifth\nwaits_for: [T-1]\n---\n');
       for (const a of [['add', '-A'], ['-c', 'user.email=o@t', '-c', 'user.name=o', 'commit', '-qm', 'T-5'], ['push', '-q', 'origin', 'HEAD:main']]) execFileSync('git', ['-C', other, ...a], { stdio: 'ignore' });
       const newest = execFileSync('git', ['-C', other, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
       await repo.sync('--latest', 'main');
-      expect(await rows('SELECT id FROM tickets WHERE id = ?', 'docs:T-5')).toEqual([{ id: 'docs:T-5' }]);
+      expect(await rows('SELECT id, depends_at FROM tickets WHERE id = ?', 'docs:T-5')).toEqual([
+        { id: 'docs:T-5', depends_at: JSON.stringify([{ ticket: 'T-1', done: true }]) },
+      ]);
       // The checkout now sits at the newest main, detached: the commit it posted.
       expect(execFileSync('git', ['-C', repo.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()).toBe(newest);
     } finally {

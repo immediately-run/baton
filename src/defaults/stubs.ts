@@ -87,6 +87,7 @@ export default {
   // with no version.
   versions: 'pinned',
   reportUnranked: true,
+  markdownWaits: true,
   async tickets(ctx) {
     const files = readItems(ctx.root, ctx.settings.items);
     return observeMarkdownNeeds(stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items));
