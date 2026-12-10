@@ -346,6 +346,26 @@ describe('S-BTN-41 the runner', () => {
     expect(await rows('SELECT status, end_reason FROM claims')).toEqual([{ status: 'completed', end_reason: 'suspended:built' }]);
   }, 30_000);
 
+  it('S-BTN-72: a whole-ticket wait posted during build refuses check and suspends at built', async () => {
+    home.leg('build', `return { reached: 'built', next: 'check' };`);
+    home.leg('check', `return { reached: 'checked', next: 'merge' };`);
+    home.commit();
+    const stations = { 'T-1': placed('filed', [], [['build', 'ready']]), 'T-2': placed('filed', [], [['build', 'ready']]) };
+    const target = ticket('T-2', { course_id: 'relay' });
+    await home.post(stations, [ticket('T-1', { course_id: 'relay' }), target]);
+    let refused: unknown;
+    const runner = makeRunner({}, async (req) => {
+      if (!new URL(req.url).pathname.endsWith('/advance') || (await req.clone().json()).leg !== 'check') return hostCall(req);
+      await home.post(stations, [ticket('T-1', { course_id: 'relay', depends_at: [{ ticket: 'T-2', done: true }] }), target]);
+      const response = await hostCall(req);
+      refused = await response.clone().json();
+      return response;
+    });
+    expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'suspended:built', reached: 'built' });
+    expect(refused).toMatchObject({ code: 'blocked' });
+    expect(await rows('SELECT leg, to_station FROM claim_legs ORDER BY seq')).toEqual([{ leg: 'build', to_station: 'built' }]);
+  }, 30_000);
+
   it('S-BTN-63: a refused advance preserves the evidence of a finished self-loop', async () => {
     const CHAINED = { ...relay, legs: {
       ...relay.legs,
