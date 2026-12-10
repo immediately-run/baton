@@ -224,7 +224,7 @@ describe('B-240 Running and Timeline in joined queries', { timeout: 120_000 }, (
     // intervening service ticks without running the reaper over the test's fixture.
     await setLastServedAt(T0 + 21 * H - 60_000);
     await setRunnerLastSeen(a.id, T0 + 21 * H);
-    session = await adminSession(admin); // a session lives 4 hours (R-BTN-155)
+    session = await adminSession(admin); // a session lives 12 hours (R-BTN-155)
     await sameAsBefore(session, T0 + 21 * H);
   });
 
