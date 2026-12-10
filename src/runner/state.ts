@@ -6,6 +6,7 @@
 // spool of transcript pointers and activity rows sits beside it (never in it, R-BTN-20).
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { AdvanceAnswer, NextLegs } from '../shared/runner-wire';
 
 export interface RunnerState {
   runner_id: number | null;
@@ -52,6 +53,18 @@ export interface PersistedClaim {
   at?: string | null;
   handle?: Record<string, unknown> | null;
   ctx?: Record<string, unknown> | null;
+  /** S-BTN-210: the saved handle/ctx still name the finished leg, not this successor. */
+  kept?: {
+    script: string;
+    leg: string;
+    at: string;
+    next: NextLegs;
+    runId: string | null;
+    seq: number | null;
+    run: number | null;
+    inputs: AdvanceAnswer['inputs'];
+    since: number;
+  };
 }
 
 export const emptyState = (): RunnerState => ({ runner_id: null, incarnation: null, secret: '', claim: null, last_ok: null, lease_timeout_s: null, lease_lost: false, lease_lost_because: null, declared: null });

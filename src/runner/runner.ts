@@ -10,6 +10,7 @@ import { BatonApi, BatonRefusal, batonUnreachable } from './api';
 import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
 import { builtinExecutor, type Executor, type Handle } from './executor';
 import { StateFile, leaseLostFrom, type PersistedClaim } from './state';
+import { SessionLifecycle } from './lifecycle';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
 import { Sidecar, BEAT_MS } from './sidecar';
 import { MachineLocks } from './machineLocks';
@@ -787,6 +788,8 @@ export class Runner {
         slot.nonce = p.nonce;
         slot.requestId = p.request_id;
         slot.verifiedTicketText = p.verified_ticket_text;
+        slot.place = { run_id: p.run_id, seq: p.seq, leg: p.leg, at: p.at, handle: p.handle,
+          ctx: p.ctx, review_ticket_dir: p.review_ticket_dir, kept: p.kept };
         this.epoch++;
         this.slots.add(slot);
         this.persisted = this.persisted.filter((x) => x.id !== p.id);
@@ -795,26 +798,30 @@ export class Runner {
         const task = this.track(this.runInSlot(reattached.claim, slot, {
           leg: p.leg!, at: p.at!, runId: p.run_id ?? null, seq: p.seq ?? null, ctx: p.ctx!, handle: reattached.handle,
           reviewTicketDir: p.review_ticket_dir,
+          kept: p.kept, lifecycle: reattached.lifecycle,
         }));
         if (this.concurrency === 1) this.resumed.push(task);
         continue;
       }
-      this.log(`baton: claim ${p.id} on ${p.ticket_id} was held before this restart and its leg cannot be reattached (${reattached.why}) — ending it released:cannot-finish:transient (R-BTN-72)`);
+      this.log(`baton: claim ${p.id} on ${p.ticket_id} was held before this restart and its leg session ${String(p.handle?.session_id ?? '?')} cannot be reattached (${reattached.why}) — ending it released:cannot-finish:transient (R-BTN-72)`);
       drop();
-      await this.sidecar.endQuietly(p.id, { end_reason: 'released:cannot-finish:transient', next: null });
+      await this.sidecar.endQuietly(p.id, { end_reason: 'released:cannot-finish:transient', ...(p.kept ? { reached: p.kept.at, next: p.kept.leg } : { next: null }) });
     }
   }
 
   /** R-BTN-72 (B-188): reconnect to a persisted claim's running leg — the executor's `reattach`
    *  over the handle its state kept, and the claim's answer again by its `request_id` (the same
    *  claim, G-BTN-2) — or why not. */
-  private async reattach(p: PersistedClaim): Promise<{ handle: Handle; claim: ClaimAnswer } | { why: string }> {
+  private async reattach(p: PersistedClaim): Promise<{ handle: Handle; claim: ClaimAnswer; lifecycle?: SessionLifecycle } | { why: string }> {
     const reattach = this.executor.reattach;
     if (typeof reattach !== 'function') return { why: `the ${this.executor.source} executor offers no reattach` };
     if (!p.handle || !p.leg || !p.at || !p.ctx || !p.request_id) return { why: 'no leg session was running' };
     let handle: Handle | null;
+    // This allocation was already ready; reattach only resumes observing it.
+    const lifecycle = p.kept && this.executor.api === 2 ? new SessionLifecycle() : undefined;
+    lifecycle?.observe({ kind: 'ready', at: this.now() });
     try {
-      handle = await reattach.call(this.executor, p.handle);
+      handle = await reattach.call(this.executor, p.handle, lifecycle?.observe);
     } catch (e) {
       return { why: `the executor's reattach failed (${msg(e)})` };
     }
@@ -822,7 +829,7 @@ export class Runner {
     try {
       const claim = await this.o.api.claim({ request_id: p.request_id });
       if (claim?.claim_id !== p.id) throw new Error(`the request answered claim ${String(claim?.claim_id)}`);
-      return { handle, claim };
+      return { handle, claim, lifecycle };
     } catch (e) {
       await this.executor.stop(handle, 'cannot-resume').catch(() => {});
       return { why: `the claim's answer could not be read again (${msg(e)})` };
@@ -898,6 +905,7 @@ export class Runner {
         },
         isStopping: () => this.stopped,
         isDraining: () => this.draining,
+        stopWaiting: this.stopClaiming.signal,
       });
   }
 

@@ -9,8 +9,9 @@ export class SessionLifecycle {
   private lastSetup?: ExecutorEvent;
   readyAt?: number;
   loss?: Extract<ExecutorEvent, { reason: string }>;
-  private signalLoss!: () => void;
-  readonly lost = new Promise<void>((resolve) => { this.signalLoss = resolve; });
+  private readonly lossController = new AbortController();
+  readonly lossSignal = this.lossController.signal;
+  readonly lost = new Promise<void>((resolve) => { this.lossSignal.addEventListener('abort', () => resolve(), { once: true }); });
 
   constructor(private readonly onReady?: (at: number) => void) {}
 
@@ -27,7 +28,7 @@ export class SessionLifecycle {
       }
     } else if (event.kind === 'lost' && !this.loss) {
       this.loss = event;
-      this.signalLoss();
+      this.lossController.abort();
     }
   };
 
