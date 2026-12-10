@@ -21,6 +21,7 @@ import { Runner, stampLine, withTimestamps, type RunnerOptions } from './runner'
 import { LEG_PROCESS as LEG_WRAPPER, loadExecutor } from './executor';
 import { readMaskEnv, runnerConfigPath, underBatonDirectory } from './mask';
 import { coursePath } from '../defaults/course-tree';
+import { parseSource } from '../defaults/course-source';
 import { resolveSource } from '../defaults/sync';
 import { rejectRetiredCourseFields } from '../defaults/repo-source';
 import { runnerHome } from '../defaults/homes';
@@ -212,14 +213,14 @@ const settingsVersion = (batonJson: Record<string, unknown> | null, readInterim:
   return typeof data?.skills_version === 'number' ? data.skills_version : null;
 };
 
-function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: () => number | null, courseVersion?: (id: string) => unknown): RunnerOptions['courses'] | null {
+function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: () => number | null, courseVersion?: (id: string, source: unknown) => unknown): RunnerOptions['courses'] | null {
   if (batonJson?.courses !== undefined) {
     if (!Array.isArray(batonJson.courses)) throw new Error('.baton/baton.json courses must be an array');
     const named: { course: string; version: number | null }[] = [];
     let fallback: number | null | undefined;
     for (const c of batonJson.courses as Record<string, unknown>[]) {
       if (!c || typeof c.id !== 'string' || (c.version !== undefined && typeof c.version !== 'number')) throw new Error('.baton/baton.json courses[] entries must be {id, version?, ...}');
-      const version = c.version ?? courseVersion?.(c.id);
+      const version = c.version ?? courseVersion?.(c.id, c.source);
       if (version === undefined && fallback === undefined) fallback = versionOf();
       if (version !== undefined && typeof version !== 'number') throw new Error(`course ${c.id}: version must be a number`);
       named.push({ course: c.id, version: version ?? fallback ?? null });
@@ -418,9 +419,25 @@ function hadExplicitCourses(home: string, repository: string): boolean {
     }
   }
   const needsInterim = Symbol('needs interim settings');
-  const validExplicit = (config: Record<string, unknown>, fallback: () => Record<string, unknown> | null) => {
+  const historicalVersion = (tip: string, id: string, source: unknown) => {
+    const path = `${coursePath(id)}/course.json`;
+    if (source !== undefined) {
+      if (typeof source !== 'string') throw new Error('invalid historical course source');
+      parseSource(source);
+      // The declaration, not the remote's current availability/version, is the evidence.
+      return 1;
+    }
+    try {
+      const [blob] = resolveBlobs([tip], path);
+      return blob ? configAt(blob.oid)?.version : undefined;
+    } catch (error) {
+      firstBlobError ??= { error };
+      return undefined;
+    }
+  };
+  const validExplicit = (tip: string, config: Record<string, unknown>, fallback: () => Record<string, unknown> | null) => {
     let declared: RunnerOptions['courses'] | null;
-    try { declared = explicitCourses(config, () => settingsVersion(config, fallback)); }
+    try { declared = explicitCourses(config, () => settingsVersion(config, fallback), (id, source) => historicalVersion(tip, id, source)); }
     catch (e) {
       if (e === needsInterim) return needsInterim;
       return false;
@@ -441,13 +458,17 @@ function hadExplicitCourses(home: string, repository: string): boolean {
   const results = new Map<string, boolean | typeof needsInterim>();
   const checkedPairs = new Set<string>();
   for (const batch of settingsBatches(resolveBlobs(revisions, COURSE_SETTINGS))) {
-    const pending: { tip: string; oid: string; config: Record<string, unknown> }[] = [];
+    const pending: { tip: string; key: string; config: Record<string, unknown> }[] = [];
     for (const { blob, index, config } of batch) {
       if (blob === null || config === null) continue;
-      const result = results.get(blob.oid) ?? validExplicit(config, () => { throw needsInterim; });
+      const tip = revisions[index];
+      const ownsDefaults = Array.isArray(config.courses) && config.courses.some((c) => typeof c?.id === 'string' && c.version === undefined && c.source === undefined);
+      // The same arena config blob can have different course defaults at different tips.
+      const key = ownsDefaults ? `${blob.oid}:${tip}` : blob.oid;
+      const result = results.get(key) ?? validExplicit(tip, config, () => { throw needsInterim; });
       if (result === true) return true;
-      results.set(blob.oid, result);
-      if (result === needsInterim) pending.push({ tip: revisions[index], oid: blob.oid, config });
+      results.set(key, result);
+      if (result === needsInterim) pending.push({ tip, key, config });
     }
     // Finish these declarations before reading the next batch of older primary
     // blobs. Only resolve interim paths that the live parser actually needs.
@@ -455,9 +476,9 @@ function hadExplicitCourses(home: string, repository: string): boolean {
       for (const { blob, index, config } of fallbacks) {
         if (blob === null || config === null) continue;
         const entry = pending[index];
-        const pair = `${entry.oid}:${blob.oid}`;
+        const pair = `${entry.key}:${blob.oid}`;
         if (checkedPairs.has(pair)) continue;
-        if (validExplicit(entry.config, () => config) === true) return true;
+        if (validExplicit(entry.tip, entry.config, () => config) === true) return true;
         checkedPairs.add(pair);
       }
     }
@@ -477,8 +498,13 @@ export function courseReader(home: string, repository: string, chosen?: string, 
   return async () => {
     let config = settingsOf(home, COURSE_SETTINGS);
     if (Array.isArray(config?.courses)) {
+      const entries = config.courses;
+      const selected = chosen === undefined ? entries : entries.filter((entry) => entry?.id === chosen).slice(0, 1);
+      if (chosen !== undefined && !selected.length && !refreshing) {
+        throw new Error(`--course ${chosen}: the home checkout declares ${entries.map((entry) => entry?.id).filter((id) => typeof id === 'string').join(', ')}`);
+      }
       const courses = [];
-      for (const entry of config.courses) {
+      for (const entry of selected) {
         if (entry && typeof entry === 'object') rejectRetiredCourseFields(entry, `.baton/baton.json courses[${entry.id}]`);
         if (typeof entry?.id === 'string' && typeof entry.source === 'string' && entry.version === undefined) {
           const { entry: defaults } = await resolveSource(entry.id, entry.source, join(dirname(marker), 'baton-sources'), undefined, log);

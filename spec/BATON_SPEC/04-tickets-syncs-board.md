@@ -449,6 +449,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   named must be in the course file. Each attestation is validated by its type's schema and
   accepted with the post (R-BTN-191), and an arrival Baton does not apply is recorded unapplied (R-BTN-39). Confirmations are not
   posted; Baton derives them from the run's attestations (R-BTN-10).
+- **Board transport compatibility.** The server ignores the historical registry keys `skill`
+  and `step_kinds`. During the cutover sync still emits their legacy representation for older
+  servers, deriving it from the id and graph, not from either configuration file (R-BTN-134).
 - **Attestation transport.** The UTF-8 JSON encoding of the `attestations` list is at most
   1 MiB per request. A larger reading sends its earlier parts to the board endpoint as
   `{observation, attestation_part, attestations}`, numbered consecutively from one, in order,

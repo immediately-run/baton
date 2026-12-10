@@ -137,12 +137,12 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     await expect(courseReader(home, 'docs', 'realy')()).rejects.toThrow('--course realy: the home checkout declares');
   }, 30_000);
 
-  it.each([{ courses: [{ id: 'relay', version: 1 }] }, { course: 'relay', skills_version: 1 }])(
+  it.each([{ courses: [{ id: 'relay', version: 1 }] }, { course: 'relay', skills_version: 1 }, { courses: [{ id: 'relay' }] }])(
     'does not rediscover a removed course on the first restart from an older CLI (%j)', async (explicit) => {
       // Use a separate lineage so each declaration form is the only explicit one in history.
       git(source, ['switch', '--orphan', 'upgrade']);
       mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
-      writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+      writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify({ ...graph, version: 1 }));
       writeFileSync(join(source, settings), JSON.stringify(explicit));
       commit(source);
       git(home, ['fetch', 'origin', 'upgrade']);
@@ -157,6 +157,21 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
       expect(await courseReader(home, 'docs')()).toEqual([]);
     },
   );
+
+  it('only resolves sources for the selected course on startup and refresh', async () => {
+    const config = { courses: [{ id: 'relay', version: 3 }, { id: 'unavailable', source: 'not-a-source' }] };
+    writeFileSync(join(source, settings), JSON.stringify(config));
+    commit(source);
+    expect(refreshHome(home, log)).toBe(true);
+    const read = courseReader(home, 'docs', 'relay');
+    expect(await read()).toEqual([{ course: 'relay', version: 3 }]);
+    await expect(courseReader(home, 'docs')()).rejects.toThrow('not-a-source');
+
+    writeFileSync(join(source, settings), JSON.stringify({ courses: config.courses.slice(1) }));
+    commit(source);
+    expect(refreshHome(home, log)).toBe(true);
+    expect(await read()).toEqual([]);
+  });
 
   it('recovers an explicit declaration that was versioned by the interim settings at the time', async () => {
     git(source, ['switch', '--orphan', 'interim']);

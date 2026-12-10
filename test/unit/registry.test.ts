@@ -247,7 +247,10 @@ describe('the reserved branch namespaces (R-BTN-190, B-174)', () => {
 });
 
 
-it.each(['step_kinds', 'skill'])('S-BTN-426 refuses registry field %s by name', (field) => {
-  expect(() => checkRegistry([{ id: 'course', version: 1, min_runner_version: 1, [field]: null }]))
-    .toThrow(`registry[0].${field}: no longer accepted`);
+it('S-BTN-426 accepts a legacy registry post without trusting its retired metadata', () => {
+  const current = { id: 'course', version: 1, min_runner_version: 1, branch_pattern: 'claude/{ticket}-*', course: { legs: { implement: {} } } };
+  const legacy = { ...current, skill: 'baton-course', step_kinds: ['not-the-graph'] };
+  expect(checkRegistry([legacy])).toStrictEqual(checkRegistry([current]));
+  expect(checkRegistry([legacy])[0]).not.toHaveProperty('skill');
+  expect(checkRegistry([legacy])[0]).not.toHaveProperty('step_kinds');
 });

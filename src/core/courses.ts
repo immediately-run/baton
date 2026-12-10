@@ -177,9 +177,8 @@ export function checkRegistry(v: unknown): RegistryEntry[] {
     }
     const minRunnerVersion = r.min_runner_version ?? legacyMin;
     if (!int(minRunnerVersion, 0, r.version as number)) bad(`${at}.min_runner_version`, 'must be an integer from 0 to version');
-    for (const field of ['step_kinds', 'skill']) {
-      if (Object.hasOwn(r, field)) bad(`${at}.${field}`, 'no longer accepted');
-    }
+    // Older sync clients still send skill and step_kinds. The projection below discards
+    // them; only the validated graph supplies leg names.
     // An oversized file is a refusal of that course, as any file failing R-BTN-69 is: the previous
     // one stays in force and the board still advances. It is never stored or walked.
     let size = Infinity;

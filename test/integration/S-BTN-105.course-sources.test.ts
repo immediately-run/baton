@@ -39,11 +39,11 @@ const commit = (): string => {
 const settingsFile = () => join(dir, '.baton', 'baton.json');
 const facts = join(tmpdir(), `baton-s105-facts-${process.pid}.json`);
 /** One sync through the local host, with the recorded PR facts. */
-const sync = async (log: (line: string) => void = () => {}) => {
+const sync = async (log: (line: string) => void = () => {}, transport: (request: Request) => Promise<Response> = hostCall) => {
   setClock(T0 + (minutes += 11) * 60_000);
   const token = await syncToken();
   const args = parseSyncArgs(['--root', dir, '--url', ORIGIN, '--facts', facts], {});
-  await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: (req) => hostCall(req), log });
+  await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport, log });
 };
 
 beforeEach(async () => {
@@ -319,6 +319,42 @@ export async function run(ctx, standard) {
     writeFileSync(settingsFile(), JSON.stringify(settings));
     commit();
     await expect(sync()).rejects.toThrow(`courses[create-pr].${field}: no longer accepted`);
+  });
+
+  it('S-BTN-426 reads an own course from the posted commit, including its obsolete entry warning', async () => {
+    const config = JSON.parse(readFileSync(settingsFile(), 'utf8'));
+    writeFileSync(settingsFile(), JSON.stringify({ ...config, default_course: 'relay', courses: [{ id: 'relay' }] }));
+    const courseDir = join(dir, '.baton/courses/relay');
+    mkdirSync(courseDir, { recursive: true });
+    const courseFile = join(courseDir, 'course.json');
+    const graph = { start: 'filed', start_leg: 'review', end: ['done'], stations: { filed: {}, done: {} }, legs: { review: { from: ['filed'], to: 'done' } } };
+    writeFileSync(courseFile, JSON.stringify({ ...graph, version: 3, branch_pattern: 'work/{ticket}-*' }));
+    writeFileSync(join(courseDir, 'entry.json'), 'not JSON');
+    const stationFile = join(courseDir, 'sync.mjs');
+    writeFileSync(stationFile, `export default { stations({ branchPatterns }) {
+      if (branchPatterns[0] !== 'work/{ticket}-*') throw new Error('not the committed settings');
+      return { stations: { 'T-1': { station: 'filed', path: [], next_leg: 'review', next_source: 'course', next: [], bars: {} } }, markers: [], course_data: null };
+    } };`);
+    commit();
+    writeFileSync(courseFile, JSON.stringify({ ...graph, version: 8, branch_pattern: 'dirty/{ticket}-*' }));
+    writeFileSync(stationFile, 'throw new Error("not the committed station function");');
+    rmSync(join(courseDir, 'entry.json'));
+    const logs: string[] = [];
+    let posted = false;
+    await sync((line) => logs.push(line), async (req) => {
+      if (new URL(req.url).pathname === '/v1/sync/board') {
+        const { registry } = await req.clone().json() as { registry: Record<string, unknown>[] };
+        // The pre-cutover server requires both keys; they must not be config fields or graph keys.
+        expect(registry).toEqual([expect.objectContaining({ id: 'relay', version: 3, min_runner_version: 3,
+          skill: 'baton-relay', step_kinds: ['review'], course: graph })]);
+        posted = true;
+      }
+      return hostCall(req);
+    });
+    expect(posted).toBe(true);
+    expect(logs.join('\n')).toContain('.baton/courses/relay/entry.json is unused');
+    expect(await rows('SELECT version, branch_pattern FROM courses WHERE id = ?', 'relay'))
+      .toEqual([{ version: 3, branch_pattern: 'work/{ticket}-*' }]);
   });
 
   it('S-BTN-426 syncs course.json settings without entry.json; S-BTN-110 rechecks the fetched pin ancestry', async () => {
