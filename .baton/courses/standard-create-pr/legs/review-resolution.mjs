@@ -11,6 +11,10 @@ var __commonJS = (cb, mod) => function __require() {
     throw mod = 0, e;
   }
 };
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
     for (let key of __getOwnPropNames(from))
@@ -2496,15 +2500,15 @@ var CONTROL = /* @__PURE__ */ new Set([
   ".mcp.json"
 ]);
 function readOnlyWorkspace(ctx, instructions, git2, byteLimit) {
-  const { sha: sha2 } = ctx.snapshot;
+  const { sha: sha3 } = ctx.snapshot;
   const head = ctx.review_head;
-  if (typeof head !== "string" || !OBJECT_ID.test(head) || !OBJECT_ID.test(sha2)) {
+  if (typeof head !== "string" || !OBJECT_ID.test(head) || !OBJECT_ID.test(sha3)) {
     throw new Error("reads_only needs ctx.review_head: the exact review commit in the home object store (R-BTN-183)");
   }
-  for (const commit of [sha2, head]) {
+  for (const commit of [sha3, head]) {
     if (git2(["cat-file", "-t", commit]).toString().trim() !== "commit") throw new Error("reads_only expects a commit");
   }
-  const base = git2(["merge-base", sha2, head]).toString().trim();
+  const base = git2(["merge-base", sha3, head]).toString().trim();
   const diff = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--no-relative", "--ignore-submodules=none"];
   const tmp = realpathSync2(tmpdir2());
   for (const checkout of [ctx.checkout, ctx.review_store]) {
@@ -2546,9 +2550,9 @@ function readOnlyWorkspace(ctx, instructions, git2, byteLimit) {
       save(ticket, readFileSync2(ctx.ticket.file));
     } else if (ctx.ticket.version) {
       throw new Error("reads_only needs verified ticket text from the ticket source");
-    } else if (ctx.ticket.path && git2(["--literal-pathspecs", "ls-tree", "-z", sha2, "--", ctx.ticket.path]).length) {
+    } else if (ctx.ticket.path && git2(["--literal-pathspecs", "ls-tree", "-z", sha3, "--", ctx.ticket.path]).length) {
       ticket = join4(cwd, "ticket.md");
-      save(ticket, git2(["cat-file", "blob", `${sha2}:${ctx.ticket.path}`]));
+      save(ticket, git2(["cat-file", "blob", `${sha3}:${ctx.ticket.path}`]));
     }
     return { cwd, instructions: instructionFile, ticket, cleanup };
   } catch (error) {
@@ -2656,15 +2660,15 @@ function unchangedPreparations(commits, markers, fixed) {
 function commitsOf(run2, range = ["HEAD"]) {
   const log = run2(["log", "--topo-order", "--format=%H%x1f%P%x1f%T%x1f%ct%x1f%B%x1e", ...range]);
   const rows = log.split("").map((entry) => entry.replace(/^\s+/, "").trimEnd()).filter((entry) => entry !== "").reverse().map((entry) => {
-    const [sha2, parents, tree, at, ...message] = entry.split("");
-    return { sha: sha2.trim(), parent: parents.trim().split(/\s+/)[0] || null, tree: tree.trim(), at: Number(at) * 1e3, message: message.join("") };
+    const [sha3, parents, tree, at, ...message] = entry.split("");
+    return { sha: sha3.trim(), parent: parents.trim().split(/\s+/)[0] || null, tree: tree.trim(), at: Number(at) * 1e3, message: message.join("") };
   });
   const trees = new Map(rows.map((r) => [r.sha, r.tree]));
-  const treeOf = (sha2) => {
-    if (trees.has(sha2)) return trees.get(sha2);
+  const treeOf = (sha3) => {
+    if (trees.has(sha3)) return trees.get(sha3);
     try {
-      const t = run2(["rev-parse", `${sha2}^{tree}`]).trim();
-      trees.set(sha2, t);
+      const t = run2(["rev-parse", `${sha3}^{tree}`]).trim();
+      trees.set(sha3, t);
       return t;
     } catch {
       return null;
@@ -3380,9 +3384,9 @@ var readsRepo = (t, f, home) => {
   const repo = f.repository ?? home ?? null;
   return repo == null || home == null || sameRepo(repo, home) || (t.repos ?? []).some((r) => sameRepo(r, repo));
 };
-function ticketOwns(t, pr, patterns, repository) {
-  if (!readsRepo(t, pr, repository)) return false;
-  return prRefs(t.course?.prs ?? [], repository).some((r) => refNames(r, pr, repository)) || pr.sameRepository !== false && patterns.some((p) => branchMatches(p.replace(/\{ticket\}/g, t.id), pr.head));
+function ticketOwns(t, pr, patterns, repository2) {
+  if (!readsRepo(t, pr, repository2)) return false;
+  return prRefs(t.course?.prs ?? [], repository2).some((r) => refNames(r, pr, repository2)) || pr.sameRepository !== false && patterns.some((p) => branchMatches(p.replace(/\{ticket\}/g, t.id), pr.head));
 }
 
 // src/core/links.ts
@@ -3725,6 +3729,9 @@ fragment BatonComments on IssueCommentConnection { pageInfo { hasNextPage endCur
 });
 var GITHUB_SYNC_QUERIES = Object.freeze([PR_DETAIL, PR_COMMENTS]);
 
+// src/defaults/forges/github-facts.ts
+var githubHeadInBase = (pr) => sameRepository(pr.head?.repo?.id, pr.base?.repo?.id) || typeof pr.head?.repo?.node_id === "string" && pr.head.repo.node_id !== "" && pr.head.repo.node_id === pr.base?.repo?.node_id;
+
 // src/defaults/forges/rest-facts.ts
 var time = (v) => Date.parse(String(v));
 async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush) {
@@ -3840,7 +3847,7 @@ var ADAPTERS = {
     head: (p) => pullHead(p),
     openQuery: "state=open",
     cli: true,
-    attest: { commit: (path, sha2) => `/repos/${path}/commits/${sha2}`, evidence: githubEvidence },
+    attest: { commit: (path, sha3) => `/repos/${path}/commits/${sha3}`, evidence: githubEvidence },
     protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
   },
   gitlab: {
@@ -4148,14 +4155,14 @@ function githubCliList(request, endpoint, stopAfter) {
   throw new Error("GitHub exceeded the bounded PR list; refusing a partial reading");
 }
 var githubPrState = (p) => field(p, "merged_at") ? "merged" : prState(field(p, "state"));
-function listCli(run2, repository = "{owner}/{repo}", state = "open", host) {
-  return githubCliList((endpoint) => githubCliRequest(run2, endpoint, host), `${pulls(repository)}?state=${state === "merged" ? "all" : state}`).map((p) => ({ ...pullHead(p), state: githubPrState(p), ...mergeRefs(field(p, "base", "ref"), field(p, "merge_commit_sha")) })).filter((p) => state !== "merged" || p.state === "merged");
+function listCli(run2, repository2 = "{owner}/{repo}", state = "open", host) {
+  return githubCliList((endpoint) => githubCliRequest(run2, endpoint, host), `${pulls(repository2)}?state=${state === "merged" ? "all" : state}`).map((p) => ({ ...pullHead(p), state: githubPrState(p), ...mergeRefs(field(p, "base", "ref"), field(p, "merge_commit_sha")) })).filter((p) => state !== "merged" || p.state === "merged");
 }
 function mergeRefs(base, oid2) {
   return { ...typeof base === "string" && base ? { baseRefName: base } : {}, ...sha(oid2) ? { mergeSha: oid2 } : {} };
 }
-function cliDefaultBranch(run2, repository = "{owner}/{repo}", host) {
-  const branch = field(githubCliRequest(run2, `/repos/${repository}`, host), "default_branch");
+function cliDefaultBranch(run2, repository2 = "{owner}/{repo}", host) {
+  const branch = field(githubCliRequest(run2, `/repos/${repository2}`, host), "default_branch");
   if (typeof branch !== "string" || !branch) throw new Error("forge answered no default branch");
   return branch;
 }
@@ -4209,6 +4216,343 @@ function targetPr(ctx, url) {
   if (!repo || !isPullRequestUrl(repo.forge, url, repo.webBase)) return null;
   return { repo, number: Number(ref.number) };
 }
+
+// node_modules/jose/dist/webapi/util/errors.js
+var errors_exports = {};
+__export(errors_exports, {
+  JOSEAlgNotAllowed: () => JOSEAlgNotAllowed,
+  JOSEError: () => JOSEError,
+  JOSENotSupported: () => JOSENotSupported,
+  JWEDecryptionFailed: () => JWEDecryptionFailed,
+  JWEInvalid: () => JWEInvalid,
+  JWKInvalid: () => JWKInvalid,
+  JWKSInvalid: () => JWKSInvalid,
+  JWKSMultipleMatchingKeys: () => JWKSMultipleMatchingKeys,
+  JWKSNoMatchingKey: () => JWKSNoMatchingKey,
+  JWKSTimeout: () => JWKSTimeout,
+  JWSInvalid: () => JWSInvalid,
+  JWSSignatureVerificationFailed: () => JWSSignatureVerificationFailed,
+  JWTClaimValidationFailed: () => JWTClaimValidationFailed,
+  JWTExpired: () => JWTExpired,
+  JWTInvalid: () => JWTInvalid
+});
+var JOSEError = class extends Error {
+  static code = "ERR_JOSE_GENERIC";
+  code = "ERR_JOSE_GENERIC";
+  constructor(message, options) {
+    super(message, options), this.name = this.constructor.name, Error.captureStackTrace?.(this, this.constructor);
+  }
+};
+var JWTClaimValidationFailed = class extends JOSEError {
+  static code = "ERR_JWT_CLAIM_VALIDATION_FAILED";
+  code = "ERR_JWT_CLAIM_VALIDATION_FAILED";
+  claim;
+  reason;
+  payload;
+  constructor(message, payload, claim = "unspecified", reason = "unspecified") {
+    super(message, { cause: { claim, reason, payload } }), this.claim = claim, this.reason = reason, this.payload = payload;
+  }
+};
+var JWTExpired = class extends JOSEError {
+  static code = "ERR_JWT_EXPIRED";
+  code = "ERR_JWT_EXPIRED";
+  claim;
+  reason;
+  payload;
+  constructor(message, payload, claim = "unspecified", reason = "unspecified") {
+    super(message, { cause: { claim, reason, payload } }), this.claim = claim, this.reason = reason, this.payload = payload;
+  }
+};
+var JOSEAlgNotAllowed = class extends JOSEError {
+  static code = "ERR_JOSE_ALG_NOT_ALLOWED";
+  code = "ERR_JOSE_ALG_NOT_ALLOWED";
+};
+var JOSENotSupported = class extends JOSEError {
+  static code = "ERR_JOSE_NOT_SUPPORTED";
+  code = "ERR_JOSE_NOT_SUPPORTED";
+};
+var JWEDecryptionFailed = class extends JOSEError {
+  static code = "ERR_JWE_DECRYPTION_FAILED";
+  code = "ERR_JWE_DECRYPTION_FAILED";
+  constructor(message = "decryption operation failed", options) {
+    super(message, options);
+  }
+};
+var JWEInvalid = class extends JOSEError {
+  static code = "ERR_JWE_INVALID";
+  code = "ERR_JWE_INVALID";
+};
+var JWSInvalid = class extends JOSEError {
+  static code = "ERR_JWS_INVALID";
+  code = "ERR_JWS_INVALID";
+};
+var JWTInvalid = class extends JOSEError {
+  static code = "ERR_JWT_INVALID";
+  code = "ERR_JWT_INVALID";
+};
+var JWKInvalid = class extends JOSEError {
+  static code = "ERR_JWK_INVALID";
+  code = "ERR_JWK_INVALID";
+};
+var JWKSInvalid = class extends JOSEError {
+  static code = "ERR_JWKS_INVALID";
+  code = "ERR_JWKS_INVALID";
+};
+var JWKSNoMatchingKey = class extends JOSEError {
+  static code = "ERR_JWKS_NO_MATCHING_KEY";
+  code = "ERR_JWKS_NO_MATCHING_KEY";
+  constructor(message = "no applicable key found in the JSON Web Key Set", options) {
+    super(message, options);
+  }
+};
+var JWKSMultipleMatchingKeys = class extends JOSEError {
+  [Symbol.asyncIterator] = async function* () {
+  };
+  static code = "ERR_JWKS_MULTIPLE_MATCHING_KEYS";
+  code = "ERR_JWKS_MULTIPLE_MATCHING_KEYS";
+  constructor(message = "multiple matching keys found in the JSON Web Key Set", options) {
+    super(message, options);
+  }
+};
+var JWKSTimeout = class extends JOSEError {
+  static code = "ERR_JWKS_TIMEOUT";
+  code = "ERR_JWKS_TIMEOUT";
+  constructor(message = "request timed out", options) {
+    super(message, options);
+  }
+};
+var JWSSignatureVerificationFailed = class extends JOSEError {
+  static code = "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
+  code = "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
+  constructor(message = "signature verification failed", options) {
+    super(message, options);
+  }
+};
+
+// src/core/auth.ts
+var TOKEN_FAULTS = [
+  errors_exports.JWTExpired,
+  errors_exports.JWTClaimValidationFailed,
+  errors_exports.JWTInvalid,
+  errors_exports.JWSInvalid,
+  errors_exports.JWSSignatureVerificationFailed,
+  errors_exports.JWKSNoMatchingKey,
+  errors_exports.JWKSMultipleMatchingKeys,
+  errors_exports.JOSEAlgNotAllowed,
+  errors_exports.JOSENotSupported
+];
+var SIGNATURE_WINDOW_MS = 5 * 6e4;
+var NONCE_TTL_MS = 2 * SIGNATURE_WINDOW_MS + 6e4;
+var MAX_SIGNED_BODY = 1 << 20;
+var SSHSIG_MAGIC = new TextEncoder().encode("SSHSIG");
+
+// src/core/policy.ts
+var COOPERATIVE = {
+  approvers: { members: ["owner"], trust: ["owner"], policy: ["owner"] },
+  human_key: "any",
+  grants: { default_trust: "trusted", one_per_domain: false, trusted_domain: "shared" },
+  refs: {
+    default_branch: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    tags: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    other: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    baton: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    legs: ["runner", "trusted-runner", "human"]
+  },
+  paths: { protected: [], control: "any", tickets: "any" },
+  merge: { trusted: false, reviews: { count: 0, distinct: [] }, checks: "optional" },
+  authorship: "any",
+  tickets: { created: "filed" },
+  outbox: {
+    git: { deliverers: ["courier"], trust: "any" }
+  },
+  inputs: { board: ["sync-key", "ci-identity", "machine"], answers: "git" },
+  // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
+  // executor's `service:` key.
+  attestations: {
+    "std:wrote@1": ["baton"],
+    "std:ran@1": ["baton"],
+    "std:review@1": ["baton"],
+    "std:approval@1": ["human"],
+    "std:branch-deletion@1": ["baton"],
+    "std:arrival@1": ["runner", "sync"],
+    "std:evidence@1": ["sync"]
+  },
+  readings: { "*": { writers: ["admin", "instrument", "runner"] } }
+};
+var PROTECTED = {
+  ...COOPERATIVE,
+  repos: { unlisted: "none" },
+  approvers: { members: ["human"], trust: ["human"], policy: ["human"] },
+  grants: { default_trust: "untrusted", one_per_domain: true, trusted_domain: "separate" },
+  refs: {
+    ...COOPERATIVE.refs,
+    default_branch: ["trusted-runner", "human"],
+    tags: ["trusted-runner", "human"],
+    other: ["trusted-runner", "human"]
+  },
+  paths: { protected: [], control: "human", tickets: "approval" },
+  merge: { trusted: true, reviews: { count: 2, distinct: ["trust_domain", "model_family"] }, checks: "required" },
+  tickets: { created: "proposed" },
+  outbox: {
+    git: { deliverers: ["trusted-runner"], trust: "trusted" }
+  },
+  inputs: { board: ["sync-key", "ci-identity"], answers: "attestation" },
+  attestations: { ...COOPERATIVE.attestations, "std:arrival@1": ["runner"] }
+};
+var PROTECTED_SIGNED = { ...PROTECTED, human_key: "hardware", authorship: "signed" };
+var PLAIN_GIT = {
+  ...COOPERATIVE,
+  inputs: { board: ["sync-key", "machine"], answers: "git" }
+};
+var PROTECTION_WINDOW_MS = 24 * 36e5;
+
+// src/shared/std.mjs
+var str = (extra = {}) => ({ type: "string", minLength: 1, maxLength: 256, ...extra });
+var sha2 = str({ pattern: "^[0-9a-f]{40}([0-9a-f]{24})?$" });
+var repository = str({ description: "the repository as the course names it" });
+var closed = (properties, required) => ({ type: "object", additionalProperties: false, properties, required });
+var STD = Object.freeze({
+  "std:git.commit@1": {
+    ...closed({ repository, sha: sha2 }, ["repository", "sha"]),
+    "x-baton-view": { title: "a commit in {/repository}", summary: "{/sha}", fields: [{ label: "sha", pointer: "/sha", as: "text" }] }
+  },
+  "std:git.file@1": {
+    ...closed({ repository, commit: sha2, path: str(), blob: sha2 }, ["repository", "commit", "path"]),
+    "x-baton-view": { title: "{/path}", summary: "at {/commit} in {/repository}", fields: [{ label: "path", pointer: "/path", as: "text" }] }
+  },
+  "std:forge.change@1": {
+    ...closed({
+      repository,
+      number: { type: "integer", minimum: 1 },
+      url: str({ format: "uri" }),
+      head_sha: sha2,
+      state: { type: "string", enum: ["open", "closed", "merged", "draft"] }
+    }, ["repository", "number", "url", "head_sha", "state"]),
+    "x-baton-view": {
+      title: "change #{/number} in {/repository}",
+      fields: [
+        { label: "state", pointer: "/state", as: "status", tones: { open: "info", merged: "ok", closed: "warn", draft: "info" } },
+        { label: "url", pointer: "/url", as: "link" },
+        { label: "head", pointer: "/head_sha", as: "text" }
+      ]
+    }
+  },
+  "std:forge.comment@1": {
+    ...closed({ url: str({ format: "uri" }), change: str({ format: "uri" }), author: str() }, ["url"]),
+    "x-baton-view": { title: "a comment", fields: [{ label: "url", pointer: "/url", as: "link" }, { label: "author", pointer: "/author", as: "text" }] }
+  },
+  "std:forge.check@1": {
+    ...closed({
+      repository,
+      sha: sha2,
+      name: str(),
+      conclusion: { type: "string", enum: ["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required"] },
+      check_id: str()
+    }, ["repository", "sha", "name", "conclusion"]),
+    "x-baton-view": {
+      title: "{/name}",
+      summary: "a check in {/repository} at {/sha}",
+      fields: [{ label: "conclusion", pointer: "/conclusion", as: "status", tones: {
+        success: "ok",
+        failure: "bad",
+        timed_out: "bad",
+        action_required: "warn",
+        cancelled: "warn",
+        skipped: "info",
+        neutral: "info"
+      } }]
+    }
+  },
+  "std:object@1": {
+    ...closed({
+      uri: str({ format: "uri" }),
+      digest: str({ pattern: "^sha256:[0-9a-f]{64}$" }),
+      media_type: str(),
+      size: { type: "integer", minimum: 0 }
+    }, ["uri", "digest", "media_type", "size"]),
+    "x-baton-view": {
+      title: "{/media_type}",
+      summary: "{/digest}",
+      fields: [{ label: "size", pointer: "/size", as: "number", unit: "bytes" }, { label: "uri", pointer: "/uri", as: "link" }]
+    }
+  },
+  "std:url@1": {
+    ...closed({ url: str({ format: "uri" }) }, ["url"]),
+    "x-baton-view": { title: "a url", fields: [{ label: "url", pointer: "/url", as: "link" }] }
+  },
+  "std:effect@1": {
+    ...closed({ kind: str(), ref: str(), at: str({ format: "date-time" }) }, ["kind", "at"]),
+    "x-baton-view": { title: "{/kind}", fields: [{ label: "at", pointer: "/at", as: "time" }, { label: "ref", pointer: "/ref", as: "text" }] }
+  },
+  // R-BTN-116: a person's answer to a person leg — `{id, leg, option, reached, ref?, answered_by?,
+  // commit?}`. `ref` names the answer for R-BTN-39's idempotence and is required of a sync
+  // attestation (the commit that wrote it), optional of a person's own; the fields are checked
+  // against the leg's question and options when the answer is applied, not by this shape.
+  "std:decision@1": {
+    ...closed({
+      id: str(),
+      leg: str(),
+      option: str(),
+      reached: str(),
+      ref: str(),
+      answered_by: str(),
+      commit: sha2
+    }, ["id", "leg", "option", "reached"]),
+    "x-baton-view": { title: "{/option}", summary: "decision {/id}", fields: [{ label: "answered by", pointer: "/answered_by", as: "text" }, { label: "reached", pointer: "/reached", as: "text" }, { label: "leg", pointer: "/leg", as: "text" }] }
+  },
+  "std:review-question@1": {
+    ...closed({
+      finding: str({ maxLength: 300 }),
+      question: str({ maxLength: 300 }),
+      options: { type: "array", minItems: 2, maxItems: 4, items: str({ maxLength: 100 }) },
+      recommended: { type: "integer", minimum: 0, maximum: 3 }
+    }, ["finding", "question", "options", "recommended"]),
+    "x-baton-view": { title: "{/question}", fields: [{ label: "finding", pointer: "/finding", as: "text" }] }
+  },
+  "std:ticket-dependency@1": {
+    ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ["ticket", "evidence"]),
+    "x-baton-view": { title: "Missing prerequisite {/ticket}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
+  },
+  "std:host-flaky@1": {
+    ...closed({ host: str(), files: {
+      type: "array",
+      minItems: 1,
+      maxItems: 5,
+      items: closed({ file: str(), seconds: { type: "number", minimum: 0, maximum: 18e3 } }, ["file", "seconds"])
+    } }, ["host", "files"]),
+    "x-baton-view": { title: "Passed on isolated reruns", summary: "on {/host}", fields: [{ label: "first file", pointer: "/files/0/file", as: "text" }] }
+  },
+  // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
+  // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only
+  // that subset's keywords (no `pattern`, no `format`) and a fraction in fixed point
+  // (`remaining_permille`). The library's one OPEN schema: a provider's resource schema refines
+  // it by adding fields, so `additionalProperties` is not false and a refinement must restate
+  // the base's own bounds (R-BTN-108).
+  "std:api-capacity@1": {
+    type: "object",
+    properties: {
+      window_s: { type: "integer", minimum: 1 },
+      remaining_permille: { type: "integer", minimum: 0, maximum: 1e3 },
+      resets_at_min: { type: "integer", minimum: 0 }
+    },
+    required: ["window_s", "remaining_permille"],
+    "x-baton-view": {
+      title: "API capacity",
+      fields: [
+        { label: "remaining", pointer: "/remaining_permille", as: "gauge", max: 1e3, unit: "\u2030" },
+        { label: "window", pointer: "/window_s", as: "number", unit: "s" },
+        { label: "resets at", pointer: "/resets_at_min", as: "number", unit: "min" }
+      ]
+    }
+  }
+});
+
+// src/core/courses.ts
+var COURSE_FILE_MAX_BYTES = 64 * 1024;
+var REGISTRY_SCHEMA_BYTES_MAX = 2 * 1024 * 1024;
+
+// src/core/board.ts
+var SYNC_ATTESTATION_BYTES = 1 << 20;
 
 // src/defaults/output-evidence.ts
 var PREFIX = "Baton-Output: ";
@@ -4345,8 +4689,8 @@ function inlineList(text) {
   items.push(unquote(text.slice(start)));
   return items.filter(Boolean);
 }
-var str = (v) => typeof v === "string" && v !== "" ? v : null;
-var strList = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map(str).filter((x) => x != null);
+var str2 = (v) => typeof v === "string" && v !== "" ? v : null;
+var strList = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map(str2).filter((x) => x != null);
 function resolveTicketRepo(name, aliases) {
   const valid = (path2) => FORGES.some((f) => isForgePath(f, path2));
   const path = valid(name) ? name : aliases && Object.hasOwn(aliases, name) ? aliases[name] : void 0;
@@ -4634,10 +4978,10 @@ async function testsClose(ctx, result, run2 = exec) {
     throw new LegError("error.contract-output", `the run-tests gate returned neither green nor red, got ${JSON.stringify(result?.tests)}`);
   }
   if (typeof result?.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate returned no station reached");
-  const sha2 = /^[0-9a-f]{40}$/;
+  const sha3 = /^[0-9a-f]{40}$/;
   if (typeof result.branch !== "string" || result.branch === "" || result.branch.startsWith("-")) throw new LegError("error.contract-output", "the run-tests gate returned no PR branch it tested");
-  if (typeof result.tested !== "string" || !sha2.test(result.tested)) throw new LegError("error.contract-output", "the run-tests gate returned no tested head");
-  if (typeof result.marker !== "string" || !sha2.test(result.marker)) throw new LegError("error.contract-output", "the run-tests gate returned no marker commit");
+  if (typeof result.tested !== "string" || !sha3.test(result.tested)) throw new LegError("error.contract-output", "the run-tests gate returned no tested head");
+  if (typeof result.marker !== "string" || !sha3.test(result.marker)) throw new LegError("error.contract-output", "the run-tests gate returned no marker commit");
   await retryPush(() => run2("git", ["push", "origin", `${result.marker}:refs/heads/${result.branch}`], ctx.checkout, { timeoutMs: GIT_TIMEOUT_MS }));
   return result.marker;
 }
@@ -4659,7 +5003,13 @@ function reconcileAnswer(out, ask, run2) {
   const repos = [home, ...ask.repositories ?? []].map((r) => r?.toLowerCase());
   const prs = parseFrontmatter(ask.ticketText ?? "")?.prs;
   const ticket = { id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: Array.isArray(prs) ? prs : [] } };
-  const owns2 = (number2, head, repository) => ticketOwns(ticket, { number: number2, head, repository }, matchPatterns(ask.branchPatterns), home);
+  const patterns = matchPatterns(ask.branchPatterns);
+  const owns2 = (pr2, repository2) => ticketOwns(
+    ticket,
+    { number: pr2.number, head: pr2.head.ref, repository: repository2, sameRepository: githubHeadInBase(pr2) },
+    patterns,
+    home
+  );
   const apiRun = (host, repo, path) => run2("gh", ["api", "--hostname", host, `repos/${repo}${path ? `/${path}` : ""}`], ask.checkout);
   const list = (host, repo, path) => {
     const pages = JSON.parse(run2("gh", ["api", "--hostname", host, "--paginate", "--slurp", `repos/${repo}/${path}`], ask.checkout));
@@ -4682,7 +5032,7 @@ function reconcileAnswer(out, ask, run2) {
       mergeCommit: { oid: raw.merge_commit_sha }
     };
     if (pr2.baseRefName !== api2("").default_branch) throw new LegError("error.contract-output", "PR does not target the default branch");
-    if (owned && !owns2(Number(m2[3]), pr2.headRefName, m2[2])) throw new LegError("error.contract-output", "PR is not mapped to this ticket");
+    if (owned && !owns2(raw, m2[2])) throw new LegError("error.contract-output", "PR is not mapped to this ticket");
     return { pr: pr2, m: m2, api: api2 };
   };
   const delivered = /^delivered\s+(\S+)\s+(\S.*)$/.exec(line);
@@ -4693,7 +5043,7 @@ function reconcileAnswer(out, ask, run2) {
       if (m2[4] || pr2.state !== "MERGED" || !pr2.mergeCommit?.oid) throw new LegError("error.contract-output", "delivered requires a merged PR or commit");
       if (m2[2].toLowerCase() !== home?.toLowerCase()) return null;
       return String(pr2.mergeCommit.oid);
-    }).filter((sha2) => sha2 != null);
+    }).filter((sha3) => sha3 != null);
     const checked = shas.length ? verifyDelivered({ checkout: ask.checkout, branch: ask.branch, shas }, run2) : [];
     return { end: "done", reached: "delivered", next: "confirm", detail: deliveredDetail(checked.length ? checked : delivered[1].split(","), delivered[2]) };
   }
@@ -4704,11 +5054,11 @@ function reconcileAnswer(out, ask, run2) {
   if (station === "merged" ? pr.state !== "MERGED" : station !== "concluded" && pr.state !== "OPEN") throw new LegError("error.contract-output", `PR does not support ${station}`);
   if (station === "concluded" && pr.state === "OPEN") throw new LegError("error.contract-output", "PR is still open");
   if (station === "merged") {
-    const mapped = [...new Set(repos.filter((r) => r != null))].flatMap((repository) => {
-      const defaultBranch2 = JSON.parse(apiRun(m[1], repository, "")).default_branch;
+    const mapped = [...new Set(repos.filter((r) => r != null))].flatMap((repository2) => {
+      const defaultBranch2 = JSON.parse(apiRun(m[1], repository2, "")).default_branch;
       if (typeof defaultBranch2 !== "string" || !defaultBranch2) throw new Error("cannot verify the default branch");
-      return list(m[1], repository, "pulls?state=all&per_page=100").filter((p) => owns2(p.number, p.head.ref, repository)).map((p) => ({
-        repository,
+      return list(m[1], repository2, "pulls?state=all&per_page=100").filter((p) => owns2(p, repository2)).map((p) => ({
+        repository: repository2,
         state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
         base: p.base.ref,
         defaultBranch: defaultBranch2,
@@ -5074,19 +5424,19 @@ function verifyDelivered(ask, run2) {
   return resolveDelivered(ask.shas, tracking, ask.checkout, run2);
 }
 function resolveDelivered(shas, ref, checkout, run2) {
-  return shas.map((sha2) => {
-    if (!/^[0-9a-f]{7,40}$/.test(sha2)) throw new LegError("error.contract-output", "invalid delivered commit id");
+  return shas.map((sha3) => {
+    if (!/^[0-9a-f]{7,40}$/.test(sha3)) throw new LegError("error.contract-output", "invalid delivered commit id");
     let full;
     try {
-      full = run2("git", ["rev-parse", "--verify", "--quiet", `${sha2}^{commit}`], checkout).trim();
+      full = run2("git", ["rev-parse", "--verify", "--quiet", `${sha3}^{commit}`], checkout).trim();
     } catch (e) {
-      if (e?.status !== 1) throw unread(`could not resolve delivered commit ${sha2}`, e);
-      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused: ${verificationCause(e)}`);
+      if (e?.status !== 1) throw unread(`could not resolve delivered commit ${sha3}`, e);
+      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha3}, which names no commit this checkout knows \u2014 refused: ${verificationCause(e)}`);
     }
-    if (!/^[0-9a-f]{40}$/.test(full) || !full.startsWith(sha2)) throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused`);
+    if (!/^[0-9a-f]{40}$/.test(full) || !full.startsWith(sha3)) throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha3}, which names no commit this checkout knows \u2014 refused`);
     if (!ancestor(full, ref, run2, checkout)) {
       const branch = ref.replace(/^refs\/remotes\/origin\//, "");
-      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which is not on ${branch} \u2014 refused: the commit a delivered answer names is on the default branch`);
+      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha3}, which is not on ${branch} \u2014 refused: the commit a delivered answer names is on the default branch`);
     }
     return full;
   });
@@ -5296,9 +5646,9 @@ async function recoverPrHead(checkout, ref, head, checkOrigin, signal, configure
   if (baseRef === ref || !base || !oid.test(base) || head === base) return;
   if (!oid.test(head) || tip != null && !oid.test(tip)) return;
   const remoteHeads = [base, ...tip ? [tip] : []];
-  for (const [i, sha2] of remoteHeads.entries()) {
+  for (const [i, sha3] of remoteHeads.entries()) {
     try {
-      git2("cat-file", "-e", `${sha2}^{commit}`);
+      git2("cat-file", "-e", `${sha3}^{commit}`);
     } catch {
       git2("fetch", "-q", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", i === 0 ? baseRef : ref);
     }
@@ -5485,11 +5835,11 @@ function isAncestor(checkout, ancestor2, head) {
     throw error;
   }
 }
-function show(checkout, sha2, rel, maxBuffer = OUTPUT_MAX) {
-  return gitAt(checkout, ["show", `${sha2}:${rel}`], { maxBuffer });
+function show(checkout, sha3, rel, maxBuffer = OUTPUT_MAX) {
+  return gitAt(checkout, ["show", `${sha3}:${rel}`], { maxBuffer });
 }
-function hasPath(checkout, sha2, rel) {
-  return gitAt(checkout, ["ls-tree", "--name-only", sha2, "--", rel]).trim() !== "";
+function hasPath(checkout, sha3, rel) {
+  return gitAt(checkout, ["ls-tree", "--name-only", sha3, "--", rel]).trim() !== "";
 }
 function ticketTextOf({ ticket, checkout }) {
   try {
@@ -5579,15 +5929,15 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
     readsOnly: readsOnly2,
     standard: standard2,
     async run(ctx) {
-      const sha2 = ctx.snapshot?.sha;
-      if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read its override at");
-      const graphSha = ctx.signed_control?.course || sha2;
+      const sha3 = ctx.snapshot?.sha;
+      if (typeof sha3 !== "string" || sha3 === "") throw new LegError("error.spec", "the leg has no snapshot to read its override at");
+      const graphSha = ctx.signed_control?.course || sha3;
       const graphPath = `.baton/courses/${course}/course.json`;
       if (!spec.tests && (!ctx.reads_only || !ctx.review_store) && hasPath(ctx.checkout, graphSha, graphPath) && JSON.parse(show(ctx.checkout, graphSha, graphPath)).legs?.[leg]?.reads_only === true) {
         throw new LegError("error.spec", "this runner cannot enforce reads_only (R-BTN-183)");
       }
       const overrideSha = ctx.signed_control?.overrides;
-      const readSha = !spec.tests && typeof overrideSha === "string" && overrideSha !== "" ? overrideSha : sha2;
+      const readSha = !spec.tests && typeof overrideSha === "string" && overrideSha !== "" ? overrideSha : sha3;
       if (!hasPath(ctx.checkout, readSha, overridePath)) return standard2(ctx);
       const dir = mkdtempSync3(join6(tmpdir3(), "baton-override-"));
       try {
@@ -5616,8 +5966,8 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
 async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, shipped }) {
   const { ask, verify, pushes, delivered, reconcile } = spec;
   const heading = `baton: ${course}/${leg} ticket ${ctx.ticket.id}: `;
-  const sha2 = ctx.snapshot?.sha;
-  if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read .baton/baton.json at");
+  const sha3 = ctx.snapshot?.sha;
+  if (typeof sha3 !== "string" || sha3 === "") throw new LegError("error.spec", "the leg has no snapshot to read .baton/baton.json at");
   if (course === "create-pr" && leg === "adjudicate") {
     const round = (id) => Number(/^review-rounds-(\d+)$/.exec(id)?.[1] ?? 0);
     const latest = ctx.decision_answers?.filter((a) => round(a.decision) > 0).sort((a, b) => round(b.decision) - round(a.decision))[0];
@@ -5626,7 +5976,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   }
   if (ctx.reads_only && (!readsOnly2 || !ctx.review_store)) throw new LegError("error.spec", "reads_only requires a compatible runner and non-writing stub (R-BTN-183)");
   const canInteract = course === "create-pr" && (leg === "implement" || leg === "fix") && ctx.can_interact === true;
-  const settingsSha = typeof ctx.signed_control?.agent_command === "string" && ctx.signed_control.agent_command !== "" ? ctx.signed_control.agent_command : sha2;
+  const settingsSha = typeof ctx.signed_control?.agent_command === "string" && ctx.signed_control.agent_command !== "" ? ctx.signed_control.agent_command : sha3;
   const settings = JSON.parse(show(ctx.checkout, settingsSha, ".baton/baton.json"));
   const entry = courseEntry(settings, course);
   const ticketText = verify || pushes || reconcile ? ticketTextOf(ctx) : null;
@@ -5649,10 +5999,10 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
   let preparedFix;
   const signedCourse = ctx.signed_control?.course;
-  const courseSha = typeof signedCourse === "string" && signedCourse !== "" ? signedCourse : sha2;
+  const courseSha = typeof signedCourse === "string" && signedCourse !== "" ? signedCourse : sha3;
   let reviewLimit;
   if (course === "create-pr" && leg === "review") {
-    const graphSha = ctx.replay?.against ?? sha2;
+    const graphSha = ctx.replay?.against ?? sha3;
     const graph = ctx.graph ?? (ctx.sourced_course === true ? { legs: shipped.reviewMaxRuns != null ? { review: { max_runs: shipped.reviewMaxRuns } } : {} } : JSON.parse(show(ctx.checkout, graphSha, `.baton/courses/${course}/course.json`)));
     const limits2 = graph.legs;
     reviewLimit = (limits2 instanceof Map ? limits2.get("review")?.maxRuns : limits2?.review?.max_runs) ?? (ctx.sourced_course === true ? void 0 : readReviewDefault(show(ctx.checkout, graphSha, REVIEW_DEFAULTS_PATH)));
@@ -5741,8 +6091,8 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
   if (merge && !waived && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
-      const script = gateScript(ctx, course, shipped, sha2);
-      const candidate = await checkCandidate(ctx, selected, sha2, script);
+      const script = gateScript(ctx, course, shipped, sha3);
+      const candidate = await checkCandidate(ctx, selected, sha3, script);
       const { base, tested, verdict, candidateTree } = candidate;
       fetchPrHead(ctx.checkout, selected.branch, tested);
       if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
@@ -5781,7 +6131,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     }
   );
   const workspace = reviewStore ? readOnlyWorkspace(
-    { ...ctx, snapshot: { sha: sha2 }, review_store: reviewStore, ticket: { ...ctx.ticket, file: ctx.ticket.file ?? void 0 } },
+    { ...ctx, snapshot: { sha: sha3 }, review_store: reviewStore, ticket: { ...ctx.ticket, file: ctx.ticket.file ?? void 0 } },
     text,
     (args) => gitBuffer(reviewStore, ["--no-replace-objects", ...args], { maxBuffer: OUTPUT_MAX }),
     OUTPUT_MAX
@@ -6151,10 +6501,10 @@ function lockfileChanged(home, tree, snapshot) {
     return a === null ? b !== null : b === null || !a.equals(b);
   });
 }
-function gateScript(ctx, course, shipped, sha2) {
+function gateScript(ctx, course, shipped, sha3) {
   let script = "test";
   try {
-    const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.checkout, sha2, `.baton/courses/${course}/course.json`, 1024 * 1024));
+    const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.checkout, sha3, `.baton/courses/${course}/course.json`, 1024 * 1024));
     if (file && typeof file.test_script === "string" && /^[\w:.+-]{1,64}$/.test(file.test_script)) script = file.test_script;
   } catch {
   }
@@ -6167,13 +6517,13 @@ async function runTests(ctx, course, leg, shipped) {
   if (station !== "pr-open" && station !== "fixed" && !reviewed) {
     throw new LegError("error.spec", "the run-tests gate runs at pr-open, fixed, reviewed or adjudicated, not " + JSON.stringify(station ?? null));
   }
-  const sha2 = ctx.snapshot?.sha;
-  if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read the course file at");
-  const script = gateScript(ctx, course, shipped, sha2);
+  const sha3 = ctx.snapshot?.sha;
+  if (typeof sha3 !== "string" || sha3 === "") throw new LegError("error.spec", "the leg has no snapshot to read the course file at");
+  const script = gateScript(ctx, course, shipped, sha3);
   const heading = `baton: ${course}/${leg} ticket ${ctx.ticket.id}: `;
   let settings = {};
   try {
-    settings = JSON.parse(show(ctx.checkout, sha2, ".baton/baton.json", 1024 * 1024));
+    settings = JSON.parse(show(ctx.checkout, sha3, ".baton/baton.json", 1024 * 1024));
   } catch {
   }
   const id = bareTicketId(ctx.ticket);
@@ -6201,7 +6551,7 @@ async function runTests(ctx, course, leg, shipped) {
   }
   const { branch } = selected;
   const timeout = entry.test_rerun?.timeout;
-  const candidate = await checkCandidate(ctx, selected, sha2, script, typeof timeout === "string" && timeout ? { timeout, ceiling } : void 0);
+  const candidate = await checkCandidate(ctx, selected, sha3, script, typeof timeout === "string" && timeout ? { timeout, ceiling } : void 0);
   const { base, tested, verdict, candidateTree } = candidate;
   const verifyHome = () => {
     if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
@@ -6257,7 +6607,7 @@ function candidateMarker(ctx, branch, { base, tested, verdict, candidateTree }, 
     ...flaky ? { outputs: [{ name: "host-flaky", schema: HOST_FLAKY_SCHEMA, value: flaky }] } : {}
   };
 }
-async function checkCandidate(ctx, { branch, oid: oid2 }, sha2, script, rerun) {
+async function checkCandidate(ctx, { branch, oid: oid2 }, sha3, script, rerun) {
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.checkout, branch, oid2);
   const git2 = (...args) => gitAt(ctx.checkout, args);
@@ -6273,7 +6623,7 @@ async function checkCandidate(ctx, { branch, oid: oid2 }, sha2, script, rerun) {
       const candidate = gitAt(tree, ["rev-parse", "HEAD"]).trim();
       candidateTree = gitAt(tree, ["rev-parse", `${candidate}^{tree}`]).trim();
       const bound = runTestsBound();
-      prepareCandidateTests(ctx.checkout, tree, sha2, script, branch);
+      prepareCandidateTests(ctx.checkout, tree, sha3, script, branch);
       const report = rerun && join6(dir, "tests.xml");
       if (report) rmSync4(report, { force: true });
       verdict = verdictOf2(tree, script, bound, report);
@@ -6287,8 +6637,8 @@ async function checkCandidate(ctx, { branch, oid: oid2 }, sha2, script, rerun) {
             git2("worktree", "add", "-q", "--detach", isolated, candidate);
             files ??= timeoutFiles(report, isolated, rerun.timeout, tree);
             const file = files[i];
-            if (!file || !fits(bound.ms * (lockfileChanged(ctx.checkout, isolated, sha2) ? 2 : 1))) break;
-            prepareCandidateTests(ctx.checkout, isolated, sha2, script, branch);
+            if (!file || !fits(bound.ms * (lockfileChanged(ctx.checkout, isolated, sha3) ? 2 : 1))) break;
+            prepareCandidateTests(ctx.checkout, isolated, sha3, script, branch);
             if (!fits(bound.ms)) break;
             const result = await rerunFile(isolated, script, file, bound, ctx.signal);
             if (!result) break;
