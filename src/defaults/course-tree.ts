@@ -1,7 +1,7 @@
 // B-139 / R-BTN-134: read Git objects, never a cached working tree or filters.
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { COURSE_ID } from '../core/course';
 import { GIT_SHA } from '../core/validate';
@@ -110,11 +110,32 @@ export function writeCourseTree(dir: string, files: CourseFile[], seal = true): 
   return blobs;
 }
 
+function* stationTreeLines(dir: string, sha: string, opts: ReturnType<typeof options> & { timeout: number }): Generator<string> {
+  // Spool Git's stdout so neither the child-process buffer nor parsing holds the full tree.
+  const path = join(dirname(dir), 'tree-listing');
+  const fd = openSync(path, 'wx+', 0o600);
+  try {
+    execFileSync('git', ['-C', dir, 'ls-tree', '-rlz', sha], { ...opts, stdio: ['ignore', fd, 'pipe'] });
+    const chunk = Buffer.alloc(64 << 10);
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    let tail = '';
+    let offset = 0;
+    for (let n; (n = readSync(fd, chunk, 0, chunk.length, offset)) > 0; offset += n) {
+      const lines = (tail + decoder.decode(chunk.subarray(0, n), { stream: true })).split('\0');
+      tail = lines.pop()!;
+      yield* lines;
+    }
+    if (tail + decoder.decode()) throw new Error('incomplete Git station tree listing');
+  } finally {
+    closeSync(fd);
+    rmSync(path);
+  }
+}
+
 function populateStationWorktree(dir: string, sha: string, env: ReturnType<typeof gitEnv>): void {
   const git = (...args: string[]) => ['-C', dir, ...args];
   const opts = { ...options(env), timeout: 120_000 };
   execFileSync('git', git('-c', 'core.sparseCheckout=false', 'read-tree', sha), { ...opts, stdio: ['ignore', 'pipe', 'pipe'] });
-  const listing = execFileSync('git', git('ls-tree', '-rlz', sha), { ...opts, stdio: ['ignore', 'pipe', 'pipe'] });
   // Batch small blobs to avoid one Git process per file; stream oversized files straight to disk.
   const budget = 8 << 20;
   let pending: { object: string; size: number; mode: string; to: string }[] = [];
@@ -138,7 +159,7 @@ function populateStationWorktree(dir: string, sha: string, env: ReturnType<typeo
     pending = [];
     total = 0;
   };
-  for (const line of new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(listing).split('\0').filter(Boolean)) {
+  for (const line of stationTreeLines(dir, sha, opts)) {
     const tab = line.indexOf('\t');
     const [mode, , object, length] = line.slice(0, tab).trim().split(/ +/);
     const path = line.slice(tab + 1);

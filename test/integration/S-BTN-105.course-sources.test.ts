@@ -10,6 +10,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, showCourseMain, syncMain } from '../../src/defaults/cli';
+import { withStationWorktree } from '../../src/defaults/course-tree';
 import { courseReader } from '../../src/runner/main';
 import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { BatonApi } from '../../src/runner/api';
@@ -372,6 +373,23 @@ export async function run(ctx, standard) {
     expect(await rows('SELECT version, branch_pattern FROM courses WHERE id = ?', 'relay'))
       .toEqual([{ version: 3, branch_pattern: 'work/{ticket}-*' }]);
   });
+
+  it('S-BTN-426 materializes a station snapshot whose Git listing exceeds one output buffer', () => {
+    const mktree = (input: string) => execFileSync('git', ['-C', dir, 'mktree', '-z'], { input, encoding: 'utf8' }).trim();
+    const blob = git('rev-parse', 'HEAD:tickets/t1.md');
+    const name = 'x'.repeat(200);
+    const leaf = (file: string) => `100644 blob ${blob}\t${file}\0`;
+    const last = 'z\n\u00e9';
+    const wide = mktree(Array.from({ length: 26_000 }, (_, i) => leaf(`${name}${i}`)).join('') + leaf(last));
+    const middle = mktree(`040000 tree ${wide}\t${name}\0`);
+    const tree = mktree(`040000 tree ${middle}\t${name}\0`);
+    const sha = git('commit-tree', tree, '-m', 'wide snapshot');
+    expect(26_000 * (name.length * 3 + blob.length + 20)).toBeGreaterThan(16 << 20);
+    withStationWorktree(dir, sha, dir, (snapshot) => {
+      expect(readFileSync(join(snapshot, name, name, `${name}0`), 'utf8')).toContain('id: T-1');
+      expect(readFileSync(join(snapshot, name, name, last), 'utf8')).toContain('id: T-1');
+    });
+  }, 30_000);
 
   it('S-BTN-426 syncs course.json settings without entry.json; S-BTN-110 rechecks the fetched pin ancestry', async () => {
     const upstream = mkdtempSync(join(tmpdir(), 'baton-s105-source-'));
