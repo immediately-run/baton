@@ -34,8 +34,7 @@
         "fix",
         "adjudicate",
         "merge",
-        "confirm",
-        "archive"
+        "confirm"
       ],
       "branch_pattern": "claude/{ticket}-*",
       "test_rerun": { "timeout": "Test timed out in \\d+ms" },

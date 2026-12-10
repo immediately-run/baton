@@ -138,11 +138,11 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
   const hi = `${repo};`;
   const tickets = cx.sql<{
     id: string; title: string; course_id: string; tags: string; ord: string | null; rank: number | null; to_end: number | null; ready_since: number | null; parent: string | null; expedite: number; blocked_since: number | null;
-    station: string | null; path_len: number | null; next_leg: string | null; leg_state: string | null; waiting_on: string | null; awaiting_sync: number;
+    station: string | null; next_source: string | null; path_len: number | null; next_leg: string | null; leg_state: string | null; waiting_on: string | null; awaiting_sync: number;
     hold: number | null; hold_reason: string | null; retry_after: number | null; set_by: string | null; set_at: number | null; o_expedite: number | null;
   }>(
     `SELECT t.id, t.title, t.course_id, t.tags, t.ord, t.rank, s.to_end, a.ready_since, t.parent, t.expedite, t.blocked_since,
-            s.station, s.path_len, s.next_leg, a.state AS leg_state, a.waiting_on,
+            s.station, s.next_source, s.path_len, s.next_leg, a.state AS leg_state, a.waiting_on,
             ${awaitingSnapshotSql('t.id', 't.repository_id')} AS awaiting_sync,
             o.hold, o.hold_reason, o.retry_after, o.set_by, o.set_at, o.expedite AS o_expedite
      FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id
@@ -221,7 +221,8 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
       backingOff: t.retry_after != null && t.retry_after > now,
       awaitingSync: !!t.awaiting_sync,
       queued: t.station == null ? 'unplaced' : t.next_leg == null ? 'none' : t.leg_state === 'ready' ? 'ready' : 'waiting',
-      closed: false,
+      closed: !c.unconfirmed && !c.active && t.next_source === 'baton' && t.station != null
+        && !!cx.core.stations.graph(repo, t.course_id)?.ends.has(t.station),
     };
     const { state, reasons } = ticketState(facts);
     const block = blocks.get(t.id);

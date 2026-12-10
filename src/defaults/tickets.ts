@@ -26,7 +26,8 @@ import { claimMismatch, formatTicket, ticketPathsUnder, ticketPrView } from '../
 import { defaultBranch } from './request';
 import { ownRepositoryId } from './remote-slug';
 import { builtIn, DEFAULT_COURSE } from './courses';
-import { holderRefusal, readDoneTickets, readTicketPosition, Undetermined, type BatonPosition } from './tickets-baton';
+import { holderRefusal, readDoneTickets, readTicketPosition, readTicketStatuses, Undetermined, type BatonPosition } from './tickets-baton';
+import { batonCoordinates } from './dibber';
 import { batonTarget, nextMain } from './sequences';
 
 // B-280: every git call goes through the bounded, prompt-free seam (./git.mjs).
@@ -86,7 +87,7 @@ const fileAt = (dir: string): ((path: string) => boolean) => (path) => existsSyn
 /** The repository's tickets at `dir`, read as the sync reads them: the markdown source over the
  *  items folder, its `repos` short names resolved through `.baton/baton.json`'s map. */
 const sourceAt = (dir: string, settings: TicketSettings) =>
-  ticketsMarkdown(readItems(dir, settings.items ?? 'tickets'), { items: settings.items, repos: readSettingsJson(dir).repos });
+  ticketsMarkdown(readItems(dir, settings.items ?? 'tickets'), { items: settings.items, repos: readSettingsJson(dir).repos, batonClosure: batonCoordinates(dir) });
 
 const acceptedList = (settings: TicketSettings): string => Object.keys(settings.prefixes).sort().map((p) => `${p}…`).join(', ');
 
@@ -135,7 +136,9 @@ export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | 
   // overrides the git lock (a session holding the ticket through git, which Baton cannot see)
   // nor a parked or closed status (an owner's or a filer's deliberate word).
   const takeover = baton?.pastStart === true;
-  if (current !== 'available') {
+  const coordinated = batonCoordinates(dir);
+  if (coordinated && current === 'closed') return no(`${id} is withdrawn in the store`);
+  if (!coordinated && current !== 'available') {
     if (takeover && (current === 'in-progress' || current === 'in-review')) {
       return no(`${id} is ${current} in git — a git-lock holder may hold it; Baton's position (${baton!.station ?? 'past its start'}) overrides only a false available, never the git lock`);
     }
@@ -144,7 +147,7 @@ export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | 
   }
   // The dependencies are judged for a takeover too: a dependency reopened since the first
   // claim is still open work the ticket waits on.
-  const open = (read.tickets.find((t) => t.id === id)?.depends_on ?? []).filter((dep) => !isDone(dir, settings, dep));
+  const open = coordinated ? [] : (read.tickets.find((t) => t.id === id)?.depends_on ?? []).filter((dep) => !isDone(dir, settings, dep));
   if (open.length) return no(`${id} depends on ${open.join(', ')}, not done yet`);
   // The rules the ticket cites that were amended after it answered for them: read at the head,
   // the ticket dated by its `_filed` line, else its file's first commit there — a shallow clone
@@ -176,6 +179,10 @@ export function judgeClaim(dir: string, o: { id: string; baton: BatonPosition | 
     for (const p of [...new Set([...had, ...(at.resume?.prs ?? [])])]) lines.push(`  PR: ${p}${had.includes(p) ? '' : ` — Baton's record holds it and the file does not: dibber set ${id} --pr ${p}`}`);
     for (const b of at.resume?.branches ?? []) lines.push(`  branch: ${b} — continue on it, never \`checkout -b\` a new one`);
     if (at.resume) lines.push(`  hand-off: ${at.resume.end_reason} ${new Date(at.resume.ended_at).toISOString()} — read it: git log -1 ${found.path}`);
+  }
+  if (coordinated) {
+    if (!baton?.ready) return no(`${id} is not ready in Baton's record`);
+    return { claimable: true, lines: [...lines, `${id}: ready in Baton; take the leg through a Baton runner`] };
   }
   lines.push(`${id}: claimable${baton == null ? ' on git\'s word alone (--offline: Baton\'s position is unknown, not refuted)' : ''} — claim it with: dibber claim ${id}`);
   return { claimable: true, lines };
@@ -387,7 +394,7 @@ export async function ticketsCheckMain(argv: string[], io: TicketsIo = {}): Prom
   const code = await checkTicketsMain(['--repo', root], {
     log: (l) => lines.push(l),
     filingId,
-    ...(keyFile && repository && boardUrl ? { boardDone: () => readDoneTickets({ url: boardUrl, keyFile, repository, fetchImpl: io.fetchImpl }) } : {}),
+    ...(!batonCoordinates(root) && keyFile && repository && boardUrl ? { boardDone: () => readDoneTickets({ url: boardUrl, keyFile, repository, fetchImpl: io.fetchImpl }) } : {}),
   });
   const page = pageFinding(root, settings);
   const last = lines.pop() ?? '';
@@ -501,6 +508,7 @@ export function ticketsHelp(): string[] {
     '                   refuses, never scanning: the command .dibber/config.json\'s coordinator',
     '                   names (B-326)',
     'baton tickets order [REPO] [-i KEY] [--runner-state FILE]    show rank and ready position',
+    'baton tickets status --coordinator [<id>…] [-i KEY] [--url URL]    read status for Dibber',
     'baton tickets order --ready -i KEY --runner-state FILE      show this runner’s offers and sort keys',
     'baton tickets filing-order [PARENT]    print an order for dibber new in this checkout',
     'baton tickets check [<id>] [--repo DIR] [--quiet]    check the store without posting it',
@@ -516,7 +524,7 @@ export function ticketsHelp(): string[] {
     '                   beside git\'s (B-126)',
     'baton tickets check <id> --claimable [-i KEY] [--url URL] [--offline]',
     '                   what a claim must know first, writing nothing (B-326): exit 0 and the',
-    '                   claim to make (dibber claim <id>), 1 and why not',
+    '                   next step (Baton runner in a coordinated store), 1 and why not',
     '',
     'Ticket files are Dibber\'s to write (B-326): file a ticket with `dibber new` — its number',
     'comes from Baton through .dibber/config.json\'s coordinator, which `baton repo init` writes —',
@@ -574,9 +582,34 @@ export async function ticketsMain(argv: string[], io: TicketsIo = {}): Promise<n
     if (at < 0) return ticketsCheckMain(rest, io);
     return claimableArgs(rest.filter((_, i) => i !== at), io);
   }
+  if (command === 'status') {
+    const ids: string[] = [];
+    const at = { ...io };
+    let coordinator = false;
+    for (let i = 0; i < rest.length; i++) {
+      const arg = rest[i];
+      if (arg === '--coordinator') coordinator = true;
+      else if (arg === '-i' || arg === '--url') {
+        const value = rest[++i];
+        if (!value) throw new Error(`${arg} needs a value`);
+        if (arg === '-i') at.identity = value;
+        else at.url = value;
+      } else if (arg.startsWith('-')) throw new Error(`unknown status argument: ${arg}`);
+      else ids.push(arg);
+    }
+    if (!coordinator) throw new Error('baton tickets status --coordinator [<id>…] [-i KEY] [--url URL]');
+    if (!ids.length) {
+      log('{"tickets":{}}');
+      return 0;
+    }
+    const target = batonTarget(at.root ?? process.cwd(), at);
+    if (!target.keyFile || !target.repository) throw new Error('tickets status needs a Baton repository and a key (-i KEY or BATON_KEY_FILE)');
+    log(JSON.stringify(await readTicketStatuses({ ...target, keyFile: target.keyFile, repository: target.repository, fetchImpl: at.fetchImpl }, ids)));
+    return 0;
+  }
   // B-176 (R-BTN-199): the sequence numbers, for a PR author, an agent and Dibber's coordinator.
   if (command === 'next') return nextMain(rest, io);
-  throw new Error(`${command}: baton tickets next|check|order|filing-order (baton tickets --help)`);
+  throw new Error(`${command}: baton tickets next|status|check|order|filing-order (baton tickets --help)`);
 }
 
 /** `check <id> --claimable`'s own flags: `-i KEY`, `--url`, `--offline`, `--repo`, `--branch`,

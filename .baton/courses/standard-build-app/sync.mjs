@@ -279,7 +279,7 @@ var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
 var CREATE_PR_COURSE = {
   start: "filed",
   start_leg: "implement",
-  end: ["merged", "archived"],
+  end: ["merged", "confirmed"],
   short_waits: ["ci"],
   // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
   capability_types: {
@@ -295,8 +295,7 @@ var CREATE_PR_COURSE = {
     adjudicated: { label: "Open findings adjudicated" },
     merged: { label: "Merged" },
     delivered: { label: "Found already delivered" },
-    confirmed: { label: "Already delivered, confirmed by a person" },
-    archived: { label: "Confirmed ticket archived" }
+    confirmed: { label: "Already delivered, confirmed by a person" }
   },
   legs: {
     implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
@@ -314,7 +313,6 @@ var CREATE_PR_COURSE = {
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
     confirm: { from: ["delivered"], to: ["confirmed", "filed"], kind: "person", asks: "owner", answer_source: "person", max_runs: 3, label: "A person confirms it was already delivered" },
-    archive: { from: ["confirmed"], to: "archived", requires: { capabilities: ["runner:claim-evidence"] }, label: "Archive the confirmed ticket" },
     "opened-by-hand": { from: ["filed"], to: "pr-open", arrives: { fact: "pr-opened", next: "run-tests" } },
     "reviewed-by-hand": { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: 3, arrives: { fact: "pr-verdict", next: { approve: "merge", changes: "fix" } } },
     "fixed-by-hand": { from: ["pr-open", "reviewed", "fixed"], to: "fixed", max_runs: 3, arrives: { fact: "pr-pushed", next: "run-tests" } },
@@ -1561,7 +1559,6 @@ var CREATE_PR = {
     // merged, none open. On 2026-11-23 B-259's merge agent rightly refused PR #357 over red CI and
     // exited 0; the leg said `merged` and Baton ended the claim done with the PR open.
     merge: { position: { reached: "merged", next: null }, verify: "merged" },
-    archive: { position: { reached: "archived", next: null }, archive: true },
     reconcile: { reconcile: true }
   },
   skill: "baton-create-pr"

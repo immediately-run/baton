@@ -75,7 +75,7 @@ export interface Ctx {
    *  request's transaction has committed. */
   dispatch: (kind: 'mirror' | 'sync', ticketId: string) => void;
   /** R-BTN-75: whether a claim holds a ticket moves its blocked state; each change says so. */
-  blocks: Pick<Blocks, 'held' | 'batch' | 'answerPosted' | 'postedDecision' | 'closeDecisions' | 'write'>;
+  blocks: Pick<Blocks, 'held' | 'batch' | 'answerPosted' | 'postedDecision' | 'closeDecisions' | 'write' | 'positionChanged'>;
   noProgress?: Pick<NoProgress, 'ended' | 'settle' | 'settleRepository'>;
   /** R-BTN-81, R-BTN-85: the ticket's history and Baton's disagreements with git. */
   history: Pick<History, 'record' | 'discrepancy'>;
@@ -3459,6 +3459,7 @@ export class Claims {
     this.c.conditions.closeUnconfirmed(claim);
     this.event('confirmed', actor, detail, ticket, claim);
     this.c.blocks.held(ticket, false);
+    this.c.blocks.positionChanged(ticket);
   }
 
   /** R-BTN-71: the claim starts with the stored path and adds only runs it finished. */

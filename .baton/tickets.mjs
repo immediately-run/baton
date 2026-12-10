@@ -238,7 +238,7 @@ function ticketsMarkdown(files, settings = {}) {
   for (const { f, fm, id, order, as } of markdownEntries(files)) {
     if (byId.has(id)) throw new Error(`${f.path}: id ${id} already appears in ${byId.get(id)}`);
     byId.set(id, f.path);
-    if (as) {
+    if (as && !(settings.batonClosure && as === "done" && !f.path.startsWith("archive/"))) {
       closed.push({ id, as });
       continue;
     }

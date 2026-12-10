@@ -263,7 +263,6 @@ const missingTool = (error: unknown) => ['ENOENT', 'EACCES'].includes((error as 
 
 /** Load only the override's snapshot bytes; the standard close always stays in force. */
 export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: StubConfig) {
-  if (spec.archive) throw new Error('archive uses its own standalone stub');
   const readsOnly = !spec.tests && !spec.verify && !spec.pushes;
   const standard = spec.tests
     ? async (ctx: LegCtx) => runTests(ctx, course, leg, shipped)

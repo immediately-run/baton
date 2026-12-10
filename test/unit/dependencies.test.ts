@@ -37,7 +37,7 @@ const sqlOf = (boards: Record<string, Board>): Sql => <T>(q: string, ...a: unkno
   }
   if (q.includes('count(*)')) return [{ n: 0 }] as T[]; // owners, grants: nothing less visible
   if (q.includes('FROM dependency_consents')) return [] as T[];
-  if (q.includes('FROM ticket_stations')) {
+  if (q.includes('JOIN ticket_stations')) {
     const b = boards[repo(a[0])];
     return b?.station === undefined ? [{ station: 'filed' }] as T[] : (b.station != null ? [{ station: b.station }] as T[] : [] as T[]);
   }

@@ -30,6 +30,13 @@ interface BoardSlice {
  * caller's transaction on either host. */
 export type Sql = <T = Record<string, unknown>>(q: string, ...a: unknown[]) => T[];
 
+/** A Baton-owned end, not a station merely proposed by a source, and not an unconfirmed claim. */
+export const confirmedEndSql = `s.next_source = 'baton' AND s.next_leg IS NULL
+  AND EXISTS (SELECT 1 FROM courses c, json_each(c.course_json, '$.end') AS e
+    WHERE c.repository_id = t.repository_id AND c.id = t.course_id AND e.value = s.station)
+  AND NOT EXISTS (SELECT 1 FROM claims a WHERE a.ticket_id = t.id
+    AND (a.status = 'active' OR (a.status = 'completed' AND a.confirmed_at IS NULL)))`;
+
 const sliceOf = (sql: Sql, repo: string): BoardSlice => ({
   live: sql<{ local: string; path: string; depends_on: string }>('SELECT local_id AS local, path, depends_on FROM tickets WHERE repository_id = ?', repo),
   closed: new Map(sql<{ ticket_id: string; closed_as: string }>(
@@ -210,13 +217,15 @@ export function resolveDependencies(sql: Sql, repo: string, ids: readonly string
     const registration = liveRepository(sql, id);
     const slice = sliceOf(sql, target);
     const local = id.slice(id.indexOf(':') + 1);
-    const closedAs = slice.closed.get(local) ?? null;
     const row = slice.live.find((t) => t.local === local) ?? null;
+    const position = row ? sql<{ station: string; done: number }>(`SELECT s.station, (${confirmedEndSql}) AS done
+      FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, id)[0] : null;
+    const closedAs = slice.closed.get(local) ?? (position?.done ? 'done' : null);
     if (!row && closedAs == null) throw new BatonError('invalid-params', `depends_on names ${id}, which is neither live nor closed on ${target} (B-113)`);
     if (!atLeastAsVisible(sql, target, repo) && !hasConsent(sql, target, repo)) {
       throw new BatonError('forbidden', `depends_on names ${id}: ${consentAsk(target, repo)}`);
     }
-    const station = row ? sql<{ station: string | null }>('SELECT station FROM ticket_stations WHERE ticket_id = ?', qualify(target, local))[0]?.station ?? null : null;
+    const station = position?.station ?? null;
     return {
       ticket: id, repository: target, local,
       done: closedAs === 'done',

@@ -127,7 +127,7 @@ export class Stations {
       let st = given;
       // A holder's terminal arrival stands even after confirmation. The post still supplies
       // bars for judgement, but cannot queue a continuation at an ordinary terminal station.
-      if (g && !outside && prevRow?.next_source === 'baton' && g.ends.has(prevRow.station)) {
+      if (g && prevRow?.next_source === 'baton' && g.ends.has(prevRow.station)) {
         st = { ...given, station: prevRow.station, path: prev!, next_leg: null, next: [],
           next_source: 'baton', handoff_url: null };
       } else if (!outside && pending.has(id) && prevRow?.station === given.station
@@ -384,6 +384,11 @@ export class Stations {
     for (const t of this.rows<{ id: string; station: string; next_leg: string | null }>(
       `SELECT t.id, s.station, s.next_leg FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
        WHERE t.repository_id = ? AND t.course_id = ? AND s.next_leg IS NOT NULL`, repo, course)) {
+      if (g.ends.has(t.station) && previous?.stations.has(t.station) && !previous.ends.has(t.station)) {
+        this.exec('UPDATE ticket_stations SET next_leg = NULL, to_end = 0 WHERE ticket_id = ?', t.id);
+        this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', t.id);
+        continue;
+      }
       const leg = resolveLeg(g, t.next_leg!) ?? t.next_leg!;
       if (leg !== t.next_leg) {
         this.exec('UPDATE ticket_stations SET next_leg = ? WHERE ticket_id = ?', leg, t.id);

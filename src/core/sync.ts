@@ -5,7 +5,7 @@ import { DEFAULT_COURSE, matchesPreTierDropHash, resolveParents, rowFor, rowForT
 import { BatonError } from './http';
 import { nonScheduling, schedulingVersion } from './stateVersion';
 import { checkConfirmations } from './validate';
-import { checkCrossBoardCycle, checkCrossRepository } from './dependencies';
+import { checkCrossBoardCycle, checkCrossRepository, confirmedEndSql } from './dependencies';
 import { qualify, type Repository } from './registry';
 import { DEFAULT_FORGE, FORGE_SHAPES } from './forges';
 import { canonicalJson, sha256HexSync } from './policy';
@@ -276,11 +276,6 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     const terminalArrivals = new Map<string, string>();
     applyBoardAttestations(core, r, p.attestations ?? [], terminalArrivals);
     core.conditions.contractWaits(r, at);
-    // B-129 (R-BTN-85, both values): a post whose ticket frontmatter says `available` while
-    // the ticket is past its course's start — the snapshot implying a position Baton has
-    // moved past, the false `available`/`prs: []` of the 2026-10-27 release — is a
-    // discrepancy. Under B-120 it moves nothing; until then it is at least named.
-    notePositionDisagreements(core, r, p, seen, n);
     // R-BTN-75–78: the snapshot's causes — `blocked_by`, `requires`, `needs`, `decisions` and
     // where each ticket is queued — rewrite the changed tickets' blocks in this transaction.
     const dropped = applyBlocks(core, r, stations, upserted, legsBefore, changed.deleted > 0, !!p.registry);
@@ -364,32 +359,6 @@ function applyControl(core: Pick<BatonCore, 'store' | 'sql'>, r: string, p: Boar
   const changes = fresh.slice(0, 50);
   if (!changes.length) return;
   logEvent(core.store, at, 'unsigned-control', 'sync', { sha: p.sha, parent_sha: from, keys: p.control.keys, changes, ...(fresh.length > changes.length ? { omitted: fresh.length - changes.length } : {}) }, null, null, r);
-}
-
-/** B-129 (R-BTN-85, "every disagreement with git is logged", both values): the accepted post's
- *  tickets whose frontmatter says `available` while the post itself places them past their
- *  course's start — the false `status: available` a hurried release wrote over an open PR
- *  (B-91, 2026-10-27). Core reads no course field (R-BTN-50) and stores no PR list (R-BTN-33),
- *  so it cannot tell that release from one that kept its PRs: both fire. Logged once per
- *  station (the sync posts every 15 minutes), judged against the ticket's last
- *  `position-disagrees` row, moving nothing (B-120's rule; until it lands, named). The path's
- *  length is the witness: a ticket past its start has one. */
-function notePositionDisagreements(core: Pick<BatonCore, 'sql' | 'history'>, r: string, p: BoardPayload, seen: Map<string, Seen>, n: number): void {
-  if (!p.tickets) return;
-  const statusOf = new Map(p.tickets.map((t) => [qualify(r, t.id), t.display?.status ?? null]));
-  for (const [id, s] of seen) {
-    if (s.path.length === 0 || statusOf.get(id) !== 'available') continue;
-    const last = core.sql<{ detail_json: string }>(
-      `SELECT detail_json FROM events WHERE ticket_id = ? AND kind = 'discrepancy' AND json_extract(detail_json, '$.sub') = 'position-disagrees' ORDER BY seq DESC LIMIT 1`, id)[0];
-    let before: { baton?: { station?: unknown } } = {};
-    try {
-      before = last ? JSON.parse(last.detail_json) : {};
-    } catch {
-      before = {};
-    }
-    if (before.baton?.station === s.station) continue;
-    core.history.discrepancy(id, 'position-disagrees', { station: s.station, path: s.path }, { status: 'available' }, n);
-  }
 }
 
 /** A post's tickets as hashed rows (§4, R-BTN-33): hashed before any transaction, the digest
@@ -499,6 +468,10 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
   // Tickets no longer live leave the cache (R-BTN-35); their claims and events stay.
   for (const [gone, had] of have) {
     const id = qualify(r, gone);
+    // Omission drops a live cache entry, not Baton's confirmed terminal record. An explicit
+    // withdrawal still takes the source's closure path below.
+    if (!closing.has(gone) && core.sql(`SELECT 1 FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
+      WHERE t.id = ? AND ${confirmedEndSql}`, id).length) continue;
     if (closing.has(gone)) {
       const position = core.sql<ClosingPosition>(`SELECT t.parent, t.course_id, s.station, s.path FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, id)[0];
       if (position) closingPositions.set(gone, position);
