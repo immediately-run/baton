@@ -82,6 +82,7 @@ import retireResourceBlocks from './0170_retire_resource_blocks.sql';
 import retryConditions from './0175_retry_conditions.sql';
 import sessionJoin from './0182_session_join.sql';
 import hardwareEnrollment from './0183_hardware_enrollment.sql';
+import queueHealthReport from './0186_queue_health_report.sql';
 import arenaCapabilityTypes from './0187_arena_capability_types.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
@@ -343,5 +344,9 @@ export const MIGRATIONS: Migration[] = [
   { id: 181, sql: forgeNotifications },
   { id: 182, sql: sessionJoin },
   { id: 183, sql: hardwareEnrollment },
+  { id: 186, sql: queueHealthReport, backfill: (store, _random, now) => {
+    store.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+      WHERE outcome = 'open' AND type IN ('baton.' || 'unclaimable', 'baton.' || 'runner-starved', 'baton.' || 'no-runner', 'baton.' || 'capability-missing')`, now());
+  } },
   { id: 187, sql: arenaCapabilityTypes },
 ];
