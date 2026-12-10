@@ -621,8 +621,7 @@ export function checkActivity(a: unknown, field: string): ActivityReport {
 
 // ── owner input (§9, §7.4) ───────────────────────────────────────────────────────────────
 
-const CURRENT_RELEASE_REASONS = ['requested', 'owner-cancel'] as const;
-export const RELEASE_REASONS = [...CURRENT_RELEASE_REASONS, 'provider-suspended'] as const;
+export const RELEASE_REASONS = ['requested', 'owner-cancel', 'provider-suspended'] as const;
 
 // B-549 / R-BTN-197: 0.1.9 is the first planned withdrawal-capable release. Verify the
 // published version before raising MIN_CLIENT, after the 14-day recommendation window.
@@ -643,7 +642,7 @@ export function checkMessage(body: unknown, minClient = MIN_CLIENT): { to_runner
   if (!isObj(p)) bad('payload', 'a release names {ticket_id, reason}');
   const x = p as Record<string, unknown>;
   const ticket_id = matches(TICKET_ID, 'payload.ticket_id')(x.ticket_id);
-  const reasons = retiresProviderEnds(minClient) ? CURRENT_RELEASE_REASONS : RELEASE_REASONS;
+  const reasons = retiresProviderEnds(minClient) ? RELEASE_REASONS.filter((reason) => reason !== 'provider-suspended') : RELEASE_REASONS;
   if (!(reasons as readonly unknown[]).includes(x.reason)) bad('payload.reason', `must be one of ${reasons.join(', ')}`);
   checkConfirm(b);
   return { to_runner_id: b.to_runner_id as number, kind: 'release', payload: { ticket_id, reason: x.reason } };
@@ -690,7 +689,7 @@ export function checkOwnerStateStation(row: Record<string, unknown>, path: unkno
 }
 /** §6.5: the `released:` reasons, exactly. */
 export const RELEASE_END_REASONS = ['blocked', 'stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'cannot-finish:blocked', 'cannot-finish:contract-output', 'cannot-finish:contract-input',
-  'lease-lost', 'requested', 'owner-cancel', ...LEGACY_PROVIDER_ENDS, 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
+  'lease-lost', 'requested', 'owner-cancel', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
 
 /** A claim's request (§6.2). `bills` is retired (B-168: a `prefer` entry bills no account once
  *  route choices are gone, R-BTN-100): a request carrying one is read as if it did not, the
