@@ -86,4 +86,4 @@ decision there is a change to Baton, not a change in Baton.
 
 ## Commands
 
-`npm test` (no Quint; `npm run test:full` adds it and takes hours — run it only when asked) · `npm run typecheck`
+`npm test` (both hosts and static checks) · `npm run typecheck`

@@ -5,7 +5,7 @@ const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.me
 
 describe('B-515: shared static checks', () => {
   it('forwards npm test arguments to Vitest and runs the shared checks after it', () => {
-    expect(scripts.test).toBe('baton_test() { BATON_SKIP_QUINT=1 vitest run "$@" && npm run check:static; }; baton_test');
+    expect(scripts.test).toBe('baton_test() { vitest run "$@" && npm run check:static; }; baton_test');
   });
 
   it('runs all required checks in order in check:static', () => {

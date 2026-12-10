@@ -1,4 +1,4 @@
-// B-345 / S-BTN-334 (R-BTN-31): the real local core, without Quint or a second state machine.
+// B-345 / S-BTN-334 (R-BTN-31): the real local core, without a second state machine.
 // Soak with BATON_PROPERTY_RUNS; reproduce a failure with BATON_PROPERTY_SEED and
 // BATON_PROPERTY_PATH (the seed and shrink path printed by fast-check).
 import { expect, it } from 'vitest';
