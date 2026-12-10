@@ -5,13 +5,13 @@ topics: [baton, courses, security]
 owns: {}
 prs: []
 title: "B-556 — Fact kinds as policy-admitted attestation types; verdict/evidence renames"
-depends_on: []
+depends_on: [B-352]
 order: 1335
 tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "The fact kinds are a closed list of PR words in core. arrives.fact names an attestation type the policy admits, as question_from names an output; the pr-* kinds become the PR adapter's types in the std: library. The selector's result is a selection, verdict stays for a PR's outcome, and std:evidence@1 becomes std:outside-work@1 at its next version."
-updated: 2026-12-08
+updated: 2026-12-10
 ---
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
@@ -20,7 +20,7 @@ updated: 2026-12-08
 
 **Review:** D6, D7.
 
-**Depends on:** none. **Related:** B-554 (the fact leg's sub-object).
+**Depends on:** B-352 (the selector's result field it renames; the owner, 2026-12-10). **Related:** B-554 (the fact leg's sub-object).
 
 ### What happens now
 
