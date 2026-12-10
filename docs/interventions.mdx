@@ -5577,3 +5577,15 @@ session's commands since 00:00 with this log and with GitHub.
   - **Retries:** none used up. All 13 affected tickets were released `transient` and are ready or running; B-562 has since merged (#808).
   - **Filed** FLDH-142 (Fieldhouse PR #121): a fallback model on a second account (the owner's choice), and the reset time reaching the runner.
 - **Autonomous handling:** -
+
+## 2026-12-10 12:44 — check: B-562 merged; #761's resolved merge pushed to its branch
+
+- **Host:** bering
+- **Tickets:** B-562, B-436, B-551, B-549
+- **Why it was needed:**
+  - **Merged:** B-562, by its own merge leg.
+  - **#761 (B-436):** its full suite passed on d50a786f3 (4,622 tests). Then `--finish` refused, because the worktree's first parent was my resolved merge f06010b99, not the branch head d7e6dcf67.
+  - **B-551:** its fix leg timed out at reviewed; Baton has it `backing-off`, and re-offers it.
+  - **B-549:** waits for the owner's cutover question on #796.
+- **Resolution:** pushed f06010b99 to `claude/B-436-waits-for` (a fast-forward from d7e6dcf67; B-436 is held, no claim), then started `land.sh 761 --finish`.
+- **Autonomous handling:** -
