@@ -164,7 +164,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     repo.commit();
     await repo.sync();
     expect(await mode()).toEqual([{ baton_closure: 0 }]);
-    repo.facts = [fact(7, 'merged', ['success'], [])];
+    repo.facts = [{ ...fact(7, 'merged', ['success'], []), mergeSha: repo.sha() }];
     await repo.sync();
     expect(await rows('SELECT leg, reached FROM ticket_history WHERE ticket_id = ? AND kind = ?', 'docs:T-1', 'fact-arrival'))
       .toContainEqual({ leg: 'merged-by-hand', reached: 'merged' });
