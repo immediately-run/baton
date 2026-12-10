@@ -7,9 +7,8 @@
 // the claim's station shows `station: unknown` on the heartbeat. The removal half (R3-1248): a
 // second change removes the `adjudicate` leg and the `adjudicated` station and raises
 // `min_runner_version`; a third adds a loop with no `max_runs`; a fourth adds a leg leaving the
-// end station. Must hold: docs' required bar (`*`
-// with an `except` list) still covers the renamed leg and the second file is accepted although
-// the bar's `except` names `adjudicate`; a claim at `adjudicated` gets `station: unknown` and ends
+// end station. Must hold: owner bars match current leg names literally; a claim at
+// `adjudicated` gets `station: unknown` and ends
 // `released:course-changed`, no failed attempt; W2, on the old version, is refused `stale-skills`
 // only after the second change; the third and fourth files are refused (R-BTN-69) and listed
 // under Needs you, the second staying in force. (`baton test-course` failing the second change without its
@@ -151,6 +150,13 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     git.place('T-2', placed('reviewed', [...REVIEWED, ['address', 'fixed'], ['review', 'reviewed']], [['address', 'ready']]));
     expect(await git.post()).toMatchObject({ status: 200 });
     expect(await rows(`SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-1'`)).toEqual([{ leg: 'address', state: 'ready', waiting_on: null }]);
+    const barPath = '/v1/owner/docs/bars';
+    const bar = { course: 'roadmap-pr', tag: 'family:y', applies: 'claim+advance', reason: 'address-only' };
+    expect(await keyCall(owner, barPath, { ...bar, legs: ['fix'] })).toMatchObject({ status: 400, json: { code: 'invalid-params' } });
+    const current = await keyCall(owner, barPath, { ...bar, legs: ['address'] });
+    expect(current).toMatchObject({ status: 200, json: { id: expect.any(Number) } });
+    expect(await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-1' })).toMatchObject({ json: { code: 'barred-tag' } });
+    expect(await keyCall(owner, `${barPath}/${current.json.id}/lift`, {})).toMatchObject({ status: 200 });
     git.place('T-1', placed('reviewed', REVIEWED, [['address', 'ready']], { bars: { address: ['family:glm'] } }));
     await git.post();
     const c2 = (await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-1' })).json;

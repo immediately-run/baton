@@ -17,7 +17,7 @@ import { REMIND_AFTER_S, type Notices } from './notices';
 import { parseTranscriptRepo } from './links';
 import { checkCodeRepos, checkPushers, codeReposOf, crossHostEntries, homeForgeOf, pushersOf, writeCodeRepos, type CodeRepo } from './codeRepos';
 import { checkRegistration, retiredPath, seedEntries, type Registration, type Registry } from './registry';
-import { graphOf, resolveLeg } from './graph';
+import { graphOf } from './graph';
 import { canonicalJson, humanOnlyList, type HumanKeyMinimum, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
 import type { Deprecated } from './deprecated';
 import type { Config, Row, Store } from './ports';
@@ -1099,13 +1099,12 @@ export class Admin {
     const legs = b.legs === undefined ? [] : Array.isArray(b.legs) && b.legs.length <= LEGS_MAX && b.legs.every((l) => typeof l === 'string' && COURSE_ID.test(l))
       ? [...new Set(b.legs as string[])] : bad('legs', `must be at most ${LEGS_MAX} leg names`);
     if (legs.length && course === '*') bad('legs', "named legs need a named course, not '*'");
-    // A named course is one the repository registers, and each named leg resolves in its file —
-    // a typo would bar nothing (round 1, 1-A-4).
+    // R-BTN-142: matching is literal, so accepting an alias would create an inert bar.
     if (course !== '*') {
       const file = this.rows<{ course_json: string }>('SELECT course_json FROM courses WHERE repository_id = ? AND id = ?', repository, course)[0]?.course_json;
       if (!file) bad('course', `${repository} registers no course ${course}`);
       const g = graphOf(JSON.parse(file!));
-      for (const l of legs) if (!resolveLeg(g, l)) bad('legs', `${course}'s course file has no leg ${l}`);
+      for (const l of legs) if (!g.legs.has(l)) bad('legs', `${course}'s course file has no current leg named ${l}`);
     }
     const applies = b.applies === 'claim' || b.applies === 'claim+advance' ? b.applies : bad('applies', "must be 'claim' or 'claim+advance'");
     const startsAt = b.starts_at === undefined ? now : Number.isSafeInteger(b.starts_at) && (b.starts_at as number) >= 0 ? (b.starts_at as number) : bad('starts_at', 'must be epoch ms');
