@@ -5,13 +5,13 @@ topics: [baton, sync, runners]
 owns: {}
 prs: []
 title: "B-559 — Pull-only sync: runners answer the want; dispatch goes"
-depends_on: []
+depends_on: [B-566]
 order: 1338
 tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "The pulled sync want becomes the only sync trigger: a webhook records the want; a runner (with its machine key, accepting the machine-key board), a cron job or a CI schedule (with the sync key) answers it. Staged: build the runner poll, then delete workflow dispatch (targets, coalescing, the backstop, `unblocked_trigger`; the mirror's dispatch, trigger tokens and the App key's use once B-566 deletes the mirror), after which Baton holds no acting credential."
-updated: 2026-12-08
+updated: 2026-12-10
 ---
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets", and on E7 chose "Pull only".
@@ -20,7 +20,7 @@ updated: 2026-12-08
 
 **Review:** E7.
 
-**Depends on:** none for stage 1. Stage 2's removal of the mirror's dispatch, and with it the App key and trigger tokens, waits for [B-566](B-566.mdx), which deletes the mirror; until then the mirror keeps its dispatch.
+**Depends on:** B-566 (the owner, 2026-12-10: the whole ticket waits). Before that ruling: none for stage 1. Stage 2's removal of the mirror's dispatch, and with it the App key and trigger tokens, waits for [B-566](B-566.mdx), which deletes the mirror; until then the mirror keeps its dispatch.
 
 ### What happens now
 
