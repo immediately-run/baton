@@ -319,7 +319,6 @@ export class ClaimRun {
   /** R-BTN-107 (B-184): the session of the leg that ran last — its `close` and `handoff` run in
    *  it, and it is stopped when the next leg starts or the claim ends. */
   session: { handle: Handle; checkout: string; observed?: ObservedSession } | null = null;
-  private readonly forgeProofs = new WeakMap<Handle, { requested: boolean }>();
   /** R-BTN-144 class 7 (B-170): the last leg's masked set, from the environment it was given. */
   legSecrets: readonly string[] = [];
   /** R-BTN-6 (B-188): Baton's answer no longer lists this claim — it is fenced alone: its leg
@@ -483,12 +482,10 @@ export class ClaimRun {
 
   /** Start a session of `kind` on the executor the host chose. */
   private async startSession(kind: SessionKind, o: Pick<Brief, 'session_id' | 'run_id' | 'ticket' | 'leg' | 'snapshot_sha' | 'paths' | 'env' | 'autonomous' | 'needs' | 'passes' | 'reads_only'> & { channel?: string | null }, lifecycle = this.observeSession(o.ticket ?? this.ticket)): Promise<Handle> {
-    const run = kind === 'leg' ? o.run_id : undefined;
     const { channel, ...session } = o;
     const claim = this.claimBrief;
     const leg = claim && o.leg != null ? this.inflight?.course.graph.legs.get(o.leg) : undefined;
     const scope = claim ? claim.scope : this.o.homeScope;
-    const proof = { requested: false };
     try {
       const starting = startObserved(this.executor, {
         brief: {
@@ -497,10 +494,6 @@ export class ClaimRun {
           ...(claim ? { course: claim.course } : {}),
           ...(claim && leg ? { trusted: leg.trusted, reads_only: leg.readsOnly, ...(claim.check === undefined ? {} : { check: claim.check }) } : {}),
         },
-        ...(run && this.executor.source === 'pinned' ? { forgeProof: () => {
-          proof.requested = true;
-          return this.o.api.forgeProof(run);
-        } } : {}),
         executor: null, inputs: [], channel: channel ?? null,
       }, lifecycle, async (handle) => {
         await this.executor.stop(handle, lifecycle.loss ? 'session-lost' : 'not-ready')
@@ -511,7 +504,6 @@ export class ClaimRun {
       const handle = this.executor.api === 2 ? await Promise.race([starting, lifecycle.lost.then(() => {
         throw new Error('the executor lost its session during start');
       })]) : await starting;
-      if (run && this.executor.source === 'pinned') this.forgeProofs.set(handle, proof);
       if (kind === 'leg' && !this.placedLeg) {
         this.placedLeg = true;
         this.host.legPlaced?.();
@@ -1395,9 +1387,6 @@ export class ClaimRun {
     this.sessionLinkLanded = false;
     state.run = typeof answer.run === 'number' ? answer.run : null;
     this.legSeq = typeof answer.seq === 'number' ? answer.seq : null;
-    // A prototype executor that requested a scoped credential still couples retirement to
-    // stop. Keep its old teardown behavior until such an executor can revoke independently.
-    if (this.session && this.forgeProofs.get(this.session.handle)?.requested) await this.stopSession('next-leg');
     state.legName = verdict.leg;
     state.handoffUrl = null;
     state.resume = null;
@@ -1831,9 +1820,6 @@ export class ClaimRun {
     handle.posted = channel ? channel.posted : null;
     this.session = { handle, checkout: this.checkout };
     this.persistPlace(handle, leg, ctx);
-    // Whether the leg asked for a forge proof before the restart is not kept, so it counts as asked:
-    // its session, and what was minted in it, ends with the run at the advance.
-    if (this.executor.source === 'pinned') this.forgeProofs.set(handle, { requested: true });
     if (typeof handle.link === 'string' && handle.link !== '') {
       this.legSessionUrl = handle.link;
       this.sessionLinkSeq++;

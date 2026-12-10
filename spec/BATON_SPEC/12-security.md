@@ -859,7 +859,5 @@ A third finding, `out-of-course` — a control path changed on the default branc
 course accounts for — and two more kinds of audit action are
 [proposed](../proposals/security.md).
 
-**The host forge broker read: retiring (B-562).** No forge gate asks Baton for a leg's scope:
-it confines a leg's forge reach from its own configuration (§12.8). The built signed reads
-`GET /v1/forge-scope/runner/{run}` and `GET /v1/forge-scope/broker/{run}` and their key setting,
-`BATON_FORGE_BROKER_KEYS` (B-131), go with B-562.
+**The forge gate** enforces a leg's forge reach from its own configuration and the grants its
+runners register. It does not ask Baton for a leg's scope or to confirm that its claim exists.
