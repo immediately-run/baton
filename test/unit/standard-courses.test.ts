@@ -1,3 +1,4 @@
+import { splitCourseFile } from '../../src/defaults/repo-source';
 // standard-courses.test.ts — B-28 (BATON_SPEC R-BTN-131): the registry of standard courses. Every
 // course file passes R-BTN-69's acceptance; every leg has a stub and shipped instructions; every
 // stub's position is an edge of its course for every answer its agent may give; the instructions
@@ -187,7 +188,7 @@ describe('the standard courses (R-BTN-131)', () => {
   it('only implement and fix may ask in-session in either create-pr course (B-325, S-BTN-222)', () => {
     const home = join(__dirname, '..', '..', '.baton', 'courses', 'create-pr');
     for (const course of [builtIn('create-pr')!.course, JSON.parse(readFileSync(join(home, 'course.json'), 'utf8'))]) {
-      expect(validateCourse(course)).toEqual([]);
+      expect(validateCourse(splitCourseFile(course).graph)).toEqual([]);
       for (const leg of ['implement', 'fix']) {
         expect(course.legs[leg].max_duration).toBe(10_800);
         expect(course.legs[leg].autonomous).not.toBe(true);

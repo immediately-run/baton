@@ -529,7 +529,7 @@ export async function resolveSource(id: string, source: string, cache: string, r
   try {
     const fetched = standard ? null : await fetchCourse(pin, cache, resolved);
     if (!pin.pinned && fetched) warn(unpinnedWarning(id, pin, fetched.sha));
-    const files = standard
+    let files = standard
       ? fromSource()
         ? courseFiles(packageRoot(), pin.ref, pin.course)
         : packagedSource(prebuilt('sources', pin.course))
@@ -537,7 +537,10 @@ export async function resolveSource(id: string, source: string, cache: string, r
     const text = (path: string): string | undefined => files.find((f) => f.path === path && f.regular)?.read().toString('utf8');
     const course = text('course.json');
     if (course === undefined) throw new Error(`${coursePath(parseSource(source).course)}/course.json is missing`);
-    if (files.some((f) => f.path === 'entry.json')) warn(`baton: ${source}/entry.json is unused; move its settings into course.json`);
+    if (files.some((f) => f.path === 'entry.json' || f.path.startsWith('entry.json/'))) {
+      warn(`baton: ${source}/entry.json is unused; move its settings into course.json`);
+      files = files.filter((f) => f.path !== 'entry.json' && !f.path.startsWith('entry.json/'));
+    }
     const parsed = readCourse(course);
     // This deployed pin predates portable station modules. Its station function was
     // bundled from that exact revision, and is usable only after ancestry verification.

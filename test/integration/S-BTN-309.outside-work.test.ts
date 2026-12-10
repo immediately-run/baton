@@ -1,3 +1,4 @@
+import { splitCourseFile } from '../../src/defaults/repo-source';
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
 import { join } from 'node:path';
@@ -262,7 +263,7 @@ it('S-BTN-394: a target reaching an end by person-leg expiry unblocks its depend
 
 it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red sibling', 'owner question'])(
   'B-449: places a completed fix using recorded branch and gate evidence (%s)', async (mode) => {
-    const graph = mode === 'clean merge' ? CREATE_PR_COURSE : homeCreatePr;
+    const graph = mode === 'clean merge' ? CREATE_PR_COURSE : splitCourseFile(homeCreatePr).graph;
     const git = await setup(graph);
     const churn = mode === 'fix' || mode === 'review' || mode === 'park';
     if (churn) expect(await git.add('B-167').post()).toMatchObject({ status: 200 });

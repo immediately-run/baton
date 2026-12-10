@@ -10,6 +10,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, showCourseMain, syncMain } from '../../src/defaults/cli';
+import { courseReader } from '../../src/runner/main';
 import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { BatonApi } from '../../src/runner/api';
 import { Runner } from '../../src/runner/runner';
@@ -259,7 +260,7 @@ export async function run(ctx, standard) {
     git('remote', 'add', 'origin', remote);
     const sha = commit();
     git('push', '-q', 'origin', 'main');
-    git('update-ref', 'refs/baton/docs/default', sha);
+    git('update-ref', 'refs/baton/docs/default', git('rev-parse', 'HEAD'));
     let mf: Miniflare | undefined;
     let transport = hostCall;
     try {
@@ -351,6 +352,7 @@ export const close = () => 'source close';`);
       writeFileSync(settingsFile(), JSON.stringify(settings));
       const sha = commit();
       await cutover();
+      expect(await courseReader(dir, 'docs')()).toEqual([{ course: 'create-pr', version: 7 }]);
       await sync();
       expect((await rows('SELECT version, min_runner_version, branch_pattern, previous_branch_pattern, facts FROM courses WHERE id = ?', 'create-pr'))[0])
         .toEqual({ version: 7, min_runner_version: 2, branch_pattern: 'work/{ticket}-*', previous_branch_pattern: 'old/{ticket}-*', facts: '["prs","branches"]' });
@@ -381,6 +383,18 @@ export const close = () => 'source close';`);
       } finally {
         dropCourse(loaded.scratch);
       }
+      writeFileSync(join(courseDir, 'entry.json'), 'not even JSON');
+      remote('add', '.baton');
+      remote('commit', '-qm', 'leave obsolete entry in source');
+      settings.courses[0].source = `github/fixture/course/${remote('rev-parse', 'HEAD')}/create-pr`;
+      settings.courses[0].branch_pattern = 'override/{ticket}-*';
+      writeFileSync(settingsFile(), JSON.stringify(settings));
+      commit();
+      const logs: string[] = [];
+      await sync((line) => logs.push(line));
+      expect(logs.join('\n')).toContain('entry.json is unused');
+      expect((await rows('SELECT version, branch_pattern FROM courses WHERE id = ?', 'create-pr'))[0])
+        .toEqual({ version: 7, branch_pattern: 'override/{ticket}-*' });
       remote('symbolic-ref', 'HEAD', 'refs/heads/unrelated');
       await expect(loadCourse(dir, sha, 'create-pr')).rejects.toThrow(new RegExp(`${pin}.*CLI commit ${SHA}.*not an ancestor`));
       const runner = new Runner({
@@ -388,7 +402,7 @@ export const close = () => 'source close';`);
         home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 's105-source',
         courses: [{ course: 'create-pr', version: 2 }], stateFile: join(dir, '.git', 'runner-test.json'), beatEvery: 60_000, log: () => {},
       });
-      git('update-ref', 'refs/baton/docs/default', sha);
+      git('update-ref', 'refs/baton/docs/default', git('rev-parse', 'HEAD'));
       try {
         expect(await runner.runOnce()).toMatchObject({ end_reason: 'released:cannot-finish:capability', reached: 'filed' });
       } finally {
