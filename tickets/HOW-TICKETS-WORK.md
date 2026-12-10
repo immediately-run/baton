@@ -73,6 +73,7 @@ Every write lands in your working tree: commit it and push it — a filing alone
 
 ```sh
 dibber new --title "…" --project baton --body-file F  # file a ticket, B-<n> from Baton's sequence
+baton tickets check <id>                      # before opening the filing PR: answer its warnings
 baton tickets check <id> --claimable [-i KEY]  # may it be claimed? asks Baton first — a ticket past
                                                # its course's start is a takeover, its PRs and branch
                                                # printed; refuses one citing a rule amended since it
@@ -82,6 +83,18 @@ dibber set <id> <status> [--pr URL] [--note T] # any status; --pr adds a pull re
 dibber done <id> [--pr URL]                    # done
 baton tickets check [--repo DIR]               # check the tickets without posting them
 ```
+
+The filing check warns when a cited rule’s status token names an open ticket not in
+`depends_on:`, when **What to build** has more than six numbered items or **Exit criteria**
+has more than six list items, or when an exit criterion suggests an outside need but no
+`needs:` is declared. Cues include “only the owner”, “owner approval”, “human-only”,
+“manual verification”, and phrases such as “real GitHub Actions OIDC token” or “live credential”.
+These warnings are shown only with an id and do not fail the check. Before opening the PR,
+address each warning or put `**Not needed:** <subject> — <why>` on its own line in the ticket,
+using the exact subject printed by the warning. An outside-need warning names the quoted
+criterion text, not its position. Moving it, rewrapping it, or ticking its checkbox preserves
+the answer; changing its text can bring the warning back. Identical criterion text shares one
+warning.
 
 `check --claimable` reads the ticket from Baton with the key `-i` names (else `BATON_KEY_FILE`)
 and writes nothing: a ticket Baton holds past its course's start is continued there — never

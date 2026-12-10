@@ -40,7 +40,6 @@ const rowKey = (r: { kind: BlockKind; ref: string; leg?: string }) => `${r.kind}
 export const UNBLOCKED_DISPATCH_MAX = 100;
 export const UNBLOCKED_MESSAGE_MAX = 20;
 /** R-BTN-75, §14: how long a capability block waits before Needs you. */
-export const NEEDS_YOU_AFTER_MS = 24 * 3_600_000;
 /** `blocked` with no `on`: a page's size; `transitive=1`: at most this many levels. */
 export const BLOCKED_PAGE = 100;
 export const TRANSITIVE_LEVELS = 5;
@@ -830,14 +829,6 @@ export class Blocks {
       }
     }
     return { tickets, groups: [...groups.values()], ...(more ? { next_cursor: tickets.at(-1)!.ticket_id } : {}) };
-  }
-
-  /** §14 Needs you: tickets blocked a day on a capability no live runner has. */
-  needsYou(now: number) {
-    return {
-      blocked_capability: this.rows(`SELECT b.ticket_id, b.ref AS capability, b.since FROM ticket_blocks b JOIN tickets t ON t.id = b.ticket_id
-                                     WHERE b.kind = 'capability' AND b.since <= ? AND t.blocked_since IS NOT NULL ORDER BY b.since, b.ticket_id`, now - NEEDS_YOU_AFTER_MS),
-    };
   }
 
   /** The dashboard: each repository's blocked tickets with their blocks (§14). A decision block

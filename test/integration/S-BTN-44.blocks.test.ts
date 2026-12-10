@@ -8,7 +8,6 @@ import { isBeatAnswer } from '../../src/runner/replies';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const MIN = 60_000;
-const H = 60 * MIN;
 const CAPS = ['agent-venue'];
 
 let admin: TestKey;
@@ -112,11 +111,6 @@ describe('S-BTN-44 blocks and decisions', { timeout: 30_000 }, () => {
     expect(await blocksOf('C')).toMatchObject({ blocked: true, blocks: [{ kind: 'capability', ref: 'real-iphone' }] });
     expect(phone.id).toBeGreaterThan(0);
 
-    // After a day blocked on a capability no live runner has, C is under Needs you.
-    await setClock(T0 + 26 * H);
-    await tick();
-    const state = await withCore((c) => c.stateView());
-    expect(state.needs_you.blocked_capability).toEqual([expect.objectContaining({ ticket_id: 'docs:C', capability: 'real-iphone' })]);
   });
 
   it('a decision’s url outside the ticket’s repositories is dropped, the decision kept; a reserved id is dropped', async () => {
