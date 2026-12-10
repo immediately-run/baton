@@ -256,8 +256,9 @@ Not built, each a design its rule below still states:
   - **An account that runs out** makes the runner that uses it withdraw the need (R-BTN-72).
     Runners on other hosts sharing that account read its state from `/v1/runner/instances`:
     their host config's capability entry names the registered instance as `account`. They
-    withdraw on `unavailable` and restore after a reading reports recovery; the local check
-    or executor must also allow the capability. No claim gate reads the account state.
+    withdraw on `unavailable` and restore after a reading reports recovery or, once the
+    unavailable reading lapses with no reading in force, after a local probe confirms recovery.
+    The local check or executor must also allow the capability. No claim gate reads the account state.
 
 ### 6.4 People
 

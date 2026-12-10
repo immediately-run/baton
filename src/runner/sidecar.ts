@@ -96,7 +96,9 @@ export class Sidecar {
   private rekeySecret: string | null = null;
   /** The ends Baton never answered (the network went with the lease), by claim: retried on
    *  every beat. */
-  private pendingEnds = new Map<number, { body: Record<string, unknown>; settle?: EndSettlement }>();
+  private pendingEnds = new Map<number, { body: Record<string, unknown>; settle?: EndSettlement; withdrawal?: string }>();
+  private sentWithdrawals = new Set<string>();
+  private accountOutageSeen = new Map<string, number>();
   /** B-86: the capabilities the beats declare — null until the grant is known; a restart reads
    *  what the last process settled (state.ts's `declared`) rather than asking again. */
   private declared: string[] | null;
@@ -200,9 +202,17 @@ export class Sidecar {
       for (const { name, account } of accounts) {
         const instance = instances.find((entry) => entry.name === account);
         if (instance?.state === 'unavailable') {
+          if (!this.accountOutageSeen.has(name)) this.accountOutageSeen.set(name, this.o.now());
           this.accountWithdrawals.set(name, { capability: name, reason: 'Shared account unavailable',
             probe_at: instance.until ?? this.o.now() + this.o.beatEvery });
-        } else if (instance?.state === 'available') this.accountWithdrawals.delete(name);
+        } else {
+          const seen = this.accountOutageSeen.get(name);
+          const passed = this.o.capabilityChecks?.passedAt?.(name);
+          if (instance?.state === 'available' || (seen != null && passed != null && passed > seen)) {
+            this.accountWithdrawals.delete(name);
+            this.accountOutageSeen.delete(name);
+          }
+        }
       }
     } catch (e) { this.o.log(`baton: could not read shared account availability (${msg(e)})`); }
   }
@@ -227,8 +237,22 @@ export class Sidecar {
     return this.answerClaims?.has(id) ?? null;
   }
 
-  parkEnd(id: number, body: Record<string, unknown>, settle?: EndSettlement): void {
-    this.pendingEnds.set(id, { body, settle });
+  parkEnd(id: number, body: Record<string, unknown>, settle?: EndSettlement, withdrawal?: string): void {
+    this.pendingEnds.set(id, { body, settle, withdrawal });
+  }
+
+  private withdrawalSettled(name: string): boolean {
+    return this.sentWithdrawals.has(name) === this.availability().withdrawn.some((entry) => entry.capability === name);
+  }
+
+  async landWithdrawal(name: string): Promise<boolean> {
+    if (this.sentWithdrawals.has(name) && this.withdrawalSettled(name)) return true;
+    // The first tick may join one whose body was built before the withdrawal.
+    for (let n = 0; n < 2; n++) {
+      try { await this.tick(); } catch { break; }
+      if (this.withdrawalSettled(name)) return true;
+    }
+    return false;
   }
 
   async ackEnd(ids: number[]): Promise<void> {
@@ -344,6 +368,7 @@ export class Sidecar {
     if (!result) return;
     this.sentCourses = courses;
     this.sentAvailability = JSON.stringify(availability);
+    this.sentWithdrawals = new Set(withdrawn.map((entry) => entry.capability));
     this.sentPlacementPaused = placementPaused;
     const { answer, sentAt } = result;
     this.homePath = answer.home_paths && Object.hasOwn(answer.home_paths, this.o.repository)
@@ -376,6 +401,7 @@ export class Sidecar {
     // R-BTN-19: the fences this beat carried cleared with it.
     this.fences = this.fences.filter((id) => !fences.includes(id));
     await this.applyClaimViews(answer, live, epoch, claimingAtStart);
+    if (this.pendingEnds.size) await this.retryEnd(true);
   }
 
   private async sendHeartbeat(body: Record<string, unknown>, spool: ReturnType<Sidecar['takeSpool']>): Promise<{ answer: BeatAnswer; sentAt: number } | null> {
@@ -752,8 +778,10 @@ export class Sidecar {
   /** The end a dropped request never landed: retried on every beat until Baton answers (§6.5's
    * own resumable state — the claim is `in-review`'s sibling, ended in spirit, pending on the
    * wire). */
-  private async retryEnd(): Promise<void> {
+  private async retryEnd(afterHeartbeat = false): Promise<void> {
     for (const [claimId, pending] of this.pendingEnds) {
+      // Unlike ordinary retries, a withdrawal end needs the beat's declaration to land first.
+      if (pending.withdrawal ? !afterHeartbeat || !this.withdrawalSettled(pending.withdrawal) : afterHeartbeat) continue;
       try {
         try {
           await this.o.api.end(claimId, pending.body);

@@ -1,7 +1,7 @@
 // validate.ts — every rule for untrusted runner and owner input (BATON_SPEC §10.4, §6.8, §6.9,
 // §5). One module, called by every endpoint before any write (R3-1211); a value that fails is
 // refused with `invalid-params` naming the field, never trimmed into shape.
-import { BatonError, RECOMMENDED_CLIENT } from './http';
+import { BatonError, MIN_CLIENT, RECOMMENDED_CLIENT } from './http';
 import { gitPointer, S3_POINTER } from './contractPointers';
 import { FREE_TEXT_MAX, isFreeText } from './text';
 import { COURSE_ID, RESOURCE_NAME } from './course';
@@ -621,9 +621,16 @@ export function checkActivity(a: unknown, field: string): ActivityReport {
 
 // ── owner input (§9, §7.4) ───────────────────────────────────────────────────────────────
 
-export const RELEASE_REASONS = ['requested', 'owner-cancel', 'provider-suspended'] as const;
+const CURRENT_RELEASE_REASONS = ['requested', 'owner-cancel'] as const;
+export const RELEASE_REASONS = [...CURRENT_RELEASE_REASONS, 'provider-suspended'] as const;
 
-export function checkMessage(body: unknown): { to_runner_id: number; kind: 'release' | 'status_request' | 'wind-down'; payload: Record<string, unknown> | null } {
+// B-549 / R-BTN-197: 0.1.9 is the first planned withdrawal-capable release. Verify the
+// published version before raising MIN_CLIENT, after the 14-day recommendation window.
+const WITHDRAWAL_CLIENT = '0.1.9';
+const LEGACY_PROVIDER_ENDS = ['provider-suspended', 'provider-exhausted'] as const;
+const retiresProviderEnds = (minClient: string) => compareVersions(minClient, WITHDRAWAL_CLIENT) >= 0;
+
+export function checkMessage(body: unknown, minClient = MIN_CLIENT): { to_runner_id: number; kind: 'release' | 'status_request' | 'wind-down'; payload: Record<string, unknown> | null } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
   if (!isInt(b.to_runner_id) || (b.to_runner_id as number) <= 0) bad('to_runner_id', 'must be a runner id');
@@ -636,7 +643,8 @@ export function checkMessage(body: unknown): { to_runner_id: number; kind: 'rele
   if (!isObj(p)) bad('payload', 'a release names {ticket_id, reason}');
   const x = p as Record<string, unknown>;
   const ticket_id = matches(TICKET_ID, 'payload.ticket_id')(x.ticket_id);
-  if (!RELEASE_REASONS.includes(x.reason as never)) bad('payload.reason', `must be one of ${RELEASE_REASONS.join(', ')}`);
+  const reasons = retiresProviderEnds(minClient) ? CURRENT_RELEASE_REASONS : RELEASE_REASONS;
+  if (!(reasons as readonly unknown[]).includes(x.reason)) bad('payload.reason', `must be one of ${reasons.join(', ')}`);
   checkConfirm(b);
   return { to_runner_id: b.to_runner_id as number, kind: 'release', payload: { ticket_id, reason: x.reason } };
 }
@@ -682,7 +690,7 @@ export function checkOwnerStateStation(row: Record<string, unknown>, path: unkno
 }
 /** §6.5: the `released:` reasons, exactly. */
 export const RELEASE_END_REASONS = ['blocked', 'stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'cannot-finish:blocked', 'cannot-finish:contract-output', 'cannot-finish:contract-input',
-  'lease-lost', 'requested', 'owner-cancel', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
+  'lease-lost', 'requested', 'owner-cancel', ...LEGACY_PROVIDER_ENDS, 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
 
 /** A claim's request (§6.2). `bills` is retired (B-168: a `prefer` entry bills no account once
  *  route choices are gone, R-BTN-100): a request carrying one is read as if it did not, the
@@ -948,12 +956,15 @@ export const SPAWNED_MAX = 50;
 /** A capability or holding name as a declaration carries it (R-BTN-121; R-BTN-174's branch:
  * a lost holding may be any typed label, `model:glm-5.3` included). */
 export const CAPABILITY_NAME = new RegExp(`^(?:${NAME.source}|${HOLDING.source.slice(1, -1)})$`);
-export function checkEnd(body: unknown): End {
+export function checkEnd(body: unknown, minClient = MIN_CLIENT): End {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
   const r = b.end_reason;
   if (typeof r !== 'string') bad('end_reason', 'must be a string');
   const reason = r as string;
+  if (reason.startsWith('released:') && LEGACY_PROVIDER_ENDS.includes(reason.slice(9) as never) && retiresProviderEnds(minClient)) {
+    bad('end_reason', 'provider account failures must use released:blocked');
+  }
   let status: 'completed' | 'released';
   let suspended_at: string | null = null;
   let ownerBar = false;

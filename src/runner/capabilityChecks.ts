@@ -40,6 +40,10 @@ export function capabilityChecks(config: unknown, cwd: string, env: NodeJS.Proce
   return {
     origin, names: [...entries.keys()], refresh,
     passes: (name: string) => !entries.get(name)?.check || results.get(name)?.ok === true,
+    passedAt: (name: string) => {
+      const last = results.get(name);
+      return last?.ok ? last.at : undefined;
+    },
     accounts: [...entries.values()].flatMap(({ name, account }) => account ? [{ name, account }] : []),
     withdrawals: (): CapabilityWithdrawal[] => [...entries.values()].flatMap(({ name, every_s = 300 }) => {
       const last = results.get(name);

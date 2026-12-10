@@ -1446,10 +1446,11 @@ it('S-BTN-20: pinned executor signals update the next heartbeat and block a leg 
   mkdirSync(bundle);
   writeFileSync(join(bundle, 'executor.mjs'), `export function createExecutor() {
     let provide = true, changed;
-    return { api: 2, get provides() { return provide ? ['inference:review'] : []; },
+    const names = ['inference:review', 'inference:plan'];
+    return { api: 2, get provides() { return provide ? names : []; },
       onCapabilityChange(listener) { changed = listener; },
-      async start() { provide = false; changed({ capability: 'inference:review', reason: 'Account exhausted', probe_at: 2000 }); return { session_id: 'test' }; },
-      async stop() { provide = true; changed('inference:review'); }, exec() {}, end() {} };
+      async start() { provide = false; for (const capability of names) changed({ capability, reason: 'Account exhausted', probe_at: 2000 }); return { session_id: 'test' }; },
+      async stop() { provide = true; for (const name of names) changed(name); }, exec() {}, end() {} };
   }`);
   const beats: Record<string, unknown>[] = [];
   const api = { setSecret: () => {}, heartbeat: async (body: Record<string, unknown>) => {
@@ -1462,20 +1463,26 @@ it('S-BTN-20: pinned executor signals update the next heartbeat and block a leg 
       courses: [], capabilities: ['inference:review'], stateFile: join(dir, 'withdrawal.json'), beatEvery: 1000, now: () => 1000, log: () => {} });
     try {
       await runner.tick();
-      expect(beats.at(-1)?.executor).toEqual({ provides: ['inference:review'] });
+      const names = ['inference:review', 'inference:plan'];
+      expect(beats.at(-1)?.executor).toEqual({ provides: names });
       const { makeRun, slots } = runner as unknown as { makeRun(path: string): ClaimRun; slots: Set<ClaimRun> };
-      const slot = makeRun.call(runner, dir);
-      Object.assign(slot, { inflight: { claimId: 1, leg: 'review', course: { graph: { legs: new Map([['review', { requires: ['inference:review'] }]]) } } } });
-      slots.add(slot);
+      const runs = names.map((capability, i) => {
+        const slot = makeRun.call(runner, dir);
+        Object.assign(slot, { inflight: { claimId: i + 1, leg: 'review', course: { graph: { legs: new Map([['review', { requires: [capability] }]]) } } } });
+        slots.add(slot);
+        return slot;
+      });
       const session = await executor.start({} as Parameters<typeof executor.start>[0]);
-      expect(slot).toMatchObject({ pendingAbort: { reason: 'released:blocked', capability: 'inference:review' } });
-      slots.delete(slot);
+      for (const [i, slot] of runs.entries()) {
+        expect(slot).toMatchObject({ pendingAbort: { reason: 'released:blocked', capability: names[i] } });
+        slots.delete(slot);
+      }
       await runner.tick();
-      expect(beats.at(-1)).toMatchObject({ capabilities: [], withdrawn: [{ capability: 'inference:review', reason: 'Account exhausted', probe_at: 2000 }] });
+      expect(beats.at(-1)).toMatchObject({ capabilities: [], withdrawn: names.map((capability) => ({ capability, reason: 'Account exhausted', probe_at: 2000 })) });
       expect(beats.at(-1)?.executor).toBeUndefined();
       await executor.stop(session, 'recovered');
       await runner.tick();
-      expect(beats.at(-1)?.executor).toEqual({ provides: ['inference:review'] });
+      expect(beats.at(-1)?.executor).toEqual({ provides: names });
       expect(beats.at(-1)?.withdrawn).toBeUndefined();
     } finally { runner.stop(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -1485,9 +1492,10 @@ it('S-BTN-20: runners sharing an account withdraw on its reading and do not with
   const dir = home();
   const states = new Map<string, string>([['shared', 'available'], ['other', 'available']]);
   let now = 1000;
-  const peers = ['shared', 'other'].map((account, id) => {
+  const peers = ['shared', 'other', 'shared'].map((account, id) => {
     const capability = 'inference:review';
-    const checks = capabilityChecks({ capabilities: [{ name: capability, account }] }, dir, {});
+    const checks = capabilityChecks({ capabilities: [{ name: capability, account,
+      ...(id === 0 ? { check: [process.execPath, '-e', 'void 0'], every_s: 1 } : {}) }] }, dir, {});
     const beats: Record<string, unknown>[] = [];
     const api = new BatonApi({ url: ORIGIN, auth: () => ({}), transport: async (req) => {
       if (new URL(req.url).pathname.endsWith('/instances')) {
@@ -1498,7 +1506,7 @@ it('S-BTN-20: runners sharing an account withdraw on its reading and do not with
         grant: { capabilities: [capability] } });
     } });
     const runner = new Runner({ api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: account,
-      courses: [], capabilities: [capability], capabilityChecks: checks, stateFile: join(dir, `${account}.json`), beatEvery: 1000, now: () => now, log: () => {} });
+      courses: [], capabilities: [capability], capabilityChecks: checks, stateFile: join(dir, `${id}.json`), beatEvery: 1000, now: () => now, log: () => {} });
     return { runner, beats };
   });
   const tick = async () => { await Promise.all(peers.map(({ runner }) => runner.tick())); };
@@ -1510,13 +1518,17 @@ it('S-BTN-20: runners sharing an account withdraw on its reading and do not with
     expect(last(0)).toMatchObject({ capabilities: [], withdrawn: [{ capability: 'inference:review', probe_at: 2000 }] });
     expect(last(1)?.capabilities).toEqual(['inference:review']);
     now = 2000;
-    states.set('shared', 'unknown');
     await tick();
-    expect(last(0)?.capabilities).toEqual([]);
-    states.set('shared', 'available');
+    expect(last(0)?.capabilities).toEqual([]); // A passing probe cannot override a live negative reading.
+    states.set('shared', 'unknown');
     await tick();
     expect(last(0)?.capabilities).toEqual(['inference:review']);
     expect(last(0)?.withdrawn).toBeUndefined();
+    expect(last(2)?.capabilities).toEqual([]); // No configured probe is not a pass.
+    states.set('shared', 'available');
+    await tick();
+    expect(last(2)?.capabilities).toEqual(['inference:review']);
+    expect(last(2)?.withdrawn).toBeUndefined();
   } finally {
     for (const { runner } of peers) runner.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -1802,7 +1814,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     const options = { api, home: dir, repository: 'docs', stateFile, courses: [], beatEvery: 100,
       now: () => 0, verbose: false, homeScope: [], log: vi.fn() };
     const host = { retire: vi.fn(), savePlace: vi.fn(), ensureLegLocks: async () => true, isStopping: () => false, isDraining: () => false };
-    const sidecar = { tick: vi.fn(), leaseLost: false, parkEnd: vi.fn(), ackEnd: vi.fn() };
+    const sidecar = { tick: vi.fn(), leaseLost: false, parkEnd: vi.fn(), ackEnd: vi.fn(), landWithdrawal: vi.fn() };
     const run = new ClaimRun(dir, options, state, { source: 'test', start: vi.fn(), stop: vi.fn(), exec: vi.fn(), end: vi.fn() }, sidecar, host);
     return { run, state, host, sidecar };
   }

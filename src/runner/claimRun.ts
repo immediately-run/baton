@@ -358,7 +358,7 @@ export class ClaimRun {
     private readonly o: ClaimOptions,
     private readonly state: Pick<StateFile, 'get' | 'view'>,
     private readonly executor: Pick<Executor, 'source' | 'start' | 'stop' | 'exec' | 'end' | 'authenticationHealth' | 'placementHealth'> & Partial<Pick<Executor, 'api'>>,
-    private readonly sidecar: Pick<Sidecar, 'tick' | 'leaseLost' | 'parkEnd' | 'ackEnd'>,
+    private readonly sidecar: Pick<Sidecar, 'tick' | 'leaseLost' | 'parkEnd' | 'ackEnd' | 'landWithdrawal'>,
     private readonly host: ClaimHost,
   ) {}
 
@@ -1225,10 +1225,8 @@ export class ClaimRun {
     }
     const capability = this.abortSignal()?.capability;
     if (capability) {
-      // Land the declaration before ending; another claim may be releasing the same holding.
-      await this.sidecar.tick().catch(() => {});
       return await this.finish(claimId, { end_reason: 'released:blocked', reached: at, next: legName,
-        prerequisite: { kind: 'capability', ref: capability } }, await this.callHandoff(script, ctx));
+        prerequisite: { kind: 'capability', ref: capability } }, await this.callHandoff(script, ctx), undefined, capability);
     }
     if (outcome.kind === 'past-deadline') {
       const end_reason = this.abortSignal()?.reason ?? `suspended:${at}`;
@@ -2107,11 +2105,12 @@ export class ClaimRun {
   }
 
   private async finish(claimId: number, body: Record<string, unknown>, handoff: string | null,
-    timeoutHandoff?: () => Promise<string | null>): Promise<ClaimOutcome> {
+    timeoutHandoff?: () => Promise<string | null>, withdrawal?: string): Promise<ClaimOutcome> {
     // A fence may land while a hook is already in flight. Do not report its result.
     if (this.claimLost() && body.end_reason !== 'released:lease-lost') {
       body = { end_reason: 'released:lease-lost', ...(this.inflight?.leg ? { next: this.inflight.leg } : {}) };
       handoff = null;
+      withdrawal = undefined;
     }
     // B-134: the end is the audit's last read — after the caller's close and hand-off have run
     // (both always precede this call), so a push either of them made is the leg's, inside the
@@ -2138,8 +2137,17 @@ export class ClaimRun {
       return replacement;
     };
     try {
-      const reply = await this.o.api.end(claimId, body);
-      if (reply?.end_reason === 'released:course-changed' || reply?.end_reason === 'released:cannot-finish:transient') body = { ...body, end_reason: reply.end_reason };
+      const landed = !withdrawal || await this.sidecar.landWithdrawal(withdrawal);
+      if (withdrawal && this.claimLost()) {
+        return await this.finish(claimId, { end_reason: 'released:lease-lost', next: body.next }, null);
+      }
+      if (!landed) {
+        this.o.log(`baton: ${ticket}'s withdrawal has not landed; its blocked end will follow an answered beat`);
+        this.sidecar.parkEnd(claimId, body, settle, withdrawal);
+      } else {
+        const reply = await this.o.api.end(claimId, body);
+        if (reply?.end_reason === 'released:course-changed' || reply?.end_reason === 'released:cannot-finish:transient') body = { ...body, end_reason: reply.end_reason };
+      }
     } catch (e) {
       if (e instanceof BatonRefusal && e.code === 'claim-ended') {
         // Baton already ended it (a stale-board release under a sync, §6.5) — its end stands.
@@ -2148,7 +2156,7 @@ export class ClaimRun {
         // A 5xx is a Baton that could not answer, not one that refused: park it like a
         // transport failure, or the orphan path would re-end the claim with another reason.
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${e.message}) — retried on every beat`);
-        this.sidecar.parkEnd(claimId, body, settle);
+        this.sidecar.parkEnd(claimId, body, settle, withdrawal);
       } else if (e instanceof BatonRefusal && e.ruleCode === 'leg-timeout' && body.end_reason !== 'released:leg-timeout') {
         // Delivery may win even after close, without the heartbeat reply reaching us yet.
         // Keep the audit and provenance, but do not report the refused leg outcome.
@@ -2163,7 +2171,7 @@ export class ClaimRun {
         throw e;
       } else {
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${msg(e)}) — retried on every beat`);
-        this.sidecar.parkEnd(claimId, body, settle);
+        this.sidecar.parkEnd(claimId, body, settle, withdrawal);
       }
     }
     this.ended = true;

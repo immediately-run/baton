@@ -51,7 +51,7 @@ export interface RunnerOptions {
    *  once (a beat declaring nothing) and declares the grant the answer carries. */
   capabilities?: string[];
   capabilityChecks?: { passes(name: string): boolean; refresh(now: () => number, force?: boolean): Promise<void>;
-    withdrawals?(): CapabilityWithdrawal[]; accounts?: { name: string; account: string }[] };
+    withdrawals?(): CapabilityWithdrawal[]; passedAt?(name: string): number | undefined; accounts?: { name: string; account: string }[] };
   /** B-86: the rule 4 names the legs of the courses it serves require, read from the home checkout
    *  each time it is asked, so a runner whose declaration lacks one says so at startup. Injected by
    *  `baton run`; absent, no such line. B-103: every served course's legs, not one course's. */
@@ -205,17 +205,18 @@ export class Runner {
       provides: (courses) => this.executor.source === 'builtin' ? this.o.inferenceNeeds?.(courses) ?? [] : this.executor.provides }, this.state, this.locks,
       () => ({ live: [...this.slots], persisted: this.persisted, epoch: this.epoch, pendingRequests: this.claimsOut, placementPaused: this.placement.paused }),
       (why) => this.drain(why));
-    let provided = new Set(this.executor.provides);
+    // Keep removed names eligible for their notification until each one is consumed.
+    const provided = new Set(this.executor.provides);
     this.executor.onCapabilityChange?.((change) => {
       const next = new Set(this.executor.provides);
+      for (const name of next) provided.add(name);
       if (typeof change === 'string') {
         if (next.has(change)) this.sidecar.provide(change);
       } else if (isCapabilityWithdrawal(change) && !change.capability.startsWith('runner:')
-        && provided.has(change.capability) && !next.has(change.capability)) {
+        && !next.has(change.capability) && provided.delete(change.capability)) {
         this.sidecar.withdraw(change);
         for (const slot of this.slots) slot.blockOn(change.capability);
       }
-      provided = next;
     });
   }
 
