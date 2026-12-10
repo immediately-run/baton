@@ -1394,7 +1394,10 @@ Example: baton report soak docs --max-idle-share 10 --json
   // takes one is a pinned release — never a git working tree, whose code a push (a branch a leg
   // checks out) changes. `--dev` is the override for this repository's own development; the
   // other roles (the reads, the runner, the repository commands) run from a checkout still.
-  const writeVerbs = { ticket: ['hold', 'unhold', 'expedite'], leg: ['stop'], runner: ['status', 'wind-down'] };
+  const writeVerbs = {
+    ticket: ['hold', 'unhold', 'expedite'], leg: ['stop'], runner: ['status', 'wind-down'],
+    repo: ['resync', 'resolve'], scope: ['resolve'],
+  };
   const verb = argv.slice(1).find((arg, i) => !['-i', '--url', '--home'].includes(argv[i]) && !arg.startsWith('-'));
   if (argv[0] === 'admin' || argv[0] === 'owner' || argv[0] === 'human-key' || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
     const dev = devFlagPositions(argv);

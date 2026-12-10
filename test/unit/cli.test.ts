@@ -810,6 +810,18 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     expect(board.stderr).not.toContain('working tree');
   }, 30_000);
 
+  // S-BTN-97 (command tree): these operator writes keep their released-CLI requirement.
+  it.each([
+    { noun: 'scope', verb: 'resolve', args: ['1'] },
+    { noun: 'repo', verb: 'resync', args: ['baton'] },
+    { noun: 'repo', verb: 'resolve', args: ['baton', 'retry', '--dry-run'] },
+  ])('$noun $verb requires a released CLI without --dev', ({ noun, verb, args }) => {
+    const cli = join(import.meta.dirname, '..', '..', 'cli', 'baton.mjs');
+    const refused = spawnSync(process.execPath, [cli, noun, '--url', 'http://127.0.0.1:1', verb, ...args], { encoding: 'utf8' });
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toMatch(/working tree.*\(B-138\)/);
+  });
+
   it('main() refuses in-process the same way; --dev reaches the request', async () => {
     const file = join(dir, 'owner.key');
     createApiKey(file);
