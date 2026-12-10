@@ -29,9 +29,9 @@ let w3: TestKey;
 
 /** The course both repositories serve (R-BTN-121): `implement` and `review` require the lab,
  * `merge` does not — one RDP leg into another, then a leg without it. */
+const TYPES = { capability: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } } as const;
 const RDP_FILE = {
   start: 'filed', start_leg: 'implement', end: ['done'],
-  capability_types: { capability: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
   stations: { filed: { label: 'Filed' }, lab: { label: 'In the lab' }, review: { label: 'Reviewed' }, done: { label: 'Done' } },
   legs: {
     implement: { from: ['filed'], to: 'lab', requires: { capabilities: [CAP] } },
@@ -52,6 +52,7 @@ const NO_RDP_ON_IMPLEMENT = () => {
  * that does not) — the normative shape (§7.1) through the Git helper. */
 function docsGit(file = RDP_FILE) {
   const g = new Git();
+  g.capabilityTypes = TYPES;
   g.registry = [rdpCourse(file)];
   g.add('RDP1', { course_id: 'rdp-course', title: 'one lab ticket' }, placed('filed', [], [['implement', 'ready']]));
   g.add('RDP2', { course_id: 'rdp-course', title: 'another lab ticket' }, placed('filed', [], [['implement', 'ready']]));
@@ -63,6 +64,7 @@ function docsGit(file = RDP_FILE) {
  * needs no RDP — prefer's second, taken by a claim without an id until R3-1269 builds prefer). */
 async function opsGit() {
   const g = new Git(await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' }));
+  g.capabilityTypes = TYPES;
   g.registry = [rdpCourse()];
   g.add('RDP-OPS', { course_id: 'rdp-course', title: 'ops lab ticket' }, placed('filed', [], [['implement', 'ready']]));
   g.add('NOP-OPS', { course_id: 'rdp-course', title: 'past the lab' }, placed('review', [['implement', 'lab'], ['review', 'review']], [['merge', 'ready']]));
@@ -128,14 +130,10 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-21 capacity (R-BTN-178)', () => {
-  it('the read the confirm prints: every course whose legs require the capability, with the type', async () => {
-    const view = await keyCall(admin, `/v1/admin/capacities?capability=${encodeURIComponent(CAP)}`);
+  it('the capacity read no longer carries per-course definitions', async () => {
+    const view = await keyCall(admin, '/v1/admin/capacities');
     expect(view.status).toBe(200);
-    // Both repositories' courses require it on implement and review, with the type's definition.
-    expect(view.json.requiring).toEqual([
-      { repository: 'docs', arena: 'docs', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
-      { repository: 'ops', arena: 'ops', course: 'rdp-course', version: 1, legs: ['implement', 'review'], type: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
-    ]);
+    expect(view.json).not.toHaveProperty('requiring');
     // B-202 (S-BTN-297): each capacity also carries the seats held and their claims.
     expect(view.json.capacities).toEqual([expect.objectContaining({ capability: CAP, capacity: 1, set_by: `admin:${admin.fingerprint}`, set_at: T0 })]);
     // Setting is an admin event (R-BTN-57).

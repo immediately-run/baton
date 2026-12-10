@@ -6,8 +6,9 @@ import homeCreatePr from '../../.baton/courses/create-pr/course.json';
 import { INFERS, ORIGIN, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed, syncCall, syncToken, observe, keyCall, putRunnerGrant, SSH_KEYS, tick } from '../helpers';
 import { GitRepo } from '../lib/gitRepo';
 import { makeKey } from '../lib/sshKeys';
-import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
+import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
+import { parseCapabilityTypes } from '../../src/core/capabilityTypes';
 import { validateCourse } from '../../src/core/course';
 import { outsideWorkRecord } from '../../src/core/sync';
 import { outsideAttestations, type OutsideRecord, type MentionCommit } from '../../src/defaults/outside-work';
@@ -30,6 +31,7 @@ const facts166 = [158, 159, 163, 164].map((n) => pr(n, { title: `Deliver B-166, 
 const placement = () => rows<{ station: string; next_leg: string | null }>('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', 'docs:B-166');
 const setup = async (graph = CREATE_PR_COURSE as object) => {
   const git = new Git();
+  git.capabilityTypes = CREATE_PR_CAPABILITY_TYPES;
   const { start, startLeg, legs } = graphOf(graph);
   git.registry = [course(3, 2, { course: graph, step_kinds: [...legs.keys()] })];
   expect(await git.add('B-166', {}, placed(start, [], [[startLeg, 'ready']])).post()).toMatchObject({ status: 200 });
@@ -165,7 +167,7 @@ it('B-442: a differently named leg may suspend on its declared dependency output
     start: 'planned', start_leg: 'build', end: ['shipped'], stations: { planned: {}, shipped: {} },
     legs: { build: { from: ['planned'], to: ['shipped'], suspend_output: { name: 'missing-input', schema: 'std:ticket-dependency@1' } } },
   };
-  expect(validateCourse(graph)).toEqual([]);
+  expect(validateCourse(graph, parseCapabilityTypes(CREATE_PR_CAPABILITY_TYPES))).toEqual([]);
   const { git, start, verdict, answer } = await startDependencyCheck(graph, 'missing-input');
   expect(await verdict((await start()).claim_id)).toMatchObject({ status: 200 });
   expect(await placement()).toEqual([{ station: 'planned', next_leg: 'build' }]);
@@ -370,7 +372,7 @@ it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red 
   });
 
 it('validates the standard graphs and rejects a fact or reconcile as start or next', () => {
-  for (const graph of [CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE]) expect(validateCourse(graph)).toEqual([]);
+  for (const graph of [CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE]) expect(validateCourse(graph, parseCapabilityTypes(CREATE_PR_CAPABILITY_TYPES))).toEqual([]);
   expect(validateCourse({ ...CREATE_PR_COURSE, start_leg: 'opened-by-hand' })).not.toEqual([]);
   expect(validateCourse({ ...CREATE_PR_COURSE, start_leg: 'reconcile' })).not.toEqual([]);
   type MutableLeg = { to?: unknown; max_runs?: number };
@@ -576,6 +578,7 @@ it('restores and offers the displaced leg after repeated pre-start reconcile fai
 it.each(['closed', 'closed after approval', 'rounds spent'] as const)('queues conclude from the new review-pr station function when %s', async (when) => {
   const graph = REVIEW_PR_COURSE;
   const git = new Git();
+  git.capabilityTypes = CREATE_PR_CAPABILITY_TYPES;
   git.registry = [course(3, 2, { course: graph, step_kinds: [...graphOf(graph).legs.keys()] })];
   const ticket = { id: 'B-166', repos: [], course: { prs: ['https://github.com/org/repo/pull/1'] }, depends_on: [], blocked_by: [] } as unknown as SourceTicket;
   const stations = (extra: Partial<PrFact>) => stationsReviewPr({ tickets: [ticket], facts: [pr(1, extra)], closed: new Set(), repository: 'org/repo', graph }).stations['B-166'];
@@ -720,7 +723,7 @@ it.each(['oversized list', 'oversized envelope'])('accepts a signed outside-work
 it.skipIf(HOST !== 'local')('posts a CI bearer board larger than the signed body limit without attestation parts', async () => {
   const repo = new GitRepo('baton-309-ci-');
   try {
-    repo.write('.baton/baton.json', JSON.stringify({ courses: [{ id: 'create-pr', version: 3 }] }));
+    repo.write('.baton/baton.json', JSON.stringify({ courses: [{ id: 'create-pr', version: 3 }], capability_types: CREATE_PR_CAPABILITY_TYPES }));
     repo.write('.baton/courses/create-pr/course.json', JSON.stringify(CREATE_PR_COURSE));
     repo.write('.baton/tickets.mjs', `export default { tickets: () => ({ closed: [], tickets: Array.from({ length: 800 }, (_, n) => ({
       id: 'B-' + n, path: 'tickets/B-' + n + '.mdx', course_id: 'create-pr', title: '\\u754c'.repeat(480),

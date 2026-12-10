@@ -18,9 +18,9 @@ import { call as hostCall } from '#host';
 
 const T0 = Date.parse('2026-11-14T11:00:00Z');
 /** `implement` (by a role) and `review` each need a class of model the executor provides. */
+const TYPES = { inference: { description: 'A class of model', values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' } } as const;
 const COURSE = {
   ...roadmapPr,
-  capability_types: { inference: { description: 'A class of model', values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' } },
   capability_roles: { coder: ['inference:codegen-implement'] },
   legs: { ...roadmapPr.legs,
     implement: { ...roadmapPr.legs.implement, requires: { capabilities: ['coder'] } },
@@ -47,7 +47,7 @@ const SCRIPTS: Record<string, string> = {
 };
 
 /** A scratch home checkout: the course, its leg scripts, the settings naming them. */
-function writeHome(course: unknown = COURSE): { home: string; sha: string } {
+function writeHome(course: unknown = COURSE, arena: object = { capability_types: TYPES }): { home: string; sha: string } {
   const home = mkdtempSync(join(tmpdir(), 'baton-64-'));
   const g = (...a: string[]) => execFileSync('git', ['-C', home, ...a], { encoding: 'utf8' });
   g('init', '-q', '-b', 'main');
@@ -56,7 +56,7 @@ function writeHome(course: unknown = COURSE): { home: string; sha: string } {
     writeFileSync(join(home, path), text);
   };
   write('.baton/courses/roadmap-pr/course.json', `${JSON.stringify(course, null, 2)}\n`);
-  write('.baton/baton.json', `${JSON.stringify({ courses: [{ id: 'roadmap-pr', version: 3 }] }, null, 2)}\n`);
+  write('.baton/baton.json', `${JSON.stringify({ ...arena, courses: [{ id: 'roadmap-pr', version: 3 }] }, null, 2)}\n`);
   for (const [name, text] of Object.entries(SCRIPTS)) write(`.baton/courses/roadmap-pr/legs/${name}.mjs`, text);
   g('add', '-A');
   g('-c', 'user.email=b4@test', '-c', 'user.name=b4 test', 'commit', '--no-gpg-sign', '-qm', 'courses');
@@ -70,7 +70,7 @@ let boardSha: string | null = null;
 let boardHead: string | null = null;
 async function postBoard() {
   const res = await syncCall('/v1/sync/board', {
-    registry: git.registry, sha: boardSha!, parent_sha: boardHead,
+    registry: git.registry, capability_types: TYPES, sha: boardSha!, parent_sha: boardHead,
     tickets: [ticket('A')], closed: [], stations: { A: placed('filed', [], [['implement', 'ready']]) },
   });
   if (res.status !== 200) throw new Error(`the board post failed: ${res.status} ${await res.text()}`);
@@ -84,6 +84,7 @@ beforeEach(async () => {
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   git = new Git();
+  git.capabilityTypes = TYPES;
   git.registry = [courseEntry(3, 3, { course: COURSE })];
   boardSha = null;
   boardHead = null;
@@ -122,6 +123,21 @@ async function run(executor: Executor, home: string) {
 }
 
 describe('S-BTN-64 (the runner half): the executor\'s needs (R-BTN-107)', () => {
+  it.each([
+    ['arena declaration', COURSE, { capability_types: TYPES }, ['inference:codegen-implement', 'inference:review']],
+    ['legacy course declaration', { ...COURSE, capability_types: TYPES }, {}, ['inference:codegen-implement', 'inference:review']],
+    ['explicit empty arena map', { ...COURSE, capability_types: TYPES }, { capability_types: {} }, []],
+    ['explicit runner-provided inference', { ...COURSE, capability_types: TYPES },
+      { capability_types: { inference: { description: TYPES.inference.description, values: TYPES.inference.values } } }, []],
+  ] as const)('discovers committed inference needs: %s', (_label, course, arena, expected) => {
+    const { home, sha } = writeHome(course, arena);
+    try {
+      expect(inferenceNeeds(home, sha, 'roadmap-pr')).toEqual(expected);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it('builtin provides each inference need its courses require, and the brief of a leg names the leg\'s own', async () => {
     const { home, sha } = writeHome();
     boardSha = sha;

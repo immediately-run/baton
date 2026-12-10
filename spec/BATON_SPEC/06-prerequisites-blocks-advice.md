@@ -608,9 +608,7 @@ Which model a leg uses, through which key, and how it reacts to a reading is cou
     seat and applies to the next claim or `advance`.
   - **One pool per tenant.** Seats are counted across every arena of the tenant
     (R-BTN-137), so a course in any arena that requires the capability occupies its seats.
-    Before signing, `baton admin capacity set` prints every course of the tenant whose legs
-    require the capability (`courses.leg_capabilities_json`), with the type's definition in
-    each, and asks to confirm.
+    Setting or clearing the capacity requires no confirmation prompt.
   - **A claim holds a seat** on each capability with a capacity in the set rule 4 matched for
     the leg it starts (the ticket's `requires` clause and the leg's `requires.capabilities`), at
     the claim and at each `advance`. Baton stores the set in `claim_seats` in that transaction,

@@ -20,6 +20,7 @@ import { call as hostCall } from '#host';
 import { advance, claimItem, claimRow, cutover, endClaim, keyCall, ORIGIN, register, rows, setAdminKeys, setClock, syncToken, TOKENS } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, selectHarness } from '../../src/runner/harness';
+import { parseCapabilityTypes } from '../../src/core/capabilityTypes';
 import { validateCourse } from '../../src/core/course';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -176,13 +177,14 @@ describe('S-BTN-320: reads_only agent runs', () => {
       const settings = join(root, '.baton', 'baton.json');
       const course = join(root, '.baton', 'courses', 'create-pr');
       const graph = JSON.parse(readFileSync(join(course, 'course.json'), 'utf8'));
+      const initial = JSON.parse(readFileSync(settings, 'utf8'));
+      const types = parseCapabilityTypes(initial.capability_types);
       graph.legs.review.reads_only = true;
-      expect(validateCourse(graph)).toEqual([]);
+      expect(validateCourse(graph, types)).toEqual([]);
       expect(graphOf(graph).legs.get('review')?.readsOnly).toBe(true);
-      expect(validateCourse({ ...graph, legs: { ...graph.legs, review: { ...graph.legs.review, reads_only: 'yes' } } }))
+      expect(validateCourse({ ...graph, legs: { ...graph.legs, review: { ...graph.legs.review, reads_only: 'yes' } } }, types))
         .toEqual(expect.arrayContaining([expect.objectContaining({ path: 'legs.review.reads_only' })]));
       writeFileSync(join(course, 'course.json'), JSON.stringify(graph));
-      const initial = JSON.parse(readFileSync(settings, 'utf8'));
       writeFileSync(settings, JSON.stringify({ ...initial, agent_command: 'opencode run --auto --model snapshot/model "old prompt"', agent_wrapper: '/not-used' }));
       writeFileSync(join(course, 'legs', 'review.md'), 'trusted snapshot instructions');
       mkdirSync(join(root, 'tickets'), { recursive: true });
@@ -980,7 +982,7 @@ describe('baton repo init, through the built CLI', () => {
       const check = () => initMain(['--check'], { root: dir, log: (line) => log.push(line) });
       expect(await check()).toBe(0);
       const file = join(tree, 'course.json');
-      const { capability_types: _types, ...before } = JSON.parse(readFileSync(file, 'utf8'));
+      const before = JSON.parse(readFileSync(file, 'utf8'));
       for (const leg of ['implement', 'review', 'fix', 'merge']) delete before.legs[leg].requires;
       writeFileSync(file, JSON.stringify(before, null, 2));
       log.length = 0;
@@ -4057,6 +4059,43 @@ describe('baton repo init --course, the standard courses (R-BTN-131)', () => {
     expect(() => baton(root, 'repo', 'init', '--course', 'chore', '--pin', PIN)).toThrow(/scaffolds create-pr, review-pr, bug-report, draft-ticket, decision, build-app, create-spec, spec-to-tickets/);
   });
 
+  it('S-BTN-73: forcing an existing own create-pr upgrades its graph and preserves explicit arena types', () => {
+    const legacy = mkdtempSync(join(tmpdir(), 'baton-legacy-create-pr-'));
+    try {
+      gitInit(legacy);
+      const settingsFile = join(legacy, '.baton', 'baton.json');
+      const graph = join(legacy, '.baton', 'courses', 'create-pr', 'course.json');
+      const settings = { default_course: 'create-pr', courses: [{ id: 'create-pr', version: 5 }] };
+      const vpn = { description: 'arena tunnel', values: '^[a-z]+$' };
+      const legacyGraph = JSON.stringify({ ...CREATE_PR_COURSE, capability_types: { inference: { description: 'legacy', values: '^[a-z-]+$', from: 'executor' } } });
+      mkdirSync(dirname(graph), { recursive: true });
+      writeFileSync(graph, legacyGraph);
+
+      const incompatible = JSON.stringify({ ...settings, capability_types: { inference: { description: 'kept', values: '^local$' } } });
+      writeFileSync(settingsFile, incompatible);
+      const init = () => baton(legacy, 'repo', 'init', '--course', 'create-pr', '--own', '--force');
+      expect(init).toThrow(/update capability_types in .baton\/baton.json/);
+      expect(readFileSync(settingsFile, 'utf8')).toBe(incompatible);
+      expect(readFileSync(graph, 'utf8')).toBe(legacyGraph);
+      expect(existsSync(join(legacy, '.github'))).toBe(false);
+
+      writeFileSync(settingsFile, JSON.stringify({ ...settings, capability_types: { vpn } }));
+      init();
+      const upgraded = JSON.parse(readFileSync(settingsFile, 'utf8'));
+      expect(upgraded.capability_types).toMatchObject({ vpn, inference: { from: 'executor' } });
+      const course = JSON.parse(readFileSync(graph, 'utf8'));
+      expect(course).not.toHaveProperty('capability_types');
+      expect(validateCourse(course, parseCapabilityTypes(upgraded.capability_types))).toEqual([]);
+
+      const inference = { description: 'arena-owned inference', values: '^[a-z-]+$' };
+      writeFileSync(settingsFile, JSON.stringify({ ...upgraded, capability_types: { inference, vpn } }));
+      init();
+      expect(JSON.parse(readFileSync(settingsFile, 'utf8')).capability_types).toEqual({ inference, vpn });
+    } finally {
+      rmSync(legacy, { recursive: true, force: true });
+    }
+  }, 120_000);
+
   it('a repository still on pr: init with no --course moves the pin and keeps every file', () => {
     const legacy = mkdtempSync(join(tmpdir(), 'baton-legacy-'));
     try {
@@ -4084,7 +4123,7 @@ describe('a repository still on pr beside a sourced course (B-33)', () => {
       gitInit(legacy);
       baton(legacy, 'repo', 'init', '--course', 'create-pr');
       const settingsFile = join(legacy, '.baton', 'baton.json');
-      const settings = JSON.parse(readFileSync(settingsFile, 'utf8'));
+      const { capability_types, ...settings } = JSON.parse(readFileSync(settingsFile, 'utf8'));
       const old = `github/${SELF.slug}/${'3'.repeat(40)}/create-pr`;
       // `pr` is the default, as a repository scaffolded before create-pr keeps it; create-pr's source is older.
       writeFileSync(settingsFile, JSON.stringify({ ...settings, default_course: 'pr', courses: [{ id: 'pr', version: 1 }, { ...settings.courses[0], source: old }] }, null, 2));
@@ -4099,6 +4138,7 @@ describe('a repository still on pr beside a sourced course (B-33)', () => {
       expect(baton(legacy, 'repo', 'init')).toContain(`create-pr now from ${SELF.sha.slice(0, 10)}`);
       const moved = JSON.parse(readFileSync(settingsFile, 'utf8'));
       expect(moved).toMatchObject({ default_course: 'pr', courses: [{ id: 'pr' }, { id: 'create-pr', source: sourceOf('create-pr') }] });
+      expect(moved.capability_types).toEqual(capability_types);
       expect(readFileSync(script, 'utf8')).toBe('// an older release\n');
     } finally {
       rmSync(legacy, { recursive: true, force: true });

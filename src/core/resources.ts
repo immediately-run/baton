@@ -71,40 +71,10 @@ export class Resources {
     });
   }
 
-  /** `GET /v1/admin/capacities[?capability=<c>]` (R-BTN-178): every capacity, and, for one named
-   *  capability, every course of the tenant whose legs require it with the type's definition in
-   *  each — what `baton admin capacity set` prints before it asks to confirm, the administrator's
-   *  statement being that the name denotes the same thing in every repository (R-BTN-137). */
-  capacities(capability?: string) {
-    const capacities = this.rows<{ capability: string; capacity: number; set_by: string; set_at: number }>(
-      'SELECT capability, capacity, set_by, set_at FROM capability_capacity ORDER BY capability');
-    if (capability === undefined) return { capacities };
-    const courses = this.rows<{ repository_id: string; id: string; version: number; course_json: string; leg_capabilities_json: string }>(
-      'SELECT repository_id, id, version, course_json, leg_capabilities_json FROM courses ORDER BY repository_id, id')
-      .flatMap((c) => {
-        let legs: Record<string, string[]> = {};
-        let types: Record<string, unknown> = {};
-        try {
-          legs = JSON.parse(c.leg_capabilities_json) as Record<string, string[]>;
-          types = ((JSON.parse(c.course_json) as { capability_types?: unknown }).capability_types ?? {}) as Record<string, unknown>;
-        } catch { /* a course file the registry accepted never fails this */ }
-        return Object.entries(legs).some(([, needs]) => (needs ?? []).includes(capability))
-          ? [{
-            repository: c.repository_id, course: c.id, version: c.version,
-            legs: Object.entries(legs).filter(([, needs]) => (needs ?? []).includes(capability)).map(([leg]) => leg).sort(),
-            type: this.typeOf(types, capability),
-          }]
-          : [];
-      });
-    return { capacities, requiring: courses };
-  }
-
-  /** The named capability's type as the course file declared it, for the confirm print. */
-  private typeOf(types: Record<string, unknown>, capability: string): { description: string; values: string } | null {
-    const t = types[capability.slice(0, capability.indexOf(':'))];
-    return t && typeof t === 'object' && typeof (t as { description?: unknown }).description === 'string' && typeof (t as { values?: unknown }).values === 'string'
-      ? { description: (t as { description: string }).description, values: (t as { values: string }).values }
-      : null;
+  /** `GET /v1/admin/capacities` (R-BTN-178). */
+  capacities() {
+    return { capacities: this.rows<{ capability: string; capacity: number; set_by: string; set_at: number }>(
+      'SELECT capability, capacity, set_by, set_at FROM capability_capacity ORDER BY capability') };
   }
 
   /** `POST /v1/admin/resources`: `{name, scope, detail_schema}`, `scope` `account` or `service`

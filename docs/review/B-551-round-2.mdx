@@ -1,0 +1,17 @@
+---
+title: B-551 review round 2
+description: Default-branch conflicts and Stage 1 test evidence.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/797#pullrequestreview-6273035897)
+reviewed `c1ba639bbf65893f036fe64e675edb64529acac6`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/797#issuecomment-7573449725).
+
+- [Blocking: The PR conflicts with the default branch](https://github.com/immediately-run/baton/pull/797#discussion_r4866878952).
+  Fixed in `a16875eff`: merged `0b4fd771e`, retaining Markdown dependency scoping and the new
+  S-BTN-309 outside-work cases. The new CI bearer sync fixture declares the arena types used by
+  its create-pr graph.
+- [Blocking: Stage 1 lacked a full suite result](https://github.com/immediately-run/baton/pull/797#discussion_r4866878962).
+  Verified `b93a80bd6b29c4733aae456429885fff5cfd0614` in a clean detached worktree with its original
+  parent `e57bd39baf6128187478169b207dbfd7d2d2de70` as the PR check baseline. `npm run typecheck`
+  and `npm test` passed (4,579 tests passed, 27 skipped, 4 todo, and static checks passed).

@@ -8,13 +8,6 @@
   "short_waits": [
     "ci"
   ],
-  "capability_types": {
-    "inference": {
-      "description": "a class of model a leg's agent needs; the runner's executor resolves it to a model",
-      "values": "^[a-z][a-z0-9-]{0,31}$",
-      "from": "executor"
-    }
-  },
   "test_script": "test",
   "stations": {
     "filed": {

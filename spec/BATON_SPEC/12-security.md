@@ -235,8 +235,7 @@ Every value below is validated on write; a value over its cap is refused `invali
   - **Roles never reach a grant.** A course file whose `capability_roles` (R-BTN-121) names
     `human-operator`, another role, a capability or `none` is held (R-BTN-69). A grant holds
     capabilities only: the CLI expands a role from the arena's latest accepted snapshot
-    (`GET …/courses`), never the working tree. Before signing a `<type>:*` grant the CLI prints
-    every course defining the type, and asks for confirmation when their definitions differ.
+    (`GET …/courses`), never the working tree. A `<type>:*` grant needs no confirmation prompt.
   - **Links.** A `link_hosts` link (R-BTN-112) is an `https` URL with no userinfo.
     `context-handoff` links and `handoff_url` pass R-BTN-113's or R-BTN-92's rule, or are dropped
     and logged.

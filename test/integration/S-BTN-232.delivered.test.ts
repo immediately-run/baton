@@ -9,7 +9,7 @@
 // `filed` sends it back to implement, and a second delivered pass is placed after the loop.
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { CREATE_PR_COURSE, stationsPr, type PrGraph } from '../../src/defaults/course-pr';
+import { CREATE_PR_CAPABILITY_TYPES, CREATE_PR_COURSE, stationsPr, type PrGraph } from '../../src/defaults/course-pr';
 import type { RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { INFERS, advance, claimItem, claimRow, course, cutover, endClaim, evidenceFound, Git, keyCall, observe, placed, register, rows, setAdminKeys, setClock, withCore } from '../helpers';
@@ -58,6 +58,7 @@ beforeEach(async () => {
   owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   git = new Git();
+  git.capabilityTypes = CREATE_PR_CAPABILITY_TYPES;
   git.registry = [course(3, 3, { course: CREATE_PR_COURSE })];
   git.add('D-1', {}, placed('filed', [], [['implement', 'ready']]));
   expect((await git.post()).status).toBe(200);

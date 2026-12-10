@@ -26,8 +26,8 @@
 //   baton admin -i KEY probe add --key PUB --label L
 //   baton admin -i KEY resource add NAME --scope account|service --schema FILE|JSON    (R-BTN-76)
 //   baton admin -i KEY instance add NAME --serves a,b --repositories x,y
-//   baton admin -i KEY capacity set <capability> <n> [--yes]                 (R-BTN-178)
-//   baton admin -i KEY capacity set <capability> --clear [--yes]             (R-BTN-178)
+//   baton admin -i KEY capacity set <capability> <n>                         (R-BTN-178)
+//   baton admin -i KEY capacity set <capability> --clear                     (R-BTN-178)
 //   baton admin -i KEY capacity list
 //   baton admin -i KEY settings set [--link-hosts a,b|none] [--session-hosts a,b|none]
 //   baton admin -i KEY freeze | unfreeze | seal                          (R-BTN-88, §4.8: the move)
@@ -322,7 +322,7 @@ function devFlagPositions(argv) {
  * @param {(path: string) => string} [readKey]
  * @param {(path: string) => string} [readJson]
  * @param {{repository: string | null, names: string[]} | null} [home]
- * @returns {{method: string, path: string, body?: Record<string, unknown>, file?: string, readFile?: string, confirm?: {question: string, yes: boolean}, stopLookup?: string, preflight?: {method: string, path: string, question: string}, yes?: boolean, resolveCodeRepos?: {repository: string, offline: {repo_id: string, owner_id: string} | null}}}
+ * @returns {{method: string, path: string, body?: Record<string, unknown>, file?: string, readFile?: string, confirm?: {question: string, yes: boolean}, stopLookup?: string, resolveCodeRepos?: {repository: string, offline: {repo_id: string, owner_id: string} | null}}}
  */
 export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? p : readFileSync(p, 'utf8').trim()), readJson = (p) => readFileSync(p, 'utf8'), home = null) {
   const [cmd, ...rest] = argv;
@@ -569,9 +569,6 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'POST', path: '/v1/admin/instances', body: { name: need(positional[0], 'the instance name'), serves: need(list(flags.serves), '--serves'), repositories: list(flags.repositories) ?? [] } };
     }
     if (cmd === 'capacity' && rest[0] === 'set') {
-      // R-BTN-178: an administrator's statement that the name denotes one thing across every
-      // repository — so the command reads what the courses' legs require first (the preflight
-      // GET) and asks to confirm before it signs the PUT. --yes answers the prompt beforehand.
       const { flags, positional } = parseArgs(rest.slice(1), ['clear', 'yes'], [], 2);
       const capability = need(positional[0], 'the capability');
       let capacity = null;
@@ -581,13 +578,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       } else if (positional[1] != null) {
         throw new Error('baton admin capacity set <capability> <n> | baton admin capacity set <capability> --clear');
       }
-      return {
-        method: 'PUT', path: '/v1/admin/capacities', body: { capability, capacity },
-        // The confirm print's own read, and the prompt's question:
-        preflight: { method: 'GET', path: `/v1/admin/capacities?capability=${encodeURIComponent(capability)}`,
-          question: flags.clear ? `clear ${capability}'s capacity (its seats become unlimited)?` : `set ${capability}'s capacity to ${capacity}?` },
-        yes: !!flags.yes,
-      };
+      return { method: 'PUT', path: '/v1/admin/capacities', body: { capability, capacity } };
     }
     if (cmd === 'capacity' && rest[0] === 'list') {
       parseArgs(rest.slice(1), [], [], 0);
@@ -819,27 +810,6 @@ export async function confirmAsk(question, yes, out, input) {
     input.once('data', (d) => resolve(String(d).trim().toLowerCase()));
   });
   return line === 'y' || line === 'yes';
-}
-
-/** R-BTN-178's confirm (B-106): print every course whose legs require the capability, with the
- *  type's definition in each, then ask. `--yes` answers beforehand; without a TTY the command
- *  refuses rather than prompt a pipe. `out` and `in` are injected for the test. */
-/** @param {{ requiring?: readonly {repository: string, course: string, version: number, legs: string[], type?: {description?: string, values?: string} | null}[], capacities?: readonly {capability: string, capacity: number | null, set_at: number, set_by: string}[] } | null} answer
- * @param {string} question @param {boolean} yes @param {PromptOutput} out @param {PromptInput} input */
-export async function confirmCapacity(answer, question, yes, out, input) {
-  const requiring = Array.isArray(answer?.requiring) ? answer.requiring : [];
-  if (requiring.length) {
-    for (const c of requiring) {
-      const type = c.type ? ` — ${c.type.description} (values ${c.type.values})` : '';
-      out.write(`${c.repository}/${c.course} v${c.version}: its legs ${c.legs.join(', ')} require it${type}\n`);
-    }
-  } else {
-    out.write(`no course of this Baton names the capability in a leg's requires — setting it is the administrator's own statement of the name\n`);
-  }
-  for (const c of Array.isArray(answer?.capacities) ? answer.capacities : []) {
-    if (c.capacity != null) out.write(`${c.capability}: capacity ${c.capacity} (set ${new Date(c.set_at).toISOString()} by ${c.set_by})\n`);
-  }
-  return confirmAsk(question, yes, out, input);
 }
 
 /** A JSON argument: inline (`{…}`), else a file holding it. */
@@ -1588,16 +1558,6 @@ Example: baton report soak docs --max-idle-share 10 --json
   if (p.resolveCodeRepos) {
     p.body.code_repos = await resolveCodeRepos(url, keyFile, p.body.code_repos, p.resolveCodeRepos);
     delete p.resolveCodeRepos;
-  }
-  // R-BTN-178: `capacity set` reads what the courses' legs require and asks to confirm before
-  // the PUT goes out — one name, one thing (R-BTN-137) is the administrator's own statement.
-  if (p.preflight) {
-    const read = await send(url, p.preflight, keyFile);
-    if (!(read.status >= 200 && read.status < 300)) {
-      process.stdout.write(`${JSON.stringify(read.json)}\n`);
-      return 1;
-    }
-    if (!(await confirmCapacity(read.json, p.preflight.question, p.yes, process.stdout, process.stdin))) return 1;
   }
   // §12.2: a destructive action with no preflight read — retiring a repository — asks the same
   // way: --yes answers beforehand, a terminal decides, a pipe refuses.

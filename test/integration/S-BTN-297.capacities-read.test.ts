@@ -1,9 +1,7 @@
 // S-BTN-297 the capacities read (B-202; BATON_SPEC §6.11 R-BTN-178, §14): `GET
-// /v1/admin/capacities` (`admin.capacity.list`) answers an administrator's key as it did —
-// `baton admin capacity set` reads it before it asks to confirm — and an administrator's
-// session the same JSON, each capacity with the seats held. Must hold:
-//   1. `{capacities: [{capability, capacity, set_by, set_at}]}` and, with `?capability=`, the
-//      `requiring` courses, are what `Resources.capacities` answers (additions only);
+// /v1/admin/capacities` (`admin.capacity.list`) answers an administrator's key and session
+// with the same JSON, each capacity with the seats held. Must hold:
+//   1. `?capability=` returns the same list, without the retired `requiring` field;
 //   2. each capacity carries `held` and `holders: [{claim_id, ticket_id, runner_id}]`, equal to
 //      the `claim_seats` rows — a capacity half held shows it;
 //   3. an administrator's session reads what the key reads.
@@ -62,12 +60,8 @@ describe('S-BTN-297 the capacities read (B-202)', () => {
     const seats = await rows<{ claim_id: number; capability: string }>('SELECT claim_id, capability FROM claim_seats');
     expect((json.capacities as Row[]).flatMap((c) => (c.holders as Row[]).map((h) => ({ claim_id: h.claim_id, capability: c.capability })))).toEqual(seats);
 
-    // `?capability=`: the confirm print's read, as before, with the seats beside it.
-    const one = (await read(admin, `/v1/admin/capacities?capability=${encodeURIComponent(CAP)}`)).json;
-    const old = JSON.parse(JSON.stringify(await withCore((c) => c.resources.capacities('capability:rdp-lab')))) as Row;
-    expect(Object.keys(one).sort()).toEqual(['capacities', 'requiring']);
-    expect(one.requiring).toEqual(old.requiring);
-    expect(one.capacities).toEqual(json.capacities);
+    // The retired preflight query no longer returns per-course definitions.
+    expect((await read(admin, `/v1/admin/capacities?capability=${encodeURIComponent(CAP)}`)).json).toEqual(json);
 
     // 3. The session's JSON is the key's.
     const res = await sessionCall(cookie, '/v1/admin/capacities');

@@ -21,7 +21,7 @@ numbers.
                         #   branch_pattern, previous_branch_pattern?,
                         #   protocol_files, source?, facts?}];
                         #   and the CLI's settings (R-BTN-74): items, default_course, repos,
-                        #   agent_command, agent_wrapper, check, ticket_prefix, legacy_ids,
+                        #   agent_command, agent_wrapper, capability_types (R-BTN-121), check, ticket_prefix, legacy_ids,
                         #   prefixes, project, tags, projects
     tickets.mjs         # optional ticket source; absent, the CLI's markdown source (R-BTN-74)
     courses/<course>/   # an own course; a sourced course's course.json is its source's (R-BTN-134)
@@ -48,8 +48,8 @@ numbers.
   - `protocol_files`: the paths whose change bumps `version` (R-BTN-22).
 
 - **R-BTN-48 (a ticket names its course; Baton does not know what the course does).** `status: built` Each
-  arena's sync posts a **registry** from `.baton/baton.json`: per course, the fields of
-  R-BTN-51 and its course file (§4.4). Each ticket names its course. Course logic runs outside
+  arena's sync posts a **registry** from `.baton/baton.json`: the arena's `capability_types`
+  beside `registry`, and per course, the fields of R-BTN-51 and its course file (§4.4). Each ticket names its course. Course logic runs outside
   Baton, in the sync's station function (R-BTN-39, R-BTN-74); Baton validates every station and
   leg name it receives against the course file (R-BTN-69) and never reads a marker, review or
   skill. Which runner may take a ticket of a course is §6's, a course's `version` R-BTN-22's,

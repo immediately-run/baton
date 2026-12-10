@@ -12,6 +12,8 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
+import { CREATE_PR_CAPABILITY_TYPES } from '../../src/defaults/course-pr';
+import { parseCapabilityTypes } from '../../src/core/capabilityTypes';
 import { validateCourse } from '../../src/core/course';
 import { graphOf, onGraph, type Step } from '../../src/core/graph';
 import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testCourse';
@@ -74,7 +76,7 @@ describe('the standard courses (R-BTN-131)', () => {
   for (const b of BUILT_INS) {
     describe(b.id, () => {
       it('its course file passes R-BTN-69: one start, terminal ends, every station reachable and reaching an end', () => {
-        expect(validateCourse(b.course)).toEqual([]);
+        expect(validateCourse(b.course, parseCapabilityTypes(b.id === 'create-pr' ? CREATE_PR_CAPABILITY_TYPES : {}))).toEqual([]);
       });
 
       it('every leg has a stub and shipped instructions, and nothing else is shipped', () => {
@@ -201,7 +203,7 @@ describe('the standard courses (R-BTN-131)', () => {
   it('only implement and fix may ask in-session in either create-pr course (B-325, S-BTN-222)', () => {
     const home = join(__dirname, '..', '..', '.baton', 'courses', 'create-pr');
     for (const course of [builtIn('create-pr')!.course, JSON.parse(readFileSync(join(home, 'course.json'), 'utf8'))]) {
-      expect(validateCourse(course)).toEqual([]);
+      expect(validateCourse(course, parseCapabilityTypes(CREATE_PR_CAPABILITY_TYPES))).toEqual([]);
       for (const leg of ['implement', 'fix']) {
         expect(course.legs[leg].max_duration).toBe(10_800);
         expect(course.legs[leg].autonomous).not.toBe(true);

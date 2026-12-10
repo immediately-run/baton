@@ -132,6 +132,7 @@ export class Blocks {
   courseCapabilitiesChanged(repo: string) {
     const ids = this.rows<{ id: string }>(`SELECT t.id FROM tickets t WHERE t.repository_id = ? AND (
       EXISTS (SELECT 1 FROM course_leg_capabilities c WHERE c.repository_id = t.repository_id AND c.course_id = t.course_id)
+      OR EXISTS (SELECT 1 FROM ticket_requires r WHERE r.ticket_id = t.id)
       OR EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'capability' AND b.leg <> ''))`, repo);
     if (!ids.length) return;
     this.recount();

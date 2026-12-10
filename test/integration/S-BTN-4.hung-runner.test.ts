@@ -25,9 +25,9 @@ let w2: TestKey;
 
 /** The course: `implement` requires the lab (so a claim holds a seat the clear frees),
  * `review` does not — the hung leg is a seated one. */
+const TYPES = { capability: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } } as const;
 const HUNG_FILE = {
   start: 'filed', start_leg: 'implement', end: ['done'],
-  capability_types: { capability: { description: 'a thing a leg may need', values: '^[-a-z0-9]{1,64}$' } },
   stations: { filed: { label: 'Filed' }, lab: { label: 'In the lab' }, done: { label: 'Done' } },
   legs: {
     implement: { from: ['filed'], to: 'lab', requires: { capabilities: [CAP] } },
@@ -39,6 +39,7 @@ const hungCourse = () => course(1, 1, { id: 'hung-course', skill: 'run-hung', co
 /** docs' board: two tickets on the course, the first claimed and hung. */
 function docsGit() {
   const g = new Git();
+  g.capabilityTypes = TYPES;
   g.registry = [hungCourse()];
   g.add('HUNG1', { course_id: 'hung-course', title: 'the hung ticket' }, placed('filed', [], [['implement', 'ready']]));
   g.add('HUNG2', { course_id: 'hung-course', title: 'the next ticket' }, placed('filed', [], [['implement', 'ready']]));

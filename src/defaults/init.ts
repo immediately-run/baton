@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { HARNESS_ADAPTERS, selectHarness } from '../runner/harness';
-import { DEFAULT_BRANCH_PATTERN, DEFAULT_CREATE_PR_REVIEW_ROUNDS, REVIEW_DEFAULTS_PATH } from './course-pr';
+import { CREATE_PR_CAPABILITY_TYPES, DEFAULT_BRANCH_PATTERN, DEFAULT_CREATE_PR_REVIEW_ROUNDS, REVIEW_DEFAULTS_PATH } from './course-pr';
 import { parseSource, printSource, unpinnedWarning } from './course-source';
 import { isSourceBranch } from '../core/validate';
 import { DEFAULT_FORGE } from '../core/forges';
+import { parseCapabilityTypes } from '../core/capabilityTypes';
+import { validateCourse } from '../core/course';
 import { DEFAULT_COURSE, builtIn, scaffoldable, type BuiltIn } from './courses';
 import { cliPin, cliSelf, cliVersion, courseEntry, courseFileText, parsePin, sameRepo, type BatonJson, type CourseEntry } from './repo-source';
 import { OVERRIDE_SUFFIX } from './stub-config';
@@ -281,6 +283,17 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       throw new Error(`--pin names ${pinned.namespace}/${pinned.repository}@${pinned.sha.slice(0, 10)}, but this CLI is ${own.namespace}/${own.repository}@${own.sha.slice(0, 10)}, which the courses' sources name — run \`baton repo init\` with the CLI checked out at the pin, or without --pin`);
     }
   };
+  // A shipped graph and the declarations it needs must move together. Never replace an
+  // arena's definition: if it can't serve the new graph, stop before touching any files.
+  const withCreatePrTypes = (settings: BatonJson): BatonJson => {
+    const types = parseCapabilityTypes(settings.capability_types === undefined ? {} : settings.capability_types);
+    const alreadyDeclared = Object.hasOwn(types.definitions, 'inference');
+    const capability_types = { ...CREATE_PR_CAPABILITY_TYPES, ...settings.capability_types };
+    const arena = alreadyDeclared ? types : parseCapabilityTypes(capability_types);
+    const first = types.violations[0] ?? arena.violations[0] ?? validateCourse(builtIn('create-pr')!.course, arena)[0];
+    if (first) throw new Error(`cannot install the standard create-pr graph: ${first.path}: ${first.message} — update capability_types in .baton/baton.json, then run repo init again`);
+    return alreadyDeclared ? settings : { ...settings, capability_types };
+  };
   if (named == null && standard && standard.id !== course) {
     if (overrides.length || instructions.length) throw new Error(`course ${course} is now ${standard.id} — \`baton repo init --course ${standard.id}\` scaffolds it first`);
     // A repository still on `pr` may list sourced courses beside it: the pin and their sources
@@ -290,7 +303,8 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     const movedHere = courses.filter(moves).map((c) => c.id);
     if (movedHere.length) {
       requireCleanStubInputs();
-      writeFileSync(settingsPath, `${JSON.stringify({ ...existing, courses: courses.map((c) => (moves(c) ? moveSource(c) : c)) }, null, 2)}\n`);
+      const settings = { ...existing, courses: courses.map((c) => (moves(c) ? moveSource(c) : c)) };
+      writeFileSync(settingsPath, `${JSON.stringify(movedHere.includes('create-pr') ? withCreatePrTypes(settings) : settings, null, 2)}\n`);
       log(`baton: ${movedHere.join(', ')} now from ${self!.sha.slice(0, 10)}`);
     }
     writeWorkflow();
@@ -325,6 +339,10 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
       return c;
     });
     settings = { ...existing, courses: listed ? next : [...next, entry] };
+    const localGraphMissing = b.id === 'create-pr' && !settings.courses?.find((c) => c.id === b.id)?.source
+      && !existsSync(join(root, coursePath(b.id), 'course.json'));
+    const installsCreatePr = moved.includes('create-pr') || (b.id === 'create-pr' && (!listed || force || localGraphMissing));
+    if (installsCreatePr) settings = withCreatePrTypes(settings);
     // B-83: the bare `echo` stub never survives an init — a no-op agent whose every leg
     // "succeeds". An explicit `--agent-command` names any command (`echo` included, for tests);
     // an explicit `--agent` switches to that harness's command; without either, the old default
@@ -334,9 +352,11 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     const now = agentCommand ?? (agentNamed || was === 'echo' ? agent.agentCommand : null);
     if (now != null && now !== was) settings.agent_command = now;
     commandMoved = now != null && now !== was;
-    if (!listed || force || followsBranch || moved.length || commandMoved) {
+    const typesAdded = settings.capability_types !== existing.capability_types;
+    if (!listed || force || followsBranch || moved.length || commandMoved || typesAdded) {
       changed = [
         !listed || force || followsBranch || moved.length ? `baton: .baton/baton.json lists course ${b.id}${listed ? (force ? ' afresh' : '') : ' now'}${moved.length ? `; ${moved.join(', ')} now from ${self!.sha.slice(0, 10)}` : ''}` : null,
+        typesAdded ? 'baton: .baton/baton.json declares the inference capability type' : null,
         commandMoved ? `baton: agent_command ${was === 'echo' ? '"echo" — the no-op stub — ' : ''}is now ${agentCommand != null ? 'the command --agent-command named' : `the ${agent} command`}` : null,
       ].filter(Boolean).join('; ');
     } else kept.push('.baton/baton.json');
@@ -348,7 +368,8 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     if (chosen === 'echo' && agentCommand !== 'echo') {
       throw new Error('baton repo init refuses to write the no-op agent_command "echo" — pass --agent opencode or --agent claude-code for a real command, or --agent-command echo to name the stub explicitly');
     }
-    settings = { baton_url: process.env.BATON_URL ?? DEFAULT_URL, items: 'tickets', default_course: b.id, repos: {}, agent_command: chosen, courses: [entry] };
+    settings = { baton_url: process.env.BATON_URL ?? DEFAULT_URL, items: 'tickets', default_course: b.id, repos: {}, agent_command: chosen, courses: [entry],
+      ...(b.id === 'create-pr' ? { capability_types: CREATE_PR_CAPABILITY_TYPES } : {}) };
   }
   refusePin(settings.courses ?? []);
   if (changed) log(changed);

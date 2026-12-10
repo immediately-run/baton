@@ -21,6 +21,7 @@ import { course, cutover, ORIGIN, placed, rows, setClock, syncCall, tick, ticket
 
 const T0 = Date.parse('2026-11-03T12:00:00Z');
 const LOCKED = 'capability:code-generation-llm'; // the venue list admits it, and it is a typed name
+const TYPES = { capability: { description: 'Machine lock', values: '^code-generation-llm$' } };
 
 /** The course of the first test: two lock legs back to back, then a plain one — the holder
  * advances from one lock leg into another without a gap another runner could steal, and the
@@ -71,7 +72,7 @@ class LockCourse extends GitRepo {
     super('baton-21-');
     this.course = file;
     this.write('.baton/courses/lockcourse/course.json', `${JSON.stringify(file, null, 2)}\n`);
-    this.write('.baton/baton.json', `${JSON.stringify({ courses: [{ id: 'lockcourse', version: 1 }] }, null, 2)}\n`);
+    this.write('.baton/baton.json', `${JSON.stringify({ capability_types: TYPES, courses: [{ id: 'lockcourse', version: 1 }] }, null, 2)}\n`);
   }
 
   leg(name: string, run: string): void {
@@ -84,7 +85,7 @@ class LockCourse extends GitRepo {
   async post(stations: Record<string, unknown>, tickets: unknown[], extra: Record<string, unknown> = {}): Promise<void> {
     const sha = this.sha();
     const res = await syncCall('/v1/sync/board', {
-      registry: [course(1, 1, { id: 'lockcourse', course: this.course, step_kinds: ['orient'] })],
+      capability_types: TYPES, registry: [course(1, 1, { id: 'lockcourse', course: this.course, step_kinds: ['orient'] })],
       sha, parent_sha: this.head, tickets, closed: [], stations, ...extra,
     });
     if (res.status !== 200) throw new Error(`board post: ${res.status} ${await res.text()}`);
