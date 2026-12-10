@@ -153,8 +153,9 @@ async function recordedReviews(...reviews: PrFact['reviews']): Promise<void> {
 
 describe('S-BTN-43 a repository with no course code', () => {
   it('S-BTN-426: coordinated sync preserves an ejected source prerequisite on a later leg', async () => {
-    expect(await init(repo.dir, '--own', '--eject', 'tickets')).toBe(0);
-    repo.write('.dibber/config.json', JSON.stringify({ coordinator: { status: ['baton', 'tickets', 'status', '--coordinator', '<ids>'] } }));
+    const setup = { root: repo.dir, log: () => {} };
+    expect(await initMain(['--own'], setup)).toBe(0);
+    expect(await initMain(['--eject', 'tickets'], setup)).toBe(0);
     repo.write('.baton/tickets.mjs', `export default { async tickets() {
       return { closed: [], tickets: ['T-1', 'T-2'].map(id => ({ id, course_id: 'create-pr', title: id,
         requires: [], depends_on: [], blocked_by: [], repos: [], rank: 1,
