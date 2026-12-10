@@ -31,11 +31,30 @@ interface BoardSlice {
 export type Sql = <T = Record<string, unknown>>(q: string, ...a: unknown[]) => T[];
 
 /** A Baton-owned end, not a station merely proposed by a source, and not an unconfirmed claim. */
-export const confirmedEndSql = `s.next_source = 'baton' AND s.next_leg IS NULL
+const confirmedEndSql = `s.next_source = 'baton' AND s.next_leg IS NULL
   AND EXISTS (SELECT 1 FROM courses c, json_each(c.course_json, '$.end') AS e
     WHERE c.repository_id = t.repository_id AND c.id = t.course_id AND e.value = s.station)
   AND NOT EXISTS (SELECT 1 FROM claims a WHERE a.ticket_id = t.id
     AND (a.status = 'active' OR (a.status = 'completed' AND a.confirmed_at IS NULL)))`;
+
+const livePositionSql = `SELECT s.station, s.path, t.course_id, CASE WHEN ${confirmedEndSql} THEN 'done' END AS closed_as
+  FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`;
+
+type TargetPosition = { station: string | null; path: string | null; course_id: string | null; closed_as: 'done' | 'withdrawn' | null };
+
+export function livePosition(sql: Sql, id: string): TargetPosition | undefined {
+  return sql<TargetPosition>(livePositionSql, id)[0];
+}
+
+export function prerequisitePosition(sql: Sql, id: string): TargetPosition | undefined {
+  return sql<TargetPosition>(`SELECT final_station AS station, final_path AS path, course_id, closed_as FROM closed_tickets WHERE ticket_id = ?
+    UNION ALL ${livePositionSql} LIMIT 1`, id, id)[0];
+}
+
+export function confirmedEndIds(sql: Sql, repo: string): Set<string> {
+  return new Set(sql<{ id: string }>(`SELECT t.id FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
+    WHERE t.repository_id = ? AND ${confirmedEndSql}`, repo).map((row) => row.id));
+}
 
 const sliceOf = (sql: Sql, repo: string): BoardSlice => ({
   live: sql<{ local: string; path: string; depends_on: string }>('SELECT local_id AS local, path, depends_on FROM tickets WHERE repository_id = ?', repo),
@@ -218,9 +237,8 @@ export function resolveDependencies(sql: Sql, repo: string, ids: readonly string
     const slice = sliceOf(sql, target);
     const local = id.slice(id.indexOf(':') + 1);
     const row = slice.live.find((t) => t.local === local) ?? null;
-    const position = row ? sql<{ station: string; done: number }>(`SELECT s.station, (${confirmedEndSql}) AS done
-      FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, id)[0] : null;
-    const closedAs = slice.closed.get(local) ?? (position?.done ? 'done' : null);
+    const position = row ? livePosition(sql, id) : null;
+    const closedAs = slice.closed.get(local) ?? position?.closed_as ?? null;
     if (!row && closedAs == null) throw new BatonError('invalid-params', `depends_on names ${id}, which is neither live nor closed on ${target} (B-113)`);
     if (!atLeastAsVisible(sql, target, repo) && !hasConsent(sql, target, repo)) {
       throw new BatonError('forbidden', `depends_on names ${id}: ${consentAsk(target, repo)}`);

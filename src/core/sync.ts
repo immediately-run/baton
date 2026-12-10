@@ -5,7 +5,7 @@ import { DEFAULT_COURSE, matchesPreTierDropHash, resolveParents, rowFor, rowForT
 import { BatonError } from './http';
 import { nonScheduling, schedulingVersion } from './stateVersion';
 import { checkConfirmations } from './validate';
-import { checkCrossBoardCycle, checkCrossRepository, confirmedEndSql } from './dependencies';
+import { checkCrossBoardCycle, checkCrossRepository, livePosition } from './dependencies';
 import { qualify, type Repository } from './registry';
 import { DEFAULT_FORGE, FORGE_SHAPES } from './forges';
 import { canonicalJson, sha256HexSync } from './policy';
@@ -470,8 +470,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     const id = qualify(r, gone);
     // Omission drops a live cache entry, not Baton's confirmed terminal record. An explicit
     // withdrawal still takes the source's closure path below.
-    if (!closing.has(gone) && core.sql(`SELECT 1 FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
-      WHERE t.id = ? AND ${confirmedEndSql}`, id).length) continue;
+    if (!closing.has(gone) && livePosition(core.sql.bind(core), id)?.closed_as === 'done') continue;
     if (closing.has(gone)) {
       const position = core.sql<ClosingPosition>(`SELECT t.parent, t.course_id, s.station, s.path FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, id)[0];
       if (position) closingPositions.set(gone, position);

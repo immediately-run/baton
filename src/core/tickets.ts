@@ -10,6 +10,7 @@ import { claimFleetSql, isClaimLeaseLive } from './runnerLiveness';
 import { ATTEMPTS_HOLD_AT } from './attempts';
 import { CLAIM_LEASE_END_SQL, STALLED_MS, type Recommendation } from './claims';
 import { fileUrl, type Forge } from './links';
+import { confirmedEndIds } from './dependencies';
 import type { BatonCore } from './baton';
 import type { Row } from './ports';
 
@@ -138,17 +139,18 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
   const hi = `${repo};`;
   const tickets = cx.sql<{
     id: string; title: string; course_id: string; tags: string; ord: string | null; rank: number | null; to_end: number | null; ready_since: number | null; parent: string | null; expedite: number; blocked_since: number | null;
-    station: string | null; next_source: string | null; path_len: number | null; next_leg: string | null; leg_state: string | null; waiting_on: string | null; awaiting_sync: number;
+    station: string | null; path_len: number | null; next_leg: string | null; leg_state: string | null; waiting_on: string | null; awaiting_sync: number;
     hold: number | null; hold_reason: string | null; retry_after: number | null; set_by: string | null; set_at: number | null; o_expedite: number | null;
   }>(
     `SELECT t.id, t.title, t.course_id, t.tags, t.ord, t.rank, s.to_end, a.ready_since, t.parent, t.expedite, t.blocked_since,
-            s.station, s.next_source, s.path_len, s.next_leg, a.state AS leg_state, a.waiting_on,
+            s.station, s.path_len, s.next_leg, a.state AS leg_state, a.waiting_on,
             ${awaitingSnapshotSql('t.id', 't.repository_id')} AS awaiting_sync,
             o.hold, o.hold_reason, o.retry_after, o.set_by, o.set_at, o.expedite AS o_expedite
      FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id
      LEFT JOIN ticket_next_legs a ON a.ticket_id = t.id AND a.leg = s.next_leg
      LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
      WHERE t.repository_id = ? ORDER BY (t.expedite OR COALESCE(o.expedite, 0)) DESC, s.to_end, t.rank IS NULL, t.rank, a.ready_since, t.id`, repo);
+  const confirmedEnds = confirmedEndIds(cx.sql, repo);
   const requires = new Map<string, string[]>();
   for (const r of cx.sql<{ ticket_id: string; name: string }>(
     'SELECT ticket_id, name FROM ticket_requires WHERE ticket_id >= ? AND ticket_id < ? ORDER BY ticket_id, name', lo, hi)) {
@@ -221,8 +223,7 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
       backingOff: t.retry_after != null && t.retry_after > now,
       awaitingSync: !!t.awaiting_sync,
       queued: t.station == null ? 'unplaced' : t.next_leg == null ? 'none' : t.leg_state === 'ready' ? 'ready' : 'waiting',
-      closed: !c.unconfirmed && !c.active && t.next_source === 'baton' && t.station != null
-        && !!cx.core.stations.graph(repo, t.course_id)?.ends.has(t.station),
+      closed: confirmedEnds.has(t.id),
     };
     const { state, reasons } = ticketState(facts);
     const block = blocks.get(t.id);

@@ -18,7 +18,7 @@
 // open), and three failed rounds post `review-rounds-3`, which the owner answers through Baton —
 // `round` granting one review run, the fourth round asking `review-rounds-4`, `owner` parking
 // it. Node only: it writes a real repository and runs git.
-import { keepLegacyPrPlacement } from '../lib/legacy-pr-course';
+import { keepLegacyPrPlacement, keepLegacyTicketClosure } from '../lib/legacy-pr-course';
 import { GitRepo } from '../lib/gitRepo';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -28,7 +28,12 @@ import { join } from 'node:path';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 // No --pin: the CLI pins its own commit, the one its courses' sources name (B-33).
-const init = (root: string, ...argv: string[]) => initMain(argv, { root, log: () => {} });
+const init = async (root: string, ...argv: string[]) => {
+  const result = await initMain(argv, { root, log: () => {} });
+  // This fixture exercises legacy source closure, including a non-archived `done` file.
+  if (result === 0) keepLegacyTicketClosure(root);
+  return result;
+};
 import type { PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit } from '../../src/defaults/pr-markers';
 import { ORIGIN, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, withCore } from '../helpers';

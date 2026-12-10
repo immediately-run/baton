@@ -1444,6 +1444,7 @@ esac
       execFileSync('git', ['-C', root, 'remote', 'remove', 'origin']);
       rmSync(fakeBin, { recursive: true, force: true });
       writeFileSync(settingsFile, scaffolded);
+      rmSync(join(root, 'tickets', 'A-1.md'), { force: true });
       commitAll(root);
     }
   });
