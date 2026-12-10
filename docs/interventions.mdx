@@ -5675,3 +5675,16 @@ session's commands since 00:00 with this log and with GitHub.
   - Its other changes: `cli/baton.mjs`, `scripts/check-api.mjs`, and a package version bump to 0.1.10.
 - **Resolution:** the hand rule, as #794 (B-548): `land811.sh` runs `land.sh 811` after #760 and #756.
 - **Autonomous handling:** -
+
+## 2026-12-10 20:43 — check: B-557 (#805) declined on its course graph; queue moving
+
+- **Host:** bering
+- **Tickets:** B-557, B-551, B-552, B-555, B-558
+- **Why it was needed:**
+  - **B-557 (#805), "Baton closes":** the merge leg declined. CI passed on the approved head 5258b6bbe, but the PR changes Baton's course graph and `.baton/tickets.mjs`. It removes the create-pr course's `archive` leg and `archived` station (`confirmed` becomes the end), and deletes the archive launchers (66 `.baton/` files, -62,471 lines).
+  - **B-551 (#797):** declined again, as at 18:43. Waits for the owner's answer on splitting it.
+  - **B-552:** `released:host-check` at fixed after a green run-tests; the runner re-offers it.
+  - **B-555:** suspended at reviewed, after the pin move (15f68e76e).
+  - **Landings:** #760 merged main at 19:26 and is in its suite. `land756.sh`, `land811.sh`, `suite763.sh` and `suite696.sh` wait in turn.
+- **Resolution:** #805 is a course-graph change like #731's, with server-side closing behind it. Not hand-landed: put to the owner, with the proposal to land it in the #696 pin-move window.
+- **Autonomous handling:** -
