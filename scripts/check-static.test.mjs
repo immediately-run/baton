@@ -15,6 +15,7 @@ describe('B-515: shared static checks', () => {
       'npm run check:api',
       'npm run check:spec',
       'npm run check:wiki',
+      'npm run check:dibber',
       'node scripts/link-spec-refs.mjs --check',
     ]);
   });
