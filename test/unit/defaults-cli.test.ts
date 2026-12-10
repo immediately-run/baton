@@ -3085,27 +3085,29 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       process.env.PATH = `${fakeBin}:${path}`;
       unsetRemote = () => execFileSync('git', ['-C', root, 'remote', 'remove', 'origin'], { stdio: 'ignore' });
       // Unset, today's argv: the agent alone, its own words, the ticket, the leg and the checkout.
+      // B-434: the review names the open PR head it reviewed (the fake gh's PR #5).
+      const reviewedHeads = [{ pr: 'https://github.com/o/r/pull/5', head: '0123456789abcdef0123456789abcdef01234567' }];
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: "/bin/sh -c 'echo approve'" }));
       let snapshot = { sha: commitAll(root) };
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve', reviewedHeads });
       expect(existsSync(join(root, 'wrapper.ran'))).toBe(false);
       // With the setting: the wrapper's words go in front, split as sh would — quotes carry, so a
       // word holding a space arrives whole.
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: "/bin/sh -c 'echo approve'", agent_wrapper: `'${wrapper}'` }));
       snapshot = { sha: commitAll(root) };
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve', reviewedHeads });
       expect(readFileSync(join(root, 'wrapper.args'), 'utf8')).toBe(`arg1=/bin/sh\narg2=-c\narg3=echo approve\narg4=A-1\narg5=review\narg6=${root}\n`);
       // A wrapper's own arguments, quoted as sh would carry them, come before the agent's words.
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: "/bin/sh -c 'echo approve'", agent_wrapper: `${wrapper} --its-flag 'its arg'` }));
       snapshot = { sha: commitAll(root) };
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve', reviewedHeads });
       expect(readFileSync(join(root, 'wrapper.args'), 'utf8')).toBe(`arg1=--its-flag\narg2=its arg\narg3=/bin/sh\narg4=-c\narg5=echo approve\narg6=A-1\narg7=review\narg8=${root}\n`);
       // The host's environment wins over the file, and is read from the host, not the snapshot.
       const hostWrapper = join(root, 'host-wrapper.sh');
       writeFileSync(hostWrapper, '#!/bin/sh\necho "from the host wrapper" >> "$(dirname "$0")/host.ran"\nexec "$@"\n');
       chmodSync(hostWrapper, 0o755);
       process.env.BATON_AGENT_WRAPPER = hostWrapper;
-      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve' });
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'merge', verdict: 'approve', reviewedHeads });
       expect(readFileSync(join(root, 'host.ran'), 'utf8')).toBe('from the host wrapper\n');
       // The example init ships: named as the wrapper, it logs the agent's stdout byte for byte —
       // the answer line last, intact — and hands the same stdout on.
