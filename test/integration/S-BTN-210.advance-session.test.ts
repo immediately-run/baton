@@ -74,7 +74,7 @@ function recording() {
 
 describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)', () => {
   it.each(['run', 'wait', 'loss', 'reattach', 'reattach-missing', 'reattach-running-loss', 'drain', 'signal',
-    'drain-retry', 'restart-cleanup', 'restart-before-end', 'restart-parked-end'] as const)('routes run, close and handoff through the right session (successor: %s)', async (successor) => {
+    'drain-retry', 'drain-stalled-retry', 'restart-cleanup', 'restart-before-end', 'restart-parked-end', 'restart-timeout-end'] as const)('routes run, close and handoff through the right session (successor: %s)', async (successor) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-210-'));
     const stateFile = join(dir, '.baton-runner.json');
     try {
@@ -107,7 +107,13 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
       let endOffline = false;
       let rejectedStops = 0;
       let stopFailures = 0;
-      const restartSettlement = successor === 'restart-cleanup' || successor === 'restart-before-end' || successor === 'restart-parked-end';
+      const stalled = successor === 'drain-stalled-retry';
+      const timeoutEnd = successor === 'restart-timeout-end';
+      const restartSettlement = successor === 'restart-cleanup' || successor === 'restart-before-end' || successor === 'restart-parked-end' || stalled || timeoutEnd;
+      let stallStop = false;
+      let unblockStop: (() => void) | undefined;
+      let timeoutAttempts = 0;
+      let stateAtTimeoutEnd: ReturnType<StateFile['get']> | undefined;
       let stateAtEnd: ReturnType<StateFile['get']> | undefined;
       let finishReattachedRun: (() => void) | undefined;
       let running: PersistedClaim | undefined;
@@ -119,6 +125,11 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
             if (simulatingCrash) return Response.json({ ok: true });
             if (restartSettlement) stateAtEnd ??= new StateFile(stateFile).get();
             if (endOffline) throw new Error('test: end request never reached Baton');
+            if (timeoutEnd && (await req.clone().json()).end_reason === 'released:leg-timeout' && ++timeoutAttempts === 1) {
+              // The replacement must be durable even if its own delivery fails.
+              stateAtTimeoutEnd = new StateFile(stateFile).get();
+              throw new Error('test: timeout end never reached Baton');
+            }
           }
           const res = await hostCall(req);
           if (!res.ok) return res;
@@ -159,6 +170,7 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
               rejectedStops++;
               throw new Error('test: stop rejected');
             }
+            if (stallStop) return new Promise<void>((resolve) => { unblockStop = resolve; });
             await executor.stop(h, why);
           },
         },
@@ -220,11 +232,19 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
             rmSync(script);
           }
           if (restartSettlement) {
-            const delivered = successor === 'restart-cleanup';
-            const needsStop = successor !== 'restart-parked-end';
+            const delivered = successor === 'restart-cleanup' || stalled;
+            const needsStop = successor !== 'restart-parked-end' && !timeoutEnd;
             endOffline = !delivered;
-            if (needsStop) stopFailures = Number.POSITIVE_INFINITY;
+            if (needsStop) stopFailures = stalled ? 1 : Number.POSITIVE_INFINITY;
+            stallStop = stalled;
             runner.drain('test drain with interrupted settlement');
+            if (stalled) {
+              await vi.waitFor(() => expect(unblockStop).toBeTypeOf('function'), 5_000);
+              let drained = false;
+              void task.then(() => { drained = true; }, () => {});
+              await vi.waitFor(() => expect(drained).toBe(true), 15_000);
+              expect(lines).toContainEqual(expect.stringContaining('kept session stop timed out) — saved for the next restart'));
+            }
             await task;
             expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: delivered ? 'released:requested' : null }]);
             const retired = new StateFile(stateFile).get();
@@ -236,7 +256,7 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
             expect(retired.kept_sessions_to_stop).toEqual(needsStop ? [cleanup] : []);
             expect(retired.kept_claim_ends).toEqual(delivered ? {} : { [claim.id]: end });
             expect(live.has(session)).toBe(needsStop);
-            expect(rejectedStops).toBe(needsStop ? 2 : 0);
+            expect(rejectedStops).toBe(stalled ? 1 : needsStop ? 2 : 0);
             // Before delivery, restore precisely the state a process crash would have left.
             // The parked-end case instead keeps the later state, after the sandbox already stopped.
             if (successor === 'restart-before-end') new StateFile(stateFile).set(stateAtEnd!);
@@ -245,12 +265,31 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
             expect(view).not.toHaveProperty('kept_sessions_to_stop');
             endOffline = false;
             stopFailures = 0;
+            stallStop = false;
+            unblockStop?.();
+            if (timeoutEnd) {
+              // Seed the pending alarm at the race boundary. The startup heartbeat really
+              // delivers it, and real core rejects the older saved end on replay.
+              await rows(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status)
+                VALUES ('release', ?, 'server', ?, ?, 'pending')`,
+              JSON.stringify({ ticket_id: claim.ticket_id, reason: 'leg-timeout', deadline_at: T0 }), retired.runner_id, T0);
+            }
             runner = makeRunner();
             await runner.tick(); // A beat must not mistake a parked end for an orphaned claim.
             task = runner.runOnce();
+            if (timeoutEnd) {
+              await task;
+              expect(timeoutAttempts).toBe(1);
+              expect(stateAtTimeoutEnd?.kept_claim_ends).toEqual({ [claim.id]: { end_reason: 'released:leg-timeout' } });
+              expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: null }]);
+              await runner.tick();
+              expect(timeoutAttempts).toBe(2);
+            }
           }
           await task;
         } catch (e) {
+          stallStop = false;
+          unblockStop?.();
           runner.stop();
           await task.catch(() => {});
           await runner.hardStop();
@@ -262,14 +301,14 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
       expect(live.size).toBe(0);
       if (successor !== 'run' && successor !== 'wait') {
         const missing = successor === 'loss' || successor === 'reattach-missing' || successor === 'reattach-running-loss';
-        const end = missing ? 'released:cannot-finish:transient' : 'released:requested';
+        const end = missing ? 'released:cannot-finish:transient' : timeoutEnd ? 'released:leg-timeout' : 'released:requested';
         expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: end }]);
         const session = log.find((l) => l.op === 'start')!.session;
         expect(log.filter((l) => l.op === 'start').map((l) => l.session)).toEqual([session]);
         expect(log.filter((l) => l.op === 'exec' && l.argv?.[2] === 'handoff').map((l) => l.session)).toEqual(missing ? [] : [session]);
         if (missing) expect(lines.some((l) => l.includes(session) && /was lost|cannot be reattached/.test(l))).toBe(true);
         if (successor.startsWith('reattach') || restartSettlement) {
-          expect(log.filter((l) => l.op === 'reattach').map((l) => l.session)).toEqual(successor === 'restart-parked-end' ? [] : [session]);
+          expect(log.filter((l) => l.op === 'reattach').map((l) => l.session)).toEqual(successor === 'restart-parked-end' || timeoutEnd ? [] : [session]);
         }
         if (successor === 'drain-retry') expect(rejectedStops).toBe(1);
         const settled = new StateFile(stateFile).get();

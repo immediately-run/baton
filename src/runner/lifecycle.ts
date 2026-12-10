@@ -3,6 +3,25 @@ import type { Executor, ExecutorEvent, Handle, StartOptions } from './executor';
 
 const setupPhases = ['placing', 'placed', 'workspace', 'ready'];
 
+/** R-BTN-107, S-BTN-210: one budget for stopping a kept session, including any retry. */
+export const HARD_STOP_MS = 10_000;
+
+export async function awaitKeptStop(stop: (signal: AbortSignal) => Promise<void>): Promise<void> {
+  const deadline = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error('kept session stop timed out');
+        deadline.abort(error);
+        reject(error);
+      }, HARD_STOP_MS);
+    }), stop(deadline.signal)]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Observations belong to one allocation, not to a ticket or a reused checkout. */
 export class SessionLifecycle {
   private phase = -1;

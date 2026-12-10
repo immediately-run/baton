@@ -13,7 +13,7 @@ import { outsideScope, pushesBetween, readRefState, type RefState } from './audi
 import { CourseSourceUnavailable } from '../defaults/cli';
 import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
 import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
-import { SessionLifecycle, startObserved } from './lifecycle';
+import { awaitKeptStop, SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
 import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
@@ -567,15 +567,24 @@ export class ClaimRun {
     this.session = null;
     this.stoppingSession = (async () => {
       // Do not offer the retiring session to another hook, but keep its handle here for one retry.
-      const attempts = kept ? 2 : 1;
-      for (let attempt = 1; ; attempt++) {
-        try {
-          await this.executor.stop(s.handle, reason);
-          break;
-        } catch (e) {
-          this.o.log(`baton: the executor's stop failed (${msg(e)})${attempt < attempts ? ' — retrying once' : kept && saved ? ' — saved for the next restart' : ''}`);
-          if (attempt === attempts) return;
+      const stop = () => this.executor.stop(s.handle, reason);
+      try {
+        if (kept) {
+          await awaitKeptStop(async (signal) => {
+            try {
+              await stop();
+            } catch (e) {
+              signal.throwIfAborted(); // Do not retry a rejection that arrives after shutdown.
+              this.o.log(`baton: the executor's stop failed (${msg(e)}) — retrying once`);
+              await stop();
+            }
+          });
+        } else {
+          await stop();
         }
+      } catch (e) {
+        this.o.log(`baton: the executor's stop failed (${msg(e)})${kept && saved ? ' — saved for the next restart' : ''}`);
+        return;
       }
       if (saved && this.place.handle === saved) {
         this.place = { ...this.place, handle: null };

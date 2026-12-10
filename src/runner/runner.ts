@@ -10,7 +10,7 @@ import { BatonApi, BatonRefusal, batonUnreachable } from './api';
 import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
 import { builtinExecutor, type Executor, type Handle } from './executor';
 import { StateFile, leaseLostFrom, type PersistedClaim } from './state';
-import { SessionLifecycle } from './lifecycle';
+import { awaitKeptStop, SessionLifecycle } from './lifecycle';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
 import { Sidecar, BEAT_MS } from './sidecar';
 import { MachineLocks } from './machineLocks';
@@ -849,7 +849,7 @@ export class Runner {
         throw new Error('the executor offers no reattach');
       }
       const handle = attached ?? await reattach?.call(this.executor, saved);
-      if (handle) await this.executor.stop(handle, 'restart-cleanup');
+      if (handle) await awaitKeptStop(async () => this.executor.stop(handle, 'restart-cleanup'));
       return true;
     } catch (e) {
       this.log(`baton: cleanup of kept session ${String(saved.session_id ?? '?')} failed (${msg(e)}) — saved for the next restart`);
