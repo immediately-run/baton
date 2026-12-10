@@ -5589,3 +5589,14 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-549:** waits for the owner's cutover question on #796.
 - **Resolution:** pushed f06010b99 to `claude/B-436-waits-for` (a fast-forward from d7e6dcf67; B-436 is held, no claim), then started `land.sh 761 --finish`.
 - **Autonomous handling:** -
+
+## 2026-12-10 14:43 — check: #761 merged; B-555 asks for a pin coordination
+
+- **Host:** bering
+- **Tickets:** B-436, B-555, B-552, B-549
+- **Why it was needed:**
+  - **#761 (B-436):** merged at 12:45 (0b4fd771). Main had moved through files it does not touch, so it was quick-merged under the owner's rule. My landing queue is now empty.
+  - **B-555 (#804):** its fix pushed 0ad9892f7 (the station worktrees keep file bytes; S-BTN-426 passes). It says the owner must coordinate the sync workflow pin's update with the config cutover, or defer the cutover, before the merge.
+  - **B-552 and B-549:** suspended at reviewed again, each on its owner question (the preflight; the cutover split).
+- **Resolution:** B-555 is added to the owner's list.
+- **Autonomous handling:** -
