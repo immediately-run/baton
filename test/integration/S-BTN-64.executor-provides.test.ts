@@ -85,4 +85,20 @@ describe('S-BTN-64 executor-only legs', () => {
     const w = await runner('declares', { capabilities: ['agent-venue', 'inference:review'] });
     expect(await recommended(w.id)).toEqual(['docs:R-1', 'docs:F-1']);
   });
+
+  it('recounts whole-ticket requirements on a type change even without any leg requirements', async () => {
+    const { from: _from, ...declared } = TYPES.inference;
+    git.capabilityTypes = { inference: declared };
+    git.registry = [course(4, 3, { course: roadmapPr })];
+    git.add('R-1', { rank: 1, requires: ['inference:review'] }, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+    expect((await git.post()).status).toBe(200);
+    const w = await runner('declares', { capabilities: ['agent-venue', 'inference:review'] });
+    expect(await recommended(w.id)).toEqual(['docs:R-1', 'docs:F-1']);
+    expect(await blocks()).toEqual([]);
+
+    git.capabilityTypes = TYPES;
+    expect((await git.post()).status).toBe(200);
+    expect(await recommended(w.id)).toEqual(['docs:F-1']);
+    expect(await blocks()).toEqual([{ ref: 'inference:review', leg: '' }]);
+  });
 });
