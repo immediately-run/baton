@@ -387,6 +387,23 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     expect(board.tickets).toEqual([expect.objectContaining({ id: 'DIB-1', path: 'roadmap/DIB-1.mdx' })]);
   });
 
+  it('S-BTN-189: sync refuses a duplicate in the Dibber store without posting', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    for (const folder of ['arc', 'arc-2', 'arc-3']) {
+      const path = join(dir, 'tickets', folder);
+      mkdirSync(path);
+      writeFileSync(join(path, 'T-2.md'), '---\nid: T-2\ntitle: Duplicate\nstatus: done\n---\n');
+    }
+    commitAll(dir);
+    const { transport, seen } = recording();
+    await expect(syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: () => {} }))
+      .rejects.toThrow('arc-3/T-2.md: id T-2 already appears in arc-2/T-2.md');
+    expect(seen.some((r) => new URL(r.url).pathname === '/v1/sync/board')).toBe(false);
+  });
+
   it.each([false, true])('S-BTN-189: sync uses Dibber for a custom reader only when opted in (%s)', async (dibberStore) => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));

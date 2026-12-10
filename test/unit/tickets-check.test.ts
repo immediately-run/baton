@@ -134,6 +134,24 @@ describe('checkTickets: dependencies', () => {
     }
   }, 35_000);
 
+  it('S-BTN-189: leaves duplicates to Dibber even when the readers see a different first file', async () => {
+    const dir = repo({
+      '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
+      'tickets/arc/A-1.md': ticket('id: A-1\nstatus: done'),
+      'tickets/arc-2/A-1.md': ticket('id: A-1\nstatus: done'),
+      'tickets/arc-3/A-1.md': ticket('id: A-1\nstatus: done'),
+    });
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    const output = dibber.stdout + dibber.stderr;
+    expect(dibber.status, output).toBe(1);
+    expect(output).toMatch(/tickets\/arc-2\/A-1\.md.*R-DIB-4.*already taken by tickets\/arc\/A-1\.md/);
+    expect(output).toMatch(/tickets\/arc-3\/A-1\.md.*R-DIB-4.*already taken by tickets\/arc\/A-1\.md/);
+    const checked = await checkTickets(dir);
+    expect(checked).toMatchObject({ findings: [], counts: { tickets: 0, closed: 0 } });
+    expect(checked.notes).toEqual([expect.stringContaining('projection unavailable; run dibber check')]);
+  }, 65_000);
+
   it('S-BTN-189: keeps a duplicate projection finding when Dibber treats one file as a page', async () => {
     const dir = repo({
       '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
@@ -297,6 +315,17 @@ describe('checkTickets: the source’s own refusals', () => {
 });
 
 describe('checkTickets: the board post’s validation, run locally', () => {
+  it('S-BTN-189: reports a non-string custom source path as a board finding', async () => {
+    const dir = repo({
+      '.baton/tickets.mjs': `export default { tickets() {
+        return { tickets: [{id: 'A-1', title: 'Custom ticket', course_id: 'create-pr', requires: [], operator_only: false, expedite: false, repos: [], depends_on: [], blocked_by: [], path: 123}], closed: [] };
+      } };`,
+    });
+    expect(lines(await checkTickets(dir))).toEqual([
+      'board: A-1.path: must be a relative path, no segment empty, . or ..',
+    ]);
+  });
+
   it('what the board refuses is a finding, at `board`, the validator naming its field', async () => {
     // An id the board's grammar refuses (a space) is the source's ticket, not the source's throw.
     const dir = repo({ 'tickets/A-1.md': ticket('id: A 1') });
