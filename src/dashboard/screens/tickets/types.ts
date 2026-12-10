@@ -69,6 +69,7 @@ export interface Step {
 
 /** `GET …/tickets/{ticket}`: B-126's fields and B-218's. */
 export interface TicketShow extends TicketRow {
+  waits_for?: string[];
   repository: string;
   course_id?: string | null;
   path?: string | null;

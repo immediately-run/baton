@@ -1,4 +1,5 @@
-import { requestCredential, signHeaders } from './sign.mjs';
+import { requestCredential, prepareSignature } from './sign.mjs';
+import { confirmSigning } from './confirmSigning.mjs';
 import { checkBearerTransport } from './transport.mjs';
 import { clientVersion } from './version.mjs';
 import { compareVersions, parseClientVersions } from '../shared/versions.mjs';
@@ -33,7 +34,18 @@ export async function send(url, p, keyFile, fetchImpl = fetch, client = clientVe
   // A GET carries no body; its digest is of the empty one.
   const body = p.method === 'GET' ? undefined : JSON.stringify(p.body ?? {});
   const cred = token ? null : requestCredential(keyFile);
-  const auth = cred == null ? {} : cred.bearer !== undefined ? { Authorization: `Bearer ${cred.bearer}` } : signHeaders({ method: p.method, url: target, body, key: cred.key });
+  let auth = cred?.bearer !== undefined ? { Authorization: `Bearer ${cred.bearer}` } : {};
+  if (cred?.key) {
+    const request = prepareSignature({ method: p.method, url: target, body, key: cred.key });
+    const write = p.method !== 'GET' && p.method !== 'HEAD';
+    // The client cannot tell which approver entry the server will match. Show the view for
+    // owner commands, human-key changes, decisions and administrator membership changes.
+    const approval = /^\/v1\/(?:owner\/|human-keys$|repositories\/[^/]+\/attestations$|admin\/(?:grants|repositories)$)/.test(destination.pathname);
+    if (write && (cred.key.securityKey || approval)) {
+      await confirmSigning(request.base, body, cred.key.securityKey);
+    }
+    auth = request.sign();
+  }
   const headers = { 'Baton-Client': client, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...auth, ...(p.runnerSecret ? { 'X-Runner-Secret': p.runnerSecret } : {}), ...p.headers };
   checkBearerTransport(destination, new Headers(headers));
   // A Baton that does not answer in 30 seconds is reported, never waited on for ever (round 3, 3-A-5).

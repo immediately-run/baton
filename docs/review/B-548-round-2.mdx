@@ -1,0 +1,15 @@
+---
+title: B-548 review round 2
+description: Runner course-floor parity and heartbeat report refusal coverage.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/794#pullrequestreview-6270893188)
+reviewed `64c585c743a6f9b247fab209bbe4d0439102d7ac`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/794#issuecomment-7568860262).
+
+- [Blocking: authenticated `leg why` missed rule 9](https://github.com/immediately-run/baton/pull/794#discussion_r4865039155).
+  Fixed with a shared course-floor check. The signed CLI and claim regression covers stale,
+  undeclared and current versions, and checks that the fleet default is unchanged (S-BTN-15).
+- [Blocking: the heartbeat tests accepted the wrong report refusal cause](https://github.com/immediately-run/baton/pull/794#discussion_r4865039177).
+  S-BTN-44 and S-BTN-61 now assert each exact envelope and legacy index, including absent-arena
+  reports with and without a grant restriction. None carries `retry_at`.

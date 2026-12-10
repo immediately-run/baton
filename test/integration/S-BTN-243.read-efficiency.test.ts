@@ -236,9 +236,9 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     expect((await beat('vm-a', idle.secret)).status).toBe(200);
     await setClock(now + 15 * 60_000);
     await tick();
-    const reports = await withCore((c) => c.conditions.list('docs', { open: true, type: 'baton' }).conditions);
-    expect(reports.filter((n) => n.type === 'baton.unclaimable')).toMatchObject([
-      { ticket_id: 'docs:T-180', detail: { codes: [{ code: 'chain', count: 1 }] } },
+    const report = await withCore((c) => c.queueHealth.report('docs', c.now(), []));
+    expect(report.legs.filter((leg) => leg.codes.length)).toMatchObject([
+      { ticket_id: 'docs:T-180', codes: [{ code: 'chain', count: 1 }] },
     ]);
   });
 
@@ -263,6 +263,26 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     const other = await register('test');
     expect(await claimItem('test', other.secret, { ticket_id: 'docs:T-180' }))
       .toMatchObject({ json: { code: 'capacity-full', capability: 'authentication' } });
+  });
+
+  it('reads only refused ticket IDs for queue evidence on a successful preferred claim', async () => {
+    await setClock(Date.now() + 3_600_000);
+    const { git, idle } = await busyBoard();
+    git.add('FITS').place('FITS', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+    expect((await git.post()).status).toBe(200);
+    const claim = await measure(() => claimItem('vm-a', idle.secret, { prefer: [
+      { ticket_id: 'docs:T-180' }, { ticket_id: 'docs:FITS' }, { ticket_id: 'docs:T-179' },
+    ] }));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:FITS' } });
+    const reads = claim.log.filter((q) => q.sql.includes('FROM observed_queue'));
+    expect(reads).toHaveLength(1);
+    const [read] = reads;
+    expect(read.params.at(-1)).toBe(JSON.stringify(['docs:T-180']));
+    const plan = await rows<{ detail: string }>(`EXPLAIN QUERY PLAN ${read.sql}`, ...read.params);
+    expect(plan.map((p) => p.detail)).toEqual(expect.arrayContaining([expect.stringMatching(/SEARCH t USING .*\(id=\?\)/)]));
+    if (HOST === 'cloudflare') expect(read.cursor.rowsRead).toBeLessThan(30);
+    expect(await observedCode('docs:T-180')).toEqual([{ code: 'missing-capability' }]);
+    expect(await observedCode('docs:T-179')).toEqual([]);
   });
 
   it.each([false, true])('samples a floored tenant within budget (ticket reaches the floor: %s)', async (reachesFloor) => {

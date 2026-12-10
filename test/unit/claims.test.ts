@@ -645,7 +645,7 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
       const item = c.item(ticketId);
       return { query: c.candidates(facts, 0).map((r) => r.id), gate: c.gate(facts, item, 'implement', 'claim') };
     });
-    expect(atDocs).toEqual({ query: [], gate: { ok: false, rule: 4, code: 'missing-capability' } });
+    expect(atDocs).toEqual({ query: [], gate: { ok: false, rule: 4, code: 'missing-capability', class: 'policy', reason: 'capability-not-granted' } });
     expect(await recommended(runner_id)).not.toContain(ticketId);
     // On ops the grant holds the literal: the same ticket is a candidate whose leg names it, and the
     // gate admits it there — the two faces of one name, agreeing on the repository that holds it.

@@ -69,7 +69,7 @@ const loginOf = (a: GraphActor | null | undefined): string | undefined =>
 export const graphqlEndpoint = (rest: string): string => (/\/api\/v3\/?$/.test(rest) ? rest.replace(/\/api\/v3\/?$/, '/api/graphql') : `${rest.replace(/\/$/, '')}/graphql`);
 
 /** Whether a PR's head and base are the same repository, by GitHub's immutable ids. */
-const identity = (pr: GithubPr): boolean => sameRepository(pr.head?.repo?.id, pr.base?.repo?.id) ||
+export const githubHeadInBase = (pr: { head?: { repo?: { id?: unknown; node_id?: unknown } | null }; base?: { repo?: { id?: unknown; node_id?: unknown } | null } }): boolean => sameRepository(pr.head?.repo?.id, pr.base?.repo?.id) ||
   (typeof pr.head?.repo?.node_id === 'string' && pr.head.repo.node_id !== '' && pr.head.repo.node_id === pr.base?.repo?.node_id);
 
 /** The GitHub fact reader, with one budget and permission cache per sync. */
@@ -269,7 +269,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     // recorded from the list alone, so the requests a run makes grow with the live tickets, not
     // with the repository's history. A closed PR can still hold a recorded review round or
     // the conclusion of a `review-pr` ticket.
-    const owned = listed.filter((pr) => owns({ number: pr.number, head: pr.head.ref, repository: repo, sameRepository: identity(pr), url: pr.html_url }));
+    const owned = listed.filter((pr) => owns({ number: pr.number, head: pr.head.ref, repository: repo, sameRepository: githubHeadInBase(pr), url: pr.html_url }));
     const detail = new Map<number, Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>>();
     // B-517: the owned PRs' detail, GITHUB_SYNC_BATCH to a request of the shared document, where
     // REST takes five or six requests a PR. A host whose /graphql refuses is read over REST.
@@ -290,12 +290,12 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
     return Promise.all(listed.map(async (pr) => {
       const state: PrFact['state'] = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
-      const fact: PrFact = { number: pr.number, head: pr.head.ref, state, ...(detail.get(pr.number) ?? { pushedAt: 0, checks: [], reviews: [] }), sameRepository: identity(pr), repository: repo, ...(typeof pr.html_url === 'string' ? { url: pr.html_url } : {}) };
+      const fact: PrFact = { number: pr.number, head: pr.head.ref, state, ...(detail.get(pr.number) ?? { pushedAt: 0, checks: [], reviews: [] }), sameRepository: githubHeadInBase(pr), repository: repo, ...(typeof pr.html_url === 'string' ? { url: pr.html_url } : {}) };
       if (isDraft('github', pr)) fact.draft = true;
       if (obs.outside) {
         const mergedAt = Date.parse(pr.merged_at ?? '');
         const mention = obs.mentionSince != null && mergedAt > obs.mentionSince && mergedAt <= obs.outside.observed_at;
-        const same = pr.head.repo != null && identity(pr);
+        const same = pr.head.repo != null && githubHeadInBase(pr);
         const trusted = same && pr.base?.ref != null && pr.base.ref === defaultBranch && (detail.has(pr.number) || mention)
           && (await trustedOnly(conn, repo, [{ login: pr.user?.login, userId: pr.user?.id, association: pr.author_association }])).length > 0;
         Object.assign(fact, { pusher: trusted, author: pr.user?.login, headSha: pr.head.sha, base: pr.base?.ref, defaultBranch, mergeSha: trusted ? pr.merge_commit_sha : undefined,
@@ -309,9 +309,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
           if (event?.ref === ref && event.after === fact.headSha && ['push', 'force_push', 'branch_creation', 'pr_merge', 'merge_queue_merge'].includes(event.activity_type)
             && typeof actor === 'string' && /^[\w-]+(?:\[bot\])?$/.test(actor) && at <= obs.outside.observed_at) {
             const changes = fact.reviews.some((v) => verdictOf(v) === 'changes' && v.submittedAt < at);
-            const latest = fact.reviews.some((v) => verdictOf(v) && v.submittedAt >= at && (!v.headSha || v.headSha === fact.headSha));
             const hand = !obs.outside.runner_pushers.some((r) => r.toLowerCase() === actor.toLowerCase());
-            fact.headPush = { actor, at, changesWork: changes && !latest && hand
+            fact.headPush = { actor, at, changesWork: changes && hand
               && pushChangesWork(conn, repo, defaultBranch!, event.before, event.after) };
           }
         }

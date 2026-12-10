@@ -6,6 +6,7 @@
 // src/core/tickets.ts's; this module is the query, the page and the caller's `allowed`.
 import { BatonError } from '../http';
 import { qualify, repositoryOf, TICKET_ID } from '../validate';
+import type { PostedDependency } from '../ticketRequirement';
 import { sessionCaller, ACTIONS } from '../actions';
 import { countStates, statesOf, ticketDetail, ticketRows, withEligible, TICKET_STATES, TICKET_TABS, type TicketRow } from '../tickets';
 import { cursorOf, pageOf, queryOf, PAGE_DEFAULT, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
@@ -97,8 +98,12 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
   const row = withEligible(cx, ticketRows(cx, repo).filter((r) => r.ticket_id === id))[0];
   const detail = ticketDetail(cx, repo, id, typeof shown.path === 'string' ? shown.path : null, call.sessionLink);
   const station = cx.sql<{ next_source: string; implied_station: string | null }>('SELECT next_source, implied_station FROM ticket_stations WHERE ticket_id = ?', id)[0];
+  const deps = cx.sql<{ depends_at: string }>('SELECT depends_at FROM tickets WHERE id = ?', id)[0];
+  const waits = (JSON.parse(deps?.depends_at ?? '[]') as PostedDependency[])
+    .filter((d) => !d.leg && 'done' in d && d.done).map((d) => d.ticket);
   return {
     ...shown,
+    ...(waits.length ? { waits_for: waits } : {}),
     implied_station: station?.implied_station ?? null,
     ...(row ? {
       course: row.course, tags: row.tags, order: row.order, requires_unmet: row.requires_unmet,

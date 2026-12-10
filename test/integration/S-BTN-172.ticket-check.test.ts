@@ -8,7 +8,7 @@
 // the CLI, which writes a real git checkout and bundles the command with esbuild.
 import { describe, it, expect, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -16,8 +16,8 @@ const ROOT = resolve(import.meta.dirname, '..', '..');
 const CLI = join(ROOT, 'cli', 'baton.mjs');
 
 /** `baton tickets check --repo <dir>` as the CLI runs it: its exit code, stdout's lines, stderr. */
-const check = (dir: string): { status: number | null; lines: string[]; stderr: string } => {
-  const out = spawnSync(process.execPath, [CLI, 'tickets', 'check', '--repo', dir], { encoding: 'utf8', cwd: ROOT, env: { PATH: process.env.PATH } });
+const check = (dir: string, ...args: string[]): { status: number | null; lines: string[]; stderr: string } => {
+  const out = spawnSync(process.execPath, [CLI, 'tickets', 'check', '--repo', dir, ...args], { encoding: 'utf8', cwd: ROOT, env: { PATH: process.env.PATH } });
   return { status: out.status, lines: out.stdout.split('\n').filter(Boolean), stderr: out.stderr };
 };
 
@@ -48,11 +48,46 @@ afterAll(() => {
 });
 
 describe('S-BTN-172 the ticket check', () => {
+  it.each(['default', 'Baton override'])('%s source refuses an unknown waits_for id and a mixed dependency cycle', (source) => {
+    const dir = repo({
+      'tickets/A-1.mdx': ticket('id: A-1\ndepends_on: [A-2]'),
+      'tickets/A-2.mdx': ticket('id: A-2\nwaits_for: [A-1, A-99]'),
+      ...(source === 'Baton override' ? { '.baton/tickets.mjs': readFileSync(join(ROOT, '.baton/tickets.mjs'), 'utf8') } : {}),
+    });
+    const r = check(dir);
+    expect(r.status).toBe(1);
+    expect(r.lines).toContain('tickets/A-1.mdx: a dependency cycle: A-1 → A-2 → A-1');
+    expect(r.lines).toContain('tickets/A-2.mdx: waits_for names A-99, which is neither live nor closed');
+  });
+
   it('a clean repository: exit 0 and the count', () => {
     const dir = repo({ 'tickets/A-1.md': ticket('id: A-1'), 'tickets/A-2.md': ticket('id: A-2\ndepends_on: [A-1]') });
     const r = check(dir);
     expect(r).toMatchObject({ status: 0, stderr: '' });
     expect(r.lines).toEqual(['baton tickets check: 2 ticket(s), ✓ no findings']);
+  });
+
+  it('only reports filing warnings for the named ticket, without affecting exit status', () => {
+    const body = '**Spec:** R-BTN-183\n\n### Exit criteria\n\n- One live credential.';
+    const dir = repo({
+      'tickets/B-1.md': ticket('id: B-1', body),
+      'tickets/B-2.md': ticket('id: B-2', body),
+      'tickets/B-140.md': ticket('id: B-140'),
+      'spec/BATON_SPEC/12-security.md': '- **R-BTN-183 (review input).** `status: partly B-140`\n',
+    });
+    const result = check(dir, 'B-1');
+    expect(result).toMatchObject({ status: 0, stderr: '' });
+    expect(result.lines).toEqual([
+      expect.stringContaining('tickets/B-1.md: filing warning: B-140:'),
+      expect.stringContaining('tickets/B-1.md: filing warning: exit criterion "One live credential.":'),
+      'baton tickets check: 3 ticket(s), ✓ no findings',
+    ]);
+    expect(check(dir).lines).toEqual(['baton tickets check: 3 ticket(s), ✓ no findings']);
+    expect(check(dir, 'B-1', '--quiet').lines).toEqual([]);
+    expect(check(dir, 'B-404')).toMatchObject({ status: 2, stderr: expect.stringContaining('no such ticket') });
+    writeFileSync(join(dir, 'tickets/B-1.md'), ticket('id: B-1', `${body}\n\n**Not needed:** B-140 — Only the spec changes.`));
+    expect(check(dir, 'B-1').lines.filter((line) => line.includes('filing warning'))).toEqual([expect.stringContaining('exit criterion "One live credential.":')]);
+    expect(check(dir, 'B-2').lines.filter((line) => line.includes('filing warning'))).toHaveLength(2);
   });
 
   it('advises on undeclared open prerequisites, not ordinary mentions, without failing', () => {
