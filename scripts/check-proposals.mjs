@@ -1,18 +1,22 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileScenario, testScenarios } from './spec-ledger.mjs';
+import { fileScenario, testScenarios, verificationRow } from './spec-ledger.mjs';
 
 const DIR = 'spec/proposals';
 const TICKET = /(?<![\w-])(?:R3-\d+[a-z]?\d*|B-\d+)\b/g;
-const SCENARIO = /\bS-BTN-\d+\b/g;
 const RULE_DEFINITION = /\*\*(R-BTN-\d+(?: \/ R-BTN-\d+)*) \(/g;
 
 export function readProposals(root) {
   const dir = join(root, DIR);
   if (!existsSync(dir)) return new Map();
-  return new Map(readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && /\.mdx?$/.test(entry.name))
-    .map(({ name }) => name).sort()
+  function pages(prefix = '') {
+    return readdirSync(join(dir, prefix), { withFileTypes: true }).flatMap((entry) => {
+      const name = prefix + entry.name;
+      if (entry.isDirectory()) return entry.name.startsWith('_') ? [] : pages(`${name}/`);
+      return entry.isFile() && /\.mdx?$/.test(entry.name) ? [name] : [];
+    });
+  }
+  return new Map(pages().sort()
     .map((name) => [name, readFileSync(join(dir, name), 'utf8')]));
 }
 
@@ -46,7 +50,8 @@ export function checkProposals(pages, open, specified, tested) {
       }
     }
     if (name !== 'scenarios.md') continue;
-    for (const id of new Set(text.match(SCENARIO))) {
+    const scenarioRows = new Set(lines.map(verificationRow).filter((row) => row?.id.startsWith('S-')).map(({ id }) => id));
+    for (const id of scenarioRows) {
       if (tested.has(id)) problems.push(`${path}: ${id} has a test; keep its row in §15`);
       if (specified.has(id)) problems.push(`${path}: ${id} already appears in §15; keep only one row`);
     }

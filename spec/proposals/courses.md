@@ -116,7 +116,6 @@ and the rest; `arrives`; `reconciles`) into their sub-objects is B-554.
   | `next` | station | the runner leg that follows when nothing else is selected; the default selector reads only it, file order stops mattering, and `start_leg`, `arrives.next` and the values of `reconciles.to` go (B-554) | R-BTN-205 |
   | `kind: cancel` | leg | the leg that undoes the course's work when a ticket is cancelled (§3); at most one per course; with none, a cancelled ticket closes at once | R-BTN-168 |
   | `rank_advice`, `rank_launch` | course | schema ids (R-BTN-108) that `rank.mjs`'s `advice` and `launch` must meet; absent, they are dropped | R-BTN-152 |
-  | `display_status` | station | the status a ticket source's writer shows people for a ticket at this station (`show`, R-BTN-74): a string of 1–64 characters naming a status the source's reader posts as live | R-BTN-74, R-BTN-200 |
   | `retry` | leg | its retry policy: `{max_attempts, backoff_s, exhausted?}` | R-BTN-122 |
   | `stalled_s` | leg | how long the leg may be posted `waiting` before `baton.stalled` is raised; default 259,200 (72 h) | R-BTN-167 |
   | `on_ticket_changed` | leg | what a running leg does when its ticket's version moves: `continue` (the default) or `restart` | R-BTN-198 |

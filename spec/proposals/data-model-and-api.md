@@ -100,21 +100,18 @@ Design: timers on a leg (B-61).
 
 ## The outbox
 
-Design: the outbox and its deliverers (R-BTN-171, proposed; B-65), and the store's display
-([tickets and sources](tickets-and-sources.md), §2).
+Design: the outbox and its deliverers (R-BTN-171, proposed; B-65).
 Runners drain the outbox through the two routes below, never through a claim.
 
 - `runners.delivers` JSON (`["git" | "source"]`, the last heartbeat's); the
   heartbeat body carries `delivers?`.
-- `tickets.display_refresh` JSON `{arrival, delivered_observation?, unconfirmed, confirmed, noted}`
-  (R-BTN-200, proposed): Baton's own record, no input of `row_hash`.
 - `ticket_history.kind` also holds `outbox`.
 - The alarm also reads `outbox.not_before`, and `outbox.queued_at` against R-BTN-171's lateness
   bounds (`baton.outbox-late`).
 
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
-| `outbox` | `(repository_id, id)`; `id` increasing per repository | `ticket_id` (the ticket to withdraw, show or note), `kind` (`withdraw`\|`source-show`\|`source-note`), `fields` JSON (identifiers only, and a `source-show`'s value; the deliverer renders the effect from them), `state` (`queued`\|`claimed`\|`delivered`\|`confirmed`\|`dropped`), `credential_id` (the deliverer while `claimed`), `attempts`, `not_before` (backoff, lease end, or deletion), `queued_at`, `delivered_ref` (a commit, or the store's own reference for a source entry), `confirmed_at`, `snapshots_since_delivered` | Every git write and ticket-store write Baton intends, delivered by runners (R-BTN-171, R-BTN-200) |
+| `outbox` | `(repository_id, id)`; `id` increasing per repository | `ticket_id` (the ticket to withdraw), `kind` (`withdraw`), `fields` JSON (identifiers only), `state` (`queued`\|`claimed`\|`delivered`\|`confirmed`\|`dropped`), `credential_id` (the deliverer while `claimed`), `attempts`, `not_before` (backoff, lease end, or deletion), `queued_at`, `delivered_ref` (a commit, or the store's own reference for a source entry), `confirmed_at`, `snapshots_since_delivered` | Every git write and ticket-store write Baton intends, delivered by runners (R-BTN-171) |
 
 | Route | Caller | Body or query | Response | Rules |
 |---|---|---|---|---|
@@ -210,14 +207,13 @@ The tables and routes of R-BTN-372 (B-328, B-331), R-BTN-373 (B-330) and R-BTN-3
 
 ## Sync wants, sync keys and Resync
 
-Design: [tickets and sources](tickets-and-sources.md) (the source's writer, §1; renewal and the
+Design: [tickets and sources](tickets-and-sources.md) (renewal and the
 lapse bar, §3; the founded head and the lagging fetch, §4; the forced Resync, §5), and R-BTN-94
 and R-BTN-105's wants.
 
 - `board_head` gains `observation_holder` and `observation_renewed_at` (§3), `behind_since`
   (§4; the alarm reads it for `baton.head-behind`), `reset_at` (§5: set by a forced Resync until
-  the next accepted post) and `source_writes` (§1: the writer exports the last accepted post
-  declared).
+  the next accepted post).
 - `POST /v1/sync/observation` also takes `{renew?}`, and `behind?` and `unfounded?` beside
   `release`.
 - `POST /v1/admin/resync`, and `POST /v1/ui/resync` from an administrator's session, also take

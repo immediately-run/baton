@@ -95,7 +95,7 @@ The design: [conditions](conditions.md). Tickets: B-61.
 
 | Scenario | Sets up | Expects |
 |---|---|---|
-| Deadlines and the stalled notice | a leg's `stalled_s` at 1 day; a `max_duration` of 30 s and of 8 days; a file with `max_ready_s`, `max_attempts_s`, `timers`, `after_s`, `choice`, `compensate`, `isolation`, a leg's `checks` or `retry.non_retryable` | `baton.stalled` raised after 1 day, not 3, and closed when the leg is posted `ready`; each refused naming the leg and field, previous kept |
+| Deadlines and the stalled notice (extends S-BTN-134) | a leg's `stalled_s` at 1 day; a `max_duration` of 30 s and of 8 days; a file with `max_ready_s`, `max_attempts_s`, `timers`, `after_s`, `choice`, `compensate`, `isolation`, a leg's `checks` or `retry.non_retryable` | `baton.stalled` raised after 1 day, not 3, and closed when the leg is posted `ready`; each refused naming the leg and field, previous kept |
 
 ## Calls, supersession and the cancel leg
 

@@ -58,5 +58,6 @@ gates it makes pass into §15, keeping the ids. Remove those parts from the prop
 the page if nothing remains. On each proposal's `**Status:**` line list only live builders, or
 say `tickets: none yet`; historical ticket citations belong in the prose. The scenarios page
 also lists builders on its group `Tickets:` lines. `npm run check:spec` checks and prints the
-current proposal inventory; `npm run check:tickets` flags proposal stubs cited on a live
+current proposal inventory. A proposal may cite a scenario already in §15 without redefining
+its row. `npm run check:tickets` flags proposal stubs cited on a live
 ticket's **Spec:** line as advice, not a finding.
