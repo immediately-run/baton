@@ -4,7 +4,7 @@ import type { ReadPrincipal } from '../reads/kit';
 import { BatonError } from '../http';
 import { parseAdminKeys, parseSshKey, verifyApiKey, verifyRequest, withBody } from '../auth';
 
-type SignedCore = Pick<BatonCore, 'now' | 'outside' | 'config' | 'runners' | 'ownerState'>;
+type SignedCore = Pick<BatonCore, 'now' | 'outside' | 'config' | 'runners' | 'ownerState' | 'policies'>;
 
 /** A signed request (R3-1239), verified whole by the one verifier: the key its keyid names
  *  among the keys in force, the SSHSIG in the `baton-request` namespace, `created` within 5
@@ -13,7 +13,10 @@ type SignedCore = Pick<BatonCore, 'now' | 'outside' | 'config' | 'runners' | 'ow
  *  put back and the credential: the key's fingerprint. */
 export async function verifySigned(core: SignedCore, req: Request, lookup: (fp: string) => string | null = (fp) => core.runners.publicKey(fp)): Promise<{ req: Request; cred: string }> {
   const now = core.now();
-  const v = await core.outside(() => verifyRequest(req, lookup, { origin: core.config.BATON_ORIGIN, now }));
+  let requiredUv = false;
+  const v = await core.outside(() => verifyRequest(req, lookup, { origin: core.config.BATON_ORIGIN, now,
+    requireUv: (fp) => (requiredUv = core.policies.hasHardwareEnrollment(fp)) }));
+  if (!requiredUv && core.policies.hasHardwareEnrollment(v.keyid)) throw new BatonError('unauthenticated', 'the key was enrolled during signature verification; sign again');
   // R-BTN-88 (§4.8): an import sets the floor a signed request's `created` must stand above —
   // the source's `sealed_at`. A request signed at or before it is a captured one, replayed
   // against the instance its state moved to: it reaches nothing.

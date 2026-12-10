@@ -10,6 +10,19 @@ reads no forge: the forge only selects which adapters an arena may use (credenti
 notifications, PR facts) and how Baton builds links. Every adapter is optional; a bare
 repository reachable over SSH is enough (R-BTN-105).
 
+Not built, each a design its rule below still states:
+
+- R-BTN-138: full immutable-id binding, mismatch records and conditions, verified and held
+  renames, former-path resolution and administrative path changes (B-45).
+- R-BTN-139: the policy's `forge_identities` list in place of `pushers` (B-560).
+- R-BTN-140: policy-backed `code_repos` (B-560), sync-side enforcement via the observation
+  field `repos_unlisted` and the `baton.repo-not-listed` condition (B-264), and code-repository
+  consents (B-46).
+- R-BTN-73: the per-arena notification route's pusher ids and the policy-backed runner identity
+  check (B-560).
+- R-BTN-94: a runner that answers sync wants and the retirement of workflow dispatch (B-559);
+  B-288 owns the cut-over filter while dispatch remains.
+
 **The forge adapters.** The rules of this section are written once, for every forge. Where a rule
 says "the forge's" id, verifier, target or lookup, this table says what that is. A `git`
 config repository has none of them.
@@ -149,7 +162,7 @@ Enterprise hosts.
     arenas of its own forge host: GitHub's among `github` arenas on `github.com`.
   - The administrator may change `remote` and `web_base` (a move).
 
-- **R-BTN-138 (a forge repository is named by its immutable ids).** `status: built B-45` A path can be re-created
+- **R-BTN-138 (a forge repository is named by its immutable ids).** `status: partly B-45` A path can be re-created
   by someone else after a rename, transfer or deletion; ids cannot.
   - **Registration records the ids** (the adapter table) as decimal strings
     `^[1-9][0-9]{0,19}$` in `forge_repo_id` and `forge_owner_id`, with `forge_host`. A forge
@@ -207,9 +220,11 @@ Enterprise hosts.
   R-BTN-146). An arena with a plain `git` config repository may register without a CI identity
   or sync key and rely on runner grants instead.
   - **A sync key** is an SSH key of R-BTN-13's types in one `sync_keys` row: exactly one
-    arena and one role. Owners add and revoke it
-    (`POST /v1/owner/{repository}/sync-keys`, `…/sync-keys/{fingerprint}/revoke`); an
-    administrator at registration or by R-BTN-57's revoke. A key already serving an arena,
+    arena and one role. An SSH key that owns the arena and matches the current membership
+    approver list (R-BTN-188) may add and revoke sync keys through §14's owner routes. A
+    break-glass line alone does not confer ownership; delegated credentials may not manage
+    sync keys (R-BTN-130). An administrator manages them through arena registration and changes,
+    or revokes them through R-BTN-57. A key already serving an arena,
     or holding another role, is `conflict`; any other key is `forbidden` at `/v1/sync/*`.
     Requests are signed as R-BTN-13 says (namespace `baton-request`, same nonce cache).
     Revocation takes effect at the next request.
@@ -264,16 +279,28 @@ Enterprise hosts.
     and `baton.forge-secret-missing` for a configured webhook missing its secret.
   - **Workflow dispatch** is built and goes once runners poll (B-559): Baton also starts the
     arena's sync workflow through its dispatch target (`dispatch`, §13, per forge as the adapter
-    table says, with a host-secret credential, R-BTN-55, §12.7), coalesced per 30 seconds in
-    `webhook_dispatch`, with an alarm backstop at most every 10 minutes for an arena a forge
-    delivery enrolled in `webhook_syncs` or one whose want stands; and, on unblocking, the
-    owners' `unblocked_trigger` workflow with its `tickets` input (setting it is a loosening,
-    R-BTN-186). A dispatch the forge refuses is retried at most once, then logged with its
+    table says, with a host-secret credential, R-BTN-55, §12.7). Queued sync dispatches,
+    from the GitHub App webhook or other triggers, share one 30-second window per arena in
+    `webhook_dispatch`, with a trailing dispatch. The alarm's ten-minute backstop applies only
+    to arenas with a dispatch target (S-BTN-56). For arenas enrolled by a forge delivery in
+    `webhook_syncs`, it measures from the dispatch stamp. Without enrollment it measures from
+    the later of the last board post and dispatch (using the want's time if no board has been
+    posted), and checks only for a standing want, a ticket waiting on CI, or a ticket waiting
+    for a post-end snapshot. Baton records
+    wants on either side of cut-over, but transaction-triggered workflow dispatches wait for
+    cut-over unless Baton requests them independently of mode (for example, from the GitHub
+    App webhook, its alarm, or an explicit sync request). Pending dispatches are deduplicated
+    by arena and workflow kind and sent after commit. The owners' `unblocked_trigger` workflow
+    runs regardless of mode, with its `tickets` input and its own coalescing (R-BTN-77); setting
+    it is a loosening (R-BTN-186). A dispatch the forge refuses is retried at most once, then logged with its
     reason. While it lasts, Baton dispatches only what is named, though the App's Actions: write
     could start any workflow: the arena's own target (§12.7), and an `unblocked_trigger` naming a
     default-branch workflow of the arena's config repository that declares a `tickets` input (on
     GitLab, only whether to call it), any other target being `invalid-params`; its credentials
     are host secrets, never in SQLite or an export (§12.8).
+    If a post answers a sync want before its trailing dispatch is due, Baton clears the
+    trailing marker without opening a new window or advancing the backstop's dispatch stamp.
+    Changing or removing the arena's dispatch target clears the unblocked trigger in the same write.
   - **What Baton holds.** `BATON_FORGE_SECRETS` is JSON keyed by arena id, `{forge,
     gitlab_issuer?, webhook?, webhook_sources?, trigger_token?}`, beside the GitHub App's secrets (R-BTN-55). A
     webhook secret verifies an inbound delivery. A trigger token and the App's key act only to
@@ -410,7 +437,7 @@ Enterprise hosts.
     its trust in the base's certificate are the host's git configuration's, which Baton neither
     sets nor reads.
 
-- **R-BTN-139 (on a forge, only pushers' writes count).** `status: built B-46 B-119 B-506` The fact adapter marks every PR,
+- **R-BTN-139 (on a forge, only pushers' writes count).** `status: partly B-46 B-119 B-506 B-560` The fact adapter marks every PR,
   comment, review and approval `pusher` or not, once per sync run. Standard station functions
   read only pushers' facts; the adapter exports `pusher` to a course's own `sync.mjs`; whatever
   station function runs, the CLI drops every posted marker and output whose author is not a
@@ -435,11 +462,11 @@ Enterprise hosts.
     today as the owners' `pushers` setting, `{host?, id}` entries (B-560).
   - **Failures.** A permission or editors read that errors aborts the sync run, which posts
     nothing and releases its number (R-BTN-150). Only a token known to lack the scope degrades:
-    permissions to the listed pushers alone, raising `baton.pushers-degraded`; a text whose editors
+    permissions to the listed pushers alone, logging `baton.pushers-degraded`; a text whose editors
     cannot be read does not count. Permissions are cached per author per run and re-read every
     sync, so a verdict whose author lost push stops counting from the next snapshot on.
 
-- **R-BTN-140 (code repositories are the owners' list).** `status: partly B-560` The policy's `code_repos` (R-BTN-188; built as an owner setting, B-560) lists
+- **R-BTN-140 (code repositories are the owners' list).** `status: partly B-560 B-264 B-46` The policy's `code_repos` (R-BTN-188; built as an owner setting, B-560) lists
   forge repositories, each on the forge and host its entry names: an entry is `{path, forge?,
   host?}`, and omitted `forge` and `host` are the config repository's — on a `git` config
   repository both are required (`invalid-params`, naming the entry). Baton stores `{path, forge, host, repo_id, owner_id,
@@ -457,7 +484,8 @@ Enterprise hosts.
     repository in the tenant is reached this way only while the arena's own policy's
     `repos.unlisted` is `by-name` too. In every other case the list alone gives reach. While a
     code repository sits on a host other than the config repository's, the policy may name no
-    human identity and no floor may stand (R-BTN-188).
+    human identity and no floor may stand (R-BTN-188). Baton already enforces the knob for
+    claim and pointer reach; enforcement by the sync using `repos_unlisted` is not built (B-264).
   - **Consent.** The consent an arena of the tenant gives to being listed is not
     built: [the proposal](../proposals/data-model-and-api.md).
   - **What reach gives.** A `repos:` entry has reach only when it resolves, its path first
@@ -465,9 +493,9 @@ Enterprise hosts.
     entry may be named by a `git:` or `https://` input URI the runner fetches (§12.3); be
     searched for PRs or named in `prs:` (R-BTN-139); map a branch in the branch-holder query
     (R-BTN-141); carry a person leg's question `url` (R-BTN-116). Any other entry is shown and
-    filtered on only, and the ticket raises `baton.repo-not-listed`.
+    filtered on only; raising `baton.repo-not-listed` is not built (B-264).
   - `POST /v1/sync/observation` hands the sync the effective `code_repos` (entries with their
-    ids), the policy's `repos.unlisted` (`repos_unlisted`) and the pushers (R-BTN-139).
+    ids) and the pushers (R-BTN-139). The `repos_unlisted` field is not built (B-264).
 
 - **R-BTN-141 (a branch pattern's grammar and reach).** `status: partly B-46 B-141`
   - `branch_pattern` and `previous_branch_pattern` (R-BTN-51): a literal prefix of 1–64

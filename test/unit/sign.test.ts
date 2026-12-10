@@ -9,8 +9,65 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { API_KEY, KEYGEN_TIMEOUT_MS, NAMESPACE, requestCredential, signHeaders, signingKey } from '../../cli/sign.mjs';
-import { API_KEY as CORE_API_KEY } from '../../src/core/auth';
+import { opensshAttestation } from '../../cli/fidoEnrollment.mjs';
+import { confirmSigning, signingView } from '../../src/client/confirmSigning.mjs';
+import { API_KEY as CORE_API_KEY, parseSshKey } from '../../src/core/auth';
+import { verifySshAttestation } from '../../src/core/fido';
+
+it('S-BTN-185: OpenSSH verify-required attestation preserves and verifies signed credProtect', async () => {
+  // OpenSSH 9.2p1 -t ecdsa-sk -O verify-required -O challenge=… -O write-attestation=…
+  // with a synthetic SK provider returning packed ES256 + credProtect=3, not a live key.
+  const blob = Buffer.from([
+    'AAAAEXNzaC1zay1hdHRlc3QtdjAxAAABpjCCAaIwggFJoAMCAQICFFuyl2sXDFFhVBtAomaZ+7LExZubMAoGCCqGSM49BAMCMCcxJTAj',
+    'BgNVBAMMHEJhdG9uIHN5bnRoZXRpYyBGSURPIGZpeHR1cmUwHhcNMjYxMjA4MTQ1MTUyWhcNMjYxMjA5MTQ1MTUyWjAnMSUwIwYDVQQD',
+    'DBxCYXRvbiBzeW50aGV0aWMgRklETyBmaXh0dXJlMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2Wpmss+6FP7+ZQVTZ3+uC6Nah/+X',
+    'rtHdUvnhNpuwecgbNoM9sAZuvnLjVnP+/Upd+bgjRQkAHuibm9IW21s//qNTMFEwHQYDVR0OBBYEFKLVkAVH6Vqje6X/gP+mS4CSdHgd',
+    'MB8GA1UdIwQYMBaAFKLVkAVH6Vqje6X/gP+mS4CSdHgdMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDRwAwRAIgN40215qfT2mZ',
+    'wvKpuuqLN5+oU1Fqk9n3+d21cNmT+5kCIFA5xybEh4e9MCF3ojxHwhaQuRHB/KwIXfor9O1VjwuvAAAARzBFAiBvYl2F9t6UHzI7d7lp',
+    'keUK6rly3EkPJ3TtaYS86/NkmQIhALUUiHzDhqnWew3rjxbR6Z9t3p/Yhw9yc5w9HWkW1aqjAAAAtFiy4wYQ6KFiEVlg/h7CI+ZSnJ9L',
+    'boAgDcteXDIcivHisb/FAAAAAAAAAAAAAAAAAAAAAAAAAAAAIK77OCDa9wwBgh33NdbAoUnAoimPXL77k/VNAZkLDDvKpQECAyYgASFY',
+    'IEMKcPSQno6cc3LhkUd4SYKbp0+uzc+ZgTKB+X8cmDZzIlggn/HGvpnz4zEr9Z9onKJYNmolSvvdzNzWSYlJziaExZWha2NyZWRQcm90',
+    'ZWN0AwAAAAAAAAAA',
+  ].join(''), 'base64');
+  const challenge = Buffer.from('YJ3hBZdeTtqFC5fQm5pcYJuRY9B+bSR2bp3wVtahRGU=', 'base64');
+  const key = await parseSshKey('sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBEMKcPSQno6cc3LhkUd4SYKbp0+uzc+ZgTKB+X8cmDZzn/HGvpnz4zEr9Z9onKJYNmolSvvdzNzWSYlJziaExZUAAAAEc3NoOg==');
+  const pins = new Set(['BNlqZrLPuhT+/mUFU2d/rgujWof/l67R3VL54TabsHnIGzaDPbAGbr5y41Zz/v1KXfm4I0UJAB7om5vSFttbP/4=']);
+  const proof = opensshAttestation(blob, challenge);
+  await expect(verifySshAttestation(proof, pins, key)).resolves.toMatchObject({
+    credentialId: 'rvs4INr3DAGCHfc11sChScCiKY9cvvuT9U0BmQsMO8o=',
+    publicKey: Buffer.from(key.point).toString('base64'),
+  });
+  const authData = Buffer.from(proof.authenticator_data, 'base64');
+  const trailing = Buffer.concat([authData, Buffer.of(0)]);
+  const weaker = Buffer.from(authData);
+  weaker[weaker.length - 1] = 2;
+  const noEd = Buffer.from(authData);
+  noEd[32] &= ~0x80;
+  for (const data of [trailing, weaker, noEd]) {
+    await expect(verifySshAttestation({ ...proof, authenticator_data: data.toString('base64') }, pins, key)).rejects.toThrow('unexpected authenticator extensions');
+  }
+  await expect(verifySshAttestation(opensshAttestation(blob, Buffer.alloc(32)), pins, key)).rejects.toThrow('signature does not verify');
+});
+
+it('S-BTN-185: a local signing code confirms only the displayed request', async () => {
+  const body = JSON.stringify({ value: '\u001b[31m\u202e' });
+  const base = '"@method": PUT';
+  const { code, view } = signingView(base, body);
+  expect(view).toContain('\\u001b[31m\\u202e');
+  expect(signingView(base, '{}').code).not.toBe(code);
+  const ask = (answer: string, isTTY: boolean) => {
+    const input = Object.assign(new PassThrough(), { isTTY });
+    const output = Object.assign(new PassThrough(), { isTTY });
+    const result = confirmSigning(base, body, true, input as unknown as typeof process.stdin, output as unknown as typeof process.stderr);
+    input.end(`${answer}\n`);
+    return result;
+  };
+  await expect(ask(code, true)).resolves.toBeUndefined();
+  await expect(ask('yes', true)).rejects.toThrow('not confirmed');
+  await expect(ask(code, false)).rejects.toThrow('requires a local terminal');
+});
 
 /** A passphrase ssh-keygen decrypts and ssh-add reads from SSH_ASKPASS, so a passphrase key is
  *  loaded without a TTY. */
@@ -27,7 +84,7 @@ afterEach(() => {
     }
     agent = null;
   }
-  rmSync(dir, { recursive: true, force: true });
+  if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
 });
 
 /** A real ed25519 key ssh-keygen makes: its path, in the test's own directory. */

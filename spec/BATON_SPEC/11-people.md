@@ -309,7 +309,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `decision list [--all] [--watch]` | `condition.list`: what waits for a person | R-BTN-163 |
   | `decision answer <ticket> <option>` | `attestation.add`: a person leg's answer | R-BTN-116, R-BTN-181 |
   | `attestation add <repository> --type <type> --subject <json> --value <json> [--lapses <duration>]`, `attestation revoke <repository> <id>` | writes or revokes an attestation (proposed: [security](../proposals/security.md)) | R-BTN-181 |
-  | `human-key add <pub>`, `human-key revoke <fingerprint>` | registers or revokes a human-only key: `POST /v1/human-keys` is built, the command is proposed | R-BTN-185 |
+  | `human-key add <pub> --attestation FILE --challenge FILE --new-key KEY -i ENROLLER`, `human-key revoke <fingerprint>` | enrolls a qualifying OpenSSH FIDO key using its `ssh-keygen -t ecdsa-sk -O verify-required -O challenge=FILE -O write-attestation=FILE` evidence (the challenge file contains 32 random bytes); revocation is API-only | R-BTN-185 |
   | `board <repository>` | the board | R-BTN-179 |
   | `report soak <repository> [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]` | the release soak for one arena | R-BTN-368 |
   | `repo policy <repository>` | the policy | R-BTN-189 |
@@ -344,7 +344,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner policy show <repository>`, `owner policy diff <repository> [<version>]`, `owner policy log <repository>`, `owner policy set <repository> <file>`, `owner policy apply <repository> <preset>` | reads (`repo.policy`, `owner.policy.log`) or sets the policy | R-BTN-188 |
   | `owner policy floor add <repository> <name> --guarantees <list> [--remove-by <class>]`, `owner policy floor remove <repository> <name>` | adds or removes a policy floor | R-BTN-189 |
   | `owner consent add <repository> <arena>`, `owner consent withdraw <repository> <arena>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
-  | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint>` | sync and mirror keys | R-BTN-93 |
+  | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint> [--yes]` | signed sync and mirror key changes | R-BTN-93 |
   | `owner sync want <repository>` | records a sync want | R-BTN-105 |
   | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl <d>] [--uses <n>] [--max-claims <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens; `--max-claims` is the ceiling of the keys it registers (proposed: B-580) | R-BTN-117, R-BTN-4 |
   | `admin repos` | the registry | R-BTN-179 |

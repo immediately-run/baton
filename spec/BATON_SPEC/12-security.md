@@ -83,11 +83,11 @@ the confirmation. Confirmation does not grant authority to perform the action.
 
 - `leg.stop`, `claim.force-reap`, `claim.fence-clear`, `claim.confirm`, `claim.release`;
 - `repo.cutover`, `adoption.confirm` (legacy, R-BTN-28);
-- `owner.owner.remove`, `owner.grant.revoke`, `human-key.revoke`;
+- `owner.owner.remove`, `owner.grant.revoke`, `owner.sync-key.revoke`, `human-key.revoke`;
 - removal of a policy floor (R-BTN-189);
 - `admin.key.revoke`, `admin.repo.retire`.
 
-Not built: `ticket.cancel` (R-BTN-12), `owner.sync-key.revoke` (B-301), `owner.member.remove`
+Not built: `ticket.cancel` (R-BTN-12), `owner.member.remove`
 (B-338), and an administrator's change of an arena's config repository path (R-BTN-138, B-45). Each takes the same confirmation when built.
 
 Proposed, each with the design that brings its action: a `code_repos` consent (R-BTN-140;
@@ -410,7 +410,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 
     | Knob | `cooperative` | `protected` | `protected-hardware` | Enforced by | Rule |
     |---|---|---|---|---|---|
-    | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys, setting a grant's capabilities and setting a runner key's ceiling, in the arenas R-BTN-58 names; registering sync and mirror keys; consenting to another arena's `code_repos` entry; minting registration tokens and delegated keys; every loosening of an R-BTN-66 setting and lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
+    | `approvers` — every change to this policy, this list and `floors` included; adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys, setting a grant's capabilities and setting a runner key's ceiling, in the arenas R-BTN-58 names; registering check-runners; adding or revoking sync and mirror keys; consenting to another arena's `code_repos` entry; minting registration tokens and delegated keys; every loosening of an R-BTN-66 setting and lifting a hold or a bar another credential set (R-BTN-186); every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140, R-BTN-186, R-BTN-189, R-BTN-39 |
     | `human_key` — the minimum for a human-only key acting on this arena, `any` or `hardware`; the instance's is a floor under it | `any` | `any` | `hardware` | Baton | R-BTN-185 |
     | `forge_identities` — `[{host?, id, class}]`: forge identities by immutable forge user id (R-BTN-138's kind; on `git`, the pusher identity the `pre-receive` hook logs), `host` defaulting to the arena's and required on a `git` arena; `class` is `pusher` (its words count as a pusher's, R-BTN-139), `runner` (its pushes are checked against the open claims, §12.9) or `human` (the **human identity**, at most one); a `(host, id)` pair appears in at most one entry, else `invalid-params` | `[]` | no value | no value | Baton, the sync, trusted runners | R-BTN-139, R-BTN-184, R-BTN-192, §12.9 |
     | `code_repos` — the code repositories the arena's tickets reach | `[]` | no value | no value | Baton, the sync | R-BTN-140 |
@@ -478,7 +478,10 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     needs a `human_only` key meeting the resulting `human_key` among the arena's owners.
     Baton refuses removing an owner, revoking or suspending a key, and an instance switch of
     `human_key`, when a list would be left with no live credential to satisfy it
-    (`unsatisfiable-approvers`, naming the list).
+    (`unsatisfiable-approvers`, naming the list). An effective switch to `hardware` suspends
+    nonqualifying human-only keys in the affected arena. The active minimum determines
+    suspension without revoking the key in other arenas. A switch checks floor removal
+    lists as well as policy approver lists.
   - **Break-glass.** A verified signature by a key in the host's `BATON_HUMAN_KEYS` configuration
     can satisfy a `human` entry on policy, floor and ownership changes, and can sign person
     answers, of an arena whose effective minimum it meets (R-BTN-185); a line that does not
@@ -701,7 +704,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   configuration, the ticket source and what the owner declares — and **tickets and goals**. The
   floor's entries, its glob grammar, how each class lands and a leg's own progress lines are
   [proposed](../proposals/security.md) (B-140).
-- **R-BTN-185 (human-only credentials and human sessions).** `status: partly B-136 B-340` A human gate — a `human`
+- **R-BTN-185 (human-only credentials and human sessions).** `status: partly B-340` A human gate — a `human`
   attestation or its revocation, and every action whose approver list in the arena's policy
   is human-only (R-BTN-188) — is satisfied by a human-only key's own signature, or by a person's
   dashboard session that acts as `human` (below): a person using the dashboard is a human, and
@@ -715,13 +718,26 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   - **`BATON_HUMAN_KEY`** is an instance setting, read at start, default `any`. The only other
     value is `hardware`; an invalid value refuses startup. The effective minimum is the
     stricter of this floor and the arena policy's `human_key` (R-BTN-188). A `human_only`
-    key that does not meet the effective minimum cannot satisfy it; what meets `hardware`, and
-    what the CLI shows before a signature, are [proposed](../proposals/security.md) (B-136). Under `any` a
+    key that does not meet the effective minimum cannot satisfy it. Under `any` a
     human-only list is a custody promise: Baton cannot tell a key an agent session can use, so
     `human-gates` rests on that custody, and only `human-gates-hardware` claims a key Baton has
     verified (R-BTN-189).
-  - Until FIDO attestation verification is built, no key, including a break-glass line, meets
-    the arena's `hardware` minimum. A stored attestation marker alone is not evidence.
+  - **Hardware enrollment.** Baton accepts packed ES256 FIDO attestation for a non-backup
+    P-256 credential. The host sets `BATON_FIDO_ATTESTERS` to the space-separated base64
+    uncompressed P-256 public points of trusted attestation signers. Baton checks the
+    attestation signature, binding the credential id and public key to the relying party
+    and signed presence and user verification flags. For SSH the relying party is the
+    key's application and the attested public point must match the SSH key. The host's
+    human key or a live qualifying key approves enrollment; the new key proves possession
+    with a touch and user verification. An `sk-*` type, host line or opaque marker proves
+    nothing on its own. Baton keeps the verified public attestation and requires presence
+    and user verification on requests signed with an enrolled key. Removing an attestation
+    pin makes its enrollments ineligible for `hardware`. Test pins are admitted only under
+    the test bindings.
+  - **What is signed is shown first.** For a signed approval the CLI prints the canonical
+    request fields and the readable body before asking the key to sign. For FIDO-key writes
+    it requires an eight-character code derived from that exact view and signature base,
+    typed on the local terminal. The server independently verifies the authenticator's proof.
   - **A session is a human, as strongly as its sign-in proves.** An administrator's, owner's or
     member's session (R-BTN-155) acts as `human` beside its key's role. Under `human_key: any` it
     does so only when a Cloudflare Access sign-in bound to its key (R-BTN-155's
@@ -747,7 +763,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     - **The credential** is registered for one key of a person role by a human-only key's
       signature, that human-only key an owner of the arena (or a break-glass line,
       R-BTN-188) meeting its `human_key`, and with an attestation that meets what `hardware`
-      requires of a human-only key (B-136). It is suspended and revoked with its signing key.
+      requires of a human-only key. The verifier yields the credential id, public point, and RP hash
+      for the assertion verifier; an SSH attestation for an SSH application is not browser
+      registration. It is suspended and revoked with its signing key.
     - **The assertion** answers a challenge Baton issued for that session, action and
       parameters (`POST /v1/ui/human-challenge`, §14), used once and valid for two minutes; Baton checks its relying party against
       the tenant's host, its origin against `BATON_ORIGIN`, its type and user presence, that
