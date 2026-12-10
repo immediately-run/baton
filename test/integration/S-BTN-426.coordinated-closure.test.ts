@@ -59,7 +59,7 @@ it('S-BTN-426: only a confirmed terminal runner end satisfies a done prerequisit
     stations: { filed: {}, built: {}, merged: {} }, legs: {
       implement: { from: ['filed'], to: ['built', 'merged'] }, merge: { from: ['built'], to: ['merged'] },
     } } })];
-  for (const id of ['RELEASE', 'CONFIRM', 'SUSPEND', 'OMIT']) git.add(id);
+  for (const id of ['RELEASE', 'CONFIRM', 'SUSPEND', 'OMIT', 'WITHDRAW', 'WITHDRAW-NO-EVIDENCE']) git.add(id);
   expect(await git.post(coordinated)).toMatchObject({ status: 200 });
   await cutover();
   const deps = async () => withCore((core) => resolveDependencies(core.sql.bind(core), 'docs', ['docs:CONFIRM', 'docs:RELEASE', 'docs:SUSPEND']));
@@ -86,9 +86,28 @@ it('S-BTN-426: only a confirmed terminal runner end satisfies a done prerequisit
   expect(await git.post(evidenceFound(omitted, sha, 'OMIT'))).toMatchObject({ status: 200, confirmed: 1 });
   expect(await withCore((core) => core.sql(`SELECT course_id, final_station, final_path FROM closed_tickets WHERE ticket_id = 'docs:OMIT'`)))
     .toEqual([{ course_id: 'roadmap-pr', final_station: 'merged', final_path: JSON.stringify([{ leg: 'implement', reached: 'merged' }]) }]);
+
+  const withdrawn = await complete('WITHDRAW', 'merged', 'done');
+  const unverified = await complete('WITHDRAW-NO-EVIDENCE', 'merged', 'done');
+  git.close('WITHDRAW', 'withdrawn');
+  git.close('WITHDRAW-NO-EVIDENCE', 'withdrawn');
+  expect(await git.post(evidenceFound(withdrawn, sha, 'WITHDRAW'))).toMatchObject({ status: 200, confirmed: 1 });
+  expect(await withCore((core) => core.sql('SELECT confirmed_at FROM claims WHERE id = ?', unverified)))
+    .toEqual([{ confirmed_at: null }]);
+  const closureOf = (id: string) => withCore((core) => core.sql(
+    'SELECT closed_as, baton_owned, final_station, final_path FROM closed_tickets WHERE ticket_id = ?', `docs:${id}`));
+  expect(await closureOf('WITHDRAW-NO-EVIDENCE')).toEqual([expect.objectContaining({ closed_as: 'withdrawn', baton_owned: 0 })]);
+  const verifiedClosure = { closed_as: 'done', baton_owned: 1, final_station: 'merged',
+    final_path: JSON.stringify([{ leg: 'implement', reached: 'merged' }]) };
+  expect(await closureOf('WITHDRAW')).toEqual([verifiedClosure]);
+  git.add('WITHDRAW', {}, placed('filed', [], [['implement', 'ready']]));
+  expect(await git.post()).toMatchObject({ status: 200, confirmed: 0 });
+  expect(await closureOf('WITHDRAW')).toEqual([verifiedClosure]);
   expect((await deps()).map((d) => [d.station, d.done])).toEqual([['merged', true], ['merged', false], ['built', false]]);
   const { json } = await keyCall(admin, '/v1/repositories/docs/tickets');
   expect(json.tickets).toEqual(expect.arrayContaining([
+    expect.objectContaining({ ticket_id: 'docs:WITHDRAW', closed: true,
+      position: expect.objectContaining({ station: 'merged', next_leg: null }) }),
     expect.objectContaining({ ticket_id: 'docs:CONFIRM', closed: true }),
     expect.objectContaining({ ticket_id: 'docs:RELEASE', closed: false }),
     expect.objectContaining({ ticket_id: 'docs:SUSPEND', closed: false, position: expect.objectContaining({ station: 'built', next_leg: null }) }),

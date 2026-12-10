@@ -3505,9 +3505,10 @@ export class Claims {
   // @model syncPost sha256:52603d19a386
   judge(repo: string, observation: number, seen: Map<string, Seen>, evidence: PostedEvidence, { readTickets = false, held = false } = {}) {
     let confirmed = 0;
-    if (!held) for (const c of this.rows<{ id: number; ticket_id: string; end_reason: string; ended_at_sha: string | null; ticket_gone: number }>(
+    if (!held) for (const c of this.rows<{ id: number; ticket_id: string; end_reason: string; ended_at_sha: string | null; ticket_gone: number; withdrawn: number }>(
       `SELECT id, ticket_id, end_reason, ended_at_sha,
-              CASE WHEN ? THEN NOT EXISTS (SELECT 1 FROM tickets WHERE id = claims.ticket_id) ELSE 0 END AS ticket_gone
+              CASE WHEN ? THEN NOT EXISTS (SELECT 1 FROM tickets WHERE id = claims.ticket_id) ELSE 0 END AS ticket_gone,
+              EXISTS (SELECT 1 FROM closed_tickets WHERE ticket_id = claims.ticket_id AND closed_as = 'withdrawn') AS withdrawn
        FROM claims INDEXED BY claims_unconfirmed
        WHERE status = 'completed' AND confirmed_at IS NULL AND COALESCE(end_observation, 0) < ?
          AND ticket_id >= ? || ':' AND ticket_id < ? || ';'`, +readTickets, observation, repo, repo)) {
@@ -3517,7 +3518,7 @@ export class Claims {
       }
       const attested = evidence.get(c.id);
       const found = attested?.found && attested.evidence === c.ended_at_sha && attested.ticket === c.ticket_id;
-      if (found || (c.ticket_gone && c.end_reason === 'done') || !c.ended_at_sha) {
+      if (found || (c.ticket_gone && !c.withdrawn && c.end_reason === 'done') || !c.ended_at_sha) {
         this.recordConfirmation(c.id, c.ticket_id, 'sync', { observation });
         confirmed++;
       }

@@ -153,7 +153,7 @@ interface Board {
   payload: { registry: Record<string, unknown>[]; tickets: TicketsResult['tickets']; closed: TicketsResult['closed']; stations: StationsResult['stations']; markers: StationsResult['markers']; course_data: Record<string, unknown>;
     attestations?: ReturnType<typeof outsideAttestations>;
     /** B-183 (§4.4): the ticket source's declaration. */
-    source: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli: string }; }
+    source: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli: string; baton_closure: boolean }; }
   outputEvidence: PostedAttestation[];
   reportUnranked: boolean;
   /** A ticket's status at this reading for §6.7's confirmations: its file's, `live`, or null once closed. */
@@ -174,7 +174,8 @@ export interface ResolvedDep {
  *  input it posts is (§4.3); its doneness joins `done`, so each course's station function gates
  *  on a cross-repository dependency as on a local one (R-BTN-120). */
 async function readBoard(root: string, at: string, batonJson: BatonJson, args: SyncArgs, log: (l: string) => void, record?: BatonRecord, resolveDeps?: (ids: readonly string[]) => Promise<readonly ResolvedDep[]>): Promise<Board> {
-  const settings: MarkdownSettings = { items: batonJson.items, default_course: batonJson.default_course, repos: batonJson.repos, batonClosure: batonCoordinates(root) };
+  const batonClosure = batonCoordinates(root);
+  const settings: MarkdownSettings = { items: batonJson.items, default_course: batonJson.default_course, repos: batonJson.repos, batonClosure };
 
   // The ticket source: the repository's own, else the markdown default. B-183 (R-BTN-74): a
   // source declares how it reads a ticket (`versions`: 'pinned' at a version, 'current' as it is
@@ -480,7 +481,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     // that posts — beside its tickets, each stamped with its `version` and `key` above.
     payload: {
       source: { kind: sourceKind, ...(sourceVersions ? { versions: sourceVersions } : {}), cli: cliVersion(),
-        ...(settings.batonClosure ? { baton_closure: true } : {}) },
+        baton_closure: batonClosure },
       // R-BTN-139: station functions report observations, not forge authorship. None of
       // their raw markers may be promoted to a std:git.output attestation here.
       registry, tickets: result.tickets.map((t) => scopedDependencies.has(t.course_id) ? { ...t, depends_on: [] } : t),

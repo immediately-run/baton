@@ -547,6 +547,7 @@ function rememberSource(core: Pick<BatonCore, 'store' | 'conditions'>, r: string
 }
 
 function rememberClosureMode(core: Pick<BatonCore, 'store'>, repo: string, p: BoardPayload) {
+  // Older sync clients omit the field; only an explicit declaration changes the mode.
   if (p.source?.baton_closure === undefined) return;
   const mode = +p.source.baton_closure;
   core.store.exec('UPDATE board_head SET baton_closure = ? WHERE repository_id = ? AND baton_closure <> ?', mode, repo, mode);

@@ -36,7 +36,7 @@ const init = async (root: string, ...argv: string[]) => {
 };
 import type { PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit } from '../../src/defaults/pr-markers';
-import { ORIGIN, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, withCore } from '../helpers';
+import { ORIGIN, cutover, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { dibberWords } from '../../src/defaults/dibber';
 
@@ -152,6 +152,26 @@ async function recordedReviews(...reviews: PrFact['reviews']): Promise<void> {
 }
 
 describe('S-BTN-43 a repository with no course code', () => {
+  it('S-BTN-426: removing the Baton status coordinator disables closure for subsequent arrivals', async () => {
+    expect(await initMain(['--own'], { root: repo.dir, log: () => {} })).toBe(0);
+    repo.commit();
+    await repo.sync();
+    await cutover();
+    const mode = () => rows('SELECT baton_closure FROM board_head WHERE repository_id = ?', 'docs');
+    expect(await mode()).toEqual([{ baton_closure: 1 }]);
+
+    keepLegacyTicketClosure(repo.dir);
+    repo.commit();
+    await repo.sync();
+    expect(await mode()).toEqual([{ baton_closure: 0 }]);
+    repo.facts = [fact(7, 'merged', ['success'], [])];
+    await repo.sync();
+    expect(await rows('SELECT leg, reached FROM ticket_history WHERE ticket_id = ? AND kind = ?', 'docs:T-1', 'fact-arrival'))
+      .toContainEqual({ leg: 'merged-by-hand', reached: 'merged' });
+    expect(await stationOf('T-1')).toEqual([{ station: 'merged', next_leg: null }]);
+    expect(await rows('SELECT closed_as FROM closed_tickets WHERE ticket_id = ?', 'docs:T-1')).toEqual([]);
+  });
+
   it('S-BTN-426: coordinated sync preserves an ejected source prerequisite on a later leg', async () => {
     const setup = { root: repo.dir, log: () => {} };
     expect(await initMain(['--own'], setup)).toBe(0);
