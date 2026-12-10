@@ -19,7 +19,6 @@ import { batonNow } from '../shared/baton.mjs';
 import { RunnerApi } from './runnerApi';
 import { Claims } from './claims';
 import { NoProgress } from './noProgress';
-import { forgeScope } from './forgeScope';
 import { Cutover } from './cutover';
 import { Mirror } from './mirror';
 import { hiddenSessionLink } from './links';
