@@ -1,4 +1,4 @@
-import { batonCoordinates } from './dibber';
+import { batonCoordinates, dibberConfigNamesBaton, DIBBER_CONFIG_PATH } from './dibber';
 // `baton repo sync` (R-BTN-74, R-BTN-93): read, then post one repository observation.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -174,7 +174,8 @@ export interface ResolvedDep {
  *  input it posts is (§4.3); its doneness joins `done`, so each course's station function gates
  *  on a cross-repository dependency as on a local one (R-BTN-120). */
 async function readBoard(root: string, at: string, batonJson: BatonJson, args: SyncArgs, log: (l: string) => void, record?: BatonRecord, resolveDeps?: (ids: readonly string[]) => Promise<readonly ResolvedDep[]>): Promise<Board> {
-  const batonClosure = batonCoordinates(root, at);
+  const batonClosure = !!gitText(root, 'ls-tree', '--name-only', at, '--', DIBBER_CONFIG_PATH)
+    && dibberConfigNamesBaton(gitRaw(root, 'show', `${at}:${DIBBER_CONFIG_PATH}`));
   const settings: MarkdownSettings = { items: batonJson.items, default_course: batonJson.default_course, repos: batonJson.repos, batonClosure };
 
   // The ticket source: the repository's own, else the markdown default. B-183 (R-BTN-74): a

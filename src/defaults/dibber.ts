@@ -16,7 +16,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { splitWords } from './agent-words';
-import { git, gitText } from './git.mjs';
 
 /** The Dibber release this Baton release pins (DIB-33: coordinator ids, `--body-file`,
  *  `--field`; DIB-41: a coordinator's whole id taken as it is; DIB-43: a store schema's required
@@ -81,19 +80,16 @@ export function coordinatorStatus(batonVersion: string): string[] {
   return [...coordinatorNext(batonVersion).slice(0, 3), 'tickets', 'status', '--coordinator', '<ids>'];
 }
 
-/** Recognize Baton's status command without executing any store configuration.
- *  A sync supplies the commit it will post; local ticket commands read the worktree. */
-export function batonCoordinates(root: string, at?: string): boolean {
-  const path = '.dibber/config.json';
-  let text: string;
-  if (at !== undefined) {
-    if (!gitText(root, 'ls-tree', '--name-only', at, '--', path)) return false;
-    text = git(root, ['show', `${at}:${path}`]);
-  } else {
-    const file = join(root, path);
-    if (!existsSync(file)) return false;
-    text = readFileSync(file, 'utf8');
-  }
+export const DIBBER_CONFIG_PATH = '.dibber/config.json';
+
+/** Local ticket commands read the worktree; sync supplies its own snapshot bytes. */
+export function batonCoordinates(root: string): boolean {
+  const file = join(root, DIBBER_CONFIG_PATH);
+  return existsSync(file) && dibberConfigNamesBaton(readFileSync(file, 'utf8'));
+}
+
+/** Recognize Baton's status command without executing any store configuration. */
+export function dibberConfigNamesBaton(text: string): boolean {
   const status: unknown = JSON.parse(text)?.coordinator?.status;
   return Array.isArray(status) && status.some((word, i) => word === 'tickets' && status[i + 1] === 'status' && status[i + 2] === '--coordinator');
 }
