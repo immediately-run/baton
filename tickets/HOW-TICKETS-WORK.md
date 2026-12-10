@@ -35,7 +35,7 @@ New tickets take `B-<n>` from Baton's sequence, unique across concurrent branche
 ticket-<prefix> --coordinator`, and refuses when Baton does not answer; only `dibber new
 --offline` takes the next free number by a scan of `tickets/` and the branches.
 Ids under `R3-` are still accepted — a ticket may be named by one — but Baton never allocates them.
-`.baton/baton.json` sets `ticket_prefix` and `legacy_ids`; changing them renames no ticket already filed.
+`.dibber/config.json` sets `prefix`; `.baton/baton.json` names `legacy_ids`. Changing these settings renames no ticket already filed.
 
 ## Tags Baton reads
 
@@ -48,8 +48,8 @@ Another tag is the repository’s own ranking word; Baton reads it nowhere.
 
 - `**Depends on:**` names exactly the ticket’s `depends_on`, and nothing else — `none.` when
   there is nothing to wait for. It runs to the next blank line or `**Label:**` line, and a
-  dependency written only in prose is one the cycle check cannot see. With `check.depends_line`
-  on in `.baton/baton.json`, `baton tickets check` holds the line to the frontmatter.
+  dependency written only in prose is one the cycle check cannot see. `dibber check`
+  compares the line with the frontmatter in a Dibber store.
 - A dependency on **another repository’s ticket** is `depends_on: [<repository>:<id>]` — as
   `baton:B-111` — named the same way on the `**Depends on:**` line: the ticket is offered
   once the target is done on its own board, and the repository must be one `.baton/baton.json`’s
