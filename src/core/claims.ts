@@ -79,6 +79,7 @@ export interface Ctx {
   history: Pick<History, 'record' | 'discrepancy'>;
   /** R-BTN-79: a course's intake, `closed` while any of its legs is over its `max_queue`. */
   intake: (repo: string, course: string) => 'open' | 'closed';
+  queueHealth: Pick<QueueHealth, 'queuedFor'>;
   /** R-BTN-108: a schema by id for a repository — the `std:` library's or the repository's. */
   schema: (repo: string, id: string) => Schema | null;
   /** §12.8 (B-145): the repository policies, including the `floor` rule (R-BTN-189). */
@@ -319,6 +320,11 @@ const SCHEDULING_REFUSALS = new Set<ErrorCode>([
   'no-eligible-ticket', 'not-eligible', 'blocked', 'frozen', 'not-cut-over',
   ...Object.values(GATE_REFUSAL_CODES).filter((code): code is ErrorCode => code !== undefined),
 ]);
+const queueRefusalCode = (error: BatonError) =>
+  String(error.extra.rule_code ?? (error.code === 'stale-skills' ? error.code : error.extra.rule) ?? error.code);
+
+type PreferredRefusal = ClaimPreference & { code: string };
+type ClaimChoice = { item: ItemFacts; advice: Record<string, unknown> | null; refused?: PreferredRefusal[] };
 
 export class Claims {
   constructor(private readonly c: Ctx) {}
@@ -336,6 +342,7 @@ export class Claims {
   private readonly idle = new Map<number, IdleMemo>();
   private readonly idleEvidence = new WeakMap<IdleDetail, Diagnosis[]>();
   private readonly idleDiagnoses = new WeakMap<BatonError, number>();
+  private readonly preferredRefusals = new WeakMap<BatonError, PreferredRefusal[]>();
   /** B-237's test seam: true reads as before it — every candidate gated, nothing cached, no
    *  memo, the refusal's second candidate query — so a test can compare the answers. */
   reference = false;
@@ -1296,14 +1303,13 @@ export class Claims {
     });
   }
 
-  /** Diagnose candidates the recommendation query may not have visited (including cache hits). */
-  private queueExclusions(runnerId: number, tickets: ReturnType<QueueHealth['queuedFor']>, refusal: string | null, untargeted: boolean, only?: readonly string[]) {
-    return this.cached(() => {
-      const w = this.runner(runnerId);
-      return tickets.filter((q) => !only || only.includes(q.leg)).map((q) => {
-        const item = untargeted ? this.item(q.ticket_id) : null;
-        return { ...q, code: item ? (refusal === 'frozen' ? refusal : this.offerExclusion(w, item, q.leg)) : refusal };
-      });
+  private preferredEvidence(runner: number, refused: readonly PreferredRefusal[]): Diagnosis[] {
+    if (!refused.length) return [];
+    const queued = new Map(this.c.queueHealth.queuedFor(runner, this.c.now(), refused.map((p) => p.ticket_id))
+      .map((q) => [q.ticket_id, q]));
+    return refused.flatMap(({ ticket_id, leg, code }) => {
+      const q = queued.get(ticket_id);
+      return q && (leg === undefined || leg === q.leg) ? [{ ...q, code }] : [];
     });
   }
 
@@ -1311,20 +1317,37 @@ export class Claims {
     if (!SCHEDULING_REFUSALS.has(error.code)) return;
     const b = checkClaim(body);
     const untargeted = !b.ticket_id && !b.prefer;
-    const now = this.c.now();
-    const code = String(error.extra.rule_code ?? (error.code === 'stale-skills' ? error.code : error.extra.rule) ?? error.code);
+    const code = queueRefusalCode(error);
     const repeat = this.idleDiagnoses.get(error);
     if (repeat != null && health.repeat(repeat)) return;
     const evidence = untargeted && !b.legs ? this.idleEvidence.get(error.extra.detail as IdleDetail) : undefined;
-    const diagnoses = evidence ?? this.queueExclusions(runner, health.queuedFor(runner, now), code, untargeted, b.legs);
-    if (diagnoses.length) {
-      const id = health.remember(runner, now, diagnoses, code, untargeted);
+    const refused = this.preferredRefusals.get(error);
+    // Only the runner's own concurrency applies to every arena. A grant ceiling
+    // appears as max_claims in the refusal, and must be checked per arena.
+    const requestWide = code === 'frozen' || (code === 'max-claims' && error.extra.max_claims === undefined);
+    const diagnoses = refused ? this.preferredEvidence(runner, refused) : evidence ?? this.cached(() => {
+      if (b.prefer && (!requestWide || !b.prefer.length)) return [];
+      const w = requestWide || b.ticket_id ? null : this.runner(runner);
+      const tickets = b.ticket_id ? [b.ticket_id] : b.prefer?.map((p) => p.ticket_id);
+      return health.queuedFor(runner, this.c.now(), tickets).flatMap((q) => {
+        if (b.legs && !b.legs.includes(q.leg)) return [];
+        if (b.ticket_id) return b.ticket_id === q.ticket_id ? [{ ...q, code }] : [];
+        if (b.prefer) {
+          return b.prefer.some((p) => p.ticket_id === q.ticket_id && (p.leg === undefined || p.leg === q.leg)) ? [{ ...q, code }] : [];
+        }
+        if (requestWide) return [{ ...q, code }];
+        const item = this.item(q.ticket_id);
+        return [{ ...q, code: item && w ? this.offerExclusion(w, item, q.leg) : code }];
+      });
+    });
+    if (diagnoses.some((d) => d.code !== null)) {
+      const id = health.remember(runner, diagnoses);
       if (evidence && diagnoses.every((d) => d.code !== null)) this.idleDiagnoses.set(error, id);
     }
   }
 
   /** A named or preferred ticket goes through the same gate as the default offer. */
-  private decide(w: RunnerFacts, wanted: string | null, prefer: ClaimPreference[] | null = null, only?: readonly string[]): { item: ItemFacts; advice: Record<string, unknown> | null } {
+  private decide(w: RunnerFacts, wanted: string | null, prefer: ClaimPreference[] | null = null, only?: readonly string[]): ClaimChoice {
     if (prefer) {
       for (const { ticket_id } of prefer) {
         if ((!w.grants || w.grants[repositoryOf(ticket_id)]) && !this.item(ticket_id)) {
@@ -1332,15 +1355,20 @@ export class Claims {
         }
       }
       const refusals = [];
+      const refused: PreferredRefusal[] = [];
       for (const { ticket_id, leg } of prefer) {
-        try { return this.decideNamed(w, ticket_id, leg); }
+        try { return { ...this.decideNamed(w, ticket_id, leg), refused }; }
         catch (error) {
           if (!(error instanceof BatonError)) throw error;
           const { rule } = error.extra;
           refusals.push({ ticket_id, code: error.code, ...(rule == null ? {} : { rule }) });
+          refused.push({ ticket_id, leg, code: queueRefusalCode(error) });
         }
       }
-      throw new BatonError('no-eligible-ticket', 'none of the preferred tickets can be claimed', { refusals });
+      const error = new BatonError('no-eligible-ticket', 'none of the preferred tickets can be claimed', { refusals });
+      // Keep the offer facts separate from the public refusal response.
+      this.preferredRefusals.set(error, refused);
+      throw error;
     }
     if (wanted) return this.decideNamed(w, wanted);
     const read: ClaimPrefix = {};
@@ -1663,7 +1691,7 @@ export class Claims {
 
   /** `decide` with the per-request reads cached, and a claim with no ticket named that finds
    *  nothing noted as idle (B-237). */
-  private decideNoting(w: RunnerFacts, wanted: string | null, version: number, prefer: ClaimPreference[] | null = null, only?: readonly string[]): { item: ItemFacts; advice: Record<string, unknown> | null } {
+  private decideNoting(w: RunnerFacts, wanted: string | null, version: number, prefer: ClaimPreference[] | null = null, only?: readonly string[]): ClaimChoice {
     try {
       return this.cached(() => this.decide(w, wanted, prefer, only));
     } catch (e) {
@@ -1712,8 +1740,9 @@ export class Claims {
     const idle = b.ticket_id || b.prefer || b.legs ? null : this.idleHit(runnerId);
     if (idle?.refusal) throw idle.refusal;
     const version = schedulingVersion(this.c.store);
-    const { item, advice } = this.decideNoting(w, b.ticket_id, version, b.prefer, b.legs);
-    beforeClaim?.(item.id, !b.ticket_id && !b.prefer ? this.successfulClaimEvidence(w, item.id, now, b.legs ?? undefined) : []);
+    const { item, advice, refused } = this.decideNoting(w, b.ticket_id, version, b.prefer, b.legs);
+    beforeClaim?.(item.id, refused ? this.preferredEvidence(runnerId, refused)
+      : b.ticket_id ? [] : this.successfulClaimEvidence(w, item.id, now, b.legs));
     const rationale = b.rationale === null ? undefined : JSON.parse(b.rationale) as unknown;
     const savedAdvice = rationale === undefined ? advice : { ...advice, rationale };
     const st = item.station!;

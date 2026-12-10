@@ -199,7 +199,7 @@ export function stateView(core: StateViewCore) {
     // client's link gate checks against (§12.3).
     instance: core.instance.view(),
     // R-BTN-69: a refused course file, the previous one staying in force.
-    needs_you: { ...core.syncNeedsYou(now), ...core.claims.needsYou(now), ...core.blocks.needsYou(now), ...core.notices.needsYou(now), ...core.stations.needsYou(), adoptions: core.cutover.adoptions(), courses_refused: core.courses.refusals(), keys: keysNotice(core),
+    needs_you: { ...core.syncNeedsYou(now), ...core.claims.needsYou(now), ...core.notices.needsYou(now), ...core.stations.needsYou(), adoptions: core.cutover.adoptions(), courses_refused: core.courses.refusals(), keys: keysNotice(core),
       // R-BTN-87 (R3-1258): the figures over 80% of the envelope — `baton.capacity` through
       // today's path, until B-57 converts it to a condition.
       ...core.capacity.needsYou(figures),

@@ -345,5 +345,19 @@ export const RUNNER_READS: ReadRoute[] = [
       return { runners: runnerRows(cx, call.repository!, call.sessionLink).rows, not_built: RUNNERS_NOT_BUILT, server_time: cx.now() };
     },
   },
+  {
+    action: 'repo.queue-health',
+    // Refusal counters do not move the board version, and age is in milliseconds.
+    etag: false,
+    run(cx, call) {
+      queryOf(call);
+      const repo = call.repository!;
+      const now = cx.now();
+      const runners = rawRows(cx, repo, null).filter((r) => r.kind !== 'legacy').map((r) => ({
+        runner_id: r.id, hostname: r.hostname, session_name: r.session_name, alive: isLive(r, now),
+      }));
+      return cx.core.queueHealth.report(repo, now, runners);
+    },
+  },
   { action: 'runner.show', clock: true, run: showRunner },
 ];
