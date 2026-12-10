@@ -3,7 +3,7 @@ import { env, runInDurableObject } from 'cloudflare:test';
 import { expect, it } from 'vitest';
 import type { Baton } from '../../src/cloudflare/baton';
 import { MIGRATIONS } from '../../src/migrations';
-import { rewindOutsideNeeds, seedLegacyQueueHealthRunners } from '../lib/migrationRewind';
+import { rewindOutsideNeeds } from '../lib/migrationRewind';
 
 it('backfills runner labels after hardware enrollment without reclassifying legacy leases', async () => {
   const stub = env.BATON.get(env.BATON.idFromName('migrations-0187'));
@@ -14,9 +14,11 @@ it('backfills runner labels after hardware enrollment without reclassifying lega
       sql.exec(m.sql);
       sql.exec('INSERT INTO _baton_migrations VALUES (?, 1)', m.id);
     }
-    seedLegacyQueueHealthRunners(sql, 1);
-    sql.exec("UPDATE runners SET model_id = 'provider/example:free' WHERE id = 7");
-    sql.exec("UPDATE runners SET kind = 'legacy' WHERE id = 8");
+    sql.exec("INSERT INTO credentials (id, hostname, allowed_capabilities, kind) VALUES ('fixture', 'host', '[]', 'runner')");
+    sql.exec(`INSERT INTO runners (id, hostname, session_name, secret_hash, credential_id, harness, kind, model_id,
+      lease_timeout_ms, settings_hash, first_seen_at, last_seen_at) VALUES
+      (7, 'host', 'active', 'active', 'fixture', 'test', 'vm', 'provider/example:free', 900000, '', 1, 1),
+      (8, 'host', 'imported', 'imported', 'fixture', 'test', 'legacy', NULL, 900000, '', 1, 1)`);
     sql.exec("INSERT INTO runner_tags VALUES (7, 'family:a'), (7, 'kind:vm')");
     o.core.migrate();
     expect(sql.exec('SELECT tag FROM runner_labels WHERE runner_id = 7 ORDER BY tag').toArray())
