@@ -340,27 +340,31 @@ export function readHead(home: string): string {
  *  finding 1). One file that will not parse, or one the file does not describe, adds nothing: this
  *  is only the never-eligible runner's why, never a gate. An empty `sha` reads the working tree. */
 export function legNeeds(home: string, sha: string, course: string): string[] {
-  return needsOf(courseFileAt(home, sha, course));
+  try {
+    return needsOf(courseFileAt(home, sha, course, courseSettings(home, sha)));
+  } catch { return []; }
 }
 
 /** R-BTN-107 (B-429): the `inference:*` needs a course's legs require, where the arena leaves the
  *  type to the executor (R-BTN-121). */
 export function inferenceNeeds(home: string, sha: string, course: string): string[] {
-  const file = courseFileAt(home, sha, course);
-  return courseSettings(home, sha)?.capability_types?.inference?.from === 'executor' ? needsOf(file).filter(isInferenceNeed) : [];
+  try {
+    const settings = courseSettings(home, sha);
+    const file = courseFileAt(home, sha, course, settings);
+    // Older accepted snapshots still enforce the course-local executor gate. An explicit
+    // arena map (even an empty one) takes precedence; this fallback is discovery only.
+    const legacy = file as Pick<BatonJson, 'capability_types'> | null;
+    const types = settings && Object.hasOwn(settings, 'capability_types') ? settings.capability_types : legacy?.capability_types;
+    return types?.inference?.from === 'executor' ? needsOf(file).filter(isInferenceNeed) : [];
+  } catch { return []; }
 }
 
 /** A need the brief carries to the executor (R-BTN-107): a class of model, never a model. */
 export const isInferenceNeed = (capability: string) => capability.startsWith('inference:');
 
-function courseFileAt(home: string, sha: string, course: string): unknown {
-  try {
-    const source = courseSettings(home, sha)?.courses?.find((c) => c.id === course)?.source;
-    if (source !== undefined) {
-      const b = builtInSource(course, source);
-      return b ? b.course : null;
-    }
-  } catch { return null; }
+function courseFileAt(home: string, sha: string, course: string, settings: BatonJson | null): unknown {
+  const source = settings?.courses?.find((c) => c.id === course)?.source;
+  if (source !== undefined) return builtInSource(course, source)?.course ?? null;
   const path = `.baton/courses/${course}/course.json`;
   const file = sha ? readAt(home, sha, path) : (() => {
     try {
