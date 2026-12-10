@@ -5533,3 +5533,19 @@ session's commands since 00:00 with this log and with GitHub.
   - After 08:48, retry anything Baton has held rather than re-offered (`baton.retries`, `attempts-exhausted`).
   - The hand landings' local test suites do not use the model and go on.
 - **Autonomous handling:** -
+
+## 2026-12-10 08:44 — check: #747 merged; #761 re-merged a third time; usage-limit failures all re-offered
+
+- **Host:** bering, vltava2
+- **Tickets:** B-537, B-436, B-548, B-549, B-551, B-552, B-555, B-557, B-565
+- **Why it was needed:**
+  - **#747 (B-537):** merged at 07:37 (e27aa0078).
+  - **#761 (B-436):** its `--finish` found that main had moved (#747) through `cli/baton.mjs`, spec 04 and spec 06, and quit on a conflict. Re-merging with e27aa0078 conflicts in three files:
+    - `cli/baton.mjs` and `tickets-check.ts`: as before.
+    - Spec 06's outside-needs paragraph: #761 adds `waits_for`; #747 rewords the text bound ("the person-need bound in R-BTN-33").
+  - **#794 (B-548):** its landing merged main (8e289e4e7) and its suite is running.
+  - **The usage limit:** B-549, B-551, B-552, B-555 and B-557 failed on it repeatedly until the 08:48 reset. All are `ready`, none held.
+- **Resolution:**
+  - **#761:** kept both sides in all three (f06010b99). All static checks pass. `then761c.sh` runs the full suite after #794, then `--finish`.
+  - **Tickets:** none to retry.
+- **Autonomous handling:** -
