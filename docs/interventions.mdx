@@ -5733,3 +5733,16 @@ session's commands since 00:00 with this log and with GitHub.
   - #756's landing merged main again at 22:21 and runs its suite.
 - **Resolution:** #821 archives B-261 as delivered and adds B-262's `needs:` line (the owner's standing direction on the same pattern); `merge821.sh` merges it on green CI. #804's hand landing is put to the owner, with the window.
 - **Autonomous handling:** -
+
+## 2026-12-10 22:50 — B-555 (#804): hand-landing approved, last in the drain window
+
+- **Host:** bering
+- **Tickets:** B-555
+- **Why it was needed:** the merge leg declined #804 because of its sync workflow and course definition changes. The owner: "yes", land it by hand in the window after #805, with its migration renumbered.
+- **Resolution:**
+  - `hm804`: #804's head 5706c5938 merged with main. One conflict in `src/runner/claimRun.ts` keeps main's `stopWaiting` and #804's async `homeAdvanced`.
+  - 1d685aa5b renumbers `drop_course_metadata` from 0187 to 0191.
+  - Static checks and `check:pins` pass. `suite804.sh` runs after #805's suite.
+  - Trial merges conflict with #817 (`standard-create-pr/entry.json`, `stub-runtime.ts`, `defaults-cli.test.ts`) and with #805 (`.baton/baton.json`, `entry.json`, `defaults-cli.test.ts`). Each is resolved on the new main in the window.
+  - Window order: #696, #817, #805, #804; then build the CLI and restart.
+- **Autonomous handling:** -
