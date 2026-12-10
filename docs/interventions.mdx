@@ -5708,3 +5708,14 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-587, B-588, B-589 (#818):** filed with the owner's "yes": a leg posts an outside need, a review blocked only on an owner question waits on it, and the ticket check flags owner-only criteria. `merge818.sh` merges on green CI.
   - **Migration id clash:** #801 and #804 both add 0187. Whichever lands second must renumber.
 - **Autonomous handling:** -
+
+## 2026-12-10 22:36 — B-557 (#805): hand-landing approved, in the drain window
+
+- **Host:** bering
+- **Tickets:** B-557
+- **Why it was needed:** the merge leg declined #805 because it changes the course graph (it removes the create-pr `archive` leg). The owner: "you may merge it by hand", in the #696/#817 drain window.
+- **Resolution:**
+  - `hm805` (31b653124): #805's approved head 5258b6bbe merged with main. The merge was clean, regenerating changed nothing, and the static checks pass. `suite805.sh` runs the full suite after #817's.
+  - A trial merge with #817 conflicts in `create-pr/course.json` (#817's `decide` leg against #805's removed `archive` leg, with `reconcile` placed differently), in a `defaults-cli` assertion, and in 49 launchers.
+  - Window order: #696, then #817, then #805. #805 then merges the new main, resolves `course.json` by hand (main's legs plus `decide`, without `archive`), regenerates the launchers, and reruns the checks before its merge. The CLI is built at the last merge.
+- **Autonomous handling:** -
