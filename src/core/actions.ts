@@ -434,6 +434,11 @@ export const ACTIONS: Action[] = [
     callers: REPOSITORY_READERS, input: NONE,
   },
   {
+    id: 'repo.queue-health', summary: 'Aged queued legs, refusal counts by leg and runner, and live runners visible in the repository.',
+    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/queue-health' },
+    callers: REPOSITORY_READERS, input: NONE,
+  },
+  {
     id: 'runner.show', summary: 'One runner granted on the repository: its row and profile, the earlier attempts on its live ticket’s leg, and a window of its claims here with their activities.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/runners/{runner}' },
     callers: REPOSITORY_READERS,

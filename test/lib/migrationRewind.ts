@@ -35,13 +35,26 @@ export function rewindResourceRetirement(sql: SqlStorage): void {
   sql.exec('PRAGMA foreign_keys = ON');
 }
 
-export function seedLegacyQueueHealthRunners(sql: SqlStorage, now: number): void {
+/** S-BTN-338: old queue notices and refusal counts in a cut-over arena. */
+export function seedLegacyQueueHealth(sql: SqlStorage, now: number): void {
   sql.exec("UPDATE repositories SET cutover_at = 1 WHERE id = 'docs'");
   sql.exec("INSERT INTO credentials (id, hostname, allowed_capabilities, kind) VALUES ('fixture', 'host', '[]', 'runner')");
   sql.exec(`INSERT INTO runners (id, hostname, session_name, secret_hash, credential_id, harness, kind, lease_timeout_ms,
     settings_hash, first_seen_at, last_seen_at) VALUES
     (7, 'host', 'pure', 'pure', 'fixture', 'test', 'vm', 900000, '', 1, ?),
     (8, 'host', 'mixed', 'mixed', 'fixture', 'test', 'vm', 900000, '', 1, ?)`, now, now);
+  sql.exec(`INSERT INTO queue_refusals VALUES
+    ('docs', 'docs:A', 'implement', 1, 7, 'resource', 1),
+    ('docs', 'docs:B', 'implement', 1, 8, 'resource', 1),
+    ('docs', 'docs:B', 'implement', 1, 8, 'blocked', 2)`);
+  sql.exec(`INSERT INTO runner_starvation VALUES (7, 'docs', 1, 'resource', 1)`);
+  sql.exec(`INSERT INTO conditions (repository_id, type, ticket_id, leg, disposition, raised_at, detail_json) VALUES
+    ('docs', 'baton.unclaimable', 'docs:A', 'implement', 'notify', 1, '{"codes":[{"code":"resource","count":1}]}'),
+    ('docs', 'baton.unclaimable', 'docs:B', 'implement', 'notify', 1, '{"codes":[{"code":"resource","count":1},{"code":"blocked","count":2}]}'),
+    ('docs', 'baton.no-runner', NULL, NULL, 'notify', 1, NULL),
+    ('docs', 'baton.runner-starved', NULL, NULL, 'notify', 1, NULL),
+    ('docs', 'baton.capability-missing', 'docs:C', 'implement', 'notify', 1, NULL),
+    ('docs', 'baton.other', NULL, NULL, 'notify', 1, NULL)`);
 }
 
 /** S-BTN-91: legacy resource blocks alone, with a matching ticket block, and with an off-leg block. */
