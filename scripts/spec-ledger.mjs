@@ -194,9 +194,9 @@ const gitAt = (root, args) => execFileSync('git', args, { cwd: root, encoding: '
 
 export function codeTexts(root) {
   // Stage new evidence files before generating; read working-tree edits to tracked files.
-  const paths = gitAt(root, ['ls-files', '-z', '--cached', '--', 'src', 'test', 'model', 'cli', 'scripts']).split('\0');
+  const paths = gitAt(root, ['ls-files', '-z', '--cached', '--', 'src', 'test', 'cli', 'scripts']).split('\0');
   return [...new Set(paths)].sort()
-    .filter((path) => /\.(?:[cm]?[jt]sx?|qnt|sql|md)$/.test(path) && lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile())
+    .filter((path) => /\.(?:[cm]?[jt]sx?|sql|md)$/.test(path) && lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile())
     .map((path) => [path, readFileSync(join(root, path), 'utf8')]);
 }
 

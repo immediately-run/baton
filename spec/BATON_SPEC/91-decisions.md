@@ -155,7 +155,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose loopback binding by default for the local host, TLS being the operator's (R-BTN-158).
 - Chose GitLab Developer (30) as the role that can push (R-BTN-139).
 - Chose `pusher` as the one word for a forge author whose words count, `trusted` being the leg property's (R-BTN-139, R-BTN-182, R-BTN-192).
-- **2026-11-26:** Retired the checked Quint model and its gates. Scenarios, real-core property tests, fake-forge course tests and contract checks verify the implementation; new concurrency protocols start with a design-time model that is never a gate (R-BTN-68; supersedes the Quint decision of 2026-10-14).
+- Chose scenarios, real-core property tests, fake-forge course tests and contract checks over a checked model. New concurrency protocols start with a design-time model that is never a gate (R-BTN-68).
 - Chose driven, fake-clock integration scenarios in every behaviour change over unit tests alone (R-BTN-29–R-BTN-31).
 - Chose capabilities matched by name, a leg requiring capability needs and a runner's host resolving its keys, tools, models and machine to the needs it declares, over a capability ontology and route choices evaluated in core (R-BTN-174, R-BTN-98).
 - Chose a capacity on a capability, its seats stored when a leg starts, over seats on resource instances and a `host` resource scope (R-BTN-178, R-BTN-121).

@@ -103,8 +103,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `cli/` | `baton admin …` and `baton owner …` (`cli/baton.mjs`); `baton decision list` (`cli/decisions.mjs`, R-BTN-163's reader of what waits on a person; its courier half is R-BTN-80's retired sense): one request per command, signed with the key file `-i` names by `ssh-keygen -Y sign` (`cli/sign.mjs`); `baton test-course`, which needs no Baton. The command tree the spec now defines is R-BTN-127's (`baton runner start`, `baton ticket …`, `baton course test`); the built names move to it under B-157 |
 | `src/shared/` | Baton's source modules (R-BTN-37), including `src/shared/batonSync.mjs` (driven by S-BTN-13), `src/shared/schema.mjs` (R-BTN-108), and `src/shared/std.mjs` (R-BTN-110) |
 | `test/unit/`, `test/integration/` | Vitest; `S-BTN-n` scenarios in `test/integration/`. Project `cloudflare` runs everything in the Workers runtime; project `local` runs every scenario again on the local host, plus the Node-only tests |
-| `test/model/replay.test.ts` | R3-1244: traces drawn from `model/replay.qnt` drive the core, compared with the model's state at every step |
-| `scripts/check-traces.mjs`, `scripts/check-model-links.mjs` | R3-1244: replay each scenario's trace through `model/baton.qnt` (`npm run traces`); check that every model action and its implementation name each other, with current hashes (`npm run model:links`) |
+| `test/model/core-interleavings.test.ts` | S-BTN-334: generated interleavings exercise safety invariants on the real local core |
 | `test/hosts/` | The two hosts the harness drives, behind one interface (`#host`) |
 | `test/lib/fixtureRepo.mjs` | The harness's stand-in for `docs/main`: a real bare git repo |
 | `tickets/` | The tickets wiki: Baton's tickets (`tickets/*.mdx`, finished ones in `tickets/archive/`) and their board, opened on immediately.run by Grove (below) |
@@ -154,9 +153,6 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
   checkout works — and when `node_modules` does not hold what the lockfile locks for
   `package.json` (a tree restored from an older lockfile), `build:ui` installs the lockfile first
   (`npm ci --ignore-scripts`, B-132), so a stale one heals.
-- `npm run model:links`, `npm run traces` — the code against the formal model (R3-1244; `model/README.md`).
-  `npm run test:full` runs both after the suite, and the model's own checks; `npm run model:pr` and
-  `model:full` run `traces` too, on a fresh set.
 - **Tickets are Dibber's to write** (B-326): `dibber new` files one, under the number Baton
   hands out through `.dibber/config.json`'s coordinator (`node cli/baton.mjs tickets next
   ticket-<prefix> --coordinator`), and `dibber claim | set | done` change its status; each write

@@ -16,7 +16,6 @@
     "test/unit/secret-rotation.test.ts",
     "test/unit/leg-join.test.ts",
     "test/model/core-interleavings.test.ts",
-    "test/unit/check-traces.test.ts",
     "test/unit/runner-main.test.ts",
     "test/unit/runner-clipin.test.ts",
     "test/unit/runner-bundle.test.ts",

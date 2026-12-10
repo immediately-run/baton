@@ -9,7 +9,7 @@ import {
   adminSession, advance, beat, course, cutover, Git, grantRunnerConcurrency, keyCall, observe, placed,
   register, rows, runnerCall, sessionCall, setAdminKeys, setClock, sha256, syncCall, tick, withCore,
 } from '../helpers';
-import { projectState } from '../integration/trace';
+import { readSnapshot } from './interleaving-snapshot';
 import { checkSafety, type Transition } from './interleaving-safety';
 
 const T0 = Date.parse('2026-11-26T12:00:00Z');
@@ -21,7 +21,7 @@ const graph = course().course;
 type Leg = keyof typeof graph.legs;
 const legs = Object.keys(graph.legs) as Leg[];
 const key = (id: string) => `docs:${id}`;
-const snapshot = () => withCore((c) => projectState(c.store, c.now()));
+const snapshot = () => withCore(({ store }) => readSnapshot(store));
 
 const kinds = ['claim', 'claim', 'claim', 'heartbeat', 'advance', 'advance', 'suspended', 'done', 'released',
   'failed', 'blocked', 'observe', 'post', 'post', 'git', 'withdraw', 'tick', 'alarm', 'reap', 'fenced',
@@ -75,7 +75,6 @@ async function play(list: Action[], admin: TestKey, owner?: TestKey) {
     const unconfirmed = claims.find(([, c]) => c.status === 'completed' && !c.confirmed);
     const holder = active ? runners.findIndex((r) => r.id === active[1].runner) : a.runner;
     const w = runners[holder];
-    const place = before.tickets[ticket];
     const request = (suffix: string, body: object) => runnerCall(`/v1/runner/claims/${active?.[0] ?? 0}/${suffix}`,
       { cred: creds[holder], secret: w.secret, body });
     const move: Transition = {};

@@ -2,4 +2,4 @@
 import { afterEach } from 'vitest';
 import { reset } from '#host';
 
-afterEach(reset);
+afterEach(() => reset());
