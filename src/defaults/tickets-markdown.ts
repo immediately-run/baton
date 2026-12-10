@@ -200,7 +200,10 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
   const byId = new Map<string, string>(); // id → file, for duplicate detection
   const openChildren = new Map<string, string[]>(); // parent id → its live children (R-BTN-86)
   for (const { f, fm, id, order, as } of markdownEntries(files)) {
-    if (byId.has(id)) throw new Error(`${f.path}: id ${id} already appears in ${byId.get(id)}`);
+    const previous = byId.get(id);
+    if (previous !== undefined) throw new Error(`${f.path}: id ${id} already appears in ${previous}`, {
+      cause: { code: 'markdown-duplicate-id', id, files: [previous, f.path] },
+    });
     byId.set(id, f.path);
     if (as) {
       closed.push({ id, as });

@@ -175,10 +175,13 @@ numbers.
     - a `HOW-TICKETS-WORK.md` that differs from the release's text.
 
     For the default reader or a custom reader declaring `dibberStore: true`, when Dibber is
-    configured, `dibber check` checks the store schema, compares the dependency line with
-    `depends_on`, and checks that unqualified `depends_on` targets exist and form no cycle.
-    Baton's check still validates the source and its board projection, including leg waits,
-    self-qualified targets, and cycles not composed entirely of unqualified `depends_on` edges.
+    configured, `dibber check` checks the store schema, duplicate file ids, the dependency line,
+    and missing unqualified `depends_on` targets and cycles in the store's files. If duplicate
+    Dibber ticket files stop the reader, Baton's check reports that no projection was checked
+    and defers the file finding to Dibber; the sync still refuses the projection.
+    Baton's check still validates the source and its board projection, including projected
+    dependencies whose target exists in the store but is absent from the projection, leg waits,
+    self-qualified targets, and cycles not wholly declared by the store's unqualified dependencies.
 
     A ticket's filing day is its `## Status` `_filed YYYY-MM-DD` line, else the author day of
     its file's first commit, else today; the sections check takes the later of the line and

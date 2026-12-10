@@ -79,6 +79,57 @@ describe('checkTickets: a clean repository', () => {
 });
 
 describe('checkTickets: dependencies', () => {
+  it('S-BTN-189: finds a dependency present in Dibber but excluded by Baton’s reader', async () => {
+    const dir = repo({
+      '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
+      'tickets/A-1.mdx': ticket('id: A-1\nstatus: available\ndepends_on: [A-2]'),
+      'tickets/nested/A-2.mdx': ticket('id: A-2\nstatus: available'),
+    });
+    copyFileSync(new URL('../../.baton/tickets.mjs', import.meta.url), join(dir, '.baton/tickets.mjs'));
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    expect(dibber.status, dibber.stdout + dibber.stderr).toBe(0);
+    expect(dibber.stdout).toContain('2 tickets, no problems');
+    expect(lines(await checkTickets(dir))).toEqual([
+      'tickets/A-1.mdx: depends_on names A-2, which is neither live nor closed',
+    ]);
+  }, 35_000);
+
+  it('S-BTN-189: leaves duplicate file IDs to Dibber without returning an ambiguous projection', async () => {
+    const dir = repo({
+      '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
+      'tickets/A-1.mdx': ticket('id: A-1\nstatus: available'),
+      'tickets/archive/A-1.mdx': ticket('id: A-1\nstatus: done'),
+    });
+    copyFileSync(new URL('../../package.json', import.meta.url), join(dir, 'package.json'));
+    const dibber = spawnSync('npm', ['run', 'check:dibber'], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    const output = dibber.stdout + dibber.stderr;
+    expect(dibber.status, output).toBe(1);
+    expect(output).toMatch(/R-DIB-4.*A-1.*already taken/);
+    for (const own of [false, true]) {
+      const source = join(dir, '.baton/tickets.mjs');
+      if (own) copyFileSync(new URL('../../.baton/tickets.mjs', import.meta.url), source);
+      const checked = await checkTickets(dir);
+      expect(checked).toMatchObject({ findings: [], counts: { tickets: 0, closed: 0 } });
+      expect(checked.notes).toEqual([expect.stringContaining('projection unavailable; run dibber check')]);
+      if (own) {
+        const { default: reader } = await import(source);
+        await expect(reader.tickets({ root: dir, settings: { items: 'tickets' } })).rejects.toThrow(/id A-1 already appears/);
+      }
+    }
+  }, 35_000);
+
+  it('S-BTN-189: keeps a duplicate projection finding if only one file is a Dibber ticket', async () => {
+    const dir = repo({
+      '.dibber/config.json': JSON.stringify({ store: 'tickets', prefix: 'A' }),
+      'tickets/A-1.md': ticket('id: A-1\nstatus: available'),
+      'tickets/archive/A-1.md': ticket('id: A-1'),
+    });
+    expect(lines(await checkTickets(dir))).toEqual([
+      'tickets: archive/A-1.md: id A-1 already appears in A-1.md',
+    ]);
+  });
+
   it('S-BTN-189: Dibber checks the store graph; Baton checks qualified ids and leg waits', async () => {
     const dir = repo({
       'roadmap/A-1.md': ticket('id: A-1\nstatus: available\ndepends_on: [A-99, local:A-98]\nwaits_for: [A-97]'),
