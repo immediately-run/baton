@@ -51,6 +51,23 @@ function repo(files: Record<string, string>, settings: Record<string, unknown> =
 const lines = (r: { findings: { path: string; message: string }[] }) => r.findings.map((f) => `${f.path}: ${f.message}`);
 
 describe('checkTickets: a clean repository', () => {
+  it('advises on proposal stubs cited by live tickets without making a finding', async () => {
+    const dir = repo({
+      'spec/BATON_SPEC/05-courses.md': [
+        '- **R-BTN-124 (planning).** `status: specified B-13` Not built: see',
+        '  [courses](../proposals/courses.md#planning).',
+        '- **R-BTN-131 (standard courses).** `status: partly` The CLI ships them.',
+        '  A separate option is in [the proposal](../proposals/courses.md).',
+      ].join('\n'),
+      'tickets/A-1.md': ticket('id: A-1', '**Spec:** R-BTN-131 and\nR-BTN-124\n\nText.'),
+      'tickets/A-2.md': ticket('id: A-2', '**Spec:** R-BTN-131\n\nBody cites R-BTN-124.'),
+      'tickets/A-3.md': ticket('id: A-3\nstatus: done', '**Spec:** R-BTN-124'),
+    });
+    const r = await checkTickets(dir);
+    expect(r.findings).toEqual([]);
+    expect(r.notes).toEqual(['tickets/A-1.md: R-BTN-124 is a proposal stub; see spec/proposals/courses.md']);
+  });
+
   it('a set of tickets that depend on one another sanely has no findings', async () => {
     const dir = repo({
       'tickets/A-1.md': ticket('id: A-1'),

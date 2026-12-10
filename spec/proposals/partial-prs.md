@@ -4,7 +4,7 @@ description: "Land part of a ticket, keep the ticket open, and start the next pa
 ---
 # Proposal: partial PRs in `create-pr`
 
-**Status:** unscheduled
+**Status:** tickets: none yet
 
 Proposed in [B-443](../../tickets/archive/B-443.mdx). File the build ticket after
 owner approval. Amend [R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8) and the standard course

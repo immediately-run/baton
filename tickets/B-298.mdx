@@ -15,7 +15,7 @@ topics:
   - baton
   - spec
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/784]
 depends_on: []
 ---
 
@@ -36,23 +36,13 @@ ticket. The Status lines that named a dead ticket or missed a live builder (four
 
 ## The pages
 
-Read from each page's Status line and a grep of ticket ids on 2026-11-20, after that day's
-correction of four Status lines. "Live" means a file
-in `tickets/` that is not `superseded`.
+Run `npm run check:spec` for the current page-to-builder inventory, including unscheduled
+pages. The check reads the Status and scenario-group builder declarations directly, so adding
+or removing a page updates the inventory in the same PR without editing a second list.
 
-| Page | Returns to | Live tickets named | Gap |
-|---|---|---|---|
-| `branch-course.md` | §5 or `docs/standard-courses.mdx` | none | no ticket: file one or delete the page |
-| `checks-and-executors.md` | §8, §9, §10 | B-184, B-186, B-12, B-8, B-46, B-47 | the check-runner parts are cut (B-290 deletes them). Line 279 cites B-109 (done) as a message's origin, not as a builder |
-| `conditions.md` | §7, §6 | B-55, B-57, ~~B-58, B-59,~~ B-61, B-62, B-65, B-260 | Status line corrected: B-63 (superseded) out, B-58 (bindings, R-BTN-161) and B-59 (suspend, R-BTN-162) in. `R3-1205.c3` at line 73 is an example id, not a builder |
-| `courses.md` | §5 | B-40, B-62, B-65, B-149, B-154 | Status line corrected: B-28 and B-29 (done) out; B-62 (call legs, R-BTN-165), B-65 (the `cancel` leg) and B-149 in. Still open: whether the text B-28 and B-29 were named for is built and returns to §5; line 276 cites B-99 (done) for `spec-to-tickets`; line 142 says the validator refuses a leg's `isolation`, while `src/core/course.ts:294` accepts `"session"` (B-70) |
-| `data-model-and-api.md` | §13, §14 | B-8, B-25, B-38, B-55, B-61, B-64, B-73, B-120, B-136, B-146, B-147, B-206 | Status line corrected: B-5 out (superseded 2026-11-20); its rows go with B-290 |
-| `multi-tenancy.md` | §2 | B-45, B-46 | the owner has not ruled whether this stays specified before B-45 (the review, *Left for tickets*, item 7) |
-| `people-and-dashboard.md` | §11 | B-25, B-124, B-192, B-204, B-206, B-207, B-208, B-221, B-73 | none on the Status line. Line 282 cites B-242 (done) as a reason, not as a builder |
-| `scenarios.md` | §15 | named per group | the Status line names no ticket. Checked 2026-11-20: `B-1` at line 71 is an example ticket id inside S-BTN-193's text, not a builder; the group lines are to be checked by step 2's script, which reads only tickets named as builders |
-| `security.md` | §12 | B-136, B-137, B-140, B-141, B-146, B-147, B-263, B-264, ~~B-268~~ | B-264's `executor.builtin` half is cut |
-| `ticket-adopt.md` | §1 (R-BTN-39) | B-120 | none found |
-| `tickets-and-sources.md` | §4 | B-77, B-46, R3-1263 | no ticket builds the writer exports; R-BTN-200 is listed as retired by the review and still described here. Line 113 cites B-89 (done) as an origin. Status line corrected: R3-1263 in, for the sync wants the fix round moved here |
+The original inventory came from the 2026-11-19 [simplification review](../docs/review/spec-simplification-review-2026-11-19.mdx).
+B-290 still owns removing the cut check-runner parts. The separate multi-tenancy ruling from
+*Left for tickets*, item 7, is not decided by this inventory.
 
 ## Plan
 
@@ -73,7 +63,7 @@ in `tickets/` that is not `superseded`.
    since ids are defined in section files only. `npm run check:tickets` lists, without
    failing, a live ticket whose Spec line cites a rule that is one line and a proposal link in
    its section, so a claimant knows the design it builds is on a page.
-3. **Close the gaps in the table**, in the same PR or in tickets it files: keep each Status
+3. **Close the gaps found on filing**, in the same PR or in tickets it files: keep each Status
    line to live tickets (four were corrected on 2026-11-20; the check of step 2 tells a
    builder named on a Status line or a group line from a done ticket cited in the text for
    where a fact came from, which is history and stays); for B-28, B-29 and B-99's text in `courses.md`, read the code and
@@ -82,13 +72,12 @@ in `tickets/` that is not `superseded`.
    the design, and do that; remove R-BTN-200's design from `tickets-and-sources.md` if the
    rule is retired. This step changes spec pages: history entry with `Rules changed:` (`none.`
    when only proposal pages and Status lines change).
-4. **A note on each building ticket.** Every live ticket in the table gains one dated line
+4. **A note on each building ticket.** Every live building ticket gains one dated line
    under its `## Status`: "its design is on `spec/proposals/<page>`; the PR that builds it
    moves the rules and scenarios back (B-298)". For a ticket another session holds, the note
    only, as the babysit skill says.
 5. **This ticket stays open as the list.** It is done when the folder is empty or the owner
-   closes it; until then the table above is regenerated by the check's listing, and a page
-   added or removed updates it in the PR that does so.
+   closes it; until then the check prints the current inventory, including any page a PR adds or removes.
 
 ### Trust
 
@@ -122,3 +111,5 @@ states its own half in its Status line.
 _(2026-12-08: the owner's ruling 1 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), A3) drops the conditions proposal's handler chain and suspend wait: B-58 and B-59 are superseded by B-564 and R-BTN-162 retires, so they leave the conditions row. `leg-conversations.md` is merged into `leg-sessions-acp.md` (finding H7). B-268 is superseded by B-557 (ruling 2), so it leaves the security row.)_
 
 _(2026-12-08: rules re-read: R-BTN-161, R-BTN-162)_
+
+_2026-12-09: available, https://github.com/immediately-run/baton/pull/784._

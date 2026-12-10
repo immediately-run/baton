@@ -25,7 +25,7 @@ import { ownRepositoryId } from './remote-slug';
 import { joinParts, SPEC_DIR, specParts } from '../../scripts/lib/specParts.mjs';
 import { ruleStatuses } from '../../scripts/spec-ledger.mjs';
 import { filingWarnings, ticketProse } from './tickets-filing';
-import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
+import { atOrAbove, filedDate, filingDate, firstCommits, historyEntries, isShallow, missingSections, proposalRuleLinks, proposalRuleNotes, rulesConfig, sectionGaps, sectionHint, sectionsDate, sectionsExempt, sectionsFromId, sectionsSince, staleRules, staleSummary, type RulesConfig, type StaleRule } from './tickets-rules';
 import { parseFrontmatter, ticketsMarkdown, type MarkdownFile, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
 
 /** The ids a `**Depends on:**` line may name, as prose writes them (B-111, round 1): an
@@ -296,6 +296,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   const stale: NonNullable<TicketsCheckResult['stale']> = [];
   const undetermined: string[] = [];
   const notes: string[] = [];
+  const proposalLinks = proposalRuleLinks(root);
   let filing: { ticket: typeof live[number]; path: string; text: string } | undefined;
   for (const t of live) {
     // A pathless ticket (a tracker source's) has no file to read: the sections and stale-rule
@@ -303,6 +304,9 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
     if (t.path == null || !/\.mdx?$/i.test(t.path) || !existsSync(join(root, t.path))) continue;
     const text = readFileSync(join(root, t.path), 'utf8');
     if (t.id === filingId) filing = { ticket: t, path: t.path, text };
+    if (filingId == null || t.id === filingId) {
+      for (const note of proposalRuleNotes(text, proposalLinks)) notes.push(`${t.path}: ${note}`);
+    }
     if (filingId == null) {
       const declared = new Set(declaredIds(t));
       const cited = new Set([...prosePrerequisites(text)].map(selfAsLocal));

@@ -44,6 +44,21 @@ R-BTN-136 (proposed):
 R-BTN-2 (proposed): a deployment serving several tenants runs on a paid plan and shows each
 tenant its own usage counters only.
 
+### Origin and tenant isolation evidence
+
+[B-45](../../tickets/B-45.mdx) builds this untested extension of
+[S-BTN-111 tenant admission](../BATON_SPEC/15-verification.md#scenarios). The existing header
+test is not evidence for the isolation gate. Exercise two local hosts, on both runtime hosts
+as B-45 requires:
+
+| Scenario | Sets up | Expects |
+|---|---|---|
+| Tenant isolation (extends S-BTN-111) | Present one tenant's signed request, API key, MCP key and session to the other tenant; send a request for a foreign URL host | The signed request is `unauthenticated` (`@authority`); each foreign credential is refused like an unknown one of its kind; the foreign URL host returns `404`; the receiving tenant's state is unchanged |
+
+| Gate | Must hold | Proved by |
+|---|---|---|
+| G-BTN-130 | A request is served only at its origin and authenticated only in its tenant; no data crosses tenants | The tenant-isolation extension above, not the header-only S-BTN-111 test |
+
 ## Admission limits within a tenant
 
 Not built (B-46): the Worker forwards every request that passes its route's first check.

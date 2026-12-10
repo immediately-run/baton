@@ -92,8 +92,9 @@ function vitestRegistrar(ts, source) {
   };
 }
 
-function testScenarios(path, text) {
+export function testScenarios(path, text) {
   const ids = new Set();
+  if (!isScenarioTest(path)) return ids;
   const inName = fileScenario(path.split('/').at(-1));
   if (inName) ids.add(inName);
   if (!text.includes('S-BTN-')) return ids;

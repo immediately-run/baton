@@ -2,7 +2,7 @@
 title: "Proposal — courses: sources, fields, the standard courses' PR shape, and courses that do not ship"
 description: "The parts of BATON_SPEC §5 that are designed and not built: course sources in other repositories, course-file fields the validator does not accept yet, the call and cancel leg kinds, the standard courses as PR record courses with fact legs, the courses that do not ship, runner capability checks, the leg-state branch, and bars that hold a course file."
 ---
-**Status:** scheduled — [B-62](../../tickets/B-62.mdx), [B-65](../../tickets/B-65.mdx), [B-149](../../tickets/B-149.mdx), [B-154](../../tickets/B-154.mdx)
+**Status:** scheduled — [B-11](../../tickets/B-11.mdx), [B-13](../../tickets/B-13.mdx), [B-62](../../tickets/B-62.mdx), [B-65](../../tickets/B-65.mdx), [B-148](../../tickets/B-148.mdx), [B-149](../../tickets/B-149.mdx), [B-154](../../tickets/B-154.mdx), [R3-1265](../../tickets/R3-1265.mdx)
 
 Its parts move into BATON_SPEC §5 when built.
 
@@ -116,7 +116,6 @@ and the rest; `arrives`; `reconciles`) into their sub-objects is B-554.
   | `next` | station | the runner leg that follows when nothing else is selected; the default selector reads only it, file order stops mattering, and `start_leg`, `arrives.next` and the values of `reconciles.to` go (B-554) | R-BTN-205 |
   | `kind: cancel` | leg | the leg that undoes the course's work when a ticket is cancelled (§3); at most one per course; with none, a cancelled ticket closes at once | R-BTN-168 |
   | `rank_advice`, `rank_launch` | course | schema ids (R-BTN-108) that `rank.mjs`'s `advice` and `launch` must meet; absent, they are dropped | R-BTN-152 |
-  | `display_status` | station | the status a ticket source's writer shows people for a ticket at this station (`show`, R-BTN-74): a string of 1–64 characters naming a status the source's reader posts as live | R-BTN-74, R-BTN-200 |
   | `retry` | leg | its retry policy: `{max_attempts, backoff_s, exhausted?}` | R-BTN-122 |
   | `stalled_s` | leg | how long the leg may be posted `waiting` before `baton.stalled` is raised; default 259,200 (72 h) | R-BTN-167 |
   | `on_ticket_changed` | leg | what a running leg does when its ticket's version moves: `continue` (the default) or `restart` | R-BTN-198 |
@@ -145,7 +144,6 @@ The validation these fields would add, with the field names an earlier schema us
   deadlines (R-BTN-160, R-BTN-122, R-BTN-167); `timers`, `after_s` and `choice`, which were
   timers and choice stations (`max_duration`, `stalled_s` and `expires` replace them);
   `compensate` and `kind: compensation`, which are a `kind: cancel` leg (R-BTN-168);
-  `isolation`, since how a leg runs is the runner's executor's (R-BTN-107); and
   `retry.non_retryable`, which is a type's `retryable` (R-BTN-160). A file that fails keeps the
   previous one in force and raises `baton.course-refused`.
 
@@ -263,16 +261,10 @@ courses `draft-doc`, `epic` and `branch`.
   the ticket. What a human does on the forge moves it through the courses' fact legs:
   - The PR courses' fact legs and reconcile legs are R-BTN-203's, listed in
     `docs/standard-courses.mdx`. A runner's `review` and `merge` stay runner legs.
-- **`spec-to-tickets`** (B-99) takes one merged specification — entered by `baton ticket request`
-  (`starts_from: request`), the sentence naming the spec; a `create-spec` conversation's merged
-  PR is the usual input — and files its child tickets. `decompose` drafts one ticket per spec
-  section or numbered decision into the request under its own heading, each with its tests and
-  exit criteria drafted from the spec's own words; `check` holds the set against the spec (every
-  requirement covered exactly once, no ticket without a section, dependencies drawn as the
-  spec's order implies) and fails rather than covering a gap; `file` writes the children
-  `parent:`-ed to the request (R-BTN-86) on the request's branch, and the owner's merge files
-  them all. The owner deciding against filing closes the PR and withdraws the request — a ticket status, not a course station: the filed
-  children are ordinary tickets on their own courses.
+- **`spec-to-tickets`** (B-99) already ships; its current contract is in [the standard
+  courses](../../docs/standard-courses.mdx). B-149 owns the change to a PR record course:
+  the `file` leg writes children on the request's branch, the owner's merge files them,
+  and closing the PR without merging withdraws the request without filing children.
 - **`build-app`** is a parent ticket, as `epic` is (R-BTN-124). Its only PR is `report`'s, at the end.
   `staging` and `filing` are stations because a call leg waits at the station its filing leg
   reached (§2).

@@ -4,7 +4,7 @@ description: "A recommendation, not built: a person seals a secret — an ntfy t
 ---
 # Proposal — personal secrets and notification
 
-**Status:** unscheduled
+**Status:** tickets: none yet
 
 A recommendation. An **arena** is the unit Baton
 coordinates ([vocabulary](../../docs/context/vocabulary.mdx)); the spec and the API still write
@@ -256,10 +256,10 @@ nothing; and read the events for notifier keys and person keys added that nobody
 
 ## Amends
 
-- **R-BTN-53 (§1)**: "Secrets never enter Baton" gains its one exception: a person's sealed secret,
+- `R-BTN-53` (§1): "Secrets never enter Baton" gains its one exception: a person's sealed secret,
   ciphertext Baton cannot open, which it stores and serves only to the arena's notifiers.
-- **R-BTN-33 (§1)**: the sealed-secret and channel tables beside the filter fields.
-- **R-BTN-163 (§7.3)**: the **notifier** replaces the delivery runners, and the grant flag
+- `R-BTN-33` (§1): the sealed-secret and channel tables beside the filter fields.
+- `R-BTN-163` (§7.3): the **notifier** replaces the delivery runners, and the grant flag
   `deliver_interactions` becomes the notifier duty; "records no delivery" becomes
   "records the notifier's attestation of it"; each entry's recipients; `needs-you?due=1`;
   `baton.notifier-silent`.

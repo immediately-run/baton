@@ -4,13 +4,14 @@ description: "Not built: OP scoped to a course's operator legs, which admit sess
 ---
 # Proposal — operator work
 
-**Status:** placed in BATON_SPEC on 2026-12-08 by B-327, not built. The rules are
+**Status:** scheduled — [B-328](../../tickets/B-328.mdx), [B-329](../../tickets/B-329.mdx), [B-330](../../tickets/B-330.mdx), [B-331](../../tickets/B-331.mdx), [B-332](../../tickets/B-332.mdx), [B-333](../../tickets/B-333.mdx)
+
+The design was placed in BATON_SPEC on 2026-12-08 by B-327. The rules are
 [R-BTN-121](../BATON_SPEC/05-courses.md#sec-5-6) (operator legs, `human-operator` as the
 claimant's statement), [R-BTN-372](../BATON_SPEC/09-claims.md#sec-9-1) (session claims),
 [R-BTN-373](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the operator-work read) and
 [R-BTN-374](../BATON_SPEC/08-runners.md#sec-8-3) (join requests), with the routes and table in
-[the data model and API proposal](data-model-and-api.md#session-claims-operator-work-and-join-requests);
-B-328 to B-333 build them. Where this page and the spec differ, the spec is right. This page keeps
+[the data model and API proposal](data-model-and-api.md#session-claims-operator-work-and-join-requests). Where this page and the spec differ, the spec is right. This page keeps
 the design's reasoning and its Fieldhouse notes; the owner's answers to its open decisions are
 below.
 

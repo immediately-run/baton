@@ -2,7 +2,7 @@
 title: "Proposal — scenarios and gates for designs that are not built"
 description: "The scenarios and gates of BATON_SPEC §15 whose subject is a design that is not built and that have no test: each returns to §15's tables, under its id, with the change that builds it."
 ---
-**Status:** scheduled — [B-10](../../tickets/B-10.mdx), [B-11](../../tickets/B-11.mdx), [B-12](../../tickets/B-12.mdx), [B-13](../../tickets/B-13.mdx), [B-21](../../tickets/B-21.mdx), [B-25](../../tickets/B-25.mdx), [B-41](../../tickets/B-41.mdx), [B-45](../../tickets/B-45.mdx), [B-46](../../tickets/B-46.mdx), [B-61](../../tickets/B-61.mdx), [B-62](../../tickets/B-62.mdx), [B-65](../../tickets/B-65.mdx), [B-77](../../tickets/B-77.mdx), [B-120](../../tickets/B-120.mdx), [B-137](../../tickets/B-137.mdx), [B-140](../../tickets/B-140.mdx), [B-146](../../tickets/B-146.mdx), [B-147](../../tickets/B-147.mdx), [B-148](../../tickets/B-148.mdx), [B-149](../../tickets/B-149.mdx), [B-260](../../tickets/B-260.mdx), [B-264](../../tickets/B-264.mdx), [B-422](../../tickets/B-422.mdx), [B-423](../../tickets/B-423.mdx), [R3-1235](../../tickets/R3-1235.mdx), [R3-1260](../../tickets/R3-1260.mdx), [R3-1265](../../tickets/R3-1265.mdx), [R3-1269](../../tickets/archive/R3-1269.mdx)
+**Status:** scheduled — [B-45](../../tickets/B-45.mdx), [B-77](../../tickets/B-77.mdx), [B-46](../../tickets/B-46.mdx), [R3-1265](../../tickets/R3-1265.mdx), [B-13](../../tickets/B-13.mdx), [B-148](../../tickets/B-148.mdx), [B-149](../../tickets/B-149.mdx), [B-10](../../tickets/B-10.mdx), [B-41](../../tickets/B-41.mdx), [B-21](../../tickets/B-21.mdx), [B-11](../../tickets/B-11.mdx), [B-61](../../tickets/B-61.mdx), [B-62](../../tickets/B-62.mdx), [B-65](../../tickets/B-65.mdx), [B-260](../../tickets/B-260.mdx), [B-25](../../tickets/B-25.mdx), [B-422](../../tickets/B-422.mdx), [B-423](../../tickets/B-423.mdx), [B-120](../../tickets/B-120.mdx), [B-137](../../tickets/B-137.mdx), [B-140](../../tickets/B-140.mdx), [B-452](../../tickets/B-452.mdx), [B-264](../../tickets/B-264.mdx), [R3-1235](../../tickets/R3-1235.mdx), [R3-1260](../../tickets/R3-1260.mdx), [B-12](../../tickets/B-12.mdx)
 
 Its rows move into BATON_SPEC §15 when built.
 
@@ -18,14 +18,12 @@ The design: [multi-tenancy](multi-tenancy.md). Tickets: B-45.
 
 | Scenario | Sets up | Expects |
 |---|---|---|
-| S-BTN-111 tenants share nothing | two local hosts; one's signed request, API key, MCP key and session presented to the other; a foreign URL host | `unauthenticated` (`@authority`), each refused as a random one; `404`; the second host unchanged |
 | S-BTN-112 one origin per runner and key | a ticket naming another origin; one key started for two origins; `runner register` with no origin | refused naming both origins; exit 2; exit 2 sending nothing |
 | S-BTN-113 forge ids | tokens and deliveries with matching paths and wrong ids; renames to a free, a retired and a live path; registrations without ids; a re-identification | mismatches `unauthenticated` or ignored, raised `forge-ids-mismatch`; renames tracked (`repo-renamed`), onto a live path held (rule 13) until confirmed; tombstones; `invalid-params`; re-identified only with `confirm: true` |
 | S-BTN-114 refusals clients handle | every route answers `rate-limited`, `quota`, `too-large`; endless heartbeat refusals; signature and API-key floods; ringing viewers | retry after `retry_after_s` with fresh signatures; one-shots exit non-zero; lease lost at `timeout − 4 min`; floods refused in the Worker while the runner's calls verify; rings cost ≤ one heartbeat per 10 s |
 
 | Gate | Must hold | Proved by |
 |---|---|---|
-| G-BTN-130 | A request is served only at its origin and authenticated only in its tenant; no data crosses tenants | S-BTN-111 |
 | G-BTN-132 | A runner serves only its origin and refuses one key for two | S-BTN-112 |
 | G-BTN-133 | Stored forge ids decide every token, delivery and notification; renames onto a live path are held; fences follow former paths only while free; retired rows are tombstones | S-BTN-113 |
 | G-BTN-134 | Clients back off and report `too-large`; lease upkeep has its own bucket and is never refused; failed verifications are bounded per credential and IP without refusing one that verifies | S-BTN-114 |
@@ -37,18 +35,6 @@ The design: [tickets-and-sources](tickets-and-sources.md). Tickets: B-77, B-46.
 | Scenario | Sets up | Expects |
 |---|---|---|
 | S-BTN-121 heads and resets | an unfounded head: a rewritten default branch, once and after a fetch lagging the head for 31 minutes; a post whose `parent_sha` is not the head; an administrator's forced Resync naming the new head, then the sync's post against it omitting a ticket with a hold; a forced Resync while a claim whose `snapshot_sha` the new history lacks runs, and one whose `snapshot_sha` it keeps | the sync posts nothing, releases `unfounded` and exits 1, `baton.head-unfounded` raised, and `baton.head-behind` at 30 minutes behind; `head-moved`; `head-reset` logged, the next post materialized as a first snapshot, the omitted ticket held with `baton.ticket-missing`; the first claim ends `released:off-branch` at its runner's next check, the second runs on |
-
-## A ticket source that shows positions
-
-The design: [tickets-and-sources](tickets-and-sources.md). Tickets: none yet.
-
-| Scenario | Sets up | Expects |
-|---|---|---|
-| S-BTN-237 a ticket source that shows positions | a custom fixture source exporting `file`, `withdraw`, `show` and `note` (`source.writes` naming all four) on a course whose stations carry `display_status` but one; a new ticket and its advance; the snapshot the advance's sync want starts, observed before the show's delivery, and the next one; a status set in the store by a person after the show was confirmed, then changed again over the next three snapshots; a value the fixture's reader always posts in another case; a `show` the store refuses; no source deliverer for 15 minutes; a cancel while a show is queued; a policy whose `outbox.source` names a deliverer other than `runner`; a source exporting only `note`; the markdown source; `protected` with an ejected source | placing and advancing each queue one `source-show`, the station without `display_status` none; the early snapshot judges nothing, the next confirms; the person's change queues one `source-show` and one `source-note` (`display-drift`, the station, the arrival), each later change one `source-show` and no note, never a second queued or claimed; the case-mismatched value stops after 3 unconfirmed deliveries and logs `display-unconfirmed`; the refused and the late entry are dropped and log `display-unwritable`; the cancel's `withdraw` drops the queued show; in every case no position moves, no claim is held or staled, nothing is raised or on Needs you, and the ticket's version is unchanged; the policy is refused `invalid-params`; the note-only source and the markdown source queue no show; `tickets-approved` does not hold with the ejected source |
-
-| Gate | Must hold | Proved by |
-|---|---|---|
-| G-BTN-170 | A status a ticket source shows, or fails to show, never moves a ticket, holds or stales a claim, raises a condition or reaches Needs you; a ticket has at most one `source-show` queued or claimed; only a snapshot that read the store after the latest delivery judges it; one arrival gets at most one note and at most 3 unconfirmed deliveries; a trusted runner delivers no source entry | S-BTN-237 |
 
 ## Courses that do not ship: `branch` and `epic`
 
@@ -164,7 +150,7 @@ The design: [people-and-dashboard](people-and-dashboard.md). Tickets: B-25, B-42
 
 ## The repository policy's enforcement
 
-The design: [security](security.md). Tickets: B-120, B-137, B-140, B-146, B-147, B-264.
+The design: [security](security.md). Tickets: B-120, B-137, B-140, B-452, B-264.
 
 | Scenario | Sets up | Expects |
 |---|---|---|
@@ -186,7 +172,7 @@ The design: [security](security.md). Tickets: B-120, B-137, B-140, B-146, B-147,
 
 ## Ranking views, launch candidates and launchers
 
-Tickets: R3-1269, R3-1235.
+Tickets: R3-1235.
 
 | Scenario | Sets up | Expects |
 |---|---|---|
@@ -213,22 +199,3 @@ Tickets: R3-1260, B-12, B-46.
 | G-BTN-81 | The doorbell carries rings only; a lost socket changes only latency; ≤ 1 ring a second plus a trailing one; it closes on reap, re-key, revocation, liveness loss and seal | S-BTN-53 |
 | G-BTN-108 | A full context refreshes under the claim at most `max_refreshes` times, uncounted, then suspends | S-BTN-88 |
 | G-BTN-140 | A pending grant gives nothing until accepted; declining is logged | S-BTN-120 |
-
-## Unbuilt parts of rows that stay in §15
-
-These rows stay in §15, cut to what is built. Their original text follows, for the parts a
-proposal page now holds: the forced Resync and the founded head (S-BTN-13, G-BTN-141), the
-owner's adopt (S-BTN-18), the policy's dry run (S-BTN-197), unlisted repositories (G-BTN-136) and the `out-of-course` finding
-(G-BTN-172).
-
-| Scenario | Sets up | Expects |
-|---|---|---|
-| S-BTN-13 board ordering | two syncs finishing out of order; a force-push of the default branch, read by the CLI sync and posted by hand; an administrator's forced Resync naming the new head, then a post of an unrelated `sha` and the CLI sync's refresh of the new head | head never moves back; the CLI sync posts nothing, releases `unfounded` and `baton.head-unfounded` is raised, and the hand-made post is `head-moved`; after the reset (`head-reset`), the unrelated post is `head-moved` and the refresh is accepted and materialized as a first snapshot |
-| S-BTN-18 Baton owns the position | a suspension at `reviewed` whose named evidence never posted; a push rewriting a held ticket's frontmatter and closes to an earlier station; a human's merge on a leg declaring `arrives: {fact: …}`, and on one that does not; `adopt` with no `--at` on a course that implies a station, by a key on `approvers`, by an owner key not on it under `protected`, by a granted runner's key, with `--ran review`, and during an active claim with an unconfirmed end | the suspension's position stands and it is flagged unconfirmed at 6 h; the push moves nothing, its counts unchanged, the implied station shown on the ticket's view and nothing raised; the first merge moves the ticket with a `fact-arrival` row, the second is recorded `arrival-unapplied` and raises nothing; the approver's adopt moves it with `history-adopted`, both positions and the path's `adopted` entry, the other owner key's and the runner's are `forbidden`, `--ran review` adds one `review` run toward `max_runs`, and the active claim is released and fenced first and its unconfirmed end superseded |
-| S-BTN-197 the repository policy | a new repository; a new `git` repository, and `protected` applied to one whose `forge_identities` human identity is the hook's pusher identity; `protected` applied with no human identity; the `protected` preset applied, a human identity set, by an owner key holding no `human_only` key, then by one with a `human_only` key; `protected-hardware` on a repository whose `human_key` is `any`; then `merge.reviews.count` raised and lowered by an owner key, by an MCP key, and by a `human_only` key under `approvers: [human]`; two owners setting it from one `base_version`; from `cooperative`, an MCP key and then an owner key setting `approvers: [human]`; `apply protected --dry-run` on a repository with a runner delivering `source` and a queued `merge` leg; a re-apply of `protected` after the fact reader's `service:` key is named; an export and an import | the `cooperative` values; the `plain-git` values, and `protected`'s; `invalid-params` naming `forge_identities`; the first apply refused, the second stored without the preset's name, every guarantee but `human-gates-hardware` held; `protected-hardware` refused until a `human_only` key meeting `hardware` owns the repository, then `human-gates-hardware` held; the owner key's changes `forbidden` both ways, the MCP key's refused (a delegated key changes no policy), the human key's accepted and logged with `changed`; the second `conflict`; the MCP key refused, the owner key's accepted; the dry run names the deliverer and the leg it would stop and writes nothing; the re-apply keeps the named key and raises no `baton.fact-reader-missing`; the import keeps every version and refuses a broken chain |
-
-| Gate | Must hold | Proved by |
-|---|---|---|
-| G-BTN-141 | A rewritten default branch is adopted only by an administrator's forced Resync, never by a post, whoever posted it; a lagging fetch posts nothing; an unfounded head raises `baton.head-unfounded`; a reset holds the tickets the new head lacks with `baton.ticket-missing` | S-BTN-13, -121 |
-| G-BTN-136 | Reach beyond the arena is `code_repos`, and by name only for an arena that lists none under `repos.unlisted: by-name`; patterns follow the grammar; input digests are verified before a leg runs | S-BTN-116, -238 |
-| G-BTN-172 | Baton, the sync and the runners verify no commit signature, and no board post or claim answer carries a signature record or a signed-brief flag; who landed a ticket's last change is the forge's pusher record alone, its `human` decided once against the policy then in force; while a policy protects control paths, a default-branch push that changes a path the floor names outright, or is recorded truncated, and whose head neither a trusted leg's reported end nor a named fact reader's `pr-merged` arrival names, is an `out-of-course` finding, one per head, listed after 15 minutes, that refuses and holds nothing | S-BTN-220, -237 |
