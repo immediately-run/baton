@@ -11,6 +11,7 @@
 // a floor is a floor because the read lists it. Every value is a read's text (§12.3) — the
 // policy document a pretty-printed blob.
 import { ReadGate } from '../../app/Refusal';
+import { Link, pathOrNull } from '../../app/router';
 import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
@@ -155,6 +156,7 @@ function SettingValue({ name, value }: { name: string; value: unknown }) {
 
 export function SettingsScreen({ params, repository }: ScreenProps) {
   const read = useGrants(params.repository);
+  const bars = pathOrNull('repository/bars', { repository: params.repository });
   return (
     <>
       <PageHeader title="Settings" sub="What this repository’s owners set in Baton, which no push changes." />
@@ -177,6 +179,7 @@ export function SettingsScreen({ params, repository }: ScreenProps) {
                     { head: 'What it decides', cell: ([k]) => <span className="setting-meaning">{SETTING_MEANING[k] ?? '—'}</span> },
                   ]}
                 />
+                {bars ? <p className="hint">View owner bars on <Link to={bars}>Bars</Link>.</p> : null}
               </Section>
               <Section title="The registry’s" hint="An administrator’s, shown here so an owner need not ask.">
                 <KeyValues rows={[

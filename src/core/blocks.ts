@@ -769,10 +769,13 @@ export class Blocks {
     if (o?.hold) other.push({ kind: 'hold', detail: { reason: o.hold_reason } });
     if (o?.retry_after != null && o.retry_after > now) other.push({ kind: 'backoff', detail: { retry_after: o.retry_after } });
     // Match the requested leg and use only the eligibility facts needed for the bar, not fleet holdings.
+    // The eligibility predicates mirror claimFleetSql and grantedKeySql; keep this query static.
     for (const b of this.named<{ id: number; tag: string }>(`WITH eligible AS (
-      SELECT w.id FROM runners w JOIN credentials c ON c.id = w.credential_id WHERE ${claimFleetSql(':now')}
+      SELECT w.id FROM runners w JOIN credentials c ON c.id = w.credential_id
+      WHERE w.reaped_at IS NULL AND w.last_seen_at + w.lease_timeout_ms > :now
+      AND w.kind != 'legacy' AND c.revoked_at IS NULL
       AND (:runner IS NULL OR w.id = :runner)
-      AND (NOT COALESCE(${grantedKeySql('c.created_by')}, 0) OR EXISTS (
+      AND (NOT COALESCE((c.created_by LIKE 'owner:%' OR c.created_by LIKE 'admin:%'), 0) OR EXISTS (
         SELECT 1 FROM runner_grants g WHERE g.credential_id = c.id AND g.repository_id = :repo AND g.revoked_at IS NULL))
     ) SELECT b.id, b.tag FROM owner_bars b WHERE b.repository_id = :repo AND b.lifted_at IS NULL
       AND b.starts_at <= :now AND (b.ends_at IS NULL OR b.ends_at > :now) AND b.course IN ('*', :course)

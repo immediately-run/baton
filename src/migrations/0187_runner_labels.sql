@@ -7,10 +7,12 @@ ALTER TABLE claim_legs DROP COLUMN started_observation;
 
 ALTER TABLE runner_tags RENAME TO runner_labels;
 -- `kind = 'legacy'` still distinguishes imported leases from heartbeat-managed leases.
-INSERT OR IGNORE INTO runner_labels (runner_id, tag)
-  SELECT id, 'kind:' || kind FROM runners WHERE kind <> 'legacy';
-INSERT OR IGNORE INTO runner_labels (runner_id, tag)
-  SELECT id, 'model:' || model_id FROM runners WHERE model_id IS NOT NULL AND kind <> 'legacy';
+INSERT INTO runner_labels (runner_id, tag)
+  SELECT id, 'kind:' || kind FROM runners WHERE kind <> 'legacy'
+  ON CONFLICT (runner_id, tag) DO NOTHING;
+INSERT INTO runner_labels (runner_id, tag)
+  SELECT id, 'model:' || model_id FROM runners WHERE model_id IS NOT NULL AND kind <> 'legacy'
+  ON CONFLICT (runner_id, tag) DO NOTHING;
 ALTER TABLE runners DROP COLUMN model_id;
 
 -- Keep open no-progress decisions stable when the removed setting was empty.

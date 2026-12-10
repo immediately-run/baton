@@ -35,6 +35,21 @@ export function rewindResourceRetirement(sql: SqlStorage): void {
   sql.exec('PRAGMA foreign_keys = ON');
 }
 
+/** S-BTN-33: a tagged runner and an imported lease in the schema before runner labels. */
+export function seedPreRunnerLabels(sql: SqlStorage): void {
+  rewindOutsideNeeds(sql);
+  for (const m of MIGRATIONS.filter(({ id }) => id > 155 && id < 187)) {
+    sql.exec(m.sql);
+    sql.exec('INSERT INTO _baton_migrations VALUES (?, 1)', m.id);
+  }
+  sql.exec("INSERT INTO credentials (id, hostname, allowed_capabilities, kind) VALUES ('fixture', 'host', '[]', 'runner')");
+  sql.exec(`INSERT INTO runners (id, hostname, session_name, secret_hash, credential_id, harness, kind, model_id,
+    lease_timeout_ms, settings_hash, first_seen_at, last_seen_at) VALUES
+    (7, 'host', 'active', 'active', 'fixture', 'test', 'vm', 'provider/example:free', 900000, '', 1, 1),
+    (8, 'host', 'imported', 'imported', 'fixture', 'test', 'legacy', NULL, 900000, '', 1, 1)`);
+  sql.exec("INSERT INTO runner_tags VALUES (7, 'family:a'), (7, 'kind:vm')");
+}
+
 /** S-BTN-338: old queue notices and refusal counts in a cut-over arena. */
 export function seedLegacyQueueHealth(sql: SqlStorage, now: number): void {
   sql.exec("UPDATE repositories SET cutover_at = 1 WHERE id = 'docs'");
