@@ -1,4 +1,6 @@
+import questionSources from './0176_question_sources.sql';
 import ownerConditions from './0178_owner_conditions.sql';
+import runRestarts from './0179_run_restarts.sql';
 import { DROP_TIERS_MIGRATION } from '../core/deprecated';
 import dropTiers from './0142_drop_tiers.sql';
 // The numbered schema migrations, applied in order before the object serves (BATON_SPEC §3).
@@ -342,7 +344,9 @@ export const MIGRATIONS: Migration[] = [
       WHERE kind = 'runner' AND revoked_at IS NULL AND public_key GLOB 'bak_* sha256:*'`, at + 90 * DAY_MS, at);
   } },
   { id: 174, sql: retireCheckSettings },
+  { id: 176, sql: questionSources },
   { id: 177, sql: syncAttestationParts },
+  { id: 179, sql: runRestarts },
   { id: 181, sql: forgeNotifications },
   { id: 182, sql: sessionJoin },
   { id: 183, sql: hardwareEnrollment },
