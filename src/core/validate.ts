@@ -351,10 +351,8 @@ export function checkDeclaredCourses(rawCourses: unknown): Heartbeat['courses'] 
   });
 }
 
-export function checkHeartbeatActivity(at: number | undefined, startedAt: number, latestAt: number): void {
-  if (at === undefined) return;
-  if (at < startedAt) bad('last_activity_at', 'must not predate the runner session');
-  if (at > latestAt) bad('last_activity_at', 'is ahead of the server clock beyond allowed skew');
+export function checkHeartbeatActivity(at: number | undefined, startedAt: number, latestAt: number): number | undefined {
+  return at !== undefined && at >= startedAt && at <= latestAt ? at : undefined;
 }
 
 export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartbeat {
@@ -378,7 +376,6 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
   // R-BTN-22: the skills version is each course's version, declared per course; a sidecar that
   // still sends `skills_version` is not refused for it.
   const courses = checkDeclaredCourses(b.courses ?? []);
-  if (b.last_activity_at !== undefined && !isTime(b.last_activity_at)) bad('last_activity_at', 'must be epoch ms');
   if (b.test_harness !== undefined && typeof b.test_harness !== 'boolean') bad('test_harness', 'must be a boolean');
   if (b.isolation !== undefined && !ISOLATIONS.includes(b.isolation as Heartbeat['isolation'])) bad('isolation', `must be one of ${ISOLATIONS.join(', ')}`);
   // R-BTN-107: the executor's own statement, matched by name like a declared capability. A
@@ -440,7 +437,7 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     isolation: (b.isolation ?? 'process') as Heartbeat['isolation'],
     lease_timeout_s: clampLease(b.lease_timeout_s),
     courses,
-    last_activity_at: b.last_activity_at as number | undefined,
+    last_activity_at: isTime(b.last_activity_at) ? b.last_activity_at as number : undefined,
     test_harness: b.test_harness === true,
     fenced: checkFenced(b.fenced),
     couriers: checkCouriers(b.couriers),
