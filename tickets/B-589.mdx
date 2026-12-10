@@ -1,0 +1,48 @@
+---
+id: B-589
+status: available
+topics: [baton, tickets]
+owns: {}
+prs: []
+title: "B-589 — Owner-only criteria are declared at filing: the ticket check flags them without a needs entry"
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "baton tickets check (and Dibber's filing skill) warn when a live ticket's criteria name owner-only acts (on production, live, the owner rules, records, runs, confirms) and it has no needs entry, so the need is declared when the ticket is filed, not discovered by a leg."
+updated: 2026-12-10
+---
+
+**Brief:** the owner, 2026-12-10, asked "how can we avoid this class of intervention in the future?"
+after several tickets needed a hand-landed `needs:` line (B-566, B-418, B-541, B-296, B-553); "yes" to filing this.
+
+**Spec:** [§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (outside needs, `person` entries),
+[R-BTN-163](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (notify conditions).
+
+**Depends on:** none. **Related:** B-587, B-588, B-589 (the three filed together); FLDH-141 (delivery).
+
+## Why
+
+Every hand-landed `needs:` line of 2026-12-09 and 12-10 declared owner-only work that the ticket's own text already named ("the owner rules", "on the production database", "live acceptance", "records"), but nothing asked for the need at filing.
+
+## What to build
+
+1. **The check.** `baton tickets check` reports advice for a live ticket whose plan or exit criteria contain owner-only phrasing (a configurable list: "on production", "live", "the owner rules", "the owner records", "the owner runs", "the owner confirms") and that has no `needs:` entry.
+2. **The skill.** The ticket-filing skill asks for a `needs:` entry when the description names such an act.
+
+### Exit criteria
+
+- [ ] A test: a ticket whose criterion says "the owner runs the query on production" and has no `needs:` gets the advice; with a `person` need it does not.
+- [ ] `npm test` green.
+
+### Trust
+
+Advice only: it changes no ticket and blocks nothing.
+
+### Invariants
+
+- The check's findings stay findings and its advice stays advice.
+
+## Status
+
+_filed 2026-12-10 with the owner's "yes"; the id is Baton's sequence. Written by hand._
