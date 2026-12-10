@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { keyCall, payload, course, rows, setAdminKeys, setClock, syncCall, cutover, ORIGIN, TOKENS } from '../helpers';
+import { keyCall, payload, course, rows, seedMessage, setAdminKeys, setClock, syncCall, cutover, ORIGIN, TOKENS } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { Runner } from '../../src/runner/runner';
 import { BatonApi } from '../../src/runner/api';
@@ -270,9 +270,9 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
             if (timeoutEnd) {
               // Seed the pending alarm at the race boundary. The startup heartbeat really
               // delivers it, and real core rejects the older saved end on replay.
-              await rows(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status)
-                VALUES ('release', ?, 'server', ?, ?, 'pending')`,
-              JSON.stringify({ ticket_id: claim.ticket_id, reason: 'leg-timeout', deadline_at: T0 }), retired.runner_id, T0);
+              await seedMessage({ kind: 'release', from_principal: 'server', to_runner_id: retired.runner_id!,
+                sent_at: T0, status: 'pending',
+                payload_json: JSON.stringify({ ticket_id: claim.ticket_id, reason: 'leg-timeout', deadline_at: T0 }) });
             }
             runner = makeRunner();
             await runner.tick(); // A beat must not mistake a parked end for an orphaned claim.
