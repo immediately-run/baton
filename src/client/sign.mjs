@@ -44,7 +44,7 @@ export function signingKey(file, keygen = KEYGEN) {
   const listing = run(['-l', '-E', 'sha256', '-f', file], {}, keygen);
   const fingerprint = listing.status === 0 ? /\b(SHA256:[A-Za-z0-9+/]{43})\b/.exec(listing.stdout)?.[1] ?? null : null;
   if (!fingerprint) throw new Error(`${file} is not an SSH key ssh-keygen can read${reason(listing) ? ` (${reason(listing)})` : ''}`);
-  return { file, fingerprint };
+  return { file, fingerprint, securityKey: /\((?:ECDSA|ED25519)-SK\)\s*$/m.test(listing.stdout) };
 }
 
 /** R-BTN-159: an API key, `bak_<id>_<secret>` — an administrator's, an owner's or a runner's.
@@ -82,15 +82,27 @@ export function signatureBase({ method, url, digest, params }) {
   ].join('\n');
 }
 
-/** The headers that sign one request with `key`. `now` is epoch milliseconds. */
-/** @param {{method: string, url: string | URL, body?: string | null, key: ReturnType<typeof signingKey>, now?: number}} input */
-export function signHeaders({ method, url, body, key, now = Date.now() }, keygen = KEYGEN) {
+/** Prepare the exact signature base before allowing the caller to confirm it. */
+/** @param {{method: string, url: string | URL, body?: string | null, key: {file: string, fingerprint: string}, now?: number}} input */
+export function prepareSignature({ method, url, body, key, now = Date.now() }, keygen = KEYGEN) {
   const digest = contentDigest(body ?? '');
   const nonce = randomBytes(16).toString('base64url');
   const params = `("@method" "@authority" "@path" "@query" "content-digest");created=${Math.floor(now / 1000)};nonce="${nonce}";keyid="${key.fingerprint}";tag="${NAMESPACE}"`;
   const base = signatureBase({ method, url, digest, params });
-  const r = run(['-Y', 'sign', '-f', key.file, '-n', NAMESPACE, '-q'], { input: base }, keygen);
+  return { base, sign: () => {
+    const blob = signMessage(key.file, NAMESPACE, base, keygen);
+    return { 'Content-Digest': digest, 'Signature-Input': `sig1=${params}`, Signature: `sig1=:${blob}:` };
+  } };
+}
+
+/** @param {string} file @param {string} namespace @param {string} message */
+export function signMessage(file, namespace, message, keygen = KEYGEN) {
+  const r = run(['-Y', 'sign', '-f', file, '-n', namespace, '-q'], { input: message }, keygen);
   if (r.status !== 0) throw new Error(`ssh-keygen -Y sign failed (${reason(r)})`);
-  const blob = r.stdout.split('\n').filter((l) => l && !l.startsWith('-----')).join('');
-  return { 'Content-Digest': digest, 'Signature-Input': `sig1=${params}`, Signature: `sig1=:${blob}:` };
+  return r.stdout.split('\n').filter((l) => l && !l.startsWith('-----')).join('');
+}
+
+/** @param {Parameters<typeof prepareSignature>[0]} input */
+export function signHeaders(input, keygen = KEYGEN) {
+  return prepareSignature(input, keygen).sign();
 }

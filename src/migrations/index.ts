@@ -80,7 +80,10 @@ import executorReady from './0171_executor_ready.sql';
 import retireCheckSettings from './0174_retire_check_settings.sql';
 import retireResourceBlocks from './0170_retire_resource_blocks.sql';
 import retryConditions from './0175_retry_conditions.sql';
+import syncAttestationParts from './0177_sync_attestation_parts.sql';
 import sessionJoin from './0182_session_join.sql';
+import hardwareEnrollment from './0183_hardware_enrollment.sql';
+import queueHealthReport from './0186_queue_health_report.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -338,6 +341,12 @@ export const MIGRATIONS: Migration[] = [
       WHERE kind = 'runner' AND revoked_at IS NULL AND public_key GLOB 'bak_* sha256:*'`, at + 90 * DAY_MS, at);
   } },
   { id: 174, sql: retireCheckSettings },
+  { id: 177, sql: syncAttestationParts },
   { id: 181, sql: forgeNotifications },
   { id: 182, sql: sessionJoin },
+  { id: 183, sql: hardwareEnrollment },
+  { id: 186, sql: queueHealthReport, backfill: (store, _random, now) => {
+    store.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+      WHERE outcome = 'open' AND type IN ('baton.' || 'unclaimable', 'baton.' || 'runner-starved', 'baton.' || 'no-runner', 'baton.' || 'capability-missing')`, now());
+  } },
 ];

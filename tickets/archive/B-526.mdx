@@ -1,9 +1,9 @@
 ---
 id: B-526
-status: available
+status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/787]
 title: "B-526 — Regenerating the standard courses also regenerates Baton's own create-pr legs"
 depends_on: []
 order: 1313
@@ -11,12 +11,12 @@ tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "A Dibber pin bump regenerates .baton/courses/standard-*/ but not Baton's own .baton/courses/create-pr/legs/*.mjs, so main's create-pr legs drift from the standard ones until someone copies them over. Regenerate them in the same step, and fail the suite when they differ."
-updated: 2026-12-06
+updated: 2026-12-09
 ---
 
 **Brief:** the owner, 2026-12-06, in the bering supervising session, said yes to filing this. This line was written by that session's agent, so it is the owner's word only where Baton's record says a human landed it.
 
-**Spec:** [BATON_SPEC §5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) ([R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1), course directories and sources).
+**Spec:** [BATON_SPEC §5.1](../../spec/BATON_SPEC/05-courses.md#sec-5-1) ([R-BTN-134](../../spec/BATON_SPEC/05-courses.md#sec-5-1), course directories and sources).
 
 **Depends on:** none.
 
@@ -57,7 +57,7 @@ No new input: both trees are committed files in this repository, and the regener
 
 ### Invariants
 
-- [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1): a course is what its source names. Baton's own
+- [R-BTN-134](../../spec/BATON_SPEC/05-courses.md#sec-5-1): a course is what its source names. Baton's own
   create-pr course stays an own course with its own `course.json`; only its copied leg files follow the
   standard ones, and its three own instruction files are never overwritten.
 - The standard source trees stay exactly what `baton repo init --check` expects (B-139): this change adds a
@@ -66,3 +66,7 @@ No new input: both trees are committed files in this repository, and the regener
 ## Status
 
 _filed 2026-12-06._
+
+_2026-12-09: available, https://github.com/immediately-run/baton/pull/787._
+
+_2026-12-09: done, https://github.com/immediately-run/baton/pull/787._

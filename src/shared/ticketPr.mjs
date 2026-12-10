@@ -18,8 +18,8 @@
 // entry may carry the FORGE's reading of the same commit (the account the commit's author and
 // committer EMAILS map to — an association the commit's writer steers by choosing the email, so
 // it is printed as email-derived, never as an identity stronger than git's own names), the fact
-// B-126 adds. No commit signature is read: Baton verifies none (BATON_SPEC R-BTN-194), and the
-// forge's verdict on one would say only that some key signed. A runner without forge access
+// B-126 adds. This view does not read commit signatures: the forge's verdict on one would say
+// only that some key signed, not that an owner signed the brief (R-BTN-194). A runner without forge access
 // shows git's reading alone and must say so beside it, never present it as the forge's.
 /** The fields a status-only change may touch: the ticket's own progress, nothing that steers
  *  work (the control fields are the opposite set, B-126 item 1). `updated` is the filing's

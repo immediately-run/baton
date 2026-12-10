@@ -83,7 +83,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `sync_keys` | `fingerprint` | `repository_id`, `role`, `public_key` (unique), `added_by`, `added_at`, `revoked_at` | Sync keys, one arena each (R-BTN-93) |
 | `repository_policies` | `(repository_id, version)` | `policy_json` (its `floors` list a field), `hash`, `previous_hash`, `changed_by`, `approver`, `preset`, `at` | Each policy version, append-only (R-BTN-188, R-BTN-189) |
 | `policy_floors` | `(repository_id, name)` | `guarantees` JSON, `remove_by` (`human`\|`owner`), `added_by`, `added_at` | Legacy backing rows for policy floors (R-BTN-189) |
-| `human_keys` | `fingerprint` | `public_key`, `added_by`, `added_at`, `revoked_at` | Tenant-wide human-only key register (R-BTN-185) |
+| `human_keys` | `fingerprint` | `public_key`, `added_by`, `added_at`, `revoked_at`, `hardware_attestation` | Tenant-wide human-only key register (R-BTN-185) |
 | `couriers` | `(credential_id, repository_id, asks)` | — | Personal couriers' arena and `asks` assignments; retiring, removed by B-563 |
 | `dashboard_cookies` | `value_hash` (SHA-256 of a cookie value) | `browser_id`, `replaced_at` (NULL for the browser's current value), `expires_at` | A browser's cookie values, kept while any of its sessions lives, so a replaced one in use ends them (R-BTN-155); not built (B-76) |
 | `webauthn_credentials` | `credential_id` | `for_key` (the person's key it serves), `public_key`, `signed_by` (the human-only key), `registered_at`, `suspended_at`, `revoked_at` | Security keys for a session's human acts under `hardware` (R-BTN-185); not built (B-340) |
@@ -104,8 +104,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `runner_capabilities` | `(runner_id, capability)` | `declared`, `provided` | Declared capabilities, expanded, and the executor's (R-BTN-107, R-BTN-121) |
 | `runner_effective_caps` | `(runner_id, repository_id, capability)` | — | Each runner's capabilities as its grants admit them: per granted arena for an owner- or administrator-made key, under `''` for any other key; `runner:` names always. Derived from `runner_capabilities` and the grants by triggers; what candidate matching reads (§6.6, R-BTN-58, R-BTN-121) |
 | `runner_idle` | `runner_id` | `started_at`, `notified` | The runner's current idle episode, one per runner, kept across host restarts (§8, B-244) |
-| `runner_starvation` | `(runner_id, repository_id, code)` | `since`, `count`, `limits_json` (a `max-claims` row's count by ceiling and its latest refusal's two ceilings, R-BTN-72; not built, B-582) | Refusal streak evidence for `baton.runner-starved` (§8.3) |
-| `queue_refusals` | `(ticket_id, leg, queued_since, runner_id, code)` | `repository_id`, `count`, `limits_json` (a `max-claims` row's count by ceiling; not built, B-582) | Exclusion counts by asker for the current queue episode (R-BTN-75) |
+| `queue_refusals` | `(ticket_id, leg, queued_since, runner_id, code)` | `repository_id`, `count`, `limits_json` (a `max-claims` row's count by ceiling; not built, B-582) | Exclusion counts by asker for the current queue episode (R-BTN-79) |
 | `queue_claim_observations` | `id` | `payload_json`, `count` | Pending claim outcomes, containing subjects and codes only, folded in claim order by the alarm (R-BTN-75) |
 | `queue_observation_facts` | `ticket_id` | `repository_id`, `payload`, `page_id` | Runner-independent queue filter fields and gate inputs, refreshed by source writes for claim-time accounting (R-BTN-75) |
 | `queue_observation_pages` | `id` | `repository_id`, `used`, `payload` | Packed queue facts for the claim-time evidence read, independent of the matching prefix (R-BTN-75) |
@@ -184,6 +183,7 @@ or one of the event kinds §13.8 marks as history rows.
 | `ticket_overrides` | `ticket_id` | `expedite`, `hold`, `hold_reason`, `route_leg`, `route_station`, `override_kind` (`owner`\|`baton`), `set_by`, `set_at` | Expedite and hold (§6), and the queued leg Baton or the owner chose, held until the station changes (R-BTN-12, R-BTN-83, R-BTN-116, R-BTN-122) |
 | `suspension_samples` | `ticket_id` | `claim_id`, `state` | Last comparable suspension and its accepted ticket state (R-BTN-163) |
 | `ticket_evidence` | `(ticket_id, ref)` | `kind` (`merged-early`, `mention`, `fact`), `leg` (for `fact`), `found_at`, `claim_id` (the reconcile leg's claim that carried it), `weighed_at` (NULL until that leg's finishing position) | Evidence of work done outside Baton (R-BTN-203, R-BTN-39) |
+| `sync_attestation_parts` | `(repository_id, part)` | `attestations` (JSON) | Temporary fragments of the outstanding observation's board post (§4.4) |
 | `reconcile_displaced` | `ticket_id` | `leg`, `station`, `recorded_at` | The leg a queued reconcile leg displaced, at the station it was queued; cleared as R-BTN-39 says (R-BTN-39) |
 | `pending_fact_arrivals` | `(ticket_id, ref)` | `leg`, `reached`, `next_leg`, `found_at` | A fact arrival that reached a held ticket, applied in `found_at` order once the hold lifts (R-BTN-203, R-BTN-39) |
 | `owner_bars` | `id` | `repository_id`, `course` (an id or `*`), `tag`, `legs` JSON, `applies` (`claim`\|`claim+advance`), `starts_at`, `ends_at`, `release_holders`, `reason`, `set_by`, `lifted_at` | R-BTN-67 |
