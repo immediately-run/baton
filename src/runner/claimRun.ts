@@ -13,7 +13,7 @@ import { outsideScope, pushesBetween, readRefState, type RefState } from './audi
 import { CourseSourceUnavailable } from '../defaults/cli';
 import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
 import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
-import { SessionLifecycle, startObserved } from './lifecycle';
+import { awaitKeptStop, SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
 import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
@@ -50,6 +50,8 @@ export interface Resume {
   ctx: Record<string, unknown>;
   handle: Handle;
   reviewTicketDir?: string;
+  kept?: PersistedClaim['kept'];
+  lifecycle?: SessionLifecycle;
 }
 
 /** The leg call in flight: its executor call, through which an abort line or a kill reaches it. */
@@ -100,7 +102,7 @@ interface Inflight {
   legAt: number;
   child: LegChild | null;
   /** Resolved by the next tick's view of the snapshot's next legs (the short-wait re-read). */
-  waiters: ((next: NextLegs) => void)[];
+  waiters: ((next: NextLegs | null) => void)[];
 }
 
 interface PreparedClaim {
@@ -169,6 +171,7 @@ interface ClaimHost {
   retire(run: ClaimRun): void;
   isStopping(): boolean;
   isDraining(): boolean;
+  stopWaiting?: AbortSignal;
   homeAdvanced?(): void;
   placementFailed?(kind: SessionKind): void;
   legPlaced?(): void;
@@ -334,7 +337,7 @@ export class ClaimRun {
   /** B-188: the clone this claim holds (`<clonesDir>/<n>`), null in the home checkout. */
   cloneIndex: number | null = null;
   /** R-BTN-72 (B-188): the running leg's place, persisted for a restart's reattach. */
-  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir'> = {};
+  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept'> = {};
   /** Kept separately from the running leg's context, which may omit the ticket file. */
   verifiedTicketText?: string;
   private reviewTicketDir?: string;
@@ -352,7 +355,7 @@ export class ClaimRun {
   constructor(
     readonly checkout: string,
     private readonly o: ClaimOptions,
-    private readonly state: Pick<StateFile, 'get' | 'view'>,
+    private readonly state: Pick<StateFile, 'get' | 'view' | 'rememberKeptStop' | 'forgetKeptStop' | 'forgetKeptEnd'>,
     private readonly executor: Pick<Executor, 'source' | 'start' | 'stop' | 'exec' | 'end' | 'authenticationHealth' | 'placementHealth'> & Partial<Pick<Executor, 'api'>>,
     private readonly sidecar: Pick<Sidecar, 'tick' | 'leaseLost' | 'parkEnd' | 'ackEnd'>,
     private readonly host: ClaimHost,
@@ -421,6 +424,7 @@ export class ClaimRun {
     // landed first, so its message is never acknowledged away (§6.13, §9).
     if (this.pendingAbort && !(signal === 'release' && this.pendingAbort.signal !== 'release')) return;
     this.pendingAbort = { signal, reason, error };
+    this.wakeWait();
     // The wire carries §6.13's closed reason set: a course change stops the leg the way a
     // release does — at its next safe point — so that is the signal it gets.
     const child = this.inflight.child;
@@ -434,8 +438,13 @@ export class ClaimRun {
 
   fence(): void {
     this.lost = true;
+    this.wakeWait();
     this.killLeg();
     void this.stopSession('lease-lost');
+  }
+
+  private wakeWait(): void {
+    for (const w of this.inflight?.waiters.splice(0) ?? []) w(null);
   }
 
   get heartbeatLeg() {
@@ -540,15 +549,50 @@ export class ClaimRun {
     const env: Record<string, string | undefined> = { ...host, BATON_PARENT: String(this.state.get().runner_id ?? ''), BATON_STATE: this.state.view };
     return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'));
   }
-  async stopSession(reason: string): Promise<void> {
-    const s = this.session;
-    this.session = null;
-    if (this.place.handle) {
-      // R-BTN-72 (B-188): a stopped session is nothing a restart could reattach to.
-      this.place = { ...this.place, handle: null };
-      this.host.savePlace(this);
+  private stoppingSession: Promise<void> | null = null;
+
+  private rememberKeptStop(end?: Record<string, unknown>): void {
+    if (this.claimId != null && this.place.kept) {
+      this.state.rememberKeptStop(this.claimId, this.place.handle ?? null, end);
     }
-    if (s) await this.executor.stop(s.handle, reason).catch((e) => this.o.log(`baton: the executor's stop failed (${msg(e)})`));
+  }
+
+  async stopSession(reason: string): Promise<void> {
+    if (this.stoppingSession) return await this.stoppingSession;
+    const s = this.session;
+    if (!s) return;
+    const saved = this.place.handle?.session_id === s.handle.session_id ? this.place.handle : null;
+    const kept = this.place.kept != null;
+    this.rememberKeptStop();
+    this.session = null;
+    this.stoppingSession = (async () => {
+      // Do not offer the retiring session to another hook, but keep its handle here for one retry.
+      const stop = () => this.executor.stop(s.handle, reason);
+      try {
+        if (kept) {
+          await awaitKeptStop(async (signal) => {
+            try {
+              await stop();
+            } catch (e) {
+              signal.throwIfAborted(); // Do not retry a rejection that arrives after shutdown.
+              this.o.log(`baton: the executor's stop failed (${msg(e)}) — retrying once`);
+              await stop();
+            }
+          });
+        } else {
+          await stop();
+        }
+      } catch (e) {
+        this.o.log(`baton: the executor's stop failed (${msg(e)})${kept && saved ? ' — saved for the next restart' : ''}`);
+        return;
+      }
+      if (saved && this.place.handle === saved) {
+        this.place = { ...this.place, handle: null };
+        this.host.savePlace(this);
+      }
+      if (kept && saved) this.state.forgetKeptStop(saved.session_id);
+    })();
+    try { await this.stoppingSession; } finally { this.stoppingSession = null; }
   }
 
   private dropReviewTicket(): void {
@@ -854,13 +898,23 @@ export class ClaimRun {
   }
 
   async runClaim(claim: ClaimAnswer, reattached?: Resume): Promise<ClaimOutcome> {
-    const prepared = await this.prepareClaim(claim, reattached);
-    if ('end_reason' in prepared) return prepared;
-    this.reviewTicketDir = reattached?.reviewTicketDir;
+    // Take ownership before preparation so even a failed course load stops a reattached handle.
+    if (reattached) {
+      this.session = { handle: reattached.handle, checkout: this.checkout,
+        ...(reattached.lifecycle ? { observed: { lifecycle: reattached.lifecycle, brief: {} } } : {}) };
+      this.reviewTicketDir = reattached.reviewTicketDir;
+    }
+    let prepared: PreparedClaim | ClaimOutcome | undefined;
     try {
+      prepared = await this.prepareClaim(claim, reattached);
+      if ('end_reason' in prepared) return prepared;
       return await this.legLoop(claim, prepared, reattached);
     } finally {
-      await this.cleanupClaim(prepared);
+      if (prepared && !('end_reason' in prepared)) await this.cleanupClaim(prepared);
+      else if (reattached) {
+        await this.stopSession('claim-ended');
+        this.dropReviewTicket();
+      }
     }
   }
 
@@ -1004,15 +1058,17 @@ export class ClaimRun {
     // R3-1236's course slot: the claim answer's advice, handed to the stub as `ctx.advice`.
     let advice = (claim.advice ?? null) as unknown;
     // The first leg is the claim response's queued leg (R-BTN-83); the first advance starts it.
-    const legName = (reattached?.leg ?? claim.legs?.[0] ?? null) as string | null;
-    let at = (reattached?.at ?? claim.station) as string;
+    const kept = reattached?.kept;
+    const legName = (kept?.leg ?? reattached?.leg ?? claim.legs?.[0] ?? null) as string | null;
+    let at = (kept?.at ?? reattached?.at ?? claim.station) as string;
     let nextLegs = claim.next ?? [];
     if (legName == null) return await this.finish(claimId, { end_reason: 'done', reached: at }, null);
     // B-106 (R-BTN-178): the claim's first leg may require a lock this runner can no longer
     // take — the server's declaration can be a beat behind the lock (the staleness loop's
     // grant-less break, a lost state file). The claim suspends at once, touching nothing: no
     // advance, no leg run, and the locks the claim would have used are released.
-    if (!(await this.host.ensureLegLocks(this, legName, course))) {
+    const locked = await this.host.ensureLegLocks(this, legName, course);
+    if (!locked && !kept) {
       if (!reattached) return await this.finish(claimId, { end_reason: `suspended:${claim.station}`, reached: claim.station, next: legName }, null);
       this.o.log(`baton: ${ticket}'s reattached ${legName} runs on without its lock (R-BTN-178)`);
     }
@@ -1020,10 +1076,17 @@ export class ClaimRun {
     let run: number | null = null;
     let resolvedInputs: ResolvedInput[] = [];
     if (reattached) {
-      this.legSeq = reattached.seq;
+      this.legSeq = kept ? kept.seq : reattached.seq;
       const g = reattached.ctx.snapshot as { path?: { leg: string; reached: string }[]; next?: NextLegs } | undefined;
       if (Array.isArray(g?.path)) gitPath = g.path;
-      if (Array.isArray(g?.next)) nextLegs = g.next;
+      if (kept) {
+        gitPath = [...gitPath, { leg: reattached.leg, reached: kept.at }];
+        nextLegs = kept.next;
+        runId = kept.runId;
+        run = kept.run;
+        resolvedInputs = kept.inputs ?? [];
+        this.legSecrets = secretValues(process.env, this.o.maskEnv);
+      } else if (Array.isArray(g?.next)) nextLegs = g.next;
     } else {
       const firstAnswer = await this.advance(claimId, { leg: legName, ...this.runInputsReport(prepared.read) }, at);
       if ('settle' in firstAnswer) return await this.finish(claimId, firstAnswer.settle, handoffUrl);
@@ -1041,12 +1104,13 @@ export class ClaimRun {
     }
     const state: LegProgress = {
       starts: this.legSeq ?? 1, reach: claim.pointer_reach ?? NO_REACH, resolvedInputs,
-      gitPath, handoffUrl, resume, advice, legName, at, nextLegs, run, runId, resuming: reattached,
-      session: null, ranScript: null, ranCtx: null,
+      gitPath, handoffUrl: kept ? null : handoffUrl, resume: kept ? null : resume, advice, legName, at, nextLegs, run, runId,
+      resuming: kept ? undefined : reattached,
+      session: null, ranScript: kept?.script ?? null, ranCtx: kept ? reattached!.ctx : null,
     };
     for (;;) {
       if (!state.resuming) {
-        const stopped = await this.beforeLeg(claimId, course, state);
+        const stopped = await this.beforeLeg(claimId, course, state, kept != null && !locked);
         if (stopped) return stopped;
       }
       const execution = await this.executeLeg(claim, prepared, state);
@@ -1055,47 +1119,38 @@ export class ClaimRun {
     }
   }
 
-  private async beforeLeg(claimId: number, course: CourseLoad, state: LegProgress): Promise<ClaimOutcome | null> {
+  private async beforeLeg(claimId: number, course: CourseLoad, state: LegProgress, lockUnavailable: boolean): Promise<ClaimOutcome | null> {
     const { at, legName, nextLegs, ranScript, ranCtx, handoffUrl } = state;
-    // This hook belongs to the finished leg, never to the queued run's forge scope.
-    const handoff = async () => await this.callHandoff(ranScript, ranCtx ?? {}, undefined, null) ?? handoffUrl;
-    if (this.claimLost()) return await this.finish(claimId, { end_reason: 'released:lease-lost', reached: at, next: legName }, null);
-    // A drain (2026-10-24): the leg that ran is complete; the claim ends here with its
-    // hand-off and the runner exits without claiming again — SIGTERM's graceful path.
-    if (this.host.isDraining()) {
-      return await this.finish(claimId, { end_reason: 'released:requested', reached: at, next: legName }, await handoff());
-    }
-    // A signal that landed while no leg was running (a short wait, or the steps between
-    // legs) ends the claim just the same — a release is never dropped (§6.13).
-    const whileWaiting = this.abortSignal();
-    if (whileWaiting) {
-      const reason = whileWaiting.reason ?? `suspended:${at}`;
-      return await this.finish(claimId, { end_reason: reason, reached: at, next: legName }, await handoff());
-    }
+    const session = this.session;
+    const kept = this.place.kept;
+    const lifecycle = session?.observed?.lifecycle;
+    const fenced = () => this.claimLost() || this.host.isStopping() || leaseLostFrom(this.state.get(), this.o.now());
+    const interrupted = () => fenced() || lifecycle?.loss != null || this.host.isDraining() || this.abortSignal() != null;
     // §6.13: a leg the latest snapshot shows waiting suspends — unless its wait is one of the
     // course's short_waits, when the claim is kept and the station is re-read each beat for
     // up to 30 minutes (R-BTN-40). A signal that landed in the wait ends the claim as the
     // signal says, never as the suspension it interrupted.
-    const wait = waitState(nextLegs, legName, course.graph.shortWaits);
-    let held: 'cleared' | 'suspend' = wait === 'run' ? 'cleared' : 'suspend';
-    if (wait === 'short') {
+    const wait = lockUnavailable ? 'suspend' : waitState(nextLegs, legName, course.graph.shortWaits);
+    let cleared = wait === 'run';
+    if (wait === 'short' && !interrupted()) {
       if (this.inflight) this.inflight.leg = legName;
-      const out = await this.waitOut(legName, course);
-      if (out === 'abort') {
-        const signal = this.abortSignal()!;
-        const reason = signal.reason ?? `suspended:${at}`;
-        return await this.finish(claimId, { end_reason: reason, reached: at, next: legName }, await handoff());
-      }
-      if (out === 'lost') {
-        // The lease went while the wait held it: stop at once, no hand-off (R-BTN-24).
-        await this.stopSession('lease-lost');
-        return await this.finish(claimId, { end_reason: 'released:lease-lost', reached: at, next: legName }, null);
-      }
-      held = out === 'cleared' ? 'cleared' : 'suspend';
+      cleared = await this.waitOut(legName, course, interrupted, lifecycle?.lossSignal, kept?.since ?? this.o.now());
     }
-    if (held === 'suspend') {
-      // §6.13: the hand-off of the leg that ran comes before the suspension (R-BTN-44).
-      return await this.finish(claimId, { end_reason: `suspended:${at}`, reached: at, next: legName }, await handoff());
+    const end = (reason: string, handoff: string | null) => this.finish(claimId, { end_reason: reason, reached: at, next: legName }, handoff);
+    const lostSession = async () => {
+      this.o.log(`baton: ${this.ticket}'s kept session ${session?.handle.session_id ?? '?'} was lost before ${legName} started (S-BTN-210)`);
+      await this.stopSession('session-lost');
+      return await end('released:cannot-finish:transient', null);
+    };
+    if (fenced()) return await end('released:lease-lost', null);
+    if (lifecycle?.loss) return await lostSession();
+    const reason = this.abortSignal()?.reason ?? (this.host.isDraining() ? 'released:requested'
+      : !cleared || this.abortSignal() ? `suspended:${at}` : null);
+    if (reason) {
+      // This hook belongs to the finished leg, never to the queued run's forge scope.
+      const handoff = await this.callHandoff(ranScript, ranCtx ?? {}, undefined, null, kept != null);
+      if (lifecycle?.loss) return await lostSession();
+      return await end(reason, handoff ?? handoffUrl);
     }
     if (this.closedDone) return await this.finish(claimId, { end_reason: 'done', reached: at }, handoffUrl);
     return null;
@@ -1172,11 +1227,6 @@ export class ClaimRun {
     }
     const outcome = usePre ? { kind: 'ok' as const, result: pre.result } : resuming ? await this.reattachedLeg(course, legName, resuming.handle, ctx) : await this.runLeg(course, legName, ctx, scratch);
     state.resuming = undefined;
-    // R-BTN-72 (B-188): the run is over — nothing of it is left for a restart to reattach to.
-    if (this.place.handle) {
-      this.place = {};
-      this.host.savePlace(this);
-    }
     const script = course.scripts.get(legName) ?? null;
     if (outcome.kind === 'ok' || outcome.kind === 'crashed') {
       state.ranScript = script;
@@ -1208,7 +1258,7 @@ export class ClaimRun {
     if (outcome.kind === 'past-deadline') {
       const end_reason = this.abortSignal()?.reason ?? `suspended:${at}`;
       return await this.finish(claimId, { end_reason, reached: at, next: legName },
-        await this.callHandoff(state.ranScript, state.ranCtx ?? {}, undefined, null) ?? state.handoffUrl);
+        await this.callHandoff(state.ranScript, state.ranCtx ?? {}, undefined, null, this.place.kept != null) ?? state.handoffUrl);
     }
     if (outcome.kind === 'missing') {
       this.o.log(`baton: the snapshot has no legs/${legName}.mjs — a script bug the test kit owns (§2d)`);
@@ -1390,11 +1440,21 @@ export class ClaimRun {
     state.legName = verdict.leg;
     state.handoffUrl = null;
     state.resume = null;
+    if (this.session && script) {
+      const kept = { script, leg: state.legName, at: state.at, next: state.nextLegs,
+        runId: state.runId, seq: this.legSeq, run: state.run, inputs: state.resolvedInputs, since: this.o.now() };
+      if (this.place.handle) {
+        this.place = { ...this.place, kept };
+        this.host.savePlace(this);
+      } else {
+        this.persistPlace(this.session.handle, legName, ctx, kept);
+      }
+    }
     return null;
   }
 
   private async cleanupClaim(prepared: PreparedClaim): Promise<void> {
-    for (const w of this.inflight?.waiters.splice(0) ?? []) w([]);
+    this.wakeWait();
     await this.stopSession('claim-ended');
     this.dropReviewTicket();
     this.legChannel?.close();
@@ -1468,29 +1528,34 @@ export class ClaimRun {
     return this.o.bounds?.until != null && this.o.now() >= this.o.bounds.until;
   }
 
-  private async waitOut(leg: string, course: CourseLoad): Promise<'cleared' | 'spent' | 'abort' | 'lost'> {
-    const waitedSince = this.o.now();
-    for (;;) {
-      if (this.claimLost() || leaseLostFrom(this.state.get(), this.o.now())) return 'lost';
-      if (this.pendingAbort) return 'abort';
-      if (this.pastRunDeadline()) return 'spent';
-      const shown = await new Promise<NextLegs | null>((resolve) => {
-        if (!this.inflight) return resolve(null);
-        this.inflight.waiters.push((n) => resolve(n));
-        // Ref'd, as idleWait's sleeps are: through this wait no leg child is alive and the
-        // beat's own interval is unref'd, so this timer is what keeps the process alive.
-        // 2026-11-05, run-20261104-144136: unref'd here, the event loop emptied the moment the
-        // wait began — the runner exited 0 mid-claim, no line, no hand-off, the home lock left
-        // behind (S-BTN-201).
-        setTimeout(() => resolve(null), this.o.beatEvery);
-      });
-      if (shown == null) {
-        if (shortWaitSpent(waitedSince, this.o.now())) return 'spent';
-        continue;
+  private async waitOut(leg: string, course: CourseLoad, interrupted: () => boolean, loss: AbortSignal | undefined, since: number): Promise<boolean> {
+    const wake = () => this.wakeWait();
+    const drain = this.host.stopWaiting;
+    drain?.addEventListener('abort', wake);
+    loss?.addEventListener('abort', wake);
+    try {
+      while (!interrupted() && !this.pastRunDeadline() && !shortWaitSpent(since, this.o.now())) {
+        const shown = await new Promise<NextLegs | null>((resolve) => {
+          const inflight = this.inflight;
+          if (!inflight) return resolve(null);
+          const done = (next: NextLegs | null) => {
+            clearTimeout(timer);
+            const i = inflight.waiters.indexOf(done);
+            if (i !== -1) inflight.waiters.splice(i, 1);
+            resolve(next);
+          };
+          // Keep the process alive while neither the unref'd heartbeat nor a leg child can (S-BTN-201).
+          const timer = setTimeout(() => done(null), this.o.beatEvery);
+          inflight.waiters.push(done);
+        });
+        if (shown == null) continue;
+        const state = waitState(shown, leg, course.graph.shortWaits);
+        if (state !== 'short') return state === 'run';
       }
-      const state = waitState(shown, leg, course.graph.shortWaits);
-      if (state === 'run') return 'cleared';
-      if (state === 'suspend' || shortWaitSpent(waitedSince, this.o.now())) return 'spent';
+      return false;
+    } finally {
+      drain?.removeEventListener('abort', wake);
+      loss?.removeEventListener('abort', wake);
     }
   }
 
@@ -1555,6 +1620,9 @@ export class ClaimRun {
     // R-BTN-107 (B-184): the leg runs in a session of the executor the host chose, keyed by its
     // run id's first session; the previous leg's session goes first (its close and hand-off ran).
     await this.stopSession('next-leg');
+    if (this.place.kept && this.place.handle) {
+      return { kind: 'session-failure', end: { end_reason: 'released:cannot-finish:transient' } };
+    }
     this.dropReviewTicket();
     if (this.pastRunDeadline()) return { kind: 'past-deadline' };
     const env = Object.fromEntries(Object.entries(childEnv).filter((e): e is [string, string] => typeof e[1] === 'string'));
@@ -1788,7 +1856,7 @@ export class ClaimRun {
   }
 
   /** R-BTN-72 (B-188): the running leg's place in the state file, for a reattach. */
-  private persistPlace(handle: Handle, leg: string, ctx: Record<string, unknown>): void {
+  private persistPlace(handle: Handle, leg: string, ctx: Record<string, unknown>, kept?: PersistedClaim['kept']): void {
     let data: Record<string, unknown> | null = null;
     try {
       data = JSON.parse(JSON.stringify({ ...handle, posted: undefined })) as Record<string, unknown>;
@@ -1799,6 +1867,7 @@ export class ClaimRun {
       run_id: typeof ctx.run_id === 'string' ? ctx.run_id : null, seq: this.legSeq, leg,
       at: String((ctx.claim as { station?: unknown } | undefined)?.station ?? ''), handle: data, ctx,
       ...(this.reviewTicketDir ? { review_ticket_dir: this.reviewTicketDir } : {}),
+      ...(kept ? { kept } : {}),
     };
     this.host.savePlace(this);
   }
@@ -1818,7 +1887,6 @@ export class ClaimRun {
       this.o.log(`baton: the reattached leg's channel could not serve (${msg(e)}) — the leg runs on with no way to raise (R-BTN-106)`);
     }
     handle.posted = channel ? channel.posted : null;
-    this.session = { handle, checkout: this.checkout };
     this.persistPlace(handle, leg, ctx);
     if (typeof handle.link === 'string' && handle.link !== '') {
       this.legSessionUrl = handle.link;
@@ -1837,7 +1905,8 @@ export class ClaimRun {
         }
       }, Math.min(200, this.o.beatEvery));
     });
-    const first = await Promise.race([ended, stop]);
+    const lifecycle = this.session?.observed?.lifecycle;
+    const first = await Promise.race([ended, stop, ...(lifecycle ? [lifecycle.lost.then(() => 'session-lost' as const)] : [])]);
     if (timer) clearInterval(timer);
     if (first === 'lost') {
       await this.stopSession('lease-lost');
@@ -1847,6 +1916,7 @@ export class ClaimRun {
       await this.stopSession(`signal:${this.pendingAbort?.signal ?? 'release'}`);
       return { kind: 'crashed', error: `the reattached leg's session was asked to stop (${this.pendingAbort?.reason ?? 'release'}) and did not end` };
     }
+    if (first === 'session-lost') return { kind: 'crashed', error: 'the reattached leg lost its session' };
     if ('e' in first) return { kind: 'crashed', error: `the reattached leg's session could not be awaited (${msg(first.e)})` };
     const result = first.r.result;
     if (result == null) return { kind: 'crashed', error: 'the reattached leg ended with no result' };
@@ -2028,13 +2098,21 @@ export class ClaimRun {
 
   /** `handoff(ctx)` (R-BTN-38, R-BTN-44): before any suspension or release; its failure is logged and the
    * resume record covers the rest. */
-  private async callHandoff(script: string | null, ctx: Record<string, unknown>, why?: string, liveRun?: string | null): Promise<string | null> {
+  private async callHandoff(script: string | null, ctx: Record<string, unknown>, why?: string, liveRun?: string | null, kept = false): Promise<string | null> {
     if (script == null) return null;
     try {
       // R-BTN-107/R-BTN-133 (B-184): through the executor, in the leg's session, bounded at 2 minutes.
-      const handle = await this.legSession(ctx, liveRun);
-      if (!handle || this.claimLost()) return null;
-      const out = wrapperOutcome((await this.wrapperCall(handle, 'handoff', script, [why != null ? { ...ctx, bug: why } : ctx], 120).result).stdout);
+      const session = kept ? this.session : null;
+      const lifecycle = session?.observed?.lifecycle;
+      const handle = kept ? session?.handle : await this.legSession(ctx, liveRun);
+      if (!handle || this.claimLost() || lifecycle?.loss) return null;
+      const call = this.wrapperCall(handle, 'handoff', script, [why != null ? { ...ctx, bug: why } : ctx], 120);
+      const kill = () => call.kill();
+      lifecycle?.lossSignal.addEventListener('abort', kill);
+      if (lifecycle?.loss) kill();
+      const result = await call.result.finally(() => lifecycle?.lossSignal.removeEventListener('abort', kill));
+      if (lifecycle?.loss) return null;
+      const out = wrapperOutcome(result.stdout);
       if (out == null) throw new Error('the hand-off wrote no outcome');
       if (!out.ok) throw new Error(out.error ?? 'the hand-off failed');
       return typeof out.result === 'string' ? out.result : null;
@@ -2106,6 +2184,10 @@ export class ClaimRun {
       if (replacement) this.o.log(`baton: ${ticket}'s outputs were refused (${replacement.detail}) — the leg is given up`);
       return replacement;
     };
+    // The hand-off is over. Save the end and cleanup together before sending either:
+    // a restart can deliver the end and stop the session, but cannot run another hook.
+    this.rememberKeptStop(body);
+    let delivered = true;
     try {
       const reply = await this.o.api.end(claimId, body);
       if (reply?.end_reason === 'released:course-changed' || reply?.end_reason === 'released:cannot-finish:transient') body = { ...body, end_reason: reply.end_reason };
@@ -2118,6 +2200,7 @@ export class ClaimRun {
         // transport failure, or the orphan path would re-end the claim with another reason.
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${e.message}) — retried on every beat`);
         this.sidecar.parkEnd(claimId, body, settle);
+        delivered = false;
       } else if (e instanceof BatonRefusal && e.ruleCode === 'leg-timeout' && body.end_reason !== 'released:leg-timeout') {
         // Delivery may win even after close, without the heartbeat reply reaching us yet.
         // Keep the audit and provenance, but do not report the refused leg outcome.
@@ -2133,8 +2216,10 @@ export class ClaimRun {
       } else {
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${msg(e)}) — retried on every beat`);
         this.sidecar.parkEnd(claimId, body, settle);
+        delivered = false;
       }
     }
+    if (delivered) this.state.forgetKeptEnd(claimId);
     this.ended = true;
     await this.sidecar.ackEnd(this.toAck.splice(0));
     this.legSessionUrl = null;

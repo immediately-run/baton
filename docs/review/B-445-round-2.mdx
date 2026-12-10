@@ -1,0 +1,16 @@
+---
+title: B-445 review round 2
+description: Bounded stop retry and recovery of a claim end interrupted before delivery.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/809#pullrequestreview-6282767262)
+reviewed `d29d5956fdf4b0279d6db28845d3cd896569fab1`. Verdict: changes.
+
+- [Blocking: a rejected stop could leave the sandbox live on drain](https://github.com/immediately-run/baton/pull/809#discussion_r4874678019).
+  Fixed: keep the retiring handle for one stop retry and retain the private cleanup marker
+  if both attempts fail. S-BTN-210 checks that a drain with one rejected stop leaves no sandbox
+  without a restart, and that exhausted cleanup still works on restart.
+- [Blocking: a crash before Baton accepted the end lost the requested release](https://github.com/immediately-run/baton/pull/809#discussion_r4874678026).
+  Fixed: save the pending end privately before sending it, independently of stop confirmation.
+  S-BTN-210 restarts both at the pre-delivery boundary and after a transport failure with the
+  sandbox already stopped. Both preserve `released:requested` and run exactly one hand-off.

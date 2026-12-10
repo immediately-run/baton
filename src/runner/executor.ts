@@ -153,7 +153,7 @@ export interface Executor {
    *  be reached. An executor without it cannot be reattached to: the runner ends such a claim
    *  `released:cannot-finish:transient`. `builtin` does not offer it (its sessions are the dead
    *  runner's children). */
-  reattach?(saved: Record<string, unknown>): Promise<Handle | null>;
+  reattach?(saved: Record<string, unknown>, onEvent?: StartOptions['onEvent']): Promise<Handle | null>;
 }
 
 /** Context a pinned bundle's factory receives from the runner. */
