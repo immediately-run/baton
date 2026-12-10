@@ -1,12 +1,13 @@
 import type { BatonCore } from '../baton';
-import { BatonError, errorResponse, json, readJson } from '../http';
+import { BatonError, json, readJson } from '../http';
+import { runnerErrorResponse } from '../runnerRefusal';
 import { dispatchRead } from '../reads';
 import { adminRoute } from './admin';
 import { admitsBreakGlass, attestationRoute, dashboardSessionRoute, humanKeysRoute, ownerRoute } from './owner';
 import { operatorRoute } from './operator';
 import { authenticated, dashboardPrincipal, personPrincipal } from './principal';
 import { publicRoute, sequenceRoute } from './public';
-import { courierRoute, forgeScopeRoute, probeRoute, runnerPrincipal, runnerRoute } from './runner';
+import { courierRoute, probeRoute, runnerPrincipal, runnerRoute } from './runner';
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite } from './kit';
 import { syncPrincipal, syncRoute } from './sync';
@@ -70,7 +71,6 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
       const body = await readJson(caller.req);
       return json(await new RegistrationTokens(core.store, () => core.now()).register(token, body, caller.cred, await core.admin.registrationKeyInUse(), () => requireOwnerWrite(core.ownerState)));
     }
-    if (req.method === 'GET' && path.startsWith('/v1/forge-scope/')) return await forgeScopeRoute(core, req, path);
     const probe = await probeRoute(core, req, url);
     if (probe) return probe;
     const runner = await runnerPrincipal(core, req);
@@ -80,7 +80,7 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
   } catch (e) {
     // Drain an unread body so the forwarded stream completes before the response does.
     if (req.body && !req.bodyUsed) await req.arrayBuffer().catch(() => {});
-    if (e instanceof BatonError) return errorResponse(e.code, e.message, e.extra);
+    if (e instanceof BatonError) return runnerErrorResponse(url.pathname, e.code, e.message, e.extra, core.now());
     throw e;
   }
 }

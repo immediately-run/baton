@@ -27,7 +27,6 @@ export const SECRET_BINDINGS = {
   ACCESS_IDENTITIES: 'dashboard sign-in',
   OWNER_EMAILS: 'dashboard sign-in',
   BATON_HUMAN_KEYS: 'human-only authentication',
-  BATON_FORGE_BROKER_KEYS: 'forge broker authentication',
   BATON_FORGE_SECRETS: 'forge dispatch and notifications',
   BATON_GITHUB_APP_ID: 'GitHub App',
   BATON_GITHUB_APP_KEY: 'GitHub App',
