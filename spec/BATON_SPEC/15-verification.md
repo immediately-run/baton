@@ -115,7 +115,7 @@ Scenarios for designs that are not built are in
 | S-BTN-335 executor placement | An API 1 leg or source placement refusal, including a structured 503, releases the claim at its start station without a failed attempt. Other session start failures follow §9.4. The runner declares zero and resumes claims only after a code-free probe of every refused session kind succeeds, without stopping its other claims. Reported lack of capacity can prevent even the first claim. Hung health, start and stop calls have bounded waits; no new probe is allocated while an earlier one still needs cleanup. Shutdown interrupts the claim loop's wait; the CLI gives a late probe a bounded chance to stop before exiting. | R-BTN-4, R-BTN-107, R-BTN-122 |
 | S-BTN-373 repeated host checks | Two consecutive source, wrapper, executor start or executor authentication refusals (even mixed 401 and 403) release the claims at their start station without failed attempts. The runner declares zero and only resumes when the failed check passes. After an authentication refusal at start, an idle start cannot clear the pause even if the executor has no auth probe. A source-start probe carries its snapshot and a fresh scratch path; publishing a fixed source clears a source execution pause. A rejected probe stop is retried before allocating another probe or resuming claims. With a pinned executor using the request helper, two legs succeed across key rotation on the same runner, and a repeated refusal contains no credential value. A digest mismatch refuses the load, names the pinned build commit when locally recorded, and gives the replacement pin. | R-BTN-4, R-BTN-35, R-BTN-107, R-BTN-122, R-BTN-144 |
 | S-BTN-236 runner names | The historical `worker` spellings of the secret header, the query name and the course field are accepted beside the `runner` ones, a disagreement between them is `invalid-params`, and the rename migration preserves every row. | — |
-| S-BTN-230 the run-tests gate on PRs outside the home | For a `create-pr` ticket whose PRs are in `repos:` repositories, the forge's checks on those heads stand in for the arena's `run-tests`: green queues `review`, any concluded red queues `fix`, running or none waits on `ci`; a ticket with PRs in both waits for both; an owner's `skip` still waives. | R-BTN-131 |
+| S-BTN-230 the run-tests gate on PRs outside the arena | For a `create-pr` ticket whose PRs are in `repos:` repositories, the forge's checks on those heads stand in for the arena's `run-tests`: green queues `review`, any concluded red queues `fix`, running or none waits on `ci`; a ticket with PRs in both waits for both. The `gate-question` waiver by `retest` is specified in S-BTN-389, not shipped coverage; the legacy waiver remains until the B-524 cut-over. | R-BTN-131 |
 | S-BTN-337 a working tool is not silence | An agent quiet on stdout, the wrapper's log and its harness store is not concluded idle while its process tree uses CPU; a hung agent's tree, using next to none, still is, and the conclusion names `processes` among the quiet signals; the runner's liveness line counts only activity since the leg began. | R-BTN-131 |
 | S-BTN-338 queue health | An aged ready leg with a missing capability, no live runner, or a dead asker appears in the arena report with the actual refusal counts (empty if nobody asked). The arena has one advisory, closed when no aged leg remains. A post-end snapshot wait outranks another runner's refusal in the ready-list diagnosis, and is shown as waiting for a sync with its latest result. | R-BTN-79, R-BTN-75, R-BTN-163, R-BTN-62 |
 | S-BTN-231 a failed leg keeps what its agent last said | A failing `implement` leg names what it looked for and quotes the agent's last output lines, masked; a `merge` leg whose agent exits 0 with a PR of the ticket still open, or none merged, fails the same way and never reports `merged`; the claim's end `detail` is the failure's last line, masked and bounded. On a conflicting PR, the merge ends with a finished self-loop naming `fix` as its `next` (S-BTN-395), quoting the reason in its `detail`. A typed close refusal also abandons the leg without taking its proposed position. | R-BTN-131, R-BTN-144 |
@@ -349,7 +349,6 @@ for its gate references, not as evidence in the active scenarios table.
 
 | Scenario | Former invariant | Rule |
 |---|---|---|
-| S-BTN-68 the merge check | A `success` check is posted only after a confirmed end, by the owners' conclusions map; an invalid map is `invalid-params` and only an approver changes it; a new head restarts the ticket and supersedes the unconfirmed end; a timeout posts `timed_out` or `failure`, neither passing. | R-BTN-114, R-BTN-115 |
 
 ### Gates
 
@@ -422,7 +421,7 @@ Each gate is an invariant, the rule that owns it, and the scenarios or tests tha
 | G-BTN-79 | `not_before` comes only from git, validated; a `time` wait raises nothing (R-BTN-89) | S-BTN-51 |
 | G-BTN-85 | A `prefer` claim is one transaction (R-BTN-100) | S-BTN-57 |
 | G-BTN-88 | Only `state` readings set an instance's state; the view counts seats across arenas but shows tickets and hosts only where granted (R-BTN-76, R-BTN-99, R-BTN-178) | S-BTN-61 |
-| G-BTN-111 | Only the runner's ranking uses readings as advice; they never block or suppress Baton offers (R-BTN-76) | S-BTN-91 |
+| G-BTN-111 | The runner's ranking and the course's selector use readings as advice; no gate reads them and they do not suppress Baton offers (R-BTN-76) | S-BTN-91 |
 | G-BTN-112 | A `capability` blocked end drops the capability at once (R-BTN-126) | S-BTN-92, -223 |
 | G-BTN-113 | A `ticket` blocked end's row is provisional until a snapshot holds its commit (R-BTN-126) | S-BTN-93 |
 | G-BTN-114 | An unconfirmed or invalid block request is a counted `cannot-finish:transient`; a confirmed one is never retried in the claim (R-BTN-126) | S-BTN-93, -94, -223 |
@@ -438,7 +437,7 @@ Each gate is an invariant, the rule that owns it, and the scenarios or tests tha
 | G-BTN-148 | A binding of a condition is inert (R-BTN-161, R-BTN-163) | S-BTN-131 |
 | G-BTN-149 | Open conditions and queued person legs stay on Needs you until closed; Baton files no ticket and queues no entry for its own conditions (R-BTN-163) | S-BTN-131 |
 | G-BTN-152 | A stalled or expiry instant fires once per arrival at its station (R-BTN-167, R-BTN-116) | S-BTN-67 |
-| G-BTN-154 | Baton queues nothing for a person; a workflow dispatch is Baton's own call, never an outbox entry (R-BTN-94) (changes with B-559) | S-BTN-68, -131 |
+| G-BTN-154 | Baton queues nothing for a person; a workflow dispatch is Baton's own call, never an outbox entry (R-BTN-94) (changes with B-559) | S-BTN-131 |
 | **§8** | | |
 | G-BTN-5 | A heartbeat without its session's secret is refused; a key cannot claim another hostname or an ungranted arena's course; an ungranted capability never counts (R-BTN-14, R-BTN-174) | hostile-key tests |
 | G-BTN-17 | A retried first heartbeat is idempotent; a re-key revives a reaped, claimless runner (R-BTN-3) | tests |
@@ -478,9 +477,6 @@ Each gate is an invariant, the rule that owns it, and the scenarios or tests tha
 | G-BTN-38 | No environment variable changes Baton's clock; `clock-offset` is honoured only by a loopback test-harness sidecar (R-BTN-32) | tests |
 | G-BTN-43 | A starting `advance` moves to the next leg in one transaction whenever the gates pass; a refusal changes nothing (R-BTN-63) | S-BTN-17 |
 | G-BTN-44 | An end is confirmed under a greater observation by the evidence test in R-BTN-10, never by the posted station; a still-unconfirmed suspension whose ticket a later ticket-source snapshot shows closed or dropped is released, not confirmed; every end writes a resume record and every self-release a hand-off (R-BTN-10, R-BTN-24) | S-BTN-18, -20, -23, -36, -40, -326 |
-| **§10** | | |
-| G-BTN-93 | To be removed: a `success` check is queued only after a confirmed end, by the owners' conclusions, and no other conclusion passes a required check (R-BTN-115) | S-BTN-68 |
-| G-BTN-103 | To be removed: only check-runner keys claim check tickets (R-BTN-114) | S-BTN-68 |
 | **§11** | | |
 | G-BTN-55 | Every keyed call is a signed request by a registered key within R-BTN-13's bounds, or the holder's API key (R-BTN-159) | S-BTN-30, -126 |
 | G-BTN-57 | One role per key; owners act only on their arena and never remove the last owner; members only read and answer their labels on theirs; a dashboard session acts only as its key's role on its key's arenas (R-BTN-57, R-BTN-58, R-BTN-204, R-BTN-155) | S-BTN-32, -124, -313, -314 |

@@ -22,6 +22,20 @@ import { positionOf } from '../../src/defaults/stub-config';
 import { OWN_CREATE_PR_INSTRUCTIONS, stubBytes, writeStandardSources } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
 import { GitRepo } from '../lib/gitRepo';
+import { REFUSAL_CLASSES } from '../../src/shared/refusals';
+
+it('S-BTN-44: the wire catalog matches the refusal table in BATON_SPEC section 6.6', () => {
+  const spec = readFileSync(new URL('../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md', import.meta.url), 'utf8');
+  const [, table] = spec.split('| Class | Reasons |');
+  const rows = table.split('\n\n')[0].split('\n').slice(2).filter(Boolean);
+  const classes = Object.fromEntries(rows.map((row) => {
+    const [kind, ...reasons] = [...row.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+    return [kind, reasons];
+  }));
+  expect(REFUSAL_CLASSES).toEqual(classes);
+  const reasons = Object.values(REFUSAL_CLASSES).flat();
+  expect(new Set(reasons).size).toBe(reasons.length);
+});
 
 const instructionsDir = (id: string) => join(__dirname, '..', '..', 'src', 'defaults', 'courses', id);
 const tosOf = (to: string | string[]): string[] => (Array.isArray(to) ? to : [to]);
