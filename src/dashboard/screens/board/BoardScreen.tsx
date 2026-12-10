@@ -101,9 +101,22 @@ export function BoardScreen({ params }: ScreenProps) {
   const ready = useTicketPages(`${base}/tickets?state=ready${runner ? `&offer_runner=${encodeURIComponent(runner)}` : ''}`, true);
   const running = useTicketPages(`${base}/tickets?state=running`, true);
   const granted = board.data?.granted_capabilities;
+  const overdue = board.data?.overdue_ends;
+  const sync = pathOrNull('repository/sync', { repository: repo });
   return (
     <>
       <PageHeader title="Board" sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
+      {overdue?.length ? (
+        <Section title="Overdue sync confirmations" count={overdue.length}
+          hint="The next leg cannot start until a later snapshot confirms the claim end.">
+          <ul>{overdue.map((end) => <li key={end.claim_id}>
+            <TicketLink id={end.ticket_id} repository={repo} />: claim #{end.claim_id} ended as <Text mono value={end.end_reason} />;
+            {' '}unconfirmed for {span(end.age_s * 1000)}.
+          </li>)}</ul>
+          <p>An administrator can queue a sync request from {sync ? <Link to={sync}>Sync</Link> : 'the Sync screen'}.
+            {' '}If workflow dispatch is not configured or is not working, an external sync host or scheduled job must post a fresh snapshot.</p>
+        </Section>
+      ) : null}
       <SoakPanel key={repo} base={base} />
       <Section title="Ready" count={ready.first.data ? ready.rows.length : undefined} hint={offerViewLabel(ready.first.data?.offer_view) ?? 'Repository queue; actual offers depend on the runner'}>
         <OfferRunnerPicker base={base} value={runner} onChange={(runner) => select({ repo, runner })} />

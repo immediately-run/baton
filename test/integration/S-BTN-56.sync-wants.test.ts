@@ -1,6 +1,6 @@
 // S-BTN-56 / G-BTN-83: pulls survive failed hints and a run cannot clear a mid-run want.
 import { describe, expect, it } from 'vitest';
-import { armedAt, captureDispatches, claimItem, clearRepositoryDispatch, clearSyncWant, cutover, endClaim, register, restorePrePostedHeadBackfillIn, restorePreSyncBackstopIn, seedWebhookSync, Git, HOST, keyCall, mirrorCall, payload, placed, rows, setAdminKeys, setClock, syncCall, tick, webhookCall, withCore } from '../helpers';
+import { advance, armedAt, captureDispatches, claimItem, clearRepositoryDispatch, clearSyncWant, cutover, endClaim, register, restorePrePostedHeadBackfillIn, restorePreSyncBackstopIn, seedWebhookSync, Git, HOST, keyCall, mirrorCall, payload, placed, rows, setAdminKeys, setClock, syncCall, tick, webhookCall, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import type { Ports } from '../../src/core/ports';
 import { logEvent } from '../../src/core/db';
@@ -17,6 +17,49 @@ const backstop = () => withCore((c) => c.webhooks.nextDue());
 const push = { repository: { full_name: 'immediately-run/docs' }, pusher: { name: 'alice' }, head_commit: null };
 
 describe(`S-BTN-56 sync wants (${HOST})`, () => {
+  it('lets a poller confirm a pushed end on the same board head and shows the overdue wait until it does', async () => {
+    await setClock(T0);
+    await clearRepositoryDispatch('docs');
+    const sent = await captureDispatches();
+    const git = new Git().add('A', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+    const initial = await git.post();
+    expect(initial.status).toBe(200);
+    await cutover(T0);
+    const runner = await register('vm-a');
+    const claim = await claimItem('vm-a', runner.secret);
+    expect(claim.status).toBe(200);
+    const id = claim.json.claim_id;
+    expect((await advance('vm-a', runner.secret, id, { leg: 'review' })).status).toBe(200);
+    // Answer the earlier claim/advance want, so the end alone must open the next one.
+    expect((await git.refresh({ observation: await observe() })).status).toBe(200);
+    expect(await wanted()).toMatchObject({ wanted: false });
+    const evidence = 'a'.repeat(40);
+    const end = { end_reason: 'suspended:reviewed', reached: 'reviewed', next: 'fix', ended_at_sha: evidence };
+    expect((await endClaim('vm-a', runner.secret, id, end)).status).toBe(200);
+    expect(await wanted()).toEqual({ wanted: true, since: T0, head_sha: git.head });
+    const admin = await makeKey('ssh-ed25519', 'board-reader');
+    await setAdminKeys(admin);
+    const overdue = async () => {
+      const read = await keyCall(admin, '/v1/repositories/docs/board');
+      expect(read.status).toBe(200);
+      return read.json.overdue_ends;
+    };
+    await setClock(T0 + SYNC_STALE_MS - 1);
+    expect(await overdue()).toBeUndefined();
+    await setClock(T0 + SYNC_STALE_MS);
+    expect(await overdue()).toEqual([{ ticket_id: 'docs:A', claim_id: id, end_reason: end.end_reason, ended_at: T0, age_s: 600 }]);
+
+    const o = await (await syncCall('/v1/sync/observation', {})).json() as { observation: number; unconfirmed: unknown[] };
+    expect(o.unconfirmed).toEqual([{ ticket: 'A', claim: id, evidence }]);
+    git.place('A', placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['fix', 'ready']]));
+    expect(await git.refresh({ observation: o.observation, attestations: [
+      { type: 'std:git.evidence@1', ticket: 'A', ref: String(id), value: { claim: id, evidence, found: true } },
+    ] })).toMatchObject({ status: 200, confirmed: 1 });
+    expect(await wanted()).toEqual({ wanted: false, head_sha: git.head });
+    expect(await overdue()).toBeUndefined();
+    expect(sent).not.toContain('docs:sync');
+  });
+
   it('sends a suspended CI wait without a webhook, keeping the deadline after failure', async () => {
     await setClock(T0);
     expect((await new Git().add('A', {}, ciWait).post()).status).toBe(200);

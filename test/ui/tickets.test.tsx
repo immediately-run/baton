@@ -61,6 +61,21 @@ function serve(routes: Record<string, Route> = {}) {
 const rowOf = (local: string) => [...document.querySelectorAll('tr.tk-row')].find((tr) => tr.querySelector('th .mono')?.textContent === `docs:${local}`) as HTMLElement;
 const bandOf = (local: string) => rowOf(local).nextElementSibling as HTMLElement;
 
+it('S-BTN-56: Board names the overdue claim end, its age and what to do without dispatch', async () => {
+  serve({
+    '/v1/repositories/docs/board': { overdue_ends: [{ ticket_id: 'docs:UNCONF', claim_id: 9, end_reason: 'suspended:reviewed', age_s: 720 }] },
+    [`${LIST}?state=ready`]: { tickets: [], counts: COUNTS, matched: 0 },
+    [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
+  });
+  renderApp('/repositories/docs/board');
+  const end = await screen.findByText(/unconfirmed for 12 min/);
+  expect(end.textContent).toContain('claim #9 ended as suspended:reviewed');
+  expect(within(end).getByRole('link', { name: 'docs:UNCONF' })).toBeTruthy();
+  const guidance = screen.getByText(/An administrator can queue a sync request/);
+  expect(within(guidance).getByRole('link', { name: 'Sync' }).getAttribute('href')).toBe('/repositories/docs/sync');
+  expect(guidance.textContent).toContain('If workflow dispatch is not configured or is not working, an external sync host or scheduled job must post a fresh snapshot.');
+});
+
 it.each(['board', 'tickets'])('S-BTN-260: %s distinguishes a full runner queue from a failed gate', async (page) => {
   const ready = [
     row('FULL', 'ready', { eligible_runners: [], failed_rule: 'max-claims' }),

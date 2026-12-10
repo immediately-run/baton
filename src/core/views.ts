@@ -5,6 +5,7 @@ import { fileUrl, hiddenSessionLink } from './links';
 import { briefMark, writtenBy } from './provenance';
 import type { Repository } from './registry';
 import type { BoardOutputFilter, SqlValue } from './ports';
+import { SYNC_STALE_MS } from './webhook';
 
 type StateViewCore = Pick<BatonCore, 'sql' | 'now' | 'capacityFigures' | 'registry' | 'courses' | 'queues'
   | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'cutover' | 'capacity'
@@ -93,14 +94,28 @@ export function boardView(core: BatonCore, repo: string, granted: string[] | nul
   const offers = runnerId == null ? null : core.claims.offerOrder(runnerId, scoped ? repo : undefined);
   const ready = offers ? posted.map((row) => ({ ...row, ready_position: offers.get(String(row.id))?.position ?? null }))
     .sort((a, b) => (a.ready_position ?? Infinity) - (b.ready_position ?? Infinity)) : posted;
+  const overdue = overdueEnds(core, repo, now);
   return {
     ...core.boardProjection?.(now, (filter) => boardOutputs(core, repo, filter)),
     repository,
     ready,
     holders: core.claims.holdersOf(repo, sessionLink),
+    ...(overdue.length ? { overdue_ends: overdue } : {}),
     granted_capabilities: granted,
     server_time: now,
   };
+}
+
+/** R-BTN-10 / S-BTN-56: live tickets whose suspension still fences the next leg. A terminal
+ *  `done` has no next leg. The board uses the backstop's age, not the later Needs you alarm. */
+function overdueEnds(core: Pick<BatonCore, 'sql'>, repo: string, now: number) {
+  return core.sql<{ ticket_id: string; claim_id: number; end_reason: string; ended_at: number }>(
+    `SELECT c.ticket_id, c.id AS claim_id, c.end_reason, c.ended_at
+     FROM claims c INDEXED BY claims_unconfirmed_by_end JOIN tickets t ON t.id = c.ticket_id
+     WHERE c.status = 'completed' AND c.confirmed_at IS NULL AND c.ended_at <= ?
+       AND c.end_reason LIKE 'suspended:%' AND t.repository_id = ?
+     ORDER BY c.ended_at, c.id`, now - SYNC_STALE_MS, repo)
+    .map((row) => ({ ...row, age_s: Math.floor((now - row.ended_at) / 1000) }));
 }
 
 /** Read a bounded set of holder output envelopes for this repository without interpreting values. */
