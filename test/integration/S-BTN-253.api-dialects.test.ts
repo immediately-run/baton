@@ -1,7 +1,7 @@
 // S-BTN-253 (B-570): the additive cursor, time window and claim-key changes.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { logEvent } from '../../src/core/db';
-import { mirrorCall, register, runnerCall, setClock, withCore } from '../helpers';
+import { mirrorCall, register, runnerCall, seedCondition, setClock, setTicketBlockedSince, withCore } from '../helpers';
 import { fixture, readSession, running, T0, MIN, type Fixture, type Json } from '../lib/needsYouFixture';
 
 let f: Fixture;
@@ -31,12 +31,13 @@ describe('S-BTN-253 additive API dialects', () => {
 
   it('serves signed conditions and blocked continuations alongside legacy inputs', async () => {
     const run = await running();
-    await withCore((c) => c.store.transaction(() => {
-      for (let i = 0; i < 101; i++) {
-        c.store.exec(`INSERT INTO conditions (repository_id, ticket_id, claim_id, run_id, leg, type, disposition, raised_at)
-            VALUES ('docs', 'docs:A', ?, ?, 'implement', 'ask.owner', 'notify', ?)`, run.claimId, run.runId, T0);
-      }
-    }));
+    for (let i = 0; i < 101; i++) {
+      await seedCondition({
+        repository_id: 'docs', ticket_id: 'docs:A', claim_id: run.claimId, run_id: run.runId,
+        leg: 'implement', type: 'ask.owner', disposition: 'notify', severity: 'normal',
+        restarts_json: '{}', raised_at: T0, outcome: 'open',
+      });
+    }
     const first = (await read('/conditions')).json;
     const second = (await read('/conditions' + next(first.next_cursor))).json;
     expect(first.conditions).toHaveLength(100);
@@ -46,9 +47,7 @@ describe('S-BTN-253 additive API dialects', () => {
     expect((await read('/conditions' + next(first.next_cursor) + '&open=1')).json.code).toBe('invalid-params');
     for (let i = 0; i < 101; i++) f.git.add(`B-${i}`);
     expect((await f.git.post()).status).toBe(200);
-    await withCore((c) => c.store.transaction(() => {
-      c.store.exec("UPDATE tickets SET blocked_since = ? WHERE repository_id = 'docs' AND id GLOB 'docs:B-*'", T0);
-    }));
+    for (let i = 0; i < 101; i++) await setTicketBlockedSince(`docs:B-${i}`, T0);
     const blocked = (await read('/blocked')).json;
     expect(blocked.tickets).toHaveLength(100);
     expect(blocked.next_cursor).toMatch(/\.[0-9a-f]{64}$/);
