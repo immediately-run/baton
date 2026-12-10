@@ -436,24 +436,30 @@ function hadExplicitCourses(home: string, repository: string): boolean {
     }
   };
   const validExplicit = (tip: string, config: Record<string, unknown>, fallback: () => Record<string, unknown> | null) => {
-    let declared: RunnerOptions['courses'] | null;
-    try { declared = explicitCourses(config, () => settingsVersion(config, fallback), (id, source) => historicalVersion(tip, id, source)); }
-    catch (e) {
-      if (e === needsInterim) return needsInterim;
-      return false;
+    let pending = false;
+    const validSelection = (selection: Record<string, unknown>): boolean => {
+      try {
+        const declared = explicitCourses(selection, () => settingsVersion(config, fallback), (id, source) => historicalVersion(tip, id, source));
+        if (declared === null) return false;
+        checkDeclaredCourses(declared.map((course) => ({ ...course, repository })));
+        return true;
+      } catch (e) {
+        if (e === needsInterim) pending = true;
+        return false;
+      }
+    };
+    if (!Array.isArray(config.courses) || !config.courses.length) {
+      return validSelection(config) || (pending ? needsInterim : false);
     }
-    if (declared === null) return false;
-    if (declared.length === 0) return true;
-    // The old CLI validated the heartbeat after --course selected the first matching entry.
-    // Any such valid selection is evidence, even if other entries would fail validation.
+    // Like --course, parse only the first matching entry. A bad or unresolved sibling
+    // cannot invalidate that selection or prevent checking the remaining selections.
     const names = new Set<string>();
-    for (const course of declared) {
-      if (names.has(course.course)) continue;
-      names.add(course.course);
-      try { checkDeclaredCourses([{ ...course, repository }]); return true; }
-      catch { /* try the next selectable course */ }
+    for (const entry of config.courses) {
+      if (typeof entry?.id !== 'string' || names.has(entry.id)) continue;
+      names.add(entry.id);
+      if (validSelection({ ...config, courses: [entry] })) return true;
     }
-    return false;
+    return pending ? needsInterim : false;
   };
   const results = new Map<string, boolean | typeof needsInterim>();
   const checkedPairs = new Set<string>();

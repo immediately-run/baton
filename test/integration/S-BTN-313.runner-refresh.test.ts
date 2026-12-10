@@ -173,6 +173,26 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(await read()).toEqual([]);
   });
 
+  it('does not rediscover a removed course after a markerless restart from a mixed declaration', async () => {
+    // The mixed list must be the only explicit declaration in this checkout's history.
+    git(source, ['switch', '--orphan', 'mixed']);
+    mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
+    writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify({ ...graph, version: 3 }));
+    writeFileSync(join(source, settings), JSON.stringify({ courses: [
+      { id: 'unavailable', source: 'not-a-source' }, { id: 'relay' },
+    ] }));
+    commit(source);
+    const mixed = join(dir, 'mixed');
+    git(dir, ['clone', '-q', source, mixed]);
+    expect(await courseReader(mixed, 'docs', 'relay')()).toEqual([{ course: 'relay', version: 3 }]);
+
+    writeFileSync(join(source, settings), '{}');
+    commit(source);
+    expect(refreshHome(mixed, log)).toBe(true);
+    rmSync(join(mixed, '.git/baton-explicit-courses'));
+    expect(await courseReader(mixed, 'docs')()).toEqual([]);
+  });
+
   it('recovers an explicit declaration that was versioned by the interim settings at the time', async () => {
     git(source, ['switch', '--orphan', 'interim']);
     mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });

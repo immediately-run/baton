@@ -35,7 +35,7 @@ import { cliSelf, cliVersion, courseFileText, effectiveCourseSettings, rejectRet
 import { graphOf } from '../core/graph';
 import { COURSE_ID, validateCourse } from '../core/course';
 import { outsideAttestations, type MentionCommit, type OutsideRecord } from './outside-work';
-import { courseFiles, coursePath, dropCourseTree, fetchCourse, isOverride, writeCourseTree, type CourseFile } from './course-tree';
+import { courseFiles, coursePath, dropCourseTree, fetchCourse, isOverride, withStationWorktree, writeCourseTree, type CourseFile } from './course-tree';
 import { OVERRIDE_SUFFIX } from './stub-config';
 
 /** The retired markers file's path (B-100): the sync no longer reads it — `baton repo
@@ -408,23 +408,15 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
         try {
           writeCourseTree(dir, src.files!);
           schemas = schemasIn(dir, c.id);
-          return sourceStations(dir, fnCtx);
+          return runStations(dir, join(dir, 'sync.mjs'), fnCtx);
         } finally {
           dropCourseTree(dir);
         }
       };
     } else if (files?.some((f) => f.path === 'sync.mjs')) {
-      fn = async () => {
-        const dir = mkdtempSync(join(args.sourceCache!, 'stations-'));
-        try {
-          writeCourseTree(dir, files.filter((f) => f.path !== 'entry.json'));
-          const mod = (await import(pathToFileURL(join(dir, 'sync.mjs')).href)) as { default?: { stations?: StationFn } };
-          if (typeof mod.default?.stations !== 'function') throw new Error(`${label} default-exports no stations(ctx)`);
-          return await mod.default.stations(fnCtx);
-        } finally {
-          dropCourseTree(dir);
-        }
-      };
+      if (!files.some((f) => f.path === 'sync.mjs' && f.regular)) throw new Error(`${label}: expected a regular file`);
+      fn = () => withStationWorktree(root, at, args.sourceCache!, (dir) =>
+        runStations(dir, join(dir, label), { ...fnCtx, root: dir }));
     } else if (standard) {
       fn = standard.stations as unknown as StationFn;
       label = `the ${standard.id} default`;
@@ -571,10 +563,9 @@ export async function resolveSource(id: string, source: string, cache: string, r
   }
 }
 
-function sourceStations(dir: string, ctx: Record<string, unknown> & { closed: Set<string>; done: Set<string> }): StationsResult {
+function runStations(dir: string, script: string, ctx: Record<string, unknown> & { closed: Set<string>; done: Set<string> }): StationsResult {
   const wrapper = fromSource() ? join(packageRoot(), 'src', 'runner', 'legProcess.mjs') : join(packageRoot(), 'dist', 'legProcess.mjs');
-  const script = join(dir, 'sync.mjs');
-  if (!existsSync(script)) throw new Error('a fetched course must provide sync.mjs');
+  if (!existsSync(script)) throw new Error(`${script}: the course must provide sync.mjs`);
   const stdout = execFileSync(process.execPath, [wrapper, 'stations', script], {
     cwd: dir, encoding: 'utf8', timeout: CLOSE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 16 << 20,
     input: `${JSON.stringify([{ ...ctx, closed: [...ctx.closed], done: [...ctx.done] }])}\n`,

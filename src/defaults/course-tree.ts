@@ -110,16 +110,41 @@ export function writeCourseTree(dir: string, files: CourseFile[], seal = true): 
   return blobs;
 }
 
+/** Preserve the whole repository's layout for own station imports, without using the live checkout. */
+export function withStationWorktree<T>(root: string, sha: string, cache: string, run: (dir: string) => T): T {
+  const dir = join(mkdtempSync(join(cache, 'stations-')), 'snapshot');
+  const env = gitEnv();
+  const call = (...args: string[]) => execFileSync('git', ['-C', root, '-c', 'core.hooksPath=/dev/null', '-c', 'core.sparseCheckout=false', ...args], {
+    ...options(env), timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  call('worktree', 'add', '--quiet', '--detach', dir, sha);
+  try {
+    const seal = (path: string): void => {
+      for (const entry of readdirSync(path, { withFileTypes: true })) {
+        const child = join(path, entry.name);
+        if (entry.isDirectory()) seal(child);
+        else if (entry.isFile()) chmodSync(child, lstatSync(child).mode & 0o555);
+      }
+      chmodSync(path, 0o555);
+    };
+    seal(dir);
+    return run(dir);
+  } finally {
+    unsealDirectories(dir);
+    call('worktree', 'remove', '--force', dir);
+  }
+}
+
+function unsealDirectories(dir: string): void {
+  if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
+  chmodSync(dir, 0o700);
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) unsealDirectories(join(dir, entry.name));
+  }
+}
+
 /** Only the owner of the scratch tree unseals it, and only to dispose of it. */
 export function dropCourseTree(dir: string): void {
-  if (existsSync(dir) && lstatSync(dir).isDirectory()) {
-    const unseal = (path: string): void => {
-      chmodSync(path, 0o700);
-      for (const entry of readdirSync(path, { withFileTypes: true })) {
-        if (entry.isDirectory()) unseal(join(path, entry.name));
-      }
-    };
-    unseal(dir);
-  }
+  unsealDirectories(dir);
   rmSync(dir, { recursive: true, force: true });
 }

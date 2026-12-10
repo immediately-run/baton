@@ -331,11 +331,22 @@ export async function run(ctx, standard) {
     writeFileSync(courseFile, JSON.stringify({ ...graph, version: 3, branch_pattern: 'work/{ticket}-*' }));
     writeFileSync(join(courseDir, 'entry.json'), 'not JSON');
     const stationFile = join(courseDir, 'sync.mjs');
-    writeFileSync(stationFile, `export default { stations({ branchPatterns }) {
-      if (branchPatterns[0] !== 'work/{ticket}-*') throw new Error('not the committed settings');
+    const helper = join(dir, '.baton/station-output.mjs');
+    writeFileSync(helper, `export const pattern = 'work/{ticket}-*';`);
+    writeFileSync(stationFile, `import { readFileSync, statSync } from 'node:fs';
+    import { pattern } from '../../station-output.mjs';
+    export default { stations({ branchPatterns, root }) {
+      if (branchPatterns[0] !== pattern) throw new Error('not the committed settings');
+      if (process.cwd() !== root || !readFileSync('.baton/station-output.mjs', 'utf8').includes(pattern)) {
+        throw new Error('not running in the snapshot');
+      }
+      if ((statSync(root).mode | statSync('.baton/station-output.mjs').mode) & 0o222) {
+        throw new Error('not a read-only snapshot');
+      }
       return { stations: { 'T-1': { station: 'filed', path: [], next_leg: 'review', next_source: 'course', next: [], bars: {} } }, markers: [], course_data: null };
     } };`);
     commit();
+    writeFileSync(helper, 'throw new Error("not the committed helper");');
     writeFileSync(courseFile, JSON.stringify({ ...graph, version: 8, branch_pattern: 'dirty/{ticket}-*' }));
     writeFileSync(stationFile, 'throw new Error("not the committed station function");');
     rmSync(join(courseDir, 'entry.json'));
