@@ -5635,3 +5635,32 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-557:** reached merge.
 - **Resolution:** not hand-landed: #797 is a staged rollout, its order the owner's. Both are asked of the owner.
 - **Autonomous handling:** -
+
+## 2026-12-10 19:43 — the owner's fifteen answers, acted on
+
+- **Host:** bering
+- **Tickets:** B-566, B-418, B-541, B-296, B-545, B-556, B-559, B-549, B-585, B-439, B-434, B-417, B-555, B-496, B-551, B-552
+- **Why it was needed:** the owner answered the open list (19:00).
+- **Resolution:**
+  - **#812 merged (19:28):**
+    - `needs:` on B-566, B-418, B-541 and B-296;
+    - `depends_on`: B-545 on B-544 (its blocker is a dependency, not a person), B-556 on B-352, B-559 on B-566;
+    - B-549's legacy-end retirement split into B-585.
+
+    Then: retried B-566 and B-418; answered `depend` on B-556 and B-559. B-541, B-296 and B-549 are `closed` with `baton.missing-next` and take no retry; they resume at Baton's next course check.
+  - **Fieldhouse #121 (FLDH-142):** merged.
+  - **#760 (B-439):** `land.sh 760` started.
+  - **#756 (B-434), fixed by hand:**
+    - merged main, regenerating the 45 conflicting launchers with `scripts/write-standard-sources.mjs`, which reproduces main byte-for-byte;
+    - the agent_wrapper test now expects the review's `reviewedHeads` (the fake gh's PR #5): 139 of 140 pass, 1 skipped;
+    - pushed 155f71fa3; `land756.sh` lands it on green CI, after #760.
+  - **#763 (B-417):** resolved seven conflicts between B-417's `landing_role` labels and B-534's advisory brief mark (main), keeping both. The static checks pass. `suite763.sh` runs the full suite. The merge waits for the owner's word on the CLAUDE.md paragraph.
+  - **#804 (B-555):** moved the sync workflow's CLI pin from d8f10fc to 4ede457d1, the PR's own head, whose client reads the new config (15f68e76e). `check:pins` passes. A CI workflow change, by the owner's "update pin".
+  - **#696 (B-496), the CLI pin move:**
+    - #696 carries its own CLI support (`src/shared/std.mjs`). Merging it into the course before the runners' CLI moves would repeat #731.
+    - The plan: test #696 merged with main (2a02a38d0, launchers regenerated, static and legs checks pass; `suite696.sh`), then drain both runners, merge, build the CLI at the merge, and restart on the new pin.
+  - **B-551 (#797), "move first":**
+    - Only the baton repository's standard-* course sources declare `inference` (eight `sync.mjs` files and one `course.json`); no arena's own files do. The arena registries: baton, fieldhouse, leg-lab and hq use create-pr; docs uses create-pr, bug-report, draft-ticket, decision and review-pr.
+    - #797 holds both stage 1 (accept arena declarations) and stage 2 (refuse course-local ones). "Move first" needs stage 1 deployed alone, so #797 must split. Put to the owner.
+  - **B-552 (#801):** blocked on the owner's two read-only production queries, which need the production database credentials the supervisor does not hold.
+- **Autonomous handling:** -
