@@ -5622,3 +5622,16 @@ session's commands since 00:00 with this log and with GitHub.
   - **Cycling on their owner questions:** B-549 (test run 7) and B-552 (test run 6).
 - **Resolution:** none needed.
 - **Autonomous handling:** -
+
+## 2026-12-10 18:43 — check: B-551 (#797) declined, a rollout for the owner; B-555 asks again
+
+- **Host:** bering
+- **Tickets:** B-551, B-555, B-557
+- **Why it was needed:**
+  - **B-551 (#797), arena capability types:** the merge leg declined because the PR changes `.baton/` course files. Baton approved the exact head fa5cf9194, and CI passed.
+  - **What #797 changes:** it removes the `inference` capability type from the standard courses' `course.json` and `sync.mjs` files (nine files). Its stage 2 makes Baton refuse course-local declarations; arenas declare the type in `.baton/baton.json` instead.
+  - **The rollout risk:** the PR body says existing arenas must move their declarations into `baton.json` in an owner-reviewed control change before the refusal takes effect. Baton's own create-pr course has no course-local declaration, so the baton arena's runners are not hit as with #731, but other arenas on the standard courses would be.
+  - **B-555 (#804):** suspended at reviewed. Its one blocker is the sync workflow pin: `.github/workflows/baton-sync.yml:35` pins a CLI that omits the course version the new config needs. It is an Owner-Question, and CI changes are not the supervisor's.
+  - **B-557:** reached merge.
+- **Resolution:** not hand-landed: #797 is a staged rollout, its order the owner's. Both are asked of the owner.
+- **Autonomous handling:** -
