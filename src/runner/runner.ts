@@ -759,28 +759,41 @@ export class Runner {
    *  lapsed, is an orphan, ended `released:lease-lost` as before. Within the lease, a claim Baton
    *  still lists is reattached when the executor can reach its leg's session — the persisted
    *  secret was resumed, never re-keyed — and its leg carries on; one it cannot reach is ended
-   *  `released:cannot-finish:transient`. One Baton no longer lists is let go. */
+   *  `released:cannot-finish:transient`. A kept session whose claim ended is only cleaned up. */
   private settledPersisted = false;
   private async settlePersisted(): Promise<void> {
     if (this.settledPersisted) return;
     this.settledPersisted = true;
+    const stops = this.state.get().kept_sessions_to_stop ?? [];
+    // Drop a matching claim record before forgetting the cleanup marker, so a crash
+    // cannot turn the marker back into a resumable session.
+    const stopped = new Set<unknown>();
+    for (const { handle } of stops) {
+      if (await this.stopPersistedSession(handle)) stopped.add(handle.session_id);
+    }
     for (const p of [...this.persisted]) {
       const drop = () => {
         this.persisted = this.persisted.filter((x) => x.id !== p.id);
         this.writeClaims();
       };
+      const cleanupOnly = stops.some((s) => s.claim_id === p.id && (!p.handle || s.handle.session_id === p.handle.session_id));
+      const listed = this.sidecar.claimListed(p.id);
+      if (p.kept && p.handle && !cleanupOnly && (!this.startedInLease || listed === false)) {
+        this.state.rememberKeptStop(p.id, p.handle);
+        if (await this.stopPersistedSession(p.handle)) stopped.add(p.handle.session_id);
+      }
       if (this.legacy.has(p.id) || !this.startedInLease) {
         this.log(`baton: ending the orphaned claim ${p.id} on ${p.ticket_id} before claiming`);
         drop();
         await this.sidecar.endQuietly(p.id, { end_reason: 'released:lease-lost', next: null });
         continue;
       }
-      if (this.sidecar.claimListed(p.id) === false) {
+      if (listed === false) {
         this.log(`baton: claim ${p.id} on ${p.ticket_id}, held before this restart, is no longer Baton's to give back — let go`);
         drop();
         continue;
       }
-      const reattached = await this.reattach(p);
+      const reattached = cleanupOnly ? { why: 'the session was already being retired' } : await this.reattach(p);
       if ('handle' in reattached) {
         const slot = this.newSlot(p.checkout ?? this.o.home);
         slot.claimId = p.id;
@@ -805,24 +818,44 @@ export class Runner {
       }
       this.log(`baton: claim ${p.id} on ${p.ticket_id} was held before this restart and its leg session ${String(p.handle?.session_id ?? '?')} cannot be reattached (${reattached.why}) — ending it released:cannot-finish:transient (R-BTN-72)`);
       drop();
+      if ('cleaned' in reattached) stopped.add(reattached.cleaned);
       await this.sidecar.endQuietly(p.id, { end_reason: 'released:cannot-finish:transient', ...(p.kept ? { reached: p.kept.at, next: p.kept.leg } : { next: null }) });
+    }
+    for (const session of stopped) this.state.forgetKeptStop(session);
+  }
+
+  private async stopPersistedSession(saved: Record<string, unknown>, attached?: Handle): Promise<boolean> {
+    try {
+      const reattach = this.executor.reattach;
+      if (!attached && !reattach) {
+        // Builtin sessions do not survive the runner process.
+        if (this.executor.source === 'builtin') return true;
+        throw new Error('the executor offers no reattach');
+      }
+      const handle = attached ?? await reattach?.call(this.executor, saved);
+      if (handle) await this.executor.stop(handle, 'restart-cleanup');
+      return true;
+    } catch (e) {
+      this.log(`baton: cleanup of kept session ${String(saved.session_id ?? '?')} failed (${msg(e)}) — saved for the next restart`);
+      return false;
     }
   }
 
   /** R-BTN-72 (B-188): reconnect to a persisted claim's running leg — the executor's `reattach`
    *  over the handle its state kept, and the claim's answer again by its `request_id` (the same
    *  claim, G-BTN-2) — or why not. */
-  private async reattach(p: PersistedClaim): Promise<{ handle: Handle; claim: ClaimAnswer; lifecycle?: SessionLifecycle } | { why: string }> {
+  private async reattach(p: PersistedClaim): Promise<{ handle: Handle; claim: ClaimAnswer; lifecycle?: SessionLifecycle } | { why: string; cleaned?: unknown }> {
     const reattach = this.executor.reattach;
     if (typeof reattach !== 'function') return { why: `the ${this.executor.source} executor offers no reattach` };
     if (!p.handle || !p.leg || !p.at || !p.ctx || !p.request_id) return { why: 'no leg session was running' };
     let handle: Handle | null;
     // This allocation was already ready; reattach only resumes observing it.
-    const lifecycle = p.kept && this.executor.api === 2 ? new SessionLifecycle() : undefined;
+    const lifecycle = this.executor.api === 2 ? new SessionLifecycle() : undefined;
     lifecycle?.observe({ kind: 'ready', at: this.now() });
     try {
       handle = await reattach.call(this.executor, p.handle, lifecycle?.observe);
     } catch (e) {
+      if (p.kept) this.state.rememberKeptStop(p.id, p.handle);
       return { why: `the executor's reattach failed (${msg(e)})` };
     }
     if (handle == null) return { why: 'the executor cannot reach its session' };
@@ -831,8 +864,14 @@ export class Runner {
       if (claim?.claim_id !== p.id) throw new Error(`the request answered claim ${String(claim?.claim_id)}`);
       return { handle, claim, lifecycle };
     } catch (e) {
-      await this.executor.stop(handle, 'cannot-resume').catch(() => {});
-      return { why: `the claim's answer could not be read again (${msg(e)})` };
+      const why = `the claim's answer could not be read again (${msg(e)})`;
+      if (p.kept) {
+        this.state.rememberKeptStop(p.id, p.handle);
+        return await this.stopPersistedSession(p.handle, handle) ? { why, cleaned: p.handle.session_id } : { why };
+      } else {
+        await this.executor.stop(handle, 'cannot-resume').catch(() => {});
+      }
+      return { why };
     }
   }
   /** B-106 (R-BTN-178): take every lock the leg requires before the claim's work or the advance

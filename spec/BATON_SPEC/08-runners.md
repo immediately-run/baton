@@ -386,7 +386,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       after which the runner calls `stop` (R-BTN-195).
     - `salvage(handle)` returns null.
     - `reattach(saved, onEvent?) → handle | null`, optional, reconnects to a session a runner started
-      before it restarted (R-BTN-72). For a kept session API 2 receives `onEvent` to resume
+      before it restarted (R-BTN-72). API 2 receives `onEvent` to resume
       reporting `lost` on that allocation; readiness is not reported again.
     - `placementHealth() → {ready, freeSlots?}`, optional, reports whether the host can place
       another session before the runner claims. A reported zero free slots also means no
@@ -409,7 +409,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     An observed loss or an unreachable kept session on restart ends the claim
     `released:cannot-finish:transient`, logging the session id without running its hand-off.
     A drain or release during the wait settles the claim at that boundary, using only the kept
-    session for its hand-off, and stops the session.
+    session for its hand-off, and stops the session. Once the hand-off is over, the runner
+    retains a private cleanup handle until stop is confirmed or reattach reports the session
+    gone. On restart it uses that handle only for cleanup, even if the claim already ended.
   - **Placement and setup health (B-336, B-454, B-426).** A host-side lifecycle failure (§9.4), an API 1 placement failure (including a known sandbox placement or
     memory refusal from a legacy executor), or an unavailable placement check, stops new claims.
     Only for API 1 does the runner read the executor's start error, including a structured error's

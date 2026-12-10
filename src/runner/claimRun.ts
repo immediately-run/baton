@@ -355,7 +355,7 @@ export class ClaimRun {
   constructor(
     readonly checkout: string,
     private readonly o: ClaimOptions,
-    private readonly state: Pick<StateFile, 'get' | 'view'>,
+    private readonly state: Pick<StateFile, 'get' | 'view' | 'rememberKeptStop' | 'forgetKeptStop'>,
     private readonly executor: Pick<Executor, 'source' | 'start' | 'stop' | 'exec' | 'end' | 'authenticationHealth' | 'placementHealth'> & Partial<Pick<Executor, 'api'>>,
     private readonly sidecar: Pick<Sidecar, 'tick' | 'leaseLost' | 'parkEnd' | 'ackEnd'>,
     private readonly host: ClaimHost,
@@ -549,15 +549,36 @@ export class ClaimRun {
     const env: Record<string, string | undefined> = { ...host, BATON_PARENT: String(this.state.get().runner_id ?? ''), BATON_STATE: this.state.view };
     return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'));
   }
-  async stopSession(reason: string): Promise<void> {
-    const s = this.session;
-    this.session = null;
-    if (this.place.handle) {
-      // R-BTN-72 (B-188): a stopped session is nothing a restart could reattach to.
-      this.place = { ...this.place, handle: null };
-      this.host.savePlace(this);
+  private stoppingSession: Promise<void> | null = null;
+
+  private rememberKeptStop(): void {
+    if (this.claimId != null && this.place.kept && this.place.handle) {
+      this.state.rememberKeptStop(this.claimId, this.place.handle);
     }
-    if (s) await this.executor.stop(s.handle, reason).catch((e) => this.o.log(`baton: the executor's stop failed (${msg(e)})`));
+  }
+
+  async stopSession(reason: string): Promise<void> {
+    if (this.stoppingSession) return await this.stoppingSession;
+    const s = this.session;
+    if (!s) return;
+    const saved = this.place.handle?.session_id === s.handle.session_id ? this.place.handle : null;
+    const kept = this.place.kept != null;
+    this.rememberKeptStop();
+    this.session = null;
+    this.stoppingSession = (async () => {
+      try {
+        await this.executor.stop(s.handle, reason);
+      } catch (e) {
+        this.o.log(`baton: the executor's stop failed (${msg(e)})`);
+        return;
+      }
+      if (saved && this.place.handle === saved) {
+        this.place = { ...this.place, handle: null };
+        this.host.savePlace(this);
+      }
+      if (kept && saved) this.state.forgetKeptStop(saved.session_id);
+    })();
+    try { await this.stoppingSession; } finally { this.stoppingSession = null; }
   }
 
   private dropReviewTicket(): void {
@@ -1585,6 +1606,9 @@ export class ClaimRun {
     // R-BTN-107 (B-184): the leg runs in a session of the executor the host chose, keyed by its
     // run id's first session; the previous leg's session goes first (its close and hand-off ran).
     await this.stopSession('next-leg');
+    if (this.place.kept && this.place.handle) {
+      return { kind: 'session-failure', end: { end_reason: 'released:cannot-finish:transient' } };
+    }
     this.dropReviewTicket();
     if (this.pastRunDeadline()) return { kind: 'past-deadline' };
     const env = Object.fromEntries(Object.entries(childEnv).filter((e): e is [string, string] => typeof e[1] === 'string'));
@@ -1849,7 +1873,6 @@ export class ClaimRun {
       this.o.log(`baton: the reattached leg's channel could not serve (${msg(e)}) — the leg runs on with no way to raise (R-BTN-106)`);
     }
     handle.posted = channel ? channel.posted : null;
-    this.session = { handle, checkout: this.checkout };
     this.persistPlace(handle, leg, ctx);
     if (typeof handle.link === 'string' && handle.link !== '') {
       this.legSessionUrl = handle.link;
@@ -1868,7 +1891,8 @@ export class ClaimRun {
         }
       }, Math.min(200, this.o.beatEvery));
     });
-    const first = await Promise.race([ended, stop]);
+    const lifecycle = this.session?.observed?.lifecycle;
+    const first = await Promise.race([ended, stop, ...(lifecycle ? [lifecycle.lost.then(() => 'session-lost' as const)] : [])]);
     if (timer) clearInterval(timer);
     if (first === 'lost') {
       await this.stopSession('lease-lost');
@@ -1878,6 +1902,7 @@ export class ClaimRun {
       await this.stopSession(`signal:${this.pendingAbort?.signal ?? 'release'}`);
       return { kind: 'crashed', error: `the reattached leg's session was asked to stop (${this.pendingAbort?.reason ?? 'release'}) and did not end` };
     }
+    if (first === 'session-lost') return { kind: 'crashed', error: 'the reattached leg lost its session' };
     if ('e' in first) return { kind: 'crashed', error: `the reattached leg's session could not be awaited (${msg(first.e)})` };
     const result = first.r.result;
     if (result == null) return { kind: 'crashed', error: 'the reattached leg ended with no result' };
@@ -2145,6 +2170,9 @@ export class ClaimRun {
       if (replacement) this.o.log(`baton: ${ticket}'s outputs were refused (${replacement.detail}) — the leg is given up`);
       return replacement;
     };
+    // The hand-off is over. Even if Baton accepts the end and we crash before stop,
+    // the next runner has the handle for cleanup, not for resuming repository code.
+    this.rememberKeptStop();
     try {
       const reply = await this.o.api.end(claimId, body);
       if (reply?.end_reason === 'released:course-changed' || reply?.end_reason === 'released:cannot-finish:transient') body = { ...body, end_reason: reply.end_reason };
