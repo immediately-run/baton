@@ -81,13 +81,13 @@ export class Mirror {
       // R-BTN-75–77's `blocked`, `unblocked` and `resource` are Baton's own state, nothing git
       // holds (§12 writes claims, holds and overrides): the feed leaves them out.
       `SELECT seq, at, kind, ticket_id, claim_id, actor, detail_json FROM events WHERE repository_id = ? AND seq > ?
-         AND kind NOT IN ('blocked', 'unblocked', 'resource') ORDER BY seq LIMIT ?`, repo, after, n);
-    const page = eventPage(this.c.store, repo, rows, after);
+         AND kind NOT IN ('blocked', 'unblocked', 'resource') ORDER BY seq LIMIT ?`, repo, after, n + 1);
+    const page = eventPage(this.c.store, repo, rows.slice(0, n), after);
     // During a move, once the repository's page is exhausted, give the mirror a cursor
     // through the global head. The next read acknowledges it without exposing other events.
     const moveHead = rows.length < n ? this.rows<{ seq: number }>(`SELECT MAX(seq) AS seq FROM events
       WHERE EXISTS (SELECT 1 FROM baton_settings WHERE key = 'frozen_at' AND value IS NOT NULL)`)[0]?.seq : null;
-    return { ...page, next: Math.max(page.next, moveHead ?? 0) };
+    return { ...page, next: Math.max(page.next, moveHead ?? 0), more: rows.length > n };
   }
 
   /**

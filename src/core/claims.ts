@@ -29,7 +29,7 @@ import type { OutsideWork } from './outsideWork';
 import { baseChain, PATTERN_STEPS_MAX, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
 import type { Seen, Stations } from './stations';
 import { meetsRequiredBar, requiredBarCovers, type Admin } from './admin';
-import { legStateOf } from './policy';
+import { legStateOf, sha256HexSync } from './policy';
 import { briefMark, writtenBy, type LastWrittenBy } from './provenance';
 import type { Row, SqlValue, Store } from './ports';
 import { schedulingVersion } from './stateVersion';
@@ -1738,6 +1738,10 @@ export class Claims {
   // @model claim sha256:28a2821857dd
   claim(runnerId: number, body: unknown, beforeClaim?: (ticket: string, evidence: readonly Diagnosis[]) => void) {
     const b = checkClaim(body);
+    const key = b.idempotency_key ?? b.request_id;
+    // The slash keeps this namespace disjoint from legacy request IDs.
+    const scopedId = `idem/${sha256HexSync(JSON.stringify([runnerId, key]))}`;
+    const requestId = b.idempotency_key === undefined ? key : scopedId;
     // R-BTN-47 (B-173): a wanted ticket of a repository not registered — retired, or never
     // there — is not-found before the cutover gate, which reads the live repositories alone.
     if (b.ticket_id) this.refuseUnregisteredTicket(b.ticket_id);
@@ -1746,7 +1750,10 @@ export class Claims {
     // ends) runs on, so held work drains before the seal.
     if (this.frozenAt() != null) throw new BatonError('frozen', 'this Baton is frozen for a move: new claims are refused until it is unfrozen or sealed (R-BTN-88)');
     if (!this.anyCutOver()) throw new BatonError('not-cut-over', 'claims go through git until cutover (R-BTN-28)');
-    const prior = this.rows<{ id: number; runner_id: number }>('SELECT id, runner_id FROM claims WHERE request_id = ?', b.request_id)[0];
+    const byRequest = (id: string) => this.rows<{ id: number; runner_id: number }>(
+      'SELECT id, runner_id FROM claims WHERE request_id = ?', id)[0];
+    const legacy = byRequest(key);
+    const prior = byRequest(scopedId) ?? (b.idempotency_key === undefined || legacy?.runner_id === runnerId ? legacy : undefined);
     if (prior) {
       // A lost response retried: the same claim, never a second ticket (G-BTN-2).
       if (prior.runner_id !== runnerId) throw new BatonError('invalid-params', 'request_id: already used by another runner');
@@ -1786,7 +1793,7 @@ export class Claims {
       id = this.exec<{ id: number }>(`INSERT INTO claims (ticket_id, runner_id, request_id, nonce, snapshot_sha, claimed_at, status, claim_observation,
                    station, course_id, start_path, offered_leg, advice_json, offered_ready_since)
                  VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-        item.id, runnerId, b.request_id, randomHex(3), head?.sha ?? '', now, head?.last_handed_out ?? 0,
+        item.id, runnerId, requestId, randomHex(3), head?.sha ?? '', now, head?.last_handed_out ?? 0,
         st.station, item.course, JSON.stringify(st.path), st.next_leg, savedAdvice ? JSON.stringify(savedAdvice) : null, readySince).one().id;
     } catch (e) {
       // R-BTN-4: the partial unique indexes refuse a second holder of the ticket or the runner.
@@ -1799,7 +1806,7 @@ export class Claims {
         WHERE s.repository_id = ? AND s.sha = claims.snapshot_sha AND j.key = ?) WHERE id = ?`,
     item.repository, item.course, item.repository, item.course, id);
     if (st.next_leg && this.stations.graph(item.repository, item.course)?.legs.get(st.next_leg)?.reconciles) this.c.outsideWork?.capture(item.id, id);
-    this.event('claimed', `runner:${runnerId}`, { request_id: b.request_id, station: st.station, leg: st.next_leg }, item.id, id);
+    this.event('claimed', `runner:${runnerId}`, { request_id: requestId, station: st.station, leg: st.next_leg }, item.id, id);
     if (isNew) this.exec('INSERT INTO soak_claim_order (claim_id, position, skipped_json, overridden) VALUES (?, ?, ?, ?)',
       id, position || null, JSON.stringify(ordered.slice(0, position ? position - 1 : undefined)
         .map((r) => repositoryOf(r.ticket_id) === item.repository ? r.ticket_id : null)),

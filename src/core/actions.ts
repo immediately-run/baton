@@ -144,19 +144,21 @@ export const ACTIONS: Action[] = [
     input: { type: 'object', properties: {
       on: { type: 'string', description: 'What the tickets are blocked on: <kind>:<ref>.' },
       transitive: { type: 'string', enum: ['0', '1'], description: 'With `on`: follow the blocks transitively.' },
-      cursor: { type: 'string', description: 'Without `on`: the next_cursor a page gave.' },
+      cursor: { type: 'string', description: 'The next_cursor a page gave; with `on`, an empty cursor starts paging.' },
     } },
   },
   {
     id: 'repo.stats', summary: 'A course’s record on the repository: aggregates and ids over a time window.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/stats' },
     callers: REPOSITORY_READERS,
-    input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time not in the future; the default window otherwise.' } } },
+    input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time not in the future; the default window otherwise.' }, until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' } } },
   },
   {
     id: 'report.soak', summary: 'Measure interventions, order, course deviations and idle capacity over a UTC window.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/report/soak' },
     callers: REPOSITORY_READERS, input: { type: 'object', properties: {
+      since: { type: 'string', description: 'Inclusive RFC 3339 instant; defaults to three days before until.' },
+      until: { type: 'string', description: 'Exclusive RFC 3339 instant; defaults to server time.' },
       from: { type: 'string', description: 'Inclusive ISO time; defaults to three days before `to`.' },
       to: { type: 'string', description: 'Exclusive ISO time; defaults to server time.' },
       'max-idle-share': { type: 'number', description: 'Maximum idle percentage, 0 to 100; defaults to 5.' },
@@ -438,7 +440,7 @@ export const ACTIONS: Action[] = [
     id: 'runner.show', summary: 'One runner granted on the repository: its row and profile, the earlier attempts on its live ticket’s leg, and a window of its claims here with their activities.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/runners/{runner}' },
     callers: REPOSITORY_READERS,
-    input: { type: 'object', properties: { since: { type: 'string', description: 'The window’s start: an ISO time not in the future, or a span such as 24h or 7d; 24 hours unless given, 7 days at most.' } } },
+    input: { type: 'object', properties: { since: { type: 'string', description: 'The window’s start: an ISO time not in the future, or a span such as 24h or 7d; 24 hours unless given, 7 days at most.' }, until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' } } },
   },
   // courses: one course and its tickets
   {
@@ -447,6 +449,7 @@ export const ACTIONS: Action[] = [
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
       since: { type: 'string', description: 'The window’s start: an ISO time not in the future, or a span such as 24h or 7d; 24 hours unless given, 7 days at most.' },
+      until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' },
       summary: { type: 'string', const: '1', description: 'The course, its legs, stations and stats only: no tickets, no runs.' },
       cursor: { type: 'string', description: 'The next_cursor a page of tickets gave.' },
     } },
@@ -456,7 +459,7 @@ export const ACTIONS: Action[] = [
     id: 'repo.sync', summary: 'The mirror’s view of the repository: its head and source, the observation counter, the last post, dispatches, held posts, mode, pending adoptions and the discrepancies of a window.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/sync' },
     callers: REPOSITORY_READERS,
-    input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time at most 30 days back: the discrepancies after it. The last 7 days otherwise.' } } },
+    input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time at most 30 days back: the discrepancies after it. The last 7 days otherwise.' }, until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' } } },
   },
   {
     // B-201 (R-BTN-73): a sync dispatch, as a webhook delivery sends one — not a confirmed

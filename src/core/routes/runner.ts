@@ -2,7 +2,7 @@ import type { ClaimAnswer } from '../../shared/runner-wire';
 import type { BatonCore } from '../baton';
 import { BatonError, CLIENT_HEADER, json, readJson } from '../http';
 import { clientVersionOf } from '../../shared/versions.mjs';
-import { CAPABILITY_NAME, checkClaim, checkNoticeClaim, checkRepositoryId, GIT_BRANCH, GIT_REPO } from '../validate';
+import { CAPABILITY_NAME, checkNoticeClaim, checkRepositoryId, GIT_BRANCH, GIT_REPO } from '../validate';
 import { repositoryOf } from '../registry';
 import { requireFleetScope, runnerViewResponse } from '../runnerViews';
 import type { Courier } from '../notices';
