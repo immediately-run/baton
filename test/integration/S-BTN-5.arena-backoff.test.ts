@@ -19,9 +19,10 @@ it('migrates a legacy retry list to the first, second/first ratio and largest wa
 
 it('round-trips legal fractional-second endpoints through the owner settings route after migration', async () => {
   const owner = await makeKey('ssh-ed25519', 'owner');
-  await setAdminKeys(owner);
-  const arena = 'backoff-roundtrip';
-  expect((await keyCall(owner, '/v1/admin/repositories', { id: arena, owner_keys_add: [owner.publicKey] })).json).toMatchObject({ ok: true });
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  await setAdminKeys(admin);
+  const arena = 'docs';
+  expect((await keyCall(admin, '/v1/admin/repositories', { id: arena, owner_keys_add: [owner.publicKey] })).json).toMatchObject({ ok: true });
   const retry = await withCore((c) => {
     seedLegacyArenaRetry(c.store, arena, { backoff_ms: [60_001, 180_000, 300_002], max_failed: 5 });
     c.migrate();

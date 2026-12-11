@@ -394,7 +394,7 @@ describe('B-250 the Runners view in one read per list', { timeout: 180_000 }, ()
     const alive = fleet.state.runners.filter((w: any) => w.alive);
     expect(alive).toHaveLength(51);
     expect(fleet.state.runners).toHaveLength(52);
-    expect(fleet.state.runners).toEqual(served(await oldRunnersView(T0)).map((w: any) => w.alive ? w : { ...w, transcript_url: null, last_report: null }));
+    expect(fleet.state.runners).toEqual(await expectedRoster(T0));
     const fleetHistory = historyStatements(fleet.log);
     expect(fleetHistory).toHaveLength(3);
     for (const l of fleetHistory) expect(l.params).toEqual([JSON.stringify(alive.map((w: any) => w.id))]);
