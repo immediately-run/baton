@@ -152,7 +152,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.3 The runner
 
-- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-549 B-552 B-559 B-581 B-582` `baton runner start` is a generic runner loop. It hosts the
+- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521 B-549 B-552 B-559 B-582` `baton runner start` is a generic runner loop. It hosts the
   sidecar, heartbeats, claims up to R-BTN-4's bound, and runs each
   claim's legs one at a time, claims side by side, each leg by **the script for that leg**; then
   it advances, suspends or ends as the script's result, the course file, R-BTN-40 and the end
@@ -320,7 +320,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     it, `not-eligible`, rule `chain`, by a **credential** that has run any named leg on this
     ticket, in this claim or another (`claim_legs` → claim → runner → credential; a run with no
     claim is skipped; runners sharing one credential count as one). The runner suspends instead.
-- **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: partly B-549 B-581` A CLI runner starts
+- **R-BTN-107 (the executor: how a leg runs is the runner host's choice).** `status: partly B-549` A CLI runner starts
   every leg, and runs every call into repository code, through its **executor**: a module with a
   versioned interface whose code the runner's host chooses. Baton is agnostic about isolation: it
   names no sandbox, VM, container or cgroup, defines no key an executor reads, keeps no ranking of
@@ -603,7 +603,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
      leg runs that leg and reports nothing of the offline one; a refusal of the ticket drops
      the kept result. Whatever the offline leg pushed stays in git.
 
-- **R-BTN-375 (a running runner's concurrency changes live).** `status: specified B-581 B-582` A
+- **R-BTN-375 (a running runner's concurrency changes live).** `status: partly B-582` A
   CLI runner's host changes the runner's `concurrency` (R-BTN-4) while it runs, with no restart:
   `baton runner concurrency <n> [--session <name>]` sets it, within R-BTN-4's range, and
   without `<n>` prints it. An interactive runner's sidecar offers no such change.

@@ -19,6 +19,7 @@ export const BEAT_MS = 2 * 60_000;
  *  match the list the claim will carry — one for a fresh or legacy runner, one for the change it
  *  settles (review round 4, finding 4). */
 const MAX_STALE_BEATS = 2;
+const CONCURRENCY_BEAT_MS = 10_000;
 /** B-86: what the heartbeat declares when `--capabilities` names nothing — exactly the set the
  *  answer carried, deduplicated, with `none` dropped (it says nothing, `vocabulary.mjs`). Every
  *  name in it is one the server answered: a grant is stored as the roles the owner named and the
@@ -38,7 +39,7 @@ type SidecarOptions = Pick<RunnerOptions, 'api' | 'apiFor' | 'stateFile' | 'host
   /** R-BTN-107 (B-429): what the runner's executor provides for the courses it serves. */
   provides?: (courses: RunnerOptions['courses']) => string[];
   beatEvery: number;
-  concurrency: number;
+  readConcurrency: () => number;
   now: () => number;
   log: (line: string) => void;
 };
@@ -121,6 +122,11 @@ export class Sidecar {
   private booting: Promise<void> | null = null;
   private answerClaims: Set<number> | null = null;
   private sentPlacementPaused = false;
+  declaredConcurrency: number | null = null;
+  private raisePending = false;
+  private changeBeat: ReturnType<typeof setTimeout> | null = null;
+  private lastChangeBeat = -Infinity;
+  private concurrencyBeforeFirstChange: number | null = null;
   /** null is an explicit plain-git home; undefined is an older reply or no registration. */
   homePath: string | null | undefined;
 
@@ -158,7 +164,34 @@ export class Sidecar {
   stop(): void {
     if (this.beat) clearInterval(this.beat);
     this.beat = null;
+    if (this.changeBeat) clearTimeout(this.changeBeat);
+    this.changeBeat = null;
   }
+
+  /** An extra beat, never a reset of the regular lease cadence. Later sets coalesce. */
+  concurrencyChanged(previous: number): void {
+    if (this.declaredConcurrency === null) this.concurrencyBeforeFirstChange ??= previous;
+    if (!this.beat || this.changeBeat) return;
+    const delay = Math.max(0, this.lastChangeBeat + CONCURRENCY_BEAT_MS - this.o.now());
+    const timer = setTimeout(() => {
+      void this.waitForBeat().then(async () => {
+        if (this.changeBeat !== timer) return;
+        this.changeBeat = null;
+        if (this.claims().placementPaused || this.declaredConcurrency === this.o.readConcurrency()) return;
+        this.lastChangeBeat = this.o.now();
+        await this.tick();
+      }).catch((e) => this.o.log(`baton: heartbeat failed (${msg(e)})`));
+    }, delay);
+    this.changeBeat = timer.unref();
+  }
+
+  takeConcurrencyRaise(): boolean {
+    const raised = this.raisePending;
+    this.raisePending = false;
+    return raised;
+  }
+
+  get hasConcurrencyRaise(): boolean { return this.raisePending; }
 
   get leaseLost(): boolean { return this.lostLease; }
   get hasPendingEnds(): boolean { return this.pendingEnds.size > 0; }
@@ -257,8 +290,10 @@ export class Sidecar {
     const fences = [...new Set(this.fences)];
     // One claim at a time keeps the shapes a Baton before B-188 reads: the bare `session_url`
     // and `leg_finished`, and a `fenced` object.
-    const one = this.o.concurrency === 1;
     const placementPaused = Boolean(this.claims().placementPaused);
+    const concurrency = placementPaused ? 0 : this.o.readConcurrency();
+    // A decrease can leave several claims alive. Never send ambiguous bare reports for them.
+    const one = concurrency === 1 && live.length <= 1;
     const courses = this.courses();
     const provides = this.o.provides?.(courses) ?? [];
     const body: Record<string, unknown> = {
@@ -272,7 +307,7 @@ export class Sidecar {
       ...(this.o.testHarness ? { test_harness: true } : {}),
       lease_timeout_s: s.lease_timeout_s ?? 900,
       // R-BTN-4 (B-188): how many claims this runner holds at once.
-      concurrency: placementPaused ? 0 : this.o.concurrency,
+      concurrency,
       courses: courses.map((c) => ({ repository: this.o.repository, course: c.course, version: c.version })),
       // R-BTN-113 (B-234, B-188): the running legs' session links, kept on their runs' rows
       // (latest wins while each runs); Baton drops and logs one that fails the link rule.
@@ -294,7 +329,6 @@ export class Sidecar {
     const result = await this.sendHeartbeat(body, spool);
     if (!result) return;
     this.sentCourses = courses;
-    this.sentPlacementPaused = placementPaused;
     const { answer, sentAt } = result;
     this.homePath = answer.home_paths && Object.hasOwn(answer.home_paths, this.o.repository)
       ? answer.home_paths[this.o.repository] : undefined;
@@ -326,6 +360,13 @@ export class Sidecar {
     // R-BTN-19: the fences this beat carried cleared with it.
     this.fences = this.fences.filter((id) => !fences.includes(id));
     await this.applyClaimViews(answer, live, epoch, claimingAtStart);
+    const previous = this.declaredConcurrency ?? this.concurrencyBeforeFirstChange;
+    if (previous !== null && concurrency > previous) {
+      this.raisePending = true;
+    }
+    this.concurrencyBeforeFirstChange = null;
+    this.declaredConcurrency = concurrency;
+    this.sentPlacementPaused = placementPaused;
   }
 
   private async sendHeartbeat(body: Record<string, unknown>, spool: ReturnType<Sidecar['takeSpool']>): Promise<{ answer: BeatAnswer; sentAt: number } | null> {

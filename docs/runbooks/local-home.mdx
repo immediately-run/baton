@@ -44,6 +44,13 @@ loudly — the guard working, not a step to route around.)
 
 The paths below use `~/baton/`; any directory works.
 
+With a CLI that supports live concurrency, `baton runner concurrency` prints a running runner's
+setting and its last acknowledged declaration. Use `baton runner concurrency 2 --session my-runner`
+to change it without a restart; omit `--session` if only one local runner answers. Setting it to
+`0` stops new claims, not work in flight. To change the value for future starts, edit the launch
+command's `--concurrency` flag instead. The live command uses a private Unix socket in the runner's
+state directory and must run as the same OS user.
+
 ## 1. Keys
 
 Four roles, four keys; Baton refuses a key used in a second role (`conflict`).

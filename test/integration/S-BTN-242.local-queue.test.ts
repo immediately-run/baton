@@ -134,6 +134,37 @@ afterEach(async () => {
 });
 
 describe('S-BTN-242 a runner\'s local queue', () => {
+  it('S-BTN-423: an offline order in flight finishes before a raised runner claims', async () => {
+    const gate = join(scratch, 'finish');
+    home.leg('build', `const { existsSync } = await import('node:fs');
+while (!existsSync(${JSON.stringify(gate)})) await new Promise((r) => setTimeout(r, 10));
+return { reached: 'built', next: 'check' };`);
+    home.leg('check', `return { reached: 'checked', next: 'merge' };`);
+    home.leg('merge', `return { reached: 'merged' };`);
+    home.commit();
+    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+    queue.setControlRequired(false);
+    queue.add('docs:T-1', 'build', 'tester@host', T0);
+    down = true;
+    const runner = makeRunner();
+    const working = runner.work();
+    try {
+      await until(() => home.evidence().length === 1);
+      down = false;
+      runner.localConcurrency(2);
+      await until(() => runner.localConcurrency().declared === 2);
+      expect(await rows('SELECT COUNT(*) AS n FROM claims')).toEqual([{ n: 0 }]);
+      writeFileSync(gate, '');
+      await until(async () => (await rows<{ n: number }>(`SELECT COUNT(*) AS n FROM claims WHERE end_reason = 'done'`))[0].n === 1);
+      expect(home.evidence()).toEqual(['run build station=filed claim=none order=tester@host', 'close build']);
+      expect(queue.read().worked).toEqual([]);
+    } finally {
+      writeFileSync(gate, '');
+      runner.stop();
+      await working;
+    }
+  }, 60_000);
+
   const registrations = [
     { path: 'group/sub/home', url: 'https://baton.test', repository: 'docs', scope: ['group/sub/home'] },
     { path: 'other/sub/home', url: 'https://other-baton.test', repository: 'docs', scope: ['other/sub/home'] },

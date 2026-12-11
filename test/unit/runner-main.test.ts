@@ -3,10 +3,13 @@
 // the runner secret's shape. Node only: it writes temp checkouts and runs ssh-keygen.
 import { capabilityChecks } from '../../src/runner/capabilityChecks';
 import { describe, it, expect, vi } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
 import { asksHelp, declareCourses, fetchMain, hostMaskEnv, parseRunArgs, runMain, servedCourses } from '../../src/runner/main';
 import { drainLines, Runner, withTimestamps } from '../../src/runner/runner';
@@ -27,6 +30,168 @@ import { graphOf } from '../../src/core/graph';
 import { checkLegOutputs } from '../../src/runner/contracts';
 import { checkEnd } from '../../src/core/validate';
 import { stdSchema } from '../../src/shared/std.mjs';
+import { serveConcurrency } from '../../src/runner/concurrencySocket.mjs';
+
+describe.skipIf(process.platform === 'win32')('S-BTN-424: runner concurrency socket', () => {
+  const command = promisify(execFile);
+  const fixture = (parent = homedir()) => {
+    const root = mkdtempSync(join(realpathSync(parent), '.bc-'));
+    const dir = join(root, '.cache', 'immediately-run', 'baton');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return { root, dir, path: join(dir, 'one.sock') };
+  };
+  const answer = { set: 1, declared: 1, start: 1, paused: false };
+
+  it('only accepts a bounded v1 request, closes silent peers and rejects unsafe paths', async () => {
+    const { root, dir, path } = fixture();
+    const logs = vi.fn();
+    const control = vi.fn(() => answer);
+    let close: (() => void) | null = null;
+    const send = async (line?: string) => {
+      const peer = createConnection(path);
+      let text = '';
+      peer.on('data', (b) => { text += String(b); });
+      if (line != null) peer.once('connect', () => peer.end(line));
+      await once(peer, 'close');
+      return text;
+    };
+    try {
+      for (const [where, mode] of [[dir, 0o750], [dir, 0o701], [root, 0o720]] as const) {
+        chmodSync(where, mode);
+        expect(await serveConcurrency(dir, 'one', control, logs)).toBeNull();
+        chmodSync(where, 0o700);
+      }
+      expect(await serveConcurrency(dir, 'é'.repeat(60), control, logs)).toBeNull();
+      expect(logs).toHaveBeenCalledTimes(4);
+      expect(existsSync(path)).toBe(false);
+      close = await serveConcurrency(dir, 'one', control, logs);
+      expect(close).not.toBeNull();
+      expect(lstatSync(path).mode & 0o777).toBe(0o600);
+      for (const request of ['{}', '{', '{"v":2,"get":"concurrency"}', '{"v":1,"set":{"concurrency":33}}',
+        '{"v":1,"set":{"concurrency":-1}}', '{"v":1,"set":{"concurrency":1.5}}', '{"v":1,"set":{"concurrency":2,"extra":true}}',
+        '{"v":1,"get":"concurrency","other":1}', ' '.repeat(1025), '{"v":1,"get":"concurrency"}\n{}']) {
+        expect(JSON.parse(await send(`${request}\n`))).toHaveProperty('error');
+      }
+      expect(await send()).toBe('');
+      expect(control).not.toHaveBeenCalled();
+      expect(JSON.parse(await send('{"v":1,"get":"concurrency"}\n'))).toMatchObject(answer);
+    } finally { close?.(); rmSync(root, { recursive: true, force: true }); }
+  }, 15_000);
+
+  it('replaces a stale socket but never a listening one; the CLI changes only the chosen session', async () => {
+    const { root, dir, path } = fixture();
+    const listeners: (() => void)[] = [];
+    const child = spawn(process.execPath, ['-e', 'require("node:net").createServer().listen(process.argv[1], () => console.log("ready"))', path], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const childExit = once(child, 'exit');
+    const start = async (session: string) => {
+      const current = { ...answer };
+      const close = await serveConcurrency(dir, session, (n) => {
+        if (n !== undefined) current.set = n;
+        return current;
+      }, () => {});
+      if (close) listeners.push(close);
+      return { close, current };
+    };
+    const cli = (...args: string[]) => command(process.execPath, ['cli/baton.mjs', 'runner', 'concurrency', ...args], { env: { ...process.env, HOME: root } });
+    try {
+      await once(child.stdout, 'data');
+      child.kill('SIGKILL');
+      await childExit;
+      expect(lstatSync(path).isSocket()).toBe(true);
+      const [a, b] = await Promise.all([start('one'), start('one')]);
+      expect([a, b].filter((x) => x.close)).toHaveLength(1);
+      const one = a.close ? a : b;
+      const inode = lstatSync(path).ino;
+      expect((await start('one')).close).toBeNull();
+      expect(lstatSync(path).ino).toBe(inode);
+      expect((await cli('2')).stdout).toContain('one: concurrency set 2, declared 1; lasts until the runner exits (start value 1)');
+      const two = await start('two');
+      await expect(cli('3')).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('one, two') });
+      expect([one.current.set, two.current.set]).toEqual([2, 1]);
+      await expect(cli('1.5')).rejects.toMatchObject({ code: 2 });
+      expect((await cli('0', '--session', 'two')).stdout).toContain('two: concurrency set 0');
+      await expect(cli('--session', 'missing')).rejects.toMatchObject({ code: 1 });
+      one.close!();
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      child.kill('SIGKILL');
+      await childExit;
+      for (const close of listeners) close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.geteuid?.() !== 0)('refuses another OS user even if they can traverse the state directory parent', async () => {
+    const { root, dir, path } = fixture('/var');
+    for (const parent of [root, join(root, '.cache'), join(root, '.cache', 'immediately-run')]) chmodSync(parent, 0o755);
+    const close = await serveConcurrency(dir, 'one', () => answer, () => {});
+    try {
+      expect(close).not.toBeNull();
+      const code = 'const fs=require("node:fs"); const p=process.argv[1]; fs.accessSync(require("node:path").dirname(require("node:path").dirname(p)), fs.constants.X_OK); require("node:net").createConnection(p).on("connect", ()=>process.exit(2)).on("error", e=>console.log(e.code));';
+      // Use `/` as cwd: the second user need not have access to the repository.
+      expect((await command(process.execPath, ['-e', code, path], { cwd: '/', uid: 65534, gid: 65534 })).stdout.trim()).toBe('EACCES');
+    } finally { close?.(); rmSync(root, { recursive: true, force: true }); }
+  });
+});
+
+it('S-BTN-423: coalesces extra beats, preserves the regular cadence and forgets the live setting at restart', async () => {
+  vi.useFakeTimers();
+  const dir = mkdtempSync(join(tmpdir(), 'baton-live-concurrency-'));
+  const beats: number[] = [];
+  const api = { setSecret: vi.fn(), heartbeat: async (body: { concurrency: number }) => {
+    beats.push(body.concurrency);
+    return { runner_id: 1, incarnation: 1, messages: [], grant: { capabilities: [] } };
+  } } as unknown as BatonApi;
+  const options = { api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 'live',
+    stateFile: join(dir, 'runner.json'), courses: [], concurrency: 2, beatEvery: 15_000, now: () => Date.now() };
+  const r = new Runner(options);
+  try {
+    r.start();
+    await r.tick();
+    expect(beats).toEqual([2]);
+    r.localConcurrency(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(beats).toEqual([2, 3]);
+    r.localConcurrency(4);
+    r.localConcurrency(5);
+    await vi.advanceTimersByTimeAsync(9998);
+    expect(beats).toEqual([2, 3]);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(beats).toEqual([2, 3, 5]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(beats).toEqual([2, 3, 5, 5]);
+
+    r['placement'].unavailable('fixture pause');
+    await r.tick();
+    expect(r.localConcurrency(7)).toEqual({ set: 7, declared: 0, start: 2, paused: true });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(beats.at(-1)).toBe(0);
+    expect(await r['placement'].canClaim(dir, [], new AbortController().signal)).toBe(true);
+    await r.tick();
+    expect(r.localConcurrency()).toEqual({ set: 7, declared: 7, start: 2, paused: false });
+    r.stop();
+
+    const restarted = new Runner(options);
+    await restarted.tick();
+    expect(restarted.localConcurrency()).toEqual({ set: 2, declared: 2, start: 2, paused: false });
+    restarted.stop();
+  } finally { r.stop(); vi.useRealTimers(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('S-BTN-423: a clone resumed at one stays reserved across a raise', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'baton-live-resume-'));
+  const clonesDir = join(dir, 'clones');
+  const r = new Runner({ api: { setSecret: vi.fn() } as unknown as BatonApi, home: dir, repository: 'docs',
+    hostname: 'vm-a', harness: 'opencode', session: 'live', stateFile: join(dir, 'runner.json'), courses: [], clonesDir });
+  try {
+    const resumed = r['newSlot'](join(clonesDir, '1'));
+    r['slots'].add(resumed);
+    r.localConcurrency(2);
+    expect(r['newSlot']().checkout).toBe(join(clonesDir, '2'));
+    r.localConcurrency(1);
+    expect(r['newSlot']().checkout).toBe(dir);
+  } finally { r.stop(); rmSync(dir, { recursive: true, force: true }); }
+});
 
 function home(): string {
   const dir = mkdtempSync(join(tmpdir(), 'baton-main-'));
@@ -1543,7 +1708,7 @@ it('S-BTN-229: a finishing heartbeat fences only the omitted claim and skips its
       verbose: false, now: () => 1_000, log: () => {},
     };
     const live: ClaimRun[] = [];
-    const sidecar = new Sidecar({ ...options, hostname: 'vm-a', session: 'test', harness: 'opencode', concurrency: 2 },
+    const sidecar = new Sidecar({ ...options, hostname: 'vm-a', session: 'test', harness: 'opencode', readConcurrency: () => 2 },
       state, null, () => ({ live, persisted: [], epoch: 2, pendingRequests: 0 }), () => {});
     const stop = vi.fn(async () => {});
     const executor = { source: 'test', stop, start: vi.fn(async () => ({ session_id: 'replacement' })), end: vi.fn(),
@@ -1682,7 +1847,7 @@ describe('S-BTN-41 runner reply boundary', () => {
       };
       const sidecar = new Sidecar({
         api: replyApi(Response.json({ ...legacyBeat, claims: [] })), stateFile, hostname: 'vm-a', session: 'test',
-        harness: 'opencode', repository: 'docs', courses: [], concurrency: 1, beatEvery: 50,
+        harness: 'opencode', repository: 'docs', courses: [], readConcurrency: () => 1, beatEvery: 50,
         now: () => 1_000, log: () => {},
       }, state, null, () => ({ live: [slot], persisted: [], epoch: 1, pendingRequests: 0 }), () => {});
 
@@ -1723,7 +1888,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
 
   function withSidecar(api: BatonApi, state: StateFile, now: () => number) {
     return new Sidecar({ api, stateFile: state.path, hostname: 'vm-a', session: 's-vm-a', harness: 'opencode', capabilities: ['agent-venue'],
-      repository: 'docs', courses: [{ course: 'roadmap-pr', version: 3 }], concurrency: 1, beatEvery: 100,
+      repository: 'docs', courses: [{ course: 'roadmap-pr', version: 3 }], readConcurrency: () => 1, beatEvery: 100,
       now, log: vi.fn() }, state, null, () => ({ live: [], persisted: state.get().claims ?? [], epoch: 0, pendingRequests: 0 }), () => {});
   }
 

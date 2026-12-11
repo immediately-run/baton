@@ -320,7 +320,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `repo spool <repository>` | local | R-BTN-105 |
   | `course test <root> <course> [--base <ref>] [--board <file>]` (also `test-course`), `course show` | local: tests or shows a course | R-BTN-69 |
   | `runner start [--delivers git,source]` (also `run`) | runs a runner | R-BTN-72, R-BTN-171 |
-  | `runner concurrency [<n>] [--session <name>]` | local: sets or prints a running runner's concurrency (proposed: B-581) | R-BTN-375 |
+  | `runner concurrency [<n>] [--session <name>]` | local: sets or prints a running runner's concurrency | R-BTN-375 |
   | `archive-refused <state-view> <run-id> <tenant-host> <transcript-repo> <git-remote>` | archives a refused run's masked outputs | R-BTN-20 |
   | `runner register --token <t> --name <name> [--key ssh\|api] [--out <file>]` | registers with a token; `-i <current-key>` re-keys | R-BTN-117 |
   | `runner accept-grant <repository> [--confirm]`, `runner decline-grant <repository>` | accepts or declines a grant | R-BTN-146 |

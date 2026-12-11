@@ -1,3 +1,4 @@
+export const MAX_CLAIMS_CAP: number;
 export const CAPABILITIES: readonly string[];
 export const ROLES: Readonly<Record<string, readonly string[]>>;
 export const RESOURCES: readonly string[];

@@ -150,6 +150,41 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+it.each([1, 2])('S-BTN-423: raise from %i only after an answered beat, then lower without stopping claims', async (start) => {
+  await post(['T-1', 'T-2', 'T-3', 'T-4']);
+  const r = makeRunner({ concurrency: start });
+  await grant(r, 4);
+  work.push(r.work());
+  const starts = () => said().filter((x) => x.ev === 'start');
+  const active = async () => (await claimRows()).filter((x) => x.status === 'active');
+  await until(starts, (x) => x.length === start, 'startup concurrency reached');
+
+  held = new Promise((resolve) => { releaseBeat = resolve; });
+  expect(r.localConcurrency(3)).toEqual({ set: 3, declared: start, start, paused: false });
+  await until(() => caught, (x) => x > 0, 'extra heartbeat waits for its answer');
+  expect(await active()).toHaveLength(start);
+  held = null;
+  releaseBeat!();
+  const firstThree = await until(starts, (x) => x.length === 3, 'raised concurrency reached');
+  expect(new Set(firstThree.map((x) => resolve(x.checkout!))).size).toBe(3);
+  expect(firstThree.some((x) => resolve(x.checkout!) === resolve(homeDir))).toBe(start === 1);
+
+  expect(r.localConcurrency(1).set).toBe(1);
+  await r.tick();
+  expect(r.localConcurrency().declared).toBe(1);
+  expect(await active()).toHaveLength(3);
+  for (const [i, x] of firstThree.entries()) {
+    gate(x.ticket);
+    if (i < 2) await until(active, (v) => v.length === 2 - i, 'lowered runner leaves the remaining claims alone');
+  }
+  const fourth = (await until(starts, (x) => x.length === 4, 'new claim after room under the lower limit')).at(-1)!;
+  expect(resolve(fourth.checkout!)).toBe(resolve(homeDir));
+  expect(said().filter((x) => x.ev === 'end')).toHaveLength(3);
+  expect(said().some((x) => x.aborted)).toBe(false);
+  gate(fourth.ticket);
+  await until(active, (v) => v.length === 0, 'last claim finishes');
+});
+
 describe('S-BTN-229 (the runner half): a runner holds several claims (R-BTN-4, R-BTN-72)', () => {
   it('concurrency 2 holds two claims, runs their legs side by side, each in its own clone; a waiting claim holds only its own place; a release stops one claim alone', async () => {
     await post(['T-1', 'T-2', 'T-3']);

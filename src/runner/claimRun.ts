@@ -334,8 +334,6 @@ export class ClaimRun {
   placedLeg = false;
   /** The release messages routed to this claim, acknowledged when it ends. */
   private readonly toAck: number[] = [];
-  /** B-188: the clone this claim holds (`<clonesDir>/<n>`), null in the home checkout. */
-  cloneIndex: number | null = null;
   /** R-BTN-72 (B-188): the running leg's place, persisted for a restart's reattach. */
   place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept'> = {};
   /** Kept separately from the running leg's context, which may omit the ticket file. */
