@@ -12,7 +12,7 @@ import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
 import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
-import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, isReviewRound, matchPatterns, readReviewDefault } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
 import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
@@ -30,6 +30,7 @@ import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixA
 import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './dependency-verdict';
 import { verificationCause } from './verification-cause';
+import { reviewPrs, reviewScope } from './review-scope';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
@@ -54,7 +55,8 @@ interface LegCtx extends CloseCtx {
   claim?: CloseCtx['claim'] & { station?: string; offered_leg?: string };
   decision_answers?: PostedDecisionAnswer[];
   previous_attempts?: ClaimAnswer['previous_attempts'];
-  snapshot?: { sha?: string };
+  forge_pushers?: ClaimAnswer['forge_pushers'];
+  snapshot?: { sha?: string; path?: { leg: string; evidence?: string }[] };
   signed_control?: { overrides?: string; agent_command?: string; course?: string };
   signal?: AbortSignal;
   deadline_at?: number;
@@ -334,7 +336,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const settingsSha = typeof ctx.signed_control?.agent_command === 'string' && ctx.signed_control.agent_command !== '' ? ctx.signed_control.agent_command : sha;
   const settings: BatonJson = JSON.parse(show(ctx.checkout, settingsSha, '.baton/baton.json'));
   const entry = courseEntry(settings, course);
-  const ticketText = verify || pushes || reconcile ? ticketTextOf(ctx) : null;
+  const review = course === 'create-pr' && leg === 'review';
+  const ticketText = verify || pushes || reconcile || review ? ticketTextOf(ctx) : null;
   const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === 'create-pr' && leg === 'fix';
   const merge = course === 'create-pr' && leg === 'merge';
@@ -492,9 +495,22 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const workspace = reviewStore ? readOnlyWorkspace({ ...ctx, snapshot: { sha }, review_store: reviewStore, ticket: { ...ctx.ticket, file: ctx.ticket.file ?? undefined } }, text,
     (args) => gitBuffer(reviewStore, ['--no-replace-objects', ...args], { maxBuffer: OUTPUT_MAX }), OUTPUT_MAX) : null;
   const cwd = workspace?.cwd ?? ctx.checkout;
-  const dir = workspace || text == null ? null : mkdtempSync(join(tmpdir(), 'baton-leg-'));
-  const instructions = workspace?.instructions ?? (dir == null ? '' : join(dir, `${leg}.md`));
+  const dir = workspace || (text == null && !review) ? null : mkdtempSync(join(tmpdir(), 'baton-leg-'));
+  const instructions = workspace?.instructions ?? (dir == null || text == null ? '' : join(dir, `${leg}.md`));
   try {
+    const logScope = (msg: string) => process.stderr.write(`${heading}${msg}\n`);
+    const laterReview = review && (ctx.run ?? 1) > 1;
+    const previous = laterReview ? ctx.snapshot?.path?.findLast((a) => isReviewRound(a.leg) && a.evidence)?.evidence
+      ?? ctx.previous_attempts?.flatMap((a) => [...a.legs].reverse())
+      .find((a) => isReviewRound(a.leg) && a.outcome === 'finished')?.evidence : undefined;
+    const reviewInputs = review && dir && !ctx.replay
+      ? await reviewPrs({ ...ctx, repositories, branchPatterns: patterns, prRefs: ticketPrRefs(ticketText) }, legRun, logScope, previous) : [];
+    const reviewedHeads = reviewInputs.filter((pr) => !pr.merged).map(({ pr, head }) => ({ pr, head }));
+    const scope = dir && laterReview && !ctx.replay
+      ? await reviewScope(reviewInputs, { dir, previous, log: logScope }, legRun) : {};
+    if (text != null && reviewedHeads.length) {
+      text += `\n\nReview the following pushed PR heads, one per line. If any of these heads has moved when you check out the PRs, do not give a verdict on this run.\n${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join('\n')}\n`;
+    }
     if (dir != null && text != null) writeFileSync(instructions, text);
     // B-84: no shell stands between the stub and the agent, and stdin is never an open pipe — the
     // two halves of the hang that burned claims to reap. The command string splits into words as
@@ -550,7 +566,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const child = spawn(argv[0], argv.slice(1), {
         cwd, stdio: ['ignore', 'pipe', 'pipe'],
         env: {
-          ...(restricted ? restricted.env : process.env), ...(workspace ? { PWD: cwd } : {}), BATON_COURSE: course, BATON_LEG: leg,
+          ...Object.fromEntries(Object.entries(restricted ? restricted.env : process.env)
+            .filter(([name]) => !/^BATON_REVIEW_(?:SINCE(?:_\d+)?|DELTA|OPEN)$/.test(name))),
+          ...(workspace ? { PWD: cwd } : {}), BATON_COURSE: course, BATON_LEG: leg,
           BATON_INSTRUCTIONS: instructions, BATON_TICKET_FILE: workspace?.ticket ?? ctx.ticket.file ?? ctx.ticket.path ?? '', BATON_DIBBER: dibberCommand,
           ...(answerRule ? { BATON_ANSWER: answerRule, ...(ask?.name === 'verdict' ? { BATON_VERDICT: answerRule } : {}) } : {}),
           ...extra,
@@ -710,7 +728,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories, prRefs: ticketPrRefs(ticketText) }, legRun);
     let received: Received;
     try {
-      received = passCount > 1 ? await runPasses() : await runOnce({});
+      received = passCount > 1 ? await runPasses() : await runOnce(scope);
     } catch (e) {
       if (verify === 'pr' && e instanceof AgentExitError && !ctx.signal?.aborted) {
         // If the forge cannot verify an open PR, Git can still recover the commit.
@@ -804,6 +822,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
       const openBlockers = course === 'create-pr' && leg === 'review' && answer?.answer === 'changes' ? blockingCount(out) : undefined;
       return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
+        ...(reviewedHeads.length ? { reviewedHeads } : {}),
         ...(openBlockers != null ? { openBlockers } : {}), ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
       throw await preserve(failed(e));
