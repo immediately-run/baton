@@ -34,6 +34,18 @@ beforeEach(async () => {
 });
 
 describe('B-168 the resources: two scopes, no runner uses, one reading per instrument', () => {
+  it('S-BTN-298: normalizes readings from runners using either duration spelling', async () => {
+    await keyCall(admin, '/v1/admin/resources', { name: R, scope: 'account', detail_schema: SCHEMA });
+    await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], repositories: ['docs'] });
+    const w = await grantedRunner(owner, 'docs', 'reader', []);
+    const post = (duration: object) => w.call('/v1/runner/readings', { readings: [{ instance: GO, available: true, ...duration }] });
+    expect((await post({ valid_for: 300 })).json).toEqual({ ok: true, refused: [] });
+    expect(await rows('SELECT lapses_at FROM instance_readings WHERE instance = ?', GO)).toEqual([{ lapses_at: T0 + 300_000 }]);
+    await setClock(T0 + 60_001);
+    expect((await post({ valid_for_s: 600 })).json).toEqual({ ok: true, refused: [] });
+    expect(await rows('SELECT lapses_at FROM instance_readings WHERE instance = ?', GO)).toEqual([{ lapses_at: T0 + 60_001 + 600_000 }]);
+  });
+
   it('registers account and service resources, refusing runner and host scopes and a retired atoms_from', async () => {
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'github-api', scope: 'runner', detail_schema: SCHEMA })).json).toMatchObject({ code: 'invalid-params' });
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'github-api', scope: 'host', detail_schema: SCHEMA })).json).toMatchObject({ code: 'invalid-params' });

@@ -1,0 +1,17 @@
+---
+title: B-568 review round 1
+description: Preserve reading compatibility, round-trip migrated policies, and finish the duration and retry consolidation.
+---
+
+Reviewed [Baton #840](https://github.com/immediately-run/baton/pull/840) at
+`8b103809e09eb6ed1f407c8155689ab8c0b321e7`
+([review](https://github.com/immediately-run/baton/pull/840#pullrequestreview-6296869353),
+[changes verdict](https://github.com/immediately-run/baton/pull/840#issuecomment-7617205557)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: migrated policies cannot be written back](https://github.com/immediately-run/baton/pull/840#discussion_r4886302048) | Accept finite fractional seconds within the same bounds; S-BTN-5 tests a migrated policy through the owner settings route. |
+| [Blocking: admitted clients lose the reading write](https://github.com/immediately-run/baton/pull/840#discussion_r4886302067) | All reading routes accept and log the legacy name. The new name wins when both are supplied. S-BTN-298 coverage exercises the runner, probe and administrator routes. |
+| [Blocking: duration inventory missed tokens and leases](https://github.com/immediately-run/baton/pull/840#discussion_r4886302079) | Name the token flags `--ttl-s` and `--grant-ttl-s`, and serve `lease_timeout_s` in roster, running claims and fence-pending reads. The course file's `max_duration` stays as the explicit D4 ruling, not a second alias. |
+| [Blocking: push and sync retry paths still used separate schedules](https://github.com/immediately-run/baton/pull/840#discussion_r4886302091) | Use the shared triple/calculator for push, outage and busy waits, with tests for their delays and attempt limits. Busy sync advertises `--busy-retry-s` while accepting the old workflow spelling. |
+| [Should-fix: reset silently discards explicit settings](https://github.com/immediately-run/baton/pull/840#discussion_r4886302106) | Reject both contradictory option combinations and test them. |

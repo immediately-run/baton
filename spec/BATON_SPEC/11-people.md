@@ -346,7 +346,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner consent add <repository> <arena>`, `owner consent withdraw <repository> <arena>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
   | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint> [--yes]` | signed sync and mirror key changes | R-BTN-93 |
   | `owner sync want <repository>` | records a sync want | R-BTN-105 |
-  | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl <d>] [--uses <n>] [--max-claims <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens; `--max-claims` is the ceiling of the keys it registers (proposed: B-580) | R-BTN-117, R-BTN-4 |
+  | `owner token create --repo <repository> --role runner [--capabilities …] [--ttl-s <seconds>] [--grant-ttl-s <seconds>] [--uses <n>] [--max-claims <n>]`, `owner token revoke <repository> <id> --confirm` | registration tokens; `--max-claims` is the ceiling of the keys it registers (proposed: B-580) | R-BTN-117, R-BTN-4 |
   | `admin repos` | the registry | R-BTN-179 |
   | `admin repo add <forge path> --owner-key <pub>`, `admin repo set <id>`, `admin repo retire <id>` | registers, changes or retires an arena | R-BTN-47, R-BTN-138 |
   | `admin claim reap <id>`, `admin claim fence-clear <id>`, `admin claim confirm <id>`, `admin claim release <id>` (each `[--yes]`) | force-reaps, clears a fence, or resolves an unconfirmed completion | R-BTN-19, R-BTN-10 |

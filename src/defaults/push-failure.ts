@@ -1,5 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { LegError } from '../runner/legClient.mjs';
+import { backoffMs } from '../shared/backoff.mjs';
 
 // Match the reason, not the ref names or the surrounding diagnostic (free text, §12.3).
 const SERVER_ERRORS = [
@@ -27,7 +28,7 @@ export function pushFailure(error: unknown): unknown {
   return transient ? new LegError('error.transient', `git push failed: ${transient}`) : error;
 }
 
-const RETRY_MS = [250, 1000];
+const PUSH_BACKOFF = { first_s: 0.25, factor: 4, cap_s: 1 };
 
 /** Retry just the push, not the work that produced the commit. Unknown transport failures
  * keep their existing handling; only the named server failures get these in-leg attempts. */
@@ -37,9 +38,8 @@ export async function retryPush(push: () => void, signal?: AbortSignal): Promise
     try { push(); return; }
     catch (e) {
       const failure = pushFailure(e);
-      const delay = RETRY_MS[attempt];
-      if (!(failure instanceof LegError) || failure.type !== 'error.transient' || delay == null) throw failure;
-      await wait(delay, undefined, { signal });
+      if (!(failure instanceof LegError) || failure.type !== 'error.transient' || attempt >= 2) throw failure;
+      await wait(backoffMs(PUSH_BACKOFF, attempt + 1, Math.random()), undefined, { signal });
     }
   }
 }

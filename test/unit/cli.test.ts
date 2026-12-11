@@ -314,6 +314,20 @@ describe('plan: one request per command', () => {
     }
   });
 
+  it('S-BTN-69: registration token duration flags and fields state their units', () => {
+    const args = ['token', 'create', '--repo', 'docs', '--role', 'runner'];
+    expect(plan('owner', [...args, '--ttl-s', '1h', '--grant-ttl-s', '1d'], key).body)
+      .toEqual({ role: 'runner', capabilities: [], ttl_s: 3600, grant_ttl_s: 86_400 });
+    for (const flag of ['--ttl', '--grant-ttl']) expect(() => plan('owner', [...args, flag, '1h'], key)).toThrow('not a flag');
+  });
+
+  it('refuses reset options combined with explicit settings', () => {
+    expect(() => plan('owner', ['settings', 'docs', '--retry', 'default', '--retry-first-s', '60', '--retry-cap-s', '300', '--retry-factor', '3', '--max-failed', '3'], key))
+      .toThrow('cannot be combined');
+    expect(() => plan('owner', ['settings', 'docs', '--runner-fault-tickets', 'default', '--runner-fault-window-s', '15m'], key))
+      .toThrow('cannot be combined');
+  });
+
   it('a forge host with a port is a host: FORGE_HOST\'s port quantifier is {0,4} (B-121 round 1)', async () => {
     // The B-121 edit corrupted the pre-existing pattern's `{0,4}` into `{0-4}` — literal
     // characters to a JS regex, refusing every port-ful host at codeRepos.ts's and

@@ -1539,14 +1539,15 @@ export interface Reading {
 export function checkReading(v: unknown, field: string, maxStateS: number): Reading {
   if (!isObj(v)) bad(field, 'must be an object');
   const r = v as Record<string, unknown>;
-  for (const k of Object.keys(r)) if (!['instance', 'kind', 'available', 'until', 'valid_for_s', 'detail', ...RETIRED_READING].includes(k)) bad(`${field}.${k}`, 'is not a reading field');
+  for (const k of Object.keys(r)) if (!['instance', 'kind', 'available', 'until', 'valid_for_s', 'valid_for', 'detail', ...RETIRED_READING].includes(k)) bad(`${field}.${k}`, 'is not a reading field');
   if (!isInstanceName(r.instance)) bad(`${field}.instance`, 'must be an instance name');
-  const retired = RETIRED_READING.filter((k) => r[k] !== undefined);
+  const retired = [...RETIRED_READING, 'valid_for'].filter((k) => r[k] !== undefined);
   const raw = r.kind ?? 'state';
   if (raw !== 'state' && raw !== 'measure') bad(`${field}.kind`, "must be 'state' or 'measure'");
   const kind = raw as Reading['kind'];
   const max = kind === 'measure' ? VALID_FOR.measure_s : maxStateS;
-  const valid = r.valid_for_s ?? VALID_FOR.default_s;
+  // Keep the old spelling until the client floor excludes clients that send it.
+  const valid = r.valid_for_s !== undefined ? r.valid_for_s : r.valid_for ?? VALID_FOR.default_s;
   if (!Number.isSafeInteger(valid) || (valid as number) < 1 || (valid as number) > max) bad(`${field}.valid_for_s`, `must be 1 to ${max} seconds`);
   if (kind === 'measure') {
     if (r.available !== undefined || r.until !== undefined) bad(field, 'a measure carries only detail and valid_for_s');
@@ -1725,8 +1726,8 @@ export function checkRetry(value: unknown): RetryPolicy {
 export function checkBackoff(value: unknown, field: string): Backoff {
   if (!isObj(value) || Object.keys(value).some((k) => !['first_s', 'factor', 'cap_s'].includes(k))) return bad(field, 'must be {first_s, factor, cap_s}');
   const { first_s, factor, cap_s } = value;
-  if (typeof first_s !== 'number' || !Number.isInteger(first_s) || first_s < 60 || first_s > 30 * 86400) return bad(`${field}.first_s`, 'must be whole seconds from 60 to 2592000');
-  if (typeof cap_s !== 'number' || !Number.isInteger(cap_s) || cap_s < first_s || cap_s > 30 * 86400) return bad(`${field}.cap_s`, 'must be whole seconds from first_s to 2592000');
+  if (typeof first_s !== 'number' || !Number.isFinite(first_s) || first_s < 60 || first_s > 30 * 86400) return bad(`${field}.first_s`, 'must be seconds from 60 to 2592000');
+  if (typeof cap_s !== 'number' || !Number.isFinite(cap_s) || cap_s < first_s || cap_s > 30 * 86400) return bad(`${field}.cap_s`, 'must be seconds from first_s to 2592000');
   // Legacy lists need not ascend; their second/first ratio may be less than one.
   if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0) return bad(`${field}.factor`, 'must be a finite positive number');
   return { first_s, factor, cap_s };

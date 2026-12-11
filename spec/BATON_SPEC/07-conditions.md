@@ -306,8 +306,9 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     its script; Baton counts nothing for it.
   - **Backoff.** For step `n` starting at 1, the nominal delay is `min(cap_s, first_s * factor^(n-1))` seconds.
     Retry waits multiply this delay by a uniform factor in [0.9, 1.1] and round to whole milliseconds.
-    A replay of the same decision uses the same sample. The arena retry setting accepts whole-second
-    endpoints from 60 to 2592000, `cap_s` at least `first_s`, a finite positive `factor`, and
+    A replay of the same decision uses the same sample. The arena retry setting accepts
+    endpoints from 60 to 2592000 seconds, including fractional seconds, `cap_s` at least
+    `first_s`, a finite positive `factor`, and
     `max_failed` from 1 to 10. Its default is 3600 seconds, factor 4, cap 14400 seconds, and a hold
     on the third failure. The leg's `retry_after` is now plus the computed delay. Until then the leg's `retry` prerequisite is
     unmet (R-BTN-120): a claim or `advance` into the leg is refused `backing-off` (§6.6), and

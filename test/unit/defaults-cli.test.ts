@@ -670,7 +670,7 @@ describe('syncMain’s busy retry (B-89, R-BTN-62)', () => {
   let dir: string;
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('a busy run waits the flag’s seconds, then syncs again from a fresh number', async () => {
+  it('a busy run jitters the flag’s seconds, then syncs again from a fresh number', async () => {
     dir = await scaffold();
     const { transport, seen } = scripted({ busy: 'first' });
     const waits: number[] = [];
@@ -683,11 +683,13 @@ describe('syncMain’s busy retry (B-89, R-BTN-62)', () => {
       },
       log: (l) => logged.push(l),
     });
-    expect(waits).toEqual([5000]);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThanOrEqual(4500);
+    expect(waits[0]).toBeLessThanOrEqual(5500);
     // The retry is a whole second sync, from a fresh number: observation, head, board.
     expect(seen).toEqual(['POST /v1/sync/observation', 'POST /v1/sync/observation', 'GET /v1/sync/head', 'POST /v1/sync/board']);
     expect(code).toBe(0);
-    expect(logged[0]).toContain('retrying once in 5s, with a fresh number');
+    expect(logged[0]).toContain(`retrying once in ${waits[0] / 1000}s, with a fresh number`);
     expect(logged.at(-1)).toMatch(/^baton: advanced at /);
   });
 
@@ -787,8 +789,27 @@ describe('the sync reads a course floor spelled either way (B-68’s window)', (
   }, 120_000);
 });
 
+describe('S-BTN-157 sync outage retry', () => {
+  it.each(['observe', 'readHead', 'post'] as const)('uses the same single jittered wait for an outage at %s', async (stage) => {
+    const unavailable = { ok: false, code: 'unavailable' } as const;
+    const calls = {
+      observe: vi.fn(() => ({ observation: 7 })),
+      readHead: vi.fn(() => ({ sha: null })),
+      post: vi.fn(() => ({ ok: true } as const)),
+    };
+    const sleep = vi.fn(async (_ms: number) => {});
+    const deps = { ...calls, [stage]: () => unavailable,
+      isAncestor: () => false, statusOf: () => null, buildPayload: () => ({}), sleep };
+    await expect(syncOnce('a'.repeat(40), deps, { backoff: { first_s: 2, factor: 4, cap_s: 8 } }))
+      .resolves.toMatchObject({ outcome: 'failed:unavailable' });
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep.mock.calls[0][0]).toBeGreaterThanOrEqual(1800);
+    expect(sleep.mock.calls[0][0]).toBeLessThanOrEqual(2200);
+  });
+});
+
 describe('syncOnce’s confirm-only re-post (B-183, review round 1)', () => {
-  /** `syncOnce` with every effect injected (the module is pure): a head, a payload and an
+  /** `syncOnce` with its ports injected: a head, a payload and an
    * ancestry the test scripts, recording the one board post. */
   const run = async (over: { head: string; next: string; ancestor?: boolean; unconfirmed?: Unconfirmed[] }) => {
     const posts: Record<string, unknown>[] = [];

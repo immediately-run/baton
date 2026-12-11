@@ -243,7 +243,9 @@ Not built, each a design its rule below still states:
     unavailable reading with `until` lapses at the earlier of the two. A runner posts one on
     meeting a limit (the reset as `until`) and on succeeding after one (R-BTN-121). A `measure`
     reading carries `detail` only, `valid_for_s` ≤ 31 days, and never affects state. A runner
-    session posts at most one reading per instance a minute.
+    session posts at most one reading per instance a minute. During the R-BTN-197 client
+    transition, every reading route also reads the legacy `valid_for` in seconds;
+    `valid_for_s` wins if both are supplied.
   - **Kept per source.** Per instance: the latest reading of each source — an
     administrator, a runner session by its `runners` row, or a probe key — each lapsing on
     its own; at most 8 sources per credential, a ninth replacing that credential's oldest.

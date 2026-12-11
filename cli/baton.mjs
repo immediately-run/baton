@@ -645,15 +645,15 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         confirm: { question: `revoke sync key ${key} on ${repo}?`, yes: !!flags.yes } };
     }
     if (cmd === 'token' && rest[0] === 'create') {
-      const { flags, positional } = parseArgs(rest.slice(1), [], ['repo', 'role', 'capabilities', 'ttl', 'uses', 'grant-ttl'], 1);
+      const { flags, positional } = parseArgs(rest.slice(1), [], ['repo', 'role', 'capabilities', 'ttl-s', 'uses', 'grant-ttl-s'], 1);
       if (flags.repo && positional.length) throw new Error('name the repository once');
       const repo = repoOrHome(flags.repo ?? positional[0], home);
       if (flags.role !== 'runner') throw new Error('--role must be runner');
       return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repo)}/tokens`, body: {
         role: flags.role, capabilities: list(flags.capabilities) ?? [],
-        ...(flags.ttl ? { ttl_s: duration(flags.ttl) / 1000 } : {}),
+        ...(flags['ttl-s'] ? { ttl_s: duration(flags['ttl-s']) / 1000 } : {}),
         ...(flags.uses ? { uses: Number(flags.uses) } : {}),
-        ...(flags['grant-ttl'] ? { grant_ttl_s: duration(flags['grant-ttl']) / 1000 } : {}),
+        ...(flags['grant-ttl-s'] ? { grant_ttl_s: duration(flags['grant-ttl-s']) / 1000 } : {}),
       } };
     }
     if (cmd === 'token' && rest[0] === 'revoke') {
@@ -735,14 +735,21 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         body.required_bars = groups.map((g) => ({ course: need(g.course, '--course (after --required-bar)'), leg: g.leg, ...(g.except ? { except: list(g.except) } : {}), tag_prefix: need(g['tag-prefix'], '--tag-prefix (after --required-bar)') }));
       }
       // `--retry default` returns to Baton's default policy (R-BTN-23).
-      if (flags.retry === 'default') body.retry = null;
+      const retryOptions = ['retry-first-s', 'retry-factor', 'retry-cap-s', 'max-failed'].some((key) => flags[key] !== undefined);
+      if (flags.retry === 'default') {
+        if (retryOptions) throw new Error('--retry default cannot be combined with an explicit retry policy');
+        body.retry = null;
+      }
       else if (flags.retry !== undefined) throw new Error('--retry only accepts default; use --retry-first-s, --retry-factor and --retry-cap-s for a policy');
-      else if (['retry-first-s', 'retry-factor', 'retry-cap-s', 'max-failed'].some((key) => flags[key] !== undefined)) {
+      else if (retryOptions) {
         body.retry = { backoff: { first_s: Number(need(flags['retry-first-s'], '--retry-first-s')),
           factor: Number(need(flags['retry-factor'], '--retry-factor')), cap_s: Number(need(flags['retry-cap-s'], '--retry-cap-s')) },
         max_failed: Number(need(flags['max-failed'], '--max-failed')) };
       }
-      if (flags['runner-fault-tickets'] === 'default') body.runner_faults = null;
+      if (flags['runner-fault-tickets'] === 'default') {
+        if (flags['runner-fault-window-s'] !== undefined) throw new Error('--runner-fault-tickets default cannot be combined with --runner-fault-window-s');
+        body.runner_faults = null;
+      }
       else if (flags['runner-fault-tickets'] !== undefined || flags['runner-fault-window-s'] !== undefined) {
         body.runner_faults = { tickets: Number(need(flags['runner-fault-tickets'], '--runner-fault-tickets')),
           window_s: duration(need(flags['runner-fault-window-s'], '--runner-fault-window-s')) / 1000 };

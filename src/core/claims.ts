@@ -3791,11 +3791,12 @@ export class Claims {
     const activities = groupBy(this.forIds(ids,
       `SELECT claim_id, id, kind, label, started_at, ended_at, outcome, parent_id FROM activities
        WHERE claim_id IN (SELECT value FROM json_each(?)) ORDER BY claim_id, started_at, insertion_order`, ids));
-    return active.map(({ api_lease_cap_at, has_session_link, ...c }) => {
-      const lease = { ...c, api_lease_cap_at };
+    return active.map(({ api_lease_cap_at, has_session_link, lease_timeout_ms, ...c }) => {
+      const lease = { ...c, api_lease_cap_at, lease_timeout_ms };
       const alive = isClaimLeaseLive(lease, now);
       return {
         ...c,
+        lease_timeout_s: Math.round(lease_timeout_ms / 1000),
         session_link: !!has_session_link,
         alive,
         stalled: claimIsStalled(alive, now, c.claimed_at, c.last_activity_at),
@@ -3878,7 +3879,7 @@ export class Claims {
       unacknowledged_releases: this.rows(`SELECT id, to_runner_id, payload_json, sent_at, delivered_at FROM messages
                                           WHERE kind = 'release' AND status IN ('pending','delivered') ORDER BY sent_at`),
       fence_pending: this.rows(`SELECT c.id, c.ticket_id, c.runner_id, c.ended_at, w.hostname, w.session_name, w.last_seen_at,
-                                       w.lease_timeout_ms, w.isolation
+                                       ROUND(w.lease_timeout_ms / 1000.0) AS lease_timeout_s, w.isolation
                                 FROM claims c JOIN runners w ON w.id = c.runner_id
                                 WHERE c.status = 'reaped' AND c.fence_pending = 1 ORDER BY c.ended_at`),
       // R-BTN-22: live runners declaring a course below its min_runner_version, one row per
