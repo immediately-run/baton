@@ -3014,7 +3014,12 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     let unsetRemote: (() => void) | null = null;
     let fakeGh: string | null = null;
     const path = process.env.PATH;
+    // A forge token sends the forge client to the REST API instead of the fake gh: a runner's
+    // leg sandbox has one, so the test unsets it and restores it after.
+    const tokens = { GH_TOKEN: process.env.GH_TOKEN, GITHUB_TOKEN: process.env.GITHUB_TOKEN };
     try {
+      delete process.env.GH_TOKEN;
+      delete process.env.GITHUB_TOKEN;
       delete process.env.BATON_AGENT_WRAPPER;
       // B-81: the stub verifies its PR on the forge before returning, so the review needs a gh
       // answering an open PR on a branch the pattern maps to A-1.
@@ -3072,6 +3077,7 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     } finally {
       if (path == null) delete process.env.PATH;
       else process.env.PATH = path;
+      for (const [k, v] of Object.entries(tokens)) if (v == null) delete process.env[k]; else process.env[k] = v;
       unsetRemote?.();
       if (fakeGh) rmSync(fakeGh, { recursive: true, force: true });
       // A host's wrapper is the host's: this process's environment is never left saying so.

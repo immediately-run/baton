@@ -762,14 +762,18 @@ export class RunnerApi {
   /** `POST /v1/ui/messages`: a release (`requested`, `owner-cancel`, `provider-suspended`), a
    *  status request, or a wind-down (B-109: the runner drains — its current leg completes, then
    *  it exits without claiming again), from the owner to one runner. */
-  sendMessage(owner: string, body: unknown, scope?: { repository: string; owns: (id: string) => boolean }) {
+  sendMessage(owner: string, body: unknown, scope?: { repository?: string; owns: (id: string) => boolean; live: (id: string) => boolean }, runner?: number) {
     const m = checkMessage(body);
+    if (runner !== undefined && runner !== m.to_runner_id) bad('to_runner_id', 'must match the runner in the route');
     if (!this.rows('SELECT 1 FROM runners WHERE id = ?', m.to_runner_id).length) throw new BatonError('not-found', 'no such runner');
     if (m.kind === 'release') {
       const held = this.rows<{ repository_id: string }>(
         `SELECT t.repository_id FROM claims c JOIN tickets t ON t.id = c.ticket_id
          WHERE c.runner_id = ? AND c.ticket_id = ? AND c.status = 'active'`, m.to_runner_id, m.payload?.ticket_id as string)[0];
-      if (!held || (scope && held.repository_id !== scope.repository)) throw new BatonError('forbidden', 'the runner does not hold this ticket in scope');
+      if (!held || (scope && (scope.repository !== undefined ? held.repository_id !== scope.repository
+        : !scope.live(held.repository_id) || !scope.owns(held.repository_id)))) {
+        throw new BatonError('forbidden', 'the runner does not hold this ticket in scope');
+      }
     } else if (scope) {
       // These messages affect the whole runner, not just work on the repository in the URL.
       const repos = this.rows<{ repository_id: string }>(
@@ -777,7 +781,8 @@ export class RunnerApi {
          WHERE w.id = ? AND g.revoked_at IS NULL
          UNION SELECT t.repository_id FROM claims c JOIN tickets t ON t.id = c.ticket_id
          WHERE c.runner_id = ? AND c.status = 'active'`, m.to_runner_id, m.to_runner_id);
-      if (!repos.some((r) => r.repository_id === scope.repository) || repos.some((r) => !scope.owns(r.repository_id))) {
+      if (!repos.some((r) => scope.repository !== undefined ? r.repository_id === scope.repository : scope.live(r.repository_id))
+        || repos.some((r) => !scope.owns(r.repository_id))) {
         throw new BatonError('forbidden', 'the runner is outside this owner’s scope');
       }
     }

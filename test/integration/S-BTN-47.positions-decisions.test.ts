@@ -293,6 +293,24 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 1 }]);
   });
 
+  it.each(['owner', 'admin', 'session'])('shared batch route preserves %s confirmation and outcomes', async (role) => {
+    const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
+    await fail(w, 'R', 'implement', 'fail-shared-batch', 'spec');
+    const cookie = await adminSession(admin);
+    const send = (path: string, body: unknown) => role === 'session' ? postSession(cookie, path, body) : keyCall(role === 'admin' ? admin : owner, path, body);
+    const old = { owner: '/v1/owner/docs/resolve', admin: '/v1/admin/repositories/docs/resolve', session: '/v1/ui/repositories/docs/resolve' }[role]!;
+    const shared = '/v1/repositories/docs/resolve';
+    const body = { decision: 'baton.retries', answer: 'park' };
+    const preview = await send(old, { ...body, dry_run: true });
+    expect(preview.json.tickets).toHaveLength(1);
+    expect(await send(shared, { ...body, dry_run: true })).toEqual(preview);
+    if (role !== 'owner') expect((await send(shared, body)).json.code).toBe('confirm-required');
+    const applied = await send(shared, { ...body, ...(role === 'owner' ? {} : { confirm: true }) });
+    expect(applied).toEqual({ status: 200, json: { ...preview.json, dry_run: false } });
+    expect(await decisions('R')).toEqual([]);
+    expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 1 }]);
+  });
+
   it('work git shows without a marker is posted inferred and recorded as git moving the ticket', async () => {
     await setClock(T0 + MIN);
     git.place('A', placed('reviewed', REVIEWED, [['merge', 'ready']], { next_source: 'course' }));
