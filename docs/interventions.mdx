@@ -5798,3 +5798,13 @@ session's commands since 00:00 with this log and with GitHub.
   - `merge837.sh` merges #837 at its exact head once CI `test` passes and `guard.sh` exits 0.
   - `retry837.sh` then answers `retry` on each ticket's open `baton.retries` condition and logs to `retry837.log`.
 - **Autonomous handling:** -
+
+## 2026-12-11 08:43 — check: #837 merged; the 17 tickets retried
+
+- **Host:** bering, vltava2
+- **Tickets:** B-313, B-469, B-499, B-500, B-558, B-569, B-570, B-574, B-575, B-581, B-583, B-584, B-587, B-271, B-498, B-573, B-589
+- **Why it was needed:** #837 merged at 08:30.
+- **Resolution:**
+  - `retry837.sh` found no conditions at 08:31: it read `id`, but the field is `condition_id`. Corrected, then rerun at 08:43: all 17 answered `retry` (`ok`). Each resumes at its next leg (fix, for the PR-open ones).
+  - No new runner events since line 14037. #811's landing and the suites for #763 and #696 continue.
+- **Autonomous handling:** -
