@@ -4,7 +4,7 @@
 import { capabilityChecks } from '../../src/runner/capabilityChecks';
 import { describe, it, expect, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
@@ -18,7 +18,62 @@ import { envAuth } from '../../src/runner/api';
 import { advanceHome, courseOf, dropCourse, freshSecret, holdHome, legNeeds, loadCourse, readHead } from '../../src/runner/home';
 import { ClaimRun } from '../../src/runner/claimRun';
 import { Sidecar } from '../../src/runner/sidecar';
+import type { Executor } from '../../src/runner/executor';
 import { StateFile } from '../../src/runner/state';
+
+describe('S-BTN-427 session activity (§15)', () => {
+  it.each(['pinned', 'without activity', 'throwing activity', 'builtin'])('logs and reports activity with %s', async (kind) => {
+    const checkout = mkdtempSync(join(tmpdir(), 'baton-427-'));
+    try {
+      const state = new StateFile(join(checkout, 'state.json'));
+      state.set({ secret: 'test-secret' });
+      const now = 100_000;
+      const heartbeat = vi.fn(async (_body: Record<string, unknown>) => ({ runner_id: 1, incarnation: 1, lease_timeout_s: 900, claims: [{ id: 1 }, { id: 2 }] }));
+      const log = vi.fn();
+      const store = join(checkout, 'harness');
+      writeFileSync(store, 'activity');
+      utimesSync(store, 99.5005, 99.5005);
+      const activityPaths = vi.fn(() => [store]);
+      const activity = vi.fn<NonNullable<Executor['activity']>>((handle) => {
+        if (kind === 'throwing activity') throw new Error('unavailable');
+        return { at: handle.session_id === 'leg-1' ? 95_000 : 92_000, name: 'agent-event' };
+      });
+      const executor = { source: kind === 'builtin' ? 'builtin' : 'pinned', ...(kind === 'pinned' || kind === 'throwing activity' ? { activity } : {}) };
+      const slot = (id: number, legLineAt: number | null) => ({
+        claimId: id, checkout, ticket: `docs:T-${id}`, ended: false, lost: false, legSessionUrl: null,
+        sessionLinkSeq: 0, legFinishedSeq: null, legLineAt, heartbeatLeg: {
+          claimId: id, ticket: `docs:T-${id}`, leg: 'implement', legAt: 90_000, running: true, handle: { session_id: `leg-${id}` },
+        }, acceptHeartbeatReports: vi.fn(), applyGitView: vi.fn(), receiveRelease: vi.fn(), fence: vi.fn(),
+      });
+      const live = [slot(1, null), ...(kind === 'pinned' ? [slot(2, 98_000)] : [])];
+      const sidecar = new Sidecar({
+        api: { heartbeat } as unknown as BatonApi, stateFile: state.path, hostname: 'vm-a', session: 's-vm-a',
+        harness: 'opencode', repository: 'docs', courses: [], concurrency: 2, beatEvery: 100,
+        now: () => now, log, executor, activityPaths, capabilities: [],
+      }, state, null, () => ({ live, persisted: [], epoch: 0, pendingRequests: 1 }), () => {});
+
+      await sidecar.tick();
+      expect(heartbeat).toHaveBeenCalledTimes(1);
+      const body = heartbeat.mock.calls[0][0];
+      if (kind === 'pinned') {
+        expect(activity.mock.calls).toEqual([[{ session_id: 'leg-1' }], [{ session_id: 'leg-2' }]]);
+        expect(log).toHaveBeenCalledWith("baton: docs:T-1's implement has run 10s; newest activity 5s ago (agent-event)");
+        expect(log).toHaveBeenCalledWith("baton: docs:T-2's implement has run 10s; newest activity 2s ago (drained-line)");
+        expect(body.last_activity_at).toBe(98_000);
+      } else if (kind === 'builtin') {
+        expect(activityPaths).toHaveBeenCalledOnce();
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('ago (harness-store)'));
+        expect(body.last_activity_at).toBe(99_500);
+      } else {
+        expect(log).toHaveBeenCalledWith("baton: docs:T-1's implement has run 10s; newest activity not seen (pinned)");
+        expect(body).not.toHaveProperty('last_activity_at');
+      }
+      if (kind !== 'builtin') expect(activityPaths).not.toHaveBeenCalled();
+    } finally {
+      rmSync(checkout, { recursive: true, force: true });
+    }
+  });
+});
 import { declarationFrom } from '../../src/runner/runner';
 import { validateCourse } from '../../src/core/course';
 import { beat, claimItem, course, cutover, Git, keyCall, ORIGIN, placed, register, rows, setAdminKeys, setClock, TOKENS } from '../helpers';
@@ -1550,7 +1605,7 @@ it('S-BTN-229: a finishing heartbeat fences only the omitted claim and skips its
       verbose: false, now: () => 1_000, log: () => {},
     };
     const live: ClaimRun[] = [];
-    const sidecar = new Sidecar({ ...options, hostname: 'vm-a', session: 'test', harness: 'opencode', concurrency: 2 },
+    const sidecar = new Sidecar({ ...options, hostname: 'vm-a', session: 'test', harness: 'opencode', concurrency: 2, executor: { source: 'test' } },
       state, null, () => ({ live, persisted: [], epoch: 2, pendingRequests: 0 }), () => {});
     const stop = vi.fn(async () => {});
     const executor = { source: 'test', stop, start: vi.fn(async () => ({ session_id: 'replacement' })), end: vi.fn(),
@@ -1690,7 +1745,7 @@ describe('S-BTN-41 runner reply boundary', () => {
       const sidecar = new Sidecar({
         api: replyApi(Response.json({ ...legacyBeat, claims: [] })), stateFile, hostname: 'vm-a', session: 'test',
         harness: 'opencode', repository: 'docs', courses: [], concurrency: 1, beatEvery: 50,
-        now: () => 1_000, log: () => {},
+        now: () => 1_000, log: () => {}, executor: { source: 'test' },
       }, state, null, () => ({ live: [slot], persisted: [], epoch: 1, pendingRequests: 0 }), () => {});
 
       await expect(sidecar.tick()).rejects.toThrow('malformed successful reply');
@@ -1731,7 +1786,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
   function withSidecar(api: BatonApi, state: StateFile, now: () => number) {
     return new Sidecar({ api, stateFile: state.path, hostname: 'vm-a', session: 's-vm-a', harness: 'opencode', capabilities: ['agent-venue'],
       repository: 'docs', courses: [{ course: 'roadmap-pr', version: 3 }], concurrency: 1, beatEvery: 100,
-      now, log: vi.fn() }, state, null, () => ({ live: [], persisted: state.get().claims ?? [], epoch: 0, pendingRequests: 0 }), () => {});
+      now, log: vi.fn(), executor: { source: 'test' } }, state, null, () => ({ live: [], persisted: state.get().claims ?? [], epoch: 0, pendingRequests: 0 }), () => {});
   }
 
   it('names the unknown local schema in the leg result and both channel paths', async () => {

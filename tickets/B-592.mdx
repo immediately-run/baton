@@ -1,0 +1,51 @@
+---
+id: B-592
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-592 — Baton-born jobs: selection, stalling and grouped failure reports (B-508's dependent half)"
+depends_on: [B-508, B-352, B-472]
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "The parts of B-508's Baton-born jobs that wait on B-352 and B-472: jobs selected and stalled by B-352's selection verdict, and their failures reported grouped as B-472 builds; the fault-injection tests for the proposal's section 9 rows 8, 9, 14 and 18."
+updated: 2026-12-11
+---
+
+**Brief:** the owner, 2026-12-11, in the supervisor's session: "Yes" to splitting B-508, whose implement leg found
+these parts waiting on B-352 and B-472 while the rest could proceed.
+
+**Spec:** [the Baton-born tickets proposal](../spec/proposals/baton-born-tickets.md), its section 9 table, rows 8, 9, 14 and 18; [R-BTN-167](../spec/BATON_SPEC/07-conditions.md#sec-7-5)
+(deadlines and the stalled notice).
+
+**Depends on:** B-508, B-352, B-472.
+
+### What happens now
+
+B-508 lets Baton create and own jobs. On `main` (a561a6981) claims still use posted readiness and `baton.stalled` watches
+readiness, not a selection verdict (B-352), and failures are not yet grouped as the issues proposal says (B-472).
+
+### What to build
+
+1. **Selection and stalling:** a Baton-born job is selected and stalls by B-352's selection verdict, with R-BTN-167's
+   deadline and stalled notice (§9 row 9).
+2. **Grouped failure reports:** repeated job failures (row 8), `key-conflict` outcomes (row 14) and a parent closed, held
+   or removed (row 18) are reported through B-472's grouping, one occurrence at the change.
+
+### Exit criteria
+
+- [ ] §9 rows 8, 9, 14 and 18 each have their fault-injection test, on both hosts (`setClock`).
+- [ ] `npm run check:spec`, `npm run typecheck` and `npm test` are green.
+
+### Trust
+
+No new input: the jobs, triggers and outcomes are B-508's; this ticket only reads them.
+
+### Invariants
+
+- B-508's: every trigger key ends with exactly one final outcome; no board post creates, closes or drops a Baton-born ticket.
+
+## Status
+
+_filed 2026-12-11 with the owner's split of B-508; the id is Baton's sequence._
