@@ -6049,3 +6049,15 @@ session's commands since 00:00 with this log and with GitHub.
   - B-574's merge, and its order against a Baton deploy, put to the owner.
   - The missing-next path put to the owner, with a bug ticket proposed.
 - **Autonomous handling:** -
+
+## 2026-12-11 22:54 — B-596 filed; B-569 and B-558 queued to hand-land
+
+- **Host:** bering
+- **Tickets:** B-596, B-569, B-558
+- **Why it was needed:** the owner's "Yes" to filing the missing-next bug and hand-landing B-569 (#813) and B-558 (#807).
+  - The runner log shows the path. B-569's review ended `suspended:reviewed` with a `review-question` (0 ordinary blockers). The next claim queued `fix`, not a wait on the owner; the fix returned `next: null, suspend: true` at the reviewed head (fix-start only), leaving `closed` and `baton.missing-next`.
+- **Resolution:**
+  - **#854** files B-596 with that sequence. `merge854.sh` merges it.
+  - `land813807.sh` runs `land.sh 813`, then `land.sh 807`, after the serial queue. Each re-merges main, runs the full suite alone, and merges at the exact head through `guard.sh`.
+  - Checked before queueing: #807 drops `items` and `ticket_prefix` from baton's `.baton/baton.json`, and the pinned runner's fallbacks (`tickets`, `B`) are the same values. #813 touches no `.baton` or `.github` file.
+- **Autonomous handling:** -
