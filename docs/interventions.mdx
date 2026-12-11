@@ -6015,3 +6015,21 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** review round 3 on #824 asked the owner whether the `recurring job` grep should cover `spec/BATON_SPEC_HISTORY.md`, the only place with matches.
 - **Resolution:** the owner, in this session: only what is currently valid is the spec. Committed the scoped exit check to #824's branch (8ac51289e; no claim held, ticket file only), where it prints nothing, and quoted the ruling on #824.
 - **Autonomous handling:** -
+
+## 2026-12-11 22:47 — the owner's five answers applied
+
+- **Host:** -
+- **Tickets:** B-569, B-558, B-594, B-595, B-541, B-559
+- **Why it was needed:** the owner, in this session: "1 yes, 2 yes, 3 yes, 4 yes and yes, 5 yes", to:
+  1. merge #851;
+  2. B-569 counts only root and arena screens (the reviewer's recommended option);
+  3. B-558's refusal to a follow-up;
+  4. the owner runs the docs retire, and the docs repository's cleanup gets a ticket;
+  5. B-541 closed into B-559.
+- **Resolution:**
+  - **#851:** merged 22:42 (CI, `guard.sh`, exact head). #847, #848 and #849 merged at 20:46.
+  - **B-569:** pushed 355da053e to claude/B-569-access-and-rules. **B-558:** pushed 5b46c2934 to claude/B-558-dibber-store-settings. Ticket files only; no claim held.
+  - **#853:** B-594 (the refusal; `needs:` every arena migrated), B-595 (the docs repository's cleanup; `needs:` the retire), and B-541 superseded into B-559, which takes its 24-hour criterion. `merge853.sh` merges it.
+  - B-569 and B-558 are `closed` with `baton.missing-next` at fixed. As with B-380 and B-541 before, they resume at Baton's next course check after the push.
+  - The docs retire is the owner's; it is not treated as done until they confirm it.
+- **Autonomous handling:** -
