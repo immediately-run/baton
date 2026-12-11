@@ -112,7 +112,7 @@ export class Stations {
       const resume = queued == null && !g.ends.has(station);
       const switchExhausted = prev && waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
         && !prev?.handoff_url
-        && !t.next.some((n) => n.leg === queued && ['routed', 'expired'].includes(n.waiting_on ?? ''))
+        && !t.next.some((n) => n.leg === queued && ['routed', 'expired', 'course-changed'].includes(n.waiting_on ?? ''))
         && posted.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
         && posted.some((n) => n.leg === proposed && (n.state === 'ready' || n.waiting_on === 'owner' || n.waiting_on === 'ci'));
       const next_leg = echoes && runnerLeg && (resume || switchExhausted)

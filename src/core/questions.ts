@@ -386,6 +386,7 @@ export class Questions {
         LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
        WHERE s.person_expires_at IS NOT NULL AND s.person_expires_at <= ?
          AND (q.answered_at IS NULL OR q.leg != s.next_leg)
+         AND EXISTS (SELECT 1 FROM tickets t WHERE t.id = s.ticket_id)
          AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = s.ticket_id)
        ORDER BY s.ticket_id`, now);
     let fired = 0;
@@ -424,6 +425,7 @@ export class Questions {
         LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
        WHERE s.person_expires_at IS NOT NULL AND s.next_leg IS NOT NULL
          AND (q.answered_at IS NULL OR q.leg != s.next_leg)
+         AND EXISTS (SELECT 1 FROM tickets t WHERE t.id = s.ticket_id)
          AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = s.ticket_id)
          AND NOT EXISTS (SELECT 1 FROM claims cl WHERE cl.ticket_id = s.ticket_id AND (${HELD_CLAIMS_SQL}))`)[0]?.d ?? null;
   }

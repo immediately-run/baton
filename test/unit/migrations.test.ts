@@ -62,7 +62,7 @@ describe('migration 0191: S-BTN-18 preserves the newest recorded position', () =
       const completed = id === 'End';
       const claim = await seedClaim({ ticket_id: `docs:${id}`, runner_id: runner.id, request_id: `legacy:${id}`, nonce: 'legacy', snapshot_sha: '',
         course_id: 'roadmap-pr', start_path: prefix, station: 'reviewed', claimed_at: 20,
-        status: completed ? 'completed' : 'active', ...(completed ? { ended_at: 40, end_reason: 'suspended:reviewed' } : {}) });
+        status: completed ? 'completed' : 'active', ...(completed ? { ended_at: 40, ended_at_sha: 'legacy-evidence', end_reason: 'suspended:reviewed' } : {}) });
       await seedClaimLeg({ claim_id: claim, seq: 1, leg: 'review', from_station: 'pr-open', to_station: 'reviewed', started_at: 20,
         started_observation: 1, finished_at: 30 });
     }

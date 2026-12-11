@@ -3249,7 +3249,7 @@ export class Claims {
     let git: unknown = null;
     if (!live && closed) git = { closed: closed.closed_as };
     else if (g && c.station !== '' && (!resolveStation(g, c.station) || (c.leg != null && !resolveLeg(g, c.leg)))) git = 'unknown';
-    else if (st) {
+    else if (live && st) {
       git = { station: st.station, path: JSON.parse(st.path), path_len: st.path_len,
         next: this.rows<{ leg: string; state: string; waiting_on: string | null }>('SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? ORDER BY leg', c.ticket_id)
           .map((n) => (n.waiting_on ? { ...n, waiting_on: n.waiting_on } : { leg: n.leg, state: n.state })) };

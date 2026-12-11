@@ -20,11 +20,11 @@ beforeEach(async () => {
   git = new Git().add('T-1');
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover();
-  const w = await register('vm-b', { lease_timeout_s: 86_400 });
-  const c = await claimItem('vm-b', w.secret, { ticket_id: 'docs:T-1' });
+  const w = await register('mac', { lease_timeout_s: 86_400 });
+  const c = await claimItem('mac', w.secret, { ticket_id: 'docs:T-1' });
   expect(c.status).toBe(200);
-  expect((await advance('vm-b', w.secret, c.json.claim_id, { leg: 'implement' })).status).toBe(200);
-  expect((await endClaim('vm-b', w.secret, c.json.claim_id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review' })).status).toBe(200);
+  expect((await advance('mac', w.secret, c.json.claim_id, { leg: 'implement' })).status).toBe(200);
+  expect((await endClaim('mac', w.secret, c.json.claim_id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review' })).status).toBe(200);
   git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
   expect(await git.refresh()).toMatchObject({ status: 200, confirmed: 1 });
 });

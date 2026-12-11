@@ -339,7 +339,8 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     // A proposed replacement is not a settlement; only Baton can change this queue.
     git.place('J', placed('reviewed', REVIEWED, [['merge', 'ready']], { bars: { merge: ['family:glm'] } }));
     expect((await git.post()).status).toBe(200);
-    expect(await nextLegs('J')).toEqual([{ leg: 'adjudicate', state: 'waiting', waiting_on: 'course-changed' }]);
+    expect(await queued('J')).toEqual([{ next_leg: 'adjudicate', next_source: 'baton' }]);
+    expect(await nextLegs('J')).toContainEqual({ leg: 'adjudicate', state: 'waiting', waiting_on: 'course-changed' });
   });
 
   it('holds a non-retryable ticket, raises a condition without a block, and resolves it with retry', async () => {
