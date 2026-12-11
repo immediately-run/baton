@@ -13,7 +13,11 @@ import { formatDecision, listOnce, plain, watch, WATCH_EVERY_MS } from '../../cl
 import { Git, ORIGIN, course, cutover, hbBody, keyCall, setAdminKeys, setClock, setHumanKeys, sha256 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { ACTIONS, listsSession, matchAction } from '../../src/core/actions';
+import { checkHeartbeat } from '../../src/core/validate';
+import { parseSyncArgs } from '../../src/defaults/sync';
+import { runTestsBound } from '../../src/defaults/ticket-state';
 import { parseRunArgs } from '../../src/runner/main';
+import { parseReplayArgs, replayMain } from '../../src/runner/replay';
 import { call as hostCall } from '#host';
 
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner';
@@ -332,6 +336,30 @@ describe('plan: one request per command', () => {
   it('S-BTN-41: the runner heartbeat duration flag states its units', () => {
     expect(parseRunArgs(['--beat-every-ms', '125'], {}).beatEvery).toBe(125);
     expect(() => parseRunArgs(['--beat-every', '125'], {})).toThrow('not a flag');
+  });
+
+  it('S-BTN-4: the runner declares its lease duration in seconds', () => {
+    expect(checkHeartbeat(hbBody('vm-a', { lease_timeout_s: 1200 }), []).lease_timeout_s).toBe(1200);
+  });
+
+  it('S-BTN-157: the canonical sync retry flag names seconds', () => {
+    expect(parseSyncArgs(['--busy-retry-s', '45'], {}).busyRetryS).toBe(45);
+    // Keep accepting the old workflow spelling during the transition.
+    expect(parseSyncArgs(['--busy-retry', '45'], {}).busyRetryS).toBe(45);
+  });
+
+  it('S-BTN-48: replay help and parsing agree on the timeout in seconds', async () => {
+    const help: string[] = [];
+    expect(await replayMain(['--help'], { log: (line) => help.push(line), env: {} })).toBe(0);
+    expect(help.join('\n')).toContain('--timeout-s <seconds>');
+    const args = ['docs:T-1', 'implement', '-i', 'unused-fixture'];
+    expect(parseReplayArgs([...args, '--timeout-s', '75'], {}).timeoutS).toBe(75);
+    expect(() => parseReplayArgs([...args, '--timeout', '75'], {})).toThrow('not a flag');
+  });
+
+  it('S-BTN-372: the host raises the test gate bound in seconds', () => {
+    expect(runTestsBound({ BATON_RUN_TESTS_TIMEOUT_S: '3600' })).toEqual({ ms: 3_600_000, source: 'host' });
+    expect(runTestsBound({ BATON_RUN_TESTS_TIMEOUT: '3600' }).source).toBe('leg');
   });
 
   it('refuses reset options combined with explicit settings', () => {
