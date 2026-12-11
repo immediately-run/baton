@@ -5,6 +5,8 @@ import { makeKey, type TestKey } from '../lib/sshKeys';
 
 import { observeReleaseNeeds } from '../../src/defaults/release-needs';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
+import { graphOf } from '../../src/core/graph';
+import { decide } from '../../src/runner/protocol';
 const now = Date.parse('2026-10-16T12:00:00Z');
 let owner: TestKey;
 
@@ -232,6 +234,51 @@ it('S-BTN-72: refuses stale need text after a reorder and clears an acknowledgem
   git.add('T', { outside_needs: [need] });
   expect((await git.post()).status).toBe(200);
   expect((await why('T')).json.ready).toBe(false);
+});
+
+it('S-BTN-72: implement posts a person need, suspends without a retry and is ready as soon as the owner meets it', async () => {
+  const git = new Git().add('T').add('OTHER');
+  expect((await git.post()).status).toBe(200);
+  await cutover(now);
+  const runner = await grantedRunner(owner, 'docs', 'runner', []);
+  const claim = await runner.call('/v1/runner/claim', { request_id: 'post-a-need', ticket_id: 'docs:T' });
+  expect(claim.status).toBe(200);
+  const path = `/v1/runner/claims/${claim.json.claim_id}`;
+  const started = await runner.call(`${path}/advance`, { leg: 'implement' });
+  expect(started.status).toBe(200);
+  const need = { kind: 'person', text: 'Sign the release form' };
+  const result = decide({ suspend: true, reached: 'filed', next: 'implement', needs: [need] }, graphOf(course().course), 'implement', 'filed');
+  expect(result).toMatchObject({ kind: 'suspend', needs: [need] });
+  const end = { end_reason: 'suspended:filed', reached: 'filed', next: 'implement', needs: 'needs' in result ? result.needs : undefined };
+  for (const needs of [[{ ...need, met: true }], [{ ...need, text: 'x'.repeat(129) }], [{ kind: 'release', text: 'pkg@1.2.3', met: true }]]) {
+    expect((await runner.call(`${path}/end`, { ...end, needs })).status).toBe(400);
+  }
+  expect((await runner.call(`${path}/end`, { ...end, next: 'review' })).status).not.toBe(200);
+  expect((await runner.call(`${path}/end`, end)).status).toBe(200);
+  expect((await runner.call(`${path}/end`, end)).status).toBe(200);
+  const show = () => signed(owner, '/v1/repositories/docs/tickets/T');
+  const conditions = () => signed(owner, '/v1/repositories/docs/conditions?person=1&type=baton.person-need');
+  expect((await show()).json).toMatchObject({ state: 'blocked', position: { station: 'filed', next_leg: 'implement' }, outside_needs: [
+    { ...need, index: 1, met: false, posted_by: { leg: 'implement', run_id: started.json.run_id } },
+  ] });
+  expect(await rows('SELECT end_reason, failed_attempt, confirmed_at FROM claims WHERE id = ?', claim.json.claim_id)).toEqual([
+    { end_reason: 'suspended:filed', failed_attempt: 0, confirmed_at: now },
+  ]);
+  expect((await conditions()).json.conditions).toMatchObject([
+    { type: 'baton.person-need', ticket_id: 'docs:T', disposition: 'notify', detail: { index: 1, text: need.text } },
+  ]);
+  expect((await why('OTHER')).json.ready).toBe(true);
+  const ack = '/v1/owner/docs/tickets/T/needs/met';
+  expect((await runner.call(ack, { index: 1, text: need.text })).status).not.toBe(200);
+  expect((await keyCall(owner, ack, { index: 1, text: need.text })).status).toBe(200);
+  expect((await why('T')).json.ready).toBe(true);
+  expect((await conditions()).json.conditions).toEqual([]);
+  git.add('T', { title: 'Edited without a needs declaration' });
+  expect((await git.post()).status).toBe(200);
+  expect((await show()).json.outside_needs).toMatchObject([{ ...need, met: true }]);
+  git.add('T', { outside_needs: [{ kind: 'release', text: 'pkg@1.2.3', met: false }] });
+  expect((await git.post()).status).toBe(200);
+  expect((await show()).json.outside_needs).toEqual([{ kind: 'release', text: 'pkg@1.2.3', met: false, index: 1, ref: '1: release:pkg@1.2.3' }]);
 });
 
 it('S-BTN-72: attestation-only policy refuses ordinary owners and admits signed human answers', async () => {

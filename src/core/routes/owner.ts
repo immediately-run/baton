@@ -1,5 +1,6 @@
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
+import { PERSON_NEED } from '../conditions';
 import { SESSION_COOKIE } from '../admin';
 import { checkAttestation, checkConditionResolve, checkNeedMet, checkSyncKeyAdd, checkSyncKeyRevoke } from '../validate';
 import { consentRoute } from '../dependencies';
@@ -11,7 +12,7 @@ import { ACTIONS, admitsSession } from '../actions';
 import { mintLegJoin } from '../legJoin';
 import { authenticated, verifySigned, type PersonPrincipal } from './principal';
 
-type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'adminKeys' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState'>;
+type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'adminKeys' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'conditions' | 'requestSync' | 'ownerState'>;
 
 export function admitsBreakGlass(method: string, pathname: string): boolean {
   return (method === 'PUT' && /^\/v1\/owner\/[^/]+\/policy$/.test(pathname))
@@ -135,7 +136,9 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     return json(core.store.transaction(() => {
       const { writer, why } = core.admin.decisionAuthority(repo, fp, principal);
       if (why !== null) throw new BatonError('forbidden', why);
-      return core.blocks.markNeedMet(ticket, index, text, `${writer}:${fp}`);
+      const result = core.blocks.markNeedMet(ticket, index, text, `${writer}:${fp}`);
+      core.conditions.closeCore(repo, PERSON_NEED, String(index), ticket);
+      return result;
     }));
   }
   if (m === 'POST' && resolve) {

@@ -894,7 +894,7 @@ export function rowForTicket(t: PostedTicket): TicketRow {
     depends_on: JSON.stringify(t.depends_on),
     blocked_by: JSON.stringify(t.blocked_by),
     ...(t.depends_at?.length ? { depends_at: JSON.stringify(t.depends_at) } : {}),
-    ...(t.outside_needs?.length ? { outside_needs: JSON.stringify(t.outside_needs) } : {}),
+    ...(t.outside_needs !== undefined ? { outside_needs: JSON.stringify(t.outside_needs) } : {}),
     repos: JSON.stringify(t.repos),
     ord: null,
     rank: t.rank ?? null,

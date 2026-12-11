@@ -414,12 +414,12 @@ export async function rowsFor(p: BoardPayload): Promise<{ row: TicketRow; hash: 
  *  the old one's hold and backoff, and an event says the move. Returns what it wrote, beside
  *  the parents of the tickets it dropped that the post reports closing (`stations.apply` keeps
  *  the relation past the close, R-BTN-86). */
-function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history' | 'stations' | 'blocks' | 'queues'>, r: string, rows: { row: TicketRow; hash: string }[], sha: string, at: number, closing: ReadonlySet<string> = new Set()): { upserted: string[]; deleted: number; renumbered: { from: string; to: string; key: string }[]; closingPositions: Map<string, ClosingPosition> } {
+function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history' | 'stations' | 'blocks' | 'queues' | 'conditions'>, r: string, rows: { row: TicketRow; hash: string }[], sha: string, at: number, closing: ReadonlySet<string> = new Set()): { upserted: string[]; deleted: number; renumbered: { from: string; to: string; key: string }[]; closingPositions: Map<string, ClosingPosition> } {
   const upserted: string[] = [];
   const renumbered: { from: string; to: string; key: string }[] = [];
   const closingPositions = new Map<string, ClosingPosition>();
-  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null }>(
-    'SELECT local_id, row_hash, key, path, parent FROM tickets WHERE repository_id = ?', r).map((x) => [x.local_id, x]));
+  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null; leg_needs: number }>(
+    `SELECT local_id, row_hash, key, path, parent, leg_needs_from != '{}' AS leg_needs FROM tickets WHERE repository_id = ?`, r).map((x) => [x.local_id, x]));
   // R-BTN-86 (§4.6): each posted parent becomes a stored qualified id — or none, logged
   // `parent-invalid` — judged here, inside the transaction, against the board it holds: this
   // post's parents beside the stored ones (the closed tickets count as known, leaves of the
@@ -452,7 +452,9 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     have.delete(row.id);
     const parent = parents.parentOf.get(row.id)?.qualified ?? null;
     const id = qualify(r, row.id);
-    if (before?.row_hash === hash) {
+    const replaceNeeds = !!before?.leg_needs && row.outside_needs !== undefined;
+    const retainNeeds = !!before?.leg_needs && !replaceNeeds;
+    if (before?.row_hash === hash && !replaceNeeds) {
       // The row is unchanged as posted; its stored parent may still move — the same raw value
       // resolves differently against a board that changed around it (an orphan's parent
       // posted, a cycle closed by other tickets).
@@ -461,7 +463,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     }
     // B-322 / S-BTN-220: an unchanged posted row only needs its hash upgraded and its
     // derived parent refreshed. Neither is a new source edit or changes attribution.
-    if (before && matchesPreTierDropHash(before.row_hash, row)) {
+    if (before && !replaceNeeds && matchesPreTierDropHash(before.row_hash, row)) {
       core.store.exec('UPDATE tickets SET row_hash = ?, parent = ? WHERE id = ?', hash, parent, id);
       continue;
     }
@@ -476,11 +478,14 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
          ord = excluded.ord, rank = excluded.rank, snapshot_sha = excluded.snapshot_sha, row_hash = excluded.row_hash,
          since = excluded.since, holder = excluded.holder, course_id = excluded.course_id,
          expedite = excluded.expedite, display = excluded.display, version = excluded.version, key = excluded.key, brief = excluded.brief,
-         parent = excluded.parent, course_fields_json = excluded.course_fields_json, depends_at = excluded.depends_at, outside_needs = excluded.outside_needs`,
+         parent = excluded.parent, course_fields_json = excluded.course_fields_json, depends_at = excluded.depends_at,
+         outside_needs = CASE WHEN ? THEN tickets.outside_needs ELSE excluded.outside_needs END,
+         leg_needs_from = CASE WHEN ? THEN '{}' ELSE tickets.leg_needs_from END`,
       id, r, row.id, row.path, row.title, row.project, row.status, row.node, row.queue, row.tags,
       row.requires_clause, row.operator_only, row.depends_on, row.blocked_by, row.repos, row.ord, row.rank, sha, hash, row.since, row.holder, row.course_id,
-      row.expedite, row.display, row.version, row.key, row.brief ?? null, parent, row.course_fields ?? null, row.depends_at ?? '[]', row.outside_needs ?? '[]');
-    if (before) core.store.exec(`DELETE FROM person_needs_met AS m WHERE m.ticket_id = ? AND NOT EXISTS (
+      row.expedite, row.display, row.version, row.key, row.brief ?? null, parent, row.course_fields ?? null, row.depends_at ?? '[]', row.outside_needs ?? '[]', +retainNeeds, +replaceNeeds);
+    if (replaceNeeds) core.conditions.closePersonNeeds(id);
+    if (before && !retainNeeds) core.store.exec(`DELETE FROM person_needs_met AS m WHERE m.ticket_id = ? AND NOT EXISTS (
       SELECT 1 FROM json_each(?) n WHERE CAST(n.key AS INTEGER) + 1 = m.idx
         AND json_extract(n.value, '$.kind') = 'person' AND json_extract(n.value, '$.text') = m.text)`, id, row.outside_needs ?? '[]');
     core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
@@ -522,6 +527,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     }
     core.stations.clear(id);
     core.blocks.forget(id);
+    if (had.leg_needs) core.conditions.closePersonNeeds(id);
     core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
     core.store.exec('DELETE FROM tickets WHERE id = ?', id);
     core.queues.touch(id);

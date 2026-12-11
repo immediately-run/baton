@@ -18,7 +18,7 @@ import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { afterFailure, countsAsFailed, lineageOf, nonRetryableClass, presentId, replayRetry, resumeRecord, retryHistory, type Lineage, type ResumeActivity } from './attempts';
 import { executorTypes, uncounted } from './executorCaps';
 import { legacyExhaustion } from './retryState';
-import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, checkTicketDependency, isGrantedKey, localOf, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
+import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, checkTicketDependency, isGrantedKey, localOf, OUTSIDE_NEEDS_MAX, REVIEW_QUESTION_SCHEMA, type End, type OutsideNeed, type Output, type ReviewQuestion } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
@@ -95,7 +95,7 @@ export interface Ctx {
   scope: Pick<import('./scope').Scope, 'scopeOf' | 'exceeded'>;
   /** B-234 (R-BTN-160, R-BTN-195): the raised conditions — an open `interact` of a run closes
    *  in the transactions that end the run (the advance that finishes it, the claim's end). */
-  conditions: Pick<Conditions, 'runEnded' | 'unconfirmed' | 'closeUnconfirmed' | 'raiseCore' | 'closeCore' | 'resolve' | 'unsupported' | 'raiseBlocking' | 'settleDependencies' | 'dependencyEnded' | 'closeBlocking'>;
+  conditions: Pick<Conditions, 'runEnded' | 'unconfirmed' | 'closeUnconfirmed' | 'raiseCore' | 'closeCore' | 'resolve' | 'unsupported' | 'raiseBlocking' | 'settleDependencies' | 'dependencyEnded' | 'closeBlocking' | 'personNeed'>;
   runnerFaults: Pick<RunnerFaults, 'until' | 'record' | 'outcome'>;
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
@@ -2250,6 +2250,14 @@ export class Claims {
     const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
     const endingRun = this.runningLeg(c.id);
     const leg = g && endingRun ? resolveLeg(g, endingRun.leg) : null;
+    if (e.needs) {
+      const position = this.item(c.ticket_id)?.station;
+      if (!g || !leg || !endingRun || traversed || !leaves(g, leg, reached) || !e.next || resolveLeg(g, e.next) !== leg
+        || !position || position.station !== reached || !position.next_leg || resolveLeg(g, position.next_leg) !== leg) {
+        throw new BatonError('not-eligible', 'outside needs must suspend the current leg in place', { rule_code: 'off-graph' });
+      }
+      this.postOutsideNeeds(c.ticket_id, c.id, endingRun, e.needs);
+    }
     const dependency = e.outputs.find((o) => o.schema === TICKET_DEPENDENCY_SCHEMA);
     if (dependency) {
       const contract = g ? this.contract(c.id, g).graph : null;
@@ -2280,8 +2288,8 @@ export class Claims {
     // R-BTN-109: a completed end that finishes its leg arrives at `reached` and meets its entry. A
     // release is not checked: it is how the runner gives up a leg whose outputs fail (R-BTN-82).
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
-    const finished = reconcile ? e.end_reason === 'done' : traversed || (!!leg && !!g && modelsOutsideWork(g) && e.reached != null
-      && e.status === 'completed' && g.legs.get(leg)?.to.includes(reached));
+    const finished = !e.needs && (reconcile ? e.end_reason === 'done' : traversed || (!!leg && !!g && modelsOutsideWork(g) && e.reached != null
+      && e.status === 'completed' && g.legs.get(leg)?.to.includes(reached)));
     if (e.status === 'completed' && finished && g) {
       const outside = modelsOutsideWork(g);
       if (leg && outside) this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
@@ -2326,9 +2334,29 @@ export class Claims {
     // R-BTN-202 (B-248): an end finishing a leg run under a local order records its provenance
     // on the end's event, as an advance does.
     const localOrder = e.local_order && (finished || e.unsupported) ? { leg: this.runningLeg(c.id)?.leg ?? null, ...e.local_order } : null;
-    this.finish(c.id, c.ticket_id, e.status, e.end_reason, `runner:${runnerId}`, { ended_at_sha: e.ended_at_sha, detail: e.detail, error: e.error, reached, finished, evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: e.next, localOrder });
+    this.finish(c.id, c.ticket_id, e.status, e.end_reason, `runner:${runnerId}`, { ended_at_sha: e.ended_at_sha, detail: e.detail, error: e.error, reached, finished, evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: e.next, localOrder, postedNeeds: e.needs !== null });
     if (e.unsupported) this.c.conditions.unsupported(c.ticket_id, c.id, endingRun, e.unsupported);
     return { ok: true, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
+  }
+
+  private postOutsideNeeds(ticket: string, claim: number, run: { leg: string; run_id: string | null }, needs: NonNullable<End['needs']>) {
+    const row = this.rows<{ outside_needs: string; leg_needs_from: string }>('SELECT outside_needs, leg_needs_from FROM tickets WHERE id = ?', ticket)[0];
+    const current = JSON.parse(row.outside_needs) as OutsideNeed[];
+    const from = JSON.parse(row.leg_needs_from) as Record<number, { leg: string; run_id: string | null }>;
+    const first = current.length;
+    for (const need of needs) {
+      if (current.some((n) => n.kind === need.kind && n.text === need.text)) continue;
+      current.push(need.kind === 'release' ? { ...need, kind: 'release', met: false } : { ...need, kind: 'person' });
+      from[current.length] = { leg: run.leg, run_id: run.run_id };
+    }
+    if (current.length === first || current.length > OUTSIDE_NEEDS_MAX) {
+      throw new BatonError('invalid-params', 'needs must add an unmet entry without exceeding the ticket needs limit');
+    }
+    this.exec('UPDATE tickets SET outside_needs = ?, leg_needs_from = ? WHERE id = ?', JSON.stringify(current), JSON.stringify(from), ticket);
+    this.c.blocks.write([ticket], ['need']);
+    for (const [i, need] of current.entries()) {
+      if (i >= first && need.kind === 'person') this.c.conditions.personNeed(ticket, claim, run, i + 1, need.text);
+    }
   }
 
   private checkPosition(id: string, g: Graph, leg: string, from: string, reached: string, next: string | null) {
@@ -2565,7 +2593,7 @@ export class Claims {
    *  `from` (R-BTN-71), open activities close `abandoned` (§6.9), the resume record is written
    *  for every end (R-BTN-24), and the end is logged. */
   private finish(claimId: number, ticketId: string, status: 'completed' | 'released' | 'reaped', reason: string, actor: string,
-    opts: { ended_at_sha?: string | null; fence?: { incarnation: number; deadline?: number } | null; detail?: string | null; error?: End['error']; reached?: string | null; finished?: boolean; evidence?: string | null; next?: string | null; localOrder?: { leg: string | null; by: string; ran_at: string } | null } = {}) {
+    opts: { ended_at_sha?: string | null; fence?: { incarnation: number; deadline?: number } | null; detail?: string | null; error?: End['error']; reached?: string | null; finished?: boolean; evidence?: string | null; next?: string | null; localOrder?: { leg: string | null; by: string; ran_at: string } | null; postedNeeds?: boolean } = {}) {
     const now = this.c.now();
     const c = this.rows<{ station: string; runner_id: number; credential_id: string; course_id: string | null; fence_deadline: number | null }>(
       `SELECT c.station, c.runner_id, c.course_id, c.fence_deadline, r.credential_id FROM claims c JOIN runners r ON r.id = c.runner_id WHERE c.id = ?`, claimId)[0];
@@ -2596,9 +2624,9 @@ export class Claims {
     }
     // R-BTN-62: only a later reading can confirm this end. R-BTN-90: the deadline dies with it.
     this.exec(`UPDATE claims SET status = ?, ended_at = ?, end_reason = ?, end_detail = ?, ended_at_sha = ?, fence_pending = ?, fence_incarnation = ?, fence_deadline = ?, end_observation = ?,
-                 station = ?, leg = NULL, deadline_at = NULL WHERE id = ?`,
+                 station = ?, leg = NULL, deadline_at = NULL, confirmed_at = CASE WHEN ? THEN ? ELSE confirmed_at END WHERE id = ?`,
       status, now, reason, opts.detail ?? null, status === 'completed' ? opts.ended_at_sha ?? '' : null, fence ? 1 : 0, fence?.incarnation ?? null, fence ? fenceDeadline : null,
-      this.handedOut(repositoryOf(ticketId)), reached, claimId);
+      this.handedOut(repositoryOf(ticketId)), reached, +!!opts.postedNeeds, now, claimId);
     this.settleDeadlineRelease(c.runner_id, ticketId, reason === 'released:leg-timeout' ? 'acknowledge' : 'end', now);
     this.exec(`UPDATE activities SET ended_at = ?, outcome = 'abandoned' WHERE claim_id = ? AND ended_at IS NULL`, now, claimId);
     // R-BTN-178: the claim's seats release at its end — except a fence-pending reap's, which a

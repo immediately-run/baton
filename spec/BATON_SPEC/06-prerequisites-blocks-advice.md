@@ -25,7 +25,7 @@ Not built, each a design its rule below still states:
   |---|---|---|---|---|
   | station | the leg's `from` (R-BTN-69) | the ticket is at one of them | no block: only legs leaving the ticket's station are offered | `not-at`, with where the ticket is |
   | `ticket` | the leg's `requires.tickets`; the ticket's posted `depends_at` | the selected tickets are where the entry says | `<ticket>@at:<station>,…`, `@reached:…`, `@done`, `@withdrawn` or `@closed` | `not-at`, `not-reached`, `not-done`, `not-closed` (with where the other ticket is), `withdrawn`, `no-parent`, `unknown-ticket` |
-  | `need` | the ticket source posts `outside_needs` (R-BTN-74) | the sync observed the exact release, or an admitted writer acknowledged the person need | one-based index, kind and text | the unmet need text |
+  | `need` | the ticket source posts `outside_needs` (R-BTN-74), or the running leg suspends with `needs` | the sync observed the exact release, or an admitted writer acknowledged the person need | one-based index, kind and text | the unmet need text |
   | `capability` | the leg's `requires.capabilities`; the ticket's posted `requires` clause (every leg); a `run` verdict's `requires` (that run, R-BTN-174) | the runner declares each and is granted it (rule 4, R-BTN-174) | the capability | `no-live-runner`; with `runner=me`, `not-declared` or `not-granted`; `full`, with the claims holding the seats where the asker may see them (R-BTN-178) |
   | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>` |
   | time | `not_before` (R-BTN-89) | Baton's clock passes it | no block: a stored `waiting` state | `time`, with `not_before`, under `other` |
@@ -68,6 +68,16 @@ Not built, each a design its rule below still states:
     a direct person's answer (R-BTN-181, R-BTN-188); it logs the act and refreshes the block
     immediately. An accepted post which removes, moves or
     changes the entry clears the acknowledgement; a repeated identical post does not.
+  - **A leg posting outside needs (S-BTN-72).** A suspension in place that requeues the running
+    leg can carry a nonempty `needs: [{kind, text}]` on its result and end, with the same list and
+    text bounds but no `met` or arrival evidence. Baton appends new needs unmet to that ticket
+    only, leaves existing entries and acknowledgements in place, and refuses an end that adds
+    none or would exceed the list bound. The end writes the needs and whole-ticket blocks
+    together, with no closing marker, sync confirmation or attempt spent. The ticket read shows
+    each need and the leg and run that posted it. A later authoritative sync carrying the
+    ticket's explicit `outside_needs` (an empty list included) replaces the effective list;
+    omission does not replace a list with leg-posted entries. A leg-posted person need raises
+    the notice in R-BTN-163; a release is observed through the source as above.
   - **Unmeetable entries fail closed.** A `parent` entry with no parent, a `posted` id Baton
     has not seen, or an entry a withdrawn ticket leaves unmet keeps its block and raises
     `baton.prerequisite-unmet`. When an accepted snapshot's ticket prerequisites form a cycle

@@ -274,13 +274,15 @@ export class Blocks {
       .map((d) => ({ kind, ref: d.decision_id, leg: d.leg, until: null }));
   }
 
-  private outsideNeeds(id: string) {
-    return this.rows<{ idx: number; need: string; acknowledged: number }>(`SELECT CAST(n.key AS INTEGER) + 1 AS idx, n.value AS need,
+  outsideNeeds(id: string) {
+    return this.rows<{ idx: number; need: string; posted_by: string | null; acknowledged: number }>(`SELECT CAST(n.key AS INTEGER) + 1 AS idx, n.value AS need,
+      t.leg_needs_from -> ('$."' || (CAST(n.key AS INTEGER) + 1) || '"') AS posted_by,
       m.idx IS NOT NULL AS acknowledged FROM tickets t, json_each(t.outside_needs) n
       LEFT JOIN person_needs_met m ON m.ticket_id = t.id AND m.idx = CAST(n.key AS INTEGER) + 1
         AND m.text = json_extract(n.value, '$.text') WHERE t.id = ? ORDER BY idx`, id).map((row) => {
       const need = JSON.parse(row.need) as OutsideNeed;
-      return { ...need, index: row.idx, ref: `${row.idx}: ${need.kind}:${need.text}`, met: need.kind === 'release' ? need.met : !!row.acknowledged };
+      return { ...need, index: row.idx, ref: `${row.idx}: ${need.kind}:${need.text}`, met: need.kind === 'release' ? need.met : !!row.acknowledged,
+        ...(row.posted_by ? { posted_by: JSON.parse(row.posted_by) as { leg: string; run_id: string | null } } : {}) };
     });
   }
 

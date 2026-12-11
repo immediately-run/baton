@@ -33,6 +33,7 @@ import { forgeReader } from '../../src/defaults/forges';
 import { prClose, verdictLine } from '../../src/defaults/pr-close';
 import type { Exec } from '../../src/defaults/ticket-state';
 import { splitWords } from '../../src/defaults/agent-words';
+import { makeLeg } from '../../src/defaults/stub-runtime';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { stampMarkdownVersions } from '../../src/defaults/ticket-versions';
 import { syncOnce, type Unconfirmed } from '../../src/shared/batonSync.mjs';
@@ -1831,7 +1832,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     }
   });
 
-  it('S-BTN-72: an interactive implement hands back a newly declared need, with no PR', async () => {
+  it('S-BTN-72: implement can post a person need without a PR or default-branch declaration', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-need-handoff-'));
     const checkout = join(dir, 'checkout');
     const remote = join(dir, 'remote');
@@ -1852,6 +1853,14 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const stub = await load(join(ROOT, '.baton/courses/create-pr/legs/implement.mjs'));
       const ctx = { checkout, ticket: { id: 'A-1', path }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' }, default_branch: 'main', can_interact: true };
       await expect(stub.run(ctx)).rejects.toThrow('requires a new declaration on the default branch');
+      const current = makeLeg({ course: 'create-pr', leg: 'implement', reads: 'prs',
+        spec: { verify: 'pr', position: { reached: 'pr-open', next: 'run-tests' } },
+        overridePath: '.baton/courses/create-pr/legs/implement.run.mjs' });
+      writeFileSync(agent, 'console.log("need person:Sign the form")\n');
+      const posted = await current.run({ ...ctx, can_interact: false });
+      expect(posted).toMatchObject({ suspend: true, reached: 'filed', next: 'implement', needs: [{ kind: 'person', text: 'Sign the form' }] });
+      expect(await current.close(ctx, posted as Parameters<typeof current.close>[1])).toBeNull();
+      writeFileSync(agent, 'console.log("need-declared person:Sign the form")\n');
       writeFileSync(join(checkout, path), '---\nid: A-1\nneeds: [person:Sign the form]\n---\n');
       commitAll(checkout);
       g('push', '-q', 'origin', 'main');
