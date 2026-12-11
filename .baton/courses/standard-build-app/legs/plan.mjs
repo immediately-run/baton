@@ -4630,6 +4630,14 @@ import { execFileSync as execFileSync2 } from "node:child_process";
 
 // src/defaults/push-failure.ts
 import { setTimeout as wait } from "node:timers/promises";
+
+// src/shared/backoff.mjs
+function backoffMs({ first_s, factor, cap_s }, step, sample) {
+  const nominal = first_s === 0 ? 0 : Math.min(cap_s, first_s * factor ** (step - 1));
+  return Math.round(nominal * 1e3 * (0.9 + 0.2 * sample));
+}
+
+// src/defaults/push-failure.ts
 var SERVER_ERRORS = [
   /^fatal error in commit_refs_rules$/i,
   // GitHub, B-443's implement (2026-12-01).
@@ -4656,7 +4664,7 @@ function pushFailure(error) {
   }
   return transient ? new LegError("error.transient", `git push failed: ${transient}`) : error;
 }
-var RETRY_MS = [250, 1e3];
+var PUSH_BACKOFF = { first_s: 0.25, factor: 4, cap_s: 1 };
 async function retryPush(push, signal) {
   for (let attempt = 0; ; attempt++) {
     signal?.throwIfAborted();
@@ -4665,9 +4673,8 @@ async function retryPush(push, signal) {
       return;
     } catch (e) {
       const failure = pushFailure(e);
-      const delay = RETRY_MS[attempt];
-      if (!(failure instanceof LegError) || failure.type !== "error.transient" || delay == null) throw failure;
-      await wait(delay, void 0, { signal });
+      if (!(failure instanceof LegError) || failure.type !== "error.transient" || attempt >= 2) throw failure;
+      await wait(backoffMs(PUSH_BACKOFF, attempt + 1, Math.random()), void 0, { signal });
     }
   }
 }
