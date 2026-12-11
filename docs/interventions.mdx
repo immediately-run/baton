@@ -5931,3 +5931,13 @@ session's commands since 00:00 with this log and with GitHub.
   - **#846** adds B-566's `needs: person:owner removes docs from the production Baton registry`; `then846.sh` updates the branch and merges it after #845.
   - **#844** (the B-495 defect) has CI pending and waits for the owner.
 - **Autonomous handling:** -
+
+## 2026-12-11 18:29 — #845 merged; B-568 retried after an empty review
+
+- **Host:** vltava2 (reported by its session)
+- **Tickets:** B-568, B-569, B-446, B-570
+- **Why it was needed:**
+  - #845 merged, so main's `check:static` passes again. `after845.sh` retried B-568 (1717), B-569 (1721), B-446 (1723) and B-570 (1719).
+  - B-568's review round 4 on #840 (head e841f18f) then ended `contract-output`: the agent stopped mid-review after about 10 minutes, with no verdict line. No gateway errors.
+- **Resolution:** a one-off model stop: answered `retry` on condition 1736.
+- **Autonomous handling:** -
