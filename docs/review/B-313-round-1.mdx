@@ -1,0 +1,15 @@
+---
+title: B-313 review round 1
+description: Findings and fixes for advisory runner activity and stalled claims.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/822#pullrequestreview-6289408466)
+reviewed `1fdf83f94e0b975ac6695824b14a271a41a99e64`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/822#issuecomment-7602492627).
+
+- [Blocking: advisory activity can prevent lease renewal](https://github.com/immediately-run/baton/pull/822#discussion_r4880172203).
+  Fixed: Baton drops invalid activity samples without rejecting an otherwise valid heartbeat.
+  S-BTN-427 exercises a repeated skewed sample past the claim's original lease.
+- [Blocking: a new claim can inherit an old stalled flag](https://github.com/immediately-run/baton/pull/822#discussion_r4880172210).
+  Fixed: all stalled reads use claim start as the minimum baseline. S-BTN-427 checks a second
+  claim on the same runner in the ticket detail, tickets list and Running view.
