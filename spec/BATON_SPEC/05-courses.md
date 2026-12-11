@@ -53,8 +53,8 @@ Designs for this section that are not built are on the proposal page
     source repository (B-555 moves these into `course.json`). The arena changes a sourced course only through its leg instructions and
     leg overrides (R-BTN-131). Any
     other file in the config repository's sourced course directory fails the sync, naming the path.
-  - **Every reader goes through the snapshot.** The sync reads `.baton/` at the commit it posts
-    (R-BTN-105), the runner at the claim's `snapshot_sha` (see R-BTN-143), and
+  - **Readers name a commit.** The sync reads `.baton/` at the commit it posts
+    (R-BTN-105), the runner uses its course selection (R-BTN-72) and the claim's `snapshot_sha` for ticket reads (R-BTN-143), and
     re-verification at the commit it verifies (R-BTN-5), so all three use the same bytes.
     Station functions and ticket sources run through the wrapper (R-BTN-133) in a read-only
     worktree of that commit, never in `ctx.checkout`.
@@ -679,12 +679,11 @@ Designs for this section that are not built are on the proposal page
   - **`min_runner_version`** is raised only when a runner on an older version would misbehave;
     a change to `rank.mjs` raises it only when the course needs every runner to rank alike
     (R-BTN-98).
-  - **Rule 9.** The runner reads each course's `version` from its config repository checkout at
-    startup and whenever it brings the config repository to a snapshot: for a claim (R-BTN-34),
-    or after a bounded fetch of the default branch with no claim held. The next heartbeat
-    declares the refreshed list (`courses`, §14), omitting courses the arena no longer declares.
-    An ahead, diverged or edited config repository is left alone; the runner logs why and keeps
-    its last good list. A runner declaring a ticket's course below `min_runner_version` gets no
+  - **Rule 9.** The runner declares each course's `version` from the configuration commit
+    chosen at startup (R-BTN-72). In the home-branch development mode the next heartbeat
+    instead declares the list refreshed after bringing the checkout to a snapshot (R-BTN-34).
+    An ahead, diverged or edited checkout keeps its last good list in that mode.
+    A runner declaring a ticket's course below `min_runner_version` gets no
     new claim on it (`stale-skills`).
     Rule 9 is checked at a claim, never at an `advance`, so a
     held claim finishes under its protocol. It gates a course's protocol, never runner features,

@@ -57,6 +57,7 @@ interface LegCtx extends CloseCtx {
   previous_attempts?: ClaimAnswer['previous_attempts'];
   forge_pushers?: ClaimAnswer['forge_pushers'];
   snapshot?: { sha?: string; path?: { leg: string; evidence?: string }[] };
+  course_sha?: string;
   signed_control?: { overrides?: string; agent_command?: string; course?: string };
   signal?: AbortSignal;
   deadline_at?: number;
@@ -277,7 +278,7 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
     async run(ctx: LegCtx) {
       const sha = ctx.snapshot?.sha;
       if (typeof sha !== 'string' || sha === '') throw new LegError('error.spec', 'the leg has no snapshot to read its override at');
-      const graphSha = ctx.signed_control?.course || sha;
+      const graphSha = ctx.course_sha ?? (ctx.signed_control?.course || sha);
       const graphPath = `.baton/courses/${course}/course.json`;
       if (!spec.tests && (!ctx.reads_only || !ctx.review_store) && hasPath(ctx.checkout, graphSha, graphPath)
         && JSON.parse(show(ctx.checkout, graphSha, graphPath)).legs?.[leg]?.reads_only === true) {
@@ -373,13 +374,13 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   let preparedFix: { branch: string; oid: string; start: string; mayWait: boolean; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
   // B-127: instructions and settings use their respective owner-signed commits when required.
   const signedCourse = ctx.signed_control?.course;
-  const courseSha = typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha;
+  const courseSha = ctx.course_sha ?? (typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha);
   let reviewLimit: number | undefined;
   if (course === 'create-pr' && leg === 'review') {
     // B-324: course.json is board data, not part of the signed executable group. Use
     // the posted snapshot for its limit; keep scripts and instructions at the signed pin.
     // Comparison replay selects its own graph while retaining the recorded ticket inputs.
-    const graphSha = ctx.replay?.against ?? sha;
+    const graphSha = ctx.replay?.against ?? ctx.course_sha ?? sha;
     // B-139: a sourced course's home holds no course file; the shipped graph's bound stands.
     const graph: NonNullable<LegCtx['graph']> = ctx.graph ?? (ctx.sourced_course === true
       ? { legs: shipped.reviewMaxRuns != null ? { review: { max_runs: shipped.reviewMaxRuns } } : {} }
@@ -898,7 +899,7 @@ function gateScript(ctx: LegCtx, course: string, shipped: StubConfig['shipped'],
   let script = 'test';
   try {
     // B-139: a sourced course's home holds no course file; the shipped course's script stands.
-    const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.checkout, sha, `.baton/courses/${course}/course.json`, 1024 * 1024));
+    const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.checkout, ctx.course_sha ?? sha, `.baton/courses/${course}/course.json`, 1024 * 1024));
     if (file && typeof file.test_script === 'string' && /^[\w:.+-]{1,64}$/.test(file.test_script)) script = file.test_script;
   } catch { /* no course file at the snapshot, or one that is not JSON: the default script */ }
   return script;

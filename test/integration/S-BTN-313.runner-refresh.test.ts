@@ -1,7 +1,7 @@
 // S-BTN-313 (BATON_SPEC §15, R-BTN-22, R-BTN-34, R-BTN-72), Node only: a real local
 // Baton, git checkouts, and legs that finish across a course update.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
@@ -9,7 +9,7 @@ import { BatonApi } from '../../src/runner/api';
 import { cliBehind, readCliPin } from '../../src/runner/cliPin';
 import { git } from '../../src/defaults/git.mjs';
 import { checkDeclaredCourses } from '../../src/core/validate';
-import { courseReader, refreshHome, servedCourses } from '../../src/runner/main';
+import { courseReader, refreshHome, runMain, servedCourses } from '../../src/runner/main';
 import { Runner } from '../../src/runner/runner';
 import { claimItem, course, cutover, ORIGIN, placed, register, rows, setClock, setRepositoryDefaultBranch, syncCall, syncToken, ticket, TOKENS } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
@@ -49,9 +49,9 @@ afterEach(() => {
 const path = (checkout: string, leg: string) => join(checkout, `.baton/courses/relay/legs/${leg}.mjs`);
 const log = (line: string) => lines.push(line);
 
-async function post(sha: string, parent: string | null, version: number, ids: string[], token?: string) {
+async function post(sha: string, parent: string | null, version: number, ids: string[], token?: string, registryGraph = graph, floor = version) {
   const result = await syncCall('/v1/sync/board', {
-    sha, parent_sha: parent, registry: [course(version, version, { id: 'relay', course: graph })],
+    sha, parent_sha: parent, registry: [course(version, floor, { id: 'relay', course: registryGraph })],
     tickets: ids.map((id) => ticket(id, { course_id: 'relay' })), closed: [],
     stations: Object.fromEntries(ids.map((id) => [id, placed('filed', [], [['build', 'ready']])])),
   }, token);
@@ -74,6 +74,57 @@ function makeRunner(options: Partial<ConstructorParameters<typeof Runner>[0]> = 
 const built = `export async function run() { return { suspend: true, reached: 'built' }; }
   export async function close() { return 'https://example.test/close'; }
   export async function handoff() { return 'https://example.test/handoff'; }`;
+
+it.each(['cli pin', 'explicit pin', 'branch'] as const)('S-BTN-430 selects the course at startup (%s)', async (mode) => {
+  const ran = join(dir, 'ran');
+  const instructions = path(source, 'build').replace(/\.mjs$/, '.md');
+  writeFileSync(instructions, 'pinned instructions');
+  writeFileSync(path(source, 'build'), `import { readFileSync, writeFileSync } from 'node:fs';
+    ${built.replace('run() {', `run(ctx) {
+      writeFileSync(${JSON.stringify(ran)}, readFileSync(ctx.instructions, 'utf8') + '\\n' + ctx.snapshot.sha);`)}
+  `);
+  const a = commit(source);
+  const cli = join(dir, 'cli');
+  git(dir, ['clone', '-q', source, cli]);
+  git(cli, ['switch', '-q', '--detach', mode === 'explicit pin' ? start : a]);
+
+  const newer = { ...graph, legs: { ...graph.legs, decide: { from: ['built'], to: 'checked' } } };
+  writeCourses(source, 2);
+  writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(newer));
+  writeFileSync(instructions, 'new instructions');
+  writeFileSync(path(source, 'build'), built.replace('suspend: true,', `suspend: true, next: 'decide',`));
+  if (mode === 'branch') writeFileSync(path(source, 'build'), built);
+  const b = commit(source);
+  git(home, ['pull', '--ff-only', '-q']);
+  await post(b, null, 2, ['T-1'], undefined, newer, 1);
+
+  const handlers = new Set(process.listeners('SIGTERM'));
+  for (const name of ['BATON_PARENT', 'BATON_KEY', 'BATON_KEY_FILE', 'BATON_COURSE_COMMIT']) vi.stubEnv(name, undefined);
+  vi.stubEnv('BATON_TOKEN', TOKENS['vm-a']);
+  vi.stubEnv('HOME', dir);
+  const work = runMain(['--home', home, '--hostname', 'vm-a', '--repository', 'docs', '--session', 's426', '--url', ORIGIN,
+    ...(mode === 'branch' ? ['--follow-course-branch'] : mode === 'explicit pin' ? ['--course-commit', a] : [])], {
+    cliFile: join(cli, 'baton.mjs'), log, transport: hostCall,
+  });
+  try {
+    await Promise.race([work.then(() => { throw new Error('runner stopped before finishing'); }), vi.waitFor(async () => {
+      expect(await rows('SELECT end_reason FROM claims'), lines.join('\n')).toEqual([{ end_reason: 'suspended:built' }]);
+    }, { timeout: 15_000 })]);
+    expect(await rows('SELECT ticket_id FROM ticket_overrides WHERE hold = 1')).toEqual([]);
+    if (mode === 'branch') {
+      expect(lines.join('\n')).toContain(`follows branch main (resolved to ${b.slice(0, 10)}): unpinned, no trust check`);
+      expect(existsSync(ran)).toBe(false);
+    } else {
+      expect(readFileSync(ran, 'utf8')).toBe(`pinned instructions\n${b}`);
+      expect(await rows('SELECT version FROM runner_courses')).toEqual([{ version: 1 }]);
+      expect(lines).toContain(`baton: course pin: relay ${a}; CLI ${mode === 'explicit pin' ? start : a}`);
+    }
+  } finally {
+    const drain = process.listeners('SIGTERM').find((handler) => !handlers.has(handler)) as ((s: NodeJS.Signals) => void) | undefined;
+    drain?.('SIGTERM');
+    try { await work; } finally { vi.unstubAllEnvs(); }
+  }
+}, 30_000);
 
 describe('S-BTN-313 refresh course versions and request a restart', () => {
   it('finishes the held protocol, then declares v2 before the next claim', async () => {

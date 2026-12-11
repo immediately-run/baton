@@ -277,10 +277,15 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     reconnects to each claim's still-running session through the executor's `reattach`; a
     session it cannot reach ends its claim `released:cannot-finish:transient`. Past the lease
     its claims are reaped (§9.5).
-  - **Loading.** The runner loads each claim's course, by the claim answer's `course_id`, and
-    its scripts from the claim's `snapshot_sha` (R-BTN-143), so a course change reaches every
-    runner at its next claim without a restart. `min_runner_version` (R-BTN-65) covers harness
-    skills; the runner's own features are gated by `runner:` capabilities (R-BTN-133).
+  - **Loading.** The runner uses the claim answer's `course_id`, but reads its graph, scripts
+    and instructions from a fixed commit. For the CLI's own repository this defaults to the
+    CLI commit. The operator may set `--course-commit` (or `BATON_COURSE_COMMIT`) to another
+    full commit in the home repository. Other arenas use that setting for their own courses
+    or use the source declarations in the home's startup commit (R-BTN-134). The start log
+    names the course commits beside the CLI commit, or the branch when resolved per claim.
+    `--follow-course-branch` follows the home snapshots for development, warning at every
+    claim that reads an unpinned course. These choices do not bypass owner-signed control or
+    change the claim's ticket snapshot (R-BTN-34).
 - **R-BTN-106 (a session reports to its runner; the runner checks every move).** `status: partly B-47 B-353`
   - **The leg's channel.** The runner serves one channel per leg and authenticates a call by the
     channel it arrived on; the leg's session finds its address in `BATON_SOCKET`. The interface
