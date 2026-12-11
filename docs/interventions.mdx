@@ -5844,3 +5844,19 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #841 merged at 12:07.
 - **Resolution:** answered `go-on` on its dependency condition 1665.
 - **Autonomous handling:** -
+
+## 2026-12-11 12:44 — check: my suites overloaded bering; B-570, B-558, B-446 retried
+
+- **Host:** bering
+- **Tickets:** B-570, B-558, B-446, B-569
+- **Why it was needed:**
+  - Three of my full suites ran at once (#801, #805, #820) beside the runner's legs: load 19 on 12 cores. `land820.sh` waited on an incomplete process list and started beside `seq801763.sh` and `suite805.sh`.
+  - **B-570:** the merge leg's `npm test` failed a timing test (`defaults-cli.test.ts:2633`, the process-tree idle veto).
+  - **B-558:** the fix leg found focused reruns green and the full suite timing out, with CI green on the exact head, so it pushed nothing.
+  - **B-446:** a third 3-hour `leg-timeout` on implement.
+  - **B-569:** released for a host check (re-offered).
+- **Resolution:**
+  - Stopped the suites for #805 and #820, and the waiting #804 and #839 jobs. Only #801's suite (`seq801763.sh`) runs.
+  - `queue1211.sh` then runs the suites for #805, #804 and #839, then `land.sh 820`, strictly one at a time.
+  - Retried B-570 (1705), B-558 (1707) and B-446 (1703), whose failures fit the load. If B-446 times out again, it goes to the owner as too big for one leg.
+- **Autonomous handling:** -
