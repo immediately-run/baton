@@ -27,7 +27,7 @@ type NextRow = { leg: string; state: string; waiting_on: string | null; ready_si
  *  move reads its rows once and writes nothing. */
 interface Stored {
   course_id: string;
-  station: { station: string; path: string; path_len: number; to_end: number; next_leg: string | null; next_source: string; handoff_url: string | null; changed_at: number; person_expires_at: number | null; implied_station: string | null } | null;
+  station: { station: string; path: string; path_len: number; to_end: number; next_leg: string | null; next_source: string; handoff_url: string | null; changed_at: number; person_expires_at: number | null; implied_station: string | null; migrated_queue: number } | null;
   next: NextRow[];
   bars: { leg: string; tag: string }[];
 }
@@ -110,7 +110,7 @@ export class Stations {
       // Interim readiness can supply a runner continuation or switch an exhausted leg, but
       // only at the exact recorded visit. A stale snapshot cannot replace a migrated queue.
       const resume = queued == null && !g.ends.has(station);
-      const switchExhausted = prev && waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
+      const switchExhausted = prev && !prev.migrated_queue && waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
         && !prev?.handoff_url
         && !t.next.some((n) => n.leg === queued && ['routed', 'expired', 'course-changed'].includes(n.waiting_on ?? ''))
         && posted.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
@@ -171,8 +171,8 @@ export class Stations {
    *  ticket are the key range from `<repository>:` up to `<repository>;` (';' follows ':'). */
   private storedOf(repo: string): Map<string, Stored> {
     const out = new Map<string, Stored>(this.rows<{ id: string; course_id: string; station: string | null; path: string; path_len: number; to_end: number;
-      next_leg: string | null; next_source: string; handoff_url: string | null; changed_at: number; person_expires_at: number | null; implied_station: string | null }>(
-      `SELECT t.id, t.course_id, s.station, s.path, s.path_len, s.to_end, s.next_leg, s.next_source, s.handoff_url, s.changed_at, s.person_expires_at, s.implied_station
+      next_leg: string | null; next_source: string; handoff_url: string | null; changed_at: number; person_expires_at: number | null; implied_station: string | null; migrated_queue: number }>(
+      `SELECT t.id, t.course_id, s.station, s.path, s.path_len, s.to_end, s.next_leg, s.next_source, s.handoff_url, s.changed_at, s.person_expires_at, s.implied_station, s.migrated_queue
        FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.repository_id = ?`, repo)
       .map(({ id, course_id, ...s }) => [id, { course_id, station: s.station == null ? null : (s as NonNullable<Stored['station']>), next: [], bars: [] }]));
     for (const n of this.rows<NextRow & { ticket_id: string }>(
@@ -319,7 +319,7 @@ export class Stations {
     }
   }
 
-  /** Store where a snapshot places the ticket, writing only what changed (R-BTN-70): the sync
+  /** Store initial placement or refresh readiness, writing only what changed (R-BTN-70): the sync
    *  re-posts every live ticket on every push and every refresh, and rows rewritten unchanged
    *  are what spend a plan's rows written (R-BTN-2; S-BTN-188). */
   private write(id: string, g: Graph, st: PostedStation, sha: string, observation: number, at: number, required: RequiredBar[], was: Stored) {

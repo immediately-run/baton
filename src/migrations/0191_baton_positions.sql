@@ -19,10 +19,13 @@ CREATE TABLE ticket_stations (
   changed_at INTEGER NOT NULL DEFAULT 0,
   implied_station TEXT,
   repository_id TEXT GENERATED ALWAYS AS (substr(ticket_id, 1, instr(ticket_id, ':') - 1))
-    REFERENCES repositories(id) ON DELETE CASCADE
+    REFERENCES repositories(id) ON DELETE CASCADE,
+  migrated_queue INTEGER NOT NULL DEFAULT 0
 );
-INSERT INTO ticket_stations SELECT ticket_id, station, path, path_len, to_end, next_leg, 'baton',
-  handoff_url, snapshot_sha, observation, person_expires_at, changed_at, implied_station FROM baton_positions_copy;
+INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source,
+  handoff_url, snapshot_sha, observation, person_expires_at, changed_at, implied_station, migrated_queue)
+SELECT ticket_id, station, path, path_len, to_end, next_leg, 'baton',
+  handoff_url, snapshot_sha, observation, person_expires_at, changed_at, implied_station, next_leg IS NOT NULL FROM baton_positions_copy;
 DROP TABLE baton_positions_copy;
 CREATE INDEX person_expiry_due ON ticket_stations(person_expires_at) WHERE person_expires_at IS NOT NULL;
 CREATE INDEX ticket_stations_repository ON ticket_stations(repository_id);
@@ -104,6 +107,12 @@ SELECT ticket_id, station, path, json_array_length(path), 0, 'baton', snapshot_s
 ON CONFLICT(ticket_id) DO UPDATE SET station = excluded.station, path = excluded.path, path_len = excluded.path_len,
   changed_at = excluded.changed_at
 WHERE excluded.changed_at > ticket_stations.changed_at;
+
+-- Interim readiness must not switch a migrated queue, even on an exact echo of the visit.
+CREATE TRIGGER release_migrated_queue AFTER UPDATE OF station ON ticket_stations
+WHEN OLD.station <> NEW.station AND NEW.migrated_queue = 1 BEGIN
+  UPDATE ticket_stations SET migrated_queue = 0 WHERE ticket_id = NEW.ticket_id;
+END;
 
 UPDATE claims SET regressed_since = NULL WHERE regressed_since IS NOT NULL;
 DELETE FROM sync_fingerprints;

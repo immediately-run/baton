@@ -54,10 +54,11 @@ describe('migration 0167: retire regression detection', () => {
 
 describe('migration 0191: S-BTN-18 preserves the newest recorded position', () => {
   it('compares the legacy row, latest arrival, and unconfirmed end without changing their queues', async () => {
-    const git = new Git().add('Row').add('Run').add('End');
+    const git = new Git().add('Row').add('Run').add('End').add('Queue');
     expect((await git.post()).status).toBe(200);
     const runner = await register('vm-a');
     const prefix = '[{"leg":"implement","reached":"pr-open"}]';
+    const arrived = '[{"leg":"implement","reached":"pr-open"},{"leg":"review","reached":"reviewed"}]';
     for (const id of ['Row', 'Run', 'End']) {
       const completed = id === 'End';
       const claim = await seedClaim({ ticket_id: `docs:${id}`, runner_id: runner.id, request_id: `legacy:${id}`, nonce: 'legacy', snapshot_sha: '',
@@ -70,13 +71,14 @@ describe('migration 0191: S-BTN-18 preserves the newest recorded position', () =
       const sql = core.store;
       sql.exec(`UPDATE ticket_stations SET station = 'pr-open', path = ?, path_len = 1,
         next_leg = 'review', next_source = 'course', changed_at = CASE WHEN ticket_id = 'docs:Run' THEN 25 ELSE 35 END`, prefix);
+      sql.exec(`UPDATE ticket_stations SET station = 'reviewed', path = ?, path_len = 2, next_leg = 'fix' WHERE ticket_id = 'docs:Queue'`, arrived);
       sql.exec('UPDATE claims SET regressed_since = 20');
       const migration = MIGRATIONS.find((m) => m.id === 191)!;
       sql.script(migration.sql);
       migration.backfill?.(sql, (length) => new Uint8Array(length), core.now);
-      const arrived = '[{"leg":"implement","reached":"pr-open"},{"leg":"review","reached":"reviewed"}]';
       expect(sql.exec('SELECT ticket_id, station, path, next_leg, next_source FROM ticket_stations ORDER BY ticket_id').toArray()).toEqual([
         { ticket_id: 'docs:End', station: 'reviewed', path: arrived, next_leg: 'review', next_source: 'baton' },
+        { ticket_id: 'docs:Queue', station: 'reviewed', path: arrived, next_leg: 'fix', next_source: 'baton' },
         { ticket_id: 'docs:Row', station: 'pr-open', path: prefix, next_leg: 'review', next_source: 'baton' },
         { ticket_id: 'docs:Run', station: 'reviewed', path: arrived, next_leg: 'review', next_source: 'baton' },
       ]);
@@ -85,9 +87,13 @@ describe('migration 0191: S-BTN-18 preserves the newest recorded position', () =
     }));
     git.place('End', { station: 'pr-open', path: JSON.parse(prefix), next_leg: 'merge', next_source: 'course',
       next: [{ leg: 'review', state: 'waiting', waiting_on: 'exhausted' }, { leg: 'merge', state: 'ready' }], bars: {} });
+    git.place('Queue', { station: 'reviewed', path: JSON.parse(arrived), next_leg: 'merge', next_source: 'course',
+      next: [{ leg: 'fix', state: 'waiting', waiting_on: 'exhausted' }, { leg: 'merge', state: 'ready' }], bars: {} });
     expect(await git.refresh()).toMatchObject({ status: 200 });
     await withCore((core) => expect(core.sql(`SELECT station, next_leg, next_source FROM ticket_stations WHERE ticket_id = 'docs:End'`))
       .toEqual([{ station: 'reviewed', next_leg: 'review', next_source: 'baton' }]));
+    await withCore((core) => expect(core.sql(`SELECT station, next_leg, next_source FROM ticket_stations WHERE ticket_id = 'docs:Queue'`))
+      .toEqual([{ station: 'reviewed', next_leg: 'fix', next_source: 'baton' }]));
   });
 });
 

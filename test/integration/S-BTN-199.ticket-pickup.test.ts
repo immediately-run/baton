@@ -15,7 +15,7 @@ import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall, HOST } from '#host';
 import {
   ORIGIN, seedClaim, seedRunner, adminSession, advance, claimItem, cutover, endClaim, Git, keyCall,
-  placed, register, rows, sessionCall, setAdminKeys, setClock, runnerCall,
+  placed, register, rows, seedPosition, sessionCall, setAdminKeys, setClock, runnerCall,
 } from '../helpers';
 
 const T0 = Date.parse('2026-10-27T12:00:00Z');
@@ -73,7 +73,7 @@ describe('S-BTN-199 the pickup asks Baton', () => {
   it('the board answers the lock with each holder and its lease\'s end; the history answers the PRs a false frontmatter lost', async () => {
     const git = new Git()
       .add('T-1', { display: { status: 'in-progress' } }, placed('filed', [], [['implement', 'ready']]))
-      .add('T-2', { display: { status: 'available' } }, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+      .add('T-2', { display: { status: 'available' } });
     await git.post();
     await cutover();
 
@@ -84,6 +84,7 @@ describe('S-BTN-199 the pickup asks Baton', () => {
     // W2 holds T-2 live: the board's `holders` names the ticket, its holder and the lease's
     // end — the lock a claim through git reads with the same request that answers the station
     // (R-BTN-179's one-answer rule).
+    await seedPosition('docs:T-2', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     const w2 = await register('vm-b', { lease_timeout_s: 3_600, session_name: 'claude-review' });
     await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-2' });
     const board = await read(reader, '/v1/repositories/docs/board');
