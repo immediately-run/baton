@@ -9,6 +9,7 @@ import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly,
 import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
 import { CLIENT_VERSION_MAX, compareVersions, parseVersion } from '../shared/versions.mjs';
 import { ROLES } from '../shared/vocabulary.mjs';
+import type { RunnerProtocol } from '../shared/runnerProtocol';
 import type { ForgeDispatch } from './ports';
 import { isDependencyAnswerId } from './decisionTypes';
 import { checkJoinTarget, type JoinTarget } from './legJoin';
@@ -249,6 +250,7 @@ export interface Heartbeat {
    *  `model_provider_id`, `billing`, `usage` or `rate_limits` is accepted with them ignored,
    *  until no registered runner posts them. */
   capabilities: string[];
+  protocol?: RunnerProtocol;
   /** R-BTN-60: course-defined strings the tag gate matches. */
   tags: string[];
   /** R-BTN-107: how the runner isolates a leg — `process` (the default), `attached` or `session`. */
@@ -351,6 +353,18 @@ export function checkDeclaredCourses(rawCourses: unknown): Heartbeat['courses'] 
   });
 }
 
+function checkRunnerProtocol(raw: unknown): RunnerProtocol {
+  if (!isObj(raw)) bad('protocol', 'must be an object');
+  const { leg_kinds, output_schemas } = raw as Record<string, unknown>;
+  if (!Array.isArray(leg_kinds) || leg_kinds.length > 32 || !leg_kinds.every((v) => typeof v === 'string' && COURSE_ID.test(v))) {
+    bad('protocol.leg_kinds', 'must be a list of at most 32 leg kind names');
+  }
+  if (!Array.isArray(output_schemas) || output_schemas.length > 128 || !output_schemas.every((v) => isProtocolEntry(v) && parseSchemaId(v)?.prefix === 'std')) {
+    bad('protocol.output_schemas', 'must be a list of at most 128 standard schema ids');
+  }
+  return { leg_kinds: [...new Set(leg_kinds as string[])].sort(), output_schemas: [...new Set(output_schemas as string[])].sort() };
+}
+
 export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartbeat {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
@@ -366,6 +380,7 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
   // checked by nothing (§11.1's refusal deleted), bounded at matching by the grant.
   if (!Array.isArray(b.capabilities) || !b.capabilities.every((c) => typeof c === 'string' && (NAME.test(c) || HOLDING.test(c)))) bad('capabilities', 'must be a list of capability, role or holding names');
   const capabilities = [...new Set(b.capabilities as string[])];
+  const protocol = b.protocol === undefined ? undefined : checkRunnerProtocol(b.protocol);
   const rawTags = b.tags ?? [];
   if (!Array.isArray(rawTags) || rawTags.length > TAGS_MAX || !rawTags.every((t) => typeof t === 'string' && TAG.test(t))) bad('tags', `must be a list of at most ${TAGS_MAX} tags`);
   const tags = [...new Set(rawTags as string[])];
@@ -429,6 +444,7 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     kind: b.kind as Heartbeat['kind'],
     model_id,
     capabilities,
+    protocol,
     tags,
     provides: [...new Set(provides as string[])].sort(),
     isolation: (b.isolation ?? 'process') as Heartbeat['isolation'],

@@ -45,6 +45,7 @@ import type { History } from './history';
 import type { RunnerFaults } from './runnerFaults';
 import type { IdleBreakdown, IdleDetail, IdleGate } from './idleReasons';
 import { refusalEnvelope, type RefusalEnvelope, type RefusalReason } from '../shared/refusals';
+import type { RunnerProtocol } from '../shared/runnerProtocol';
 import type { Diagnosis, QueueHealth, Queued } from './queueHealth';
 const EXPEDITE_BOUND = 2; // §7.2 rule 2, advice
 /** §14 Needs you: how long a bars-mismatch stays listed (spec-silent, recorded on R3-1232). */
@@ -116,6 +117,7 @@ interface RunnerFacts {
   provided: Set<string>;
   /** The courses its checkouts run (R-BTN-48): rule 9. */
   courses: { repository: string; course: string; version: number }[];
+  protocol?: RunnerProtocol;
   /** R-BTN-60: what rule 8 matches. */
   tags: string[];
   credential_id: string;
@@ -458,8 +460,8 @@ export class Claims {
   // ── what matching reads ─────────────────────────────────────────────────────────────────
 
   private runner(id: number): RunnerFacts {
-    const w = this.rows<Omit<RunnerFacts, 'holdings' | 'provided' | 'courses' | 'tags' | 'grants'> & { created_by: string | null }>(
-      `SELECT w.id, w.kind, w.incarnation, w.lease_timeout_ms, w.last_seen_at, w.last_activity_at, w.credential_id, w.isolation, w.concurrency,
+    const w = this.rows<Omit<RunnerFacts, 'holdings' | 'provided' | 'courses' | 'tags' | 'grants' | 'protocol'> & { created_by: string | null; protocol_json: string | null }>(
+      `SELECT w.id, w.kind, w.incarnation, w.lease_timeout_ms, w.last_seen_at, w.last_activity_at, w.credential_id, w.isolation, w.concurrency, w.protocol_json,
               (SELECT COUNT(*) FROM claims k WHERE k.runner_id = w.id AND k.status = 'active') AS held,
               (SELECT COUNT(*) FROM runners s JOIN claims k ON k.runner_id = s.id
                WHERE s.credential_id = w.credential_id AND k.status = 'active') AS keyHeld, c.created_by
@@ -471,8 +473,9 @@ export class Claims {
     const courses = this.rows<{ repository: string; course: string; version: number }>(
       'SELECT repository_id AS repository, course_id AS course, version FROM runner_courses WHERE runner_id = ? ORDER BY repository_id, course_id', id);
     const tags = this.rows<{ tag: string }>('SELECT tag FROM runner_tags WHERE runner_id = ? ORDER BY tag', id).map((r) => r.tag);
-    const { created_by, ...facts } = w;
-    return { ...facts, holdings, provided, courses, tags, grants: this.grantsOf(w.credential_id, created_by) };
+    const { created_by, protocol_json, ...facts } = w;
+    return { ...facts, holdings, provided, courses, tags, protocol: protocol_json ? JSON.parse(protocol_json) as RunnerProtocol : undefined,
+      grants: this.grantsOf(w.credential_id, created_by) };
   }
 
   /** R-BTN-121 (B-429): the runner's holdings that do not count in `repository` — declared, but of
@@ -628,7 +631,8 @@ export class Claims {
     const noChainFrom = [...new Set((def?.noChainFrom ?? []).map((l) => (g ? resolveLeg(g, l) ?? l : l)))];
     // R-BTN-120: the file's own `requires.capabilities`, which rule 4 reads beside the clause.
     // R-BTN-116: whether the leg is a person's, which rule `person` refuses at a claim or an advance.
-    return { name: leg, state, bars: [...new Set([...posted, ...(withRunner ? this.ownerBarTags(item, leg, phase) : [])])], noChainFrom, isolation: def?.isolation ?? null, requires: def?.requires ?? [], person: def?.person || !!def?.arrives };
+    const standardOutputs = def?.outputs && [...new Set(Object.values(def.outputs).map((output) => output.schema).filter((schema) => schema.startsWith('std:')))];
+    return { name: leg, state, bars: [...new Set([...posted, ...(withRunner ? this.ownerBarTags(item, leg, phase) : [])])], noChainFrom, isolation: def?.isolation ?? null, requires: def?.requires ?? [], person: def?.person || !!def?.arrives, standardOutputs };
   }
 
   /** R-BTN-106: the legs `credential` has run on the ticket, in this claim or an earlier one —
@@ -673,7 +677,7 @@ export class Claims {
       get seats() { return core.seatFacts(item, leg, opts.except ?? null); },
       missingCapabilities: opts.missingCapabilities,
     };
-    const verdict = gatesFor(w && { holdings: this.holdingsIn(w, item.repository), tags: w.tags, courses: w.courses, grants: w.grants, isolation: w.isolation }, ticket, this.postedLeg(item, leg, phase, !!w), phase, facts);
+    const verdict = gatesFor(w && { ...w, holdings: this.holdingsIn(w, item.repository) }, ticket, this.postedLeg(item, leg, phase, !!w), phase, facts);
     opts.removed?.(verdict, facts);
     return verdict;
   }
@@ -1167,6 +1171,10 @@ export class Claims {
   private refusal(ticketId: string, v: Exclude<GateVerdict, { ok: true }>, phase: Phase, w?: RunnerFacts, except: number | null = null): BatonError {
     const code = v.code === 'blocked' ? 'blocked' : gateRefusalCode(v.rule);
     const extra = { rule: v.rule, rule_code: v.code, ...refusalEnvelope(v.reason, v.retry_at) };
+    if (v.missingProtocol) {
+      return new BatonError(code, `${ticketId}: runner CLI does not declare ${v.missingProtocol.join(', ')}`,
+        { ...extra, missing_protocol: v.missingProtocol });
+    }
     if (v.rule === 11 && v.capability) {
       const holders = this.seatHolders(v.capability, except, w);
       return new BatonError(code, `${ticketId}: ${v.capability}'s seats are full at ${phase === 'claim' ? 'a claim' : 'an advance'}${holders.length ? ` (held by ${holders.join(', ')})` : ''}`,
@@ -1367,9 +1375,10 @@ export class Claims {
         try { return { ...this.decideNamed(w, ticket_id, leg), refused }; }
         catch (error) {
           if (!(error instanceof BatonError)) throw error;
-          const { rule } = error.extra;
+          const { rule, missing_protocol } = error.extra;
           const envelope = runnerRefusal(error.code, error.extra, this.c.now());
-          refusals.push({ ticket_id, code: error.code, ...(rule == null ? {} : { rule }), ...envelope });
+          refusals.push({ ticket_id, code: error.code, ...(rule == null ? {} : { rule }), ...envelope,
+            ...(missing_protocol ? { missing_protocol } : {}) });
           refused.push({ ticket_id, leg, code: queueRefusalCode(error) });
         }
       }
@@ -1451,6 +1460,7 @@ export class Claims {
       entry.count++;
       if (entry.tickets.length < 5) entry.tickets.push(item.id);
       if (why.capabilities) entry.capabilities = [...new Set([...(entry.capabilities ?? []), ...why.capabilities])].sort();
+      if (why.missing_protocol) entry.missing_protocol = [...new Set([...(entry.missing_protocol ?? []), ...why.missing_protocol])].sort().slice(0, 16);
       // One row per reason, not per ticket or retry instant. Keep the known retry range.
       const reason = reasons.get(why.reason) ?? { ...refusalEnvelope(why.reason, why.retry_at), count: 0 };
       reason.count++;
@@ -1471,7 +1481,7 @@ export class Claims {
     return detail;
   }
 
-  private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): RefusalEnvelope & Pick<IdleGate, 'gate' | 'capabilities'> | null {
+  private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): RefusalEnvelope & Pick<IdleGate, 'gate' | 'capabilities' | 'missing_protocol'> | null {
     const repo = item.repository;
     if (this.unsignedControlBlocked().has(repo)) return { gate: 'unsigned-control', ...refusalEnvelope('unsigned-control') };
     if (this.claimRoom(w, repo) <= 0) return { gate: 'max-claims', ...refusalEnvelope('max-claims') };
@@ -1488,7 +1498,8 @@ export class Claims {
           AND d.type = 'baton.retries' AND d.outcome = 'open' WHERE o.ticket_id = ? AND o.hold_reason = 'attempts-exhausted'`, item.id);
         if (retry.length) return { gate: 'attempts-exhausted', ...refusalEnvelope(verdict.reason) };
       }
-      return { gate: verdict.code, ...refusalEnvelope(verdict.reason, verdict.retry_at), ...(missing ? { capabilities: missing } : {}) };
+      return { gate: verdict.code, ...refusalEnvelope(verdict.reason, verdict.retry_at), ...(missing ? { capabilities: missing } : {}),
+        ...(verdict.missingProtocol ? { missing_protocol: verdict.missingProtocol } : {}) };
     }
     if (gatesOnly) return null;
     if (this.intakeClosed(item)) return { gate: 'intake', ...refusalEnvelope('intake') };
