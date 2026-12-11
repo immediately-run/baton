@@ -113,7 +113,7 @@ export function registeredReadRoutes(actions, reads, methods) {
 const FRONT_ROUTES = [{ path: '/v1/leg-join/keys', methods: ['GET', 'HEAD'] }];
 
 async function run() {
-  const [{ ACTIONS }, { READS }, { MIGRATIONS }] = await Promise.all([
+  const [{ ACTIONS, actionRoutes }, { READS }, { MIGRATIONS }] = await Promise.all([
     load('src/core/actions.ts'), load('src/core/reads/index.ts'), load('src/migrations/index.ts'),
   ]);
   // B-272: the dispatchers moved out of baton.ts into src/core/routes/; each file is read alone.
@@ -128,8 +128,8 @@ async function run() {
     for (const method of methods) routes.add(routeKey(method, path));
   }
   // operatorRoute takes its paths from matchActions, including the session and owner aliases.
-  for (const action of ACTIONS.filter((a) => a.http.method === 'POST' && a.ui?.route)) {
-    for (const route of [action.http, action.ui.route, action.ownerHttp].filter(Boolean)) routes.add(routeKey(route.method, route.path));
+  for (const action of ACTIONS.filter((a) => a.http.method === 'POST' && a.ui)) {
+    for (const route of actionRoutes(action)) routes.add(routeKey(route.method, route.path));
   }
   const tables = migratedTables(MIGRATIONS);
   const specRoutes = specifiedRoutes(read('spec/BATON_SPEC/14-api.md'));

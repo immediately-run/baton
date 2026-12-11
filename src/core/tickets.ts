@@ -8,7 +8,7 @@
 import type { SessionLinkView } from './links';
 import { claimFleetSql, isClaimLeaseLive } from './runnerLiveness';
 import { ATTEMPTS_HOLD_AT } from './attempts';
-import { CLAIM_LEASE_END_SQL, STALLED_MS, type Recommendation } from './claims';
+import { CLAIM_LEASE_END_SQL, claimIsStalled, type Recommendation } from './claims';
 import { fileUrl, type Forge } from './links';
 import type { BatonCore } from './baton';
 import type { Row } from './ports';
@@ -204,8 +204,7 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
       ...sessionLink?.(c.session_url, c.runner_id, c.session_incarnation, joins.has(c.id)),
       lease_ends_at: c.lease_ends_at,
       last_activity_at: c.last_activity_at, alive,
-      // §11.4: alive, and no activity for 2 hours (the claim's own age where none was reported).
-      stalled: alive && now - (c.last_activity_at ?? c.claimed_at) > STALLED_MS,
+      stalled: claimIsStalled(alive, now, c.claimed_at, c.last_activity_at),
       condition_wait: waits.get(c.id) ?? null,
     };
   };
@@ -332,7 +331,7 @@ export function ticketDetail(cx: TicketsCtx, repo: string, id: string, path: str
     attempt: failed.length + 1, max_runs: retryMax, next_backoff_until: override?.retry_after ?? null,
     // R-BTN-113: stored only where the session-host rule passed it; R-BTN-128: a directory, as text.
     ...sessionLink(leg?.session_url ?? null, live.runner_id, leg?.session_incarnation ?? null, leg?.session_mux != null), log_dir: leg?.leg_log_dir ?? null,
-    last_activity_at: live.last_activity_at, alive, stalled: alive && now - (live.last_activity_at ?? live.claimed_at) > STALLED_MS,
+    last_activity_at: live.last_activity_at, alive, stalled: claimIsStalled(alive, now, live.claimed_at, live.last_activity_at),
   } : null;
   const attempts = cx.sql<{ id: number; runner_id: number; hostname: string; claimed_at: number; ended_at: number | null; end_reason: string | null; end_detail: string | null }>(
     `SELECT c.id, c.runner_id, w.hostname, c.claimed_at, c.ended_at, c.end_reason, c.end_detail FROM claims c JOIN runners w ON w.id = c.runner_id
