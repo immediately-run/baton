@@ -119,7 +119,7 @@ const SETTING_MEANING: Record<string, string> = {
   retry: 'How a failed leg is retried: the waits between attempts and the failures after which the ticket stops. Baton’s default when unset.',
   transcript_repos: 'The repositories a transcript pointer under one of this repository’s claims may name.',
   unblocked_trigger: 'What Baton dispatches when a blocked ticket of this repository becomes unblocked.',
-  remind_after: 'Seconds a sent notice waits for its decision before it is queued again.',
+  remind_after_s: 'Seconds a sent notice waits for its decision before it is queued again.',
   scope_policy: 'What happens when a leg reports work outside its ticket’s scope: report it, or hold the ticket.',
   runner_pushers: 'The forge identities this repository’s runners push as.',
   pushers: 'Forge authors whose words count — a verdict, an approval — beside those the forge reports can push.',

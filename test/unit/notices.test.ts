@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { Git, keyCall, placed, rows, setAdminKeys, setClock, tick } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { grantedRunner, signed } from '../lib/fleet';
-import { BACKOFF_MS, CLOSED_KEPT_MS, LEASE_MS, POOL, backoffMs } from '../../src/core/notices';
+import { CLOSED_KEPT_MS, LEASE_MS, POOL } from '../../src/core/notices';
 import { checkAsks, checkCouriers, checkMark, checkNoticeClaim, CLAIM_MAX } from '../../src/core/validate';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
@@ -44,7 +44,7 @@ beforeEach(async () => {
 });
 
 describe('R-BTN-80: a notice’s lifecycle', () => {
-  it('queued → claimed (leased 10 minutes) → sent, with the reminder after remind_after', async () => {
+  it('queued → claimed (leased 10 minutes) → sent, with the reminder after remind_after_s', async () => {
     expect(await notices()).toEqual([{ credential_id: cli.fingerprint, ticket_id: 'docs:E', ref: 'R3-E-1', state: 'queued', attempts: 0, not_before: T0 }]);
     const c = await claim(cli);
     expect(c.status).toBe(200);
@@ -73,14 +73,16 @@ describe('R-BTN-80: a notice’s lifecycle', () => {
     expect((await notices())[0].state).toBe('sent');
   });
 
-  it('failed re-queues after 1, 5, 30 minutes, then hourly; sent resets the backoff', async () => {
-    expect(BACKOFF_MS).toEqual([MIN, 5 * MIN, 30 * MIN, H]);
-    expect([1, 2, 3, 4, 5, 9].map(backoffMs)).toEqual([MIN, 5 * MIN, 30 * MIN, H, H, H]);
+  it('failed re-queues after roughly 1, 5, 25 minutes, then hourly; sent resets the backoff', async () => {
     let now = T0;
-    for (const wait of [MIN, 5 * MIN, 30 * MIN, H, H]) {
+    for (const nominal of [MIN, 5 * MIN, 25 * MIN, H, H]) {
       const id = (await claim(cli)).json.notices[0].notice_id;
       expect((await mark(cli, id, { state: 'failed' })).status).toBe(200);
-      expect((await notices())[0]).toMatchObject({ state: 'queued', not_before: now + wait });
+      const queued = (await notices())[0];
+      expect(queued.state).toBe('queued');
+      const wait = queued.not_before - now;
+      expect(wait).toBeGreaterThanOrEqual(0.9 * nominal);
+      expect(wait).toBeLessThanOrEqual(Math.round(1.1 * nominal));
       // Not before its backoff.
       await at(now + wait - 1);
       expect((await claim(cli)).json.notices).toEqual([]);
@@ -197,11 +199,11 @@ describe('R-BTN-80: registration', () => {
     expect((await keyCall(owner, '/v1/owner/docs/owners', { public_key: cli.publicKey })).json.code).toBe('conflict');
   });
 
-  it('remind_after is an owner setting from an hour to 7 days', async () => {
+  it('remind_after_s is an owner setting from an hour to 7 days', async () => {
     for (const bad of [3599, 604_801, 1.5, '1h']) {
-      expect((await keyCall(owner, '/v1/owner/docs/settings', { remind_after: bad }, 'PUT')).json.code).toBe('invalid-params');
+      expect((await keyCall(owner, '/v1/owner/docs/settings', { remind_after_s: bad }, 'PUT')).json.code).toBe('invalid-params');
     }
-    expect((await keyCall(owner, '/v1/owner/docs/settings', { remind_after: 3600 }, 'PUT')).status).toBe(200);
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { remind_after_s: 3600 }, 'PUT')).status).toBe(200);
     const id = (await claim(cli)).json.notices[0].notice_id;
     await mark(cli, id, { state: 'sent' });
     expect((await notices())[0].not_before).toBe(T0 + H);

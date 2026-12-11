@@ -24,7 +24,7 @@ const grants = {
   settings: {
     repository_id: 'docs', forge: 'github', web_base: 'https://github.com/example-org/docs',
     required_bars: JSON.stringify([{ course: 'course-a', leg: '*', except: ['leg-x'], tag_prefix: 'family:' }]),
-    retry: JSON.stringify({ backoff_ms: [60000], max_failed: 3 }), transcript_repos: null, unblocked_trigger: null, remind_after: 86400,
+    retry: JSON.stringify({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 3 }), transcript_repos: null, unblocked_trigger: null, remind_after_s: 86400,
     scope_policy: 'report', runner_pushers: null, pushers: null, require_signed_control: 1,
     code_repos: [{ path: 'example-org/app', forge: 'github', host: 'github.com', repo_id: '1', owner_id: '2', web_base: 'https://github.com/example-org/app' }],
     a_setting_this_page_does_not_know: HOSTILE,
@@ -92,11 +92,11 @@ describe('the governance screens (B-200)', () => {
     const rows = tableText(container, 'Owner settings');
     const byKey = Object.fromEntries(rows.map((r) => [r[0], r]));
     // The registry's columns and the required bars are drawn elsewhere, not among the settings.
-    expect(Object.keys(byKey).sort()).toEqual(['a_setting_this_page_does_not_know', 'code_repos', 'pushers', 'remind_after', 'require_signed_control', 'retry', 'runner_pushers', 'scope_policy', 'transcript_repos', 'unblocked_trigger']);
-    expect([byKey.remind_after[1], byKey.scope_policy[1], byKey.pushers[1], byKey.require_signed_control[1]]).toEqual(['86400', 'report', 'not set', '● yes']);
-    expect(byKey.remind_after[2]).toMatch(/waits for its decision/);
+    expect(Object.keys(byKey).sort()).toEqual(['a_setting_this_page_does_not_know', 'code_repos', 'pushers', 'remind_after_s', 'require_signed_control', 'retry', 'runner_pushers', 'scope_policy', 'transcript_repos', 'unblocked_trigger']);
+    expect([byKey.remind_after_s[1], byKey.scope_policy[1], byKey.pushers[1], byKey.require_signed_control[1]]).toEqual(['86400', 'report', 'not set', '● yes']);
+    expect(byKey.remind_after_s[2]).toMatch(/waits for its decision/);
     // A setting stored as JSON text is drawn as the blob it is, and a list as chips.
-    expect(byKey.retry[1]).toBe(JSON.stringify({ backoff_ms: [60000], max_failed: 3 }, null, 2));
+    expect(byKey.retry[1]).toBe(JSON.stringify({ backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 3 }, null, 2));
     expect(byKey.code_repos[1]).toContain('"path": "example-org/app"');
     expect(byKey.a_setting_this_page_does_not_know.slice(1)).toEqual([HOSTILE, '—']);
     const kv = Object.fromEntries([...container.querySelectorAll('.kv-row')].map((r) => [r.querySelector('dt')?.textContent, r.querySelector('dd')?.textContent]));

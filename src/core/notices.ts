@@ -1,3 +1,4 @@
+import { backoffMs, backoffSample, fixedBackoff } from './backoff';
 // notices.ts — requests for people (BATON_SPEC §2g R-BTN-80, §2l R-BTN-103; R3-1256). The one
 // writer of `notices` and `runner_couriers`. Baton sends nothing: for each open decision it queues
 // one notice per personal courier registered for the decision's `asks`, and one pool copy while a
@@ -19,10 +20,10 @@ export const POOL = 'pool';
 /** R-BTN-80: a claim's notices are each leased 10 minutes. */
 export const LEASE_MS = 10 * 60_000;
 /** R-BTN-80: a failed mark re-queues after 1, 5, 30 minutes, then hourly. */
-export const BACKOFF_MS = [60_000, 5 * 60_000, 30 * 60_000, 3_600_000] as const;
+export const NOTICE_BACKOFF = { first_s: 60, factor: 5, cap_s: 3600 };
 /** R-BTN-80: a closed notice is deleted 7 days after it closed. */
 export const CLOSED_KEPT_MS = 7 * 86_400_000;
-/** R-BTN-80: `remind_after`, an owner setting in seconds — default a day, from an hour to 7 days. */
+/** R-BTN-80: `remind_after_s`, an owner setting in seconds — default a day, from an hour to 7 days. */
 export const REMIND_AFTER_S = { min: 3600, max: 604_800, default: 86_400 } as const;
 /** R-BTN-103: a runner courier seen within a day gets its `(repository, asks)` a pool copy; a pool
  *  copy unclaimed for an hour is listed under Needs you. */
@@ -70,8 +71,6 @@ interface NoticeRow {
   created_at: number;
 }
 
-/** The backoff after the `n`th failed mark in a row (n ≥ 1). */
-export const backoffMs = (n: number) => BACKOFF_MS[Math.min(n, BACKOFF_MS.length) - 1];
 
 export class Notices {
   constructor(private readonly c: { store: Store; now: () => number }) {}
@@ -227,7 +226,7 @@ export class Notices {
     return { notices: out };
   }
 
-  /** `POST /v1/courier/notices/{id}`: `sent` waits `remind_after` for the decision to close;
+  /** `POST /v1/courier/notices/{id}`: `sent` waits `remind_after_s` for the decision to close;
    *  `failed` re-queues after the backoff. A closed notice is answered `closed`; a mark after the
    *  lease lapsed is accepted, since it was delivered; another courier's notice — for a pool copy,
    *  one another key claimed last — is `forbidden`. */
@@ -245,10 +244,10 @@ export class Notices {
     if (m.state === 'sent') {
       const remind = this.rows<{ s: number }>('SELECT remind_after_s AS s FROM repositories WHERE id = ?', n.repository_id)[0]?.s ?? REMIND_AFTER_S.default;
       this.exec(`UPDATE notices SET state = 'sent', sent_at = ?, channel = ?, attempts = 0, not_before = ?, updated_at = ? WHERE id = ?`,
-        now, m.channel, now + remind * 1000, now, id);
+        now, m.channel, now + backoffMs(fixedBackoff(remind), 1, 0.5), now, id);
     } else {
       this.exec(`UPDATE notices SET state = 'queued', attempts = attempts + 1, not_before = ?, updated_at = ? WHERE id = ?`,
-        now + backoffMs(n.attempts + 1), now, id);
+        now + backoffMs(NOTICE_BACKOFF, n.attempts + 1, backoffSample(`notice:${id}:${n.attempts}`)), now, id);
     }
     return { ok: true };
   }
@@ -340,7 +339,7 @@ export class Notices {
   // ── time and the dashboard ────────────────────────────────────────────────────────────────
 
   /** The alarm (R-BTN-80): a lapsed lease is queued again; a sent notice still open after
-   *  `remind_after` is queued again for its courier; a notice closed 7 days ago is deleted. */
+   *  `remind_after_s` is queued again for its courier; a notice closed 7 days ago is deleted. */
   alarm() {
     const now = this.c.now();
     this.exec(`UPDATE notices SET state = 'queued', not_before = ?, updated_at = ? WHERE state = 'claimed' AND not_before <= ?`, now, now, now);

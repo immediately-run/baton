@@ -1,3 +1,4 @@
+import { backoffMs, backoffSample, fixedBackoff } from './backoff';
 // claims.ts — the fenced lease (BATON_SPEC §6.1–6.7, §7.2 rules 1–10, §11 claim, end, holder and
 // reap rows; R3-1212), with attempts, retries, holds and resume records (§6.10–6.11; R3-1217): claiming by the matching rules, ending in §6.5's vocabulary, the alarm's
 // reaps, the fence before re-issue (R-BTN-19), confirmation by ancestry, and git winning over a
@@ -15,7 +16,7 @@ import { sessionLinkWhy, transcriptUrl, type SessionLinkView } from './links';
 import { groupBy, isUniqueViolation, logEvent, mintRunId, randomHex, type Random } from './db';
 import type { Deprecated } from './deprecated';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
-import { afterFailure, countsAsFailed, lineageOf, nonRetryableClass, presentId, replayRetry, resumeRecord, retryHistory, type Lineage, type ResumeActivity } from './attempts';
+import { afterFailure, countsAsFailed, DEFAULT_RETRY, TIMED_RETRY, lineageOf, nonRetryableClass, presentId, replayRetry, resumeRecord, retryHistory, type Lineage, type ResumeActivity } from './attempts';
 import { executorTypes, uncounted } from './executorCaps';
 import { legacyExhaustion } from './retryState';
 import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, checkTicketDependency, isGrantedKey, localOf, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
@@ -50,7 +51,6 @@ const EXPEDITE_BOUND = 2; // §7.2 rule 2, advice
 /** §14 Needs you: how long a bars-mismatch stays listed (spec-silent, recorded on R3-1232). */
 const BARS_MISMATCH_LISTED_MS = 24 * 3_600_000;
 const RELEASE_ACK_MS = 2 * 3_600_000; // §9: a delivered release unacknowledged for 2 h reaps the claim
-const LEG_TIMEOUT_ACK_MS = 15 * 60_000; // R-BTN-90, S-BTN-52
 export const UNCONFIRMED_FLAG_MS = 6 * 3_600_000; // §6.7
 export const STALLED_MS = 2 * 3_600_000; // §14 Running: alive but no activity for 2 h
 /** §9.5: grace changes the silence-reap deadline, not the runner's last heartbeat. */
@@ -59,7 +59,7 @@ const RECOVERED_LEASE_END_SQL = 'MAX(w.last_seen_at, COALESCE(c.lease_recovered_
 export const CLAIM_LEASE_END_SQL = `COALESCE(c.api_lease_cap_at, ${RECOVERED_LEASE_END_SQL})`;
 /** §7.5 R-BTN-90: what a `leg_finished` heartbeat re-arms a still-armed deadline to — now plus
  *  40 minutes, once per leg run, so finishing is never the end. */
-const LEG_FINISH_REARM_MS = 40 * 60_000;
+const LEG_FINISH_REARM = fixedBackoff(40 * 60);
 /** R-BTN-35: the git states that end an active claim `released:stale-board`. */
 const GIT_ENDS = new Set(['done', 'superseded', 'deferred', 'deprioritized']);
 
@@ -2744,8 +2744,8 @@ export class Claims {
       }
       const policy = this.c.admin.retry(repo);
       const retryPolicy = this.exhaustedRetryMatches(item, c.course_id, leg)
-        ? { max_failed: 1, backoff_ms: [] } : policy;
-      const next = afterFailure(failed.length, retryPolicy);
+        ? TIMED_RETRY : policy ?? DEFAULT_RETRY;
+      const next = afterFailure(failed.length, retryPolicy, backoffSample(`claim:${claimId}`));
       if (leg && this.c.outsideWork?.restore(item, leg, !!next && 'hold' in next)) {
         if (next && 'hold' in next) this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed, retry_policy: retryPolicy, reconcile: leg, course: c.course_id }, item, claimId);
         return;
@@ -3024,7 +3024,9 @@ export class Claims {
       const legacy = t.held_at == null ? legacyExhaustion(this.c.store, t.id) : undefined;
       const heldAt = t.held_at ?? legacy?.held_at;
       const failedLeg = t.failed_leg ?? legacy?.leg;
-      if (heldAt == null || heldAt + 1000 * t.exhausted_retry_s > now || !failedLeg) continue;
+      if (heldAt == null || !failedLeg) continue;
+      const delay = backoffMs(fixedBackoff(t.exhausted_retry_s), 1, 0.5);
+      if (heldAt + delay > now) continue;
       const g = this.stations.graph(t.repository, t.course);
       if (!g || g.ends.has(t.station) || !leaves(g, t.leg, t.station) || resolveLeg(g, failedLeg) !== t.leg) continue;
       this.upsertOverride(t.id, 'baton', { hold: 0, hold_reason: null, retry_after: null });
@@ -3456,7 +3458,7 @@ export class Claims {
       const rearm = this.rows<{ n: number }>(
         'SELECT COUNT(*) AS n FROM claim_legs WHERE claim_id = ? AND seq = ? AND deadline_rearmed_at IS NOT NULL', claimId, seq)[0].n;
       if (!rearm) {
-        this.exec('UPDATE claims SET deadline_at = ? WHERE id = ?', now + LEG_FINISH_REARM_MS, claimId);
+        this.exec('UPDATE claims SET deadline_at = ? WHERE id = ?', now + backoffMs(LEG_FINISH_REARM, 1, 0.5), claimId);
         this.exec('UPDATE claim_legs SET deadline_rearmed_at = ? WHERE claim_id = ? AND seq = ?', now, claimId, seq);
       }
     }
@@ -3719,7 +3721,7 @@ export class Claims {
        JOIN claims c ON c.runner_id = m.to_runner_id AND c.status = 'active' AND c.ticket_id = json_extract(m.payload_json, '$.ticket_id')
        JOIN runners w ON w.id = c.runner_id
        WHERE m.kind = 'release' AND m.status = 'delivered' AND m.delivered_at <= ?
-         AND (timeout = 1 OR m.delivered_at <= ?) ORDER BY timeout DESC, m.id`, now - LEG_TIMEOUT_ACK_MS, now - RELEASE_ACK_MS);
+       ORDER BY timeout DESC, m.id`, now - RELEASE_ACK_MS);
     const seen = new Set<number>();
     for (const c of stale) {
       if (seen.has(c.id)) continue;

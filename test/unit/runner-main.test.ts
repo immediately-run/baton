@@ -1846,7 +1846,10 @@ describe('S-BTN-378 unsupported protocol entries', () => {
         }
         if (attempt < 3) {
           const overrides = await rows<{ retry_after: number; hold: number }>('SELECT retry_after, hold FROM ticket_overrides');
-          expect(overrides).toEqual([{ hold: 0, retry_after: now + (attempt === 1 ? 1 : 4) * 3_600_000 }]);
+          const nominal = (attempt === 1 ? 1 : 4) * 3_600_000;
+          expect(overrides[0].hold).toBe(0);
+          expect(overrides[0].retry_after - now).toBeGreaterThanOrEqual(0.9 * nominal);
+          expect(overrides[0].retry_after - now).toBeLessThanOrEqual(1.1 * nominal);
           now = overrides[0].retry_after + 1;
           await setClock(now);
           expect((await board.post()).status).toBe(200);

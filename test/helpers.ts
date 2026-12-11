@@ -1,3 +1,4 @@
+import type { RetryPolicy } from '../src/core/attempts';
 // helpers.ts — tokens signed by the per-run test key (vitest.config.ts), requests to Baton, and
 // the fake clock (R-BTN-32). Host-neutral (S-BTN-31): `#host` is the Cloudflare host (workerd)
 // or the local one (Node), per vitest project.
@@ -214,7 +215,7 @@ let requests = 0;
 export const requestId = () => `req-${++requests}-${Math.random().toString(16).slice(2, 10)}`;
 
 /** Seed a retry setting for scenarios testing failure handling, not settings authorization. */
-export function seedRetryPolicy(policy: { backoff_ms: number[]; max_failed: number }, repository = 'docs') {
+export function seedRetryPolicy(policy: RetryPolicy, repository = 'docs') {
   return rows('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
 }
 
@@ -870,7 +871,7 @@ export function removeRepositoryOwner(fingerprint: string, at: number) {
 export function setRepositoryWeight(id: string, weight: number) {
   return rows("UPDATE repositories SET weight = ? WHERE id = ?", weight, id);
 }
-export function setRepositoryRetry(id: string, retry: { backoff_ms: number[]; max_failed: number }) {
+export function setRepositoryRetry(id: string, retry: RetryPolicy) {
   return rows('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(retry), id);
 }
 export function confirmClaimForScenario(id: number, at: number) {

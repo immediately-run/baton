@@ -238,11 +238,11 @@ Not built, each a design its rule below still states:
     administrator, `baton admin reading set <instance> …` (R-BTN-127), `POST /v1/admin/readings`:
     any registered instance, as one more source, writer class `admin`.
   - **Readings** name their `detail`'s schema (≤ 4 KB, R-BTN-108's validator). A `state`
-    reading `{instance, available, until?, valid_for, detail?}` has `valid_for` ≤ 24 hours
+    reading `{instance, available, until?, valid_for_s, detail?}` has `valid_for_s` ≤ 24 hours
     (default 1 hour), ≤ 1 hour from a runner credential, and `until` no later than its end; an
     unavailable reading with `until` lapses at the earlier of the two. A runner posts one on
     meeting a limit (the reset as `until`) and on succeeding after one (R-BTN-121). A `measure`
-    reading carries `detail` only, `valid_for` ≤ 31 days, and never affects state. A runner
+    reading carries `detail` only, `valid_for_s` ≤ 31 days, and never affects state. A runner
     session posts at most one reading per instance a minute.
   - **Kept per source.** Per instance: the latest reading of each source — an
     administrator, a runner session by its `runners` row, or a probe key — each lapsing on
@@ -586,8 +586,8 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 - **`release`.** The runner stops the leg as R-BTN-119 describes, leaves its work in git with
   the hand-off (R-BTN-44),
   ends the claim `released:<reason>` (§9) and acknowledges. A delivered `release` unacknowledged
-  for 2 hours is reaped by the alarm with a fence (R-BTN-19); a `leg-timeout` release is reaped
-  as R-BTN-90 says.
+  for the §9.5 acknowledgment window is reaped by the alarm with a fence (R-BTN-19);
+  R-BTN-90 gives the attempt accounting for `leg-timeout`.
 - **Expiry.** A reaped runner's `pending` and `delivered` messages become `expired`.
 
 ### 6.10 How a leg runs: the course's choice

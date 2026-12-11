@@ -317,8 +317,8 @@ describe('S-BTN-189 the repository policy', () => {
     expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', sync_keys_add: [{ public_key: extra.publicKey, role: 'sync' }] })).json.code).toBe('forbidden');
     // Round 1, finding 13: loosening an R-BTN-66 setting needs approvers.policy (R-BTN-186
     // names `retry` flatly); the human key's change is accepted.
-    expect((await as(owner, '/v1/owner/ops/settings', { retry: { backoff_ms: [3_600_000], max_failed: 3 } }, 'PUT')).json.code).toBe('forbidden');
-    expect((await as(human, '/v1/owner/ops/settings', { retry: { backoff_ms: [3_600_000], max_failed: 3 } }, 'PUT')).status).toBe(200);
+    expect((await as(owner, '/v1/owner/ops/settings', { retry: { backoff: { first_s: 3600, factor: 1, cap_s: 3600 }, max_failed: 3 } }, 'PUT')).json.code).toBe('forbidden');
+    expect((await as(human, '/v1/owner/ops/settings', { retry: { backoff: { first_s: 3600, factor: 1, cap_s: 3600 }, max_failed: 3 } }, 'PUT')).status).toBe(200);
     expect((await as(owner, '/v1/owner/ops/settings', { api_keys: false }, 'PUT')).status).toBe(200);
     expect((await as(owner, '/v1/owner/ops/settings', { api_keys: true }, 'PUT')).json.code).toBe('forbidden');
     expect((await as(human, '/v1/owner/ops/settings', { api_keys: true }, 'PUT')).status).toBe(200);

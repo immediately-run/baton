@@ -42,11 +42,11 @@ beforeEach(async () => {
   expect((await keyCall(admin, '/v1/admin/instances', { name: 'acct:two', serves: ['llm:cap'], repositories: ['docs'] })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/probes', { public_key: probe.publicKey, label: 'quota probe' })).status).toBe(200);
   // An administrator's reading on one instance; a probe's, a minute later, on both.
-  expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'acct:one', available: true, valid_for: 3600, detail: { used: 3 } }] })).json).toEqual({ ok: true, refused: [] });
+  expect((await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'acct:one', available: true, valid_for_s: 3600, detail: { used: 3 } }] })).json).toEqual({ ok: true, refused: [] });
   await setClock(T0 + MIN);
   expect((await signed(probe, '/v1/probe/readings', { readings: [
-    { instance: 'acct:one', available: false, until: T0 + 30 * MIN, valid_for: 3600, detail: { used: 9 } },
-    { instance: 'acct:two', available: true, valid_for: 600 }] })).json).toEqual({ ok: true, refused: [] });
+    { instance: 'acct:one', available: false, until: T0 + 30 * MIN, valid_for_s: 3600, detail: { used: 9 } },
+    { instance: 'acct:two', available: true, valid_for_s: 600 }] })).json).toEqual({ ok: true, refused: [] });
   cookie = await adminSession(admin);
 });
 

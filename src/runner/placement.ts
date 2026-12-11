@@ -1,3 +1,4 @@
+import { backoffMs } from '../core/backoff';
 import { randomBytes } from 'node:crypto';
 import { LEG_PROCESS, type Executor, type Handle, type SessionKind, type Brief } from './executor';
 import { msg } from './log';
@@ -27,8 +28,7 @@ export function isPlacementFailure(error: unknown): boolean {
       && /\b(?:placement (?:error|failed|failure|refused|unavailable)|no available nodes for placement)\b/i.test(message));
 }
 
-const FIRST_PROBE_MS = 5_000;
-const MAX_PROBE_MS = 120_000;
+const PROBE_BACKOFF = { first_s: 5, factor: 2, cap_s: 120 };
 const CHECK_TIMEOUT_MS = 30_000;
 
 /** Bound the wait, not the executor call. */
@@ -56,7 +56,7 @@ async function bounded<T>(signal: AbortSignal, call: () => Promise<T>, timeout =
 }
 
 export class Placement {
-  private outage: { next: number; delay: number; kinds: Set<SessionKind>; checks: Map<string, HostCheck> } | null = null;
+  private outage: { next: number; step: number; kinds: Set<SessionKind>; checks: Map<string, HostCheck> } | null = null;
   private previous: string | undefined;
   private generation = 0;
   private readySessions = 0;
@@ -105,7 +105,7 @@ export class Placement {
       if (check) this.outage.checks.set(check.key, check);
       return;
     }
-    this.outage = { next: this.now() + FIRST_PROBE_MS, delay: FIRST_PROBE_MS, kinds: new Set(kind ? [kind] : []), checks: new Map(check ? [[check.key, check]] : []) };
+    this.outage = { next: this.now() + backoffMs(PROBE_BACKOFF, 1, 0.5), step: 1, kinds: new Set(kind ? [kind] : []), checks: new Map(check ? [[check.key, check]] : []) };
     this.log(`baton: ${reason}; not taking claims until ${check ? 'the host check passes' : 'executor placement recovers'}`);
   }
 
@@ -225,8 +225,7 @@ export class Placement {
       return false;
     } finally {
       if (outage && this.outage === outage) {
-        outage.delay = Math.min(outage.delay * 2, MAX_PROBE_MS);
-        outage.next = this.now() + outage.delay;
+        outage.next = this.now() + backoffMs(PROBE_BACKOFF, ++outage.step, 0.5);
       }
     }
   }

@@ -6,7 +6,8 @@ import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 const T0 = Date.parse('2026-11-14T09:00:00Z');
 const MIN = 60_000;
 const DUE = T0 + 30 * MIN;
-const LEASE = { lease_timeout_s: 3600 };
+const LEASE = { lease_timeout_s: 3 * 3600 };
+const RELEASE_ACK = 120 * MIN;
 const ticket = 'docs:A';
 let git: Git;
 
@@ -98,10 +99,10 @@ describe('S-BTN-52: a run deadline', () => {
     const next = await advance('vm-a', a.secret, id, { reached: 'pr-open', leg: 'review' });
     expect(next.json).toMatchObject({ rule_code: 'leg-timeout' });
     expect((await beat('vm-a', a.secret, LEASE)).json.messages).toEqual(delivery);
-    await alarmAt(DUE + 15 * MIN);
+    await alarmAt(DUE + RELEASE_ACK);
     expect(await claimRow(id)).toMatchObject({ end_reason: 'reaped:leg-timeout', failed_attempt: 1 });
     expect(await rows('SELECT leg, abandoned_at FROM claim_legs WHERE claim_id = ?', id))
-      .toEqual([{ leg: 'implement', abandoned_at: DUE + 15 * MIN }]);
+      .toEqual([{ leg: 'implement', abandoned_at: DUE + RELEASE_ACK }]);
   });
 
   it('expires other releases for the reaped ticket, but not releases for another ticket', async () => {
@@ -121,23 +122,23 @@ describe('S-BTN-52: a run deadline', () => {
     const delivery = (await beat('vm-a', a.secret, LEASE)).json.messages;
     expect(delivery).toHaveLength(3);
     await requestRelease(); // A second request is still pending at reap time.
-    await alarmAt(DUE + 15 * MIN);
+    await alarmAt(DUE + RELEASE_ACK);
     expect(await claimRow(id)).toMatchObject({ end_reason: 'reaped:leg-timeout' });
     expect((await beat('vm-a', a.secret, LEASE)).json.messages).toEqual([delivery[2]]);
   });
 
-  it.each(['sidecar', 'deadline'])('reaps only 15 minutes after delivery and clears by %s', async (clear) => {
+  it.each(['sidecar', 'deadline'])('reaps only two hours after delivery and clears by %s', async (clear) => {
     const { a, id } = await start();
     await alarmAt(DUE);
     const delivered = DUE + 16 * MIN;
     await alarmAt(delivered); // The still-pending message has no acknowledgment clock.
     expect(await claimRow(id)).toMatchObject({ status: 'active' });
     expect((await beat('vm-a', a.secret, LEASE)).json.messages).toHaveLength(1);
-    const reap = delivered + 15 * MIN;
+    const reap = delivered + RELEASE_ACK;
     await alarmAt(reap - 1);
     expect(await claimRow(id)).toMatchObject({ status: 'active' });
     await alarmAt(reap);
-    const fenceDeadline = reap + 60 * MIN;
+    const fenceDeadline = reap + LEASE.lease_timeout_s * 1000;
     expect(await claimRow(id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:leg-timeout', failed_attempt: 1, fence_pending: 1, fence_deadline: fenceDeadline });
     expect(await rows('SELECT actor FROM events WHERE claim_id = ? AND kind = ?', id, 'reaped')).toEqual([{ actor: 'alarm:leg-timeout' }]);
     expect(await rows("SELECT status FROM messages WHERE kind = 'release'")).toEqual([{ status: 'expired' }]);

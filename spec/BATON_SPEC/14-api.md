@@ -119,7 +119,7 @@ are in `report_refusals: [{index, …}]`, `session_url_refusal` and `session_joi
 | `POST /v1/runner/claims/{id}/conditions` | holder | `{type, disposition, restarts?, default?, severity?, url?}` | `{condition_id}`; `invalid-params` for `baton` or `baton.*` | R-BTN-160 |
 | `POST /v1/runner/messages/{id}/ack` | machine | `{reply?: {text}}` | `{ok: true}` | §6 |
 | `POST /v1/runner/activities` | machine | `{activities: [{id, claim_id, parent_id?, kind, seq?, label?, source, started_at, ended_at?, outcome?, detail?}]}` | `{ok, refused: [{id, code}]}` | §9 |
-| `POST /v1/runner/readings` | machine | `{readings: [{instance, kind: "state" \| "measure", available?, until?, valid_for?, detail?}]}` | `{ok, refused: [{instance, code}]}` | R-BTN-76, R-BTN-101, R-BTN-151 |
+| `POST /v1/runner/readings` | machine | `{readings: [{instance, kind: "state" \| "measure", available?, until?, valid_for_s?, detail?}]}` | `{ok, refused: [{instance, code}]}` | R-BTN-76, R-BTN-101, R-BTN-151 |
 | `GET /v1/runner/fleet` | machine alone | `?repository=`; `If-None-Match` | `{repository, claims[], reports[], board, bars[], course_data}`, `ETag`; `304` unchanged | R-BTN-99, R-BTN-152 |
 | `GET /v1/runner/instances` | machine alone | `If-None-Match` | `{instances[], capabilities: [{capability, capacity, holders[]}]}`, `ETag`; `304` unchanged | R-BTN-99 |
 | `GET /v1/runner/launch-candidates` | machine alone | `If-None-Match` | `{repositories: [{repository, candidates[]}]}`, `ETag`; `304` unchanged | R-BTN-99 |
@@ -191,7 +191,7 @@ are in `report_refusals: [{index, …}]`, `session_url_refusal` and `session_joi
 | `POST /v1/sync/board` | sync | the board post (§4), with `legs_landed?: {count, tickets}`, or a staged attestation fragment (§4.4) | `{ok: true}`; `{ok: true, staged}` for a fragment; `head-moved`; `snapshot-rejected` for a held `force` post | R-BTN-11, R-BTN-62, R-BTN-147, R-BTN-149, R-BTN-190 |
 | `POST /v1/github/webhook` | the GitHub App, by `X-Hub-Signature-256` | a delivery | `204`; repeats and the sync's own events ignored | R-BTN-73 |
 | `POST /v1/forges/{repository}/notify` | a GitLab, Gitea or GitHub repository notification, verified against `BATON_FORGE_SECRETS` | the notification | `204`; `too-large` over R-BTN-73's cap | R-BTN-95 |
-| `POST /v1/probe/readings` | probe | `{readings: [{instance, kind, available?, until?, valid_for?, detail?}]}` | `{ok, refused: [{instance, code}]}` | R-BTN-101 |
+| `POST /v1/probe/readings` | probe | `{readings: [{instance, kind, available?, until?, valid_for_s?, detail?}]}` | `{ok, refused: [{instance, code}]}` | R-BTN-101 |
 | **Administrator** | | | | |
 | `GET/HEAD /v1/admin/repositories` | admin, session (administrator) | `?retired=1` | `{repositories: [{id, github, forge, web_base, default_branch, weight, head, mode, courses, sync_keys: [{fingerprint, role}], ci_identity, mirror_pusher, forge_repo_id, retired_at}], seed_owners?: [repository id]}`; a row is `GET /v1/admin/state`'s arena row with the registry's fields beside it; retired rows only with `?retired=1` | R-BTN-47, R-BTN-58, R-BTN-179 |
 | `GET/HEAD /v1/admin/capacities` | admin, session (administrator) | `?capability=<c>` | `{capacities: [{capability, capacity, set_by, set_at, held, holders: [{claim_id, ticket_id, runner_id}]}], requiring?: [{repository, course, version, legs[], type}]}`; `requiring` with `?capability=` | R-BTN-178 |

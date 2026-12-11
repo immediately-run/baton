@@ -267,10 +267,10 @@ describe('plan: one request per command', () => {
       .toEqual({ course: '*', tag: 'account:go_plus', applies: 'claim', starts_at: Date.parse('2026-10-16T13:00:00Z'), release_holders: true, reason: 'go-quota' });
     expect(plan('owner', ['bar', 'lift', 'docs', '7'], key).path).toBe('/v1/owner/docs/bars/7/lift');
     expect(plan('owner', ['settings', 'docs', '--required-bar', '*', '--course', 'roadmap-pr', '--except', 'implement,review', '--tag-prefix', 'family:',
-      '--required-bar', 'merge', '--course', 'roadmap-pr', '--tag-prefix', 'account:', '--retry', '1h,4h', '--max-failed', '3'], key)).toEqual({
+      '--required-bar', 'merge', '--course', 'roadmap-pr', '--tag-prefix', 'account:', '--retry-first-s', '3600', '--retry-factor', '4', '--retry-cap-s', '14400', '--max-failed', '3'], key)).toEqual({
       method: 'PUT', path: '/v1/owner/docs/settings', body: {
         required_bars: [{ course: 'roadmap-pr', leg: '*', except: ['implement', 'review'], tag_prefix: 'family:' }, { course: 'roadmap-pr', leg: 'merge', tag_prefix: 'account:' }],
-        retry: { backoff_ms: [3_600_000, 14_400_000], max_failed: 3 },
+        retry: { backoff: { first_s: 3600, factor: 4, cap_s: 14400 }, max_failed: 3 },
       } });
     expect(plan('owner', ['settings', 'docs', '--no-required-bars', '--retry', 'default', '--unblocked-workflow', 'none'], key).body)
       .toEqual({ required_bars: [], retry: null, unblocked_trigger: null });
@@ -281,8 +281,8 @@ describe('plan: one request per command', () => {
     // `no_chain_from` is the one statement of it, R-BTN-106), so the flag is no longer one.
     expect(() => plan('owner', ['settings', 'docs', '--independence', 'none'], key)).toThrow('not a flag');
     expect(() => plan('owner', ['settings', 'docs'], key)).toThrow('at least one setting');
-    // R-BTN-80: remind_after in seconds, from a duration.
-    expect(plan('owner', ['settings', 'docs', '--remind-after', '6h'], key).body).toEqual({ remind_after: 21_600 });
+    // R-BTN-80: remind_after_s in seconds, from a duration.
+    expect(plan('owner', ['settings', 'docs', '--remind-after-s', '6h'], key).body).toEqual({ remind_after_s: 21_600 });
     // B-182 (R-BTN-140/R-BTN-139): the reach lists. Entries parse to `{path, forge?, host?,
     // repo_id?, owner_id?}` — a well-known host implies its forge — and ids are resolved before
     // the PUT goes out, so the plan carries the resolver's marker.
@@ -297,6 +297,21 @@ describe('plan: one request per command', () => {
     expect(() => plan('owner', ['settings', 'docs', '--pushers', 'not-a-number'], key)).toThrow('forge user id');
     expect(() => plan('owner', ['settings', 'docs', '--forge-ids', '7,3'], key)).toThrow('at least one setting');
     expect(() => plan('owner', ['settings', 'docs', '--code-repos', 'a/b', '--forge-ids', 'seven,3'], key)).toThrow('decimal');
+  });
+
+  it('S-BTN-5: arena backoff, re-arm and reading duration knobs state their units', () => {
+    const args = ['--retry-first-s', '60', '--retry-factor', '3', '--retry-cap-s', '300', '--max-failed', '3',
+      '--runner-fault-tickets', '3', '--runner-fault-window-s', '15m', '--remind-after-s', '1h', '--exhausted-retry-s', '1d'];
+    const body = plan('owner', ['settings', 'docs', ...args], key).body as { retry: { backoff: object }; runner_faults: object };
+    const { readings: [reading] } = plan('admin', ['resource', 'set', 'acct:one', '--available', '--valid-for-s', '1h'], key).body as { readings: object[] };
+    const durations = [...Object.keys(body.retry.backoff).filter((k) => k !== 'factor'), ...Object.keys(body.runner_faults).filter((k) => k !== 'tickets'),
+      ...Object.keys(body).filter((k) => !['retry', 'runner_faults'].includes(k)), ...Object.keys(reading).filter((k) => !['instance', 'available'].includes(k))];
+    expect(durations.sort()).toEqual(['cap_s', 'exhausted_retry_s', 'first_s', 'remind_after_s', 'valid_for_s', 'window_s']);
+    for (const flag of ['--retry-first-s', '--retry-cap-s', '--runner-fault-window-s', '--remind-after-s', '--exhausted-retry-s', '--valid-for-s']) {
+      expect(flag).toMatch(/-s$/);
+      expect(() => flag === '--valid-for-s' ? plan('admin', ['resource', 'set', 'acct:one', '--available', flag.slice(0, -2), '1h'], key)
+        : plan('owner', ['settings', 'docs', ...args.map((arg) => arg === flag ? flag.slice(0, -2) : arg)], key)).toThrow('not a flag');
+    }
   });
 
   it('a forge host with a port is a host: FORGE_HOST\'s port quantifier is {0,4} (B-121 round 1)', async () => {
@@ -410,9 +425,9 @@ describe('plan: one request per command', () => {
       method: 'POST', path: '/v1/admin/resources', body: { name: 'llm:x', scope: 'account', detail_schema: { type: 'object' } } });
     expect(plan('admin', ['instance', 'add', 'opencode-go:go_plus', '--serves', 'llm:x,llm:y', '--repositories', 'docs'], key)).toEqual({
       method: 'POST', path: '/v1/admin/instances', body: { name: 'opencode-go:go_plus', serves: ['llm:x', 'llm:y'], repositories: ['docs'] } });
-    expect(plan('admin', ['resource', 'set', 'opencode-go:go_plus', '--unavailable', '--until', '2026-10-17T12:00:00Z', '--valid-for', '2h', '--detail', '{"used":3}'], key)).toEqual({
+    expect(plan('admin', ['resource', 'set', 'opencode-go:go_plus', '--unavailable', '--until', '2026-10-17T12:00:00Z', '--valid-for-s', '2h', '--detail', '{"used":3}'], key)).toEqual({
       method: 'POST', path: '/v1/admin/readings',
-      body: { readings: [{ instance: 'opencode-go:go_plus', available: false, until: Date.parse('2026-10-17T12:00:00Z'), valid_for: 7200, detail: { used: 3 } }] } });
+      body: { readings: [{ instance: 'opencode-go:go_plus', available: false, until: Date.parse('2026-10-17T12:00:00Z'), valid_for_s: 7200, detail: { used: 3 } }] } });
     expect(() => plan('admin', ['resource', 'set', 'i', '--available', '--unavailable'], key)).toThrow(/one of --available or --unavailable/);
     expect(() => plan('admin', ['resource', 'set', 'i', '--available', '--until', '2026-10-17T12:00:00Z'], key)).toThrow(/--unavailable/);
     expect(plan('blocked', ['docs:R3-1205'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1205/blocks' });

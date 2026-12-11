@@ -319,7 +319,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'corp-vpn', scope: 'account', detail_schema: { type: 'object' } })).status).toBe(200);
     const inst = await keyCall(admin, '/v1/admin/instances', { name: 'vpn-1', serves: ['corp-vpn'], repositories: ['docs'] });
     expect(inst.status).toBe(200);
-    const reading = await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'vpn-1', kind: 'state', available: true, valid_for: 3600 }] });
+    const reading = await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'vpn-1', kind: 'state', available: true, valid_for_s: 3600 }] });
     expect(reading.status).toBe(200);
     const w = await register('vm-a');
     await mirrorCall('/v1/sync/events?after=1000000');
