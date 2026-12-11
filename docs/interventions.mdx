@@ -5993,3 +5993,17 @@ session's commands since 00:00 with this log and with GitHub.
   - The retire needs an administrator key, which this session does not hold. Printed for the owner: `npx --yes @immediately-run/baton@0.1.8 admin -i KEY repo retire docs`.
   - The docs repository's own Baton wiring (`.baton/`, three sync workflows, about ten scripts, `check-baton` in its CI, roadmap pages) is too entangled for a quick PR. Left for a scoped change.
 - **Autonomous handling:** -
+
+## 2026-12-11 20:56 — check: two approved reviews lost at close; #851
+
+- **Host:** bering
+- **Tickets:** B-469, B-568, B-499, B-569
+- **Why it was needed:** B-469 (#826) and B-568 (#840) reviews ended `contract-output` after an `approve`. Each agent ran `gh pr checkout N --detach`, so `prClose` found no branch ("the checkout branch does not name exactly one eligible PR").
+  - **B-499:** done.
+  - **#847, #848, #849:** CI passed; their merge jobs wait on `guard.sh` (merge and run-tests legs running).
+  - **#839's suite:** green at 20:17 on 0d8d3a47c. `land.sh 820` is running.
+  - **B-569 (vltava2):** suspended at reviewed with an owner question: count only root and arena screens, or name tenant screens too.
+- **Resolution:**
+  - Retried B-469 (1742) and B-568 (1745).
+  - **#851** (hand-built; waits for the owner): with no `pr` and exactly one reviewed PR, a review's close writes on its `reviewedHeads` PR. `defaults-cli` and the launcher tests pass (139) with and without `GH_TOKEN`, as does `check:static`.
+- **Autonomous handling:** -
