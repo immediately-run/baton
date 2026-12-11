@@ -3813,3 +3813,19 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner's yes to the fresh-connection retry
 - **Resolution:** the watcher merged #669 at b8e3ed2a on green CI (third run, after #670 and #671 repaired main), main unchanged since the check and the guard at 0; the run-tests bundle on main carries the fresh dispatcher. Removed the b490 worktree. Next: watch draft-ready on run-tests legs claimed from now
 - **Autonomous handling:** -
+
+## 2026-12-11 19:08 — Baton 0.1's path stalled behind held tickets; the board lags merged PRs
+
+- **Host:** none (a Claude Code cloud session, reading Baton's board, ticket and soak routes and the repository)
+- **Tickets:** B-120, B-403, B-404, B-452, B-366; B-434, B-436 (stale positions)
+- **Why it was needed:** a status read for the owner found the 0.1 critical path stopped with nothing on the board saying so to a person. B-120, B-403 and B-404 have been held `non-retryable:contract-output` since about 2026-12-02 and 2026-12-03, and B-120 gates all of phase A2 and the selector chain (B-352 to B-357). B-452 (#662, reviewed) has been held `non-retryable:blocked` since 2026-12-09, and B-140, B-266 and B-267 wait on it. B-366 carries only a `baton.stalled` condition. Baton still offers merge legs for B-434 and B-436, whose PRs (#756, #761) merged on 2026-12-10, and holds B-359, B-361, B-363, B-364 and B-365 at `merged` while their files still say `available`. `baton report soak baton` over the 72 hours to 19:08 printed `FAIL` (interventions, course, stale, capacity, capacity-coverage), with zero order inversions; 63 of its 67 interventions are one batch of `unhold` acts on 2026-12-09 that this page has no entry for
+- **Resolution:** none to the runners; the diagnosis is reported to the owner, and the holds are left for the owner to answer
+- **Autonomous handling:** the stale positions are B-403 (the cursor walk), B-404 and B-406; ticket files that disagree with Baton are B-406 and B-557; a non-retryable hold on a ticket that gates others reaching nobody is *no ticket yet* (B-544 makes it one Needs-you entry, but not its urgency)
+
+## 2026-12-11 19:17 — The owner's D2 answer written into the plan and B-366 by hand
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-366, B-352 to B-357
+- **Why it was needed:** the owner answered decision D2 of [the 0.1 plan](plans/baton-0-1.mdx), "D2: a - selector is part of 0.1", which no course asks, so it reached the plan and the release ticket only by a hand edit
+- **Resolution:** the plan records D2 as answered and phase B as 0.1's; B-366's *Related* line states the answer instead of the default. Its `depends_on` is unchanged. Commit d816630a on `claude/dreamy-volta-oads7f`; check:wiki and the tickets check pass
+- **Autonomous handling:** no ticket yet (a plan's decisions are not questions Baton asks)

@@ -12,6 +12,7 @@ import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { parseTranscriptRepo } from './links';
 import { BatonError } from './http';
 import { sha256HexSync } from './policy';
+import { parseCapabilityTypes, type CapabilityTypes } from './capabilityTypes';
 import { checkRegistry, COURSE_ID, type RegistryEntry } from './courses';
 import { requirementKeys, requirementOf, type PostedDependency } from './ticketRequirement';
 import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
@@ -174,6 +175,7 @@ export interface BoardPayload {
   course_data?: Record<string, unknown>;
   /** The course registry (R-BTN-48, §7.1); absent, the courses in force stay. */
   registry?: RegistryEntry[];
+  capability_types?: CapabilityTypes;
   /** R-BTN-131: branch-backed courses and the exact source commits used by this reading. */
   course_sources?: Record<string, { branch: string; sha: string }>;
   /** §6.8: the transcript repositories from `baton.json`; absent, the defaults stand. */
@@ -463,6 +465,12 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   const registry = p.registry === undefined ? undefined : checkRegistry(p.registry);
   if (Object.keys(p.course_sources ?? {}).some((id) => !registry?.some((e) => e.id === id))) {
     throw new BatonError('invalid-params', 'every course_sources entry needs a matching registry entry');
+  }
+  if (p.capability_types !== undefined) {
+    if (!registry) throw new BatonError('invalid-params', 'capability_types needs a registry');
+    const { definitions, violations } = parseCapabilityTypes(p.capability_types);
+    if (violations.length) throw new BatonError('invalid-params', `${violations[0].path}: ${violations[0].message}`);
+    p.capability_types = definitions;
   }
   return registry === undefined ? p : { ...p, registry };
 }
