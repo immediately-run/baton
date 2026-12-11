@@ -5779,12 +5779,12 @@ session's commands since 00:00 with this log and with GitHub.
   - **Afterwards:** retry the 17 blocked tickets once #837 lands, and B-580 and B-588 after the pin move. B-508's scope question (§9 row 13) goes to the owner.
 - **Autonomous handling:** -
 
-## 2026-12-11 08:05 — check: B-568 retried after its split
+## 2026-12-11 08:05 — check: B-568 resumed after its split
 
 - **Host:** bering
 - **Tickets:** B-568
 - **Why it was needed:** #838 (the owner's split of B-568) merged at 08:04. B-568 was still stopped on its dependency condition 1651.
 - **Resolution:**
-  - Answered \`retry\`: the split moved the dependent half to B-591.
+  - Answered `go-on` (the condition offers `depend`, `go-on` or `park`; a first `retry` was refused): the split moved the dependent half to B-591.
   - No new log events since line 14035. Landing #811 and the suites for #763 and #696 run. #837 and #839 have CI pending and wait for the owner.
 - **Autonomous handling:** -
