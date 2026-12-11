@@ -29,12 +29,12 @@ updated: 2026-12-08
 ### Plan
 
 1. **Read Dibber's.** Where `.dibber/config.json` exists, the sync's default source reads the store folder and prefix from it. Baton adds no new store setting.
-2. **Remove Baton's copies.** `items` and `ticket_prefix` are refused in `.baton/baton.json` once every registered arena has a `.dibber/config.json`; Baton's own file drops them in the same PR.
+2. **Remove Baton's copies.** Baton's own file drops `items` and `ticket_prefix` in this PR. Refusing them in other arenas' `.baton/baton.json` is B-594's, after every registered arena has migrated (the owner, 2026-12-11).
 3. **One checker per question.** Frontmatter and schema are `dibber check`'s. `baton tickets check` keeps what needs Baton's record or the spec (`### Trust`, `### Invariants`, the `_filed` line, rules re-read).
 
 ### Exit criteria
 
-- [ ] Scenarios (S-BTN-n): an arena with only `.dibber/config.json` syncs its tickets; one naming `items` in `baton.json` is refused, naming the key.
+- [ ] A scenario (S-BTN-n): an arena with only `.dibber/config.json` syncs its tickets. (The refusal's scenario is B-594's.)
 - [ ] `npm run check:tickets` and `dibber check` both pass on Baton's store, and neither repeats the other's findings.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
@@ -52,3 +52,5 @@ No new input: `.dibber/config.json` is a file on the default branch, a control i
 _filed 2026-12-08 by the complexity-review session._
 
 _2026-12-10: available, https://github.com/immediately-run/baton/pull/807._
+
+_(2026-12-11: the owner, in the bering supervisor's session, on the rollout finding of review rounds 6 to 8: "yes" to moving the refusal of `items` and `ticket_prefix`, and its scenario, to a follow-up (B-594). On 2026-12-11 no registered arena had migrated: baton, fieldhouse, hq and acp-spotter still carry both keys, and leg-lab has no `.dibber/config.json`.)_
