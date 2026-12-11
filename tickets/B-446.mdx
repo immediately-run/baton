@@ -28,7 +28,7 @@ A qualified `depends_on` waits for another arena's ticket to close `done`, which
    - (a) **public only**: anonymous reads, as npm's are. A private release stays unmet, and the run says why.
    - (b) **a registered repository's release, read by Baton**: `release:repo:<repository id>@<tag>`, observed by Baton's server through the target's forge registration (R-BTN-92, R-BTN-138) under §3.1's visibility and consent rule, the way a qualified dependency is resolved. No new credential reaches a sync.
 
-   (b) is recommended: it reuses §3.1's consent, and it is the only option that works for the multiplexer if its repository is private.
+   **Decision:** the owner selected (b) in the implement-leg question. Baton uses §3.1 visibility and consent, with GitHub.com as the first supported forge and no forge credential passed to the sync.
 2. **The text names its source.** `release:<source>:<name>@<version>`, exact versions only, at most 128 characters as today. The sources:
    - `npm`: today's reading. A bare `release:<package>@<version>` stays npm, so no ticket changes.
    - `go`: the public module proxy, `https://proxy.golang.org/<module, case-escaped>/@v/<version>.info`, anonymous, no redirects, met when the answer names that exact `Version`.

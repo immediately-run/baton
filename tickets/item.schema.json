@@ -87,7 +87,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Outside prerequisites the ticket waits for: `release:package@version` or `person:text` (B-363)."
+      "description": "Outside prerequisites: `person:text`, `release:npm:package@version` (or `release:package@version`), `release:go:module@version`, or `release:repo:arena@tag`."
     },
     "tags": {
       "type": "array",

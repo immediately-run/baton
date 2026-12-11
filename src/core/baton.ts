@@ -51,6 +51,8 @@ import type { ForgeDispatch, Ports, Row, Workflow } from './ports';
 import { board, rowsFor, sendDispatch } from './sync';
 import { adminView, boardView, grantsView, keysNotice, stateView, unsignedControlView } from './views';
 import { dispatchRoute } from './routes';
+import { readGitHubRelease } from './githubRelease';
+import type { ReadRelease } from './repoReleaseNeeds';
 import { humanBreakGlass } from './routes/principal';
 
 const ALARM_EVERY_MS = 60_000; // §3: one alarm, every 60 seconds
@@ -686,6 +688,7 @@ export class BatonCore {
   }
 
   get config() { return this.ports.config; }
+  readRelease: ReadRelease = (target, tag, signal) => readGitHubRelease(this.config, target, tag, this.now(), signal);
   adminKeys() { return this.ports.adminKeys.list(); }
   humanBreakGlass() { return humanBreakGlass(this.ports); }
 

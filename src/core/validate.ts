@@ -191,8 +191,33 @@ export function freeText(v: unknown, field: string, max = FREE_TEXT_MAX): string
 export const OUTSIDE_NEEDS_MAX = 32;
 export type OutsideNeed = { kind: 'person'; text: string } | { kind: 'release'; text: string; met: boolean };
 
-export function npmRelease(text: string) {
-  return /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/.exec(text);
+const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const RELEASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?$/;
+const GO_DOMAIN = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const GO_SEGMENT = /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*$/;
+const RELEASE_TAG = /^[A-Za-z0-9_+.-]+(?:\/[A-Za-z0-9_+.-]+)*$/;
+
+export type ReleaseSpec = { source: 'npm' | 'go' | 'repo'; name: string; version: string };
+
+export function releaseSpec(text: unknown): ReleaseSpec | null {
+  if (!isFreeText(text, 128)) return null;
+  const colon = text.indexOf(':');
+  const source = colon < 0 ? 'npm' : text.slice(0, colon);
+  const value = text.slice(colon + 1);
+  const at = value.lastIndexOf('@');
+  if (at <= 0) return null;
+  const name = value.slice(0, at);
+  const version = value.slice(at + 1);
+  if (source === 'npm' && NPM_NAME.test(name) && RELEASE_VERSION.test(version)) return { source, name, version };
+  if (source === 'go') {
+    const [domain, ...path] = name.split('/');
+    if (GO_DOMAIN.test(domain) && path.every((s) => GO_SEGMENT.test(s) && !s.endsWith('.'))
+      && version.startsWith('v') && RELEASE_VERSION.test(version.slice(1))) return { source, name, version };
+  }
+  if (source === 'repo' && REPOSITORY_ID.test(name) && RELEASE_TAG.test(version)
+    && !version.includes('..') && version.split('/').every((s) => !s.startsWith('.') && !s.endsWith('.lock'))
+    && !version.endsWith('.')) return { source, name, version };
+  return null;
 }
 
 export function checkOutsideNeed(v: unknown): v is OutsideNeed {
@@ -200,7 +225,7 @@ export function checkOutsideNeed(v: unknown): v is OutsideNeed {
   const n = v as Record<string, unknown>;
   if (!isFreeText(n.text, 128) || !n.text.trim()) return false;
   if (n.kind === 'person') return Object.keys(n).every((k) => k === 'kind' || k === 'text');
-  return n.kind === 'release' && typeof n.met === 'boolean' && npmRelease(n.text) !== null
+  return n.kind === 'release' && typeof n.met === 'boolean' && releaseSpec(n.text) !== null
     && Object.keys(n).every((k) => k === 'kind' || k === 'text' || k === 'met');
 }
 

@@ -15,10 +15,11 @@ import { adjustCounts } from './capacity';
 import type { ClosingPosition, Seen } from './stations';
 import { isOutsideWork } from './outsideWork';
 import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
+import { observeRepoReleases, releaseTarget } from './repoReleaseNeeds';
 
 const HELD_AUTO_ACCEPT_MS = 24 * 3_600_000; // R-BTN-11: measured from the first post of the held history.
 
-type BoardPostCore = Pick<BatonCore, 'store' | 'sql' | 'now' | 'observations' | 'claims' | 'ownerState' | 'stations' | 'blocks' | 'courses' | 'policies' | 'questions' | 'history' | 'provenance' | 'queues' | 'admin' | 'registry' | 'conditions' | 'outsideWork' | 'syncWants' | 'noProgress'>;
+type BoardPostCore = Pick<BatonCore, 'store' | 'sql' | 'now' | 'observations' | 'claims' | 'ownerState' | 'stations' | 'blocks' | 'courses' | 'policies' | 'questions' | 'history' | 'provenance' | 'queues' | 'admin' | 'registry' | 'conditions' | 'outsideWork' | 'syncWants' | 'noProgress' | 'outside' | 'readRelease'>;
 
 /** A repository's head snapshot (R-BTN-11, per repository), or null before its first. */
 export function headOf(core: Pick<BatonCore, 'sql'>, repo: string): string | null {
@@ -111,6 +112,11 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     core.store.exec('UPDATE board_snapshots SET posted_by = ? WHERE repository_id = ? AND sha = ? AND posted_by IS NOT ?', issuer, r, p.sha, issuer);
     event(core, r, 'snapshot-accepted', { sha: p.sha, posted_by: issuer, refresh: true }, at);
   };
+  if (p.tickets?.some((t) => t.outside_needs?.some((need) => need.kind === 'release' && need.text.startsWith('repo:')))) {
+    await observeRepoReleases(p.tickets, new Set(p.closed?.map((t) => t.id)),
+      (target) => releaseTarget((q, ...args) => core.sql(q, ...args), r, target), core.readRelease, core.outside);
+    if (!core.observations.newest(r, n)) throw new BatonError('stale-observation', `a newer reading than ${n} was accepted while observing releases; take a new number and retry (R-BTN-62)`);
+  }
   // B-287: hash the validated reading, not its observation number. A tracker can change at
   // the same Git head. The scheduling version also invalidates this shortcut after any
   // server-side matching/position change. No incoming digest is trusted.

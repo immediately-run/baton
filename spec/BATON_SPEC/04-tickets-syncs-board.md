@@ -120,7 +120,7 @@ numbers.
     | `tags` | `EXPEDITE` → `expedite`; `OP` → `human-operator` in `requires`, counted where R-BTN-121 counts it |
     | `depends_on` | `depends_at` entries for the start leg (R-BTN-120) |
     | `waits_for` | `depends_at` entries for every leg (R-BTN-120) |
-    | `needs` | `outside_needs` (R-BTN-120); one entry per `release:package@version` or `person:text` in the frontmatter list |
+    | `needs` | `outside_needs` (R-BTN-120); frontmatter entries are `release:<release spec>` or `person:text` |
     | `repos` | forge paths, short names resolved through the `repos` setting (`owner/name` stands) |
     | `order` | `rank` (by `order`, then id) |
     | `prs`, `answer` | never posted: the ticket's sync-local `fields` (R-BTN-33); its `course` is `{}` |
@@ -134,10 +134,23 @@ numbers.
     Baton closed does not reopen it. Any other store closes a ticket by what its source posts: the
     markdown source by `status`, as the table says.
 
-    The sync reads exact release versions from the public npm registry, anonymously and without
-    following redirects. A lookup that cannot confirm the exact version posts it unmet. The sync
-    checks again even at the same git revision; a registry observation does not change the ticket
-    version. The sync does not read or post whether a person need was met.
+    The sync observes `npm` at `https://registry.npmjs.org`, requiring the exact package and
+    version, and `go` at `https://proxy.golang.org/<case-escaped module>/@v/<version>.info`,
+    requiring the exact `Version`. Both reads are anonymous, with a timeout and no redirects,
+    and read no registry configuration from the checkout. For `repo`, Baton observes the
+    release while accepting the board post and does not trust a posted `met`. The target must
+    be live-registered and visible or consented under §3.1. The reader supports GitHub.com
+    registrations with an immutable repository id (R-BTN-138): it reads the exact published
+    release tag, not a git tag or draft, at `https://api.github.com` with the server's GitHub
+    App token narrowed to that repository and `contents: read`. No forge credential reaches
+    the sync. No lookup follows redirects or reads a host from the ticket.
+
+    A lookup that cannot confirm the exact version leaves the need unmet, including an
+    unsupported forge, missing App access or a target without visibility or consent. A
+    registered release's observation only counts while that target is live and accessible
+    to the dependent under §3.1. Every sync checks again, even at the same git revision;
+    release observations do not change the ticket version. The sync does not read or post
+    whether a person need was met.
 
     Other fields are ignored. Two files with one `id`, a `repos` name with no mapping, or an
     `order` that is not a number fail the sync: nothing is posted and the run names the file.

@@ -222,7 +222,7 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
       const kind = colon < 0 ? '' : raw.slice(0, colon);
       const text = raw.slice(colon + 1).trim();
       const need = kind === 'release' ? { kind, text, met: false } : { kind, text };
-      if (!checkOutsideNeed(need)) throw new Error(`${f.path}: needs entry ${i + 1} must be release:package@version or person:text (at most 128 characters of plain text)`);
+      if (!checkOutsideNeed(need)) throw new Error(`${f.path}: needs entry ${i + 1} must be release:[npm:|go:|repo:]name@version or person:text (at most 128 characters of plain text)`);
       return need;
     });
     const parent = fm.parent != null ? String(fm.parent) : null;
