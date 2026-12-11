@@ -5964,3 +5964,16 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner approved in this session ("Yes"). vltava2 had relayed the same approval; it was not acted on.
 - **Resolution:** merged at 19:59 at the exact head, after CI and `guard.sh`. Fix legs after a red in the same claim now run the agent instead of retesting.
 - **Autonomous handling:** -
+
+## 2026-12-11 20:03 — B-558 waits on the legacy-key rollout: no arena has migrated
+
+- **Host:** vltava2 (reported by its session)
+- **Tickets:** B-558
+- **Why it was needed:** B-558's fix after review round 8 (#807) pushed nothing. The open blocker is an owner decision: keep the refusal of `items` and `ticket_prefix` in `.baton/baton.json`, and its scenario, pending verified migration of every arena, or move both to a follow-up.
+- **Resolution:** checked each registered arena's repository.
+  - baton, fieldhouse, hq and acp-spotter have `.dibber/config.json` but still carry both keys.
+  - leg-lab has no Dibber config and carries both keys.
+  - docs (to be removed) has no Dibber config and carries `items`.
+
+  Refusal now would refuse every arena's sync. Put to the owner, recommending a follow-up ticket.
+- **Autonomous handling:** -
