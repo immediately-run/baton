@@ -36,7 +36,7 @@ afterEach(async () => {
 
 const WORKING_SOURCE = "export const versions = 'pinned'; export const read = () => ({ ticket: { id: 'T-1' } });\n";
 
-async function seedHome(source: boolean | string): Promise<void> {
+async function seedHome(source: boolean | string): Promise<string> {
   const home = new GitRepo('baton-placement-home-', { dir: join(dir, 'home') });
   home.write('.baton/baton.json', JSON.stringify({ course: 'relay', skills_version: 3 }));
   home.write('.baton/courses/relay/course.json', JSON.stringify(relay));
@@ -44,6 +44,7 @@ async function seedHome(source: boolean | string): Promise<void> {
   if (source) home.write('.baton/tickets.mjs', typeof source === 'string' ? source : WORKING_SOURCE);
   const sha = home.commit('placement fixture');
   await postBoard(sha, null, Boolean(source));
+  return sha;
 }
 
 async function postBoard(sha: string, parent_sha: string | null, source: boolean): Promise<void> {
@@ -207,7 +208,7 @@ describe('S-BTN-335 executor placement', () => {
   });
 
   it.skipIf(HOST !== 'local')('stops a probe that resolves after SIGTERM before the CLI exits', async () => {
-    await seedHome(true);
+    const courseCommit = await seedHome(true);
     const bundle = join(dir, 'executor');
     mkdirSync(bundle);
     writeFileSync(join(bundle, 'executor.mjs'), `export function createExecutor({ log }) {
@@ -244,6 +245,7 @@ describe('S-BTN-335 executor placement', () => {
     const address = server.address();
     if (address == null || typeof address === 'string') throw new Error('expected a loopback port');
     const child = spawn(process.execPath, ['cli/baton.mjs', 'run', '--home', join(dir, 'home'),
+      '--course-commit', courseCommit,
       '--url', `http://127.0.0.1:${address.port}`, '--repository', 'docs', '--hostname', 'vm-a', '--session', 'placement-cli',
       '--executor', `pinned:${bundle}@sha256:${bundleDigest(bundle)}`, '--beat-every', '100',
     ], { env: { PATH: process.env.PATH, HOME: dir, BATON_TOKEN: TOKENS['vm-a'] } });
