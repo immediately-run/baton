@@ -325,6 +325,19 @@ export function placed(station: string, path: [string, string][], next: NextLeg[
   };
 }
 
+/** Prepare a test that starts with existing Baton history, independently of its sync payload. */
+export function seedPosition(id: string, position: ReturnType<typeof placed>) {
+  return withCore((core) => core.store.transaction(() => {
+    const ticket = core.sql<{ repository_id: string; course_id: string }>('SELECT repository_id, course_id FROM tickets WHERE id = ?', id)[0];
+    const g = core.stations.graph(ticket.repository_id, ticket.course_id)!;
+    core.store.exec(`UPDATE ticket_stations SET station = ?, path = ?, path_len = ?, to_end = ?, next_leg = ?, next_source = 'baton', changed_at = ? WHERE ticket_id = ?`,
+      position.station, JSON.stringify(position.path), position.path.length, g.toEnd.get(position.station) ?? 0, position.next_leg, core.now(), id);
+    core.store.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', id);
+    core.stations.restoreNext(ticket.repository_id, id, position.station, position.next_leg, core.now());
+    core.blocks.write([id]);
+  }));
+}
+
 /** A repository's git as its sync reports it, in the normative shape (§7.1): each `post` is a new
  *  head over the last, each `refresh` the same head again, both with a fresh observation. */
 export class Git {

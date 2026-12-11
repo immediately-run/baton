@@ -128,9 +128,9 @@ export class OutsideWork {
     this.c.changed(id);
   }
 
-  private move(pos: Position, g: Graph, step: Step, next: string | null, prefix = JSON.parse(pos.path) as Step[]) {
+  private move(pos: Position, g: Graph, step: Step, next: string | null) {
     const id = pos.ticket_id;
-    const path = [...prefix, step];
+    const path = [...JSON.parse(pos.path) as Step[], step];
     const nextLeg = next == null ? undefined : g.legs.get(next);
     const person = nextLeg?.expires;
     // A new visit to a person leg needs a new answer; the old answer stays in history.
@@ -245,10 +245,10 @@ export class OutsideWork {
       : this.rows<{ ref: string; kind: EvidenceKind }>('SELECT ref, kind FROM ticket_evidence WHERE ticket_id = ? AND claim_id = ? ORDER BY found_at, ref', id, claim);
   }
 
-  finish(id: string, claim: number, g: Graph, step: Step, next: string | null, prefix?: Step[]) {
+  finish(id: string, claim: number, g: Graph, step: Step, next: string | null) {
     const pos = this.position(id);
     if (!pos) return;
-    this.move(pos, g, step, next, prefix);
+    this.move(pos, g, step, next);
     if (g.legs.get(step.leg)?.reconciles) {
       this.c.store.exec('UPDATE ticket_evidence SET weighed_at = ? WHERE ticket_id = ? AND claim_id = ?', this.c.now(), id, claim);
     }

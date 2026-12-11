@@ -86,6 +86,8 @@ import hardwareEnrollment from './0183_hardware_enrollment.sql';
 import queueHealthReport from './0186_queue_health_report.sql';
 import dropPolicyPins from './0188_drop_policy_pins.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
+import batonPositions from './0191_baton_positions.sql';
+import { graphOf } from '../core/graph';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -353,4 +355,15 @@ export const MIGRATIONS: Migration[] = [
   } },
   { id: 188, sql: dropPolicyPins },
   { id: 190, sql: arenaCapabilityTypes },
+  { id: 191, sql: batonPositions, backfill: (store) => {
+    for (const { repository_id, id, course_json } of store.exec<{ repository_id: string; id: string; course_json: string }>(
+      'SELECT repository_id, id, course_json FROM courses').toArray()) {
+      const g = graphOf(JSON.parse(course_json));
+      for (const [station, distance] of g.toEnd) {
+        store.exec(`UPDATE ticket_stations SET to_end = ? WHERE repository_id = ? AND station = ? AND to_end <> ?
+          AND ticket_id IN (SELECT id FROM tickets WHERE repository_id = ? AND course_id = ?)`,
+        distance, repository_id, station, distance, repository_id, id);
+      }
+    }
+  } },
 ];

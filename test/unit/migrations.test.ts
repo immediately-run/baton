@@ -11,7 +11,7 @@ import { front } from '../../src/core/front';
 import { clockBucket, stateEtag } from '../../src/core/stateVersion';
 import { forTenant, TENANT_ID } from '../../src/shell/tenant';
 import type { Baton } from '../../src/cloudflare/baton';
-import { claimItem, cutover, Git, hbBody, ORIGIN, register, sha256, syncToken, withCore } from '../helpers';
+import { claimItem, cutover, Git, hbBody, ORIGIN, register, seedClaim, seedClaimLeg, sha256, syncToken, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 
 import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, seedRegressionState, seedRetryDecisionMigration, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
@@ -49,6 +49,45 @@ describe('migration 0167: retire regression detection', () => {
       expect(sql.exec('SELECT station, path, next_leg, next_source FROM ticket_stations ORDER BY ticket_id').toArray()).toEqual(
         ['course', 'course', 'baton'].map((next_source) => ({ station: 'filed', path: '[]', next_leg: 'implement', next_source })));
     });
+  });
+});
+
+describe('migration 0191: S-BTN-18 preserves the newest recorded position', () => {
+  it('compares the legacy row, latest arrival, and unconfirmed end without changing their queues', async () => {
+    const git = new Git().add('Row').add('Run').add('End');
+    expect((await git.post()).status).toBe(200);
+    const runner = await register('vm-a');
+    const prefix = '[{"leg":"implement","reached":"pr-open"}]';
+    for (const id of ['Row', 'Run', 'End']) {
+      const completed = id === 'End';
+      const claim = await seedClaim({ ticket_id: `docs:${id}`, runner_id: runner.id, request_id: `legacy:${id}`, nonce: 'legacy', snapshot_sha: '',
+        course_id: 'roadmap-pr', start_path: prefix, station: 'reviewed', claimed_at: 20,
+        status: completed ? 'completed' : 'active', ...(completed ? { ended_at: 40, end_reason: 'suspended:reviewed' } : {}) });
+      await seedClaimLeg({ claim_id: claim, seq: 1, leg: 'review', from_station: 'pr-open', to_station: 'reviewed', started_at: 20,
+        started_observation: 1, finished_at: 30 });
+    }
+    await withCore((core) => core.store.transaction(() => {
+      const sql = core.store;
+      sql.exec(`UPDATE ticket_stations SET station = 'pr-open', path = ?, path_len = 1,
+        next_leg = 'review', next_source = 'course', changed_at = CASE WHEN ticket_id = 'docs:Run' THEN 25 ELSE 35 END`, prefix);
+      sql.exec('UPDATE claims SET regressed_since = 20');
+      const migration = MIGRATIONS.find((m) => m.id === 191)!;
+      sql.script(migration.sql);
+      migration.backfill?.(sql, (length) => new Uint8Array(length), core.now);
+      const arrived = '[{"leg":"implement","reached":"pr-open"},{"leg":"review","reached":"reviewed"}]';
+      expect(sql.exec('SELECT ticket_id, station, path, next_leg, next_source FROM ticket_stations ORDER BY ticket_id').toArray()).toEqual([
+        { ticket_id: 'docs:End', station: 'reviewed', path: arrived, next_leg: 'review', next_source: 'baton' },
+        { ticket_id: 'docs:Row', station: 'pr-open', path: prefix, next_leg: 'review', next_source: 'baton' },
+        { ticket_id: 'docs:Run', station: 'reviewed', path: arrived, next_leg: 'review', next_source: 'baton' },
+      ]);
+      expect(sql.exec('SELECT id FROM claims WHERE regressed_since IS NOT NULL').toArray()).toEqual([]);
+      expect(sql.exec('PRAGMA foreign_key_check').toArray()).toEqual([]);
+    }));
+    git.place('End', { station: 'pr-open', path: JSON.parse(prefix), next_leg: 'merge', next_source: 'course',
+      next: [{ leg: 'review', state: 'waiting', waiting_on: 'exhausted' }, { leg: 'merge', state: 'ready' }], bars: {} });
+    expect(await git.refresh()).toMatchObject({ status: 200 });
+    await withCore((core) => expect(core.sql(`SELECT station, next_leg, next_source FROM ticket_stations WHERE ticket_id = 'docs:End'`))
+      .toEqual([{ station: 'reviewed', next_leg: 'review', next_source: 'baton' }]));
   });
 });
 

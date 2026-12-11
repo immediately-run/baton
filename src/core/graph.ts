@@ -94,7 +94,6 @@ export interface Graph {
   toEnd: Map<string, number>;
 }
 
-export const modelsOutsideWork = (g: Graph): boolean => [...g.legs.values()].some((l) => l.arrives || l.reconciles);
 
 const names = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []);
 
