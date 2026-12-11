@@ -5788,3 +5788,13 @@ session's commands since 00:00 with this log and with GitHub.
   - Answered `go-on` (the condition offers `depend`, `go-on` or `park`; a first `retry` was refused): the split moved the dependent half to B-591.
   - No new log events since line 14035. Landing #811 and the suites for #763 and #696 run. #837 and #839 have CI pending and wait for the owner.
 - **Autonomous handling:** -
+
+## 2026-12-11 08:18 — #837 approved; the 17 blocked tickets queued for retry
+
+- **Host:** bering, vltava2
+- **Tickets:** B-313, B-469, B-499, B-500, B-558, B-569, B-570, B-574, B-575, B-581, B-583, B-584, B-587, B-271, B-498, B-573, B-589
+- **Why it was needed:** the owner approved merging #837, the test-only fix for main's red leg run-tests ("Yes").
+- **Resolution:**
+  - `merge837.sh` merges #837 at its exact head once CI `test` passes and `guard.sh` exits 0.
+  - `retry837.sh` then answers `retry` on each ticket's open `baton.retries` condition and logs to `retry837.log`.
+- **Autonomous handling:** -
