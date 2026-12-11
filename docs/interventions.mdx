@@ -5860,3 +5860,13 @@ session's commands since 00:00 with this log and with GitHub.
   - `queue1211.sh` then runs the suites for #805, #804 and #839, then `land.sh 820`, strictly one at a time.
   - Retried B-570 (1705), B-558 (1707) and B-446 (1703), whose failures fit the load. If B-446 times out again, it goes to the owner as too big for one leg.
 - **Autonomous handling:** -
+
+## 2026-12-11 13:20 — B-566's need met; docs to be removed from Baton
+
+- **Host:** bering
+- **Tickets:** B-566
+- **Why it was needed:** the owner answered: "Docs should be removed entirely, as if it were never added to the baton server in the first place. For everything else, the cut-over is set up. needs: can be removed AFAICT."
+- **Resolution:**
+  - **#842** removes B-566's `needs:` entry and records the ruling in its Status. `merge842.sh` merges it on green CI.
+  - Removing docs is a live act on production Baton. Retirement (`baton admin repo retire`, §3) revokes its keys and grants, reaps its claims and closes its conditions. It keeps its rows read-only and its id reserved, so it does not erase docs, and the supervisor's key cannot call admin. Put to the owner: retire it themselves now, and/or file a ticket for a full purge.
+- **Autonomous handling:** -
