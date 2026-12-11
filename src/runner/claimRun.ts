@@ -120,7 +120,7 @@ interface LegProgress {
   legName: string;
   nextLegs: NextLegs;
   starts: number;
-  gitPath: { leg: string; reached: string }[];
+  gitPath: { leg: string; reached: string; evidence?: string }[];
   /** B-335 (R-BTN-63): the run's number as Baton's advance reply named it — the count its
    *  `max_runs` check reads; null from a server that does not send it. */
   run: number | null;
@@ -1204,6 +1204,7 @@ export class ClaimRun {
       ...(Array.isArray(claim.scope) ? { scope: claim.scope } : {}),
       ...(claim.forge_home ? { forge_home: claim.forge_home } : {}),
       ...(Array.isArray(claim.forge_repositories) ? { forge_repositories: claim.forge_repositories } : {}),
+      ...(Array.isArray(claim.forge_pushers) ? { forge_pushers: claim.forge_pushers } : {}),
       handoff: handoffUrl, resume, advice,
       ...(claim.previous_attempts?.length ? { previous_attempts: claim.previous_attempts } : {}),
       ...(claim.person_answer ? { person_answer: claim.person_answer } : {}),
@@ -1422,7 +1423,7 @@ export class ClaimRun {
       return await this.finish(claimId, end, await this.callHandoff(script, ctx) ?? handoffUrl);
     }
     state.starts++;
-    state.gitPath = [...state.gitPath, { leg: legName, reached: verdict.reached }];
+    state.gitPath = [...state.gitPath, { leg: legName, reached: verdict.reached, ...(closed ? { evidence: closed } : {}) }];
     state.at = answer.station ?? verdict.reached;
     state.nextLegs = answer.next ?? state.nextLegs;
     state.advice = answer.advice ?? state.advice;

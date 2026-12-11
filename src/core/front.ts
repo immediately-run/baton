@@ -14,7 +14,7 @@ import { clientVersionOf, compareVersions, maxVersion, parseClientVersions } fro
 import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
 import { ID_SEGMENT, isScreenPath } from './screens';
-import { keyReadable, sessionReadable } from './actions';
+import { keyReadable, sessionReadable, sharedOperatorRoute } from './actions';
 import { routedPath } from './arenaRoutes';
 import { checkLogin, REPOSITORY_ID } from './validate';
 import page from '../dashboard/dist/index.html';
@@ -261,6 +261,20 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
     return under('private', async () => {
       checkSessionRequest(req, env);
       return forward(req, to, { 'X-Baton-Session': cookie(req, SESSION_COOKIE)! });
+    });
+  }
+  if (sharedOperatorRoute(req.method, pathname)) {
+    return under('private', async () => {
+      if (isSigned(req)) return forwardSigned(req, env, to);
+      if (req.headers.has('Authorization')) {
+        const apiKey = apiKeyOf(req);
+        if (!apiKey) throw new BatonError('unauthenticated', 'an administrator or owner credential is required');
+        return forward(req, to, { 'X-Baton-Api-Key': apiKey });
+      }
+      const principal = await dashboardPrincipal(req, env, hasAdmin);
+      checkSessionRequest(req, env);
+      checkStateChanging(req, env);
+      return forward(req, to, principal);
     });
   }
   // …and a GET whose entry lists a key outside `/v1/admin/*` and `/v1/owner/*` is read as the

@@ -50,9 +50,11 @@ describe('the claim and end contracts (§11, §6.5, §11)', () => {
     // conversation.
     // B-134: the ticket's scope — its home (the fixture's `repos: ['immediately-run/docs']` is
     // the home itself, so one path).
+    // B-434 (S-BTN-370): the runner receives the arena's configured forge pushers (none here).
     expect(c.json).toEqual({ claim_id: expect.any(Number), ticket_id: 'docs:R3-9001', course_id: 'roadmap-pr', course_version: 3, default_branch: 'main',
       leg_state: 'forge',
       forge_home: { forge: 'github', path: SYNC_REPO_PATH, webBase: `https://github.com/${SYNC_REPO_PATH}` }, forge_repositories: [],
+      forge_pushers: [],
       station: 'filed', legs: ['implement'], next: [{ leg: 'implement', state: 'ready' }], scope: [SYNC_REPO_PATH],
       path: 'content/roadmap/R3-9001.mdx', nonce: expect.stringMatching(/^[0-9a-f]{6}$/), snapshot_sha: sha.A, previous_attempts: [],
       // B-183 (§4.5): the ticket's version as the board holds it ('' — the interim post carries none)
