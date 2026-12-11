@@ -30,9 +30,9 @@ const state: Record<string, unknown> = { runner_id: 1, claim: null };
 (r as unknown as { state: unknown }).state = { get: () => state, set: () => {}, spool: join(home, 'spool.jsonl') };
 const claim = (r as unknown as { makeRun(path: string): unknown }).makeRun(home);
 (claim as { inflight: unknown }).inflight = { claimId: 1, ticket: 'baton:B-x', child: null, waiters: [] };
-const leg = (claim as { waitOut(leg: string, course: unknown): Promise<string> });
+const leg = (claim as { waitOut(leg: string, course: unknown, interrupted: () => boolean, loss: AbortSignal | undefined, since: number): Promise<boolean> });
 process.stdout.write('waiting\\n');
-void leg.waitOut('review', { graph: { shortWaits: [] } }).then(
+void leg.waitOut('review', { graph: { shortWaits: [] } }, () => false, undefined, Date.now()).then(
   (how) => process.stdout.write('done ' + how + '\\n'),
   (e) => process.stderr.write('REJECTED: ' + String(e) + '\\n'));
 `);

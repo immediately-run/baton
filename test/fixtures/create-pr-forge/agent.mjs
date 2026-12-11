@@ -17,6 +17,14 @@ if (leg === 'implement') {
     console.log(pr);
   }
 } else if (leg === 'review' || leg === 'review-resolution') {
+  if (process.env.TEST_REVIEW_SCOPE) {
+    const { BATON_REVIEW_DELTA: delta, BATON_REVIEW_OPEN: open } = process.env;
+    const since = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('BATON_REVIEW_SINCE')));
+    const findings = open ? JSON.parse(readFileSync(open, 'utf8')) : null;
+    const patches = delta ? findings.filter((item) => !item.merged).length === 1 ? readFileSync(delta, 'utf8')
+      : JSON.parse(readFileSync(delta, 'utf8')).map((item) => ({ ...item, delta: item.delta && readFileSync(item.delta, 'utf8') })) : null;
+    writeFileSync(process.env.TEST_REVIEW_SCOPE, JSON.stringify({ since, findings, patches, files: [open, delta].filter(Boolean) }));
+  }
   if (process.env.TEST_REVIEW_INSTRUCTIONS) writeFileSync(process.env.TEST_REVIEW_INSTRUCTIONS, readFileSync(process.env.BATON_INSTRUCTIONS));
   // B-433: record each start, then a blind pass writes its findings; the merge pass answers.
   const { BATON_PASS: pass, BATON_REVIEW_MODE: mode, BATON_PASS_OUTPUT: output, BATON_PASS_OUTPUTS: outputs } = process.env;

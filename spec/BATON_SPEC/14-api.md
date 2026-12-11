@@ -20,6 +20,11 @@ updates its `last_seen_at`. A destructive action takes `confirm: true` in its bo
 answer `rate-limited` or `quota` (R-BTN-135). Every request carries `Baton-Client` and every
 response `Baton-Client-Versions` (R-BTN-197).
 
+**Operator route compatibility.** The role-prefixed routes for messages, overrides, resync,
+scope resolution and retry batches below keep their original callers through the B-567
+transition. New clients use the shared routes. Retire the copies when R-BTN-197's `min`
+requires a release that uses the shared routes.
+
 **Arena routes.** Every `/v1/repositories[/…]` route below is also served as `/v1/arenas[/…]`,
 and every `repository` in a response is also named `arena` (R-BTN-371); the rows write the old
 prefix.
@@ -155,6 +160,12 @@ are in `report_refusals: [{index, …}]`, `session_url_refusal` and `session_joi
 | `GET/HEAD /v1/repositories/{repository}/stats` | reader | `?since=` | per station and leg, wait and run times; ends by reason and detail; suspensions; advice overridden; `off-graph` — aggregates and ids only | §5 |
 | `GET/HEAD /v1/repositories/{repository}/policy` | reader | — | unsigned policy and guarantees, with CLI compatibility fields | R-BTN-188, R-BTN-189 |
 | `POST /v1/repositories/{repository}/sequences/{kind}/next` | reader, or sync | `{floor?, for?}`, or an empty body; a body that is not JSON is `invalid-params` | `{kind, number}` | R-BTN-199 |
+| **Shared operator writes (R-BTN-129)** | | | | |
+| `POST /v1/runners/{runner}/messages` | administrator, owner, session (administrator, owner) | R-BTN-119's message body; `to_runner_id` must match the path | `{id}`; `forbidden` if the runner does not hold the ticket to stop in the caller's scope. An owner asking for status or wind-down must own every arena the runner is granted on or holds a claim in, with at least one live arena. | §6.9, §12.2, R-BTN-119 |
+| `POST /v1/repositories/{repository}/tickets/{ticket}/overrides` | administrator, owner, session (administrator, owner) | `{expedite?, hold?}` | `{ok: true}`; the ticket must belong to this arena | R-BTN-12 |
+| `POST /v1/repositories/{repository}/resync` | administrator, owner, session (administrator, owner) | `{repository}`, matching the path | `{ok: true}`; same dispatch, throttle and validation as `repo.resync` | R-BTN-73, R-BTN-94 |
+| `POST /v1/scope/{id}/resolve` | administrator, owner, session (administrator, owner) | `{}` | `{ok: true}`; `not-found` for no open finding in the caller's scope | §12.9 |
+| `POST /v1/repositories/{repository}/resolve` | administrator, owner, administrator session | `{decision: 'baton.retries', answer: 'retry' or 'park', station?, since?, dry_run?, confirm?}` | `{ok, answer, dry_run, tickets: [{ticket_id, station, opened_at}]}`; applying requires confirmation for an administrator key or session, as on the compatibility routes | R-BTN-122 |
 | **Owner** | | | | |
 | `POST /v1/owner/{repository}/tickets/{ticket}/resolve` | owner | `{restart, condition_id?}`; `condition_id` required when the ticket has more than one open condition taking a restart | `{ok: true}`; `invalid-params` for a restart the condition does not offer | R-BTN-163 |
 | `POST /v1/owner/{repository}/resolve` | owner | `{decision: 'baton.retries', answer: 'retry' or 'park', station?, since?, dry_run?}` | `{ok, answer, dry_run, tickets: [{ticket_id, station, opened_at}]}`; resolves the matching open retry conditions in one transaction, or lists them without writes for `dry_run`; `since` is an inclusive ISO 8601 UTC instant | R-BTN-127, R-BTN-122 |
