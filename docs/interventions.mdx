@@ -6007,3 +6007,11 @@ session's commands since 00:00 with this log and with GitHub.
   - Retried B-469 (1742) and B-568 (1745).
   - **#851** (hand-built; waits for the owner): with no `pr` and exactly one reviewed PR, a review's close writes on its `reviewedHeads` PR. `defaults-cli` and the launcher tests pass (139) with and without `GH_TOKEN`, as does `check:static`.
 - **Autonomous handling:** -
+
+## 2026-12-11 22:39 — B-498: the owner scopes its check to the current spec
+
+- **Host:** vltava2 (reported by its session)
+- **Tickets:** B-498
+- **Why it was needed:** review round 3 on #824 asked the owner whether the `recurring job` grep should cover `spec/BATON_SPEC_HISTORY.md`, the only place with matches.
+- **Resolution:** the owner, in this session: only what is currently valid is the spec. Committed the scoped exit check to #824's branch (8ac51289e; no claim held, ticket file only), where it prints nothing, and quoted the ruling on #824.
+- **Autonomous handling:** -
