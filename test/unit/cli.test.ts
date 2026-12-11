@@ -47,12 +47,29 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
       return Response.json(body);
     });
     const entries = pushersSpec('7@offline.test,deploy[bot],alice@GitLab.com,bob@tea.example.test:8443');
-    await expect(resolvePushers(entries, { readSettings, fetchImpl, env: { GITHUB_TOKEN: 'gh-test', GITLAB_TOKEN: 'gl-test', GITEA_TOKEN: 'tea-test' } })).resolves.toEqual({
+    await expect(resolvePushers(entries, { readSettings, fetchImpl, env: {
+      GITHUB_TOKEN: 'gh-test', GITLAB_TOKEN: 'gl-test', GITEA_TOKEN: 'public-tea-test',
+      BATON_GITEA_PUSHER_ORIGIN: 'https://tea.example.test:8443', BATON_GITEA_PUSHER_TOKEN: 'tea-test',
+    } })).resolves.toEqual({
       previews: ['deploy[bot] → 11 on github.com', 'alice → 22 on gitlab.com', 'bob → 33 on tea.example.test:8443'],
       pushers: [{ host: 'offline.test', id: '7' }, { id: '11' }, { host: 'gitlab.com', id: '22' }, { host: 'tea.example.test:8443', id: '33' }],
     });
     expect(fetchImpl).toHaveBeenCalledTimes(3);
     expect(readSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send a public token or a token for another port to a registered installation', async () => {
+    const readSettings = vi.fn(async () => ({ forge: 'github', web_base: 'https://git.example.test:8443/acme/docs' }));
+    const fetchImpl = vi.fn();
+    const env = {
+      GITHUB_TOKEN: 'public-test',
+      BATON_GITHUB_PUSHER_ORIGIN: 'https://git.example.test', BATON_GITHUB_PUSHER_TOKEN: 'custom-test',
+    };
+    for (const entry of ['alice', 'alice@git.example.test:8443']) {
+      await expect(resolvePushers(pushersSpec(entry), { readSettings, fetchImpl, env }))
+        .rejects.toThrow(`${entry}: set BATON_GITHUB_PUSHER_ORIGIN=https://git.example.test:8443 and BATON_GITHUB_PUSHER_TOKEN to look up users on git.example.test:8443 — use id[@host]`);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it.each(['alice@@github.com', 'a/b@github.com', 'alice@bad..host', 'alice@github.com:0', 'alice[team]', ''])('rejects malformed entry %j during planning', (entry) => {
@@ -81,13 +98,17 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
     const events: unknown[] = [];
     const settings = { forge: 'gitea', web_base: 'https://gitea.test/acme/docs', pushers: JSON.stringify([
       { host: 'github.com', id: '11' }, { host: 'gitlab.com', id: '22' }, { host: 'gitea.test', id: '33' }, { host: 'gitea.test', id: '44' },
-    ]) };
+      { host: 'enterprise.test', id: '55' },
+    ]), code_repos: [{ host: 'enterprise.test', forge: 'github' }] };
     vi.stubEnv('XDG_CONFIG_HOME', dir);
     vi.stubEnv('BATON_HOME', undefined);
     vi.stubEnv('GITHUB_TOKEN', 'gh-test');
     vi.stubEnv('GITLAB_TOKEN', 'gl-test');
-    vi.stubEnv('GITEA_TOKEN', 'tea-test');
-    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    vi.stubEnv('BATON_GITEA_PUSHER_ORIGIN', 'https://gitea.test');
+    vi.stubEnv('BATON_GITEA_PUSHER_TOKEN', 'tea-test');
+    vi.stubEnv('BATON_GITHUB_PUSHER_ORIGIN', undefined);
+    vi.stubEnv('BATON_GITHUB_PUSHER_TOKEN', undefined);
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
       if (url === 'https://api.github.com/users/alice') return Response.json({ login: 'alice', id: 11 });
       if (url === 'https://api.github.com/users/missing') return new Response(null, { status: 404 });
       if (url === 'https://api.github.com/user/11') return Response.json({ login: 'alice-renamed', id: 11 });
@@ -100,6 +121,7 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
       events.push(JSON.parse(String(init.body)));
       return Response.json({ ok: true });
     });
+    vi.stubGlobal('fetch', fetchImpl);
     const tty = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
     Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { events.push(String(chunk)); return true; });
@@ -114,8 +136,11 @@ describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (
       await expect(run('settings', 'docs', '--pushers', 'alice@github.com,22@gitlab.com', '--yes')).resolves.toBe(0);
       expect(events).toEqual(['alice → 11 on github.com\n', { pushers: [{ host: 'github.com', id: '11' }, { host: 'gitlab.com', id: '22' }] }]);
       events.length = 0;
+      fetchImpl.mockClear();
       await expect(run('grants', 'docs')).resolves.toBe(0);
-      expect(events).toEqual(['pusher: 11 (alice-renamed) on github.com\n', 'pusher: 22 (bob-renamed) on gitlab.com\n', 'pusher: 33 (carol) on gitea.test\n', 'pusher: 44 on gitea.test\n']);
+      expect(events).toEqual(['pusher: 11 (alice-renamed) on github.com\n', 'pusher: 22 (bob-renamed) on gitlab.com\n', 'pusher: 33 (carol) on gitea.test\n', 'pusher: 44 on gitea.test\n', 'pusher: 55 on enterprise.test\n']);
+      expect(fetchImpl.mock.calls.map(([url]) => url)).not.toContain('https://enterprise.test/api/v3/user/55');
+      expect(fetchImpl).toHaveBeenCalledTimes(5);
       expect(stdout).toHaveBeenLastCalledWith(`${JSON.stringify({ settings })}\n`);
     } finally {
       if (tty) Object.defineProperty(process.stdin, 'isTTY', tty);

@@ -74,6 +74,10 @@
 //   baton owner -i KEY settings REPO [--required-bar LEG|'*' --course C|'*' [--except a,b] --tag-prefix P]… | --no-required-bars
 //                             [--code-repos [<forge>:]<owner>/<name>[@<host>],… | none] [--forge-ids <repo id>,<owner id>]   (B-182, R-BTN-140)
 //                             [--pushers (login|id)[@host],… | none] [--yes]                                                         (B-573, R-BTN-139)
+//                Pusher lookups use <FORGE>_TOKEN on the public forge only. For a self-hosted forge,
+//                set BATON_<FORGE>_PUSHER_ORIGIN (e.g. https://git.example.com:8443, no path or
+//                trailing slash) and BATON_<FORGE>_PUSHER_TOKEN. Without a matching credential,
+//                use id[@host] to write; owner grants displays the stored ID without a login.
 //                [--retry 1h,4h --max-failed 3 | --retry default] [--transcript-repos a,b]
 //                [--runner-fault-tickets 3 --runner-fault-window 15m | --runner-fault-tickets default]
 //                [--unblocked-workflow .github/workflows/F.yml | --unblocked-workflow none] [--remind-after 24h]
@@ -916,14 +920,13 @@ export function pushersSpec(value) {
   });
 }
 
-/** Only use a custom host when the arena already identifies its forge. Never guess which token
- *  to send to an unfamiliar host. */
+/** Use the arena registration to identify a custom host's forge, not to authorize a token. */
 function pusherTarget(host, settings) {
   const known = publicForge(host);
   if (known) return { forge: known, host };
   const home = homeOf(settings);
   host ??= home?.host;
-  if (!host) return null;
+  if (typeof host !== 'string' || !pusherHost.test(host) || Number(host.split(':')[1]) > 65535) return null;
   const forge = host === home?.host ? home.forge : settings?.code_repos?.find((repo) => repo.host === host)?.forge;
   return ['github', 'gitlab', 'gitea'].includes(forge) ? { forge, host } : null;
 }
@@ -931,13 +934,21 @@ function pusherTarget(host, settings) {
 /** Read in either direction. A name match is exact (ignoring case), and a reverse lookup
  *  must return the very id requested. Reject unsafe JSON numbers rather than round an id. */
 async function forgeUser({ forge, host }, { login, id }, fetchImpl, env) {
-  const tokenName = `${forge.toUpperCase()}_TOKEN`;
+  const base = forgeApi(forge, host);
+  const prefix = forge.toUpperCase();
+  const isPublic = publicForge(host) === forge;
+  const tokenName = isPublic ? `${prefix}_TOKEN` : `BATON_${prefix}_PUSHER_TOKEN`;
+  if (!isPublic) {
+    const originName = `BATON_${prefix}_PUSHER_ORIGIN`;
+    const { origin } = new URL(base);
+    if (env[originName] !== origin) throw new Error(`set ${originName}=${origin} and ${tokenName} to look up users on ${host}`);
+  }
   const token = env[tokenName];
   if (!token) throw new Error(`no ${tokenName} to look up users on ${host}`);
   const path = login != null
     ? (forge === 'gitlab' ? `/users?username=${encodeURIComponent(login)}` : `/users/${encodeURIComponent(login)}`)
     : (forge === 'gitea' ? `/users/search?uid=${id}` : `${forge === 'github' ? '/user' : '/users'}/${id}`);
-  const res = await fetchImpl(`${forgeApi(forge, host)}${path}`, {
+  const res = await fetchImpl(`${base}${path}`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'baton-cli' },
     redirect: 'error', signal: AbortSignal.timeout(10_000),
   });
