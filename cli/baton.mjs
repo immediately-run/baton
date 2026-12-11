@@ -91,7 +91,7 @@
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
 //   baton tickets order [REPO | --ready] [-i KEY] [--runner-state FILE]
 //   baton board -i KEY REPO [--runner-state FILE]                    (B-90: the dashboard's view of one repository — its courses, head, mode, ready tickets)
-//   baton run [--home <checkout|home name>] [--repository ID] [--course ID] [--capabilities a,b] [--beat-every MS]
+//   baton run [--home <checkout|home name>] [--repository ID] [--course ID] [--capabilities a,b] [--beat-every-ms MS]
 //             [--harness opencode|claude-code] [--verbose]   (R-BTN-72: the runner loop; a home
 //             name resolves to its checkout, B-121)
 //   baton archive-refused STATE_VIEW RUN_ID TENANT_HOST TRANSCRIPT_REPO GIT_REMOTE

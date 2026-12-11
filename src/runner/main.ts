@@ -68,7 +68,7 @@ export interface RunArgs {
 }
 
 /** `baton run [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]
- * [--repository <id>] [--hostname <name>] [--capabilities a,b] [--beat-every <ms>]
+ * [--repository <id>] [--hostname <name>] [--capabilities a,b] [--beat-every-ms <ms>]
  * [--course <id>] [--lock <capability>=<path>]… [--test-harness] [--verbose]`.
  * Unknown flags are refused, never dropped. `--capabilities` narrows the grant: without it the
  * runner declares what the grant allows (B-86). `--home` keeps R-BTN-131's meaning for a
@@ -132,9 +132,9 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       const type = capability.slice(0, capability.indexOf(':'));
       if (!capability.includes(':') || !type || capability.endsWith(':') || !path) throw new Error(`--lock ${v}: <capability>=<path>, the capability an expanded <type>:<value> name`);
       out.locks[capability] = path;
-    } else if (a === '--beat-every') {
+    } else if (a === '--beat-every-ms') {
       const n = Number(value());
-      if (!Number.isInteger(n) || n < 50) throw new Error('--beat-every: an integer of at least 50 ms');
+      if (!Number.isInteger(n) || n < 50) throw new Error('--beat-every-ms: an integer of at least 50 ms');
       out.beatEvery = n;
     } else throw new Error(`${a}: not a flag of baton run`);
   }
@@ -151,7 +151,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
 export const RUN_USAGE = [
   'usage: baton runner start (or baton run) [--harness opencode|claude-code] [--home <checkout|home name>] [--url <url>] [--session <id>]',
   '                 [--repository <id>] [--hostname <name>] [--capabilities a,b]',
-  '                 [--beat-every <ms>] [--course <id>] [--executor <source>] [--concurrency <k>]',
+  '                 [--beat-every-ms <ms>] [--course <id>] [--executor <source>] [--concurrency <k>]',
   '                 [--config FILE] [--test-harness] [--verbose] [--restart-when-behind]',
   '',
   'Runs this machine\'s runner: it heartbeats, claims a ticket of a course its home checkout',
@@ -166,6 +166,7 @@ export const RUN_USAGE = [
   '  --legs a,b         claims and chains into only these named legs.',
   '  --max-legs <n>     suspends before running more than n legs in one claim (default 8).',
   '  --until <instant>  stops starting legs at this timestamp (ISO with time zone).',
+  '  --beat-every-ms <ms>  heartbeat cadence in milliseconds (minimum 50; default 120000).',
   '  --executor <source> how legs run (R-BTN-107): builtin (the default — child processes) or',
   '                      pinned:<dir>@sha256:<digest>, a host bundle loaded only when its digest',
   '                      matches. Also BATON_EXECUTOR; never read from the repository.',

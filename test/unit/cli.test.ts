@@ -13,6 +13,7 @@ import { formatDecision, listOnce, plain, watch, WATCH_EVERY_MS } from '../../cl
 import { Git, ORIGIN, course, cutover, hbBody, keyCall, setAdminKeys, setClock, setHumanKeys, sha256 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { ACTIONS, listsSession, matchAction } from '../../src/core/actions';
+import { parseRunArgs } from '../../src/runner/main';
 import { call as hostCall } from '#host';
 
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner';
@@ -326,6 +327,11 @@ describe('plan: one request per command', () => {
       method: 'GET', path: '/v1/repositories/docs/report/soak?max-stale-s=10800',
     });
     expect(() => plan('report', ['soak', 'docs', '--max-stale-hours', '3'], key)).toThrow('not a flag');
+  });
+
+  it('S-BTN-41: the runner heartbeat duration flag states its units', () => {
+    expect(parseRunArgs(['--beat-every-ms', '125'], {}).beatEvery).toBe(125);
+    expect(() => parseRunArgs(['--beat-every', '125'], {})).toThrow('not a flag');
   });
 
   it('refuses reset options combined with explicit settings', () => {
