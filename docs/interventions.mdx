@@ -5897,3 +5897,18 @@ session's commands since 00:00 with this log and with GitHub.
   - B-495 works as written. But it compares against the merge with the current main, so every main move between a red and its fix costs a round. Put to the owner as a possible ticket: retest only when the branch moved.
   - B-558 is left to run (round 14 of 30).
 - **Autonomous handling:** -
+
+## 2026-12-11 16:58 — B-495 defect: fix legs compare against an older claim's red
+
+- **Host:** vltava2 (reported by its session); the fix is for every runner
+- **Tickets:** B-574, B-558, B-500, B-575, B-566
+- **Why it was needed:** since about 12:30Z, every fix leg on vltava2 had retested without an agent. My earlier entry blamed main moving; that was wrong, as main last moved at 12:22Z.
+  - B-574's history: claim 1989 ran run-tests (red 4b22f4236, tree 4ac7db30), then fix in the same claim.
+  - `recordedRed` reads only `previous_attempts`, which excludes the active claim, so it compared against claim 1930's red (tree 73370a74) and called the candidate moved.
+  - The pinned runner (f7a69036) records no evidence on path legs (`claimRun.ts:1295`).
+- **Resolution:**
+  - **#844:** a run-tests earlier in the same claim is the newest gate. Its red is read where the path carries evidence; where it doesn't, the agent runs under B-231.
+  - The new S-BTN-380 case fails without the fix. `create-pr-forge` passes (64), and the launcher tests pass with `GH_TOKEN` set (219). The course follows main, so it takes effect when merged.
+  - Hand-built: waits for the owner.
+  - **B-566:** vltava2 reports its implement leg ended `contract-output` again. The owner's answer is a decision to remove docs, and the ticket needs docs actually gone. Put to the owner with the removal.
+- **Autonomous handling:** -
