@@ -11,7 +11,7 @@ tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "A release the runner ignores is reaped after 2 hours, or 15 minutes for a deadline, with no reason for the difference; there are five backoff shapes; exhausted_retry_s means two things; the lease is _s on the wire and _ms in the table. One unacknowledged-release time, one backoff value (first, factor, cap) used everywhere, and one unit suffix at every user-facing knob."
-updated: 2026-12-08
+updated: 2026-12-18
 ---
 
 **Brief:** the owner, 2026-12-08, in a Claude Code session acting on the [complexity review](../docs/review/2026-12-08-complexity-review.mdx), chose "Spec + tickets": amend the spec where nothing built changes, and file a ticket for every change that needs code.
@@ -20,7 +20,7 @@ updated: 2026-12-08
 
 **Review:** H5.
 
-**Depends on:** none. **Related:** B-549 (removes the provider half of `exhausted_retry_s`; whichever lands second keeps one name).
+**Depends on:** none. **Related:** B-591 (the course-configured half, after B-11); B-549 (removes the provider half of `exhausted_retry_s`; whichever lands second keeps one name).
 
 ### What happens now
 
@@ -28,14 +28,20 @@ A release the runner does not acknowledge is reaped after 2 hours, or after 15 m
 
 ### Plan
 
-1. **One unacknowledged-release time** for every reason, the spec's single value.
-2. **One backoff value** `{first_s, factor, cap_s}`, with the jitter R-BTN-122 states, used by every retry, reading and re-arm. The built settings migrate by a new numbered migration that maps each to the equivalent triple.
+**The owner's rulings, 2026-12-10** (in the supervisor's session, after this ticket's implement leg stopped on them):
+the scope splits, the reaping time is 2 hours, and legacy lists map to the nearest triple. Course-configured retry
+policies are B-591's, after B-11; this ticket covers the arena's policy and every built-in retry.
+
+1. **One unacknowledged-release time: 2 hours** for every reason, `leg-timeout` included (09-claims.md's
+   `alarm:leg-timeout` row and 07-conditions.md's 15 minutes change to it, same PR).
+2. **One backoff value** `{first_s, factor, cap_s}`, with the jitter R-BTN-122 states, used by every retry, reading and re-arm. The built settings migrate by a new numbered migration that maps each to the equivalent triple. A list no triple represents exactly maps to the nearest one: `first_s` the first wait, `factor` the second wait over the first (1 for a one-entry list), `cap_s` the largest wait; [60, 180, 240, 300] s becomes 60, ×3, cap 300.
 3. **Names.** `exhausted_retry_s` keeps only the held-ticket retry; any provider cap that survives B-549 has its own name.
 4. **Units.** Every user-facing knob, field and flag ends `_s` (or `_ms` where the spec says sub-second matters); internal column names may differ and are not shown.
 
 ### Exit criteria
 
-- [ ] Scenarios (S-BTN-n): a release ignored for any reason is reaped at the one time; two different retries with the same triple wait the same.
+- [ ] Scenarios (S-BTN-n): a release ignored for any reason, `leg-timeout` included, is reaped at 2 hours; two different arena-level retries with the same triple wait the same.
+- [ ] A migration test: [60, 180, 240, 300] s becomes `{first_s: 60, factor: 3, cap_s: 300}`.
 - [ ] A test lists every user-facing duration knob and asserts its suffix.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
