@@ -5758,3 +5758,23 @@ session's commands since 00:00 with this log and with GitHub.
     - Legacy retry lists that no capped geometric triple represents, such as [60, 180, 240, 300] s, have no migration rule.
 - **Resolution:** dependency and spec decisions are the owner's. Put to the owner with recommendations; B-568 is not retried until then.
 - **Autonomous handling:** -
+
+## 2026-12-11 08:05 — main red in leg sandboxes since #756; the queue deadlocked; dependency verdicts refused
+
+- **Host:** bering, vltava2
+- **Tickets:** B-434, B-271, B-498, B-573, B-589, B-313, B-469, B-499, B-500, B-558, B-569, B-570, B-574, B-575, B-581, B-583, B-584, B-587, B-580, B-588, B-568, B-591, B-508
+- **Why it was needed:**
+  - **Main red (my error).** #756 (B-434, hand-landed 23:26) carried my test change at `test/unit/defaults-cli.test.ts:3034`, which expects the review's `reviewedHeads` from a fake `gh`. In a leg sandbox `GH_TOKEN` is set, so `forgeClient` reads GitHub's REST API instead and the review returns no heads. My suites ran without a token, so they passed.
+    - Every run-tests since has been red. Fix legs pushed nothing and ended `blocked`.
+    - On bering: B-313, B-469, B-499, B-500, B-558, B-569, B-570, B-574, B-575, B-581, B-583, B-584, B-587.
+    - On vltava2: B-271, B-498, B-573, B-589.
+  - **Queue deadlock (my error).** The landing jobs waited with `pgrep -f 'land.sh 756…'`, and the `bash -c` shells that launched them were still alive with that text in their command lines. Nothing landed from 23:26 to 07:55.
+  - **Dependency verdicts.** B-580 and B-588 failed three and two times on `forge answered an invalid PR update order`, and their retries ran out. GitHub's `sort=updated` disagrees with the `updated_at` it returns: #830 (03:13:56) follows #829 (03:11:25). Deterministic, not a glitch.
+  - **B-568:** the owner ruled (split; 2 hours; nearest triple).
+- **Resolution:**
+  - **#837** unsets `GH_TOKEN` and `GITHUB_TOKEN` in that test and restores them. It reproduced with a token set, and now passes with either token and with neither. The merge waits for the owner's word (hand-built).
+  - Stopped the nine leftover launcher shells. The jobs moved at once: #763's suite and #811's landing started.
+  - **#839:** `listPrsUpdatedSince` reads an inversion instead of refusing it. Its new test fails without the fix. It takes effect at the CLI pin move.
+  - **#838:** B-568 rewritten with the rulings, and B-591 filed for the course half (depends on B-11 and B-568). `merge838.sh` merges it on green CI.
+  - **Afterwards:** retry the 17 blocked tickets once #837 lands, and B-580 and B-588 after the pin move. B-508's scope question (§9 row 13) goes to the owner.
+- **Autonomous handling:** -
