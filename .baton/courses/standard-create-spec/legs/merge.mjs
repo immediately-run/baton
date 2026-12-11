@@ -4106,7 +4106,7 @@ function forgeClient(repo, opts = {}, reader) {
         for (const raw of page) {
           const value = field(raw, "updated_at");
           const updated = typeof value === "string" ? Date.parse(value) : NaN;
-          if (!Number.isFinite(updated) || updated > previous) throw new Error("forge answered an invalid PR update order");
+          if (!Number.isFinite(updated)) throw new Error("forge answered an invalid PR update time");
           previous = updated;
           if (updated >= since) recent.push(adapter.head(raw));
         }
