@@ -4,7 +4,7 @@
 // path goes backwards. Must hold: W1's claim stays active (its path only lagged) and its next
 // advance succeeds; withdrawal releases W2; the backward move is not a fault for W3.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { advance, beat, claimItem, claimRow, cutover, Git, placed, register, rows, setClock, stateView } from '../helpers';
+import { advance, beat, claimItem, claimRow, cutover, Git, observe, placed, register, rows, setClock, stateView } from '../helpers';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const REVIEWED: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed']];
@@ -21,6 +21,29 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-34 progress is not staleness', () => {
+  it('does not flag or release a holder when an observation reserved before its advance posts a backward placement', async () => {
+    const { secret } = await register('vm-a');
+    const claim = await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
+    const id = claim.json.claim_id;
+    expect((await advance('vm-a', secret, id, { leg: 'fix' })).status).toBe(200);
+
+    // R3-1244 regression: the sync starts before the holder advances, but posts afterward.
+    const reservation = await observe();
+    expect(reservation.status).toBe(200);
+    expect(Number.isInteger(reservation.json.observation)).toBe(true);
+    expect((await advance('vm-a', secret, id, { reached: 'fixed', leg: 'review' })).status).toBe(200);
+    git.place('T-1', placed('filed', [], [['implement', 'ready']]));
+    expect(await git.post({ observation: reservation.json.observation })).toMatchObject({ status: 200, stale_released: 0 });
+
+    expect(await claimRow(id)).toMatchObject({ status: 'active' });
+    const reply = (await beat('vm-a', secret)).json;
+    expect(reply.claim.station).toBe('fixed');
+    expect(reply.claim.git.station).toBe('filed');
+    expect(reply.messages).toEqual([]);
+    expect((await stateView() as { needs_you: object }).needs_you).not.toHaveProperty('regressed');
+    expect(await rows("SELECT kind FROM events WHERE ticket_id = 'docs:T-1' AND kind IN ('regressed', 'discrepancy')")).toEqual([]);
+  });
+
   it('lag keeps the claim; a withdrawal ends it stale; a backward placement leaves the holder alone', async () => {
     const w1 = await register('vm-a', { lease_timeout_s: 86_400 });
     const w2 = await register('vm-b', { lease_timeout_s: 86_400 });

@@ -67,8 +67,8 @@ early, with a window so no running runner breaks.
 4. **Code and UI.** TypeScript identifiers (`workerApi.ts` → `runnerApi.ts`, `WorkerApi`,
    `worker_id` fields, `toWorker`, …), `src/ui/app.js`'s text and the heartbeat response's
    `worker_id` (sent as `runner_id` beside it until B-69).
-5. **Model.** `model/*.qnt` and `model/README.md` names, with every `@impl`/`@model` hash
-   re-stamped (`node scripts/check-model-links.mjs --stamp`) and a `model:pr` report.
+5. ~~**Model.** `model/*.qnt` and `model/README.md` names, with every `@impl`/`@model` hash
+   re-stamped (`node scripts/check-model-links.mjs --stamp`) and a `model:pr` report.~~
 
 ### Do not
 
@@ -86,12 +86,12 @@ early, with a window so no running runner breaks.
   pass, and only the second sets `legacy_names_at`.
 - Unit: the migration on a database at the previous schema keeps every row; `?worker=me` and
   `?runner=me` answer alike; differing `min_runner_version` and `min_worker_version` refused.
-- The full suite green on both hosts; `npm run model:links` green after re-stamping.
+- The full suite green on both hosts. ~~`npm run model:links` green after re-stamping.~~
 
 ### Exit criteria
 
 - [ ] no `worker` identifier left in `src/` (bar migrations, the Cloudflare host and the window's
-  accepted names), `cli/`, `test/` or `model/`
+  accepted names), `cli/` or `test/` ~~or `model/`~~
 - [ ] docs' PR merged
 - [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:wiki` green
 - [ ] merged under the review gate

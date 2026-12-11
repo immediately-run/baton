@@ -202,7 +202,7 @@ process for development and CI. Nothing crosses a tenant.
   - The dashboard shows each figure against the envelope (current counts, rates as 5-minute means).
     The alarm logs `capacity` when a figure crosses 80% upward and again when it falls back,
     and raises `baton.capacity` while it is over. The envelope refuses nothing; R-BTN-149's
-    caps do. `npm run test:load` proves it (§15).
+    caps do. `npm run test:load` checks the envelope against the stated workload and budgets (§15).
   - Beyond the envelope the answer is another Baton: arenas partition across Batons
     (R-BTN-56).
 - **R-BTN-196 (an idle runner's beat reads about nothing).** `status: partly B-580` Every write to a tenant's state
