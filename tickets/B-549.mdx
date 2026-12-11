@@ -32,13 +32,12 @@ updated: 2026-12-08
 2. **The executor's signal.** An executor that `provides` C (R-BTN-107) signals the runner to stop providing C, with a reason and a probe, and later to provide it again. The runner re-reads the executor's `provides` on that signal, not only at load (`loadExecutor`, `src/runner/executor.ts`), and withdraws or declares C again as in step 1.
 3. **In flight.** A leg running on C ends `released:blocked` on C: no attempt spent, no wait on the leg. Where the executor finds the account out while the leg runs, the executor itself makes that end (R-BTN-107, R-BTN-126).
 4. **Nobody can serve C:** the capability block (R-BTN-120), as for any undeclared capability.
-5. **Delete** `released:provider-exhausted` and `released:provider-suspended`, and every provider-exhaustion writer of `released:cannot-finish:capability`. The two ends are refused after the release that is R-BTN-197's `min` for the withdrawal; no wait row was ever written for them, so nothing migrates, and past claims keep their end reasons as history. `released:cannot-finish:capability` stays for a course source the runner cannot fetch (S-BTN-110) and a leg script's release.
+5. **Moved to [B-585](B-585.mdx)** (the owner, 2026-12-10): deleting the legacy provider ends waits for R-BTN-197's 14-day notice, so it is its own cutover ticket.
 6. **Readings stay** for an account shared across hosts (R-BTN-76): a reading that says the account is out makes every runner that serves it withdraw.
 
 ### Exit criteria
 
 - [ ] Scenarios (S-BTN-n): runner A withdraws C and runner B, declaring C, is offered the leg at once; A's leg in flight ends `released:blocked` and spends no attempt; an executor's withdraw signal takes C out of the runner's next heartbeat and puts it in `withdrawn`, its provide signal declares C again, and an executor-made `released:blocked` end on C spends no attempt; with no runner declaring C the leg carries the capability block; A declares C again after its probe and is offered legs. S-BTN-20 (pending) is tested as the spec now states it.
-- [ ] `rg -n "provider-exhausted|provider-suspended" src cli` finds nothing, and `rg -n "cannot-finish:capability" src cli` finds only the course-source end and the leg scripts' release list.
 - [ ] `npm test` and `npm run typecheck` green; merged under the review gate.
 
 ### Trust

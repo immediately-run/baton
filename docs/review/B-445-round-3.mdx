@@ -1,0 +1,15 @@
+---
+title: B-445 review round 3
+description: Time-bounded kept-session cleanup and recovery of a delivered timeout.
+---
+
+[Round 3](https://github.com/immediately-run/baton/pull/809#pullrequestreview-6285973998)
+reviewed `d822b3cc877bc092071e8ddfaff5c5390342ff8f`. Verdict: changes.
+
+- [Blocking: a stalled stop retry could hang a drain](https://github.com/immediately-run/baton/pull/809#discussion_r4877299199).
+  Fixed: the stop and its retry share one ten-second wait budget. S-BTN-210 verifies that
+  drain returns when the retry stalls and that the next runner cleans up the saved session.
+- [Blocking: a delivered leg timeout could strand a recovered claim](https://github.com/immediately-run/baton/pull/809#discussion_r4877299146).
+  Fixed: leave a recovered end's timeout delivery unacknowledged until settlement, and persist
+  the timeout end before sending it. S-BTN-210 verifies retry after a transport failure,
+  `released:leg-timeout`, one hand-off, and no remaining session.
