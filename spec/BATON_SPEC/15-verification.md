@@ -340,6 +340,7 @@ Scenarios for designs that are not built are in
 | Scenario | Must hold | Rule |
 |---|---|---|
 | S-BTN-368 release soak | With one claimable ticket among 77 ready, report idle slot-minutes and the remaining refusal codes. An owner resolve and an outside closure count; an answer to a person leg does not. A claim taking the second offer is an inversion, but a recorded advice override is not. Repeated ends without a changed head and stale tickets are reported, not declared prerequisite waits. Fixed bounds give stable JSON and the CLI's text ends with its verdict. | R-BTN-368 |
+| S-BTN-429 drawing a leg does not move a ticket | The same ticket on a course with and without `drawn_as` starts, runs a self-loop, and reaches its end along the same path. A sync carrying a bad hint keeps the previous course and reports the leg and field. | R-BTN-69, R-BTN-50 |
 
 ### Pending retirement
 

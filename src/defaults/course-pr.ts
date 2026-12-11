@@ -129,7 +129,7 @@ export const CREATE_PR_COURSE = {
   },
   legs: {
     implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
-    'run-tests': { from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], max_runs: 30, autonomous: true, label: 'Run the deterministic tests' },
+    'run-tests': { from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], drawn_as: 'check', max_runs: 30, autonomous: true, label: 'Run the deterministic tests' },
     // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
     // findings goes through fix and the gate first; the answer itself grants its one review.
     // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not

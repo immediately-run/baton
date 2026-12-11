@@ -189,7 +189,8 @@ Not built, each a design its rule below still states:
   - **Drawn as an edge.** Every course view (**Courses**, a ticket's path, `baton leg why`)
     draws each leg as an edge in one state — `ready`, `running`, `blocked` (each unmet
     prerequisite's kind, `since`, `until`, `found`), `backing-off` or `not-queued` — never as a
-    station, in colour and a text label (§11).
+    station, in colour and a text label (§11). In the course graph, a check tag is another
+    rendering of that same leg and state (R-BTN-69).
 
 - **Asking about blocks** (R-BTN-75).
   - `GET /v1/repositories/{repository}/tickets/{ticket}/blocks[?runner=me]` → `{blocked,

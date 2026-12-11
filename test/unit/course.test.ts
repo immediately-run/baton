@@ -20,6 +20,40 @@ describe('validateCourse (R-BTN-69)', () => {
     expect(validateCourse(roadmapPr)).toEqual([]);
   });
 
+  it('accepts forward and check, including a check with an additional outcome', () => {
+    const c = copy();
+    c.legs.implement.drawn_as = 'forward';
+    c.legs.review.to = ['pr-open', 'fixed', 'reviewed'];
+    c.legs.review.drawn_as = 'check';
+    expect(validateCourse(c)).toEqual([]);
+  });
+
+  it.each(['loop', null, false])('refuses drawn_as: %s at the leg field', (drawn_as) => {
+    const c = copy();
+    c.legs.review.drawn_as = drawn_as;
+    expect(rules(c)).toEqual(['shape legs.review.drawn_as']);
+  });
+
+  it('refuses check when one of its from stations is not an outcome', () => {
+    const c = copy();
+    c.legs.review.to = ['fixed', 'reviewed'];
+    expect(validateCourse(c)).toEqual([]);
+    c.legs.review.drawn_as = 'check';
+    expect(only(c, 'shape')).toMatchObject([{ path: 'legs.review.drawn_as', message: expect.stringContaining('every from station in to') }]);
+  });
+
+  it.each([
+    ['person', { to: 'pr-open', kind: 'person', asks: 'owner' }],
+    ['fact', { to: 'pr-open', arrives: { fact: 'pr-opened' } }],
+    ['reconcile', { reconciles: { to: { merged: null } } }],
+  ])('refuses check on a %s leg even with an in-place outcome', (name, fields) => {
+    const c = copy();
+    c.legs[name] = { from: ['pr-open'], max_runs: 2, ...fields, drawn_as: 'forward' };
+    expect(validateCourse(c)).toEqual([]);
+    c.legs[name].drawn_as = 'check';
+    expect(only(c, 'shape')).toMatchObject([{ path: `legs.${name}.drawn_as`, message: expect.stringContaining('not allowed') }]);
+  });
+
   it('passes a leg with outcomes, a contract, bounds and renames', () => {
     const c = copy();
     c.stations['changes-requested'] = { label: 'Changes requested' };
