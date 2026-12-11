@@ -61,6 +61,10 @@ for sync wants (B-559), and runners write git themselves.
   An issue ticket is Baton's for its whole life: the sync neither creates nor drops it, and can
   close it only on a withdrawal from the source
   ([issues decision 1](../../spec/proposals/issues.md#13-decisions)).
+  The sync announces an edit that would quieten an open episode as a narrowing (including a
+  withdrawal), takes it only when the file's last change is recorded as human, and never takes it
+  for `alert-factory` ([issues decision 1](../../spec/proposals/issues.md#13-decisions),
+  [§5.4](../../spec/proposals/issues.md#54-episodes-the-issue-tickets)).
 - **One Baton serves an arena.** Two boards for one arena drift and contradict
   (the owner's decision, 2026-10-21); there is no staging instance — every arena's config repository
   binds to production, so a second deployment would hold nothing and test nothing (the owner,

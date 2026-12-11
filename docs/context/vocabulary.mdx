@@ -316,7 +316,9 @@ The next entries describe the decided design, not yet built.
 
 **Baton-created ticket** ([decisions 1 and 8](../../spec/proposals/baton-born-tickets.md#12-decisions)).
 A ticket Baton creates from a person's start (`course.start`), a trigger or an issue occurrence,
-with no ticket-source record unless its course asks for one.
+with no ticket-source record unless its course asks for one; canary episodes are never written
+even if the course asks ([issues decision 1](../../spec/proposals/issues.md#13-decisions),
+[§5.4](../../spec/proposals/issues.md#54-episodes-the-issue-tickets)).
 
 **Parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#12-decisions),
 [§3](../../spec/proposals/baton-born-tickets.md#3-terms)). A definition in git of a trigger and
@@ -352,9 +354,10 @@ deployment's content store, named by a `std:content@1` pointer.
 one trigger key, such as a job starting or its scheduled fire being missed.
 
 **Episode** ([issues decision 1](../../spec/proposals/issues.md#13-decisions),
-[§3](../../spec/proposals/issues.md#3-terms)). One pass of an issue through its alert course,
-from its first occurrence or a regression to resolution, as a Baton-created ticket with no parent
-unless it is a canary episode.
+[§3](../../spec/proposals/issues.md#3-terms), [§10.1](../../spec/proposals/issues.md#101-the-canary)).
+One pass of an issue through its alert course: an ordinary episode is a parentless Baton-created
+ticket that runs from first occurrence or regression to resolution, while a canary episode is a job
+that runs from its scheduled fire until every channel has a send outcome, on an issue that is never resolved.
 
 **Canary** ([issues decisions 1 and 6](../../spec/proposals/issues.md#13-decisions),
 [§10.1](../../spec/proposals/issues.md#101-the-canary)). The hourly proof that a notifying alert

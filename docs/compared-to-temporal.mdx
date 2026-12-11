@@ -6,7 +6,8 @@ order: 20
 ---
 
 Baton and [Temporal](https://temporal.io) both coordinate long-running, multi-step work that
-must survive crashes. They differ in what they keep so work can resume, and where it resumes.
+must survive crashes. They differ in what they keep so work can resume, and where it resumes
+([Baton's jobs design, decisions 1, 3 and 4](../spec/proposals/baton-born-tickets.md#12-decisions)).
 The rules referred to (`R-BTN-n`) are in `BATON_SPEC`, this repository's `spec/BATON_SPEC/`; the index
 `spec/BATON_SPEC.md` names each one's file.
 
@@ -16,7 +17,8 @@ The rules referred to (`R-BTN-n`) are in `BATON_SPEC`, this repository's `spec/B
   event history, and the code re-runs deterministically against that history to rebuild its
   state.
 - **Baton** holds the live course record and leases, not a workflow replay log
-  ([the ledger and the cache](context/architecture.mdx#the-ledger-and-the-cache)). Git holds the
+  ([the ledger and the cache](context/architecture.mdx#the-ledger-and-the-cache);
+  [jobs decisions 1 and 3](../spec/proposals/baton-born-tickets.md#12-decisions)). Git holds the
   course definitions and the evidence for git-backed work; in the
   [decided jobs design, not yet built](../spec/proposals/baton-born-tickets.md#12-decisions)
   (decisions 1–3), jobs can start and move without a ticket file or a git write.
