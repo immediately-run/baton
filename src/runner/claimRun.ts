@@ -49,6 +49,7 @@ export interface Resume {
   seq: number | null;
   ctx: Record<string, unknown>;
   handle: Handle;
+  startedAt?: number;
   reviewTicketDir?: string;
   kept?: PersistedClaim['kept'];
   lifecycle?: SessionLifecycle;
@@ -101,6 +102,7 @@ interface Inflight {
   /** B-108: when that leg started — the beat's liveness line reads its duration. */
   legAt: number;
   child: LegChild | null;
+  reattached?: boolean;
   /** Resolved by the next tick's view of the snapshot's next legs (the short-wait re-read). */
   waiters: ((next: NextLegs | null) => void)[];
 }
@@ -335,7 +337,7 @@ export class ClaimRun {
   /** The release messages routed to this claim, acknowledged when it ends. */
   private readonly toAck: number[] = [];
   /** R-BTN-72 (B-188): the running leg's place, persisted for a restart's reattach. */
-  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept'> = {};
+  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'leg_started_at' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir' | 'kept'> = {};
   /** Kept separately from the running leg's context, which may omit the ticket file. */
   verifiedTicketText?: string;
   private reviewTicketDir?: string;
@@ -447,7 +449,7 @@ export class ClaimRun {
 
   get heartbeatLeg() {
     const leg = this.inflight;
-    return leg && { claimId: leg.claimId, ticket: leg.ticket, leg: leg.leg, legAt: leg.legAt, running: leg.child != null };
+    return leg && { claimId: leg.claimId, ticket: leg.ticket, leg: leg.leg, legAt: leg.legAt, running: leg.child != null || leg.reattached === true, handle: this.session?.handle };
   }
 
   acceptHeartbeatReports(linkSeq: number | undefined, finishedSeq: number | undefined, readySeq?: number): void {
@@ -1160,7 +1162,7 @@ export class ClaimRun {
     const { course, scratch, signedControl, ticketFile } = prepared;
     const { at, legName, nextLegs, gitPath, runId, handoffUrl, resume, advice, resuming } = state;
     // B-108: the leg's own start — its clock (the beat's liveness line) and a fresh drain.
-    if (this.inflight) { this.inflight.leg = legName; this.inflight.legAt = this.o.now(); }
+    if (this.inflight) { this.inflight.leg = legName; this.inflight.legAt = resuming?.startedAt ?? this.o.now(); }
     this.legLineAt = null;
     // B-335 (R-BTN-63): Baton's number for the run; else git's runs, which already hold this
     // claim's finished legs — counted once (the claim's own legs were once added again, so a
@@ -1224,7 +1226,11 @@ export class ClaimRun {
       this.localOrder = { by: pre.by, ran_at: pre.ran_at };
       this.o.log(`baton: ${ticket}'s ${legName} ran offline at ${pre.ran_at} under ${pre.by}'s order — its result is reported now, gated as usual (R-BTN-202)`);
     }
-    const outcome = usePre ? { kind: 'ok' as const, result: pre.result } : resuming ? await this.reattachedLeg(course, legName, resuming.handle, ctx) : await this.runLeg(course, legName, ctx, scratch);
+    const inflight = this.inflight;
+    if (inflight && resuming) inflight.reattached = true;
+    const outcome = usePre ? { kind: 'ok' as const, result: pre.result }
+      : resuming ? await this.reattachedLeg(course, legName, resuming.handle, ctx).finally(() => { if (inflight) inflight.reattached = false; })
+        : await this.runLeg(course, legName, ctx, scratch);
     state.resuming = undefined;
     const script = course.scripts.get(legName) ?? null;
     if (outcome.kind === 'ok' || outcome.kind === 'crashed') {
@@ -1864,6 +1870,7 @@ export class ClaimRun {
     }
     this.place = {
       run_id: typeof ctx.run_id === 'string' ? ctx.run_id : null, seq: this.legSeq, leg,
+      leg_started_at: this.inflight?.legAt,
       at: String((ctx.claim as { station?: unknown } | undefined)?.station ?? ''), handle: data, ctx,
       ...(this.reviewTicketDir ? { review_ticket_dir: this.reviewTicketDir } : {}),
       ...(kept ? { kept } : {}),
