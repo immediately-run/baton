@@ -312,12 +312,53 @@ claim like any other, leased, on legs whose course allows sessions; fenced where
 a lapsed one is requeued, and its next claimant is told the head the lapsed claim last reported.
 It meets `human-operator`, so a person may work an operator leg in their own session.
 
-**Baton-created ticket** ([proposed, not built](../../spec/proposals/baton-born-tickets.md)). A
-ticket Baton creates — from a person's start (`course.start`), a trigger or an issue — which lives
-in Baton with no ticket-source file unless its course's `record` asks for one; a runner writes
-that file after, through the source's `file(ticket)`, and nothing waits for it
-(`baton.ticket-unwritten` when it is 6 hours late). Baton keeps its start text, at most 1,024
-Unicode code points, until a post shows the file, which makes its store-owned fields the store's.
+The next entries describe the decided design, not yet built.
+
+**Baton-created ticket** ([decisions 1 and 8](../../spec/proposals/baton-born-tickets.md#12-decisions)).
+A ticket Baton creates from a person's start (`course.start`), a trigger or an issue occurrence,
+with no ticket-source record unless its course asks for one.
+
+**Parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#12-decisions),
+[§3](../../spec/proposals/baton-born-tickets.md#3-terms)). A definition in git of a trigger and
+the jobs it makes, kept in a ticket source or declared as an arena parent.
+
+**Arena parent** ([decisions 2 and 9](../../spec/proposals/baton-born-tickets.md#12-decisions),
+[§5.1](../../spec/proposals/baton-born-tickets.md#51-a-parent)). A parent declared in the arena's
+`.baton/baton.json` instead of in a ticket source.
+
+**Job** ([decision 9](../../spec/proposals/baton-born-tickets.md#12-decisions)). The Baton-created
+child ticket for one firing of a parent's trigger, distinct from an
+[R-BTN-76 resource instance](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3),
+a forge's CI job, a sync job or a cron job on another host.
+
+**Trigger** ([decisions 2 and 5](../../spec/proposals/baton-born-tickets.md#12-decisions),
+[§5.2](../../spec/proposals/baton-born-tickets.md#52-trigger-kinds)). What starts a parent's job:
+a scheduled fire time, an HTTP request, a broker message or a person's start.
+
+**Trigger key** ([decision 6](../../spec/proposals/baton-born-tickets.md#12-decisions),
+[§5.3](../../spec/proposals/baton-born-tickets.md#53-the-trigger-request)). The idempotency key
+for one trigger, scoped to its parent and source.
+
+**Receiver** ([decision 5](../../spec/proposals/baton-born-tickets.md#12-decisions)). A process that
+accepts HTTP requests or broker messages and asks Baton for jobs without running legs or keeping
+a queue of its own.
+
+**Payload** ([decision 4](../../spec/proposals/baton-born-tickets.md#12-decisions),
+[§7](../../spec/proposals/baton-born-tickets.md#7-the-content-store)). A job's input in the
+deployment's content store, named by a `std:content@1` pointer.
+
+**Outcome** ([decision 6](../../spec/proposals/baton-born-tickets.md#12-decisions),
+[§8.4](../../spec/proposals/baton-born-tickets.md#84-outcomes-states-and-flags)). What became of
+one trigger key, such as a job starting or its scheduled fire being missed.
+
+**Episode** ([issues decision 1](../../spec/proposals/issues.md#13-decisions),
+[§3](../../spec/proposals/issues.md#3-terms)). One pass of an issue through its alert course,
+from its first occurrence or a regression to resolution, as a Baton-created ticket with no parent
+unless it is a canary episode.
+
+**Canary** ([issues decisions 1 and 6](../../spec/proposals/issues.md#13-decisions),
+[§10.1](../../spec/proposals/issues.md#101-the-canary)). The hourly proof that a notifying alert
+course's real delivery path works, exercised by episodes that are jobs of its canary parent.
 
 **Duty** ([proposed, not built](../../spec/proposals/security.md)). Work a runner key's grant
 admits beside running legs — delivering notifications, reading forge facts, receiving triggers. The policy admits a
