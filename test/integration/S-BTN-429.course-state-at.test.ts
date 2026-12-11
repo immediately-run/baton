@@ -1,6 +1,6 @@
 // S-BTN-429 (B-575, BATON_SPEC §14): a leg's state by station, on both hosts.
 import { expect, it } from 'vitest';
-import { course, placed, rows, sessionCall } from '../helpers';
+import { course, placed, seedTicketBlock, seedTicketOverride, sessionCall } from '../helpers';
 import { courseFixture, FILE, H } from '../lib/courseFixture';
 import type { CourseLeg } from '../../src/dashboard/screens/courses/types';
 
@@ -12,13 +12,12 @@ it('splits a three-source leg by station in full and summary reads, omitting the
   git.place('C1', placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['review', 'waiting', 'ci']]));
   git.add('C2', {}, placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['review', 'ready']]));
   expect((await git.post()).status).toBe(200);
-  await rows(`INSERT INTO ticket_overrides (ticket_id, retry_after, set_by, set_at)
-    VALUES ('docs:C2', ?, 'test', ?)`, now + H, now);
+  await seedTicketOverride({ ticket_id: 'docs:C2', retry_after: now + H, set_by: 'test', set_at: now });
   // Two refs in one group count once; a different kind for the same ticket counts again.
-  await rows(`INSERT INTO ticket_blocks (repository_id, ticket_id, leg, kind, ref, since) VALUES
-    ('docs', 'docs:B1', '', 'ticket', 'docs:A1', ?),
-    ('docs', 'docs:B1', '', 'ticket', 'docs:A2', ?),
-    ('docs', 'docs:B1', 'review', 'resource', 'ci', ?)`, now, now, now);
+  const block = { repository_id: 'docs', ticket_id: 'docs:B1', since: now };
+  await seedTicketBlock({ ...block, leg: '', kind: 'ticket', ref: 'docs:A1' });
+  await seedTicketBlock({ ...block, leg: '', kind: 'ticket', ref: 'docs:A2' });
+  await seedTicketBlock({ ...block, leg: 'review', kind: 'resource', ref: 'ci' });
 
   for (const query of ['', '?summary=1']) {
     const res = await sessionCall(cookie, `/v1/repositories/docs/courses/roadmap-pr${query}`);
