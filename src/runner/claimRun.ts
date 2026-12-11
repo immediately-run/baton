@@ -962,6 +962,10 @@ export class ClaimRun {
         courseSourceAt(this.o.home, pin, selected) !== courseSourceAt(this.o.home, settingsSha, selected) ||
         git(this.o.home, ['diff', '--name-only', pin, courseSha, '--', ...CONTROL_GROUPS.course]).trim() !== ''
       )) throw new Error(`course pin ${pin} differs from the verified course control`);
+      if (pin && claim.control?.required && git(this.o.home, ['diff', '--name-only', pin,
+        signedControl.overrides ?? claim.snapshot_sha, '--', ...CONTROL_GROUPS.overrides]).trim() !== '') {
+        throw new Error(`course pin ${pin} differs from the verified override control`);
+      }
       if (reattached && typeof reattached.ctx.course_sha === 'string' && reattached.ctx.course_sha !== pin) {
         throw new Error('the runner course pin changed since the reattached leg started');
       }
@@ -995,7 +999,7 @@ export class ClaimRun {
     // at the snapshot — so concurrent legs never write one tree, and its audit reads its own refs.
     if (!reattached && this.checkout !== this.o.home) {
       try {
-        await prepareClone(this.o.home, this.checkout, String(claim.snapshot_sha), typeof claim.default_branch === 'string' && claim.default_branch !== '' ? claim.default_branch : null);
+        await prepareClone(this.o.home, this.checkout, String(claim.snapshot_sha), typeof claim.default_branch === 'string' && claim.default_branch !== '' ? claim.default_branch : null, course.pinnedHomeSha);
       } catch (e) {
         this.o.log(`baton: ${ticket}'s checkout ${this.checkout} could not be prepared (${msg(e)})`);
         dropCourse(course.scratch);

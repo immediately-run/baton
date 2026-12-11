@@ -54,8 +54,9 @@ Designs for this section that are not built are on the proposal page
     leg overrides (R-BTN-131). Any
     other file in the config repository's sourced course directory fails the sync, naming the path.
   - **Readers name a commit.** The sync reads `.baton/` at the commit it posts
-    (R-BTN-105), the runner uses its course selection (R-BTN-72) and the claim's `snapshot_sha` for ticket reads (R-BTN-143), and
-    re-verification at the commit it verifies (R-BTN-5), so all three use the same bytes.
+    (R-BTN-105). The runner selects course bytes under R-BTN-72; for ticket reads it uses the
+    claim's `snapshot_sha` (R-BTN-143). Re-verification reads at the commit it verifies
+    (R-BTN-5), so a read and its verification at the same commit use the same bytes.
     Station functions and ticket sources run through the wrapper (R-BTN-133) in a read-only
     worktree of that commit, never in `ctx.checkout`.
   - **`baton repo init`** (R-BTN-127) writes a standard course's `courses[]` entry with the source
@@ -78,7 +79,7 @@ Designs for this section that are not built are on the proposal page
 
 - **R-BTN-69 (the course file).** `status: partly B-353 B-354 B-329` `course.json` in the course directory is the course's whole
   state machine, in a schema core owns. The sync posts it with every board (§4); the runner
-  loads the same file at each claim's snapshot.
+  loads the file for its selected course commit (R-BTN-72).
 
   ```json
   { "start": "filed", "start_leg": "implement", "end": ["merged"], "short_waits": ["ci"],

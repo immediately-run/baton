@@ -157,7 +157,7 @@ export const CLONE_TIMEOUT_MS = 10 * 60_000;
  *  tree is then put at the claim's snapshot on `branch` (the default branch, as B-228 puts the
  *  home), forced and cleaned of untracked files: the clone is the runner's, and what an earlier
  *  claim left in it was that claim's to push. */
-export async function prepareClone(home: string, dir: string, sha: string, branch: string | null): Promise<void> {
+export async function prepareClone(home: string, dir: string, sha: string, branch: string | null, coursePin?: string): Promise<void> {
   if (!existsSync(join(dir, '.git'))) {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dirname(dir), { recursive: true });
@@ -176,6 +176,15 @@ export async function prepareClone(home: string, dir: string, sha: string, branc
   } catch {
     // The snapshot is in the home's objects but on no ref there (a fetched FETCH_HEAD): by id.
     await gitAsync(dir, ['fetch', '-q', '--no-tags', home, sha], CLONE_TIMEOUT_MS);
+  }
+  if (coursePin) {
+    // The operator's pin need not be reachable from any of the refreshed refs.
+    try {
+      await gitAsync(dir, ['rev-parse', '--verify', '--quiet', `${coursePin}^{commit}`], CLONE_TIMEOUT_MS);
+    } catch {
+      await gitAsync(dir, ['fetch', '-q', '--no-tags', home, coursePin], CLONE_TIMEOUT_MS);
+    }
+    await gitAsync(dir, ['update-ref', 'refs/baton/home/course-pin', coursePin], CLONE_TIMEOUT_MS);
   }
   await gitAsync(dir, ['checkout', '-q', '-f', '-B', branch ?? 'baton-claim', sha], CLONE_TIMEOUT_MS);
   await gitAsync(dir, ['clean', '-fdq'], CLONE_TIMEOUT_MS);
@@ -277,6 +286,12 @@ export async function loadCourse(home: string, sha: string, course: string, sett
     const leg = name.split('/').pop()!.slice(0, -4);
     const bytes = readAt(home, sha, `.baton/courses/${course}/legs/${name}`);
     if (bytes == null) continue;
+    // Historical generated local stubs read both the graph and ticket through snapshot.sha.
+    // Do not change that SHA or run a stub that does not understand the separate course pin.
+    if (pin && /^\/\/ src\/defaults\/(?:stub-runtime|course-pr)\.ts$/m.test(bytes) && !bytes.includes('/*! @baton-course-pin-aware */')) {
+      dropCourse(scratch);
+      throw new CourseSourceUnavailable(`course pin ${pin} contains a historical local launcher (${name}) that reads the claim snapshot for course files; select a commit with pin-aware launchers`);
+    }
     const to = join(scratch, `${leg}.mjs`);
     writeFileSync(to, bytes, { mode: 0o600 });
     scripts.set(leg, to);

@@ -6143,7 +6143,7 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
         throw new LegError("error.spec", "this runner cannot enforce reads_only (R-BTN-183)");
       }
       const overrideSha = ctx.signed_control?.overrides;
-      const readSha = !spec.tests && typeof overrideSha === "string" && overrideSha !== "" ? overrideSha : sha3;
+      const readSha = ctx.course_sha ?? (!spec.tests && typeof overrideSha === "string" && overrideSha !== "" ? overrideSha : sha3);
       if (!hasPath(ctx.checkout, readSha, overridePath)) return standard2(ctx);
       const dir = mkdtempSync3(join7(tmpdir3(), "baton-override-"));
       try {
@@ -6924,6 +6924,7 @@ export {
   run,
   standard
 };
+/*! @baton-course-pin-aware */
 /*! Bundled license information:
 
 xmlchars/xml/1.0/ed5.js:

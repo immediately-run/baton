@@ -297,7 +297,7 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
         throw new LegError('error.spec', 'this runner cannot enforce reads_only (R-BTN-183)');
       }
       const overrideSha = ctx.signed_control?.overrides;
-      const readSha = !spec.tests && typeof overrideSha === 'string' && overrideSha !== '' ? overrideSha : sha;
+      const readSha = ctx.course_sha ?? (!spec.tests && typeof overrideSha === 'string' && overrideSha !== '' ? overrideSha : sha);
       if (!hasPath(ctx.checkout, readSha, overridePath)) return standard(ctx);
       const dir = mkdtempSync(join(tmpdir(), 'baton-override-'));
       try {
@@ -389,8 +389,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const courseSha = ctx.course_sha ?? (typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha);
   let reviewLimit: number | undefined;
   if (course === 'create-pr' && leg === 'review') {
-    // B-324: course.json is board data, not part of the signed executable group. Use
-    // the posted snapshot for its limit; keep scripts and instructions at the signed pin.
+    // B-324: course.json is not part of the signed executable group. In branch mode use
+    // the posted snapshot for its limit; a fixed course pin selects its own graph.
     // Comparison replay selects its own graph while retaining the recorded ticket inputs.
     const graphSha = ctx.replay?.against ?? ctx.course_sha ?? sha;
     // B-139: a sourced course's home holds no course file; the shipped graph's bound stands.

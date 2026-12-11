@@ -84,7 +84,7 @@ async function runSourced(ctx, id, source, standard) {
     return sha;
   };
   const instructionsSha = ctx.course_sha ?? snapshot('course');
-  const overridesSha = snapshot('overrides');
+  const overridesSha = ctx.course_sha ?? snapshot('overrides');
   const entries = (sha) => git('ls-tree', '-z', sha, '--', `${base}/`).toString().split('\0').filter(Boolean);
   const find = (rows, match) => rows.flatMap((row) => {
     const [meta, name] = row.split('\t');

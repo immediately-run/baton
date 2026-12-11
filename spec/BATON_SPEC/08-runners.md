@@ -285,7 +285,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     session it cannot reach ends its claim `released:cannot-finish:transient`. Past the lease
     its claims are reaped (§9.5).
   - **Loading.** The runner uses the claim answer's `course_id`, but reads its graph, scripts
-    and instructions from a fixed commit. For the CLI's own repository this defaults to the
+    and instructions from a fixed commit, with home instructions and run overrides from the
+    fixed home commit. A historical generated local launcher that reads course files from the
+    ticket snapshot is refused in pinned mode. For the CLI's own repository this defaults to the
     CLI commit. The operator may set `--course-commit` (or `BATON_COURSE_COMMIT`) to another
     full commit in the home repository. Other arenas use that setting for their own courses
     or use the source declarations in the home's startup commit (R-BTN-134). The start log

@@ -1,13 +1,15 @@
 // S-BTN-313 (BATON_SPEC §15, R-BTN-22, R-BTN-34, R-BTN-72), Node only: a real local
 // Baton, git checkouts, and legs that finish across a course update.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { call as hostCall } from '#host';
 import { BatonApi } from '../../src/runner/api';
 import { cliBehind, readCliPin } from '../../src/runner/cliPin';
 import { git } from '../../src/defaults/git.mjs';
+import { dropCourse, loadCourse, prepareClone, sourceContext } from '../../src/runner/home';
 import { checkDeclaredCourses } from '../../src/core/validate';
 import { courseReader, refreshHome, runMain, servedCourses } from '../../src/runner/main';
 import { Runner } from '../../src/runner/runner';
@@ -15,6 +17,11 @@ import { claimItem, course, cutover, ORIGIN, placed, register, rows, setClock, s
 import relay from '../fixtures/courses/relay/course.json';
 
 const settings = '.baton/baton.json';
+const root = resolve(import.meta.dirname, '../..');
+const historical = 'f7a69036ba7e5f2eb4074d336cfcb49329d060c7';
+const hasHistorical = spawnSync('git', ['-C', root, 'cat-file', '-e', `${historical}^{commit}`]).status === 0;
+const localCourse = '.baton/courses/create-pr';
+const gate = `${localCourse}/legs/run-tests.mjs`;
 const graph = { ...relay, legs: { ...relay.legs, build: { ...relay.legs.build, requires: undefined } } };
 const writeCourses = (repo: string, version: number) => writeFileSync(join(repo, settings), JSON.stringify({ courses: [{ id: 'relay', version }] }));
 const commit = (repo: string) => {
@@ -125,6 +132,52 @@ it.each(['cli pin', 'explicit pin', 'branch'] as const)('S-BTN-430 selects the c
     try { await work; } finally { vi.unstubAllEnvs(); }
   }
 }, 30_000);
+
+it('S-BTN-430 fetches a tag-only pin into a reused clone and runs the pinned local override', async () => {
+  const slot = join(dir, 'slot');
+  await prepareClone(home, slot, start, 'main');
+  git(source, ['switch', '-q', '--detach']);
+  mkdirSync(join(source, localCourse, 'legs'), { recursive: true });
+  writeFileSync(join(source, localCourse, 'course.json'), JSON.stringify({ ...graph, test_script: 'old' }));
+  writeFileSync(join(source, gate), readFileSync(join(root, gate)));
+  const override = join(source, gate.replace(/\.mjs$/, '.run.mjs'));
+  writeFileSync(override, `export const run = (ctx) => ({ override: 'old', snapshot: ctx.snapshot.sha });`);
+  const pin = commit(source);
+  git(source, ['tag', 'course-pin', pin]);
+  // Give main different override bytes without making the pin an ancestor of main.
+  git(source, ['switch', '-q', 'main']);
+  mkdirSync(join(source, localCourse, 'legs'), { recursive: true });
+  writeFileSync(override, `export const run = () => ({ override: 'new' });`);
+  const snapshot = commit(source);
+  git(home, ['fetch', '-q', 'origin', 'main', 'tag', 'course-pin']);
+  expect(spawnSync('git', ['-C', slot, 'cat-file', '-e', `${pin}^{commit}`]).status).not.toBe(0);
+  await prepareClone(home, slot, snapshot, 'main', pin);
+  expect(git(slot, ['rev-parse', 'HEAD']).trim()).toBe(snapshot);
+  const loaded = await loadCourse(home, snapshot, 'create-pr', snapshot, undefined, pin);
+  try {
+    const ctx = { ...sourceContext(loaded), leg: 'run-tests', checkout: slot, snapshot: { sha: snapshot } };
+    const run = spawnSync(process.execPath, [join(root, 'src/runner/legProcess.mjs'), 'run', loaded.scripts.get('run-tests')!], {
+      input: `${JSON.stringify([ctx])}\n`, encoding: 'utf8',
+    });
+    expect(run.status, run.stdout || run.stderr).toBe(0);
+    expect(JSON.parse(run.stdout.trim()).result).toEqual({ override: 'old', snapshot });
+  } finally {
+    dropCourse(loaded.scratch);
+  }
+});
+
+it.each(['unmarked bundle', ...(hasHistorical ? ['incident launcher'] : [])])('S-BTN-430 refuses a pinned historical local %s', async (kind) => {
+  mkdirSync(join(source, localCourse, 'legs'), { recursive: true });
+  const courseFile = join(source, localCourse, 'course.json');
+  writeFileSync(courseFile, JSON.stringify({ ...graph, test_script: 'old' }));
+  const launcher = kind === 'incident launcher' ? git(root, ['show', `${historical}:${gate}`])
+    : readFileSync(join(root, gate), 'utf8').replace('/*! @baton-course-pin-aware */', '');
+  writeFileSync(join(source, gate), launcher);
+  const pin = commit(source);
+  writeFileSync(courseFile, JSON.stringify({ ...graph, test_script: 'new' }));
+  const snapshot = commit(source);
+  await expect(loadCourse(source, snapshot, 'create-pr', snapshot, undefined, pin)).rejects.toThrow(/historical local launcher \(run-tests\.mjs\)/);
+});
 
 describe('S-BTN-313 refresh course versions and request a restart', () => {
   it('finishes the held protocol, then declares v2 before the next claim', async () => {
