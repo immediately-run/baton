@@ -114,7 +114,7 @@ numbers.
     | field | posted as |
     |---|---|
     | `id`, `title`, `parent` (R-BTN-86), `not_before` (R-BTN-89) | the same |
-    | `status` | `done` → `closed` as done; `withdrawn`, `superseded`, `deferred` → `closed` as withdrawn; any other → live, in `display.status` |
+    | `status` | `done` → `closed` as done; `withdrawn`, `superseded`, `deferred` → `closed` as withdrawn; `orchestrator` ([R-DIB-6](https://github.com/immediately-run/dibber/blob/main/SPEC.md#3-frontmatter)) → live, with `orchestrator` in `display.status` and Baton providing the displayed workflow status; any other → live, in `display.status` |
     | `course` | `course_id` (default `default_course`, else `create-pr`) |
     | `requires` | capability names, expanded |
     | `tags` | `EXPEDITE` → `expedite`; `OP` → `human-operator` in `requires`, counted where R-BTN-121 counts it |
@@ -124,6 +124,9 @@ numbers.
     | `repos` | forge paths, short names resolved through the `repos` setting (`owner/name` stands) |
     | `order` | `rank` (by `order`, then id) |
     | `prs`, `answer` | never posted: the ticket's sync-local `fields` (R-BTN-33); its `course` is `{}` |
+
+    In a Dibber store whose `.dibber/config.json` names Baton as coordinator, live tickets say
+    `status: orchestrator`; `dibber migrate --to-orchestrator` moves the store to that convention.
 
     **Closure in a store Baton coordinates.** In a Dibber store that names Baton as its
     coordinator (`coordinator.status` in `.dibber/config.json` names Baton's CLI), Baton's

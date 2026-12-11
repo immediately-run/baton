@@ -5972,21 +5972,28 @@ function previousConflict(ctx) {
   }
 }
 function recordedRed(ctx, head) {
+  const redOf = (marker) => {
+    if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return void 0;
+    try {
+      if (!isAncestor(ctx.checkout, marker, head)) return void 0;
+      const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
+      const tree = trailers["Baton-Tested-Tree"];
+      return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree } : void 0;
+    } catch {
+      return void 0;
+    }
+  };
+  const earlier = (ctx.previous_attempts ?? []).reduce((n, attempt) => n + attempt.legs.length, 0);
+  for (const leg of [...(ctx.snapshot?.path ?? []).slice(earlier)].reverse()) {
+    if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate") return void 0;
+    if (leg.leg === "run-tests") return redOf(leg.evidence);
+  }
   for (const attempt of ctx.previous_attempts ?? []) {
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== "finished") continue;
       if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate") return void 0;
       if (leg.leg !== "run-tests") continue;
-      const marker = leg.evidence;
-      if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return void 0;
-      try {
-        if (!isAncestor(ctx.checkout, marker, head)) return void 0;
-        const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
-        const tree = trailers["Baton-Tested-Tree"];
-        return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree } : void 0;
-      } catch {
-        return void 0;
-      }
+      return redOf(leg.evidence);
     }
   }
   return void 0;
