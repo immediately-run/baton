@@ -2,6 +2,7 @@
 import type { Store } from './ports';
 import { graphOf, resolveLeg, type Graph } from './graph';
 import { BatonError } from './http';
+import { windowOf } from './reads/window';
 import { schedulingVersion } from './stateVersion';
 
 const DAY = 86_400_000;
@@ -33,10 +34,18 @@ export function soakWindow(query: URLSearchParams, now: number): Window {
     // A local date/time without an offset would depend on the host's timezone.
     return /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(raw) ? Date.parse(raw) : NaN;
   };
-  const to = time('to', now);
-  const from = time('from', to - 3 * DAY);
+  let to: number;
+  let from: number;
+  if (query.has('since') || query.has('until')) {
+    if (query.has('from') || query.has('to')) throw new BatonError('invalid-params', 'send since/until or from/to, not both');
+    const window = windowOf(query.get('since'), query.get('until'), now, { lookback: 3 * DAY, maxAge: KEEP });
+    ({ since: from, until: to } = window);
+  } else {
+    to = time('to', now);
+    from = time('from', to - 3 * DAY);
+  }
   if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to || to > now || from < now - KEEP) {
-    throw new BatonError('invalid-params', 'from and to must delimit a non-empty window within the last 30 days');
+    throw new BatonError('invalid-params', 'since and until must delimit a non-empty window within the last 30 days');
   }
   const threshold = (name: string, fallback: number, max: number) => {
     const raw = query.get(name);
