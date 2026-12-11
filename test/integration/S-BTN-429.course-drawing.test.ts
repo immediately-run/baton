@@ -1,7 +1,8 @@
 // S-BTN-429 (R-BTN-69, R-BTN-50): check tags are display metadata, not transitions.
 import { expect, it } from 'vitest';
 import chore from '../fixtures/courses/chore/course.json';
-import { advance, claimItem, course, cutover, endClaim, Git, placed, register, rows, setClock } from '../helpers';
+import { adminSession, advance, claimItem, course, cutover, endClaim, Git, placed, register, rows, sessionCall, setAdminKeys, setClock } from '../helpers';
+import { makeKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-12-08T12:00:00Z');
 
@@ -48,8 +49,13 @@ it('S-BTN-429: sync retains the accepted course and names the bad hint', async (
   const bad = { ...chore, legs: { ...chore.legs, verify: { ...chore.legs.verify, drawn_as: 'check' } } };
   git.registry = [course(2, 1, { id: 'chore', course: bad })];
   expect((await git.post()).status).toBe(200);
-  expect(await rows('SELECT version FROM courses WHERE id = ?', 'chore')).toEqual([{ version: 1 }]);
-  expect(await rows('SELECT version, violations FROM course_refusals WHERE course_id = ?', 'chore')).toEqual([
-    { version: 2, violations: expect.stringContaining('legs.verify.drawn_as') },
-  ]);
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  await setAdminKeys(admin);
+  const cookie = await adminSession(admin);
+  const res = await sessionCall(cookie, '/v1/repositories/docs/courses/chore?summary=1');
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({
+    course: { version: 1, file: chore },
+    refused: { version: 2, reason: expect.stringContaining('legs.verify.drawn_as') },
+  });
 });

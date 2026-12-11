@@ -31,7 +31,7 @@ describe('validateCourse (R-BTN-69)', () => {
   it.each(['loop', null, false])('refuses drawn_as: %s at the leg field', (drawn_as) => {
     const c = copy();
     c.legs.review.drawn_as = drawn_as;
-    expect(rules(c)).toEqual(['shape legs.review.drawn_as']);
+    expect(validateCourse(c)).toMatchObject([{ rule: 'shape', path: 'legs.review.drawn_as', message: expect.stringContaining('legs.review.drawn_as: expected') }]);
   });
 
   it('refuses check when one of its from stations is not an outcome', () => {
@@ -39,7 +39,7 @@ describe('validateCourse (R-BTN-69)', () => {
     c.legs.review.to = ['fixed', 'reviewed'];
     expect(validateCourse(c)).toEqual([]);
     c.legs.review.drawn_as = 'check';
-    expect(only(c, 'shape')).toMatchObject([{ path: 'legs.review.drawn_as', message: expect.stringContaining('every from station in to') }]);
+    expect(only(c, 'shape')).toMatchObject([{ path: 'legs.review.drawn_as', message: expect.stringContaining('legs.review.drawn_as: check requires every from station in to') }]);
   });
 
   it.each([
@@ -51,7 +51,7 @@ describe('validateCourse (R-BTN-69)', () => {
     c.legs[name] = { from: ['pr-open'], max_runs: 2, ...fields, drawn_as: 'forward' };
     expect(validateCourse(c)).toEqual([]);
     c.legs[name].drawn_as = 'check';
-    expect(only(c, 'shape')).toMatchObject([{ path: `legs.${name}.drawn_as`, message: expect.stringContaining('not allowed') }]);
+    expect(only(c, 'shape')).toMatchObject([{ path: `legs.${name}.drawn_as`, message: expect.stringContaining(`legs.${name}.drawn_as: check is not allowed`) }]);
   });
 
   it('passes a leg with outcomes, a contract, bounds and renames', () => {

@@ -419,12 +419,12 @@ export function validateCourse(json: unknown): CourseViolation[] {
     if ('drawn_as' in l) {
       const path = `${at}.drawn_as`;
       if (l.drawn_as !== 'forward' && l.drawn_as !== 'check') {
-        add('shape', path, 'drawn_as, when given, is "forward" or "check" (R-BTN-69)');
+        add('shape', path, `${path}: expected "forward" or "check" (R-BTN-69)`);
       } else if (l.drawn_as === 'check') {
         if (person || 'arrives' in l || 'reconciles' in l) {
-          add('shape', path, 'drawn_as: check is not allowed on a person, fact or reconcile leg (R-BTN-69)');
+          add('shape', path, `${path}: check is not allowed on a person, fact or reconcile leg (R-BTN-69)`);
         } else if (!from.every((station) => to.includes(station))) {
-          add('shape', path, 'drawn_as: check requires every from station in to (R-BTN-69)');
+          add('shape', path, `${path}: check requires every from station in to (R-BTN-69)`);
         }
       }
     }
