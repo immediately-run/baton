@@ -5886,3 +5886,14 @@ session's commands since 00:00 with this log and with GitHub.
   - Retried B-570 (1712).
   - S-BTN-243's headroom and B-508's dependency go to the owner. #801 and #696 are not retried: they would fail the same way.
 - **Autonomous handling:** -
+
+## 2026-12-11 15:08 — B-558's retest rounds: main moving between red and fix
+
+- **Host:** vltava2 (reported by its session)
+- **Tickets:** B-558, B-500
+- **Why it was needed:** vltava2 saw B-558's fix legs answer "Retest, no agent (B-495): the candidate moved since the red" twice, and asked whether B-495 is at fault.
+- **Resolution:**
+  - Traced on `claude/B-558-dibber-store-settings`. A fix leg merged a new main (705e7b2f7) onto red 6a4477cc9 (tree 348ad31), giving 4b9f5812e (tree f4a23da), and correctly retested (`stub-runtime.ts` ~450). run-tests then went red on that tree (8cc77a60b). If main holds still, the next fix runs the agent.
+  - B-495 works as written. But it compares against the merge with the current main, so every main move between a red and its fix costs a round. Put to the owner as a possible ticket: retest only when the branch moved.
+  - B-558 is left to run (round 14 of 30).
+- **Autonomous handling:** -
