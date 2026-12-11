@@ -74,7 +74,7 @@ export interface Ctx {
   random: Random;
   /** Where each ticket is, and its course's graph (R-BTN-70). */
   stations: Stations;
-  outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queue' | 'pending' | 'restore' | 'refreshRetry' | 'retryAfterArrival'>;
+  outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queue' | 'requeue' | 'pending' | 'restore' | 'refreshRetry' | 'retryAfterArrival'>;
   /** The owners' bars and settings (R-BTN-66, R-BTN-67). */
   admin: Admin;
   /** §12: ask for the ticket's repository's sync or mirror to be dispatched once this
@@ -2255,12 +2255,19 @@ export class Claims {
     const endingRun = this.runningLeg(c.id);
     const leg = g && endingRun ? resolveLeg(g, endingRun.leg) : null;
     if (e.needs) {
-      const position = this.item(c.ticket_id)?.station;
+      const item = this.item(c.ticket_id);
       if (!g || !leg || !endingRun || traversed || !leaves(g, leg, reached) || !e.next || resolveLeg(g, e.next) !== leg
-        || !position || position.station !== reached || !position.next_leg || resolveLeg(g, position.next_leg) !== leg) {
+        || resolveStation(g, c.station) !== reached || !item?.station || item.course !== c.course_id) {
         throw new BatonError('not-eligible', 'outside needs must suspend the current leg in place', { rule_code: 'off-graph' });
       }
+      const path = this.completedPath(c.id, c.start_path);
+      if (!extendsPath(g, item.station.path, path, g.start)) {
+        throw new BatonError('not-eligible', 'the claim path cannot replace a different board arrival', { rule_code: 'off-graph' });
+      }
       this.postOutsideNeeds(c.ticket_id, c.id, endingRun, e.needs);
+      // The board may still be at the start of the claim. Preserve its completed traversals,
+      // not an arrival for the leg that just suspended.
+      this.c.outsideWork?.requeue(c.ticket_id, g, reached, leg, path);
     }
     const dependency = e.outputs.find((o) => o.schema === TICKET_DEPENDENCY_SCHEMA);
     if (dependency) {

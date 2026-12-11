@@ -73,11 +73,16 @@ Not built, each a design its rule below still states:
     text bounds but no `met` or arrival evidence. Baton appends new needs unmet to that ticket
     only, leaves existing entries and acknowledgements in place, and refuses an end that adds
     none or would exceed the list bound. The end writes the needs and whole-ticket blocks
-    together, with no closing marker, sync confirmation or attempt spent. The ticket read shows
+    together, with no closing marker, completion outputs, sync confirmation or attempt spent.
+    The active claim supplies the position and completed path even if the board has not caught
+    up. The ticket read shows
     each need and the leg and run that posted it. A later authoritative sync carrying the
     ticket's explicit `outside_needs` (an empty list included) replaces the effective list;
     omission does not replace a list with leg-posted entries. A leg-posted person need raises
-    the notice in R-BTN-163; a release is observed through the source as above.
+    the notice in R-BTN-163. The observation gives the sync the outstanding leg releases
+    (`leg_releases`). The sync uses the same exact-version registry lookup and posts the ones
+    it finds (`met_leg_releases`); an accepted ticket read applies those facts only to retained
+    leg-posted releases, not to source entries or person needs.
   - **Unmeetable entries fail closed.** A `parent` entry with no parent, a `posted` id Baton
     has not seen, or an entry a withdrawn ticket leaves unmet keeps its block and raises
     `baton.prerequisite-unmet`. When an accepted snapshot's ticket prerequisites form a cycle

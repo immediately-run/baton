@@ -1346,7 +1346,8 @@ export class ClaimRun {
       if (verdict.kind === 'suspend' && verdict.needs?.some(({ text }) => maskLegOutput(text, this.legSecrets) !== text)) {
         throw new Error('an outside need must not carry a credential');
       }
-      await checkLegOutputs(this.checkout, course, legName, verdict.reached, (result as { outputs?: unknown }).outputs, state.reach, verdict.reached !== at || verdict.kind !== 'release');
+      const completed = !(verdict.kind === 'suspend' && verdict.needs) && (verdict.reached !== at || verdict.kind !== 'release');
+      await checkLegOutputs(this.checkout, course, legName, verdict.reached, (result as { outputs?: unknown }).outputs, state.reach, completed);
     } catch (e) {
       const detail = failureDetail(msg(e), this.legSecrets);
       return await this.finish(claimId, { end_reason: 'released:cannot-finish:contract-output', reached: at, next: legName, ...(detail ? { detail } : {}) }, await this.callHandoff(script, ctx));

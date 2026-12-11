@@ -415,6 +415,30 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     }
   });
 
+  it('S-BTN-72: repo sync observes a leg release without adding it to the Markdown source declaration', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-leg-release-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    const release = '@immediately-run/dibber@9.9.9';
+    const { transport, seen } = recording();
+    const registry = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ name: '@immediately-run/dibber', version: '9.9.9' }));
+    vi.stubGlobal('fetch', registry);
+    try {
+      expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', log: () => {}, transport: async (req) => {
+        const reply = await transport(req);
+        return new URL(req.url).pathname === '/v1/sync/observation'
+          ? Response.json({ ...(await reply.json() as object), leg_releases: [release] }) : reply;
+      } })).toBe(0);
+      const post = await seen.at(-1)!.json() as { tickets: { id: string }[]; met_leg_releases: string[] };
+      expect(post.met_leg_releases).toEqual([release]);
+      expect(post.tickets.find((t) => t.id === 'T-1')).not.toHaveProperty('outside_needs');
+      expect(registry).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('signs the observation, head and board calls with the flag’s key — no bearer, no CI at all', async () => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-b88-key-'));

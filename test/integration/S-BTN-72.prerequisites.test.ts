@@ -1,9 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { course, cutover, Git, keyCall, placed, rows, setAdminKeys, setClock, setHumanKeys, syncToken } from '../helpers';
+import { course, cutover, Git, keyCall, observe, placed, rows, setAdminKeys, setClock, setHumanKeys, syncToken } from '../helpers';
 import { grantedRunner, signed } from '../lib/fleet';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
-import { observeReleaseNeeds } from '../../src/defaults/release-needs';
+import { observeLegReleases, observeReleaseNeeds } from '../../src/defaults/release-needs';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { graphOf } from '../../src/core/graph';
 import { decide } from '../../src/runner/protocol';
@@ -200,6 +200,39 @@ it('S-BTN-72: a registry observation blocks and later offers a ticket at the sam
   expect((await offer()).json.recommendations).toContainEqual(expect.objectContaining({ ticket_id: 'docs:T' }));
   expect((await claim('release-need-met')).status).toBe(200);
   expect(read).toHaveBeenCalledWith('https://registry.npmjs.org/%40immediately-run%2Fdibber/9.9.9', expect.objectContaining({ redirect: 'error' }));
+});
+
+it('S-BTN-72: sync meets a leg-only release at the same git head without replacing other needs', async () => {
+  const text = '@immediately-run/dibber@9.9.9';
+  const git = new Git().add('T').add('SOURCE', { outside_needs: [{ kind: 'release', text, met: false }] });
+  expect((await git.post()).status).toBe(200);
+  await cutover(now);
+  const runner = await grantedRunner(owner, 'docs', 'runner', []);
+  const claim = await runner.call('/v1/runner/claim', { request_id: 'post-a-release', ticket_id: 'docs:T' });
+  expect(claim.status).toBe(200);
+  const path = `/v1/runner/claims/${claim.json.claim_id}`;
+  const started = await runner.call(`${path}/advance`, { leg: 'implement' });
+  expect(started.status).toBe(200);
+  expect((await runner.call(`${path}/end`, { end_reason: 'suspended:filed', next: 'implement', needs: [{ kind: 'release', text }] })).status).toBe(200);
+  const read = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ name: '@immediately-run/dibber', version: '9.9.8' }))
+    .mockResolvedValueOnce(Response.json({ name: '@immediately-run/dibber', version: '9.9.9' }));
+  for (const met of [false, true]) {
+    const observation = await observe();
+    expect(observation.status).toBe(200);
+    const { leg_releases, observation: n } = observation.json as typeof observation.json & { leg_releases: string[] };
+    expect(leg_releases).toEqual([text]);
+    const found = await observeLegReleases(leg_releases, read);
+    expect(found).toEqual(met ? [text] : []);
+    expect((await git.refresh({ observation: n, ...(found.length ? { met_leg_releases: found } : {}) })).status).toBe(200);
+    expect((await why('T')).json.ready).toBe(met);
+  }
+  expect(git.tickets.get('T')).not.toHaveProperty('outside_needs');
+  expect((await why('SOURCE')).json.ready).toBe(false);
+  expect((await signed(owner, '/v1/repositories/docs/tickets/T')).json).toMatchObject({ state: 'ready', outside_needs: [
+    { kind: 'release', text, met: true, posted_by: { leg: 'implement', run_id: started.json.run_id } },
+  ] });
+  expect(read).toHaveBeenCalledWith('https://registry.npmjs.org/%40immediately-run%2Fdibber/9.9.9', expect.objectContaining({ redirect: 'error' }));
+  expect((await runner.call('/v1/runner/claim', { request_id: 'release-ready', ticket_id: 'docs:T' })).status).toBe(200);
 });
 
 it('S-BTN-72: refuses stale need text after a reorder and clears an acknowledgement on change', async () => {

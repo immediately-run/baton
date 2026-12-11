@@ -204,7 +204,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         // registry the body carries (an older one would roll a course back, above).
         requireCoursesInForce(core, r, refreshed.map(({ row }) => row.course_id));
         checkPrerequisiteLegs(core, r, p);
-        wrote = materialize(core, r, refreshed, p.sha, at, new Set((p.closed ?? []).map((c) => c.id)));
+        wrote = materialize(core, r, refreshed, p.sha, at, new Set((p.closed ?? []).map((c) => c.id)), p.met_leg_releases);
         // A live ticket is not closed (stations.ts, R-BTN-12): a refresh that re-adds a
         // withdrawn ticket clears its closure row, as a new head does (round 1, finding 4) —
         // withdraw-and-reopen with no commit is the tracker flow this ticket builds for.
@@ -249,7 +249,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     const legsBefore = queuedLegs(core, r);
     // The repository's own tickets, keyed by their local ids (R-BTN-47) — upserts by
     // `row_hash`, drops by what the post no longer names, renumberings by `key` (B-183).
-    const wrote = materialize(core, r, rows, p.sha, at, new Set((p.closed ?? []).map((c) => c.id)));
+    const wrote = materialize(core, r, rows, p.sha, at, new Set((p.closed ?? []).map((c) => c.id)), normative ? p.met_leg_releases : undefined);
     changed.upserted = wrote.upserted.length;
     changed.deleted = wrote.deleted;
     if (wrote.renumbered.length) changed.renumbered = wrote.renumbered;
@@ -415,8 +415,8 @@ export async function rowsFor(p: BoardPayload): Promise<{ row: TicketRow; hash: 
  *  the old one's hold and backoff, and an event says the move. Returns what it wrote, beside
  *  the parents of the tickets it dropped that the post reports closing (`stations.apply` keeps
  *  the relation past the close, R-BTN-86). */
-function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history' | 'stations' | 'blocks' | 'queues' | 'conditions'>, r: string, rows: { row: TicketRow; hash: string }[], sha: string, at: number, closing: ReadonlySet<string> = new Set()): { upserted: string[]; deleted: number; renumbered: { from: string; to: string; key: string }[]; closingPositions: Map<string, ClosingPosition> } {
-  const upserted: string[] = [];
+function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history' | 'stations' | 'blocks' | 'queues' | 'conditions'>, r: string, rows: { row: TicketRow; hash: string }[], sha: string, at: number, closing: ReadonlySet<string>, metLegReleases?: string[]): { upserted: string[]; deleted: number; renumbered: { from: string; to: string; key: string }[]; closingPositions: Map<string, ClosingPosition> } {
+  const upserted = new Set<string>();
   const renumbered: { from: string; to: string; key: string }[] = [];
   const closingPositions = new Map<string, ClosingPosition>();
   const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null; leg_needs: number }>(
@@ -491,7 +491,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
         AND json_extract(n.value, '$.kind') = 'person' AND json_extract(n.value, '$.text') = m.text)`, id, row.outside_needs ?? '[]');
     core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
     for (const name of row.requires) core.store.exec('INSERT INTO ticket_requires (ticket_id, name) VALUES (?, ?)', id, name);
-    upserted.push(id);
+    upserted.add(id);
     if (!wasHeld.has(row.id)) newTickets++;
     // R-BTN-86: a child first appearing on the board — its `spawned` history row on the parent
     // it names, when the board knows that parent (an orphan's is held for the parent that may
@@ -537,7 +537,26 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
   // R3-1258: the maintained tickets count (R-BTN-87's figure) moves with what this post wrote
   // and dropped — never COUNTed, a growing table being what B-236 refuses to scan.
   if (newTickets || deleted) adjustCounts(core.store, { tickets: newTickets - deleted });
-  return { upserted, deleted, renumbered, closingPositions };
+  // Apply registry facts after source replacement, and only to retained leg entries.
+  if (metLegReleases?.length) {
+    const matches = `n.value ->> '$.kind' = 'release' AND n.value ->> '$.met' = 0
+      AND n.value ->> '$.text' IN (SELECT value FROM json_each(?))
+      AND t.leg_needs_from -> ('$."' || (CAST(n.key AS INTEGER) + 1) || '"') IS NOT NULL`;
+    const releases = JSON.stringify(metLegReleases);
+    for (const { id } of core.sql<{ id: string }>(`UPDATE tickets AS t SET outside_needs = (
+      SELECT json_group_array(json(CASE WHEN ${matches} THEN json_set(n.value, '$.met', json('true')) ELSE n.value END))
+      FROM json_each(t.outside_needs) n)
+      WHERE t.repository_id = ? AND t.leg_needs_from != '{}'
+      AND EXISTS (SELECT 1 FROM json_each(t.outside_needs) n WHERE ${matches}) RETURNING id`, releases, r, releases)) upserted.add(id);
+  }
+  return { upserted: [...upserted], deleted, renumbered, closingPositions };
+}
+
+export function pendingLegReleases(core: Pick<BatonCore, 'sql'>, repo: string): string[] {
+  return core.sql<{ text: string }>(`SELECT DISTINCT n.value ->> '$.text' AS text
+    FROM tickets t CROSS JOIN json_each(t.outside_needs) n
+    WHERE t.repository_id = ? AND t.leg_needs_from != '{}' AND n.value ->> '$.kind' = 'release' AND n.value ->> '$.met' = 0
+    AND t.leg_needs_from -> ('$."' || (CAST(n.key AS INTEGER) + 1) || '"') IS NOT NULL ORDER BY text`, repo).map((n) => n.text);
 }
 
 /** B-183 (§4.4, R-BTN-184): a `custom` source that reads only as it is now has no ticket file
