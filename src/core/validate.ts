@@ -638,11 +638,6 @@ export function checkShadowReport(body: unknown) {
 
 // ── claims (§6.2, §6.5, §6.7; R3-1212) ───────────────────────────────────────────────────
 
-/** B-570: a caller-chosen retry key, bounded before it is hashed or persisted. */
-export function checkIdempotencyKey(value: unknown): string | undefined {
-  return value === undefined ? undefined : matches(/^[A-Za-z0-9._:-]{1,128}$/, 'idempotency_key')(value);
-}
-
 const REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
 export const GIT_SHA = /^[0-9a-f]{40}$/;
 
@@ -682,7 +677,7 @@ export function boundedJson(value: unknown, field: string, limit = 4096): string
 
 export interface ClaimPreference { ticket_id: string; leg?: string }
 
-export function checkClaim(body: unknown): { request_id: string; idempotency_key?: string; ticket_id: string | null; prefer: ClaimPreference[] | null; legs?: string[]; rationale: string | null; retired: string[] } {
+export function checkClaim(body: unknown): { request_id: string; ticket_id: string | null; prefer: ClaimPreference[] | null; legs?: string[]; rationale: string | null; retired: string[] } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
   const retired = new Set<string>();
@@ -707,11 +702,8 @@ export function checkClaim(body: unknown): { request_id: string; idempotency_key
     legs = [...new Set((b.legs as unknown[]).map(matches(COURSE_ID, 'legs')))];
   }
   const rationale = b.rationale === undefined ? null : boundedJson(b.rationale, 'rationale');
-  const idempotency_key = checkIdempotencyKey(b.idempotency_key);
-  const request_id = b.request_id === undefined && idempotency_key !== undefined ? '' : matches(REQUEST_ID, 'request_id')(b.request_id);
-  if (request_id && idempotency_key !== undefined && request_id !== idempotency_key) bad('idempotency_key', 'must match request_id when both are given');
   return {
-    request_id, ...(idempotency_key === undefined ? {} : { idempotency_key }),
+    request_id: matches(REQUEST_ID, 'request_id')(b.request_id),
     ticket_id: optional(b.ticket_id, matches(TICKET_ID, 'ticket_id')) ?? null,
     prefer, ...(legs ? { legs } : {}), rationale, retired: [...retired],
   };

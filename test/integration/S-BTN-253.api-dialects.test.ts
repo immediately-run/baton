@@ -1,7 +1,7 @@
-// S-BTN-253 (B-570): the additive cursor, time window and claim-key changes.
+// S-BTN-253 (B-570): additive cursors and time windows; legacy claim retries stay unchanged.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { logEvent } from '../../src/core/db';
-import { mirrorCall, register, runnerCall, seedCondition, setClock, setTicketBlockedSince, withCore } from '../helpers';
+import { keyCall, mirrorCall, register, runnerCall, seedCondition, setClock, setTicketBlockedSince, withCore } from '../helpers';
 import { fixture, readSession, running, T0, MIN, type Fixture, type Json } from '../lib/needsYouFixture';
 
 let f: Fixture;
@@ -9,6 +9,9 @@ const root = '/v1/repositories/docs';
 const read = (path: string) => readSession(f.cookie, root + path);
 const time = (ms: number) => encodeURIComponent(new Date(ms).toISOString());
 const next = (cursor: string) => `?cursor=${encodeURIComponent(cursor)}`;
+const mirrorAck = () => withCore((c) => c.sql<{ mirror_acked_seq: number }>(
+  "SELECT mirror_acked_seq FROM repositories WHERE id = 'docs'",
+)[0].mirror_acked_seq);
 
 beforeEach(async () => { f = await fixture(); });
 
@@ -67,7 +70,40 @@ describe('S-BTN-253 additive API dialects', () => {
     const rest = await (await mirrorCall(path + next(first.next_cursor))).json() as Json;
     expect(rest.events[0].seq).toBeGreaterThan(first.next);
     expect(rest.next_cursor).toBeUndefined();
-    expect(await (await mirrorCall(`${path}?after=${first.next}`)).json()).toEqual(rest);
+    expect(await (await mirrorCall(`${path}?after=${first.next}`)).json()).toEqual({
+      events: rest.events, next: rest.next, cutover_at: rest.cutover_at,
+    });
+    const empty = await (await mirrorCall(path + next(rest.checkpoint))).json() as Json;
+    expect(empty).toMatchObject({ events: [], next: rest.next, checkpoint: rest.checkpoint });
+    expect(await mirrorAck()).toBe(rest.next);
+    await withCore((c) => c.store.transaction(() => {
+      logEvent(c.store, T0, 'discrepancy', 'sync', {}, null, null, 'docs');
+    }));
+    const polled = await (await mirrorCall(path + next(empty.checkpoint))).json() as Json;
+    expect(polled.events.map((row: Json) => row.seq)).toEqual([rest.next + 1]);
+  });
+
+  it('uses the final mirror checkpoint to acknowledge a frozen move watermark', async () => {
+    expect((await keyCall(f.admin, '/v1/admin/freeze', {})).status).toBe(200);
+    const poll = async (cursor = '') => await (await mirrorCall(
+      `/v1/sync/events?limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+    )).json() as Json;
+    let start = await poll();
+    while (start.next_cursor) start = await poll(start.next_cursor);
+    const before = await withCore((c) => c.store.transaction(() => {
+      const before = c.sql<{ seq: number }>('SELECT MAX(seq) AS seq FROM events')[0].seq;
+      logEvent(c.store, T0, 'discrepancy', 'sync', {}, null, null, 'docs');
+      logEvent(c.store, T0, 'discrepancy', 'sync', {}, null, null, 'ops');
+      return before;
+    }));
+    // The last own-arena event fills exactly one page. The foreign event only moves the watermark.
+    const final = await poll(start.checkpoint);
+    expect(final.events.map((row: Json) => row.seq)).toEqual([before + 1]);
+    expect(final.next).toBe(before + 2);
+    expect(final.next_cursor).toBeUndefined();
+    const ack = await poll(final.checkpoint);
+    expect(ack.events).toEqual([]);
+    expect(await mirrorAck()).toBe(before + 2);
   });
 
   it('uses the same absolute window for course, stats, sync, runner and soak', async () => {
@@ -95,7 +131,7 @@ describe('S-BTN-253 additive API dialects', () => {
     expect(run.claimId).toBeGreaterThan(0);
   });
 
-  it('replays a claim once per authenticated runner and accepts the legacy spelling', async () => {
+  it('preserves legacy claim retries without disclosing another runner\'s result', async () => {
     f.git.add('B');
     expect((await f.git.post()).status).toBe(200);
     const a = await register('vm-a');
@@ -104,15 +140,15 @@ describe('S-BTN-253 additive API dialects', () => {
       const res = await runnerCall('/v1/runner/claim', { cred, secret, body });
       return { status: res.status, json: await res.json() as Json };
     };
-    const keyed = { idempotency_key: 'shared-key', ticket_id: 'docs:A' };
+    const keyed = { request_id: 'shared-key', ticket_id: 'docs:A' };
     const first = await claim('vm-a', a.secret, keyed);
     expect(first.status).toBe(200);
     expect(await claim('vm-a', a.secret, keyed)).toEqual(first);
-    expect(await claim('vm-a', a.secret, { request_id: 'shared-key', ticket_id: 'docs:A' })).toEqual(first);
-    const other = await claim('vm-b', b.secret, { ...keyed, ticket_id: 'docs:B' });
+    expect((await claim('vm-b', b.secret, { ...keyed, ticket_id: 'docs:B' })).json.code).toBe('invalid-params');
+    const other = await claim('vm-b', b.secret, { request_id: 'other-key', ticket_id: 'docs:B' });
     expect(other.status).toBe(200);
     expect(other.json.claim_id).not.toBe(first.json.claim_id);
-    expect((await claim('vm-a', a.secret, { idempotency_key: 'x'.repeat(129) })).json.code).toBe('invalid-params');
+    expect((await claim('vm-a', a.secret, { request_id: 'x'.repeat(129) })).json.code).toBe('invalid-params');
     expect(await withCore((c) => c.sql('SELECT id FROM claims WHERE status = ?', 'active'))).toHaveLength(2);
   });
 });

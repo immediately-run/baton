@@ -153,7 +153,9 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       // B-238: the starting position acknowledges the previous page for R-BTN-149's prune.
       core.store.transaction(() => core.mirror.acknowledge(repo.id, after));
       const { more, ...result } = core.mirror.events(repo.id, after, limit);
-      return json({ ...result, ...(more ? { next_cursor: nextCursorOf(cx, call, result.next) } : {}) });
+      if (legacy !== null) return json(result);
+      const checkpoint = nextCursorOf(cx, call, result.next);
+      return json({ ...result, checkpoint, ...(more ? { next_cursor: checkpoint } : {}) });
     }
     if (req.method === 'POST' && url.pathname === '/v1/sync/foreign-claim') {
       const { repo, req: signed } = await principal('mirror');

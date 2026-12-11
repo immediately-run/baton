@@ -85,7 +85,7 @@ export class Mirror {
     const page = eventPage(this.c.store, repo, rows.slice(0, n), after);
     // During a move, once the repository's page is exhausted, give the mirror a cursor
     // through the global head. The next read acknowledges it without exposing other events.
-    const moveHead = rows.length < n ? this.rows<{ seq: number }>(`SELECT MAX(seq) AS seq FROM events
+    const moveHead = rows.length <= n ? this.rows<{ seq: number }>(`SELECT MAX(seq) AS seq FROM events
       WHERE EXISTS (SELECT 1 FROM baton_settings WHERE key = 'frozen_at' AND value IS NOT NULL)`)[0]?.seq : null;
     return { ...page, next: Math.max(page.next, moveHead ?? 0), more: rows.length > n };
   }
