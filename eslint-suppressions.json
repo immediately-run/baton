@@ -111,7 +111,7 @@
   },
   "test/integration/B-250.runners-view-reads.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 10
     }
   },
   "test/integration/S-BTN-126.people-api-keys.test.ts": {
