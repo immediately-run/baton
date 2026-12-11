@@ -66,5 +66,41 @@ it('refuses a CLI declaring no runner leg kind; malformed declarations do not re
   expect((await claimItem('vm-a', runner.secret, { ticket_id: 'docs:PLAIN' })).json).toMatchObject({
     code: 'not-eligible', reason, missing_protocol: ['leg kind runner'],
   });
-  expect(await withCore((c) => c.claims.eligibility(['docs:PLAIN'], [runner.id]).get('docs:PLAIN'))).toEqual({ eligible: [], failed_rule: reason });
+  expect(await withCore((c) => c.claims.eligibility(['docs:PLAIN'], [runner.id]).get('docs:PLAIN'))).toEqual({
+    eligible: [], failed_rule: reason, protocolRefusals: [{ runnerId: runner.id, missing: ['leg kind runner'] }],
+  });
+});
+
+it('matches nested output dependencies and names the incompatible runner before either runner asks', async () => {
+  await setClock(start);
+  const field = 'std:test-question-field@1';
+  const refinement = 'roadmap-pr:question@1';
+  const output = 'roadmap-pr:output@1';
+  await seedStandardSchema(schema, { type: 'object' }, start);
+  await seedStandardSchema(field, { type: 'string' }, start);
+  const git = new Git().add('ASK', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+  git.registry = [course(3, 3, {
+    course: { ...roadmap, legs: { ...roadmap.legs, review: { ...roadmap.legs.review, outputs: { question: { schema: output } } } } },
+    schemas: [
+      { id: output, digest: 'a'.repeat(64), schema: { $ref: refinement } },
+      { id: refinement, digest: 'b'.repeat(64), schema: { type: 'object', 'x-baton-base': schema, properties: { question: { $ref: field } } } },
+    ],
+  })];
+  expect((await git.post()).status).toBe(200);
+  await cutover(start);
+  const old = await register('vm-a', { protocol: runnerProtocol([]) });
+  const current = await register('vm-b', { protocol: runnerProtocol([schema, field]) });
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  await setAdminKeys(admin);
+  const cookie = await adminSession(admin);
+  const ready = async () => (await sessionCall(cookie, '/v1/repositories/docs/tickets?state=ready')).json();
+  const expected = { tickets: [{ ticket_id: ticket, eligible_runners: [{ runner_id: current.id }], failed_rule: null,
+    protocol_refusals: [{ runner_id: old.id, hostname: 'vm-a', missing_protocol: [schema, field] }],
+  }] };
+  expect(await ready()).toMatchObject(expected);
+  expect((await claimItem('vm-a', old.secret, { ticket_id: ticket })).json).toMatchObject({
+    code: 'not-eligible', reason, missing_protocol: [schema, field],
+  });
+  expect(await ready()).toMatchObject(expected);
+  expect(await claimItem('vm-b', current.secret, { ticket_id: ticket })).toMatchObject({ status: 200, json: { ticket_id: ticket } });
 });

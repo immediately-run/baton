@@ -379,7 +379,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | 7 | The key holds a grant for the ticket's arena (R-BTN-58); a session claim's caller is admitted by R-BTN-372 instead | claim, advance | `not-granted` |
   | 8 | Tags meet none of the leg's posted barred tags, the owner bars in force for its course or `*` (at an advance those with `applies: claim+advance`) and, at an advance, the holder's `bars`; required bars met by posted bars joined with the holder's `bars` (R-BTN-60, R-BTN-67) | claim, advance | `barred-tag`; rule 8 `policy` |
   | 9 | The runner declares the course at `min_runner_version` or later (R-BTN-22, R-BTN-65); not applied to a session claim (R-BTN-372) | claim | `stale-skills` |
-  | `runner-protocol` | The runner's heartbeat declares the queued leg's kind and every `std:` schema in its output contract (R-BTN-82) | runner claim | `not-eligible`, with `missing_protocol` naming the missing kind or schemas |
+  | `runner-protocol` | The runner's heartbeat declares the queued leg's kind and every `std:` schema named by its outputs (R-BTN-82) or reached through `$ref` or `x-baton-base` (R-BTN-108) | runner claim | `not-eligible`, with `missing_protocol` naming the missing kind or schemas |
   | 10 | No `retry` block on the leg | claim, advance | `backing-off` with `until` |
   | 11 | Every capability with a capacity in rule 4's set for the leg has a seat no other claim holds (R-BTN-178) | claim, advance | `capacity-full`, naming the holders where the caller may see them |
   | 13 | No repository of the ticket (its arena's config repository, or a `repos:` entry with reach, R-BTN-140) has a held rename (R-BTN-138) | claim | `rename-held` |
@@ -400,7 +400,9 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   The `runner-protocol` gate only takes offers away: the declaration cannot satisfy a grant,
   a capability, or the course-version gate. Courses supply their own nonstandard schemas;
   the runner need not declare those. A refusal leaves the ticket ready and is counted per runner
-  by queue health (R-BTN-79), not as an attempt, hold or stored block (S-BTN-338).
+  by queue health (R-BTN-79), not as an attempt, hold or stored block (S-BTN-338). The board's
+  ready read names each live runner this gate would refuse and what it lacks, even when another
+  runner is eligible.
 
 - **Refusal envelope (S-BTN-44).** Claim, advance and heartbeat refusals, including refused
   entries, use `class`, `reason`, and optional `retry_at` (Unix epoch milliseconds). Omit

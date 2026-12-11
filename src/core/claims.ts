@@ -26,7 +26,7 @@ import { forgeCoordinates, homeForgePath, repositoryOf, transcriptReposOf } from
 import { GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type GateTicket, type GateVerdict, type Phase } from './gates';
 import { extendsPath, graphOf, leaves, modelsOutsideWork, resolveLeg, resolveStation, type Graph, type Step } from './graph';
 import type { OutsideWork } from './outsideWork';
-import { baseChain, PATTERN_STEPS_MAX, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
+import { baseChain, PATTERN_STEPS_MAX, schemaRefs, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
 import type { Seen, Stations } from './stations';
 import { meetsRequiredBar, requiredBarCovers, type Admin } from './admin';
 import { legStateOf } from './policy';
@@ -233,6 +233,7 @@ interface RequestCache {
   head: Map<string, number>;
   minVersion: Map<string, number>;
   executorTypes: Map<string, Set<string>>;
+  standardOutputs: Map<string, string[]>;
   unsigned: Set<string> | null;
   intake: Map<string, 'open' | 'closed'>;
   item: Map<string, ItemFacts | null>;
@@ -359,7 +360,7 @@ export class Claims {
 
   private cached<T>(fn: () => T): T {
     if (this.cache || this.reference) return fn();
-    this.cache = { bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
+    this.cache = { bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), standardOutputs: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
     try {
       return fn();
     } finally {
@@ -635,8 +636,25 @@ export class Claims {
     const noChainFrom = [...new Set((def?.noChainFrom ?? []).map((l) => (g ? resolveLeg(g, l) ?? l : l)))];
     // R-BTN-120: the file's own `requires.capabilities`, which rule 4 reads beside the clause.
     // R-BTN-116: whether the leg is a person's, which rule `person` refuses at a claim or an advance.
-    const standardOutputs = def?.outputs && [...new Set(Object.values(def.outputs).map((output) => output.schema).filter((schema) => schema.startsWith('std:')))];
+    const outputs = def?.outputs;
+    const standardOutputs = withRunner && phase === 'claim' && outputs
+      ? this.memo(this.cache?.standardOutputs, JSON.stringify([item.repository, item.course, leg]), () =>
+        this.standardOutputs(item.repository, Object.values(outputs).map((output) => output.schema)))
+      : undefined;
     return { name: leg, state, bars: [...new Set([...posted, ...(withRunner ? this.ownerBarTags(item, leg, phase) : [])])], noChainFrom, isolation: def?.isolation ?? null, requires: def?.requires ?? [], person: def?.person || !!def?.arrives, standardOutputs };
+  }
+
+  /** R-BTN-108: course schemas are supplied by the checkout, but every standard schema they
+   * reach has to be present in the CLI's own registry. */
+  private standardOutputs(repo: string, pending: string[]): string[] {
+    const seen = new Set<string>();
+    for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const schema = this.c.schema(repo, id);
+      if (schema) for (const ref of schemaRefs(schema)) pending.push(ref);
+    }
+    return [...seen].filter((id) => id.startsWith('std:')).sort();
   }
 
   /** R-BTN-106: the legs `credential` has run on the ticket, in this claim or an earlier one —
@@ -1231,13 +1249,13 @@ export class Claims {
     catch (error) { if (!(error instanceof BatonError)) throw error; return false; }
   }
 
-  private offerExclusion(w: RunnerFacts, item: ItemFacts, leg: string): string | null {
-    if (this.unsignedControlBlocked().has(item.repository)) return 'unsigned-control';
-    if (this.claimRoom(w, item.repository) <= 0) return 'max-claims';
+  private offerExclusion(w: RunnerFacts, item: ItemFacts, leg: string): { code: string; missingProtocol?: string[] } | null {
+    if (this.unsignedControlBlocked().has(item.repository)) return { code: 'unsigned-control' };
+    if (this.claimRoom(w, item.repository) <= 0) return { code: 'max-claims' };
     const v = this.gate(w, item, leg, 'claim');
-    if (!v.ok) return v.code;
-    if (this.intakeClosed(item)) return 'intake';
-    if (!this.canOffer(item.id, w)) return 'floor-broken';
+    if (!v.ok) return v;
+    if (this.intakeClosed(item)) return { code: 'intake' };
+    if (!this.canOffer(item.id, w)) return { code: 'floor-broken' };
     return null;
   }
 
@@ -1356,7 +1374,7 @@ export class Claims {
         }
         if (requestWide) return [{ ...q, code }];
         const item = this.item(q.ticket_id);
-        return [{ ...q, code: item && w ? this.offerExclusion(w, item, q.leg) : code }];
+        return [{ ...q, code: item && w ? (this.offerExclusion(w, item, q.leg)?.code ?? null) : code }];
       });
     });
     if (diagnoses.some((d) => d.code !== null)) {
@@ -1561,29 +1579,32 @@ export class Claims {
   /** B-194 (§6.6, §11.4): for each ticket, which of `runnerIds` would pass the claim gates for
    *  its queued leg now — `fits`, over a page of tickets and the live runners at once, the
    *  per-request reads shared — and, where none would, the code of the rule that refused the
-   *  runner that came closest (the gates' own order; `no-runner` with no runner to ask). A
-   *  read: it decides nothing and writes nothing. */
-  eligibility(ticketIds: readonly string[], runnerIds: readonly number[]): Map<string, { eligible: number[]; failed_rule: string | null }> {
+   *  runner that came closest (the gates' own order; `no-runner` with no runner to ask).
+   *  Also report individual protocol refusals even if other runners fit. */
+  eligibility(ticketIds: readonly string[], runnerIds: readonly number[]) {
     const order: readonly string[] = ['frozen', 'not-cut-over', 'unsigned-control', 'max-claims', ...GATE_ORDER, 'intake', 'floor-broken'];
     return this.cached(() => {
       const frozen = this.frozenAt() != null;
       const runners = runnerIds.map((id) => this.runner(id));
-      const out = new Map<string, { eligible: number[]; failed_rule: string | null }>();
+      const out = new Map<string, { eligible: number[]; failed_rule: string | null; protocolRefusals?: { runnerId: number; missing: string[] }[] }>();
       for (const id of ticketIds) {
         const item = this.item(id);
         const leg = item?.station?.next_leg ?? null;
         const eligible: number[] = [];
+        const protocolRefusals: { runnerId: number; missing: string[] }[] = [];
         let failed: string | null = runners.length && item && leg ? null : item && leg ? 'no-runner' : 'not-ready';
         let reach = -1;
         if (item && leg) for (const w of runners) {
-          const code = frozen ? 'frozen' : !this.cutOver(id) ? 'not-cut-over' : this.offerExclusion(w, item, leg);
+          const exclusion = frozen ? { code: 'frozen' } : !this.cutOver(id) ? { code: 'not-cut-over' } : this.offerExclusion(w, item, leg);
+          if (exclusion?.missingProtocol) protocolRefusals.push({ runnerId: w.id, missing: exclusion.missingProtocol });
+          const code = exclusion?.code ?? null;
           if (code === null) eligible.push(w.id);
           else if (order.indexOf(code) >= reach) {
             reach = order.indexOf(code);
             failed = code;
           }
         }
-        out.set(id, { eligible, failed_rule: eligible.length ? null : failed });
+        out.set(id, { eligible, failed_rule: eligible.length ? null : failed, ...(protocolRefusals.length ? { protocolRefusals } : {}) });
       }
       return out;
     });
