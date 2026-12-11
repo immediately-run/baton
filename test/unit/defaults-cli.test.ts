@@ -1855,11 +1855,11 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       await expect(stub.run(ctx)).rejects.toThrow('requires a new declaration on the default branch');
       const current = makeLeg({ course: 'create-pr', leg: 'implement', reads: 'prs',
         spec: { verify: 'pr', position: { reached: 'pr-open', next: 'run-tests' } },
-        overridePath: '.baton/courses/create-pr/legs/implement.run.mjs' });
+        overridePath: '.baton/courses/create-pr/legs/implement.run.mjs', shipped: { instructions: null } });
       writeFileSync(agent, 'console.log("need person:Sign the form")\n');
       const posted = await current.run({ ...ctx, can_interact: false });
       expect(posted).toMatchObject({ suspend: true, reached: 'filed', next: 'implement', needs: [{ kind: 'person', text: 'Sign the form' }] });
-      expect(await current.close(ctx, posted as Parameters<typeof current.close>[1])).toBeNull();
+      expect(await current.close({ ...ctx, claim: { nonce: 'test' } }, posted as Parameters<typeof current.close>[1])).toBeNull();
       writeFileSync(agent, 'console.log("need-declared person:Sign the form")\n');
       writeFileSync(join(checkout, path), '---\nid: A-1\nneeds: [person:Sign the form]\n---\n');
       commitAll(checkout);
