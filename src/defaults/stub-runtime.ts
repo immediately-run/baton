@@ -102,20 +102,32 @@ function previousConflict(ctx: LegCtx): string | undefined {
  *  never a marker found on the branch, which an agent can write. A review round since, a green
  *  gate, a marker this checkout cannot read, or one off the branch's history means none. */
 function recordedRed(ctx: LegCtx, head: string): { marker: string; tree: string } | undefined {
+  const redOf = (marker: unknown): { marker: string; tree: string } | undefined => {
+    if (typeof marker !== 'string' || !/^[0-9a-f]{40}$/.test(marker)) return undefined;
+    try {
+      if (!isAncestor(ctx.checkout, marker, head)) return undefined;
+      const trailers = trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', marker]));
+      const tree = trailers['Baton-Tested-Tree'];
+      return trailers['Baton-Tests'] === 'red' && typeof tree === 'string' && (tree === 'conflict' || /^[0-9a-f]{40}$/.test(tree))
+        ? { marker, tree } : undefined;
+    } catch { return undefined; }
+  };
+  // This claim's own legs come first: the runner's path is every earlier claim's legs, then the
+  // legs this claim finished. A run-tests earlier in this claim is the newest gate, so an earlier
+  // claim's red is stale: read this claim's red where the path carries its evidence, and where it
+  // does not (a runner that records none), name no red, so the agent runs under B-231's check
+  // rather than retest against an older tree every round (B-574, B-558, 2026-12-11).
+  const earlier = (ctx.previous_attempts ?? []).reduce((n, attempt) => n + attempt.legs.length, 0);
+  for (const leg of [...(ctx.snapshot?.path ?? []).slice(earlier)].reverse()) {
+    if (leg.leg === 'review' || leg.leg === 'review-resolution' || leg.leg === 'adjudicate') return undefined;
+    if (leg.leg === 'run-tests') return redOf(leg.evidence);
+  }
   for (const attempt of ctx.previous_attempts ?? []) {
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== 'finished') continue;
       if (leg.leg === 'review' || leg.leg === 'review-resolution' || leg.leg === 'adjudicate') return undefined;
       if (leg.leg !== 'run-tests') continue;
-      const marker = leg.evidence;
-      if (typeof marker !== 'string' || !/^[0-9a-f]{40}$/.test(marker)) return undefined;
-      try {
-        if (!isAncestor(ctx.checkout, marker, head)) return undefined;
-        const trailers = trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', marker]));
-        const tree = trailers['Baton-Tested-Tree'];
-        return trailers['Baton-Tests'] === 'red' && typeof tree === 'string' && (tree === 'conflict' || /^[0-9a-f]{40}$/.test(tree))
-          ? { marker, tree } : undefined;
-      } catch { return undefined; }
+      return redOf(leg.evidence);
     }
   }
   return undefined;
