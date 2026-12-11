@@ -693,7 +693,7 @@ const { rules } = ruleStatuses([
 ].join('\n'));
 const open = new Set(['B-140', 'B-141', 'B-267', 'B-45']);
 const check = (text: string, facts: { id?: string; deps?: string[]; hasNeeds?: boolean } = {}) =>
-  filingWarnings(text, { id: facts.id ?? 'B-45', declared: new Set(facts.deps), hasNeeds: facts.hasNeeds ?? false }, open, rules);
+  filingWarnings(text, facts.hasNeeds ?? false, { filing: { id: facts.id ?? 'B-45', declared: new Set(facts.deps), live: open, rules } });
 
 // Relevant excerpts of B-267 as filed (cf9b85d6) and B-45 as first numbered (9469d4d3).
 const merge = [

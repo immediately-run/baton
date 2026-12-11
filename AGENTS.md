@@ -8,6 +8,11 @@ section files directly without generation.
 
 ## File a ticket
 
+Before `dibber new`, review the description, plan and exit criteria. If any step can't be done
+by the agent (for example, the owner must run a query in production or confirm a live result),
+ask the filer to name the act and declare it as `needs: ["person:plain text"]` at filing. A
+phrase match is advice, not proof that the act requires an owner.
+
 After `dibber new`, run `baton tickets check <id>` before opening the filing PR. Address every
 filing warning: declare the missing prerequisite, split or narrow the work, or write
 `**Not needed:** <subject> — <why>` in that ticket using the exact subject the warning prints.

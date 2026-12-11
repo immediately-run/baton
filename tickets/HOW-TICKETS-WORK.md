@@ -87,15 +87,18 @@ baton tickets check [--repo DIR]               # check the tickets without posti
 
 The filing check warns when a cited rule’s status token names an open ticket not in
 `depends_on:`, when **What to build** has more than six numbered items or **Exit criteria**
-has more than six list items, or when an exit criterion suggests an outside need but no
-`needs:` is declared. Cues include “only the owner”, “owner approval”, “human-only”,
-“manual verification”, and phrases such as “real GitHub Actions OIDC token” or “live credential”.
-These warnings are shown only with an id and do not fail the check. Before opening the PR,
+has more than six list items, or when **What to build**, **Plan** or **Exit criteria** suggests
+an outside need but no `needs:` entry is declared. Outside-need advice is also shown by the
+store-wide check for live ticket files. None of this advice fails the check. In
+`.baton/baton.json`, `check.owner_only_phrases` replaces the default list of literal,
+case-insensitive cues: “on production”, “the owner rules”, “the owner records”, “the owner
+runs”, “the owner confirms”, and “live”. The existing cues, such as “only the owner”,
+“manual verification”, and “real GitHub Actions OIDC token”, still apply. Before opening the PR,
 address each warning or put `**Not needed:** <subject> — <why>` on its own line in the ticket,
-using the exact subject printed by the warning. An outside-need warning names the quoted
+using the exact subject printed by the warning. An exit-criterion warning names the quoted
 criterion text, not its position. Moving it, rewrapping it, or ticking its checkbox preserves
 the answer; changing its text can bring the warning back. Identical criterion text shares one
-warning.
+warning. A plan warning names the matched phrase instead.
 
 `check --claimable` reads the ticket from Baton with the key `-i` names (else `BATON_KEY_FILE`)
 and writes nothing: a ticket Baton holds past its course's start is continued there — never
