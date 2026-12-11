@@ -52,7 +52,11 @@ const BARS_MISMATCH_LISTED_MS = 24 * 3_600_000;
 const RELEASE_ACK_MS = 2 * 3_600_000; // §9: a delivered release unacknowledged for 2 h reaps the claim
 const LEG_TIMEOUT_ACK_MS = 15 * 60_000; // R-BTN-90, S-BTN-52
 export const UNCONFIRMED_FLAG_MS = 6 * 3_600_000; // §6.7
-export const STALLED_MS = 2 * 3_600_000; // §14 Running: alive but no activity for 2 h
+const STALLED_MS = 2 * 3_600_000; // R-BTN-72
+
+export function claimIsStalled(alive: boolean, now: number, claimedAt: number, activityAt: number | null): boolean {
+  return alive && now - Math.max(claimedAt, activityAt ?? claimedAt) > STALLED_MS;
+}
 /** §9.5: grace changes the silence-reap deadline, not the runner's last heartbeat. */
 const RECOVERED_LEASE_END_SQL = 'MAX(w.last_seen_at, COALESCE(c.lease_recovered_at, w.last_seen_at)) + w.lease_timeout_ms';
 /** Recovery never extends a deadline frozen by API-key policy. */
@@ -3750,7 +3754,7 @@ export class Claims {
   // ── the dashboard (§14: Running, Timeline, Needs you) ───────────────────────────────────
 
   running(now: number) {
-    const active = this.rows<Row & Lease & { kind: string; api_lease_cap_at: number | null }>(
+    const active = this.rows<Row & Lease & { kind: string; api_lease_cap_at: number | null; claimed_at: number; last_activity_at: number | null }>(
       `SELECT c.id, c.ticket_id, c.runner_id, c.claimed_at, c.nonce, w.hostname, w.session_name, w.last_seen_at, w.last_activity_at,
               w.lease_timeout_ms, w.kind, c.api_lease_cap_at, wi.title, CASE WHEN w.kind != 'legacy' THEN ${CLAIM_LEASE_END_SQL} END AS reap_at,
               (SELECT l.leg FROM claim_legs l WHERE l.claim_id = c.id AND l.finished_at IS NULL AND l.abandoned_at IS NULL
@@ -3775,7 +3779,7 @@ export class Claims {
         ...c,
         session_link: !!has_session_link,
         alive,
-        stalled: alive && (c.last_activity_at == null ? now - (c.claimed_at as number) : now - (c.last_activity_at as number)) > STALLED_MS,
+        stalled: claimIsStalled(alive, now, c.claimed_at, c.last_activity_at),
         events: events.get(c.id as number) ?? [],
         activities: activities.get(c.id as number) ?? [],
       };
