@@ -48,7 +48,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `courses` | `[{repository, course, version}]`, declared under [R-BTN-22, Rule 9](05-courses.md#sec-5-7) |
   | `isolation` | optional: `attached`, `process` (the default) or `session`. Retiring with its rule (B-553), the one place Baton reads how a leg is kept apart (R-BTN-107): a claim or `advance` into a leg whose course file sets `"isolation": "session"` by a runner declaring anything else is refused `not-eligible`, rule `isolation` |
   | `profile` | optional: a JSON object of at most 4096 characters serialized, stored and never read (R-BTN-72) |
-  | `last_activity_at` | optional: the time of the runner's newest activity signal |
+  | `last_activity_at` | optional: the runner's newest activity (R-BTN-72), in integer epoch milliseconds. Baton drops a malformed sample, one that predates the named runner session's registration, or one ahead of Baton's clock by more than R-BTN-13's clock allowance. A dropped or omitted sample leaves the last report in place and does not refuse the beat. |
   | `session_urls` | `[{claim_id, url}]` (R-BTN-113) |
   | `session_joins` | `[{claim_id, mux, aud}]`, each running leg's Spotter target (R-BTN-113) |
   | `legs_ready` | `[{claim_id, seq, ready_at}]` (R-BTN-107) |
@@ -159,7 +159,14 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   table (§9.4) say. It knows no course: it serves every course its config repository checkout
   declares. It alone starts its legs, through its executor (R-BTN-107), stops them and notices they
   are stuck; while a leg runs, each beat logs the leg's duration and the age of its newest activity
-  signal. When a refused advance is settled as a suspension, the suspension log line names the
+  signal. The beat uses the newest signal since that leg began: the executor's session activity
+  (R-BTN-107), the last drained stderr line, and, only under `builtin`, the local wrapper log
+  and harness stores. Without a signal it logs `newest activity not seen (<executor source>)`.
+  It sends the newest of those same signals across live legs as `last_activity_at`. The signal
+  is advisory: neither the log nor the reported activity affects the lease. A live claim reads
+  `stalled` when more than two hours have elapsed since the later of its start and the runner's
+  last reported activity, using the claim's start alone when no activity was reported.
+  When a refused advance is settled as a suspension, the suspension log line names the
   refusal's rule code (or the refusal code if absent) and message, masked under R-BTN-144.
   With room for another claim — fewer claims than R-BTN-4's bound, and the host's own judgement
   that it can start one — it attempts an unnamed claim when a heartbeat carries `unblocked`, else
@@ -385,6 +392,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       when its agent is done, one a person can join, ends at the result posted on its channel,
       after which the runner calls `stop` (R-BTN-195).
     - `salvage(handle)` returns null.
+    - `activity(handle) → {at, name} | null`, optional in APIs 1 and 2, reads the latest activity
+      the executor has observed in that session without waiting on the session. `at` is integer
+      epoch milliseconds, `name` a short source label; `null` means none observed. `builtin`
+      observes output from its own children. This is advice for R-BTN-72, not a health probe.
     - `reattach(saved, onEvent?) → handle | null`, optional, reconnects to a session a runner started
       before it restarted (R-BTN-72). API 2 receives `onEvent` to resume
       reporting `lost` on that allocation; readiness is not reported again.
