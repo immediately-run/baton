@@ -58,6 +58,7 @@ export interface PersistedClaim {
   run_id?: string | null;
   seq?: number | null;
   leg?: string | null;
+  leg_started_at?: number;
   /** The station the running leg leaves. */
   at?: string | null;
   handle?: Record<string, unknown> | null;

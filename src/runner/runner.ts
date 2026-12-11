@@ -178,9 +178,9 @@ export class Runner {
   constructor(options: RunnerOptions) {
     this.o = { beatEvery: BEAT_MS, ...options };
     this.verbose = options.verbose ?? false;
-    this.executor = options.executor ?? builtinExecutor();
     this.log = this.verbose ? withTimestamps(options.log ?? (() => {})) : (options.log ?? (() => {}));
     this.now = options.now ?? batonNow;
+    this.executor = options.executor ?? builtinExecutor(this.now);
     this.placement = new Placement(this.executor, this.now, this.log);
     this.state = new StateFile(options.stateFile);
     if (!this.state.get().secret) this.state.set({ secret: freshSecret() });
@@ -201,7 +201,7 @@ export class Runner {
       this.legacy.add(was.claim.id);
     }
     this.startedInLease = was.last_ok != null && !leaseLostFrom(was, this.now());
-    this.sidecar = new Sidecar({ ...this.o, readCourses: () => this.o.courses, concurrency: k, now: this.now, log: this.log,
+    this.sidecar = new Sidecar({ ...this.o, readCourses: () => this.o.courses, concurrency: k, now: this.now, log: this.log, executor: this.executor,
       // R-BTN-107 (B-429): `builtin` resolves no need — the agent command is the host's whole answer —
       // so it provides each one asked of it; any other executor provides what it says it resolves.
       provides: (courses) => this.executor.source === 'builtin' ? this.o.inferenceNeeds?.(courses) ?? [] : this.executor.provides }, this.state, this.locks,
@@ -819,7 +819,7 @@ export class Runner {
         this.writeClaims();
         this.log(`baton: reattached to claim ${p.id} on ${p.ticket_id}'s ${p.leg} (session ${String(p.handle?.session_id ?? '?')}) after the restart — it carries on (R-BTN-72)`);
         const task = this.track(this.runInSlot(reattached.claim, slot, {
-          leg: p.leg!, at: p.at!, runId: p.run_id ?? null, seq: p.seq ?? null, ctx: p.ctx!, handle: reattached.handle,
+          leg: p.leg!, at: p.at!, runId: p.run_id ?? null, seq: p.seq ?? null, ctx: p.ctx!, handle: reattached.handle, startedAt: p.leg_started_at,
           reviewTicketDir: p.review_ticket_dir,
           kept: p.kept, lifecycle: reattached.lifecycle,
         }));
