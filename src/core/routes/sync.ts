@@ -10,11 +10,12 @@ import type { Delivery } from '../webhook';
 import { type ForgeNotification } from '../forgeNotify';
 import { forgeCoordinates, type Repository } from '../registry';
 import { verifySigned } from './principal';
+import { cursorOf, nextCursorOf, type CursorPrincipal } from '../reads/kit';
 import { liveRepoParam, requireGrant } from './kit';
 import { isOutsideWork } from '../outsideWork';
 import { SYNC_EVIDENCE } from '../../shared/syncProtocol';
 
-type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'mirror' | 'policies' | 'syncWants' | 'requestSync'>;
+type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'mirror' | 'policies' | 'syncWants' | 'requestSync' | 'random'>;
 
 export function syncPrincipal(core: SyncCore, req: Request) {
   return (role?: 'sync' | 'mirror') => verifySync(core, req, role);
@@ -138,13 +139,23 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       return json({ dependencies: resolveDependencies(sql, repo.id, ids) });
     }
     if (req.method === 'GET' && url.pathname === '/v1/sync/events') {
-      const { repo } = await principal('mirror');
-      const after = Number(url.searchParams.get('after') ?? 0);
+      const { repo, issuer } = await principal('mirror');
+      const call = {
+        action: { id: 'sync.events' }, url,
+        principal: { kind: 'sync', role: 'mirror', cred: issuer, repository: repo.id } satisfies CursorPrincipal,
+      };
+      const cx = { core, store: core.store, sql: core.sql.bind(core) };
+      const legacy = url.searchParams.get('after');
+      if (legacy !== null && url.searchParams.has('cursor')) throw new BatonError('invalid-params', 'send cursor or after, not both');
+      const after = legacy === null ? cursorOf<number>(cx, call) ?? 0 : Number(legacy);
       const limit = Number(url.searchParams.get('limit') ?? 200);
-      if (!Number.isInteger(after) || after < 0 || !Number.isInteger(limit)) throw new BatonError('invalid-params', 'after and limit must be integers');
-      // B-238: the read acknowledges the cursor it starts from (§12), for R-BTN-149's prune.
+      if (!Number.isSafeInteger(after) || after < 0 || !Number.isInteger(limit)) throw new BatonError('invalid-params', 'after and limit must be integers');
+      // B-238: the starting position acknowledges the previous page for R-BTN-149's prune.
       core.store.transaction(() => core.mirror.acknowledge(repo.id, after));
-      return json(core.mirror.events(repo.id, after, limit));
+      const { more, ...result } = core.mirror.events(repo.id, after, limit);
+      if (legacy !== null) return json(result);
+      const checkpoint = nextCursorOf(cx, call, result.next);
+      return json({ ...result, checkpoint, ...(more ? { next_cursor: checkpoint } : {}) });
     }
     if (req.method === 'POST' && url.pathname === '/v1/sync/foreign-claim') {
       const { repo, req: signed } = await principal('mirror');
