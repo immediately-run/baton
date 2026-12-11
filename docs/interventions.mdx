@@ -5808,3 +5808,19 @@ session's commands since 00:00 with this log and with GitHub.
   - `retry837.sh` found no conditions at 08:31: it read `id`, but the field is `condition_id`. Corrected, then rerun at 08:43: all 17 answered `retry` (`ok`). Each resumes at its next leg (fix, for the PR-open ones).
   - No new runner events since line 14037. #811's landing and the suites for #763 and #696 continue.
 - **Autonomous handling:** -
+
+## 2026-12-11 10:51 — check: #811 merged; #801 and #763 re-merged by hand; #696 red on read bounds
+
+- **Host:** bering
+- **Tickets:** B-567, B-552, B-417, B-496, B-313
+- **Why it was needed:**
+  - **#811 (B-567):** merged at 08:50 (quick-merge rule). **B-313:** done.
+  - **#801 (B-552):** `land.sh` stopped at 08:51 on a conflict in `cli/baton.mjs`'s `NO_VALUE_FLAGS`. #801 removes `no-required-bars`, main removed `admin`.
+  - **#763 (B-417):** its suite was green, but main had moved. `land.sh --finish` re-merged from the unpushed branch head, which discarded my 6d1887a0e resolution, and stopped on CLAUDE.md.
+  - **#696 (B-496):** the full suite is red on the merge with main. `S-BTN-243` (read efficiency) fails alone too: a cold 50-expedited claim reads 304–305 rows against a bound of 300. Main alone passes the file (f42f037b0).
+- **Resolution:**
+  - **#801:** removed both flags. Merge 1a5513ebe on round 7's approved head 02702ea92; static checks pass.
+  - **#763:** pushed 6d1887a0e to `claude/B-417-provenance-identities` (a fast-forward; B-417 held, no run). Merged main (f42f037b0) into it cleanly: 255030db6. The owner-approved paragraph is intact; static checks pass.
+  - `seq801763.sh` runs each full suite in turn, then `land.sh --finish`.
+  - **#696:** put to the owner. It was to open the drain window.
+- **Autonomous handling:** -
