@@ -5610,6 +5610,8 @@ async function prClose(ctx, result, run2 = exec) {
     const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, blockers, heads].filter(Boolean).join("\n");
     if (result?.pr != null && !(typeof result.pr === "string" && PR_URL.test(result.pr))) throw new LegError("error.contract-output", `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
     const opts = { run: run2, checkout: ctx.checkout, ...!ctx.forge_home ? { env: {} } : {} };
+    const reviewed = ctx.leg === "review" && result.pr == null && Array.isArray(result.reviewedHeads) ? [...new Set(result.reviewedHeads.map((h) => h?.pr).filter((u) => typeof u === "string" && PR_URL.test(u)))] : [];
+    if (result.pr == null && reviewed.length === 1) result = { ...result, pr: reviewed[0] };
     if (typeof result.pr === "string") {
       const ref = parsePrUrl(result.pr);
       const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;

@@ -86,6 +86,7 @@ import hardwareEnrollment from './0183_hardware_enrollment.sql';
 import queueHealthReport from './0186_queue_health_report.sql';
 import dropPolicyPins from './0188_drop_policy_pins.sql';
 import retryBackoff from './0189_retry_backoff.sql';
+import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -353,4 +354,5 @@ export const MIGRATIONS: Migration[] = [
   } },
   { id: 188, sql: dropPolicyPins },
   { id: 189, sql: retryBackoff },
+  { id: 190, sql: arenaCapabilityTypes },
 ];
