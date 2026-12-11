@@ -6061,3 +6061,16 @@ session's commands since 00:00 with this log and with GitHub.
   - `land813807.sh` runs `land.sh 813`, then `land.sh 807`, after the serial queue. Each re-merges main, runs the full suite alone, and merges at the exact head through `guard.sh`.
   - Checked before queueing: #807 drops `items` and `ticket_prefix` from baton's `.baton/baton.json`, and the pinned runner's fallbacks (`tickets`, `B`) are the same values. #813 touches no `.baton` or `.github` file.
 - **Autonomous handling:** -
+
+## 2026-12-12 00:43 — check: #854's merge job hit a GitHub error; #763 red on timeouts
+
+- **Host:** bering
+- **Tickets:** B-596, B-417, B-581
+- **Why it was needed:**
+  - `merge854.sh` stopped at 22:55 on a GitHub GraphQL error ("Something went wrong"), leaving #854 (B-596) open.
+  - **#763:** `land.sh 763` (00:02) ran the suite red: 6 tests failed on "Hook timed out in 10000ms" (S-BTN-310, S-BTN-72, two create-pr-forge cases) at load about 15. #763 is still open.
+  - **B-581:** transient (main moved).
+- **Resolution:**
+  - Restarted `merge854.sh`.
+  - `redo763.sh` reruns `land.sh 763` after the serial queue: #804's suite, #801, then #813 and #807.
+- **Autonomous handling:** -
