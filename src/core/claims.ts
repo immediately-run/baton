@@ -2284,8 +2284,7 @@ export class Claims {
     // R-BTN-109: a completed end that finishes its leg arrives at `reached` and meets its entry. A
     // release is not checked: it is how the runner gives up a leg whose outputs fail (R-BTN-82).
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
-    const finished = reconcile ? e.end_reason === 'done' : traversed || (!!leg && !!g && e.reached != null
-      && e.status === 'completed' && g.legs.get(leg)?.to.includes(reached));
+    const finished = reconcile ? e.end_reason === 'done' : traversed;
     if (e.status === 'completed' && finished && g) {
       if (leg) this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
       this.checkEntry(repositoryOf(c.ticket_id), g, reached, e.outputs);

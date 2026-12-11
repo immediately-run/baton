@@ -5,7 +5,7 @@
 // (`to_end`), rank, age, id — nothing is flagged, and a runner that claims against the order is
 // accepted without recording an override. Runs on both hosts.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { adminSession, claimItem, cutover, Git, hbBody, HOST, ORIGIN, placed, register, rows, sessionCall, setClock, runnerCall, keyCall, setAdminKeys, sha256, syncToken } from '../helpers';
+import { adminSession, claimItem, cutover, Git, hbBody, HOST, ORIGIN, placed, register, rows, sessionCall, setClock, runnerCall, keyCall, setAdminKeys, sha256, syncToken, seedPosition } from '../helpers';
 import { call as hostCall } from '#host';
 import { send } from '../../src/client/send.mjs';
 
@@ -28,6 +28,10 @@ beforeEach(async () => {
   git.add('X-1', { rank: 30 }, placed('fixed', [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed']], [['review', 'ready']]));
   await git.post();
   await cutover();
+  for (let i = 1; i <= 8; i++) await seedPosition(`docs:R-${i}`, placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'review-seats']]));
+  await seedPosition('docs:M-1', placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['merge', 'ready']]));
+  await seedPosition('docs:X-1', placed('fixed', [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed']], [['review', 'ready']]));
+  expect(await git.refresh()).toMatchObject({ status: 200 });
 });
 
 describe('S-BTN-22 review queue bound', () => {

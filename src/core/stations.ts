@@ -107,24 +107,26 @@ export class Stations {
       const replacement = proposed == null ? undefined : g.legs.get(proposed);
       const runnerLeg = replacement?.from.includes(station) && !replacement.arrives && !replacement.reconciles && !replacement.person;
       const waiting = queued == null ? undefined : g.legs.get(queued);
-      // Interim readiness can supply a runner continuation or switch an exhausted leg, but
-      // only at the exact recorded visit. A stale snapshot cannot replace a migrated queue.
-      const resume = queued == null && !g.ends.has(station);
+      // Interim readiness can fill an empty queue on an exact echo, or replace an exhausted
+      // runner leg with an offered one at the recorded station. A migrated queue cannot switch.
+      const resume = echoes && queued == null && !g.ends.has(station);
       const switchExhausted = prev && !prev.migrated_queue && waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
         && !prev?.handoff_url
         && !t.next.some((n) => n.leg === queued && ['routed', 'expired', 'course-changed'].includes(n.waiting_on ?? ''))
         && posted.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
-        && posted.some((n) => n.leg === proposed && (n.state === 'ready' || n.waiting_on === 'owner' || n.waiting_on === 'ci'));
-      const next_leg = echoes && runnerLeg && (resume || switchExhausted)
+        && posted.some((n) => n.leg === proposed && (n.state === 'ready' || (matches && (n.waiting_on === 'owner' || n.waiting_on === 'ci'))));
+      const next_leg = runnerLeg && (resume || switchExhausted)
         && !this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length ? proposed : queued;
       const old = t.next.find((n) => n.leg === next_leg);
-      const readiness = matches ? posted.filter((n) => n.leg === next_leg || leaves(g, n.leg, station)) : [];
+      const readiness = posted.filter((n) => n.leg === next_leg ? matches || next_leg !== queued
+        : matches && next_leg === queued && n.waiting_on !== 'exhausted' && leaves(g, n.leg, station));
       if (next_leg != null && !readiness.some((n) => n.leg === next_leg)) {
         readiness.push({ leg: next_leg, state: old?.state === 'waiting' ? 'waiting' : 'ready', waiting_on: old?.waiting_on ?? null });
       }
       const bars = given?.bars ?? {};
       this.write(id, g, {
-        station, path, next_leg, next_source: prev?.next_source ?? 'baton', handoff_url: prev?.handoff_url ?? null, bars,
+        station, path, next_leg, next_source: prev?.next_source ?? 'baton',
+        handoff_url: echoes ? given.handoff_url ?? null : prev?.handoff_url ?? null, bars,
         next: next_leg == null ? [] : readiness,
       }, sha, observation, at, required, t);
       if (given && prev?.implied_station !== given.station) {
@@ -330,9 +332,9 @@ export class Stations {
     if (!stored) {
       this.exec(`INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, handoff_url, snapshot_sha, observation, changed_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, ...row, sha, observation, at);
-    } else if (stored.to_end !== row[3] || stored.next_leg !== st.next_leg) {
-      this.exec('UPDATE ticket_stations SET to_end = ?, next_leg = ?, changed_at = ? WHERE ticket_id = ?',
-        row[3], st.next_leg, stored.next_leg === st.next_leg ? stored.changed_at : at, id);
+    } else if (stored.to_end !== row[3] || stored.next_leg !== st.next_leg || stored.handoff_url !== st.handoff_url) {
+      this.exec('UPDATE ticket_stations SET to_end = ?, next_leg = ?, handoff_url = ?, changed_at = ? WHERE ticket_id = ?',
+        row[3], st.next_leg, st.handoff_url, stored.next_leg === st.next_leg ? stored.changed_at : at, id);
     }
     // R-BTN-116, R-BTN-167: a person leg's expiry instant. Set when the person leg becomes the
     // queued leg — the row above just changed, or no instant is held yet — counting from this

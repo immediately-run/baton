@@ -16,7 +16,7 @@
 // `min_runner_version` raise is test/unit/test-course.test.ts.) Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, keyCall, placed, register, rows, sessionCall, setAdminKeys, setClock } from '../helpers';
+import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, keyCall, placed, register, rows, sessionCall, setAdminKeys, setClock, seedPosition } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
@@ -40,6 +40,8 @@ beforeEach(async () => {
     .add('T-2', { rank: 2 }, placed('reviewed', [...REVIEWED, ['fix', 'fixed'], ['review', 'reviewed']], [['fix', 'ready']]));
   await git.post();
   await cutover();
+  await seedPosition('docs:T-1', placed('reviewed', REVIEWED, [['fix', 'ready']]));
+  await seedPosition('docs:T-2', placed('reviewed', [...REVIEWED, ['fix', 'fixed'], ['review', 'reviewed']], [['fix', 'ready']]));
 });
 
 describe('S-BTN-37 a course changes under a claim (renames)', () => {
@@ -142,6 +144,8 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     git.add('T-4', { rank: 4 });
     git.place('T-1', placed('reviewed', REVIEWED, [['fix', 'ready']], { bars: { fix: ['family:glm'] } }));
     await git.post();
+    await seedPosition('docs:T-3', placed('adjudicated', ADJUDICATED, [['merge', 'ready']]));
+    await git.refresh();
     const w1 = await register('vm-a');
     const w2 = await register('vm-b'); // declares roadmap-pr at version 3
 

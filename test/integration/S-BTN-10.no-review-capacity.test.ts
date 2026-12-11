@@ -6,7 +6,7 @@
 // (The owner bar that empties the seats, its lift dispatching a sync, is R3-1240's; listing the
 // ticket under Needs you after 72 h not ready is R3-1251's.) Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { advance, beat, claimItem, claimRow, cutover, endClaim, Git, ownerCall, ORIGIN, placed, recommended, register, rows, setClock, tick } from '../helpers';
+import { advance, claimItem, claimRow, cutover, endClaim, Git, ownerCall, ORIGIN, placed, recommended, register, rows, setClock, tick } from '../helpers';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 let git: Git;
@@ -24,17 +24,13 @@ describe('S-BTN-10 no reviewer capacity', () => {
     const w2 = await register('vm-b');
     const { json: c } = await claimItem('vm-a', w1.secret);
     await advance('vm-a', w1.secret, c.claim_id, { leg: 'implement' });
-    // implement's evidence is pushed; the sync places the ticket at pr-open, review waiting.
-    git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'review-seats']]));
-    await git.post();
-    expect((await beat('vm-a', w1.secret)).json.claim.git).toEqual({ station: 'pr-open', path: [{ leg: 'implement', reached: 'pr-open' }], path_len: 1,
-      next: [{ leg: 'review', state: 'waiting', waiting_on: 'review-seats' }] });
-    // No ready leg: the holder suspends where it reached, with its hand-off (R-BTN-44).
-    expect((await endClaim('vm-a', w1.secret, c.claim_id, { end_reason: 'suspended:pr-open', detail: 'awaiting-review-seats' })).status).toBe(200);
+    // No review seat: the holder reports its arrival and suspends, without running review.
+    expect((await endClaim('vm-a', w1.secret, c.claim_id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review', detail: 'awaiting-review-seats' })).status).toBe(200);
     expect(await claimRow(c.claim_id)).toMatchObject({ status: 'completed', end_reason: 'suspended:pr-open', confirmed_at: null });
     expect(await rows('SELECT failed_attempt FROM claims WHERE id = ?', c.claim_id)).toEqual([{ failed_attempt: 0 }]);
     expect(await rows(`SELECT to_station, finished_at FROM claim_legs WHERE claim_id = ?`, c.claim_id)).toEqual([{ to_station: 'pr-open', finished_at: T0 }]);
-    // The next sync, observed after the end, shows the path the claim expects: confirmed.
+    // The next sync confirms the unnamed end and updates review's readiness at Baton's station.
+    git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'review-seats']]));
     expect(await git.refresh()).toMatchObject({ status: 200, confirmed: 1 });
     // Waiting, it is offered to nobody, and a claim by name is refused on readiness.
     expect(await recommended(w2.id)).toEqual([]);

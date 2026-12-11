@@ -19,7 +19,7 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-23 resume from a hand-off document', () => {
-  it('W2’s claim carries the hand-off URL and W1’s resume record; it starts where git has the ticket', async () => {
+  it('W2’s claim carries the hand-off URL and W1’s resume record; it starts where Baton has the ticket', async () => {
     const w1 = await register('vm-a');
     const { json: c } = await claimItem('vm-a', w1.secret);
     await advance('vm-a', w1.secret, c.claim_id, { leg: 'implement' });
@@ -45,7 +45,7 @@ describe('S-BTN-23 resume from a hand-off document', () => {
         { leg: 'review', run_id: expect.stringMatching(/^r_[0-9A-HJKMNP-TV-Z]{26}$/), from: 'pr-open', reached: 'reviewed', outcome: 'finished', evidence: HANDOFF }],
       resume: expect.objectContaining({ end_reason: 'suspended:reviewed', reached: 'reviewed', detail: 'context-spent', branches: ['claude/t-1-fixture'], prs: [PR] }),
     }]);
-    // W2 starts the queued leg from git's position, never from before W1's last push.
+    // W2 starts the queued leg from Baton's recorded arrival.
     expect((await advance('vm-b', w2.secret, r.claim_id, { leg: 'fix' })).json).toMatchObject({ ok: true, station: 'reviewed' });
   });
 });

@@ -14,7 +14,7 @@
 // granted on the holder's repository (R-BTN-99): W2, granted on ops alone, is told no names.
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { adminSession, course, cutover, Git, keyCall, ORIGIN, placed, requestId, rows, sessionCall, setAdminKeys, setClock, sha256, syncToken, tick, withCore } from '../helpers';
+import { adminSession, course, cutover, Git, keyCall, ORIGIN, placed, requestId, rows, sessionCall, setAdminKeys, setClock, sha256, syncToken, tick, withCore, seedPosition } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
 
@@ -123,6 +123,9 @@ beforeEach(async () => {
   if (opost.status !== 200) throw new Error(`ops post: ${JSON.stringify(opost)}`);
   await cutover(1, 'docs');
   await cutover(1, 'ops');
+  const pastLab = placed('review', [['implement', 'lab'], ['review', 'review']], [['merge', 'ready']]);
+  await seedPosition('docs:REQ', pastLab);
+  await seedPosition('ops:NOP-OPS', pastLab);
   // R-BTN-178: an administrator sets the lab's capacity to 1.
   expect((await keyCall(admin, '/v1/admin/capacities', { capability: CAP, capacity: 1 }, 'PUT')).status).toBe(200);
 });
