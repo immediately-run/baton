@@ -5941,3 +5941,18 @@ session's commands since 00:00 with this log and with GitHub.
   - B-568's review round 4 on #840 (head e841f18f) then ended `contract-output`: the agent stopped mid-review after about 10 minutes, with no verdict line. No gateway errors.
 - **Resolution:** a one-off model stop: answered `retry` on condition 1736.
 - **Autonomous handling:** -
+
+## 2026-12-11 18:43 — check: #804's suite red on my uncommitted renumber; #839 re-merged
+
+- **Host:** bering
+- **Tickets:** B-555, B-570, B-498, B-499
+- **Why it was needed:**
+  - **#804:** the suite failed 143 tests with "the Baton CLI checkout has modified build inputs". My renumber commit 1d685aa5b renamed the migration file to 0191, but its `src/migrations/index.ts` edit was never staged, so the commit imports a file that no longer exists.
+  - **#839:** its merge with main (58e9bb8f8) predates #845, so its suite would fail `check:static` on B-592.
+  - **B-570:** done. **#846** (B-566's docs need) merged at 17:05. **#805's suite:** green at 17:14.
+  - **B-498:** transient (main moved during its tests). **B-499:** released for a host check.
+- **Resolution:**
+  - Amended the renumber commit to include `index.ts` (8afd7783a; clean tree). `redo804.sh` reruns #804's suite after the serial queue and #763's landing.
+  - Merged current main into #839 (0d8d3a47c). The launchers were unchanged, and `link-spec-refs --check` passes.
+  - **#844:** CI passed. It waits for the owner.
+- **Autonomous handling:** -
