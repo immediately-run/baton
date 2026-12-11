@@ -1444,6 +1444,10 @@ exit 0
       const review = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'review.mjs'));
       await expect(review.close({ ...ctx, leg: 'review' }, { verdict: 'approve', pr: page })).resolves.toBe(`${page}#issuecomment-12`);
       await expect(review.close({ ...ctx, leg: 'review' }, { verdict: 'approve', pr: page.replace('tea.example', 'other.example') })).rejects.toThrow(/registered forge repository/);
+      // B-469, B-568: a review that left the checkout detached names its PR in reviewedHeads; close writes there.
+      await expect(prClose({ ...ctx, leg: 'review' }, { verdict: 'approve', reviewedHeads: [{ pr: page, head: 'a'.repeat(40) }] }, (cmd) => {
+        throw new Error(`unexpected command ${cmd}`);
+      })).resolves.toBe(`${page}#issuecomment-12`);
       expect(await place(`${page}#issuecomment-12`)).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
       permission = 403;
       expect(await place(`${page}#issuecomment-12`)).toMatchObject({ next_leg: 'review' });
