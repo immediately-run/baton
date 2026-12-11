@@ -5824,3 +5824,15 @@ session's commands since 00:00 with this log and with GitHub.
   - `seq801763.sh` runs each full suite in turn, then `land.sh --finish`.
   - **#696:** put to the owner. It was to open the drain window.
 - **Autonomous handling:** -
+
+## 2026-12-11 12:18 — the owner's answers: #696 to fix, the window without it, #839 in it, B-508 split
+
+- **Host:** bering
+- **Tickets:** B-496, B-580, B-588, B-508, B-509, B-592
+- **Why it was needed:** the owner: "send #696 back to a fix leg and run the drain window without it"; "Yes" to #839 in the window; "Yes" to splitting B-508.
+- **Resolution:**
+  - **#696 (B-496):** merged main f42f037b0 into the branch (afff0b8b8). The one conflict, in `stub-runtime.ts`'s imports, keeps both. The launchers are regenerated, and the S-BTN-243 failure reproduces (305 rows read, bound 300). Pushed as a fast-forward (B-496 held, no run). Posted the reproduction and the fix's aim on #696, and answered `retry` on condition 1423. The moved head should send it through run-tests to fix.
+  - **#839:** CI had failed on six launcher checks: `src/defaults/forges/index.ts` is bundled into the generated launchers, and I had not regenerated them. Pushed b16d8dac2 with them. The launcher tests pass; the #837 test fails only on this pre-#837 base, with a token set. Merge with main: 58e9bb8f8; `suite839.sh` follows #804's suite.
+  - **B-508 → #841:** B-508 keeps §9 rows 6 and 7. **B-592** (depends on B-508, B-352 and B-472) takes rows 8, 9, 14 and 18. B-509 takes row 13. `merge841.sh` merges it on green CI.
+  - **The window:** #817, #805, #804 and #839, then the CLI pin move. It opens when their suites are green.
+- **Autonomous handling:** -
