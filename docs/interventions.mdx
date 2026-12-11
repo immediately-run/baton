@@ -5977,3 +5977,19 @@ session's commands since 00:00 with this log and with GitHub.
 
   Refusal now would refuse every arena's sync. Put to the owner, recommending a follow-up ticket.
 - **Autonomous handling:** -
+
+## 2026-12-11 20:18 — the owner's rulings: rows-read bound, B-508's starts, docs' removal
+
+- **Host:** -
+- **Tickets:** B-552, B-496, B-508, B-592, B-593
+- **Why it was needed:** the owner, in this session:
+  1. "Raise limit" (S-BTN-243).
+  2. "Yes" (B-508's dashboard and member starts to B-592).
+  3. Docs' removal: "Do it if you can, if not, print command".
+- **Resolution:**
+  - **#847:** S-BTN-243's bound goes from 300 to 320, as one constant. Its test passes (52). `merge847.sh` merges it. `after847.sh` then pushes #801's resolved merge (a fast-forward; B-552 is held, unclaimed), re-merges main, runs the full suite and `land.sh 801 --finish`.
+  - **#848:** B-508 keeps starts by an owner's key; B-592 takes the dashboard (B-76) and member (B-338) starts and depends on both.
+  - **#849:** files B-593, `admin.repo.purge` for a retired arena, since retirement keeps rows and the id.
+  - The retire needs an administrator key, which this session does not hold. Printed for the owner: `npx --yes @immediately-run/baton@0.1.8 admin -i KEY repo retire docs`.
+  - The docs repository's own Baton wiring (`.baton/`, three sync workflows, about ten scripts, `check-baton` in its CI, roadmap pages) is too entangled for a quick PR. Left for a scoped change.
+- **Autonomous handling:** -
