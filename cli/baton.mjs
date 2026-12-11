@@ -949,7 +949,8 @@ async function forgeUser({ forge, host }, { login, id }, fetchImpl, env) {
   return matches[0];
 }
 
-/** @param {PusherEntry[]} entries */
+/** @param {PusherEntry[]} entries
+ * @param {{readSettings: () => Promise<unknown>, fetchImpl?: BatonFetch, env?: NodeJS.ProcessEnv}} options */
 export async function resolvePushers(entries, { readSettings, fetchImpl = fetch, env = process.env }) {
   const pushers = [], previews = [];
   let settings;
