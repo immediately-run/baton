@@ -11,6 +11,7 @@ import { courierRoute, probeRoute, runnerPrincipal, runnerRoute } from './runner
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite } from './kit';
 import { syncPrincipal, syncRoute } from './sync';
+import { sharedOperatorRoute } from '../actions';
 
 export async function dispatchRoute(core: BatonCore, req: Request, url: URL, polling: boolean): Promise<Response> {
   try {
@@ -36,6 +37,15 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL, pol
     if (req.method === 'POST' && path === '/v1/human-keys') return await humanKeysRoute(core, req);
     const read = await dispatchRead({ core, store: core.store, sql: (q, ...p) => core.sql(q, ...p), now: () => core.now(), config: core.config }, req, url);
     if (read) return read;
+    if (sharedOperatorRoute(req.method, path)) {
+      if (req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key')) {
+        const principal = await personPrincipal(core, req);
+        if (!principal.administrator) requireOwnerWrite(core.ownerState);
+        return (await operatorRoute(core, principal.req, url, principal.cred, principal.administrator ? 'administrator' : 'owner', true))!;
+      }
+      const owner = await dashboardPrincipal(core.admin, req);
+      return (await operatorRoute(core, req, url, owner, 'session', true))!;
+    }
     if (path.startsWith('/v1/admin/') || path.startsWith('/v1/owner/')) {
       const breakGlass = admitsBreakGlass(req.method, path) && req.headers.has('X-Baton-Signed') ? await core.humanBreakGlass() : undefined;
       const principal = await personPrincipal(core, req, breakGlass);
