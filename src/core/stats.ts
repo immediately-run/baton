@@ -63,8 +63,8 @@ export class Stats {
     return this.store.exec(q, ...p).toArray() as T[];
   }
 
-  /** The repository's record from `since` to `now`. */
-  of(repository: string, since: number, now: number): CourseStats {
+  /** The repository's record from `since` to `until` (queues are current). */
+  of(repository: string, since: number, now: number, until = now): CourseStats {
     const prefix = `${repository}:`;
     const mine = 'substr(c.ticket_id, 1, length(?)) = ?';
     const courses: CourseStats['courses'] = {};
@@ -98,23 +98,23 @@ export class Stats {
        SELECT c.course_id, l.leg, l.started_at, l.finished_at, l.abandoned_at,
               CASE WHEN l.nth = 1 THEN max(COALESCE(c.prev_ended, c.offered_ready_since), COALESCE(c.offered_ready_since, c.prev_ended)) ELSE l.prev_finished END AS arrived
        FROM l JOIN c ON c.id = l.claim_id
-       WHERE l.started_at >= ? AND l.started_at <= ?`, prefix, prefix, since, now, since, now, since, now);
+       WHERE l.started_at >= ? AND l.started_at <= ?`, prefix, prefix, since, until, since, until, since, until);
     for (const l of legs) {
       const r = leg(l.course_id, l.leg);
       r.started++;
       if (l.arrived != null) add(key('w', l.course_id, l.leg), Math.max(0, l.started_at - l.arrived));
-      if (l.finished_at != null) {
+      if (l.finished_at != null && (until === now || l.finished_at <= until)) {
         r.finished++;
         add(key('r', l.course_id, l.leg), l.finished_at - l.started_at);
       }
-      if (l.abandoned_at != null) r.abandoned++;
+      if (l.abandoned_at != null && (until === now || l.abandoned_at <= until)) r.abandoned++;
     }
 
     // Stations: a claim that began in the window, after the ticket's previous claim ended there.
     const claims = this.rows<{ course_id: string | null; claimed_at: number; prev_ended: number; prev_station: string }>(
       `WITH c AS (${history})
        SELECT course_id, claimed_at, prev_ended, prev_station FROM c
-       WHERE claimed_at >= ? AND claimed_at <= ? AND prev_ended IS NOT NULL`, prefix, prefix, since, now);
+       WHERE claimed_at >= ? AND claimed_at <= ? AND prev_ended IS NOT NULL`, prefix, prefix, since, until);
     for (const c of claims) add(key('s', c.course_id, c.prev_station), Math.max(0, c.claimed_at - c.prev_ended));
 
     for (const [k, ms] of samples) {
@@ -166,7 +166,7 @@ export class Stats {
     const ends = this.rows<{ end_reason: string; detail: string | null; claims: number }>(
       `SELECT c.end_reason, c.end_detail AS detail, count(*) AS claims FROM claims c
        WHERE ${mine} AND c.ended_at >= ? AND c.ended_at <= ? GROUP BY c.end_reason, c.end_detail ORDER BY claims DESC, c.end_reason, c.end_detail`,
-      prefix, prefix, since, now);
+      prefix, prefix, since, until);
     const suspensions = ends.filter((e) => e.end_reason.startsWith('suspended:'))
       .map((e) => ({ station: e.end_reason.slice('suspended:'.length), detail: e.detail, claims: e.claims }));
 
@@ -174,12 +174,12 @@ export class Stats {
     const events = (kind: string) => {
       const rows = this.rows<{ ticket_id: string | null }>(
         `SELECT e.ticket_id FROM events e WHERE e.kind = ? AND e.at >= ? AND e.at <= ?
-           AND (e.repository_id = ? OR substr(e.ticket_id, 1, length(?)) = ?) ORDER BY e.seq DESC`, kind, since, now, repository, prefix, prefix);
+           AND (e.repository_id = ? OR substr(e.ticket_id, 1, length(?)) = ?) ORDER BY e.seq DESC`, kind, since, until, repository, prefix, prefix);
       return { count: rows.length, tickets: [...new Set(rows.map((r) => r.ticket_id).filter((t): t is string => !!t))].slice(0, IDS_MAX) };
     };
 
     return {
-      repository, since, until: now, courses, ends, suspensions,
+      repository, since, until, courses, ends, suspensions,
       advice_overridden: events('advice-overridden'),
       // Baton runs no repository code (hooks retired with R3-1236): nothing can fail.
       hook_failures: [],
