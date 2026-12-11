@@ -6033,3 +6033,19 @@ session's commands since 00:00 with this log and with GitHub.
   - B-569 and B-558 are `closed` with `baton.missing-next` at fixed. As with B-380 and B-541 before, they resume at Baton's next course check after the push.
   - The docs retire is the owner's; it is not treated as done until they confirm it.
 - **Autonomous handling:** -
+
+## 2026-12-11 22:49 — check: B-584 retried; B-574 needs the owner's merge; review questions unanswerable
+
+- **Host:** bering, vltava2
+- **Tickets:** B-584, B-574, B-500, B-575, B-589, B-569, B-558, B-551
+- **Why it was needed:**
+  - **#820** (B-551 stage 1) merged 22:28 via `land.sh`. `land.sh 763` is running.
+  - **B-584 (#833):** the merge agent stopped because main moved from aac850067 to 0401912b9 after preflight.
+  - **B-574 (#830):** approved, CI green. The merge agent declined: the PR changes `.baton/courses/` (`drawn_as: check` on create-pr's run-tests and review-resolution). Main's course validator (`src/core/course.ts`) refuses unknown leg keys, so merging before a Baton deploy that knows `drawn_as` would refuse this repository's course sync.
+  - **B-500, B-575, B-589:** transient (main moved during tests).
+  - **B-569 and B-558:** still `closed` with `baton.missing-next` at fixed after the branch pushes. `baton decision answer baton:B-558 option-2-e45681c00dc4fef39e54da` (the key computed from the archived question) answers "invalid-params: … has no queued leg to answer". Their review questions ended the claim with no next leg instead of a queued owner decision (B-437's path), so no answer can be recorded.
+- **Resolution:**
+  - Retried B-584 (1753).
+  - B-574's merge, and its order against a Baton deploy, put to the owner.
+  - The missing-next path put to the owner, with a bug ticket proposed.
+- **Autonomous handling:** -
