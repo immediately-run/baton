@@ -459,9 +459,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       ...(flags['runner-state'] ? { runnerState: flags['runner-state'] } : {}) };
   }
   if (role === 'report' && cmd === 'soak') {
-    const { flags, positional } = parseArgs(rest, ['json'], ['from', 'to', 'max-idle-share', 'max-stale-hours'], 1);
+    const { flags, positional } = parseArgs(rest, ['json'], ['from', 'to', 'max-idle-share', 'max-stale-s'], 1);
     const query = new URLSearchParams();
-    for (const key of ['from', 'to', 'max-idle-share', 'max-stale-hours']) {
+    for (const key of ['from', 'to', 'max-idle-share', 'max-stale-s']) {
       if (typeof flags[key] === 'string') query.set(key, flags[key]);
     }
     return { method: 'GET', path: `/v1/repositories/${enc(repoOrHome(positional[0], home))}/report/soak${query.size ? `?${query}` : ''}` };
@@ -1385,18 +1385,18 @@ export async function main(argv) {
   const wantsSoakHelp = () => {
     for (let i = 2; i < helpArgs.length; i++) {
       if (helpArgs[i] === '--help') return true;
-      if (['--from', '--to', '--max-idle-share', '--max-stale-hours'].includes(helpArgs[i])) i++;
+      if (['--from', '--to', '--max-idle-share', '--max-stale-s'].includes(helpArgs[i])) i++;
     }
     return false;
   };
   if ((first === 'help' && second === 'report' && third === 'soak') ||
       (first === 'report' && second === 'soak' && wantsSoakHelp())) {
-    process.stdout.write(`Usage: baton report soak [<repository>] [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]
+    process.stdout.write(`Usage: baton report soak [<repository>] [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-s SECONDS] [--json]
 Measure interventions, claim order, course deviations and capacity for one repository (defaults to the home in force).
   --from T                Inclusive ISO 8601 time with offset (default: three days before --to)
   --to T                  Exclusive ISO 8601 time with offset (default: server time)
   --max-idle-share PERCENT  Maximum idle capacity percentage (default: 5)
-  --max-stale-hours HOURS   Maximum time without a course arrival (default: 24)
+  --max-stale-s SECONDS    Maximum time without a course arrival (default: 86400)
   --json                  Print the report as versioned JSON
 Example: baton report soak docs --max-idle-share 10 --json
 `);

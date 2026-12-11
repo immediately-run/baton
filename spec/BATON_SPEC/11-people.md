@@ -311,7 +311,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `attestation add <repository> --type <type> --subject <json> --value <json> [--lapses <duration>]`, `attestation revoke <repository> <id>` | writes or revokes an attestation (proposed: [security](../proposals/security.md)) | R-BTN-181 |
   | `human-key add <pub> --attestation FILE --challenge FILE --new-key KEY -i ENROLLER`, `human-key revoke <fingerprint>` | enrolls a qualifying OpenSSH FIDO key using its `ssh-keygen -t ecdsa-sk -O verify-required -O challenge=FILE -O write-attestation=FILE` evidence (the challenge file contains 32 random bytes); revocation is API-only | R-BTN-185 |
   | `board <repository>` | the board | R-BTN-179 |
-  | `report soak <repository> [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]` | the release soak for one arena | R-BTN-368 |
+  | `report soak <repository> [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-s SECONDS] [--json]` | the release soak for one arena | R-BTN-368 |
   | `repo policy <repository>` | the policy | R-BTN-189 |
   | `repo protect --print <forge> \| --check <forge>`; `repo protect <arena> --print-gate` (proposed, B-571) | `repo.policy`, then local (proposed: [security](../proposals/security.md)) | R-BTN-180 |
   | `repo init` | local: writes the config repository's files | R-BTN-134 |
@@ -444,8 +444,11 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **Verdict** fails on any intervention, inversion, course deviation, stale ticket, unmeasured
     order or staleness, incomplete capacity coverage (no runner observed, or a sampled runner
     with unknown time in the window), or a runner above the idle threshold. The configurable
-    thresholds default to 5 percent idle and 24 hours stale. Text output ends with `PASS` or
-    `FAIL` with the failing measures; JSON carries `verdict` and `failing` in the baton.soak/v1 format.
+    thresholds default to 5 percent idle and 86,400 seconds stale. A ticket is stale after
+    strictly more than `max-stale-s` seconds without an arrival. For admitted older clients
+    (R-BTN-197), the API interprets `max-stale-hours` in hours only if `max-stale-s` is absent.
+    Text output ends with `PASS` or `FAIL` with the failing measures; baton.soak/v1 JSON
+    carries `verdict`, `failing` and `max_stale_s`, retaining `max_stale_hours` for existing readers.
 
 - **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338 B-333`
   - **Every person signs in, and a session is one key's.** An administrator (R-BTN-57), an owner

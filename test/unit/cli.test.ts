@@ -321,6 +321,13 @@ describe('plan: one request per command', () => {
     for (const flag of ['--ttl', '--grant-ttl']) expect(() => plan('owner', [...args, flag, '1h'], key)).toThrow('not a flag');
   });
 
+  it('S-BTN-368: the soak duration flag and query state their units', () => {
+    expect(plan('report', ['soak', 'docs', '--max-stale-s', '10800'], key)).toEqual({
+      method: 'GET', path: '/v1/repositories/docs/report/soak?max-stale-s=10800',
+    });
+    expect(() => plan('report', ['soak', 'docs', '--max-stale-hours', '3'], key)).toThrow('not a flag');
+  });
+
   it('refuses reset options combined with explicit settings', () => {
     expect(() => plan('owner', ['settings', 'docs', '--retry', 'default', '--retry-first-s', '60', '--retry-cap-s', '300', '--retry-factor', '3', '--max-failed', '3'], key))
       .toThrow('cannot be combined');

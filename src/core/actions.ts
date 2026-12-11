@@ -160,7 +160,7 @@ export const ACTIONS: Action[] = [
       from: { type: 'string', description: 'Inclusive ISO time; defaults to three days before `to`.' },
       to: { type: 'string', description: 'Exclusive ISO time; defaults to server time.' },
       'max-idle-share': { type: 'number', description: 'Maximum idle percentage, 0 to 100; defaults to 5.' },
-      'max-stale-hours': { type: 'number', description: 'Maximum hours without an arrival; defaults to 24.' },
+      'max-stale-s': { type: 'number', description: 'Maximum seconds without an arrival; defaults to 86400.' },
     } },
   },
   {
