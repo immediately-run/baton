@@ -5870,3 +5870,19 @@ session's commands since 00:00 with this log and with GitHub.
   - **#842** removes B-566's `needs:` entry and records the ruling in its Status. `merge842.sh` merges it on green CI.
   - Removing docs is a live act on production Baton. Retirement (`baton admin repo retire`, §3) revokes its keys and grants, reaps its claims and closes its conditions. It keeps its rows read-only and its id reserved, so it does not erase docs, and the supervisor's key cannot call admin. Put to the owner: retire it themselves now, and/or file a ticket for a full purge.
 - **Autonomous handling:** -
+
+## 2026-12-11 14:52 — check: S-BTN-243's 300-row bound has no headroom; B-508 stops again
+
+- **Host:** bering
+- **Tickets:** B-552, B-496, B-570, B-508, B-566, B-417
+- **Why it was needed:**
+  - **#801 (B-552):** the suite (12:51, under load) was red. Most failures were timeouts, but `S-BTN-243` also fails alone: 301 rows read, bound 300.
+    - Main (705e7b2f7) alone reads 284–298 across the five 50-expedited cases (measured with the bound lowered locally, not committed). So any change adding a read crosses: #801 by about 3 rows, #696 by about 7.
+  - **B-496 (#696):** the retry went to merge, not fix. The pushed head did not move the station, and the merge leg's `npm test` failed on S-BTN-243. No route leads from `reviewed` back to fix except a new review.
+  - **B-570:** the merge leg's `npm test` failed again (no test names archived). S-BTN-243 passes on #815 merged with main.
+  - **B-508:** the implement leg stopped again, on a partial dependency: dashboard starts by an owner need B-76, and member starts need B-338. The rest can proceed with signed owner and human-only key starts.
+  - **#842 (B-566's need) merged at 13:22.** **#763:** suite green at 14:19. Its `--finish` met a moved main and runs the full suite again on b2dac8184.
+- **Resolution:**
+  - Retried B-570 (1712).
+  - S-BTN-243's headroom and B-508's dependency go to the owner. #801 and #696 are not retried: they would fail the same way.
+- **Autonomous handling:** -
