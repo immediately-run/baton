@@ -17,7 +17,7 @@ repos: [baton]
 **Spec:** [the Baton-born tickets proposal](../spec/proposals/baton-born-tickets.md), `spec/proposals/baton-born-tickets.md` §4.1, §4.2 (`record` defaults to `never`; files are step 5), §4.4, §5.1, §5.2's `manual`, §5.3, §8 and §9's rows for this step; step 1 of its §13. The rules it amends, per its §11: [BATON_SPEC §5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2) [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2), [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), [BATON_SPEC §4.5](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-5) [R-BTN-5](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-5) and [R-BTN-34](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-5), [BATON_SPEC §1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1) (the claim response), [BATON_SPEC §4.6](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) [R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6), [BATON_SPEC §2.3](../spec/BATON_SPEC/02-deployments.md#sec-2-3) [R-BTN-87](../spec/BATON_SPEC/02-deployments.md#sec-2-3) and [R-BTN-149](../spec/BATON_SPEC/02-deployments.md#sec-2-3), [BATON_SPEC §4.8](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8) [R-BTN-88](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8), [BATON_SPEC §4.3](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) [R-BTN-199](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3), [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) and [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3).
 
 **Depends on:** none.
-**Used by:** [R3-1259](R3-1259.mdx) (schedules), [B-509](B-509.mdx) (the content store), [B-510](B-510.mdx) (receivers), [B-511](B-511.mdx) (files).
+**Used by:** [R3-1259](R3-1259.mdx) (schedules), [B-509](B-509.mdx) (the content store, and §9 row 13), [B-592](B-592.mdx) (selection, stalling, grouped failures), [B-510](B-510.mdx) (receivers), [B-511](B-511.mdx) (files).
 
 [B-472](B-472.mdx) builds the ingest object too: whichever of the two lands second reuses the one the first built and adds its own counts (the proposal §13).
 
@@ -37,6 +37,13 @@ Baton can only hold a ticket that a board post names, so work Baton must start i
 8. **The spec**: the rules above amended in place, in their owning sections, with the scenarios that test them (numbers from `node cli/baton.mjs tickets next scenario`).
 
 Not here: schedules (R3-1259), payloads and outputs (B-509), receivers (B-510), files (B-511).
+Selecting and stalling jobs, and their grouped failure reports (§9 rows 8, 9, 14 and 18), are
+[B-592](B-592.mdx)'s, after B-352 and B-472; §9 row 13 (`same_payload_as`, matched by payload digest)
+is [B-509](B-509.mdx)'s, which holds payloads.
+
+**Split, 2026-12-11** (the owner, in the supervisor's session, "Yes" to splitting B-508 and moving
+row 13 to B-509), after the implement leg found the parts above waiting on B-352 and B-472 and row 13
+outside this step's scope.
 
 ### Trust
 
@@ -51,7 +58,7 @@ A trigger asks Baton to change its own state, so it is a command, judged by its 
 
 ### Exit criteria
 
-- [ ] §9 rows 6, 7, 8, 9, 13, 14 and 18 each have their fault-injection test, on both hosts (`setClock`).
+- [ ] §9 rows 6 and 7 each have their fault-injection test, on both hosts (`setClock`).
 - [ ] The property test over random trigger timelines holds every invariant above.
 - [ ] `npm run test:load` with a parent taking 10,000 triggers a minute keeps claims' and heartbeats' latency within R-BTN-87's budgets.
 - [ ] The amended rules and their named scenarios are in BATON_SPEC; `npm run check:spec`, `npm run typecheck` and `npm test` are green.
