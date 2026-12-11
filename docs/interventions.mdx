@@ -5912,3 +5912,22 @@ session's commands since 00:00 with this log and with GitHub.
   - Hand-built: waits for the owner.
   - **B-566:** vltava2 reports its implement leg ended `contract-output` again. The owner's answer is a decision to remove docs, and the ticket needs docs actually gone. Put to the owner with the removal.
 - **Autonomous handling:** -
+
+## 2026-12-11 17:04 — check: main's check:static red from my B-592; #763 red on it too
+
+- **Host:** bering, vltava2
+- **Tickets:** B-592, B-568, B-569, B-446, B-570, B-566, B-584, B-417
+- **Why it was needed:**
+  - My #841 (B-508's split) filed B-592 with R-BTN-167 unlinked. `link-spec-refs --check` (in `check:static`, part of `npm test`) has failed on main since 12:07.
+    - Fix legs found nothing to fix and ended `blocked`: B-568, B-569, B-446. B-570's merge leg failed a third time, most likely on the same check.
+    - #763's suite (`land.sh --finish`, 15:44) was red only on it.
+    - My ticket PRs ran `check:wiki` and `baton tickets check` but not `check:static`.
+  - **B-566:** after `contract-output` (14:3xZ, vltava2), a 3-hour `leg-timeout` on bering. It waits for docs' removal.
+  - **B-584:** released for a host check.
+  - Load 17 (legs, plus one suite, #805's).
+- **Resolution:**
+  - **#845** links R-BTN-167 and names the proposal's section 9 in words, so the linker doesn't map it to BATON_SPEC §9. `check:static` passes. `merge845.sh` merges it on green CI.
+  - `after845.sh` then retries B-568, B-569, B-446 and B-570, and runs `land.sh 763` after the serial queue. The branch holds my resolution, so the merge with main is clean.
+  - **#846** adds B-566's `needs: person:owner removes docs from the production Baton registry`; `then846.sh` updates the branch and merges it after #845.
+  - **#844** (the B-495 defect) has CI pending and waits for the owner.
+- **Autonomous handling:** -
