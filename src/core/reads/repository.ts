@@ -3,13 +3,17 @@
 // the history, a ticket and its children, a leg's runs, the policy, the stats, the conditions,
 // and the owner's grants and policy log. The dispatcher supplies one principal, one
 // authorization, the ETag and the R-BTN-113 projection for session capabilities (./index.ts).
+import { HISTORY_PAGE_MAX } from '../history';
+import { checkBlockedOn, repositoryOf, TICKET_ID } from '../validate';
+import { ticketOf } from '../routes/kit';
 import { repositoryRead } from '../routes/public';
 import { BatonError, json } from '../http';
 import { STATS_WINDOW_MS } from '../stats';
 import { soakWindow } from '../soak';
 import { withCredentials } from './credentials';
 import { conditionsList } from './conditions';
-import type { ReadRoute } from './kit';
+import { cursorOf, nextCursorOf, pageOf, queryOf, type ReadRoute } from './kit';
+import { windowOf } from './window';
 
 /** The eight reads `BatonCore.repositoryRead` serves, by the path. */
 const legacy = (action: string, over: Partial<ReadRoute> = {}): ReadRoute => ({
@@ -24,10 +28,49 @@ export const REPOSITORY_READS: ReadRoute[] = [
   // The board shows the holders' lease ends, and the policy read its own instant: the clock's.
   legacy('repo.board', { offers: true }),
   legacy('repo.policy'),
-  legacy('repo.blocked'),
+  {
+    action: 'repo.blocked',
+    clock: true,
+    run(cx, call) {
+      const q = queryOf(call);
+      const repo = call.repository!;
+      if (q.on !== undefined) {
+        if (q.transitive !== undefined && q.transitive !== '1' && q.transitive !== '0') {
+          throw new BatonError('invalid-params', 'transitive: must be 1 or 0');
+        }
+        if (q.cursor === undefined) return cx.core.blocks.blockedOn(repo, checkBlockedOn(q.on), q.transitive === '1');
+        const after = q.cursor === '' ? null : cursorOf<string>(cx, call);
+        const { tickets } = cx.core.blocks.blockedOn(repo, checkBlockedOn(q.on), q.transitive === '1');
+        const ordered = tickets.filter((t) => after === null || t.ticket_id > after).sort((a, b) => a.ticket_id < b.ticket_id ? -1 : 1);
+        const page = pageOf(cx, call, ordered, (t) => t.ticket_id);
+        return { tickets: page.items, next_cursor: page.next_cursor };
+      }
+      const raw = q.cursor;
+      const after = raw === undefined ? null : TICKET_ID.test(raw) ? raw : cursorOf<string>(cx, call);
+      if (after !== null && (!TICKET_ID.test(after) || repositoryOf(after) !== repo)) {
+        throw new BatonError('invalid-params', 'cursor: must be the next_cursor a page gave');
+      }
+      const { next_cursor, ...result } = cx.core.blocks.blockedAll(repo, after);
+      return { ...result, ...(next_cursor ? { next_cursor: nextCursorOf(cx, call, next_cursor) } : {}) };
+    },
+  },
   // `ticket.show` is served by ./tickets.ts (B-218): B-126's answer, extended.
   legacy('ticket.children', { clock: false }),
-  legacy('ticket.history', { clock: false }),
+  {
+    action: 'ticket.history',
+    run(cx, call) {
+      const q = queryOf(call);
+      if (q.cursor !== undefined && q.before !== undefined) throw new BatonError('invalid-params', 'send cursor or before, not both');
+      const id = ticketOf(call.repository!, encodeURIComponent(call.params.ticket));
+      const before = q.before === undefined ? cursorOf<number>(cx, call) : Number(q.before);
+      const n = q.limit === undefined ? 50 : Number(q.limit);
+      if (before != null && !(Number.isSafeInteger(before) && before > 0)) throw new BatonError('invalid-params', 'before: must be the next_before a page gave');
+      if (!(Number.isInteger(n) && n >= 1 && n <= HISTORY_PAGE_MAX)) throw new BatonError('invalid-params', `limit: must be an integer from 1 to ${HISTORY_PAGE_MAX}`);
+      const result = cx.core.history.list(id, before, n);
+      return { ...result, resume: cx.core.claims.resumeOf(id),
+        ...(result.next_before === undefined ? {} : { next_cursor: nextCursorOf(cx, call, result.next_before) }) };
+    },
+  },
   legacy('leg.runs'),
   legacy('leg.why', { etag: false }),
   {
@@ -43,11 +86,10 @@ export const REPOSITORY_READS: ReadRoute[] = [
     action: 'repo.stats',
     clock: true,
     run(cx, call) {
-      const raw = call.url.searchParams.get('since');
+      const q = queryOf(call);
       const now = cx.now();
-      const since = raw == null ? now - STATS_WINDOW_MS : Date.parse(raw);
-      if (!Number.isFinite(since) || since > now) throw new BatonError('invalid-params', 'since: must be an ISO time not in the future');
-      return { ok: true, ...cx.core.stats.of(call.repository!, since, now) };
+      const { since, until } = windowOf(q.since, q.until, now, { lookback: STATS_WINDOW_MS, legacySince: Date.parse });
+      return { ok: true, ...cx.core.stats.of(call.repository!, since, now, until) };
     },
   },
   {
