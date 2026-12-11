@@ -3140,15 +3140,34 @@ var bad = (field2, why) => {
   throw new BatonError("invalid-params", `${field2}: ${why}`);
 };
 var isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-function npmRelease(text) {
-  return /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/.exec(text);
+var NPM_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+var RELEASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?$/;
+var GO_DOMAIN = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+var GO_SEGMENT = /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*$/;
+var RELEASE_TAG = /^[A-Za-z0-9_+.-]+(?:\/[A-Za-z0-9_+.-]+)*$/;
+function releaseSpec(text) {
+  if (!isFreeText(text, 128)) return null;
+  const colon = text.indexOf(":");
+  const source = colon < 0 ? "npm" : text.slice(0, colon);
+  const value = text.slice(colon + 1);
+  const at = value.lastIndexOf("@");
+  if (at <= 0) return null;
+  const name = value.slice(0, at);
+  const version = value.slice(at + 1);
+  if (source === "npm" && NPM_NAME.test(name) && RELEASE_VERSION.test(version)) return { source, name, version };
+  if (source === "go") {
+    const [domain, ...path] = name.split("/");
+    if (GO_DOMAIN.test(domain) && path.every((s) => GO_SEGMENT.test(s) && !s.endsWith(".")) && version.startsWith("v") && RELEASE_VERSION.test(version.slice(1))) return { source, name, version };
+  }
+  if (source === "repo" && REPOSITORY_ID.test(name) && RELEASE_TAG.test(version) && !version.includes("..") && version.split("/").every((s) => !s.startsWith(".") && !s.endsWith(".lock")) && !version.endsWith(".")) return { source, name, version };
+  return null;
 }
 function checkOutsideNeed(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
   const n = v;
   if (!isFreeText(n.text, 128) || !n.text.trim()) return false;
   if (n.kind === "person") return Object.keys(n).every((k) => k === "kind" || k === "text");
-  return n.kind === "release" && typeof n.met === "boolean" && npmRelease(n.text) !== null && Object.keys(n).every((k) => k === "kind" || k === "text" || k === "met");
+  return n.kind === "release" && typeof n.met === "boolean" && releaseSpec(n.text) !== null && Object.keys(n).every((k) => k === "kind" || k === "text" || k === "met");
 }
 var optional = (v, check) => v === void 0 || v === null ? void 0 : check(v);
 var matches = (re, field2) => (v) => typeof v === "string" && re.test(v) ? v : bad(field2, `must match ${re}`);
