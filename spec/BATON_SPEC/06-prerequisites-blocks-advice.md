@@ -559,7 +559,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     `mcp:<name>`, `parked` (R-BTN-163), `attempts-exhausted` or `non-retryable:<class>`
     (R-BTN-122). The dashboard's **Cancel** sets a hold and
     sends the holder a `release` with reason `owner-cancel`.
-  - Owners set and clear both with `POST /v1/owner/{repository}/overrides/{ticket}` or `baton
+  - Owners set and clear both with `POST /v1/repositories/{repository}/tickets/{ticket}/overrides` or `baton
     ticket hold | unhold | expedite | cancel` (R-BTN-127), as does the dashboard; a delegated key
     sets a hold and lifts only its own (R-BTN-186). Lifting a hold resets the leg's attempt
     count (R-BTN-122).
