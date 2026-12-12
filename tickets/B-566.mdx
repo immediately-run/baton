@@ -5,7 +5,7 @@ topics: [baton, adoption]
 owns: {}
 prs: []
 title: "B-566 — Delete the mirror, cutover and modes once docs has cut over"
-depends_on: []
+depends_on: [B-293]
 order: 1345
 tags: [roadmap-item]
 project: baton
@@ -20,7 +20,9 @@ updated: 2026-12-12
 
 **Review:** H2.
 
-**Depends on:** the owner cutting docs over on production (R-BTN-28's one-way act). That cut-over is a live act on a running Baton and is not this ticket's to perform; a session that finds docs still in shadow mode stops and says so. **Related:** B-565.
+**Depends on:** B-293.
+
+The production prerequisite was the owner cutting docs over on production (R-BTN-28's one-way act). That cut-over is a live act on a running Baton and is not this ticket's to perform; a session that finds docs still in shadow mode stops and says so. **Related:** B-565.
 
 ### What happens now
 
