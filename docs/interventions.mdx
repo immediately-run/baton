@@ -6266,3 +6266,17 @@ session's commands since 00:00 with this log and with GitHub.
   - Retried B-566 (1725). It ended `contract-output` again: the agent named B-293 as its prerequisite (#861), and Baton refused it because B-293 is closed. B-293's code half is not on main: no `floors` knob in `src/core/policy.ts`, and enforcement still reads `policy_floors`. Held (1797); put to the owner.
   - Not closed: B-558 (#807, merged), at `baton.missing-next`, which takes no restart (B-596).
 - **Autonomous handling:** -
+
+## 2026-12-12 16:21 — check: merged tickets never close, because the sync's CLI pin predates #805
+
+- **Host:** bering
+- **Tickets:** B-557, B-521, B-555, B-573, B-446, B-569, B-417, B-596, B-595, B-558
+- **Why it was needed:**
+  - B-596 stays suspended on "dependencies" although B-521 is at `merged`. B-521 reads `state: closed` but `closed: false`, as do the tickets that merge legs finished today (B-469, B-575, B-584).
+  - #805 removed the archive leg and lets Baton close a ticket at its confirmed end, but only once a sync has posted `source.baton_closure: true` (`src/core/sync.ts`, `rememberClosureMode`). `.github/workflows/baton-sync.yml` pins CLI 4ede457d1, which lacks #805 and never sends the field. So nothing closes a merged ticket now.
+  - Closure is written only when an end is confirmed (`src/core/ticketClosure.ts`). No backfill was found for tickets already at `merged`.
+  - 20 suspended tickets wait only on prerequisites in that state, five of them on B-521 alone.
+  - **Correction to 15:55:** the retried merge legs took the seven tickets to `merged`. They did not close them, and B-596 was not freed.
+  - **B-595:** its PR is docs#242, ready with green CI. Run-tests returned `next: null` after its draft gate, and the ticket rests at `baton.missing-next` (1798), which takes no restart. Two syncs since have not queued review. Cause not settled; the old sync pin is a candidate.
+- **Resolution:** none yet. The pin is a `.github/` change, so it is the owner's; put to the owner with closing the already-merged tickets by PR.
+- **Autonomous handling:** no ticket yet: a release that moves closure into Baton should refuse to drop the archive leg while the sync's pinned CLI cannot declare it, and should close tickets already at an end.
