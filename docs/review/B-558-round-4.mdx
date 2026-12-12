@@ -1,0 +1,11 @@
+---
+title: B-558 review round 4
+description: Findings and fix dispositions for the Dibber store settings change.
+---
+
+[Round 4](https://github.com/immediately-run/baton/pull/807#pullrequestreview-6284908862)
+reviewed `84ff82ccf43cc87c53c9e8927e50932fde0a17a4`. Verdict: changes (three blockers).
+
+- [Different duplicate-ID traversal order](https://github.com/immediately-run/baton/pull/807#discussion_r4876410735): fixed. Both files must belong to Dibber's reported duplicate group for the same ID, but neither has to be Dibber's first file. A file Dibber reads as a page still produces a Baton finding, and sync still refuses to post an ambiguous projection.
+- [Invalid projected path crashes the checker](https://github.com/immediately-run/baton/pull/807#discussion_r4876410752): fixed. Path normalization is limited to Dibber dependency matches on string paths; a non-string path is reported as a board finding.
+- [Global refusal and migration prerequisite](https://github.com/immediately-run/baton/pull/807#discussion_r4876410769): owner decision, still open. No legacy-key refusal or refusal scenario was added.

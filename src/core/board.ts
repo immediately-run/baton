@@ -17,7 +17,7 @@ import { checkRegistry, COURSE_ID, type RegistryEntry } from './courses';
 import { requirementKeys, requirementOf, type PostedDependency } from './ticketRequirement';
 import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
 import type { Step } from './graph';
-import { checkOutsideNeed, OUTSIDE_NEEDS_MAX, type OutsideNeed } from './validate';
+import { checkOutsideNeed, OUTSIDE_NEEDS_MAX, releaseSpec, type OutsideNeed } from './validate';
 
 /** R-BTN-83: a placed ticket at a known non-end station needs a queued leg, not just readiness. */
 export function missingQueuedLeg(st: Pick<PostedStation, 'station' | 'next_leg'>, ends: ReadonlySet<string>): boolean {
@@ -160,7 +160,7 @@ export interface BoardPayload {
    *  default, or `custom`, the repository's own `.baton/tickets.mjs`), how it reads a ticket
    *  (`versions`: `pinned` at a version, `current` as it is now) and the CLI that posted. Absent:
    *  an older CLI's post, read as none of it. */
-  source?: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli?: string } | null;
+  source?: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli?: string; baton_closure?: boolean } | null;
   /** R-BTN-10: advisory protocol feature names, ignored by confirmation. */
   sync_features?: string[];
   /** The interim post (docs until R3-1233): factory-state's items and the `rankReady` order. */
@@ -382,8 +382,11 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   if (p.read_sha !== undefined && p.read_sha !== null && (typeof p.read_sha !== 'string' || !SHA.test(p.read_sha))) throw new BatonError('invalid-params', 'read_sha must be a 40-hex commit or null (the commit the tickets were read at, B-183)');
   if (!Number.isSafeInteger(p.observation) || p.observation < 1) throw new BatonError('invalid-params', 'observation must be the number POST /v1/sync/observation handed out (R-BTN-62)');
   if (p.met_leg_releases !== undefined && (!Array.isArray(p.met_leg_releases) || p.met_leg_releases.length > TICKETS_MAX * OUTSIDE_NEEDS_MAX
-    || !p.met_leg_releases.every((text) => checkOutsideNeed({ kind: 'release', text, met: true })))) {
-    throw new BatonError('invalid-params', 'met_leg_releases must be a bounded list of exact npm releases');
+    || !p.met_leg_releases.every((text) => {
+      const spec = releaseSpec(text);
+      return spec?.source === 'npm' || spec?.source === 'go';
+    }))) {
+    throw new BatonError('invalid-params', 'met_leg_releases must be a bounded list of exact npm or Go releases');
   }
   // B-183 (§4.4): the ticket source's declaration. Its shape here; the `tickets-approved` floor
   // reads it where the repository's policy is known, when the post is judged.
@@ -394,7 +397,8 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
       throw new BatonError('invalid-params', "source.versions must be 'pinned' or 'current' (R-BTN-74)");
     }
     if (s.cli !== undefined && s.cli !== null && (typeof s.cli !== 'string' || s.cli.length > 200)) throw new BatonError('invalid-params', 'source.cli must be a short string naming the posting CLI');
-    for (const k of Object.keys(s)) if (!['kind', 'versions', 'cli'].includes(k)) throw new BatonError('invalid-params', `source.${k} is not a source field`);
+    if (s.baton_closure !== undefined && typeof s.baton_closure !== 'boolean') throw new BatonError('invalid-params', 'source.baton_closure must be boolean');
+    for (const k of Object.keys(s)) if (!['kind', 'versions', 'cli', 'baton_closure'].includes(k)) throw new BatonError('invalid-params', `source.${k} is not a source field`);
   }
   if (p.course_data !== undefined) {
     if (!isObj(p.course_data)) throw new BatonError('invalid-params', 'course_data must be keyed by course');

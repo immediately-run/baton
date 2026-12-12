@@ -1,11 +1,13 @@
 // R-BTN-39, R-BTN-203 (S-BTN-309): verify placement against the course, not against the forge.
 import { COURSE_ID } from './course';
 import { runsOf, type Graph, type Leg, type Step } from './graph';
+import { countedRuns } from './runRestarts';
 import { qualify } from './validate';
 import type { PostedAttestation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
 import { ATTEMPTS_HOLD_AT, LINEAGE, lineageOf, replayRetry } from './attempts';
+import { recordTicketClosure } from './ticketClosure';
 
 export const ARRIVAL_TYPE = 'std:arrival@1';
 export const EVIDENCE_TYPE = 'std:evidence@1';
@@ -14,6 +16,7 @@ export const isOutsideWork = (a: PostedAttestation) => a.type === ARRIVAL_TYPE |
 type EvidenceKind = 'mention' | 'merged-early' | 'fact';
 type Arrival = { ref: string; leg: string; reached: string; next_leg: string | null };
 type Position = { ticket_id: string; repository_id: string; course_id: string; station: string; path: string; next_leg: string | null; next_source: string; handoff_url: string | null };
+type MovePosition = Pick<Position, 'ticket_id' | 'station' | 'path' | 'next_leg'>;
 
 function reference(v: unknown): v is string {
   return typeof v === 'string' && v.length <= 200 && (/^[a-f0-9]{40}$/i.test(v) || /^https?:\/\/[^\s<>"{}]+$/.test(v));
@@ -89,7 +92,7 @@ export class OutsideWork {
     }
     const path = JSON.parse(pos.path) as Step[];
     const allows = (leg: string, d: Leg) =>
-      !d.arrives && !d.reconciles && d.from.includes(a.reached) && (d.maxRuns == null || runsOf(g, leg, path.map((s) => s.leg)) < d.maxRuns);
+      !d.arrives && !d.reconciles && d.from.includes(a.reached) && (d.maxRuns == null || countedRuns(sql, g, id, leg, path) < d.maxRuns);
     const configured = def.arrives.next;
     if ((typeof configured === 'string' && a.next_leg !== configured)
       || (typeof configured === 'object' && !(def.arrives.verdict ? [configured[def.arrives.verdict]] : Object.values(configured)).some((n) => (n ?? null) === a.next_leg))
@@ -118,7 +121,10 @@ export class OutsideWork {
     const next = a.next_leg ?? [...g.legs].find(([leg, d]) => allows(leg, d))?.[0] ?? null;
     this.move(pos, g, { leg: a.leg, reached: a.reached }, next);
     this.c.record(id, { kind: 'fact-arrival', leg: a.leg, run: count + 1, reached: a.reached, next_leg: next, detail: { ref: a.ref, outside: true } });
-    if (g.ends.has(a.reached)) return a.reached;
+    if (g.ends.has(a.reached)) {
+      recordTicketClosure(this.c.store, id, a.reached, this.c.now());
+      return a.reached;
+    }
   }
 
   private setNext(id: string, next: string | null) {
@@ -128,9 +134,9 @@ export class OutsideWork {
     this.c.changed(id);
   }
 
-  private move(pos: Position, g: Graph, step: Step, next: string | null, prefix = JSON.parse(pos.path) as Step[]) {
+  private move(pos: MovePosition, g: Graph, step: Step, next: string | null) {
     const id = pos.ticket_id;
-    const path = [...prefix, step];
+    const path = [...JSON.parse(pos.path) as Step[], step];
     const nextLeg = next == null ? undefined : g.legs.get(next);
     const person = nextLeg?.expires;
     // A new visit to a person leg needs a new answer; the old answer stays in history.
@@ -225,7 +231,8 @@ export class OutsideWork {
   }
 
   private runCapReached(id: string, leg: string, max: number) {
-    return (this.rows<{ n: number }>("SELECT count(*) AS n FROM ticket_history WHERE ticket_id = ? AND kind = 'leg-started' AND leg = ?", id, leg)[0]?.n ?? 0) >= max;
+    return (this.rows<{ n: number }>(`SELECT count(*) AS n FROM ticket_history WHERE ticket_id = ? AND kind = 'leg-started' AND leg = ?
+      AND id > COALESCE((SELECT history_id FROM run_restarts WHERE ticket_id = ? AND leg = ?), 0)`, id, leg, id, leg)[0]?.n ?? 0) >= max;
   }
 
   restore(id: string, leg: string, retriesExhausted: boolean): boolean {
@@ -255,10 +262,14 @@ export class OutsideWork {
       : this.rows<{ ref: string; kind: EvidenceKind }>('SELECT ref, kind FROM ticket_evidence WHERE ticket_id = ? AND claim_id = ? ORDER BY found_at, ref', id, claim);
   }
 
-  finish(id: string, claim: number, g: Graph, step: Step, next: string | null, prefix?: Step[]) {
-    const pos = this.position(id);
+  finish(id: string, claim: number, g: Graph, step: Step, next: string | null) {
+    // The holder may have archived the ticket before reporting its terminal arrival.
+    // Its validated finish writes the retained position even without a live board row.
+    const pos = g.ends.has(step.reached) && next == null
+      ? this.rows<MovePosition>('SELECT ticket_id, station, path, next_leg FROM ticket_stations WHERE ticket_id = ?', id)[0]
+      : this.position(id);
     if (!pos) return;
-    this.move(pos, g, step, next, prefix);
+    this.move(pos, g, step, next);
     if (g.legs.get(step.leg)?.reconciles) {
       this.c.store.exec('UPDATE ticket_evidence SET weighed_at = ? WHERE ticket_id = ? AND claim_id = ?', this.c.now(), id, claim);
     }
