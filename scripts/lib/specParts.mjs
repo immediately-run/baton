@@ -8,14 +8,11 @@ export const SPEC_DIR = 'spec/BATON_SPEC';
 /** A part file's name: two digits, a dash, a slug, `.md`. */
 export const PART = /^\d{2}-[a-z0-9-]+\.md$/;
 
-// Old citations still open this wiki page, but it no longer contributes any text to the spec.
-export const RETIRED_PARTS = new Map([[10, '10-checks.md']]);
-
-/** The live part files and unexpected entries of `dir` (under `root`), sorted. */
+/** The entries of `dir` (under `root`), sorted: the part files' names and every other name. */
 export function entries(root, dir) {
   const at = join(root, dir);
   if (!existsSync(at)) throw new Error(`${dir}: no such directory — the spec lives there, one file per section (B-179)`);
-  const names = readdirSync(at).filter((name) => RETIRED_PARTS.get(Number(name.slice(0, 2))) !== name).sort();
+  const names = readdirSync(at).sort();
   return { at, parts: names.filter((n) => PART.test(n)), others: names.filter((n) => !PART.test(n)) };
 }
 

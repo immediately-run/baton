@@ -62,11 +62,16 @@ describe('check-spec', () => {
     const history = `## Retired requirements\n| ${first} | fixture |\n\n# Another page\n\n## Retired requirements\n| ${second} | fixture |\n`;
     const code = [
       ['src/migrations/0001_old.sql', `-- ${first}, ${second}, ${unknown}`],
+      ['src/migrations/9999_future.sql', `-- ${first}`],
       ['src/core/a.ts', `// ${second}`],
     ];
     expect([...retiredIds(history)]).toEqual([first, second]);
-    expect(check(SPEC, code, new Set(['R3-1205']), history)).toEqual([
+    expect(check(SPEC, code, new Set(['R3-1205']), history, [], [], {
+      [`src/migrations/0001_old.sql ${first}`]: 'B-290',
+    })).toEqual([
       `src/migrations/0001_old.sql cites ${unknown}, which the spec does not define`,
+      `retired rule citation: src/migrations/0001_old.sql ${second}`,
+      `retired rule citation: src/migrations/9999_future.sql ${first}`,
       `retired rule citation: src/core/a.ts ${second}`,
     ]);
   });

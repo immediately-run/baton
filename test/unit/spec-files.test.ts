@@ -5,7 +5,7 @@
 // spec:impact placing each unit at its file and line. B-180: each part is a Grove page whose
 // frontmatter spec:frontmatter writes; every reader takes the body, and line numbers stay the file's.
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -133,12 +133,16 @@ describe('spec-files (B-179)', () => {
     expect(layoutProblems(ROOT)).toEqual([]);
   });
 
-  it('B-290: the old §10 address is a history link, not a numbered part or rule source', () => {
+  it('B-290: section 10 is removed and its number cannot be reused', () => {
     const parts = specParts(ROOT);
     expect(parts.map(({ name }: Part) => name).filter((name: string) => /^(09|10|11)-/.test(name)))
       .toEqual(['09-claims.md', '11-people.md']);
     expect(indexText(parts)).not.toMatch(/10-checks\.md|R-BTN-(114|115|153)\b/);
-    expect(readFileSync(join(ROOT, SPEC_DIR, '10-checks.md'), 'utf8')).toContain('../history/B-290.md');
+    expect(existsSync(join(ROOT, SPEC_DIR, '10-checks.md'))).toBe(false);
+    const root = fixture({ '00-front.md': FRONT, '10-reused.md': '## 10. Reused\n' });
+    expect(partProblems(specParts(root))).toEqual([
+      `${SPEC_DIR}/10-reused.md: section 10 is retired and must not be reused`,
+    ]);
   });
 
   it('renders per-rule status, tickets, citing modules and scenario tests in the index', () => {
