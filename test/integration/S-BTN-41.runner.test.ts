@@ -407,7 +407,7 @@ describe('S-BTN-41 the runner', () => {
     } };
     home.write('.baton/courses/relay/course.json', `${JSON.stringify(loop, null, 2)}\n`);
     home.leg('check', `return { reached: 'built', next: 'merge' };`);
-    home.leg('build', `return { reached: 'built', next: 'check' };`);
+    home.leg('build', `return { reached: 'built', next: 'merge' };`);
     home.commit();
     const atCheck = placed('built', [['build', 'built']], [['check', 'ready']]);
     await home.postWithHistory({ 'T-1': atCheck }, undefined, { course: loop });
@@ -527,6 +527,7 @@ describe('S-BTN-41 the runner', () => {
     // advance started check, the wait governs running it. The claim stays active meanwhile.
     expect(await rows('SELECT status FROM claims')).toEqual([{ status: 'active' }]);
     expect(await rows('SELECT leg, started_at FROM claim_legs')).toHaveLength(2);
+    await until(() => rows(`SELECT 1 FROM ticket_next_legs WHERE ticket_id = 'docs:T-1' AND waiting_on = 'ci'`), (values) => values.length > 0);
     // The wait clears (R-BTN-40's re-read at each heartbeat) and the leg runs to the end.
     await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     expect(await done).toMatchObject({ end_reason: 'done', reached: 'merged' });
@@ -1116,7 +1117,7 @@ describe('S-BTN-41 the runner', () => {
 
   it('nothing to claim: one idle attempt, no claim row', async () => {
     home.commit();
-    await home.post({});
+    await home.post({}, []);
     expect(await makeRunner().runOnce()).toBeNull();
     expect(await rows('SELECT * FROM claims')).toEqual([]);
   }, 30_000);

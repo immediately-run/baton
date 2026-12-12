@@ -115,7 +115,14 @@ export class Stations {
         && !t.next.some((n) => n.leg === queued && ['routed', 'expired', 'course-changed'].includes(n.waiting_on ?? ''))
         && posted.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
         && posted.some((n) => n.leg === proposed && (n.state === 'ready' || (matches && (n.waiting_on === 'owner' || n.waiting_on === 'ci'))));
-      const next_leg = runnerLeg && (resume || switchExhausted)
+      // An in-place suspension that left the next leg to sync can leave the old offer in
+      // the row (no traversal was recorded). Accept a continuation only on an exact echo.
+      const deferred = runnerLeg && echoes && queued != null && queued !== proposed && !prev?.migrated_queue && !prev?.handoff_url
+        && posted.some((n) => n.leg === proposed && n.state === 'ready')
+        && this.rows(`SELECT 1 FROM claims WHERE id = (SELECT MAX(id) FROM claims WHERE ticket_id = ?)
+          AND status = 'completed' AND end_reason = ? AND offered_leg = ? AND ended_at_sha = ''
+          AND json_type(resume_json, '$.next') = 'null'`, id, `suspended:${station}`, queued).length > 0;
+      const next_leg = runnerLeg && (resume || switchExhausted || deferred)
         && !this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length ? proposed : queued;
       const old = t.next.find((n) => n.leg === next_leg);
       const readiness = posted.filter((n) => n.leg === next_leg ? matches || next_leg !== queued
