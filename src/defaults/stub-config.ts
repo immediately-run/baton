@@ -16,7 +16,6 @@ type AnswerPosition = Position & { atRun?: { min: number | 'review-limit'; posit
  * the wait (§6.13). */
 export type AgentLeg = {
   tests?: never;
-  archive?: never;
   /** The stub verifies its outcome on the forge before returning its position (B-81): an open
    * PR on a branch the course's patterns map to the ticket, its head what the checkout pushed.
    * The agent's exit 0 is not the leg's outcome. `merged`: every PR of the ticket on such a
@@ -48,11 +47,8 @@ export type AgentLeg = {
  * default `test`) on the PR branch's fetched head in a scratch worktree, green advancing to
  * `review` and red to `fix` — the gate's outcome never depends on a model (R-BTN-131, the owner,
  * 2026-10-24); its close pushes the gate's marker on the tested head (`testsClose`). */
-export type LegStub = AgentLeg | ArchiveLeg | { tests: true; ask?: never; delivered?: never; verify?: never; archive?: never; reconcile?: never };
+export type LegStub = AgentLeg | { tests: true; ask?: never; delivered?: never; verify?: never; reconcile?: never };
 
-/** B-258: archive in close, from Baton's recorded answer and delivery evidence, without an
- *  agent: `run` returns the position, `close` is `archiveClose`. */
-export type ArchiveLeg = { archive: true; position: Position; tests?: never; ask?: never; delivered?: never; verify?: never; pushes?: never; reconcile?: never };
 
 export interface StubConfig {
   course: string;
@@ -67,7 +63,7 @@ export interface StubConfig {
 }
 
 /** The answer has already been checked by requireAnswer; a missing route is a course error. */
-export function positionOf(spec: AgentLeg | ArchiveLeg, answer?: string, run = 1, reviewLimit = Infinity): Position & { verdict?: string; adjudication?: string } {
+export function positionOf(spec: AgentLeg, answer?: string, run = 1, reviewLimit = Infinity): Position & { verdict?: string; adjudication?: string } {
   if (spec.reconcile) throw new Error('a reconcile leg\'s position is its checked answer, not a static one');
   if (!spec.ask) return spec.position;
   const route = answer == null ? undefined : spec.positions[answer];

@@ -255,7 +255,8 @@ export class Soak {
 
     const graphs = new Map<string, Graph>();
     const runs = this.rows<{ ticket_id: string; at: number; kind: string; run: number; leg: string; reached: string | null; course_json: string }>(`
-      SELECT h.ticket_id, h.at, h.kind, h.run, h.leg, h.reached, c.contract_course_json AS course_json
+      SELECT h.ticket_id, h.at, h.kind, COALESCE(json_extract(h.detail_json, '$.run_count'), h.run) AS run,
+        h.leg, h.reached, c.contract_course_json AS course_json
       FROM ticket_history h JOIN claims c ON c.id = h.claim_id
       WHERE h.repository_id = ? AND h.at >= ? AND h.at < ? AND h.kind IN ('leg-started', 'leg-finished')
         AND c.contract_course_json IS NOT NULL ORDER BY h.at, h.id`, repo, from, to);

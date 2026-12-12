@@ -23,6 +23,10 @@ interface Board {
  *  way `sliceOf`'s own one-statement reads shape them. */
 const sqlOf = (boards: Record<string, Board>): Sql => <T>(q: string, ...a: unknown[]): T[] => {
   const repo = (v: unknown): string => String(v).split(':')[0];
+  if (q.includes('JOIN ticket_stations')) {
+    const b = boards[repo(a[0])];
+    return b?.station === undefined ? [{ station: 'filed' }] as T[] : (b.station != null ? [{ station: b.station }] as T[] : [] as T[]);
+  }
   if (q.includes('FROM tickets')) {
     const b = boards[a[0] as string];
     return Object.entries(b?.live ?? {}).map(([local, depends_on]) => ({ local, path: `tickets/${local}.mdx`, depends_on: JSON.stringify(depends_on) })) as T[];
@@ -37,10 +41,6 @@ const sqlOf = (boards: Record<string, Board>): Sql => <T>(q: string, ...a: unkno
   }
   if (q.includes('count(*)')) return [{ n: 0 }] as T[]; // owners, grants: nothing less visible
   if (q.includes('FROM dependency_consents')) return [] as T[];
-  if (q.includes('FROM ticket_stations')) {
-    const b = boards[repo(a[0])];
-    return b?.station === undefined ? [{ station: 'filed' }] as T[] : (b.station != null ? [{ station: b.station }] as T[] : [] as T[]);
-  }
   throw new Error(`the fake store does not read this: ${q}`);
 };
 

@@ -60,7 +60,7 @@ lands do not change.
   — `spec/` by convention; a repository that keeps them elsewhere says so in the instructions it
   adopts, and then that is the directory. One file for the request: a specification is a contract
   a reader can execute, not a note.
-- **A branch named for the course's pattern** — `branch_pattern` in `.baton/baton.json`
+- **A branch named for the course's pattern** — `branch_pattern` in `course.json` or its arena course override
   (`claude/<ticket id>-<slug>` by default) — and **one PR** from it, its title starting with the
   ticket's id. The ticket's `prs:` list gains the PR's URL; where the row lists nothing and the
   forge is the record, the branch's name is enough.

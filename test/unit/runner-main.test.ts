@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
+import { STD } from '../../src/shared/std.mjs';
 import { asksHelp, declareCourses, fetchMain, hostMaskEnv, parseRunArgs, runMain, servedCourses } from '../../src/runner/main';
 import { drainLines, Runner, withTimestamps } from '../../src/runner/runner';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
@@ -1003,9 +1004,13 @@ describe('the first beat (B-93, S-BTN-159: a runner start says what it does, and
     const lines: string[] = [];
     const asked: (string | null)[] = [];
     let refuseGates = false;
+    const protocols: unknown[] = [];
     const api = {
       setSecret: () => {},
-      heartbeat: async (body: Record<string, unknown>) => ({ runner_id: 7, incarnation: 1, messages: [], sent: body.capabilities ?? [], ...GRANT }),
+      heartbeat: async (body: Record<string, unknown>) => {
+        protocols.push(body.protocol);
+        return { runner_id: 7, incarnation: 1, messages: [], sent: body.capabilities ?? [], ...GRANT };
+      },
       recommendations: async () => { throw new Error('unexpected recommendations'); },
       claim: async (body: { ticket_id?: string }) => {
         asked.push(body.ticket_id ?? null);
@@ -1017,6 +1022,8 @@ describe('the first beat (B-93, S-BTN-159: a runner start says what it does, and
     // A runner its state names already (a session resumed, or a beat before this attempt).
     (r as unknown as { state: StateFile }).state.set({ runner_id: 7 });
     await r.runOnce();
+    expect(protocols.length).toBeGreaterThan(0);
+    for (const protocol of protocols) expect(protocol).toEqual({ leg_kinds: ['runner'], output_schemas: Object.keys(STD) });
     expect(asked).toEqual([null]); // the server chooses in the claim transaction
     expect(lines).toEqual([DECLARED, 'baton: idle — no-eligible-ticket: nothing to claim']);
     refuseGates = true;
@@ -1691,6 +1698,37 @@ const legacyBeat = {
   runner_id: 1, incarnation: 1, bars: [], stale_courses: [], server_time: 10,
   claim: { id: 1, ticket_id: 'docs:T-1', nonce: 'nonce', claimed_at: 5 }, messages: [],
 };
+
+it.each([
+  [{ landing_role: 'human_owner' }, ' — human owner account. Landing account only; not proof of authorship, who drove a session, or authority.'],
+  [{ landing_role: 'owner_agent' }, " — owner's agent account. Landing account only; not proof of authorship, who drove a session, or authority."],
+  [{}, ''],
+  [{ human: true }, ''],
+] as const)('S-BTN-220: the claim log describes only the landing role (%j)', async (role, suffix) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baton-claim-provenance-'));
+  const api = new BatonApi({
+    url: 'https://baton.test', auth: () => ({}),
+    transport: async (req) => {
+      switch (new URL(req.url).pathname) {
+        case '/v1/runner/heartbeat': return Response.json({ ...legacyBeat, claim: null });
+        case '/v1/runner/claim': return Response.json({ ...minimalClaim, last_written_by: { pusher: 'example', commit: 'abcdef012345', at: 5, ...role } });
+        case '/v1/runner/claims/1/end': return Response.json({ ok: true });
+        default: throw new Error(`unexpected request: ${req.url}`);
+      }
+    },
+  });
+  const log = vi.fn();
+  const runner = new Runner({ api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 'provenance',
+    courses: [], stateFile: join(dir, 'runner.json'), log });
+  try {
+    // The fixture's snapshot is not in this checkout; release before running any leg.
+    expect(await runner.runOnce()).toMatchObject({ end_reason: 'released:stale-board' });
+    expect(log).toHaveBeenCalledWith(`baton: claimed docs:T-1 at filed, queued leg implement — ticket last written by example at abcdef01${suffix}`);
+  } finally {
+    runner.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe('S-BTN-41 runner reply boundary', () => {
   const calls = [

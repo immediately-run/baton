@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { BUILT_INS, DEFAULT_COURSE, type BuiltIn } from './courses';
-import { cliPin, courseEntry, courseFileText, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sourceFileOfLegacyStation } from './repo-source';
+import { cliPin, courseFileText, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sourceFileOfLegacyStation } from './repo-source';
 import { coursePath } from './course-tree';
 import { git, gitText } from './git.mjs';
 import { OVERRIDE_SUFFIX, type StubConfig } from './stub-config';
@@ -58,14 +58,6 @@ async function bundleSource(contents: string): Promise<Buffer> {
 }
 
 export function stubSource(b: BuiltIn, leg: string): string {
-  // Archive has no agent and only its close needs the Markdown parser.
-  if (b.legs[leg].archive) return `import { archiveClose as close } from './src/defaults/pr-archive.ts';
-export { close };
-export const readsOnly = false;
-export const run = () => (${JSON.stringify(b.legs[leg].position)});
-export const standard = async () => run();
-export async function handoff() { return null; }
-`;
   const graph = b.course as { test_script?: string; legs: Record<string, { max_runs?: number }> };
   const config: StubConfig = {
     course: b.id, leg, reads: b.reads, spec: b.legs[leg],
@@ -96,6 +88,7 @@ export default {
   versions: 'pinned',
   reportUnranked: true,
   markdownWaits: true,
+  dibberStore: true,
   async tickets(ctx) {
     const files = readItems(ctx.root, ctx.settings.items);
     return observeMarkdownNeeds(stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items));
@@ -194,7 +187,6 @@ export async function writeWrapper(kind: 'tickets' | 'stations', course: string,
 export async function standardSourceFiles(b: BuiltIn): Promise<Map<string, Buffer>> {
   const files = new Map<string, Buffer>([
     ['course.json', Buffer.from(courseFileText(b))],
-    ['entry.json', Buffer.from(`${JSON.stringify({ ...courseEntry(b), facts: b.reads === 'prs' ? ['prs'] : [] }, null, 2)}\n`)],
     ['sync.mjs', fromSource() ? await bundleSource(WRAPPERS.stations(b.id)) : readFileSync(prebuilt('stations', `${b.id}.mjs`))],
   ]);
   for (const leg of runnerLegs(b)) {
@@ -216,6 +208,7 @@ export async function writeStandardSources(destination = packageRoot()): Promise
     const dir = join(destination, coursePath(`standard-${b.id}`));
     const own = b.id === 'create-pr' ? join(destination, coursePath(b.id)) : null;
     mkdirSync(join(dir, 'legs'), { recursive: true });
+    rmSync(join(dir, 'entry.json'), { force: true });
     if (own) mkdirSync(join(own, 'legs'), { recursive: true });
     for (const [path, bytes] of await standardSourceFiles(b)) {
       writeFileSync(join(dir, path), bytes);

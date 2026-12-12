@@ -63,7 +63,7 @@ export function ticketsPage(settings: TicketSettings): string {
     ...(legacy.length
       ? [`Ids under ${legacy.map((p) => `\`${p}\``).join(', ')} are still accepted — a ticket may be named by one — but Baton never allocates them.`]
       : ['No other id prefix is accepted in this repository.']),
-    `\`.baton/baton.json\` sets \`ticket_prefix\`${legacy.length ? ' and `legacy_ids`' : ''}; changing them renames no ticket already filed.`,
+    `\`.dibber/config.json\` sets \`prefix\`${legacy.length ? '; `.baton/baton.json` names `legacy_ids`' : ''}. Changing these settings renames no ticket already filed.`,
     '',
     '## Tags Baton reads',
     '',
@@ -75,8 +75,8 @@ export function ticketsPage(settings: TicketSettings): string {
     '',
     '- `**Depends on:**` names exactly the ticket’s `depends_on`, and nothing else — `none.` when',
     '  there is nothing to wait for. It runs to the next blank line or `**Label:**` line, and a',
-    '  dependency written only in prose is one the cycle check cannot see. With `check.depends_line`',
-    '  on in `.baton/baton.json`, `baton tickets check` holds the line to the frontmatter.',
+    '  dependency written only in prose is one the cycle check cannot see. `dibber check`',
+    '  compares the line with the frontmatter in a Dibber store.',
     '- In either list, name **another repository’s ticket** by its qualified id `<repository>:<id>` — as',
     '  `baton:B-111`. The target must be done on its own board, and the repository must be one',
     '  `.baton/baton.json`’s `repos` map names. Copy qualified ids onto `**Depends on:**` only from',

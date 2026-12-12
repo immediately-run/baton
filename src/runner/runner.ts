@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { writeSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { batonNow } from '../shared/baton.mjs';
+import { provenanceLabel, PROVENANCE_LIMIT } from '../shared/provenanceLabel.mjs';
 import type { LocalQueue } from './queue';
 import type { RefState } from './audit';
 import { BatonApi, BatonRefusal, batonUnreachable } from './api';
@@ -64,7 +65,7 @@ export interface RunnerOptions {
    *  serves several courses, one leg at a time (rule 3). */
   courses: { course: string; version: number }[];
   /** Re-read the home declaration after a successful advance. */
-  readCourses?: () => RunnerOptions['courses'];
+  readCourses?: () => RunnerOptions['courses'] | Promise<RunnerOptions['courses']>;
   /** Bring an idle home to its default branch's fetched snapshot. True when safe to re-read. */
   refreshHome?: () => boolean;
   /** Return the reason to restart, or null. Called only with no claim or leg in flight. */
@@ -364,10 +365,10 @@ export class Runner {
     return this.restartRequested ? 75 : 0;
   }
 
-  private refreshCourses(): void {
+  private async refreshCourses(): Promise<void> {
     if (!this.o.readCourses) return;
     try {
-      const next = this.o.readCourses();
+      const next = await this.o.readCourses();
       const previous = new Map(this.o.courses.map(({ course, version }) => [course, version]));
       let changed = false;
       for (const { course, version } of next) {
@@ -476,7 +477,7 @@ export class Runner {
     await this.sidecar.endEarlierSessions();
     if (this.stopped || this.draining) return null;
     if (this.slots.size === 0 && this.claimsOut === 0 && !this.offlineSlot) {
-      if (this.o.refreshHome?.()) this.refreshCourses();
+      if (this.o.refreshHome?.()) await this.refreshCourses();
       // The home fetch may also move the CLI's upstream when they share a checkout.
       const reason = !this.sidecar.hasPendingEnds && this.o.restartReason?.();
       if (reason) {
@@ -626,12 +627,15 @@ export class Runner {
         this.log(`baton: claimed ${ticket} under ${order.by}'s order (R-BTN-202)`);
       }
     }
-    // R-BTN-194: report the sync's advisory mark, not a verification of the signed text.
+    // R-BTN-194: report the sync's advisory mark, not a verification of the signed text; beside
+    // it, who pushed the ticket's last change and the landing account's label (B-126, B-417).
     const brief = claim.brief as { signed?: boolean; commit?: string } | undefined;
-    const wrote = claim.last_written_by as { pusher?: string; commit?: string } | undefined;
+    const wrote = claim.last_written_by;
+    const label = provenanceLabel(wrote);
     this.log(`baton: claimed ${ticket} at ${claim.station}, queued leg ${claim.legs?.[0]}${this.verbose ? ` (claim ${claimId}, nonce ${claim.nonce})` : ''}`
       + (brief ? ` — advisory brief mark: ${brief.signed ? 'signed' : 'unsigned'} at ${String(brief.commit).slice(0, 8)} (not independently verified)` : '')
-      + (wrote?.pusher ? ` — ticket last written by ${wrote.pusher}${wrote.commit ? ` at ${String(wrote.commit).slice(0, 8)}` : ''}` : ''));
+      + (wrote?.pusher ? ` — ticket last written by ${wrote.pusher}${wrote.commit ? ` at ${String(wrote.commit).slice(0, 8)}` : ''}` : '')
+      + (label ? ` — ${label}. ${PROVENANCE_LIMIT}` : ''));
     return { claim, slot };
   }
 
