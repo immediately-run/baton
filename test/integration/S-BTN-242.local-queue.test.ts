@@ -41,7 +41,7 @@ ${run}
 export async function close(ctx, result) {
   appendFileSync(at(ctx, 'closes.jsonl'), JSON.stringify({ leg: ctx.leg, claim: ctx.claim?.nonce ?? null }) + '\\n');
   git(ctx, 'add', '.baton/closes.jsonl');
-  git(ctx, 'commit', '--allow-empty', '--no-gpg-sign', '-q', '-m', 'baton:close ' + ctx.leg);
+  git(ctx, '-c', 'user.name=Baton fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '--no-gpg-sign', '-q', '-m', 'baton:close ' + ctx.leg);
   ev(ctx, 'close ' + ctx.leg);
   return git(ctx, 'rev-parse', 'HEAD');
 }
