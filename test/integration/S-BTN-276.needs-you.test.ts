@@ -52,7 +52,7 @@ describe('S-BTN-276 what waits on a person (B-195, B-219)', () => {
 
   it('a queued person leg says who may answer it: an owner key where the policy admits one, never a session or an administrator', async () => {
     atDecide(f.git, 'P');
-    expect((await f.git.post()).status).toBe(200);
+    expect((await f.git.postWithHistory(['P'])).status).toBe(200);
     const question = { ticket_id: 'docs:P', leg: 'decide', asks: 'owner', question_id: 'q-1', severity: 'high' };
     const session = await readSession(f.cookie, '/v1/repositories/docs/needs-you');
     expect(session.json.questions).toEqual([expect.objectContaining({ ...question, answerable: false, human_only: false })]);

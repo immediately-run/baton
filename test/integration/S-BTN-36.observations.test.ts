@@ -107,7 +107,7 @@ describe('S-BTN-36 (station half, R3-1232)', () => {
     const git = new Git();
     git.head = sha.A; // docs' interim head; from here its sync posts the normative board
     git.add('T-1', {}, placed('reviewed', reviewed, [['fix', 'ready']]));
-    await git.post();
+    await git.postWithHistory(['T-1']);
     const w1 = await register('vm-a', { lease_timeout_s: 86_400 });
     const { json: c } = await claimItem('vm-a', w1.secret, { ticket_id: 'docs:T-1' });
     await advance('vm-a', w1.secret, c.claim_id, { leg: 'fix' });

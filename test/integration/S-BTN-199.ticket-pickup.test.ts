@@ -8,13 +8,14 @@
 // each once, so a later review claim that pushed nothing keeps the PR), the PR a false `prs: []`
 // lost; a legacy claim is a holder with no lease; the branch-holder query answers a held branch;
 // the CLI's own reader (`readTicketPosition`) reads the real core's answers as the takeover's
-// position (local host: it reads a key file). Runs on both hosts.
+// position (local host: it reads a key file). A false available status cannot change the
+// position or create a discrepancy. Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall, HOST } from '#host';
 import {
   ORIGIN, seedClaim, seedRunner, adminSession, advance, claimItem, cutover, endClaim, Git, keyCall,
-  placed, register, rows, sessionCall, setAdminKeys, setClock, runnerCall,
+  placed, register, rows, seedPosition, sessionCall, setAdminKeys, setClock, runnerCall,
 } from '../helpers';
 
 const T0 = Date.parse('2026-10-27T12:00:00Z');
@@ -72,7 +73,7 @@ describe('S-BTN-199 the pickup asks Baton', () => {
   it('the board answers the lock with each holder and its lease\'s end; the history answers the PRs a false frontmatter lost', async () => {
     const git = new Git()
       .add('T-1', { display: { status: 'in-progress' } }, placed('filed', [], [['implement', 'ready']]))
-      .add('T-2', { display: { status: 'available' } }, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+      .add('T-2', { display: { status: 'available' } });
     await git.post();
     await cutover();
 
@@ -83,6 +84,7 @@ describe('S-BTN-199 the pickup asks Baton', () => {
     // W2 holds T-2 live: the board's `holders` names the ticket, its holder and the lease's
     // end — the lock a claim through git reads with the same request that answers the station
     // (R-BTN-179's one-answer rule).
+    await seedPosition('docs:T-2', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     const w2 = await register('vm-b', { lease_timeout_s: 3_600, session_name: 'claude-review' });
     await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-2' });
     const board = await read(reader, '/v1/repositories/docs/board');
@@ -175,4 +177,18 @@ describe('S-BTN-199 the pickup asks Baton', () => {
     expect(asked).toEqual(['/v1/repositories/docs/board', '/v1/repositories/docs/tickets/docs%3AT-1/history', '/v1/runner/branch-holder']);
   });
 
+  it('a false available status changes neither the position nor the discrepancy record', async () => {
+    const git = new Git().add('T-1', { display: { status: 'in-progress' } });
+    expect(await git.post()).toMatchObject({ status: 200 });
+    await cutover();
+    await implementAndRelease('vm-a', 'docs:T-1', 'claude/T-1-seed-owner-keys', PR);
+    const position = () => rows(`SELECT station, path, next_leg FROM ticket_stations WHERE ticket_id = 'docs:T-1'`);
+    const before = await position();
+    expect(before).toMatchObject([{ station: 'pr-open' }]);
+    git.add('T-1', { display: { status: 'available' } });
+    expect(await git.post()).toMatchObject({ status: 200 });
+    expect(await position()).toEqual(before);
+    expect(await rows(`SELECT seq FROM events WHERE ticket_id = 'docs:T-1' AND kind = 'discrepancy'
+      AND json_extract(detail_json, '$.sub') = 'position-disagrees'`)).toEqual([]);
+  });
 });

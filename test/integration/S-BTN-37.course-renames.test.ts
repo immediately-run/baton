@@ -16,7 +16,7 @@
 // `min_runner_version` raise is test/unit/test-course.test.ts.) Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, keyCall, placed, register, rows, sessionCall, setAdminKeys, setClock } from '../helpers';
+import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, keyCall, placed, register, rows, sessionCall, setAdminKeys, setClock, seedPosition } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
@@ -40,6 +40,8 @@ beforeEach(async () => {
     .add('T-2', { rank: 2 }, placed('reviewed', [...REVIEWED, ['fix', 'fixed'], ['review', 'reviewed']], [['fix', 'ready']]));
   await git.post();
   await cutover();
+  await seedPosition('docs:T-1', placed('reviewed', REVIEWED, [['fix', 'ready']]));
+  await seedPosition('docs:T-2', placed('reviewed', [...REVIEWED, ['fix', 'fixed'], ['review', 'reviewed']], [['fix', 'ready']]));
 });
 
 describe('S-BTN-37 a course changes under a claim (renames)', () => {
@@ -109,6 +111,52 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     expect((await claimItem('test', w3.secret, { ticket_id: 'docs:T-3' })).status).toBe(200);
   });
 
+  it.each([false, true])('a station rename carries a held claim and an unheld queue (unheld absent: %s)', async (absent) => {
+    const w1 = await register('vm-a');
+    const w2 = await register('vm-b');
+    const held = await claimItem('vm-a', w1.secret, { ticket_id: 'docs:T-1' });
+    expect(held.status).toBe(200);
+    if (absent) {
+      git.tickets.delete('T-2');
+      delete git.stations['T-2'];
+      expect(await git.post()).toMatchObject({ status: 200, deleted: 1 });
+      expect(await rows('SELECT id FROM tickets WHERE id = ?', 'docs:T-2')).toEqual([]);
+    }
+    const { reviewed, ...stations } = roadmapPr.stations;
+    const renamed = (station: string) => station === 'reviewed' ? 'checked' : station;
+    const legs = Object.fromEntries(Object.entries(roadmapPr.legs).map(([id, leg]) => [id, {
+      ...leg, from: leg.from.map(renamed), to: renamed(leg.to),
+    }]));
+    git.registry = [course(4, 3, { course: { ...roadmapPr, stations: { ...stations, checked: { ...reviewed, renamed_from: 'reviewed' } }, legs } })];
+    delete git.stations['T-1'];
+    delete git.stations['T-2'];
+    expect(await git.post()).toMatchObject({ status: 200 });
+    expect(await rows('SELECT station, path_len, next_leg FROM ticket_stations ORDER BY ticket_id')).toEqual([
+      { station: 'checked', path_len: 2, next_leg: 'fix' },
+      { station: 'checked', path_len: 4, next_leg: 'fix' },
+    ]);
+    expect((await beat('vm-a', w1.secret)).json.claim).toMatchObject({ station: 'checked' });
+    if (absent) {
+      // The rename was applied while T-2 was absent. It survives the alias being removed
+      // before a plain repost, which supplies neither a registry nor a position hint.
+      git.registry = [course(5, 3, { course: { ...roadmapPr, stations: { ...stations, checked: reviewed }, legs } })];
+      expect(await git.post()).toMatchObject({ status: 200 });
+      expect(await rows('SELECT version FROM courses WHERE id = ?', 'roadmap-pr')).toEqual([{ version: 5 }]);
+      const position = () => rows('SELECT station, path, next_leg FROM ticket_stations WHERE ticket_id = ?', 'docs:T-2');
+      const retained = await position();
+      git.add('T-2', { rank: 2 });
+      delete git.stations['T-2'];
+      expect(await git.post({ registry: undefined })).toMatchObject({ status: 200 });
+      expect(await position()).toEqual(retained);
+      // The board dropped the ready offer on removal; a fresh reading can restore it.
+      git.place('T-2', placed('checked', [...REVIEWED, ['fix', 'fixed'], ['review', 'checked']], [['fix', 'ready']]));
+      expect(await git.refresh({ registry: undefined })).toMatchObject({ status: 200 });
+    }
+    expect(await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-2' })).toMatchObject({
+      status: 200, json: { station: 'checked', legs: ['fix'] },
+    });
+  });
+
   it('a file that no longer has the claim’s station: the heartbeat says unknown', async () => {
     const w1 = await register('vm-a');
     const c1 = (await claimItem('vm-a', w1.secret, { ticket_id: 'docs:T-1' })).json;
@@ -142,6 +190,8 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     git.add('T-4', { rank: 4 });
     git.place('T-1', placed('reviewed', REVIEWED, [['fix', 'ready']], { bars: { fix: ['family:glm'] } }));
     await git.post();
+    await seedPosition('docs:T-3', placed('adjudicated', ADJUDICATED, [['merge', 'ready']]));
+    await git.refresh();
     const w1 = await register('vm-a');
     const w2 = await register('vm-b'); // declares roadmap-pr at version 3
 
