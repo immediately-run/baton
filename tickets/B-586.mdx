@@ -1,0 +1,41 @@
+---
+id: B-586
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-586 — Bound restart lookup for kept-session cleanup
+description: Prevent a stalled executor lookup from blocking startup and replay of other saved claim ends.
+depends_on: []
+order: 1112
+project: baton
+repos: [baton]
+---
+
+### What to build
+
+Follow-up to B-445, from its [round 4 should-fix finding](https://github.com/immediately-run/baton/pull/809#discussion_r4878740454).
+
+The restart cleanup deadline starts after the executor's `reattach` returns, so a stalled lookup for a cleanup-only record blocks startup and prevents other saved claim ends from replaying. Bound the cleanup lookup, keep its private cleanup marker if the lookup times out, and continue settling the other persisted records.
+
+**Not needed:** B-549 — Bounded restart cleanup does not change executor capability withdrawal.
+
+**Not needed:** B-581 — Bounded restart cleanup does not depend on live runner concurrency changes.
+
+### Exit criteria
+
+- A restart test stalls a cleanup-only lookup and verifies that startup processes other records and replays their saved ends.
+- The unresolved cleanup marker remains available for a later retry; cleanup does not replay the original hand-off.
+
+### Trust
+
+The executor returns the lookup result. The host runner owns the deadline and the private marker, and only a confirmed stop or a lookup reporting a missing session removes that marker.
+
+### Invariants
+
+[R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3): a cleanup-only record never resumes a leg or runs a hand-off, and the saved handle stays private.
+
+## Status
+
+_filed 2026-12-10._
