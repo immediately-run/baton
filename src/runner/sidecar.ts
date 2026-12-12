@@ -20,6 +20,7 @@ export const BEAT_MS = 2 * 60_000;
  *  match the list the claim will carry — one for a fresh or legacy runner, one for the change it
  *  settles (review round 4, finding 4). */
 const MAX_STALE_BEATS = 2;
+const CONCURRENCY_BEAT_MS = 10_000;
 /** B-86: what the heartbeat declares when `--capabilities` names nothing — exactly the set the
  *  answer carried, deduplicated, with `none` dropped (it says nothing, `vocabulary.mjs`). Every
  *  name in it is one the server answered: a grant is stored as the roles the owner named and the
@@ -40,7 +41,7 @@ type SidecarOptions = Pick<RunnerOptions, 'api' | 'apiFor' | 'stateFile' | 'host
   provides?: (courses: RunnerOptions['courses']) => string[];
   executor: Pick<Executor, 'source' | 'activity'>;
   beatEvery: number;
-  concurrency: number;
+  readConcurrency: () => number;
   now: () => number;
   log: (line: string) => void;
 };
@@ -123,6 +124,13 @@ export class Sidecar {
   private booting: Promise<void> | null = null;
   private answerClaims: Set<number> | null = null;
   private sentPlacementPaused = false;
+  declaredConcurrency: number | null = null;
+  private admittedConcurrency: number;
+  private concurrencyRevision = 0;
+  private declaredRevision = -1;
+  private raisePending = false;
+  private changeBeat: ReturnType<typeof setTimeout> | null = null;
+  private lastChangeBeat = -Infinity;
   /** null is an explicit plain-git home; undefined is an older reply or no registration. */
   homePath: string | null | undefined;
 
@@ -133,6 +141,7 @@ export class Sidecar {
     private readonly claims: () => ClaimRegistry,
     private readonly drain: (why: string) => void,
   ) {
+    this.admittedConcurrency = o.readConcurrency();
     this.sentCourses = o.courses;
     this.homePath = o.queue?.registeredHome(o.api.origin, o.repository);
     // B-86: a restart keeps the declaration the last process settled — a granted runner does not
@@ -160,7 +169,36 @@ export class Sidecar {
   stop(): void {
     if (this.beat) clearInterval(this.beat);
     this.beat = null;
+    if (this.changeBeat) clearTimeout(this.changeBeat);
+    this.changeBeat = null;
   }
+
+  /** An extra beat, never a reset of the regular lease cadence. Later sets coalesce. */
+  concurrencyChanged(): void {
+    this.concurrencyRevision++;
+    this.admittedConcurrency = Math.min(this.admittedConcurrency, this.o.readConcurrency());
+    if (!this.beat || this.changeBeat) return;
+    const delay = Math.max(0, this.lastChangeBeat + CONCURRENCY_BEAT_MS - this.o.now());
+    const timer = setTimeout(() => {
+      void this.waitForBeat().then(async () => {
+        if (this.changeBeat !== timer) return;
+        this.changeBeat = null;
+        if (this.claims().placementPaused || (this.declaredRevision === this.concurrencyRevision && this.declaredConcurrency === this.o.readConcurrency())) return;
+        this.lastChangeBeat = this.o.now();
+        await this.tick();
+      }).catch((e) => this.o.log(`baton: heartbeat failed (${msg(e)})`));
+    }, delay);
+    this.changeBeat = timer.unref();
+  }
+
+  takeConcurrencyRaise(): boolean {
+    const raised = this.raisePending;
+    this.raisePending = false;
+    return raised;
+  }
+
+  get hasConcurrencyRaise(): boolean { return this.raisePending; }
+  get claimLimit(): number { return this.declaredConcurrency === null ? 0 : this.admittedConcurrency; }
 
   get leaseLost(): boolean { return this.lostLease; }
   get hasPendingEnds(): boolean { return this.pendingEnds.size > 0; }
@@ -259,8 +297,11 @@ export class Sidecar {
     const fences = [...new Set(this.fences)];
     // One claim at a time keeps the shapes a Baton before B-188 reads: the bare `session_url`
     // and `leg_finished`, and a `fenced` object.
-    const one = this.o.concurrency === 1;
     const placementPaused = Boolean(this.claims().placementPaused);
+    const concurrency = placementPaused ? 0 : this.o.readConcurrency();
+    const concurrencyRevision = this.concurrencyRevision;
+    // A decrease can leave several claims alive. Never send ambiguous bare reports for them.
+    const one = concurrency === 1 && live.length <= 1;
     const courses = this.courses();
     const provides = this.o.provides?.(courses) ?? [];
     const lastActivityAt = this.reportLiveness(live);
@@ -276,7 +317,7 @@ export class Sidecar {
       ...(this.o.testHarness ? { test_harness: true } : {}),
       lease_timeout_s: s.lease_timeout_s ?? 900,
       // R-BTN-4 (B-188): how many claims this runner holds at once.
-      concurrency: placementPaused ? 0 : this.o.concurrency,
+      concurrency,
       courses: courses.map((c) => ({ repository: this.o.repository, course: c.course, version: c.version })),
       // R-BTN-113 (B-234, B-188): the running legs' session links, kept on their runs' rows
       // (latest wins while each runs); Baton drops and logs one that fails the link rule.
@@ -298,7 +339,6 @@ export class Sidecar {
     const result = await this.sendHeartbeat(body, spool);
     if (!result) return;
     this.sentCourses = courses;
-    this.sentPlacementPaused = placementPaused;
     const { answer, sentAt } = result;
     this.homePath = answer.home_paths && Object.hasOwn(answer.home_paths, this.o.repository)
       ? answer.home_paths[this.o.repository] : undefined;
@@ -330,6 +370,14 @@ export class Sidecar {
     // R-BTN-19: the fences this beat carried cleared with it.
     this.fences = this.fences.filter((id) => !fences.includes(id));
     await this.applyClaimViews(answer, live, epoch, claimingAtStart);
+    // A decrease takes effect locally at once. An answer to a beat built before that
+    // decrease cannot restore room, even if it happens to carry today's setting.
+    const previous = this.admittedConcurrency;
+    this.admittedConcurrency = concurrencyRevision === this.concurrencyRevision ? concurrency : Math.min(previous, concurrency);
+    if (this.admittedConcurrency > previous) this.raisePending = true;
+    this.declaredRevision = concurrencyRevision;
+    this.declaredConcurrency = concurrency;
+    this.sentPlacementPaused = placementPaused;
   }
 
   private async sendHeartbeat(body: Record<string, unknown>, spool: ReturnType<Sidecar['takeSpool']>): Promise<{ answer: BeatAnswer; sentAt: number } | null> {

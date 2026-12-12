@@ -6,6 +6,9 @@
 // `lib/baton.mjs`, so neither may import `node:` anything. Both old modules re-export these
 // same objects, so every existing import keeps working.
 
+/** R-BTN-4: the upper bound on a runner's declaration and a key's claim ceiling. */
+export const MAX_CLAIMS_CAP = 32;
+
 /** The CAPABILITY vocabulary (2026-09-22, the owner's model): what an item NEEDS,
  * mechanism-free. Roles (below) FULFILL capabilities; an item's clause names
  * capabilities, never the venue that happens to provide them — so a second

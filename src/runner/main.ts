@@ -9,7 +9,7 @@
 // local host.
 import { git, gitBuffer, gitText } from '../defaults/git.mjs';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs';
-import { homedir, hostname } from 'node:os';
+import { hostname } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { checkDeclaredCourses } from '../core/validate';
@@ -26,6 +26,7 @@ import { RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS, runTestsBound } from '../d
 import { LocalQueue, queueMain, queuePath } from './queue';
 import { fileURLToPath } from 'node:url';
 import { capabilityChecks } from './capabilityChecks';
+import { runnerCachePath, serveConcurrency, validConcurrency } from './concurrencySocket.mjs';
 
 /** The CLI's wrapper (R-BTN-133), which every executor runs. */
 
@@ -118,7 +119,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     }
     else if (a === '--concurrency') {
       const n = Number(value());
-      if (!Number.isInteger(n) || n < 1 || n > 32) throw new Error('--concurrency: an integer from 1 to 32 (R-BTN-4)');
+      if (!validConcurrency(n) || n === 0) throw new Error('--concurrency: an integer from 1 to 32 (R-BTN-4)');
       out.concurrency = n;
     }
     else if (a === '--capabilities') out.capabilities = value().split(',').map((s) => s.trim()).filter(Boolean);
@@ -169,10 +170,11 @@ export const RUN_USAGE = [
   '  --executor <source> how legs run (R-BTN-107): builtin (the default — child processes) or',
   '                      pinned:<dir>@sha256:<digest>, a host bundle loaded only when its digest',
   '                      matches. Also BATON_EXECUTOR; never read from the repository.',
-  '  --concurrency <k>   how many claims this runner holds at once, 1 to 32 (default 1; R-BTN-4):',
+  '  --concurrency <k>   starting claim limit, 1 to 32 (default 1; R-BTN-4):',
   '                      each claim\'s legs run one at a time, claims side by side, each beside',
   '                      another in a clone of the home of its own. The owner\'s grant bounds it',
-  '                      (--max-claims).',
+  '                      (--max-claims). Change it until exit with',
+  '                      baton runner concurrency [<n>] [--session <name>] (0 to 32 live).',
   '  --restart-when-behind  exit 75 between claims if this CLI is behind its local tracking ref.',
   '  --lock cap=path     one machine\'s singleton (R-BTN-178), repeatable: the capability is declared',
   '                      only while this runner holds an exclusive lock on the file, and it takes',
@@ -502,7 +504,7 @@ export function hostMaskEnv(log: (line: string) => void, env: NodeJS.ProcessEnv 
 
 /** The one place `~/.cache/immediately-run` is materialised for a cloud key (§6.4). */
 function cacheDir(): string {
-  const dir = join(homedir(), '.cache', 'immediately-run', 'baton');
+  const dir = runnerCachePath();
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
@@ -806,10 +808,12 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     ...(a.concurrency !== 1 ? { concurrency: a.concurrency } : {}),
     ...(a.bounds ? { bounds: a.bounds } : {}),
   });
+  const control = await serveConcurrency(runnerCachePath(), a.session, (n) => runner!.localConcurrency(n), say);
   try {
     const result = await runner.work();
     if (!exitCode) exitCode = result;
   } finally {
+    control?.();
     runner.stop();
     // The CLI forces exit once this returns. Give a late placement handle time to be stopped
     // without holding the claim loop or letting a hung executor hold the process indefinitely.

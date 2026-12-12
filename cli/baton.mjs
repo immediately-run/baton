@@ -187,6 +187,7 @@ import { signMessage, signingKey } from '../src/client/sign.mjs';
 import { confirmSigning } from '../src/client/confirmSigning.mjs';
 import { send } from '../src/client/send.mjs';
 import { listSecrets, replaceRunnerKey, secretAdmin, updateOwnerSeed } from './secretCommands.mjs';
+import { concurrencyCommand, runnerCachePath } from '../src/runner/concurrencySocket.mjs';
 /** @typedef {import('../src/client/send.mjs').BatonFetch} BatonFetch */
 import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
@@ -1391,6 +1392,15 @@ export async function main(argv) {
     return archiveRefusedMain(argv.slice(1));
   }
   if (argv[0] === 'runner' && argv[1] === 'register') return registerRunner(argv.slice(2));
+  if (argv[0] === 'runner' && argv[1] === 'concurrency') {
+    const { flags, positional } = parseArgs(argv.slice(2), ['help'], ['session'], 1);
+    if (flags.help) {
+      process.stdout.write('Usage: baton runner concurrency [<n>] [--session <name>]\nRead or set local runner concurrency (0 to 32) until the runner exits.\n');
+      return 0;
+    }
+    return concurrencyCommand(runnerCachePath(), flags.session, positional[0],
+      (line) => process.stdout.write(`${line}\n`), (line) => process.stderr.write(`${line}\n`));
+  }
   // Help recognizes connection options without resolving a home or opening a key.
   let start = 0;
   while (start < argv.length) {

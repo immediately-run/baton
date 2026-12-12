@@ -12,12 +12,13 @@ import { runnerApi, runnerClock, testRunner, until } from '../lib/runnerRig';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { GitRepo } from '../lib/gitRepo';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { callChannel, channelPath } from '../../src/runner/channel';
 import { Runner } from '../../src/runner/runner';
 import { builtinExecutor, type Executor, type Handle } from '../../src/runner/executor';
+import { LocalQueue } from '../../src/runner/queue';
 import type { RunnerState } from '../../src/runner/state';
 import { call as hostCall } from '#host';
 import {
@@ -86,11 +87,12 @@ async function post(ids: string[]): Promise<void> {
   head = sha;
 }
 
-function makeRunner(over: Record<string, unknown> = {}, beats?: Record<string, any>[]): Runner {
+function makeRunner(over: Record<string, unknown> = {}, beats?: Record<string, any>[], claims?: Record<string, unknown>[]): Runner {
   const api = runnerApi({ transport: async (req) => {
       if (down) throw new Error('the network is down');
       const beat = new URL(req.url).pathname === '/v1/runner/heartbeat';
       if (beats && beat) beats.push(await req.clone().json() as Record<string, any>);
+      if (claims && new URL(req.url).pathname === '/v1/runner/claim') claims.push(await req.clone().json() as Record<string, unknown>);
       const res = await hostCall(req);
       if (beat && held) {
         caught++;
@@ -148,6 +150,137 @@ afterEach(async () => {
   }
   await Promise.allSettled(work.splice(0));
   rmSync(dir, { recursive: true, force: true });
+});
+
+it.each([1, 2])('S-BTN-423: raise from %i only after an answered beat, then lower without stopping claims', async (start) => {
+  await post(['T-1', 'T-2', 'T-3', 'T-4']);
+  const r = makeRunner({ concurrency: start });
+  await grant(r, 4);
+  work.push(r.work());
+  const starts = () => said().filter((x) => x.ev === 'start');
+  const active = async () => (await claimRows()).filter((x) => x.status === 'active');
+  await until(starts, (x) => x.length === start, 'startup concurrency reached');
+
+  held = new Promise((resolve) => { releaseBeat = resolve; });
+  expect(r.localConcurrency(3)).toEqual({ set: 3, declared: start, start, paused: false });
+  await until(() => caught, (x) => x > 0, 'extra heartbeat waits for its answer');
+  expect(await active()).toHaveLength(start);
+  held = null;
+  releaseBeat!();
+  const firstThree = await until(starts, (x) => x.length === 3, 'raised concurrency reached');
+  expect(new Set(firstThree.map((x) => resolve(x.checkout!))).size).toBe(3);
+  expect(firstThree.some((x) => resolve(x.checkout!) === resolve(homeDir))).toBe(start === 1);
+
+  expect(r.localConcurrency(1).set).toBe(1);
+  await r.tick();
+  expect(r.localConcurrency().declared).toBe(1);
+  expect(await active()).toHaveLength(3);
+  for (const [i, x] of firstThree.entries()) {
+    gate(x.ticket);
+    if (i < 2) await until(active, (v) => v.length === 2 - i, 'lowered runner leaves the remaining claims alone');
+  }
+  const fourth = (await until(starts, (x) => x.length === 4, 'new claim after room under the lower limit')).at(-1)!;
+  expect(resolve(fourth.checkout!)).toBe(resolve(homeDir));
+  expect(said().filter((x) => x.ev === 'end')).toHaveLength(3);
+  expect(said().some((x) => x.aborted)).toBe(false);
+  gate(fourth.ticket);
+  await until(active, (v) => v.length === 0, 'last claim finishes');
+});
+
+it('S-BTN-423: coalesced lower and re-raise wait for a new answer, then refill unnamed', async () => {
+  const ids = ['T-1', 'T-2', 'T-3'];
+  await post([]);
+  const queue = new LocalQueue(join(dir, 'queue.json'));
+  const beats: Record<string, unknown>[] = [];
+  const claims: Record<string, unknown>[] = [];
+  const r = makeRunner({ concurrency: 3, queue }, beats, claims);
+  await grant(r, 4);
+  expect(await r.runOnce()).toBeNull(); // Settle all declarations before the coalesced change.
+  claims.length = 0;
+  execFileSync('git', ['-C', homeDir, 'commit', '--allow-empty', '-qm', 'publish offers']);
+  await post(ids);
+  queue.add('docs:T-3', 'check', 'tester@host', T0);
+  const beatCount = beats.length;
+  r.localConcurrency(0);
+  expect(r.localConcurrency(2)).toMatchObject({ set: 2, declared: 3 });
+  // Give a regressed runOnce an open gate so a bad dispatch fails the assertion, not a timeout.
+  for (const id of ids) gate(`docs:${id}`);
+  expect(await r.runOnce()).toBeNull();
+  expect(beats).toHaveLength(beatCount);
+  expect(claims).toEqual([]);
+  for (const id of ids) rmSync(join(gates, `docs:${id}`));
+  await r.tick();
+  expect(r.localConcurrency().declared).toBe(2);
+  work.push(r.work());
+  await until(() => said().filter((x) => x.ev === 'start').length === 2, Boolean, 'two new claims after the raise');
+  expect(claims).toHaveLength(2);
+  for (const claim of claims) expect(claim).not.toHaveProperty('ticket_id');
+  expect(queue.read().orders).toMatchObject([{ ticket_id: 'docs:T-3' }]);
+  for (const id of ids) gate(`docs:${id}`);
+}, 60_000);
+
+it('S-BTN-423: a reattached claim keeps its checkout across a raise through a clone-root alias', async () => {
+  await post(['T-1', 'T-2']);
+  const stateFile = join(dir, 'resumed.json');
+  const session = 'resumed-423';
+  const first = makeRunner({ stateFile, session });
+  await grant(first, 2);
+  first.stop();
+  const clones = join(dir, 'clones');
+  const checkout = join(clones, '1');
+  mkdirSync(clones);
+  execFileSync('git', ['clone', '-q', homeDir, checkout]);
+  const alias = join(dir, 'alias');
+  symlinkSync(clones, alias, 'dir');
+  const sentinel = join(checkout, 'untracked-resume-work');
+  writeFileSync(sentinel, 'keep');
+
+  const ticketId = 'docs:T-1';
+  const requestId = 'run-resumed-0001';
+  const nonce = 'n-resumed-0001';
+  const id = await seedClaim({
+    ticket_id: ticketId, runner_id: await runnerId(), request_id: requestId, nonce, snapshot_sha: head!,
+    claimed_at: clock.now(), status: 'active', station: 'built', start_path: '[]', course_id: 'relay', leg: 'check',
+  });
+  await seedClaimLeg({ claim_id: id, seq: 1, leg: 'check', from_station: 'built', started_at: clock.now(), started_observation: 0 });
+  const saved = { id, ticket_id: ticketId, nonce, request_id: requestId, checkout, leg: 'check', at: 'built',
+    handle: { session_id: 's-resumed-0001' }, ctx: { ticket: { id: ticketId }, claim: { id, nonce, station: 'built' },
+      leg: 'check', run: 1, checkout, snapshot: { sha: head, path: [{ leg: 'build', reached: 'built' }], next: [] } } };
+  const state = JSON.parse(readFileSync(stateFile, 'utf8'));
+  writeFileSync(stateFile, JSON.stringify({ ...state, claims: [saved] }));
+
+  const base = builtinExecutor();
+  let observing = false;
+  let finish!: () => void;
+  const finished = new Promise<void>((resolve) => { finish = resolve; });
+  const executor: Executor = {
+    ...base,
+    async reattach(handle) {
+      expect(handle).toEqual(saved.handle);
+      return base.start({ brief: { kind: 'leg', session_id: saved.handle.session_id, checkout, paths: [], wrapper: '', env: {} } });
+    },
+    async end(handle) {
+      if (handle.session_id !== saved.handle.session_id) return base.end(handle);
+      observing = true;
+      await finished;
+      return { status: 'ended', result: { suspend: true, reached: 'checked' } };
+    },
+  };
+  const resumed = makeRunner({ stateFile, session, clonesDir: alias, executor });
+  const working = resumed.work();
+  work.push(working);
+  try {
+    await until(() => observing, Boolean, 'reattached session still running at concurrency one');
+    resumed.localConcurrency(2);
+    const started = await until(() => said().find((x) => x.ev === 'start' && x.ticket === 'docs:T-2'));
+    expect(realpathSync(started!.checkout!)).toBe(realpathSync(join(clones, '2')));
+    expect(readFileSync(sentinel, 'utf8')).toBe('keep');
+    expect((await claimRows()).filter((row) => row.status === 'active')).toHaveLength(2);
+  } finally {
+    resumed.drain('test end');
+    gate('docs:T-2');
+    finish();
+  }
 });
 
 describe('S-BTN-229 (the runner half): a runner holds several claims (R-BTN-4, R-BTN-72)', () => {
