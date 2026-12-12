@@ -1846,7 +1846,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'true' }));
       const quiet = { sha: commitAll(root) };
       const question = 'Which of these fixes should we ship?';
-      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: `echo 'needs-person ${question}'` }));
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: `node -e 'console.log("needs-person ${question}")'` }));
       const asking = { sha: commitAll(root) };
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: join(root, 'push.sh') }));
       const pushing = { sha: commitAll(root) };
@@ -1861,7 +1861,9 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       await expect(stub.run(ctx('fixed', quiet))).rejects.toThrow(`the fix leg pushed nothing: claude/A-1-fix at ${head.slice(0, 10)} has no fix beyond preparation`);
       await expect(stub.run(ctx('pr-open', quiet))).rejects.toThrow('the fix leg pushed nothing');
       // S-BTN-391: a final question interrupts even a red-head fix that could not push.
-      await expect(stub.run(ctx('fixed', asking))).rejects.toMatchObject({ type: 'error.needs-person', message: question });
+      const asked = await stub.run(ctx('fixed', asking)).catch((error: unknown) => error);
+      expect((asked as Error).message).toBe(question);
+      expect(asked).toHaveProperty('type', 'error.needs-person');
       expect(remoteHead()).toBe(head);
       // From a review's changes, a fix may answer the findings without a push: unchanged (B-110).
       expect(await stub.run(ctx('reviewed', quiet))).toEqual({ reached: 'fixed', next: 'run-tests', fixHead: head });
