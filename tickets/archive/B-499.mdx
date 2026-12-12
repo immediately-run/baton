@@ -1,20 +1,21 @@
 ---
 id: B-499
-status: available
+status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/825]
 title: B-499 — Name Dibber's orchestrator status in BATON_SPEC §4.2's markdown source
 depends_on: []
 tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "BATON_SPEC §4.2's status table posts Dibber's `orchestrator` as live only by falling through, and this repository's ticket schema refuses it. Name it, cite R-DIB-6, and accept it in the schema."
+updated: 2026-12-11
 ---
 
 **Brief:** the owner, 2026-12-05, on decision 10 of the Baton-born tickets proposal: "Dibber uses status: orchestrator when used with baton". Dibber's R-DIB-6 defines `orchestrator` as live, with the ticket's progress and its closure as done the coordinator's record.
 
-**Spec:** [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)'s markdown source ([R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)) and [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1). Dibber's [SPEC.md](https://github.com/immediately-run/dibber/blob/main/SPEC.md) R-DIB-6. [The Baton-born tickets proposal](../spec/proposals/baton-born-tickets.md), `spec/proposals/baton-born-tickets.md` §4.2 and §11.
+**Spec:** [BATON_SPEC §4.2](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)'s markdown source ([R-BTN-74](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)) and [R-BTN-35](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1). Dibber's [SPEC.md](https://github.com/immediately-run/dibber/blob/main/SPEC.md) R-DIB-6. [The Baton-born tickets proposal](../../spec/proposals/baton-born-tickets.md), `spec/proposals/baton-born-tickets.md` §4.2 and §11.
 
 **Depends on:** none. #639 should merge first, since it records decision 10.
 
@@ -27,7 +28,7 @@ description: "BATON_SPEC §4.2's status table posts Dibber's `orchestrator` as l
 - The `status` row names `orchestrator`: live, its display status Baton's, and R-DIB-6 cited.
 - `tickets/item.schema.json`'s `status` enum gains `orchestrator`. Today it refuses it, so `dibber new` in this repository fails unless given `--status available`. Found filing this ticket.
 - One sentence under the table: in a store whose `.dibber/config.json` names Baton as coordinator, live tickets say `orchestrator`; `dibber migrate --to-orchestrator` moves a store there.
-- Not in this ticket: the owner's open-world rule for trackers such as Linear (2026-12-05). There, a status change no edge of the course takes raises a condition (the Baton-born tickets proposal's decision 10). It belongs with the non-Dibber sources ([the tickets and sources proposal](../spec/proposals/tickets-and-sources.md)). A Dibber store that names Baton carries no status to weigh, so it needs no such rule.
+- Not in this ticket: the owner's open-world rule for trackers such as Linear (2026-12-05). There, a status change no edge of the course takes raises a condition (the Baton-born tickets proposal's decision 10). It belongs with the non-Dibber sources ([the tickets and sources proposal](../../spec/proposals/tickets-and-sources.md)). A Dibber store that names Baton carries no status to weigh, so it needs no such rule.
 
 ### Trust
 
@@ -46,3 +47,7 @@ Wording only: posting `orchestrator` as live is today's behaviour.
 ## Status
 
 _filed 2026-12-05._
+
+_2026-12-11: available, https://github.com/immediately-run/baton/pull/825._
+
+_2026-12-11: done, https://github.com/immediately-run/baton/pull/825._
