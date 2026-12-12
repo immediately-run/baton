@@ -38,6 +38,7 @@ import { retryPush } from './push-failure';
 import { GIT_TIMEOUT_MS } from './git.mjs';
 import { checkOutputs } from '../core/validate';
 import { recordedQuestion } from './review-question';
+import { reviewedHeadsLine, type ReviewedHead } from './review-scope';
 
 /** What `close` runs: `git` or `gh`, in the checkout, answering stdout. Tests inject it. */
 
@@ -92,7 +93,7 @@ const MARKER_LEGS = new Set(['converse', 'address']);
  *  forge is the record the sync reads. A ticket write does: the sync reads the ticket's own
  *  git history from the default branch, and a write left in an un-pushed checkout is one no
  *  reading sees (B-96's review round 1) — so it is committed on that branch itself (round 2). */
-export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: string | null; verdict?: unknown; adjudication?: unknown; pr?: unknown; delivered?: unknown; fixHead?: unknown; openBlockers?: number; outputs?: unknown }, run: Exec = exec): Promise<string> {
+export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: string | null; verdict?: unknown; adjudication?: unknown; pr?: unknown; delivered?: unknown; fixHead?: unknown; openBlockers?: number; outputs?: unknown; reviewedHeads?: ReviewedHead[] }, run: Exec = exec): Promise<string> {
   // The stub fetched the remote PR head; no closing comment or commit should replace it.
   if (ctx.leg === 'fix' && result.reached === 'fixed' && result.fixHead !== undefined) {
     if (typeof result.fixHead !== 'string' || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError('error.contract-output', 'the fix leg returned no valid remote PR head');
@@ -103,10 +104,16 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
   if (comment != null) {
     const blockers = ctx.leg === 'review' && result.verdict === 'changes' && Number.isSafeInteger(result.openBlockers) && result.openBlockers! > 0
       ? `Blocking findings: ${result.openBlockers}` : null;
-    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? '?'}`, blockers].filter(Boolean).join('\n');
+    const heads = ctx.leg === 'review' ? reviewedHeadsLine(result.reviewedHeads) : null;
+    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? '?'}`, blockers, heads].filter(Boolean).join('\n');
     // On the named PR, or the checkout branch's one eligible PR (B-29).
     if (result?.pr != null && !(typeof result.pr === 'string' && PR_URL.test(result.pr))) throw new LegError('error.contract-output', `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
     const opts = { run, checkout: ctx.checkout, ...(!ctx.forge_home ? { env: {} } : {}) };
+    // A review names the PR it reviewed in reviewedHeads; write there when it names no other, so an
+    // agent that left the checkout detached (`gh pr checkout --detach`) still closes (B-469, B-568).
+    const reviewed = ctx.leg === 'review' && result.pr == null && Array.isArray(result.reviewedHeads)
+      ? [...new Set(result.reviewedHeads.map((h) => h?.pr).filter((u): u is string => typeof u === 'string' && PR_URL.test(u)))] : [];
+    if (result.pr == null && reviewed.length === 1) result = { ...result, pr: reviewed[0] };
     if (typeof result.pr === 'string') {
       const ref = parsePrUrl(result.pr);
       const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;

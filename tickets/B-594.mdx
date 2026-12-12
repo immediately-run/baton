@@ -1,0 +1,50 @@
+---
+id: B-594
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-594 — Refuse items and ticket_prefix in .baton/baton.json once every arena reads its store from Dibber"
+depends_on: [B-558]
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "B-558's refusal, moved out by the owner on 2026-12-11: once every registered arena has a .dibber/config.json and has dropped items and ticket_prefix from .baton/baton.json, Baton refuses either key, naming it."
+updated: 2026-12-11
+needs:
+  - "person:every registered arena has a .dibber/config.json and no items or ticket_prefix in .baton/baton.json"
+---
+
+**Brief:** the owner, 2026-12-11, in the bering supervisor's session: "yes" to moving B-558's refusal of the legacy
+keys, and its scenario, to a follow-up. On that day no arena had migrated: baton, fieldhouse, hq and acp-spotter had
+`.dibber/config.json` but still carried both keys, and leg-lab had no `.dibber/config.json`.
+
+**Spec:** [R-BTN-51](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-1) (`.baton/baton.json`), [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (`items`, `ticket_prefix`).
+
+**Depends on:** B-558 (Baton reads the store's settings from Dibber).
+
+### What changes
+
+1. **Before any code:** each registered arena drops `items` and `ticket_prefix` from `.baton/baton.json`, and leg-lab
+   gains a `.dibber/config.json`. The `needs:` line holds the ticket until that is so; the PR records the check, one
+   line per arena.
+2. **The refusal:** a sync of an arena whose `.baton/baton.json` names `items` or `ticket_prefix` is refused, naming
+   the key, and the spec's R-BTN-74 says so.
+
+### Exit criteria
+
+- [ ] A scenario (S-BTN-n): an arena naming `items` in `.baton/baton.json` is refused, naming the key; one with only
+      `.dibber/config.json` syncs.
+- [ ] The PR lists each registered arena's `.baton/baton.json` at merge time with neither key.
+
+### Trust
+
+No new input: the refusal reads a file the sync already reads.
+
+### Invariants
+
+- R-BTN-105: a sync reads the commit it syncs; the refusal judges that commit's file only.
+
+## Status
+
+_filed 2026-12-11 with the owner's ruling on B-558; the id is Baton's sequence._

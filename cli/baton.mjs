@@ -86,7 +86,7 @@
 //   baton owner -i KEY resolve REPO TICKET DECISION OPTION   — a sync-posted decision's answer (B-110: review-rounds-3 round)
 //   baton owner -i KEY need met REPO TICKET INDEX [--] TEXT   — acknowledge a person need (one-based)
 //                Use -- before one quoted TEXT argument to pass flag-shaped text literally.
-//   baton owner -i KEY resolve REPO --decision baton.retries --all [--station S] [--since ISO-UTC] [--dry-run] retry|park
+//   baton repo -i KEY resolve [REPO] retry|park [--station S] [--since ISO-UTC] [--dry-run|--yes]
 //   baton admin -i KEY repos                                         (B-90: the registry — one signed request, one JSON answer)
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
 //   baton tickets order [REPO | --ready] [-i KEY] [--runner-state FILE]
@@ -177,6 +177,7 @@
 // The URL is `--url`, else BATON_URL, else the home in force's origin (B-121), else
 // https://baton.immediately.run.
 import { git } from '../src/defaults/git.mjs';
+import { provenanceLabel, PROVENANCE_LIMIT } from '../src/shared/provenanceLabel.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -191,6 +192,7 @@ import { listSecrets, replaceRunnerKey, secretAdmin, updateOwnerSeed } from './s
 import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
 import { clientVersion, packageVersion, workingTreeOf } from '../src/client/version.mjs';
+import { compareVersions, parseVersion } from '../src/shared/versions.mjs';
 
 /** The package the pinned release command names (B-138): `npx --yes @immediately-run/baton@<version>`. */
 export const PINNED_PACKAGE = '@immediately-run/baton';
@@ -274,7 +276,7 @@ export function duration(v) {
   return Number(m[1]) * UNITS[m[2]];
 }
 
-/** The version of the package this CLI ships in — the pin the B-138 refusal names — and the
+/** The version of the package this CLI ships in and the
  *  `Baton-Client` value every request names (R-BTN-197, B-254): `src/client/version.mjs`'s, the leaf
  *  the runner's bundle also takes, re-exported where they have always been imported from. */
 export { clientVersion, packageVersion, workingTreeOf } from '../src/client/version.mjs';
@@ -283,10 +285,40 @@ export { clientVersion, packageVersion, workingTreeOf } from '../src/client/vers
  *  suggested command must survive a key path with a space in it. */
 const sh = (v) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(v) ? v : `'${v.replaceAll("'", `'\\''`)}'`);
 
-/** The B-138 refusal: the pinned command for the same argv, so the operator copies it. */
-function workingTreeRefusal(argv) {
-  const version = packageVersion();
-  return `an owner or administrator key runs a released CLI only — this one runs from the git working tree at ${workingTreeOf()}, whose code a push changes (B-138). Run the pinned release instead: npx --yes ${PINNED_PACKAGE}@${version ?? '<version>'} ${argv.map(sh).join(' ')} — or pass --dev to override, for this checkout's own development`;
+/** B-469: only public package metadata goes into the hint. A local tag does not prove
+ *  publication, so an unavailable registry leaves the version for the operator to verify. */
+async function publishedPin() {
+  const checkout = packageVersion();
+  if (checkout == null || !parseVersion(checkout)) return null;
+  try {
+    const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(PINNED_PACKAGE)}`, {
+      headers: { Accept: 'application/vnd.npm.install-v1+json' },
+      redirect: 'error', signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) return null;
+    const { versions } = await response.json();
+    if (!versions || typeof versions !== 'object' || Array.isArray(versions)) return null;
+    let pin = null;
+    for (const version of Object.keys(versions)) {
+      if (parseVersion(version) && compareVersions(version, checkout) <= 0 && (pin == null || compareVersions(version, pin) > 0)) pin = version;
+    }
+    return pin;
+  } catch {
+    return null;
+  }
+}
+
+/** The B-138 refusal: the pinned command for the same argv. */
+async function workingTreeRefusal(argv) {
+  const version = await publishedPin();
+  const pin = version == null
+    ? `Could not confirm a published version at or below this checkout's version. Check npm view ${PINNED_PACKAGE} version and replace <version> with a published version.`
+    : `${version} is the newest published version at or below this checkout's version.`;
+  return `an owner or administrator key runs a released CLI only — this one runs from the git working tree at ${workingTreeOf()}, whose code a push changes (B-138).
+${pin}
+Run the pinned command outside the Baton checkout: npx can select the local package here. Adjust any relative paths for the new directory.
+  npx --yes ${sh(`${PINNED_PACKAGE}@${version ?? '<version>'}`)} ${argv.map(sh).join(' ')}
+Or pass --dev to override, for this checkout's own development.`;
 }
 
 /** Where `--dev` sits as this guard's flag, not as a flag *value* (round 1): `--capabilities
@@ -296,7 +328,7 @@ function workingTreeRefusal(argv) {
  *  `--yes --dev` still counts. An unknown boolean is read as value-taking, which refuses rather
  *  than bypasses — the safe direction. */
 const GRANT_SWITCHES = ['deliver-interactions', 'no-deliver-interactions'];
-const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'admin', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
+const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
 function devFlagPositions(argv) {
   const at = [];
   for (let i = 1; i < argv.length; i++) {
@@ -343,21 +375,22 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
   }
   if ((role === 'ticket' && ['hold', 'unhold', 'expedite'].includes(cmd)) || (role === 'leg' && cmd === 'stop')) {
     const stop = role === 'leg';
-    const { flags, positional } = parseArgs(rest, ['json', 'admin', ...(stop ? ['yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
+    const { flags, positional } = parseArgs(rest, ['json', ...(stop ? ['yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
     const { repository, local } = ticketArg(need(positional[0], 'the ticket'), home);
     const ticket = `${repository}:${local}`;
-    const prefix = flags.admin ? admin : owner(repository);
+    const target = `/v1/repositories/${enc(repository)}/tickets/${enc(local)}`;
     if (stop) return {
-      method: 'POST', path: `${prefix}/messages`, body: { kind: 'release', payload: { ticket_id: ticket, reason: 'requested' }, confirm: true },
-      stopLookup: `/v1/repositories/${enc(repository)}/tickets/${enc(local)}`, confirm: ask(`stop the leg on ${ticket}?`, flags.yes),
+      method: 'POST', path: '/v1/runners/{to_runner_id}/messages', body: { kind: 'release', payload: { ticket_id: ticket, reason: 'requested' }, confirm: true },
+      stopLookup: target, confirm: ask(`stop the leg on ${ticket}?`, flags.yes),
     };
-    return { method: 'POST', path: `${prefix}/overrides/${enc(flags.admin ? ticket : local)}`,
+    return { method: 'POST', path: `${target}/overrides`,
       body: cmd === 'expedite' ? { expedite: !flags.clear } : { hold: cmd === 'hold' } };
   }
   if (role === 'runner' && (cmd === 'status' || cmd === 'wind-down')) {
-    const { flags, positional } = parseArgs(rest, ['json'], ['repository'], 1);
-    return { method: 'POST', path: `${flags.repository ? owner(flags.repository) : admin}/messages`,
-      body: { to_runner_id: numericId(positional[0], 'runner id'), kind: cmd === 'status' ? 'status_request' : 'wind-down' } };
+    const { positional } = parseArgs(rest, ['json'], [], 1);
+    const runner = numericId(positional[0], 'runner id');
+    return { method: 'POST', path: `/v1/runners/${runner}/messages`,
+      body: { to_runner_id: runner, kind: cmd === 'status' ? 'status_request' : 'wind-down' } };
   }
   const [verb, ...targets] = rest;
   if (role === 'owner' && cmd === 'need' && verb === 'met') {
@@ -380,17 +413,31 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     const ticket = `${repository}:${local}`;
     return { method: 'POST', path: `${admin}/adoptions/${enc(ticket)}/confirm`, body: { confirm: true }, confirm: ask(`confirm adoption of ${ticket}?`, flags.yes) };
   }
-  if ((role === 'owner' || role === 'admin') && cmd === 'scope' && verb === 'resolve') {
-    const { positional } = parseArgs(targets, ['json'], [], role === 'owner' ? 2 : 1);
-    const prefix = role === 'owner' ? owner(need(positional[0], 'the repository')) : admin;
-    return { method: 'POST', path: `${prefix}/scope/${numericId(positional[role === 'owner' ? 1 : 0], 'finding id')}/resolve`, body: {} };
+  if (role === 'scope' && cmd === 'resolve') {
+    const { positional } = parseArgs(rest, ['json'], [], 1);
+    return { method: 'POST', path: `/v1/scope/${numericId(positional[0], 'finding id')}/resolve`, body: {} };
   }
-  if (cmd === 'repo' && (role === 'admin' && ['accept-post', 'cutover', 'resync'].includes(verb) || role === 'owner' && verb === 'resync')) {
+  if (role === 'repo' && cmd === 'resync') {
+    const { positional } = parseArgs(rest, ['json'], [], 1);
+    const repository = repoOrHome(positional[0], home);
+    return { method: 'POST', path: `/v1/repositories/${enc(repository)}/resync`, body: { repository } };
+  }
+  if (role === 'repo' && cmd === 'resolve') {
+    const { flags, positional } = parseArgs(rest, ['dry-run', 'json', 'yes'], ['station', 'since'], 2);
+    const [repo, answer] = positional.length === 1 ? [undefined, positional[0]] : positional;
+    if (answer !== 'retry' && answer !== 'park') throw new Error('the answer must be retry or park');
+    const repository = repoOrHome(repo, home);
+    return { method: 'POST', path: `/v1/repositories/${enc(repository)}/resolve`, body: {
+      decision: 'baton.retries', answer, ...(flags.station !== undefined ? { station: flags.station } : {}),
+      ...(flags.since !== undefined ? { since: flags.since } : {}),
+      ...(flags['dry-run'] ? { dry_run: true } : { confirm: true }),
+    }, ...(flags['dry-run'] ? {} : { confirm: ask(`${answer} retry decisions in ${repository}?`, flags.yes) }) };
+  }
+  if (role === 'admin' && cmd === 'repo' && ['accept-post', 'cutover'].includes(verb)) {
     const { flags, positional } = parseArgs(targets, ['json', ...(verb === 'cutover' ? ['yes'] : [])], [], verb === 'accept-post' ? 2 : 1);
     const repository = repoOrHome(positional[0], home);
     if (verb === 'accept-post') return { method: 'POST', path: `${admin}/board/accept`, body: { repository, sha: need(positional[1], 'the held post SHA') } };
-    if (verb === 'cutover') return { method: 'POST', path: `${admin}/cutover`, body: { repository, confirm: true }, confirm: ask(`cut over ${repository}?`, flags.yes) };
-    return { method: 'POST', path: `${role === 'owner' ? owner(repository) : admin}/resync`, body: { repository } };
+    return { method: 'POST', path: `${admin}/cutover`, body: { repository, confirm: true }, confirm: ask(`cut over ${repository}?`, flags.yes) };
   }
   if (role === 'leg' && cmd === 'why') {
     const { flags, positional } = parseArgs(rest, [], ['runner-state'], 2);
@@ -778,17 +825,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     if (cmd === 'resolve') {
       // R-BTN-78: an owner's answer to one of Baton's own decisions on a ticket. B-121: with a
       // home in force the repository position may be omitted, three positionals remaining.
-      const { flags, positional } = parseArgs(rest, ['all', 'dry-run', 'json'], ['decision', 'station', 'since'], rest.includes('--all') ? 2 : 4);
-      if (flags.all) {
-        const [repo, answer] = home?.repository != null && positional.length === 1 ? [home.repository, ...positional] : positional;
-        if (flags.decision !== 'baton.retries') throw new Error('--all requires --decision baton.retries');
-        if (answer !== 'retry' && answer !== 'park') throw new Error('the answer must be retry or park');
-        return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repoOrHome(repo, home))}/resolve`, body: {
-          decision: flags.decision, answer, ...(flags.station !== undefined ? { station: flags.station } : {}),
-          ...(flags.since !== undefined ? { since: flags.since } : {}), ...(flags['dry-run'] ? { dry_run: true } : {}),
-        } };
-      }
-      if (flags.decision !== undefined || flags.station !== undefined || flags.since !== undefined || flags['dry-run']) throw new Error('--decision, --station, --since and --dry-run require --all');
+      const { positional } = parseArgs(rest, ['json'], [], 4);
       const fromHome = home?.repository != null && positional.length === 3;
       const [repo, ticket, decision, answer] = fromHome ? [home.repository, ...positional] : positional;
       const local = need(ticket, 'the ticket');
@@ -1389,7 +1426,10 @@ Example: baton report soak docs --max-idle-share 10 --json
   // takes one is a pinned release — never a git working tree, whose code a push (a branch a leg
   // checks out) changes. `--dev` is the override for this repository's own development; the
   // other roles (the reads, the runner, the repository commands) run from a checkout still.
-  const writeVerbs = { ticket: ['hold', 'unhold', 'expedite'], leg: ['stop'], runner: ['status', 'wind-down'] };
+  const writeVerbs = {
+    ticket: ['hold', 'unhold', 'expedite'], leg: ['stop'], runner: ['status', 'wind-down'],
+    repo: ['resync', 'resolve'], scope: ['resolve'],
+  };
   const verb = argv.slice(1).find((arg, i) => !['-i', '--url', '--home'].includes(argv[i]) && !arg.startsWith('-'));
   if (argv[0] === 'admin' || argv[0] === 'owner' || argv[0] === 'human-key' || (Object.hasOwn(writeVerbs, argv[0]) && writeVerbs[argv[0]].includes(verb))) {
     const dev = devFlagPositions(argv);
@@ -1397,7 +1437,7 @@ Example: baton report soak docs --max-idle-share 10 --json
     if (dev.length > 0 && dev.length === argv.slice(0, end).reduce((n, a) => n + (a === '--dev' ? 1 : 0), 0)) {
       argv = argv.filter((_, i) => !dev.includes(i));   // every --dev sits in flag position: the override
     } else if (workingTreeOf() != null) {
-      throw new Error(workingTreeRefusal(argv));
+      throw new Error(await workingTreeRefusal(argv));
     }
   }
   if (argv[0] === 'test-course') return testCourse(argv.slice(1));
@@ -1614,6 +1654,7 @@ Example: baton report soak docs --max-idle-share 10 --json
       return 1;
     }
     p.body.to_runner_id = runner;
+    p.path = p.path.replace('{to_runner_id}', String(runner));
   }
   // R-BTN-88 (§4.8, R3-1258): `admin import FILE` — the export file is the request's body, read
   // and parsed here (a file that is not JSON is the caller's error, in the CLI's words).
@@ -1657,8 +1698,10 @@ Example: baton report soak docs --max-idle-share 10 --json
   else if (role === 'ticket' && args[0] === 'show' && json && status >= 200 && status < 300) {
     // R-BTN-194: the landing provenance and the advisory brief mark, not proof of authorship.
     const lw = json.last_written_by ?? null;
+    const label = provenanceLabel(lw);
     const brief = json.brief ?? null;
     process.stdout.write(`last written by ${lw ? `${lw.pusher}${lw.commit ? ` at ${String(lw.commit).slice(0, 8)}` : ''}${lw.at ? ` (${new Date(lw.at).toISOString()})` : ''}` : 'no one Baton could name'}`
+      + `${label ? ` — ${label}. ${PROVENANCE_LIMIT}` : ''}`
       + `${brief ? ` — advisory brief mark: ${brief.signed ? `signed${brief.signer ? ` by ${brief.signer}` : ''}` : 'unsigned'} (not independently verified)` : ''}\n`);
     if (Array.isArray(json.waits_for) && json.waits_for.length) process.stdout.write(`waits for ${json.waits_for.join(', ')} to be done before any leg can start\n`);
     process.stdout.write(`${JSON.stringify(json)}\n`);

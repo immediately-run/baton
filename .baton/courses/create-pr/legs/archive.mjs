@@ -6788,9 +6788,9 @@ var require_extend = __commonJS({
 
 // src/defaults/pr-archive.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { lstatSync as lstatSync2, mkdirSync, mkdtempSync as mkdtempSync2, readFileSync as readFileSync3, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { lstatSync as lstatSync2, mkdirSync, mkdtempSync as mkdtempSync2, readFileSync as readFileSync4, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { basename, dirname, join as join5 } from "node:path";
+import { basename, dirname, join as join6 } from "node:path";
 
 // src/defaults/agent-words.ts
 function splitWords(command) {
@@ -6845,20 +6845,8 @@ function splitWords(command) {
 }
 
 // src/defaults/dibber.ts
-var DIBBER_VERSION = "0.7.1";
-var DIBBER_PACKAGE = "@immediately-run/dibber";
-var VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,32})?$/;
-function dibberVersion(settings) {
-  const v = settings.dibber;
-  if (v == null) return DIBBER_VERSION;
-  if (typeof v !== "string" || !VERSION.test(v)) throw new Error(`.baton/baton.json's dibber is ${JSON.stringify(v)}, not a release version (such as "${DIBBER_VERSION}") \u2014 it pins @immediately-run/dibber, it never names a command`);
-  return v;
-}
-function dibberWords(settings, env2 = process.env) {
-  const host = env2.BATON_DIBBER?.trim();
-  if (host) return splitWords(host);
-  return ["npx", "--yes", `${DIBBER_PACKAGE}@${dibberVersion(settings)}`];
-}
+import { readFileSync } from "node:fs";
+import { join as join2 } from "node:path";
 
 // src/defaults/git.mjs
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
@@ -6991,6 +6979,58 @@ function git(root3, args, options = {}) {
   return gitSync(root3, args, options, { encoding: "utf8", stdio, input });
 }
 var gitText = (root3, ...args) => git(root3, args).trim();
+
+// src/defaults/dibber.ts
+var CONFIG = ".dibber/config.json";
+function readDibberConfig(root3, at2) {
+  let text5;
+  if (at2 !== void 0) {
+    if (!git(root3, ["ls-tree", at2, "--", CONFIG])) return null;
+    text5 = git(root3, ["show", `${at2}:${CONFIG}`]);
+  } else {
+    try {
+      text5 = readFileSync(join2(root3, CONFIG), "utf8");
+    } catch (e) {
+      if (e.code === "ENOENT") return null;
+      throw e;
+    }
+  }
+  try {
+    const config = JSON.parse(text5);
+    if (config == null || typeof config !== "object" || Array.isArray(config)) throw new Error("not a JSON object");
+    return config;
+  } catch (e) {
+    throw new Error(`${CONFIG}: ${e.message.split("\n")[0]}`);
+  }
+}
+function storeSettings(config, legacy) {
+  if (config === null) return {
+    items: typeof legacy.items === "string" ? legacy.items.trim() || void 0 : void 0,
+    ticket_prefix: typeof legacy.ticket_prefix === "string" ? legacy.ticket_prefix.trim() || void 0 : void 0
+  };
+  const { store, prefix } = config;
+  if (store !== void 0 && (typeof store !== "string" || !store || store.startsWith("/") || store.includes("\\") || store.split("/").includes(".."))) {
+    throw new Error(`${CONFIG}: store must be a non-empty path relative to the repository root without '..' segments`);
+  }
+  if (prefix !== void 0 && (typeof prefix !== "string" || !/^[A-Za-z][A-Za-z0-9]*$/.test(prefix))) {
+    throw new Error(`${CONFIG}: prefix must be letters and digits starting with a letter, without a dash`);
+  }
+  return { items: store, ticket_prefix: prefix };
+}
+var DIBBER_VERSION = "0.7.1";
+var DIBBER_PACKAGE = "@immediately-run/dibber";
+var VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,32})?$/;
+function dibberVersion(settings) {
+  const v = settings.dibber;
+  if (v == null) return DIBBER_VERSION;
+  if (typeof v !== "string" || !VERSION.test(v)) throw new Error(`.baton/baton.json's dibber is ${JSON.stringify(v)}, not a release version (such as "${DIBBER_VERSION}") \u2014 it pins @immediately-run/dibber, it never names a command`);
+  return v;
+}
+function dibberWords(settings, env2 = process.env) {
+  const host = env2.BATON_DIBBER?.trim();
+  if (host) return splitWords(host);
+  return ["npx", "--yes", `${DIBBER_PACKAGE}@${dibberVersion(settings)}`];
+}
 
 // src/runner/legClient.mjs
 var typed = /* @__PURE__ */ Symbol.for("@immediately-run/baton.LegError");
@@ -7578,12 +7618,12 @@ function resolveDelivered(shas, ref2, checkout, run2) {
 }
 
 // src/defaults/read-items.ts
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join as join2, relative, sep } from "node:path";
+import { existsSync, readdirSync, readFileSync as readFileSync2 } from "node:fs";
+import { join as join3, relative, sep } from "node:path";
 function readItems(root3, items = "tickets") {
-  const dir = join2(root3, items);
+  const dir = join3(root3, items);
   if (!existsSync(dir)) return [];
-  return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join2(e.parentPath, e.name)).split(sep).join("/")).sort().map((path) => ({ path, text: readFileSync(join2(dir, path), "utf8") }));
+  return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join3(e.parentPath, e.name)).split(sep).join("/")).sort().map((path) => ({ path, text: readFileSync2(join3(dir, path), "utf8") }));
 }
 
 // node_modules/jose/dist/webapi/util/errors.js
@@ -7962,15 +8002,15 @@ function ticketsBranch(checkout, named, run2 = exec) {
 }
 
 // src/defaults/tickets-config.ts
-import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
-import { join as join3 } from "node:path";
+import { existsSync as existsSync2, readFileSync as readFileSync3 } from "node:fs";
+import { join as join4 } from "node:path";
 var NUMBER = "\\d+";
 function readTicketSettings(root3, where = root3) {
-  const path = join3(root3, ".baton", "baton.json");
+  const path = join4(root3, ".baton", "baton.json");
   if (!existsSync2(path)) throw new Error(`${where} has no .baton/baton.json \u2014 the ticket commands write the tickets a sync reads; run \`baton repo init\` there first`);
   let json;
   try {
-    json = JSON.parse(readFileSync2(path, "utf8"));
+    json = JSON.parse(readFileSync3(path, "utf8"));
   } catch (e) {
     throw new Error(`.baton/baton.json is not JSON: ${e.message.split("\n")[0]}`);
   }
@@ -7979,12 +8019,12 @@ function readTicketSettings(root3, where = root3) {
   const project2 = str2(json.project);
   if (json.project != null && project2 === void 0) throw new Error(".baton/baton.json: project is a project id, not an empty value");
   const legacy_ids = texts(json.legacy_ids);
+  const store = storeSettings(readDibberConfig(root3), json);
   return {
-    items: str2(json.items),
-    ticket_prefix: str2(json.ticket_prefix),
+    ...store,
     legacy_ids,
     project: project2,
-    prefixes: prefixesOf(json.prefixes, legacy_ids, str2(json.ticket_prefix)),
+    prefixes: prefixesOf(json.prefixes, legacy_ids, store.ticket_prefix),
     tags: tagsOf(json),
     projects: str2(json.projects) ?? "projects"
   };
@@ -8009,7 +8049,7 @@ function prefixesOf(prefixes, legacy, allocating) {
     if (!m) throw new Error(`.baton/baton.json: legacy_ids names ${id}, which is not an id pattern (\`R3-\\d+\`)`);
     map[`${m[1]}-`] = m[2];
   }
-  const allocatingPrefix = allocating && /^[A-Za-z][A-Za-z0-9]*$/.test(allocating) ? `${allocating}-` : "B-";
+  const allocatingPrefix = allocating && /^[A-Za-z][A-Za-z0-9]*-?$/.test(allocating) ? `${allocating.replace(/-$/, "")}-` : "B-";
   if (map[allocatingPrefix] == null) map[allocatingPrefix] = NUMBER;
   return map;
 }
@@ -30868,7 +30908,7 @@ function createProcessor(options) {
 
 // src/defaults/archive-links.ts
 import { lstatSync } from "node:fs";
-import { join as join4, posix } from "node:path";
+import { join as join5, posix } from "node:path";
 
 // scripts/lib/stripFrontmatter.mjs
 function frontmatterBlock(text5) {
@@ -30928,7 +30968,7 @@ function regularTarget(root3, path, refuse) {
     } else if (part && part !== ".") {
       if (part.toLowerCase() === ".git" || /[\\\0]/.test(part)) refuse("unsafe target path");
       parts.push(part);
-      const stat = lstatSync(join4(root3, ...parts), { throwIfNoEntry: false });
+      const stat = lstatSync(join5(root3, ...parts), { throwIfNoEntry: false });
       if (stat?.isSymbolicLink()) refuse("target traverses a symlink");
       if (!stat || i2 < segments.length - 1 && !stat.isDirectory()) return false;
     }
@@ -31022,7 +31062,7 @@ function regularDirs(root3, path, missingOk = false) {
   const parts = path.split("/");
   if (parts.some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git")) throw new LegError("error.spec", `invalid ticket directory: ${path}`);
   for (const part of parts) {
-    root3 = join5(root3, part);
+    root3 = join6(root3, part);
     const stat = lstatSync2(root3, { throwIfNoEntry: false });
     if (!stat && missingOk) return;
     if (!stat?.isDirectory()) throw new LegError("error.spec", `not a regular ticket directory: ${path}`);
@@ -31033,7 +31073,7 @@ async function archiveTicket(root3, branch, id, delivered) {
   const describe = `${id} \u2192 done`;
   for (let attempt = 1; attempt <= TRIES; attempt++) {
     gitText(root3, "fetch", "-q", "origin", branch);
-    const dir = mkdtempSync2(join5(tmpdir2(), "baton-archive-"));
+    const dir = mkdtempSync2(join6(tmpdir2(), "baton-archive-"));
     try {
       gitText(root3, "worktree", "add", "-q", "--detach", dir, "FETCH_HEAD");
       const done = archiveIn(dir, branch, id, delivered);
@@ -31097,7 +31137,7 @@ function archiveIn(dir, branch, id, delivered) {
     throw new LegError("error.spec", `${id}: ${from} is not named ${id}.md or ${id}.mdx, so Dibber cannot write it \u2014 rename it, then archive again`);
   }
   regularDirs(dir, dirname(to), true);
-  if (lstatSync2(join5(dir, to), { throwIfNoEntry: false })) throw new LegError("error.spec", `${id}: archive destination already exists`);
+  if (lstatSync2(join6(dir, to), { throwIfNoEntry: false })) throw new LegError("error.spec", `${id}: archive destination already exists`);
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text5)?.[1] ?? "";
   if ((frontmatter.match(/^status:/gm) ?? []).length > 1) throw new LegError("error.spec", `${id}: duplicate status fields; archive refused`);
   const edits = tickets.map((ticket) => {
@@ -31120,16 +31160,16 @@ function archiveIn(dir, branch, id, delivered) {
     if (e.code === "ENOENT") throw new LegError("error.spec", message);
     throw new Error(message);
   }
-  if (said?.id !== id || said.file !== from || said.status !== "done" || parseFrontmatter(readFileSync3(join5(dir, from), "utf8"))?.status !== "done") {
+  if (said?.id !== id || said.file !== from || said.status !== "done" || parseFrontmatter(readFileSync4(join6(dir, from), "utf8"))?.status !== "done") {
     throw new LegError("error.spec", `${id}: Dibber did not mark ${from} done`);
   }
-  mkdirSync(dirname(join5(dir, to)), { recursive: true });
+  mkdirSync(dirname(join6(dir, to)), { recursive: true });
   gitText(dir, "--literal-pathspecs", "mv", from, to);
   gitText(dir, "--literal-pathspecs", "add", "--", to);
   for (const edit of edits) {
     if (edit.body === edit.rewritten) continue;
-    const file = join5(dir, edit.path);
-    const current2 = readFileSync3(file, "utf8");
+    const file = join6(dir, edit.path);
+    const current2 = readFileSync4(file, "utf8");
     const header = frontmatterBlock(current2);
     if (current2.slice(header.length) !== edit.body) throw new LegError("error.spec", `${edit.path}: ticket body changed during archive`);
     writeFileSync2(file, header + edit.rewritten);
