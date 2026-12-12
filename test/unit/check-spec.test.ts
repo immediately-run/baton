@@ -70,9 +70,9 @@ describe('check-spec', () => {
       [`src/migrations/0001_old.sql ${first}`]: 'B-290',
     })).toEqual([
       `src/migrations/0001_old.sql cites ${unknown}, which the spec does not define`,
+      `retired rule citation: src/core/a.ts ${second}`,
       `retired rule citation: src/migrations/0001_old.sql ${second}`,
       `retired rule citation: src/migrations/9999_future.sql ${first}`,
-      `retired rule citation: src/core/a.ts ${second}`,
     ]);
   });
 

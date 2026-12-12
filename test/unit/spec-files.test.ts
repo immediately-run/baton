@@ -80,11 +80,11 @@ describe('spec-files (B-179)', () => {
     ]);
     const gap: Part[] = specParts(fixture({ '00-front.md': FRONT, '02-two.md': TWO, '90-decisions.md': '## 3. Decisions\n' }));
     expect(partProblems(gap)).toEqual([
-      `${SPEC_DIR}/02-two.md: the numbered parts run 01, 02, 03 … with none missing or repeated; this one should be 01-…`,
+      `${SPEC_DIR}/02-two.md: the numbered parts run 01, 02, 03 … with none missing (except retired sections) or repeated; this one should be 01-…`,
       `${SPEC_DIR}/90-decisions.md: a part named 90-… or later is an appendix, with no section number`,
     ]);
     const twice: Part[] = specParts(fixture({ '00-front.md': FRONT, '01-one.md': ONE, '01-uno.md': ONE, '00-again.md': FRONT }));
-    expect(partProblems(twice)).toContain(`${SPEC_DIR}/01-uno.md: the numbered parts run 01, 02, 03 … with none missing or repeated; this one should be 02-…`);
+    expect(partProblems(twice)).toContain(`${SPEC_DIR}/01-uno.md: the numbered parts run 01, 02, 03 … with none missing (except retired sections) or repeated; this one should be 02-…`);
     expect(partProblems(twice)).toContain(`${SPEC_DIR}/00-front.md: only the front is named 00-…`);
   });
 
