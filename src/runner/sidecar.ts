@@ -3,6 +3,8 @@ import type { BeatAnswer } from '../shared/runner-wire';
 import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
+import { STD } from '../shared/std.mjs';
+import { RUNNER_LEG_KIND, type RunnerProtocol } from '../shared/runnerProtocol';
 import { BatonRefusal } from './api';
 import type { MachineLocks } from './machineLocks';
 import type { Executor, ExecutorActivity, Handle } from './executor';
@@ -16,6 +18,7 @@ type PendingEnd = { body: Record<string, unknown>; settle?: EndSettlement };
 
 /** §6.3: the sidecar's cadence — every beat 2 minutes. */
 export const BEAT_MS = 2 * 60_000;
+const protocol: RunnerProtocol = { leg_kinds: [RUNNER_LEG_KIND], output_schemas: Object.keys(STD) };
 /** B-86: how many beats one claim attempt spends making the server's record of the declaration
  *  match the list the claim will carry — one for a fresh or legacy runner, one for the change it
  *  settles (review round 4, finding 4). */
@@ -267,6 +270,7 @@ export class Sidecar {
     const body: Record<string, unknown> = {
       hostname: this.o.hostname, session_name: this.o.session, harness: this.o.harness, kind: 'vm',
       capabilities: declaring,
+      protocol,
       ...(lastActivityAt != null ? { last_activity_at: lastActivityAt } : {}),
       // R-BTN-107 (B-429): the executor's own statement, matched beside the declaration.
       ...(provides.length ? { executor: { provides: [...new Set(provides)] } } : {}),

@@ -107,6 +107,7 @@ export interface TicketRow {
   detail: Record<string, unknown>;
   /** A `ready` ticket on the page: the live runners that pass the gates for its queued leg. */
   eligible_runners?: RunnerName[];
+  protocol_refusals?: (RunnerName & { missing_protocol: string[] })[];
   /** With an empty `eligible_runners`: the gate's rule word (§6.6); null otherwise. */
   failed_rule?: string | null;
 }
@@ -299,7 +300,12 @@ export function withEligible(cx: TicketsCtx, rows: readonly TicketRow[]): Ticket
   const verdicts = cx.core.claims.eligibility(ready, runners.map((w) => w.runner_id));
   return rows.map((r) => {
     const v = verdicts.get(r.ticket_id);
-    return v ? { ...r, eligible_runners: v.eligible.map((id) => byId.get(id)!), failed_rule: v.failed_rule } : r;
+    return v ? {
+      ...r, eligible_runners: v.eligible.map((id) => byId.get(id)!), failed_rule: v.failed_rule,
+      ...(v.protocolRefusals ? { protocol_refusals: v.protocolRefusals.map(({ runnerId, missing }) => ({
+        ...byId.get(runnerId)!, missing_protocol: missing,
+      })) } : {}),
+    } : r;
   });
 }
 
