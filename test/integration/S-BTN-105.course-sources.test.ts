@@ -336,11 +336,11 @@ export async function run(ctx, standard) {
     writeFileSync(helper, `export const pattern = 'work/{ticket}-*';`);
     writeFileSync(join(dir, '.gitattributes'), 'station-data.txt text eol=crlf\n');
     writeFileSync(join(dir, 'station-data.txt'), 'status\n');
-    writeFileSync(stationFile, `import { readFileSync, statSync } from 'node:fs';
+    writeFileSync(stationFile, `import { readFileSync, realpathSync, statSync } from 'node:fs';
     import { pattern } from '../../station-output.mjs';
     export default { stations({ branchPatterns, root }) {
       if (branchPatterns[0] !== pattern) throw new Error('not the committed settings');
-      if (process.cwd() !== root || !readFileSync('.baton/station-output.mjs', 'utf8').includes(pattern)) {
+      if (process.cwd() !== realpathSync(root) || !readFileSync('.baton/station-output.mjs', 'utf8').includes(pattern)) {
         throw new Error('not running in the snapshot');
       }
       if ((statSync(root).mode | statSync('.baton/station-output.mjs').mode) & 0o222) {
