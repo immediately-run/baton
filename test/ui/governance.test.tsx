@@ -35,8 +35,8 @@ const grants = {
 
 const policy = {
   repository: 'docs', tenant: 't', version: 2, hash: 'h2h2h2h2h2h2h2h2h2h2h2h2h2h2h2h2', policy: { merge: { trusted: true }, note: HOSTILE },
-  guarantees: { 'no-runner-lands': true, 'independent-review': false, 'human-gates': true },
-  floors: [{ repository_id: 'docs', name: 'deploy', guarantees: ['no-runner-lands', 'independent-review'], remove_by: 'human', added_by: `owner:${FP}`, added_at: T }],
+  guarantees: { 'control-paths-human': true, 'independent-review': false, 'human-gates': true },
+  floors: ['control-paths-human', 'independent-review'],
   at: T, kid: 'k', signature: 'SIGNATURE-VALUE-XYZ',
 };
 const log = { versions: [
@@ -58,8 +58,8 @@ describe('the governance screens (B-200)', () => {
     expect([kv.version, kv['preset applied']]).toEqual(['2', 'protected']);
     // The guarantees are the read's: met or not, a floor where a floor lists it — none computed here.
     const items = [...container.querySelectorAll('.guarantees li')].map((li) => li.textContent);
-    expect(items).toEqual(['●no-runner-lands — met FLOOR', '○independent-review — not met FLOOR', '●human-gates — met']);
-    expect(tableText(container, 'Floors')[0].slice(0, 3)).toEqual(['deploy', 'no-runner-landsindependent-review', 'human']);
+    expect(items).toEqual(['●control-paths-human — met FLOOR', '○independent-review — not met FLOOR', '●human-gates — met']);
+    expect(tableText(container, 'Floors')).toEqual([['control-paths-human'], ['independent-review']]);
     // The document: pretty-printed text, a hostile value inside it text.
     const doc = container.querySelector('.doc-box pre') as HTMLElement;
     expect(doc.textContent).toBe(JSON.stringify(policy.policy, null, 2));

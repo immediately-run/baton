@@ -3,7 +3,7 @@ import { ReadGate } from '../../app/Refusal';
 import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { JsonText } from '../../lib/View';
-import { Badge, ErrorNote, KeyValues, Loading, PageHeader, RelTime, Section, StatusMark, Table, UtcTime } from '../../lib/ui';
+import { Badge, ErrorNote, KeyValues, Loading, PageHeader, Section, StatusMark, Table, UtcTime } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
 import { Actor, Chips, Fingerprint, HowToChange, listOf } from '../credentials/kit';
 import type { PolicyAnswer, PolicyLogAnswer } from '../credentials/types';
@@ -23,9 +23,8 @@ export function PolicyScreen({ params }: ScreenProps) {
         {(p) => {
           const versions = [...listOf<Version>(log.data?.versions)].sort((a, b) => b.version - a.version);
           const current = versions.find((v) => v.version === p.version);
-          const floors = listOf<NonNullable<PolicyAnswer['floors']>[number]>(p.floors);
-          const floored = new Map<string, string[]>();
-          for (const f of floors) for (const g of listOf<string>(f.guarantees)) floored.set(g, [...(floored.get(g) ?? []), f.name]);
+          const floors = listOf<string>(p.floors);
+          const floored = new Set(floors);
           const guarantees = Object.entries(p.guarantees && typeof p.guarantees === 'object' ? p.guarantees : {});
           return (
             <>
@@ -47,7 +46,7 @@ export function PolicyScreen({ params }: ScreenProps) {
                     {guarantees.map(([name, met]) => (
                       <li key={name}>
                         <StatusMark tone={met ? 'ok' : 'mut'} label={<><Text mono value={name} /> — {met ? 'met' : 'not met'}</>} />
-                        {floored.has(name) ? <> <Badge tone={met ? 'ok' : 'bad'} title={`A floor: ${floored.get(name)!.join(', ')}`}>FLOOR</Badge></> : null}
+                        {floored.has(name) ? <> <Badge tone={met ? 'ok' : 'bad'} title={`A floor: ${name}`}>FLOOR</Badge></> : null}
                       </li>
                     ))}
                   </ul>
@@ -57,15 +56,9 @@ export function PolicyScreen({ params }: ScreenProps) {
                 <Table
                   label="Floors"
                   rows={floors}
-                  rowKey={(f, i) => `${f.name}-${i}`}
-                  empty="No floor is registered: Baton refuses no policy change for a guarantee’s sake."
-                  columns={[
-                    { head: 'Floor', rowHeader: true, cell: (f) => <Text mono value={f.name} /> },
-                    { head: 'Guarantees it holds', cell: (f) => <Chips values={f.guarantees} /> },
-                    { head: 'Removed by', cell: (f) => <Text mono value={f.remove_by} /> },
-                    { head: 'Added by', cell: (f) => <Actor value={f.added_by} /> },
-                    { head: 'Added', cell: (f) => <RelTime at={f.added_at} /> },
-                  ]}
+                  rowKey={(name) => name}
+                  empty="No floor is set."
+                  columns={[{ head: 'Guarantee', rowHeader: true, cell: (name) => <Text mono value={name} /> }]}
                 />
               </Section>
               <Section title="The document" hint="As Baton holds it, pretty-printed.">
