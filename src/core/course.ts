@@ -67,7 +67,7 @@ const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
 const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
-  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output']);
+  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output', 'drawn_as']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
 export interface FactArrival {
@@ -401,6 +401,18 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
     // `expires`. `asks` and `expires` sit only on a person's leg; a person's leg names who
     // answers. A `call` leg is not built, so any other kind is refused.
     const person = l.kind === 'person';
+    if ('drawn_as' in l) {
+      const path = `${at}.drawn_as`;
+      if (l.drawn_as !== 'forward' && l.drawn_as !== 'check') {
+        add('shape', path, `${path}: expected "forward" or "check" (R-BTN-69)`);
+      } else if (l.drawn_as === 'check') {
+        if (person || 'arrives' in l || 'reconciles' in l) {
+          add('shape', path, `${path}: check is not allowed on a person, fact or reconcile leg (R-BTN-69)`);
+        } else if (!from.every((station) => to.includes(station))) {
+          add('shape', path, `${path}: check requires every from station in to (R-BTN-69)`);
+        }
+      }
+    }
     if ('suspend_output' in l) {
       const output = l.suspend_output;
       if (person || 'arrives' in l || 'reconciles' in l || l.autonomous === true || !isObject(output)

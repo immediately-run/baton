@@ -80,6 +80,7 @@
         "adjudicated",
         "merged"
       ],
+      "drawn_as": "check",
       "max_runs": 30,
       "autonomous": true,
       "label": "Run the deterministic tests"

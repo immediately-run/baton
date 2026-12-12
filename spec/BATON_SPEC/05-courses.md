@@ -79,6 +79,7 @@ Designs for this section that are not built are on the proposal page
 - **R-BTN-69 (the course file).** `status: partly B-353 B-354 B-329` `course.json` in the course directory is the course's whole
   state machine, in a schema core owns. The sync posts it with every board (§4); the runner
   loads the same file at each claim's snapshot.
+  `drawn_as` is display-only: no transition reads it.
 
   ```json
   { "start": "filed", "start_leg": "implement", "end": ["merged"], "short_waits": ["ci"],
@@ -110,6 +111,7 @@ Designs for this section that are not built are on the proposal page
   | `entry` | station | outputs any leg arriving here must have produced | R-BTN-109 |
   | `from` | leg | the stations it leaves | R-BTN-69 |
   | `to` | leg | its outcome station, or a list of them | R-BTN-83 |
+  | `drawn_as` | leg | `forward` (default): a node with arrows from its `from` stations and to its `to` stations; `check`: a ↻ tag on each `from` station, where the ticket can stay (R-BTN-126). When omitted, a view may infer a check if there is no forward pair | R-BTN-69 |
   | `kind` | leg | absent: run by a runner; `person`: a person answers | R-BTN-116 |
   | `reconciles` | leg | `{to: {<station>: <next leg> \| null}}`: a reconcile leg, run by a runner, which Baton queues when the ticket has evidence of work done outside Baton (R-BTN-39, R-BTN-203). It declares no `to`: its outcomes are each of its `from` (concluding `unchanged`, with the displaced leg next) and each station of `reconciles.to`, with that entry's next leg (`null` at an end). It needs `max_runs`; at most one reconcile leg leaves a station; it is never `start_leg` and never a selector's `run`; the leg an entry names is what the default selector takes after that conclusion (R-BTN-205). Not on a fact or `kind: person` leg | R-BTN-39, R-BTN-203 |
   | `arrives` | leg | `{fact: <kind>, verdict?, next?}`, a fact leg: no claim runs it; it arrives when the sync attests its fact (R-BTN-203); exactly one outcome; `verdict` (`approve` or `changes`) narrows a `pr-verdict`; `next` is a leg leaving its outcome (none at an end), or on a `pr-verdict` leg `{approve, changes}`, one per verdict, and is what the default selector takes after that arrival (R-BTN-205). Its arrival is a run of the fact leg itself (R-BTN-63). A fact leg is never `start_leg`, never another leg's `next`, and never a selector's `run` (R-BTN-39, R-BTN-205). Not on a `kind: person` leg | R-BTN-39, R-BTN-203 |
@@ -137,6 +139,8 @@ Designs for this section that are not built are on the proposal page
   - **Validation.** Baton accepts a file only if:
     - `start` names one station, `end` names at least one, and no leg leaves an end;
     - every `from` and `to` names a station;
+    - `drawn_as`, if present, is `forward` or `check`; `check` requires every `from` station
+      in `to` and is refused on a person, fact or reconcile leg;
     - every station is reachable from `start` through any outcome, and an end is reachable from
       every station;
     - every cycle contains a leg with `max_runs` or a `kind: person` leg that sets

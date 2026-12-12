@@ -1,0 +1,15 @@
+---
+title: B-574 review round 1
+description: Make invalid course drawing hints name the affected leg in the course view.
+---
+
+Reviewed [Baton #830](https://github.com/immediately-run/baton/pull/830) at
+`716bdd0fd826b26ef748191662a5ae35b1f3eb36`
+([review](https://github.com/immediately-run/baton/pull/830#pullrequestreview-6304679465),
+[changes verdict](https://github.com/immediately-run/baton/pull/830#issuecomment-7631399245)).
+
+| Finding | Disposition |
+|---|---|
+| [Refusal reason omits the leg](https://github.com/immediately-run/baton/pull/830#discussion_r4892452407) | All `drawn_as` violations include the leg field path in their message. S-BTN-429 checks the exposed `course.show` refusal and that the accepted file stays in force. |
+| [Move the amendment into the shared spec history](https://github.com/immediately-run/baton/pull/830#discussion_r4892452420) | Kept the ticket-local history page: `check:spec` recognizes it, and the fix leg cannot edit the shared history aggregate. |
+| [Record why `review-resolution` stays forward](https://github.com/immediately-run/baton/pull/830#discussion_r4892452429) | Recorded the exception to plan step 3 in B-574. B-590 only annotates `run-tests`; `review-resolution` has no in-place outcome and keeps its existing edge. |

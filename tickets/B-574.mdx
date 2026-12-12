@@ -3,7 +3,7 @@ id: B-574
 status: available
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/830]
 tags: [roadmap-item]
 title: "B-574 — Course file: an optional, display-only drawn_as on a leg, so the course map can tell a check from a forward leg"
 depends_on: []
@@ -81,3 +81,7 @@ value it does not know. Nothing about who may claim, run or move a ticket reads 
 ## Status
 
 _filed 2026-12-08._
+
+_2026-12-11: available, https://github.com/immediately-run/baton/pull/830._
+
+_2026-12-11: Plan step 3 correction: `review-resolution` stays forward. Its `fixed` to `reviewed` edge has no in-place outcome; marking it `check` would fail validation, and adding a self-loop would change scheduling. [B-590](B-590.mdx) tracks only the home `run-tests` hint after the validator rollout._

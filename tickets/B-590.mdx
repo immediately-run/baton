@@ -1,0 +1,40 @@
+---
+id: B-590
+status: available
+topics: [baton]
+owns: {}
+prs: []
+tags: [roadmap-item]
+title: B-590 — Mark Baton's create-pr test gate as a check after the validator rollout
+depends_on: [B-574]
+parent: B-574
+order: 1112
+project: baton-ui-v2
+description: Mark run-tests as a check in the home course once the live course validator accepts drawn_as.
+---
+
+### Why
+
+The home course must not post `drawn_as` until the validator in service accepts it.
+
+### Plan
+
+After the validator rollout, update `.baton/courses/create-pr/course.json` and any applicable course pin through the repository's normal course-change route. Mark `run-tests` as `check`. Leave `review-resolution` forward while it only moves `fixed` to `reviewed`; do not change a transition to make the drawing look different.
+
+### Trust
+
+No new input or authority beyond the existing [course field](../spec/BATON_SPEC/05-courses.md#sec-5-2). The course validator checks the committed hint as part of the course file.
+
+### Invariants
+
+[R-BTN-50](../spec/BATON_SPEC/01-what-baton-is.md#sec-1): the hint changes no station or edge. Keep `from`, `to` and all runner prerequisites unchanged.
+
+**Not needed:** B-352 — The display hint does not change selection or queuing.
+
+### Exit criteria
+
+- [ ] The home graph validates and its course file includes `drawn_as: check` on `run-tests` without moving any edge.
+
+## Status
+
+_filed 2026-12-11._
