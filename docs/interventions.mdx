@@ -6103,3 +6103,19 @@ session's commands since 00:00 with this log and with GitHub.
   - **#763:** suite green at 03:18 on 541879924; main moved through its files at 03:46, so `land.sh` is on its next round (0afd1ab54). `q0212.sh` waits behind it.
 - **Resolution:** #840 put to the owner with #830, #832 and #834; nothing else needed.
 - **Autonomous handling:** -
+
+## 2026-12-12 06:47 — check: #801 finishing; #763 red on load; B-581's CI flaked
+
+- **Host:** bering
+- **Tickets:** B-552, B-417, B-581, B-575, B-498, B-446
+- **Why it was needed:**
+  - **#801:** suite green at 06:42 on a31bf6bc0; `land.sh 801 --finish` running.
+  - **#763:** the 05:14 suite (0afd1ab54) was red only in S-BTN-171 and S-BTN-188: 3 hook timeouts and one 400-for-200, at load about 13.
+  - **B-581 (#831):** the merge agent declined because CI's `test` failed on the approved head 1d14a7d1c. The one failure is S-BTN-242's S-BTN-423 case, "Timed out waiting for condition" (`runnerRig.ts:31`).
+  - **Done:** B-575, and B-498 (the owner's spec-only check).
+  - **B-446:** transient (main moved during merge).
+- **Resolution:**
+  - Ran #763's two files alone on 0afd1ab54: 12/12 passed. `fin763.sh` runs `land.sh 763 --finish` after `q0212.sh`, under land.sh's rule for load-only reds checked by hand.
+  - Ran S-BTN-242 three times alone on #831's head (UI built): 17/17 each time. A flaky timing in CI, not the change.
+  - Re-running #831's CI, or a push that changes the approved head, is the owner's; put to the owner.
+- **Autonomous handling:** -
