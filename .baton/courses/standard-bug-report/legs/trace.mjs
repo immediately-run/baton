@@ -3144,13 +3144,13 @@ var NPM_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 var RELEASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?$/;
 var GO_DOMAIN = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 var GO_SEGMENT = /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*$/;
-var RELEASE_TAG = /^[A-Za-z0-9_+.-]+(?:\/[A-Za-z0-9_+.-]+)*$/;
+var INVALID_TAG_CHAR = /[ ~^:?*[\\]/;
 function releaseSpec(text) {
   if (!isFreeText(text, 128)) return null;
   const colon = text.indexOf(":");
   const source = colon < 0 ? "npm" : text.slice(0, colon);
   const value = text.slice(colon + 1);
-  const at = value.lastIndexOf("@");
+  const at = source === "repo" ? value.indexOf("@") : value.lastIndexOf("@");
   if (at <= 0) return null;
   const name = value.slice(0, at);
   const version = value.slice(at + 1);
@@ -3159,7 +3159,7 @@ function releaseSpec(text) {
     const [domain, ...path] = name.split("/");
     if (GO_DOMAIN.test(domain) && path.every((s) => GO_SEGMENT.test(s) && !s.endsWith(".")) && version.startsWith("v") && RELEASE_VERSION.test(version.slice(1))) return { source, name, version };
   }
-  if (source === "repo" && REPOSITORY_ID.test(name) && RELEASE_TAG.test(version) && !version.includes("..") && version.split("/").every((s) => !s.startsWith(".") && !s.endsWith(".lock")) && !version.endsWith(".")) return { source, name, version };
+  if (source === "repo" && REPOSITORY_ID.test(name) && !INVALID_TAG_CHAR.test(version) && !version.includes("..") && version.split("/").every((s) => s && !s.startsWith(".") && !s.endsWith(".lock")) && !version.endsWith(".")) return { source, name, version };
   return null;
 }
 function checkOutsideNeed(v) {

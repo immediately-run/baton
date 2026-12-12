@@ -35,13 +35,12 @@ export async function observeRepoReleases(tickets: readonly TicketNeeds[], close
     }
   }
   if (!needs.size) return;
-  const signal = AbortSignal.timeout(10_000);
   const pending = needs.entries();
   const met = new Set<string>();
   await outside(() => Promise.all(Array.from({ length: Math.min(8, needs.size) }, async () => {
     for (const [text, { target, version }] of pending) {
-      if (signal.aborted) break;
-      if (await read(target, version, signal)) met.add(text);
+      // Start the timeout when the lookup runs, not while it waits for a slot.
+      if (await read(target, version, AbortSignal.timeout(10_000))) met.add(text);
     }
   })));
   for (const text of met) {

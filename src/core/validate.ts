@@ -195,7 +195,8 @@ const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const RELEASE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?$/;
 const GO_DOMAIN = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 const GO_SEGMENT = /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*$/;
-const RELEASE_TAG = /^[A-Za-z0-9_+.-]+(?:\/[A-Za-z0-9_+.-]+)*$/;
+// Git refname restrictions, in addition to the plain-text bound on the whole spec.
+const INVALID_TAG_CHAR = /[ ~^:?*[\\]/;
 
 export type ReleaseSpec = { source: 'npm' | 'go' | 'repo'; name: string; version: string };
 
@@ -204,7 +205,8 @@ export function releaseSpec(text: unknown): ReleaseSpec | null {
   const colon = text.indexOf(':');
   const source = colon < 0 ? 'npm' : text.slice(0, colon);
   const value = text.slice(colon + 1);
-  const at = value.lastIndexOf('@');
+  // An arena id cannot contain '@', but an exact tag (or scoped npm name) can.
+  const at = source === 'repo' ? value.indexOf('@') : value.lastIndexOf('@');
   if (at <= 0) return null;
   const name = value.slice(0, at);
   const version = value.slice(at + 1);
@@ -214,8 +216,8 @@ export function releaseSpec(text: unknown): ReleaseSpec | null {
     if (GO_DOMAIN.test(domain) && path.every((s) => GO_SEGMENT.test(s) && !s.endsWith('.'))
       && version.startsWith('v') && RELEASE_VERSION.test(version.slice(1))) return { source, name, version };
   }
-  if (source === 'repo' && REPOSITORY_ID.test(name) && RELEASE_TAG.test(version)
-    && !version.includes('..') && version.split('/').every((s) => !s.startsWith('.') && !s.endsWith('.lock'))
+  if (source === 'repo' && REPOSITORY_ID.test(name) && !INVALID_TAG_CHAR.test(version)
+    && !version.includes('..') && version.split('/').every((s) => s && !s.startsWith('.') && !s.endsWith('.lock'))
     && !version.endsWith('.')) return { source, name, version };
   return null;
 }
