@@ -7104,6 +7104,9 @@ var PR_URL = new RegExp(`^https?://[^/\\s?#]+(?:${PR_FORGES.map((forge) => {
   return `((?:/[A-Za-z0-9_.-]{1,100}){${min},${max}})${suffix(forge)}`;
 }).join("|")})$`);
 
+// src/core/decisionTypes.ts
+var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
+
 // src/shared/schema.mjs
 var SCHEMA_MAX_BYTES = 32 * 1024;
 
@@ -7147,9 +7150,6 @@ var RESOURCES = [
 ];
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
-
-// src/core/decisionTypes.ts
-var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
 
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
@@ -7198,6 +7198,8 @@ var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600
 
 // src/defaults/course-pr.ts
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
+var DECIDE_INPUT = { answer: { from: "decide.answer", required: false } };
+var DECIDE_REVIEW_INPUT = { ...DECIDE_INPUT, "review-question": { from: "review.review-question", required: false } };
 
 // src/shared/mask.mjs
 var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
@@ -7906,6 +7908,10 @@ var STD = Object.freeze({
       commit: sha2
     }, ["id", "leg", "option", "reached"]),
     "x-baton-view": { title: "{/option}", summary: "decision {/id}", fields: [{ label: "answered by", pointer: "/answered_by", as: "text" }, { label: "reached", pointer: "/reached", as: "text" }, { label: "leg", pointer: "/leg", as: "text" }] }
+  },
+  "std:owner-question@1": {
+    ...closed({ question: str({ minLength: 1, maxLength: 300 }), finding: str({ minLength: 1, maxLength: 300 }) }, ["question"]),
+    "x-baton-view": { title: "{/question}", fields: [{ label: "finding", pointer: "/finding", as: "text" }] }
   },
   "std:review-question@1": {
     ...closed({

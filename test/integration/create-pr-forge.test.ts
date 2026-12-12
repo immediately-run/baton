@@ -526,16 +526,16 @@ describe('shipped create-pr against a fake forge', () => {
     expect(gitText(remote, 'rev-parse', `${branch}~1^2`)).toBe(base);
   });
 
-  it('S-BTN-309 (B-449): suspends a green fix before the gate when only preparation was pushed', async () => {
+  it.each([{ hasDecide: false, next: null }, { hasDecide: true, next: 'decide' }])('S-BTN-309 (B-449): suspends a green fix before the gate when only preparation was pushed (decide=$hasDecide)', async ({ hasDecide, next }) => {
     const green = await gate();
     expect(green).toMatchObject({ tests: 'green' });
     forge!.pr.head.sha = green.marker;
     const base = pushFiles('main', { 'base.txt': 'New on main\n' });
     vi.stubEnv('TEST_FIX_NOOP', '1');
-    const result = await stub('fix', 'reviewed', true);
+    const result = await stub('fix', 'reviewed', true, undefined, 'main', { has_decide: hasDecide });
     const head = gitText(remote, 'rev-parse', branch);
     expect(gitText(remote, 'rev-parse', `${head}^1`, `${head}^2`).split('\n')).toEqual([green.marker, base]);
-    expect(result).toMatchObject({ reached: 'fixed', next: null, suspend: true, fixHead: head,
+    expect(result).toMatchObject({ reached: 'fixed', next, suspend: true, fixHead: head,
       outputs: [{ name: 'fix-start', value: { sha: green.marker } }] });
   });
 
