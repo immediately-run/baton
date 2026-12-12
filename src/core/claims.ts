@@ -24,7 +24,7 @@ import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
 import { forgeCoordinates, homeForgePath, repositoryOf, transcriptReposOf } from './registry';
 import { GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type GateTicket, type GateVerdict, type Phase } from './gates';
-import { extendsPath, graphOf, leaves, modelsOutsideWork, resolveLeg, resolveStation, type Graph, type Step } from './graph';
+import { extendsPath, graphOf, leaves, resolveLeg, resolveStation, type Graph, type Step } from './graph';
 import type { OutsideWork } from './outsideWork';
 import { baseChain, PATTERN_STEPS_MAX, schemaRefs, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
 import type { Seen, Stations } from './stations';
@@ -82,7 +82,7 @@ export interface Ctx {
    *  request's transaction has committed. */
   dispatch: (kind: 'mirror' | 'sync', ticketId: string) => void;
   /** R-BTN-75: whether a claim holds a ticket moves its blocked state; each change says so. */
-  blocks: Pick<Blocks, 'held' | 'batch' | 'answerPosted' | 'postedDecision' | 'closeDecisions' | 'write'>;
+  blocks: Pick<Blocks, 'held' | 'batch' | 'answerPosted' | 'postedDecision' | 'closeDecisions' | 'write' | 'positionChanged'>;
   noProgress?: Pick<NoProgress, 'ended' | 'settle' | 'settleRepository'>;
   /** R-BTN-81, R-BTN-85: the ticket's history and Baton's disagreements with git. */
   history: Pick<History, 'record' | 'discrepancy'>;
@@ -2130,7 +2130,7 @@ export class Claims {
     if (unmet) throw new BatonError('not-eligible', `policy: ${leg} must bar a ${unmet.tag_prefix} tag (an owner's required bar)`, { rule: 8, rule_code: 'policy' });
     const advancing = this.runner(runnerId);
     // S-BTN-336: a finishing advance must gate the destination before recording the arrival.
-    const retryAfter = run && modelsOutsideWork(g) ? this.c.outsideWork?.retryAfterArrival(c.ticket_id, at, leg) : undefined;
+    const retryAfter = run ? this.c.outsideWork?.retryAfterArrival(c.ticket_id, at, leg) : undefined;
     const v = this.gate(advancing, item, leg, 'advance', { except: claimId, holderBars: b.bars, retryAfter });
     if (!v.ok) throw this.refusal(c.ticket_id, v, 'advance', advancing, claimId);
     const contract = this.contract(claimId, g);
@@ -2175,7 +2175,7 @@ export class Claims {
       const f = this.legFacts(claimId, run.leg, run.run_id);
       this.c.history.record(f.ticket, { kind: 'leg-finished', ...f.row, reached: at, next_leg: leg,
         ...(b.evidence ? { detail: { evidence: b.evidence } } : {}) });
-      if (modelsOutsideWork(g)) this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg: resolveLeg(g, run.leg)!, reached: at }, leg);
+      this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg: resolveLeg(g, run.leg)!, reached: at }, leg);
       // B-134: the finished leg's scope audit, reported on the advance that finishes it — the
       // actions outside the claim's ticket scope raise their findings (and their hold) here,
       // and the report's dropped count (entries that failed their shape, actions beyond its
@@ -2316,21 +2316,12 @@ export class Claims {
     // R-BTN-109: a completed end that finishes its leg arrives at `reached` and meets its entry. A
     // release is not checked: it is how the runner gives up a leg whose outputs fail (R-BTN-82).
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
-    const finished = reconcile ? e.end_reason === 'done' : traversed || (!!leg && !!g && modelsOutsideWork(g) && e.reached != null
-      && e.status === 'completed' && g.legs.get(leg)?.to.includes(reached));
+    const finished = reconcile ? e.end_reason === 'done' : traversed;
     if (e.status === 'completed' && finished && g) {
-      const outside = modelsOutsideWork(g);
-      if (leg && outside) this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
+      if (leg) this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
       this.checkEntry(repositoryOf(c.ticket_id), g, reached, e.outputs);
       if (endingRun) this.recordOutputs(c.ticket_id, c.id, endingRun, this.contract(c.id, g).graph, e.outputs);
-      if (leg) {
-        // Ordinary courses still take intermediate placement from sync. Use the holder's
-        // completed path, not the snapshot's possibly lagging prefix, for the finishing arrival.
-        const path = outside ? undefined : this.completedPath(c.id, c.start_path);
-        const candidate = e.next && resolveLeg(g, e.next);
-        const next = outside ? e.next : candidate && !g.ends.has(reached) && leaves(g, candidate, reached) ? candidate : null;
-        this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, next, path);
-      }
+      if (leg) this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, e.next);
     }
     else if (e.status === 'completed') this.checkOutputValues(repositoryOf(c.ticket_id), e.outputs);
     // B-134: the ending claim's leg-end scope audit, likewise — the actions outside the claim's
@@ -2363,6 +2354,7 @@ export class Claims {
     // on the end's event, as an advance does.
     const localOrder = e.local_order && (finished || e.unsupported) ? { leg: this.runningLeg(c.id)?.leg ?? null, ...e.local_order } : null;
     this.finish(c.id, c.ticket_id, e.status, e.end_reason, `runner:${runnerId}`, { ended_at_sha: e.ended_at_sha, detail: e.detail, error: e.error, reached, finished, evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: e.next, localOrder });
+    if (e.status === 'completed' && finished && e.end_reason === 'done') this.c.blocks.positionChanged(c.ticket_id);
     if (e.unsupported) this.c.conditions.unsupported(c.ticket_id, c.id, endingRun, e.unsupported);
     return { ok: true, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
   }
@@ -2370,7 +2362,6 @@ export class Claims {
   private checkPosition(id: string, g: Graph, leg: string, from: string, reached: string, next: string | null) {
     const d = g.legs.get(leg);
     if (!d?.reconciles) {
-      if (!modelsOutsideWork(g)) return;
       if (next == null || (leaves(g, next, reached) && !g.legs.get(next)?.reconciles && !g.legs.get(next)?.arrives)) return;
     } else {
       const saved = this.c.outsideWork?.displaced(id);
@@ -3290,7 +3281,7 @@ export class Claims {
     let git: unknown = null;
     if (!live && closed) git = { closed: closed.closed_as };
     else if (g && c.station !== '' && (!resolveStation(g, c.station) || (c.leg != null && !resolveLeg(g, c.leg)))) git = 'unknown';
-    else if (st) {
+    else if (live && st) {
       git = { station: st.station, path: JSON.parse(st.path), path_len: st.path_len,
         next: this.rows<{ leg: string; state: string; waiting_on: string | null }>('SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? ORDER BY leg', c.ticket_id)
           .map((n) => (n.waiting_on ? { ...n, waiting_on: n.waiting_on } : { leg: n.leg, state: n.state })) };
@@ -3513,14 +3504,6 @@ export class Claims {
     this.c.conditions.closeUnconfirmed(claim);
     this.event('confirmed', actor, detail, ticket, claim);
     this.c.blocks.held(ticket, false);
-  }
-
-  /** R-BTN-71: the claim starts with the stored path and adds only runs it finished. */
-  private completedPath(claimId: number, startPath: string): Step[] {
-    return [...(JSON.parse(startPath) as Step[]),
-      ...this.rows<{ leg: string; to_station: string }>(
-        'SELECT leg, to_station FROM claim_legs WHERE claim_id = ? AND finished_at IS NOT NULL ORDER BY seq', claimId)
-        .map((l) => ({ leg: l.leg, reached: l.to_station }))];
   }
 
   /**

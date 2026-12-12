@@ -27,7 +27,7 @@ beforeEach(async () => {
   f = await fixture();
   atDecide(f.git, 'G');
   atDecide(f.git, 'C');
-  expect((await f.git.post()).status).toBe(200);
+  expect((await f.git.postWithHistory(['G', 'C'])).status).toBe(200);
   // The sync attests the answer `G` shows in git; a minute later the owner answers `C`.
   const fromGit = { type: 'std:decision@1', ticket: 'G', ref: 'f'.padEnd(40, '1'), value: { id: 'q-1', leg: 'decide', option: 'hold', reached: 'parked' } };
   expect((await f.git.post({ attestations: [fromGit] })).status).toBe(200);
@@ -38,7 +38,7 @@ beforeEach(async () => {
 describe('S-BTN-279 the attestations read (B-213)', () => {
   it('S-BTN-185: a custody-only human key cannot answer under a hardware minimum', async () => {
     await atDecide(f.git, 'H');
-    expect((await f.git.post()).status).toBe(200);
+    expect((await f.git.postWithHistory(['H'])).status).toBe(200);
     const policy = { ...COOPERATIVE, human_key: 'hardware', inputs: { ...COOPERATIVE.inputs, answers: 'attestation' } };
     expect((await keyCall(f.owner, '/v1/owner/docs/policy', { base_version: 1, policy }, 'PUT')).status).toBe(200);
     await setHumanKeys(f.owner);

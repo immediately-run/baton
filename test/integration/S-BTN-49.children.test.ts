@@ -73,7 +73,7 @@ describe('S-BTN-49 child tickets (R3-1258: the non-call cases)', () => {
     git
       .add('C1', { parent: 'T' }, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]))
       .add('C2', { parent: 'T' }, placed('filed', [], [['implement', 'ready']]));
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['C1'])).status).toBe(200);
     const open = await childrenOf('T');
     expect(open.status).toBe(200);
     expect(open.json.children).toEqual([

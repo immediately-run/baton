@@ -86,6 +86,14 @@ export const BATON_WAITS = ['policy', 'course-changed', 'input-missing', 'input-
  *  ticket; queries that must exclude held tickets inline it. */
 export const HELD_CLAIMS_SQL = `(status = 'active' OR (status = 'completed' AND confirmed_at IS NULL) OR (status = 'reaped' AND fence_pending = 1))`;
 
+export const NEXT_UNHELD_PERSON_EXPIRY_SQL = `SELECT MIN(s.person_expires_at) AS d FROM ticket_stations s
+  LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
+  WHERE s.person_expires_at IS NOT NULL AND s.next_leg IS NOT NULL
+    AND (q.answered_at IS NULL OR q.leg != s.next_leg)
+    AND EXISTS (SELECT 1 FROM tickets t WHERE t.id = s.ticket_id)
+    AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = s.ticket_id)
+    AND NOT EXISTS (SELECT 1 FROM claims cl WHERE cl.ticket_id = s.ticket_id AND ${HELD_CLAIMS_SQL})`;
+
 /** A live runner as the counts see it: the repositories its key works on, the capabilities it may
  *  use in each (null: all it declares) and what it declares. */
 interface FleetRunner {

@@ -174,7 +174,7 @@ describe('S-BTN-175 the request', () => {
     await later();
     await repo.sync();
     expect(await rows('SELECT id, course_id FROM tickets')).toEqual([{ id: 'docs:B-1', course_id: 'create-spec' }]);
-    expect(await stationOf('B-1')).toMatchObject({ station: 'requested', next_leg: 'converse', next_source: 'course', path_len: 0 });
+    expect(await stationOf('B-1')).toMatchObject({ station: 'requested', next_leg: 'converse', next_source: 'baton', path_len: 0 });
     expect(await nextOf('B-1')).toEqual([{ leg: 'converse', state: 'ready', waiting_on: null }]);
 
     // A runner's claim offers `converse`: the course starts, from one sentence.
@@ -229,7 +229,7 @@ describe('S-BTN-175 the request', () => {
     await later();
     await repo.sync();
     expect(await rows('SELECT id, course_id FROM tickets')).toEqual([{ id: 'docs:B-1', course_id: 'create-spec' }]);
-    expect(await stationOf('B-1')).toMatchObject({ station: 'requested', next_leg: 'converse', next_source: 'course', path_len: 0 });
+    expect(await stationOf('B-1')).toMatchObject({ station: 'requested', next_leg: 'converse', next_source: 'baton', path_len: 0 });
     expect(await nextOf('B-1')).toEqual([{ leg: 'converse', state: 'ready', waiting_on: null }]);
     expect(parseFrontmatter(execFileSync('git', ['-C', repo.bare, 'show', 'main:tickets/B-1.mdx'], { encoding: 'utf8' }))).toMatchObject({ prs: [] });
 

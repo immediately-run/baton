@@ -142,7 +142,8 @@ export class TicketPrerequisites {
     const targets = new Map<string, Target | undefined>();
     const read = (id: string): Target | undefined => {
       if (!targets.has(id)) targets.set(id, this.rows<Target>(
-        `SELECT final_station AS station, final_path AS path, course_id, closed_as FROM closed_tickets WHERE ticket_id = ?
+        `SELECT COALESCE(s.station, c.final_station) AS station, COALESCE(s.path, c.final_path) AS path, c.course_id, c.closed_as
+         FROM closed_tickets c LEFT JOIN ticket_stations s ON s.ticket_id = c.ticket_id WHERE c.ticket_id = ?
          UNION ALL SELECT s.station, s.path, t.course_id, NULL FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ? LIMIT 1`, id, id)[0]);
       return targets.get(id);
     };

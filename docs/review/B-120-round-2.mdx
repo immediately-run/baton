@@ -1,0 +1,10 @@
+---
+title: B-120 review round 2
+description: Archive and course-rename fixes for Baton-owned ticket positions.
+---
+
+[Review round 2](https://github.com/immediately-run/baton/pull/855#pullrequestreview-6312771851)
+reviewed `1adcd7b7275c7b75ece93180581bb9c15ba4a32a`. Verdict: changes requested.
+
+- [Blocking: closed prerequisites miss the holder's terminal arrival](https://github.com/immediately-run/baton/pull/855#discussion_r4898432490). Fixed: closed targets use Baton's retained position, and the accepted end refreshes their reverse prerequisite edges. S-BTN-40 checks both `at` and `reached` before confirmation and without reposting the archived target.
+- [Blocking: ordinary repost renames the retained station](https://github.com/immediately-run/baton/pull/855#discussion_r4898432493). Fixed: registry acceptance carries retained positions over using their last live course. Ordinary reposts do not rename a position. S-BTN-37 checks the rename while the ticket is absent and then reposts it after the alias is removed.

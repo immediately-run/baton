@@ -14,7 +14,7 @@ import { BatonError } from './http';
 import { DECISION_TYPE_NAME, qualify } from './validate';
 import { repositoryOf } from './registry';
 import { resolveLeg, resolveStation, type Graph } from './graph';
-import { HELD_CLAIMS_SQL } from './blocks';
+import { NEXT_UNHELD_PERSON_EXPIRY_SQL } from './blocks';
 import { validate, PATTERN_STEPS_MAX } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
 import { GIT_EVIDENCE_TYPE, type PostedAttestation, type PostedQuestion, type PostedTicket } from './board';
@@ -386,6 +386,7 @@ export class Questions {
         LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
        WHERE s.person_expires_at IS NOT NULL AND s.person_expires_at <= ?
          AND (q.answered_at IS NULL OR q.leg != s.next_leg)
+         AND EXISTS (SELECT 1 FROM tickets t WHERE t.id = s.ticket_id)
          AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = s.ticket_id)
        ORDER BY s.ticket_id`, now);
     let fired = 0;
@@ -419,13 +420,7 @@ export class Questions {
    *  would fire the alarm back to back for as long as the hold lasts; its release needs no wake
    *  of its own, only the tick. */
   nextDue(): number | null {
-    return this.rows<{ d: number | null }>(
-      `SELECT MIN(s.person_expires_at) AS d FROM ticket_stations s
-        LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
-       WHERE s.person_expires_at IS NOT NULL AND s.next_leg IS NOT NULL
-         AND (q.answered_at IS NULL OR q.leg != s.next_leg)
-         AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = s.ticket_id)
-         AND NOT EXISTS (SELECT 1 FROM claims cl WHERE cl.ticket_id = s.ticket_id AND (${HELD_CLAIMS_SQL}))`)[0]?.d ?? null;
+    return this.rows<{ d: number | null }>(NEXT_UNHELD_PERSON_EXPIRY_SQL)[0]?.d ?? null;
   }
 
   // ── the arrival itself ───────────────────────────────────────────────────────────────────

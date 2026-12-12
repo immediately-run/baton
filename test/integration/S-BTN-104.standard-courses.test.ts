@@ -8,6 +8,7 @@
 // queued leg the marker's `next`; the decision's `carry-out` waits on the
 // owner until `answer:` is set; a repository on the marker courses alone syncs with no forge
 // facts at all. Node only: it writes a real repository and runs git.
+import { boardCapture } from '../lib/boardCapture';
 import { GitRepo } from '../lib/gitRepo';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -15,6 +16,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
+
+const proposed = boardCapture(hostCall);
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { closeTicket, setMachineKeys } from '../../src/defaults/ticket-state';
 import { ORIGIN, rows, setClock, syncToken } from '../helpers';
@@ -65,7 +68,7 @@ class StandardCourses extends GitRepo {
     }
     const token = await syncToken();
     const args = parseSyncArgs(['--root', this.dir, '--url', ORIGIN, ...extra], {});
-    await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: (req) => hostCall(req), log: () => {} });
+    await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: proposed.transport, log: () => {} });
   }
 }
 
@@ -100,8 +103,8 @@ describe('S-BTN-104 the standard courses', () => {
     expect(await rows('SELECT id, course_id FROM tickets ORDER BY id')).toEqual([
       { id: 'docs:B-1', course_id: 'bug-report' }, { id: 'docs:D-1', course_id: 'decision' }, { id: 'docs:T-1', course_id: 'create-pr' },
     ]);
-    expect(await stationOf('T-1')).toMatchObject({ station: 'filed', next_leg: 'implement', next_source: 'course' });
-    expect(await stationOf('B-1')).toMatchObject({ station: 'reported', next_leg: 'trace', next_source: 'course', path_len: 0 });
+    expect(await stationOf('T-1')).toMatchObject({ station: 'filed', next_leg: 'implement', next_source: 'baton' });
+    expect(await stationOf('B-1')).toMatchObject({ station: 'reported', next_leg: 'trace', next_source: 'baton', path_len: 0 });
     expect(await stationOf('D-1')).toMatchObject({ station: 'raised', next_leg: 'prepare' });
 
     // The bug report's first two legs close — the first through the real close, with the claim's
@@ -117,9 +120,11 @@ describe('S-BTN-104 the standard courses', () => {
     repo.commit();
     await later();
     await repo.sync();
-    expect(await stationOf('B-1')).toMatchObject({ station: 'explained', next_leg: 'dedupe', next_source: 'course', path_len: 2 });
-    expect(await stationOf('D-1')).toMatchObject({ station: 'asked', next_leg: 'carry-out' });
-    expect(await nextOf('D-1')).toEqual([{ leg: 'carry-out', state: 'waiting', waiting_on: 'owner' }]);
+    expect(await stationOf('B-1')).toMatchObject({ station: 'reported', path_len: 0 });
+    expect(await stationOf('D-1')).toMatchObject({ station: 'raised', path_len: 0 });
+    expect(proposed.station('B-1')).toMatchObject({ station: 'explained', next_leg: 'dedupe', next_source: 'course', path_len: 2 });
+    expect(proposed.station('D-1')).toMatchObject({ station: 'asked', next_leg: 'carry-out' });
+    expect(proposed.next('D-1')).toEqual([{ leg: 'carry-out', state: 'waiting', waiting_on: 'owner' }]);
 
     // The owner answers; the bug report is a duplicate, folded, and its prevention weighed.
     repo.write('tickets/d1.md', '---\nid: D-1\ntitle: Which prevention?\ncourse: decision\nanswer: b\n---\n\n## prepare\n\nThe packet.\n');
@@ -127,15 +132,15 @@ describe('S-BTN-104 the standard courses', () => {
     repo.commit();
     await later();
     await repo.sync();
-    expect(await nextOf('D-1')).toEqual([{ leg: 'carry-out', state: 'ready', waiting_on: null }]);
-    expect(await stationOf('B-1')).toMatchObject({ station: 'duplicate', next_leg: 'fold' });
+    expect(proposed.next('D-1')).toEqual([{ leg: 'carry-out', state: 'ready', waiting_on: null }]);
+    expect(proposed.station('B-1')).toMatchObject({ station: 'duplicate', next_leg: 'fold' });
     repo.close('b1.md', 'B-1', 'fold', 'folded', 'prevent');
     repo.close('b1.md', 'B-1', 'prevent', 'closed', null);
     repo.commit();
     await later();
     await repo.sync();
-    expect(await stationOf('B-1')).toMatchObject({ station: 'closed', next_leg: null, path_len: 5 });
-    expect(await nextOf('B-1')).toEqual([]);
+    expect(proposed.station('B-1')).toMatchObject({ station: 'closed', next_leg: null, path_len: 5 });
+    expect(proposed.next('B-1')).toEqual([]);
   }, 120_000);
 
   it('a repository on the marker courses alone syncs with no forge facts and no token', async () => {

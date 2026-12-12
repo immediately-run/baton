@@ -6,7 +6,7 @@
 // another runner in between. (A stale checkout posting nothing, and the schedule covering a lost
 // delivery, are the CLI's and the workflow's: S-BTN-13 and R-BTN-73.) Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { advance, claimItem, claimRow, course, cutover, endClaim, evidenceFound, Git, observe, placed, recommended, register, rows, setClock, syncCall } from '../helpers';
+import { advance, claimItem, claimRow, course, cutover, endClaim, evidenceFound, Git, observe, placed, recommended, register, rows, setClock, syncCall, seedPosition } from '../helpers';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
@@ -60,14 +60,27 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
     // The merge leg archives the ticket; the archive's sync takes its number and posts it before
     // W1's /end arrives (git first, R-BTN-8).
     git.close('T-1', 'done');
+    git.add('T-2', { depends_at: [{ ticket: 'T-1', at: ['merged'] }, { ticket: 'T-1', reached: ['merged'] }] });
     expect(await git.post()).toMatchObject({ status: 200, stale_released: 0 });
     await never();
     // The earlier closure does not confirm the end. The next accepted read sees it absent.
     expect((await endClaim('vm-a', w1.secret, c.claim_id, { end_reason: 'done', reached: 'merged' })).status).toBe(200);
     expect(await claimRow(c.claim_id)).toMatchObject({ status: 'completed', end_reason: 'done', confirmed_at: null });
+    expect(await recommended(w2.id)).toEqual(['docs:T-2']);
     expect(await git.refresh()).toMatchObject({ confirmed: 1 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBe(t);
+    expect(await recommended(w2.id)).toEqual(['docs:T-2']);
     expect(await rows(`SELECT kind FROM events WHERE claim_id = ? AND kind = 'advanced'`, c.claim_id)).toHaveLength(7);
+
+    // The archive preceded /end, but if the ticket returns it is already at Baton's end.
+    const position = () => rows(`SELECT station, path, next_leg FROM ticket_stations WHERE ticket_id = 'docs:T-1'`);
+    const path = [...run[6][1]!, ['review', 'reviewed'], ['merge', 'merged']].map(([leg, reached]) => ({ leg, reached }));
+    const merged = [{ station: 'merged', path: JSON.stringify(path), next_leg: null }];
+    expect(await position()).toEqual(merged);
+    git.add('T-1'); // The repost implies filed, not merged.
+    expect(await git.post({ closed: [] })).toMatchObject({ status: 200 });
+    expect(await position()).toEqual(merged);
+    expect(await recommended(w2.id)).toEqual(['docs:T-2']);
   });
 
   it('a closure reported before the claim’s latest advance does not confirm a later done: only a newer one does', async () => {
@@ -85,6 +98,7 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
   });
   it('a posted end station is not evidence, even in a reading after the end', async () => {
     const loop: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed']];
+    await seedPosition('docs:T-1', placed('reviewed', loop, [['merge', 'ready']]));
     git.place('T-1', placed('reviewed', loop, [['merge', 'ready']]));
     await git.refresh();
     const w1 = await register('vm-a');
@@ -140,6 +154,7 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
     git.registry = [course(4, 3, { course: { ...roadmapPr, legs: { ...roadmapPr.legs,
       fix: { ...roadmapPr.legs.fix, renamed_from: 'old-fix' },
     } } })];
+    await seedPosition('docs:T-1', placed('pr-open', loop.slice(0, 1), [['review', 'ready']]));
     git.place('T-1', placed('pr-open', loop.slice(0, 1), [['review', 'ready']]));
     expect(await git.post()).toMatchObject({ status: 200 });
     const w = await register('vm-a');
@@ -158,6 +173,6 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
     expect(await position()).toEqual(arrival);
     expect(await rows(`SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-1' ORDER BY leg`))
       .toEqual([{ leg: 'fix', state: 'waiting', waiting_on: 'ci' },
-        ...(postedLeg === fixName ? [{ leg: 'merge', state: 'ready', waiting_on: null }] : [])]);
+        { leg: 'merge', state: 'ready', waiting_on: null }]);
   });
 });

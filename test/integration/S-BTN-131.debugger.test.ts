@@ -10,7 +10,7 @@ describe('S-BTN-131 debugger (G-BTN-149)', () => {
     f.git.add('B', { blocked_by: ['A'] });
     f.git.add('C', { depends_at: [{ ticket: 'A', done: true }, { ticket: 'A', at: ['reviewed'] }] });
     f.git.add('D', { depends_at: [{ ticket: 'A', at: ['filed'] }] });
-    expect((await f.git.post()).status).toBe(200);
+    expect((await f.git.postWithHistory(['Q'])).status).toBe(200);
     const run = await running();
     const older = await raise(run, { type: 'hitl', restarts: { continue: 'Continue the leg' } });
     await setClock(T0 + MIN);

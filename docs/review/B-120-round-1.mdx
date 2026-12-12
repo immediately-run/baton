@@ -1,0 +1,12 @@
+---
+title: B-120 review round 1
+description: Findings and fixes for Baton-owned ticket positions.
+---
+
+[Review round 1](https://github.com/immediately-run/baton/pull/855#pullrequestreview-6312576849)
+reviewed `3a7585d6dbfa944da954f12dce37a9f0812b3316`. Verdict: changes requested.
+
+- [Blocking: archive before end](https://github.com/immediately-run/baton/pull/855#discussion_r4898266312). Fixed: a holder's terminal arrival writes the retained position even after the archive sync. S-BTN-40 reposts the ticket and checks that the end still stands.
+- [Blocking: station rename](https://github.com/immediately-run/baton/pull/855#discussion_r4898266317). Fixed: the accepted graph renames the stored station without advancing the path or releasing the migration lock. S-BTN-37 checks both a held claim and a fresh claim with no station hint.
+- [Blocking: missing legacy row](https://github.com/immediately-run/baton/pull/855#discussion_r4898266318). Fixed: migration 0191 recovers and locks the continuation recorded in the unconfirmed end. The S-BTN-18 migration test verifies that a later snapshot cannot replace it.
+- [Should-fix: duplicated held predicate](https://github.com/immediately-run/baton/pull/855#discussion_r4898266320). Fixed: the person-expiry alarm query uses the same predicate as claim gating.

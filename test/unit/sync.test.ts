@@ -196,18 +196,17 @@ describe('the normative board post (§7.1, R3-1232)', () => {
       { id: 'docs:T-1', path: 'content/roadmap/T-1.mdx', status: '', node: '', queue: '', expedite: 0, display: null },
       { id: 'docs:T-2', path: 'content/roadmap/T-2.mdx', status: '', node: '', queue: '', expedite: 0, display: '{"status":"in-review","project":"baton"}' }]);
     expect(await rows(`SELECT ticket_id, station, path_len, to_end, next_leg, next_source, handoff_url FROM ticket_stations ORDER BY ticket_id`)).toEqual([
-      { ticket_id: 'docs:T-1', station: 'filed', path_len: 0, to_end: 3, next_leg: 'implement', next_source: 'course', handoff_url: null },
-      { ticket_id: 'docs:T-2', station: 'pr-open', path_len: 1, to_end: 2, next_leg: 'review', next_source: 'course', handoff_url: 'https://example.test/pulls/2#issuecomment-1' }]);
+      ...['docs:T-1', 'docs:T-2'].map((ticket_id) => ({ ticket_id, station: 'filed', path_len: 0, to_end: 3, next_leg: 'implement', next_source: 'baton', handoff_url: null }))]);
     expect(await rows(`SELECT ticket_id, leg, state, waiting_on, ready_since, waiting_since FROM ticket_next_legs ORDER BY ticket_id`)).toEqual([
       { ticket_id: 'docs:T-1', leg: 'implement', state: 'ready', waiting_on: null, ready_since: T0, waiting_since: null },
-      { ticket_id: 'docs:T-2', leg: 'review', state: 'waiting', waiting_on: 'ci', ready_since: null, waiting_since: T0 }]);
+      { ticket_id: 'docs:T-2', leg: 'implement', state: 'ready', waiting_on: null, ready_since: T0, waiting_since: null }]);
     expect(await rows(`SELECT leg, tag FROM ticket_bars ORDER BY leg`)).toEqual([{ leg: 'fix', tag: 'family:qwen' }, { leg: 'merge', tag: 'family:qwen' }]);
   });
 
   it('ready_since runs from the first snapshot that showed the leg ready', async () => {
     await setClock(T0);
     const git = fresh();
-    await git.post();
+    expect(await git.postWithHistory(['T-2'])).toMatchObject({ status: 200 });
     await setClock(T0 + 60_000);
     git.place('T-2', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     await git.refresh();
@@ -224,34 +223,30 @@ describe('the normative board post (§7.1, R3-1232)', () => {
     await git.post();
     const n = (await rows<{ observation: number }>(`SELECT observation FROM board_head WHERE repository_id = 'docs'`))[0].observation;
     expect(await rows('SELECT ticket_id, closed_as, observation FROM closed_tickets')).toEqual([{ ticket_id: 'docs:T-1', closed_as: 'done', observation: n }]);
-    expect(await rows(`SELECT 1 FROM ticket_stations WHERE ticket_id = 'docs:T-1'`)).toEqual([]);
+    expect(await rows(`SELECT station FROM ticket_stations WHERE ticket_id = 'docs:T-1'`)).toEqual([{ station: 'filed' }]);
     git.add('T-1');
     await git.post();
     expect(await rows('SELECT ticket_id FROM closed_tickets')).toEqual([]);
   });
 
-  it('a station or leg the course file does not have places the ticket nowhere and logs off-graph; so does a path that skips an edge', async () => {
+  it('ignores a posted unknown station and a path that skips an edge', async () => {
     const git = fresh();
     await git.post();
     git.place('T-1', placed('nowhere', [], []));
     await git.post();
-    expect(await rows(`SELECT 1 FROM ticket_stations WHERE ticket_id = 'docs:T-1'`)).toEqual([]);
-    // T-2 jumps from pr-open straight to merged: a step that is no edge of the file — stored (git
-    // wins), and logged.
+    expect(await rows(`SELECT station, path FROM ticket_stations WHERE ticket_id = 'docs:T-1'`)).toEqual([{ station: 'filed', path: '[]' }]);
     git.place('T-2', placed('merged', [['implement', 'pr-open'], ['merge', 'merged']], []));
     await git.post();
-    expect(await rows(`SELECT station FROM ticket_stations WHERE ticket_id = 'docs:T-2'`)).toEqual([{ station: 'merged' }]);
-    expect(await rows(`SELECT ticket_id, json_extract(detail_json, '$.why') AS why FROM events WHERE kind = 'off-graph' ORDER BY seq`)).toEqual([
-      { ticket_id: 'docs:T-1', why: 'unknown station nowhere' },
-      { ticket_id: 'docs:T-2', why: 'the path does not follow the course file from its start' }]);
+    expect(await rows(`SELECT station, path FROM ticket_stations WHERE ticket_id = 'docs:T-2'`)).toEqual([{ station: 'filed', path: '[]' }]);
   });
 
-  it('a live ticket the post does not place is placed nowhere: never offered on an old station', async () => {
+  it('an omitted station hint leaves the live ticket and its queue in place', async () => {
     const git = fresh();
     await git.post();
     delete git.stations['T-1'];
     await git.post();
-    expect(await rows(`SELECT ticket_id FROM ticket_stations`)).toEqual([{ ticket_id: 'docs:T-2' }]);
+    expect(await rows(`SELECT ticket_id, station, next_leg FROM ticket_stations ORDER BY ticket_id`)).toEqual(
+      ['docs:T-1', 'docs:T-2'].map((ticket_id) => ({ ticket_id, station: 'filed', next_leg: 'implement' })));
   });
 
   it('refuses a malformed post whole: both shapes, a station of no ticket, a bad tag, a bad path, an http hand-off', async () => {

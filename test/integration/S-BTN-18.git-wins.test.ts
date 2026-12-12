@@ -17,12 +17,41 @@ let git: Git;
 
 beforeEach(async () => {
   await setClock(T0);
-  git = new Git().add('T-1', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
-  await git.post();
+  git = new Git().add('T-1');
+  expect(await git.post()).toMatchObject({ status: 200 });
   await cutover();
+  const w = await register('mac', { lease_timeout_s: 86_400 });
+  const c = await claimItem('mac', w.secret, { ticket_id: 'docs:T-1' });
+  expect(c.status).toBe(200);
+  expect((await advance('mac', w.secret, c.json.claim_id, { leg: 'implement' })).status).toBe(200);
+  expect((await endClaim('mac', w.secret, c.json.claim_id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review' })).status).toBe(200);
+  git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+  expect(await git.refresh()).toMatchObject({ status: 200, confirmed: 1 });
 });
 
-describe('S-BTN-18 git wins', () => {
+describe('S-BTN-18 Baton owns the position', () => {
+  it('starts despite a posted path, and preserves the recorded visit across board removal', async () => {
+    git.add('T-2', {}, placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['merge', 'ready']]));
+    expect(await git.post()).toMatchObject({ status: 200 });
+    const position = () => rows(`SELECT station, path, next_leg, next_source FROM ticket_stations WHERE ticket_id = 'docs:T-2'`);
+    expect(await position()).toEqual([{ station: 'filed', path: '[]', next_leg: 'implement', next_source: 'baton' }]);
+    const w = await register('vm-a');
+    const c = await claimItem('vm-a', w.secret, { ticket_id: 'docs:T-2' });
+    expect(c.status).toBe(200);
+    expect((await advance('vm-a', w.secret, c.json.claim_id, { leg: 'implement' })).status).toBe(200);
+    expect((await endClaim('vm-a', w.secret, c.json.claim_id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review' })).status).toBe(200);
+    const recorded = [{ station: 'pr-open', path: '[{"leg":"implement","reached":"pr-open"}]', next_leg: 'review', next_source: 'baton' }];
+    expect(await position()).toEqual(recorded);
+    expect(await git.refresh()).toMatchObject({ status: 200, confirmed: 1 });
+    git.tickets.delete('T-2');
+    delete git.stations['T-2'];
+    expect(await git.post()).toMatchObject({ status: 200 });
+    expect(await position()).toEqual(recorded);
+    git.add('T-2');
+    expect(await git.post()).toMatchObject({ status: 200 });
+    expect(await position()).toEqual(recorded);
+  });
+
   it('records an arrival before confirmation and preserves it when a lagging snapshot shows the evidence', async () => {
     git.registry = [course(3, 3, { course: CREATE_PR_COURSE, step_kinds: Object.keys(CREATE_PR_COURSE.legs) })];
     git.add('T-2');
@@ -73,7 +102,7 @@ describe('S-BTN-18 git wins', () => {
     // The review leg names its verdict comment (R-BTN-8): on bering, 2026-11-24, 44 review
     // suspensions named theirs and waited on a git path that no longer carries positions.
     const url = 'https://github.com/o/r/pull/7#issuecomment-123';
-    await endClaim('vm-a', w1.secret, c.claim_id, { end_reason: 'suspended:reviewed', reached: 'reviewed', ended_at_sha: url });
+    await endClaim('vm-a', w1.secret, c.claim_id, { end_reason: 'suspended:reviewed', reached: 'reviewed', next: 'fix', ended_at_sha: url });
     const evidence = (claim: number, named: string, found: boolean, ticket = 'T-1') => ({ attestations: [{ type: 'std:git.evidence@1', ticket, ref: String(claim), value: { claim, evidence: named, found } }] });
     const postWith = async (extra: Record<string, unknown>) => {
       const o = await observe();
@@ -134,7 +163,7 @@ describe('S-BTN-18 git wins', () => {
     const { json: c } = await claimItem('vm-a', w.secret);
     await advance('vm-a', w.secret, c.claim_id, { leg: 'review' });
     const url = 'https://github.com/o/r/pull/7#issuecomment-123';
-    await endClaim('vm-a', w.secret, c.claim_id, { end_reason: 'suspended:reviewed', reached: 'reviewed', ended_at_sha: url });
+    await endClaim('vm-a', w.secret, c.claim_id, { end_reason: 'suspended:reviewed', reached: 'reviewed', next: 'fix', ended_at_sha: url });
     const { json: observation } = await observe();
     expect(observation).toMatchObject({ required_features: ['evidence'], unconfirmed: [{ claim: c.claim_id }] });
     expect(await git.refresh({ source, observation: observation.observation })).toMatchObject({ status: 200, confirmed: 0 });

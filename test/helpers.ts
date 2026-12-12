@@ -325,6 +325,21 @@ export function placed(station: string, path: [string, string][], next: NextLeg[
   };
 }
 
+/** Prepare a test that starts with existing Baton history, independently of its sync payload. */
+export function seedPosition(id: string, position: ReturnType<typeof placed>) {
+  return withCore((core) => core.store.transaction(() => {
+    const ticket = core.sql<{ repository_id: string; course_id: string }>('SELECT repository_id, course_id FROM tickets WHERE id = ?', id)[0];
+    const g = core.stations.graph(ticket.repository_id, ticket.course_id)!;
+    core.store.exec(`UPDATE ticket_stations SET person_expires_at = CASE WHEN station = ? AND next_leg IS ? THEN person_expires_at END,
+      station = ?, path = ?, path_len = ?, to_end = ?, next_leg = ?, next_source = 'baton', changed_at = ? WHERE ticket_id = ?`,
+      position.station, position.next_leg, position.station, JSON.stringify(position.path), position.path.length,
+      g.toEnd.get(position.station) ?? 0, position.next_leg, core.now(), id);
+    core.store.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', id);
+    core.stations.restoreNext(ticket.repository_id, id, position.station, position.next_leg, core.now());
+    core.blocks.write([id]);
+  }));
+}
+
 /** A repository's git as its sync reports it, in the normative shape (§7.1): each `post` is a new
  *  head over the last, each `refresh` the same head again, both with a fresh observation. */
 export class Git {
@@ -353,6 +368,27 @@ export class Git {
   }
   body(sha: string, parent: string | null, extra: Record<string, unknown> = {}) {
     return { registry: this.registry, sha, parent_sha: parent, tickets: [...this.tickets.values()], closed: this.closed, stations: this.stations, ...extra };
+  }
+  /** Fixture setup for scenarios that need prior Baton history. The seed is a database
+   *  fixture, not something the sync endpoint is allowed to do. Subsequent posts are ordinary. */
+  async postWithHistory(ids: string[], extra: Record<string, unknown> = {}, repo = 'docs') {
+    const live = await rows<{ id: string }>('SELECT id FROM tickets WHERE repository_id = ?', repo);
+    const missing = ids.filter((id) => !live.some((row) => row.id === `${repo}:${id}`));
+    if (missing.length) {
+      const bootstrap = await this.post({
+        tickets: [...this.tickets.entries()].filter(([id]) => missing.includes(id) || live.some((row) => row.id === `${repo}:${id}`))
+          .map(([id, t]) => {
+            if (!missing.includes(id)) return t;
+            const fields = { ...t };
+            delete fields.question;
+            return fields;
+          }),
+        stations: {}, closed: [],
+      });
+      if (bootstrap.status !== 200) return bootstrap;
+    }
+    for (const id of ids) await seedPosition(`${repo}:${id}`, this.stations[id] as ReturnType<typeof placed>);
+    return this.post(extra);
   }
   /** A new head; the response's JSON (with its status). */
   async post(extra: Record<string, unknown> = {}) {
@@ -520,7 +556,7 @@ type ClaimSeed = {
   ticket_id: string; runner_id: number; request_id: string; nonce: string; snapshot_sha: string | null;
   claimed_at: number; status: string; ended_at?: number | null; end_reason?: string | null; station?: string;
   start_path?: string; course_id?: string; confirmed_at?: number; ended_at_sha?: string | null;
-  end_observation?: number; leg?: string; fence_pending?: number; reap_after?: number;
+  end_observation?: number; leg?: string; fence_pending?: number; reap_after?: number; resume_json?: string;
 };
 /** Seed an already-held claim (or a historical claim) when allocation itself is not under test. */
 export function seedClaim(runnerId: number, ticket: string, at?: number): Promise<number>;

@@ -15,6 +15,7 @@
 // The runs mirror create-pr's (review 4, three address rounds): the fourth review is the one that
 // finds the rounds spent, and it is reachable.
 // Node only: it writes a real repository and runs git.
+import { boardCapture } from '../lib/boardCapture';
 import { keepLegacyPrPlacement } from '../lib/legacy-pr-course';
 import { GitRepo } from '../lib/gitRepo';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -23,6 +24,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
+
+const proposed = boardCapture(hostCall);
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import type { PrFact } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
@@ -76,7 +79,7 @@ class CreateSpecCourse extends GitRepo {
     const token = await syncToken();
     const args = parseSyncArgs(['--root', this.dir, '--url', ORIGIN, '--facts', facts], {});
     const log: string[] = [];
-    const code = await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: (req) => hostCall(req), log: (l) => log.push(l) });
+    const code = await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: proposed.transport, log: (l) => log.push(l) });
     if (code !== 0) throw new Error(`sync exited ${code}: ${log.join('\n')}`);
   }
 }
@@ -128,7 +131,7 @@ describe('S-BTN-174 the create-spec course', () => {
       // No PR, no marker: `requested`, `converse` queued and ready — a claim runs it, which is the
       // owner's design session.
       expect(await rows('SELECT id, course_id FROM tickets')).toEqual([{ id: 'docs:SPEC-1', course_id: 'create-spec' }]);
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'requested', next_leg: 'converse', next_source: 'course', path_len: 0 });
+      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'requested', next_leg: 'converse', next_source: 'baton', path_len: 0 });
       expect(await nextOf('SPEC-1')).toEqual([{ leg: 'converse', state: 'ready', waiting_on: null }]);
 
       // A claim takes `converse`. Its stub prints the session's command and prompt and returns
@@ -150,7 +153,7 @@ describe('S-BTN-174 the create-spec course', () => {
       // conversation, not one per sync. The path stays empty: the marker is no step of the graph.
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'requested', next_leg: 'converse', next_source: 'course', path_len: 0 });
+      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'requested', next_leg: 'converse', next_source: 'baton', path_len: 0 });
       expect(await nextOf('SPEC-1')).toEqual([{ leg: 'converse', state: 'waiting', waiting_on: 'owner' }]);
       await later();
       await repo.sync();
@@ -163,21 +166,21 @@ describe('S-BTN-174 the create-spec course', () => {
       repo.facts = [fact('open', [null], [])];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'spec-open', next_leg: 'review', next_source: 'course', path_len: 1 });
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'spec-open', next_leg: 'review', next_source: 'course', path_len: 1 });
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
       repo.facts = [fact('open', ['success'], [])];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'spec-open', next_leg: 'review' });
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'spec-open', next_leg: 'review' });
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
 
       // A round asks for changes: `reviewed`, `address` queued — the owner's conversation, whose
       // claim ends with `{ suspend: true, reached: 'reviewed', next: 'address' }` (BUILT_INS).
       repo.facts = [fact('open', ['success'], [verdict('changes', T0 - 100)])];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'reviewed', next_leg: 'address', path_len: 2 });
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'address', state: 'ready', waiting_on: null }]);
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'reviewed', next_leg: 'address', path_len: 2 });
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'address', state: 'ready', waiting_on: null }]);
       const addressLeg = spec.legs.address;
       if (addressLeg.tests) throw new Error('address is an agent leg');
       const addressStub = positionOf(addressLeg);
@@ -191,11 +194,11 @@ describe('S-BTN-174 the create-spec course', () => {
       expect(repo.closes().map((m) => [m.leg, m.reached])).toEqual([['converse', 'requested'], ['address', 'reviewed']]);
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'reviewed', next_leg: 'address', path_len: 2 });
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'address', state: 'waiting', waiting_on: 'owner' }]);
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'reviewed', next_leg: 'address', path_len: 2 });
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'address', state: 'waiting', waiting_on: 'owner' }]);
       await later();
       await repo.sync();
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'address', state: 'waiting', waiting_on: 'owner' }]);
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'address', state: 'waiting', waiting_on: 'owner' }]);
       expect(await offGraph('SPEC-1')).toEqual([]);
 
       // The amendment is pushed: the timeline's `address` step catches the marker up, back to
@@ -204,33 +207,33 @@ describe('S-BTN-174 the create-spec course', () => {
       repo.facts = [fact('open', ['success'], [verdict('changes', T0 - 100)], [T0 - 200, T0 - 50])];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'spec-open', next_leg: 'review', path_len: 3 });
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'spec-open', next_leg: 'review', path_len: 3 });
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
       repo.facts = [fact('open', ['success'], [verdict('changes', T0 - 100), verdict('changes', T0 - 40)], [T0 - 200, T0 - 50])];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'reviewed', next_leg: 'address', path_len: 4 });
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'address', state: 'ready', waiting_on: null }]);
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'reviewed', next_leg: 'address', path_len: 4 });
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'address', state: 'ready', waiting_on: null }]);
       await repo.close('address', { reached: 'reviewed', next: 'address' });
       await later();
       await repo.sync();
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'address', state: 'waiting', waiting_on: 'owner' }]);
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'address', state: 'waiting', waiting_on: 'owner' }]);
       repo.facts = [fact('open', ['success'], [verdict('changes', T0 - 100), verdict('changes', T0 - 40)], [T0 - 200, T0 - 50, T0 - 30])];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'spec-open', next_leg: 'review', path_len: 5 });
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'spec-open', next_leg: 'review', path_len: 5 });
 
       // A third round asks for changes: `reviewed`, `address` queued.
       repo.facts = [fact('open', ['success'], [verdict('changes', T0 - 100), verdict('changes', T0 - 40), verdict('changes', T0 - 10)], [T0 - 200, T0 - 50, T0 - 30])];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'reviewed', next_leg: 'address', path_len: 6 });
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'address', state: 'ready', waiting_on: null }]);
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'reviewed', next_leg: 'address', path_len: 6 });
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'address', state: 'ready', waiting_on: null }]);
       await repo.close('address', { reached: 'reviewed', next: 'address' });
       repo.facts = [fact('open', ['success'], [verdict('changes', T0 - 100), verdict('changes', T0 - 40), verdict('changes', T0 - 10)], [T0 - 200, T0 - 50, T0 - 30, T0 - 5])];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'spec-open', next_leg: 'review', path_len: 7 });
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'spec-open', next_leg: 'review', path_len: 7 });
 
       // The fourth review round — the one the runs leave for exactly this — still asks for changes,
       // with all three address rounds spent: the board queues `adjudicate`, not a fourth `address`.
@@ -239,34 +242,35 @@ describe('S-BTN-174 the create-spec course', () => {
       repo.facts = [fact('open', ['success'], fourChanges, kept)];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'reviewed', next_leg: 'adjudicate', path_len: 8 });
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'adjudicate', state: 'ready', waiting_on: null }]);
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'reviewed', next_leg: 'adjudicate', path_len: 8 });
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'adjudicate', state: 'ready', waiting_on: null }]);
 
       // An adjudication that reproduces a finding waits on the owner; `merge` queues the merge.
       repo.facts = [fact('open', ['success'], [...fourChanges, adjudicated('owner', T0 - 1)], kept)];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'adjudicated', next_leg: 'merge' });
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'merge', state: 'waiting', waiting_on: 'owner' }]);
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'adjudicated', next_leg: 'merge' });
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'merge', state: 'waiting', waiting_on: 'owner' }]);
       repo.facts = [fact('open', ['success'], [...fourChanges, adjudicated('merge', T0 - 1)], kept)];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'adjudicated', next_leg: 'merge' });
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'merge', state: 'ready', waiting_on: null }]);
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'adjudicated', next_leg: 'merge' });
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'merge', state: 'ready', waiting_on: null }]);
 
       // A fresh review approves: `reviewed` with `merge` ready — the stub queues it from the verdict.
       repo.facts = [fact('open', ['success'], [verdict('approve', T0 - 1)], [T0 - 200, T0 - 20])];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'reviewed', next_leg: 'merge', path_len: 2 });
-      expect(await nextOf('SPEC-1')).toEqual([{ leg: 'merge', state: 'ready', waiting_on: null }]);
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'reviewed', next_leg: 'merge', path_len: 2 });
+      expect(proposed.next('SPEC-1')).toEqual([{ leg: 'merge', state: 'ready', waiting_on: null }]);
 
       // Merged: the end.
       repo.facts = [fact('merged', ['success'], [verdict('approve', T0 - 1)], [T0 - 200, T0 - 20])];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'merged', next_leg: null });
-      expect(await nextOf('SPEC-1')).toEqual([]);
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'merged', next_leg: null });
+      expect(proposed.next('SPEC-1')).toEqual([]);
+      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'requested', next_leg: 'converse', path_len: 0 });
       expect(await offGraph('SPEC-1')).toEqual([]);
     } finally {
       rmSync(bare, { recursive: true, force: true });
@@ -292,7 +296,8 @@ describe('S-BTN-174 the create-spec course', () => {
       repo.facts = [fact('open', ['success'], [])];
       await later();
       await repo.sync();
-      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'spec-open' });
+      expect(proposed.station('SPEC-1')).toMatchObject({ station: 'spec-open' });
+      expect(await stationOf('SPEC-1')).toMatchObject({ station: 'requested', path_len: 0 });
       repo.facts = [fact('closed', ['success'], [])];
       await later();
       await repo.sync();

@@ -59,7 +59,7 @@ it('S-BTN-368 distinguishes an owner resolve, a course answer and an outside clo
   git.add('A', { question: { id: 'q-1', severity: 'high', options: [{ id: 'ship', reached: 'merged' }] } },
     placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['decide', 'ready']]));
   git.add('B', {}, placed('filed', [], [['implement', 'ready']], { decisions: [{ id: 'fix-it', asks: 'owner', options: [{ id: 'yes' }] }] }));
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['A'])).status).toBe(200);
   await setClock(T0 + MIN);
   expect((await keyCall(owner, '/v1/owner/docs/tickets/B/resolve', { decision: 'fix-it', answer: 'yes' })).status).toBe(200);
   const p = answerPlan('docs:A', 'ship');
@@ -236,7 +236,7 @@ it('S-BTN-368 reports repeated ends without a changed head and stale tickets, ex
 it('S-BTN-368 detects two same-head completions without end pointers', async () => {
   const path: [string, string][] = [['implement', 'pr-open']];
   git.add('A', {}, placed('pr-open', path, [['review', 'ready']]));
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['A'])).status).toBe(200);
   const w = await register();
   for (const [i, leg] of ['review', 'fix', 'review'].entries()) {
     await setClock(T0 + i * MIN);

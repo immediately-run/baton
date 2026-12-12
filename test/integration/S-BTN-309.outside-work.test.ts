@@ -228,10 +228,13 @@ it('B-442: refuses closed, unknown and cross-repository targets; depend requires
 it.each(['end station', 'source closure'])('S-BTN-394: the target reaching %s lifts the dependency block', async (kind) => {
   const graph = { start: 'planned', start_leg: 'build', end: ['shipped'], stations: { planned: {}, shipped: {} },
     legs: { build: { from: ['planned'], to: ['shipped'], suspend_output: { name: 'missing-input', schema: 'std:ticket-dependency@1' } } } };
-  const { git, start, verdict } = await startDependencyCheck(graph, 'missing-input');
+  const { git, runner, start, verdict } = await startDependencyCheck(graph, 'missing-input');
   expect(await verdict((await start()).claim_id)).toMatchObject({ status: 200 });
-  if (kind === 'end station') git.place('B-167', placed('shipped', [['build', 'shipped']], []));
-  else git.close('B-167', 'done');
+  if (kind === 'end station') {
+    const target = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-167' });
+    expect(await advance('vm-a', runner.secret, target.json.claim_id, { leg: 'build' })).toMatchObject({ status: 200 });
+    expect(await endClaim('vm-a', runner.secret, target.json.claim_id, { end_reason: 'done', reached: 'shipped' })).toMatchObject({ status: 200 });
+  } else git.close('B-167', 'done');
   expect(await git.post()).toMatchObject({ status: 200 });
   expect(await rows("SELECT outcome, closed_how FROM conditions WHERE ticket_id = 'docs:B-166' AND type = 'baton.dependency'"))
     .toEqual([{ outcome: 'closed', closed_how: 'cause-ended' }]);
@@ -246,7 +249,10 @@ it('S-BTN-394: a target reaching an end by person-leg expiry unblocks its depend
       build: { from: ['planned'], to: ['built'], suspend_output: { name: 'missing-input', schema: 'std:ticket-dependency@1' } },
       decide: { from: ['built'], to: ['shipped'], kind: 'person', asks: 'owner', expires: { after_s: 60, reached: 'shipped' } },
     } };
-  const { git, start, verdict, claim } = await startDependencyCheck(graph, 'missing-input');
+  const { git, runner, start, verdict, claim } = await startDependencyCheck(graph, 'missing-input');
+  const target = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-167' });
+  expect(await advance('vm-a', runner.secret, target.json.claim_id, { leg: 'build' })).toMatchObject({ status: 200 });
+  expect(await endClaim('vm-a', runner.secret, target.json.claim_id, { end_reason: 'suspended:built', reached: 'built', next: 'decide' })).toMatchObject({ status: 200 });
   git.place('B-167', placed('built', [['build', 'built']], [['decide', 'ready']]));
   expect(await git.post()).toMatchObject({ status: 200 });
   expect(await verdict((await start()).claim_id)).toMatchObject({ status: 200 });
@@ -359,7 +365,7 @@ it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red 
     if (mode === 'fix') {
       expect(noPushFixAnswer(next.json.decision_answers, next.json.previous_attempts)).toEqual({ decision: decision.id, option: 'fix', answered_by: 'owner' });
       expect(await advance('vm-a', runner.secret, next.json.claim_id, { leg: 'fix' })).toMatchObject({ status: 200 });
-      expect(await endClaim('vm-a', runner.secret, next.json.claim_id, { reached: 'fixed', end_reason: 'suspended:fixed', next: null, ended_at_sha: head, outputs })).toMatchObject({ status: 200 });
+      expect(await endClaim('vm-a', runner.secret, next.json.claim_id, { reached: 'fixed', end_reason: 'suspended:fixed', next: null, ended_at_sha: head, finished_self_loop: true, outputs })).toMatchObject({ status: 200 });
       expect((await sync(evidenceFound(next.json.claim_id, head, 'B-166'))).decisions?.[0]?.id).toBe('fix-question-2');
     } else {
       expect(await advance('vm-a', runner.secret, next.json.claim_id, { leg: 'run-tests' })).toMatchObject({ status: 200 });

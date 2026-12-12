@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import { claimItem, course as courseEntry, cutover, Git, keyCall, placed, register, rows, setAdminKeys, setClock, syncCall, tick, ticket } from '../helpers';
+import { claimItem, course as courseEntry, cutover, Git, keyCall, placed, register, rows, seedPosition, setAdminKeys, setClock, syncCall, tick, ticket } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { runnerApi, testRunner, until } from '../lib/runnerRig';
 import type { BatonApi } from '../../src/runner/api';
@@ -246,6 +246,7 @@ export async function handoff() { return 'https://example.test/handoff'; }`,
       A: placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]),
       B: placed('filed', [], [['implement', 'ready']]),
     });
+    await seedPosition('docs:A', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     await register('vm-a');
     const base = builtinExecutor();
     let started!: (o: Parameters<Executor['start']>[0]) => void;
@@ -494,6 +495,7 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
     const { home, sha } = writeHome(legScripts(rec));
     boardSha = sha;
     await postBoard([{ id: 'B' }], { B: placed('pr-open', [['implement', 'pr-open']], [['auto-review', 'ready']]) });
+    await seedPosition('docs:B', placed('pr-open', [['implement', 'pr-open']], [['auto-review', 'ready']]));
     await register('vm-a');
     try {
       const r = newRunner(home, () => {});
@@ -619,6 +621,7 @@ case "$*" in
 esac
 `, { mode: 0o755 });
     await postBoard([{ id: 'A-1' }], { 'A-1': placed('reviewed', [], [['merge', 'ready']]) });
+    await seedPosition('docs:A-1', placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['merge', 'ready']]));
     const r = newRunner(home, () => {});
     try {
       expect(await r.runOnce()).toMatchObject({ ticket: 'docs:A-1', end_reason: 'released:cannot-finish:blocked' });

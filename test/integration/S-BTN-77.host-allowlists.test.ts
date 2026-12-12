@@ -100,14 +100,14 @@ describe('S-BTN-77: host allowlists (R-BTN-113)', () => {
 
     await git.refresh();
     const c3 = await claimItem('vm-a', w1.secret, { ticket_id: 'docs:A' });
-    expect((await advance('vm-a', w1.secret, c3.json.claim_id, { leg: 'implement' })).status).toBe(200);
+    expect((await advance('vm-a', w1.secret, c3.json.claim_id, { leg: 'review' })).status).toBe(200);
     const done = await endClaim('vm-a', w1.secret, c3.json.claim_id, { end_reason: 'done', session_url: REVIEW });
     expect(done.status).toBe(200);
     expect(done.json.session_url_dropped).toBeUndefined();
     expect(await rows<{ leg: string; session_url: string | null }>('SELECT leg, session_url FROM claim_legs WHERE claim_id = ?', c3.json.claim_id))
-      .toEqual([{ leg: 'implement', session_url: REVIEW }]);
+      .toEqual([{ leg: 'review', session_url: REVIEW }]);
     expect((await historyRows()).filter((r) => r.kind === 'leg-finished').map((r) => [r.leg, r.detail?.session_url]))
-      .toEqual([['implement', undefined], ['implement', undefined]]); // newest first
+      .toEqual([['review', undefined], ['implement', undefined]]); // newest first
 
     // Every drop above is the one log shape.
     expect((await drops()).map((d) => d.why)).toEqual([

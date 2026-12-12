@@ -5,7 +5,7 @@
 // showing the ticket there — it confirms an end made before it. Runs on both hosts: a row's rowid
 // changes when it is deleted and inserted again, and its `observation` when it is rewritten.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { advance, claimItem, claimRow, cutover, endClaim, Git, placed, register, rows, setClock } from '../helpers';
+import { advance, claimItem, claimRow, cutover, endClaim, Git, placed, register, rows, seedPosition, setClock } from '../helpers';
 
 const T0 = Date.parse('2026-10-29T12:00:00Z');
 const IDS = Array.from({ length: 12 }, (_, i) => `T-${i + 1}`);
@@ -47,7 +47,8 @@ describe('S-BTN-188 a sync writes only what changed', () => {
     expect(await state()).toEqual(before);
   });
 
-  it('a new head that moves one ticket rewrites that ticket’s rows alone', async () => {
+  it('a new head changing one ticket’s readiness and bars writes only those rows', async () => {
+    await seedPosition('docs:T-3', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     const before = await state();
     await setClock(T0 + 60_000);
     git.place('T-3', placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']], { bars: { review: ['family:glm'] } }));
@@ -55,7 +56,7 @@ describe('S-BTN-188 a sync writes only what changed', () => {
     const after = await state();
     expect(others(after, 'T-3')).toEqual(others(before, 'T-3'));
     expect(of(after, 'T-3')).toMatchObject({
-      stations: [{ station: 'pr-open', snapshot_sha: git.head }],
+      stations: of(before, 'T-3').stations,
       legs: [{ leg: 'review', state: 'waiting', waiting_on: 'ci', ready_since: null, waiting_since: T0 + 60_000 }],
       bars: [{ leg: 'review', tag: 'family:glm' }],
     });
@@ -72,6 +73,7 @@ describe('S-BTN-188 a sync writes only what changed', () => {
 
   it('a reading that leaves the station row unchanged still confirms an end made before it', async () => {
     git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+    await seedPosition('docs:T-1', git.stations['T-1'] as ReturnType<typeof placed>);
     await git.post();
     const w1 = await register('vm-a');
     const { status, json: c } = await claimItem('vm-a', w1.secret, { ticket_id: 'docs:T-1' });
