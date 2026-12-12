@@ -169,6 +169,8 @@ export interface BoardPayload {
   ready?: string[];
   /** §7.1's normative post: the tickets, those closed since the parent, and where each is. */
   tickets?: PostedTicket[];
+  /** Exact releases found by the sync for outstanding leg-posted needs. Not source declarations. */
+  met_leg_releases?: string[];
   closed?: { id: string; as: 'done' | 'withdrawn' }[];
   stations?: Record<string, PostedStation>;
   confirmations?: unknown[];
@@ -379,6 +381,10 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   if (p.parent_sha !== null && (typeof p.parent_sha !== 'string' || !SHA.test(p.parent_sha))) throw new BatonError('invalid-params', 'parent_sha must be a 40-hex commit or null');
   if (p.read_sha !== undefined && p.read_sha !== null && (typeof p.read_sha !== 'string' || !SHA.test(p.read_sha))) throw new BatonError('invalid-params', 'read_sha must be a 40-hex commit or null (the commit the tickets were read at, B-183)');
   if (!Number.isSafeInteger(p.observation) || p.observation < 1) throw new BatonError('invalid-params', 'observation must be the number POST /v1/sync/observation handed out (R-BTN-62)');
+  if (p.met_leg_releases !== undefined && (!Array.isArray(p.met_leg_releases) || p.met_leg_releases.length > TICKETS_MAX * OUTSIDE_NEEDS_MAX
+    || !p.met_leg_releases.every((text) => checkOutsideNeed({ kind: 'release', text, met: true })))) {
+    throw new BatonError('invalid-params', 'met_leg_releases must be a bounded list of exact npm releases');
+  }
   // B-183 (§4.4): the ticket source's declaration. Its shape here; the `tickets-approved` floor
   // reads it where the repository's policy is known, when the post is judged.
   if (p.source !== undefined && p.source !== null) {
@@ -902,7 +908,7 @@ export function rowForTicket(t: PostedTicket): TicketRow {
     depends_on: JSON.stringify(t.depends_on),
     blocked_by: JSON.stringify(t.blocked_by),
     ...(t.depends_at?.length ? { depends_at: JSON.stringify(t.depends_at) } : {}),
-    ...(t.outside_needs?.length ? { outside_needs: JSON.stringify(t.outside_needs) } : {}),
+    ...(t.outside_needs !== undefined ? { outside_needs: JSON.stringify(t.outside_needs) } : {}),
     repos: JSON.stringify(t.repos),
     ord: null,
     rank: t.rank ?? null,

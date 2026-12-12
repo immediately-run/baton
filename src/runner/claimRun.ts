@@ -1282,7 +1282,7 @@ export class ClaimRun {
       let closed: string | null | undefined = null;
       if (abort.signal === 'release' && abort.error == null && outcome.kind === 'ok') {
         const verdict = decide(outcome.result, course.graph, legName, at);
-        if (!('bug' in verdict)) {
+        if (!('bug' in verdict) && !(verdict.kind === 'suspend' && verdict.needs)) {
           try {
             await checkLegOutputs(this.checkout, course, legName, verdict.reached, (outcome.result as { outputs?: unknown }).outputs, state.reach, verdict.reached !== at || verdict.kind !== 'release');
             const close = await this.callClose(script, ctx, outcome.result);
@@ -1343,12 +1343,16 @@ export class ClaimRun {
     // R-BTN-83: `close` writes the closing marker from the validated result before anything
     // is reported; a suspension or release follows with `handoff`, so it can cite the position.
     try {
-      await checkLegOutputs(this.checkout, course, legName, verdict.reached, (result as { outputs?: unknown }).outputs, state.reach, verdict.reached !== at || verdict.kind !== 'release');
+      if (verdict.kind === 'suspend' && verdict.needs?.some(({ text }) => maskLegOutput(text, this.legSecrets) !== text)) {
+        throw new Error('an outside need must not carry a credential');
+      }
+      const completed = !(verdict.kind === 'suspend' && verdict.needs) && (verdict.reached !== at || verdict.kind !== 'release');
+      await checkLegOutputs(this.checkout, course, legName, verdict.reached, (result as { outputs?: unknown }).outputs, state.reach, completed);
     } catch (e) {
       const detail = failureDetail(msg(e), this.legSecrets);
       return await this.finish(claimId, { end_reason: 'released:cannot-finish:contract-output', reached: at, next: legName, ...(detail ? { detail } : {}) }, await this.callHandoff(script, ctx));
     }
-    const closed = pre ? pre.closed : await this.callClose(script, ctx, result, (type, error) =>
+    const closed = verdict.kind === 'suspend' && verdict.needs ? null : pre ? pre.closed : await this.callClose(script, ctx, result, (type, error) =>
       this.reportLegError(type, failureDetail(error, this.legSecrets), course, legName, ctx));
     if (closed !== null && typeof closed !== 'string') {
       if (closed && !this.claimLost() && !this.abortSignal()) {
@@ -1370,6 +1374,7 @@ export class ClaimRun {
       // §6.5: only a completed end points at its evidence — a released end carries none.
       return await this.finish(claimId, {
         end_reason: reason, reached: verdict.reached, next: verdict.next,
+        ...(verdict.kind === 'suspend' && verdict.needs ? { needs: verdict.needs } : {}),
         ...(verdict.kind === 'suspend' && verdict.outputs ? { outputs: verdict.outputs } : {}),
         ...(verdict.kind === 'suspend' && verdict.detail ? { detail: verdict.detail } : {}),
         ...(verdict.kind === 'suspend' && closed ? { ended_at_sha: closed } : {}),
@@ -1984,7 +1989,7 @@ export class ClaimRun {
         : posted ?? { reached: req.reached, next: req.next };
       if (typeof raw !== 'object' || raw == null || Array.isArray(raw)) return { ok: false, error: 'expected a leg result' };
       const result = { ...raw } as Record<string, unknown>;
-      const fields = new Set(['reached', 'next', 'end', 'suspend', 'release', 'outputs', 'detail']);
+      const fields = new Set(['reached', 'next', 'end', 'suspend', 'release', 'outputs', 'detail', 'needs']);
       if (Object.keys(result).some((key) => !fields.has(key))) return { ok: false, error: 'unexpected field in channel result' };
       if (typeof result.reached !== 'string' || (result.next != null && typeof result.next !== 'string')
         || (result.end !== undefined && result.end !== 'done') || (result.suspend !== undefined && result.suspend !== true)
@@ -1998,7 +2003,8 @@ export class ClaimRun {
       checkMoveOutputs(outputs, course.graph, move, from, course.schema);
       if (move.kind !== 'advance') {
         checkEnd({ end_reason: move.kind === 'suspend' ? `suspended:${move.reached}` : move.kind === 'release' ? `released:${move.reason}` : 'done',
-          reached: move.reached, next: move.kind === 'done' ? null : move.next, detail: result.detail });
+          reached: move.reached, next: move.kind === 'done' ? null : move.next, detail: result.detail,
+          outputs, ...(move.kind === 'suspend' && move.needs ? { needs: move.needs } : {}) });
       } else if (result.detail !== undefined) {
         return { ok: false, error: 'detail is only available on an end' };
       }

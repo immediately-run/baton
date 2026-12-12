@@ -334,6 +334,33 @@ describe('S-BTN-41 the runner', () => {
     expect(await rows('SELECT status, end_reason FROM claims')).toEqual([{ status: 'released', end_reason: 'released:cannot-finish:contract-output' }]);
   }, 30_000);
 
+  it('S-BTN-72: the second leg posts an outside need without outputs, a close, or an intervening sync', async () => {
+    const config = { ...ENTRY, legs: { ...ENTRY.legs, check: { ...ENTRY.legs.check,
+      outputs: { decision: { schema: 'std:decision@1' } },
+    } } };
+    const start = { 'T-1': placed('filed', [], [['build', 'ready']]) };
+    home.write('.baton/courses/relay/course.json', `${JSON.stringify(config, null, 2)}\n`);
+    home.leg('build', `return { reached: 'built', next: 'check', outputs: ${ARTIFACT} };`);
+    const needs = [{ kind: 'person', text: 'Confirm the build on the owner host' }];
+    home.leg('check', `return { reached: 'built', next: 'check', suspend: true, needs: ${JSON.stringify(needs)} };`);
+    home.commit();
+    await home.post(start, undefined, { course: config });
+    const ends: unknown[] = [];
+    const transport = async (req: Request) => {
+      if (new URL(req.url).pathname.endsWith('/end')) ends.push(await req.clone().json());
+      return hostCall(req);
+    };
+    expect(await makeRunner({}, transport).runOnce()).toMatchObject({ end_reason: 'suspended:built', reached: 'built' });
+    expect(ends).toMatchObject([{ end_reason: 'suspended:built', next: 'check', needs }]);
+    expect(ends[0]).not.toHaveProperty('ended_at_sha');
+    expect(home.evidence()).toEqual(['close build', 'handoff check']);
+    // Even a later sync still reporting the old path cannot rewind this requeue.
+    await home.post(start, undefined, { course: config });
+    expect(await rows("SELECT station, path, next_leg FROM ticket_stations WHERE ticket_id = 'docs:T-1'")).toEqual([
+      { station: 'built', path: JSON.stringify([{ leg: 'build', reached: 'built' }]), next_leg: 'check' },
+    ]);
+  }, 30_000);
+
   it('an advance refused for another reason suspends with the outputs, meeting the entry (3-r3-2)', async () => {
     // check may not be taken by the key that built: the runner's advance into it is refused,
     // rule chain, and it suspends at built — an arrival carrying build's outputs.

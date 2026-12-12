@@ -190,6 +190,20 @@ export function freeText(v: unknown, field: string, max = FREE_TEXT_MAX): string
 
 export const OUTSIDE_NEEDS_MAX = 32;
 export type OutsideNeed = { kind: 'person'; text: string } | { kind: 'release'; text: string; met: boolean };
+export type LegNeed = { kind: OutsideNeed['kind']; text: string };
+
+export function checkLegNeeds(v: unknown): LegNeed[] {
+  if (!Array.isArray(v) || !v.length || v.length > OUTSIDE_NEEDS_MAX) {
+    return bad('needs', `must contain 1 to ${OUTSIDE_NEEDS_MAX} outside needs`);
+  }
+  return Array.from(v as unknown[], (n, i) => {
+    if (!isObj(n) || Object.keys(n).some((key) => key !== 'kind' && key !== 'text')
+      || !checkOutsideNeed(n.kind === 'release' ? { ...n, met: false } : n)) {
+      return bad(`needs[${i}]`, 'must be a person or exact release need with bounded plain text and no met field');
+    }
+    return n as LegNeed;
+  });
+}
 
 export function npmRelease(text: string) {
   return /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/.exec(text);
@@ -815,6 +829,7 @@ export const isProtocolEntry = (v: unknown): v is string =>
 
 export interface End {
   end_reason: string;
+  needs: LegNeed[] | null;
   status: 'completed' | 'released';
   /** `suspended:<station>`'s station. */
   suspended_at: string | null;
@@ -1009,9 +1024,13 @@ export function checkEnd(body: unknown): End {
     if (reason === 'done') bad('spawned', 'a done end spawns nothing — its open children are superseded by the close (R-BTN-86, R-BTN-168)');
   }
   const outputs = checkOutputs(b.outputs);
+  const needs = b.needs === undefined ? null : checkLegNeeds(b.needs);
+  if (needs && (!suspended_at || !next || sha || verdict != null || outputs.length)) {
+    bad('needs', 'a needs end suspends the running leg in place without arrival evidence or outputs');
+  }
   if (unsupported && outputs.length) bad('outputs', 'an unsupported end carries no outputs');
   if (unsupported && verdict != null) bad('verdict_ref', 'an unsupported end carries no verdict evidence');
-  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order) };
+  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order), needs };
 }
 
 /** B-248 (R-BTN-202): a local order's provenance, as the advance or end that reports the leg

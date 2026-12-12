@@ -33,6 +33,7 @@ import { forgeReader } from '../../src/defaults/forges';
 import { prClose, verdictLine } from '../../src/defaults/pr-close';
 import type { Exec } from '../../src/defaults/ticket-state';
 import { splitWords } from '../../src/defaults/agent-words';
+import { makeLeg } from '../../src/defaults/stub-runtime';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { stampMarkdownVersions } from '../../src/defaults/ticket-versions';
 import { syncOnce, type Unconfirmed } from '../../src/shared/batonSync.mjs';
@@ -409,6 +410,30 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
       }
       expect(registry).toHaveBeenCalledTimes(2);
       expect(registry.mock.calls[0][0]).toBe('https://registry.npmjs.org/%40immediately-run%2Fdibber/9.9.9');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('S-BTN-72: repo sync observes a leg release without adding it to the Markdown source declaration', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-leg-release-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    const release = '@immediately-run/dibber@9.9.9';
+    const { transport, seen } = recording();
+    const registry = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ name: '@immediately-run/dibber', version: '9.9.9' }));
+    vi.stubGlobal('fetch', registry);
+    try {
+      expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', log: () => {}, transport: async (req) => {
+        const reply = await transport(req);
+        return new URL(req.url).pathname === '/v1/sync/observation'
+          ? Response.json({ ...(await reply.json() as object), leg_releases: [release] }) : reply;
+      } })).toBe(0);
+      const post = await seen.at(-1)!.json() as { tickets: { id: string }[]; met_leg_releases: string[] };
+      expect(post.met_leg_releases).toEqual([release]);
+      expect(post.tickets.find((t) => t.id === 'T-1')).not.toHaveProperty('outside_needs');
+      expect(registry).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1835,7 +1860,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     }
   });
 
-  it('S-BTN-72: an interactive implement hands back a newly declared need, with no PR', async () => {
+  it('S-BTN-72: implement can post a person need without a PR or default-branch declaration', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-need-handoff-'));
     const checkout = join(dir, 'checkout');
     const remote = join(dir, 'remote');
@@ -1856,6 +1881,14 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const stub = await load(join(ROOT, '.baton/courses/create-pr/legs/implement.mjs'));
       const ctx = { checkout, ticket: { id: 'A-1', path }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' }, default_branch: 'main', can_interact: true };
       await expect(stub.run(ctx)).rejects.toThrow('requires a new declaration on the default branch');
+      const current = makeLeg({ course: 'create-pr', leg: 'implement', reads: 'prs',
+        spec: { verify: 'pr', position: { reached: 'pr-open', next: 'run-tests' } },
+        overridePath: '.baton/courses/create-pr/legs/implement.run.mjs', shipped: { instructions: null } });
+      writeFileSync(agent, 'console.log("need person:Sign the form")\n');
+      const posted = await current.run({ ...ctx, can_interact: false });
+      expect(posted).toMatchObject({ suspend: true, reached: 'filed', next: 'implement', needs: [{ kind: 'person', text: 'Sign the form' }] });
+      expect(await current.close({ ...ctx, claim: { nonce: 'test' } }, posted as Parameters<typeof current.close>[1])).toBeNull();
+      writeFileSync(agent, 'console.log("need-declared person:Sign the form")\n');
       writeFileSync(join(checkout, path), '---\nid: A-1\nneeds: [person:Sign the form]\n---\n');
       commitAll(checkout);
       g('push', '-q', 'origin', 'main');

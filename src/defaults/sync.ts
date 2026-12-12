@@ -20,7 +20,7 @@ import { closeTicket, closesByTicket, closesOfCommits, exec, machineOf, setMachi
 import { DEFAULT_COURSE, builtIn, type BuiltIn } from './courses';
 import { readItems } from './read-items';
 import { parseFrontmatter, ticketsMarkdown, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
-import { observeMarkdownNeeds } from './release-needs';
+import { observeLegReleases, observeMarkdownNeeds } from './release-needs';
 import { clampUnsignedList, marksOf, signedControlOf, unsignedAgentConfig } from './signed-control';
 import { nodeKeygen } from '../shared/commitSign.mjs';
 import type { PostedControl, PostedAttestation } from '../core/board';
@@ -749,6 +749,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   // R-BTN-10 (§4.3): the unconfirmed ends that named evidence, as the observation listed them, and
   // this run's answers for them — read after the number, posted with the board.
   let unconfirmed: UnconfirmedEnd[] = [];
+  let legReleases: string[] = [];
   let observation = 1;
   let evidence: EvidenceAttestation[] = [];
   // B-89: `busy` is another run's reading, not this run's post, and R-BTN-62 lets no number this
@@ -786,6 +787,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
       const o = await asResult(async () => {
         const got = await api.observation(true);
         unconfirmed = Array.isArray(got.unconfirmed) ? (got.unconfirmed as UnconfirmedEnd[]) : [];
+        legReleases = Array.isArray(got.leg_releases) ? got.leg_releases.filter((r): r is string => typeof r === 'string') : [];
         record = {
           ...(got.outside_work === true ? { outside: got as unknown as OutsideRecord } : {}),
           answers: Array.isArray(got.answers) ? got.answers : [],
@@ -839,9 +841,11 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
       }
     },
     buildPayload: async () => {
+      const metLegReleases = legReleases.length ? await observeLegReleases(legReleases) : [];
       const outputs = board!.outputEvidence.toSorted((a, b) => a.ticket.localeCompare(b.ticket) || a.ref!.localeCompare(b.ref!));
       const attestations = syncAttestations(board!.payload.attestations ?? [], evidence, outputs, observation);
-      return { ...board!.payload, sync_features: [SYNC_EVIDENCE, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}) };
+      return { ...board!.payload, sync_features: [SYNC_EVIDENCE, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}),
+        ...(metLegReleases.length ? { met_leg_releases: metLegReleases } : {}) };
     },
     statusOf: (id: string) => board!.statusOf(id),
     sleep,

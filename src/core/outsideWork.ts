@@ -142,10 +142,20 @@ export class OutsideWork {
       this.c.store.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', retryAfter, id);
       this.c.store.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
     }
+    this.place(id, g, step.reached, path, next, person ? this.c.now() + person.afterS * 1000 : null);
+  }
+
+  private place(id: string, g: Graph, station: string, path: Step[], next: string | null, expires: number | null) {
     this.c.store.exec(`UPDATE ticket_stations SET station = ?, path = ?, path_len = ?, to_end = ?, next_leg = ?, next_source = 'baton',
-      handoff_url = NULL, person_expires_at = ?, changed_at = ? WHERE ticket_id = ?`, step.reached, JSON.stringify(path), path.length, g.toEnd.get(step.reached) ?? 0, next,
-      person ? this.c.now() + person.afterS * 1000 : null, this.c.now(), id);
+      handoff_url = NULL, person_expires_at = ?, changed_at = ? WHERE ticket_id = ?`, station, JSON.stringify(path), path.length, g.toEnd.get(station) ?? 0, next,
+      expires, this.c.now(), id);
     this.setNext(id, next);
+  }
+
+  requeue(id: string, g: Graph, station: string, leg: string, path: Step[]) {
+    const pos = this.position(id);
+    if (!pos || (pos.station === station && pos.next_leg === leg && pos.path === JSON.stringify(path))) return;
+    this.place(id, g, station, path, leg, null);
   }
 
   queue(id: string) {

@@ -8,14 +8,14 @@
 
 import type { Graph } from '../core/graph';
 import { resolveLeg, resolveStation } from '../core/graph';
-import { checkOutputs } from '../core/validate';
+import { checkLegNeeds, checkOutputs, type LegNeed } from '../core/validate';
 import { baseChain, PATTERN_STEPS_MAX, unboundedAt, validate, type Resolve } from '../shared/schema.mjs';
 
 /** A leg script's result, one of §6.13's four shapes. `reached` names the station the leg rests
  * at: an outcome it reached, or its `from` when it gave the leg up (R-BTN-71). */
 export type LegResult =
   | { reached: string; next?: string | null; bars?: string[]; session?: string; not_before?: number; outputs?: unknown[] }
-  | { suspend: true; reached: string; next?: string | null; detail?: string; outputs?: unknown[] }
+  | { suspend: true; reached: string; next?: string | null; detail?: string; outputs?: unknown[]; needs?: LegNeed[] }
   | { end: 'done'; reached: string; next?: string | null; detail?: string; outputs?: unknown[] }
   | { release: string; reached: string; next?: string | null };
 
@@ -29,7 +29,7 @@ export const SCRIPT_RELEASE_REASONS = ['stale-board', 'cannot-finish:transient',
 export type Decision =
   | { kind: 'advance'; reached: string; leg: string; bars: string[]; session?: string; notBefore?: number; outputs?: unknown[] }
   | { kind: 'done'; reached: string; next?: string | null; detail?: string; outputs?: unknown[] }
-  | { kind: 'suspend'; reached: string; next: string | null; detail?: string; outputs?: unknown[] }
+  | { kind: 'suspend'; reached: string; next: string | null; detail?: string; outputs?: unknown[]; needs?: LegNeed[] }
   | { kind: 'release'; reason: string; reached: string; next: string | null };
 
 /** A script bug (§6.13): the result's pair does not follow the course file, so the leg is given
@@ -104,6 +104,16 @@ export function decide(result: unknown, g: Graph, legName: string, from: string)
   };
   const resolved = (name: string) => resolveStation(g, name) ?? name;
 
+  if ('needs' in result && result.needs !== undefined) {
+    if (!('suspend' in result) || result.suspend !== true || 'end' in result || 'release' in result
+      || typeof result.reached !== 'string' || resolved(result.reached) !== from
+      || nextLeaving(result.next, from) !== leg || (result.outputs != null && (!Array.isArray(result.outputs) || result.outputs.length))
+      || ('finished_self_loop' in result && result.finished_self_loop)) {
+      return bug('outside needs must suspend the current leg in place without outputs');
+    }
+    try { return { kind: 'suspend', reached: from, next: leg, needs: checkLegNeeds(result.needs), detail: result.detail }; }
+    catch (e) { return bug((e as Error).message); }
+  }
   if ('suspend' in result) {
     const reached = resolved(result.reached);
     if (!rests.has(reached)) return bug(`suspends at ${result.reached}, which is not ${from} or an outcome of ${leg}`);

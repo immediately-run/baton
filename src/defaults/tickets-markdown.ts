@@ -237,7 +237,7 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
       expedite: tags.includes('EXPEDITE'),
       depends_on: dep,
       ...(waits.length ? { depends_at: waits.map((ticket) => ({ ticket, done: true as const })) } : {}),
-      ...(needs.length ? { outside_needs: needs } : {}),
+      ...(fm.needs !== undefined ? { outside_needs: needs } : {}),
       blocked_by: [],
       repos: resolved as string[],
       rank: order != null ? Math.max(0, Math.round(order)) : null,

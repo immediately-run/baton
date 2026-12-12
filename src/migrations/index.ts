@@ -85,6 +85,7 @@ import sessionJoin from './0182_session_join.sql';
 import hardwareEnrollment from './0183_hardware_enrollment.sql';
 import queueHealthReport from './0186_queue_health_report.sql';
 import dropPolicyPins from './0188_drop_policy_pins.sql';
+import legNeeds from './0189_leg_needs.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
@@ -352,5 +353,6 @@ export const MIGRATIONS: Migration[] = [
       WHERE outcome = 'open' AND type IN ('baton.' || 'unclaimable', 'baton.' || 'runner-starved', 'baton.' || 'no-runner', 'baton.' || 'capability-missing')`, now());
   } },
   { id: 188, sql: dropPolicyPins },
+  { id: 189, sql: legNeeds },
   { id: 190, sql: arenaCapabilityTypes },
 ];

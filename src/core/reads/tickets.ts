@@ -101,8 +101,10 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
   const deps = cx.sql<{ depends_at: string }>('SELECT depends_at FROM tickets WHERE id = ?', id)[0];
   const waits = (JSON.parse(deps?.depends_at ?? '[]') as PostedDependency[])
     .filter((d) => !d.leg && 'done' in d && d.done).map((d) => d.ticket);
+  const needs = cx.core.blocks.outsideNeeds(id);
   return {
     ...shown,
+    ...(needs.length ? { outside_needs: needs } : {}),
     ...(waits.length ? { waits_for: waits } : {}),
     implied_station: station?.implied_station ?? null,
     ...(row ? {
