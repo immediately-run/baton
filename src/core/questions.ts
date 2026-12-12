@@ -620,20 +620,23 @@ export class Questions {
    *  leave it, person or runner, from the course graph — beside the packet's words. */
   needsYou(repository?: string) {
     const waiting = this.rows<{ ticket_id: string; leg: string; person_expires_at: number | null; course_id: string; repository_id: string; title: string;
-      question_id: string | null; url: string | null; severity: string | null; options_json: string | null; source: QuestionRow['source'] | null; run_id: string | null; end_detail: string | null }>(
+      question_id: string | null; url: string | null; severity: string | null; options_json: string | null; source: QuestionRow['source'] | null; run_id: string | null }>(
       `SELECT s.ticket_id, s.next_leg AS leg, s.person_expires_at, t.course_id, t.repository_id, t.title,
               CASE WHEN q.leg = s.next_leg THEN q.question_id END AS question_id,
               CASE WHEN q.leg = s.next_leg THEN q.url END AS url,
               CASE WHEN q.leg = s.next_leg THEN q.severity END AS severity,
               CASE WHEN q.leg = s.next_leg THEN q.options_json END AS options_json,
               CASE WHEN q.leg = s.next_leg THEN q.source END AS source,
-              CASE WHEN q.leg = s.next_leg THEN q.run_id END AS run_id,
-              (SELECT c.end_detail FROM claim_legs l JOIN claims c ON c.id = l.claim_id
-                WHERE l.run_id = q.run_id AND q.leg = s.next_leg AND q.source = 'needs-person') AS end_detail
+              CASE WHEN q.leg = s.next_leg THEN q.run_id END AS run_id
        FROM ticket_stations s JOIN tickets t ON t.id = s.ticket_id LEFT JOIN ticket_questions q ON q.ticket_id = s.ticket_id
        WHERE s.next_leg IS NOT NULL AND (q.ticket_id IS NULL OR q.answered_at IS NULL OR q.leg != s.next_leg)
        ${repository === undefined ? '' : 'AND t.repository_id = ?'}
        ORDER BY t.repository_id, s.ticket_id`, ...(repository === undefined ? [] : [repository]));
+    const endRuns = waiting.filter((w) => w.source === 'needs-person' && w.run_id != null).map((w) => w.run_id);
+    const ends = endRuns.length ? new Map(this.rows<{ run_id: string; end_detail: string | null }>(
+      `SELECT l.run_id, c.end_detail FROM json_each(?) r
+       JOIN claim_legs l ON l.run_id = r.value JOIN claims c ON c.id = l.claim_id`, JSON.stringify(endRuns))
+      .map((r) => [r.run_id, r.end_detail])) : null;
     const out: { ticket_id: string; leg: string; asks: string | null; title: string; question_id: string | null; url: string | null; severity: string | null; options: (QuestionOption & { action: string })[]; source: QuestionRow['source'] | null; text?: OwnerQuestion; expires_at?: number }[] = [];
     for (const w of waiting) {
       const g = this.c.graph(w.repository_id, w.course_id);
@@ -646,7 +649,8 @@ export class Questions {
         return { id, reached, action: optionAction(g!, reached),
           ...(shown?.label != null ? { label: shown.label, recommended: shown.recommended } : {}) };
       });
-      const text = built?.text ?? (w.end_detail != null ? { question: w.end_detail } : undefined);
+      const endDetail = w.source === 'needs-person' && w.run_id != null ? ends?.get(w.run_id) : null;
+      const text = built?.text ?? (endDetail != null ? { question: endDetail } : undefined);
       out.push({
         ticket_id: w.ticket_id, leg: w.leg, asks: def.asks, title: w.title, question_id: w.question_id, url: w.url, severity: w.severity,
         options, source: w.source, ...(text ? { text } : {}),
