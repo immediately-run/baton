@@ -6348,3 +6348,14 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-583:** the fix leg changed nothing although the review has one blocker (`src/runner/main.ts:293`). Answered `fix-question-6` with `fix`, on the owner's word.
   - **Landings:** the owner approved #865, #867, #830, #866, #836 and #827. They run one after another, each with a full suite. dibber#54 is merged.
 - **Autonomous handling:** a PR whose deploy needs a runner cutover should carry a block that a merge leg reads; no ticket yet.
+
+## 2026-12-13 00:45 — #865 freed 24 tickets; five stopped on dependencies, two of them on each other
+
+- **Host:** bering
+- **Tickets:** B-522, B-352, B-528, B-425, B-447
+- **Why it was needed:** #865 merged at 23:05 (51fa749ae) and closed the merged tickets that held 24 others back. Bering claimed them, and five implement legs suspended at `filed` with `baton.dependency`.
+- **Resolution:** none answered; a dependency is the owner's decision. Checked against main:
+  - **B-522 and B-352** (conditions 1823, 1827) each name the other. B-522 needs wants only for a course with no person's leg; B-352's item 8 builds on B-522. Answering `depend` on both would block both for good. Put to the owner: B-522 `go-on`, then B-352 on B-522.
+  - **B-425** (1825) names B-523, which is running; #868 declares it. **B-447** (1826) names B-560, which is itself stopped (1623); #869 declares it.
+  - **B-528** (1824) names B-544, which is itself stopped (1570) on B-524.
+- **Autonomous handling:** Baton should refuse or flag a proposed dependency that closes a circle; no ticket yet.
