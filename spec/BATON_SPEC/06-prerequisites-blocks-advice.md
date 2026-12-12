@@ -289,16 +289,20 @@ Not built, each a design its rule below still states:
     leg, its previous answer stays in history and does not close the new question. The entry
     also offers `park`, which holds the ticket (R-BTN-12; not built, B-544).
   - **A question from a leg's output.** A person's leg may declare `"question_from"`, a list of
-    `{"output": <name>, "option"?: <id>}`, each `option` one of its own `options`. When the leg
-    becomes the queued leg, Baton builds its question from the first entry whose output the run
-    whose arrival placed the ticket at its station returned inline (R-BTN-108), of schema
+    `{"leg": <producing runner leg>, "output": <name>, "option"?: <id>, "scoped_option"?: <id>}`.
+    An older entry without a `leg` is inert. When the person leg becomes queued, Baton builds
+    its question from the first entry matching the arrival run's recorded leg and an output it
+    returned inline (R-BTN-108), of schema
     `std:review-question@1` for an entry with an `option` and `std:owner-question@1` for one
     without. The output's `finding` and `question` are the question's text. An entry with an
     `option` replaces that option with one option per entry of the output's `options`,
     `<option>-<i>` (from 1), each reaching the named option's outcome, granting what it `grants`
     (R-BTN-63), and shown with the entry's
-    text, the output's `recommended` entry marked; one without leaves the leg's own options. The
-    leg's text never adds an option or chooses an outcome: the course does. When that run
+    text, the output's `recommended` entry marked. A `scoped_option` entry instead uses
+    `std:head-question@1` and requires `answer_source: person`. It names a declared option shown
+    and accepted only for that inline question. The applied answer's `ref` names the output and
+    run and includes the SHA-256 digest of the sorted head list serialized as JSON. The leg's
+    text never adds an option or chooses an outcome: the course does. When that run
     returned none of the named outputs inline in its schema, Baton builds no question from it.
   - **Which question.** A queued person's leg has at most one question, the first that applies:
     the `detail` of the end whose `error.needs-person` queued the leg (R-BTN-195); the one Baton

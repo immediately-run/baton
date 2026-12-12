@@ -459,7 +459,7 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(out.markers).toEqual([{ ticket: 'A', leg: 'run-tests', ref: sha(2), claim_nonce: 'n2' }]);
   });
 
-  it('S-BTN-230: a PR outside the home is gated by its own CI, never the owner (B-255); skip still waives', () => {
+  it('S-BTN-230: a PR outside the home is gated by its own CI, never the owner (B-255); old skip does not waive', () => {
     // The ticket's PR is in a code repository (B-182's plain-git home): the stub tests the home
     // repository's branch, so the forge's checks on the PR's head are its gate.
     const elsewhere = { repository: 'o/code', url: 'https://github.com/o/code/pull/1' };
@@ -477,16 +477,16 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(onCode(['success', null])).toMatchObject({ next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }] });
     expect(onCode([])).toMatchObject({ next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }] });
     expect(onCode([]).decisions).toBeUndefined();
-    // The owner's skip, given before, still waives the gate: the round reads the checks as ever.
-    expect(onCode(['failure'], [{ ticket: 'A', decision: 'run-tests-unreachable', answer: 'skip' }]).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+    // An old ticket-wide skip cannot waive a sibling repository’s CI.
+    expect(onCode(['failure'], [{ ticket: 'A', decision: 'run-tests-unreachable', answer: 'skip' }]).next).toEqual([{ leg: 'fix', state: 'ready', waiting_on: null }]);
     // After fix pushed and its CI went green, the round queues at fixed as at pr-open.
     const reviewed = { checks: ['success'], reviews: [{ author: 'r', state: 'CHANGES_REQUESTED' as const, submittedAt: T0, url: verdictRef(T0) }], pushes: [T0 - 1000, T0 + 10], pushedAt: T0 + 10 };
     expect(stationsPr({ tickets: [ticket('A', { repos: ['o/code'] })], facts: [pr({ number: 1, ...reviewed, ...elsewhere })], closed: new Set(), graph, repository: 'o/home', baton: { legs: reviewed.reviews.map(reviewRun) } }).stations.A)
       .toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready', waiting_on: null }] });
     // Two PRs in the home repository: the stub tests one branch, so the owner is still asked.
     const two = stationsPr({ tickets: [ticket('A')], facts: [pr({ number: 1, head: 'claude/A-1', commits: head }), pr({ number: 2, head: 'claude/A-2', commits: head })], closed: new Set(), graph, repository: 'o/home', baton: { legs: [] } }).stations.A;
-    expect(two.next).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'owner' }]);
-    expect(two.decisions?.[0]).toMatchObject({ id: 'run-tests-unreachable', question: 'The test gate cannot run on o/home#1, o/home#2 — skip it for this ticket?', options: [{ id: 'skip' }] });
+    expect(two.next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+    expect(two.decisions).toBeUndefined();
   });
 
   it('S-BTN-230: a home PR beside a sibling PR passes only when the home marker and the sibling CI are both green (B-255)', () => {

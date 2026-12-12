@@ -12,7 +12,7 @@ import type { SourceTicket } from './tickets-markdown';
 import type { Step } from '../core/graph';
 import { contentHeads, gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, fixQuestionDecision, recordedQuestion, reviewQuestionDecision } from './review-question';
-import { DEPENDENCY_OUTPUT, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
+import { DEPENDENCY_OUTPUT, HEAD_QUESTION_SCHEMA, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA, TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
 import type { ReviewQuestion } from '../core/validate';
 import { HOST_FLAKY_SCHEMA } from './host-flaky';
 
@@ -113,11 +113,14 @@ const CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
  * R-BTN-69 asks of the cycle `filed → delivered → filed`; every pass of it is a person's. */
 const DECIDE_INPUT = { answer: { from: 'decide.answer', required: false } };
 const DECIDE_REVIEW_INPUT = { ...DECIDE_INPUT, 'review-question': { from: 'review.review-question', required: false } };
+export const WAIVE_TESTS = 'waive-tests';
 export const DECIDE_LEG = {
   kind: 'person', asks: 'owner', answer_source: 'person',
   from: ['pr-open', 'reviewed', 'fixed', 'adjudicated'], to: ['reviewed', 'fixed', 'adjudicated'],
-  options: [{ id: 'fix', reached: 'reviewed', grants: ['review'] }, { id: 'retest', reached: 'fixed', grants: ['review'] }, { id: 'accept', reached: 'adjudicated' }],
-  question_from: [{ output: 'review-question', option: 'fix' }, { output: 'merge-question' }, { output: 'gate-question' }],
+  options: [{ id: 'fix', reached: 'reviewed', grants: ['review'] }, { id: 'retest', reached: 'fixed', grants: ['review'] }, { id: 'accept', reached: 'adjudicated' },
+    { id: WAIVE_TESTS, reached: 'fixed', grants: ['review'] }],
+  question_from: [{ leg: 'review', output: 'review-question', option: 'fix' }, { leg: 'merge', output: 'merge-question' },
+    { leg: 'run-tests', output: 'gate-question', scoped_option: WAIVE_TESTS }, { leg: 'run-tests', output: 'gate-unavailable' }],
   label: 'The owner decides',
 };
 
@@ -140,7 +143,8 @@ export const CREATE_PR_COURSE = {
   legs: {
     implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
     'run-tests': { from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], max_runs: 30, inputs: DECIDE_INPUT, outputs: {
-      'gate-question': { schema: OWNER_QUESTION_SCHEMA, required: false },
+      'gate-question': { schema: HEAD_QUESTION_SCHEMA, required: false },
+      'gate-unavailable': { schema: OWNER_QUESTION_SCHEMA, required: false },
       'host-flaky': { schema: HOST_FLAKY_SCHEMA, required: false },
     }, autonomous: true, label: 'Run the deterministic tests' },
     // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
@@ -152,7 +156,7 @@ export const CREATE_PR_COURSE = {
     'review-resolution': { from: ['fixed'], to: 'reviewed', max_runs: 30, autonomous: true, requires: { capabilities: ['inference:review'] }, label: 'Review the merge conflict resolution' },
     fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, inputs: DECIDE_REVIEW_INPUT, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
     adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', autonomous: true, label: 'The owner answers the last round' },
-    merge: { from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, inputs: DECIDE_INPUT, outputs: { 'merge-question': { schema: OWNER_QUESTION_SCHEMA, required: false }, 'gate-question': { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
+    merge: { from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, inputs: DECIDE_INPUT, outputs: { 'merge-question': { schema: OWNER_QUESTION_SCHEMA, required: false } }, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
     decide: DECIDE_LEG,
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
@@ -565,9 +569,8 @@ export interface CodeRepoEntry {
 interface PlaceInput {
   /** `open` (no counted marker tested the head), `green`, `red`; `ci` while the CI of a PR
    *  outside the home repository — which the gate reads in place of a marker (B-255) — is still
-   *  running or has reported nothing; `unreachable` when the gate cannot test the change: several
-   *  PRs in the home repository. */
-  gate: 'open' | 'green' | 'red' | 'ci' | 'unreachable';
+   *  running or has reported nothing. */
+  gate: 'open' | 'green' | 'red' | 'ci';
   commits: CommitEvent[];
   answers: Map<string, string>;
   roundAnswers: RoundAnswer[];
@@ -582,11 +585,9 @@ interface PlaceInput {
   position?: { station: string; path: Step[] };
   /** The PR whose last round asked for changes, when the forge gives its page. */
   url: string | null;
-  /** The PRs the gate cannot test, named for the owner's question. */
-  unreachable: string[];
 }
 
-const NO_GATE: PlaceInput = { gate: 'green', commits: [], answers: new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: [], current: [], legs: new Map(), questions: new Map() }, url: null, unreachable: [] };
+const NO_GATE: PlaceInput = { gate: 'green', commits: [], answers: new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: [], current: [], legs: new Map(), questions: new Map() }, url: null };
 
 const fixStart = (fix: RecordedLeg): string | undefined => {
   const value = fix.outputs?.find((o) => o.name === FIX_START && o.schema === FIX_START_SCHEMA)?.value as { sha?: string } | undefined;
@@ -680,13 +681,6 @@ const roundsDecision = (rounds: number, url: string | null): NonNullable<PostedS
  *  budget with no marker any PR reads. It asks the owner instead — `skip` waives the gate for
  *  this ticket — rather than looping. A PR outside the home is no longer one: its own CI is its
  *  gate (B-255). */
-export const UNREACHABLE = 'run-tests-unreachable';
-const unreachableDecision = (prs: string[], url: string | null): NonNullable<PostedStation['decisions']>[number] => ({
-  id: UNREACHABLE, leg: 'run-tests', asks: 'owner', ...(url ? { url } : {}),
-  question: `The test gate cannot run on ${prs.slice(0, 3).join(', ')}${prs.length > 3 ? ', …' : ''} — skip it for this ticket?`.slice(0, 200),
-  options: [{ id: 'skip' }],
-});
-
 /** Where one PR puts the ticket: the end of its timeline, and the queued leg leaving it. The
  *  course file's bounds decide what follows a verdict asking for changes once the rounds run out:
  *  the `adjudicate` leg when the course has one (`create-pr`, `create-spec`), else merge waiting
@@ -754,9 +748,6 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
     if (input.gate === 'open') return at(rest, path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
     if (input.gate === 'red') return at(rest, path, [{ leg: bounds.back, state: 'ready', waiting_on: null }]);
     if (input.gate === 'ci') return at(rest, path, [{ leg: 'merge', state: 'waiting', waiting_on: 'ci' }]);
-    if (input.gate === 'unreachable') {
-      return { ...at(rest, path, [{ leg: 'run-tests', state: 'waiting', waiting_on: 'owner' }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
-    }
   }
   // Adjudicated: merge, ready — or waiting on the owner when the answer parked it (the owner took
   // the change over by hand).
@@ -771,9 +762,6 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
       // red checks. A gate that cannot test the change asks the owner rather than looping.
       // B-255: the PRs outside the home are gated by their own CI — while it runs, or before it
       // reports, the round waits on `ci` (a short wait), never on the owner.
-      if (input.gate === 'unreachable') {
-        return { ...at(last, path, [{ leg: 'run-tests', state: 'waiting', waiting_on: 'owner' }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
-      }
       if (input.gate === 'open') return at(last, path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
       if (input.gate === 'red') return at(last, path, [{ leg: bounds.back, state: 'ready', waiting_on: null }]);
       if (input.gate === 'ci') return at(last, path, [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
@@ -1033,16 +1021,13 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       if (ev.kind === 'tests' && retestFix?.finished_at != null && postFixGates?.has(ev.m.sha)) ev.t = Math.max(ev.t, retestFix.finished_at);
     }
     const open = mine.filter((f) => f.state === 'open');
-    // The stub tests the home repository's one PR branch; several at home is a change it cannot
-    // test — the owner is asked (`skip` waives the gate) rather than the gate looping to its
-    // budget with no marker any PR reads (round 1, finding 2).
+    // Several home PRs need the gate leg's live reading and a head-bound owner question.
     const isHome = (f: PrFact) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
     const home = open.filter(isHome);
     const conflicts = new Set(home.flatMap((f) => counted.get(f)!.filter((m) => m.mergeConflict).map((m) => m.sha)));
     const lastReviewOrConflict = record.find((r) => r.ticket === t.id
       && (reviews.legs.has(r.evidence) || conflicts.has(r.evidence)));
     const pendingConflictReview = lastReviewOrConflict != null && conflicts.has(lastReviewOrConflict.evidence);
-    const unreachable = home.length <= 1 ? [] : open.map((f) => `${f.repository ?? ctx.repository ?? 'the home repository'}#${f.number}`);
     // B-255: a PR outside the home — a `repos:` repository's, B-182's plain-git home whose every
     // PR is on a code repository — is gated by its own CI, the forge's checks on its head, never
     // by the owner. Both halves must pass: the home PR's marker (exactly as before) and every
@@ -1054,13 +1039,11 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const siblings = open.filter((f) => !isHome(f));
     const ci = siblingCiOf(siblings);
     const hasDraft = open.some((f) => f.draft);
-    const gate: PlaceInput['gate'] = answers.get(UNREACHABLE) === 'skip' ? 'green'
-      : unreachable.length ? 'unreachable'
-        : homeGate === 'red' || ci === 'red' ? 'red'
-          : homeGate === 'open' ? 'open'
-            : ci === 'running' ? 'ci'
-              // Sync only reads. Queue the write-capable gate to clear drafts on green CI.
-              : hasDraft ? 'open' : 'green';
+    const gate: PlaceInput['gate'] = homeGate === 'red' && home.length === 1 || ci === 'red' ? 'red'
+      : home.length > 1 || homeGate === 'open' ? 'open'
+        : ci === 'running' ? 'ci'
+          // Sync only reads. Queue the write-capable gate to clear drafts on green CI.
+          : hasDraft ? 'open' : 'green';
     // The PR the owner reads: the newest open one with a verdict asking for changes, else the
     // first open one.
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === 'changes'));
@@ -1069,7 +1052,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const position = graph.legs?.reconcile && recorded?.path && ['pr-open', 'reviewed', 'fixed', 'adjudicated'].includes(recorded.station)
       ? { station: recorded.station, path: recorded.path } : undefined;
     const input = {
-      gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, position, questionFix, questionFixes, pendingConflictReview,
+      gate, commits, answers, roundAnswers, url, reviewFixes, reviews, position, questionFix, questionFixes, pendingConflictReview,
       reviewRuns: recorded?.run_counts?.review,
     };
     const fixedPlacement = position?.station !== 'fixed' || fact.state !== 'open' || pendingConflictReview ? undefined

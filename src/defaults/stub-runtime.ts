@@ -1,4 +1,5 @@
-import { DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } from '../core/decisionTypes';
+import { DECISION_TYPE_NAME, HEAD_QUESTION_SCHEMA, OWNER_QUESTION_SCHEMA, QUESTION_HEADS_MAX, REVIEW_QUESTION_SCHEMA, questionHeadSet } from '../core/decisionTypes';
+import { createHash } from 'node:crypto';
 import type { ReviewQuestion } from '../core/validate';
 import type { DecisionValue } from '../core/questions';
 import type { ResolvedInput } from '../core/contracts';
@@ -27,7 +28,7 @@ import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSe
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
-import { UNREACHABLE } from './course-pr';
+import { WAIVE_TESTS } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
@@ -273,13 +274,20 @@ function decideAnswer(ctx: LegCtx) {
   return answer?.value as DecisionValue | undefined;
 }
 
-function gateWaived(ctx: LegCtx): boolean {
-  const answer = decideAnswer(ctx);
-  const recent = ctx.snapshot?.path?.findLast((step) => ['decide', 'fix', 'fixed-by-hand'].includes(step.leg));
-  return recent?.leg === 'decide' && answer?.option === 'retest' && /^question:gate-question:\d+$/.test(answer.ref ?? '');
+function gateHeads(multiple: MultipleHomePrs) {
+  return multiple.prs.map((pr) => `${multiple.repository.toLowerCase()}#${pr.number}@${pr.headRefOid}`);
 }
 
-function ownerGateQuestion(reached: string, name: 'merge-question' | 'gate-question', question: string) {
+function gateWaived(ctx: LegCtx, multiple: MultipleHomePrs): boolean {
+  const answer = decideAnswer(ctx);
+  const recent = ctx.snapshot?.path?.findLast((step) => ['decide', 'fix', 'fixed-by-hand'].includes(step.leg)
+    || (step.leg === 'run-tests' && step.evidence != null));
+  if (recent?.leg !== 'decide' || answer?.option !== WAIVE_TESTS || multiple.prs.some((pr) => pr.sameRepository !== true)) return false;
+  const digest = createHash('sha256').update(questionHeadSet(gateHeads(multiple))).digest('hex');
+  return /^question:gate-question:\d+:[a-f0-9]{64}$/.test(answer.ref ?? '') && answer.ref!.endsWith(`:${digest}`);
+}
+
+function ownerGateQuestion(reached: string, name: 'merge-question' | 'gate-unavailable', question: string) {
   return { reached, next: 'decide', suspend: true as const, outputs: [{ name, schema: OWNER_QUESTION_SCHEMA, value: { question } }] };
 }
 
@@ -506,14 +514,16 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
     }
   }
-  const accepted = merge && ctx.snapshot?.path?.at(-1)?.leg === 'decide' ? decideAnswer(ctx) : undefined;
-  if (accepted?.option === 'accept' && /^question:gate-question:\d+$/.test(accepted.ref ?? '')) {
-    return ownerGateQuestion('adjudicated', 'gate-question', 'The gate tested no head. Close the extra PRs and retest, or send the change to fix.');
-  }
-  const waived = gateWaived(ctx) || ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === 'skip');
-  if (merge && !waived && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
-    const selected = await gateBranch(ctx, entry, repositories, ticketText);
-    if (selected) {
+  if (merge && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
+    const selected = await gateBranch(ctx, entry, repositories, ticketText).catch((error: unknown) => {
+      if (ctx.has_decide !== false && error instanceof MultipleHomePrs) return error;
+      throw error;
+    });
+    if (selected instanceof MultipleHomePrs) {
+      if (!gateWaived(ctx, selected)) return ownerGateQuestion(ctx.claim.station, 'merge-question',
+        'Several mapped PRs are still open and their current heads have no test waiver. Choose retest to run the gate again, or fix.');
+      text = `${text ?? ''}\n\nThe owner waived the home test gate only for these PR heads: ${gateHeads(selected).join(', ')}. Do not merge any other home head. Use the forge expected-head check for each merge, and stop if any head changed or the open set changed outside your merges.\n`;
+    } else if (selected) {
       // A claim can outlive a sync observation. Test the live pair rather than trusting a
       // trailer that this process cannot match to Baton's record of a completed gate run.
       const script = gateScript(ctx, course, shipped, sha);
@@ -976,14 +986,19 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   const siblings = ticketRepositories(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
-  if (gateWaived(ctx)) return { reached: station, next: reviewed ? 'merge' : 'review', tests: 'waived' };
   const selected = await gateBranch(ctx, entry, siblings, ticketText).catch((error: unknown) => {
     if (ctx.has_decide !== false && error instanceof MultipleHomePrs) return error;
     throw error;
   });
   if (selected instanceof MultipleHomePrs) {
-    const prs = selected.prs.slice(0, 12).map((number) => `#${number}`).join(', ');
-    return ownerGateQuestion(station, 'gate-question', `The gate cannot choose between mapped home PRs (${prs}${selected.prs.length > 12 ? ', and more' : ''}). Which action should Baton take?`);
+    if (gateWaived(ctx, selected)) return { reached: station, next: reviewed ? 'merge' : 'review', tests: 'waived' };
+    const heads = gateHeads(selected);
+    const prs = selected.prs.map(({ number, headRefOid }) => `#${number}@${headRefOid.slice(0, 10)}`).join(', ');
+    const question = `The gate cannot test several home PRs (${prs}). Waive tests for these heads, retest, or fix?`;
+    if (heads.length > QUESTION_HEADS_MAX || question.length > 256 || selected.prs.some((pr) => pr.sameRepository !== true)) {
+      return ownerGateQuestion(station, 'gate-unavailable', 'The gate cannot safely name all mapped home PR heads for a waiver. Reduce them to one and retest, or fix.');
+    }
+    return { reached: station, next: 'decide', suspend: true, outputs: [{ name: 'gate-question', schema: HEAD_QUESTION_SCHEMA, value: { question, heads } }] };
   }
   const draftAsk = { ...ctx, repositories: siblings, prRefs: ticketPrRefs(ticketText),
     branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) };

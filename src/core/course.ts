@@ -438,11 +438,15 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
       if (!person || !Array.isArray(l.question_from) || l.question_from.length > COURSE_LIST_MAX) {
         add('shape', `${at}.question_from`, 'question_from is a bounded list on a person leg');
       } else for (const [i, source] of l.question_from.entries()) {
-        if (!isObject(source) || Object.keys(source).some((k) => k !== 'output' && k !== 'option')
+        const producer = isObject(source) && typeof source.leg === 'string' && legs && own(legs, source.leg) ? legs[source.leg] : null;
+        if (!isObject(source) || Object.keys(source).some((k) => !['leg', 'output', 'option', 'scoped_option'].includes(k))
+          || ('leg' in source && (!isObject(producer) || producer.kind === 'person' || 'arrives' in producer))
           || typeof source.output !== 'string' || !NAME.test(source.output)
+          || ('scoped_option' in source && (!producer || l.answer_source !== 'person' || 'option' in source
+            || typeof source.scoped_option !== 'string' || !options.has(source.scoped_option)))
           || ('option' in source && (typeof source.option !== 'string' || source.option.length > 62 || !options.has(source.option)
             || [1, 2, 3, 4].some((i) => options.has(`${source.option}-${i}`))))) {
-          add('shape', `${at}.question_from.${i}`, 'name an output and optionally a declared option with room for distinct numbered replacements');
+          add('shape', `${at}.question_from.${i}`, 'name a producing runner leg and output, with a declared replacement or direct-answer scoped option if needed');
         }
       }
     }

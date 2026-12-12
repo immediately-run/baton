@@ -1944,12 +1944,16 @@ var require_saxes = __commonJS({
 var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
 var DECISION_TYPE_NAME = "std:decision@1";
 var OWNER_QUESTION_SCHEMA = "std:owner-question@1";
+var HEAD_QUESTION_SCHEMA = "std:head-question@1";
+var QUESTION_HEADS_MAX = 24;
+var questionHeadSet = (heads) => JSON.stringify([...heads].sort());
 var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
 var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
 var isDependencyAnswerId = (id) => id.startsWith(`${DEPENDENCY_OUTPUT}-`) && /^[1-9][0-9]*$/.test(id.slice(DEPENDENCY_OUTPUT.length + 1));
 var goOnLabel = (ticket) => `Go on without ${ticket}`;
 
 // src/defaults/stub-runtime.ts
+import { createHash as createHash3 } from "node:crypto";
 import { execFileSync as execFileSync3, spawn as spawn3 } from "node:child_process";
 import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync3, readFileSync as readFileSync3, realpathSync as canonicalPath, rmSync as rmSync4, symlinkSync, writeFileSync as writeFileSync4 } from "node:fs";
 import { hostname, tmpdir as tmpdir3 } from "node:os";
@@ -2112,12 +2116,12 @@ var HARNESS_ADAPTERS = [
   {
     name: "opencode",
     agentCommand: `opencode run --auto --model zai-coding-plan/glm-5.3 ${quotedBriefing}`,
-    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync3, homedir: homedir2, join: join8, env }) {
+    activityPaths(checkout, { createHash: createHash4, readdirSync: readdirSync3, homedir: homedir2, join: join8, env }) {
       const root = join8(env.XDG_DATA_HOME || join8(homedir2(), ".local", "share"), "opencode");
       const dashed = checkout.split("/").join("-");
       const paths = [join8(root, "opencode.db"), join8(root, "opencode.db-wal"), join8(root, "opencode.db-shm"), join8(root, "project", dashed)];
       const snapshots = join8(root, "snapshot");
-      const key = createHash3("sha1").update(checkout).digest("hex");
+      const key = createHash4("sha1").update(checkout).digest("hex");
       try {
         for (const instance of readdirSync3(snapshots)) paths.push(join8(snapshots, instance, key));
       } catch {
@@ -3342,6 +3346,7 @@ function readReviewDefault(text) {
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
 var DECIDE_INPUT = { answer: { from: "decide.answer", required: false } };
 var DECIDE_REVIEW_INPUT = { ...DECIDE_INPUT, "review-question": { from: "review.review-question", required: false } };
+var WAIVE_TESTS = "waive-tests";
 var VERDICT = /^<!--\s*baton:verdict\s+(approve|changes)\s*-->/;
 function verdictOf(r) {
   if (r.state === "APPROVED") return "approve";
@@ -3362,7 +3367,6 @@ function siblingCiOf(facts) {
   return "green";
 }
 var isReviewRound = (leg) => leg === "review" || leg === "review-resolution";
-var UNREACHABLE = "run-tests-unreachable";
 function branchMatches(pattern, branch) {
   const p = pattern.toLowerCase();
   const b = branch.toLowerCase();
@@ -4596,6 +4600,15 @@ var STD = Object.freeze({
     ...closed({ question: str({ minLength: 1, maxLength: 300 }), finding: str({ minLength: 1, maxLength: 300 }) }, ["question"]),
     "x-baton-view": { title: "{/question}", fields: [{ label: "finding", pointer: "/finding", as: "text" }] }
   },
+  "std:head-question@1": {
+    ...closed({ question: str(), heads: {
+      type: "array",
+      minItems: 2,
+      maxItems: 24,
+      items: str({ maxLength: 96, pattern: "^[A-Za-z0-9._:#/-]+@[0-9a-f]{40}([0-9a-f]{24})?$" })
+    } }, ["question", "heads"]),
+    "x-baton-view": { title: "{/question}" }
+  },
   "std:review-question@1": {
     ...closed({
       finding: str({ maxLength: 300 }),
@@ -5281,10 +5294,12 @@ async function verifyPrOpen(ask, run2) {
   throw new LegError("error.contract-output", `the implement agent exited 0, but no open PR on a branch matching ${patterns.join(" or ")} for ticket ${id} exists in ${read.join(" or ")} \u2014 open one from a matching branch with its head pushed, or the leg fails here`);
 }
 var MultipleHomePrs = class extends LegError {
-  constructor(prs) {
+  constructor(repository2, prs) {
     super("error.blocked", "cannot choose between several mapped open PRs in the home repository");
+    this.repository = repository2;
     this.prs = prs;
   }
+  repository;
   prs;
 };
 async function mappedHomePr(ask, run2) {
@@ -5301,7 +5316,7 @@ async function mappedHomePr(ask, run2) {
   if (!target) return void 0;
   const forge = forgeClient(target, { run: run2, checkout: ask.checkout });
   const prs = (await forge.listOpenPrs()).filter((pr2) => owns(ask, target.path, null, pr2));
-  if (prs.length > 1) throw new MultipleHomePrs(prs.map((pr2) => pr2.number));
+  if (prs.length > 1) throw new MultipleHomePrs(target.path, prs);
   if (!prs.length) return null;
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
@@ -6186,10 +6201,15 @@ function decideAnswer(ctx) {
   const answer = ctx.inputs?.find((i) => i.name === "answer" && i.from_leg === "decide" && i.schema === DECISION_TYPE_NAME);
   return answer?.value;
 }
-function gateWaived(ctx) {
+function gateHeads(multiple) {
+  return multiple.prs.map((pr) => `${multiple.repository.toLowerCase()}#${pr.number}@${pr.headRefOid}`);
+}
+function gateWaived(ctx, multiple) {
   const answer = decideAnswer(ctx);
-  const recent = ctx.snapshot?.path?.findLast((step) => ["decide", "fix", "fixed-by-hand"].includes(step.leg));
-  return recent?.leg === "decide" && answer?.option === "retest" && /^question:gate-question:\d+$/.test(answer.ref ?? "");
+  const recent = ctx.snapshot?.path?.findLast((step) => ["decide", "fix", "fixed-by-hand"].includes(step.leg) || step.leg === "run-tests" && step.evidence != null);
+  if (recent?.leg !== "decide" || answer?.option !== WAIVE_TESTS || multiple.prs.some((pr) => pr.sameRepository !== true)) return false;
+  const digest = createHash3("sha256").update(questionHeadSet(gateHeads(multiple))).digest("hex");
+  return /^question:gate-question:\d+:[a-f0-9]{64}$/.test(answer.ref ?? "") && answer.ref.endsWith(`:${digest}`);
 }
 function ownerGateQuestion(reached, name, question) {
   return { reached, next: "decide", suspend: true, outputs: [{ name, schema: OWNER_QUESTION_SCHEMA, value: { question } }] };
@@ -6388,14 +6408,22 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       }
     }
   }
-  const accepted = merge && ctx.snapshot?.path?.at(-1)?.leg === "decide" ? decideAnswer(ctx) : void 0;
-  if (accepted?.option === "accept" && /^question:gate-question:\d+$/.test(accepted.ref ?? "")) {
-    return ownerGateQuestion("adjudicated", "gate-question", "The gate tested no head. Close the extra PRs and retest, or send the change to fix.");
-  }
-  const waived = gateWaived(ctx) || ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === "skip");
-  if (merge && !waived && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
-    const selected = await gateBranch(ctx, entry, repositories, ticketText);
-    if (selected) {
+  if (merge && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
+    const selected = await gateBranch(ctx, entry, repositories, ticketText).catch((error) => {
+      if (ctx.has_decide !== false && error instanceof MultipleHomePrs) return error;
+      throw error;
+    });
+    if (selected instanceof MultipleHomePrs) {
+      if (!gateWaived(ctx, selected)) return ownerGateQuestion(
+        ctx.claim.station,
+        "merge-question",
+        "Several mapped PRs are still open and their current heads have no test waiver. Choose retest to run the gate again, or fix."
+      );
+      text = `${text ?? ""}
+
+The owner waived the home test gate only for these PR heads: ${gateHeads(selected).join(", ")}. Do not merge any other home head. Use the forge expected-head check for each merge, and stop if any head changed or the open set changed outside your merges.
+`;
+    } else if (selected) {
       const script = gateScript(ctx, course, shipped, sha3);
       const candidate = await checkCandidate(ctx, selected, sha3, script);
       const { base, tested, verdict, candidateTree } = candidate;
@@ -6854,14 +6882,19 @@ async function runTests(ctx, course, leg, shipped) {
   const siblings = ticketRepositories(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
-  if (gateWaived(ctx)) return { reached: station, next: reviewed ? "merge" : "review", tests: "waived" };
   const selected = await gateBranch(ctx, entry, siblings, ticketText).catch((error) => {
     if (ctx.has_decide !== false && error instanceof MultipleHomePrs) return error;
     throw error;
   });
   if (selected instanceof MultipleHomePrs) {
-    const prs = selected.prs.slice(0, 12).map((number2) => `#${number2}`).join(", ");
-    return ownerGateQuestion(station, "gate-question", `The gate cannot choose between mapped home PRs (${prs}${selected.prs.length > 12 ? ", and more" : ""}). Which action should Baton take?`);
+    if (gateWaived(ctx, selected)) return { reached: station, next: reviewed ? "merge" : "review", tests: "waived" };
+    const heads = gateHeads(selected);
+    const prs = selected.prs.map(({ number: number2, headRefOid }) => `#${number2}@${headRefOid.slice(0, 10)}`).join(", ");
+    const question = `The gate cannot test several home PRs (${prs}). Waive tests for these heads, retest, or fix?`;
+    if (heads.length > QUESTION_HEADS_MAX || question.length > 256 || selected.prs.some((pr) => pr.sameRepository !== true)) {
+      return ownerGateQuestion(station, "gate-unavailable", "The gate cannot safely name all mapped home PR heads for a waiver. Reduce them to one and retest, or fix.");
+    }
+    return { reached: station, next: "decide", suspend: true, outputs: [{ name: "gate-question", schema: HEAD_QUESTION_SCHEMA, value: { question, heads } }] };
   }
   const draftAsk = {
     ...ctx,

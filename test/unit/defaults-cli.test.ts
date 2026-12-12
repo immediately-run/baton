@@ -1793,27 +1793,32 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const deferred = await stub.run({ ...ctx('fixed'), ticket: { id: 'A-2', file: ticketFile } });
       expect(deferred).toEqual({ reached: 'fixed', next: 'review', suspend: true, tests: 'ci', repositories: ['acme/monorepo'] });
       expect(await stub.close(ctx('fixed'), deferred)).toBeNull();
-      // S-BTN-389: two mapped home PRs, and only the answer to that gate can waive it.
+      // S-BTN-389: only the explicit waiver for this exact set of live heads can pass.
       const pulls = [1, 2].map((number) => ({ number, state: 'open', head: { ref: `claude/A-1-${number}`, sha: tested, repo: { id: 1 } }, base: { repo: { id: 1 } } }));
       vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
-      // The forge client reads through the stubbed fetch only with a token; without one it runs the
-      // real `gh` (as on a developer's machine or in CI), which would reach github.com.
       vi.stubEnv('GH_TOKEN', 'test-token');
       const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
       const gateCtx = { ...ctx('pr-open'), forge_home: home, has_decide: true };
       const ask = await stub.run(gateCtx);
-      expect(ask).toMatchObject({ reached: 'pr-open', next: 'decide', suspend: true, outputs: [{ name: 'gate-question', value: { question: expect.stringContaining('#1, #2') } }] });
+      const heads = pulls.map(({ number }) => `example/home#${number}@${tested}`);
+      expect(ask).toMatchObject({ reached: 'pr-open', next: 'decide', suspend: true, outputs: [{ name: 'gate-question', value: { heads } }] });
       expect(await stub.close(gateCtx, ask)).toBeNull();
-      const after = (station: string, option: string, output: string) => ({ ...gateCtx, claim: { station },
+      const digest = createHash('sha256').update(JSON.stringify(heads)).digest('hex');
+      const after = (station: string, option: string, ref = `question:gate-question:1:${digest}`) => ({ ...gateCtx, claim: { station },
         snapshot: { sha: main, path: [{ leg: 'decide', reached: station }] },
-        inputs: [{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: { option, ref: `question:${output}:1` } }] });
-      expect(await stub.run(after('fixed', 'retest', 'gate-question'))).toEqual({ reached: 'fixed', next: 'review', tests: 'waived' });
-      expect(await stub.run(after('fixed', 'retest', 'review-question'))).toMatchObject({ reached: 'fixed', next: 'decide' });
+        inputs: [{ name: 'answer', from_leg: 'decide', schema: 'std:decision@1', value: { option, ref } }] });
+      expect(await stub.run(after('fixed', 'waive-tests'))).toEqual({ reached: 'fixed', next: 'review', tests: 'waived' });
+      expect(await stub.run(after('fixed', 'retest', 'question:gate-question:1'))).toMatchObject({ reached: 'fixed', next: 'decide' });
       const merge = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
-      const mergeCtx = after('adjudicated', 'accept', 'gate-question');
+      const mergeCtx = after('adjudicated', 'waive-tests');
+      pulls[1].head.sha = main;
+      expect(await stub.run(after('fixed', 'waive-tests'))).toMatchObject({ next: 'decide', outputs: [{ name: 'gate-question', value: { heads: [heads[0], `example/home#2@${main}`] } }] });
       const askedAgain = await merge.run(mergeCtx);
-      expect(askedAgain).toMatchObject({ reached: 'adjudicated', next: 'decide', outputs: [{ name: 'gate-question', value: { question: expect.stringContaining('tested no head') } }] });
+      expect(askedAgain).toMatchObject({ reached: 'adjudicated', next: 'decide', outputs: [{ name: 'merge-question' }] });
       expect(await merge.close(mergeCtx, askedAgain)).toBeNull();
+      pulls.splice(0, 1);
+      // A single PR goes down the normal candidate path, not through the waiver.
+      await expect(stub.run(after('fixed', 'waive-tests'))).rejects.toThrow(/claude\/A-1-2/);
       // No worktree is left behind.
       expect(g('worktree', 'list').split('\n')).toHaveLength(1);
     } finally {
