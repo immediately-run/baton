@@ -15,7 +15,7 @@ description: "Main's REST PR reader needs about 500 requests a sync and refuses 
 **Brief:** the owner, 2026-12-06 (in the owner-question routing session, a Claude Code cloud session), after the sync at main
 refused at its request budget: of the fixes offered, "implement graphql in forge proxy only to the degree that sync
 needs it", and then "yes" to filing this ticket and its fieldhouse half. This narrows the owner's 2026-11-19 ruling
-("Let's cut graphql", [B-269](B-269.mdx)) for the sync's own reads. Everything else stays REST.
+("Let's cut graphql", [B-269](archive/B-269.mdx)) for the sync's own reads. Everything else stays REST.
 
 On 2026-12-06 [#704](https://github.com/immediately-run/baton/pull/704) moved `baton-sync.yml`'s CLI pin from
 `d8f10fc0` to `6d4dbc8c`. The first sync there ([run 47664538231](https://github.com/immediately-run/baton/actions/runs/47664538231))
@@ -36,7 +36,7 @@ question nor B-449's fix question, and tickets strand at `fixed` (see
 **Behind the gate:** the sync in Actions calls GitHub directly. A sync a runner pulls behind fieldhouse's
 forge gate also needs fieldhouse's allowlist of these queries, [fieldhouse FLDH-122](https://github.com/immediately-run/fieldhouse/blob/main/tickets/FLDH-122.mdx).
 
-**Related:** [B-269](B-269.mdx) (REST, never GraphQL); B-437, B-449 (the questions the old pin cannot place);
+**Related:** [B-269](archive/B-269.mdx) (REST, never GraphQL); B-437, B-449 (the questions the old pin cannot place);
 B-346 (`npm run check:pins`).
 
 ## What is wrong today
