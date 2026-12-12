@@ -191,6 +191,7 @@ import { listSecrets, replaceRunnerKey, secretAdmin, updateOwnerSeed } from './s
 import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
 import { clientVersion, packageVersion, workingTreeOf } from '../src/client/version.mjs';
+import { compareVersions, parseVersion } from '../src/shared/versions.mjs';
 
 /** The package the pinned release command names (B-138): `npx --yes @immediately-run/baton@<version>`. */
 export const PINNED_PACKAGE = '@immediately-run/baton';
@@ -274,7 +275,7 @@ export function duration(v) {
   return Number(m[1]) * UNITS[m[2]];
 }
 
-/** The version of the package this CLI ships in — the pin the B-138 refusal names — and the
+/** The version of the package this CLI ships in and the
  *  `Baton-Client` value every request names (R-BTN-197, B-254): `src/client/version.mjs`'s, the leaf
  *  the runner's bundle also takes, re-exported where they have always been imported from. */
 export { clientVersion, packageVersion, workingTreeOf } from '../src/client/version.mjs';
@@ -283,10 +284,40 @@ export { clientVersion, packageVersion, workingTreeOf } from '../src/client/vers
  *  suggested command must survive a key path with a space in it. */
 const sh = (v) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(v) ? v : `'${v.replaceAll("'", `'\\''`)}'`);
 
-/** The B-138 refusal: the pinned command for the same argv, so the operator copies it. */
-function workingTreeRefusal(argv) {
-  const version = packageVersion();
-  return `an owner or administrator key runs a released CLI only — this one runs from the git working tree at ${workingTreeOf()}, whose code a push changes (B-138). Run the pinned release instead: npx --yes ${PINNED_PACKAGE}@${version ?? '<version>'} ${argv.map(sh).join(' ')} — or pass --dev to override, for this checkout's own development`;
+/** B-469: only public package metadata goes into the hint. A local tag does not prove
+ *  publication, so an unavailable registry leaves the version for the operator to verify. */
+async function publishedPin() {
+  const checkout = packageVersion();
+  if (checkout == null || !parseVersion(checkout)) return null;
+  try {
+    const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(PINNED_PACKAGE)}`, {
+      headers: { Accept: 'application/vnd.npm.install-v1+json' },
+      redirect: 'error', signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) return null;
+    const { versions } = await response.json();
+    if (!versions || typeof versions !== 'object' || Array.isArray(versions)) return null;
+    let pin = null;
+    for (const version of Object.keys(versions)) {
+      if (parseVersion(version) && compareVersions(version, checkout) <= 0 && (pin == null || compareVersions(version, pin) > 0)) pin = version;
+    }
+    return pin;
+  } catch {
+    return null;
+  }
+}
+
+/** The B-138 refusal: the pinned command for the same argv. */
+async function workingTreeRefusal(argv) {
+  const version = await publishedPin();
+  const pin = version == null
+    ? `Could not confirm a published version at or below this checkout's version. Check npm view ${PINNED_PACKAGE} version and replace <version> with a published version.`
+    : `${version} is the newest published version at or below this checkout's version.`;
+  return `an owner or administrator key runs a released CLI only — this one runs from the git working tree at ${workingTreeOf()}, whose code a push changes (B-138).
+${pin}
+Run the pinned command outside the Baton checkout: npx can select the local package here. Adjust any relative paths for the new directory.
+  npx --yes ${sh(`${PINNED_PACKAGE}@${version ?? '<version>'}`)} ${argv.map(sh).join(' ')}
+Or pass --dev to override, for this checkout's own development.`;
 }
 
 /** Where `--dev` sits as this guard's flag, not as a flag *value* (round 1): `--capabilities
@@ -1405,7 +1436,7 @@ Example: baton report soak docs --max-idle-share 10 --json
     if (dev.length > 0 && dev.length === argv.slice(0, end).reduce((n, a) => n + (a === '--dev' ? 1 : 0), 0)) {
       argv = argv.filter((_, i) => !dev.includes(i));   // every --dev sits in flag position: the override
     } else if (workingTreeOf() != null) {
-      throw new Error(workingTreeRefusal(argv));
+      throw new Error(await workingTreeRefusal(argv));
     }
   }
   if (argv[0] === 'test-course') return testCourse(argv.slice(1));
