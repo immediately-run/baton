@@ -94,14 +94,6 @@ export class Stations {
       if (!g) continue;
       const prev = t.station;
       const given = stations.get(id.slice(repo.length + 1));
-      // A returning ticket may have missed the registry change while off the live board.
-      if (prev) {
-        const station = this.renamePosition(id, g, prev.station);
-        if (station !== prev.station) {
-          prev.station = station;
-          prev.to_end = g.toEnd.get(station) ?? 0;
-        }
-      }
       if (!given && prev) continue;
       const station = prev?.station ?? g.start;
       const path = prev ? JSON.parse(prev.path) as Step[] : [];
@@ -237,6 +229,18 @@ export class Stations {
   recheckCourse(repo: string, course: string, previous: Graph | null = null) {
     const g = this.graph(repo, course);
     if (!g) return;
+    // A retained position can outlast the alias itself. Carry it over at registry acceptance,
+    // even if its ticket is absent, rather than rewriting the position on a later repost.
+    if (g.stationRenames.size || g.legRenames.size) {
+      for (const t of this.rows<{ ticket_id: string; station: string; next_leg: string | null }>(
+        `SELECT s.ticket_id, s.station, s.next_leg FROM ticket_stations s
+         WHERE s.repository_id = ? AND s.detached_course_id = ?
+           AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.id = s.ticket_id)`, repo, course)) {
+        this.renamePosition(t.ticket_id, g, t.station);
+        const leg = t.next_leg == null ? null : resolveLeg(g, t.next_leg) ?? t.next_leg;
+        if (leg !== t.next_leg) this.exec('UPDATE ticket_stations SET next_leg = ? WHERE ticket_id = ?', leg, t.ticket_id);
+      }
+    }
     // Carry the failed leg through renames both during the hold and after the alarm lifts it.
     for (const [oldLeg, leg] of g.legRenames) {
       this.exec(`UPDATE ticket_overrides SET exhausted_retry_position = json_set(exhausted_retry_position, '$.leg', ?)

@@ -82,7 +82,7 @@ export interface Ctx {
    *  request's transaction has committed. */
   dispatch: (kind: 'mirror' | 'sync', ticketId: string) => void;
   /** R-BTN-75: whether a claim holds a ticket moves its blocked state; each change says so. */
-  blocks: Pick<Blocks, 'held' | 'batch' | 'answerPosted' | 'postedDecision' | 'closeDecisions' | 'write'>;
+  blocks: Pick<Blocks, 'held' | 'batch' | 'answerPosted' | 'postedDecision' | 'closeDecisions' | 'write' | 'positionChanged'>;
   noProgress?: Pick<NoProgress, 'ended' | 'settle' | 'settleRepository'>;
   /** R-BTN-81, R-BTN-85: the ticket's history and Baton's disagreements with git. */
   history: Pick<History, 'record' | 'discrepancy'>;
@@ -2354,6 +2354,7 @@ export class Claims {
     // on the end's event, as an advance does.
     const localOrder = e.local_order && (finished || e.unsupported) ? { leg: this.runningLeg(c.id)?.leg ?? null, ...e.local_order } : null;
     this.finish(c.id, c.ticket_id, e.status, e.end_reason, `runner:${runnerId}`, { ended_at_sha: e.ended_at_sha, detail: e.detail, error: e.error, reached, finished, evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: e.next, localOrder });
+    if (e.status === 'completed' && finished && e.end_reason === 'done') this.c.blocks.positionChanged(c.ticket_id);
     if (e.unsupported) this.c.conditions.unsupported(c.ticket_id, c.id, endingRun, e.unsupported);
     return { ok: true, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
   }

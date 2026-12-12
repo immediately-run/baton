@@ -60,13 +60,16 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
     // The merge leg archives the ticket; the archive's sync takes its number and posts it before
     // W1's /end arrives (git first, R-BTN-8).
     git.close('T-1', 'done');
+    git.add('T-2', { depends_at: [{ ticket: 'T-1', at: ['merged'] }, { ticket: 'T-1', reached: ['merged'] }] });
     expect(await git.post()).toMatchObject({ status: 200, stale_released: 0 });
     await never();
     // The earlier closure does not confirm the end. The next accepted read sees it absent.
     expect((await endClaim('vm-a', w1.secret, c.claim_id, { end_reason: 'done', reached: 'merged' })).status).toBe(200);
     expect(await claimRow(c.claim_id)).toMatchObject({ status: 'completed', end_reason: 'done', confirmed_at: null });
+    expect(await recommended(w2.id)).toEqual(['docs:T-2']);
     expect(await git.refresh()).toMatchObject({ confirmed: 1 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBe(t);
+    expect(await recommended(w2.id)).toEqual(['docs:T-2']);
     expect(await rows(`SELECT kind FROM events WHERE claim_id = ? AND kind = 'advanced'`, c.claim_id)).toHaveLength(7);
 
     // The archive preceded /end, but if the ticket returns it is already at Baton's end.
@@ -77,7 +80,7 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
     git.add('T-1'); // The repost implies filed, not merged.
     expect(await git.post({ closed: [] })).toMatchObject({ status: 200 });
     expect(await position()).toEqual(merged);
-    await never();
+    expect(await recommended(w2.id)).toEqual(['docs:T-2']);
   });
 
   it('a closure reported before the claim’s latest advance does not confirm a later done: only a newer one does', async () => {

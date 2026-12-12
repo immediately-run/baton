@@ -386,8 +386,8 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
   const upserted: string[] = [];
   const renumbered: { from: string; to: string; key: string }[] = [];
   const closingPositions = new Map<string, ClosingPosition>();
-  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null }>(
-    'SELECT local_id, row_hash, key, path, parent FROM tickets WHERE repository_id = ?', r).map((x) => [x.local_id, x]));
+  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null; course_id: string }>(
+    'SELECT local_id, row_hash, key, path, parent, course_id FROM tickets WHERE repository_id = ?', r).map((x) => [x.local_id, x]));
   // R-BTN-86 (§4.6): each posted parent becomes a stored qualified id — or none, logged
   // `parent-invalid` — judged here, inside the transaction, against the board it holds: this
   // post's parents beside the stored ones (the closed tickets count as known, leaves of the
@@ -490,6 +490,8 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     }
     core.blocks.forget(id);
     core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
+    // Keep the course identity for graph renames while the ticket is off the board.
+    core.store.exec('UPDATE ticket_stations SET detached_course_id = ? WHERE ticket_id = ? AND detached_course_id IS NOT ?', had.course_id, id, had.course_id);
     core.store.exec('DELETE FROM tickets WHERE id = ?', id);
     core.queues.touch(id);
     deleted++;

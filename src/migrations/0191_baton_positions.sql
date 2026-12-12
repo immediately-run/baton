@@ -20,6 +20,7 @@ CREATE TABLE ticket_stations (
   implied_station TEXT,
   repository_id TEXT GENERATED ALWAYS AS (substr(ticket_id, 1, instr(ticket_id, ':') - 1))
     REFERENCES repositories(id) ON DELETE CASCADE,
+  detached_course_id TEXT,
   migrated_queue INTEGER NOT NULL DEFAULT 0
 );
 INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source,

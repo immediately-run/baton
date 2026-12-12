@@ -111,11 +111,17 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     expect((await claimItem('test', w3.secret, { ticket_id: 'docs:T-3' })).status).toBe(200);
   });
 
-  it('a station rename carries a held claim and an unheld queue, even without a posted position', async () => {
+  it.each([false, true])('a station rename carries a held claim and an unheld queue (unheld absent: %s)', async (absent) => {
     const w1 = await register('vm-a');
     const w2 = await register('vm-b');
     const held = await claimItem('vm-a', w1.secret, { ticket_id: 'docs:T-1' });
     expect(held.status).toBe(200);
+    if (absent) {
+      git.tickets.delete('T-2');
+      delete git.stations['T-2'];
+      expect(await git.post()).toMatchObject({ status: 200, deleted: 1 });
+      expect(await rows('SELECT id FROM tickets WHERE id = ?', 'docs:T-2')).toEqual([]);
+    }
     const { reviewed, ...stations } = roadmapPr.stations;
     const renamed = (station: string) => station === 'reviewed' ? 'checked' : station;
     const legs = Object.fromEntries(Object.entries(roadmapPr.legs).map(([id, leg]) => [id, {
@@ -130,6 +136,22 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
       { station: 'checked', path_len: 4, next_leg: 'fix' },
     ]);
     expect((await beat('vm-a', w1.secret)).json.claim).toMatchObject({ station: 'checked' });
+    if (absent) {
+      // The rename was applied while T-2 was absent. It survives the alias being removed
+      // before a plain repost, which supplies neither a registry nor a position hint.
+      git.registry = [course(5, 3, { course: { ...roadmapPr, stations: { ...stations, checked: reviewed }, legs } })];
+      expect(await git.post()).toMatchObject({ status: 200 });
+      expect(await rows('SELECT version FROM courses WHERE id = ?', 'roadmap-pr')).toEqual([{ version: 5 }]);
+      const position = () => rows('SELECT station, path, next_leg FROM ticket_stations WHERE ticket_id = ?', 'docs:T-2');
+      const retained = await position();
+      git.add('T-2', { rank: 2 });
+      delete git.stations['T-2'];
+      expect(await git.post({ registry: undefined })).toMatchObject({ status: 200 });
+      expect(await position()).toEqual(retained);
+      // The board dropped the ready offer on removal; a fresh reading can restore it.
+      git.place('T-2', placed('checked', [...REVIEWED, ['fix', 'fixed'], ['review', 'checked']], [['fix', 'ready']]));
+      expect(await git.refresh({ registry: undefined })).toMatchObject({ status: 200 });
+    }
     expect(await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-2' })).toMatchObject({
       status: 200, json: { station: 'checked', legs: ['fix'] },
     });
