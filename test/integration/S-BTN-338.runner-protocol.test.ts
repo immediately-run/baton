@@ -18,7 +18,7 @@ it('names the missing schema for the queued leg, reports the runner, and leaves 
   git.registry = [course(3, 3, { course: { ...roadmap, legs: { ...roadmap.legs,
     review: { ...roadmap.legs.review, outputs: { question: { schema } } },
   } } })];
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['ASK'])).status).toBe(200);
   await cutover(start);
   await setClock(start + 15 * 60_000);
 
@@ -86,7 +86,7 @@ it('matches nested output dependencies and names the incompatible runner before 
       { id: refinement, digest: 'b'.repeat(64), schema: { type: 'object', 'x-baton-base': schema, properties: { question: { $ref: field } } } },
     ],
   })];
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['ASK'])).status).toBe(200);
   await cutover(start);
   const old = await register('vm-a', { protocol: runnerProtocol([]) });
   const current = await register('vm-b', { protocol: runnerProtocol([schema, field]) });

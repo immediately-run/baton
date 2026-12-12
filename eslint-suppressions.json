@@ -84,11 +84,6 @@
       "count": 1
     }
   },
-  "test/integration/B-175.check-conclusions.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "test/integration/B-235.event-lookups.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2

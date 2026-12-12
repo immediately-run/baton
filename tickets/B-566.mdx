@@ -5,7 +5,7 @@ topics: [baton, adoption]
 owns: {}
 prs: []
 title: "B-566 — Delete the mirror, cutover and modes once docs has cut over"
-depends_on: []
+depends_on: [B-597]
 order: 1345
 tags: [roadmap-item]
 project: baton
@@ -20,7 +20,7 @@ updated: 2026-12-12
 
 **Review:** H2.
 
-**Depends on:** the owner cutting docs over on production (R-BTN-28's one-way act). That cut-over is a live act on a running Baton and is not this ticket's to perform; a session that finds docs still in shadow mode stops and says so. **Related:** B-565.
+**Depends on:** B-597 (the `floors` knob, which must hold every arena's floors before the named floors go), and the owner cutting docs over on production (R-BTN-28's one-way act). That cut-over is a live act on a running Baton and is not this ticket's to perform; a session that finds docs still in shadow mode stops and says so. **Related:** B-565.
 
 ### What happens now
 
@@ -58,3 +58,5 @@ The person need is met. Step 1's check reads the live arenas: docs is to leave t
 a session that finds docs still registered stops and says so, as the Depends on line says._
 
 _(2026-12-12: the owner ran `baton admin -i … repos` and reported in the bering supervisor's session: "docs is missing"; `repo retire docs` answered `not-found: docs is not registered`. docs is gone from the production registry; its rows remain until B-593's purge.)_
+
+_(2026-12-12: the implement leg found that B-293's code was never built (#861). The owner agreed to file B-597 for it; this ticket waits on it.)_
