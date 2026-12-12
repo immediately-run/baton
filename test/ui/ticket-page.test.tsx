@@ -28,7 +28,7 @@ const show = (over: Partial<TicketShow> = {}): TicketShow => ({
   children: [{ ticket_id: 'docs:T-2', station: 'station-a' }],
   station: { station: 'station-b', path: [{ leg: 'leg-a', reached: 'station-b' }], next_leg: 'leg-b', to_end: 2 },
   position: { station: 'station-b', path_len: 1, next_leg: 'leg-b', next_source: 'course' },
-  last_written_by: { pusher: 'a-person', commit: 'abcdef0123456789', at: NOW - HOUR, human: true },
+  last_written_by: { pusher: 'a-person', commit: 'abcdef0123456789', at: NOW - HOUR, landing_role: 'human_owner' },
   state: 'running', reasons: [],
   detail: { claim_id: 7, runner_id: 1, hostname: 'host-one', session_name: 'sess-one', leg: 'leg-b', since: NOW - HOUR, lease_ends_at: NOW + HOUR, stalled: false, alive: true, condition_wait: null },
   claim: {
@@ -101,7 +101,7 @@ describe('the ticket page’s sections (B-210)', () => {
     const forge = within(head).getByRole('link', { name: /tickets\/T-1\.mdx/ });
     expect([forge.getAttribute('href'), forge.textContent]).toEqual(['https://github.com/example-org/docs/blob/main/tickets/T-1.mdx', 'tickets/T-1.mdx (github.com)']);
     expect(head.textContent).toContain('a-person at abcdef01');
-    expect(head.textContent).toContain('human');
+    expect(head.textContent).toContain('human owner account Landing account only; not proof of authorship, who drove a session, or authority.');
 
     const position = section('Position');
     expect(position.textContent).toContain('leg-a → station-b');

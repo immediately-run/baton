@@ -73,7 +73,11 @@
 //   baton owner -i KEY bar lift REPO ID
 //   baton owner -i KEY settings REPO [--required-bar LEG|'*' --course C|'*' [--except a,b] --tag-prefix P]… | --no-required-bars
 //                             [--code-repos [<forge>:]<owner>/<name>[@<host>],… | none] [--forge-ids <repo id>,<owner id>]   (B-182, R-BTN-140)
-//                             [--pushers <forge user id>[@<host>],… | none]                                                          (B-182, R-BTN-139)
+//                             [--pushers (login|id)[@host],… | none] [--yes]                                                         (B-573, R-BTN-139)
+//                Pusher lookups use <FORGE>_TOKEN on the public forge only. For a self-hosted forge,
+//                set BATON_<FORGE>_PUSHER_ORIGIN (e.g. https://git.example.com:8443, no path or
+//                trailing slash) and BATON_<FORGE>_PUSHER_TOKEN. Without a matching credential,
+//                use id[@host] to write; owner grants displays the stored ID without a login.
 //                [--retry 1h,4h --max-failed 3 | --retry default] [--transcript-repos a,b]
 //                [--runner-fault-tickets 3 --runner-fault-window 15m | --runner-fault-tickets default]
 //                [--unblocked-workflow .github/workflows/F.yml | --unblocked-workflow none] [--remind-after 24h]
@@ -177,6 +181,7 @@
 // The URL is `--url`, else BATON_URL, else the home in force's origin (B-121), else
 // https://baton.immediately.run.
 import { git } from '../src/defaults/git.mjs';
+import { provenanceLabel, PROVENANCE_LIMIT } from '../src/shared/provenanceLabel.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -353,7 +358,7 @@ function devFlagPositions(argv) {
  * @param {(path: string) => string} [readKey]
  * @param {(path: string) => string} [readJson]
  * @param {{repository: string | null, names: string[]} | null} [home]
- * @returns {{method: string, path: string, body?: Record<string, unknown>, file?: string, readFile?: string, confirm?: {question: string, yes: boolean}, stopLookup?: string, preflight?: {method: string, path: string, question: string}, yes?: boolean, resolveCodeRepos?: {repository: string, offline: {repo_id: string, owner_id: string} | null}}}
+ * @returns {{method: string, path: string, body?: Record<string, unknown>, file?: string, readFile?: string, confirm?: {question: string, yes: boolean}, stopLookup?: string, preflight?: {method: string, path: string, question: string}, yes?: boolean, resolveCodeRepos?: {repository: string, offline: {repo_id: string, owner_id: string} | null}, resolvePushers?: {repository: string, entries: PusherEntry[], yes: boolean}}}
  */
 export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? p : readFileSync(p, 'utf8').trim()), readJson = (p) => readFileSync(p, 'utf8'), home = null) {
   const [cmd, ...rest] = argv;
@@ -754,7 +759,8 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       } };
     }
     if (cmd === 'settings') {
-      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'max-failed', 'exhausted-retry', 'transcript-repos', 'unblocked-workflow', 'remind-after', 'code-repos', 'forge-ids', 'pushers'], 1);
+      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys', 'yes'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'max-failed', 'exhausted-retry', 'transcript-repos', 'unblocked-workflow', 'remind-after', 'code-repos', 'forge-ids', 'pushers'], 1);
+      const repository = repoOrHome(positional[0], home);
       const body = {};
       if (flags['api-keys'] && flags['no-api-keys']) throw new Error('choose --api-keys or --no-api-keys');
       if (flags['api-keys'] || flags['no-api-keys']) body.api_keys = !!flags['api-keys'];
@@ -797,15 +803,18 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
           body.code_repos = entries;
           // B-121: the repository the resolver reads is the PUT's own — the positional, or the
           // home in force's when the position is omitted.
-          if (entries.some((e) => e.repo_id == null)) resolveCodeRepos = { repository: repoOrHome(positional[0], home), offline };
+          if (entries.some((e) => e.repo_id == null)) resolveCodeRepos = { repository, offline };
         }
       }
-      // B-182 (R-BTN-139): the owners' pushers, host-qualified — `id[@host]`, a comma list, or
-      // `none` to clear; a host-less entry is the home's host.
-      if (flags.pushers !== undefined) body.pushers = flags.pushers === 'none' ? null : pushersSpec(flags.pushers);
-      if (!Object.keys(body).length) throw new Error('baton owner settings REPO names at least one setting');
-      // B-121: the repository may come from the home in force when the position is omitted.
-      return { method: 'PUT', path: `/v1/owner/${repoOrHome(positional[0], home)}/settings`, body, ...(resolveCodeRepos ? { resolveCodeRepos } : {}) };
+      let resolvePushers = null;
+      if (flags.pushers === 'none') body.pushers = null;
+      else if (flags.pushers !== undefined) {
+        const entries = pushersSpec(flags.pushers);
+        if (entries.some((e) => 'login' in e)) resolvePushers = { repository, entries, yes: !!flags.yes };
+        else body.pushers = entries;
+      }
+      if (!resolvePushers && !Object.keys(body).length) throw new Error('baton owner settings REPO names at least one setting');
+      return { method: 'PUT', path: `/v1/owner/${repository}/settings`, body, ...(resolveCodeRepos ? { resolveCodeRepos } : {}), ...(resolvePushers ? { resolvePushers } : {}) };
     }
     if (cmd === 'courier' && rest[0] === 'add') {
       const { flags, positional } = parseArgs(rest.slice(1), [], ['key', 'asks'], 1);
@@ -888,6 +897,9 @@ function jsonArg(v, readJson) {
   }
 }
 
+const publicForges = { 'github.com': 'github', 'gitlab.com': 'gitlab', 'gitea.com': 'gitea' };
+const publicForge = (host) => Object.hasOwn(publicForges, host) ? publicForges[host] : undefined;
+
 /** B-182 (R-BTN-140): one `--code-repos` entry as the operator writes it —
  *  `[<forge>:]<path>[@<host>]`, a comma list. Omitted forge and host are the home's (the
  *  resolver fills them from the home's registration); a well-known host implies its forge.
@@ -895,7 +907,6 @@ function jsonArg(v, readJson) {
  *  reads them from the entry's forge before the PUT goes out. Pure, beside `plan`. */
 /** @param {string} value @param {string | null} [forgeIds] */
 export function codeReposSpec(value, forgeIds = null) {
-  const known = { 'github.com': 'github', 'gitlab.com': 'gitlab', 'gitea.com': 'gitea' };
   let offline = null;
   if (forgeIds != null) {
     const [repo, owner, ...extra] = String(forgeIds).split(',');
@@ -908,7 +919,7 @@ export function codeReposSpec(value, forgeIds = null) {
     const m = /^(?:([a-z]+):)?([^@]+)(?:@([^@]+))?$/.exec(raw);
     if (!m) throw new Error(`--code-repos takes [<forge>:]<owner>/<name>[@<host>] entries, not ${raw}`);
     const [, forge, path, host] = m;
-    const byHost = host != null && forge == null ? known[host.toLowerCase()] : undefined;
+    const byHost = host != null && forge == null ? publicForge(host.toLowerCase()) : undefined;
     return {
       path,
       ...(forge != null || byHost != null ? { forge: forge ?? byHost } : {}),
@@ -920,17 +931,126 @@ export function codeReposSpec(value, forgeIds = null) {
   return { entries, offline };
 }
 
-/** B-182 (R-BTN-139): `--pushers` — `id[@host]`, a comma list; a host-less entry is the home's. */
+/** @typedef {{host?: string, id: string} | {host?: string, login: string, raw: string}} PusherEntry */
+const pusherLogin = /^[a-z0-9_][a-z0-9_.-]*(?:\[bot\])?$/i;
+const pusherId = /^[1-9][0-9]{0,19}$/;
+const pusherHost = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[1-9][0-9]{0,4})?$/i;
+
+/** B-573 (R-BTN-139): a comma list of `(login|id)[@host]`; a host-less entry is the home's. */
 /** @param {string} value */
 export function pushersSpec(value) {
-  return list(value).map((raw) => {
-    const at = raw.lastIndexOf('@');
-    const [id, host] = at < 0 ? [raw, null] : [raw.slice(0, at), raw.slice(at + 1)];
-    if (!/^\d+$/.test(id) || (host != null && !/^[a-z0-9][a-z0-9.-]*(:[0-9]{1,5})?$/.test(host))) {
-      throw new Error(`--pushers takes <forge user id>[@<host>] entries, not ${raw}`);
+  return String(value).split(',').map((part) => {
+    const raw = part.trim();
+    const [name, host, extra] = raw.split('@');
+    const numeric = /^\d+$/.test(name);
+    if (extra != null || (numeric ? !pusherId.test(name) : !pusherLogin.test(name)) ||
+        (host != null && (!pusherHost.test(host) || Number(host.split(':')[1]) > 65535))) {
+      throw new Error(`--pushers takes login[@host] or id[@host], not ${JSON.stringify(raw)}`);
     }
-    return host == null ? { id } : { host, id };
+    const target = host == null ? {} : { host: host.toLowerCase() };
+    return numeric ? { ...target, id: name } : { ...target, login: name, raw };
   });
+}
+
+/** Use the arena registration to identify a custom host's forge, not to authorize a token. */
+function pusherTarget(host, settings) {
+  const known = publicForge(host);
+  if (known) return { forge: known, host };
+  const home = homeOf(settings);
+  host ??= home?.host;
+  if (typeof host !== 'string' || !pusherHost.test(host) || Number(host.split(':')[1]) > 65535) return null;
+  const forge = host === home?.host ? home.forge : settings?.code_repos?.find((repo) => repo.host === host)?.forge;
+  return ['github', 'gitlab', 'gitea'].includes(forge) ? { forge, host } : null;
+}
+
+/** Read in either direction. A name match is exact (ignoring case), and a reverse lookup
+ *  must return the very id requested. Reject unsafe JSON numbers rather than round an id. */
+async function forgeUser({ forge, host }, { login, id }, fetchImpl, env) {
+  const base = forgeApi(forge, host);
+  const prefix = forge.toUpperCase();
+  const isPublic = publicForge(host) === forge;
+  const tokenName = isPublic ? `${prefix}_TOKEN` : `BATON_${prefix}_PUSHER_TOKEN`;
+  if (!isPublic) {
+    const originName = `BATON_${prefix}_PUSHER_ORIGIN`;
+    const { origin } = new URL(base);
+    if (env[originName] !== origin) throw new Error(`set ${originName}=${origin} and ${tokenName} to look up users on ${host}`);
+  }
+  const token = env[tokenName];
+  if (!token) throw new Error(`no ${tokenName} to look up users on ${host}`);
+  const path = login != null
+    ? (forge === 'gitlab' ? `/users?username=${encodeURIComponent(login)}` : `/users/${encodeURIComponent(login)}`)
+    : (forge === 'gitea' ? `/users/search?uid=${id}` : `${forge === 'github' ? '/user' : '/users'}/${id}`);
+  const res = await fetchImpl(`${base}${path}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'baton-cli' },
+    redirect: 'error', signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`${host} answered HTTP ${res.status}`);
+  const body = await res.json();
+  const users = login != null && forge === 'gitlab' ? body : id != null && forge === 'gitea' ? body?.data : [body];
+  const matches = (Array.isArray(users) ? users : []).flatMap((user) => {
+    const name = forge === 'github' ? user?.login : user?.username ?? user?.login;
+    const uid = typeof user?.id === 'string' || Number.isSafeInteger(user?.id) ? String(user.id) : '';
+    return typeof name === 'string' && pusherLogin.test(name) && pusherId.test(uid) &&
+      (login != null ? name.toLowerCase() === login.toLowerCase() : uid === id) ? [{ login: name, id: uid }] : [];
+  });
+  if (matches.length !== 1) throw new Error(`${host} returned no unique matching user`);
+  return matches[0];
+}
+
+/** @param {PusherEntry[]} entries
+ * @param {{readSettings: () => Promise<unknown>, fetchImpl?: BatonFetch, env?: NodeJS.ProcessEnv}} options */
+export async function resolvePushers(entries, { readSettings, fetchImpl = fetch, env = process.env }) {
+  const pushers = [], previews = [];
+  let settings;
+  for (const entry of entries) {
+    if ('id' in entry) {
+      pushers.push(entry);
+      continue;
+    }
+    try {
+      if (!publicForge(entry.host) && settings === undefined) settings = await readSettings();
+      const target = pusherTarget(entry.host, settings);
+      if (!target) throw new Error('no forge registered for that host (or no home forge)');
+      const { id } = await forgeUser(target, entry, fetchImpl, env);
+      pushers.push(entry.host == null ? { id } : { host: entry.host, id });
+      previews.push(`${entry.login} → ${id} on ${target.host}`);
+    } catch (e) {
+      throw new Error(`--pushers ${entry.raw}: ${e.message} — use id[@host] instead`);
+    }
+  }
+  return { pushers, previews };
+}
+
+/** The owner grants read stays JSON on stdout; these human-readable annotations go to stderr. */
+async function showPushers(settings, out, fetchImpl = fetch, env = process.env) {
+  let entries = settings?.pushers;
+  if (typeof entries === 'string') {
+    try { entries = JSON.parse(entries); } catch { return; }
+  }
+  if (!Array.isArray(entries)) return;
+  const lines = await Promise.all(entries.map(async (entry) => {
+    const { id, host } = entry ?? {};
+    if (typeof id !== 'string' || !pusherId.test(id)) return null;
+    let suffix = typeof host === 'string' && pusherHost.test(host) ? host : null;
+    try {
+      const target = pusherTarget(host, settings);
+      if (target) {
+        suffix = target.host;
+        const user = await forgeUser(target, { id }, fetchImpl, env);
+        return `${id} (${user.login}) on ${target.host}`;
+      }
+    } catch { /* The immutable id is still useful if the forge cannot answer. */ }
+    return suffix ? `${id} on ${suffix}` : id;
+  }));
+  for (const line of lines) if (line != null) out.write(`pusher: ${line}\n`);
+}
+
+async function readOwnerSettings(url, keyFile, repository, fetchImpl = fetch) {
+  const read = await send(url, { method: 'GET', path: `/v1/owner/${encodeURIComponent(repository)}/grants` }, keyFile, fetchImpl);
+  if (!(read.status >= 200 && read.status < 300) || !read.json?.settings) {
+    throw new Error(`reading ${repository}'s registration: ${read.json?.code ?? read.status}: ${read.json?.message ?? 'no settings returned'}`);
+  }
+  return read.json.settings;
 }
 
 /** Fill the ids and defaults a `--code-repos` list still lacks, before the settings PUT goes out
@@ -947,9 +1067,7 @@ export function pushersSpec(value) {
 export async function resolveCodeRepos(url, keyFile, entries, { repository, fetchImpl = fetch, env = process.env } = {}) {
   let home = null;
   if (entries.some((e) => e.forge == null || e.host == null)) {
-    const read = await send(url, { method: 'GET', path: `/v1/owner/${encodeURIComponent(repository)}/grants` }, keyFile, fetchImpl);
-    if (!(read.status >= 200 && read.status < 300)) throw new Error(`reading ${repository}'s registration for --code-repos defaults: ${read.json?.code ?? read.status}: ${read.json?.message ?? 'refused'}`);
-    home = homeOf(read.json.settings);
+    home = homeOf(await readOwnerSettings(url, keyFile, repository, fetchImpl));
   }
   const out = [];
   for (const e of entries) {
@@ -1622,6 +1740,13 @@ Example: baton report soak docs --max-idle-share 10 --json
   const p = plan(role, args, undefined, undefined, home);
   const keyFile = need(flags.identity, '-i KEY (an administrator, owner or runner key file)');
   if (role === 'owner' && args[0] === 'token') registrationUrl(url);
+  if (p.resolvePushers) {
+    const { entries, repository, yes } = p.resolvePushers;
+    const { pushers, previews } = await resolvePushers(entries, { readSettings: () => readOwnerSettings(url, keyFile, repository) });
+    for (const preview of previews) process.stderr.write(`${preview}\n`);
+    if (!(await confirmAsk('Write these pusher IDs?', yes, process.stderr, process.stdin))) return 1;
+    p.body.pushers = pushers;
+  }
   // B-182 (R-BTN-140): `--code-repos` entries whose ids the operator did not supply offline are
   // read from their forge here, before the settings PUT goes out — Baton never fetches.
   if (p.resolveCodeRepos) {
@@ -1693,12 +1818,17 @@ Example: baton report soak docs --max-idle-share 10 --json
   if (role === 'report' && args[0] === 'soak' && status >= 200 && status < 300) {
     return printSoak(json, args.includes('--json'));
   }
+  if (role === 'owner' && args[0] === 'grants' && status >= 200 && status < 300) {
+    await showPushers(json?.settings, process.stderr);
+  }
   if (role === 'admin' && args[0] === 'open' && json?.url) process.stdout.write(`${json.url}\n`);
   else if (role === 'ticket' && args[0] === 'show' && json && status >= 200 && status < 300) {
     // R-BTN-194: the landing provenance and the advisory brief mark, not proof of authorship.
     const lw = json.last_written_by ?? null;
+    const label = provenanceLabel(lw);
     const brief = json.brief ?? null;
     process.stdout.write(`last written by ${lw ? `${lw.pusher}${lw.commit ? ` at ${String(lw.commit).slice(0, 8)}` : ''}${lw.at ? ` (${new Date(lw.at).toISOString()})` : ''}` : 'no one Baton could name'}`
+      + `${label ? ` — ${label}. ${PROVENANCE_LIMIT}` : ''}`
       + `${brief ? ` — advisory brief mark: ${brief.signed ? `signed${brief.signer ? ` by ${brief.signer}` : ''}` : 'unsigned'} (not independently verified)` : ''}\n`);
     if (Array.isArray(json.waits_for) && json.waits_for.length) process.stdout.write(`waits for ${json.waits_for.join(', ')} to be done before any leg can start\n`);
     process.stdout.write(`${JSON.stringify(json)}\n`);

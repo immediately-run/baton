@@ -6,10 +6,10 @@ import type { Config, DispatchTarget } from './ports';
 
 const headers = { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': 'baton' };
 
-async function request(url: string, init: RequestInit, operation: string, token?: string) {
+async function request(url: string, init: RequestInit, operation: string, token?: string, read = fetch) {
   // 'manual', never 'error': the Workers runtime throws on 'error' before it sends anything. A 3xx
   // is not followed and is not `ok`, so it is refused below with its status.
-  const response = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(10_000) })
+  const response = await read(url, { ...init, redirect: 'manual', signal: init.signal ?? AbortSignal.timeout(10_000) })
     .catch(() => { throw new DispatchTransportError(`${operation}: transport failed`); });
   // Installation errors and token-bearing trigger responses are reported by status only.
   if (!response.ok) {
@@ -36,7 +36,8 @@ function pkcs8(pem: string) {
   return `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...wrapped))}\n-----END PRIVATE KEY-----`;
 }
 
-async function installationToken(config: Config, path: string, now: number) {
+export async function installationToken(config: Config, path: string, now: number,
+  release?: { repoId: number; signal: AbortSignal; read: typeof fetch }) {
   if (!config.BATON_GITHUB_APP_ID?.trim() || !config.BATON_GITHUB_APP_KEY?.trim()) return null;
   let jwt: string;
   try {
@@ -48,12 +49,14 @@ async function installationToken(config: Config, path: string, now: number) {
   }
   const appHeaders = { ...headers, Accept: 'application/vnd.github+json', Authorization: `Bearer ${jwt}` };
   const root = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
-  const installation = await request(`${root}/repos/${path}/installation`, { headers: appHeaders }, 'GitHub App installation lookup');
+  const installation = await request(`${root}/repos/${path}/installation`, { headers: appHeaders, signal: release?.signal }, 'GitHub App installation lookup', undefined, release?.read);
   const id = (await installation.json().catch(() => null) as { id?: number } | null)?.id;
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new Error('GitHub App installation lookup: invalid id');
   const response = await request(`${root}/app/installations/${id}/access_tokens`, {
-    method: 'POST', headers: appHeaders, body: JSON.stringify({ repositories: [path.split('/').at(-1)], permissions: { actions: 'write' } }),
-  }, 'GitHub App installation token');
+    method: 'POST', headers: appHeaders, signal: release?.signal,
+    body: JSON.stringify(release ? { repository_ids: [release.repoId], permissions: { contents: 'read' } }
+      : { repositories: [path.split('/').at(-1)], permissions: { actions: 'write' } }),
+  }, 'GitHub App installation token', undefined, release?.read);
   const token = (await response.json().catch(() => null) as { token?: string } | null)?.token;
   if (typeof token !== 'string' || !token) throw new Error('GitHub App installation token: invalid response');
   return token;
