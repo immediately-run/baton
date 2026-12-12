@@ -1,4 +1,4 @@
-import { EVENT_HEAD } from './db';
+import { eventHead } from './db';
 import { BatonError } from './http';
 import type { Store } from './ports';
 
@@ -53,8 +53,8 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
       WHERE a.runner_id = pending_transcripts.runner_id AND a.id = pending_transcripts.activity_id AND a.claim_id IN (${claims}))`, ticket);
 
     // Keep the global sequence even if this arena owns the last event.
-    exec(`INSERT INTO baton_settings (key, value) VALUES ('purged_event_head', ${EVENT_HEAD})
-      ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
+    exec(`INSERT INTO baton_settings (key, value) VALUES ('purged_event_head', ?)
+      ON CONFLICT (key) DO UPDATE SET value = excluded.value`, String(eventHead(store)));
     exec(`UPDATE events SET detail_json = json_set(detail_json, '$.repositories',
         (SELECT json_group_array(value) FROM json_each(detail_json, '$.repositories') WHERE value != ?))
       WHERE repository_id IS NULL AND kind = 'admin' AND detail_json->>'act' IN ('instance-added', 'instance-changed')

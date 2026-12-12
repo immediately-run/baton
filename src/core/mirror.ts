@@ -3,7 +3,7 @@
 // dispatches after a transition (§10.3). The mirror workflow itself lives in docs.
 import { BatonError } from './http';
 import { TICKET_ID } from './validate';
-import { EVENT_HEAD, logEvent } from './db';
+import { eventHead, logEvent } from './db';
 import { importLegacyClaim } from './cutover';
 
 import type { Row, SqlValue, Store, Workflow } from './ports';
@@ -85,9 +85,9 @@ export class Mirror {
     const page = eventPage(this.c.store, repo, rows.slice(0, n), after);
     // During a move, once the repository's page is exhausted, give the mirror a cursor
     // through the global head. The next read acknowledges it without exposing other events.
-    const moveHead = rows.length <= n ? this.rows<{ seq: number }>(`SELECT ${EVENT_HEAD} AS seq
-      WHERE EXISTS (SELECT 1 FROM baton_settings WHERE key = 'frozen_at' AND value IS NOT NULL)`)[0]?.seq : null;
-    return { ...page, next: Math.max(page.next, moveHead ?? 0), more: rows.length > n };
+    const moving = rows.length <= n && this.rows(
+      `SELECT 1 FROM baton_settings WHERE key = 'frozen_at' AND value IS NOT NULL`).length > 0;
+    return { ...page, next: moving ? Math.max(page.next, eventHead(this.c.store)) : page.next, more: rows.length > n };
   }
 
   /**
@@ -96,8 +96,8 @@ export class Mirror {
    * global cursor. R-BTN-149's event prune stays below it (`Retention`).
    */
   acknowledge(repo: string, after: number) {
-    this.c.store.exec(`UPDATE repositories SET mirror_acked_seq = MIN(?, ${EVENT_HEAD})
-                       WHERE id = ? AND mirror_acked_seq < MIN(?, ${EVENT_HEAD})`, after, repo, after);
+    const ack = Math.min(after, eventHead(this.c.store));
+    this.c.store.exec('UPDATE repositories SET mirror_acked_seq = ? WHERE id = ? AND mirror_acked_seq < ?', ack, repo, ack);
   }
 
   /**
