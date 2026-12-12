@@ -1,3 +1,4 @@
+import { EVENT_HEAD } from './db';
 import { BatonError } from './http';
 import type { Store } from './ports';
 
@@ -20,11 +21,6 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
     exec(`DELETE FROM sync_quota WHERE issuer = ? OR issuer IN (SELECT fingerprint FROM sync_keys WHERE repository_id = ?)`, `ci:${id}`, id);
     const tokens = 'SELECT id FROM registration_tokens WHERE repository_id = ?';
     exec(`DELETE FROM token_registrations WHERE token_id IN (${tokens})`, id);
-    // Runner identities are tenant-wide. Leave a revoked identity for its runner rows, not
-    // a token reference, and never turn a token-bound credential into an active unbound key.
-    exec(`UPDATE credentials SET registration_token_id = NULL, revoked_at = COALESCE(revoked_at, ?)
-          WHERE registration_token_id IN (${tokens})`, now, id);
-    exec('DELETE FROM registration_tokens WHERE repository_id = ?', id);
 
     // The forge log is path-keyed, not arena-keyed. A path reused or still named by another
     // registration may carry that registration's pushes; only remove unshared former paths.
@@ -37,6 +33,7 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
     exec(`UPDATE runner_idle SET notified_repositories = (SELECT json_group_array(value)
       FROM json_each(notified_repositories) WHERE value != ?)
       WHERE EXISTS (SELECT 1 FROM json_each(notified_repositories) WHERE value = ?)`, id, id);
+    exec("DELETE FROM deprecated_fields WHERE field = 'route.repositories' AND actor = ?", `api:${id}`);
     exec(`DELETE FROM queue_claim_observations WHERE payload_json->>'claimed' GLOB ?`, ticket);
     exec(`DELETE FROM queue_claim_observations
       WHERE EXISTS (SELECT 1 FROM json_each(payload_json, '$.diagnoses') WHERE value->>'repository_id' = ?)
@@ -55,6 +52,13 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
     exec(`DELETE FROM pending_transcripts WHERE EXISTS (SELECT 1 FROM activities a
       WHERE a.runner_id = pending_transcripts.runner_id AND a.id = pending_transcripts.activity_id AND a.claim_id IN (${claims}))`, ticket);
 
+    // Keep the global sequence even if this arena owns the last event.
+    exec(`INSERT INTO baton_settings (key, value) VALUES ('purged_event_head', ${EVENT_HEAD})
+      ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
+    exec(`UPDATE events SET detail_json = json_set(detail_json, '$.repositories',
+        (SELECT json_group_array(value) FROM json_each(detail_json, '$.repositories') WHERE value != ?))
+      WHERE repository_id IS NULL AND kind = 'admin' AND detail_json->>'act' IN ('instance-added', 'instance-changed')
+        AND EXISTS (SELECT 1 FROM json_each(detail_json, '$.repositories') WHERE value = ?)`, id, id);
     // Delete non-cascading ticket and claim children before their parents.
     exec(`DELETE FROM events WHERE repository_id = ? OR
       (repository_id IS NULL AND (ticket_id GLOB ? OR claim_id IN (${claims})))`, id, ticket, ticket);
@@ -108,6 +112,16 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
     exec('DELETE FROM runner_fault_episodes WHERE repository_id = ?', id);
     exec('DELETE FROM runner_fault_samples WHERE repository_id = ?', id);
     exec('DELETE FROM runner_grants WHERE repository_id = ?', id);
+    // Keep only token-minted credentials still referenced by tenant-wide runners or other arenas.
+    exec(`DELETE FROM credentials WHERE registration_token_id IN (${tokens})
+      AND NOT EXISTS (SELECT 1 FROM runners WHERE credential_id = credentials.id)
+      AND NOT EXISTS (SELECT 1 FROM runner_grants WHERE credential_id = credentials.id)
+      AND NOT EXISTS (SELECT 1 FROM couriers WHERE credential_id = credentials.id)
+      AND NOT EXISTS (SELECT 1 FROM notices WHERE credential_id = credentials.id)`, id);
+    // A surviving token-bound identity must not become an active unbound key.
+    exec(`UPDATE credentials SET registration_token_id = NULL, revoked_at = COALESCE(revoked_at, ?)
+          WHERE registration_token_id IN (${tokens})`, now, id);
+    exec('DELETE FROM registration_tokens WHERE repository_id = ?', id);
     exec('DELETE FROM signed_control WHERE repository_id = ?', id);
     exec('DELETE FROM soak_capacity WHERE repository_id = ?', id);
     exec('DELETE FROM soak_positions WHERE repository_id = ?', id);

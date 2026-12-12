@@ -1,0 +1,18 @@
+---
+title: B-593 review round 1
+description: The first review found four gaps in purging an arena without disturbing shared state.
+---
+
+- PR: [#856](https://github.com/immediately-run/baton/pull/856)
+- Reviewed head: `240fadb4928fb87e4e774acdebb10543da9d130d`
+- Review: [round 1](https://github.com/immediately-run/baton/pull/856#pullrequestreview-6311450190)
+- Verdict: [changes requested](https://github.com/immediately-run/baton/pull/856#issuecomment-7646562785)
+
+## Findings and disposition
+
+- [Blocking: event cursor reuse](https://github.com/immediately-run/baton/pull/856#discussion_r4897362986). Purge saves the global cursor as a number, not an arena event. S-BTN-431 checks that a surviving mirror sees the first event after purging the previous tail.
+- [Blocking: shared instance audit](https://github.com/immediately-run/baton/pull/856#discussion_r4897362989). Purge filters the arena out of instance add/change events without deleting the audit entries or changing the other arena's membership.
+- [Blocking: legacy route sightings](https://github.com/immediately-run/baton/pull/856#discussion_r4897362992). Purge removes that arena's sightings, not the surviving arena's; a same-day sighting after re-registration is recorded again.
+- [Blocking: token-minted credentials](https://github.com/immediately-run/baton/pull/856#discussion_r4897362993). Purge deletes token-minted credentials with no remaining references. A credential still referenced by a runner is detached and revoked, not made into an unbound key.
+
+S-BTN-431 exercises all four fixes on Local and Cloudflare. The separate CI failure was reproduced on the PR merge candidate but not on the base: the operator-surface check requires a package version bump for the new command.

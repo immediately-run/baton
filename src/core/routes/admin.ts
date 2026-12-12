@@ -17,7 +17,10 @@ export async function purgeRoute(core: BatonCore, req: Request): Promise<Respons
     }
     throw e;
   });
-  purgeRetiredRepository(core.store, checkRepositoryPurge(await readJson(verified)), core.now());
+  const id = checkRepositoryPurge(await readJson(verified));
+  const now = core.now();
+  purgeRetiredRepository(core.store, id, now);
+  core.deprecated.forgetSighting(now, `api:${id}`, 'route.repositories');
   return json({ ok: true });
 }
 
