@@ -15,8 +15,7 @@ in [`spec/BATON_SPEC_HISTORY.md`](../BATON_SPEC_HISTORY.md).
 > **Companions.** History: `spec/BATON_SPEC_HISTORY.md`. Designs not yet built:
 > `spec/proposals/`. Where this spec names a deployment, an arena or a repository, it is an
 > example, not core. Tickets cited as `R3-n` and `B-n` are in [`tickets/`](../../tickets/). Requirement ids
-> `R-BTN-n`, scenario ids `S-BTN-n` and gate ids `G-BTN-n` are stable: code, tests and the
-> Quint model cite them.
+> `R-BTN-n`, scenario ids `S-BTN-n` and gate ids `G-BTN-n` are stable: code and tests cite them.
 
 > **Terminology: arena.** The unit Baton coordinates — one ticket source, its configuration and
 > everything Baton owns about its tickets — is an **arena** in the
@@ -50,7 +49,7 @@ in [`spec/BATON_SPEC_HISTORY.md`](../BATON_SPEC_HISTORY.md).
 | 12 | Security | principals, signatures, untrusted text, same-site, hardening, the core guarantee |
 | 13 | Data model | the current schema |
 | 14 | API | every route |
-| 15 | Verification: the model, the harness, scenarios and gates | the Quint model, integration and load tests, every scenario and gate |
+| 15 | Verification: the harness, scenarios and gates | integration and load tests, every scenario and gate |
 | 16 | Cutover and the git mirror (an appendix) | legacy: deleted, spec and code together, once docs has cut over (B-566) |
 | — | Decisions | each decision still in force, one line |
 | — | Open questions | what is not yet settled |

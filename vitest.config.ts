@@ -4,7 +4,7 @@
 // can run. The test signing keys are made here, per run, and exist only in these bindings:
 // wrangler.toml has no BATON_TEST_BINDINGS, so the deployed Worker never trusts them, and a
 // local start refuses them (src/local/main.ts).
-import { configDefaults, defineConfig, type Plugin } from 'vitest/config';
+import { defineConfig, type Plugin } from 'vitest/config';
 import { JUnitReporter, type Reporter } from 'vitest/node';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { exportJWK, generateKeyPair } from 'jose';
@@ -102,13 +102,9 @@ const textModules: Plugin = {
 const SCRIPT_TESTS = ['scripts/**/*.test.mjs'];
 
 /** The tests only the local project runs: they need Node (the request queue, the file scan,
- *  the runner's leg child processes, the model replay). It also runs every integration scenario
+ *  the runner's leg child processes). It also runs every integration scenario
  *  and the mirror's unit tests (S-BTN-14's server half). */
 const NODE_ONLY = nodeTestProject.files;
-/** `BATON_SKIP_QUINT=1` (`npm test`, what hosted CI runs) leaves out the model-drawn replay
- *  (R3-1244); test/unit/check-traces.test.ts skips its own Quint cases on the same variable.
- *  `npm run test:full` and `npm run model:full` run them. */
-const QUINT_TESTS = process.env.BATON_SKIP_QUINT === '1' ? ['test/model/replay.test.ts'] : [];
 /** R3-1258 (§15): `npm run test:load` — the envelope mix on the local host alone (G-BTN-77);
  *  the Cloudflare budgets are read on production (B-224), never from a staging run. It runs
  *  only when that script asks (`BATON_LOAD_TEST=1`), never in `npm test` or CI's suite: its
@@ -222,7 +218,6 @@ export default defineConfig({
           globalSetup: ['./test/global-setup.ts'],
           setupFiles: ['./test/setup.ts'],
           include: ['test/integration/**/*.test.ts', 'test/unit/mirror.test.ts', 'test/unit/runner-protocol.test.ts', 'test/unit/local-event-archive.test.ts', ...(RUN_LOAD_TEST ? LOAD_TEST : []), ...NODE_ONLY, ...SCRIPT_TESTS],
-          exclude: [...configDefaults.exclude, ...QUINT_TESTS],
           provide: { localConfig: { ...testVars(wranglerVars()), ...bindings } as Config },
         },
       },

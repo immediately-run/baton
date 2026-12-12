@@ -149,8 +149,10 @@ for sync wants (B-559), and runners write git themselves.
   its `rank.mjs` and its instructions read the readings ([§6.10](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-10)). The capability
   ontology and route choices core once evaluated moved out of core to the runner's host (the
   owner, 2026-11-01, "Nothing; move it out"): the core is small and knows no course.
-- **The formal model names the code.** `model/baton.qnt` and the implementation check
-  each other (`model:links`, traces); a change to what the model checks carries a report.
+- **Verification exercises the implementation.** Scenarios, property tests over the real core,
+  course tests with a scripted forge and contract checks make up
+  [R-BTN-68](../../spec/BATON_SPEC/15-verification.md#sec-15). A new concurrency protocol starts
+  with a short-lived design model, archived after the design is settled and never run as a gate.
 
 ## The seams, as contracts
 

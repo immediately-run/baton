@@ -103,9 +103,7 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `cli/` | `baton admin …` and `baton owner …` (`cli/baton.mjs`); `baton decision list` (`cli/decisions.mjs`, R-BTN-163's reader of what waits on a person; its courier half is R-BTN-80's retired sense): one request per command, signed with the key file `-i` names by `ssh-keygen -Y sign` (`cli/sign.mjs`); `baton test-course`, which needs no Baton. The command tree the spec now defines is R-BTN-127's (`baton runner start`, `baton ticket …`, `baton course test`); the built names move to it under B-157 |
 | `src/shared/` | Baton's source modules (R-BTN-37), including `src/shared/batonSync.mjs` (driven by S-BTN-13), `src/shared/schema.mjs` (R-BTN-108), and `src/shared/std.mjs` (R-BTN-110) |
 | `test/unit/`, `test/integration/` | Vitest; `S-BTN-n` scenarios in `test/integration/`. Project `cloudflare` runs everything in the Workers runtime; project `local` runs every scenario again on the local host, plus the Node-only tests |
-| `test/integration/trace.ts` | R3-1244: every scenario's run on the local host as a trace — one step per request or alarm tick, with the state projection the formal model has — written to the generated test/.traces/ folder |
-| `test/model/replay.test.ts` | R3-1244: traces drawn from `model/replay.qnt` drive the core, compared with the model's state at every step |
-| `scripts/check-traces.mjs`, `scripts/check-model-links.mjs` | R3-1244: replay each scenario's trace through `model/baton.qnt` (`npm run traces`); check that every model action and its implementation name each other, with current hashes (`npm run model:links`) |
+| `test/model/core-interleavings.test.ts` | S-BTN-334: generated interleavings exercise safety invariants on the real local core |
 | `test/hosts/` | The two hosts the harness drives, behind one interface (`#host`) |
 | `test/lib/fixtureRepo.mjs` | The harness's stand-in for `docs/main`: a real bare git repo |
 | `tickets/` | The tickets wiki: Baton's tickets (`tickets/*.mdx`, finished ones in `tickets/archive/`) and their board, opened on immediately.run by Grove (below) |
@@ -113,15 +111,10 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 
 ## Commands
 
-- `npm test` (the same as `npm run test:no-quint`) — the suite on both hosts, with a fake clock,
-  and `model:links`, without Quint: no model-drawn replay, no `traces`, no `model:quick`. It is
-  all hosted CI, the deploy run and `create-pr`'s `run-tests` gate run (R-BTN-68).
-  `npx vitest --project local` (or `cloudflare`) runs one host; `npm run test:baton` is vitest alone.
-- `npm run test:full` — the suite with Quint: the model-drawn replay, `traces` and `model:quick`
-  (hours on a small machine). Quint runs only on the author's machine, when asked for: in
-  `npm run test:full`, in `npm run model:pr` (about half an hour), whose report a PR
-  that changes what the model checks read (the model, the core, the scenarios, …) carries in its
-  body, and in the weekly `npm run model:full` on `main` (about three hours).
+- `npm test` — the suite on both hosts with a fake clock, followed by static checks.
+  `npx vitest --project local` (or `cloudflare`) runs one host; `npm run test:baton` runs Vitest alone.
+  Existing workflows still call `npm run test:no-quint`, which runs the operator release check,
+  lint and Vitest.
 - `npm run test:load` — the load test (§15, R-BTN-87): the envelope's mix — 50 runners, 20
   repositories, a 5,000-ticket board post, 1,000,000 seeded history rows, bursts — on the local
   host, failing on any error or route over its latency budget and reporting the figures it
@@ -160,9 +153,6 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
   checkout works — and when `node_modules` does not hold what the lockfile locks for
   `package.json` (a tree restored from an older lockfile), `build:ui` installs the lockfile first
   (`npm ci --ignore-scripts`, B-132), so a stale one heals.
-- `npm run model:links`, `npm run traces` — the code against the formal model (R3-1244; `model/README.md`).
-  `npm run test:full` runs both after the suite, and the model's own checks; `npm run model:pr` and
-  `model:full` run `traces` too, on a fresh set.
 - **Tickets are Dibber's to write** (B-326): `dibber new` files one, under the number Baton
   hands out through `.dibber/config.json`'s coordinator (`node cli/baton.mjs tickets next
   ticket-<prefix> --coordinator`), and `dibber claim | set | done` change its status; each write

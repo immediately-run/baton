@@ -2,8 +2,8 @@
 title: "R3-1254 — Baton model, remainder of R3-1243: exhaustive liveness on a narrowed instance, and blocks, decisions, queues and couriers in the model"
 id: R3-1254
 project: baton
-status: in-progress
-updated: 2026-12-08
+status: superseded
+updated: 2026-12-10
 repos:
   - baton
 tags:
@@ -193,3 +193,5 @@ _(2026-12-07: a note only, the ticket being in progress: the [2026-12-07 spec re
 _(2026-12-08, another session holds this ticket, so the plan is left alone but for strikes: the owner's ruling 7 ([complexity review](../docs/review/2026-12-08-complexity-review.mdx), C5, "Drop bars"; B-552): `no_chain_from` retires with required bars and holder `bars`, so it leaves item 3's list; `max_blocked` was dropped before it was built (repeated blocked ends raise `baton.no-progress`, R-BTN-163); the courier is marked for removal (B-563).)_
 
 _(2026-12-08: rules re-read: R-BTN-106, R-BTN-122, R-BTN-163)_
+
+_2026-12-10: Superseded by B-271: the remaining model extensions and liveness checks are retired._

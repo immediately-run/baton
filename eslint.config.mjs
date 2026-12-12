@@ -25,7 +25,7 @@ const markup = {
 
 export default defineConfig([
   globalIgnores([
-    '**/dist/', '.wrangler/', '.local/', '_apalache-out/', 'test/.traces/', 'test/fixtures/',
+    '**/dist/', '.wrangler/', '.local/', 'test/fixtures/',
     // Checked-in esbuild bundles: lint the source that produces them.
     '.baton/tickets.mjs', '.baton/courses/create-pr/legs/*.mjs',
     // B-139's published standard courses: bundled the same way, from src/defaults/.
