@@ -1699,6 +1699,37 @@ const legacyBeat = {
   claim: { id: 1, ticket_id: 'docs:T-1', nonce: 'nonce', claimed_at: 5 }, messages: [],
 };
 
+it.each([
+  [{ landing_role: 'human_owner' }, ' — human owner account. Landing account only; not proof of authorship, who drove a session, or authority.'],
+  [{ landing_role: 'owner_agent' }, " — owner's agent account. Landing account only; not proof of authorship, who drove a session, or authority."],
+  [{}, ''],
+  [{ human: true }, ''],
+] as const)('S-BTN-220: the claim log describes only the landing role (%j)', async (role, suffix) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baton-claim-provenance-'));
+  const api = new BatonApi({
+    url: 'https://baton.test', auth: () => ({}),
+    transport: async (req) => {
+      switch (new URL(req.url).pathname) {
+        case '/v1/runner/heartbeat': return Response.json({ ...legacyBeat, claim: null });
+        case '/v1/runner/claim': return Response.json({ ...minimalClaim, last_written_by: { pusher: 'example', commit: 'abcdef012345', at: 5, ...role } });
+        case '/v1/runner/claims/1/end': return Response.json({ ok: true });
+        default: throw new Error(`unexpected request: ${req.url}`);
+      }
+    },
+  });
+  const log = vi.fn();
+  const runner = new Runner({ api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 'provenance',
+    courses: [], stateFile: join(dir, 'runner.json'), log });
+  try {
+    // The fixture's snapshot is not in this checkout; release before running any leg.
+    expect(await runner.runOnce()).toMatchObject({ end_reason: 'released:stale-board' });
+    expect(log).toHaveBeenCalledWith(`baton: claimed docs:T-1 at filed, queued leg implement — ticket last written by example at abcdef01${suffix}`);
+  } finally {
+    runner.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 describe('S-BTN-41 runner reply boundary', () => {
   const calls = [
     { name: 'claim', call: (a: BatonApi) => a.claim({ request_id: 'test' }), malformed: { ...minimalClaim, legs: [{}] } },
