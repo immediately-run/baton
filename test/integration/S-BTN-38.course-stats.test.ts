@@ -125,7 +125,7 @@ describe('S-BTN-38 a course measures itself', () => {
       course(3, 3, { course: { ...roadmapPr, stations: { ...roadmapPr.stations,
         filed: { entry: [{ output: 'brief', schema: 'std:object@1' }] },
         merged: { entry: [{ output: 'change', schema: 'std:forge.change@1' }] } } } }),
-      course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] }),
+      course(1, 1, { id: 'chore', course: chore }),
     ];
     expect((await git.post()).status).toBe(200);
     const r = await readAs(docsKey, '/v1/repositories/docs/stats');

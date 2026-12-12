@@ -52,7 +52,7 @@ describe('migration 0167: retire regression detection', () => {
   });
 });
 
-describe('migration 0191: S-BTN-18 preserves the newest recorded position', () => {
+describe('migration 0194: S-BTN-18 preserves the newest recorded position', () => {
   it('compares the legacy row, latest arrival, and unconfirmed end without changing their queues', async () => {
     const git = new Git().add('Row').add('Run').add('End').add('Queue').add('Missing');
     expect((await git.post()).status).toBe(200);
@@ -71,7 +71,7 @@ describe('migration 0191: S-BTN-18 preserves the newest recorded position', () =
     await withCore((core) => core.store.transaction(() => {
       const sql = core.store;
       seedLegacyPositionComparison(sql, prefix, arrived);
-      const migration = MIGRATIONS.find((m) => m.id === 191)!;
+      const migration = MIGRATIONS.find((m) => m.id === 194)!;
       sql.script(migration.sql);
       migration.backfill?.(sql, (length) => new Uint8Array(length), core.now);
       expect(sql.exec('SELECT ticket_id, station, path, next_leg, next_source FROM ticket_stations ORDER BY ticket_id').toArray()).toEqual([

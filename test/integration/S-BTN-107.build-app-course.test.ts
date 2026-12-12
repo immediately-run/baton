@@ -7,6 +7,7 @@
 // `shipped`. Node only: it writes a real repository and runs git.
 import { boardCapture } from '../lib/boardCapture';
 import { GitRepo } from '../lib/gitRepo';
+import { keepLegacyTicketClosure } from '../lib/legacy-pr-course';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -89,6 +90,7 @@ describe('S-BTN-107 the build-app course', () => {
     // create-pr first, as a repository adopting build-app does: the children run on it.
     expect(await init(repo.dir)).toBe(0);
     expect(await init(repo.dir, '--course', 'build-app')).toBe(0);
+    keepLegacyTicketClosure(repo.dir);
     repo.write('tickets/app-1.md', request());
     repo.commit();
     await repo.sync();

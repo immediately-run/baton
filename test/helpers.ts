@@ -3,7 +3,6 @@
 // or the local one (Node), per vitest project.
 import { importJWK, SignJWT } from 'jose';
 import roadmapPr from './fixtures/courses/roadmap-pr/course.json';
-import { ACTIVITY_KINDS } from '../src/core/validate';
 import type { Store } from '../src/core/ports';
 import { call as hostCall, config as env, raw as hostRaw, tick as hostTick, withCore } from '#host';
 import { signedRequest, type SignOptions, type TestKey } from './lib/sshKeys';
@@ -134,8 +133,8 @@ export function payload(
 /** A registry entry (R-BTN-48) as the sync posts it: docs' `roadmap-pr`, its course file the
  *  vendored fixture, at `version` with runners needed at `min` (rule 9). */
 export function course(version = 3, min = version, over: Record<string, unknown> = {}) {
-  return { id: 'roadmap-pr', version, min_runner_version: min, skill: 'next-roadmap-item', course: roadmapPr,
-    step_kinds: [...ACTIVITY_KINDS], branch_pattern: 'claude/{ticket}-*', ...over };
+  return { id: 'roadmap-pr', version, min_runner_version: min, course: roadmapPr,
+    branch_pattern: 'claude/{ticket}-*', ...over };
 }
 
 // ── runners (R3-1211) ─────────────────────────────────────────────────────────────────────

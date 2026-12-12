@@ -8,7 +8,7 @@ import * as http from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { answerPlan, confirmAsk, confirmCapacity, createApiKey, duration, main, parseArgs, plan, policyDiff, send, workingTreeOf } from '../../cli/baton.mjs';
+import { answerPlan, confirmAsk, confirmCapacity, createApiKey, duration, main, parseArgs, plan, policyDiff, pushersSpec, resolvePushers, send, workingTreeOf } from '../../cli/baton.mjs';
 import { formatDecision, listOnce, plain, watch, WATCH_EVERY_MS } from '../../cli/decisions.mjs';
 import { Git, ORIGIN, course, cutover, hbBody, keyCall, setAdminKeys, setClock, setHumanKeys, sha256 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
@@ -53,6 +53,131 @@ it('plans signed owner sync-key commands with explicit destructive confirmation'
   });
   expect(plan('owner', ['sync-key', 'revoke', 'docs', 'SHA256:abc'])).toMatchObject({ confirm: { yes: false } });
   expect(() => plan('owner', ['sync-key', 'add', 'docs', PUB])).toThrow('--role');
+});
+
+describe('S-BTN-217: the owner CLI resolves pusher logins without storing them (B-573)', () => {
+  it('resolves a mixed list on GitHub, GitLab and Gitea with the right token and host', async () => {
+    const readSettings = vi.fn(async () => ({
+      web_base: 'https://github.com/acme/docs', forge: 'github',
+      code_repos: [{ host: 'tea.example.test:8443', forge: 'gitea' }],
+    }));
+    const replies = new Map([
+      ['https://api.github.com/users/deploy%5Bbot%5D', ['gh-test', { login: 'deploy[bot]', id: 11 }]],
+      ['https://gitlab.com/api/v4/users?username=alice', ['gl-test', [{ username: 'alice-other', id: 1 }, { username: 'Alice', id: 22 }]]],
+      ['https://tea.example.test:8443/api/v1/users/bob', ['tea-test', { login: 'bob', id: '33' }]],
+    ] as const);
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      const [token, body] = replies.get(url as Parameters<typeof replies.get>[0])!;
+      expect(init.redirect).toBe('error');
+      expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${token}`);
+      return Response.json(body);
+    });
+    const entries = pushersSpec('7@offline.test,deploy[bot],alice@GitLab.com,bob@tea.example.test:8443');
+    await expect(resolvePushers(entries, { readSettings, fetchImpl, env: {
+      GITHUB_TOKEN: 'gh-test', GITLAB_TOKEN: 'gl-test', GITEA_TOKEN: 'public-tea-test',
+      BATON_GITEA_PUSHER_ORIGIN: 'https://tea.example.test:8443', BATON_GITEA_PUSHER_TOKEN: 'tea-test',
+    } })).resolves.toEqual({
+      previews: ['deploy[bot] → 11 on github.com', 'alice → 22 on gitlab.com', 'bob → 33 on tea.example.test:8443'],
+      pushers: [{ host: 'offline.test', id: '7' }, { id: '11' }, { host: 'gitlab.com', id: '22' }, { host: 'tea.example.test:8443', id: '33' }],
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(readSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send a public token or a token for another port to a registered installation', async () => {
+    const readSettings = vi.fn(async () => ({ forge: 'github', web_base: 'https://git.example.test:8443/acme/docs' }));
+    const fetchImpl = vi.fn();
+    const env = {
+      GITHUB_TOKEN: 'public-test',
+      BATON_GITHUB_PUSHER_ORIGIN: 'https://git.example.test', BATON_GITHUB_PUSHER_TOKEN: 'custom-test',
+    };
+    for (const entry of ['alice', 'alice@git.example.test:8443']) {
+      await expect(resolvePushers(pushersSpec(entry), { readSettings, fetchImpl, env }))
+        .rejects.toThrow(`${entry}: set BATON_GITHUB_PUSHER_ORIGIN=https://git.example.test:8443 and BATON_GITHUB_PUSHER_TOKEN to look up users on git.example.test:8443 — use id[@host]`);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each(['alice@@github.com', 'a/b@github.com', 'alice@bad..host', 'alice@github.com:0', 'alice[team]', ''])('rejects malformed entry %j during planning', (entry) => {
+    expect(() => plan('owner', ['settings', 'docs', '--pushers', `7,${entry}`]))
+      .toThrow(`login[@host] or id[@host], not ${JSON.stringify(entry)}`);
+  });
+
+  it('names missing tokens and unknown users, and offers the offline ID form', async () => {
+    const readSettings = vi.fn(async () => null);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 404 }));
+    const entries = pushersSpec('missing@github.com');
+    await expect(resolvePushers(entries, { readSettings, fetchImpl, env: {} }))
+      .rejects.toThrow('missing@github.com: no GITHUB_TOKEN to look up users on github.com — use id[@host]');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await expect(resolvePushers(entries, { readSettings, fetchImpl, env: { GITHUB_TOKEN: 'gh-test' } }))
+      .rejects.toThrow('missing@github.com: github.com answered HTTP 404 — use id[@host]');
+    await expect(resolvePushers(pushersSpec('alice@unregistered.test'), { readSettings, fetchImpl, env: { GITHUB_TOKEN: 'gh-test' } }))
+      .rejects.toThrow('alice@unregistered.test: no forge registered');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('previews before sending, refuses an unconfirmed write, and shows current logins only on readback', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-cli-pushers-'));
+    const file = join(dir, 'owner.key');
+    createApiKey(file);
+    const events: unknown[] = [];
+    const settings = { forge: 'gitea', web_base: 'https://gitea.test/acme/docs', pushers: JSON.stringify([
+      { host: 'github.com', id: '11' }, { host: 'gitlab.com', id: '22' }, { host: 'gitea.test', id: '33' }, { host: 'gitea.test', id: '44' },
+      { host: 'enterprise.test', id: '55' },
+    ]), code_repos: [{ host: 'enterprise.test', forge: 'github' }] };
+    vi.stubEnv('XDG_CONFIG_HOME', dir);
+    vi.stubEnv('BATON_HOME', undefined);
+    vi.stubEnv('GITHUB_TOKEN', 'gh-test');
+    vi.stubEnv('GITLAB_TOKEN', 'gl-test');
+    vi.stubEnv('BATON_GITEA_PUSHER_ORIGIN', 'https://gitea.test');
+    vi.stubEnv('BATON_GITEA_PUSHER_TOKEN', 'tea-test');
+    vi.stubEnv('BATON_GITHUB_PUSHER_ORIGIN', undefined);
+    vi.stubEnv('BATON_GITHUB_PUSHER_TOKEN', undefined);
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      if (url === 'https://api.github.com/users/alice') return Response.json({ login: 'alice', id: 11 });
+      if (url === 'https://api.github.com/users/missing') return new Response(null, { status: 404 });
+      if (url === 'https://api.github.com/user/11') return Response.json({ login: 'alice-renamed', id: 11 });
+      if (url === 'https://gitlab.com/api/v4/users/22') return Response.json({ username: 'bob-renamed', id: 22 });
+      if (url === 'https://gitea.test/api/v1/users/search?uid=33') return Response.json({ data: [{ login: 'carol', id: 33 }] });
+      if (url === 'https://gitea.test/api/v1/users/search?uid=44') return Response.json({ data: [{ login: 'other', id: 45 }] });
+      if (url === `${ORIGIN}/v1/owner/docs/grants`) return Response.json({ settings });
+      expect(url).toBe(`${ORIGIN}/v1/owner/docs/settings`);
+      expect(init.method).toBe('PUT');
+      events.push(JSON.parse(String(init.body)));
+      return Response.json({ ok: true });
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { events.push(String(chunk)); return true; });
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const run = (...args: string[]) => main(['owner', ...args, '-i', file, '--dev', '--url', ORIGIN]);
+    try {
+      await expect(run('settings', 'docs', '--pushers', 'alice@github.com,missing@github.com', '--yes')).rejects.toThrow('missing@github.com');
+      expect(events).toEqual([]);
+      await expect(run('settings', 'docs', '--pushers', 'alice@github.com')).resolves.toBe(1);
+      expect(events).toEqual(['alice → 11 on github.com\n', expect.stringContaining('not confirmed')]);
+      events.length = 0;
+      await expect(run('settings', 'docs', '--pushers', 'alice@github.com,22@gitlab.com', '--yes')).resolves.toBe(0);
+      expect(events).toEqual(['alice → 11 on github.com\n', { pushers: [{ host: 'github.com', id: '11' }, { host: 'gitlab.com', id: '22' }] }]);
+      events.length = 0;
+      fetchImpl.mockClear();
+      await expect(run('grants', 'docs')).resolves.toBe(0);
+      expect(events).toEqual(['pusher: 11 (alice-renamed) on github.com\n', 'pusher: 22 (bob-renamed) on gitlab.com\n', 'pusher: 33 (carol) on gitea.test\n', 'pusher: 44 on gitea.test\n', 'pusher: 55 on enterprise.test\n']);
+      expect(fetchImpl.mock.calls.map(([url]) => url)).not.toContain('https://enterprise.test/api/v3/user/55');
+      expect(fetchImpl).toHaveBeenCalledTimes(5);
+      expect(stdout).toHaveBeenLastCalledWith(`${JSON.stringify({ settings })}\n`);
+    } finally {
+      if (tty) Object.defineProperty(process.stdin, 'isTTY', tty);
+      else Reflect.deleteProperty(process.stdin, 'isTTY');
+      stdout.mockRestore();
+      stderr.mockRestore();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 it.each(['owner', 'admin'])('%s grant sends only named changes', (role) => {
@@ -320,7 +445,7 @@ describe('plan: one request per command', () => {
     expect(plan('owner', ['settings', 'docs', '--pushers', '1234,5678@gitlab.example.com'], key).body)
       .toEqual({ pushers: [{ id: '1234' }, { host: 'gitlab.example.com', id: '5678' }] });
     expect(plan('owner', ['settings', 'docs', '--pushers', 'none'], key).body).toEqual({ pushers: null });
-    expect(() => plan('owner', ['settings', 'docs', '--pushers', 'not-a-number'], key)).toThrow('forge user id');
+    expect(() => plan('owner', ['settings', 'docs', '--pushers', 'alice@bad/host'], key)).toThrow('alice@bad/host');
     expect(() => plan('owner', ['settings', 'docs', '--forge-ids', '7,3'], key)).toThrow('at least one setting');
     expect(() => plan('owner', ['settings', 'docs', '--code-repos', 'a/b', '--forge-ids', 'seven,3'], key)).toThrow('decimal');
   });

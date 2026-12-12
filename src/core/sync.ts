@@ -15,11 +15,14 @@ import { DispatchTransportError } from './dispatch';
 import { adjustCounts } from './capacity';
 import type { ClosingPosition, Seen } from './stations';
 import { isOutsideWork } from './outsideWork';
+import { resolveLeg, type Step } from './graph';
+import { countedRuns } from './runRestarts';
 import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
+import { observeRepoReleases, releaseTarget } from './repoReleaseNeeds';
 
 const HELD_AUTO_ACCEPT_MS = 24 * 3_600_000; // R-BTN-11: measured from the first post of the held history.
 
-type BoardPostCore = Pick<BatonCore, 'store' | 'sql' | 'now' | 'observations' | 'claims' | 'ownerState' | 'stations' | 'blocks' | 'courses' | 'policies' | 'questions' | 'history' | 'provenance' | 'queues' | 'admin' | 'registry' | 'conditions' | 'outsideWork' | 'syncWants' | 'noProgress'>;
+type BoardPostCore = Pick<BatonCore, 'store' | 'sql' | 'now' | 'observations' | 'claims' | 'ownerState' | 'stations' | 'blocks' | 'courses' | 'policies' | 'questions' | 'history' | 'provenance' | 'queues' | 'admin' | 'registry' | 'conditions' | 'outsideWork' | 'syncWants' | 'noProgress' | 'outside' | 'readRelease'>;
 
 /** A repository's head snapshot (R-BTN-11, per repository), or null before its first. */
 export function headOf(core: Pick<BatonCore, 'sql'>, repo: string): string | null {
@@ -112,6 +115,11 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     core.store.exec('UPDATE board_snapshots SET posted_by = ? WHERE repository_id = ? AND sha = ? AND posted_by IS NOT ?', issuer, r, p.sha, issuer);
     event(core, r, 'snapshot-accepted', { sha: p.sha, posted_by: issuer, refresh: true }, at);
   };
+  if (p.tickets?.some((t) => t.outside_needs?.some((need) => need.kind === 'release' && need.text.startsWith('repo:')))) {
+    await observeRepoReleases(p.tickets, new Set(p.closed?.map((t) => t.id)),
+      (target) => releaseTarget((q, ...args) => core.sql(q, ...args), r, target), core.readRelease, core.outside);
+    if (!core.observations.newest(r, n)) throw new BatonError('stale-observation', `a newer reading than ${n} was accepted while observing releases; take a new number and retry (R-BTN-62)`);
+  }
   // B-287: hash the validated reading, not its observation number. A tracker can change at
   // the same Git head. The scheduling version also invalidates this shortcut after any
   // server-side matching/position change. No incoming digest is trusted.
@@ -185,6 +193,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       acceptObservation();
       core.syncWants.posted(r, n, p.sha);
       if (readAtHead) {
+        rememberClosureMode(core, r, p);
         rememberSource(core, r, p, at);
         if (p.course_sources) core.store.exec(`UPDATE board_snapshots SET course_sources_json = ?
           WHERE repository_id = ? AND sha = ? AND course_sources_json IS NOT ?`,
@@ -245,6 +254,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       throw new BatonError('conflict', 'a branch course registry was refused; the snapshot must use one exact source');
     }
     checkPrerequisiteLegs(core, r, p);
+    rememberClosureMode(core, r, p);
     if (refused.length) changed.courses_refused = refused;
     const legsBefore = queuedLegs(core, r);
     // The repository's own tickets, keyed by their local ids (R-BTN-47) — upserts by
@@ -386,8 +396,9 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
   const upserted: string[] = [];
   const renumbered: { from: string; to: string; key: string }[] = [];
   const closingPositions = new Map<string, ClosingPosition>();
-  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null; course_id: string }>(
-    'SELECT local_id, row_hash, key, path, parent, course_id FROM tickets WHERE repository_id = ?', r).map((x) => [x.local_id, x]));
+  const have = new Map(core.sql<{ local_id: string; row_hash: string; key: string | null; path: string; parent: string | null; course_id: string; baton_owned: number | null }>(
+    `SELECT t.local_id, t.row_hash, t.key, t.path, t.parent, t.course_id, c.baton_owned FROM tickets t
+     LEFT JOIN closed_tickets c ON c.ticket_id = t.id WHERE t.repository_id = ?`, r).map((x) => [x.local_id, x]));
   // R-BTN-86 (§4.6): each posted parent becomes a stored qualified id — or none, logged
   // `parent-invalid` — judged here, inside the transaction, against the board it holds: this
   // post's parents beside the stored ones (the closed tickets count as known, leaves of the
@@ -476,7 +487,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     // and the move is logged as an event `renumbered`.
     const key = had.key ?? had.path;
     const to = key != null ? byKey.get(key) : undefined;
-    if (key != null && to != null && to !== gone) {
+    if (!had.baton_owned && key != null && to != null && to !== gone) {
       core.store.exec(
         `INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position)
          SELECT ?, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position FROM ticket_overrides WHERE ticket_id = ?
@@ -521,11 +532,11 @@ function requireBranchRegistryInForce(core: BoardPostCore, r: string, p: BoardPa
   }
   for (const id of Object.keys(p.course_sources ?? {})) {
     const entry = p.registry?.find((e) => e.id === id);
-    const current = core.sql<{ course_json: string; facts: string; version: number; skill: string; step_kinds: string; min_runner_version: number; branch_pattern: string | null; previous_branch_pattern: string | null }>(
-      `SELECT course_json, facts, version, skill, step_kinds, min_runner_version, branch_pattern, previous_branch_pattern FROM courses WHERE repository_id = ? AND id = ?`, r, id)[0];
-    if (!entry || !current || current.version !== entry.version || current.skill !== entry.skill ||
+    const current = core.sql<{ course_json: string; facts: string; version: number; min_runner_version: number; branch_pattern: string | null; previous_branch_pattern: string | null }>(
+      `SELECT course_json, facts, version, min_runner_version, branch_pattern, previous_branch_pattern FROM courses WHERE repository_id = ? AND id = ?`, r, id)[0];
+    if (!entry || !current || current.version !== entry.version ||
         current.min_runner_version !== entry.min_runner_version || current.branch_pattern !== entry.branch_pattern ||
-        current.previous_branch_pattern !== entry.previous_branch_pattern || current.step_kinds !== JSON.stringify(entry.step_kinds) ||
+        current.previous_branch_pattern !== entry.previous_branch_pattern ||
         canonicalJson(JSON.parse(current.course_json)) !== canonicalJson(entry.course) || current.facts !== JSON.stringify(entry.facts)) {
       throw new BatonError('conflict', `course ${id}'s branch registry differs from the one in force — advance the home commit before syncing`);
     }
@@ -545,6 +556,13 @@ function rememberSource(core: Pick<BatonCore, 'store' | 'conditions'>, r: string
   if (p.course_data !== undefined) core.store.exec('UPDATE board_head SET course_data = ? WHERE repository_id = ?', JSON.stringify(p.course_data), r);
   if (!p.source) return;
   core.store.exec('UPDATE board_head SET source_kind = ?, source_versions = ? WHERE repository_id = ?', p.source.kind, p.source.versions ?? null, r);
+}
+
+function rememberClosureMode(core: Pick<BatonCore, 'store'>, repo: string, p: BoardPayload) {
+  // Older sync clients omit the field; only an explicit declaration changes the mode.
+  if (p.source?.baton_closure === undefined) return;
+  const mode = +p.source.baton_closure;
+  core.store.exec('UPDATE board_head SET baton_closure = ? WHERE repository_id = ? AND baton_closure <> ?', mode, repo, mode);
 }
 
 /** B-183 (§4.3): each live ticket's last accepted version, keyed by local id, for the
@@ -595,11 +613,24 @@ function applyBoardAttestations(core: Pick<BatonCore, 'questions' | 'outsideWork
 
 /** B-311: Baton's own record the outside-work reading judges git against — positions, and
  *  the refs its claims reported, grouped by kind. */
-export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now'>, repo: string, sha: string | null) {
+export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now' | 'store' | 'stations'>, repo: string, sha: string | null) {
   const positions = core.sql<{ ticket: string; station: string; path: string; path_len: number; next_leg: string | null; changed_at: number }>(`
     SELECT t.local_id AS ticket, s.station, s.path, s.path_len, s.next_leg, s.changed_at
       FROM ticket_stations s JOIN tickets t ON t.id = s.ticket_id
       WHERE t.repository_id = ? AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)`, repo);
+  const parsed = new Map(positions.map(({ ticket, path, ...p }) => [ticket, { ...p, path: JSON.parse(path) as Step[], run_counts: undefined as Record<string, number> | undefined }]));
+  // S-BTN-389: expose the same restarted count as the advance gate, independent of the
+  // truncated evidence journal. Older placements still use the journal for legacy rounds.
+  for (const r of core.sql<{ id: string; local_id: string; course_id: string; leg: string }>(`
+    SELECT t.id, t.local_id, t.course_id, r.leg FROM tickets t JOIN run_restarts r ON r.ticket_id = t.id
+      WHERE t.repository_id = ?`, repo)) {
+    const position = parsed.get(r.local_id);
+    if (!position) continue;
+    const graph = core.stations.graph(repo, r.course_id);
+    const leg = graph && resolveLeg(graph, r.leg);
+    if (!graph || !leg || Object.hasOwn(position.run_counts ?? {}, leg)) continue;
+    position.run_counts = { ...position.run_counts, [leg]: countedRuns(core.store, graph, r.id, leg, position.path) };
+  }
   const refs = core.sql<{ ticket: string; leg: string; ref: string }>(`
     SELECT t.local_id AS ticket, l.leg, l.evidence AS ref FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
       WHERE t.repository_id = ? AND l.evidence IS NOT NULL
@@ -624,7 +655,7 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now'>, repo: st
     observed_at: core.now(),
     head_accepted_at: sha == null ? null : core.sql<{ received_at: number }>('SELECT received_at FROM board_snapshots WHERE repository_id = ? AND sha = ?', repo, sha)[0]?.received_at ?? null,
     runner_pushers: JSON.parse(core.sql<{ runner_pushers: string | null }>('SELECT runner_pushers FROM repositories WHERE id = ?', repo)[0]?.runner_pushers ?? 'null'),
-    positions: Object.fromEntries(positions.map(({ ticket, path, ...p }) => [ticket, { ...p, path: JSON.parse(path) }])),
+    positions: Object.fromEntries(parsed),
     verdict_refs: group((r) => /#(?:issuecomment|pullrequestreview)-\d+$/.test(r.ref)),
     claim_prs: group((r) => /\/pull\/\d+$/.test(r.ref) && r.leg !== 'merge'),
     claim_shas: group((r) => /^[a-f0-9]{40}$/i.test(r.ref)),
