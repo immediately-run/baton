@@ -6119,3 +6119,18 @@ session's commands since 00:00 with this log and with GitHub.
   - Ran S-BTN-242 three times alone on #831's head (UI built): 17/17 each time. A flaky timing in CI, not the change.
   - Re-running #831's CI, or a push that changes the approved head, is the owner's; put to the owner.
 - **Autonomous handling:** -
+
+## 2026-12-12 08:44 — check: #801 conflicted again; B-500 at missing-next
+
+- **Host:** bering
+- **Tickets:** B-552, B-500, B-120, B-569, B-417
+- **Why it was needed:**
+  - **#801:** `land.sh 801 --finish` (07:53) found main moved (7ffe20bc). It re-merged from the branch head 1a5513ebe, which lacks my resolution, and hit the same conflict.
+  - **B-500 (#827):** a review question ("Should B-500 leave automation for a manual draft handoff, or allow a ready PR for human review?", recommended: draft handoff). The next fix returned `next: null` at the reviewed head and closed with `baton.missing-next` (1785): B-596's path.
+  - **B-120:** run-tests outlived its time twice (`leg-timeout`). The archived output shows a 253-failure suite (`boundary-host.test.ts` and others) on its branch. It is backing off with fix next.
+  - **`land.sh 813`:** running (B-569, the owner's hand landing).
+- **Resolution:**
+  - Pushed the resolved merge a31bf6bc0 to claude/B-552-runner-labels (a fast-forward; B-552 held, unclaimed). A test merge of current main onto it is clean. `re801.sh` runs `land.sh 801` after `q0212.sh` and `fin763.sh`.
+  - B-500's question put to the owner; it lands by hand like B-569 if the owner answers.
+  - B-120: nothing; its fix leg owns the failures.
+- **Autonomous handling:** -
