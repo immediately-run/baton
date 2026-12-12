@@ -30,6 +30,9 @@ export const VERSIONS_HEADER = 'Baton-Client-Versions';
  *  `0.0.0` at first (B-254): nothing in the field is refused by this change. */
 export const MIN_CLIENT = '0.0.0';
 
+/** B-552: the first release to send labels. The legacy heartbeat form lasts until this floor. */
+export const RUNNER_LABELS_CLIENT = '0.1.10';
+
 /** R-BTN-197: the version this code recommends its clients run — the release this change ships
  *  in. The floor `admin settings set --recommended-client` is validated against (validate.ts);
  *  an administrator may raise it, never below this. */

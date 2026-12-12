@@ -69,13 +69,12 @@ export type RunnerRow = {
   last_activity_at: number | null;
   reaped_at: number | null;
   harness: string;
-  kind: string;
   isolation: string;
   /** The runner's own statement (R-BTN-174): each capability with the name it declared it by. */
   capabilities: { capability: string; declared: string }[];
   /** The grant's capabilities on this repository; null for a key no grant binds. */
   granted: string[] | null;
-  tags: string[];
+  labels: string[];
   courses: { course: string; version: number; min_runner_version: number | null }[];
   lease_timeout_s: number;
   credential: { kind: string; granted: boolean; role: string | null; domain: string | null };
@@ -158,8 +157,8 @@ export function runnerRows(cx: ReadCtx, repo: string, sessionLink: SessionLinkVi
 
   const capabilities = grouped(of<{ runner_id: number; capability: string; declared: string }>(
     'SELECT runner_id, capability, declared FROM runner_capabilities WHERE runner_id IN (SELECT value FROM json_each(?)) ORDER BY capability', ids));
-  const tags = grouped(of<{ runner_id: number; tag: string }>(
-    'SELECT runner_id, tag FROM runner_tags WHERE runner_id IN (SELECT value FROM json_each(?)) ORDER BY tag', ids));
+  const labels = grouped(of<{ runner_id: number; tag: string }>(
+    'SELECT runner_id, tag FROM runner_labels WHERE runner_id IN (SELECT value FROM json_each(?)) ORDER BY tag', ids));
   const courses = grouped(of<{ runner_id: number; course: string; version: number; min_runner_version: number | null }>(
     `SELECT f.runner_id, f.course_id AS course, f.version, c.min_runner_version
      FROM runner_courses f LEFT JOIN courses c ON c.repository_id = f.repository_id AND c.id = f.course_id
@@ -240,10 +239,10 @@ export function runnerRows(cx: ReadCtx, repo: string, sessionLink: SessionLinkVi
       runner_id: w.id, hostname: w.hostname, session_name: w.session_name,
       alive: isLive(w, now),
       last_seen_at: w.last_seen_at, last_activity_at: w.last_activity_at, reaped_at: w.reaped_at,
-      harness: w.harness, kind: w.kind, isolation: w.isolation,
+      harness: w.harness, isolation: w.isolation,
       capabilities: (capabilities.get(w.id) ?? []).map(({ capability, declared }) => ({ capability, declared })),
       granted: w.granted == null ? null : parsed<string[]>(w.granted, []),
-      tags: (tags.get(w.id) ?? []).map((x) => x.tag),
+      labels: (labels.get(w.id) ?? []).map((x) => x.tag),
       courses: (courses.get(w.id) ?? []).map(({ course, version, min_runner_version }) => ({ course, version, min_runner_version })),
       lease_timeout_s: Math.round(w.lease_timeout_ms / 1000),
       credential: { kind: w.credential_kind, granted: w.granted != null, role: w.role, domain: w.trust_domain },

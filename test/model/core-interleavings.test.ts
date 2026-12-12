@@ -43,8 +43,6 @@ async function play(list: Action[], admin: TestKey, owner?: TestKey) {
     });
     return { status: res.status, json: await res.json() };
   };
-  await rows(`UPDATE repositories SET required_bars = ? WHERE id = 'docs'`,
-    JSON.stringify([{ course: 'roadmap-pr', leg: '*', except: ['implement', 'review', 'adjudicate'], tag_prefix: 'family:' }]));
   await rows(`INSERT INTO capability_capacity VALUES ('llm-call', 1, 'test', ?)`, now);
   await rows(`UPDATE repositories SET retry = ? WHERE id = 'docs'`, JSON.stringify({ backoff_ms: [0], max_failed: 2 }));
   const git = new Git();
@@ -111,10 +109,9 @@ async function play(list: Action[], admin: TestKey, owner?: TestKey) {
           const reached = c.leg ? graph.legs[c.leg as Leg].to : c.station;
           const choices = legs.filter((l) => graph.legs[l].from.includes(reached));
           const leg = (a.choice === 5 ? legs[a.ticket] : choices[Math.floor(a.choice / 3) % choices.length]) ?? 'implement';
-          const bars = a.choice % 3 === 0 ? [holder === 1 ? 'family:a' : 'family:b'] : a.choice % 3 === 1 ? [] : declarations[holder].tags;
-          const answer = await advance(creds[holder], w.secret, Number(cid), { leg, ...(c.leg ? { reached } : {}), bars });
+          const answer = await advance(creds[holder], w.secret, Number(cid), { leg, ...(c.leg ? { reached } : {}) });
           ({ status, json: reply } = answer);
-          if (status === 200) move.advance = { id: cid, leg, reached, bars };
+          if (status === 200) move.advance = { id: cid, leg, reached };
           break;
         }
         case 'suspended': case 'done': case 'released': case 'failed': case 'blocked': {

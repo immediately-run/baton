@@ -1,12 +1,11 @@
 // legs.test.ts — R3-1232's remaining contracts: a holder's declared bars that a later snapshot lacks
-// log bars-mismatch and list it under Needs you (R-BTN-63); a ticket is claimable again only after
+// a ticket is claimable again only after
 // a sync since its last end, in the query and gatesFor alike (§6.7, G-BTN-40); the heartbeat shows
 // a closed ticket as closed; an advance on an ended claim is claim-ended.
 import { describe, it, expect, beforeEach } from 'vitest';
-import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import {
-  advance, beat, claimItem, course, cutover, endClaim, Git, ownerCall, placed, recommended, register, rows,
-  setClock, syncCall, withCore, stateView, seedClaimLeg,
+  advance, beat, claimItem, cutover, endClaim, Git, ownerCall, placed, recommended, register, rows,
+  setClock, syncCall, withCore, stateView,
 } from '../helpers';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
@@ -18,27 +17,6 @@ beforeEach(async () => {
   git = new Git().add('T-1', {}, placed('reviewed', REVIEWED, [['fix', 'ready']], { bars: { fix: ['family:deepseek'] } }));
   await git.post();
   await cutover();
-});
-
-describe('R-BTN-63: bars the holder declared and the sync does not post', () => {
-  it('logs bars-mismatch once and lists it under Needs you; the sync’s reading binds', async () => {
-    const w = await register('vm-a', { tags: ['family:glm'] });
-    const { json: c } = await claimItem('vm-a', w.secret);
-    expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'fix', bars: ['family:deepseek', 'family:qwen'] })).status).toBe(200);
-    // The same snapshot's bars do not judge a leg started after its number.
-    expect(await rows(`SELECT 1 FROM events WHERE kind = 'bars-mismatch'`)).toEqual([]);
-    // A later snapshot posts fix's bars without family:qwen.
-    await git.refresh();
-    await git.refresh();
-    expect(await rows(`SELECT claim_id, json_extract(detail_json, '$.declared_only') AS only FROM events WHERE kind = 'bars-mismatch'`)).toEqual([
-      { claim_id: c.claim_id, only: '["family:qwen"]' }]);
-    const state = (await stateView()) as { needs_you: { bars_mismatch: { claim_id: number }[] } };
-    expect(state.needs_you.bars_mismatch.map((b) => b.claim_id)).toEqual([c.claim_id]);
-    // A snapshot that posts no bars for the leg says nothing about them.
-    git.place('T-1', placed('reviewed', REVIEWED, [['fix', 'ready']]));
-    await git.refresh();
-    expect(await rows(`SELECT count(*) AS n FROM events WHERE kind = 'bars-mismatch'`)).toEqual([{ n: 1 }]);
-  });
 });
 
 describe('§6.7, G-BTN-40: claimable again only after a sync since the last end', () => {
@@ -97,17 +75,6 @@ describe('round 1 fixes', () => {
     expect(await recommended(b.id)).toEqual([]);
   });
 
-  it('bars-mismatch is judged for an ended claim too: at the snapshot that confirms its suspension (1-A-1)', async () => {
-    const w = await register('vm-a', { tags: ['family:glm'] });
-    const { json: c } = await claimItem('vm-a', w.secret);
-    await advance('vm-a', w.secret, c.claim_id, { leg: 'fix', bars: ['family:deepseek', 'family:qwen'] });
-    await endClaim('vm-a', w.secret, c.claim_id, { end_reason: 'suspended:fixed', reached: 'fixed' });
-    git.place('T-1', placed('fixed', [...REVIEWED, ['fix', 'fixed']], [['review', 'ready']], { bars: { fix: ['family:deepseek'] } }));
-    expect(await git.refresh()).toMatchObject({ confirmed: 1 });
-    expect(await rows(`SELECT claim_id, json_extract(detail_json, '$.declared_only') AS only FROM events WHERE kind = 'bars-mismatch'`)).toEqual([
-      { claim_id: c.claim_id, only: '["family:qwen"]' }]);
-  });
-
   it('past the expedite bound an expedited ticket sorts as unexpedited in its group, and places follow that order (1-A-2, 1-B-1)', async () => {
     git.add('N-1', { rank: 1 }).add('N-2', { rank: 10 }).add('E-3', { rank: 3, expedite: true }).add('E-4', { rank: 4, expedite: true }).add('E-5', { rank: 5, expedite: true });
     git.place('T-1', placed('reviewed', REVIEWED, [['fix', 'waiting', 'ci']]));
@@ -133,42 +100,8 @@ describe('round 2 fixes', () => {
     expect((await rows<{ confirmed_at: number | null }>('SELECT confirmed_at FROM claims WHERE id = ?', c.claim_id))[0].confirmed_at).toBeNull();
   });
 
-  it('each leg run’s bars are judged once: a later change of the leg’s bars logs nothing (2-A-2); an old leg name reads the new name’s bars (2-A-3)', async () => {
-    const w = await register('vm-a', { tags: ['family:glm'] });
-    const { json: c } = await claimItem('vm-a', w.secret);
-    await advance('vm-a', w.secret, c.claim_id, { leg: 'fix', bars: ['family:deepseek'] });
-    await git.refresh(); // agrees: judged, nothing logged
-    git.place('T-1', placed('reviewed', REVIEWED, [['fix', 'ready']], { bars: { fix: ['family:kimi'] } }));
-    await git.refresh(); // a seat substituted later
-    expect(await rows(`SELECT 1 FROM events WHERE kind = 'bars-mismatch'`)).toEqual([]);
-    // A run started as fix, judged after a rename to address, reads address's bars.
-    await seedClaimLeg({ claim_id: c.claim_id, seq: 2, leg: 'fix', from_station: 'reviewed', bars: '["family:qwen"]', started_at: 0, started_observation: 0 });
-    const { fix, ...others } = roadmapPr.legs;
-    git.registry = [course(4, 3, { course: { ...roadmapPr, legs: { ...others, address: { ...fix, renamed_from: 'fix' } } } })];
-    git.place('T-1', placed('reviewed', REVIEWED, [['address', 'ready']], { bars: { address: ['family:deepseek'] } }));
-    await git.post();
-    expect(await rows(`SELECT json_extract(detail_json, '$.seq') AS seq FROM events WHERE kind = 'bars-mismatch'`)).toEqual([{ seq: 2 }]);
-  });
-
   it('the dashboard’s Ready lists a normative ticket by its ready queued leg (2-A-4)', async () => {
     const state = (await stateView()) as { ready: { id: string; station: string; leg: string }[] };
     expect(state.ready.map((r) => [r.id, r.station, r.leg])).toEqual([['docs:T-1', 'reviewed', 'fix']]);
-  });
-});
-
-describe('round 3 fixes', () => {
-  it('a leg named like an Object.prototype member is just a name: bars are judged by own keys and the board keeps posting (3-A-3)', async () => {
-    const { fix, ...others } = roadmapPr.legs;
-    git.registry = [course(4, 3, { course: { ...roadmapPr, legs: { ...others, constructor: { ...fix, renamed_from: 'fix' } } } })];
-    git.place('T-1', placed('reviewed', REVIEWED, [['constructor', 'ready']]));
-    expect(await git.post()).toMatchObject({ status: 200 });
-    const w = await register('vm-a', { tags: ['family:glm'] });
-    const { json: c } = await claimItem('vm-a', w.secret);
-    expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'constructor', bars: ['family:qwen'] })).status).toBe(200);
-    expect(await git.refresh()).toMatchObject({ status: 200 });
-    expect(await git.post()).toMatchObject({ status: 200 });
-    git.place('T-1', placed('reviewed', REVIEWED, [['constructor', 'ready']], { bars: { constructor: ['family:deepseek'] } }));
-    expect(await git.refresh()).toMatchObject({ status: 200 });
-    expect(await rows(`SELECT json_extract(detail_json, '$.declared_only') AS only FROM events WHERE kind = 'bars-mismatch'`)).toEqual([{ only: '["family:qwen"]' }]);
   });
 });

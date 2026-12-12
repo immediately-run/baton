@@ -1,7 +1,7 @@
 // governance.test.tsx — B-200 and B-198: the governance screens, read-only, from reads that
 // exist — `/policy` (the policy read and its log: guarantees met, the floors marked, the
 // versions newest first), `/settings` (the grants read's settings, and `weight`
-// from `repo.list`), `/bars` (owner bars in force and scheduled, required bars), `/consents`
+// from `repo.list`), `/bars` (owner bars in force and scheduled), `/consents`
 // (the dependency consents and the code repositories) — and `/goals`, which says goals are not
 // built. Each names its commands, draws no control, and draws a hostile reason as text.
 import { afterEach, describe, expect, it } from 'vitest';
@@ -23,7 +23,6 @@ const grants = {
   repository: 'docs', owners: [], grants: [], sync_keys: [],
   settings: {
     repository_id: 'docs', forge: 'github', web_base: 'https://github.com/example-org/docs',
-    required_bars: JSON.stringify([{ course: 'course-a', leg: '*', except: ['leg-x'], tag_prefix: 'family:' }]),
     retry: JSON.stringify({ backoff_ms: [60000], max_failed: 3 }), transcript_repos: null, unblocked_trigger: null, remind_after: 86400,
     scope_policy: 'report', runner_pushers: null, pushers: null, require_signed_control: 1,
     code_repos: [{ path: 'example-org/app', forge: 'github', host: 'github.com', repo_id: '1', owner_id: '2', web_base: 'https://github.com/example-org/app' }],
@@ -91,7 +90,6 @@ describe('the governance screens (B-200)', () => {
     await screen.findByRole('table', { name: 'Owner settings' });
     const rows = tableText(container, 'Owner settings');
     const byKey = Object.fromEntries(rows.map((r) => [r[0], r]));
-    // The registry's columns and the required bars are drawn elsewhere, not among the settings.
     expect(Object.keys(byKey).sort()).toEqual(['a_setting_this_page_does_not_know', 'code_repos', 'pushers', 'remind_after', 'require_signed_control', 'retry', 'runner_pushers', 'scope_policy', 'transcript_repos', 'unblocked_trigger']);
     expect([byKey.remind_after[1], byKey.scope_policy[1], byKey.pushers[1], byKey.require_signed_control[1]]).toEqual(['86400', 'report', 'not set', '● yes']);
     expect(byKey.remind_after[2]).toMatch(/waits for its decision/);
@@ -108,7 +106,7 @@ describe('the governance screens (B-200)', () => {
     expectNoControl(container);
   });
 
-  it('/bars lists the owner bars in force and scheduled with who set each, and the required bars', async () => {
+  it('/bars lists the owner bars in force and scheduled with who set each', async () => {
     mockFetch({ [GRANTS]: grants });
     const { container } = renderWithShell(<BarsScreen {...at('repository/bars')} />, { repos });
     await screen.findByRole('table', { name: 'Owner bars' });
@@ -118,8 +116,7 @@ describe('the governance screens (B-200)', () => {
       ['7', '○scheduled', 'course-a', 'family:y', 'leg-aleg-b', 'claim+advance'],
     ]);
     expect([bars[0][7], bars[0][9], bars[1][8], bars[1][10]]).toEqual(['until lifted', HOSTILE, '● yes', 'mcp: key-9']);
-    expect(tableText(container, 'Required bars')).toEqual([['course-a', '*', 'leg-x', 'family:']]);
-    expect(cliLines(container)).toEqual([COMMANDS.barAdd.line, COMMANDS.barLift.line, COMMANDS.requiredBarsSet.line, COMMANDS.requiredBarsClear.line]);
+    expect(cliLines(container)).toEqual([COMMANDS.barAdd.line, COMMANDS.barLift.line]);
     expect(screen.getByText(/an approver’s, by key — never a session’s/)).toBeDefined();
     expectNoControl(container);
   });

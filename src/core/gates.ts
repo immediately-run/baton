@@ -11,7 +11,7 @@ export interface GateRunner {
   declared?: string[];
   /** Database-backed callers pass the expanded rows, minus any holdings lost since the heartbeat. */
   holdings?: ReadonlySet<string>;
-  tags: string[];
+  labels: string[];
   courses: { repository: string; course: string; version: number }[];
   /** R-BTN-58: the key's grants by repository, each with the capabilities it may use there; null
    *  for a key no owner or administrator granted — a bearer token or a BATON_KEYS seed key, which
@@ -38,7 +38,7 @@ export interface GateLeg {
   /** As the latest snapshot posted it; null when no snapshot posts the leg (an advance into a
    *  leg no sync has posted yet is fine, R-BTN-63). */
   state: 'ready' | 'waiting' | null;
-  /** The tags the sync posted barred from this leg of the ticket (`ticket_bars`). */
+  /** The labels the sync posted barred from this leg of the ticket (`ticket_bars`). */
   bars: string[];
   /** R-BTN-106 (B-168): the course file's `no_chain_from` for this leg, as current leg names. */
   noChainFrom?: string[];
@@ -69,8 +69,6 @@ export interface GateContext {
    *  claims (-1 with none): claimable only after a sync since the last end. */
   headObservation: number;
   lastEndObservation: number;
-  /** At an advance, the tags the holder bars from the new leg itself (R-BTN-63). */
-  holderBars?: string[];
   /** R-BTN-75, R-BTN-78: the ticket's stored `ticket` and `decision` blocks — the kinds that
    *  refuse (`leg` '' for the whole ticket). `capability` refuses through rule 4. */
   blocks?: { kind: string; leg: string }[];
@@ -131,7 +129,7 @@ export function meetsCourseFloor(version?: number | null, floor?: number | null)
  * Whether `runner` may take `leg` of `ticket` now, at a claim or at an advance, naming the first
  * rule that refuses. At a claim: the leg is ready and a sync has run since the ticket's last end
  * (rule 1), the lease (3), the grant (7), capabilities (4), the
- * barred tags — posted and owner bars — (8), `chain` and `isolation` (§2m), the course version
+ * barred labels — posted and owner bars — (8), `chain` and `isolation` (§2m), the course version
  * (9) and the backoff (10). At an advance only the rules that bind a holder (§7.2): the hold
  * (3), 4–7, 8 with the holder's own bars and the owner bars that apply at advances joined,
  * `chain`, `isolation` and 10 — rule 1 is the
@@ -183,8 +181,8 @@ export function gatesFor(runner: GateRunner | null, ticket: GateTicket, leg: Gat
     // Rule 6 is retired (R-BTN-121 as amended): `human-operator` is a runner's own statement,
     // checked by rule 4 like any capability — declared by that name and granted by that name.
 
-    const barred = new Set([...leg.bars, ...(phase === 'advance' ? facts.holderBars ?? [] : [])]);
-    if (runner.tags.some((t) => barred.has(t))) return refuse(8);
+    const barred = new Set(leg.bars);
+    if (runner.labels.some((t) => barred.has(t))) return refuse(8);
 
     // R-BTN-106: the key that ran a leg this one names may not take it — at a claim or an advance.
     const ran = new Set(facts.ranByKey ?? []);

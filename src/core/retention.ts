@@ -139,7 +139,7 @@ export class Retention {
        ORDER BY last_seen_at, id LIMIT ?`, at, now - RUNNER_UNSEEN_MS, at, id, n);
     for (const w of due) {
       if (deleted >= n) break;
-      for (const t of ['runner_capabilities', 'runner_tags', 'runner_courses']) deleted += this.rows(`DELETE FROM ${t} WHERE runner_id = ? RETURNING runner_id`, w.id).length;
+      for (const t of ['runner_capabilities', 'runner_labels', 'runner_courses']) deleted += this.rows(`DELETE FROM ${t} WHERE runner_id = ? RETURNING runner_id`, w.id).length;
       [at, id] = [w.last_seen_at, w.id];
     }
     if (due.length) {

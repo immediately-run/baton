@@ -1,0 +1,11 @@
+---
+title: B-552 review round 4
+description: Owner production preflight remains pending; no ordinary blockers.
+---
+
+[Round 4](https://github.com/immediately-run/baton/pull/801#pullrequestreview-6282747309)
+reviewed `a30765285c8234526ef4089b7d75116b362ac26e`. Verdict: changes.
+
+- [Blocking, owner decision: record the production preflight](https://github.com/immediately-run/baton/pull/801#discussion_r4874662407).
+  Still open for the owner. Run the PR's read-only query before migration 0187 and record the
+  results on the PR. Keep the removal on hold if either usage count is nonzero.

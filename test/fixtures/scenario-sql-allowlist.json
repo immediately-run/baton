@@ -24,7 +24,7 @@
   "integration/S-BTN-40.slow-syncs.test.ts": {"update claims":1},
   "integration/S-BTN-50.owner-state.test.ts": {"delete from \"<expression>\"":1},
   "integration/S-BTN-55.sync-key.test.ts": {"update sync_keys":1},
-  "unit/blocks.test.ts": {"insert into instance_readings":1,"insert into owner_bars":1,"insert into runner_tags":1},
+  "unit/blocks.test.ts": {"insert into instance_readings":1,"insert into owner_bars":1},
   "unit/capacity.test.ts": {"delete from tickets":1,"insert into tickets":1},
   "unit/claims-gate.test.ts": {"insert into credentials":1,"insert into ticket_bars":1},
   "unit/claims.test.ts": {"insert into courses":1,"update claims":1,"update repositories":1,"update tickets":1},

@@ -11,7 +11,7 @@ import type { BeatAnswer } from '../shared/runner-wire';
 import { isRefusalReason, refusalEnvelope } from '../shared/refusals';
 import { isLive, liveRunnerSql, type Lease } from './runnerLiveness';
 import { runnerLatest } from './runnerLatest';
-import { BatonError } from './http';
+import { BatonError, RUNNER_LABELS_CLIENT, servedClientVersions } from './http';
 import { groupBy, logEvent } from './db';
 import { requireRunnerKeyPolicy, runnerKeyAllowed, RUNNER_KEY_IDLE_MS } from './runnerKeyPolicy';
 import type { Deprecated } from './deprecated';
@@ -307,8 +307,8 @@ export class RunnerApi {
    *  claim, the messages, the stale courses and the mode. A `uses` a runner still sends is its
    *  retired declaration that it uses account instances (B-168): the heartbeat reads it as
    *  absent, logging `deprecated-field`. */
-  // @model heartbeat sha256:c156836bc828
-  // @model declare sha256:dd729a54aa5b
+  // @model heartbeat sha256:575df57c5769
+  // @model declare sha256:2a694725edf7
   async heartbeat(credentialId: string, secretHeader: string | null, body: unknown, clientVersion: string | null = null, legacyName = false): Promise<BeatAnswer> {
     // B-168 (R-BTN-76): `uses` is retired — a runner uses the repository's instances, never a set
     // it declares — and read as absent while the history's Migrations entry lasts.
@@ -317,7 +317,7 @@ export class RunnerApi {
     }
     const fields = ['tier_ceiling', 'tier_ceilings'].filter((f) => body != null && Object.hasOwn(Object(body), f));
     this.c.deprecated.tierFields(this.c.now(), `credential:${credentialId}`, fields.map((f) => `heartbeat.${f}`), 'heartbeat');
-    const hb = checkHeartbeat(body, this.transcriptRepos());
+    const hb = checkHeartbeat(body, this.transcriptRepos(), compareVersions(servedClientVersions(this.c.config).min, RUNNER_LABELS_CLIENT) < 0);
     // R-BTN-47 (B-173): a course the heartbeat declares of a retired repository is dropped,
     // never a refusal (R-BTN-3) — the old holder can still heartbeat and report its fence.
     // Dropped before the settings hash, so what is hashed is what is stored; a course of an
@@ -335,11 +335,11 @@ export class RunnerApi {
     // to, as R-BTN-99 counts a profile change among the version-bumping writes.
     const presented = secretHeader ? await sha256Hex(secretHeader) : null;
     const settingsHash = await sha256Hex(JSON.stringify({
-      harness: hb.harness, kind: hb.kind, model_id: hb.model_id ?? null,
+      harness: hb.harness,
       capabilities: [...hb.capabilities].sort(),
       lease: hb.lease_timeout_s,
       courses: hb.courses.map((c) => `${c.repository}:${c.course}@${c.version}`).sort(),
-      tags: [...hb.tags].sort(),
+      labels: [...hb.labels].sort(),
       profile: hb.profile ?? null,
       // Added only when stated, so a runner with no executor keeps the hash it had.
       ...(hb.provides.length ? { provides: hb.provides } : {}),
@@ -382,10 +382,10 @@ export class RunnerApi {
     const was = w ? this.rows<{ live: number }>(`SELECT ${liveRunnerSql()} AS live FROM runners WHERE id = ?`, now, w.id)[0] : null;
     if (!w) {
       if (!hb.secret_hash) bad('secret_hash', 'the first heartbeat of a session carries its SHA-256');
-      this.exec(`INSERT INTO runners (hostname, session_name, secret_hash, credential_id, harness, kind, model_id,
+      this.exec(`INSERT INTO runners (hostname, session_name, secret_hash, credential_id, harness, kind,
                    lease_timeout_ms, profile_json, settings_hash, client_version, first_seen_at, last_seen_at, last_activity_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
-        hb.hostname, hb.session_name, hb.secret_hash, cred.id, hb.harness, hb.kind, hb.model_id ?? null,
+                 VALUES (?, ?, ?, ?, ?, 'local', ?, ?, '', ?, ?, ?, ?)`,
+        hb.hostname, hb.session_name, hb.secret_hash, cred.id, hb.harness,
         hb.lease_timeout_s * 1000, profileJson, clientVersion, now, now, activityAt ?? null);
       w = this.rows<typeof w>('SELECT id, secret_hash, credential_id, reaped_at, incarnation, settings_hash, secret_seen FROM runners WHERE hostname = ? AND session_name = ?', hb.hostname, hb.session_name)[0];
     } else {
@@ -433,16 +433,15 @@ export class RunnerApi {
     // caller's own `client_version` (R-BTN-197, B-254) is liveness in every path that records
     // it — this beat and `authRunnerTx`'s `seen` — like `last_seen_at` beside it: the runner's
     // statement of itself, never a state change.
-    const stored = this.rows<{ harness: string; kind: string; model_id: string | null; lease_timeout_ms: number; isolation: string | null; profile_json: string | null; secret_seen: number; concurrency: number }>(
-      'SELECT harness, kind, model_id, lease_timeout_ms, isolation, profile_json, secret_seen, concurrency FROM runners WHERE id = ?', w.id)[0];
-    const beatOnly = !legacyName && !!was?.live && !rekeyed && stored != null && stored.harness === hb.harness && stored.kind === hb.kind
-      && stored.model_id === (hb.model_id ?? null)
+    const stored = this.rows<{ harness: string; lease_timeout_ms: number; isolation: string | null; profile_json: string | null; secret_seen: number; concurrency: number }>(
+      'SELECT harness, lease_timeout_ms, isolation, profile_json, secret_seen, concurrency FROM runners WHERE id = ?', w.id)[0];
+    const beatOnly = !legacyName && !!was?.live && !rekeyed && stored != null && stored.harness === hb.harness
       && stored.lease_timeout_ms === hb.lease_timeout_s * 1000 && stored.isolation === hb.isolation && stored.profile_json === profileJson && stored.secret_seen >= secretSeen
       && stored.concurrency === hb.concurrency;
-    const beat = () => this.exec(`UPDATE runners SET last_seen_at = ?, secret_seen = CASE WHEN secret_seen > ? THEN secret_seen ELSE ? END, last_activity_at = COALESCE(?, last_activity_at), harness = ?, kind = ?,
-                 model_id = ?, lease_timeout_ms = ?, isolation = ?, profile_json = ?, concurrency = ?, client_version = ?,
+    const beat = () => this.exec(`UPDATE runners SET last_seen_at = ?, secret_seen = CASE WHEN secret_seen > ? THEN secret_seen ELSE ? END, last_activity_at = COALESCE(?, last_activity_at), harness = ?,
+                 lease_timeout_ms = ?, isolation = ?, profile_json = ?, concurrency = ?, client_version = ?,
                  legacy_names_at = CASE WHEN ? THEN ? ELSE legacy_names_at END WHERE id = ?`,
-      now, secretSeen, secretSeen, activityAt ?? null, hb.harness, hb.kind, hb.model_id ?? null,
+      now, secretSeen, secretSeen, activityAt ?? null, hb.harness,
       hb.lease_timeout_s * 1000, hb.isolation, profileJson, hb.concurrency, clientVersion, legacyName ? 1 : 0, now, w.id);
     if (beatOnly) liveness(this.c.store, beat);
     else beat();
@@ -672,9 +671,9 @@ export class RunnerApi {
       this.exec(`INSERT INTO runner_capabilities (runner_id, capability, declared, provided) VALUES (?, ?, ?, 1)
                  ON CONFLICT (runner_id, capability) DO UPDATE SET provided = 1`, runnerId, cap, cap);
     }
-    // R-BTN-60: the tags rule 8 matches, as declared.
-    this.exec('DELETE FROM runner_tags WHERE runner_id = ?', runnerId);
-    for (const tag of hb.tags) this.exec('INSERT INTO runner_tags (runner_id, tag) VALUES (?, ?)', runnerId, tag);
+    // R-BTN-60: the labels rule 8 matches, as declared.
+    this.exec('DELETE FROM runner_labels WHERE runner_id = ?', runnerId);
+    for (const tag of hb.labels) this.exec('INSERT INTO runner_labels (runner_id, tag) VALUES (?, ?)', runnerId, tag);
     // R-BTN-48: the courses its checkouts run, at their versions — rule 9 reads them.
     this.exec('DELETE FROM runner_courses WHERE runner_id = ?', runnerId);
     for (const c of hb.courses) {
@@ -752,7 +751,7 @@ export class RunnerApi {
 
   /** Delivery is the heartbeat (§9): pending messages become delivered; delivered ones not yet
    *  acknowledged are sent again, so a lost response loses nothing. */
-  // @model deliverTimeout sha256:2b0dc82667b1
+  // @model deliverTimeout sha256:c526b5d00625
   private deliver(runnerId: number, now: number) {
     const out = this.rows<{ id: number; kind: string; payload_json: string | null; sent_at: number }>(
       `SELECT id, kind, payload_json, sent_at FROM messages WHERE to_runner_id = ? AND status IN ('pending','delivered')
@@ -1001,11 +1000,12 @@ export class RunnerApi {
    *  roster is already read for the response; `isLive` selects the same set as a range
    *  read through `runners_live`, without a second roster query. */
   runnersView(now: number, page?: { repository: string; after: number; limit: number }) {
-    const runners = this.rows<Row & Lease & { reaped_at: number | null }>(`SELECT id, hostname, session_name, harness, kind, isolation, model_id, lease_timeout_ms,
-                                       first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, client_version, legacy_names_at FROM runners ${page ? `w WHERE w.id IN (SELECT DISTINCT runner_id FROM runner_courses WHERE repository_id = ? AND runner_id > ? ORDER BY runner_id LIMIT ?)
-                                       ORDER BY w.id` : 'ORDER BY hostname, id'}`, ...(page ? [page.repository, page.after, page.limit] : []));
+    const runners = this.rows<Row & Lease & { reaped_at: number | null; legacy: number }>(`SELECT id, hostname, session_name, harness, kind = 'legacy' AS legacy, isolation, lease_timeout_ms,
+                                       first_seen_at, last_seen_at, last_activity_at, reaped_at, incarnation, profile_json, client_version, legacy_names_at FROM runners ${page ? `WHERE runners.id IN (SELECT DISTINCT runner_id FROM runner_courses WHERE repository_id = ? AND runner_id > ? ORDER BY runner_id LIMIT ?)
+                                       ORDER BY runners.id` : 'ORDER BY hostname, id'}`, ...(page ? [page.repository, page.after, page.limit] : []));
     const ids = JSON.stringify(runners.map((r) => r.id));
     if (!runners.length) return [];
+    const labels = groupBy(this.rows<{ runner_id: number; tag: string }>(`SELECT runner_id, tag FROM runner_labels${page ? ' WHERE runner_id IN (SELECT value FROM json_each(?))' : ''} ORDER BY tag`, ...(page ? [ids] : [])), 'runner_id');
     const capabilities = groupBy(this.rows(`SELECT runner_id, capability, declared FROM runner_capabilities${page ? ' WHERE runner_id IN (SELECT value FROM json_each(?))' : ''} ORDER BY capability`, ...(page ? [ids] : [])), 'runner_id');
     const courses = groupBy(this.rows(`SELECT f.runner_id, f.repository_id AS repository, f.course_id AS course, f.version, c.min_runner_version
                                        FROM runner_courses f LEFT JOIN courses c ON c.repository_id = f.repository_id AND c.id = f.course_id
@@ -1030,6 +1030,7 @@ export class RunnerApi {
       const report = reports.get(id);
       return {
         ...w,
+        labels: labels.get(id)?.map((r) => r.tag) ?? [],
         // B-253 (R-BTN-72): the runner's own opaque statement, stored as received — its `cli`
         // key names the CLI's pinning. NULL until a heartbeat carried one.
         profile: w.profile_json == null ? null : JSON.parse(w.profile_json as string) as Record<string, unknown>,
@@ -1055,7 +1056,7 @@ export class RunnerApi {
    *  (`reaped_at` clear and the lease un-lapsed). */
   staleClients(runners: ({ alive: boolean } & Record<string, unknown>)[], recommended: string) {
     return runners
-      .filter((w) => w.client_version != null && w.kind !== 'legacy' && w.alive && compareVersions(w.client_version as string, recommended) < 0)
+      .filter((w) => w.client_version != null && !w.legacy && w.alive && compareVersions(w.client_version as string, recommended) < 0)
       .map((w) => ({ hostname: w.hostname, session_name: w.session_name, client_version: w.client_version, recommended }));
   }
 }

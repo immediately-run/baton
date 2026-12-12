@@ -134,7 +134,7 @@ describe('S-BTN-229: a runner holds several claims, up to R-BTN-4\'s bound', () 
     const one = (await claimItem('vm-a', a.secret)).json;
     const two = (await claimItem('vm-a', a.secret)).json;
     for (const c of [one, two]) {
-      await seedClaimLeg({ claim_id: c.claim_id, seq: 1, leg: c.legs?.[0] ?? 'implement', from_station: c.station, started_at: T0, started_observation: 0 });
+      await seedClaimLeg({ claim_id: c.claim_id, seq: 1, leg: c.legs?.[0] ?? 'implement', from_station: c.station, started_at: T0, });
     }
     await beat('vm-a', a.secret, { concurrency: 2, session_urls: [
       { claim_id: one.claim_id, url: 'https://claude.ai/code/one' },

@@ -144,7 +144,7 @@ export class BatonCore {
     this.ownerState = new OwnerState({ store, now: () => this.now(), origin: ports.config.BATON_ORIGIN,
       policies: this.policies, restoreNext: (...args) => this.stations.restoreNext(...args),
       dispatchMirror: (repository) => want({ repository, kind: 'mirror', own: true }) });
-    this.courses = new Courses({ store, requiredBars: (repo) => this.admin.requiredBars(repo), policies: this.policies });
+    this.courses = new Courses({ store, policies: this.policies });
     this.observations = new Observations({ store, now: () => this.now() });
     // B-176 (R-BTN-199): the identifier sequences, beside the observation counter they follow.
     this.sequences = new Sequences({ store, now: () => this.now() });
@@ -191,7 +191,7 @@ export class BatonCore {
       dependencyVisibilityChanged: () => this.blocks.refreshPrerequisiteVisibility(), barsChanged: (repo) => this.noProgress.settleRepository(repo),
       policies: this.policies, humanBreakGlass: () => this.humanBreakGlass(), reapForRetire: (repository, actor) => this.claims.retireReaps(repository, actor),
       conditionsForRetire: (repository) => this.conditions.retired(repository) });
-    this.stations = new Stations({ store, now: () => this.now(), requiredBars: (repo) => this.admin.requiredBars(repo), history: this.history });
+    this.stations = new Stations({ store, now: () => this.now(), history: this.history });
     // R-BTN-116: a person leg's question and answer. Its arrival moves the ticket as a claim's
     // does — the queues' membership follows (R-BTN-79), the blocks are re-evaluated (R-BTN-75),
     // a sync is asked (R-BTN-73) — and what it may not apply it records, never refusing (R-BTN-39).
@@ -440,7 +440,7 @@ export class BatonCore {
 
   /** §3: the one alarm, every 60 seconds — earlier when a webhook's trailing dispatch or the
    *  webhook path's own backstop is due. */
-  // @model alarmLive sha256:b45937d1a6ca
+  // @model alarmLive sha256:400a2b112dee
   async alarm(): Promise<void> {
     // R-BTN-88 (§4.8, R3-1258): a sealed Baton's alarm idles — it logs nothing and touches
     // nothing; the next period is kept armed (B-229), so the instance that imports this state
@@ -691,7 +691,7 @@ export class BatonCore {
 
   private rowsFor = rowsFor;
 
-  // @model syncPost sha256:52603d19a386
+  // @model syncPost sha256:be9f86c6b1c4
   async board(repo: Repository, p: BoardPayload, issuer: string | null = null) {
     return board(this, repo, p, this.rowsFor, issuer);
   }

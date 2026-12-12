@@ -11,13 +11,13 @@ import { BatonError, PENDING_COOKIE, SESSION_COOKIE } from './http';
 import { logEvent, randomHex } from './db';
 import { adminFingerprints, API_KEY_FINGERPRINT, KEY_FINGERPRINT, parseApiKeyLine, parseSshKey, sshPublicLine, verifyNamespacedSignature, type SshKey } from './auth';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
-import { COURSE_ID, DAY_MS, HOSTNAME, INSTANCE_NAME, SESSION_TOKEN, TAG, checkAsks, checkConfirm, checkDeliverInteractions, checkGrantCapabilities, checkGrantMaxClaims, checkLogin, checkUnblockedTrigger, checkRepositoryId, checkRunnerFaults, GRANT_CAPABILITIES_MAX, parseAccessIdentities } from './validate';
+import { COURSE_ID, DAY_MS, HOSTNAME, INSTANCE_NAME, SESSION_TOKEN, RUNNER_LABEL, checkAsks, checkConfirm, checkDeliverInteractions, checkGrantCapabilities, checkGrantMaxClaims, checkLogin, checkUnblockedTrigger, checkRepositoryId, checkRunnerFaults, GRANT_CAPABILITIES_MAX, parseAccessIdentities } from './validate';
 import { checkForgeRepositoryId, checkMirrorPusher } from './validate';
 import { REMIND_AFTER_S, type Notices } from './notices';
 import { parseTranscriptRepo } from './links';
 import { checkCodeRepos, checkPushers, codeReposOf, crossHostEntries, homeForgeOf, pushersOf, writeCodeRepos, type CodeRepo } from './codeRepos';
 import { checkRegistration, retiredPath, seedEntries, type Registration, type Registry } from './registry';
-import { graphOf, resolveLeg, type Graph } from './graph';
+import { graphOf } from './graph';
 import { canonicalJson, humanOnlyList, type HumanKeyMinimum, type ApproverEntry, type ApproverFacts, type Policies } from './policy';
 import type { Deprecated } from './deprecated';
 import type { Config, Row, Store } from './ports';
@@ -29,10 +29,9 @@ export const LOGIN_LINK_MS = 5 * 60_000;
 export const SESSION_MS = 12 * 3_600_000;
 /** R-BTN-16: the two cookies Baton sets — a session, and R-BTN-155's pending sign-in. */
 export { SESSION_COOKIE, PENDING_COOKIE };
-/** Spec-silent bounds (recorded on R3-1240): owner bars in force per repository, required bars,
+/** Spec-silent bounds (recorded on R3-1240): owner bars in force per repository,
  *  legs per bar, owners per repository, capabilities per grant, backoffs per retry policy. */
 const BARS_MAX = 200;
-const REQUIRED_BARS_MAX = 32;
 const LEGS_MAX = 64;
 const OWNERS_MAX = 16;
 const BACKOFFS_MAX = 8;
@@ -40,13 +39,6 @@ const BACKOFFS_MAX = 8;
 const LINK_FIELDS = ['remote', 'web_base', 'ci_identity', 'sync_workflow', 'mirror_workflow', 'dispatch'] as const;
 /** A capability or role name, as a heartbeat declares one. */
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9 ._:@/-]{0,99}$/;
-
-export interface RequiredBar {
-  course: string;
-  leg: string;
-  except?: string[];
-  tag_prefix: string;
-}
 
 export interface RetryPolicy {
   backoff_ms: number[];
@@ -97,18 +89,6 @@ export function isOwnerBarReason(r: unknown): r is string {
 /** §6.5's closed release reasons, which an owner bar's never is. `provider-suspended` is not one:
  *  R-BTN-67 gives it as an owner bar's own reason (round 2, 2-A-0). */
 const CLOSED_RELEASE_REASONS = ['done', 'stale-board', 'cannot-finish', 'lease-lost', 'requested', 'owner-cancel', 'course-changed', 'leg-timeout', 'awaiting-review-capacity', 'provider-exhausted', 'host-placement', 'host-setup', 'host-check'] as const;
-
-/** Whether `tags` meet a required bar: one of them starts with its prefix (R-BTN-67). */
-export const meetsRequiredBar = (bar: RequiredBar, tags: string[]) => tags.some((t) => t.startsWith(bar.tag_prefix));
-
-/** A required bar covers a leg of a course (R-BTN-67): its course, or `*`; its named leg —
- *  followed through `renamed_from` in the course's file — or every leg but those in `except`. */
-export function requiredBarCovers(bar: RequiredBar, course: string, leg: string, g: Graph | null): boolean {
-  if (bar.course !== '*' && bar.course !== course) return false;
-  const name = (n: string) => (g ? resolveLeg(g, n) ?? n : n);
-  if (bar.leg !== '*') return name(bar.leg) === leg;
-  return !(bar.except ?? []).some((e) => name(e) === leg);
-}
 
 type OwnerSeedEntry = { id: string; keys: { fingerprint: string; line: string }[]; fromOverlay: boolean };
 
@@ -1108,24 +1088,23 @@ export class Admin {
 
   /** `POST /v1/owner/{repository}/bars`: an owner bar `{course, tag, legs?, applies, starts_at?,
    *  ends_at?, release_holders?, reason}`; named legs need a named course. */
-  // @model setOwnerBar sha256:41eb41300be8
+  // @model setOwnerBar sha256:26b66710087d
   setBar(actor: string, repository: string, body: unknown) {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
     only(b, ['course', 'tag', 'legs', 'applies', 'starts_at', 'ends_at', 'release_holders', 'reason'], 'body');
     const now = this.c.now();
     const course = b.course === '*' ? '*' : typeof b.course === 'string' && COURSE_ID.test(b.course) ? b.course : bad('course', "must be a course id or '*'");
-    const tag = typeof b.tag === 'string' && TAG.test(b.tag) ? b.tag : bad('tag', 'must be a tag');
+    const tag = typeof b.tag === 'string' && RUNNER_LABEL.test(b.tag) ? b.tag : bad('tag', 'must be a label');
     const legs = b.legs === undefined ? [] : Array.isArray(b.legs) && b.legs.length <= LEGS_MAX && b.legs.every((l) => typeof l === 'string' && COURSE_ID.test(l))
       ? [...new Set(b.legs as string[])] : bad('legs', `must be at most ${LEGS_MAX} leg names`);
     if (legs.length && course === '*') bad('legs', "named legs need a named course, not '*'");
-    // A named course is one the repository registers, and each named leg resolves in its file —
-    // a typo would bar nothing (round 1, 1-A-4).
+    // R-BTN-142: matching is literal, so accepting an alias would create an inert bar.
     if (course !== '*') {
       const file = this.rows<{ course_json: string }>('SELECT course_json FROM courses WHERE repository_id = ? AND id = ?', repository, course)[0]?.course_json;
       if (!file) bad('course', `${repository} registers no course ${course}`);
       const g = graphOf(JSON.parse(file!));
-      for (const l of legs) if (!resolveLeg(g, l)) bad('legs', `${course}'s course file has no leg ${l}`);
+      for (const l of legs) if (!g.legs.has(l)) bad('legs', `${course}'s course file has no current leg named ${l}`);
     }
     const applies = b.applies === 'claim' || b.applies === 'claim+advance' ? b.applies : bad('applies', "must be 'claim' or 'claim+advance'");
     const startsAt = b.starts_at === undefined ? now : Number.isSafeInteger(b.starts_at) && (b.starts_at as number) >= 0 ? (b.starts_at as number) : bad('starts_at', 'must be epoch ms');
@@ -1146,7 +1125,7 @@ export class Admin {
   }
 
   /** `POST /v1/owner/{repository}/bars/{id}/lift`. */
-  // @model liftOwnerBars sha256:3caca5bddf45
+  // @model liftOwnerBars sha256:c4550583b8ce
   liftBar(actor: string, repository: string, id: number) {
     return this.c.store.transaction(() => {
       this.exec('UPDATE owner_bars SET lifted_at = ? WHERE id = ? AND repository_id = ? AND lifted_at IS NULL', this.c.now(), id, repository);
@@ -1158,7 +1137,7 @@ export class Admin {
     });
   }
 
-  /** `PUT /v1/owner/{repository}/settings`: `required_bars`, `retry`, `transcript_repos`,
+  /** `PUT /v1/owner/{repository}/settings`: `retry`, `transcript_repos`,
    *  `unblocked_trigger`, `remind_after` (seconds, R-BTN-80), `scope_policy` and
    *  `runner_pushers` (B-134), `code_repos` (R-BTN-140, B-182), `pushers` (R-BTN-139, B-182) and
    *  `require_signed_control` (B-127) — each given replaces that setting whole.
@@ -1172,7 +1151,7 @@ export class Admin {
   async setSettings(actor: string, repository: string, body: unknown) {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
-    only(b, ['required_bars', 'retry', 'runner_faults', 'exhausted_retry_s', 'transcript_repos', 'artifact_buckets', 'unblocked_trigger', 'remind_after', 'scope_policy', 'runner_pushers', 'code_repos', 'pushers', 'require_signed_control', 'api_keys'], 'body');
+    only(b, ['retry', 'runner_faults', 'exhausted_retry_s', 'transcript_repos', 'artifact_buckets', 'unblocked_trigger', 'remind_after', 'scope_policy', 'runner_pushers', 'code_repos', 'pushers', 'require_signed_control', 'api_keys'], 'body');
     if (!Object.keys(b).length) bad('body', 'names at least one setting');
     const delegated = this.delegated(actor);
     const sets: [string, string | null][] = [];
@@ -1211,7 +1190,6 @@ export class Admin {
       if (!home) throw new BatonError('not-found', `${repository} is not registered`);
       sets.push(['pushers', JSON.stringify(checkPushers(b.pushers, home))]);
     }
-    if (b.required_bars !== undefined) sets.push(['required_bars', JSON.stringify(this.checkRequiredBars(repository, b.required_bars))]);
     if (b.retry !== undefined) sets.push(['retry', b.retry === null ? null : JSON.stringify(checkRetry(b.retry))]);
     if (b.runner_faults !== undefined) {
       if (delegated) throw new BatonError('forbidden', 'a delegated key does not change runner fault attribution');
@@ -1288,19 +1266,12 @@ export class Admin {
       for (const [k, v] of sets) this.exec(`UPDATE repositories SET ${k} = ? WHERE id = ?`, v, repository);
       if (codeRepos != null) writeCodeRepos(this.c.store, repository, codeRepos, actor, this.c.now());
       this.event(actor, { act: 'settings', repository, ...Object.fromEntries(sets.map(([k, v]) => [k === 'remind_after_s' ? 'remind_after' : k, v == null ? null : settingValue(v)])), ...(codeRepos != null ? { code_repos: codeRepos } : {}) }, repository);
-      // Required bars are applied as a snapshot's legs are stored: the next sync re-stores them
-      // now rather than at the schedule (round 1, 1-A-8).
-      if (b.required_bars !== undefined) {
-        this.c.barsChanged?.(repository);
-        this.c.dispatchSync(repository);
-      }
       return { ok: true };
     });
   }
 
   /** Whether the settings this change writes loosen what stands: R-BTN-186 names `retry` and
-   *  `transcript_repos` flatly — any change to one is governed — while a bar's removal or
-   *  narrowing loosens and its addition tightens. R-BTN-94 governs the unblocked trigger: setting
+   *  `transcript_repos` flatly — any change to one is governed. R-BTN-94 governs the unblocked trigger: setting
    *  or changing it widens what Baton starts, so any change is a loosening. `remind_after` tunes
    *  operation, not trust, and is never governed. B-134's two scope settings are governed one way
    *  each: a hold that stops holding, and a cross-check that names fewer pushers, loosen. */
@@ -1336,18 +1307,6 @@ export class Admin {
       // pushers and loosens nothing; only a login leaving the list does.
       if (was.some((p) => !next.some((q) => q.toLowerCase() === p.toLowerCase()))) return true;
     }
-    const bars = sets.find(([k]) => k === 'required_bars');
-    if (bars) {
-      const next = JSON.parse(bars[1] ?? '[]') as RequiredBar[];
-      const was = this.requiredBars(repository);
-      // A bar removed, or narrowed (a course or leg it covered no longer covered, an `except`
-      // grown), loosens; a new bar or a widened one tightens.
-      if (was.some((oldBar) => {
-        const cover = (bar: RequiredBar) => `${bar.course}|${bar.leg}|${(bar.except ?? []).slice().sort().join(',')}`;
-        const twin = next.find((n) => cover(n) === cover(oldBar) && n.tag_prefix === oldBar.tag_prefix);
-        return !twin;
-      })) return true;
-    }
     // B-182: a `code_repos` entry or a `pushers` entry the list did not hold is reach gained.
     if (codeRepos != null) {
       const was = new Set(codeReposOf(this.c.store, repository).map((e) => e.path.toLowerCase()));
@@ -1371,32 +1330,6 @@ export class Admin {
     return actor.startsWith('delegated:');
   }
 
-  /** R-BTN-67's required bars: `{course | *, leg | *, except?, tag_prefix}`, a named `leg` only
-   *  under a named course — and, while that course's file is in force, a leg it has. */
-  private checkRequiredBars(repository: string, v: unknown): RequiredBar[] {
-    if (!Array.isArray(v) || v.length > REQUIRED_BARS_MAX) bad('required_bars', `must be a list of at most ${REQUIRED_BARS_MAX}`);
-    return (v as unknown[]).map((raw, i) => {
-      const at = `required_bars[${i}]`;
-      if (!isObj(raw)) bad(at, 'must be an object');
-      const x = raw as Record<string, unknown>;
-      only(x, ['course', 'leg', 'except', 'tag_prefix'], at);
-      const course = x.course === '*' ? '*' : typeof x.course === 'string' && COURSE_ID.test(x.course) ? x.course : bad(`${at}.course`, "must be a course id or '*'");
-      const leg = x.leg === '*' ? '*' : typeof x.leg === 'string' && COURSE_ID.test(x.leg) ? x.leg : bad(`${at}.leg`, "must be a leg name or '*'");
-      if (leg !== '*' && course === '*') bad(`${at}.leg`, "a named leg needs a named course, not '*'");
-      const except = x.except === undefined ? undefined : Array.isArray(x.except) && x.except.length <= LEGS_MAX && x.except.every((e) => typeof e === 'string' && COURSE_ID.test(e))
-        ? [...new Set(x.except as string[])] : bad(`${at}.except`, `must be at most ${LEGS_MAX} leg names`);
-      if (except && leg !== '*') bad(`${at}.except`, "only with leg '*'");
-      const prefix = typeof x.tag_prefix === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,63}$/.test(x.tag_prefix) ? x.tag_prefix : bad(`${at}.tag_prefix`, 'must be a tag prefix');
-      // A named course is one the repository registers, as an owner bar's is (round 2, 2-A-1).
-      if (course !== '*') {
-        const file = this.rows<{ course_json: string }>('SELECT course_json FROM courses WHERE repository_id = ? AND id = ?', repository, course)[0]?.course_json;
-        if (!file) bad(`${at}.course`, `${repository} registers no course ${course}`);
-        if (leg !== '*' && !resolveLeg(graphOf(JSON.parse(file!)), leg)) bad(`${at}.leg`, `${course}'s course file has no leg ${leg}`);
-      }
-      return { course, leg, ...(except ? { except } : {}), tag_prefix: prefix };
-    });
-  }
-
   // ── reads ───────────────────────────────────────────────────────────────────────────────
 
   /** The owner bars of `repositories` in force at `now` — and, with `scheduled`, those not yet
@@ -1410,11 +1343,6 @@ export class Admin {
          AND (? IS NULL OR b.repository_id IN (SELECT value FROM json_each(?))) ORDER BY b.id`,
       endedSince, scheduled ? 1 : 0, now, repositories ? 1 : null, JSON.stringify(repositories ?? []))
       .map((b) => ({ ...b, legs: JSON.parse(b.legs) as string[], release_holders: !!b.release_holders }));
-  }
-
-  /** A repository's required bars (R-BTN-67). */
-  requiredBars(repository: string): RequiredBar[] {
-    return JSON.parse(this.rows<{ required_bars: string }>('SELECT required_bars FROM repositories WHERE id = ?', repository)[0]?.required_bars ?? '[]');
   }
 
   /** A repository's retry policy (R-BTN-23), or null for the default. */
@@ -1443,7 +1371,7 @@ export class Admin {
       // §14: probes too, with the instances each may report on (round 3, 3-A-3).
       probes: this.rows(`SELECT id AS fingerprint, label, allowed_instances, created_by FROM credentials WHERE kind = 'probe' AND revoked_at IS NULL ORDER BY label`),
       bars: this.bars(null, now, true),
-      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, runner_faults, exhausted_retry_s, transcript_repos, unblocked_trigger, remind_after_s AS remind_after, scope_policy, runner_pushers, pushers, require_signed_control, api_keys FROM repositories WHERE retired_at IS NULL ORDER BY id').map((s) => ({
+      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, retry, runner_faults, exhausted_retry_s, transcript_repos, unblocked_trigger, remind_after_s AS remind_after, scope_policy, runner_pushers, pushers, require_signed_control, api_keys FROM repositories WHERE retired_at IS NULL ORDER BY id').map((s) => ({
         ...s,
         api_keys: Boolean(s.api_keys),
         // B-182: the home's code repositories beside the column settings — its own table's rows,

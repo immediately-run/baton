@@ -191,7 +191,7 @@ export function stateView(core: StateViewCore) {
   // gone; an unavailable provider is a reading (§6.3, R-BTN-76) and a peak preference a rule
   // in the course (§6.10), never a dashboard row.
   return {
-    server_time: now, repositories, ready, held, runners,
+    server_time: now, repositories, ready, held, runners: runners.map(({ legacy: _legacy, ...runner }) => runner),
     running: core.claims.running(now), timeline: core.claims.timeline(now),
     // R-BTN-66: owners, grants, owner bars and settings — read-only; the CLI changes them.
     limits: core.admin.view(now),

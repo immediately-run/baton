@@ -10,7 +10,7 @@ const required = ['fix', 'merge'];
 
 export interface Transition {
   claim?: { id: string; ticket: string; runner: number; cap: boolean };
-  advance?: { id: string; leg: Leg; reached: string; bars: string[] };
+  advance?: { id: string; leg: Leg; reached: string };
   observe?: number;
   post?: { number: number; accepted: boolean };
 }
@@ -119,15 +119,14 @@ export function checkSafety(before: Projection, after: Projection, move: Transit
     }
     expect(claims.filter(([id]) => !(id in before.claims)).map(([id]) => id)).toEqual(move.claim ? [move.claim.id] : []);
     if (move.advance) {
-      const { id, leg, reached, bars } = move.advance;
+      const { id, leg, reached } = move.advance;
       const old = before.claims[id];
       expect(old.status).toBe('active');
       expect(graph.legs[leg].from).toContain(reached);
-      expect(after.claims[id]).toMatchObject({ leg, station: reached, legBars: [...bars].sort() });
-      // writingLegsBarred (R-BTN-45/60/67): holder and snapshot bars together at start.
-      const effective = [...bars, ...(before.tickets[old.ticket]?.bars[leg] ?? [])];
+      expect(after.claims[id]).toMatchObject({ leg, station: reached });
+      // Rule 8: posted labels and owner bars bind at the start.
+      const effective = [...(before.tickets[old.ticket]?.bars[leg] ?? []), ...before.ownerBars.filter((b) => b.applies === "claim+advance" && (!b.legs.length || b.legs.includes(leg))).map((b) => b.tag)];
       if (required.includes(leg)) {
-        expect(effective.some((b) => b.startsWith('family:'))).toBe(true);
         exercised.add(`started:${leg}`);
       }
       expect(effective.some((b) => before.runners[old.runner].includes(b))).toBe(false);

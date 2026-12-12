@@ -19,8 +19,8 @@ module properties {
   import baton(TICKETS = P_TICKETS, RUNNERS = P_RUNNERS, SLOTS = P_SLOTS,
                MAX_CLAIMS = P_MAX_CLAIMS, GIT_BUDGET = P_GIT_BUDGET,
                OWNER_BUDGET = P_OWNER_BUDGET,
-               FAMILIES = Set("family:a", "family:b"), TAGS = Map("w1" -> Set("family:a"), "w2" -> Set("family:b"), "w3" -> Set("family:a")),
-               REQUIRED = Set("fix", "merge"), MAX_TIME = 12,
+               FAMILIES = Set("family:a", "family:b"), LABELS = Map("w1" -> Set("family:a"), "w2" -> Set("family:b"), "w3" -> Set("family:a")),
+               POSTED_LEGS = Set("fix", "merge"), MAX_TIME = 12,
                MAX_ATTEMPTS = 2, BACKOFF = 2, MAX_BLOCKED = 1,
                DECLARED = P_DECLARED, GRANTED = P_GRANTED, REQUIRES = P_REQUIRES,
                RESOURCES = P_RESOURCES,
@@ -49,7 +49,6 @@ module properties {
     nondet s = SLOTS.oneOf()
     nondet b = Set(true, false).oneOf()
     nondet kind = Set("done", "suspended", "release", "fail").oneOf()
-    nondet holderBars = FAMILIES.powerset().oneOf()
     nondet postBars = TICKETS.setOfMaps(FAMILIES.powerset()).oneOf()
     nondet picks = TICKETS.setOfMaps(LEGS).oneOf()
     nondet tag = FAMILIES.oneOf()
@@ -60,7 +59,7 @@ module properties {
     val noDep = { leg: "", other: t, mode: "done", stations: Set() }
     any {
       claim(w, t),
-      pushEvidence(w, b), advance(w, leg, holderBars), endClaim(w, kind, b), endBlocked(w, "decision", noDep),
+      pushEvidence(w, b), advance(w, leg), endClaim(w, kind, b), endBlocked(w, "decision", noDep),
       heartbeat(w), sleep(w), wake(w), tick, timeUp, alarmReap(i),
       crash(w), reapDead(w), forceReap(w), fenceCleared(w), fenceTimeout(i),
       setHold(t, b), setOwnerBar(tag, applies), liftOwnerBars, ownerResolve(i),
@@ -106,12 +105,10 @@ module properties {
     LEGS.forall(l => runs(p, l) <= MAX_RUNS.get(l))
   })
 
-  // R-BTN-45, R-BTN-60, R-BTN-67: every writing leg started under docs' required bar — some
-  // family barred, by the sync or the holder — and never by a runner of a barred family.
-  val writingLegsBarred = st.claims.keys().forall(i => {
+  // R-BTN-60, R-BTN-67: no leg started with a matching posted or owner bar.
+  val startedLegsNotBarred = st.claims.keys().forall(i => {
     val c = st.claims.get(i)
-    c.status != "active" or not(REQUIRED.contains(c.leg)) or
-      (c.startBars.intersect(FAMILIES).size() > 0 and c.startBars.intersect(TAGS.get(c.runner)).size() == 0)
+    c.status != "active" or c.startBars.intersect(LABELS.get(c.runner)).size() == 0
   })
 
   // R-BTN-45, rules 1, 3, 8: every claim and every advance was granted with every gate in force
@@ -125,7 +122,7 @@ module properties {
 
   // No deadlock: a ticket git has not finished or withdrawn, once the syncs are idle and the
   // head matches git, is held by a claim, fenced (clears at fence-cleared or the timeout),
-  // held by the owner, its queued leg waiting on `policy` or flagged unconfirmed (both under
+  // held by the owner or flagged unconfirmed (under
   // Needs you), or claimable — never stuck where nobody can claim it and nobody is told.
   def quiescent(t: str): bool = and {
     SLOTS.forall(s => st.syncs.get(s).phase == "idle"),
@@ -136,7 +133,7 @@ module properties {
   val noStuckTicket = TICKETS.forall(t =>
     atEnd(st.gitPath.get(t)) or st.withdrawn.get(t) or not(quiescent(t))
       or activeOf(t).size() > 0 or fencedOf(t).size() > 0 or unconfirmedOf(t).size() > 0
-      or st.held.get(t) or (st.queued.get(t) != "" and not(readyLegs(t).contains(st.queued.get(t))))
+      or st.held.get(t)
       or gated(t, st.queued.get(t))
       or ticketClaimable(t) or st.nextId > MAX_CLAIMS)
 
@@ -162,7 +159,7 @@ module properties {
 
   // `safety` in four groups, so the proof can check them in four processes at once (B-37,
   // `npm run model:verify`); `safety` is their conjunction, so no property is left out of a split.
-  val safetyA = and { observationsIncrease, oneLiveHolderPerTicket, oneClaimPerRunner, staleOnlyWhenTakenAway, writingLegsBarred }
+  val safetyA = and { observationsIncrease, oneLiveHolderPerTicket, oneClaimPerRunner, staleOnlyWhenTakenAway, startedLegsNotBarred }
   val safetyB = and { confirmationAfterEnd, gatesHeld, noActAfterLoss, noStuckTicket, unblockedFollowsBlocked }
   val safetyC = capabilityRowsCounted
   val noTimeoutInsideFinishGrace = claimsWhere(c => c.status == "active" and c.finishGraceUntil > st.now

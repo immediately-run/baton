@@ -5,8 +5,8 @@
 module witnesses {
   import baton(TICKETS = Set("t1", "t2"), RUNNERS = Set("w1", "w2", "w3"), SLOTS = Set(1, 2),
                MAX_CLAIMS = 6, GIT_BUDGET = 2, OWNER_BUDGET = 2,
-               FAMILIES = Set("family:a", "family:b"), TAGS = Map("w1" -> Set("family:a"), "w2" -> Set("family:b"), "w3" -> Set("family:a")),
-               REQUIRED = Set("fix", "merge"), MAX_TIME = 12,
+               FAMILIES = Set("family:a", "family:b"), LABELS = Map("w1" -> Set("family:a"), "w2" -> Set("family:b"), "w3" -> Set("family:a")),
+               POSTED_LEGS = Set("fix", "merge"), MAX_TIME = 12,
                MAX_ATTEMPTS = 2, BACKOFF = 2, MAX_BLOCKED = 1,
                DECLARED = Map("w1" -> Set("vpn:corp"), "w2" -> Set("vpn:corp", "db:orders:rw"), "w3" -> Set("db:orders:rw")),
                GRANTED = Map("w1" -> Set("vpn:corp"), "w2" -> Set("vpn:corp"), "w3" -> Set("vpn:corp", "db:orders:rw")),

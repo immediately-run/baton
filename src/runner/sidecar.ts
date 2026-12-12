@@ -265,7 +265,7 @@ export class Sidecar {
     const provides = this.o.provides?.(courses) ?? [];
     const lastActivityAt = this.reportLiveness(live);
     const body: Record<string, unknown> = {
-      hostname: this.o.hostname, session_name: this.o.session, harness: this.o.harness, kind: 'vm',
+      hostname: this.o.hostname, session_name: this.o.session, harness: this.o.harness, labels: ['kind:vm'],
       capabilities: declaring,
       ...(lastActivityAt != null ? { last_activity_at: lastActivityAt } : {}),
       // R-BTN-107 (B-429): the executor's own statement, matched beside the declaration.

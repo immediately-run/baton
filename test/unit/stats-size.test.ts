@@ -21,8 +21,8 @@ describe('the course record at size', () => {
         const at = T0 + i * 60_000;
         store.exec(`INSERT INTO claims (id, ticket_id, runner_id, request_id, nonce, snapshot_sha, claimed_at, status, ended_at, end_reason, station, course_id, offered_ready_since)
                     VALUES (?, ?, 1, ?, 'abcdef', '', ?, 'released', ?, 'released:requested', 'pr-open', 'roadmap-pr', ?)`, i + 1, t, `r${i}`, at, at + 30_000, at - 60_000);
-        store.exec(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, to_station, started_at, started_observation, finished_at) VALUES (?, 1, 'implement', 'filed', 'pr-open', ?, 0, ?)`, i + 1, at + 1_000, at + 10_000);
-        store.exec(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation, abandoned_at) VALUES (?, 2, 'review', 'pr-open', ?, 0, ?)`, i + 1, at + 11_000, at + 30_000);
+        store.exec(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, to_station, started_at, finished_at) VALUES (?, 1, 'implement', 'filed', 'pr-open', ?, ?)`, i + 1, at + 1_000, at + 10_000);
+        store.exec(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, abandoned_at) VALUES (?, 2, 'review', 'pr-open', ?, ?)`, i + 1, at + 11_000, at + 30_000);
       }
     });
     const start = performance.now();

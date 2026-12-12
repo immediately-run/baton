@@ -84,6 +84,7 @@ import syncAttestationParts from './0177_sync_attestation_parts.sql';
 import sessionJoin from './0182_session_join.sql';
 import hardwareEnrollment from './0183_hardware_enrollment.sql';
 import queueHealthReport from './0186_queue_health_report.sql';
+import runnerLabels from './0187_runner_labels.sql';
 import dropPolicyPins from './0188_drop_policy_pins.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
@@ -351,6 +352,7 @@ export const MIGRATIONS: Migration[] = [
     store.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
       WHERE outcome = 'open' AND type IN ('baton.' || 'unclaimable', 'baton.' || 'runner-starved', 'baton.' || 'no-runner', 'baton.' || 'capability-missing')`, now());
   } },
+  { id: 187, sql: runnerLabels },
   { id: 188, sql: dropPolicyPins },
   { id: 190, sql: arenaCapabilityTypes },
 ];

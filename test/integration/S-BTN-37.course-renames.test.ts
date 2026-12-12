@@ -7,9 +7,8 @@
 // the claim's station shows `station: unknown` on the heartbeat. The removal half (R3-1248): a
 // second change removes the `adjudicate` leg and the `adjudicated` station and raises
 // `min_runner_version`; a third adds a loop with no `max_runs`; a fourth adds a leg leaving the
-// end station. Must hold: docs' required bar (`*`
-// with an `except` list) still covers the renamed leg and the second file is accepted although
-// the bar's `except` names `adjudicate`; a claim at `adjudicated` gets `station: unknown` and ends
+// end station. Must hold: owner bars match current leg names literally; a claim at
+// `adjudicated` gets `station: unknown` and ends
 // `released:course-changed`, no failed attempt; W2, on the old version, is refused `stale-skills`
 // only after the second change; the third and fourth files are refused (R-BTN-69) and listed
 // under Needs you, the second staying in force. (`baton test-course` failing the second change without its
@@ -135,24 +134,29 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     const owner = await makeKey('ssh-ed25519', 'docs-owner');
     await setAdminKeys(admin);
     expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
-    // docs' required bar: every leg but implement, review and adjudicate bars a family.
-    expect((await keyCall(owner, '/v1/owner/docs/settings', { required_bars: [{ course: 'roadmap-pr', leg: '*', except: ['implement', 'review', 'adjudicate'], tag_prefix: 'family:' }] }, 'PUT')).status).toBe(200);
     const ADJUDICATED: [string, string][] = [...REVIEWED, ['adjudicate', 'adjudicated']];
     git.add('T-3', { rank: 3 }, placed('adjudicated', ADJUDICATED, [['merge', 'ready']], { bars: { merge: ['family:glm'] } }));
     git.add('T-4', { rank: 4 });
     git.place('T-1', placed('reviewed', REVIEWED, [['fix', 'ready']], { bars: { fix: ['family:glm'] } }));
     await git.post();
     const w1 = await register('vm-a');
-    const w2 = await register('vm-b'); // declares roadmap-pr at version 3
+    const w2 = await register('vm-b', { labels: ['family:y'] }); // declares roadmap-pr at version 3
 
-    // The first change renames fix (version 4, runners still needed at 3): W2 keeps claiming, and
-    // the bar covers the renamed leg.
+    // S-BTN-117: owner bars name the original leg literally, not its new name.
+    expect((await keyCall(owner, '/v1/owner/docs/bars', { course: 'roadmap-pr', tag: 'family:y',
+      legs: ['fix'], applies: 'claim+advance', reason: 'fix-only' })).status).toBe(200);
     git.registry = [course(4, 3, { course: RENAMED })];
     git.place('T-1', placed('reviewed', REVIEWED, [['address', 'ready']]));
     git.place('T-2', placed('reviewed', [...REVIEWED, ['address', 'fixed'], ['review', 'reviewed']], [['address', 'ready']]));
     expect(await git.post()).toMatchObject({ status: 200 });
-    // posted with no family: bar, the renamed leg waits on the policy: the bar covers it
-    expect(await rows(`SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-1'`)).toEqual([{ leg: 'address', state: 'waiting', waiting_on: 'policy' }]);
+    expect(await rows(`SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-1'`)).toEqual([{ leg: 'address', state: 'ready', waiting_on: null }]);
+    const barPath = '/v1/owner/docs/bars';
+    const bar = { course: 'roadmap-pr', tag: 'family:y', applies: 'claim+advance', reason: 'address-only' };
+    expect(await keyCall(owner, barPath, { ...bar, legs: ['fix'] })).toMatchObject({ status: 400, json: { code: 'invalid-params' } });
+    const current = await keyCall(owner, barPath, { ...bar, legs: ['address'] });
+    expect(current).toMatchObject({ status: 200, json: { id: expect.any(Number) } });
+    expect(await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-1' })).toMatchObject({ json: { code: 'barred-tag' } });
+    expect(await keyCall(owner, `${barPath}/${current.json.id}/lift`, {})).toMatchObject({ status: 200 });
     git.place('T-1', placed('reviewed', REVIEWED, [['address', 'ready']], { bars: { address: ['family:glm'] } }));
     await git.post();
     const c2 = (await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-1' })).json;
@@ -168,7 +172,6 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     git.registry = [course(5, 5, { course: REMOVED })];
     git.place('T-3', placed('reviewed', REVIEWED, [['merge', 'ready']], { bars: { merge: ['family:glm'] } }));
     expect(await git.post()).toMatchObject({ status: 200 });
-    // accepted although the bar's except names adjudicate (the entry is dropped)
     expect(await rows(`SELECT version, min_runner_version FROM courses WHERE repository_id = 'docs' AND id = 'roadmap-pr'`)).toEqual([{ version: 5, min_runner_version: 5 }]);
     expect(await rows(`SELECT course_id FROM course_refusals`)).toEqual([]);
     // W1's claim at adjudicated: its station is gone. It keeps its lease, the heartbeat says

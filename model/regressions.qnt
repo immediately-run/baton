@@ -3,8 +3,8 @@
 module regressions {
   import baton(TICKETS = Set("t1", "t2"), RUNNERS = Set("w1", "w2", "w3"), SLOTS = Set(1, 2),
                MAX_CLAIMS = 6, GIT_BUDGET = 2, OWNER_BUDGET = 2,
-               FAMILIES = Set("family:a", "family:b"), TAGS = Map("w1" -> Set("family:a"), "w2" -> Set("family:b"), "w3" -> Set("family:a")),
-               REQUIRED = Set("fix", "merge"), MAX_TIME = 12,
+               FAMILIES = Set("family:a", "family:b"), LABELS = Map("w1" -> Set("family:a"), "w2" -> Set("family:b"), "w3" -> Set("family:a")),
+               POSTED_LEGS = Set("fix", "merge"), MAX_TIME = 12,
                MAX_ATTEMPTS = 2, BACKOFF = 2, MAX_BLOCKED = 1,
                DECLARED = Map("w1" -> Set("vpn:corp"), "w2" -> Set("vpn:corp"), "w3" -> Set("vpn:corp")),
                // w3 declares vpn:corp without a grant: it counts toward no row (round 1, 1-B-3)
@@ -18,9 +18,9 @@ module regressions {
   val NONE: Set[str] = Set()
   // a deterministic start: no runner's clock drifts
   action start: bool = initWith(RUNNERS.mapBy(w => 0))
-  // start `l` and push its evidence so it lands; a writing leg bars family b (w1 is family a)
+  // start `l` and push its evidence so it lands
   action leg(w: str, l: str): bool =
-    advance(w, l, if (REQUIRED.contains(l)) Set("family:b") else NONE)
+    advance(w, l)
       .then(pushEvidence(w, true))
   // a sync posting each ticket's first leg in the course's order as its queued leg (R-BTN-83)
   action sync1: bool =
@@ -39,27 +39,27 @@ module regressions {
   run timeUpWaitsForTheBoundTest = start.then(timeUp).fail()
 
   run deadlineFinishInBudgetTest = start.then(claim("w1", "t1"))
-    .then(advanceRun("w1", "implement", NONE, 2)).then(tick).then(legFinished("w1"))
+    .then(advanceRun("w1", "implement", 2)).then(tick).then(legFinished("w1"))
     .then(tick).expect(c1.deadline == 5 and c1.releasePhase == "none")
     .then(queueTimeout(1)).fail()
 
   run deadlinePendingWithdrawnTest = start.then(claim("w1", "t1"))
-    .then(advanceRun("w1", "implement", NONE, 2)).then(tick).then(tick).then(queueTimeout(1))
+    .then(advanceRun("w1", "implement", 2)).then(tick).then(tick).then(queueTimeout(1))
     .then(legFinished("w1")).expect(c1.deadline == -1 and c1.releasePhase == "none")
     .then(deliverTimeout("w1")).fail()
 
   run deadlineDeliveredRefusesAdvanceTest = start.then(claim("w1", "t1"))
-    .then(advanceRun("w1", "implement", NONE, 2)).then(tick).then(tick).then(queueTimeout(1))
+    .then(advanceRun("w1", "implement", 2)).then(tick).then(tick).then(queueTimeout(1))
     .then(deliverTimeout("w1")).then(pushEvidence("w1", false))
-    .then(advance("w1", "review", NONE)).fail()
+    .then(advance("w1", "review")).fail()
 
   run deadlineDeliveredRefusesSuspensionTest = start.then(claim("w1", "t1"))
-    .then(advanceRun("w1", "implement", NONE, 2)).then(tick).then(tick).then(queueTimeout(1))
+    .then(advanceRun("w1", "implement", 2)).then(tick).then(tick).then(queueTimeout(1))
     .then(deliverTimeout("w1"))
     .then(endClaim("w1", "suspended", false)).fail()
 
   run deadlineReapAndFenceTest = start.then(claim("w1", "t1"))
-    .then(advanceRun("w1", "implement", NONE, 2)).then(tick).then(heartbeat("w1"))
+    .then(advanceRun("w1", "implement", 2)).then(tick).then(heartbeat("w1"))
     .then(tick).then(queueTimeout(1)).then(deliverTimeout("w1"))
     .then(tick).then(tick).then(timeoutReap(1))
     .expect(c1.fencePending and not(ticketClaimable("t1")) and st.attempts.get("t1").get("implement") == 1)
@@ -80,7 +80,7 @@ module regressions {
       .expect(st.queued.get("t1") == "adjudicate" and claimableBy("t1", "w1"))
       .then(claim("w1", "t1"))
       .expect(runnerClaim("w1").size() == 1 and st.claims.get(2).offered == "adjudicate")
-      .then(advance("w1", "merge", Set("family:b")))
+      .then(advance("w1", "merge"))
       .fail()
 
   // ... and rule 8 is judged on the queued leg: fix queued, the posted bars on fix and merge
@@ -130,9 +130,9 @@ module regressions {
 
   // Sixth review M9: a push that never landed is lag, never a regression.
   run lostPushIsNotRegressionTest =
-    start.then(claim("w1", "t1")).then(advance("w1", "implement", NONE))
+    start.then(claim("w1", "t1")).then(advance("w1", "implement"))
       .then(pushEvidence("w1", false))
-      .then(advance("w1", "review", NONE))
+      .then(advance("w1", "review"))
       .then(sync1)
       .expect(c1.status == "active")
 
@@ -146,20 +146,20 @@ module regressions {
       .expect(c1.confirmed)
       .then(claim("w2", "t1"))
       .expect(c2.startPath.length() == 6 and c2.station == "reviewed")
-      .then(advance("w2", "adjudicate", NONE))
+      .then(advance("w2", "adjudicate"))
       .expect(c2.leg == "adjudicate")
 
   run fixRefusedAtItsLimitTest =
     start.then(claim("w1", "t1")).then(leg("w1", "implement")).then(leg("w1", "review"))
       .then(leg("w1", "fix")).then(leg("w1", "review")).then(leg("w1", "fix"))
       .then(leg("w1", "review"))
-      .then(advance("w1", "fix", Set("family:b")))
+      .then(advance("w1", "fix"))
       .fail()
 
   // Sixth review M9: a backward snapshot leaves the claim active; an evidence-free suspension still confirms.
   run backwardSnapshotLeavesClaimActiveTest =
     start.then(claim("w1", "t1")).then(leg("w1", "implement"))
-      .then(advance("w1", "review", NONE))
+      .then(advance("w1", "review"))
       .then(sync1).then(regress("t1")).then(sync1)
       .expect(c1.status == "active" and st.posted.get("t1").length() == 0)
       .then(endClaim("w1", "suspended", false))
@@ -183,7 +183,7 @@ module regressions {
 
   // A pushed leg whose evidence never landed is flagged for the owner, never stuck silently.
   run lostWriteIsFlaggedNotStuckTest =
-    start.then(claim("w1", "t1")).then(advance("w1", "implement", NONE))
+    start.then(claim("w1", "t1")).then(advance("w1", "implement"))
       .then(pushEvidence("w1", false))
       .then(endClaim("w1", "suspended", true))
       .then(sync1)
@@ -195,7 +195,7 @@ module regressions {
   // named no commit is confirmed by the next accepted snapshot, though git shows no path for it —
   // the position is Baton's alone (R-BTN-39).
   run unnamedSuspensionConfirmedBySnapshotTest =
-    start.then(claim("w1", "t1")).then(advance("w1", "implement", NONE))
+    start.then(claim("w1", "t1")).then(advance("w1", "implement"))
       .then(endClaim("w1", "suspended", false))
       .expect(not(c1.named) and not(c1.confirmed))
       .then(sync1)
@@ -205,7 +205,7 @@ module regressions {
   // on a git path that no longer carries positions): a suspension that named evidence git holds
   // is confirmed by the next snapshot — the sync attests it found — whatever path git shows.
   run namedSuspensionConfirmedByEvidenceTest =
-    start.then(claim("w1", "t1")).then(advance("w1", "implement", NONE))
+    start.then(claim("w1", "t1")).then(advance("w1", "implement"))
       .then(pushEvidence("w1", true)).then(endClaim("w1", "suspended", true))
       .expect(c1.named and c1.found and not(c1.confirmed))
       .then(sync1)
@@ -218,28 +218,15 @@ module regressions {
       .then(fenceCleared("w1"))
       .expect(ticketClaimable("t1"))
 
-  // Fifth review B3 / R-BTN-67: the holder's own bars meet the required bar in one session;
-  // without them, before any sync, the advance into `fix` is refused (`policy`).
-  run requiredBarMetByHolderBarsTest =
-    start.then(claim("w1", "t1")).then(leg("w1", "implement")).then(leg("w1", "review"))
-      .then(advance("w1", "fix", Set("family:b")))
-      .expect(c1.leg == "fix")
-
-  run requiredBarRefusesUnbarredFixTest =
-    start.then(claim("w1", "t1")).then(leg("w1", "implement")).then(leg("w1", "review"))
-      .then(advance("w1", "fix", NONE))
-      .fail()
-
-  // Rule 8: a holder cannot bar a family and be of it; a claim+advance owner bar on the
-  // holder's tag refuses its advance, a claim-only one does not.
-  run holderOfBarredFamilyRefusedTest =
-    start.then(claim("w1", "t1")).then(leg("w1", "implement")).then(leg("w1", "review"))
-      .then(advance("w1", "fix", Set("family:a")))
+  // Rule 8: a claim+advance owner bar on the holder's label refuses its advance.
+  run ownerBarRefusesAdvanceTest =
+    start.then(claim("w1", "t1")).then(setOwnerBar("family:a", "claim+advance"))
+      .then(advance("w1", "implement"))
       .fail()
 
   run claimOnlyOwnerBarLetsHolderAdvanceTest =
     start.then(claim("w1", "t1")).then(setOwnerBar("family:a", "claim"))
-      .then(advance("w1", "implement", NONE))
+      .then(advance("w1", "implement"))
       .expect(c1.leg == "implement")
       .then(claim("w3", "t2"))             // w3 is family a: refused new claims
       .fail()
@@ -247,14 +234,14 @@ module regressions {
   // §6.6, rule 3: a hold refuses the holder's next advance.
   run holdRefusesAdvanceTest =
     start.then(claim("w1", "t1")).then(setHold("t1", true))
-      .then(advance("w1", "implement", NONE))
+      .then(advance("w1", "implement"))
       .fail()
 
   // baton#10 review, round 1 (1-A-0): with two sync runs overlapping, a higher number read
   // earlier could be posted later and flag a holder's progress as a regression. BATON_SPEC
   // R-BTN-62 (amended 2026-10-15) refuses a second number while one is outstanding.
   run overlappingSyncRunsRefusedTest =
-    start.then(claim("w1", "t1")).then(advance("w1", "implement", NONE))
+    start.then(claim("w1", "t1")).then(advance("w1", "implement"))
       .then(syncNumber(1)).then(syncNumber(2))
       .fail()
 
@@ -269,7 +256,7 @@ module regressions {
   // baton#10 review (1-A-3, 1-B-3): a sleeping runner whose lease the alarm reaped wakes and
   // cannot push — its own fence check, at MARGIN before the lease's end by its clock, stops it.
   run sleepingRunnerReapedCannotActTest =
-    start.then(claim("w1", "t1")).then(advance("w1", "implement", NONE))
+    start.then(claim("w1", "t1")).then(advance("w1", "implement"))
       .then(sleep("w1")).then(tick).then(tick).then(tick).then(tick)
       .then(alarmReap(1)).then(wake("w1"))
       .expect(c1.status == "reaped")
@@ -280,7 +267,7 @@ module regressions {
   // timeout; its fence clears by time, the ticket is re-issued, and when it wakes its own
   // fence check stops it pushing.
   run sleeperFenceTimesOutTest =
-    start.then(claim("w1", "t1")).then(advance("w1", "implement", NONE))
+    start.then(claim("w1", "t1")).then(advance("w1", "implement"))
       .then(forceReap("w1")).then(sleep("w1"))
       .then(tick).then(tick).then(tick).then(tick)
       .then(fenceTimeout(1)).then(sync1)
@@ -300,11 +287,11 @@ module regressions {
   // reaches lease end − MARGIN, which is still before Baton's reap.
   run driftEdgeTest =
     initWith(RUNNERS.mapBy(w => if (w == "w1") MAX_DRIFT else 0))
-      .then(claim("w1", "t1")).then(advance("w1", "implement", NONE))
+      .then(claim("w1", "t1")).then(advance("w1", "implement"))
       .then(tick).then(tick)
       .then(pushEvidence("w1", true))
       .expect(not(st.actedAfterLoss))
-      .then(advance("w1", "review", NONE))
+      .then(advance("w1", "review"))
       .then(tick)
       .then(pushEvidence("w1", true))
       .fail()
@@ -354,7 +341,7 @@ module regressions {
       .then(syncNumber(1)).then(syncRead(1, TICKETS.mapBy(t => Set("family:b")), queuedFor(st.gitPath, TICKETS.mapBy(_ => "adjudicate")))).then(syncPost(1))
       .expect(st.postedDecisions.get("t1") == Set("merge") and not(st.blocked.get("t1")) and claimableBy("t1", "w1"))
       .then(claim("w1", "t1")).then(leg("w1", "adjudicate"))
-      .then(advance("w1", "merge", Set("family:b")))
+      .then(advance("w1", "merge"))
       .fail()
 
   run decisionOnAnUnpostedLegIsOnTheTicketTest =
@@ -388,10 +375,10 @@ module regressions {
       .expect(st.retryRows.get("t1") == Set("review"))
       .then(sync1).then(claim("w1", "t1")).then(leg("w1", "fix"))
   run backoffRefusesAdvanceTest =
-    reviewBackedOffThenFix.then(advance("w1", "review", NONE)).fail()
+    reviewBackedOffThenFix.then(advance("w1", "review")).fail()
   run backoffClearedAdvanceTest =
     reviewBackedOffThenFix.then(tick).then(tick).then(retryElapse("t1", "review")).then(heartbeat("w1"))
-      .then(advance("w1", "review", NONE))
+      .then(advance("w1", "review"))
       .expect(st.claims.get(2).leg == "review")
 
   // R-BTN-126: a blocked end on a decision writes it to git, then a provisional row that refuses a
@@ -444,7 +431,7 @@ module regressions {
       .expect(advanceRowsIn(st, "t1", "review"))
       .then(gitDepends("t1", T2_DONE, false)).then(sync1)
       .expect(not(advanceRowsIn(st, "t1", "review")))
-      .then(advance("w1", "review", NONE)).expect(c1.leg == "review" and not(c1.gateViolation))
+      .then(advance("w1", "review")).expect(c1.leg == "review" and not(c1.gateViolation))
 
   // ... and lifting that hold resets the count, so the next blocked end does not hold again.
   run liftResetsBlockedEndsTest =
@@ -485,7 +472,7 @@ module regressions {
   run rule4RefusesTheClaimTest =
     start.then(declare("w1", NONE)).then(claim("w1", "t2")).fail()
   run rule4RefusesTheAdvanceTest =
-    start.then(claim("w1", "t2")).then(declare("w1", NONE)).then(advance("w1", "implement", NONE)).fail()
+    start.then(claim("w1", "t2")).then(declare("w1", NONE)).then(advance("w1", "implement")).fail()
   // R-BTN-75: runners that stop heartbeating leave the fleet when the alarm sees it; one coming
   // back clears the row in its heartbeat.
   run lapsedFleetWritesTheRowTest =
@@ -534,7 +521,7 @@ module regressions {
   // 6 only that call is within TIMEOUT.
   action claimAtTwo: bool = start.then(tick).then(tick).then(claim("w1", "t1")).then(tick)
   run anAdvanceKeepsItLiveTest =
-    claimAtTwo.then(advance("w1", "implement", NONE)).then(tick).then(tick).then(tick).then(alarmLive)
+    claimAtTwo.then(advance("w1", "implement")).then(tick).then(tick).then(tick).then(alarmLive)
       .expect(st.fleetLive == Set("w1"))
   run anEndKeepsItLiveTest =
     claimAtTwo.then(endClaim("w1", "release", false)).then(tick).then(tick).then(tick).then(alarmLive)

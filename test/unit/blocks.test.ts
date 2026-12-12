@@ -352,8 +352,7 @@ describe('R-BTN-75: asking', () => {
     // No live runner: no bar is reported (nobody to bar).
     expect(await other()).toEqual([{ kind: 'waiting_on', detail: { leg: 'merge', on: 'ci' } }]);
 
-    const w = await register('vm-a');
-    await rows(`INSERT INTO runner_tags (runner_id, tag) VALUES (?, 'night')`, w.id);
+    const w = await register('vm-a', { labels: ['night'] });
     const bar = (course: string, tag: string, legs: string[]) => rows(`INSERT INTO owner_bars (repository_id, course, tag, legs, applies, starts_at, reason, set_by)
       VALUES ('docs', ?, ?, ?, 'claim', 0, 'test', 'owner:test') RETURNING id`, course, tag, JSON.stringify(legs)).then((r) => (r[0] as { id: number }).id);
     const every = await bar('*', 'night', []);

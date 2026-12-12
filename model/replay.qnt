@@ -17,8 +17,8 @@
 module replay {
   import baton(TICKETS = Set("t1", "t2"), RUNNERS = Set("w1", "w2", "w3"), SLOTS = Set(1, 2),
                MAX_CLAIMS = 6, GIT_BUDGET = 2, OWNER_BUDGET = 2,
-               FAMILIES = Set("family:a", "family:b"), TAGS = Map("w1" -> Set("family:a"), "w2" -> Set("family:b"), "w3" -> Set("family:a")),
-               REQUIRED = Set("fix", "merge"), MAX_TIME = 24,
+               FAMILIES = Set("family:a", "family:b"), LABELS = Map("w1" -> Set("family:a"), "w2" -> Set("family:b"), "w3" -> Set("family:a")),
+               POSTED_LEGS = Set("fix", "merge"), MAX_TIME = 24,
                MAX_ATTEMPTS = 1000, BACKOFF = 0, MAX_BLOCKED = 1000,
                DECLARED = Map("w1" -> Set(), "w2" -> Set(), "w3" -> Set()), GRANTED = Map("w1" -> Set(), "w2" -> Set(), "w3" -> Set()),
                REQUIRES = Map("t1" -> Set(), "t2" -> Set()), RESOURCES = Set(),
@@ -51,7 +51,6 @@ module replay {
     nondet s = SLOTS.oneOf()
     nondet b = Set(true, false).oneOf()
     nondet kind = Set("done", "suspended", "release").oneOf()
-    nondet holderBars = FAMILIES.powerset().oneOf()
     nondet postBars = TICKETS.setOfMaps(FAMILIES.powerset()).oneOf()
     nondet picks = TICKETS.setOfMaps(LEGS).oneOf()
     nondet tag = FAMILIES.oneOf()
@@ -60,7 +59,7 @@ module replay {
     any {
       all { claim(w, t), called(w) },
       all { pushEvidence(w, b), quiet },
-      all { advance(w, leg, holderBars), called(w) },
+      all { advance(w, leg), called(w) },
       all { endClaim(w, kind, b), called(w) },
       all { heartbeat(w), called(w) },
       all { sleep(w), quiet }, all { wake(w), quiet }, all { timeMayPass, tick, quiet },
@@ -94,7 +93,6 @@ module replay {
     nondet t = TICKETS.oneOf()
     nondet leg = legChoices(w).oneOf()
     nondet kind = Set("done", "suspended", "release").oneOf()
-    nondet holderBars = FAMILIES.powerset().oneOf()
     nondet postBars = TICKETS.setOfMaps(FAMILIES.powerset().exclude(Set(Set()))).oneOf()
     nondet picks = TICKETS.setOfMaps(LEGS).oneOf()
     nondet i = 1.to(MAX_CLAIMS).oneOf()
@@ -103,8 +101,8 @@ module replay {
       // listed more than once: a random run picks among the enabled branches, and legs need
       // a push and an advance in turn, where a claim needs one step
       all { pushEvidence(w, true), quiet }, all { pushEvidence(w, true), quiet }, all { pushEvidence(w, true), quiet },
-      all { advance(w, leg, holderBars), called(w) }, all { advance(w, leg, holderBars), called(w) },
-      all { advance(w, leg, holderBars), called(w) }, all { advance(w, leg, holderBars), called(w) },
+      all { advance(w, leg), called(w) }, all { advance(w, leg), called(w) },
+      all { advance(w, leg), called(w) }, all { advance(w, leg), called(w) },
       all { endClaim(w, kind, true), called(w) },
       all { heartbeat(w), called(w) },
       all { syncNumber(1), takes(1) }, all { syncRead(1, postBars, queuedFor(st.gitPath, picks)), quiet }, all { syncPost(1), quiet },
@@ -125,7 +123,7 @@ module replay {
     any {
       all { claim(w, t), called(w) },
       all { pushEvidence(w, true), quiet },
-      all { advance(w, leg, Set()), called(w) },
+      all { advance(w, leg), called(w) },
       all { heartbeat(w), called(w) },
       all { seen.get(w) + TIMEOUT > st.now, forceReap(w), quiet },
       all { fenceCleared(w), called(w) },
@@ -137,8 +135,8 @@ module replay {
     }
   }
 
-  // Whole tickets: legs in turn on pushes that land, each writing leg barring the other family
-  // so the required bar is met (R-BTN-67), and a done only at an end station — the runs that
+  // Whole tickets: legs in turn on pushes that land, using posted bars
+  // and a done only at an end station — the runs that
   // reach fix, merge and a confirmed done, which random ends cut short elsewhere.
   action rlegs = {
     nondet w = RUNNERS.oneOf()
@@ -149,9 +147,9 @@ module replay {
     any {
       all { claim(w, t), called(w) },
       all { pushEvidence(w, true), quiet }, all { pushEvidence(w, true), quiet },
-      all { advance(w, leg, FAMILIES.exclude(TAGS.get(w))), called(w) },
-      all { advance(w, leg, FAMILIES.exclude(TAGS.get(w))), called(w) },
-      all { advance(w, leg, FAMILIES.exclude(TAGS.get(w))), called(w) },
+      all { advance(w, leg), called(w) },
+      all { advance(w, leg), called(w) },
+      all { advance(w, leg), called(w) },
       all { endDoneAtEnd(w), called(w) },
       all { heartbeat(w), called(w) },
       all { syncNumber(1), takes(1) }, all { syncRead(1, postBars, queuedFor(st.gitPath, picks)), quiet }, all { syncPost(1), quiet },

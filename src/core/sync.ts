@@ -57,7 +57,7 @@ export async function board(core: BoardPostCore, repo: Repository, p: BoardPaylo
   }
 }
 
-// @model syncPost sha256:52603d19a386
+// @model syncPost sha256:be9f86c6b1c4
 async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null) {
   const r = repo.id;
   // R-BTN-62: the post's number is used first, whatever becomes of the post; an older reading
@@ -95,8 +95,8 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       requireBranchRegistryInForce(core, r, p);
       acceptObservation('snapshot-rejected');
       core.syncWants.posted(r, n, p.sha);
-      const seen = normative ? refreshStations(core, r, p, n, at, null, true) : new Map<string, Seen>();
-      core.claims.judge(r, n, seen, new Map(), { held: true });
+      if (normative) refreshStations(core, r, p, n, at, null, true);
+      core.claims.judge(r, n, new Map(), { held: true });
       // Reposts update the observation and poster, but never extend the first hold's deadline.
       const known = core.sql<{ auto_accept_at: number }>('SELECT auto_accept_at FROM held_snapshots WHERE repository_id = ? AND sha = ?', r, p.sha)[0];
       const until = known?.auto_accept_at ?? at + HELD_AUTO_ACCEPT_MS;
@@ -128,24 +128,9 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       return core.store.transaction(() => {
         acceptObservation();
         core.syncWants.posted(r, n, p.sha);
-        // The snapshot is identical but a later observation may now confirm a completion
-        // or judge a run whose observation equalled the previous snapshot's. Read only those
-        // claims' placements, preserving a Baton-owned position instead of replaying git.
-        const relevant = core.sql<{ ticket_id: string }>(`SELECT ticket_id FROM claims INDEXED BY claims_holding
-          WHERE (status = 'active' OR (status = 'completed' AND confirmed_at IS NULL) OR (status = 'reaped' AND fence_pending = 1))
-            AND ticket_id >= ? || ':' AND ticket_id < ? || ';'
-          UNION SELECT c.ticket_id FROM claim_legs l INDEXED BY claim_legs_unjudged CROSS JOIN claims c ON c.id = l.claim_id
-            WHERE l.bars != '[]' AND l.bars_judged = 0 AND c.ticket_id >= ? || ':' AND c.ticket_id < ? || ';'`, r, r, r, r);
-        const ids = JSON.stringify(relevant.map((x) => x.ticket_id));
-        const seen = new Map<string, Seen>();
-        if (relevant.length) for (const st of core.sql<{ ticket_id: string; station: string; path: string }>(
-          'SELECT ticket_id, station, path FROM ticket_stations WHERE ticket_id IN (SELECT value FROM json_each(?))', ids)) {
-          const posted = p.stations?.[st.ticket_id.slice(r.length + 1)];
-          if (posted) seen.set(st.ticket_id, { station: st.station, path: JSON.parse(st.path), bars: posted.bars });
-        }
         nonScheduling(core.store, () => core.store.exec('UPDATE board_head SET stations_observation = ? WHERE repository_id = ?', n, r));
         settleSpawned(core, r, p, n, at);
-        const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: p.read_sha === p.sha });
+        const judged = core.claims.judge(r, n, core.claims.evidenceOf(r, p.attestations), { readTickets: p.read_sha === p.sha });
         if (p.read_sha === p.sha) core.claims.settleClosedHolds(r, p);
         remember();
         recordRefresh();
@@ -211,8 +196,8 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         core.stations.reopened(r, refreshed.map(({ row }) => row.id));
       }
       const terminalArrivals = new Map<string, string>();
-      const seen = normative ? refreshStations(core, r, p, n, at, wrote, false, terminalArrivals) : new Map<string, Seen>();
-      const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: readAtHead });
+      if (normative) refreshStations(core, r, p, n, at, wrote, false, terminalArrivals);
+      const judged = core.claims.judge(r, n, core.claims.evidenceOf(r, p.attestations), { readTickets: readAtHead });
       if (readAtHead) core.claims.settleClosedHolds(r, p, terminalArrivals);
       remember();
       recordRefresh();
@@ -314,7 +299,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     acceptObservation();
     core.syncWants.posted(r, n, p.sha);
     // R-BTN-10, R-BTN-35, §2e: git confirms ends, takes tickets away and goes backwards.
-    const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: true });
+    const judged = core.claims.judge(r, n, core.claims.evidenceOf(r, p.attestations), { readTickets: true });
     changed.confirmed = judged.confirmed;
     changed.stale_released = judged.stale_released;
     core.claims.settleClosedHolds(r, p, terminalArrivals);

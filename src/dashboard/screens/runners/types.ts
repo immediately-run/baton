@@ -33,11 +33,10 @@ export interface RunnerRow {
   last_activity_at: number | null;
   reaped_at: number | null;
   harness: string;
-  kind: string;
   isolation: string;
   capabilities: { capability: string; declared: string }[];
   granted: string[] | null;
-  tags: string[];
+  labels: string[];
   courses: { course: string; version: number; min_runner_version: number | null }[];
   lease_timeout_s: number;
   credential: { kind: string; granted: boolean; role: string | null; domain: string | null };

@@ -22,12 +22,10 @@ const T0 = Date.parse('2026-10-16T12:00:00Z');
 /** One model tick of Baton's clock: four make the shortest lease Baton grants (900 s). */
 const TICK_MS = 225_000;
 const CREDS = { w1: 'vm-a', w2: 'vm-b', w3: 'mac' } as const;
-const TAGS = { w1: ['family:a'], w2: ['family:b'], w3: ['family:a'] } as const;
+const LABELS = { w1: ['family:a'], w2: ['family:b'], w3: ['family:a'] } as const;
 const TICKET = (t: string) => `T-${t.slice(1)}`;
 const MAX_RUNS: Record<string, number> = { implement: 99, review: 3, fix: 2, adjudicate: 99, merge: 99 };
-const REQUIRED = ['fix', 'merge'];
-/** rlegs' holder bars: the other family, so the required bar is met and the holder not barred. */
-const FAMILY_BARS = { w1: ['family:b'], w2: ['family:a'], w3: ['family:b'] } as const;
+const POSTED_LEGS = ['fix', 'merge'];
 
 /** The traces, drawn once per run from model/replay.qnt's four relations: every actor's step
  *  (rstep), the happy path's (rprogress), whole tickets (rlegs) and fences (rfence) — so legs to
@@ -75,8 +73,6 @@ interface Run {
   session: string;
   /** the last board post's answer, for a failure's message */
   last?: string;
-  /** the bars the last advance sent: the core must store them as the leg's (round 1, 1-B-2) */
-  sentBars?: { claim: number; bars: string[] };
 }
 
 const stationOf = (path: string[]) => path.reduce((_, l) => TO[l as keyof typeof TO], 'filed');
@@ -88,10 +84,6 @@ async function setup(): Promise<Run> {
   const owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
-  // The model's required bar (R-BTN-67), docs': every leg but implement, review and adjudicate
-  // must bar a family. Set before the trace, as the instance's constant.
-  await rows(`UPDATE repositories SET required_bars = ? WHERE id = 'docs'`,
-    JSON.stringify([{ course: 'roadmap-pr', leg: '*', except: ['implement', 'review', 'adjudicate'], tag_prefix: 'family:' }]));
   // The retry policy (§6.10, R-BTN-23) is not modelled: a reaped claim's ticket is claimable again
   // at once and never held for attempts. Written past checkRetry's floors on purpose — no owner
   // can set it, so a drawn re-claim after a reap meets the model's gates and nothing else.
@@ -112,7 +104,7 @@ async function setup(): Promise<Run> {
 }
 
 function hbBody(w: string, over: Record<string, unknown> = {}) {
-  return baseHb(CREDS[w as keyof typeof CREDS], { session_name: `s-${w}`, lease_timeout_s: (4 * TICK_MS) / 1000, tags: [...TAGS[w as keyof typeof TAGS]], ...over });
+  return baseHb(CREDS[w as keyof typeof CREDS], { session_name: `s-${w}`, lease_timeout_s: (4 * TICK_MS) / 1000, labels: [...LABELS[w as keyof typeof LABELS]], ...over });
 }
 
 const runner = async (w: string, path: string, body: unknown, secret: string) =>
@@ -136,9 +128,8 @@ async function drive(r: Run, before: any, after: any, action: string, p: Record<
     }
     case 'advance': {
       const [id, c] = active(b, w)!;
-      const body = { leg: p.leg, bars: p.holderBars, ...(c.leg !== '' ? { reached: TO[c.leg as keyof typeof TO] } : {}) };
+      const body = { leg: p.leg, ...(c.leg !== '' ? { reached: TO[c.leg as keyof typeof TO] } : {}) };
       await runner(w, `/v1/runner/claims/${r.claims.get(Number(id))}/advance`, body, r.secrets[w]);
-      r.sentBars = { claim: r.claims.get(Number(id))!, bars: [...p.holderBars].sort() };
       return;
     }
     case 'endDoneAtEnd':
@@ -200,7 +191,7 @@ async function drive(r: Run, before: any, after: any, action: string, p: Record<
         const st = stationOf(path);
         const next = st === 'merged' ? [] : (LEGS as string[]).filter((l: string) => FROM[l as keyof typeof FROM].includes(st) && runs(path, l) < MAX_RUNS[l]).map((l: string) => [l, 'ready'] as [string, 'ready']);
         tickets.push(ticket(id, { rank: Number(t.slice(1)) }));
-        const bars = run.bars[t].length ? Object.fromEntries(REQUIRED.map((l) => [l, run.bars[t]])) : {};
+        const bars = run.bars[t].length ? Object.fromEntries(POSTED_LEGS.map((l) => [l, run.bars[t]])) : {};
         let at = 'filed';
         // the queued leg the model's sync read (R-BTN-83)
         stations[id] = placed(st, path.map((l) => { at = TO[l as keyof typeof TO]; return [l, at] as [string, string]; }), next, { bars, next_leg: run.queued[t] || null });
@@ -249,17 +240,12 @@ function differences(m: any, core: Projection, r: Run): string[] {
       eq(`${t} queued`, m.queued[t] || null, v?.queued ?? null);
       // the model's one bar set stands for the covered legs' (round 1, 1-A-4)
       const bars = [...(m.postedBars[t] as string[])].sort();
-      eq(`${t} postedBars`, REQUIRED.map(() => bars), REQUIRED.map((l) => [...(v?.bars[l] ?? [])].sort()));
+      eq(`${t} postedBars`, POSTED_LEGS.map(() => bars), POSTED_LEGS.map((l) => [...(v?.bars[l] ?? [])].sort()));
     }
     eq(`${t} held`, m.held[t], core.held[id] ?? false);
   }
   eq('ownerBars', [...new Set((m.ownerBars as { tag: string; applies: string }[]).map((b) => `${b.tag}|${b.applies}`))].sort(),
     [...new Set(core.ownerBars.map((b) => `${b.tag}|${b.applies}`))].sort());
-  if (r.sentBars) {
-    const k = core.claims[String(r.sentBars.claim)];
-    if (k?.status === 'active') eq('the advance\'s bars', r.sentBars.bars, [...k.legBars].sort());
-    r.sentBars = undefined;
-  }
   const ids = Object.keys(m.claims).map(Number).sort((a, b) => a - b);
   eq('claims', ids.map((i) => r.claims.get(i) ?? null), Object.keys(core.claims).map(Number).sort((a, b) => a - b));
   for (const i of ids) {
@@ -319,11 +305,8 @@ describe(`model-based tests: ${traces.length} traces drawn from model/replay.qnt
       const before = trace.states[i - 1];
       const after = trace.states[i];
       lastAnswer = 'no request';
-      // rprogress, rlegs and rfence pass literals (`endClaim(w, kind, true)`, `syncNumber(1)`, the
-      // holder's bars): no nondet pick for them
+      // rprogress, rlegs and rfence pass literals (`endClaim(w, kind, true)`, `syncNumber(1)`): no nondet pick for them
       const literal: Record<string, unknown> = { b: true, s: 1 };
-      if (trace.file.startsWith('rlegs')) literal.holderBars = FAMILY_BARS[after.picks.w as keyof typeof FAMILY_BARS];
-      if (trace.file.startsWith('rfence')) literal.holderBars = [];
       if (after.action === 'endDoneAtEnd') literal.kind = 'done';
       const picks = trace.file.startsWith('rstep') ? after.picks : { ...literal, ...after.picks };
       await drive(r, before, after, after.action, picks);

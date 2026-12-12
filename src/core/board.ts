@@ -15,7 +15,7 @@ import { sha256HexSync } from './policy';
 import { parseCapabilityTypes, type CapabilityTypes } from './capabilityTypes';
 import { checkRegistry, COURSE_ID, type RegistryEntry } from './courses';
 import { requirementKeys, requirementOf, type PostedDependency } from './ticketRequirement';
-import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
+import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, SESSION_NAME, RUNNER_LABEL, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
 import type { Step } from './graph';
 import { checkOutsideNeed, OUTSIDE_NEEDS_MAX, type OutsideNeed } from './validate';
 
@@ -733,7 +733,7 @@ function checkNormative(p: BoardPayload, repo?: string) {
       }
       if (!isObj(st.bars) || Object.keys(st.bars).length > BARS_MAX) fail(`${at}.bars`, `must map at most ${BARS_MAX} legs to tags`);
       for (const [leg, tags] of Object.entries(st.bars)) {
-        if (!LEG_ID.test(leg) || !isObjArr(tags, BARS_MAX) || !(tags as unknown[]).every((t) => typeof t === 'string' && TAG.test(t))) fail(`${at}.bars.${leg}`, `must be a list of at most ${BARS_MAX} tags`);
+        if (!LEG_ID.test(leg) || !isObjArr(tags, BARS_MAX) || !(tags as unknown[]).every((t) => typeof t === 'string' && RUNNER_LABEL.test(t))) fail(`${at}.bars.${leg}`, `must be a list of at most ${BARS_MAX} labels`);
       }
     }
   }

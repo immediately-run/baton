@@ -37,12 +37,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `hostname`, `session_name` | the runner's identity (R-BTN-3) |
   | `secret_hash`, `rekey` | on first contact or a re-key (R-BTN-14) |
   | `harness` | a name the runner declares, `^[a-z0-9][a-z0-9-]{0,63}$`; Baton records it as a label and derives no capabilities or behavior from it |
-  | `kind` | `vm`, `local` or `cloud`: a label no rule reads |
-  | `model_id` | optional; a label no rule reads |
   | `executor` | optional, a CLI runner's: `{provides: [<capability>…]}` (R-BTN-107) |
   | `capabilities` | the declared capabilities, roles and holdings (R-BTN-121, R-BTN-174) |
   | `withdrawn` | not built (B-549): `[{capability, reason, probe_at}]`, each capability the runner stopped declaring because the account behind it cannot serve, `reason` untrusted text (§12.3) (R-BTN-72) |
-  | `tags` | optional (R-BTN-60) |
+  | `labels` | optional (R-BTN-60); e.g. `kind:local`, `model:example` |
   | `lease_timeout_s` | R-BTN-9 |
   | `concurrency` | R-BTN-4, R-BTN-375 |
   | `courses` | `[{repository, course, version}]`, declared under [R-BTN-22, Rule 9](05-courses.md#sec-5-7) |
@@ -81,6 +79,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       runner `released:lease-lost`, never left to idle (R-BTN-6).
     - `messages` are the pending messages (§6), marked `delivered` in the same transaction, and
       the delivered ones not yet acknowledged, re-sent until they are (§6.9).
+  - Below the served labels-client floor (R-BTN-197), if `labels` is absent, Baton maps old
+    `tags` to labels and adds `kind:<value>` and `model:<value>` for `kind` and `model_id` when
+    supplied. At or above that floor, it refuses all three retired fields, even beside `labels`.
   - Every runner call updates `last_seen_at` and the runner's `client_version` (R-BTN-197). Lease
     upkeep has its own rate bucket and no per-tenant cap (R-BTN-135).
 - **R-BTN-14 (runner secrets).** `status: built` The sidecar generates a random 256-bit secret and sends its
@@ -212,9 +213,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `advance`; a first `advance` into any other leg is refused `not-eligible`, `rule_code`
     `not-selected` (R-BTN-63).
   - **The result** always carries where the leg rests: `{reached, not_before?, outputs?,
-    session?, bars?, next?}`, `{suspend: true, reached, detail?, next?}`, `{end: 'done', reached, detail?}` or
+    session?, next?}`, `{suspend: true, reached, detail?, next?}`, `{end: 'done', reached, detail?}` or
     `{release: <reason>, reached}`. `reached` is an outcome station of the leg, or its `from`
-    when given up; the script names any `bars` it chose (R-BTN-63) and, as its next leg, at most a
+    when given up. The script may name as its next leg at most a
     person's leg leaving `reached` (R-BTN-116), which it sends on the finishing `advance`
     (R-BTN-63); a suspension's `next` is §9.4's interim; any other `next` a result carries is
     ignored and logged. A `reached` that is not an outcome of the leg is a
