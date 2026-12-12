@@ -32,7 +32,7 @@
   "scripts": {
     "test": "baton_test() { BATON_SKIP_QUINT=1 vitest run \"$@\" && npm run check:static; }; baton_test",
     "pretest": "npm run build:ui",
-    "check:static": "npm run lint && npm run model:links && npm run check:api && npm run check:spec && npm run check:wiki && node scripts/link-spec-refs.mjs --check",
+    "check:static": "npm run lint && npm run model:links && npm run check:api && npm run check:spec && npm run check:wiki && npm run check:dibber && node scripts/link-spec-refs.mjs --check",
     "test:full": "rm -rf test/.traces && vitest run && npm run model:links && npm run traces && npm run model:quick",
     "test:baton": "vitest run",
     "pretest:baton": "npm run build:ui",
@@ -62,7 +62,8 @@
     "check:wiki": "node scripts/check-wiki.mjs",
     "check:api": "node scripts/check-api.mjs",
     "check:actions": "node scripts/check-actions.mjs",
-    "check:tickets": "node cli/baton.mjs tickets check --repo .",
+    "check:tickets": "npm run check:dibber && node cli/baton.mjs tickets check --repo .",
+    "check:dibber": "npx --yes --ignore-scripts @immediately-run/dibber@0.7.1 check",
     "spec:impact": "node scripts/spec-tools.mjs impact",
     "spec:index": "node scripts/spec-files.mjs",
     "spec:frontmatter": "node scripts/spec-files.mjs --write-frontmatter",

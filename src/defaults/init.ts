@@ -17,7 +17,7 @@ import { courseFiles, coursePath, isOverride } from './course-tree';
 import { git, gitText } from './git.mjs';
 
 const gitRaw = (root: string, ...args: string[]): string => git(root, args);
-import { dibberConfig, dibberPinNote } from './dibber';
+import { dibberConfig, dibberPinNote, readDibberConfig, storeSettings } from './dibber';
 import { readSettingsJson, readTicketSettings } from './tickets-config';
 import { PAGE_NAME, ticketsPage } from './tickets-page';
 
@@ -348,7 +348,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
     if (chosen === 'echo' && agentCommand !== 'echo') {
       throw new Error('baton repo init refuses to write the no-op agent_command "echo" — pass --agent opencode or --agent claude-code for a real command, or --agent-command echo to name the stub explicitly');
     }
-    settings = { baton_url: process.env.BATON_URL ?? DEFAULT_URL, items: 'tickets', default_course: b.id, repos: {}, agent_command: chosen, courses: [entry] };
+    settings = { baton_url: process.env.BATON_URL ?? DEFAULT_URL, default_course: b.id, repos: {}, agent_command: chosen, courses: [entry] };
   }
   refusePin(settings.courses ?? []);
   if (changed) log(changed);
@@ -375,34 +375,25 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   }
   writeWorkflow();
   await put('tickets/README.md', (abs) => writeFileSync(abs, '# Tickets\n\nOne `*.md` file per ticket; `baton repo init` wrote this directory.\n'));
-  // B-112: the conventions page, the same text in every repository — written again whenever it
-  // has drifted, like the course files, since it is Baton's (its settings are read where it lands).
-  const pagePath = join(root, (settings.items ?? 'tickets').replace(/\/$/, ''), PAGE_NAME);
-  const page = ticketsPage(readTicketSettings(root, root));
-  if (!existsSync(pagePath) || readFileSync(pagePath, 'utf8') !== page) {
-    await put(relative(root, pagePath), (abs) => writeFileSync(abs, page), true);
-    log(`baton: ${relative(root, pagePath)} — how tickets work in this repository, generated`);
-  }
   // B-326: Dibber writes the ticket files, with Baton as its coordinator — `.dibber/config.json`
   // beside `.baton/baton.json`, what is missing added, no value it holds overwritten.
   const dibberPath = join(root, '.dibber', 'config.json');
-  let dibberExisting: Record<string, unknown> | null = null;
-  if (existsSync(dibberPath)) {
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(dibberPath, 'utf8'));
-      if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not a JSON object');
-      dibberExisting = parsed as Record<string, unknown>;
-    } catch (e) {
-      throw new Error(`.dibber/config.json is not a settings object (${(e as Error).message}) — fix or remove it, then run baton repo init again`);
-    }
-  }
-  const dibber = dibberConfig(dibberExisting, readTicketSettings(root, root), cliVersion());
+  const dibberExisting = readDibberConfig(root);
+  const dibber = dibberConfig(dibberExisting, storeSettings(null, settings), cliVersion());
   if (dibber.changed.length) {
     mkdirSync(dirname(dibberPath), { recursive: true });
     writeFileSync(dibberPath, `${JSON.stringify(dibber.config, null, 2)}\n`);
     log(`baton: .dibber/config.json — ${dibberExisting ? `added ${dibber.changed.join(', ')}` : 'written'}: Dibber writes the ticket files, Baton gives their ids (coordinator)`);
   }
   for (const d of dibber.disagrees) log(`baton: .dibber/config.json kept — its ${d}`);
+  // B-112: generate the page from the same settings the CLI now reads.
+  const ticketSettings = readTicketSettings(root, root);
+  const pagePath = join(root, (ticketSettings.items ?? 'tickets').replace(/\/$/, ''), PAGE_NAME);
+  const page = ticketsPage(ticketSettings);
+  if (!existsSync(pagePath) || readFileSync(pagePath, 'utf8') !== page) {
+    await put(relative(root, pagePath), (abs) => writeFileSync(abs, page), true);
+    log(`baton: ${relative(root, pagePath)} — how tickets work in this repository, generated`);
+  }
   const dibberPin = dibberPinNote(readSettingsJson(root));
   if (dibberPin != null) log(`baton: ${dibberPin}`);
   // B-95: the worked example of a leg wrapper, there to be copied and named; a repository already

@@ -369,6 +369,63 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     rmSync(keyDir, { recursive: true, force: true });
   });
 
+  it('S-BTN-189: sync reads the Dibber store at the posted commit, not the worktree', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    const config = join(dir, '.dibber/config.json');
+    mkdirSync(join(dir, 'roadmap'));
+    writeFileSync(join(dir, 'roadmap/DIB-1.mdx'), '---\nid: DIB-1\ntitle: Dibber ticket\n---\n');
+    writeFileSync(config, JSON.stringify({ store: 'roadmap', prefix: 'DIB' }));
+    const sha = commitAll(dir);
+    writeFileSync(config, JSON.stringify({ store: 'tickets', prefix: 'T' }));
+    const { transport, seen } = recording();
+    expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: () => {} })).toBe(0);
+    const board = await seen.at(-1)!.json() as { sha: string; tickets: unknown[] };
+    expect(board.sha).toBe(sha);
+    expect(board.tickets).toEqual([expect.objectContaining({ id: 'DIB-1', path: 'roadmap/DIB-1.mdx' })]);
+  });
+
+  it('S-BTN-189: sync refuses a duplicate in the Dibber store without posting', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    for (const folder of ['arc', 'arc-2', 'arc-3']) {
+      const path = join(dir, 'tickets', folder);
+      mkdirSync(path);
+      writeFileSync(join(path, 'T-2.md'), '---\nid: T-2\ntitle: Duplicate\nstatus: done\n---\n');
+    }
+    commitAll(dir);
+    const { transport, seen } = recording();
+    await expect(syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: () => {} }))
+      .rejects.toThrow('arc-3/T-2.md: id T-2 already appears in arc-2/T-2.md');
+    expect(seen.some((r) => new URL(r.url).pathname === '/v1/sync/board')).toBe(false);
+  });
+
+  it.each([false, true])('S-BTN-189: sync uses Dibber for a custom reader only when opted in (%s)', async (dibberStore) => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-dibber-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    const settingsPath = join(dir, '.baton/baton.json');
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
+    writeFileSync(settingsPath, JSON.stringify({ ...settings, items: 'roadmap' }));
+    writeFileSync(join(dir, '.dibber/config.json'), JSON.stringify({ store: 'dibber-tickets', prefix: 'T' }));
+    const want = dibberStore ? 'dibber-tickets' : 'roadmap';
+    writeFileSync(join(dir, '.baton/tickets.mjs'), `export default {
+      dibberStore: ${dibberStore},
+      tickets({settings}) {
+        if (settings.items !== ${JSON.stringify(want)}) throw new Error('unexpected store: ' + settings.items);
+        return { tickets: [], closed: [] };
+      }
+    };`);
+    commitAll(dir);
+    const { transport } = recording();
+    expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: () => {} })).toBe(0);
+  });
+
   it('S-BTN-72: repo sync posts a fresh release observation from the shipped source at the same git head', async () => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-needs-facts-'));
@@ -1116,7 +1173,8 @@ describe('baton repo init, through the built CLI', () => {
     expect(settings.agent_command).toContain('BATON_INSTRUCTIONS');
     expect(settings.agent_command).not.toMatch(/[<>|]/);
     expect(splitWords(settings.agent_command).at(0)).toBe('opencode');
-    expect(settings).toMatchObject({ items: 'tickets', default_course: 'create-pr' });
+    expect(settings).toMatchObject({ default_course: 'create-pr' });
+    expect(settings).not.toHaveProperty('items');
     expect(settings.courses).toEqual([{ id: 'create-pr', version: 6, min_runner_version: 3, skill: 'baton-create-pr', step_kinds: ['implement', 'run-tests', 'review', 'review-resolution', 'fix', 'adjudicate', 'merge', 'confirm', 'archive', 'opened-by-hand', 'reviewed-by-hand', 'fixed-by-hand', 'merged-by-hand', 'reconcile'], branch_pattern: 'claude/{ticket}-*', protocol_files: [] }]);
     expect(JSON.parse(readFileSync(join(root, '.baton', 'courses', 'create-pr', 'course.json'), 'utf8'))).toEqual(JSON.parse(JSON.stringify(CREATE_PR_COURSE)));
     const workflow = readFileSync(join(root, '.github', 'workflows', 'baton-sync.yml'), 'utf8');
