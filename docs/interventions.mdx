@@ -6091,3 +6091,15 @@ session's commands since 00:00 with this log and with GitHub.
   - `q0212.sh` runs after #763's landing: #801's full suite and `--finish`, then `land.sh 813` and `land.sh 807` (owner-approved hand landings).
   - #834 put to the owner with #830 and #832: course and server changes that need a deploy order.
 - **Autonomous handling:** -
+
+## 2026-12-12 04:43 — check: B-469 done; B-568 (#840) needs a human merge
+
+- **Host:** bering
+- **Tickets:** B-469, B-568, B-120, B-417
+- **Why it was needed:**
+  - **B-469:** done at merged (#826; #851's close fix held).
+  - **B-568 (#840):** approved; the merge agent declined, since the PR changes `.baton/courses/` launchers, the merge leg's included. It also changes server code (`src/core`: backoff, claims, attempts, runnerApi, soak and others), which needs a deploy.
+  - **B-120:** `leg-timeout` at pr-open; it is `ready` with fix next and no condition, so the runner re-claims it.
+  - **#763:** suite green at 03:18 on 541879924; main moved through its files at 03:46, so `land.sh` is on its next round (0afd1ab54). `q0212.sh` waits behind it.
+- **Resolution:** #840 put to the owner with #830, #832 and #834; nothing else needed.
+- **Autonomous handling:** -
