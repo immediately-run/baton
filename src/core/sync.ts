@@ -519,8 +519,7 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
  *  guarantee is refused, naming the guarantee. */
 function refuseCurrentUnderApprovalFloor(core: Pick<BatonCore, 'policies'>, repo: Repository, p: BoardPayload): void {
   if (p.source?.kind !== 'custom' || p.source.versions !== 'current') return;
-  const floored = core.policies.floors(repo.id).filter((f) => f.guarantees.includes('tickets-approved'));
-  if (!floored.length) return;
+  if (!core.policies.floorNames(repo.id).includes('tickets-approved')) return;
   throw new BatonError('invalid-params',
     `this repository's policy floors include the tickets-approved guarantee, which is defined over a ticket file's approval (R-BTN-184) — a custom ticket source with versions: "current" cannot post it (B-183)`);
 }
@@ -547,7 +546,7 @@ function requireBranchRegistryInForce(core: BoardPostCore, r: string, p: BoardPa
 /** B-183: the last accepted post's ticket-source declaration, kept on the head for the claim
  *  answer (§4.5: the runner re-verifies by the source's own way of reading). A post that
  *  declares none keeps what stood — an older CLI's post undeclares nothing. */
-function rememberSource(core: Pick<BatonCore, 'store' | 'conditions'>, r: string, p: BoardPayload, at: number): void {
+function rememberSource(core: Pick<BatonCore, 'store' | 'conditions' | 'policies'>, r: string, p: BoardPayload, at: number): void {
   // Only a reading that replaces the ticket rows can change this notice.
   if (p.source && p.tickets) {
     const closed = new Set(p.closed?.map((c) => c.id));
@@ -556,7 +555,12 @@ function rememberSource(core: Pick<BatonCore, 'store' | 'conditions'>, r: string
   }
   if (p.course_data !== undefined) core.store.exec('UPDATE board_head SET course_data = ? WHERE repository_id = ?', JSON.stringify(p.course_data), r);
   if (!p.source) return;
+  if (p.source.kind === 'custom') {
+    const source = core.policies.current(r)?.policy.outbox.source;
+    if (source && !source.deliverers.length) throw new BatonError('snapshot-rejected', 'outbox.source admits no deliverer for an ejected ticket source');
+  }
   core.store.exec('UPDATE board_head SET source_kind = ?, source_versions = ? WHERE repository_id = ?', p.source.kind, p.source.versions ?? null, r);
+  if (p.source.kind !== 'markdown') core.policies.enforceArenaFloors(r);
 }
 
 function rememberClosureMode(core: Pick<BatonCore, 'store'>, repo: string, p: BoardPayload) {

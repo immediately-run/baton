@@ -84,6 +84,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `grant_capabilities` | `(credential_id, repository_id, capability_pattern)` | — | A grant's capabilities as rows, derived from `runner_grants.capabilities` in the statement that writes it (§6.6 rule 4) |
 | `sync_keys` | `fingerprint` | `repository_id`, `role`, `public_key` (unique), `added_by`, `added_at`, `revoked_at` | Sync keys, one arena each (R-BTN-93) |
 | `repository_policies` | `(repository_id, version)` | `policy_json` (its `floors` list a field), `hash`, `previous_hash`, `changed_by`, `approver`, `preset`, `at` | Each policy version, append-only (R-BTN-188, R-BTN-189) |
+| `policy_projections` | `repository_id` | `version`, `policy_json`, `effective_hash`, `refusal` | Derived current legacy policy projection or refusal, rebuilt on import (R-BTN-188, R-BTN-189) |
 | `policy_floors` | `(repository_id, name)` | `guarantees` JSON, `remove_by` (`human`\|`owner`), `added_by`, `added_at` | Legacy backing rows for policy floors (R-BTN-189) |
 | `policy_conditions` | `(repository_id, type, ref, raised_at)` | `closed_at`, `outcome`, `detail_json` (identifiers only) | Legacy policy protection findings used by the built policy (R-BTN-189) |
 | `protection_reports` | `repository_id` | `matched`, `reading_hash`, `matched_hash` (last matching hash), `by`, `at` | The latest protection report used by the built policy (R-BTN-189) |

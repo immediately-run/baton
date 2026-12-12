@@ -4,8 +4,8 @@ import { ticketInputs } from './contracts';
 // refuses every claim and advance, and the ticket waits in its queue until a person answers. The
 // ticket source posts the leg's question with the ticket (§4.4); it is stored only while the
 // ticket's queued leg is a person's, listed under Needs you with the leg's options. The answer is
-// a `std:decision@1` — attested by the sync from the ticket's `answer:` where the policy's
-// `inputs.answers` admits git, or written by an owner through `baton decision answer` — and is
+// a `std:decision@1` — attested by the sync from the ticket's `answer:` where the policy
+// admits sync, or written by an owner through `baton decision answer` — and is
 // applied as the leg's arrival (R-BTN-39): the ticket moves to the outcome the option names, with
 // `next_source: baton`. A person leg may carry `expires`, which the alarm applies itself at its
 // instant (`question-expired`). Everything here runs inside the caller's transaction.
@@ -45,9 +45,8 @@ export interface Ctx {
   /** R-BTN-92's link bases for a ticket (Blocks.ticketRepos): a question's `url` is kept only
    *  under one of them, as a decision's is. */
   linkBases: (ticketId: string) => string[];
-  /** §12.8 (R-BTN-187): whether an answer read from git counts — the policy's `inputs.answers`
-   *  (R-BTN-116, R-BTN-191). */
-  answersFrom: (repo: string) => 'git' | 'attestation';
+  /** Whether the arena admits a sync writer for a person's answer (R-BTN-191). */
+  admitsGitAnswer: (repo: string) => boolean;
   /** R-BTN-73: a move asks its repository for a sync, as an advance does. */
   dispatch: (kind: 'sync', ticketId: string) => void;
 }
@@ -356,10 +355,8 @@ export class Questions {
     if (stored?.question_id != null && stored.leg === leg && given !== stored.question_id) {
       return bad(`the answer's id ${value.id || '(none)'} is not the posted question's ${stored.question_id}`);
     }
-    // §6.4: where the policy admits it — `inputs.answers: git` — an answer read from git binds;
-    // under `attestation` it does not count (R-BTN-191).
-    if (who.by === 'sync' && this.c.answersFrom(repo) === 'attestation') {
-      this.unapplied(id, leg, { why: 'the policy\'s inputs.answers is attestation: an answer in git does not count (R-BTN-191)' });
+    if (who.by === 'sync' && !this.c.admitsGitAnswer(repo)) {
+      this.unapplied(id, leg, { why: 'the policy admits no sync writer for std:decision@1: an answer in git does not count (R-BTN-191)' });
       return { reached: station };
     }
     // R-BTN-109: the station reached takes the answer as its entry, if it asks for anything.

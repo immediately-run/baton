@@ -143,7 +143,7 @@ it('with attestation-only answers a configured key can answer without owning the
 
 async function attestationOnly(repository = 'docs') {
   const { json: { version, policy } } = await keyCall(owner, `/v1/repositories/${repository}/policy`, undefined, 'GET');
-  return { base_version: version, policy: { ...policy, inputs: { ...policy.inputs, answers: 'attestation' } } };
+  return { base_version: version, policy: { ...policy, attestations: { ...policy.attestations, 'std:decision@1': ['human'] } } };
 }
 
 it('S-BTN-197: preview identifies person legs that lose both answer paths, even beside a runner leg', async () => {
@@ -160,7 +160,7 @@ it('S-BTN-197: preview identifies person legs that lose both answer paths, even 
   candidate.policy.human_key = 'hardware';
   const preview = await keyCall(owner, path, { ...candidate, dry_run: true }, 'PUT');
   expect(preview.status).toBe(200);
-  expect(preview.json.changed).toEqual(['human_key', 'inputs.answers']);
+  expect(preview.json.changed).toEqual(['human_key', 'attestations']);
   expect(preview.json.stops).toEqual({
     legs: [{ ticket_id: 'docs:A', leg: 'decide' }, { ticket_id: 'docs:B', leg: 'decide' }, { ticket_id: 'docs:P', leg: 'decide' }],
     tickets: ['docs:A', 'docs:B', 'docs:P'],

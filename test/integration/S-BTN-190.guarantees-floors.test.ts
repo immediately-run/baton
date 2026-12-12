@@ -8,7 +8,7 @@
 // the forge closes it at once; a reading that changes while matching raises it again), and
 // stops trusted runners. Policy reads are unsigned and runner pins no longer gate claims.
 import { describe, it, expect, beforeEach, inject } from 'vitest';
-import { hashOfDocument, PROTECTED } from '../../src/core/policy';
+import { canonicalJson, hashOfDocument, PROTECTED, COOPERATIVE, PLAIN_GIT, sha256HexSync } from '../../src/core/policy';
 import { call as hostCall } from '#host';
 import {
   cutover, keyCall, ORIGIN, payload, rows, setAdminKeys, setClock, setHumanKeys, syncCall, syncToken, tick,
@@ -86,7 +86,7 @@ async function current() {
 }
 
 /** Set `ops` to protected with signed authorship and custody-only human keys. */
-async function protectedWithSignedAuthorship() {
+async function applyProtected() {
   // The human key registers with the tenant (break-glass signs the first one, R-BTN-185), then
   // becomes an owner marked `human_only`.
   const blob = await sshsig(breakGlass, new TextEncoder().encode(human.publicKey.trim()), 'baton-human-keys@1');
@@ -98,7 +98,7 @@ async function protectedWithSignedAuthorship() {
   await as(owner, '/v1/owner/ops/owners', { public_key: human.publicKey });
   await makeChecker();
   const { version } = await current();
-  const out = await as(human, '/v1/owner/ops/policy', { base_version: version, policy: { ...PROTECTED, human_identity: '42', authorship: 'signed' } }, 'PUT');
+  const out = await as(human, '/v1/owner/ops/policy', { base_version: version, policy: { ...PROTECTED, human_identity: '42' } }, 'PUT');
   expect(out.status).toBe(200);
   return out;
 }
@@ -151,19 +151,121 @@ async function registerRunner() {
 }
 
 describe('S-BTN-190 guarantees and floors', () => {
+  it.each([
+    ['cooperative', null, 'git', null],
+    ['plain-git', null, 'git', null],
+    ['protected', null, 'attestation', null],
+    ['protected-signed', null, 'attestation', 'approvers.members'],
+    ['protected', 'control-paths-human', 'human', 'remove_by: human'],
+    ['protected', 'independent-review', 'owner', 'remove_by: owner'],
+    ['protected', 'human-gates-hardware', 'human', 'would not hold'],
+    ['protected', 'human-gates', 'human', 'would not hold'],
+    ['protected-signed', 'signed-authorship', 'owner', 'has no successor'],
+    ['protected', 'no-runner-lands', 'owner', null],
+    ['protected', 'trusted-domain-separate', 'owner', null],
+  ] as const)('projects or refuses %s with floor %s (%s)', async (preset, floor, mode, refusal) => {
+    const protectedPreset = preset.startsWith('protected');
+    if (protectedPreset) await applyProtected();
+    expect((await syncCall('/v1/sync/board', payload('e'.repeat(40), 'f'.repeat(40), board.states.A, { source: { kind: 'markdown' } }), await syncTokenFor('immediately-run/ops'))).status).toBe(200);
+    const template = protectedPreset ? PROTECTED : preset === 'plain-git' ? PLAIN_GIT : COOPERATIVE;
+    const doc = {
+      ...template, floors: undefined, outbox: { git: template.outbox.git },
+      human_key: preset === 'protected-signed' ? 'hardware' : 'any',
+      leg_state: 'branch', authorship: preset === 'protected-signed' ? 'signed' : 'any',
+      inputs: { ...template.inputs, answers: protectedPreset || mode === 'attestation' ? 'attestation' : 'git' },
+      merge: { ...template.merge, reviews: { ...template.merge.reviews, distinct: protectedPreset ? ['trust_domain', 'model_family'] : [] } },
+    };
+    const version = (await current()).version + 1;
+    const raw = JSON.parse(JSON.stringify(doc));
+    const json = canonicalJson(raw);
+    const hash = sha256HexSync(json);
+    const [{ hash: previous }] = await rows<{ hash: string }>('SELECT hash FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', 'ops');
+    await withCore((core) => seedRepositoryPolicyIn(core.store, { repository_id: 'ops', version, policy_json: json,
+      hash, previous_hash: previous, changed_by: 'server', approver: null, preset, at: T0 }));
+    if (floor) await seedPolicyFloor({ repository_id: 'ops', name: 'fixture', guarantees: JSON.stringify([floor]),
+      remove_by: mode, added_by: human.fingerprint, added_at: T0 });
+    const ledger = () => rows('SELECT * FROM repository_policies WHERE repository_id = ? ORDER BY version', 'ops');
+    const before = await ledger();
+    await withCore((core) => core.policies.migrateLegacyPolicies());
+    await withCore((core) => core.policies.migrateLegacyPolicies());
+    expect(await ledger()).toEqual(before);
+    const history = await as(owner, '/v1/owner/ops/policy/log');
+    expect(history.json.versions.at(-1)).toMatchObject({ version, hash, previous_hash: previous,
+      changed: expect.arrayContaining(['authorship', 'leg_state', 'inputs.answers', 'merge.reviews']) });
+    const read = (await as(owner, '/v1/repositories/ops/policy')).json;
+    const [audit] = await rows<{ detail_json: string }>(`SELECT detail_json FROM events WHERE repository_id = ? AND json_extract(detail_json, '$.version') = ?
+      AND json_extract(detail_json, '$.act') IN ('policy-projected', 'policy-projection-refused')`, 'ops', version);
+    const detail = JSON.parse(audit.detail_json);
+    if (refusal) {
+      expect(detail).toMatchObject({ act: 'policy-projection-refused', reason: expect.stringContaining(refusal) });
+      if (floor) expect(detail.reason).toContain('fixture');
+      expect(read.hash).toBe(hash);
+      expect(read.floors).toEqual(floor ? [floor] : []);
+      return;
+    }
+    expect(detail).toMatchObject({ act: 'policy-projected', old_hash: hash, effective_hash: read.hash });
+    expect(read.hash).not.toBe(hash);
+    expect(read.policy).not.toHaveProperty('authorship');
+    expect(read.policy).not.toHaveProperty('leg_state');
+    expect(read.policy.inputs).not.toHaveProperty('answers');
+    expect(read.policy.merge.reviews).not.toHaveProperty('distinct');
+    expect(read.policy.outbox.source).toEqual({ deliverers: [] });
+    expect(read.policy.attestations['std:decision@1']).toEqual(protectedPreset ? ['human'] : ['human', 'owner', 'sync']);
+    expect(read.policy.floors).toEqual([]);
+    if (floor) expect(detail.retired_legacy_floors).toEqual([floor]);
+    const change = await as(protectedPreset ? human : owner, '/v1/owner/ops/policy', { base_version: version, policy: read.policy }, 'PUT');
+    expect(change.status).toBe(200);
+    expect((await ledger()).at(-1)).toMatchObject({ previous_hash: hash });
+  });
+
+  it('sets policy.floors and shortens it in a separate version without breaking the prior guarantee', async () => {
+    await applyProtected();
+    const path = '/v1/owner/ops/policy';
+    const { version, doc } = await current();
+    const put = (base_version: number, policy: unknown, key = human) => as(key, path, { base_version, policy }, 'PUT');
+    const guarantee = 'independent-review';
+    expect((await put(version, { ...doc, floors: ['signed-authorship'] })).json).toMatchObject({ code: 'invalid-params', message: expect.stringContaining('signed-authorship') });
+    const broken = { ...doc, merge: { ...doc.merge, reviews: { count: 1 } } };
+    expect((await put(version, { ...broken, floors: [guarantee] })).json.code).toBe('invalid-params');
+    expect((await put(version, { ...doc, floors: [guarantee] })).status).toBe(200);
+    expect((await as(owner, '/v1/repositories/ops/policy')).json.floors).toEqual([guarantee]);
+    expect((await as(human, path, { base_version: version + 1, preset: 'protected' }, 'PUT')).status).toBe(200);
+    expect((await current()).doc.floors).toEqual([guarantee]);
+    expect((await put(version + 2, broken)).json).toMatchObject({ code: 'floor-violated', guarantee });
+    expect((await put(version + 2, doc, owner)).json.code).toBe('forbidden');
+    expect((await put(version + 2, doc)).status).toBe(200);
+    expect((await put(version + 3, broken)).status).toBe(200);
+  });
+
+  it('a change in ticket source breaks a document floor, releases a running claim, and blocks offers and claims', async () => {
+    await applyProtected();
+    const post = async (sha: string, parent: string, source: unknown) => syncCall('/v1/sync/board', payload(sha.repeat(40), parent.repeat(40), board.states.A, { source }), await syncTokenFor('immediately-run/ops'));
+    expect((await post('e', 'f', { kind: 'markdown' })).status).toBe(200);
+    const { version, doc } = await current();
+    expect((await as(human, '/v1/owner/ops/policy', { base_version: version, policy: {
+      ...doc, floors: ['tickets-approved'], outbox: { ...doc.outbox, source: { deliverers: ['runner'] } },
+    } }, 'PUT')).status).toBe(200);
+    const held = await claimAsRunner();
+    expect(held.json.ticket_id).toBe('ops:R3-9001');
+    expect((await post('d', 'e', { kind: 'custom', versions: 'pinned' })).status).toBe(200);
+    expect(await rows('SELECT end_reason FROM claims WHERE id = ?', held.json.claim_id)).toEqual([{ end_reason: 'released:floor' }]);
+    expect((await as(owner, '/v1/repositories/ops/policy')).json.guarantees['tickets-approved']).toBe(false);
+    expect((await claimAsRunner()).json.rule_code).toBe('floor-broken');
+  });
+
   it('a floor refuses a change that would break a guarantee it names; both bad floors refused; removal needs its remove_by', async () => {
     // A floor naming a broken guarantee is refused at once: under the cooperative policy
     // `no-runner-lands`'s policy conditions do not hold (the owner is the approver in force).
     const brokenEarly = await as(owner, '/v1/owner/ops/policy/floors', { name: 'early', guarantees: ['no-runner-lands'] });
     expect(brokenEarly.status).toBe(409);
     expect(brokenEarly.json.code).toBe('floor-violated');
-    await protectedWithSignedAuthorship();
+    await applyProtected();
     for (const guarantee of ['human-gates', 'human-gates-hardware']) {
       const rejected = await as(breakGlass, '/v1/owner/ops/policy/floors', { name: 'hardware', guarantees: [guarantee] });
       expect(rejected.status).toBe(409);
       expect(rejected.json).toMatchObject({ code: 'floor-violated', guarantee });
     }
-    const floor = await as(breakGlass, '/v1/owner/ops/policy/floors', { name: 'fieldhouse', guarantees: ['no-runner-lands', 'independent-review', 'signed-authorship'] });
+    const floor = await as(breakGlass, '/v1/owner/ops/policy/floors', { name: 'fieldhouse', guarantees: ['no-runner-lands', 'independent-review'] });
     expect(floor.status).toBe(200);
     // A change admitting runner to refs.default_branch (or refs.other) is refused floor-violated.
     const { version, doc } = await current();
@@ -189,7 +291,7 @@ describe('S-BTN-190 guarantees and floors', () => {
   });
 
   it.each(['human-gates', 'human-gates-hardware'])('keeps a persisted %s floor enforced until a current human approver removes it', async (guarantee) => {
-    await protectedWithSignedAuthorship();
+    await applyProtected();
     await checkerBeat('ops', true, 'reading-1');
     // Persist the legacy floor directly: the current API correctly cannot create it.
     await seedPolicyFloor({ repository_id: 'ops', name: 'legacy', guarantees: JSON.stringify([guarantee]), remove_by: 'human', added_by: human.fingerprint, added_at: T0 });
@@ -204,7 +306,7 @@ describe('S-BTN-190 guarantees and floors', () => {
   });
 
   it('does not bypass an untransitioned hardware policy or its persisted floor', async () => {
-    await protectedWithSignedAuthorship();
+    await applyProtected();
     const { doc, version } = await current();
     await checkerBeat('ops', true, 'reading-1');
     // Simulate a pre-upgrade version and floor; neither can be installed on the new binary.
@@ -218,8 +320,8 @@ describe('S-BTN-190 guarantees and floors', () => {
   });
 
   it('a report that no longer matches raises baton.unprotected, releases the claim released:floor, and refuses claims floor-broken until a matching report', async () => {
-    await protectedWithSignedAuthorship();
-    expect((await as(breakGlass, '/v1/owner/ops/policy/floors', { name: 'fieldhouse', guarantees: ['no-runner-lands', 'independent-review', 'signed-authorship'] })).status).toBe(200);
+    await applyProtected();
+    expect((await as(breakGlass, '/v1/owner/ops/policy/floors', { name: 'fieldhouse', guarantees: ['no-runner-lands', 'independent-review'] })).status).toBe(200);
     // A claim to lose: the runner holds one while the checker still reports a match.
     await checkerBeat('ops', true, 'reading-1');
     const claim = await claimAsRunner();
@@ -258,8 +360,8 @@ describe('S-BTN-190 guarantees and floors', () => {
   });
 
   it('a report lapsed past 24 hours raises baton.unprotected and stops the repository until a fresh report', async () => {
-    await protectedWithSignedAuthorship();
-    expect((await as(breakGlass, '/v1/owner/ops/policy/floors', { name: 'fieldhouse', guarantees: ['no-runner-lands', 'independent-review', 'signed-authorship'] })).status).toBe(200);
+    await applyProtected();
+    expect((await as(breakGlass, '/v1/owner/ops/policy/floors', { name: 'fieldhouse', guarantees: ['no-runner-lands', 'independent-review'] })).status).toBe(200);
     await checkerBeat('ops', true, 'reading-1');
     // R-BTN-189 (round 1, finding 7): a report lapsed past its 24 hours raises
     // `baton.unprotected` all the same as a failed one — the alarm's floor sweep opens it. (No
@@ -282,7 +384,7 @@ describe('S-BTN-190 guarantees and floors', () => {
   });
 
   it('returns the same unsigned policy to authorized readers', async () => {
-    await protectedWithSignedAuthorship();
+    await applyProtected();
     const path = '/v1/repositories/ops/policy';
     const read = await as(owner, path);
     expect(read.status).toBe(200);
@@ -296,7 +398,7 @@ describe('S-BTN-190 guarantees and floors', () => {
   });
 
   it('ignores a legacy runner policy pin without gating claims or opening a condition', async () => {
-    await protectedWithSignedAuthorship();
+    await applyProtected();
     await setRepositoryGrantTrust('ops', 'trusted', 'runner-host', runnerKey.fingerprint);
     const beat = await runnerBeat('runner-secret', { policy_pins: [{ repository: 'ops', hash: 'e'.repeat(64) }] });
     expect(beat.status).toBe(200);

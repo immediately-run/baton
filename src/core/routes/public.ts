@@ -191,7 +191,7 @@ function policyRead(core: Pick<BatonCore, 'policies' | 'now'>, repository: strin
     hash: cur.hash,
     policy: cur.policy,
     guarantees: core.policies.guaranteesFor(repository),
-    floors: core.policies.floors(repository),
+    floors: core.policies.floorNames(repository),
     at,
     // CLI 0.1.3 and 0.1.4 format this unconditionally in `owner policy show`.
     // Use the read time, not a future expiry: this response is unsigned.

@@ -91,6 +91,7 @@ import dropPolicyPins from './0188_drop_policy_pins.sql';
 import runnerProtocol from './0189_runner_protocol.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import coordinatedClosure from './0192_coordinated_closure.sql';
+import policyProjection from './0195_policy_projection.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -363,4 +364,5 @@ export const MIGRATIONS: Migration[] = [
   { id: 190, sql: arenaCapabilityTypes },
   { id: 191, sql: dropCourseMetadata },
   { id: 192, sql: coordinatedClosure },
+  { id: 195, sql: policyProjection },
 ];
