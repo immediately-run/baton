@@ -36,7 +36,8 @@ const livePositionSql = `SELECT s.station, s.path, t.course_id, NULL AS closed_a
 type TargetPosition = { station: string | null; path: string | null; course_id: string | null; closed_as: 'done' | 'withdrawn' | null };
 
 export function prerequisitePosition(sql: Sql, id: string): TargetPosition | undefined {
-  return sql<TargetPosition>(`SELECT final_station AS station, final_path AS path, course_id, closed_as FROM closed_tickets WHERE ticket_id = ?
+  return sql<TargetPosition>(`SELECT COALESCE(s.station, c.final_station) AS station, COALESCE(s.path, c.final_path) AS path, c.course_id, c.closed_as
+    FROM closed_tickets c LEFT JOIN ticket_stations s ON s.ticket_id = c.ticket_id WHERE c.ticket_id = ?
     UNION ALL ${livePositionSql} LIMIT 1`, id, id)[0];
 }
 

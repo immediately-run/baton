@@ -21,7 +21,7 @@ import { builtinExecutor, bundleDigest, loadExecutor } from '../../src/runner/ex
 import { LocalQueue, queueMain, queuePath } from '../../src/runner/queue';
 import { checkAdvance, checkEnd } from '../../src/core/validate';
 import { call as hostCall } from '#host';
-import { course, cutover, placed, rows, setClock, syncCall, ticket } from '../helpers';
+import { course, cutover, placed, rows, seedPosition, setClock, syncCall, ticket } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
 
 const T0 = Date.parse('2026-11-19T12:00:00Z');
@@ -265,7 +265,9 @@ export function createExecutor() {
   it('Baton offers another leg on recovery: that leg runs, and nothing of the offline one is reported', async () => {
     legs();
     // Meanwhile another runner took the ticket on to built: Baton offers check, not build.
-    await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
+    const atCheck = placed('built', [['build', 'built']], [['check', 'ready']]);
+    await home.post({ 'T-1': atCheck });
+    await seedPosition('docs:T-1', atCheck);
     queue.update((q) => { q.worked = [{ ticket_id: 'docs:T-1', leg: 'build', at: 'filed', result: { reached: 'built', next: 'check' }, closed: null, by: 'tester@host', ran_at: '2026-11-19T11:00:00.000Z' }]; });
     const out = await makeRunner().runOnce();
     expect(out).toMatchObject({ ticket: 'docs:T-1', end_reason: 'done', reached: 'merged' });
