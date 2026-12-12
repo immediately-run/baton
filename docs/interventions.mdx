@@ -6240,3 +6240,29 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner ran `repo retire docs` ("docs is not registered"), then `admin repos`: "docs is missing".
 - **Resolution:** #860 removes the docs-removal need from B-566 and B-595 (`merge860.sh`).
 - **Autonomous handling:** -
+
+## 2026-12-12 15:55 — #856 and #831 fail CI again: real failures, not flakes; sent back to fix
+
+- **Host:** bering
+- **Tickets:** B-593, B-581
+- **Why it was needed:**
+  - Both CI re-runs (the owner's yes, 15:25) failed in the same test as before, so the "timing flake" reading of 06:47, 12:54 and 15:25 was wrong.
+  - **#856 (B-593):** S-BTN-198's S-BTN-431 case. After the purge, the instance events hold `repositories` as a JSON string, not an array. Likely cause: `src/core/repositoryPurge.ts:58` passes `json_group_array` to `json_set` through a scalar subquery, where SQLite does not guarantee the JSON subtype.
+  - **#831 (B-581):** S-BTN-242's S-BTN-423 case, "Timed out waiting for condition" after 31 s. Cause not diagnosed.
+  - Both branches now conflict with main (#856: `ownerState.ts`, `migrations/index.ts`; #831: `validate.ts`).
+- **Resolution:** commented the evidence on both PRs and retried B-593 (1788) and B-581 (1773), so run-tests meets the conflict and queues fix.
+- **Autonomous handling:** -
+
+## 2026-12-12 15:55 — hand-merged tickets closed by retrying their merge legs; B-566 retried
+
+- **Host:** bering
+- **Tickets:** B-521, B-555, B-557, B-573, B-446, B-569, B-417, B-596, B-566
+- **Why it was needed:**
+  - PRs #817, #804, #805, #828, #843, #813 and #763 were merged by hand, but Baton still held their tickets at reviewed with merge next. Since #805 a ticket closes only on Baton's record of `merged`, so no archive PR closes them. B-596 waited on B-521.
+  - **B-566:** held since 2026-12-11 on `contract-output`; its docs need was removed by #860.
+- **Resolution:**
+  - Retried B-521 (1392) first. Its merge leg recorded `done at merged` within three minutes, and B-596's dependency condition (1776) cleared.
+  - Then retried B-555 (1642), B-557 (1637), B-573 (1782), B-446 (1780), B-569 (1766) and B-417 (1428). All six recorded `done at merged` by 16:04.
+  - Retried B-566 (1725). It ended `contract-output` again: the agent named B-293 as its prerequisite (#861), and Baton refused it because B-293 is closed. B-293's code half is not on main: no `floors` knob in `src/core/policy.ts`, and enforcement still reads `policy_floors`. Held (1797); put to the owner.
+  - Not closed: B-558 (#807, merged), at `baton.missing-next`, which takes no restart (B-596).
+- **Autonomous handling:** -
