@@ -134,6 +134,34 @@ afterEach(async () => {
 });
 
 describe('S-BTN-242 a runner\'s local queue', () => {
+  it('S-BTN-423: a failed restart beat leaves a saved home checkout reserved from offline work', async () => {
+    legs();
+    queue.setControlRequired(false);
+    queue.add('docs:T-2', 'build', 'tester@host', T0);
+    const stateFile = join(scratch, 'restart.json');
+    const session = 'restart-242';
+    const first = makeRunner(undefined, { stateFile, session });
+    await first.tick();
+    first.stop();
+    const state = JSON.parse(readFileSync(stateFile, 'utf8'));
+    const saved = { id: 1, ticket_id: 'docs:T-1', nonce: 'saved', checkout: home.dir, handle: { session_id: 'saved-session' } };
+    writeFileSync(stateFile, JSON.stringify({ ...state, claims: [saved] }));
+
+    down = true;
+    const restarted = makeRunner(undefined, { stateFile, session });
+    const working = restarted.work();
+    try {
+      // By the second dispatch failure, the first offline fallback has returned.
+      await until(() => lines.filter((line) => line.includes('the loop failed')).length >= 2);
+      expect(home.evidence()).toEqual([]);
+      expect(queue.read().orders).toMatchObject([{ ticket_id: 'docs:T-2' }]);
+      expect(JSON.parse(readFileSync(stateFile, 'utf8')).claims).toEqual([saved]);
+    } finally {
+      restarted.stop();
+      await working;
+    }
+  });
+
   it('S-BTN-423: an offline order in flight finishes before a raised runner claims', async () => {
     const gate = join(scratch, 'finish');
     home.leg('build', `const { existsSync } = await import('node:fs');

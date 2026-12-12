@@ -233,21 +233,6 @@ it('S-BTN-423: coalesces extra beats, preserves the regular cadence and forgets 
   } finally { r.stop(); vi.useRealTimers(); rmSync(dir, { recursive: true, force: true }); }
 });
 
-it('S-BTN-423: a clone resumed at one stays reserved across a raise', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'baton-live-resume-'));
-  const clonesDir = join(dir, 'clones');
-  const r = new Runner({ api: { setSecret: vi.fn() } as unknown as BatonApi, home: dir, repository: 'docs',
-    hostname: 'vm-a', harness: 'opencode', session: 'live', stateFile: join(dir, 'runner.json'), courses: [], clonesDir });
-  try {
-    const resumed = r['newSlot'](join(clonesDir, '1'));
-    r['slots'].add(resumed);
-    r.localConcurrency(2);
-    expect(r['newSlot']().checkout).toBe(join(clonesDir, '2'));
-    r.localConcurrency(1);
-    expect(r['newSlot']().checkout).toBe(dir);
-  } finally { r.stop(); rmSync(dir, { recursive: true, force: true }); }
-});
-
 function home(): string {
   const dir = mkdtempSync(join(tmpdir(), 'baton-main-'));
   mkdirSync(join(dir, '.baton', 'courses', 'relay'), { recursive: true });

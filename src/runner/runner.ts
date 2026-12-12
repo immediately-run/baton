@@ -1,8 +1,8 @@
 // The runner allocates checkouts and machine locks, claims tickets and supervises their runs.
 import type { ClaimAnswer } from '../shared/runner-wire';
 import { createHash, randomBytes } from 'node:crypto';
-import { writeSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { realpathSync, writeSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { batonNow } from '../shared/baton.mjs';
 import type { LocalQueue } from './queue';
 import type { RefState } from './audit';
@@ -25,6 +25,16 @@ export { BEAT_MS, declarationFrom } from './sidecar';
 export { SIGNAL_GRACE_MS, type ClaimOutcome } from './claimRun';
 export { LOCK_WATCHER, lockWatcherArgv } from './machineLocks';
 export { stampLine, newestWrite, legActivity, ageWords, drainLines, withTimestamps } from './log';
+
+/** A clone may not exist yet; resolve its nearest existing ancestor as well as existing clones. */
+function checkoutIdentity(path: string): string {
+  try { return realpathSync.native(path); }
+  catch (e) {
+    const parent = dirname(path);
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || parent === path) throw e;
+    return join(checkoutIdentity(parent), basename(path));
+  }
+}
 
 export interface RunnerOptions {
   bounds?: { legs?: string[]; maxLegs?: number; until?: number };
@@ -221,7 +231,7 @@ export class Runner {
         this.sidecar.takeConcurrencyRaise();
       }
       this.concurrency = n;
-      this.sidecar.concurrencyChanged(previous);
+      this.sidecar.concurrencyChanged();
       this.logConcurrency();
     }
     return { set: this.concurrency, declared: this.sidecar.declaredConcurrency, start: this.startConcurrency, paused: this.placement.paused };
@@ -445,7 +455,7 @@ export class Runner {
   private async idleWait(): Promise<void> {
     const until = this.now() + this.o.beatEvery;
     while (!this.stopped && !this.draining && !this.pastRunDeadline() && !this.sidecar.takeUnblocked() && !this.roomMade && this.now() < Math.min(until, this.placement.nextProbe)) {
-      if (this.sidecar.hasConcurrencyRaise && !this.placement.paused && this.slots.size < Math.min(this.concurrency, this.sidecar.declaredConcurrency ?? 0)
+      if (this.sidecar.hasConcurrencyRaise && !this.placement.paused && this.slots.size < this.sidecar.claimLimit
         && (this.executor.source === 'builtin' || [...this.slots].every((slot) => slot.ended || slot.placedLeg))) break;
       await sleep(Math.min(50, this.o.beatEvery));
     }
@@ -548,7 +558,7 @@ export class Runner {
     }
     // Recheck at the dispatch boundary: the host can lower the value during any await above,
     // but an increase is usable only once Baton answers a beat carrying it.
-    const limit = Math.min(this.concurrency, this.sidecar.declaredConcurrency ?? 0);
+    const limit = this.sidecar.claimLimit;
     if (this.sidecar.takeConcurrencyRaise()) this.fillingRaise = true;
     if (this.slots.size + this.claimsOut >= limit || this.offlineSlot) {
       this.fillingRaise = false;
@@ -581,7 +591,7 @@ export class Runner {
     let claim: ClaimAnswer;
     const requestId = `run-${randomBytes(8).toString('hex')}`;
     if (this.pastRunDeadline()) return null;
-    const single = this.concurrency === 1;
+    const checkout = this.freeCheckout();
     this.claimsOut++;
     try {
       claim = await this.o.api.claim({ request_id: requestId, ...(wanted ? { ticket_id: wanted } : legs ? { legs } : {}) });
@@ -646,7 +656,7 @@ export class Runner {
     }
     // R-BTN-4 (B-188): the claim's slot is held from here — before any await, so no beat can
     // read a claim Baton granted as one this runner does not hold.
-    const slot = this.newSlot(undefined, single);
+    const slot = this.makeRun(checkout);
     slot.claimId = claimId;
     slot.ticket = ticket;
     slot.nonce = String(claim.nonce ?? '');
@@ -684,7 +694,9 @@ export class Runner {
    *  reported through an ordinary claim when Baton answers again; nothing else is decided here. */
   private async runOffline(why: string): Promise<boolean> {
     const q = this.o.queue;
-    if (!q || this.placement.paused || this.slots.size || this.claimsOut || this.offlineSlot) return false;
+    // A failed startup beat can leave the prior process's checkout in use by a session
+    // we haven't reattached to or retired yet. Don't use the home until recovery settles it.
+    if (!q || this.placement.paused || this.persisted.length || this.slots.size || this.claimsOut || this.offlineSlot) return false;
     const d = q.read();
     const wait = (ticket: string, reason: string) => {
       if (this.saidOffline.get(ticket) === reason) return;
@@ -744,16 +756,18 @@ export class Runner {
     return false;
   }
   /** B-188: a fresh slot — in the home checkout at one claim, else in a free clone of its own. */
-  private newSlot(at?: string, single = this.concurrency === 1): ClaimRun {
+  private freeCheckout(): string {
     // Running and resumed checkouts are reservations regardless of the current setting or
     // where the old process kept its clones. Keep a reservation through claim cleanup.
-    if (at != null) return this.makeRun(at);
-    const busy = new Set([...this.slots].map((slot) => resolve(slot.checkout)));
-    if (single && !busy.has(resolve(this.o.home))) return this.makeRun(this.o.home);
-    let n = 1;
+    const busy = new Set([...this.slots].map((slot) => checkoutIdentity(slot.checkout)));
+    const home = checkoutIdentity(this.o.home);
+    if (this.concurrency === 1 && !busy.has(home)) return this.o.home;
+    busy.add(home);
     const clones = this.clonesDir();
-    while (busy.has(resolve(clones, String(n))) || resolve(clones, String(n)) === resolve(this.o.home)) n++;
-    return this.makeRun(join(clones, String(n)));
+    for (let n = 1; ; n++) {
+      const path = join(clones, String(n));
+      if (!busy.has(checkoutIdentity(path))) return path;
+    }
   }
 
   /** B-188: where the clones live — `clonesDir`, else beside the state file, keyed by the home. */
@@ -835,7 +849,7 @@ export class Runner {
       }
       const reattached = cleanupOnly ? { why: 'the session was already being retired' } : await this.reattach(p);
       if ('handle' in reattached) {
-        const slot = this.newSlot(p.checkout ?? this.o.home);
+        const slot = this.makeRun(p.checkout ?? this.o.home);
         slot.claimId = p.id;
         slot.ticket = p.ticket_id;
         slot.nonce = p.nonce;

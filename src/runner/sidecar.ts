@@ -125,10 +125,12 @@ export class Sidecar {
   private answerClaims: Set<number> | null = null;
   private sentPlacementPaused = false;
   declaredConcurrency: number | null = null;
+  private admittedConcurrency: number;
+  private concurrencyRevision = 0;
+  private declaredRevision = -1;
   private raisePending = false;
   private changeBeat: ReturnType<typeof setTimeout> | null = null;
   private lastChangeBeat = -Infinity;
-  private concurrencyBeforeFirstChange: number | null = null;
   /** null is an explicit plain-git home; undefined is an older reply or no registration. */
   homePath: string | null | undefined;
 
@@ -139,6 +141,7 @@ export class Sidecar {
     private readonly claims: () => ClaimRegistry,
     private readonly drain: (why: string) => void,
   ) {
+    this.admittedConcurrency = o.readConcurrency();
     this.sentCourses = o.courses;
     this.homePath = o.queue?.registeredHome(o.api.origin, o.repository);
     // B-86: a restart keeps the declaration the last process settled — a granted runner does not
@@ -171,15 +174,16 @@ export class Sidecar {
   }
 
   /** An extra beat, never a reset of the regular lease cadence. Later sets coalesce. */
-  concurrencyChanged(previous: number): void {
-    if (this.declaredConcurrency === null) this.concurrencyBeforeFirstChange ??= previous;
+  concurrencyChanged(): void {
+    this.concurrencyRevision++;
+    this.admittedConcurrency = Math.min(this.admittedConcurrency, this.o.readConcurrency());
     if (!this.beat || this.changeBeat) return;
     const delay = Math.max(0, this.lastChangeBeat + CONCURRENCY_BEAT_MS - this.o.now());
     const timer = setTimeout(() => {
       void this.waitForBeat().then(async () => {
         if (this.changeBeat !== timer) return;
         this.changeBeat = null;
-        if (this.claims().placementPaused || this.declaredConcurrency === this.o.readConcurrency()) return;
+        if (this.claims().placementPaused || (this.declaredRevision === this.concurrencyRevision && this.declaredConcurrency === this.o.readConcurrency())) return;
         this.lastChangeBeat = this.o.now();
         await this.tick();
       }).catch((e) => this.o.log(`baton: heartbeat failed (${msg(e)})`));
@@ -194,6 +198,7 @@ export class Sidecar {
   }
 
   get hasConcurrencyRaise(): boolean { return this.raisePending; }
+  get claimLimit(): number { return this.declaredConcurrency === null ? 0 : this.admittedConcurrency; }
 
   get leaseLost(): boolean { return this.lostLease; }
   get hasPendingEnds(): boolean { return this.pendingEnds.size > 0; }
@@ -294,6 +299,7 @@ export class Sidecar {
     // and `leg_finished`, and a `fenced` object.
     const placementPaused = Boolean(this.claims().placementPaused);
     const concurrency = placementPaused ? 0 : this.o.readConcurrency();
+    const concurrencyRevision = this.concurrencyRevision;
     // A decrease can leave several claims alive. Never send ambiguous bare reports for them.
     const one = concurrency === 1 && live.length <= 1;
     const courses = this.courses();
@@ -364,11 +370,12 @@ export class Sidecar {
     // R-BTN-19: the fences this beat carried cleared with it.
     this.fences = this.fences.filter((id) => !fences.includes(id));
     await this.applyClaimViews(answer, live, epoch, claimingAtStart);
-    const previous = this.declaredConcurrency ?? this.concurrencyBeforeFirstChange;
-    if (previous !== null && concurrency > previous) {
-      this.raisePending = true;
-    }
-    this.concurrencyBeforeFirstChange = null;
+    // A decrease takes effect locally at once. An answer to a beat built before that
+    // decrease cannot restore room, even if it happens to carry today's setting.
+    const previous = this.admittedConcurrency;
+    this.admittedConcurrency = concurrencyRevision === this.concurrencyRevision ? concurrency : Math.min(previous, concurrency);
+    if (this.admittedConcurrency > previous) this.raisePending = true;
+    this.declaredRevision = concurrencyRevision;
     this.declaredConcurrency = concurrency;
     this.sentPlacementPaused = placementPaused;
   }

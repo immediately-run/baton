@@ -1,0 +1,15 @@
+---
+title: B-581 review round 1
+description: Keep checkout reservations through restart and wait for an answered concurrency raise.
+---
+
+Reviewed [Baton #831](https://github.com/immediately-run/baton/pull/831) at
+`6614bdbc15b74123d9a4e785c2ae417c026d3dac`
+([review](https://github.com/immediately-run/baton/pull/831#pullrequestreview-6309673187),
+[changes verdict](https://github.com/immediately-run/baton/pull/831#issuecomment-7642051999)).
+
+| Finding | Disposition |
+|---|---|
+| [Offline fallback bypasses saved checkout reservations](https://github.com/immediately-run/baton/pull/831#discussion_r4896221774) | Defer offline dispatch while persisted claims are unsettled. The S-BTN-423 restart outage test verifies the saved claim and queued order both remain untouched. |
+| [Checkout aliases bypass live reservations](https://github.com/immediately-run/baton/pull/831#discussion_r4896221776) | Compare canonical checkout paths before dispatch. S-BTN-423 reattaches a saved claim at one, raises through a symlinked clone root, and verifies the next claim runs in a different checkout without cleaning the resumed checkout. |
+| [An older declaration can authorize a re-raise](https://github.com/immediately-run/baton/pull/831#discussion_r4896221780) | Apply decreases locally at once and admit raises only after a beat for the current setting answers. S-BTN-423 checks that a coalesced lower and re-raise waits for that answer and then refills with unnamed claims. |
