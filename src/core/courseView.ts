@@ -61,7 +61,7 @@ type Facts = {
 /** The course, or null when the repository's registry holds neither an accepted file nor a
  *  refused one under `course`. `after` is the position a `?cursor=` carried; `summary` leaves
  *  the tickets and the runs out (the list screen's poll). */
-export function courseView(c: ViewCtx, repo: string, course: string, opts: { since: number; summary: boolean; after: CoursePosition | null; sessionLink: SessionLinkView }) {
+export function courseView(c: ViewCtx, repo: string, course: string, opts: { since: number; until: number; summary: boolean; after: CoursePosition | null; sessionLink: SessionLinkView }) {
   const now = c.now();
   const row = c.sql<{ id: string; version: number; min_runner_version: number; skill: string; course_json: string }>(
     'SELECT id, version, min_runner_version, skill, course_json FROM courses WHERE repository_id = ? AND id = ?', repo, course)[0];
@@ -133,7 +133,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
 
   const queues = new Map(c.core.queues.legs(repo, course).map((q) => [q.leg, q]));
   const intake = row ? c.core.queues.intake(repo, course) : null;
-  const stats = c.core.stats.of(repo, opts.since, now);
+  const stats = c.core.stats.of(repo, opts.since, now, opts.until);
   const courseStats = stats.courses[course] ?? null;
 
   // The window's runs of every leg, newest first, with the runner that ran each and the claim's
@@ -152,8 +152,8 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
                 WHERE y.ticket_id = k.ticket_id AND x.leg = l.leg AND (x.claim_id < l.claim_id OR (x.claim_id = l.claim_id AND x.seq <= l.seq))) AS run
        FROM claim_legs l JOIN claims k ON k.id = l.claim_id LEFT JOIN runners w ON w.id = k.runner_id
        WHERE k.course_id = ? AND substr(k.ticket_id, 1, length(?)) = ?
-         AND (l.started_at >= ? OR (l.finished_at IS NULL AND l.abandoned_at IS NULL AND k.status = 'active'))
-       ORDER BY l.started_at DESC, l.claim_id DESC, l.seq DESC LIMIT ?`, course, prefix, prefix, opts.since, COURSE_RUNS_MAX + 1);
+         AND l.started_at <= ? AND (l.started_at >= ? OR (l.finished_at IS NULL AND l.abandoned_at IS NULL AND k.status = 'active'))
+       ORDER BY l.started_at DESC, l.claim_id DESC, l.seq DESC LIMIT ?`, course, prefix, prefix, opts.until, opts.since, COURSE_RUNS_MAX + 1);
     runsTruncated = runs.length > COURSE_RUNS_MAX;
     const kept = runs.slice(0, COURSE_RUNS_MAX);
     const claimIds = JSON.stringify([...new Set(kept.map((r) => r.claim_id))]);
@@ -236,7 +236,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     legs,
     stations,
     counts: { tickets: facts.length },
-    window: { since: opts.since, until: now },
+    window: { since: opts.since, until: opts.until },
     stats: {
       course: courseStats ? { legs: courseStats.legs, stations: courseStats.stations, intake: courseStats.intake } : null,
       ends: stats.ends, suspensions: stats.suspensions, advice_overridden: stats.advice_overridden,

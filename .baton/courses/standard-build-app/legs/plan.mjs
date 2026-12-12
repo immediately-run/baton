@@ -5603,6 +5603,8 @@ async function prClose(ctx, result, run2 = exec) {
     const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, blockers, heads].filter(Boolean).join("\n");
     if (result?.pr != null && !(typeof result.pr === "string" && PR_URL.test(result.pr))) throw new LegError("error.contract-output", `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
     const opts = { run: run2, checkout: ctx.checkout, ...!ctx.forge_home ? { env: {} } : {} };
+    const reviewed = ctx.leg === "review" && result.pr == null && Array.isArray(result.reviewedHeads) ? [...new Set(result.reviewedHeads.map((h) => h?.pr).filter((u) => typeof u === "string" && PR_URL.test(u)))] : [];
+    if (result.pr == null && reviewed.length === 1) result = { ...result, pr: reviewed[0] };
     if (typeof result.pr === "string") {
       const ref = parsePrUrl(result.pr);
       const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;
@@ -5965,21 +5967,28 @@ function previousConflict(ctx) {
   }
 }
 function recordedRed(ctx, head) {
+  const redOf = (marker) => {
+    if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return void 0;
+    try {
+      if (!isAncestor(ctx.checkout, marker, head)) return void 0;
+      const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
+      const tree = trailers["Baton-Tested-Tree"];
+      return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree } : void 0;
+    } catch {
+      return void 0;
+    }
+  };
+  const earlier = (ctx.previous_attempts ?? []).reduce((n, attempt) => n + attempt.legs.length, 0);
+  for (const leg of [...(ctx.snapshot?.path ?? []).slice(earlier)].reverse()) {
+    if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate") return void 0;
+    if (leg.leg === "run-tests") return redOf(leg.evidence);
+  }
   for (const attempt of ctx.previous_attempts ?? []) {
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== "finished") continue;
       if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate") return void 0;
       if (leg.leg !== "run-tests") continue;
-      const marker = leg.evidence;
-      if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return void 0;
-      try {
-        if (!isAncestor(ctx.checkout, marker, head)) return void 0;
-        const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
-        const tree = trailers["Baton-Tested-Tree"];
-        return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree } : void 0;
-      } catch {
-        return void 0;
-      }
+      return redOf(leg.evidence);
     }
   }
   return void 0;
