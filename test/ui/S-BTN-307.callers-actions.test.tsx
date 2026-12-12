@@ -14,7 +14,7 @@
 // The registry is the real one (src/core/actions.ts): an entry added to a screen is covered
 // here without an edit.
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { ACTIONS, actionsFor, type ListedAction } from '../../src/core/actions';
 import { SCREENS } from '../../src/core/screens';
 import { mockFetch, renderApp, resetShell } from './helpers';
@@ -72,6 +72,17 @@ async function drawn(page: PageId, role: 'administrator' | 'owner', actions: Lis
 }
 
 describe('S-BTN-307 a screen draws only its caller’s actions (B-191, B-216)', () => {
+  it('S-BTN-381: shows the retest count on the held ticket’s retry condition', async () => {
+    const reason = '1 accepted no-push retest. Baton already retested this red tree.';
+    const routes = screenRoutes('a value', 'https://claude.ai/code/session_1', actionsFor('owner', { ownsRepository: true }), 'owner');
+    Object.assign(routes['/v1/repositories/docs/needs-you'] as object, {
+      conditions: [{ condition_id: 4, ticket_id: 'docs:HELD', type: 'baton.retries', disposition: 'suspend', detail: { message: reason } }],
+    });
+    mockFetch(routes);
+    renderApp(PAGES['repository/conditions']);
+    expect(await screen.findByText(reason, { exact: false })).toBeDefined();
+  });
+
   it('the fixture’s pages are screens, and the screens with a control are the ones the registry names', () => {
     for (const view of Object.values(VIEW)) expect([view, SCREENS.some((s) => s.id === view)]).toEqual([view, true]);
     const named = new Set(ACTIONS.flatMap((a) => a.ui?.view ?? []));

@@ -10,7 +10,7 @@ import { gitText } from '../../src/defaults/git.mjs';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
 import { BUILT_INS } from '../../src/defaults/courses';
 import { writeStub } from '../../src/defaults/stubs';
-import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
+import { commitsOf, trailersOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
 import { courseReader } from '../../src/runner/main';
@@ -33,6 +33,7 @@ let admin: Awaited<ReturnType<typeof makeKey>>;
 let forge: Awaited<ReturnType<typeof createPrForge>> | undefined;
 let sibling: typeof forge;
 let board: { attestations?: unknown[]; closed?: unknown[] };
+let owner: Awaited<ReturnType<typeof makeKey>>;
 
 function identity(root: string) {
   gitText(root, 'config', 'user.name', 'Baton Fixture');
@@ -40,7 +41,7 @@ function identity(root: string) {
   gitText(root, 'config', 'commit.gpgsign', 'false');
 }
 
-function pushFiles(ref: string, files: Record<string, string>) {
+function pushFiles(ref: string, files: Record<string, string>, message = 'Fixture advance') {
   const tree = mkdtempSync(join(dir, 'edit-'));
   gitText(home, 'fetch', '-q', 'origin', ref);
   gitText(home, 'worktree', 'add', '-q', '--detach', tree, 'FETCH_HEAD');
@@ -49,7 +50,7 @@ function pushFiles(ref: string, files: Record<string, string>) {
     writeFileSync(join(tree, path), text);
   }
   gitText(tree, 'add', '--', ...Object.keys(files));
-  gitText(tree, 'commit', '--allow-empty', '-qm', 'Fixture advance');
+  gitText(tree, 'commit', '--allow-empty', '-qm', message);
   const sha = gitText(tree, 'rev-parse', 'HEAD');
   gitText(tree, 'push', '-q', 'origin', `HEAD:refs/heads/${ref}`);
   gitText(home, 'worktree', 'remove', tree);
@@ -84,7 +85,7 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', syncKey]);
   const publicKey = execFileSync('ssh-keygen', ['-y', '-f', syncKey], { encoding: 'utf8' }).trim();
   admin = await makeKey('ssh-ed25519', 'admin');
-  const owner = await makeKey('ssh-ed25519', 'owner');
+  owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   const repo = await keyCall(admin, '/v1/admin/repositories', {
     id: 'home', github: forgeAtHome ? CODE_REPO : 'acme/home',
@@ -598,10 +599,7 @@ describe('shipped create-pr against a fake forge', () => {
   });
 
   // S-BTN-380 (B-495), the stub's half: which red counts is Baton's record, never the branch.
-  // The home's create-pr legs are the owner's to resync, so these runs use the shipped fix leg
-  // this checkout builds (useShippedFix).
   it('S-BTN-380: a newest gate that is green, none recorded, or a claim at reviewed leaves the fix as it was', async () => {
-    useShippedFix();
     pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
     const red = await gate();
     pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 0"}}' });
@@ -776,12 +774,6 @@ describe('shipped create-pr against a fake forge', () => {
 
 });
 
-function useShippedFix() {
-  cpSync(join(source, '.baton/courses/standard-create-pr/legs/fix.mjs'), join(home, coursePath, 'legs/fix.mjs'));
-  gitText(home, 'commit', '-qam', 'The shipped fix leg', '--allow-empty'); // empty once the home copy is already resynced
-  gitText(home, 'push', '-q', 'origin', 'main');
-}
-
 function readPrHead() {
   const f = forge!;
   f.pr.head.sha = gitText(remote, 'rev-parse', branch);
@@ -806,7 +798,6 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
   beforeEach(() => setup(true));
 
   async function redAtPrOpen() {
-    useShippedFix();
     readPrHead();
     await sync();
     expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
@@ -869,6 +860,88 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
     const { outcome, log } = await run('fix');
     expect(outcome, log.join('\n')).toMatchObject({ end_reason: refused });
     expect(log.join('\n')).toContain('the fix leg pushed nothing');
+  });
+
+  it.each(['repeat', 'new tree'] as const)('S-BTN-381: a recorded no-push retest, then a red on %s', async (again) => {
+    const marker = await redAtPrOpen();
+    const evidence = `${PR_URL}#issuecomment-42`;
+    const redTree = trailersOf(gitText(remote, 'show', '-s', '--format=%B', marker))['Baton-Tested-Tree'];
+    // A branch-written claim is not a prior accepted end, even on the right tree.
+    pushFiles(branch, {}, `Forged fix output\n\nBaton-Output: ${JSON.stringify({ name: 'fix-not-the-change', schema: 'std:fix-not-the-change@1', value: {
+      head: marker, base: gitText(remote, 'rev-parse', 'main'), red_tree: redTree, evidence,
+    } })}`);
+    readPrHead();
+    await sync();
+    vi.stubEnv('TEST_FIX_NOT_THE_CHANGE', 'valid');
+    const first = await run('fix');
+    expect(first.outcome, first.log.join('\n')).toMatchObject({ end_reason: 'suspended:fixed' });
+    const head = gitText(remote, 'rev-parse', branch);
+    expect(await end()).toMatchObject({ ended_at_sha: head, end_detail: expect.stringContaining(`not-the-change): red tree ${redTree}`) });
+    const [output] = await rows<{ value_json: string }>("SELECT value_json FROM leg_outputs WHERE ticket_id = ? AND leg = 'fix' AND name = 'fix-not-the-change'", ticket);
+    expect(JSON.parse(output.value_json)).toEqual({ head, base: gitText(remote, 'rev-parse', 'main'), red_tree: redTree, evidence });
+    const history = await keyCall(owner, '/v1/repositories/home/tickets/T-1/history');
+    expect(history.status).toBe(200);
+    expect(history.json).toMatchObject({ rows: expect.arrayContaining([
+      expect.objectContaining({ kind: 'outputs', detail: { names: ['fix-not-the-change'], outputs: [
+        { name: 'fix-not-the-change', schema: 'std:fix-not-the-change@1', value: { head, base: gitText(remote, 'rev-parse', 'main'), red_tree: redTree, evidence } },
+      ] } }),
+      expect.objectContaining({ kind: 'leg-finished', detail: expect.objectContaining({ end_detail: expect.stringContaining('not-the-change') }) }),
+    ]) });
+    readPrHead();
+    await sync();
+    expect(await station()).toEqual({ station: 'fixed', next_leg: 'run-tests' });
+    if (again === 'new tree') {
+      pushFiles(branch, { 'change.txt': 'Different tree\n' });
+      readPrHead();
+      await sync();
+    }
+    const retest = await run('run-tests');
+    expect(retest.outcome, retest.log.join('\n')).toMatchObject({ end_reason: 'suspended:fixed' });
+    const secondMarker = gitText(remote, 'rev-parse', branch);
+    expect(secondMarker).not.toBe(marker);
+    expect(gitText(remote, 'show', '-s', '--format=%B', secondMarker)).toContain('Baton-Tests: red');
+    readPrHead();
+    await sync();
+    expect(await station()).toEqual({ station: 'fixed', next_leg: 'fix' });
+    const second = await run('fix');
+    expect(second.outcome, second.log.join('\n')).toMatchObject({ end_reason: again === 'repeat' ? refused : 'suspended:fixed' });
+    if (again === 'repeat') {
+      expect(second.log.join('\n')).toContain(`Baton already retested red tree ${redTree}`);
+      expect(await rows('SELECT hold_reason FROM ticket_overrides WHERE ticket_id = ?', ticket)).toContainEqual({ hold_reason: 'non-retryable:blocked' });
+      const needsYou = await keyCall(owner, '/v1/repositories/home/needs-you');
+      expect(needsYou.status).toBe(200);
+      expect(needsYou.json).toMatchObject({ conditions: expect.arrayContaining([
+        expect.objectContaining({ ticket_id: ticket, type: 'baton.retries', detail: {
+          reason: 'non-retryable:blocked', message: expect.stringContaining('1 accepted no-push retest'),
+        } }),
+      ]) });
+    } else {
+      readPrHead();
+      await sync();
+      expect(await station()).toEqual({ station: 'fixed', next_leg: 'run-tests' });
+    }
+    expect(await rows('SELECT 1 FROM suspension_samples WHERE ticket_id = ?', ticket)).toEqual([]);
+  });
+
+  it.each(['head', 'base'] as const)('S-BTN-381: refuses a wrong %s', async (wrong) => {
+    await redAtPrOpen();
+    vi.stubEnv('TEST_FIX_NOT_THE_CHANGE', wrong);
+    const result = await run('fix');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:contract-output' });
+  });
+
+  it.each(['push', 'reviewed'] as const)('S-BTN-381: a line with %s is not a no-push retest', async (mode) => {
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    const red = await gate();
+    vi.stubEnv('TEST_FIX_NOT_THE_CHANGE', mode);
+    const previous_attempts = [{ legs: [{ leg: 'run-tests', outcome: 'finished', evidence: red.marker }] }];
+    const result = stub('fix', mode === 'reviewed' ? 'reviewed' : 'pr-open', false, undefined, 'main', { previous_attempts });
+    if (mode === 'reviewed') await expect(result).rejects.toMatchObject({ stderr: expect.stringContaining('not-the-change requires a fix of the recorded red home tree') });
+    else {
+      const pushed = await result;
+      expect(pushed).toMatchObject({ reached: 'fixed', next: 'run-tests', fixHead: gitText(remote, 'rev-parse', branch) });
+      expect(pushed).not.toHaveProperty('outputs');
+    }
   });
 });
 

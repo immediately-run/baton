@@ -230,7 +230,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
       | Condition | Raised when | Restarts |
       |---|---|---|
       | `baton.no-progress` | a ready queued runner leg has used its `max_runs` (R-BTN-63) | `grant` restarts that leg's count (R-BTN-63); `park` sets an owner hold `hold_reason: parked` |
-      | `baton.no-progress` | two consecutive ended claims suspend at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged suspension raises it again); `park` sets an owner hold `hold_reason: parked` |
+      | `baton.no-progress` | two consecutive ended claims suspend at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) and finished legs routing to a different leg do not count | `retry` allows one more claim (another unchanged suspension raises it again); `park` sets an owner hold `hold_reason: parked` |
       | `baton.dependency`, retiring (B-564) | a dependency suspension (R-BTN-71), its `ref` the target ticket; its cause ends when the target reaches an end station or its source shows it closed | `depend`, `go-on` and `park`, as R-BTN-71 says |
 
       A `baton.no-progress` names the station, the leg and, for a repeat, both claim ids. A

@@ -91,10 +91,16 @@ round reviews it.
   pushed head.
 - After handling all failures, report any that still reproduce on the default branch and where.
   If there is nothing to fix or merge, do not push just to trigger the gate again.
+- After a red **home** gate, if every failure it named now passes on the prepared PR head or
+  fails the same way on the default branch, push nothing. Post or reuse a PR comment recording
+  the checks and their results on both commits. End with exactly
+  `not-the-change <head> <base> <evidence URL>`: full SHAs of the head after stub preparation
+  and the default branch the stub merged, followed by the comment's HTTPS URL. Baton records
+  your evidence but takes no test verdict from it; this buys one gate run per red tree.
 - You run after a red home gate only while the merge candidate is still the tree that red tested:
   when anyone has pushed since, or a default-branch move changes the merge, the gate runs again
-  first, without you. So a run that pushes nothing beyond the stub's merge fixed nothing; it
-  ends `blocked`, and the ticket waits for the owner.
+  first, without you. A second `not-the-change` on the same red tree, or a red home fix with
+  neither a push nor this checked ending, ends `blocked` and waits for the owner.
 
 ## For each finding, most severe first
 

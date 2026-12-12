@@ -444,7 +444,8 @@ Designs for this section that are not built are on the proposal page
 
 - **R-BTN-82 (leg contracts: declared inputs and outputs, as pointers, checked by the runner).** `status: built`
   - **A contract** is optional, per leg: `version` (an integer, raised whenever its inputs or
-    outputs change meaning); named `outputs`, each with a `schema` (`<id>@<version>`, R-BTN-108);
+    outputs change meaning); named `outputs`, each with a `schema` (`<id>@<version>`, R-BTN-108)
+    and `required` (default true);
     named `inputs`, each reading one leg's output (`from: "<leg>.<output>"`) with the producer
     versions it `accepts` (default: the producer's current) and `required` (default true).
   - **Outputs** are envelopes (R-BTN-108). A pointer `uri` is `git:<owner>/<name>@<commit>:<path>`,
@@ -537,6 +538,7 @@ Designs for this section that are not built are on the proposal page
   | `std:git.file@1` | `{repository, commit, path, blob?}` |
   | `std:forge.change@1` | `{repository, number, url, head_sha, state}` |
   | `std:forge.comment@1` | `{url, change?, author?}` |
+  | `std:fix-not-the-change@1` | `{head, base, red_tree, evidence}` |
   | `std:forge.check@1` | `{repository, sha, name, conclusion, check_id?}` |
   | `std:object@1` | `{uri, digest, media_type, size}` |
   | `std:url@1` | `{url}`, under R-BTN-92's link rule |

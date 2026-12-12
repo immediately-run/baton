@@ -93,7 +93,7 @@ export const RESOURCE_NAME = /^[a-z][a-z0-9:._/-]{0,79}$/;
 /** A capability name: a vocabulary name (`create-pr`) or a namespaced one (`vpn:corp`). */
 const CAPABILITY = /^[A-Za-z][A-Za-z0-9._:-]{0,63}$/;
 const INPUT_KEYS = new Set(['from', 'accepts', 'required']);
-const OUTPUT_KEYS = new Set(['schema']);
+const OUTPUT_KEYS = new Set(['schema', 'required']);
 /** R-BTN-111 (B-52): what a leg's `spawns` holds — the courses of the children it files (one
  *  id, a list, or `"*"` for any course the repository lists other than its own), what it
  *  `provides` for their start entries, and their `lifetime` (R-BTN-168: `parent` or `station` —
@@ -498,6 +498,7 @@ export function validateCourse(json: unknown, arena?: ParsedCapabilityTypes): Co
         if (!NAME.test(name)) add('id', op, `output name "${name}" must match ${NAME.source}`);
         if (!isObject(o)) { add('shape', op, 'an output is an object'); continue; }
         for (const k of Object.keys(o)) if (!OUTPUT_KEYS.has(k)) add('unknown-key', `${op}.${k}`, `unknown key "${k}"`);
+        if ('required' in o && typeof o.required !== 'boolean') add('shape', `${op}.required`, 'required is a boolean (default true)');
         // R-BTN-108: a named schema `<id>@<version>`. The legacy relative-path window is closed
         // (history, Migrations: Legacy schema forms, deleted with it): a path is a shape
         // violation like any other non-id string, and the kit names the id to write in its place.

@@ -1956,7 +1956,7 @@ export class Claims {
       previous_attempts: previous.map((p) => ({
         claim_id: p.id, status: p.status, end_reason: p.end_reason, detail: p.end_detail, ended_at: p.ended_at,
         ...(p.ended_at_sha ? { ended_at_sha: p.ended_at_sha } : {}),
-        resume: p.resume_json ? JSON.parse(p.resume_json) : null, legs: this.legsOf(p.id),
+        resume: p.resume_json ? JSON.parse(p.resume_json) : null, legs: this.legsOf(p.id, true),
       })),
     };
   }
@@ -1964,11 +1964,17 @@ export class Claims {
   /** The legs a claim ran, in order (R-BTN-24, R-BTN-63), each with the evidence its finishing
    *  advance or end passed: B-495's fix reads the red gate's marker from Baton's record, never
    *  from a branch an agent can write. */
-  private legsOf(claimId: number) {
+  private legsOf(claimId: number, withOutputs = false) {
+    const outputs = withOutputs ? groupBy(this.rows<{ run_id: string; name: string; schema: string; value_json: string }>(
+      "SELECT run_id, name, schema, value_json FROM leg_outputs WHERE claim_id = ? AND source = 'holder' AND value_json IS NOT NULL ORDER BY name", claimId), 'run_id') : null;
     return this.rows<{ seq: number; leg: string; run_id: string | null; from_station: string; to_station: string | null; finished_at: number | null; abandoned_at: number | null; evidence: string | null }>(
       'SELECT seq, leg, run_id, from_station, to_station, finished_at, abandoned_at, evidence FROM claim_legs WHERE claim_id = ? ORDER BY seq', claimId)
-      .map((l) => ({ leg: l.leg, ...(l.run_id ? { run_id: l.run_id } : {}), from: l.from_station, reached: l.to_station, outcome: l.finished_at != null ? 'finished' : l.abandoned_at != null ? 'abandoned' : 'running',
-        ...(l.evidence ? { evidence: l.evidence } : {}) }));
+      .map((l) => {
+        const inline = l.run_id && l.finished_at != null ? outputs?.get(l.run_id) : undefined;
+        return { leg: l.leg, ...(l.run_id ? { run_id: l.run_id } : {}), from: l.from_station, reached: l.to_station, outcome: l.finished_at != null ? 'finished' : l.abandoned_at != null ? 'abandoned' : 'running',
+          ...(l.evidence ? { evidence: l.evidence } : {}),
+          ...(inline?.length ? { outputs: inline.map((o) => ({ name: o.name, schema: o.schema, value: JSON.parse(o.value_json) as unknown })) } : {}) };
+      });
   }
 
   /** B-190 (R-BTN-84, §14's `GET …/legs/{leg}/runs`): one leg's runs of a ticket, oldest first —
@@ -2663,10 +2669,11 @@ export class Claims {
       const attributed = retryable && this.c.runnerFaults.record({ claim: claimId, ticket: ticketId,
         credential: c.credential_id, repository: repositoryOf(ticketId), reason, errorType: opts.error?.type ?? null },
       (sample, burst) => this.undoBurstCharge(sample, burst));
-      if (!attributed) this.applyRetryPolicy(claimId, ticketId, reason, now, run?.leg);
+      if (!attributed) this.applyRetryPolicy(claimId, ticketId, reason, now, run?.leg, opts.detail ?? opts.error?.message);
     }
     this.c.outsideWork?.pending(undefined, ticketId);
-    this.c.noProgress?.ended(ticketId, claimId, reason, reached, opts.next ?? null);
+    this.c.noProgress?.ended(ticketId, claimId, reason, reached, opts.next ?? null,
+      !!opts.finished && opts.next != null && opts.next !== run?.leg);
     if (this.c.conditions.dependencyEnded(ticketId)) this.c.conditions.settleDependencies(repositoryOf(ticketId), ticketId);
   }
 
@@ -2755,7 +2762,7 @@ export class Claims {
   /** §6.10, after a claim ends other than completed: mark the failed attempt, then back off, or
    *  hold — non-retryable at once, attempts-exhausted at the third. (`awaiting-review-capacity`
    *  is retired: a review with no capacity is simply not ready, §6.5.) */
-  private applyRetryPolicy(claimId: number, item: string, reason: string, now: number, leg?: string) {
+  private applyRetryPolicy(claimId: number, item: string, reason: string, now: number, leg?: string, message?: string) {
     const ended = this.endedSinceLift(item);
     const c = this.rows<{ runner_id: number; course_id: string | null; offered_leg: string | null }>('SELECT runner_id, course_id, offered_leg FROM claims WHERE id = ?', claimId)[0];
     leg ??= ended.find((e) => e.id === claimId)?.last_leg ?? c.offered_leg ?? undefined;
@@ -2775,7 +2782,7 @@ export class Claims {
       const cls = nonRetryableClass(reason);
       if (cls) {
         this.hold(item, `non-retryable:${cls}`, 'baton', { claim_id: claimId, attempts: failed });
-        this.c.conditions.raiseCore('baton.retries', { ticket: item, reason: `non-retryable:${cls}` });
+        this.c.conditions.raiseCore('baton.retries', { ticket: item, reason: `non-retryable:${cls}`, message });
         return;
       }
       const policy = this.c.admin.retry(repo);

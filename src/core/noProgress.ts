@@ -81,12 +81,12 @@ export class NoProgress {
       FROM conditions WHERE ticket_id = ? AND type = ? AND outcome = 'open'`, ticket, NO_PROGRESS).toArray()[0];
   }
 
-  ended(ticket: string, claim: number, reason: string, station: string, next: string | null) {
+  ended(ticket: string, claim: number, reason: string, station: string, next: string | null, advanced = false) {
     const p = this.position(ticket);
     const previous = this.sample(ticket);
     const waits = next != null && p?.leg !== next && this.store.exec(
       "SELECT 1 FROM ticket_next_legs WHERE ticket_id = ? AND leg = ? AND state = 'waiting'", ticket, next).toArray().length > 0;
-    if (!reason.startsWith('suspended:') || !p?.ready || p.station !== station || waits) {
+    if (advanced || !reason.startsWith('suspended:') || !p?.ready || p.station !== station || waits) {
       this.clearSample(ticket);
     } else {
       const at = this.now();

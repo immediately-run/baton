@@ -17,7 +17,7 @@ export interface Step {
 interface ContractFields {
   version?: number;
   inputs?: Record<string, { from: string; accepts?: number[]; required?: boolean }>;
-  outputs?: Record<string, { schema: string }>;
+  outputs?: Record<string, { schema: string; required?: boolean }>;
 }
 
 export interface Leg {

@@ -7920,6 +7920,10 @@ var STD = Object.freeze({
     ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ["ticket", "evidence"]),
     "x-baton-view": { title: "Missing prerequisite {/ticket}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
   },
+  "std:fix-not-the-change@1": {
+    ...closed({ head: sha2, base: sha2, red_tree: sha2, evidence: str({ format: "uri", pattern: "^https://" }) }, ["head", "base", "red_tree", "evidence"]),
+    "x-baton-view": { title: "Retest requested for {/red_tree}", fields: [{ label: "evidence", pointer: "/evidence", as: "link" }] }
+  },
   "std:host-flaky@1": {
     ...closed({ host: str(), files: {
       type: "array",

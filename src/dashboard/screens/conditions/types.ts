@@ -22,7 +22,7 @@ export interface Condition {
   allowed?: string[];
   unblocks?: string[];
   runner_id?: number;
-  detail?: { unsupported?: string; client_version?: string | null; reason?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
+  detail?: { unsupported?: string; client_version?: string | null; reason?: string; message?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
 }
 
 /** `condition.show`: the condition with its ticket's position and what waits on its ticket. */

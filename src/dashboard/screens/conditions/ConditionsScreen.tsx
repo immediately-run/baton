@@ -134,6 +134,7 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
           {kind.name !== null ? <Text mono value={condition.type} /> : null}
           <Severity value={condition.severity} />
           {condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
+          {condition.detail?.message ? <Text value={condition.detail.message} /> : null}
           <span>raised <RelTime at={condition.raised_at} /></span>
           {condition.detail?.unsupported ? <span>Protocol entry not supported: <Text mono value={condition.detail.unsupported} />
             {condition.detail.client_version ? <> · runner build <Text mono value={condition.detail.client_version} /></> : null}</span> : null}
@@ -172,7 +173,9 @@ function RetryDecisions({ repository, decisions }: { repository: string; decisio
         <Controls view="repository/conditions" target={{ repository, decision: 'baton.retries' }} allowed={['owner.resolve-all']}
           onDone={(data) => setResult(data as typeof result)} />
         <details><summary>Tickets with open retry decisions</summary>
-          <ul>{decisions.map((d) => <li key={d.ticket_id}><TicketLink id={d.ticket_id} repository={repository} /> · <Text value={d.station} /></li>)}</ul>
+          <ul>{decisions.map((d) => <li key={d.ticket_id}>
+            <TicketLink id={d.ticket_id} repository={repository} /> · <Text value={d.station} />
+          </li>)}</ul>
         </details>
       </> : null}
       {Array.isArray(result?.tickets) ? <p role="status">{result.dry_run ? 'Would answer' : 'Answered'} {result.tickets.length} decisions{result.tickets.length ? ': ' : '.'}

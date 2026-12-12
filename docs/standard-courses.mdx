@@ -105,8 +105,17 @@ Two things in `create-pr` run without an agent (2026-10-24):
   the tree the red tested, taking the red from Baton's record
   (the last finished `run-tests` run's marker), never from a marker on the branch. A different tree,
   from a push by anyone since or a default-branch move that changes the merge, reaches `fixed` with
-  `run-tests` next and starts no agent (B-495). The same tree runs the agent, which must push: a run
-  that pushes nothing beyond the stub's preparatory merge ends `error.blocked`, held at once, and
+  `run-tests` next and starts no agent (B-495).
+  On the same tree, at `pr-open` or `fixed`, an agent that finds each named failure now passes
+  on the prepared head or fails identically on the base can end `not-the-change <head> <base> <evidence URL>`
+  instead of pushing. The stub checks both SHAs against preparation and records the PR comment
+  URL and red tree in `fix-not-the-change` and the end detail on the ticket. This is an arrival
+  at `fixed` with `run-tests` next, not a verdict or a no-progress suspension. Baton grants it
+  once per red tree using prior finished fixes from `previous_attempts`; a second request on
+  that tree is held `non-retryable:blocked`. Its retry condition in Needs you shows how many
+  no-push retests Baton accepted for the ticket. Wrong SHAs are `error.contract-output`. A pushed
+  head takes the ordinary fix path (B-496). Without an accepted `not-the-change` or a push beyond
+  the stub's preparatory merge, a red config repository fix ends `error.blocked`, held at once, and
   sync does not count the preparation-only push as a fix (B-231, B-347). A `fix` run to address
   review findings may answer them without a push. The gate may run 30 times (and `fix` 30 with it)
   while the review rounds stay at 3: the gate is deterministic and cheap, and spending retries there
