@@ -359,8 +359,8 @@ export class Admin {
   // ── administrators (R-BTN-57) ───────────────────────────────────────────────────────────
 
   /** `POST /v1/admin/repositories`: register one with its first owner keys, change one (never its
-   *  forge or forge path, R-BTN-92), or retire one. R-BTN-47 (B-173): a retired id is never
-   *  registered again (`conflict`), and retiring is final — `retireRepository`, in one
+   *  forge or forge path, R-BTN-92), or retire one. R-BTN-47: a retired id is reserved until
+   *  purged (`conflict`), and retiring is final — `retireRepository`, in one
    *  transaction, ends everything scoped to the repository. */
   async repositories(actor: string, body: unknown) {
     if (!isObj(body)) return bad('body', 'must be a JSON object');
@@ -380,7 +380,7 @@ export class Admin {
       return { ok: true };
     }
     if (known?.retired_at != null) {
-      throw new BatonError('conflict', `${id} is retired; its id is never registered again (R-BTN-47)`);
+      throw new BatonError('conflict', `${id} is retired; its id is reserved until purged (R-BTN-47)`);
     }
     if (oldTiers) this.c.deprecated.tierFields(this.c.now(), actor, ['repository.tiers'], 'repository', id);
     if (!known) {
@@ -499,7 +499,7 @@ export class Admin {
 
   /** R-BTN-47's *Retirement* (B-173), in one transaction over today's stores — final, never
    *  undone: the row's tombstone (its path to `former_paths`, `~retired/<id>` in its place, so
-   *  the path is free among live rows and the id is never registered again), its sync and
+   *  the path is free among live rows and the id is reserved until purged), its sync and
    *  mirror keys and runner grants revoked, each active claim on its tickets reaped as an
    *  administrator's force-reap (fence-pending where its runner is alive, so the holder can
    *  still heartbeat and report the fence, R-BTN-19), its conditions still open after the

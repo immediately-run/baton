@@ -17,7 +17,7 @@
 // Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  adminSession, captureDispatches, claimItem, claimRow, course, ORIGIN, placed, register, rows, sessionCall,
+  adminSession, captureDispatches, claimItem, claimRow, course, Git, ORIGIN, placed, register, rows, sessionCall,
   setAdminKeys, setClock, setHumanKeys, sha256, syncCall, tick, ticket, withCore, webhookCall, runnerCall,
   seedInstanceServes, seedInstanceState, seedResource, seedResourceInstance, seedUnblockedDispatch,
   upsertWebhookDispatch, seedWebhookSync,
@@ -178,7 +178,7 @@ describe('S-BTN-198 retirement', () => {
     // no more, while the key that reached two repositories keeps the other.
     expect(await code(await keyCall(opsOwner, '/v1/admin/probes', {}))).toBe('unauthenticated');
     expect((await keyCall(owner, '/v1/owner/docs/grants')).status).toBe(200);
-    // The id is never registered again (conflict); a change naming it neither; a second retire
+    // The id is reserved until purged (conflict); a change naming it neither; a second retire
     // names what is no longer there.
     expect(await code(await keyCall(admin, '/v1/admin/repositories', { ...OPS, owner_keys: [opsOwner.publicKey] }))).toBe('conflict');
     expect(await code(await keyCall(admin, '/v1/admin/repositories', { id: 'ops', weight: 5 }))).toBe('conflict');
@@ -213,6 +213,85 @@ describe('S-BTN-198 retirement', () => {
     expect(await claimRow(claimId)).toMatchObject({ fence_pending: 0 });
     expect(await rows(`SELECT kind FROM events WHERE kind = 'fence-cleared' AND ticket_id = 'ops:T-1'`)).toEqual([{ kind: 'fence-cleared' }]);
     expect((await rows<{ reaped_at: number | null }>(`SELECT reaped_at FROM runners WHERE hostname = 'ops-vm'`))[0].reaped_at).not.toBeNull();
+  });
+
+  it('S-BTN-431: only a confirmed administrator purges a retired arena after its fence clears', async () => {
+    await aLiveRepository();
+    expect((await new Git().add('T-1').post()).status).toBe(200);
+    const path = '/v1/admin/repositories/purge';
+    const body = { id: 'ops', confirm: true };
+    const registry = '/v1/admin/repositories?retired=1';
+    const readRegistry = async () => {
+      const res = await keyCall(admin, registry);
+      const reply = await res.json() as { repositories: unknown[] };
+      expect(res.status, JSON.stringify(reply)).toBe(200);
+      return reply.repositories;
+    };
+    const purge = () => keyCall(admin, path, body);
+    expect(await (await purge()).json()).toMatchObject({ code: 'conflict', message: expect.stringMatching(/must be retired/) });
+    expect(await code(await keyCall(runner, path, body))).toBe('forbidden');
+    expect(await code(await keyCall(owner, path, body))).toBe('forbidden');
+    await withCore((c) => c.store.transaction(() => c.conditions.raiseBlocking('baton.dependency', 'ops:T-1',
+      { depend: 'Add T-2 to depends_on', 'go-on': 'Go on without T-2' }, {}, 'ops:T-2')));
+    const mint = await keyCall(opsOwner, '/v1/owner/ops/tokens', { role: 'runner', uses: 1 });
+    expect(mint.status, JSON.stringify(await mint.clone().json())).toBe(200);
+    const { token } = (await mint.json()) as { token: string };
+    const tokenKey = await makeKey('ssh-ed25519', 'purge-token-runner');
+    const registered = await hostCall(new Request(ORIGIN + '/v1/register', {
+      method: 'POST', headers: { Authorization: `Baton-Token ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'purge-token-runner', public_key: tokenKey.publicKey }),
+    }));
+    expect(registered.status, JSON.stringify(await registered.clone().json())).toBe(200);
+
+    expect((await retire()).status).toBe(200);
+    expect(await code(await keyCall(opsOwner, path, body))).toBe('forbidden');
+    expect(await (await purge()).json()).toMatchObject({ code: 'conflict', message: expect.stringContaining(`claim ${claimId} is fence-pending`) });
+    expect(await claimRow(claimId)).toMatchObject({ fence_pending: 1 });
+    expect((await beat({ fenced: { claim_id: claimId, terminated: true } })).status).toBe(200);
+    await rows(`INSERT INTO messages (kind, payload_json, from_principal, to_runner_id, sent_at, status)
+      SELECT 'unblocked', ?, 'baton', runner_id, ?, 'pending' FROM claims WHERE id = ?`,
+    JSON.stringify({ tickets: [{ ticket_id: 'ops:T-1' }, { ticket_id: 'docs:T-1' }] }), T0, claimId);
+
+    // Enumerate the actual schema on both hosts, including child rows of the claim and
+    // rows belonging to closed/deleted tickets (which still have a qualified id).
+    const arenaRows = (id: string, claim: number | null) => withCore(({ store }) => {
+      const read = <T>(sql: string, ...args: unknown[]) => store.exec<T>(sql, ...args).toArray();
+      const tables = read<{ name: string }>("SELECT name FROM sqlite_schema WHERE type = 'table' AND name GLOB '[a-z]*' ORDER BY name");
+      return Object.fromEntries(tables.flatMap(({ name }) => {
+        const cols = new Set(read<{ name: string }>(`PRAGMA table_info(${name})`).map((c) => c.name));
+        const where = name === 'repositories' ? 'id = ?' : cols.has('repository_id') ? 'repository_id = ?'
+          : cols.has('ticket_id') ? "ticket_id GLOB ? || ':*'" : '0 AND ? IS NULL';
+        const found = read(`SELECT * FROM ${name} WHERE ${where}${claim !== null && cols.has('claim_id') ? ' OR claim_id = ?' : ''}`,
+          id, ...(claim !== null && cols.has('claim_id') ? [claim] : []));
+        return found.length ? [[name, found]] : [];
+      }));
+    });
+    for (const confirm of [undefined, false, 'true']) {
+      expect(await code(await keyCall(admin, path, { ...body, confirm }))).toBe('confirm-required');
+    }
+    expect(await code(await keyCall(admin, path, { ...body, retire: true }))).toBe('invalid-params');
+    const before = await arenaRows('ops', claimId);
+    for (const table of ['tickets', 'claims', 'conditions', 'ticket_history', 'events', 'repository_owners', 'sync_keys', 'runner_grants', 'registration_tokens']) {
+      expect(before, table).toHaveProperty(table);
+    }
+    const docs = await arenaRows('docs', null);
+    expect(await readRegistry()).toContainEqual(expect.objectContaining({ id: 'ops', retired_at: T0 }));
+    const purged = await purge();
+    expect(purged.status, await purged.clone().text()).toBe(200);
+    expect(await purged.json()).toEqual({ ok: true });
+    expect(await arenaRows('ops', claimId)).toEqual({});
+    expect(await rows('SELECT registration_token_id, revoked_at FROM credentials WHERE id = ?', tokenKey.fingerprint))
+      .toEqual([{ registration_token_id: null, revoked_at: T0 }]);
+    expect(await rows('SELECT * FROM token_registrations')).toEqual([]);
+    expect(await rows("SELECT payload_json FROM messages WHERE kind = 'unblocked'")).toContainEqual({
+      payload_json: JSON.stringify({ tickets: [{ ticket_id: 'docs:T-1' }] }),
+    });
+    expect(await arenaRows('docs', null)).toEqual(docs);
+    expect(await readRegistry()).not.toContainEqual(expect.objectContaining({ id: 'ops' }));
+    expect(await code(await purge())).toBe('not-found');
+    expect((await keyCall(admin, '/v1/admin/repositories', { ...OPS, owner_keys: [opsOwner.publicKey],
+      sync_keys: [{ public_key: opsSync.publicKey, role: 'sync' }] })).status).toBe(200);
+    expect(await readRegistry()).toContainEqual(expect.objectContaining({ id: 'ops', retired_at: null }));
   });
 
   it('a retired repository\'s CI identity and forge notifications are refused', async () => {

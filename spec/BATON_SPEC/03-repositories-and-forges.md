@@ -83,8 +83,17 @@ Enterprise hosts.
     cleared as R-BTN-19 specifies, and the seal waits for it (R-BTN-88),
     and the old holder's heartbeat, whose retired course is dropped rather than refused
     (R-BTN-3), can still report `fenced` — and the holder queries, which keep answering for its
-    former path (R-BTN-7, R-BTN-138). Its id is never registered again in the tenant (`conflict`);
+    former path (R-BTN-7, R-BTN-138). Its id stays reserved in the tenant until purged (`conflict`);
     an export carries its tombstoned registry row alone (R-BTN-138, R-BTN-88).
+
+  - **Purge** (`admin.repo.purge`, destructive, §12.2) is an administrator's key-only action.
+    It refuses a live arena or an arena with a fence-pending claim (`conflict`, naming why),
+    and an unknown id (`not-found`). In one transaction it deletes every row belonging to the
+    retired arena, including its registry entry, and removes only its entries from shared
+    bookkeeping. Rows owned by other arenas, including their tickets' references to the id,
+    are not rewritten. Afterwards the id can be registered again, and all reads, including
+    administrator reads of retired arenas and exports, see no trace of the purged arena's own
+    state. Purge does not undo retirement or restore any grant, ticket or history.
 
   - **The seed.** `BATON_REPOSITORIES` seeds the registry at start, insert-only, through
     registration's validation: each entry is a registration's body, with or without its

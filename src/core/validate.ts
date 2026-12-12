@@ -1285,6 +1285,13 @@ export function checkConfirm(body: unknown): void {
   if (!isObj(body) || body.confirm !== true) throw new BatonError('confirm-required', 'this action takes confirm: true');
 }
 
+export function checkRepositoryPurge(body: unknown): string {
+  if (!isObj(body)) return bad('body', 'must be a JSON object');
+  for (const key of Object.keys(body)) if (key !== 'id' && key !== 'confirm') bad(`body.${key}`, 'unknown field');
+  checkConfirm(body);
+  return checkRepositoryId(body.id, 'id');
+}
+
 export function checkSyncKeyAdd(body: unknown): { public_key: string; role: 'sync' | 'mirror' } {
   if (!isObj(body) || Object.keys(body).some((k) => k !== 'public_key' && k !== 'role')) return bad('body', 'must be {public_key, role}');
   if (typeof body.public_key !== 'string') return bad('public_key', 'must be a public SSH key');

@@ -1,11 +1,25 @@
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
-import { checkRepositoryId } from '../validate';
+import { checkRepositoryId, checkRepositoryPurge } from '../validate';
 import { stateView } from '../views';
 import { pathSegment } from './kit';
-import type { PersonPrincipal } from './principal';
+import { authenticated, type PersonPrincipal } from './principal';
+import { purgeRetiredRepository } from '../repositoryPurge';
 
 type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'flushDispatch' | 'admin'>;
+
+export async function purgeRoute(core: BatonCore, req: Request): Promise<Response> {
+  const admins = await core.admin.adminFingerprints();
+  // This action accepts only an administrator's credential, never a dashboard session.
+  const { req: verified } = await authenticated(core, req, (fp) => admins.get(fp) ?? null).catch((e: unknown) => {
+    if (e instanceof BatonError && e.code === 'unauthenticated') {
+      throw new BatonError('forbidden', 'an administrator’s key is required (R-BTN-57)');
+    }
+    throw e;
+  });
+  purgeRetiredRepository(core.store, checkRepositoryPurge(await readJson(verified)), core.now());
+  return json({ ok: true });
+}
 
 export async function adminRoute(core: AdminCore, req: Request, url: URL, principal: PersonPrincipal): Promise<Response | null> {
   const { cred: fp, administrator } = principal;
