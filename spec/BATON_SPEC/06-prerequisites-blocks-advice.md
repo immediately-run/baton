@@ -359,8 +359,9 @@ Not built, each a design its rule below still states:
     claim is R-BTN-72's. At `until` the alarm makes a selection want, or, under an active claim, leaves it to the holder
     (R-BTN-205), queues R-BTN-77's `unblocked` message with
     `cleared: [{kind: "time", ref: <until>}]` and rings it, but calls no trigger.
-  - **Recurring jobs.** The design of a series, a ticket whose children are a job's runs, is in
-    the [conditions proposal](../proposals/conditions.md).
+  - **Recurring work.** The [conditions proposal](../proposals/conditions.md) points from the
+    earlier series design to its proposed replacement: schedule parents and their jobs in the
+    [Baton-born tickets proposal §5.4](../proposals/baton-born-tickets.md#54-schedules-the-selector-gives-the-times-baton-keeps-them).
 
 ### 6.6 Matching: gates and advice
 
