@@ -43,6 +43,9 @@ function ReadyRow({ row, repository, runner }: { row: TicketRow; repository: str
         {runners === null ? <span className="mut">—</span>
           : refusal ? <StatusMark {...refusal} />
             : runners.map((w, i) => <span key={w.runner_id}>{i ? ', ' : ''}<RunnerLink runner={w} repository={repository} /></span>)}
+        {row.protocol_refusals?.map((w) => <div key={w.runner_id}>
+          <RunnerLink runner={w} repository={repository} />: CLI does not declare support for <Text mono value={w.missing_protocol.join(', ')} />
+        </div>)}
       </td>
     </tr>
   );

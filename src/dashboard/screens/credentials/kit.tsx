@@ -1,5 +1,5 @@
 // kit.tsx — what the read-only screens share (B-199, B-200, B-214, B-215): the one grants read
-// the credential and governance screens draw from, a fingerprint drawn short with the whole of
+// Access and Rules draw from, a fingerprint drawn short with the whole of
 // it one focus away, an actor (`owner:<fingerprint>`) as text, a list as chips, and the block
 // that names the CLI commands changing what the screen shows. None of these is a control: no
 // credential, policy, setting or tenant write admits a session (§11.4, §12.2).
@@ -11,8 +11,7 @@ import { COMMANDS, type CommandId } from './commands';
 import type { GrantsAnswer } from './types';
 import './readonly.css';
 
-/** `GET /v1/owner/{repository}/grants` (`owner.grant.list`): the one read of the credential
- *  screens and of Governance's settings, bars and consents. */
+/** `GET /v1/owner/{repository}/grants` (`owner.grant.list`): the read Access and Rules share. */
 export function useGrants(repository: string): Read<GrantsAnswer> {
   return useRead<GrantsAnswer>(`/v1/owner/${encodeURIComponent(repository)}/grants`);
 }

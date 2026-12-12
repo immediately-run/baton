@@ -76,6 +76,7 @@ export function effectiveCourseSettings(defaults: CourseSettings, overrides: Cou
 
 /** `.baton/baton.json`'s shape (R-BTN-51): the settings these commands read. */
 export interface BatonJson {
+  capability_types?: import('../core/capabilityTypes').CapabilityTypes;
   baton_url?: string;
   courses?: CourseEntry[];
   default_course?: string;

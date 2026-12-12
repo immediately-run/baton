@@ -66,9 +66,9 @@ describe('the Sync screen (B-220)', () => {
   });
 
   it('Resync is one click with no dialog, and refetches', async () => {
-    const { calls } = draw(view(), { 'POST /v1/ui/resync': { ok: true } });
+    const { calls } = draw(view(), { 'POST /v1/repositories/docs/resync': { ok: true } });
     fireEvent.click(await screen.findByRole('button', { name: 'Resync' }));
-    await waitFor(() => expect(posts(calls)).toEqual([['/v1/ui/resync', { repository: 'docs' }]]));
+    await waitFor(() => expect(posts(calls)).toEqual([['/v1/repositories/docs/resync', { repository: 'docs' }]]));
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === PATH).length).toBeGreaterThan(1));
   });
@@ -80,7 +80,7 @@ describe('the Sync screen (B-220)', () => {
   });
 
   it('a refused resync is drawn as its code and message, as text', async () => {
-    draw(view(), { 'POST /v1/ui/resync': () => refuse('conflict', `a resync was asked ${HOSTILE}`) });
+    draw(view(), { 'POST /v1/repositories/docs/resync': () => refuse('conflict', `a resync was asked ${HOSTILE}`) });
     fireEvent.click(await screen.findByRole('button', { name: 'Resync' }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe(`conflict — a resync was asked ${HOSTILE}`);

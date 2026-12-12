@@ -13,8 +13,8 @@ import { forgeSecrets } from './forgeSecrets';
 import { clientVersionOf, compareVersions, maxVersion, parseClientVersions } from '../shared/versions.mjs';
 import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
-import { ID_SEGMENT, isScreenPath } from './screens';
-import { keyReadable, sessionReadable } from './actions';
+import { ID_SEGMENT, isScreenPath, legacyScreenTarget } from './screens';
+import { keyReadable, sessionReadable, sharedOperatorRoute } from './actions';
 import { routedPath } from './arenaRoutes';
 import { checkLogin, REPOSITORY_ID } from './validate';
 import page from '../dashboard/dist/index.html';
@@ -263,6 +263,20 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
       return forward(req, to, { 'X-Baton-Session': cookie(req, SESSION_COOKIE)! });
     });
   }
+  if (sharedOperatorRoute(req.method, pathname)) {
+    return under('private', async () => {
+      if (isSigned(req)) return forwardSigned(req, env, to);
+      if (req.headers.has('Authorization')) {
+        const apiKey = apiKeyOf(req);
+        if (!apiKey) throw new BatonError('unauthenticated', 'an administrator or owner credential is required');
+        return forward(req, to, { 'X-Baton-Api-Key': apiKey });
+      }
+      const principal = await dashboardPrincipal(req, env, hasAdmin);
+      checkSessionRequest(req, env);
+      checkStateChanging(req, env);
+      return forward(req, to, principal);
+    });
+  }
   // …and a GET whose entry lists a key outside `/v1/admin/*` and `/v1/owner/*` is read as the
   // repository reads are, so a read added to the registry needs no path added here.
   const keyRead = read && !pathname.startsWith('/v1/admin/') && !pathname.startsWith('/v1/owner/') && (keyReadable(pathname) || sessionReadable(pathname));
@@ -311,6 +325,10 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
   }
   const located = await conditionRedirect(req, env, to, pathname);
   if (located) return located;
+  const target = req.method === 'GET' || req.method === 'HEAD' ? legacyScreenTarget(pathname) : null;
+  if (target) {
+    return { res: new Response(null, { status: 308, headers: { Location: target + new URL(req.url).search } }), cache: 'public' };
+  }
   if (ASSETS[pathname] || isShell(pathname)) return { res: serve(pathname, req), cache: 'public' };
   // A session's own routes — `/v1/ui/*` — until B-203 retires them with V1's state read: the
   // principal decides whether even the not-found is named (the dashboard's own pages are in the

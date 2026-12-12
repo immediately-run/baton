@@ -111,6 +111,7 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
       position: row.position ? { ...row.position, next_source: station?.next_source ?? null } : null,
       state: row.state, reasons: row.reasons, detail: row.detail,
       ...(row.eligible_runners ? { eligible_runners: row.eligible_runners, failed_rule: row.failed_rule ?? null } : {}),
+      ...(row.protocol_refusals ? { protocol_refusals: row.protocol_refusals } : {}),
     } : {}),
     ...detail,
     evidence: cx.sql('SELECT ref, kind FROM ticket_evidence WHERE ticket_id = ? AND weighed_at IS NULL ORDER BY found_at, ref', id),

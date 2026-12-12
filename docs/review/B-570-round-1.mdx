@@ -1,0 +1,16 @@
+---
+title: B-570 review round 1
+description: Limit the first stage to reads and make signed mirror polling resumable.
+---
+
+Reviewed [Baton #815](https://github.com/immediately-run/baton/pull/815) at
+`ecb2fcee0e6605223a864546c23b1052c9dd41d4`
+([review](https://github.com/immediately-run/baton/pull/815#pullrequestreview-6295459895),
+[changes verdict](https://github.com/immediately-run/baton/pull/815#issuecomment-7614707407)).
+
+| Finding | Disposition |
+|---|---|
+| [List pagination is incomplete](https://github.com/immediately-run/baton/pull/815#discussion_r4885170361) | Remains part of B-570, deferred from this first stage by the owner answer recorded in the PR. Unpaged lists keep their current contracts. |
+| [The standard write key is claim-only](https://github.com/immediately-run/baton/pull/815#discussion_r4885170367) | Removed the new write-key behavior from this PR. The common write contract and migration of genuine aliases remain open. |
+| [Claim retries do not replay the first response within a bounded window](https://github.com/immediately-run/baton/pull/815#discussion_r4885170372) | Removed the new claim-key behavior and its API promise; legacy claim retry behavior is unchanged. The bounded replay contract remains open. |
+| [A final signed mirror page cannot be acknowledged](https://github.com/immediately-run/baton/pull/815#discussion_r4885170383) | Added a signed checkpoint independent of the page continuation, and tested polling, acknowledgement, and advancement to the frozen move watermark. |

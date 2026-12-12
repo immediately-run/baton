@@ -14,6 +14,49 @@
 //   `store` from `items`, `prefix` from `ticket_prefix`, and the coordinator from a fixed
 //   template. Over an existing file it adds what is missing and never overwrites a value.
 import { splitWords } from './agent-words';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { git } from './git.mjs';
+
+const CONFIG = '.dibber/config.json';
+
+/** Read the store's configuration, at the posted commit when called by a sync. Never run its coordinator. */
+export function readDibberConfig(root: string, at?: string): Record<string, unknown> | null {
+  let text: string;
+  if (at !== undefined) {
+    if (!git(root, ['ls-tree', at, '--', CONFIG])) return null;
+    text = git(root, ['show', `${at}:${CONFIG}`]);
+  } else {
+    try { text = readFileSync(join(root, CONFIG), 'utf8'); }
+    catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw e;
+    }
+  }
+  try {
+    const config: unknown = JSON.parse(text);
+    if (config == null || typeof config !== 'object' || Array.isArray(config)) throw new Error('not a JSON object');
+    return config as Record<string, unknown>;
+  } catch (e) {
+    throw new Error(`${CONFIG}: ${(e as Error).message.split('\n')[0]}`);
+  }
+}
+
+/** Translate only the fields Baton needs. Legacy arenas without the file keep their old settings. */
+export function storeSettings(config: Record<string, unknown> | null, legacy: { items?: unknown; ticket_prefix?: unknown }): { items?: string; ticket_prefix?: string } {
+  if (config === null) return {
+    items: typeof legacy.items === 'string' ? legacy.items.trim() || undefined : undefined,
+    ticket_prefix: typeof legacy.ticket_prefix === 'string' ? legacy.ticket_prefix.trim() || undefined : undefined,
+  };
+  const { store, prefix } = config;
+  if (store !== undefined && (typeof store !== 'string' || !store || store.startsWith('/') || store.includes('\\') || store.split('/').includes('..'))) {
+    throw new Error(`${CONFIG}: store must be a non-empty path relative to the repository root without '..' segments`);
+  }
+  if (prefix !== undefined && (typeof prefix !== 'string' || !/^[A-Za-z][A-Za-z0-9]*$/.test(prefix))) {
+    throw new Error(`${CONFIG}: prefix must be letters and digits starting with a letter, without a dash`);
+  }
+  return { items: store, ticket_prefix: prefix };
+}
 
 /** The Dibber release this Baton release pins (DIB-33: coordinator ids, `--body-file`,
  *  `--field`; DIB-41: a coordinator's whole id taken as it is; DIB-43: a store schema's required
@@ -87,7 +130,7 @@ export function dibberConfig(
   const config: Record<string, unknown> = { ...(existing ?? {}) };
   const want: Record<string, unknown> = {
     store: (baton.items ?? 'tickets').replace(/\/$/, ''),
-    prefix: baton.ticket_prefix ?? 'B',
+    prefix: (baton.ticket_prefix ?? 'B').replace(/-$/, ''),
     coordinator: { next: coordinatorNext(batonVersion) },
   };
   const changed: string[] = [];

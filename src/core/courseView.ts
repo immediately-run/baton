@@ -61,7 +61,7 @@ type Facts = {
 /** The course, or null when the repository's registry holds neither an accepted file nor a
  *  refused one under `course`. `after` is the position a `?cursor=` carried; `summary` leaves
  *  the tickets and the runs out (the list screen's poll). */
-export function courseView(c: ViewCtx, repo: string, course: string, opts: { since: number; summary: boolean; after: CoursePosition | null; sessionLink: SessionLinkView }) {
+export function courseView(c: ViewCtx, repo: string, course: string, opts: { since: number; until: number; summary: boolean; after: CoursePosition | null; sessionLink: SessionLinkView }) {
   const now = c.now();
   const row = c.sql<{ id: string; version: number; min_runner_version: number; course_json: string }>(
     'SELECT id, version, min_runner_version, course_json FROM courses WHERE repository_id = ? AND id = ?', repo, course)[0];
@@ -101,23 +101,30 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
      WHERE b.repository_id = ? AND t.course_id = ? AND (b.until IS NULL OR b.until > ?) ORDER BY b.ticket_id, b.kind, b.ref, b.leg`, repo, course, now);
   const blockedTickets = new Set(blocks.map((b) => b.ticket_id));
 
-  // Each leg's state counts. A ticket counts once, under its running leg while a claim runs one,
-  // else under its queued leg: blocked before backing off before ready. R-BTN-126: a block found
-  // while the leg it names is running is `during`; any other is `before`.
-  type LegState = { ready: number; running: number; waiting: number; backing_off: number; blocked: Map<string, Set<string>> };
+  // Count a running claim under its running leg, otherwise classify the unclaimed queue:
+  // blocked before backing off before ready. Blocks are counted separately by leg and kind.
+  type QueuedCounts = { ready: number; waiting: number; backing_off: number };
+  type StationCounts = QueuedCounts & { blocked: number };
+  type LegState = QueuedCounts & { running: number; blocked: Map<string, Set<string>>; at: Map<string, StationCounts> };
   const states = new Map<string, LegState>();
   const stateOf = (leg: string): LegState => {
     let s = states.get(leg);
-    if (!s) states.set(leg, (s = { ready: 0, running: 0, waiting: 0, backing_off: 0, blocked: new Map() }));
+    if (!s) states.set(leg, (s = { ready: 0, running: 0, waiting: 0, backing_off: 0, blocked: new Map(), at: new Map() }));
     return s;
+  };
+  const atStation = (s: LegState, station: string): StationCounts => {
+    let counts = s.at.get(station);
+    if (!counts) s.at.set(station, (counts = { ready: 0, waiting: 0, backing_off: 0, blocked: 0 }));
+    return counts;
   };
   for (const f of facts) {
     if (f.running_leg != null) stateOf(f.running_leg).running++;
     else if (f.next_leg != null && !f.claimed) {
       if (blockedTickets.has(f.id)) continue;
-      if (f.retry_after != null && f.retry_after > now) stateOf(f.next_leg).backing_off++;
-      else if (f.next_state === 'ready') stateOf(f.next_leg).ready++;
-      else stateOf(f.next_leg).waiting++;
+      const state = f.retry_after != null && f.retry_after > now ? 'backing_off' : f.next_state === 'ready' ? 'ready' : 'waiting';
+      const s = stateOf(f.next_leg);
+      s[state]++;
+      atStation(s, f.station)[state]++;
     }
   }
   for (const b of blocks) {
@@ -127,13 +134,16 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     if (leg == null) continue;
     const during = f.running_leg != null && f.running_leg === leg && f.running_since != null && b.since >= f.running_since;
     const key = `${b.kind}\u0000${during ? 'during' : 'before'}`;
-    const s = stateOf(leg).blocked;
-    s.set(key, (s.get(key) ?? new Set()).add(b.ticket_id));
+    const s = stateOf(leg);
+    const tickets = s.blocked.get(key) ?? new Set<string>();
+    // Match the top-level bucket counts: distinct tickets within each (kind, found) group.
+    if (!tickets.has(b.ticket_id)) atStation(s, f.station).blocked++;
+    s.blocked.set(key, tickets.add(b.ticket_id));
   }
 
   const queues = new Map(c.core.queues.legs(repo, course).map((q) => [q.leg, q]));
   const intake = row ? c.core.queues.intake(repo, course) : null;
-  const stats = c.core.stats.of(repo, opts.since, now);
+  const stats = c.core.stats.of(repo, opts.since, now, opts.until);
   const courseStats = stats.courses[course] ?? null;
 
   // The window's runs of every leg, newest first, with the runner that ran each and the claim's
@@ -152,8 +162,8 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
                 WHERE y.ticket_id = k.ticket_id AND x.leg = l.leg AND (x.claim_id < l.claim_id OR (x.claim_id = l.claim_id AND x.seq <= l.seq))) AS run
        FROM claim_legs l JOIN claims k ON k.id = l.claim_id LEFT JOIN runners w ON w.id = k.runner_id
        WHERE k.course_id = ? AND substr(k.ticket_id, 1, length(?)) = ?
-         AND (l.started_at >= ? OR (l.finished_at IS NULL AND l.abandoned_at IS NULL AND k.status = 'active'))
-       ORDER BY l.started_at DESC, l.claim_id DESC, l.seq DESC LIMIT ?`, course, prefix, prefix, opts.since, COURSE_RUNS_MAX + 1);
+         AND l.started_at <= ? AND (l.started_at >= ? OR (l.finished_at IS NULL AND l.abandoned_at IS NULL AND k.status = 'active'))
+       ORDER BY l.started_at DESC, l.claim_id DESC, l.seq DESC LIMIT ?`, course, prefix, prefix, opts.until, opts.since, COURSE_RUNS_MAX + 1);
     runsTruncated = runs.length > COURSE_RUNS_MAX;
     const kept = runs.slice(0, COURSE_RUNS_MAX);
     const claimIds = JSON.stringify([...new Set(kept.map((r) => r.claim_id))]);
@@ -199,6 +209,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
           const [kind, found] = key.split('\u0000');
           return { kind, found: found as 'before' | 'during', count: tickets.size, ...(opts.summary ? {} : { tickets: [...tickets].sort().slice(0, 50) }) };
         }).sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.found < b.found ? -1 : a.found > b.found ? 1 : 0)),
+        at: Object.fromEntries(s?.at ?? []),
       },
       // The window's figures for the leg, read from `stats` (nothing recomputed): the median
       // wait and run, and the share of the runs started that were given up.
@@ -236,7 +247,7 @@ export function courseView(c: ViewCtx, repo: string, course: string, opts: { sin
     legs,
     stations,
     counts: { tickets: facts.length },
-    window: { since: opts.since, until: now },
+    window: { since: opts.since, until: opts.until },
     stats: {
       course: courseStats ? { legs: courseStats.legs, stations: courseStats.stations, intake: courseStats.intake } : null,
       ends: stats.ends, suspensions: stats.suspensions, advice_overridden: stats.advice_overridden,
