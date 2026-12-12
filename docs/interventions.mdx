@@ -6145,3 +6145,23 @@ session's commands since 00:00 with this log and with GitHub.
   - **B-584:** done.
   - `land.sh 763 --finish` is running, then `re801.sh`. Load about 6.
 - **Autonomous handling:** -
+
+## 2026-12-12 12:50 — drain window: four PRs resolved and stacked before draining
+
+- **Host:** bering
+- **Tickets:** B-521, B-557, B-555, B-580
+- **Why it was needed:** the owner's "Yes" to running the drain window now (#817, #805, #804, #839, then the pin move and restart). Against current main, #817, #805 and #804 had conflicts. Draining first would have left both runners idle while they were resolved.
+- **Resolution:**
+  - Resolved each against main and pushed to its own branch (no claim held; fast-forwards):
+    - **#817:** e88a8b7e6.
+    - **#805:** d67b2215f (coordinated-closure migration renumbered 0189 → 0192).
+    - **#804:** 81b1066c5.
+    - **#839:** 0d8d3a47c, already merged with main.
+  - Touched tests: #805 179 passed; #804 168 passed.
+  - **Stack:** main → #817 (clean) → #805 → #804 → #839 (clean). The `stack` worktree holds it at 3c1a71af6.
+    - #805 over #817: course.json keeps #817's `decide` and #805's removal of `archive` (end `["merged","confirmed"]`).
+    - #804 over the others: baton.json courses `{id}`; `entry.json` removed; `gateBranch` takes `CourseSettings`; migrations ordered 190, 191, 192.
+    - Typecheck and lint are clean.
+  - `stacksuite.sh` runs one full suite on the stack after #763 and #801 land.
+  - The drain (SIGTERM to the runner, and vltava2's) starts when the stack is green. Then the merges, rebuilding the stack on main if it moved, the CLI build and the restart.
+- **Autonomous handling:** -
