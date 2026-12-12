@@ -6074,3 +6074,20 @@ session's commands since 00:00 with this log and with GitHub.
   - Restarted `merge854.sh`.
   - `redo763.sh` reruns `land.sh 763` after the serial queue: #804's suite, #801, then #813 and #807.
 - **Autonomous handling:** -
+
+## 2026-12-12 02:45 — check: #801's conflict resolved; B-569 resumed and declined; #834 needs the owner
+
+- **Host:** bering
+- **Tickets:** B-552, B-569, B-558, B-587, B-417, B-555
+- **Why it was needed:**
+  - **#804's suite:** green at 01:37 on 8afd7783a.
+  - **#801:** re-merging main (`after847.sh`, 01:38) conflicted with #820 in `runnerApi.ts` (heartbeat insert and update) and `validate.ts`. #801 drops the heartbeat's `kind` and `model_id` (`kind` fixed at `'local'`); main added `checkHeartbeatActivity` and `activityAt`.
+  - **B-569** resumed after the branch push, reached merge, and the merge agent declined: the owner's screen-count ruling is "an unsigned commit". So `land.sh 813` skipped it while claimed.
+  - `land.sh 807` had no worktree (hm807).
+  - **B-587 (#834):** approved with green CI; the merge agent declined, since it changes `.baton/courses/` (implement instructions and 47 launchers). It also changes server code in `src/core` (blocks, claims, conditions, sync, validate).
+- **Resolution:**
+  - Resolved #801: #801's labels with main's `activityAt`, and main's `checkHeartbeatActivity` beside #801's `checkHeartbeat(…, allowLegacyLabels)`. Typecheck is clean and the launchers unchanged (merge onto branch head 1a5513ebe and main b17a380f5).
+  - Made the worktrees hm807 and hm813.
+  - `q0212.sh` runs after #763's landing: #801's full suite and `--finish`, then `land.sh 813` and `land.sh 807` (owner-approved hand landings).
+  - #834 put to the owner with #830 and #832: course and server changes that need a deploy order.
+- **Autonomous handling:** -
