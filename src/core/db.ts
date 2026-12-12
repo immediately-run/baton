@@ -13,9 +13,9 @@ export const EVENT_HEAD = `MAX((SELECT COALESCE(MAX(seq), 0) FROM events),
  *  repository's own events (a snapshot, a cutover) name it; instance events have none. */
 export function logEvent(sql: Store, at: number, kind: string, actor: string, detail: unknown, ticketId: string | null = null, claimId: number | null = null,
   repositoryId: string | null = ticketId ? repositoryOf(ticketId) : null) {
-  sql.exec(`INSERT INTO events (seq, at, kind, ticket_id, claim_id, actor, detail_json, repository_id)
-    VALUES (${EVENT_HEAD} + 1, ?, ?, ?, ?, ?, ?, ?)`,
-    at, kind, ticketId, claimId, actor, JSON.stringify(detail), repositoryId);
+  sql.exec(`INSERT INTO events (at, kind, actor, ticket_id, claim_id, detail_json, repository_id, seq)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ${EVENT_HEAD} + 1)`,
+    at, kind, actor, ticketId, claimId, JSON.stringify(detail), repositoryId);
 }
 
 /** `bytes` random bytes as hex: a claim's 6-hex nonce, a legacy runner's unusable secret hash. */
