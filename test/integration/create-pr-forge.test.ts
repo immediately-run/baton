@@ -59,7 +59,7 @@ function pushFiles(ref: string, files: Record<string, string>) {
 // Use the shipped standard stub in a child so fake gh can talk to the forge in this process.
 async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge' | 'review', station = 'pr-open', forgeAtHome = false, decision_answers?: { decision: string; answer: string }[], base = 'main', extra: Record<string, unknown> = {}) {
   const ctx = { ...extra, checkout: home, leg, ticket: { id: ticket, path: file }, claim: { station, nonce: 'fixture-claim' },
-    snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: base, decision_answers,
+    snapshot: { sha: gitText(home, 'rev-parse', 'HEAD'), ...(extra.snapshot as object | undefined) }, default_branch: base, decision_answers,
     forge_home: forgeAtHome ? { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` }
       : { forge: 'git', path: 'acme/home', webBase: null },
     forge_repositories: [CODE_REPO, ...(sibling ? [siblingRepo] : [])].map((path) => ({ path, forge: 'github', web_base: `https://github.com/${path}` })) };
@@ -116,6 +116,8 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   const course = JSON.parse(readFileSync(courseFile, 'utf8'));
   course.legs.review.passes = { count: 2, on: 'first-run' };
   if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
+  // S-BTN-382's opt-out fixture must remove the course default, not just omit the arena override.
+  if (timeoutReruns === false) delete course.test_rerun;
   writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
     items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
@@ -202,7 +204,7 @@ async function sync() {
 
 async function run(leg: string) {
   const log: string[] = [];
-  const runner = testRunner({ home, repository: 'home', session: 'create-pr-forge', courses: courseReader(home, 'home')(),
+  const runner = testRunner({ home, repository: 'home', session: 'create-pr-forge', courses: await courseReader(home, 'home')(),
     stateFile: join(dir, 'runner.json'), now: () => time, bounds: { legs: [leg], maxLegs: 1 }, log: (line) => log.push(line) });
   try {
     const outcome = await runner.runOnce();
@@ -526,16 +528,16 @@ describe('shipped create-pr against a fake forge', () => {
     expect(gitText(remote, 'rev-parse', `${branch}~1^2`)).toBe(base);
   });
 
-  it('S-BTN-309 (B-449): suspends a green fix before the gate when only preparation was pushed', async () => {
+  it.each([{ hasDecide: false, next: null }, { hasDecide: true, next: 'decide' }])('S-BTN-309 (B-449): suspends a green fix before the gate when only preparation was pushed (decide=$hasDecide)', async ({ hasDecide, next }) => {
     const green = await gate();
     expect(green).toMatchObject({ tests: 'green' });
     forge!.pr.head.sha = green.marker;
     const base = pushFiles('main', { 'base.txt': 'New on main\n' });
     vi.stubEnv('TEST_FIX_NOOP', '1');
-    const result = await stub('fix', 'reviewed', true);
+    const result = await stub('fix', 'reviewed', true, undefined, 'main', { has_decide: hasDecide });
     const head = gitText(remote, 'rev-parse', branch);
     expect(gitText(remote, 'rev-parse', `${head}^1`, `${head}^2`).split('\n')).toEqual([green.marker, base]);
-    expect(result).toMatchObject({ reached: 'fixed', next: null, suspend: true, fixHead: head,
+    expect(result).toMatchObject({ reached: 'fixed', next, suspend: true, fixHead: head,
       outputs: [{ name: 'fix-start', value: { sha: green.marker } }] });
   });
 
@@ -625,6 +627,36 @@ describe('shipped create-pr against a fake forge', () => {
     // The red recorded last, and the branch moved since: a retest, no agent.
     expect(await stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: legs(green.marker, red.marker) })).toMatchObject({
       reached: 'fixed', next: 'run-tests', suspend: true, detail: expect.stringContaining(`moved since the red at ${red.marker.slice(0, 12)}`),
+    });
+  });
+
+  // The red that counts may be this claim's own: a fix after a run-tests red in the same claim reads
+  // that red from the claim's path, not an older red from an earlier claim (B-574, 2026-12-11).
+  it('S-BTN-380: a red earlier in this claim is the newest red, ahead of an earlier claim\'s', async () => {
+    useShippedFix();
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    const older = await gate();
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 2"}}' });
+    const newest = await gate();
+    expect(newest).toMatchObject({ tests: 'red' });
+    const earlier = [{ claim_id: 1, status: 'completed', end_reason: 'suspended:pr-open', detail: null, ended_at: 1, resume: null,
+      legs: [{ leg: 'run-tests', from: 'pr-open', reached: 'pr-open', outcome: 'finished', evidence: older.marker }] }];
+    vi.stubEnv('TEST_FIX_NOT_RUN', '1');
+    // The runner's path: the earlier claim's legs, then this claim's run-tests with its evidence.
+    // The candidate is still the tree the newest red tested: the agent runs, no retest.
+    await expect(stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: earlier,
+      snapshot: { path: [{ leg: 'run-tests', reached: 'pr-open' }, { leg: 'run-tests', reached: 'pr-open', evidence: newest.marker }] } })).rejects.toMatchObject({
+      stderr: expect.stringContaining('the fix agent ran'),
+    });
+    // A runner that records no evidence on this claim's legs: no red is named, so the agent runs.
+    await expect(stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: earlier,
+      snapshot: { path: [{ leg: 'run-tests', reached: 'pr-open' }, { leg: 'run-tests', reached: 'pr-open' }] } })).rejects.toMatchObject({
+      stderr: expect.stringContaining('the fix agent ran'),
+    });
+    // Only the earlier claim's red, and the branch moved since: still a retest, no agent.
+    expect(await stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: earlier,
+      snapshot: { path: [{ leg: 'run-tests', reached: 'pr-open' }] } })).toMatchObject({
+      reached: 'fixed', next: 'run-tests', suspend: true, detail: expect.stringContaining(`moved since the red at ${older.marker.slice(0, 12)}`),
     });
   });
 

@@ -1,12 +1,8 @@
-// credentials.test.tsx — B-199: the credential screens, each a table from one field of the one
-// grants read (`GET /v1/owner/{repository}/grants`). Each lists its rows, names the command
-// that changes it (lines the commands test holds to the CLI), draws no control, and draws a
-// hostile label as text; a kind Baton does not hold says so and names what builds it, with no
-// row; the five screens make one read between them; a refused read is the repository's refusal.
+// Access: grants, owners and sync keys from one read, with signed-key guidance preserved.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import { COMMANDS } from '../../src/dashboard/screens/credentials/commands';
-import { GrantsScreen, McpKeysScreen, OwnersScreen, SyncKeysScreen, TokensScreen } from '../../src/dashboard/screens/credentials/CredentialScreens';
+import { AccessScreen } from '../../src/dashboard/screens/credentials/AccessScreen';
 import { mockFetch, refuse, renderApp, renderWithShell, repoList, repoRow, resetShell } from './helpers';
 import { cliLines, expectNoControl, FP, FP2, HOSTILE, propsFor, tableText } from './readonlyFixture';
 
@@ -34,17 +30,17 @@ const answer = {
 };
 
 const repos = repoList([repoRow('docs'), repoRow('ops')]);
-const at = (id: string, list = repos) => propsFor(id, list, { repository: 'docs' });
+const at = (list = repos) => propsFor('repository/access', list, { repository: 'docs' });
 
 afterEach(() => {
   cleanup();
   resetShell();
 });
 
-describe('the credential screens (B-199)', () => {
+describe('Access (B-199, S-BTN-426)', () => {
   it('/grants lists each grant from the read, a hostile label as text, and names its commands', async () => {
     mockFetch({ [GRANTS]: answer });
-    const { container } = renderWithShell(<GrantsScreen {...at('repository/grants')} />, { repos });
+    const { container } = renderWithShell(<AccessScreen {...at()} />, { repos });
     await screen.findByRole('table', { name: 'Grants in force' });
     const rows = tableText(container, 'Grants in force');
     expect(rows).toHaveLength(2);
@@ -56,8 +52,11 @@ describe('the credential screens (B-199)', () => {
     expect([fp.getAttribute('title'), fp.getAttribute('tabindex'), fp.querySelector('.fp-short')?.textContent]).toEqual([FP2, '0', `${FP2.slice(0, 18)}…`]);
     expect(fp.closest('a')).toBeNull();
     // The other repositories a key is granted on link their own Grants screen.
-    expect(within(container).getByRole('link', { name: 'ops' }).getAttribute('href')).toBe('/repositories/ops/grants');
-    expect(cliLines(container)).toEqual([COMMANDS.grantAdd.line, COMMANDS.grantRevoke.line]);
+    expect(within(container).getByRole('link', { name: 'ops' }).getAttribute('href')).toBe('/repositories/ops/access');
+    expect(cliLines(container)).toEqual([
+      COMMANDS.grantAdd.line, COMMANDS.grantRevoke.line, COMMANDS.ownerAdd.line, COMMANDS.ownerRemove.line,
+      COMMANDS.syncKeyAdd.line, COMMANDS.mirrorKeyAdd.line, COMMANDS.syncKeyRemove.line,
+    ]);
     // No grant is drawn pending: acceptance is not built, and the screen says so.
     expect(screen.getByText(/none is pending/)).toBeDefined();
     expect(screen.getByText(/acceptance by its holder.*not built yet/)).toBeDefined();
@@ -67,68 +66,52 @@ describe('the credential screens (B-199)', () => {
 
   it('/owners lists kind and human-only, and the seed notice where repo.list flags the repository', async () => {
     mockFetch({ [GRANTS]: answer });
-    const plain = renderWithShell(<OwnersScreen {...at('repository/owners')} />, { repos });
+    const plain = renderWithShell(<AccessScreen {...at()} />, { repos });
     await screen.findByRole('table', { name: 'Owner keys' });
     const rows = tableText(plain.container, 'Owner keys');
     expect(rows.map((r) => [r[1], r[2], r[3]])).toEqual([['ssh', '● human-only', 'admin: seed'], ['api', '○ no', `owner: ${FP.slice(0, 18)}…${FP}`]]);
     expect(rows[1][0]).toBe('bak_0123456789abcdef');
     expect(plain.queryByText(/owned only by the keys the deployment seeded/)).toBeNull();
-    expect(cliLines(plain.container)).toEqual([COMMANDS.ownerAdd.line, COMMANDS.ownerRemove.line]);
     expectNoControl(plain.container);
     plain.unmount();
 
     const seeded = repoList([repoRow('docs')], 'administrator', { seed_owners: ['docs'] });
-    const flagged = renderWithShell(<OwnersScreen {...at('repository/owners', seeded)} />, { repos: seeded });
+    const flagged = renderWithShell(<AccessScreen {...at(seeded)} />, { repos: seeded });
     const note = (await flagged.findByText(/owned only by the keys the deployment seeded/)).closest('.band') as HTMLElement;
     expect(within(note).getByText(COMMANDS.seedOwnerAdd.line)).toBeDefined();
   });
 
   it('/sync-keys lists each key with its role', async () => {
     mockFetch({ [GRANTS]: answer });
-    const { container } = renderWithShell(<SyncKeysScreen {...at('repository/sync-keys')} />, { repos });
+    const { container } = renderWithShell(<AccessScreen {...at()} />, { repos });
     await screen.findByRole('table', { name: 'Sync keys' });
     expect(tableText(container, 'Sync keys').map((r) => r[1])).toEqual(['sync', 'mirror']);
-    expect(cliLines(container)).toEqual([COMMANDS.syncKeyAdd.line, COMMANDS.mirrorKeyAdd.line, COMMANDS.syncKeyRemove.line]);
     expectNoControl(container);
-  });
-
-  it('a kind Baton does not hold says so, names what builds it, and draws no row', async () => {
-    mockFetch({ [GRANTS]: answer });
-    for (const [Screen, id, lead, by] of [
-      [TokensScreen, 'repository/tokens', /Registration tokens are not built yet/, 'R-BTN-117'],
-      [McpKeysScreen, 'repository/mcp-keys', /MCP keys are not built yet/, 'B-124'],
-    ] as const) {
-      const { container, unmount } = renderWithShell(<Screen {...at(id)} />, { repos });
-      const note = (await screen.findByText(lead)).closest('.band') as HTMLElement;
-      expect(within(note).getByText(by)).toBeDefined();
-      expect(container.querySelector('table')).toBeNull();
-      expect(cliLines(container)).toEqual([]);
-      expectNoControl(container);
-      unmount();
-    }
   });
 
   it('an empty list says so in one sentence', async () => {
     mockFetch({ [GRANTS]: { ...answer, grants: [], owners: [], sync_keys: [] } });
-    const grants = renderWithShell(<GrantsScreen {...at('repository/grants')} />, { repos });
-    expect(await grants.findByText('No runner key is granted on this repository.')).toBeDefined();
-    grants.unmount();
-    const keys = renderWithShell(<SyncKeysScreen {...at('repository/sync-keys')} />, { repos });
-    expect(await keys.findByText(/This repository has no sync key/)).toBeDefined();
+    const access = renderWithShell(<AccessScreen {...at()} />, { repos });
+    expect(await access.findByText('No runner key is granted on this repository.')).toBeDefined();
+    expect(await access.findByText(/This repository has no sync key/)).toBeDefined();
   });
 
-  it('the screens make one read between them, and a refused read is the repository’s refusal', async () => {
+  it('all Access sections use one read, and a refused read is the repository’s refusal', async () => {
     const { calls } = mockFetch({ '/v1/repositories': repos, '/v1/actions': { actions: [] }, [GRANTS]: answer });
-    const app = renderApp('/repositories/docs/grants');
+    const app = renderApp('/repositories/docs/access');
     await screen.findByRole('table', { name: 'Grants in force' });
-    expect(document.title).toBe('Grants — Baton');
+    expect(screen.getByRole('table', { name: 'Owner keys' })).toBeDefined();
+    expect(screen.getByRole('table', { name: 'Sync keys' })).toBeDefined();
+    expect(screen.queryByText(/Registration tokens|MCP keys/)).toBeNull();
+    expect(calls.filter((c) => c.path === GRANTS)).toHaveLength(1);
+    expect(document.title).toBe('Access — Baton');
     expect(screen.queryByRole('link', { name: 'Check-runners' })).toBeNull();
     expect([...new Set(calls.map((c) => c.path))].sort()).toEqual(['/v1/actions', '/v1/owner/docs/grants', '/v1/repositories']);
     app.unmount();
     resetShell();
 
     mockFetch({ [GRANTS]: () => refuse('forbidden') });
-    renderWithShell(<OwnersScreen {...at('repository/owners')} />, { repos });
+    renderWithShell(<AccessScreen {...at()} />, { repos });
     expect(await screen.findByRole('heading', { name: 'This repository is not yours or does not exist' })).toBeDefined();
   });
 });

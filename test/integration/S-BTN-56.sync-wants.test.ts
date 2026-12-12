@@ -19,7 +19,7 @@ const push = { repository: { full_name: 'immediately-run/docs' }, pusher: { name
 describe(`S-BTN-56 sync wants (${HOST})`, () => {
   it('sends a suspended CI wait without a webhook, keeping the deadline after failure', async () => {
     await setClock(T0);
-    expect((await new Git().add('A', {}, ciWait).post()).status).toBe(200);
+    expect((await new Git().add('A', {}, ciWait).postWithHistory(['A'])).status).toBe(200);
     const sent: string[] = [];
     await withCore((c) => { c.dispatcher = async (wf) => { sent.push(wf.repository); return false; }; });
     expect(await backstop()).toBe(T0 + SYNC_STALE_MS);
@@ -44,7 +44,7 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     await setClock(T0);
     const sent = await captureDispatches();
     const git = new Git().add('A', {}, ciWait);
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['A'])).status).toBe(200);
     await setClock(T0 + SYNC_STALE_MS - 1);
     expect((await git.refresh()).status).toBe(200);
     await setClock(T0 + SYNC_STALE_MS);
@@ -63,7 +63,7 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     await setClock(T0);
     const sent = await captureDispatches();
     const git = new Git().add('A', {}, ciWait);
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['A'])).status).toBe(200);
     expect((await syncCall('/v1/sync/want', {})).status).toBe(200);
     if (enrolled) await seedWebhookSync({ repository_id: 'docs', last_dispatch_at: T0 });
     await setClock(T0 + 10_000);
@@ -134,7 +134,7 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     await setClock(T0);
     const sent = await captureDispatches();
     const git = new Git().add('A', {}, ciWait);
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['A'])).status).toBe(200);
     await setClock(T0 + 520_000);
     expect((await git.refresh()).status).toBe(200);
     const failedAt = T0 + 530_000;
@@ -156,7 +156,7 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
   it('arms an overdue backstop immediately on startup when no alarm survived', async () => {
     await setClock(T0);
     const sent = await captureDispatches();
-    expect((await new Git().add('A', {}, ciWait).post()).status).toBe(200);
+    expect((await new Git().add('A', {}, ciWait).postWithHistory(['A'])).status).toBe(200);
     const restartedAt = T0 + SYNC_STALE_MS + 1;
     await setClock(restartedAt);
     await withCore(async (c) => {

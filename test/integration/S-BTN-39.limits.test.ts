@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import chore from '../fixtures/courses/chore/course.json';
-import { adminSession, advance, beat, captureDispatches, claimItem, course, cutover, endClaim, Git, hbBody, keyCall, ORIGIN, placed, register, rows, sessionCall, setAdminKeys, setClock, setMigrationAppliedAt, sha256, tick, withCore } from '../helpers';
+import { adminSession, advance, beat, captureDispatches, claimItem, course, cutover, endClaim, Git, hbBody, keyCall, ORIGIN, placed, register, rows, sessionCall, setAdminKeys, setClock, setMigrationAppliedAt, sha256, tick, withCore, seedPosition } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
 import { DAY_MS, DROP_TIERS_MIGRATION } from '../../src/core/deprecated';
@@ -43,7 +43,7 @@ beforeEach(async () => {
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
   git = new Git();
-  git.registry = [course(), course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] })];
+  git.registry = [course(), course(1, 1, { id: 'chore', course: chore })];
   git
     .add('T-1', { rank: 1 })
     .add('T-2', { rank: 2 })
@@ -51,6 +51,8 @@ beforeEach(async () => {
     .add('T-4', { rank: 4 });
   await git.post();
   await cutover();
+  await seedPosition('docs:T-3', AT_REVIEWED({}));
+  await git.refresh();
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
 });
 
@@ -234,7 +236,7 @@ describe('S-BTN-39 limits agents cannot change', () => {
     const { fix: _f, ...legs } = roadmapPr.legs;
     const { fixed: _s, ...stations } = roadmapPr.stations;
     const withoutFix = { ...roadmapPr, stations, legs: { ...legs, review: { ...legs.review, from: ['pr-open'] } } };
-    git.registry = [course(4, 3, { course: withoutFix }), course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] })];
+    git.registry = [course(4, 3, { course: withoutFix }), course(1, 1, { id: 'chore', course: chore })];
     const posted = await git.post();
     expect(posted).toMatchObject({ status: 200 });
     expect(await rows(`SELECT version FROM courses WHERE repository_id = 'docs' AND id = 'roadmap-pr'`)).toEqual([{ version: 3 }]);
