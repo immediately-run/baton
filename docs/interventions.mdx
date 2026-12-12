@@ -6324,3 +6324,14 @@ session's commands since 00:00 with this log and with GitHub.
   - Migration 0194 (#855, deployed 18:57) sets `migrated_queue = 1` on every ticket with a queued leg. `src/core/stations.ts` refuses to let a sync switch such a queue, and the `release_migrated_queue` trigger clears the flag only when the station changes.
   - These tickets need a different leg at the same station, so the flag is never cleared. No owner command requeues a leg.
 - **Autonomous handling:** the sync should be able to switch a migrated queue once its leg is exhausted; no ticket yet.
+
+## 2026-12-12 20:50 — B-581 left held: its CI has been red on every head
+
+- **Host:** bering
+- **Tickets:** B-581, B-593
+- **Why it was needed:** B-581's second merge leg ended `blocked` with #831 still open, and the ticket is held with a `retry` on offer.
+- **Resolution:** no retry. CI failed on all seven completed runs since 02:11.
+  - The run on ad1a96a00 fails one test of 4834: S-BTN-423, "an offline order in flight finishes before a raised runner claims". It times out at `S-BTN-242.local-queue.test.ts:186`, as the 03:25 run did.
+  - Bering's own run-tests leg is green on the same code, so a retry would only queue another merge leg that meets the red CI. The cause is not known. Put to the owner.
+  - **B-593:** checked the fix leg's conflict resolution (92b3ab655): the `json((SELECT …))` wraps and version 0.1.12 are intact and CI is green. It still waits on its migrated queue.
+- **Autonomous handling:** a merge leg that meets red CI should queue `fix` with the failing test, instead of ending `blocked`; no ticket yet.
