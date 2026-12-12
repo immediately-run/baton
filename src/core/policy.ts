@@ -765,7 +765,10 @@ export class Policies {
     let refusal: string | null = null;
     try {
       const doc = validatePolicyDocument(projectPolicyKnobs(raw), { forge });
-      const after = guaranteesOf(doc, facts);
+      // On restore the source is unknown until a board post declares it. Check
+      // whether tickets-approved could hold on markdown before deferring it.
+      const sourceUnknown = !facts.sourceKind;
+      const after = guaranteesOf(doc, { ...facts, markdown: sourceUnknown || facts.markdown });
       for (const floor of this.floors(repository)) {
         for (const name of floor.guarantees) {
           if (name === 'no-runner-lands' || name === 'trusted-domain-separate') {
@@ -782,9 +785,6 @@ export class Policies {
         }
       }
       doc.floors = [...new Set(doc.floors)];
-      // Import deliberately rebuilds the board from git. A missing source declaration
-      // does not prove that the arena can run without a source deliverer.
-      if (!facts.sourceKind && !doc.outbox.source.deliverers.length) return;
       for (const name of GUARANTEE_NAMES) {
         if (before[name] && !after[name]) bad('guarantees', `held guarantee ${name} would become broken`);
       }
@@ -794,8 +794,10 @@ export class Policies {
           bad(`approvers.${name}`, 'no live credential can satisfy it');
         }
       }
-      this.checkSourcePolicy(doc, facts.sourceKind);
       for (const violation of this.serviceWriterViolations(doc)) bad('policy', violation);
+      const needsSource = !doc.outbox.source.deliverers.length || before['tickets-approved'] || doc.floors.includes('tickets-approved');
+      if (sourceUnknown && needsSource) return;
+      this.checkSourcePolicy(doc, facts.sourceKind);
       projected = { json: canonicalJson(doc), hash: hashOfDocument(doc) };
     } catch (error) {
       if (!(error instanceof BatonError)) throw error;

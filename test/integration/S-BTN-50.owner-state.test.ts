@@ -120,11 +120,16 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       .toEqual([{ dispatch: JSON.stringify(replacement), unblocked_trigger: null }]);
   });
 
-  it.each(['custom', 'markdown'] as const)('S-BTN-190: waits for the restored board to declare its %s source before projecting a legacy policy', async (kind) => {
+  it.each([
+    { kind: 'custom', unsatisfiable: false },
+    { kind: 'markdown', unsatisfiable: false },
+    { kind: 'markdown', unsatisfiable: true },
+  ] as const)('S-BTN-190: projects a restored $kind policy (unsatisfiable approvers: $unsatisfiable)', async ({ kind, unsatisfiable }) => {
     const source = kind === 'custom' ? { kind, versions: 'current' } : { kind };
     expect(await git.post({ source })).toMatchObject({ status: 200 });
     const { floors: _floors, ...cooperative } = COOPERATIVE;
     const policy_json = canonicalJson({ ...cooperative, outbox: { git: COOPERATIVE.outbox.git },
+      ...(unsatisfiable ? { human_key: 'hardware', approvers: { ...COOPERATIVE.approvers, members: ['human'] } } : {}),
       inputs: { ...COOPERATIVE.inputs, answers: 'git' } });
     const hash = sha256HexSync(policy_json);
     const [{ hash: previous_hash }] = await rows<{ hash: string }>('SELECT hash FROM repository_policies WHERE repository_id = ? AND version = 1', 'docs');
@@ -132,7 +137,8 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       hash, previous_hash, changed_by: 'server', approver: null, preset: 'cooperative', at: T0 }));
     const migrate = () => withCore((core) => core.policies.migrateLegacyPolicies());
     const projections = () => rows<{ refusal: string | null }>('SELECT refusal FROM policy_projections WHERE repository_id = ?', 'docs');
-    const expected = kind === 'custom' ? expect.stringMatching(/outbox\.source.*needs a deliverer/) : null;
+    const expected = unsatisfiable ? expect.stringMatching(/approvers\.members.*no live credential/) :
+      kind === 'custom' ? expect.stringMatching(/outbox\.source.*needs a deliverer/) : null;
     await migrate();
     expect(await projections()).toEqual([{ refusal: expected }]);
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
@@ -145,14 +151,14 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     await setClock(T0 + 60_000);
     expect((await adminPost('/v1/admin/import', exported.json)).status).toBe(200);
     await migrate(); // A restart before the first post still has no authoritative source kind.
-    expect(await projections()).toEqual([]);
+    expect(await projections()).toEqual(unsatisfiable ? [{ refusal: expected }] : []);
     git.head = null;
-    expect(await git.post({ source })).toMatchObject({ status: 200 });
+    expect(await git.post(unsatisfiable ? {} : { source })).toMatchObject({ status: 200 });
     expect(await rows('SELECT local_id FROM tickets WHERE repository_id = ? ORDER BY local_id', 'docs')).toEqual([{ local_id: 'A' }, { local_id: 'B' }]);
     expect(await projections()).toEqual([{ refusal: expected }]);
     const after = await keyCall(owner, '/v1/repositories/docs/policy');
     expect(after.status).toBe(200);
-    if (kind === 'custom') expect(after.json.hash).toBe(hash);
+    if (expected !== null) expect(after.json.hash).toBe(hash);
     else expect(after.json.policy.outbox.source).toEqual({ deliverers: [] });
   });
 

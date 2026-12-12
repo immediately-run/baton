@@ -218,6 +218,41 @@ describe('S-BTN-190 guarantees and floors', () => {
     expect((await ledger()).at(-1)).toMatchObject({ previous_hash: hash });
   });
 
+  it.each(['authorship', 'leg_state', 'inputs.answers', 'merge.reviews.distinct'] as const)('projects a policy with only %s retired', async (knob) => {
+    await applyProtected();
+    expect((await syncCall('/v1/sync/board', payload('e'.repeat(40), 'f'.repeat(40), board.states.A, { source: { kind: 'markdown' } }), await syncTokenFor('immediately-run/ops'))).status).toBe(200);
+    const policy = { ...PROTECTED, human_identity: '42' };
+    const overrides = {
+      authorship: { authorship: 'signed' },
+      leg_state: { leg_state: 'branch' },
+      'inputs.answers': { inputs: { ...policy.inputs, answers: 'attestation' }, attestations: {
+        ...policy.attestations, 'std:decision@1': ['human', 'owner', 'sync'],
+      } },
+      'merge.reviews.distinct': { merge: { ...policy.merge, reviews: { ...policy.merge.reviews, distinct: ['trust_domain', 'model_family'] } } },
+    };
+    const policy_json = canonicalJson({ ...policy, ...overrides[knob] });
+    const hash = sha256HexSync(policy_json);
+    const ledger = () => rows<{ version: number; hash: string }>('SELECT * FROM repository_policies WHERE repository_id = ? ORDER BY version', 'ops');
+    const previous = (await ledger()).at(-1)!;
+    const version = previous.version + 1;
+    await withCore((core) => seedRepositoryPolicyIn(core.store, { repository_id: 'ops', version, policy_json,
+      hash, previous_hash: previous.hash, changed_by: 'server', approver: null, preset: null, at: T0 }));
+    const before = await ledger();
+
+    await withCore((core) => core.policies.migrateLegacyPolicies());
+
+    expect(await ledger()).toEqual(before);
+    const read = (await as(owner, '/v1/repositories/ops/policy')).json;
+    expect(read).toMatchObject({ version, hash: hashOfDocument(policy), policy, guarantees: {
+      'control-paths-human': true, 'tickets-approved': true, 'independent-review': true, 'board-from-trusted': true,
+    } });
+    expect(read.policy).not.toHaveProperty(knob);
+    const [audit] = await rows<{ detail_json: string }>(`SELECT detail_json FROM events WHERE repository_id = ? AND json_extract(detail_json, '$.version') = ?
+      AND json_extract(detail_json, '$.act') = 'policy-projected'`, 'ops', version);
+    expect(JSON.parse(audit.detail_json)).toMatchObject({ old_hash: hash, effective_hash: read.hash,
+      no_successor: knob === 'authorship' ? ['signed-authorship'] : [] });
+  });
+
   it('sets policy.floors and shortens it in a separate version without breaking the prior guarantee', async () => {
     await applyProtected();
     const path = '/v1/owner/ops/policy';
