@@ -39,7 +39,7 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
       WHERE EXISTS (SELECT 1 FROM json_each(payload_json, '$.diagnoses') WHERE value->>'repository_id' = ?)
       AND NOT EXISTS (SELECT 1 FROM json_each(payload_json, '$.diagnoses') WHERE value->>'repository_id' != ?)`, id, id);
     exec(`UPDATE queue_claim_observations SET payload_json = json_set(payload_json, '$.diagnoses',
-        (SELECT json_group_array(json(value)) FROM json_each(payload_json, '$.diagnoses') WHERE value->>'repository_id' != ?))
+        json((SELECT json_group_array(json(value)) FROM json_each(payload_json, '$.diagnoses') WHERE value->>'repository_id' != ?)))
       WHERE EXISTS (SELECT 1 FROM json_each(payload_json, '$.diagnoses') WHERE value->>'repository_id' = ?)`, id, id);
     exec(`DELETE FROM messages WHERE payload_json->>'ticket_id' GLOB ?
       OR (kind = 'status_report' AND payload_json->>'$.activity.claim_id' IN (${claims}))`, ticket, ticket);
@@ -47,7 +47,7 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
       AND EXISTS (SELECT 1 FROM json_each(payload_json, '$.tickets') WHERE value->>'ticket_id' GLOB ?)
       AND NOT EXISTS (SELECT 1 FROM json_each(payload_json, '$.tickets') WHERE value->>'ticket_id' NOT GLOB ?)`, ticket, ticket);
     exec(`UPDATE messages SET payload_json = json_set(payload_json, '$.tickets',
-        (SELECT json_group_array(json(value)) FROM json_each(payload_json, '$.tickets') WHERE value->>'ticket_id' NOT GLOB ?))
+        json((SELECT json_group_array(json(value)) FROM json_each(payload_json, '$.tickets') WHERE value->>'ticket_id' NOT GLOB ?)))
       WHERE kind = 'unblocked' AND EXISTS (SELECT 1 FROM json_each(payload_json, '$.tickets') WHERE value->>'ticket_id' GLOB ?)`, ticket, ticket);
     exec(`DELETE FROM pending_transcripts WHERE EXISTS (SELECT 1 FROM activities a
       WHERE a.runner_id = pending_transcripts.runner_id AND a.id = pending_transcripts.activity_id AND a.claim_id IN (${claims}))`, ticket);
@@ -56,7 +56,7 @@ export function purgeRetiredRepository(store: Store, id: string, now: number): v
     exec(`INSERT INTO baton_settings (key, value) VALUES ('purged_event_head', ?)
       ON CONFLICT (key) DO UPDATE SET value = excluded.value`, String(eventHead(store)));
     exec(`UPDATE events SET detail_json = json_set(detail_json, '$.repositories',
-        (SELECT json_group_array(value) FROM json_each(detail_json, '$.repositories') WHERE value != ?))
+        json((SELECT json_group_array(value) FROM json_each(detail_json, '$.repositories') WHERE value != ?)))
       WHERE repository_id IS NULL AND kind = 'admin' AND detail_json->>'act' IN ('instance-added', 'instance-changed')
         AND EXISTS (SELECT 1 FROM json_each(detail_json, '$.repositories') WHERE value = ?)`, id, id);
     // Delete non-cascading ticket and claim children before their parents.
