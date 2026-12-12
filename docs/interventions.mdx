@@ -6314,3 +6314,13 @@ session's commands since 00:00 with this log and with GitHub.
   - **Merged tickets:** opened #865, which archives 52 of them, and #866, which moves the sync pin to 2e19f5b30. B-260 stays open: `check:spec` shows R-BTN-198 is not built. Six more stay open for want of proof or a last stage.
   - **B-589, B-500:** recorded the owner's answers in the tickets on their branches (7411d9277, 063496e48). The Dibber skill is filed as DIB-44 (dibber#54). Neither PR is merged.
 - **Autonomous handling:** a held ticket whose branch conflicts with main should be retried into `fix` without a supervisor; no ticket yet.
+
+## 2026-12-12 19:40 — diagnosed: #855's migrated queues strand three tickets
+
+- **Host:** bering
+- **Tickets:** B-452, B-25, B-593
+- **Why it was needed:** after two granted rounds and one resolved conflict, the syncs never queued the next leg. All three wait on `exhausted`.
+- **Resolution:** none yet; put to the owner.
+  - Migration 0194 (#855, deployed 18:57) sets `migrated_queue = 1` on every ticket with a queued leg. `src/core/stations.ts` refuses to let a sync switch such a queue, and the `release_migrated_queue` trigger clears the flag only when the station changes.
+  - These tickets need a different leg at the same station, so the flag is never cleared. No owner command requeues a leg.
+- **Autonomous handling:** the sync should be able to switch a migrated queue once its leg is exhausted; no ticket yet.
