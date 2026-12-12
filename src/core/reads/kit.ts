@@ -117,7 +117,7 @@ export function readableRepositories(cx: ReadCtx, principal: ReadPrincipal): str
  *  (and `cursor`), each given once — an unknown one is `invalid-params` (§14's convention). */
 export function queryOf(call: ReadCall): Record<string, string> {
   const allowed = new Set([...Object.keys(call.action.input.properties), 'cursor']);
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   for (const [k, v] of call.url.searchParams) {
     if (!allowed.has(k)) throw new BatonError('invalid-params', `${k}: not a parameter of ${call.action.id}`);
     if (k in out) throw new BatonError('invalid-params', `${k}: given more than once`);
@@ -131,7 +131,7 @@ export function queryOf(call: ReadCall): Record<string, string> {
  *  in `baton_settings` — the store both hosts already provide — written quietly: it is no
  *  state a reader keys on. A cursor is a paging convenience, never authority: every page is
  *  authorized again, so a key that changes (a moved tenant) costs a reader one restart. */
-export function cursorKey(cx: ReadCtx): string {
+export function cursorKey(cx: Pick<ReadCtx, 'sql' | 'store'> & { core: Pick<BatonCore, 'random'> }): string {
   const held = cx.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'cursor_key'`)[0]?.value;
   if (held) return held;
   const key = [...cx.core.random(32)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -139,25 +139,37 @@ export function cursorKey(cx: ReadCtx): string {
   return cx.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'cursor_key'`)[0].value;
 }
 
+export type CursorPrincipal = ReadPrincipal | { kind: 'sync'; role: 'mirror'; cred: string; repository: string };
+type CursorCall = Pick<ReadCall, 'url'> & { action: { id: string }; principal: CursorPrincipal };
+type CursorCtx = Parameters<typeof cursorKey>[0];
+
 /** What a cursor of this call is bound to: the caller, the action, the path and the query. */
-function bindingOf(call: ReadCall): CursorBinding {
-  const query: Record<string, string> = { '': call.url.pathname };
-  for (const [k, v] of call.url.searchParams) if (k !== 'cursor') query[k] = v;
-  return { caller: callerKey(call.principal), action: call.action.id, query };
+function bindingOf(call: CursorCall): CursorBinding {
+  const query: Record<string, string> = Object.create(null);
+  for (const [k, v] of call.url.searchParams) if (k !== 'cursor' && !Object.hasOwn(query, k)) query[k] = v;
+  query[''] = call.url.pathname;
+  const p = call.principal;
+  const caller = p.kind === 'sync' ? JSON.stringify([p.kind, p.role, p.cred, p.repository]) : callerKey(p);
+  return { caller, action: call.action.id, query };
 }
 
-/** The position the call's `?cursor=` carries, or null on a first page; `invalid-params` for a
- *  cursor another caller, action, path or filter was given, and for a tampered one. */
-export function cursorOf<T = unknown>(cx: ReadCtx, call: ReadCall): T | null {
-  const cursor = call.url.searchParams.get('cursor');
-  return cursor == null ? null : checkCursor<T>(cursorKey(cx), bindingOf(call), cursor);
+/** The position the call's `?cursor=` carries, or null on a first page. */
+export function cursorOf<T = unknown>(cx: CursorCtx, call: CursorCall): T | null {
+  const cursors = call.url.searchParams.getAll('cursor');
+  if (cursors.length > 1) throw new BatonError('invalid-params', 'cursor: given more than once');
+  return cursors[0] == null ? null : checkCursor<T>(cursorKey(cx), bindingOf(call), cursors[0]);
+}
+
+/** Sign the next position of an existing pager without changing what that pager selects. */
+export function nextCursorOf(cx: CursorCtx, call: CursorCall, position: unknown): string {
+  return mintCursor(cursorKey(cx), bindingOf(call), position);
 }
 
 /** A list read's page in §14's convention: hand it `limit + 1` rows and how a row names its
  *  position; it answers `{items, next_cursor?}` with the cursor bound to this call. Spread it
  *  under the read's own word: `const p = pageOf(…); return { tickets: p.items, next_cursor: p.next_cursor }`. */
 export function pageOf<T>(cx: ReadCtx, call: ReadCall, rows: T[], position: (last: T) => unknown, limit = PAGE_DEFAULT): { items: T[]; next_cursor?: string } {
-  return page(rows, limit, (last) => mintCursor(cursorKey(cx), bindingOf(call), position(last)));
+  return page(rows, limit, (last) => nextCursorOf(cx, call, position(last)));
 }
 
 export { PAGE_DEFAULT };

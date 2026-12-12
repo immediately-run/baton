@@ -20,8 +20,8 @@ numbers.
     baton.json          # baton_url; courses: [{id, version, min_runner_version, skill?, step_kinds,
                         #   branch_pattern, previous_branch_pattern?,
                         #   protocol_files, source?, facts?}];
-                        #   and the CLI's settings (R-BTN-74): items, default_course, repos,
-                        #   agent_command, agent_wrapper, check, ticket_prefix, legacy_ids,
+                        #   and the CLI's settings (R-BTN-74): default_course, repos,
+                        #   agent_command, agent_wrapper, check, legacy_ids,
                         #   prefixes, project, tags, projects
     tickets.mjs         # optional ticket source; absent, the CLI's markdown source (R-BTN-74)
     courses/<course>/   # an own course; a sourced course's course.json is its source's (R-BTN-134)
@@ -104,7 +104,15 @@ numbers.
     `.baton/`.
     Defaults are CLI code run in the sync, never core: `src/core/` may not import
     `src/defaults/`.
-  - **The markdown source.** Every `*.md` or `*.mdx` under `items` (default `tickets/`) whose
+  - **The markdown source.** The sync reads `.dibber/config.json` at the commit it posts;
+    `store` sets the folder (default `tickets/`) and `prefix` sets the allocating prefix (default
+    `B` for Baton's coordinator). Baton does not run code named by that file. Without the file,
+    the CLI still reads the legacy `items` and `ticket_prefix` settings; the refusal of these
+    keys waits for all registered arenas to migrate (B-558). A custom source still receives
+    `items` from Baton settings unless its default export declares `dibberStore: true`, as the
+    ejected Markdown reader does. That declaration means it reads its tickets from the Dibber
+    store and uses the same folder selection as the default reader.
+    Every `*.md` or `*.mdx` under the store whose
     frontmatter has an `id`, no `page` (Dibber's page marker), and either omits `kind` or sets it
     to `ticket` is a ticket. It is
     **pinned**: a live ticket's `version` is its
@@ -114,7 +122,7 @@ numbers.
     | field | posted as |
     |---|---|
     | `id`, `title`, `parent` (R-BTN-86), `not_before` (R-BTN-89) | the same |
-    | `status` | `done` → `closed` as done only in an uncoordinated store or a legacy archive; `withdrawn`, `superseded`, `deferred` → `closed` as withdrawn; any other → live, in `display.status` |
+    | `status` | `done` → `closed` as done only in an uncoordinated store or a legacy archive; `withdrawn`, `superseded`, `deferred` → `closed` as withdrawn; `orchestrator` ([R-DIB-6](https://github.com/immediately-run/dibber/blob/main/SPEC.md#3-frontmatter)) → live, with `orchestrator` in `display.status` and Baton providing the displayed workflow status; any other → live, in `display.status` |
     | `course` | `course_id` (default `default_course`, else `create-pr`) |
     | `requires` | capability names, expanded |
     | `tags` | `EXPEDITE` → `expedite`; `OP` → `human-operator` in `requires`, counted where R-BTN-121 counts it |
@@ -124,6 +132,9 @@ numbers.
     | `repos` | forge paths, short names resolved through the `repos` setting (`owner/name` stands) |
     | `order` | `rank` (by `order`, then id) |
     | `prs`, `answer` | never posted: the ticket's sync-local `fields` (R-BTN-33); its `course` is `{}` |
+
+    In a Dibber store whose `.dibber/config.json` names Baton as coordinator, live tickets say
+    `status: orchestrator`; `dibber migrate --to-orchestrator` moves the store to that convention.
 
     **Closure in a store Baton coordinates.** In a Dibber store that names Baton as its
     coordinator (`coordinator.status` in `.dibber/config.json` names Baton's CLI), Baton's
@@ -153,10 +164,11 @@ numbers.
     `check` settings are in `.baton/baton.json`, each off by default. Findings:
     - the source's own refusals and the board post's validation (§4.4);
     - a `depends_on` or `waits_for` entry that names no live or closed ticket of this arena
-      (another arena's qualified id is the sync's to resolve, §4.4), or a cycle across the two lists;
-    - with `check.depends_line`, a markdown ticket whose `**Depends on:**` body line — it runs
-      to the next blank line or `**Label:**` line — differs from its `depends_on`; a ticket
-      with no such line is not compared;
+      (another arena's qualified id is the sync's to resolve, §4.4), or a cycle across the two lists,
+      except the file-only checks delegated to Dibber below;
+    - for a store without Dibber configuration, with `check.depends_line`, a markdown ticket whose
+      `**Depends on:**` body line — it runs to the next blank line or `**Label:**` line — differs
+      from its `depends_on`; a ticket with no such line is not compared;
     - with `check.sections_since: "<YYYY-MM-DD>"`, a live ticket filed on or after that day
       whose `### Trust` or `### Invariants` section is absent, empty or a `_(…)_` placeholder.
       Not judged: a page (any `page`, or the older `kind: project`), a request ticket
@@ -164,6 +176,15 @@ numbers.
     - with `check.sections_from_id: "<prefix>-<n>"` beside it, a live ticket under that prefix
       numbered `n` or above that has no `_filed` line;
     - a `HOW-TICKETS-WORK.md` that differs from the release's text.
+
+    For the default reader or a custom reader declaring `dibberStore: true`, when Dibber is
+    configured, `dibber check` checks the store schema, duplicate file ids, the dependency line,
+    and missing unqualified `depends_on` targets and cycles in the store's files. If duplicate
+    Dibber ticket files stop the reader, Baton's check reports that no projection was checked
+    and defers the file finding to Dibber; the sync still refuses the projection.
+    Baton's check still validates the source and its board projection, including projected
+    dependencies whose target exists in the store but is absent from the projection, leg waits,
+    self-qualified targets, and cycles not wholly declared by the store's unqualified dependencies.
 
     A ticket's filing day is its `## Status` `_filed YYYY-MM-DD` line, else the author day of
     its file's first commit, else today; the sections check takes the later of the line and
@@ -209,10 +230,11 @@ numbers.
     `baton tickets new | claim | set | done` are refused, each naming its `dibber` command. A
     ticket is filed with `dibber new`, under the whole id Dibber's coordinator gives
     (R-BTN-199), which Dibber takes as it is, and its status written with `dibber claim | set | done`.
-    - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store` from
-      `items`, `prefix` from `ticket_prefix`, and `coordinator.next`,
+    - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store`,
+      `prefix`, and `coordinator.next`,
       `baton tickets next ticket-<prefix> --coordinator` run from the release's package. Over an existing file it adds what is
-      missing, never overwrites a value, and says what it changed.
+      missing, never overwrites a value, and says what it changed. It copies legacy
+      `items` and `ticket_prefix` into missing store settings when migrating an existing arena.
     - A course leg that files or changes a ticket runs the `dibber` its stub pins, handed to its
       agent as `BATON_DIBBER`: the host's `BATON_DIBBER`, else the release version
       `.baton/baton.json`'s `dibber` names, else the release's own; never a command a ticket or a
@@ -221,8 +243,8 @@ numbers.
       `bug-report` filing alone, on `baton-ticket/<id>` — a reserved namespace no `branch_pattern`
       may match (R-BTN-190). A leg's close still writes its marker keys itself (R-BTN-83).
   - **The "How tickets work" page.** `baton repo init` writes `HOW-TICKETS-WORK.md` into the
-    items folder, the same text in every config repository but for the id prefix, legacy patterns and
-    default project read from its `.baton/baton.json`, and writes it again when it differs.
+    store, the same text in every config repository but for the store settings, legacy patterns
+    and default project, and writes it again when it differs.
   - **The run's outcome is its line and its exit code.** `baton repo sync` ends with
     `baton: <outcome> at <sha> — <steps>`. `advanced` and `confirmed` posted, and exit 0.
     `held` — a force post refused into holding — posted nothing and exits 0. Every other
@@ -514,19 +536,24 @@ The fingerprint stores no ticket content and is an optimization, never authority
   gate: nothing is refused, held or raised for it. In the transaction that accepts a post
   moving the head, Baton reads its own record of the forge's push deliveries for the range
   (R-BTN-73), never the post's account, and records on each ticket whose file changed
-  `last_written_by: {pusher, pusher_id?, commit, at, human}`: the pusher of the newest recorded
+  `last_written_by: {pusher, pusher_id?, commit, at, landing_role?}`: the pusher of the newest recorded
   commit that changed the file. `pusher_id` is the delivery's immutable `sender.id`, `pusher`
   its login — never the commit author — and `at` the delivery's arrival.
   The GitHub App webhook secret authenticates those deliveries, and thus the pusher evidence for
-  `human` (R-BTN-73, R-BTN-136).
+  the account labels (R-BTN-73, R-BTN-136).
   - **Unknown, never assumed.** A ticket whose row the post changed with no recorded commit
     accounting for it, or whose newest recorded change is followed by a push past the recording
     bounds, is `pusher-unknown` at the accepted head. A first snapshot has no range and records
     nothing.
-  - **`human`** is decided once, in the recording transaction, against the policy then in
-    force: `true` only when `pusher_id` is recorded and equals the human identity that policy
-    names (R-BTN-188). It says a human landed the file's last change, by a push or by merging a
-    pull request that carried it, not who wrote or endorsed any of the text.
+  - **Account labels** are decided once in the recording transaction, using the deployment's
+    mapping (R-BTN-185). `landing_role` is `human_owner` or `owner_agent` when the recorded
+    `pusher_id` matches that account for the arena's config repository. Baton does not set the
+    legacy `human` authority flag. An unmatched or missing ID, or an earlier record without
+    `landing_role`, is unclassified. Changing the mapping does not relabel old records.
+    A session may report which account landed the file's last change. The label does not prove
+    who wrote or approved any line (including an owner's quote), who drove a session, or that a
+    privileged action is authorized. The claim log and `baton ticket show` print this limit
+    beside the label; the dashboard renders it as visible text beside the label too.
   - `last_written_by` is Baton's own record, no input of `row_hash`, and is served wherever
     the ticket is: the board read (§11), the dashboard's ready rows, recommendations, the claim
     answer, each heartbeat's claims and the ticket read

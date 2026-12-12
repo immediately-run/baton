@@ -1942,9 +1942,9 @@ var require_saxes = __commonJS({
 
 // src/defaults/stub-runtime.ts
 import { execFileSync as execFileSync3, spawn as spawn3 } from "node:child_process";
-import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync3, readFileSync as readFileSync3, realpathSync as canonicalPath, rmSync as rmSync4, symlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync3, readFileSync as readFileSync3, realpathSync as canonicalPath, rmSync as rmSync4, symlinkSync, writeFileSync as writeFileSync4 } from "node:fs";
 import { hostname, tmpdir as tmpdir3 } from "node:os";
-import { basename as basename2, join as join6 } from "node:path";
+import { basename as basename2, join as join7 } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // src/runner/legClient.mjs
@@ -2103,14 +2103,14 @@ var HARNESS_ADAPTERS = [
   {
     name: "opencode",
     agentCommand: `opencode run --auto --model zai-coding-plan/glm-5.3 ${quotedBriefing}`,
-    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync3, homedir: homedir2, join: join7, env }) {
-      const root = join7(env.XDG_DATA_HOME || join7(homedir2(), ".local", "share"), "opencode");
+    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync3, homedir: homedir2, join: join8, env }) {
+      const root = join8(env.XDG_DATA_HOME || join8(homedir2(), ".local", "share"), "opencode");
       const dashed = checkout.split("/").join("-");
-      const paths = [join7(root, "opencode.db"), join7(root, "opencode.db-wal"), join7(root, "opencode.db-shm"), join7(root, "project", dashed)];
-      const snapshots = join7(root, "snapshot");
+      const paths = [join8(root, "opencode.db"), join8(root, "opencode.db-wal"), join8(root, "opencode.db-shm"), join8(root, "project", dashed)];
+      const snapshots = join8(root, "snapshot");
       const key = createHash3("sha1").update(checkout).digest("hex");
       try {
-        for (const instance of readdirSync3(snapshots)) paths.push(join7(snapshots, instance, key));
+        for (const instance of readdirSync3(snapshots)) paths.push(join8(snapshots, instance, key));
       } catch {
       }
       return paths;
@@ -2120,11 +2120,11 @@ var HARNESS_ADAPTERS = [
   {
     name: "claude-code",
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths(checkout, { homedir: homedir2, join: join7, readdirSync: readdirSync3, realpathSync: realpathSync4, env }) {
-      const projects = join7(env.CLAUDE_CONFIG_DIR || join7(homedir2(), ".claude"), "projects");
+    activityPaths(checkout, { homedir: homedir2, join: join8, readdirSync: readdirSync3, realpathSync: realpathSync4, env }) {
+      const projects = join8(env.CLAUDE_CONFIG_DIR || join8(homedir2(), ".claude"), "projects");
       const override = env.CLAUDE_CODE_PROJECT_DIR_NAME;
       if (override && override !== "." && override !== ".." && !/[\\/]/.test(override)) {
-        return [join7(projects, override)];
+        return [join8(projects, override)];
       }
       let cwd = checkout;
       try {
@@ -2132,10 +2132,10 @@ var HARNESS_ADAPTERS = [
       } catch {
       }
       const key = cwd.replace(/[^a-zA-Z0-9]/g, "-");
-      if (key.length <= 200) return [join7(projects, key)];
+      if (key.length <= 200) return [join8(projects, key)];
       const prefix = key.slice(0, 200) + "-";
       try {
-        return readdirSync3(projects, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => join7(projects, entry.name));
+        return readdirSync3(projects, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => join8(projects, entry.name));
       } catch {
         return [];
       }
@@ -2329,22 +2329,6 @@ function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
   return ticks * 1e3 / ticksPerSecond;
 }
 
-// src/defaults/dibber.ts
-var DIBBER_VERSION = "0.7.1";
-var DIBBER_PACKAGE = "@immediately-run/dibber";
-var VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,32})?$/;
-function dibberVersion(settings) {
-  const v = settings.dibber;
-  if (v == null) return DIBBER_VERSION;
-  if (typeof v !== "string" || !VERSION.test(v)) throw new Error(`.baton/baton.json's dibber is ${JSON.stringify(v)}, not a release version (such as "${DIBBER_VERSION}") \u2014 it pins @immediately-run/dibber, it never names a command`);
-  return v;
-}
-function dibberWords(settings, env = process.env) {
-  const host = env.BATON_DIBBER?.trim();
-  if (host) return splitWords(host);
-  return ["npx", "--yes", `${DIBBER_PACKAGE}@${dibberVersion(settings)}`];
-}
-
 // src/defaults/git.mjs
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -2479,6 +2463,22 @@ var gitText = (root, ...args) => git(root, args).trim();
 function gitBuffer(root, args, options = {}) {
   const { input } = options;
   return gitSync(root, args, options, { stdio: [input == null ? "ignore" : "pipe", "pipe", "pipe"], input });
+}
+
+// src/defaults/dibber.ts
+var DIBBER_VERSION = "0.7.1";
+var DIBBER_PACKAGE = "@immediately-run/dibber";
+var VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,32})?$/;
+function dibberVersion(settings) {
+  const v = settings.dibber;
+  if (v == null) return DIBBER_VERSION;
+  if (typeof v !== "string" || !VERSION.test(v)) throw new Error(`.baton/baton.json's dibber is ${JSON.stringify(v)}, not a release version (such as "${DIBBER_VERSION}") \u2014 it pins @immediately-run/dibber, it never names a command`);
+  return v;
+}
+function dibberWords(settings, env = process.env) {
+  const host = env.BATON_DIBBER?.trim();
+  if (host) return splitWords(host);
+  return ["npx", "--yes", `${DIBBER_PACKAGE}@${dibberVersion(settings)}`];
 }
 
 // src/defaults/read-only-workspace.ts
@@ -3329,6 +3329,7 @@ function siblingCiOf(facts) {
   if (facts.some((f) => f.checks.length === 0 || f.checks.some((c) => c == null))) return "running";
   return "green";
 }
+var isReviewRound = (leg) => leg === "review" || leg === "review-resolution";
 var UNREACHABLE = "run-tests-unreachable";
 function branchMatches(pattern, branch) {
   const p = pattern.toLowerCase();
@@ -3730,7 +3731,55 @@ fragment BatonComments on IssueCommentConnection { pageInfo { hasNextPage endCur
 var GITHUB_SYNC_QUERIES = Object.freeze([PR_DETAIL, PR_COMMENTS]);
 
 // src/defaults/forges/github-facts.ts
+var CANNOT_PUSH = /* @__PURE__ */ new Set(["NONE", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN"]);
+var PUSHERS = /* @__PURE__ */ new Set(["admin", "write"]);
+var githubCanHavePushPermission = (association) => !CANNOT_PUSH.has(String(association));
+var githubPushPermission = (permission) => PUSHERS.has(String(permission));
 var githubHeadInBase = (pr) => sameRepository(pr.head?.repo?.id, pr.base?.repo?.id) || typeof pr.head?.repo?.node_id === "string" && pr.head.repo.node_id !== "" && pr.head.repo.node_id === pr.base?.repo?.node_id;
+
+// src/defaults/forges/github-review-conversation.ts
+async function githubReviewConversation(path, number2, pusherIds, list, read) {
+  const root = `/repos/${path}`;
+  const reviews = await list(`${root}/pulls/${number2}/reviews`);
+  const comments = await list(`${root}/issues/${number2}/comments`);
+  const inline = await list(`${root}/pulls/${number2}/comments`);
+  const permissions = /* @__PURE__ */ new Map();
+  const verdicts = [];
+  for (const [items, native] of [[reviews, true], [comments, false]]) {
+    for (const raw of items) {
+      const author = field(raw, "user", "login");
+      const url = field(raw, "html_url");
+      const at = field(raw, native ? "submitted_at" : "created_at");
+      if (typeof author !== "string" || !/^[\w-]+(?:\[bot\])?$/.test(author) || typeof at !== "string") continue;
+      const state = native ? field(raw, "state") : "COMMENTED";
+      if (state !== "APPROVED" && state !== "CHANGES_REQUESTED" && state !== "COMMENTED") continue;
+      const body = native ? void 0 : field(raw, "body");
+      if (!native && !uneditedGithubComment(raw)) continue;
+      const head = native ? field(raw, "commit_id") : void 0;
+      const fact = {
+        state,
+        author,
+        submittedAt: Date.parse(at),
+        body: typeof body === "string" ? body : void 0,
+        url: typeof url === "string" ? url : void 0,
+        headSha: typeof head === "string" ? head : void 0
+      };
+      if (!Number.isFinite(fact.submittedAt) || !verdictOf(fact)) continue;
+      const id = field(raw, "user", "id");
+      if (id != null && pusherIds.includes(String(id))) {
+        verdicts.push(fact);
+        continue;
+      }
+      if (!githubCanHavePushPermission(field(raw, "author_association"))) continue;
+      if (!permissions.has(author)) {
+        const permission = await read(`${root}/collaborators/${encodeURIComponent(author)}/permission`).catch(() => null);
+        permissions.set(author, githubPushPermission(field(permission, "permission")));
+      }
+      if (permissions.get(author)) verdicts.push(fact);
+    }
+  }
+  return { verdicts, reviews, comments, inline };
+}
 
 // src/defaults/forges/rest-facts.ts
 var time = (v) => Date.parse(String(v));
@@ -3974,6 +4023,16 @@ function forgeClient(repo, opts = {}, reader) {
     gitea: "state=all&sort=recentupdate"
   }[repo.forge];
   return {
+    ...repo.forge === "github" ? { reviewConversation: (number2, pusherIds) => {
+      if (!prNumber(number2)) throw new Error("invalid PR number");
+      return githubReviewConversation(
+        path,
+        number2,
+        pusherIds,
+        (endpoint) => cliApi ? githubCliList(cliApi, endpoint) : all(endpoint),
+        async (endpoint) => cliApi ? cliApi(endpoint) : api.request(endpoint)
+      );
+    } } : {},
     async openPr(pr) {
       const payload = adapter.openBody(pr);
       const url = field(cliApi ? cliApi(pulls2, payload) : await api.request(pulls2, payload), adapter.url);
@@ -4061,9 +4120,10 @@ function forgeClient(repo, opts = {}, reader) {
     async readPr(number2) {
       if (!prNumber(number2)) throw new Error("invalid PR number");
       const endpoint = `${pulls2}/${number2}`;
-      const pr = adapter.head(cliApi ? cliApi(endpoint) : await api.request(endpoint));
+      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
+      const pr = adapter.head(raw);
       if (pr.number !== number2) throw new Error("forge answered for a different PR");
-      return pr;
+      return { ...pr, state: adapter.restFacts?.state(raw) ?? githubPrState(raw) };
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
@@ -4909,82 +4969,9 @@ async function closeTicket(ctx, result, run2 = exec) {
   }
 }
 
-// src/defaults/pr-close.ts
-var COMMENTING_LEGS = /* @__PURE__ */ new Set(["review", "review-resolution", "adjudicate", "conclude"]);
-var verdictLine = (verdict) => `<!-- baton:verdict ${verdict} -->`;
-function commentLine(leg, result) {
-  if (leg === "review" || leg === "review-resolution") {
-    if (leg === "review" && result.verdict === "owner" && recordedQuestion(checkOutputs(result.outputs))) {
-      return verdictLine("changes");
-    }
-    if (result?.verdict !== "approve" && result?.verdict !== "changes") {
-      throw new LegError("error.contract-output", `the review returned no verdict (approve or changes), got ${JSON.stringify(result?.verdict)}`);
-    }
-    return verdictLine(result.verdict);
-  }
-  if (leg === "adjudicate") {
-    if (result?.adjudication !== "merge" && result?.adjudication !== "owner") {
-      throw new LegError("error.contract-output", `the adjudication returned neither merge nor owner, got ${JSON.stringify(result?.adjudication)}`);
-    }
-    return `<!-- baton:adjudicated ${result.adjudication} -->`;
-  }
-  if (leg === "conclude") return "<!-- baton:concluded -->";
-  return null;
-}
-var MARKER_LEGS = /* @__PURE__ */ new Set(["converse", "address"]);
-async function prClose(ctx, result, run2 = exec) {
-  if (ctx.leg === "fix" && result.reached === "fixed" && result.fixHead !== void 0) {
-    if (typeof result.fixHead !== "string" || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError("error.contract-output", "the fix leg returned no valid remote PR head");
-    return result.fixHead;
-  }
-  const comment = commentLine(ctx.leg, result);
-  if (comment != null) {
-    const blockers = ctx.leg === "review" && result.verdict === "changes" && Number.isSafeInteger(result.openBlockers) && result.openBlockers > 0 ? `Blocking findings: ${result.openBlockers}` : null;
-    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, blockers].filter(Boolean).join("\n");
-    if (result?.pr != null && !(typeof result.pr === "string" && PR_URL.test(result.pr))) throw new LegError("error.contract-output", `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
-    const opts = { run: run2, checkout: ctx.checkout, ...!ctx.forge_home ? { env: {} } : {} };
-    if (typeof result.pr === "string") {
-      const ref = parsePrUrl(result.pr);
-      const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;
-      const named = legacy && ref ? { repo: legacy, number: Number(ref.number) } : targetPr(ctx, result.pr);
-      if (!named) throw new LegError("error.contract-output", "the named PR does not belong to a registered forge repository");
-      return forgeClient(named.repo, opts).comment(named.number, body);
-    }
-    const repo = ctx.forge_home ? targetOf(ctx) : fromRemote(run2("git", ["remote", "get-url", "origin"], ctx.checkout), true);
-    if (!repo) throw new LegError("error.contract-output", "the checkout\u2019s repository has no PR conversation");
-    const client = forgeClient(repo, opts);
-    const branch = run2("git", ["branch", "--show-current"], ctx.checkout);
-    const prs = branch ? ctx.leg === "conclude" ? await client.listPrs(branch) : await client.listOpenPrs(branch) : [];
-    const matches2 = prs.filter((p) => p.sameRepository !== false);
-    if (matches2.length !== 1) throw new LegError("error.contract-output", "the checkout branch does not name exactly one eligible PR; name its URL explicitly");
-    return client.comment(matches2[0].number, body);
-  }
-  if (typeof result?.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", `the ${ctx.leg} leg returned no station reached`);
-  if (ctx.leg === "implement" && result.reached === "delivered") {
-    if (typeof result.delivered !== "string" || !/^[0-9a-f]{40}$/.test(result.delivered)) throw new LegError("error.contract-output", `the implement leg reached delivered naming no verified commit, got ${JSON.stringify(result.delivered)}`);
-    return result.delivered;
-  }
-  if (!MARKER_LEGS.has(ctx.leg)) return run2("git", ["rev-parse", "HEAD"], ctx.checkout);
-  return closeTicket({ ...ctx, heading: false }, result, run2);
-}
-async function testsClose(ctx, result, run2 = exec) {
-  if (result?.reached === "merged" && result.next === null && result.tests === void 0) return null;
-  if (result?.tests === "ci") {
-    const next = result.reached === "reviewed" || result.reached === "adjudicated" ? "merge" : "review";
-    if (result.next !== next && result.next !== null || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
-    return null;
-  }
-  if (result?.tests !== "green" && result?.tests !== "red") {
-    throw new LegError("error.contract-output", `the run-tests gate returned neither green nor red, got ${JSON.stringify(result?.tests)}`);
-  }
-  if (typeof result?.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate returned no station reached");
-  const sha3 = /^[0-9a-f]{40}$/;
-  if (typeof result.branch !== "string" || result.branch === "" || result.branch.startsWith("-")) throw new LegError("error.contract-output", "the run-tests gate returned no PR branch it tested");
-  if (typeof result.tested !== "string" || !sha3.test(result.tested)) throw new LegError("error.contract-output", "the run-tests gate returned no tested head");
-  if (typeof result.marker !== "string" || !sha3.test(result.marker)) throw new LegError("error.contract-output", "the run-tests gate returned no marker commit");
-  await retryPush(() => run2("git", ["push", "origin", `${result.marker}:refs/heads/${result.branch}`], ctx.checkout, { timeoutMs: GIT_TIMEOUT_MS }));
-  return result.marker;
-}
+// src/defaults/review-scope.ts
+import { writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join6 } from "node:path";
 
 // src/defaults/outside-work.ts
 var repoName = (name) => name.toLowerCase().replace(/\.git$/, "");
@@ -5449,6 +5436,218 @@ function deliveredDetail(shas, evidence) {
   return text.length <= 200 ? text : `${text.slice(0, 199)}\u2026`;
 }
 
+// src/defaults/review-scope.ts
+var SHA3 = /^[a-f0-9]{40}$/;
+var HEADS_PREFIX = "baton: reviewed-heads ";
+function reviewedHeadsLine(heads) {
+  return heads?.length ? HEADS_PREFIX + JSON.stringify(heads) : null;
+}
+function recordedHead(verdict, pr) {
+  const line = verdict.body?.split("\n").find((l) => l.startsWith(HEADS_PREFIX));
+  if (!line) return void 0;
+  try {
+    const heads = JSON.parse(line.slice(HEADS_PREFIX.length));
+    if (!Array.isArray(heads)) return void 0;
+    const head = heads.find((h) => h?.pr === pr)?.head;
+    return typeof head === "string" && SHA3.test(head) ? head : void 0;
+  } catch {
+    return void 0;
+  }
+}
+async function reviewPrs(ask, run2, log, previous) {
+  const legacy = () => {
+    try {
+      return fromRemote(run2("git", ["remote", "get-url", "origin"], ask.checkout), true);
+    } catch {
+      return null;
+    }
+  };
+  const home = ask.forge_home ? targetOf(ask) : legacy();
+  const homePath = ask.forge_home?.path ?? home?.path;
+  const siblings = new Set((ask.repositories ?? []).map((p) => p.toLowerCase()));
+  if (homePath) siblings.delete(homePath.toLowerCase());
+  const targets = [home, ...[...siblings].map((p) => ask.forge_home ? targetOf(ask, p) : home && fromRemote(`${new URL(home.webBase).origin}/${p}`, true))];
+  const prs = [];
+  const previousPage = previous?.split("#")[0];
+  for (const repo of targets) {
+    if (!repo || ask.scope && !ask.scope.includes(repo.path.toLowerCase())) continue;
+    const client = forgeClient(repo, { run: run2, checkout: ask.checkout });
+    const pusherIds = (ask.forge_pushers ?? []).filter((p) => p.host === new URL(repo.webBase).host).map((p) => p.id);
+    const prefix = `${repo.webBase}${FORGE_SHAPES[repo.forge].pr}`;
+    try {
+      const open = await client.listOpenPrs();
+      const inputs = open.map((pr) => ({ pr, merged: false }));
+      const priorNumber = previousPage?.toLowerCase().startsWith(prefix.toLowerCase()) ? previousPage.slice(prefix.length) : "";
+      if (client.reviewConversation && /^[1-9]\d*$/.test(priorNumber) && !open.some((pr) => String(pr.number) === priorNumber)) {
+        try {
+          const pr = await client.readPr(Number(priorNumber));
+          if (pr.state === "merged") inputs.push({ pr, merged: true });
+        } catch {
+          log(`cannot read PR for the previous verdict in ${repo.path}; use the forge directly`);
+        }
+      }
+      for (const { pr, merged } of inputs.sort((a, b) => a.pr.number - b.pr.number)) {
+        if (!owns(ask, homePath ?? null, repo.path, pr) || !SHA3.test(pr.headRefOid)) continue;
+        const url = `${prefix}${pr.number}`;
+        const isHome = repo.path === home?.path && repo.webBase === home.webBase;
+        prs.push({
+          pr: url,
+          head: pr.headRefOid,
+          checkout: ask.checkout,
+          merged,
+          remote: isHome ? "origin" : `${repo.webBase}.git`,
+          ref: pr.sameRepository ? `refs/heads/${pr.headRefName}` : repo.forge === "github" ? `refs/pull/${pr.number}/head` : null,
+          conversation: client.reviewConversation && (() => client.reviewConversation(pr.number, pusherIds))
+        });
+      }
+    } catch {
+      log(`cannot read review PRs in ${repo.path}; use the forge directly`);
+    }
+  }
+  return prs;
+}
+function deltaFor(pr, since, file, run2) {
+  const git2 = (...args) => run2("git", ["--no-replace-objects", ...args], pr.checkout);
+  try {
+    git2("merge-base", "--is-ancestor", since, pr.head);
+  } catch {
+    if (!pr.ref) throw new Error("no fetchable PR ref");
+    git2("check-ref-format", pr.ref);
+    git2("fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--refmap=", "--", pr.remote, pr.ref);
+    git2("merge-base", "--is-ancestor", since, pr.head);
+  }
+  const patch = gitBuffer(
+    pr.checkout,
+    ["--no-replace-objects", "diff", "--no-ext-diff", "--no-textconv", "--binary", `${since}..${pr.head}`, "--"],
+    { maxBuffer: 64 * 1024 * 1024, timeoutMs: 3e4 }
+  );
+  writeFileSync3(file, patch);
+}
+async function reviewScope(prs, opts, run2) {
+  const conversations = /* @__PURE__ */ new Map();
+  for (const pr of prs) {
+    if (!pr.conversation) continue;
+    try {
+      conversations.set(pr.pr, await pr.conversation());
+    } catch {
+      opts.log(`cannot read review conversation for ${pr.pr}; use the forge directly`);
+    }
+  }
+  if (!conversations.size) return {};
+  const priorPr = opts.previous?.split("#")[0];
+  const previous = priorPr ? conversations.get(priorPr)?.verdicts.find((v) => v.url === opts.previous) : void 0;
+  const env = {};
+  const open = prs.filter((pr) => !pr.merged);
+  const manifest = open.map((pr, i) => {
+    const since = previous && (recordedHead(previous, pr.pr) ?? (pr.pr === priorPr ? previous.headSha : void 0));
+    let delta = null;
+    if (since && SHA3.test(since)) {
+      env[open.length === 1 ? "BATON_REVIEW_SINCE" : `BATON_REVIEW_SINCE_${i + 1}`] = since;
+      const file = join6(opts.dir, `review-${i + 1}.diff`);
+      try {
+        deltaFor(pr, since, file, run2);
+        delta = file;
+      } catch {
+        opts.log(`cannot read delta for ${pr.pr}: reviewed head ${since} is unreachable from ${pr.head} or git diff failed; read the whole change`);
+      }
+    }
+    return { pr: pr.pr, head: pr.head, delta };
+  });
+  if (manifest.some((item) => item.delta !== null)) {
+    if (manifest.length === 1) env.BATON_REVIEW_DELTA = manifest[0].delta;
+    else {
+      env.BATON_REVIEW_DELTA = join6(opts.dir, "review-deltas.json");
+      writeFileSync3(env.BATON_REVIEW_DELTA, JSON.stringify(manifest));
+    }
+  }
+  env.BATON_REVIEW_OPEN = join6(opts.dir, "review-open.json");
+  writeFileSync3(env.BATON_REVIEW_OPEN, JSON.stringify([...open, ...prs.filter((pr) => pr.merged)].map(({ pr, head, merged }) => {
+    const local = conversations.get(pr);
+    return { pr, head, merged, conversation: local ? { reviews: local.reviews, comments: local.comments, inline: local.inline } : null };
+  })));
+  return env;
+}
+
+// src/defaults/pr-close.ts
+var COMMENTING_LEGS = /* @__PURE__ */ new Set(["review", "review-resolution", "adjudicate", "conclude"]);
+var verdictLine = (verdict) => `<!-- baton:verdict ${verdict} -->`;
+function commentLine(leg, result) {
+  if (leg === "review" || leg === "review-resolution") {
+    if (leg === "review" && result.verdict === "owner" && recordedQuestion(checkOutputs(result.outputs))) {
+      return verdictLine("changes");
+    }
+    if (result?.verdict !== "approve" && result?.verdict !== "changes") {
+      throw new LegError("error.contract-output", `the review returned no verdict (approve or changes), got ${JSON.stringify(result?.verdict)}`);
+    }
+    return verdictLine(result.verdict);
+  }
+  if (leg === "adjudicate") {
+    if (result?.adjudication !== "merge" && result?.adjudication !== "owner") {
+      throw new LegError("error.contract-output", `the adjudication returned neither merge nor owner, got ${JSON.stringify(result?.adjudication)}`);
+    }
+    return `<!-- baton:adjudicated ${result.adjudication} -->`;
+  }
+  if (leg === "conclude") return "<!-- baton:concluded -->";
+  return null;
+}
+var MARKER_LEGS = /* @__PURE__ */ new Set(["converse", "address"]);
+async function prClose(ctx, result, run2 = exec) {
+  if (ctx.leg === "fix" && result.reached === "fixed" && result.fixHead !== void 0) {
+    if (typeof result.fixHead !== "string" || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError("error.contract-output", "the fix leg returned no valid remote PR head");
+    return result.fixHead;
+  }
+  const comment = commentLine(ctx.leg, result);
+  if (comment != null) {
+    const blockers = ctx.leg === "review" && result.verdict === "changes" && Number.isSafeInteger(result.openBlockers) && result.openBlockers > 0 ? `Blocking findings: ${result.openBlockers}` : null;
+    const heads = ctx.leg === "review" ? reviewedHeadsLine(result.reviewedHeads) : null;
+    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, blockers, heads].filter(Boolean).join("\n");
+    if (result?.pr != null && !(typeof result.pr === "string" && PR_URL.test(result.pr))) throw new LegError("error.contract-output", `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
+    const opts = { run: run2, checkout: ctx.checkout, ...!ctx.forge_home ? { env: {} } : {} };
+    const reviewed = ctx.leg === "review" && result.pr == null && Array.isArray(result.reviewedHeads) ? [...new Set(result.reviewedHeads.map((h) => h?.pr).filter((u) => typeof u === "string" && PR_URL.test(u)))] : [];
+    if (result.pr == null && reviewed.length === 1) result = { ...result, pr: reviewed[0] };
+    if (typeof result.pr === "string") {
+      const ref = parsePrUrl(result.pr);
+      const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;
+      const named = legacy && ref ? { repo: legacy, number: Number(ref.number) } : targetPr(ctx, result.pr);
+      if (!named) throw new LegError("error.contract-output", "the named PR does not belong to a registered forge repository");
+      return forgeClient(named.repo, opts).comment(named.number, body);
+    }
+    const repo = ctx.forge_home ? targetOf(ctx) : fromRemote(run2("git", ["remote", "get-url", "origin"], ctx.checkout), true);
+    if (!repo) throw new LegError("error.contract-output", "the checkout\u2019s repository has no PR conversation");
+    const client = forgeClient(repo, opts);
+    const branch = run2("git", ["branch", "--show-current"], ctx.checkout);
+    const prs = branch ? ctx.leg === "conclude" ? await client.listPrs(branch) : await client.listOpenPrs(branch) : [];
+    const matches2 = prs.filter((p) => p.sameRepository !== false);
+    if (matches2.length !== 1) throw new LegError("error.contract-output", "the checkout branch does not name exactly one eligible PR; name its URL explicitly");
+    return client.comment(matches2[0].number, body);
+  }
+  if (typeof result?.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", `the ${ctx.leg} leg returned no station reached`);
+  if (ctx.leg === "implement" && result.reached === "delivered") {
+    if (typeof result.delivered !== "string" || !/^[0-9a-f]{40}$/.test(result.delivered)) throw new LegError("error.contract-output", `the implement leg reached delivered naming no verified commit, got ${JSON.stringify(result.delivered)}`);
+    return result.delivered;
+  }
+  if (!MARKER_LEGS.has(ctx.leg)) return run2("git", ["rev-parse", "HEAD"], ctx.checkout);
+  return closeTicket({ ...ctx, heading: false }, result, run2);
+}
+async function testsClose(ctx, result, run2 = exec) {
+  if (result?.reached === "merged" && result.next === null && result.tests === void 0) return null;
+  if (result?.tests === "ci") {
+    const next = result.reached === "reviewed" || result.reached === "adjudicated" ? "merge" : "review";
+    if (result.next !== next && result.next !== null || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
+    return null;
+  }
+  if (result?.tests !== "green" && result?.tests !== "red") {
+    throw new LegError("error.contract-output", `the run-tests gate returned neither green nor red, got ${JSON.stringify(result?.tests)}`);
+  }
+  if (typeof result?.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate returned no station reached");
+  const sha3 = /^[0-9a-f]{40}$/;
+  if (typeof result.branch !== "string" || result.branch === "" || result.branch.startsWith("-")) throw new LegError("error.contract-output", "the run-tests gate returned no PR branch it tested");
+  if (typeof result.tested !== "string" || !sha3.test(result.tested)) throw new LegError("error.contract-output", "the run-tests gate returned no tested head");
+  if (typeof result.marker !== "string" || !sha3.test(result.marker)) throw new LegError("error.contract-output", "the run-tests gate returned no marker commit");
+  await retryPush(() => run2("git", ["push", "origin", `${result.marker}:refs/heads/${result.branch}`], ctx.checkout, { timeoutMs: GIT_TIMEOUT_MS }));
+  return result.marker;
+}
+
 // src/defaults/stub-config.ts
 function positionOf(spec, answer, run2 = 1, reviewLimit = Infinity) {
   if (spec.reconcile) throw new Error("a reconcile leg's position is its checked answer, not a static one");
@@ -5768,21 +5967,28 @@ function previousConflict(ctx) {
   }
 }
 function recordedRed(ctx, head) {
+  const redOf = (marker) => {
+    if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return void 0;
+    try {
+      if (!isAncestor(ctx.checkout, marker, head)) return void 0;
+      const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
+      const tree = trailers["Baton-Tested-Tree"];
+      return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree } : void 0;
+    } catch {
+      return void 0;
+    }
+  };
+  const earlier = (ctx.previous_attempts ?? []).reduce((n, attempt) => n + attempt.legs.length, 0);
+  for (const leg of [...(ctx.snapshot?.path ?? []).slice(earlier)].reverse()) {
+    if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate") return void 0;
+    if (leg.leg === "run-tests") return redOf(leg.evidence);
+  }
   for (const attempt of ctx.previous_attempts ?? []) {
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== "finished") continue;
       if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate") return void 0;
       if (leg.leg !== "run-tests") continue;
-      const marker = leg.evidence;
-      if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return void 0;
-      try {
-        if (!isAncestor(ctx.checkout, marker, head)) return void 0;
-        const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
-        const tree = trailers["Baton-Tested-Tree"];
-        return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree } : void 0;
-      } catch {
-        return void 0;
-      }
+      return redOf(leg.evidence);
     }
   }
   return void 0;
@@ -5843,7 +6049,7 @@ function hasPath(checkout, sha3, rel) {
 }
 function ticketTextOf({ ticket, checkout }) {
   try {
-    return ticket.file ? readFileSync3(ticket.file, "utf8") : ticket.path ? readFileSync3(join6(checkout, ticket.path), "utf8") : null;
+    return ticket.file ? readFileSync3(ticket.file, "utf8") : ticket.path ? readFileSync3(join7(checkout, ticket.path), "utf8") : null;
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
     throw new LegError("error.spec", `the leg cannot read its ticket file: ${e.message}`);
@@ -5938,10 +6144,10 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
       const overrideSha = ctx.signed_control?.overrides;
       const readSha = !spec.tests && typeof overrideSha === "string" && overrideSha !== "" ? overrideSha : sha3;
       if (!hasPath(ctx.checkout, readSha, overridePath)) return standard2(ctx);
-      const dir = mkdtempSync3(join6(tmpdir3(), "baton-override-"));
+      const dir = mkdtempSync3(join7(tmpdir3(), "baton-override-"));
       try {
-        const file = join6(dir, basename2(overridePath));
-        writeFileSync3(file, show(ctx.checkout, readSha, overridePath));
+        const file = join7(dir, basename2(overridePath));
+        writeFileSync4(file, show(ctx.checkout, readSha, overridePath));
         const mod = await import(pathToFileURL(file).href);
         if (typeof mod.run !== "function") throw new LegError("error.spec", overridePath + " exports no run(ctx, standard)");
         return await mod.run(ctx, standard2);
@@ -5978,7 +6184,8 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const settingsSha = typeof ctx.signed_control?.agent_command === "string" && ctx.signed_control.agent_command !== "" ? ctx.signed_control.agent_command : sha3;
   const settings = JSON.parse(show(ctx.checkout, settingsSha, ".baton/baton.json"));
   const entry = courseEntry(settings, course);
-  const ticketText = verify || pushes || reconcile ? ticketTextOf(ctx) : null;
+  const review = course === "create-pr" && leg === "review";
+  const ticketText = verify || pushes || reconcile || review ? ticketTextOf(ctx) : null;
   const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === "create-pr" && leg === "fix";
   const merge = course === "create-pr" && leg === "merge";
@@ -6136,10 +6343,24 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     OUTPUT_MAX
   ) : null;
   const cwd = workspace?.cwd ?? ctx.checkout;
-  const dir = workspace || text == null ? null : mkdtempSync3(join6(tmpdir3(), "baton-leg-"));
-  const instructions = workspace?.instructions ?? (dir == null ? "" : join6(dir, `${leg}.md`));
+  const dir = workspace || text == null && !review ? null : mkdtempSync3(join7(tmpdir3(), "baton-leg-"));
+  const instructions = workspace?.instructions ?? (dir == null || text == null ? "" : join7(dir, `${leg}.md`));
   try {
-    if (dir != null && text != null) writeFileSync3(instructions, text);
+    const logScope = (msg) => process.stderr.write(`${heading}${msg}
+`);
+    const laterReview = review && (ctx.run ?? 1) > 1;
+    const previous = laterReview ? ctx.snapshot?.path?.findLast((a) => isReviewRound(a.leg) && a.evidence)?.evidence ?? ctx.previous_attempts?.flatMap((a) => [...a.legs].reverse()).find((a) => isReviewRound(a.leg) && a.outcome === "finished")?.evidence : void 0;
+    const reviewInputs = review && dir && !ctx.replay ? await reviewPrs({ ...ctx, repositories, branchPatterns: patterns, prRefs: ticketPrRefs(ticketText) }, legRun, logScope, previous) : [];
+    const reviewedHeads = reviewInputs.filter((pr) => !pr.merged).map(({ pr, head }) => ({ pr, head }));
+    const scope = dir && laterReview && !ctx.replay ? await reviewScope(reviewInputs, { dir, previous, log: logScope }, legRun) : {};
+    if (text != null && reviewedHeads.length) {
+      text += `
+
+Review the following pushed PR heads, one per line. If any of these heads has moved when you check out the PRs, do not give a verdict on this run.
+${reviewedHeads.map(({ pr, head }) => `${pr} ${head}`).join("\n")}
+`;
+    }
+    if (dir != null && text != null) writeFileSync4(instructions, text);
     const [command, ...words] = agentWords;
     if (command === void 0) throw new LegError("error.spec", ".baton/baton.json names no agent_command to run");
     const envWrapper = process.env.BATON_AGENT_WRAPPER;
@@ -6153,7 +6374,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     }
     if (process.env.BATON_VERBOSE) process.stderr.write(heading + "agent_command: " + agentCommand + (wrapper != null ? "; wrapper: " + wrapper : "") + "; argv: " + argv2.join(" ") + "\n");
     const startedAt = (/* @__PURE__ */ new Date()).getTime();
-    const wrapperLog = join6(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
+    const wrapperLog = join7(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
     const adapterPaths = runtimeAgentActivityPaths(ctx.agent_activity, agentWords, cwd, restricted ? restricted.env : process.env);
     const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
@@ -6163,7 +6384,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         cwd,
         stdio: ["ignore", "pipe", "pipe"],
         env: {
-          ...restricted ? restricted.env : process.env,
+          ...Object.fromEntries(Object.entries(restricted ? restricted.env : process.env).filter(([name]) => !/^BATON_REVIEW_(?:SINCE(?:_\d+)?|DELTA|OPEN)$/.test(name))),
           ...workspace ? { PWD: cwd } : {},
           BATON_COURSE: course,
           BATON_LEG: leg,
@@ -6295,9 +6516,9 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     });
     const passCount = Number.isInteger(ctx.passes) && ctx.passes > 1 ? Math.min(ctx.passes, 4) : 1;
     const runPasses = async () => {
-      const outDir = mkdtempSync3(join6(tmpdir3(), "baton-passes-"));
+      const outDir = mkdtempSync3(join7(tmpdir3(), "baton-passes-"));
       try {
-        const files = Array.from({ length: passCount }, (_, n) => join6(outDir, `pass-${n}.json`));
+        const files = Array.from({ length: passCount }, (_, n) => join7(outDir, `pass-${n}.json`));
         if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${passCount} blind passes in parallel, then a merge (B-433)
 `);
         await Promise.all(files.map((file, n) => runOnce({ BATON_PASS: String(n), BATON_REVIEW_MODE: "pass", BATON_PASS_OUTPUT: file }).catch((e) => {
@@ -6329,7 +6550,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     }, legRun);
     let received;
     try {
-      received = passCount > 1 ? await runPasses() : await runOnce({});
+      received = passCount > 1 ? await runPasses() : await runOnce(scope);
     } catch (e) {
       if (verify === "pr" && e instanceof AgentExitError && !ctx.signal?.aborted) {
         try {
@@ -6450,6 +6671,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         ...question ? { outputs: [question] } : {},
         ...on ? { pr: on } : {},
         ...fixHead ? { fixHead } : {},
+        ...reviewedHeads.length ? { reviewedHeads } : {},
         ...openBlockers != null ? { openBlockers } : {},
         ...fixDetail ? { suspend: true, detail: fixDetail } : {},
         ...concluded
@@ -6491,7 +6713,7 @@ function lockfileChanged(home, tree, snapshot) {
   const names = ["package-lock.json", "npm-shrinkwrap.json"];
   if (gitAt(tree, ["diff", "--name-only", snapshot, "HEAD", "--", ...names]).trim()) return true;
   const lock = (root, name) => {
-    const path = join6(root, name);
+    const path = join7(root, name);
     return lstatSync2(path, { throwIfNoEntry: false })?.isFile() ? readFileSync3(path) : null;
   };
   return names.some((name) => {
@@ -6610,8 +6832,8 @@ async function checkCandidate(ctx, { branch, oid: oid2 }, sha3, script, rerun) {
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.checkout, branch, oid2);
   const git2 = (...args) => gitAt(ctx.checkout, args);
-  const dir = mkdtempSync3(join6(canonicalPath(tmpdir3()), "baton-run-tests-"));
-  const tree = join6(dir, "tree");
+  const dir = mkdtempSync3(join7(canonicalPath(tmpdir3()), "baton-run-tests-"));
+  const tree = join7(dir, "tree");
   let verdict;
   let candidateTree = "conflict";
   try {
@@ -6623,7 +6845,7 @@ async function checkCandidate(ctx, { branch, oid: oid2 }, sha3, script, rerun) {
       candidateTree = gitAt(tree, ["rev-parse", `${candidate}^{tree}`]).trim();
       const bound = runTestsBound();
       prepareCandidateTests(ctx.checkout, tree, sha3, script, branch);
-      const report = rerun && join6(dir, "tests.xml");
+      const report = rerun && join7(dir, "tests.xml");
       if (report) rmSync4(report, { force: true });
       verdict = verdictOf2(tree, script, bound, report);
       if (rerun && report && verdict.tests === "red" && verdict.reported) {
@@ -6631,7 +6853,7 @@ async function checkCandidate(ctx, { branch, oid: oid2 }, sha3, script, rerun) {
         let files;
         const passed = [];
         for (let i = 0; fits(bound.ms) && (!files || i < files.length); i++) {
-          const isolated = join6(dir, `rerun-${i}`);
+          const isolated = join7(dir, `rerun-${i}`);
           try {
             git2("worktree", "add", "-q", "--detach", isolated, candidate);
             files ??= timeoutFiles(report, isolated, rerun.timeout, tree);
@@ -6678,16 +6900,16 @@ function prepareCandidateTests(home, tree, snapshot, script, branch) {
 ${tail}`);
     }
   } else {
-    const modules = join6(home, "node_modules");
-    if (existsSync(modules) && !existsSync(join6(tree, "node_modules"))) symlinkSync(modules, join6(tree, "node_modules"), "dir");
+    const modules = join7(home, "node_modules");
+    if (existsSync(modules) && !existsSync(join7(tree, "node_modules"))) symlinkSync(modules, join7(tree, "node_modules"), "dir");
   }
   let pkg = {};
   try {
-    pkg = JSON.parse(readFileSync3(join6(tree, "package.json"), "utf8"));
+    pkg = JSON.parse(readFileSync3(join7(tree, "package.json"), "utf8"));
   } catch {
   }
   const declared = [pkg?.dependencies, pkg?.devDependencies].some((deps) => deps !== null && typeof deps === "object" && Object.keys(deps).length > 0);
-  if (declared && !existsSync(join6(tree, "node_modules"))) {
+  if (declared && !existsSync(join7(tree, "node_modules"))) {
     throw new LegError("error.spec", "npm run " + script + " cannot run: " + branch + " declares dependencies and neither the tested tree nor the home checkout has node_modules \u2014 install them where the leg runs (npm ci); the tests never ran: no verdict, no marker");
   }
 }

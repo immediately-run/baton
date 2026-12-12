@@ -36,6 +36,12 @@ export interface OpenPrRef {
   mergeSha?: string;
 }
 export interface FactRead { tickets: string[]; entry?: CodeRepoEntry }
+export interface ReviewConversation {
+  verdicts: PrFact['reviews'];
+  reviews: unknown[];
+  comments: unknown[];
+  inline: unknown[];
+}
 export interface FactContext {
   log: (line: string) => void;
   owns: (pr: Pick<PrFact, 'number' | 'head' | 'repository' | 'sameRepository' | 'url'>) => boolean;
@@ -55,6 +61,7 @@ export interface ForgeClient {
   readPr(number: number): Promise<OpenPrRef>;
   defaultBranch(): Promise<string>;
   comment(number: number, body: string): Promise<string>;
+  reviewConversation?(number: number, pusherIds: string[]): Promise<ReviewConversation>;
   facts(read: FactRead): Promise<PrFact[]>;
   protectedRefusal(detail: string): boolean;
   /** R-BTN-10: the read answering whether a commit of this repository, or an object a URL on it

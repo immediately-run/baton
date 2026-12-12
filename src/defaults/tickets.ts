@@ -286,7 +286,7 @@ function isDoneElsewhere(dir: string, id: string): boolean {
   const clone = mkdtempSync(join(tmpdir(), 'baton-dep-'));
   try {
     gitArgs(null, ['clone', '-q', '--depth', '1', '--', remote, clone], { stdio: ['ignore', 'ignore', 'pipe'] });
-    const items = ((JSON.parse(readFileSync(join(clone, '.baton', 'baton.json'), 'utf8')) as { items?: string }).items ?? 'tickets').replace(/\/$/, '');
+    const items = (readTicketSettings(clone).items ?? 'tickets').replace(/\/$/, '');
     const found = locate(items, local, (path) => existsSync(join(clone, path)));
     if (!found) throw new Error(`depends_on names ${id}, which is neither live nor archived on ${remote} (B-113)`);
     if (found.archived) return true;
@@ -542,7 +542,8 @@ export function ticketsHelp(): string[] {
     '(dibber set <id> --note "rules re-read: <ids>"). An unanswered read exits 2; --offline judges',
     'git\'s word alone.',
     '',
-    'Settings are .baton/baton.json\'s: items (tickets/), ticket_prefix (B), legacy_ids (id patterns',
+    'Store settings are .dibber/config.json\'s: store (tickets/) and prefix (B). For legacy stores',
+    'without it, read items and ticket_prefix. In .baton/baton.json, legacy_ids (id patterns',
     'still accepted, never allocated), check.depends_line, check.sections_since (the day from which a',
     'filed ticket must carry ### Trust and ### Invariants, filled), check.sections_from_id (the first id',
     'that must carry a _filed line, so a shallow clone judges it) and check.rules ({history, prefix}: where the',

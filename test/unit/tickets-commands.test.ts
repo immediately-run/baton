@@ -421,7 +421,7 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     expect((config(dir).coordinator as { next: string[] }).next[0]).toBe('node');
     // A file that is not a settings object is refused, never overwritten.
     writeFileSync(join(dir, '.dibber', 'config.json'), '[1]');
-    await expect(initMain(['--course', 'create-pr'], { root: dir, log: () => {} })).rejects.toThrow('.dibber/config.json is not a settings object (not a JSON object)');
+    await expect(initMain(['--course', 'create-pr'], { root: dir, log: () => {} })).rejects.toThrow('.dibber/config.json: not a JSON object');
     expect(readFileSync(join(dir, '.dibber', 'config.json'), 'utf8')).toBe('[1]');
   }, 60_000);
 });

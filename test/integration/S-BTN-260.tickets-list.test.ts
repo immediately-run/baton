@@ -1,7 +1,7 @@
 // S-BTN-260 the tickets list (B-194; BATON_SPEC §11.4, §14): `GET …/tickets` (`repo.tickets`)
 // lists every live ticket under its one state word by the one precedence, with the other words
 // that apply as `reasons`, the state's `detail`, its position, and counts per state. Must hold:
-//   1. a ready, two running (one stalled, one waiting on a condition), a held-and-blocked, two
+//   1. a ready, two running (one with pre-claim activity, one waiting on a condition), a held-and-blocked, two
 //      blocked (one on a capability no live runner declares), a backing-off, an unconfirmed, a suspended, a person-waiting and a closed-today
 //      ticket each get their state and its detail — the held-and-blocked one is `held` with
 //      `reasons: ["blocked"]`;
@@ -88,7 +88,7 @@ async function fixture() {
   const run1 = await claimItem('vm-a', a.secret, { ticket_id: 'docs:RUN1' });
   const run2 = await claimItem('vm-b', b.secret, { ticket_id: 'docs:RUN2' });
   expect([run1.status, run2.status]).toEqual([200, 200]);
-  // RUN1's runner is alive and silent for three hours: stalled. RUN2's leg waits on a condition.
+  // RUN1 is new even though its runner's last activity is old. RUN2's leg waits on a condition.
   await setRunnerLastActivity(a.id, T0 - 3 * HOUR);
   await seedCondition({
     repository_id: 'docs', ticket_id: 'docs:RUN2', claim_id: run2.json.claim_id, run_id: 'r_1', leg: 'implement',
@@ -141,7 +141,7 @@ describe('S-BTN-260 the tickets list (B-194)', () => {
     expect([r.title, r.course, r.position]).toEqual(['R — a fixture ticket', 'roadmap-pr', { station: 'filed', path_len: 0, next_leg: 'implement' }]);
 
     const run1 = byId(answer, 'RUN1').detail;
-    expect(run1).toMatchObject({ claim_id: f.run1, runner_id: f.a.id, hostname: 'vm-a', session_name: 's-vm-a', leg: 'implement', since: T0, alive: true, stalled: true, condition_wait: null, last_activity_at: T0 - 3 * HOUR });
+    expect(run1).toMatchObject({ claim_id: f.run1, runner_id: f.a.id, hostname: 'vm-a', session_name: 's-vm-a', leg: 'implement', since: T0, alive: true, stalled: false, condition_wait: null, last_activity_at: T0 - 3 * HOUR });
     expect(run1.lease_ends_at).toBeGreaterThan(T0);
     expect(byId(answer, 'RUN2').detail).toMatchObject({ claim_id: f.run2, runner_id: f.b.id, stalled: false, condition_wait: f.waits });
     const fp = (await rows<{ set_by: string }>(`SELECT set_by FROM ticket_overrides WHERE ticket_id = 'docs:HB'`))[0].set_by;

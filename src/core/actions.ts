@@ -78,8 +78,8 @@ export type Action = {
   callers: Caller[];
   input: InputSchema;
   ui?: ActionUi;
-  /** Repository-scoped key route where an administrator has a separate instance route. */
-  ownerHttp?: ActionHttp;
+  /** Compatibility routes, not advertised to new clients (B-567, R-BTN-197). */
+  legacyHttp?: ActionHttp[];
   /** Why a session write has no key equivalent. */
   sessionOnly?: string;
   /** R-BTN-186's mark for a delegated key — B-124's; unset here, never served to a session. */
@@ -88,7 +88,7 @@ export type Action = {
 
 /** An action as `GET /v1/actions` answers it to a session: the entry, `callers` narrowed to the
  *  one that matched the caller, `delegated` left out. */
-export type ListedAction = Omit<Action, 'delegated'>;
+export type ListedAction = Omit<Action, 'delegated' | 'legacyHttp'>;
 
 export const ACTION_ID = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
 
@@ -144,19 +144,21 @@ export const ACTIONS: Action[] = [
     input: { type: 'object', properties: {
       on: { type: 'string', description: 'What the tickets are blocked on: <kind>:<ref>.' },
       transitive: { type: 'string', enum: ['0', '1'], description: 'With `on`: follow the blocks transitively.' },
-      cursor: { type: 'string', description: 'Without `on`: the next_cursor a page gave.' },
+      cursor: { type: 'string', description: 'The next_cursor a page gave; with `on`, an empty cursor starts paging.' },
     } },
   },
   {
     id: 'repo.stats', summary: 'A course’s record on the repository: aggregates and ids over a time window.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/stats' },
     callers: REPOSITORY_READERS,
-    input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time not in the future; the default window otherwise.' } } },
+    input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time not in the future; the default window otherwise.' }, until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' } } },
   },
   {
     id: 'report.soak', summary: 'Measure interventions, order, course deviations and idle capacity over a UTC window.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/report/soak' },
     callers: REPOSITORY_READERS, input: { type: 'object', properties: {
+      since: { type: 'string', description: 'Inclusive RFC 3339 instant; defaults to three days before until.' },
+      until: { type: 'string', description: 'Exclusive RFC 3339 instant; defaults to server time.' },
       from: { type: 'string', description: 'Inclusive ISO time; defaults to three days before `to`.' },
       to: { type: 'string', description: 'Exclusive ISO time; defaults to server time.' },
       'max-idle-share': { type: 'number', description: 'Maximum idle percentage, 0 to 100; defaults to 5.' },
@@ -249,8 +251,12 @@ export const ACTIONS: Action[] = [
   // ── a session's writes (the `/v1/ui/*` POSTs; R-BTN-155's table says what each takes) ──
   {
     id: 'leg.stop', summary: 'Stop: ask the runner to release the ticket it holds.',
-    effect: 'destructive', http: { method: 'POST', path: '/v1/admin/messages', match: { kind: 'release' } },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/messages' },
+    effect: 'destructive', http: { method: 'POST', path: '/v1/runners/{to_runner_id}/messages', match: { kind: 'release' } },
+    legacyHttp: [
+      { method: 'POST', path: '/v1/admin/messages' },
+      { method: 'POST', path: '/v1/owner/{repository}/messages' },
+      { method: 'POST', path: '/v1/ui/messages' },
+    ],
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['to_runner_id', 'kind', 'payload', 'confirm'], properties: {
       to_runner_id: RUNNER_ID,
@@ -261,47 +267,67 @@ export const ACTIONS: Action[] = [
         reason: { type: 'string', enum: ['requested', 'owner-cancel', 'provider-suspended'] },
       } },
     } },
-    ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['repository/tickets/{ticket}', 'repository/runners/{runner}'] },
+    ui: { view: ['repository/tickets/{ticket}', 'repository/runners/{runner}'] },
   },
   {
     id: 'runner.status-request', summary: 'Status: ask the runner what it is doing; its reply is a status report.',
-    effect: 'write', http: { method: 'POST', path: '/v1/admin/messages', match: { kind: 'status_request' } },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/messages' },
+    effect: 'write', http: { method: 'POST', path: '/v1/runners/{to_runner_id}/messages', match: { kind: 'status_request' } },
+    legacyHttp: [
+      { method: 'POST', path: '/v1/admin/messages' },
+      { method: 'POST', path: '/v1/owner/{repository}/messages' },
+      { method: 'POST', path: '/v1/ui/messages' },
+    ],
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['to_runner_id', 'kind'], properties: { to_runner_id: RUNNER_ID, kind: { type: 'string', const: 'status_request' } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['repository/runners/{runner}'] },
+    ui: { view: ['repository/runners/{runner}'] },
   },
   {
     id: 'runner.wind-down', summary: 'Wind down: the runner completes its leg, then exits without claiming again.',
-    effect: 'write', http: { method: 'POST', path: '/v1/admin/messages', match: { kind: 'wind-down' } },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/messages' },
+    effect: 'write', http: { method: 'POST', path: '/v1/runners/{to_runner_id}/messages', match: { kind: 'wind-down' } },
+    legacyHttp: [
+      { method: 'POST', path: '/v1/admin/messages' },
+      { method: 'POST', path: '/v1/owner/{repository}/messages' },
+      { method: 'POST', path: '/v1/ui/messages' },
+    ],
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['to_runner_id', 'kind'], properties: { to_runner_id: RUNNER_ID, kind: { type: 'string', const: 'wind-down' } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/messages' }, view: ['repository/runners/{runner}'] },
+    ui: { view: ['repository/runners/{runner}'] },
   },
   {
     id: 'ticket.hold', summary: 'Hold a ticket: nothing claims it until the hold is lifted.',
-    effect: 'write', http: { method: 'POST', path: '/v1/admin/overrides/{ticket}', match: { hold: true } },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/overrides/{ticket}' },
+    effect: 'write', http: { method: 'POST', path: '/v1/repositories/{repository}/tickets/{ticket}/overrides', match: { hold: true } },
+    legacyHttp: [
+      { method: 'POST', path: '/v1/admin/overrides/{ticket}' },
+      { method: 'POST', path: '/v1/owner/{repository}/overrides/{ticket}' },
+      { method: 'POST', path: '/v1/ui/overrides/{ticket}' },
+    ],
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['hold'], properties: { hold: { type: 'boolean', const: true } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['repository/tickets/{ticket}'] },
+    ui: { view: ['repository/tickets/{ticket}'] },
   },
   {
     id: 'ticket.unhold', summary: 'Lift a ticket’s hold.',
-    effect: 'write', http: { method: 'POST', path: '/v1/admin/overrides/{ticket}', match: { hold: false } },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/overrides/{ticket}' },
+    effect: 'write', http: { method: 'POST', path: '/v1/repositories/{repository}/tickets/{ticket}/overrides', match: { hold: false } },
+    legacyHttp: [
+      { method: 'POST', path: '/v1/admin/overrides/{ticket}' },
+      { method: 'POST', path: '/v1/owner/{repository}/overrides/{ticket}' },
+      { method: 'POST', path: '/v1/ui/overrides/{ticket}' },
+    ],
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['hold'], properties: { hold: { type: 'boolean', const: false } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['repository/tickets/{ticket}'] },
+    ui: { view: ['repository/tickets/{ticket}'] },
   },
   {
     id: 'ticket.expedite', summary: 'Set or clear a ticket’s expedite: the expedite lane is offered first.',
-    effect: 'write', http: { method: 'POST', path: '/v1/admin/overrides/{ticket}', match: { expedite: [true, false] } },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/overrides/{ticket}' },
+    effect: 'write', http: { method: 'POST', path: '/v1/repositories/{repository}/tickets/{ticket}/overrides', match: { expedite: [true, false] } },
+    legacyHttp: [
+      { method: 'POST', path: '/v1/admin/overrides/{ticket}' },
+      { method: 'POST', path: '/v1/owner/{repository}/overrides/{ticket}' },
+      { method: 'POST', path: '/v1/ui/overrides/{ticket}' },
+    ],
     callers: [ADMIN, OWNER, SESSION_ANY],
     input: { type: 'object', required: ['expedite'], properties: { expedite: { type: 'boolean', description: 'true sets it, false clears it.' } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['repository/tickets/{ticket}'] },
+    ui: { view: ['repository/tickets/{ticket}'] },
   },
   {
     id: 'owner.need-met', summary: 'Mark one declared person need met (one-based index).',
@@ -321,8 +347,12 @@ export const ACTIONS: Action[] = [
   },
   {
     id: 'owner.resolve-all', summary: 'Answer retry decisions: retry or park the matching tickets together.',
-    effect: 'write', http: { method: 'POST', path: '/v1/admin/repositories/{repository}/resolve' },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/resolve' },
+    effect: 'write', http: { method: 'POST', path: '/v1/repositories/{repository}/resolve' },
+    legacyHttp: [
+      { method: 'POST', path: '/v1/admin/repositories/{repository}/resolve' },
+      { method: 'POST', path: '/v1/owner/{repository}/resolve' },
+      { method: 'POST', path: '/v1/ui/repositories/{repository}/resolve' },
+    ],
     callers: [ADMIN, OWNER, SESSION_ADMIN],
     input: { type: 'object', required: ['decision', 'answer'], properties: {
       decision: { type: 'string', const: 'baton.retries' }, answer: { type: 'string', enum: ['retry', 'park'] },
@@ -330,7 +360,7 @@ export const ACTIONS: Action[] = [
       since: { type: 'string', description: 'Only decisions opened at or after this ISO 8601 UTC time.' },
       dry_run: { type: 'boolean', description: 'List matching tickets without answering.' }, confirm: CONFIRM,
     } },
-    ui: { route: { method: 'POST', path: '/v1/ui/repositories/{repository}/resolve' }, view: ['repository/conditions'] },
+    ui: { view: ['repository/conditions'] },
   },
   {
     id: 'claim.force-reap', summary: 'Force-reap a live claim: its lease ends now.',
@@ -365,10 +395,14 @@ export const ACTIONS: Action[] = [
   },
   {
     id: 'scope.resolve', summary: 'Resolve a scope finding: the acknowledgement that it was looked at.',
-    effect: 'write', http: { method: 'POST', path: '/v1/admin/scope/{finding}/resolve' },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/scope/{finding}/resolve' },
+    effect: 'write', http: { method: 'POST', path: '/v1/scope/{finding}/resolve' },
+    legacyHttp: [
+      { method: 'POST', path: '/v1/admin/scope/{finding}/resolve' },
+      { method: 'POST', path: '/v1/owner/{repository}/scope/{finding}/resolve' },
+      { method: 'POST', path: '/v1/ui/scope/{finding}/resolve' },
+    ],
     callers: [ADMIN, OWNER, SESSION_ANY], input: NONE,
-    ui: { route: { method: 'POST', path: '/v1/ui/scope/{finding}/resolve' }, view: ['repository/tickets/{ticket}'] },
+    ui: { view: ['repository/tickets/{ticket}'] },
   },
   {
     id: 'repo.cutover', summary: 'Cut a repository over: Baton allocates its work from now on.',
@@ -438,7 +472,7 @@ export const ACTIONS: Action[] = [
     id: 'runner.show', summary: 'One runner granted on the repository: its row and profile, the earlier attempts on its live ticket’s leg, and a window of its claims here with their activities.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/runners/{runner}' },
     callers: REPOSITORY_READERS,
-    input: { type: 'object', properties: { since: { type: 'string', description: 'The window’s start: an ISO time not in the future, or a span such as 24h or 7d; 24 hours unless given, 7 days at most.' } } },
+    input: { type: 'object', properties: { since: { type: 'string', description: 'The window’s start: an ISO time not in the future, or a span such as 24h or 7d; 24 hours unless given, 7 days at most.' }, until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' } } },
   },
   // courses: one course and its tickets
   {
@@ -447,6 +481,7 @@ export const ACTIONS: Action[] = [
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
       since: { type: 'string', description: 'The window’s start: an ISO time not in the future, or a span such as 24h or 7d; 24 hours unless given, 7 days at most.' },
+      until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' },
       summary: { type: 'string', const: '1', description: 'The course, its legs, stations and stats only: no tickets, no runs.' },
       cursor: { type: 'string', description: 'The next_cursor a page of tickets gave.' },
     } },
@@ -456,18 +491,22 @@ export const ACTIONS: Action[] = [
     id: 'repo.sync', summary: 'The mirror’s view of the repository: its head and source, the observation counter, the last post, dispatches, held posts, mode, pending adoptions and the discrepancies of a window.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/sync' },
     callers: REPOSITORY_READERS,
-    input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time at most 30 days back: the discrepancies after it. The last 7 days otherwise.' } } },
+    input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time at most 30 days back: the discrepancies after it. The last 7 days otherwise.' }, until: { type: 'string', description: 'RFC 3339 window end; defaults to server time.' } } },
   },
   {
     // B-201 (R-BTN-73): a sync dispatch, as a webhook delivery sends one — not a confirmed
     // action. An administrator's session until B-76 builds the owner's, which reaches its own
     // repositories. A forced resync onto a rewritten head (R-BTN-11) is not built and no entry.
     id: 'repo.resync', summary: 'Resync: ask the repository’s sync workflow to run now.',
-    effect: 'write', http: { method: 'POST', path: '/v1/admin/resync' },
-    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/resync' },
+    effect: 'write', http: { method: 'POST', path: '/v1/repositories/{repository}/resync' },
+    legacyHttp: [
+      { method: 'POST', path: '/v1/admin/resync' },
+      { method: 'POST', path: '/v1/owner/{repository}/resync' },
+      { method: 'POST', path: '/v1/ui/resync' },
+    ],
     callers: [ADMIN, OWNER, SESSION_REPO],
     input: { type: 'object', required: ['repository'], properties: { repository: { type: 'string', description: 'The repository’s id.' } } },
-    ui: { route: { method: 'POST', path: '/v1/ui/resync' }, view: ['repository/sync'] },
+    ui: { view: ['repository/sync'] },
   },
   // tenant: the tenant screens' reads
   {
@@ -560,17 +599,27 @@ function patternOf(a: ActionHttp): { re: RegExp; names: string[] } {
  *  decoded). Several entries may share one route, told apart by `http.match`. */
 export type Matched = { action: Action; params: Record<string, string> };
 
+export function actionRoutes(action: Action): ActionHttp[] {
+  return [action.http, ...(action.ui?.route ? [action.ui.route] : []), ...(action.legacyHttp ?? [])];
+}
+
+/** A session-facing write served on the action's own route, not a role prefix. */
+export function sharedOperatorRoute(method: string, pathname: string): boolean {
+  return method === 'POST' && !/^\/v1\/(admin|owner|ui)\//.test(pathname)
+    && matchActions(method, pathname).some(({ action }) => action.ui && !action.ui.route);
+}
+
 /** Every entry `method` and `pathname` match, in table order. `HEAD` matches as `GET`. */
 export function matchActions(method: string, pathname: string, table: readonly Action[] = ACTIONS): Matched[] {
   const m = method === 'HEAD' ? 'GET' : method;
   const out: Matched[] = [];
   for (const action of table) {
-    const route = pathname.startsWith('/v1/ui/') ? action.ui?.route ?? action.http
-      : pathname.startsWith('/v1/owner/') ? action.ownerHttp ?? action.http : action.http;
-    if (route.method !== m) continue;
-    const { re, names } = patternOf(route);
-    const hit = re.exec(pathname);
-    if (hit) out.push({ action, params: Object.fromEntries(names.map((n, i) => [n, hit[i + 1]])) });
+    for (const route of actionRoutes(action)) {
+      if (route.method !== m) continue;
+      const { re, names } = patternOf(route);
+      const hit = re.exec(pathname);
+      if (hit) out.push({ action, params: Object.fromEntries(names.map((n, i) => [n, hit[i + 1]])) });
+    }
   }
   return out;
 }
@@ -630,7 +679,7 @@ export function actionsFor(role: SessionRole, opts: { ownsRepository?: boolean }
     const caller = sessionCaller(a, role);
     if (!caller) continue;
     if (role === 'owner' && caller.scope === 'repository' && !opts.ownsRepository) continue;
-    const { delegated: _delegated, ...entry } = a;
+    const { delegated: _delegated, legacyHttp: _legacyHttp, ...entry } = a;
     out.push({ ...entry, callers: [caller] });
   }
   return out;
@@ -649,7 +698,7 @@ export function checkActions(table: readonly Action[], screenIds: readonly strin
     if (seen.has(a.id)) errors.push(`${a.id}: the id is listed twice`);
     seen.add(a.id);
     if (!a.callers.length) errors.push(`${a.id}: no caller`);
-    if (listsSession(a) && a.effect !== 'read' && !a.sessionOnly && (!a.ui?.route || !keyCaller(a, 'administrator') && !keyCaller(a, 'owner'))) {
+    if (listsSession(a) && a.effect !== 'read' && !a.sessionOnly && (!a.ui || !keyCaller(a, 'administrator') && !keyCaller(a, 'owner'))) {
       errors.push(`${a.id}: session write has no key route or session-only reason`);
     }
     if (!a.ui) continue;

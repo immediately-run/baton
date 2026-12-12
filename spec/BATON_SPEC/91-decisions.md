@@ -93,7 +93,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a blocked edge (`released:blocked`, no attempt spent) over a `blocked` station or treating capacity as an error (R-BTN-126).
 - Chose a leg's capability block as a request the runner confirms with that capability's own check, run outside the leg, over trusting the leg's report (R-BTN-126, R-BTN-121, R-BTN-76).
 - Chose one `requires` per leg, stored as blocks and answered by `baton leg why`, with one primitive per kind of prerequisite (R-BTN-120, R-BTN-132).
-- Chose `not_before` written to git, schedules in leg scripts and recurring jobs as series of child tickets; a duration Baton measures is a timer (R-BTN-89, R-BTN-167).
+- Chose `not_before` written to git, schedules in leg scripts and recurring work as series of child tickets; a duration Baton measures is a timer (R-BTN-89, R-BTN-167). [Decision 2 of the Baton-born tickets proposal](../proposals/baton-born-tickets.md#12-decisions) replaces the series design when [step 2](../proposals/baton-born-tickets.md#13-order-of-building) lands.
 - Chose, under `cooperative`, to carry no mechanism whose only purpose is to catch a pusher going round Baton's record; under `protected` that record is a boundary (R-BTN-39, R-BTN-46, R-BTN-66).
 - Chose the course file to travel with every sync over a hash with the body only on change (R-BTN-69).
 - Chose owner state exported and imported, not mirrored to git, where agents could change it (R-BTN-88).

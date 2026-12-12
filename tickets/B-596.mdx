@@ -1,0 +1,69 @@
+---
+id: B-596
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-596 — A review's owner question ends the ticket at missing-next instead of asking the owner"
+depends_on: []
+tags: [roadmap-item, bug]
+project: baton
+repos: [baton]
+description: "On 2026-12-11 B-569 (#813) and B-558 (#807) each ended a review with an Owner-Question and no ordinary blockers. Baton then queued a fix leg, not a decision waiting on the owner; the fix stub recorded fix-start, pushed nothing and suspended with next null, leaving the ticket closed with baton.missing-next and no queued leg, so `baton decision answer` refuses the owner's answer (\"has no queued leg to answer\")."
+updated: 2026-12-11
+---
+
+**Brief:** the owner, 2026-12-11, in the bering supervisor's session: "Yes" to filing this, and to hand-landing B-569
+and B-558 meanwhile.
+
+**Spec:** [the B-437 ticket](archive/B-437.mdx)'s design: a review can say a finding is the owner's; the ticket asks,
+and spends no round meanwhile.
+
+**Depends on:** none.
+
+### What happened
+
+B-569, on bering (runner log 2026-12-11):
+
+1. Review leg `r_01M9KE4R7K5MF69DSAJF8QTYCE` ended `suspended:reviewed`, its output a `review-question` (finding: the
+   dashboard has 23 screens, 16 root and arena plus 7 tenant; options: count root and arena only, recommended, or
+   revise the ticket), `ordinary_blockers: 0`.
+2. The next claim was "claimed baton:B-569 at reviewed, queued leg fix", not a fix waiting on the owner with the
+   question's decision posted.
+3. Fix leg `r_01M9KG0AX6N3QYBH9340S8D3NB` returned
+   `{"reached":"fixed","next":null,"suspend":true,"fixHead":"71ae0aca8…"}` (the reviewed head) with a `fix-start`
+   output, then `suspended:fixed`.
+4. `ticket show`: `state: closed`, station `fixed`, `next_leg: null`, condition `baton.missing-next` with no
+   restarts. `baton decision answer baton:B-558 option-2-…` (the key computed from the archived question):
+   `invalid-params: baton:B-558 has no queued leg to answer`.
+
+B-558 followed the same path after its rollout question.
+
+### What to do
+
+1. Reproduce: a review run whose output is a `review-question` with no ordinary blockers; find why placement queues
+   `fix` ready (`reviewQuestionPlacement` in `src/defaults/course-pr.ts` waits on the owner unless an answer matches,
+   and `input.questionFix` skips it) and why the fix stub then suspends with `next: null`.
+2. Fix it so the ticket rests at `reviewed` with the decision posted and `fix` waiting on the owner, answerable with
+   `baton decision answer`; and so no path ends a create-pr ticket `closed` at missing-next while a question is open.
+
+### Exit criteria
+
+- [ ] A scenario (S-BTN-n), on both hosts: a review's owner question with no ordinary blockers leaves `fix` waiting
+      on the owner with the decision posted; `baton decision answer` with its option queues `fix`; no claim ends at
+      missing-next.
+- [ ] The B-569 sequence above, replayed as a test, fails before the fix and passes after it.
+
+### Trust
+
+No new input: the question and its answer already exist (B-437); the answer stays an authenticated decision, never a
+line in git or on the forge.
+
+### Invariants
+
+- B-437's rule: an owner question spends no review round while it waits.
+- An owner's answer is read only from Baton's record of the decision.
+
+## Status
+
+_filed 2026-12-11 by the bering supervisor on the owner's "Yes"; the id is Baton's sequence._
