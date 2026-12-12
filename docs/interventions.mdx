@@ -6216,3 +6216,11 @@ session's commands since 00:00 with this log and with GitHub.
   - Retried B-580 (1682), B-588 (1696), B-452 (1793) and B-120 (1795).
   - Gave vltava2 the pin (its owner approved that restart in its session).
 - **Autonomous handling:** -
+
+## 2026-12-12 14:48 — vltava2 restarted on CLI 198d271fd
+
+- **Host:** vltava2 (reported by its session)
+- **Tickets:** B-120
+- **Why it was needed:** the pin move, approved by the owner in vltava2's session.
+- **Resolution:** drained (idle, exit 0) at 13:45Z. Restarted 13:47Z on CLI 198d271fd (fresh checkout, `npm ci`; only PIN and CLI changed; executor unchanged at sha256:04caa88b). Session `run-20261212-134725-r1`, declaring create-pr@4, so the no-course-version warning is gone. It claimed B-120.
+- **Autonomous handling:** -
