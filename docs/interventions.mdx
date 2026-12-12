@@ -6134,3 +6134,14 @@ session's commands since 00:00 with this log and with GitHub.
   - B-500's question put to the owner; it lands by hand like B-569 if the owner answers.
   - B-120: nothing; its fix leg owns the failures.
 - **Autonomous handling:** -
+
+## 2026-12-12 10:43 — check: #813 and #807 hand-landed
+
+- **Host:** bering
+- **Tickets:** B-569, B-558, B-584, B-417, B-552
+- **Why it was needed:** the owner's yes to hand-landing B-569 and B-558 after their review questions ended at missing-next (B-596).
+- **Resolution:**
+  - **#813 (B-569):** merged 09:17 (90d6dfd3). **#807 (B-558):** merged 10:26 (a6d71e74). Both by `land.sh`: main re-merged, full suite alone, `guard.sh`, exact head.
+  - **B-584:** done.
+  - `land.sh 763 --finish` is running, then `re801.sh`. Load about 6.
+- **Autonomous handling:** -
