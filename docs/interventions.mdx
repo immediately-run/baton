@@ -6199,3 +6199,20 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** main moved under #662. Run-tests reported "conflicts with the default branch (198d271fd4); no tests ran" with `tests: red, next: fix`, and the result was refused as `contract-output` instead of going to fix. Held with retries condition 1793.
 - **Resolution:** not retried yet. A retry now repeats run-tests on the same conflict, and the drain-window merges will move main again. Retry after the window, on the new pin.
 - **Autonomous handling:** -
+
+## 2026-12-12 14:46 — the owner merged the window; runner restarted on CLI 198d271fd
+
+- **Host:** bering, vltava2
+- **Tickets:** B-521, B-557, B-555, B-580, B-573, B-446, B-596, B-588, B-452, B-120
+- **Why it was needed:**
+  - The owner merged #817, #805, #804, #839, #828, #843 and #857 at 14:11. Before that, at 13:35, they merged a protocol-fixture fix into each.
+  - The stack's suite (13:41) had 23 reds, before that fix: S-BTN-389 and S-BTN-309, "runner-protocol: missing std:owner-question@1", and one S-BTN-43.
+  - The runner on f7a69036 logged "the home checkout names no course version for create-pr" (#804) and sat idle.
+- **Resolution:**
+  - S-BTN-389, S-BTN-309 and S-BTN-43 on main 198d271fd: 144 passed.
+  - Built `~/factory/baton-cli-198d271f` (clone, detach at 198d271fd, `npm ci`).
+  - Wrote `~/factory/bin/start-runner-198d271f-fha8a8876-c4.sh` (only `BATON_CLI_PIN` and `CLI` changed from the c4 script).
+  - SIGTERM to the idle PID 4158415; it exited. Started the new script in tmux `0:1`: PID 1125165, session `run-20261212-144522-r1`, log `~/factory/logs/runner-run-20261212-144522-r1.log`.
+  - Retried B-580 (1682), B-588 (1696), B-452 (1793) and B-120 (1795).
+  - Gave vltava2 the pin (its owner approved that restart in its session).
+- **Autonomous handling:** -
