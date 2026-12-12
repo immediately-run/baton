@@ -7,7 +7,8 @@
 // - every requirement id (`R-BTN-n`) the code cites is defined in the spec — as a bold
 //   `**R-BTN-n` rule heading (`**R-BTN-n / R-BTN-m (…)**` defines both) or a bold rule followed
 //   by `(R-BTN-n)` — or is one of the `roadmap-pr` course's own (COURSE_IDS), whose spec stays in
-//   docs; retired ids fail except for existing, shrink-only path/id exceptions (B-277);
+//   docs; retired ids fail except in append-only migrations and existing, shrink-only path/id
+//   exceptions (B-277);
 // - every ticket the spec cites (`R3-n`, `B-n`) is a ticket in tickets/ or tickets/archive/;
 // - none of the scrub's terms (SCRUBBED) is in the spec: the repository is public;
 // - every test/integration/ file named for a scenario (`S-BTN-n.*.test.ts`) names one §15's
@@ -50,11 +51,11 @@ export const EXAMPLE_TICKETS = ['R3-9'];
  *  spec, which stays in docs: the code that serves that course may cite them. */
 export const COURSE_IDS = ['R-BTN-21', 'R-BTN-27', 'R-BTN-42', 'R-BTN-43', 'R-BTN-49'];
 
-/** The retired requirement ids: the first cell of each row of the history file's
+/** The retired requirement ids: the first cell of each row of the history pages'
  *  `## Retired requirements` table. */
 export function retiredIds(history) {
-  const section = history.split(/^## /m).find((s) => s.startsWith('Retired requirements')) ?? '';
-  return new Set([...section.matchAll(/^\| *(R-BTN-\d+)\b/gm)].map((m) => m[1]));
+  const sections = history.split(/^## /m).filter((s) => /^Retired requirements[ \t]*\r?\n/.test(s));
+  return new Set(sections.flatMap((s) => [...s.matchAll(/^\| *(R-BTN-\d+)\b/gm)].map((m) => m[1])));
 }
 
 /** The retired scenario ids: the S-BTN ids of the history's `## Retired scenarios and gates`
@@ -144,17 +145,17 @@ export function lineage(spec) {
 /** The problems with a spec, given the code's texts by path, the ticket ids that exist, the
  *  history file and the names of test/integration/'s files. */
 /** @returns {string[] & {warnings: string[]}} */
-export function check(spec, code, tickets, history = '', testNames = [], allowed = [], retiredAllowed = {}) {
+export function check(spec, code, tickets, history = '', testNames = [], allowed = [], retiredAllowed = {}, retired = retiredIds(history)) {
   const problems = [];
   const retiredCitations = [];
   const defined = new Set([...definedIds(spec), ...COURSE_IDS]);
-  const retired = retiredIds(history);
   const scenarios = scenarioIds(spec);
   const retiredScenarios = retiredScenarioIds(history);
   for (const [path, text] of code) {
     for (const id of citedIds(text)) {
-      if (retired.has(id)) retiredCitations.push(`${path} ${id}`);
-      else if (!defined.has(id)) problems.push(`${path} cites ${id}, which the spec does not define`);
+      if (retired.has(id)) {
+        if (!/^src\/migrations\/\d+_[^/]+\.sql$/.test(path)) retiredCitations.push(`${path} ${id}`);
+      } else if (!defined.has(id)) problems.push(`${path} cites ${id}, which the spec does not define`);
     }
   }
   problems.push(...exceptionProblems('retired rule citation', retiredCitations, retiredAllowed));
@@ -209,6 +210,14 @@ export function sectionPairDifferences(files, targets, separator) {
   return differences;
 }
 
+/** Old ticket citations still resolve to the retirement page, not to a live rule. */
+function historicalTicketPairs(pairs, retired) {
+  return new Set([...pairs].filter((pair) => {
+    const old = /^tickets\/[^ ]+ §10 (R-BTN-(?:114|115|153))$/.exec(pair);
+    return !old || !retired.has(old[1]);
+  }));
+}
+
 export function sectionPairProblems(root, pairs, env) {
   const path = 'scripts/section-pair-exceptions.json';
   const exceptions = JSON.parse(readFileSync(join(root, path), 'utf8'));
@@ -242,14 +251,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const ticketIds = (dir) => readdirSync(join(REPO, dir)).filter((n) => n.endsWith('.mdx')).map((n) => n.slice(0, -4));
   const archived = new Set(ticketIds('tickets/archive'));
   const tickets = new Set([...ticketIds('tickets'), ...archived]);
-  const historyPath = join(REPO, 'spec', 'BATON_SPEC_HISTORY.md');
-  // The history is a page of the spec bundle (B-180): its body, past the frontmatter.
-  const history = existsSync(historyPath) ? stripFrontmatter(readFileSync(historyPath, 'utf8')) : '';
+  const historyPath = 'spec/BATON_SPEC_HISTORY.md';
+  const history = existsSync(join(REPO, historyPath)) ? stripFrontmatter(read(historyPath)) : '';
+  const historyNotes = readdirSync(join(REPO, 'spec/history')).filter((name) => name.endsWith('.md'))
+    .map((name) => stripFrontmatter(read(`spec/history/${name}`)));
+  const retired = new Set([history, ...historyNotes].flatMap((page) => [...retiredIds(page)]));
   const integration = join(REPO, 'test', 'integration');
   const testNames = existsSync(integration) ? readdirSync(integration) : [];
   const file = 'scripts/retired-rule-exceptions.json';
   const exceptions = JSON.parse(read(file));
-  const problems = check(spec, code, tickets, history, testNames, PATCH_NOTES_ALLOWED, exceptions);
+  const problems = check(spec, code, tickets, history, testNames, PATCH_NOTES_ALLOWED, exceptions, retired);
   // check() owns citation matching; validate against the independently committed ceiling here.
   problems.push(...newExceptionProblems('retired rule citation', exceptions, priorExceptions(REPO, file)));
   // B-276: the rule ledger — each rule's status token and each scenario's evidence.
@@ -272,9 +283,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pages = ['README.md', 'AGENTS.md', ...defaultPages(REPO)].map((p) => [p, read(p)]);
   const targets = specTargets(REPO);
   const pairs = sectionPairDifferences([...code, ...pages, ['spec/BATON_SPEC/', spec]], targets, '');
-  problems.push(...sectionPairProblems(REPO, pairs));
+  problems.push(...sectionPairProblems(REPO, historicalTicketPairs(pairs, retired)));
   const commaPairs = sectionPairDifferences([...code, ...pages, ...parts.map(({ path, text }) => [path, text])], targets, ',');
-  problems.push(...commaPairProblems(REPO, commaPairs));
+  problems.push(...commaPairProblems(REPO, historicalTicketPairs(commaPairs, retired)));
   if (problems.length) {
     for (const p of problems) console.error(`✗ ${p}`);
     console.error(`check-spec: ${problems.length} problem(s)`);

@@ -1,21 +1,16 @@
 ---
-title: "Proposal: checks, executors and the runner designs not built"
+title: "Proposal: executors and the runner designs not built"
 description: "Unbuilt designs moved out of BATON_SPEC §8 and §9: the executor's Baton-side declaration, the `home` source, salvage and the shipped session executors; context refresh; the doorbell; grant acceptance and registration tokens; the launcher; leg trees; leg logs."
 ---
 **Status:** scheduled — [B-184](../../tickets/archive/B-184.mdx), [B-186](../../tickets/B-186.mdx), [B-12](../../tickets/B-12.mdx), [B-8](../../tickets/archive/B-8.mdx), [B-46](../../tickets/B-46.mdx), [B-47](../../tickets/B-47.mdx)
 
-Its parts move into BATON_SPEC §8, §9 or §10 when built.
+Its parts move into BATON_SPEC §8 or §9 when built.
 
 Each part below names the rule of [BATON_SPEC §8](../BATON_SPEC/08-runners.md),
-[§9](../BATON_SPEC/09-claims.md) or [§10](../BATON_SPEC/10-checks.md) it would extend. Every rule id
+[§9](../BATON_SPEC/09-claims.md) it would extend. Every rule id
 stays defined in its section, where the built part of the rule is stated; here it is written
 `R-BTN-n (proposed)`. Where a part repeats a sentence that is built, the section's statement is
 the rule.
-
-## 1. Checks (§10)
-
-Not to be built: the owner ruled out the check-runner and the forge-check deliverer on
-2026-11-19, and B-290 removes their built parts with R-BTN-114, R-BTN-115 and R-BTN-153.
 
 ## 2. The executor (R-BTN-107, proposed)
 

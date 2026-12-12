@@ -36,7 +36,7 @@ numbers.
   - `course.json` is the course's whole state machine; `baton.json` names courses and
     settings, never a leg's stations, edges or contract. Per-leg settings, `imports` and
     `executor_schema` in `baton.json` are proposed ([courses](../proposals/courses.md),
-    [checks and executors](../proposals/checks-and-executors.md)).
+    [executors and runner designs](../proposals/checks-and-executors.md)).
   - `branch_pattern` (default `claude/{ticket}-*`; grammar in R-BTN-141) maps a pushed branch
     to the course's tickets for the branch-holder query (§9) and finds an earlier attempt's
     branch (R-BTN-25). Without `{repository}`, a branch may map to tickets of two arenas,

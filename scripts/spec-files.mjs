@@ -33,7 +33,7 @@ import { execFileSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
-import { entries, joinParts, part, PART, SPEC_DIR, specParts as readParts } from './lib/specParts.mjs';
+import { entries, joinParts, part, PART, RETIRED_PARTS, SPEC_DIR, specParts as readParts } from './lib/specParts.mjs';
 import { codeTexts, ruleDefinitions, ruleLedger, verificationRow } from './spec-ledger.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,7 +64,7 @@ export function locate(parts, n, dir = SPEC_DIR) {
  *  the join never runs one part's last line into the next's heading) with no carriage return.
  *  The first is the front, `00-…`. Every other opens with its one `## ` heading: `01-…` to `89-…`
  *  are the numbered sections, each headed with its own number (`02-…` opens `## 2. `), numbered
- *  1, 2, 3 … with none missing or repeated, so the name order is the spec's order; `90-…` on are
+ *  1, 2, 3 … with none missing (except retired sections) or repeated, so the name order is the spec's order; `90-…` on are
  *  the unnumbered appendices, each prefix with its own heading (`APPENDICES`). The front holds
  *  no numbered section. */
 export function partProblems(parts) {
@@ -85,6 +85,7 @@ export function partProblems(parts) {
     const numbered = /^## (\d+)\. /.exec(p.text);
     if (prefix === 0) out.push(`${p.path}: only the front is named 00-…`);
     else if (prefix < 90) {
+      while (RETIRED_PARTS.has(next)) next++;
       if (prefix !== next) out.push(`${p.path}: the numbered parts run 01, 02, 03 … with none missing or repeated; this one should be ${String(next).padStart(2, '0')}-…`);
       if (!numbered || Number(numbered[1]) !== prefix) out.push(`${p.path}: a numbered part opens with its own number, \`## ${prefix}. \``);
       next = prefix + 1;

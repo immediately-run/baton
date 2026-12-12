@@ -133,6 +133,14 @@ describe('spec-files (B-179)', () => {
     expect(layoutProblems(ROOT)).toEqual([]);
   });
 
+  it('B-290: the old §10 address is a history link, not a numbered part or rule source', () => {
+    const parts = specParts(ROOT);
+    expect(parts.map(({ name }: Part) => name).filter((name: string) => /^(09|10|11)-/.test(name)))
+      .toEqual(['09-claims.md', '11-people.md']);
+    expect(indexText(parts)).not.toMatch(/10-checks\.md|R-BTN-(114|115|153)\b/);
+    expect(readFileSync(join(ROOT, SPEC_DIR, '10-checks.md'), 'utf8')).toContain('../history/B-290.md');
+  });
+
   it('renders per-rule status, tickets, citing modules and scenario tests in the index', () => {
     const root = fixture({
       '00-front.md': FRONT,
