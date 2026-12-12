@@ -80,17 +80,32 @@ waiting for a person:
   No runner is offered it or may claim it until a reply arrives (a gate, `parked`, in the place
   of rule `person`, §6.6).
 - **When it parks.** A leg nobody has joined parks at once. A leg whose question is urgent
-  ([notification routing](notification-routing.md)) or that a person has joined waits a few
-  minutes first, so a quick reply reaches the live session and costs no rehydration (the owner:
-  "Yes"). The executor decides the moment; Baton sees only the end.
+  ([notification routing](notification-routing.md)) or that a person has joined parks after a
+  grace of a few minutes, so a quick reply reaches the live session and costs no rehydration (the
+  owner: "Yes"). The executor chooses the grace. For the grace to be worth anything, the question
+  must be answerable before the park:
+  - **The question is answerable from when it is asked.** A leg with a grace raises its question
+    while its claim holds, as `interact` raises a condition today ([R-BTN-195](../BATON_SPEC/07-conditions.md#sec-7-1)). Baton records
+    the question with its id at once: the Needs-you entry exists and is due, so the urgent message
+    goes out during the grace, not after it.
+  - **A reply during the grace** is recorded and closes the question at once, as any reply does.
+    Baton hands it to the live claim in its next heartbeat's response; the runner gives it to the
+    session as the person's message, and the agent carries on.
+  - **A reply is consumed exactly once.** The leg's end names the question it parks on and lists
+    each reply it was handed with whether the session received it (`taken`). A reply taken is
+    consumed. A reply recorded but not handed, or handed and not taken, goes to the parked leg,
+    which is offered again at once with it. Where the end cannot say (the claim expired with its
+    runner), the reply goes to the parked leg, and the executor, rehydrating, gives it only if the
+    archived conversation does not already hold the reply for that question id; the question id
+    travels with the reply into the conversation for that reason.
 - **Detecting the turn's end** is the executor's, per harness: a pending question form in opencode
   (FLDH-68 already watches `form.created`), Claude Code's question tool, or a final message that
   asks. A leg's instructions say: end your turn with the question; never wait in the session.
 
 ### 2. Reply
 
-A person's **reply** is one attestation, `std:reply@1` (proposed): `{question, text?, outcome?,
-answered_by}`, written by a person [R-BTN-181](../BATON_SPEC/12-security.md#sec-12-8)'s *A person's answer* admits, through the CLI, the
+A person's **reply** is one attestation, `std:reply@1` (proposed): `{question, sha?, text?,
+outcome?, answered_by}`, written by a person [R-BTN-181](../BATON_SPEC/12-security.md#sec-12-8)'s *A person's answer* admits, through the CLI, the
 dashboard's Needs-you entry, the walk page or an MCP credential ([the sitting](decision-sitting.md)).
 
 - **A reply with `text`** is the person's next turn in the conversation. The waiting mark clears,
@@ -107,6 +122,20 @@ dashboard's Needs-you entry, the walk page or an MCP credential ([the sitting](d
 - **Suggested replies.** The question may name the leg's `replies` it recommends, and may carry up
   to four text suggestions (`std:review-question@1`'s `options`), shown as taps that send that
   text. A leg's text never adds an outcome or chooses one; the course does.
+- **A question about a head is bound to it.** A question asked about a PR's head — a review's
+  findings, a merge's question, the test gate's — carries its subject, `{pr, sha}`, as
+  owner-question routing's B-456 row required ("an answer that permits a merge names the head it
+  was asked about, and a moved head voids it"). A unique question id alone does not do this. The
+  binding holds at three points:
+  - **The reply names the `sha`** of the question it answers. Baton refuses it (`conflict`, "the
+    head moved") when the head it last recorded for that PR is another.
+  - **A moved head voids the question.** When Baton records a new head, every open question bound
+    to the old one closes as voided, and the leg asks again about the new head; a reply never
+    carries over.
+  - **The consumer checks again.** An `accept` admits only the bound `sha`, and a merge asks the
+    forge to merge only that head (GitHub's and GitLab's merge calls both take the expected head
+    `sha`). A head that moved while the sync lagged fails the merge, which merges nothing and asks
+    again, rather than merging what nobody accepted.
 - **One reply closes the question for everyone.** A second reply to a closed question is refused
   `conflict`; the ticket's history keeps both the question and the reply.
 - **A reply is never a comment.** A forge comment, a relayed message or a runner's push is not a
@@ -212,6 +241,11 @@ Needs-you entry.
 | A leg's text adds a reply outcome | unit: the question's suggestions map only to the course's `replies` |
 | A comment or a runner's push counts as a reply | scenario: only a `std:reply@1` from an admitted person closes the question |
 | A second reply reopens a closed question | scenario: `conflict` |
+| An urgent question is first told after the grace | scenario: a question raised under a live claim is a due Needs-you entry before any end |
+| A reply just before the park reaches the session twice, or not at all | scenario: a reply handed in a heartbeat and listed `taken` in the end is not given to the parked leg; a reply recorded after the last heartbeat and before the end is not listed, and the parked leg is offered at once with it; executor test: an expired claim's reply is given once on rehydration |
+| A reply just after the park is lost | scenario: the parked leg is offered at once with it |
+| `accept` for H1 lands after the PR moved to H2 | scenario: the sync records H2, the H1 question is voided, and a reply naming H1 is refused `conflict`; scenario: Baton still records H1 when the PR is at H2 (sync lag), the reply is accepted, the merge passes H1's `sha`, the forge refuses, nothing merges and the leg asks again |
+| A head-bound question is answered with no `sha` | unit: refused `invalid-params` |
 | A resumed leg starts without its conversation | executor test: the resume pointer reaches the claim and the import runs; fallback logged |
 | An autonomous leg parks | validator: `conversation` or a park end is refused on an autonomous leg |
 
@@ -225,7 +259,10 @@ When adopted, in the same PR as its tickets' spec change:
 - [R-BTN-195](../BATON_SPEC/07-conditions.md#sec-7-1) and §7.2: one way to ask a person; `interact` and `needs_person` retire; joining stays
   with [R-BTN-374](../BATON_SPEC/08-runners.md#sec-8-3) and [R-BTN-113](../BATON_SPEC/08-runners.md#sec-8-3).
 - [R-BTN-71](../BATON_SPEC/05-courses.md#sec-5-3) and §9.4: the parked end and where it rests; [R-BTN-122](../BATON_SPEC/07-conditions.md#sec-7-4) (no failed attempt).
-- [R-BTN-24](../BATON_SPEC/09-claims.md#sec-9-8): the resume record's `conversation` pointer.
+- [R-BTN-24](../BATON_SPEC/09-claims.md#sec-9-8): the resume record's `conversation` pointer; the end's `taken` replies.
+- The heartbeat's response: a reply handed to a live claim during its grace.
+- The merge leg and `accept` (owner-question routing's Parts 1 and 2 as amended): a reply bound to
+  `{pr, sha}`; the merge passes the expected head.
 - §6.6: rule `person` becomes `parked`.
 - [R-BTN-69](../BATON_SPEC/05-courses.md#sec-5-2): a leg's `replies` and `conversation`; the validator's checks.
 - [R-BTN-163](../BATON_SPEC/07-conditions.md#sec-7-3): the Needs-you entry for a parked leg; [R-BTN-181](../BATON_SPEC/12-security.md#sec-12-8) and [R-BTN-191](../BATON_SPEC/12-security.md#sec-12-8): `std:reply@1`.

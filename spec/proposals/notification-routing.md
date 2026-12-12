@@ -71,7 +71,8 @@ wants other channels or timing replaces its notifier, not Baton's rules.
   expedited) is due at once from that moment; one that stops being urgent waits for its packet.
 - **Urgency never holds resources.** Every waiting leg parks ([park and reply](park-and-reply.md)).
   An urgent one waits a few minutes before parking, so a quick reply needs no rehydration (the
-  owner).
+  owner); its question is due from when it is asked, not from the park, so the message goes out
+  during that grace ([park and reply](park-and-reply.md) §1).
 
 ## Recipients
 
@@ -81,16 +82,27 @@ wants other channels or timing replaces its notifier, not Baton's rules.
   in `oncall` has answered in two hours) add no new format.
 - **The arena's default** is used for an expedited ticket outside any goal, and for a goal that
   names no one: `owners` unless the arena sets another (the owner).
+- **An ordinary question outside every goal** — not expedited, in no active goal's open work —
+  goes, in packets, to its ticket's assignee where it has one (ticket ownership decision 5), else
+  to the arena's default. So every entry has a route: the goals' first stages, else the assignee,
+  else the default.
 - **A ticket in several goals** goes to the union of their first stages, and to its assignee
   (ticket ownership decision 5).
 - **Only people who may answer are told.** Telling someone who cannot reply is noise. Who may answer
   is the leg's `asks` and the policy's writers ([R-BTN-181](../BATON_SPEC/12-security.md#sec-12-8), B-544), not membership: a group only
   narrows who is told. Which people that leaves for a team of people with no Baton key is the
   plan's most important open decision (D1 below).
+- **Nobody left.** When filtering by who may answer leaves no one, the entry goes to the arena's
+  owners who may answer it. If that is no one either — no owner has a person, or none may answer
+  this question — the entry is **unrouted**: listed first in Needs you, raising
+  `baton.notify-unrouted` on the arena, and never silently dropped. Falling back changes who is
+  told, never who may answer.
 - **The first reply closes the entry for everyone;** an entry is re-read when a packet is built, so
   nobody is asked about something already answered.
-- **Stale membership** (older than 24 hours, [membership](membership.md)): the entry goes to the
-  arena's owners rather than to nobody (D3).
+- **Stale membership** (a group older than 24 hours, [membership](membership.md)): the entry goes to
+  the arena's owners rather than to nobody (D3). This is delivery only: where a group also admits
+  reply writers (D1 (a)), a stale or unread group admits nobody until it is read again, and the
+  owners' fallback does not stand in for that check.
 
 ## Packets
 
@@ -125,6 +137,8 @@ What [personal secrets](personal-secrets.md#delivering) specifies stays, with ro
 | A question on a dependency of a goal ticket waits for the packet | scenario: open work includes `depends_on` chains; inherited expedite counts |
 | A runner's `EXPEDITE` tag wakes people | scenario: the tag counts only under `paths.tickets: approval` |
 | Someone who cannot answer is told | unit: recipients are filtered by who may answer |
+| An unassigned question outside every goal reaches nobody | scenario: the due read gives it `urgency: packet` and the arena's default (the owners) as recipients; with an assignee who may answer, the assignee |
+| Filtering leaves nobody, and the entry waits unseen | scenario: recipients fall back to owners who may answer; with none, `baton.notify-unrouted` and the entry first in Needs you |
 | An answered question is sent in a later packet | scenario: the due read drops a closed entry |
 | Stale membership tells nobody | scenario: recipients fall back to the arena default |
 | A goal set active leaves its open questions in packets | scenario: re-evaluation makes them due |
@@ -137,6 +151,7 @@ Scenario ids come from the scan when the tickets are written ([R-BTN-31](../BATO
 - [R-BTN-163](../BATON_SPEC/07-conditions.md#sec-7-3): a Needs-you entry carries `urgency` and its recipients; the due read.
 - [R-BTN-12](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-8) and [R-BTN-370](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6): expedite's part in urgency.
 - [R-BTN-66](../BATON_SPEC/01-what-baton-is.md#sec-1) or the arena's settings: the default `notify`.
+- [R-BTN-160](../BATON_SPEC/07-conditions.md#sec-7-1): `baton.notify-unrouted`.
 - Personal secrets: *Delivering* (recipients from routing, not only the assignee), decisions 10
   and 11 reversed, *Preferences* moved to the notifier's [extension settings](extension-settings.md).
 - Ticket ownership decision 5 (recipients are the assignee and the goals' groups).
@@ -151,7 +166,9 @@ Scenario ids come from the scan when the tickets are written ([R-BTN-31](../BATO
   group, as a writer of replies on some courses, giving forge membership a bounded piece of
   authority (recommended: replies are human-driven but never `[human]`-proven, so gated acts stay
   with keys); (b) each answerer gets a member key with `asks` labels, an owner's act per person; or
-  (c) only key holders are told.
+  (c) only key holders are told. Under (a), membership that admits writers fails closed: a stale
+  or unread group, or a stale roster, admits no one ([membership](membership.md) §5).
 - **D2 — reverse personal-secrets decisions 10 and 11** so that goals own their recipients and
   Baton fans an entry out per person, while holding no membership of its own? Recommended: yes.
-- **D3 — stale membership:** fall back to the arena's owners (recommended), or hold until fresh.
+- **D3 — stale membership, for delivery:** fall back to the arena's owners (recommended), or hold
+  until fresh. Permission never falls back.

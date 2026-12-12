@@ -71,7 +71,7 @@ subset of JSON Schema, with form hints:
 |---|---|---|
 | `text`, `enum`, `boolean`, `time` (time of day), `list` of these | a value | as entered, validated |
 | `sealed` | a secret, encrypted on their machine | the ciphertext only; nobody reads it back, not the person |
-| `status` | nothing: the extension writes it | as written by the extension's key |
+| `status` | nothing: the extension writes it | as written by the extension's key, for one revision of the field it describes |
 
 ### A person's values
 
@@ -81,7 +81,18 @@ subset of JSON Schema, with form hints:
 - **Who reads.** The person reads their own values but sealed ones; the extension's key reads every
   person's; nobody else, an owner or administrator included, reads them. Baton stores them as opaque
   blobs, size-capped, and never interprets them ([R-BTN-33](../BATON_SPEC/01-what-baton-is.md#sec-1)).
-- **The extension writes back** only its `status` fields ("verified", "unreachable since …").
+- **Every write is a new revision.** Baton gives each write of a person's field a revision,
+  increasing per person and extension, and serves each value with it. Replacing a destination —
+  Slack id A with B, one ntfy topic with another — is a new revision, whatever the values.
+- **The extension writes back** only its `status` fields ("verified", "unreachable since …"), and
+  each status names the revision of the field it describes (`for_rev`). Baton serves a status as
+  current only while that field's revision is still the one it names; a status written for an older
+  revision is refused `conflict`. Baton compares revisions, which are its own, and nothing else: it
+  never reads a value to decide a status.
+- **The extension acts only on a matching revision.** The notifier sends to a destination only when
+  that destination's current status is `verified` for its current revision. A verification for A
+  therefore never authorises delivery to B, whether it was written before B replaced A or arrived
+  late, after.
 - **A schema change** keeps stored values; a value the new schema refuses is shown to its person as
   needing attention, and the extension reads it as absent.
 - **Who is a person** is people §5's: a key holder, or a roster member signed in with the forge. A
@@ -118,10 +129,13 @@ Channels come in three kinds:
    person already uses also works.
 2. The CLI seals `{server, topic}` to the notifier's age keys and signs it. Baton stores the
    ciphertext.
-3. On its next poll the notifier finds an unverified channel, decrypts it, checks the signature and
-   publishes an eight-character code to the topic. The person enters the code (`baton notify verify
-   ntfy <code>` or the form); Baton compares it with the hash the notifier stored, and the
-   notifier's `status` field turns verified (personal secrets' *Channels*).
+3. On its next poll the notifier finds a channel with no `verified` status for its revision,
+   decrypts it, checks the signature and publishes an eight-character code to the topic. It keeps
+   an HMAC of the code, under a key only it holds, in the channel's status for that revision
+   (`pending`). The person enters the code (`baton notify verify ntfy <code>` or the form), which is
+   one more field of theirs. On its next poll the notifier compares it with the HMAC for the
+   channel's current revision and, if it matches, writes `verified` for that revision; five wrong
+   codes void the code. The comparison is the notifier's, so no channel's rules enter core.
 4. **Removing** deletes the value; the notifier reads channels fresh on every send and stops within
    a minute. A topic is a bearer secret: removing it does not stop anyone else who knows it from
    reading it, so a leaked topic is replaced with a new random one.
@@ -131,8 +145,8 @@ Channels come in three kinds:
 1. **Once, the operator** installs the deployment's Slack app in the workspace. The bot token lives
    on the notifier's host. This is the only OAuth flow, and an administrator does it.
 2. **Each person** enters their Slack member id (`U0123…`), as text: it is not a secret. The
-   notifier sends a code by direct message with the bot token; the person enters it; the channel is
-   verified. Verification stops a person registering someone else's id, which would send that
+   notifier sends a code by direct message with the bot token; the person enters it; the notifier
+   compares it and writes `verified` for that id's revision, as for ntfy. Verification stops a person registering someone else's id, which would send that
    person notifications they never asked for.
 3. **Removing** deletes the id. A person who leaves the workspace is attested `unreachable` by the
    notifier, which Needs you shows.
@@ -171,11 +185,16 @@ these.
 | A value the schema refuses is stored | unit: validated before any write |
 | The form renders a value as markup | dashboard test: values reach the page as text nodes |
 | A swapped ciphertext is accepted | notifier test: the signature names the person the value is stored for |
+| A verified status carries over to a replaced destination | scenario: verify Slack id A at revision 3, write B (revision 4): no status is current for B, and the notifier sends nothing to B until it writes `verified` for revision 4 |
+| A late verification for an old destination authorises the new one | scenario: a status naming revision 3, written after revision 4 exists, is refused `conflict`; notifier test: a code entered for A does not verify B |
+| Core interprets a channel | unit: the settings store's write and read paths compare revisions only; no route compares a code |
 
 ## Amends
 
 - Personal secrets: its channel table and *Preferences* become the notifier extension's schema;
-  its sealing becomes the `sealed` hint; decisions 1 to 9 otherwise stand.
+  its sealing becomes the `sealed` hint; verification (*Channels*) moves to the notifier, bound to
+  a field's revision, in place of a hash Baton compares (`POST /v1/notify/verifications`); decisions
+  1 to 9 otherwise stand.
 - [R-BTN-112](../BATON_SPEC/05-courses.md#sec-5-5): editable forms beside views.
 - [R-BTN-129](../BATON_SPEC/11-people.md#sec-11-3) and §12.1: the actions `extension.register`, `settings.set`, `settings.read`.
 - [R-BTN-155](../BATON_SPEC/11-people.md#sec-11-4): the dashboard's settings screen; the UX rules.

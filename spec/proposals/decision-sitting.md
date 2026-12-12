@@ -29,7 +29,9 @@ anything out by hand.
 1. **Load.** The person's Needs-you entries that wait on them ([R-BTN-163](../BATON_SPEC/07-conditions.md#sec-7-3), one entry shape after
    B-544), urgent first ([notification routing](notification-routing.md)), then by age. Before
    asking, re-read each: a question answered by someone else since, or voided by a moved head, is
-   not asked.
+   not asked. Re-reading narrows the race but does not close it: the reply carries the `sha` of
+   the head the person was shown, and Baton refuses it if the head has moved since
+   ([park and reply](park-and-reply.md), *A question about a head is bound to it*).
 2. **Ask, one entry at a time,** with the question, the finding, the course's `replies` and the
    leg's text suggestions as choices, and the recommendation first. As in the docs skill (B-133), a
    reply whose outcome touches credentials, grants, CI, deploys or another repository is never

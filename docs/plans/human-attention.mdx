@@ -81,11 +81,13 @@ legs.
    code sent by direct message; they set their packet time and quiet hours. For ntfy they attach an
    SSH key (an attach code from their session), then seal a topic with the CLI and confirm its code.
    They add Baton as a connector in claude.ai and approve it from their session.
-5. **The night (the factory).** A leg on a goal ticket asks a question, waits a few minutes, then
-   parks: its claim ends, its work is pushed, its conversation is archived, it holds nothing. The
-   entry is urgent, so the notifier messages `oncall` at once; the phone is silent; the notifier
-   attests it told them. A review elsewhere parks with fix, retest and accept as its replies; it is
-   not goal work, so it waits for the packet, as do three more parked legs.
+5. **The night (the factory).** A leg on a goal ticket asks a question. The question is due at
+   once, so the notifier messages `oncall` while the leg waits its few minutes; the phone is
+   silent; the notifier attests it told them. Then the leg parks: its claim ends, its work is
+   pushed, its conversation is archived, it holds nothing. A review elsewhere parks with fix,
+   retest and accept as its replies, bound to the PR's head; it is not goal work and its ticket has
+   no assignee, so it goes to the arena's default, the owners, in their packets, as do three more
+   parked legs.
 6. **The morning.** At their packet time the notifier sends "5 waiting, 1 urgent". They start the
    sitting: a Claude session with their Baton connector walks the entries, urgent first. A tap writes
    the reply and the leg resumes in the factory; "discuss" opens a leg's conversation in its own
@@ -165,7 +167,7 @@ Each is stated, with its recommendation, in the proposal that owns it.
 | **May a team's people answer** (the roster, or a group, as reply writers on some courses) | yes, bounded by the policy | notification routing, D1 — the one that decides whether team notification works |
 | Reverse personal secrets' decisions 10 and 11 | yes | notification routing, D2 |
 | Stale membership falls back to the owners | yes | notification routing, D3 |
-| Groups as attested facts; the roster as a group; GitHub's credential | yes | membership, D1 to D3 |
+| Groups as attested facts, each group fresh on its own; the roster kept its own fail-closed fact; GitHub's credential | yes | membership, D1 to D3 |
 | The seam; declarative extension settings; CLI sealing; Slack by bot and member id; self-serve after forge sign-in | yes | extension settings, D1 to D5 |
 | The sitting's credential: the connector, or a "Baton human" environment | the connector | the sitting, D1 |
 | What a notification opens; where the skill lives; whether the docs repository's packets join the sitting | walk page; Baton; open | the sitting, D2 to D4 |
