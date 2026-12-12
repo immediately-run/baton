@@ -9,7 +9,7 @@ depends_on: []
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: "baton tickets check (and Dibber's filing skill) warn when a live ticket's criteria name owner-only acts (on production, live, the owner rules, records, runs, confirms) and it has no needs entry, so the need is declared when the ticket is filed, not discovered by a leg."
+description: "baton tickets check (and Baton's own filing guidance) warn when a live ticket's criteria name owner-only acts (on production, live, the owner rules, records, runs, confirms) and it has no needs entry, so the need is declared when the ticket is filed, not discovered by a leg."
 updated: 2026-12-10
 ---
 
@@ -28,7 +28,7 @@ Every hand-landed `needs:` line of 2026-12-09 and 12-10 declared owner-only work
 ## What to build
 
 1. **The check.** `baton tickets check` reports advice for a live ticket whose plan or exit criteria contain owner-only phrasing (a configurable list: "on production", "live", "the owner rules", "the owner records", "the owner runs", "the owner confirms") and that has no `needs:` entry.
-2. **The skill.** The ticket-filing skill asks for a `needs:` entry when the description names such an act.
+2. **The filing guidance.** Baton's own filing guidance (`AGENTS.md` and the generated `tickets/HOW-TICKETS-WORK.md`) asks for a `needs:` entry when the description names such an act. Dibber's packaged `dibber-new-ticket` skill is a separate ticket in the Dibber repository (DIB-44).
 
 ### Exit criteria
 
@@ -48,3 +48,5 @@ Advice only: it changes no ticket and blocks nothing.
 _filed 2026-12-10 with the owner's "yes"; the id is Baton's sequence. Written by hand._
 
 _2026-12-11: available, https://github.com/immediately-run/baton/pull/836._
+
+_(2026-12-12: the owner, in bering's supervisor session, on the review's scope question "is Baton's filing guidance enough, with the Dibber skill as a separate ticket?": "yes". Item 2 and the description are reworded to match. This line was written by that session's agent.)_
