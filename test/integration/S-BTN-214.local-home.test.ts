@@ -9,6 +9,7 @@
 // course that reads no PR facts keeps `leg_state: branch`; the registry carries each course's
 // `facts` (R-BTN-134) and the claim's scope resolves `repos:` through the list. Node only: it
 // writes a real repository and runs git.
+import { boardCapture } from '../lib/boardCapture';
 import { keepLegacyPrPlacement } from '../lib/legacy-pr-course';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -18,6 +19,8 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
+
+const proposed = boardCapture(hostCall);
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { serve } from '../../src/local/server';
@@ -101,11 +104,10 @@ let syncFile: string;
 async function sync(): Promise<number> {
   await later();
   const args = parseSyncArgs(['--root', dir, '--url', ORIGIN, '--sync-key', syncFile], {});
-  return syncMain({ ...args, transport: (req) => hostCall(req), log: () => {} });
+  return syncMain({ ...args, transport: proposed.transport, log: () => {} });
 }
 
 const stationOf = async (id: string) => (await rows<{ station: string; next_leg: string | null }>('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', `home:${id}`))[0];
-const nextOf = (id: string) => rows<{ leg: string; state: string; waiting_on: string | null }>('SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? ORDER BY leg', `home:${id}`);
 
 describe('S-BTN-214 a plain-git home on a GitHub code repository', () => {
   beforeEach(async () => {
@@ -156,7 +158,7 @@ describe('S-BTN-214 a plain-git home on a GitHub code repository', () => {
     rmSync(scratch, { recursive: true, force: true });
   });
 
-  it('a create-pr ticket walks to merged from the code repository\'s PRs, and its rounds live in the PR conversation', async () => {
+  it('a code repository reports the PR timeline without moving its create-pr ticket', async () => {
     github = { '/repos/acme/monorepo': MONO_IDS, '/repos/acme/monorepo/pulls?state=all': [pull()], ...detail() };
     expect(await sync()).toBe(0);
     // The adapter read the code repository alone — the home is plain git — verifying its ids
@@ -164,37 +166,38 @@ describe('S-BTN-214 a plain-git home on a GitHub code repository', () => {
     expect(asked).toContain('/repos/acme/monorepo');
     expect(asked).toContain('graphql acme/monorepo 7');
     expect(asked.filter((k) => k.startsWith('/repos/') && !k.startsWith('/repos/acme/monorepo'))).toEqual([]);
-    expect(await stationOf('LIN-1')).toMatchObject({ station: 'pr-open' });
+    expect(proposed.station('LIN-1')).toMatchObject({ station: 'pr-open' });
     // B-255 (S-BTN-230): the run-tests gate cannot test a PR outside the home itself, so the
     // code repository's own CI on the PR's head is its gate — never the owner. Green on every
     // check: the round queues and nothing is asked.
-    expect(await nextOf('LIN-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+    expect(proposed.next('LIN-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     expect(await rows('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', 'home:LIN-1')).toEqual([]);
     const checks = (runs: unknown[]) => ({ [`/repos/acme/monorepo/commits/s7/check-runs`]: { check_runs: runs } });
     // One still running (or none reported yet, CI registering after the push): a short wait on ci.
     github = { ...github, ...checks([{ conclusion: 'success' }, { conclusion: null }]) };
     expect(await sync()).toBe(0);
-    expect(await nextOf('LIN-1')).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
+    expect(proposed.next('LIN-1')).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
     // A concluded red: fix, as a red marker routes it.
     github = { ...github, ...checks([{ conclusion: 'success' }, { conclusion: 'failure' }]) };
     expect(await sync()).toBe(0);
-    expect(await nextOf('LIN-1')).toEqual([{ leg: 'fix', state: 'ready', waiting_on: null }]);
+    expect(proposed.next('LIN-1')).toEqual([{ leg: 'fix', state: 'ready', waiting_on: null }]);
     expect(await rows('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', 'home:LIN-1')).toEqual([]);
     // Green again: the round.
     github = { ...github, ...checks([{ conclusion: 'success' }, { conclusion: 'success' }]) };
     expect(await sync()).toBe(0);
-    expect(await nextOf('LIN-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+    expect(proposed.next('LIN-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
 
     // The review Baton recorded has a verdict by someone who can push (R-BTN-139).
     const comment = verdict('baton');
     await seedRecordedReview('home:LIN-1', comment.html_url, Date.parse(comment.created_at));
     github = { ...github, ...detail([comment]), ...permission('baton', 'write', 99) };
     expect(await sync()).toBe(0);
-    expect(await stationOf('LIN-1')).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(proposed.station('LIN-1')).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
     // The PR merges on GitHub: the change is merged and the ticket ends.
     github = { ...github, '/repos/acme/monorepo/pulls?state=all': [pull(true)] };
     expect(await sync()).toBe(0);
-    expect(await stationOf('LIN-1')).toMatchObject({ station: 'merged', next_leg: null });
+    expect(proposed.station('LIN-1')).toMatchObject({ station: 'merged', next_leg: null });
+    expect(await stationOf('LIN-1')).toMatchObject({ station: 'filed', next_leg: 'implement' });
   });
 
   it('the claim answer follows the PRs: forge for the PR course, branch for the marker course', async () => {

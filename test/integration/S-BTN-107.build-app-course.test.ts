@@ -5,6 +5,7 @@
 // children (tickets naming the request as `parent`) make `verify` wait on `children` until every
 // one closes; a verification that files a fix child waits again, and one that passes reaches
 // `shipped`. Node only: it writes a real repository and runs git.
+import { boardCapture } from '../lib/boardCapture';
 import { GitRepo } from '../lib/gitRepo';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -12,6 +13,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
+
+const proposed = boardCapture(hostCall);
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { setMachineKeys } from '../../src/defaults/ticket-state';
 import { ORIGIN, rows, setClock, syncToken } from '../helpers';
@@ -48,7 +51,7 @@ class BuildAppCourse extends GitRepo {
     }
     const token = await syncToken();
     const args = parseSyncArgs(['--root', this.dir, '--url', ORIGIN, ...extra], {});
-    await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: (req) => hostCall(req), log: () => {} });
+    await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: proposed.transport, log: () => {} });
   }
 }
 
@@ -95,57 +98,58 @@ describe('S-BTN-107 the build-app course', () => {
     // define drafts PRODUCT.md; design waits until the owner approves it.
     repo.marker('APP-1', 'define', 'defined', 'design');
     await step();
-    expect(await stationOf('APP-1')).toMatchObject({ station: 'defined', next_leg: 'design', next_source: 'course' });
-    expect(await nextOf('APP-1')).toEqual([{ leg: 'design', state: 'waiting', waiting_on: 'owner' }]);
+    expect(proposed.station('APP-1')).toMatchObject({ station: 'defined', next_leg: 'design', next_source: 'course' });
+    expect(proposed.next('APP-1')).toEqual([{ leg: 'design', state: 'waiting', waiting_on: 'owner' }]);
     repo.write('tickets/app-1.md', request('define'));
     await step();
-    expect(await nextOf('APP-1')).toEqual([{ leg: 'design', state: 'ready', waiting_on: null }]);
+    expect(proposed.next('APP-1')).toEqual([{ leg: 'design', state: 'ready', waiting_on: null }]);
 
     // design drafts; the define approval does not open architect.
     repo.marker('APP-1', 'design', 'designed', 'architect');
     await step();
-    expect(await nextOf('APP-1')).toEqual([{ leg: 'architect', state: 'waiting', waiting_on: 'owner' }]);
+    expect(proposed.next('APP-1')).toEqual([{ leg: 'architect', state: 'waiting', waiting_on: 'owner' }]);
     repo.write('tickets/app-1.md', request('design'));
     repo.marker('APP-1', 'architect', 'architected', 'plan');
     await step();
-    expect(await nextOf('APP-1')).toEqual([{ leg: 'plan', state: 'waiting', waiting_on: 'owner' }]);
+    expect(proposed.next('APP-1')).toEqual([{ leg: 'plan', state: 'waiting', waiting_on: 'owner' }]);
     repo.write('tickets/app-1.md', request('architect'));
     repo.marker('APP-1', 'plan', 'planned', 'file');
     await step();
-    expect(await nextOf('APP-1')).toEqual([{ leg: 'file', state: 'waiting', waiting_on: 'owner' }]);
+    expect(proposed.next('APP-1')).toEqual([{ leg: 'file', state: 'waiting', waiting_on: 'owner' }]);
     repo.write('tickets/app-1.md', request('plan'));
     await step();
-    expect(await nextOf('APP-1')).toEqual([{ leg: 'file', state: 'ready', waiting_on: null }]);
+    expect(proposed.next('APP-1')).toEqual([{ leg: 'file', state: 'ready', waiting_on: null }]);
 
     // file writes two children on the default course; verify waits on them.
     repo.write('tickets/app-1-1.md', child(1));
     repo.write('tickets/app-1-2.md', child(2));
     repo.marker('APP-1', 'file', 'building', 'verify');
     await step();
-    expect(await stationOf('APP-1')).toMatchObject({ station: 'building', next_leg: 'verify', path_len: 5 });
-    expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'waiting', waiting_on: 'children' }]);
+    expect(proposed.station('APP-1')).toMatchObject({ station: 'building', next_leg: 'verify', path_len: 5 });
+    expect(proposed.next('APP-1')).toEqual([{ leg: 'verify', state: 'waiting', waiting_on: 'children' }]);
     expect(await rows('SELECT id, course_id FROM tickets WHERE id LIKE ? ORDER BY id', 'docs:APP-1-%')).toEqual([
       { id: 'docs:APP-1-1', course_id: 'create-pr' }, { id: 'docs:APP-1-2', course_id: 'create-pr' },
     ]);
     repo.write('tickets/app-1-1.md', child(1, 'done'));
     await step();
-    expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'waiting', waiting_on: 'children' }]);
+    expect(proposed.next('APP-1')).toEqual([{ leg: 'verify', state: 'waiting', waiting_on: 'children' }]);
     repo.write('tickets/app-1-2.md', child(2, 'done'));
     await step();
-    expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'ready', waiting_on: null }]);
+    expect(proposed.next('APP-1')).toEqual([{ leg: 'verify', state: 'ready', waiting_on: null }]);
 
     // The first verification files a fix and waits on it; the second passes.
     repo.write('tickets/app-1-3.md', child(3));
     repo.marker('APP-1', 'verify', 'building', 'verify');
     await step();
-    expect(await stationOf('APP-1')).toMatchObject({ station: 'building', next_leg: 'verify', path_len: 6 });
-    expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'waiting', waiting_on: 'children' }]);
+    expect(proposed.station('APP-1')).toMatchObject({ station: 'building', next_leg: 'verify', path_len: 6 });
+    expect(proposed.next('APP-1')).toEqual([{ leg: 'verify', state: 'waiting', waiting_on: 'children' }]);
     repo.write('tickets/app-1-3.md', child(3, 'done'));
     await step();
-    expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'ready', waiting_on: null }]);
+    expect(proposed.next('APP-1')).toEqual([{ leg: 'verify', state: 'ready', waiting_on: null }]);
     repo.marker('APP-1', 'verify', 'shipped', null);
     await step();
-    expect(await stationOf('APP-1')).toMatchObject({ station: 'shipped', next_leg: null, path_len: 7 });
-    expect(await nextOf('APP-1')).toEqual([]);
+    expect(proposed.station('APP-1')).toMatchObject({ station: 'shipped', next_leg: null, path_len: 7 });
+    expect(proposed.next('APP-1')).toEqual([]);
+    expect(await stationOf('APP-1')).toMatchObject({ station: 'requested', next_leg: 'define', path_len: 0 });
   }, 180_000);
 });
