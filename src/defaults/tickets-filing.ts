@@ -19,7 +19,7 @@ export function* ticketProse(text: string): Iterable<string> {
 export const FILING_ITEM_LIMIT = 6;
 const BUILD = 'What to build';
 const EXIT = 'Exit criteria';
-const PLAN = 'Plan';
+const SECTION_TITLE = /^(What to build|Exit criteria|Plan)(?:\s+\(.+\)|,\s+.+)?$/;
 const NUMBERED = /\d+[.)]/;
 // Prefer the more specific, existing filing cues over the configurable phrases.
 const OUTSIDE_CUES = [
@@ -40,9 +40,9 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
   const criteria: string[] = [];
   const plan: string[] = [];
   let buildItems = 0;
+  let exitItems = 0;
   let section: { name: string; level: number } | undefined;
   let itemIndent: number | undefined;
-  let criterionOpen = false;
   for (const line of ticketProse(text)) {
     const answer = /^\*\*Not needed:\*\*\s+(.+?)\s+—\s+(\S.*)$/.exec(line);
     if (answer) { answers.add(answer[1]); continue; }
@@ -50,24 +50,25 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
     const heading = /^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/.exec(line);
     if (heading) {
       plan.push('');
-      criterionOpen = false;
+      criteria.push('');
       const [, marks, title] = heading;
-      if (title === BUILD || title === PLAN || title === EXIT) {
-        section = { name: title, level: marks.length };
+      const name = SECTION_TITLE.exec(title)?.[1];
+      if (name) {
+        section = { name, level: marks.length };
         itemIndent = undefined;
       } else if (section && marks.length <= section.level) section = undefined;
       continue;
     }
     if (!section) continue;
     const item = /^( {0,3})(\d+[.)]|[-+*])\s+(.*)$/.exec(line);
-    if (section.name !== EXIT) plan.push(item ? `\n\n${item[3]}` : line);
-    if (item && (itemIndent === undefined || item[1].length <= itemIndent)) {
+    const topItem = item && (itemIndent === undefined || item[1].length <= itemIndent);
+    if (topItem) {
       itemIndent = item[1].length;
       if (section.name === BUILD && NUMBERED.test(item[2])) buildItems++;
-      if (section.name === EXIT) { criteria.push(item[3]); criterionOpen = true; }
-    } else if (criterionOpen && line.trim()) {
-      criteria[criteria.length - 1] += ` ${line.trim()}`;
-    } else criterionOpen = false;
+      if (section.name === EXIT) exitItems++;
+    }
+    if (section.name === EXIT) criteria.push(topItem ? `\n\n${item[3]}` : line);
+    else plan.push(item ? `\n\n${item[3]}` : line);
   }
 
   const out: string[] = [];
@@ -85,7 +86,7 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
     }
     for (const [id, cited] of missing) warn(id, `the status of ${cited.join(', ')} names this open ticket, not declared in depends_on`);
     if (buildItems > FILING_ITEM_LIMIT) warn(BUILD, `${buildItems} numbered items exceed the limit of ${FILING_ITEM_LIMIT}; consider splitting the ticket`);
-    if (criteria.length > FILING_ITEM_LIMIT) warn(EXIT, `${criteria.length} criteria exceed the limit of ${FILING_ITEM_LIMIT}; consider splitting the ticket`);
+    if (exitItems > FILING_ITEM_LIMIT) warn(EXIT, `${exitItems} criteria exceed the limit of ${FILING_ITEM_LIMIT}; consider splitting the ticket`);
   }
   if (!hasNeeds) {
     const configured = Array.isArray(ownerOnlyPhrases) ? ownerOnlyPhrases : OWNER_ONLY_PHRASES;
@@ -100,16 +101,17 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
     };
     const quote = (prose: string) => JSON.stringify(prose).replaceAll('\u2014', '\\u2014');
     const advice = (cue: string) => `“${cue}” suggests a person or live credential is needed, but no needs entry is declared; if required, declare needs: ["person:plain text"]`;
-    // Key by criterion text, not position. Ignore line wrapping and checkbox state.
-    const subjects = new Set(criteria.map((criterion) => criterion.replace(/^\[[ xX]\]\s+/, '').trim().replace(/\s+/g, ' ')));
-    for (const criterion of subjects) {
-      const cue = cueIn(criterion);
-      if (!cue) continue;
-      // Quote the text and escape the answer delimiter so the printed subject is unambiguous.
-      warn(`exit criterion ${quote(criterion)}`, advice(cue));
-    }
-    const planCues = new Set(plan.join('\n').split(/\n(?:[ \t]*\n)+/).map((paragraph) => cueIn(paragraph.replace(/\s+/g, ' '))));
-    for (const cue of planCues) if (cue) warn(`plan phrase ${quote(cue)}`, advice(cue));
+    // Key answers by item or paragraph text, ignoring line wrapping and checkbox state.
+    const warnProse = (label: string, lines: string[]): void => {
+      const subjects = new Set(lines.join('\n').split(/\n(?:[ \t]*\n)+/)
+        .map((paragraph) => paragraph.trim().replace(/^\[[ xX]\]\s+/, '').replace(/\s+/g, ' ')));
+      for (const subject of subjects) {
+        const cue = cueIn(subject);
+        if (cue) warn(`${label} ${quote(subject)}`, advice(cue));
+      }
+    };
+    warnProse('exit criterion', criteria);
+    warnProse('plan step', plan);
   }
   return out;
 }

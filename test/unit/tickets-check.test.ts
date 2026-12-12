@@ -741,6 +741,9 @@ describe('S-BTN-172 filing warnings', () => {
   it('counts top-level exit items and follows wrapped criteria but not fenced examples', () => {
     const six = '### Exit criteria\n1. First\n   - detail\n2. Second\n3. Third\n4. Fourth\n5. Fifth\n6. Sixth';
     expect(check(`${six}\n\n~~~md\n7. The owner must sign\n~~~`)).toEqual([]);
+    expect(check(`${six}\n\nThe owner\nruns the query on production.`)).toEqual([
+      expect.stringContaining('exit criterion "The owner runs the query on production.":'),
+    ]);
     expect(check(`${six}\n7. The\n   owner must verify the live result`)).toEqual([
       expect.stringContaining('Exit criteria: 7 criteria'),
       expect.stringContaining('exit criterion "The owner must verify the live result": “The owner must”'),
@@ -771,6 +774,20 @@ describe('S-BTN-172 filing warnings', () => {
     expect(check(ticketWith('- Run unit tests.', second, '- [x] Verify with a live\n  token — in the test arena.'))).toEqual([warning]);
     expect(check(ticketWith(first.replace('test arena', 'production arena')))).toEqual([
       expect.stringContaining('exit criterion "Verify with a live token \\u2014 in the production arena.":'),
+    ]);
+  });
+
+  it('answers only the plan step that was acknowledged, even when steps share the same cue', () => {
+    const preview = 'Test the live preview locally.';
+    const deploy = 'Verify deployment on the live service.';
+    const plan = `### What to build\n\n1. ${preview}\n2. ${deploy}`;
+    expect(check(plan)).toEqual([
+      expect.stringContaining(`plan step "${preview}":`),
+      expect.stringContaining(`plan step "${deploy}":`),
+    ]);
+    const answer = `**Not needed:** plan step "${preview}" — The preview is a local fixture.`;
+    expect(check(`### What to build\n\n1. ${deploy}\n2. Test the live\n   preview locally.\n\n${answer}`)).toEqual([
+      expect.stringContaining(`plan step "${deploy}":`),
     ]);
   });
 });
