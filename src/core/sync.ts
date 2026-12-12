@@ -4,7 +4,7 @@ import type { Dispatch, DispatchTarget, ForgeDispatch, Workflow } from './ports'
 import { DEFAULT_COURSE, matchesPreTierDropHash, resolveParents, rowFor, rowForTicket, rowHash, stationOf, type BoardPayload, type PostedStation, type TicketRow } from './board';
 import { BatonError } from './http';
 import { nonScheduling, schedulingVersion } from './stateVersion';
-import { checkConfirmations } from './validate';
+import { checkConfirmations, type OutsideNeed } from './validate';
 import { checkCrossBoardCycle, checkCrossRepository } from './dependencies';
 import { arenaCapabilityTypes } from './executorCaps';
 import { qualify, type Repository } from './registry';
@@ -552,13 +552,6 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
   return { upserted: [...upserted], deleted, renumbered, closingPositions };
 }
 
-export function pendingLegReleases(core: Pick<BatonCore, 'sql'>, repo: string): string[] {
-  return core.sql<{ text: string }>(`SELECT DISTINCT n.value ->> '$.text' AS text
-    FROM tickets t CROSS JOIN json_each(t.outside_needs) n
-    WHERE t.repository_id = ? AND t.leg_needs_from != '{}' AND n.value ->> '$.kind' = 'release' AND n.value ->> '$.met' = 0
-    AND t.leg_needs_from -> ('$."' || (CAST(n.key AS INTEGER) + 1) || '"') IS NOT NULL ORDER BY text`, repo).map((n) => n.text);
-}
-
 /** B-183 (§4.4, R-BTN-184): a `custom` source that reads only as it is now has no ticket file
  *  to approve, so its post to a repository whose policy's floors include the `tickets-approved`
  *  guarantee is refused, naming the guarantee. */
@@ -607,8 +600,21 @@ function rememberSource(core: Pick<BatonCore, 'store' | 'conditions'>, r: string
 /** B-183 (§4.3): each live ticket's last accepted version, keyed by local id, for the
  *  observation's answer — Baton's own record, returned to the posting credential only, as
  *  `positions` is. A ticket posted with no version holds `''`. */
-export function ticketVersions(core: Pick<BatonCore, 'sql'>, r: string): Record<string, string> {
-  return Object.fromEntries(core.sql<{ local_id: string; version: string }>('SELECT local_id, version FROM tickets WHERE repository_id = ?', r).map((t) => [t.local_id, t.version]));
+export function ticketObservation(core: Pick<BatonCore, 'sql'>, r: string) {
+  // The sync already reads every live ticket's version. Reuse that pass for pending releases.
+  const pending = new Set<string>();
+  const versions = Object.fromEntries(core.sql<{ local_id: string; version: string; leg_needs_from: string; needs: string | null }>(
+    `SELECT local_id, version, leg_needs_from, CASE WHEN leg_needs_from != '{}' THEN outside_needs END AS needs
+     FROM tickets WHERE repository_id = ?`, r).map((t) => {
+    if (t.needs !== null) {
+      const from = JSON.parse(t.leg_needs_from) as Record<number, unknown>;
+      (JSON.parse(t.needs) as OutsideNeed[]).forEach((need, i) => {
+        if (need.kind === 'release' && !need.met && Object.hasOwn(from, i + 1)) pending.add(need.text);
+      });
+    }
+    return [t.local_id, t.version];
+  }));
+  return { versions, ...(pending.size ? { leg_releases: [...pending].sort() } : {}) };
 }
 
 /** R-BTN-86 / R-BTN-85 (R3-1258): judge the children a `spawned` end reported, in the
