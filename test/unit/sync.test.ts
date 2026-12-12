@@ -71,7 +71,6 @@ describe('POST /v1/sync/board', () => {
     ['a registry of 65 courses', { ...payload(A, null, board.states.A), registry: Array.from({ length: 65 }, (_, i) => course(3, 3, { id: `c${i}` })) }],
     ['a course file over 64 KiB with none in force', { ...payload(A, null, board.states.A), registry: [course(3, 3, { course: { pad: 'x'.repeat(65 * 1024) } })] }],
     ['a previous branch pattern without {ticket}', { ...payload(A, null, board.states.A), registry: [course(3, 3, { previous_branch_pattern: 'feature/*' })] }],
-    ['65 step kinds', { ...payload(A, null, board.states.A), registry: [course(3, 3, { step_kinds: Array.from({ length: 65 }, (_, i) => `k${i}`) })] }],
     ['a version past the ceiling', { ...payload(A, null, board.states.A), registry: [course(1_000_000_001, 0)] }],
     ['an item naming a malformed course', { sha: A, parent_sha: null, state: { items: [{ id: 'R3-1', title: 't', status: 'available', queue: 'autonomous', node: 'blocked', course: 'Roadmap PR' }] }, ready: [] }],
     ['a malformed transcript repository', { ...payload(A, null, board.states.A), transcript_repos: ['not-a-repo'] }],
@@ -130,7 +129,7 @@ describe('POST /v1/sync/board', () => {
 
 describe('the course registry on a board post (R-BTN-48, R-BTN-69)', () => {
   const runbook = { start: 'a', start_leg: 'go', end: ['b'], stations: { a: { label: 'A' }, b: { label: 'B' } }, legs: { go: { from: ['a'], to: 'b' } } };
-  const extra = course(1, 1, { id: 'runbook', skill: 'run-runbook', course: runbook, step_kinds: ['orient'] });
+  const extra = course(1, 1, { id: 'runbook', course: runbook,  });
 
   it('a repeat of the head does not apply its registry: its body may be built at an ancestor (round 2, 2-A-0)', async () => {
     await syncCall('/v1/sync/board', payload(A, null, board.states.A, { registry: [course(5)] }));

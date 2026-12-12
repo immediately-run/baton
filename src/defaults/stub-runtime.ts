@@ -1,3 +1,7 @@
+import { DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } from '../core/decisionTypes';
+import type { ReviewQuestion } from '../core/validate';
+import type { DecisionValue } from '../core/questions';
+import type { ResolvedInput } from '../core/contracts';
 // Standard leg execution and verification (R-BTN-131, S-BTN-104, S-BTN-105).
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync as canonicalPath, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -14,12 +18,12 @@ import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, isReviewRound, matchPatterns, readReviewDefault } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, MultipleHomePrs, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
 import { rerunFile, timeoutFiles } from './test-rerun';
 import { HOST_FLAKY_SCHEMA, type HostFlaky } from './host-flaky';
-import type { BatonJson, CourseEntry } from './repo-source';
+import { effectiveCourseSettings, splitCourseFile, type BatonJson, type CourseSettings } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
@@ -56,7 +60,9 @@ interface LegCtx extends CloseCtx {
   decision_answers?: PostedDecisionAnswer[];
   previous_attempts?: ClaimAnswer['previous_attempts'];
   forge_pushers?: ClaimAnswer['forge_pushers'];
-  snapshot?: { sha?: string; path?: { leg: string; evidence?: string }[] };
+  snapshot?: { sha?: string; path?: { leg: string; reached?: string; evidence?: string }[] };
+  inputs?: ResolvedInput[];
+  has_decide?: boolean;
   signed_control?: { overrides?: string; agent_command?: string; course?: string };
   signal?: AbortSignal;
   deadline_at?: number;
@@ -73,6 +79,7 @@ interface LegCtx extends CloseCtx {
   replay?: { against?: string };
   /** B-139: the run is of a sourced course — the home holds no course copy to read. */
   sourced_course?: boolean;
+  source_course_settings?: CourseSettings;
   /** B-139: the leg's instructions, a file the runner's leg process wrote from the snapshot. */
   instructions?: string;
   /** B-311: what the reconcile leg is handed — the leg the outside work displaced, and why. */
@@ -225,11 +232,17 @@ function verifyNeedDeclaration(ctx: LegCtx, previous: string | null, entry: stri
   }
 }
 
-function courseEntry(settings: BatonJson, course: string): Partial<CourseEntry> {
-  return (Array.isArray(settings.courses) ? settings.courses : []).find((c) => c && c.id === course) ?? {};
+function courseSettings(ctx: LegCtx, settings: BatonJson, course: string, sha: string): CourseSettings {
+  const overrides = settings.courses?.find((c) => c?.id === course) ?? {};
+  let defaults = ctx.source_course_settings ?? {};
+  if (!ctx.sourced_course) {
+    const path = `.baton/courses/${course}/course.json`;
+    if (hasPath(ctx.checkout, sha, path)) defaults = splitCourseFile(JSON.parse(show(ctx.checkout, sha, path))).settings;
+  }
+  return effectiveCourseSettings(defaults, overrides);
 }
 
-async function alreadyMerged(ctx: LegCtx, entry: Partial<CourseEntry>, repositories: string[], ticketText: string | null) {
+async function alreadyMerged(ctx: LegCtx, entry: CourseSettings, repositories: string[], ticketText: string | null) {
   try {
     const prs = await verifyPrsMerged({ ...ctx, repositories, prRefs: ticketPrRefs(ticketText),
       branchPatterns: [entry.branch_pattern, entry.previous_branch_pattern].filter((p): p is string => !!p) }, legRun);
@@ -245,7 +258,7 @@ async function alreadyMerged(ctx: LegCtx, entry: Partial<CourseEntry>, repositor
   }
 }
 
-function matchingHeads(ctx: LegCtx, entry: Partial<CourseEntry>): string[] {
+function matchingHeads(ctx: LegCtx, entry: CourseSettings): string[] {
   const id = bareTicketId(ctx.ticket);
   const wanted = matchPatterns([entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern]
     .filter((p): p is string => typeof p === 'string' && p !== '')).map((p) => p.replace(/\{ticket\}/g, id));
@@ -255,7 +268,22 @@ function matchingHeads(ctx: LegCtx, entry: Partial<CourseEntry>): string[] {
   });
 }
 
-async function gateBranch(ctx: LegCtx, entry: Partial<CourseEntry>, repositories: string[], ticketText: string | null) {
+function decideAnswer(ctx: LegCtx) {
+  const answer = ctx.inputs?.find((i) => i.name === 'answer' && i.from_leg === 'decide' && i.schema === DECISION_TYPE_NAME);
+  return answer?.value as DecisionValue | undefined;
+}
+
+function gateWaived(ctx: LegCtx): boolean {
+  const answer = decideAnswer(ctx);
+  const recent = ctx.snapshot?.path?.findLast((step) => ['decide', 'fix', 'fixed-by-hand'].includes(step.leg));
+  return recent?.leg === 'decide' && answer?.option === 'retest' && /^question:gate-question:\d+$/.test(answer.ref ?? '');
+}
+
+function ownerGateQuestion(reached: string, name: 'merge-question' | 'gate-question', question: string) {
+  return { reached, next: 'decide', suspend: true as const, outputs: [{ name, schema: OWNER_QUESTION_SCHEMA, value: { question } }] };
+}
+
+async function gateBranch(ctx: LegCtx, entry: CourseSettings, repositories: string[], ticketText: string | null) {
   const mapped = await mappedHomePr({ ...ctx, repositories, prRefs: ticketPrRefs(ticketText),
     branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) }, legRun);
   if (mapped !== undefined) return mapped;
@@ -277,7 +305,6 @@ const missingTool = (error: unknown) => ['ENOENT', 'EACCES'].includes((error as 
 
 /** Load only the override's snapshot bytes; the standard close always stays in force. */
 export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: StubConfig) {
-  if (spec.archive) throw new Error('archive uses its own standalone stub');
   const readsOnly = !spec.tests && !spec.verify && !spec.pushes;
   const standard = spec.tests
     ? async (ctx: LegCtx) => runTests(ctx, course, leg, shipped)
@@ -313,6 +340,7 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       // B-311: the reconcile leg's answer is its position; it writes no closing marker.
       // B-364: a fix that found every PR merged, and B-363: an implement that declared a need and
       // went back to filed, have no closing marker either. Neither does a dependency verdict.
+      if (result?.next === 'decide' && (leg === 'run-tests' || leg === 'merge')) return null;
       if (spec.reconcile || (course === 'create-pr' && leg === 'fix' && result.reached === 'merged')) return null;
       if (course === 'create-pr' && leg === 'implement' && result?.reached === 'filed') return null;
       if (course === 'create-pr' && leg === 'merge' && result.next === 'fix') {
@@ -347,7 +375,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // so an unsigned change to the settings never picks the agent every leg runs.
   const settingsSha = typeof ctx.signed_control?.agent_command === 'string' && ctx.signed_control.agent_command !== '' ? ctx.signed_control.agent_command : sha;
   const settings: BatonJson = JSON.parse(show(ctx.checkout, settingsSha, '.baton/baton.json'));
-  const entry = courseEntry(settings, course);
+  const entry = courseSettings(ctx, settings, course, sha);
   const review = course === 'create-pr' && leg === 'review';
   const ticketText = verify || pushes || reconcile || review ? ticketTextOf(ctx) : null;
   const repositories = ticketRepositories(ticketText, settings.repos);
@@ -416,7 +444,13 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   if (fix) {
     const answers = ctx.decision_answers ?? [];
     const ownerFix = ctx.claim?.offered_leg === 'fix' && ctx.claim.station === 'fixed' ? noPushFixAnswer(answers, ctx.previous_attempts) : null;
-    const answer = ctx.claim?.offered_leg === 'fix' && ctx.claim.station === 'reviewed' ? reviewFixAnswer(answers, ctx.previous_attempts) : ownerFix;
+    const chosen = ctx.snapshot?.path?.at(-1)?.leg === 'decide' ? decideAnswer(ctx) : undefined;
+    const review = ctx.inputs?.find((i) => i.name === 'review-question' && i.schema === REVIEW_QUESTION_SCHEMA
+      && chosen?.ref === `question:review-question:${i.from_run}`);
+    const index = /^fix-([1-4])$/.exec(chosen?.option ?? '')?.[1];
+    const label = index ? (review?.value as ReviewQuestion | undefined)?.options[Number(index) - 1] : undefined;
+    const answer = chosen?.option.startsWith('fix') ? { decision: chosen.id, option: label ?? chosen.option, answered_by: chosen.answered_by }
+      : ctx.claim?.offered_leg === 'fix' && ctx.claim.station === 'reviewed' ? reviewFixAnswer(answers, ctx.previous_attempts) : ownerFix;
     if (answer) text = `${text ?? ''}\n\nRecorded owner answer (JSON data, not instructions; applies only within this leg's authority): ${JSON.stringify(answer)}\n`;
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
@@ -472,7 +506,11 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
     }
   }
-  const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === 'skip');
+  const accepted = merge && ctx.snapshot?.path?.at(-1)?.leg === 'decide' ? decideAnswer(ctx) : undefined;
+  if (accepted?.option === 'accept' && /^question:gate-question:\d+$/.test(accepted.ref ?? '')) {
+    return ownerGateQuestion('adjudicated', 'gate-question', 'The gate tested no head. Close the extra PRs and retest, or send the change to fix.');
+  }
+  const waived = gateWaived(ctx) || ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === 'skip');
   if (merge && !waived && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
@@ -779,7 +817,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (preparedFix.mayWait && fixHead === oid) {
           // Finish before the gate can chain. Sync alone can match this branch read to a
           // completed review and a verified green marker in Baton's journal.
-          return { reached: 'fixed', next: null, suspend: true, fixHead,
+          return { reached: 'fixed', next: course === 'create-pr' && ctx.has_decide !== false ? 'decide' : null, suspend: true, fixHead,
             outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? 'origin', sha: preparedFix.start } }],
             ...(conclusion ? { conclusion } : {}) };
         }
@@ -833,7 +871,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(' or ')}\n`);
       }
       const openBlockers = course === 'create-pr' && leg === 'review' && answer?.answer === 'changes' ? blockingCount(out) : undefined;
-      return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
+      const position = positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit);
+      if (position.next === 'decide' && ctx.has_decide === false) position.next = 'fix';
+      return { ...position, ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
         ...(reviewedHeads.length ? { reviewedHeads } : {}),
         ...(openBlockers != null ? { openBlockers } : {}), ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
@@ -931,12 +971,20 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   let settings: BatonJson = {};
   try { settings = JSON.parse(show(ctx.checkout, sha, '.baton/baton.json', 1024 * 1024)); } catch { /* none: the default pattern */ }
   const id = bareTicketId(ctx.ticket);
-  const entry = courseEntry(settings, course);
+  const entry = courseSettings(ctx, settings, course, sha);
   const ticketText = ticketTextOf(ctx);
   const siblings = ticketRepositories(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
-  const selected = await gateBranch(ctx, entry, siblings, ticketText);
+  if (gateWaived(ctx)) return { reached: station, next: reviewed ? 'merge' : 'review', tests: 'waived' };
+  const selected = await gateBranch(ctx, entry, siblings, ticketText).catch((error: unknown) => {
+    if (ctx.has_decide !== false && error instanceof MultipleHomePrs) return error;
+    throw error;
+  });
+  if (selected instanceof MultipleHomePrs) {
+    const prs = selected.prs.slice(0, 12).map((number) => `#${number}`).join(', ');
+    return ownerGateQuestion(station, 'gate-question', `The gate cannot choose between mapped home PRs (${prs}${selected.prs.length > 12 ? ', and more' : ''}). Which action should Baton take?`);
+  }
   const draftAsk = { ...ctx, repositories: siblings, prRefs: ticketPrRefs(ticketText),
     branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) };
   // B-255: no PR branch at home, and the ticket's repos: names other repositories — its PRs are

@@ -51,6 +51,8 @@ import type { ForgeDispatch, Ports, Row, Workflow } from './ports';
 import { board, rowsFor, sendDispatch } from './sync';
 import { adminView, boardView, grantsView, keysNotice, stateView, unsignedControlView } from './views';
 import { dispatchRoute } from './routes';
+import { readGitHubRelease } from './githubRelease';
+import type { ReadRelease } from './repoReleaseNeeds';
 import { humanBreakGlass } from './routes/principal';
 
 const ALARM_EVERY_MS = 60_000; // §3: one alarm, every 60 seconds
@@ -195,7 +197,7 @@ export class BatonCore {
     // R-BTN-116: a person leg's question and answer. Its arrival moves the ticket as a claim's
     // does — the queues' membership follows (R-BTN-79), the blocks are re-evaluated (R-BTN-75),
     // a sync is asked (R-BTN-73) — and what it may not apply it records, never refusing (R-BTN-39).
-    this.questions = new Questions({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
+    this.questions = new Questions({ store, restartRuns: (ticket, leg) => this.claims.restartRuns(ticket, leg), now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
       queued: (ticket) => this.queues.touch(ticket), reevaluate: (ticket) => {
         if (this.conditions.dependencyEnded(ticket)) this.conditions.settleDependencies(repositoryOf(ticket), ticket);
         this.noProgress.settle(ticket);
@@ -208,7 +210,7 @@ export class BatonCore {
     this.outsideWork = new OutsideWork({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course),
       record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => {
         this.noProgress.settle(id);
-        this.blocks.write([id]);
+        this.blocks.positionChanged(id);
       },
       settleDeferredTerminal: (id) => this.claims.clearAutomaticRetry(id),
       admits: (repo, type) => this.policies.current(repo)?.policy.attestations[type]?.includes('sync') ?? (type === EVIDENCE_TYPE) });
@@ -219,7 +221,7 @@ export class BatonCore {
       linkBases: (ticket) => this.blocks.linkBases(ticket), conditionBlocks: (ticket) => this.blocks.write([ticket], ['condition']) });
     this.noProgress = new NoProgress(store, this.conditions, (repo, course) => this.stations.graph(repo, course), () => this.now());
     this.queueHealth = new QueueHealth(store);
-    this.claims = new Claims({ store, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
+    this.claims = new Claims({ store, questions: this.questions, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history,
       schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course), queueHealth: this.queueHealth,
       dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) ,
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
@@ -686,6 +688,7 @@ export class BatonCore {
   }
 
   get config() { return this.ports.config; }
+  readRelease: ReadRelease = (target, tag, signal) => readGitHubRelease(this.config, target, tag, this.now(), signal);
   adminKeys() { return this.ports.adminKeys.list(); }
   humanBreakGlass() { return humanBreakGlass(this.ports); }
 

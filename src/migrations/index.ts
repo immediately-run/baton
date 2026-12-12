@@ -1,4 +1,6 @@
+import questionSources from './0176_question_sources.sql';
 import ownerConditions from './0178_owner_conditions.sql';
+import runRestarts from './0179_run_restarts.sql';
 import { DROP_TIERS_MIGRATION } from '../core/deprecated';
 import dropTiers from './0142_drop_tiers.sql';
 // The numbered schema migrations, applied in order before the object serves (BATON_SPEC §3).
@@ -83,10 +85,12 @@ import retryConditions from './0175_retry_conditions.sql';
 import syncAttestationParts from './0177_sync_attestation_parts.sql';
 import sessionJoin from './0182_session_join.sql';
 import hardwareEnrollment from './0183_hardware_enrollment.sql';
+import dropCourseMetadata from './0191_drop_course_metadata.sql';
 import queueHealthReport from './0186_queue_health_report.sql';
 import dropPolicyPins from './0188_drop_policy_pins.sql';
 import runnerProtocol from './0189_runner_protocol.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
+import coordinatedClosure from './0192_coordinated_closure.sql';
 import forgeNotifications from './0181_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -344,7 +348,9 @@ export const MIGRATIONS: Migration[] = [
       WHERE kind = 'runner' AND revoked_at IS NULL AND public_key GLOB 'bak_* sha256:*'`, at + 90 * DAY_MS, at);
   } },
   { id: 174, sql: retireCheckSettings },
+  { id: 176, sql: questionSources },
   { id: 177, sql: syncAttestationParts },
+  { id: 179, sql: runRestarts },
   { id: 181, sql: forgeNotifications },
   { id: 182, sql: sessionJoin },
   { id: 183, sql: hardwareEnrollment },
@@ -355,4 +361,6 @@ export const MIGRATIONS: Migration[] = [
   { id: 188, sql: dropPolicyPins },
   { id: 189, sql: runnerProtocol },
   { id: 190, sql: arenaCapabilityTypes },
+  { id: 191, sql: dropCourseMetadata },
+  { id: 192, sql: coordinatedClosure },
 ];

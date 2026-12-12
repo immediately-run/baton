@@ -13,9 +13,9 @@
 // - **The settings `baton repo init` writes.** `.dibber/config.json` beside `.baton/baton.json`:
 //   `store` from `items`, `prefix` from `ticket_prefix`, and the coordinator from a fixed
 //   template. Over an existing file it adds what is missing and never overwrites a value.
-import { splitWords } from './agent-words';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { splitWords } from './agent-words';
 import { git } from './git.mjs';
 
 const CONFIG = '.dibber/config.json';
@@ -117,6 +117,24 @@ export function coordinatorNext(batonVersion: string): string[] {
   return ['npx', '--yes', pkg, 'tickets', 'next', 'ticket-<prefix>', '--coordinator'];
 }
 
+export function coordinatorStatus(batonVersion: string): string[] {
+  return [...coordinatorNext(batonVersion).slice(0, 3), 'tickets', 'status', '--coordinator', '<ids>'];
+}
+
+export const DIBBER_CONFIG_PATH = '.dibber/config.json';
+
+/** Local ticket commands read the worktree; sync supplies its own snapshot bytes. */
+export function batonCoordinates(root: string): boolean {
+  const file = join(root, DIBBER_CONFIG_PATH);
+  return existsSync(file) && dibberConfigNamesBaton(readFileSync(file, 'utf8'));
+}
+
+/** Recognize Baton's status command without executing any store configuration. */
+export function dibberConfigNamesBaton(text: string): boolean {
+  const status: unknown = JSON.parse(text)?.coordinator?.status;
+  return Array.isArray(status) && status.some((word, i) => word === 'tickets' && status[i + 1] === 'status' && status[i + 2] === '--coordinator');
+}
+
 /** `.dibber/config.json` as `baton repo init` leaves it: `existing` (null when there is none)
  *  with what is missing added — `store`, `prefix`, `coordinator` — never a value it holds
  *  overwritten. `changed` names each key added; empty when the file already says it all. A
@@ -131,7 +149,7 @@ export function dibberConfig(
   const want: Record<string, unknown> = {
     store: (baton.items ?? 'tickets').replace(/\/$/, ''),
     prefix: (baton.ticket_prefix ?? 'B').replace(/-$/, ''),
-    coordinator: { next: coordinatorNext(batonVersion) },
+    coordinator: { next: coordinatorNext(batonVersion), status: coordinatorStatus(batonVersion) },
   };
   const changed: string[] = [];
   const disagrees: string[] = [];
@@ -139,7 +157,13 @@ export function dibberConfig(
     if (!(key in config)) {
       config[key] = value;
       changed.push(key);
-    } else if (key !== 'coordinator' && config[key] !== value) {
+    } else if (key === 'coordinator') {
+      const current = config.coordinator as { next?: unknown; status?: unknown } | null;
+      if (Array.isArray(current?.next) && current.next.some((word, i, next) => word === 'tickets' && next[i + 1] === 'next' && next.includes('--coordinator')) && !Object.hasOwn(current, 'status')) {
+        config.coordinator = { ...current, status: coordinatorStatus(batonVersion) };
+        changed.push('coordinator.status');
+      }
+    } else if (config[key] !== value) {
       disagrees.push(`${key} is ${JSON.stringify(config[key])}, .baton/baton.json says ${JSON.stringify(value)}`);
     }
   }

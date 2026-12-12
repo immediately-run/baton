@@ -15,7 +15,14 @@ export function keepLegacyPrPlacement(root: string, id = 'create-pr') {
   for (const [name, leg] of Object.entries(graph.legs as Record<string, { arrives?: unknown; reconciles?: unknown }>)) {
     if (leg.arrives || leg.reconciles) delete graph.legs[name];
   }
-  entry.step_kinds = Object.keys(graph.legs);
   writeFileSync(settings, JSON.stringify(config, null, 2));
   writeFileSync(file, JSON.stringify(graph, null, 2));
+}
+
+/** Use the source's legacy status-based closure in fixtures that post `status: done`. */
+export function keepLegacyTicketClosure(root: string) {
+  const path = join(root, '.dibber', 'config.json');
+  const config = JSON.parse(readFileSync(path, 'utf8'));
+  delete config.coordinator.status;
+  writeFileSync(path, JSON.stringify(config));
 }

@@ -92,6 +92,23 @@ it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need 
   await expect(check()).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('GitHub exceeded the bounded PR list') });
 });
 
+it('B-580: a dependency verdict reads a forge list whose update order is not strict', async () => {
+  // GitHub's sort=updated and the updated_at it answers disagree by minutes; such a list is read.
+  const ask = { checkout: '/test', ticket: { id: 'B-166' } };
+  const sha = 'a'.repeat(40);
+  const at = (ms: number) => new Date(ms).toISOString();
+  const read: PrExec = (cmd, args) => {
+    if (cmd === 'gh') return JSON.stringify([
+      { number: 829, state: 'closed', head: { ref: 'unrelated', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: at(T0 - 30_000) },
+      { number: 830, state: 'closed', head: { ref: 'unrelated', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: at(T0 + 120_000) },
+      { number: 813, state: 'closed', head: { ref: 'unrelated', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: at(T0 - 600_000) },
+    ]);
+    if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
+    return args[0] === 'rev-parse' ? sha : '';
+  };
+  await expect(verifyNoDependencyWork(ask, dependencyGitState(ask.checkout, read), T0, read)).resolves.toBeUndefined();
+});
+
 it('S-BTN-309 / B-421: a reserved ticket-only proposal does not prevent dependency suspension', async () => {
   const ask = { checkout: '/test', ticket: { id: 'B-166' } };
   const head = 'baton-ticket/depends-B-166-10000000-0000-4000-8000-000000000001';
@@ -113,7 +130,7 @@ it('S-BTN-64: the shipped course leaves models to the executor, and its agent le
   const needs = legNeedsOf(CREATE_PR_COURSE);
   expect(Object.fromEntries(Object.entries(needs).filter(([, n]) => n.length))).toEqual({
     implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement'],
-    review: ['inference:review'], 'review-resolution': ['inference:review'], archive: ['runner:claim-evidence'],
+    review: ['inference:review'], 'review-resolution': ['inference:review'],
   });
 });
 
