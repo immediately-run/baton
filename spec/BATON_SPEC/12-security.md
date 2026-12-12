@@ -85,7 +85,7 @@ the confirmation. Confirmation does not grant authority to perform the action.
 - `repo.cutover`, `adoption.confirm` (legacy, R-BTN-28);
 - `owner.owner.remove`, `owner.grant.revoke`, `owner.sync-key.revoke`, `human-key.revoke`;
 - removal of a policy floor (R-BTN-189);
-- `admin.key.revoke`, `admin.repo.retire`.
+- `admin.key.revoke`, `admin.repo.retire`, `admin.repo.purge`.
 
 Not built: `ticket.cancel` (R-BTN-12), `owner.member.remove`
 (B-338), and an administrator's change of an arena's config repository path (R-BTN-138, B-45). Each takes the same confirmation when built.
@@ -353,7 +353,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     arena. Each change is a new version in an append-only log (`repository_policies`):
     the document, its SHA-256 over RFC 8785 canonical JSON, the previous version's hash, the
     credential that made it, the approver class it met, the preset it applied if any, and the
-    time. `PUT /v1/owner/{repository}/policy {base_version, policy | preset}` (`baton owner policy
+    time. R-BTN-47's purge deletes the retired arena's entire log. `PUT /v1/owner/{repository}/policy {base_version, policy | preset}` (`baton owner policy
     set <file> | apply <preset>`) is a compare-and-set on `base_version` (`conflict` when stale);
     `baton owner policy show | diff | log` read it. Each change is logged `admin` with the
     versions and the knobs it changed, and is checked against the floors (R-BTN-189) and the

@@ -14,7 +14,7 @@ import { HAS_MIRROR } from './syncWants';
 import { canonicalJson, checkFloorGuarantees, checkFloorName, PRESETS, projectStoredPolicy, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
-import { logEvent } from './db';
+import { eventHead, logEvent } from './db';
 import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
 import type { Forge } from './links';
@@ -223,7 +223,7 @@ export class OwnerState {
   seal(actor: string): { ok: true } {
     const claims = this.rows<{ id: number; ticket_id: string; status: string; fence_pending: number }>(
       `SELECT id, ticket_id, status, fence_pending FROM claims WHERE status = 'active' OR (fence_pending = 1 AND status = 'reaped') ORDER BY id`);
-    const last = this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n;
+    const last = eventHead(this.c.store);
     const lagging = this.rows<{ repository_id: string }>(`SELECT r.id AS repository_id FROM repositories r
       WHERE r.retired_at IS NULL AND r.mirror_acked_seq < ? AND ${HAS_MIRROR} ORDER BY r.id`, last);
     if (claims.length || lagging.length) {
@@ -300,7 +300,7 @@ export class OwnerState {
       schema_version: this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n,
       exported_at: sealedAt,
       origin: this.c.origin,
-      events_seq: this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n,
+      events_seq: eventHead(this.c.store),
       sections,
     };
     out.digest = sha256HexSync(canonical(out));
@@ -515,7 +515,7 @@ export class OwnerState {
     }
     // §4.8: the event sequence continues from the export's `events_seq` — the `imported` event
     // sits at the floor, so every event after it is above everything the source logged.
-    const floor = Math.max(Number(b.events_seq) || 0, this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n);
+    const floor = Math.max(Number(b.events_seq) || 0, eventHead(this.c.store));
     logEvent(this.c.store, this.c.now(), 'imported', actor, { events_seq: b.events_seq, origin: b.origin }, null, null, null);
     this.c.store.exec('UPDATE events SET seq = ? WHERE seq = (SELECT MAX(seq) FROM events)', Math.max(floor, 1));
     if (typeof b.exported_at === 'number' && b.exported_at > 0) this.setSetting('sign_created_floor', String(b.exported_at));

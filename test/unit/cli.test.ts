@@ -163,7 +163,7 @@ describe('plan: one request per command', () => {
     // §12.2: retire is destructive — the plan carries the ask, and --yes answers it beforehand.
     expect(plan('admin', ['repo', 'retire', 'ops'], key)).toEqual({
       method: 'POST', path: '/v1/admin/repositories', body: { id: 'ops', retire: true, confirm: true },
-      confirm: { question: 'retire ops? everything scoped to it ends — sessions, keys, grants, claims — and its id is never registered again', yes: false },
+      confirm: { question: 'retire ops? everything scoped to it ends — sessions, keys, grants, claims — and its id stays reserved until purged', yes: false },
     });
     expect(plan('admin', ['repo', 'retire', 'ops', '--yes'], key).confirm?.yes).toBe(true);
     expect(plan('admin', ['grant', 'docs', '--key', PUB, '--hostname', 'h', '--capabilities', 'human-operator'], key).body)
@@ -208,6 +208,15 @@ describe('plan: one request per command', () => {
     expect(() => plan('admin', ['state', 'docs'], key)).toThrow('takes no further argument');
     expect(() => plan('admin', ['state', '--repository', 'docs'], key)).toThrow('not a flag');
     expect(() => plan('admin', ['repo', 'add', 'x/y'], key)).toThrow('--owner-key is required');
+  });
+
+  it('S-BTN-431: purge sends only the id and confirmation, with a prompt unless --yes is passed', () => {
+    expect(plan('admin', ['repo', 'purge', 'ops'])).toEqual({
+      method: 'POST', path: '/v1/admin/repositories/purge', body: { id: 'ops', confirm: true },
+      confirm: { question: expect.stringContaining('permanently deletes'), yes: false },
+    });
+    expect(plan('admin', ['repo', 'purge', 'ops', '--yes']).confirm?.yes).toBe(true);
+    expect(() => plan('admin', ['repo', 'purge'])).toThrow('repository id');
   });
 
   it('capacity set\'s confirm (R-BTN-178): the courses print, and the prompt decides', async () => {
