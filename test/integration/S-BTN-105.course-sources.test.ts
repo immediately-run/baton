@@ -10,6 +10,8 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, showCourseMain, syncMain } from '../../src/defaults/cli';
+import { withStationWorktree } from '../../src/defaults/course-tree';
+import { courseReader } from '../../src/runner/main';
 import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { BatonApi } from '../../src/runner/api';
 import { Runner } from '../../src/runner/runner';
@@ -38,11 +40,11 @@ const commit = (): string => {
 const settingsFile = () => join(dir, '.baton', 'baton.json');
 const facts = join(tmpdir(), `baton-s105-facts-${process.pid}.json`);
 /** One sync through the local host, with the recorded PR facts. */
-const sync = async () => {
+const sync = async (log: (line: string) => void = () => {}, transport: (request: Request) => Promise<Response> = hostCall) => {
   setClock(T0 + (minutes += 11) * 60_000);
   const token = await syncToken();
   const args = parseSyncArgs(['--root', dir, '--url', ORIGIN, '--facts', facts], {});
-  await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: (req) => hostCall(req), log: () => {} });
+  await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport, log });
 };
 
 beforeEach(async () => {
@@ -259,7 +261,7 @@ export async function run(ctx, standard) {
     git('remote', 'add', 'origin', remote);
     const sha = commit();
     git('push', '-q', 'origin', 'main');
-    git('update-ref', 'refs/baton/docs/default', sha);
+    git('update-ref', 'refs/baton/docs/default', git('rev-parse', 'HEAD'));
     let mf: Miniflare | undefined;
     let transport = hostCall;
     try {
@@ -312,7 +314,84 @@ export async function run(ctx, standard) {
     }
   }, 60_000);
 
-  it('S-BTN-110 reads a fetched pin and rechecks ancestry even when its objects are cached', async () => {
+  it.each(['step_kinds', 'skill'])('S-BTN-426 refuses the arena course field %s by name', async (field) => {
+    const settings = JSON.parse(readFileSync(settingsFile(), 'utf8'));
+    settings.courses[0][field] = null;
+    writeFileSync(settingsFile(), JSON.stringify(settings));
+    commit();
+    await expect(sync()).rejects.toThrow(`courses[create-pr].${field}: no longer accepted`);
+  });
+
+  it('S-BTN-426 reads an own course from the posted commit, including its obsolete entry warning', async () => {
+    const config = JSON.parse(readFileSync(settingsFile(), 'utf8'));
+    writeFileSync(settingsFile(), JSON.stringify({ ...config, default_course: 'relay', courses: [{ id: 'relay' }] }));
+    const courseDir = join(dir, '.baton/courses/relay');
+    mkdirSync(courseDir, { recursive: true });
+    const courseFile = join(courseDir, 'course.json');
+    const graph = { start: 'filed', start_leg: 'review', end: ['done'], stations: { filed: {}, done: {} }, legs: { review: { from: ['filed'], to: 'done' } } };
+    writeFileSync(courseFile, JSON.stringify({ ...graph, version: 3, branch_pattern: 'work/{ticket}-*' }));
+    writeFileSync(join(courseDir, 'entry.json'), 'not JSON');
+    const stationFile = join(courseDir, 'sync.mjs');
+    const helper = join(dir, '.baton/station-output.mjs');
+    writeFileSync(helper, `export const pattern = 'work/{ticket}-*';`);
+    writeFileSync(join(dir, '.gitattributes'), 'station-data.txt text eol=crlf\n');
+    writeFileSync(join(dir, 'station-data.txt'), 'status\n');
+    writeFileSync(stationFile, `import { readFileSync, realpathSync, statSync } from 'node:fs';
+    import { pattern } from '../../station-output.mjs';
+    export default { stations({ branchPatterns, root }) {
+      if (branchPatterns[0] !== pattern) throw new Error('not the committed settings');
+      if (process.cwd() !== realpathSync(root) || !readFileSync('.baton/station-output.mjs', 'utf8').includes(pattern)) {
+        throw new Error('not running in the snapshot');
+      }
+      if ((statSync(root).mode | statSync('.baton/station-output.mjs').mode) & 0o222) {
+        throw new Error('not a read-only snapshot');
+      }
+      if (readFileSync('station-data.txt', 'utf8') !== 'status\\n') {
+        throw new Error('not the committed station data bytes');
+      }
+      return { stations: { 'T-1': { station: 'filed', path: [], next_leg: 'review', next_source: 'course', next: [], bars: {} } }, markers: [], course_data: null };
+    } };`);
+    commit();
+    writeFileSync(helper, 'throw new Error("not the committed helper");');
+    writeFileSync(courseFile, JSON.stringify({ ...graph, version: 8, branch_pattern: 'dirty/{ticket}-*' }));
+    writeFileSync(stationFile, 'throw new Error("not the committed station function");');
+    rmSync(join(courseDir, 'entry.json'));
+    const logs: string[] = [];
+    let posted = false;
+    await sync((line) => logs.push(line), async (req) => {
+      if (new URL(req.url).pathname === '/v1/sync/board') {
+        const { registry } = await req.clone().json() as { registry: Record<string, unknown>[] };
+        // The pre-cutover server requires both keys; they must not be config fields or graph keys.
+        expect(registry).toEqual([expect.objectContaining({ id: 'relay', version: 3, min_runner_version: 3,
+          skill: 'baton-relay', step_kinds: ['review'], course: graph })]);
+        posted = true;
+      }
+      return hostCall(req);
+    });
+    expect(posted).toBe(true);
+    expect(logs.join('\n')).toContain('.baton/courses/relay/entry.json is unused');
+    expect(await rows('SELECT version, branch_pattern FROM courses WHERE id = ?', 'relay'))
+      .toEqual([{ version: 3, branch_pattern: 'work/{ticket}-*' }]);
+  });
+
+  it('S-BTN-426 materializes a station snapshot whose Git listing exceeds one output buffer', () => {
+    const mktree = (input: string) => execFileSync('git', ['-C', dir, 'mktree', '-z'], { input, encoding: 'utf8' }).trim();
+    const blob = git('rev-parse', 'HEAD:tickets/t1.md');
+    const name = 'x'.repeat(200);
+    const leaf = (file: string) => `100644 blob ${blob}\t${file}\0`;
+    const last = 'z\n\u00e9';
+    const wide = mktree(Array.from({ length: 26_000 }, (_, i) => leaf(`${name}${i}`)).join('') + leaf(last));
+    const middle = mktree(`040000 tree ${wide}\t${name}\0`);
+    const tree = mktree(`040000 tree ${middle}\t${name}\0`);
+    const sha = git('commit-tree', tree, '-m', 'wide snapshot');
+    expect(26_000 * (name.length * 3 + blob.length + 20)).toBeGreaterThan(16 << 20);
+    withStationWorktree(dir, sha, dir, (snapshot) => {
+      expect(readFileSync(join(snapshot, name, name, `${name}0`), 'utf8')).toContain('id: T-1');
+      expect(readFileSync(join(snapshot, name, name, last), 'utf8')).toContain('id: T-1');
+    });
+  }, 30_000);
+
+  it('S-BTN-426 syncs course.json settings without entry.json; S-BTN-110 rechecks the fetched pin ancestry', async () => {
     const upstream = mkdtempSync(join(tmpdir(), 'baton-s105-source-'));
     const env = { GIT_CONFIG_COUNT: process.env.GIT_CONFIG_COUNT, GIT_CONFIG_KEY_0: process.env.GIT_CONFIG_KEY_0, GIT_CONFIG_VALUE_0: process.env.GIT_CONFIG_VALUE_0 };
     const remote = (...args: string[]) => execFileSync('git', ['-C', upstream, ...args], { encoding: 'utf8' }).trim();
@@ -324,8 +403,7 @@ export async function run(ctx, standard) {
       remote('branch', 'unrelated');
       const courseDir = join(upstream, '.baton', 'courses', 'create-pr');
       mkdirSync(join(courseDir, 'legs'), { recursive: true });
-      writeFileSync(join(courseDir, 'course.json'), JSON.stringify({ start: 'filed', start_leg: 'implement', end: ['done'], stations: { filed: {}, done: {} }, legs: { implement: { from: ['filed'], to: 'done' } } }));
-      writeFileSync(join(courseDir, 'entry.json'), '{"skill":"fetched-skill"}');
+      writeFileSync(join(courseDir, 'course.json'), JSON.stringify({ version: 7, min_runner_version: 2, branch_pattern: 'work/{ticket}-*', previous_branch_pattern: 'old/{ticket}-*', facts: ['prs', 'branches'], protocol_files: ['protocol.md'], test_rerun: { timeout: 'fixture timeout' }, start: 'filed', start_leg: 'implement', end: ['done'], stations: { filed: {}, done: {} }, legs: { implement: { from: ['filed'], to: 'done' } } }));
       writeFileSync(join(courseDir, 'sync.mjs'), `export function stations() {
   return { stations: { 'T-1': { station: 'filed', path: [], next_leg: 'implement', next_source: 'course', next: [{ leg: 'implement', state: 'ready' }], bars: {} } }, markers: [], course_data: null };
 }`);
@@ -340,12 +418,14 @@ export const close = () => 'source close';`);
       process.env.GIT_CONFIG_KEY_0 = `url.${upstream}.insteadOf`;
       process.env.GIT_CONFIG_VALUE_0 = 'https://github.com/fixture/course.git';
       const settings = JSON.parse(readFileSync(settingsFile(), 'utf8'));
-      delete settings.courses[0].skill;
       settings.courses[0].source = `github/fixture/course/${pin}/create-pr`;
       writeFileSync(settingsFile(), JSON.stringify(settings));
       const sha = commit();
       await cutover();
+      expect(await courseReader(dir, 'docs')()).toEqual([{ course: 'create-pr', version: 7 }]);
       await sync();
+      expect((await rows('SELECT version, min_runner_version, branch_pattern, previous_branch_pattern, facts FROM courses WHERE id = ?', 'create-pr'))[0])
+        .toEqual({ version: 7, min_runner_version: 2, branch_pattern: 'work/{ticket}-*', previous_branch_pattern: 'old/{ticket}-*', facts: '["prs","branches"]' });
       const legs = join(dir, '.baton', 'courses', 'create-pr', 'legs');
       writeFileSync(join(legs, 'implement.md'), 'home instructions');
       writeFileSync(join(legs, 'implement.run.mjs'), 'export async function run(ctx, standard) { return { ...await standard(ctx), override: true }; }');
@@ -353,6 +433,7 @@ export const close = () => 'source close';`);
       writeFileSync(join(legs, 'implement.md'), 'uncommitted instructions');
       const loaded = await loadCourse(dir, sha, 'create-pr');
       try {
+        expect(loaded.sourceSettings).toMatchObject({ protocol_files: ['protocol.md'], test_rerun: { timeout: 'fixture timeout' } });
         const script = loaded.scripts.get('implement')!;
         const run = (call: string, at: string, signed_control?: Record<string, string>) => {
           const ctx = { ...sourceContext(loaded), snapshot: { sha: at }, signed_control, checkout: dir, leg: 'implement' };
@@ -372,15 +453,26 @@ export const close = () => 'source close';`);
       } finally {
         dropCourse(loaded.scratch);
       }
+      writeFileSync(join(courseDir, 'entry.json'), 'not even JSON');
+      remote('add', '.baton');
+      remote('commit', '-qm', 'leave obsolete entry in source');
+      settings.courses[0].source = `github/fixture/course/${remote('rev-parse', 'HEAD')}/create-pr`;
+      settings.courses[0].branch_pattern = 'override/{ticket}-*';
+      writeFileSync(settingsFile(), JSON.stringify(settings));
+      commit();
+      const logs: string[] = [];
+      await sync((line) => logs.push(line));
+      expect(logs.join('\n')).toContain('entry.json is unused');
+      expect((await rows('SELECT version, branch_pattern FROM courses WHERE id = ?', 'create-pr'))[0])
+        .toEqual({ version: 7, branch_pattern: 'override/{ticket}-*' });
       remote('symbolic-ref', 'HEAD', 'refs/heads/unrelated');
       await expect(loadCourse(dir, sha, 'create-pr')).rejects.toThrow(new RegExp(`${pin}.*CLI commit ${SHA}.*not an ancestor`));
       const runner = new Runner({
         api: new BatonApi({ url: ORIGIN, transport: hostCall, auth: (_m, _u, _b, secret) => ({ Authorization: `Bearer ${TOKENS['vm-a']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}) }) }),
         home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', session: 's105-source',
-        // create-pr's entry asks runner course version 2 since B-258 (min_runner_version).
-        courses: [{ course: 'create-pr', version: settings.courses[0].min_runner_version ?? 1 }], stateFile: join(dir, '.git', 'runner-test.json'), beatEvery: 60_000, log: () => {},
+        courses: [{ course: 'create-pr', version: 2 }], stateFile: join(dir, '.git', 'runner-test.json'), beatEvery: 60_000, log: () => {},
       });
-      git('update-ref', 'refs/baton/docs/default', sha);
+      git('update-ref', 'refs/baton/docs/default', git('rev-parse', 'HEAD'));
       try {
         expect(await runner.runOnce()).toMatchObject({ end_reason: 'released:cannot-finish:capability', reached: 'filed' });
       } finally {

@@ -40,6 +40,7 @@ export function ticketsPage(settings: TicketSettings): string {
     '| `status` | `available`, `in-progress`, `in-review` and `deprioritized` are live; `done` is done, in place or in `archive/`; `deferred`, `withdrawn` and `superseded` are closed as withdrawn |',
     '| `depends_on` | use when each named ticket must be done before this ticket starts its first leg |',
     '| `waits_for` | use when each named ticket must be done before this ticket starts any leg, even after work has begun |',
+    '| `needs` | outside prerequisites: `person:text`, `release:npm:package@version` (or `release:package@version`), `release:go:module@version`, or `release:repo:arena@tag` for a registered GitHub release |',
     '| `order` | where it ranks on the board, lower first |',
     '| `tags` | the tags Baton reads, below |',
     '| `requires` | capability names a runner must hold to be offered the ticket |',

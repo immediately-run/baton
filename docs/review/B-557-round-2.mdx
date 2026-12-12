@@ -1,0 +1,11 @@
+---
+title: B-557 review round 2
+description: Confirmed closure takes precedence over withdrawal, and coordination can be disabled.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/805#pullrequestreview-6280298763)
+reviewed `fb4168fb66a14ac1a07dd723bf313dade1324f49`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/805#issuecomment-7586895599).
+
+- [Withdrawal masked a confirmed end](https://github.com/immediately-run/baton/pull/805#discussion_r4872702226): fixed. Withdrawal cannot substitute for named evidence, and a confirmed terminal end replaces a source closure. S-BTN-426 covers withdrawal with and without matching evidence and a later live return.
+- [Sync could not disable coordination](https://github.com/immediately-run/baton/pull/805#discussion_r4872702241): fixed. Current sync explicitly declares either mode; older clients that omit the declaration leave it unchanged. S-BTN-426 covers removing the coordinator and then applying a terminal arrival.

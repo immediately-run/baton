@@ -40,7 +40,7 @@ const RDP_FILE = {
   },
 };
 const rdpCourse = (file = RDP_FILE) =>
-  course(1, 1, { id: 'rdp-course', skill: 'run-rdp', course: file, step_kinds: ['orient'] });
+  course(1, 1, { id: 'rdp-course', course: file });
 /** A course file with the lab dropped from `implement` — the mid-leg snapshot of the third test. */
 const NO_RDP_ON_IMPLEMENT = () => {
   const file = JSON.parse(JSON.stringify(RDP_FILE)) as typeof RDP_FILE;

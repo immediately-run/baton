@@ -24,7 +24,7 @@ source's. The design below reads a course from a course directory in any reposit
     R-BTN-74; required), `legs/<leg>.<ext>` (R-BTN-133), `legs/<leg>.md` (each leg's
     instructions), optional `rank.mjs` (R-BTN-98), `schemas/<name>@<n>.json` (R-BTN-108) and
     an optional `package.json` with lockfile. `course.json` also holds the course's defaults for
-    its `courses[]` entry; there is no `entry.json` (B-555 removes the built one). It is **self-contained**: it imports only its own files, Node built-ins, its own
+    its `courses[]` entry; as in R-BTN-134. It is **self-contained**: it imports only its own files, Node built-ins, its own
     declared dependencies and `@immediately-run/baton/leg` (R-BTN-133). A repository's **own**
     course is `.baton/courses/<course>/`, which may also import `.baton/package.json`'s
     dependencies, and whose `sync.mjs` and `rank.mjs` (with the repository's `tickets.mjs`) may
