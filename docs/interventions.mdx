@@ -6335,3 +6335,16 @@ session's commands since 00:00 with this log and with GitHub.
   - Bering's own run-tests leg is green on the same code, so a retry would only queue another merge leg that meets the red CI. The cause is not known. Put to the owner.
   - **B-593:** checked the fix leg's conflict resolution (92b3ab655): the `json((SELECT …))` wraps and version 0.1.12 are intact and CI is green. It still waits on its migrated queue.
 - **Autonomous handling:** a merge leg that meets red CI should queue `fix` with the failing test, instead of ending `blocked`; no ticket yet.
+
+## 2026-12-12 23:00 — B-552's merge stopped; two causes fixed; the approved landings queued
+
+- **Host:** bering, vltava2
+- **Tickets:** B-552, B-581, B-583, B-589, B-500, B-574, B-452, B-25, B-593
+- **Why it was needed:** vltava2's merge leg was about to land #801 (B-552). A merge to main deploys by itself, and that server refuses any advance with `bars`, which every running runner sends (CLI 198d271f and f7a69036). The PR's own rollout section asks for a drained cutover or a bridge runner first.
+- **Resolution:**
+  - **B-552:** on the owner's "yes", turned #801 into a draft at 22:43, with the reason in a comment. vltava2's supervisor restarted its runner on the owner's word in that session. A draft is not a lasting stop: the run-tests leg marks drafts ready on green CI.
+  - **B-581:** CI failed because the raised runner's clone has no git identity and the fixture's `git commit` needs one. Reproduced with `GIT_CONFIG_GLOBAL=/dev/null`, fixed in the fixture as 5b680db3e on the owner's "yes"; CI is green. Answered `retry`; it then met the migrated-queue fault.
+  - **Migrated queues:** #867 lets a sync at Baton's exact station and path replace an exhausted migrated leg. B-452, B-25, B-593 and B-581 wait on it.
+  - **B-583:** the fix leg changed nothing although the review has one blocker (`src/runner/main.ts:293`). Answered `fix-question-6` with `fix`.
+  - **Landings:** the owner approved #865, #867, #830, #866, #836 and #827. They run one after another, each with a full suite. dibber#54 is merged.
+- **Autonomous handling:** a PR whose deploy needs a runner cutover should carry a block that a merge leg reads; no ticket yet.
