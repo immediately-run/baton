@@ -60,8 +60,9 @@ export function filingWarnings(text: string, hasNeeds: boolean, opts: {
       continue;
     }
     if (!section) continue;
-    const item = /^( {0,3})(\d+[.)]|[-+*])\s+(.*)$/.exec(line);
-    const topItem = item && (itemIndent === undefined || item[1].length <= itemIndent);
+    const item = /^([ \t]*)(\d+[.)]|[-+*])\s+(.*)$/.exec(line);
+    // Nested plan markers split advice subjects, but do not change filing counts.
+    const topItem = item && /^ {0,3}$/.test(item[1]) && (itemIndent === undefined || item[1].length <= itemIndent);
     if (topItem) {
       itemIndent = item[1].length;
       if (section.name === BUILD && NUMBERED.test(item[2])) buildItems++;

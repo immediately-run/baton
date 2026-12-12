@@ -790,4 +790,20 @@ describe('S-BTN-172 filing warnings', () => {
       expect.stringContaining(`plan step "${deploy}":`),
     ]);
   });
+
+  it('keeps nested plan steps independently answerable without counting them as top-level items', () => {
+    const preview = 'Test the live preview locally.';
+    const production = 'The owner runs the query on production.';
+    const plan = [
+      '### What to build', '',
+      `1. ${preview}`,
+      '    - The owner runs',
+      '      the query on production.',
+      '    1. Save the result.',
+      '2. Second', '3. Third', '4. Fourth', '5. Fifth', '6. Sixth',
+    ].join('\n');
+    const nested = expect.stringContaining(`plan step "${production}":`);
+    expect(check(plan)).toEqual([expect.stringContaining(`plan step "${preview}":`), nested]);
+    expect(check(`${plan}\n\n**Not needed:** plan step "${preview}" — The preview is a local fixture.`)).toEqual([nested]);
+  });
 });
