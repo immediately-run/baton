@@ -763,6 +763,15 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   dashboard session that acts as `human` (below): a person using the dashboard is a human, and
   under `any` the sign-in that opened the session says whether it proves one. A human's merge is the forge's,
   recognised by the policy's human identity (R-BTN-188).
+  - **Provenance is not a human gate.** For R-BTN-194, the deployment may set
+    `BATON_PROVENANCE_IDENTITIES` in the Worker bindings or the local host's configuration.
+    It is a JSON object keyed by lowercase full repository name on GitHub, for example
+    `{"example-org/example-repo":{"human":123,"owner_agent":456}}`. Each pair must have two
+    distinct positive safe integer GitHub user IDs; an invalid pair or missing entry confers
+    neither label, and unreadable configuration leaves all actors unclassified. Only the
+    deployment may set it; a repository push, board post, owner policy (including
+    `human_identity`) or delegated key cannot set the labels. The deployment keeps the
+    human-only account's credential out of agent sessions; Baton cannot observe that custody.
   - **The human-only key** is an SSH key registered `human_only` and used for nothing else. A
     tenant's first is a line of the host's `BATON_HUMAN_KEYS` configuration, as administrators
     are (R-BTN-57), never registered over the API; each later one is registered with a signature

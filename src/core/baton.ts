@@ -172,7 +172,7 @@ export class BatonCore {
     // session-host allowlist (R-BTN-113).
     this.instance = new InstanceSettings({ store, now: () => this.now(), config: ports.config });
     // B-126 (R-BTN-194): ticket provenance, read from the push deliveries the webhooks record.
-    this.provenance = new Provenance({ store });
+    this.provenance = new Provenance({ store }, ports.config.BATON_PROVENANCE_IDENTITIES);
     const decisionRows = (ticket: string, ids: string[], kind: 'decision-opened' | 'decision-answered', at?: number) => {
       for (const id of ids) this.history.record(ticket, { kind, detail: { decision: id } }, at);
     };

@@ -529,19 +529,24 @@ The fingerprint stores no ticket content and is an optimization, never authority
   gate: nothing is refused, held or raised for it. In the transaction that accepts a post
   moving the head, Baton reads its own record of the forge's push deliveries for the range
   (R-BTN-73), never the post's account, and records on each ticket whose file changed
-  `last_written_by: {pusher, pusher_id?, commit, at, human}`: the pusher of the newest recorded
+  `last_written_by: {pusher, pusher_id?, commit, at, landing_role?}`: the pusher of the newest recorded
   commit that changed the file. `pusher_id` is the delivery's immutable `sender.id`, `pusher`
   its login — never the commit author — and `at` the delivery's arrival.
   The GitHub App webhook secret authenticates those deliveries, and thus the pusher evidence for
-  `human` (R-BTN-73, R-BTN-136).
+  the account labels (R-BTN-73, R-BTN-136).
   - **Unknown, never assumed.** A ticket whose row the post changed with no recorded commit
     accounting for it, or whose newest recorded change is followed by a push past the recording
     bounds, is `pusher-unknown` at the accepted head. A first snapshot has no range and records
     nothing.
-  - **`human`** is decided once, in the recording transaction, against the policy then in
-    force: `true` only when `pusher_id` is recorded and equals the human identity that policy
-    names (R-BTN-188). It says a human landed the file's last change, by a push or by merging a
-    pull request that carried it, not who wrote or endorsed any of the text.
+  - **Account labels** are decided once in the recording transaction, using the deployment's
+    mapping (R-BTN-185). `landing_role` is `human_owner` or `owner_agent` when the recorded
+    `pusher_id` matches that account for the arena's config repository. Baton does not set the
+    legacy `human` authority flag. An unmatched or missing ID, or an earlier record without
+    `landing_role`, is unclassified. Changing the mapping does not relabel old records.
+    A session may report which account landed the file's last change. The label does not prove
+    who wrote or approved any line (including an owner's quote), who drove a session, or that a
+    privileged action is authorized. The claim log and `baton ticket show` print this limit
+    beside the label; the dashboard renders it as visible text beside the label too.
   - `last_written_by` is Baton's own record, no input of `row_hash`, and is served wherever
     the ticket is: the board read (§11), the dashboard's ready rows, recommendations, the claim
     answer, each heartbeat's claims and the ticket read

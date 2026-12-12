@@ -18,6 +18,32 @@ import { call as hostCall } from '#host';
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner';
 const key = (p: string) => p;
 
+it('S-BTN-220: ticket show prints the landing role with its limit and does not label unclassified accounts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'baton-ticket-show-'));
+  const file = join(dir, 'reader.key');
+  const fetch = vi.spyOn(globalThis, 'fetch');
+  const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  try {
+    createApiKey(file);
+    for (const [role, suffix] of [
+      [{ landing_role: 'human_owner' }, ' — human owner account. Landing account only; not proof of authorship, who drove a session, or authority.'],
+      [{ landing_role: 'owner_agent' }, " — owner's agent account. Landing account only; not proof of authorship, who drove a session, or authority."],
+      [{}, ''],
+      [{ human: true }, ''],
+    ] as const) {
+      out.mockClear();
+      fetch.mockResolvedValueOnce(Response.json({ last_written_by: { pusher: 'example', commit: 'abcdef012345', ...role } }));
+      expect(await main(['ticket', 'show', 'docs:T-1', '-i', file, '--url', ORIGIN])).toBe(0);
+      expect(fetch).toHaveBeenLastCalledWith(`${ORIGIN}/v1/repositories/docs/tickets/T-1`, expect.objectContaining({ method: 'GET' }));
+      expect(out.mock.calls[0]?.[0]).toBe(`last written by example at abcdef01${suffix}\n`);
+    }
+  } finally {
+    fetch.mockRestore();
+    out.mockRestore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it('plans signed owner sync-key commands with explicit destructive confirmation', () => {
   expect(plan('owner', ['sync-key', 'add', 'docs', PUB, '--role', 'mirror'], key)).toMatchObject({
     method: 'POST', path: '/v1/owner/docs/sync-keys', body: { public_key: PUB, role: 'mirror' },
