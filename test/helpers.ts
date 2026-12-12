@@ -727,6 +727,12 @@ export function seedTicketOverride(fields: TicketOverrideSeed): Promise<void> {
   return withCore((core) => seedTicketOverrideIn(core.store, fields));
 }
 
+/** Stand in for a definition shipped by a newer server, not one a sync may post. */
+export async function seedStandardSchema(id: string, schema: Record<string, unknown>, at: number): Promise<void> {
+  await rows(`INSERT INTO course_schemas (repository_id, id, course_id, digest, schema_json, posted_at, snapshot_sha)
+    VALUES ('docs', ?, 'roadmap-pr', ?, ?, ?, ?)`, id, 'a'.repeat(64), JSON.stringify(schema), at, 'b'.repeat(40));
+}
+
 /** Reproduce a hold carried forward by migration 0146, optionally after event retention. */
 export function seedPreUpgradeExhaustion(ticket: string, pruneEvents = false): Promise<void> {
   return withCore((core) => {

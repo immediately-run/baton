@@ -11,7 +11,7 @@ export function idleReason(refusal: BatonRefusal): string {
   const groups = repos.flatMap((repo) => {
     const { repository, gates } = record(repo);
     const reasons = list(gates).flatMap((entry) => {
-      const { gate, count, tickets, capabilities, readings } = record(entry);
+      const { gate, count, tickets, capabilities, missing_protocol, readings } = record(entry);
       if (typeof gate !== 'string' || typeof count !== 'number' || count <= 0 || !Number.isSafeInteger(count)) return [];
       const ids = names(tickets).slice(0, 5);
       if (count > ids.length && ids.length) ids.push('…');
@@ -19,6 +19,7 @@ export function idleReason(refusal: BatonRefusal): string {
       const reason = gate === 'attempts-exhausted' ? 'held attempts-exhausted'
         : gate === 'unconfirmed-end' ? `unconfirmed end${count === 1 ? '' : 's'}`
         : gate === 'missing-capability' ? 'missing capability (rule 4)'
+        : gate === 'runner-protocol' ? 'not supported by this runner CLI'
         : gate === 'barred-tag' ? 'barred tag (rule 8)'
         : gate === 'stale-skills' ? 'course declaration not current'
         : gate;
@@ -29,7 +30,7 @@ export function idleReason(refusal: BatonRefusal): string {
         return [`${resource}/${instance} unavailable, by ${writer}${at && Number.isFinite(at.valueOf()) ? ` until ${at.toISOString()}` : ''}`];
       });
       const detail = [gate === 'attempts-exhausted' ? `baton.retries open${samples ? `: ${samples}` : ''}` : samples,
-        names(capabilities).join(', '), ...writers].filter(Boolean).join('; ');
+        names(capabilities).join(', '), names(missing_protocol).join(', '), ...writers].filter(Boolean).join('; ');
       return [`${count} ${reason}${detail ? ` (${detail})` : ''}`];
     });
     return reasons.length ? [`${repos.length > 1 && typeof repository === 'string' ? `${repository}: ` : ''}${reasons.join(', ')}`] : [];
