@@ -107,21 +107,22 @@ export class Stations {
       const replacement = proposed == null ? undefined : g.legs.get(proposed);
       const runnerLeg = replacement?.from.includes(station) && !replacement.arrives && !replacement.reconciles && !replacement.person;
       const waiting = queued == null ? undefined : g.legs.get(queued);
+      const replaceable = prev && !prev.migrated_queue && !prev.handoff_url && waiting
+        && !waiting.arrives && !waiting.reconciles && !waiting.person
+        && !t.next.some((n) => n.leg === queued && ['routed', 'expired', 'course-changed'].includes(n.waiting_on ?? ''));
       // Interim readiness can fill an empty queue on an exact echo, or replace an exhausted
       // runner leg with an offered one at the recorded station. A migrated queue cannot switch.
       const resume = echoes && queued == null && !g.ends.has(station);
-      const switchExhausted = prev && !prev.migrated_queue && waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
-        && !prev?.handoff_url
-        && !t.next.some((n) => n.leg === queued && ['routed', 'expired', 'course-changed'].includes(n.waiting_on ?? ''))
+      const switchExhausted = replaceable
         && posted.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
         && posted.some((n) => n.leg === proposed && (n.state === 'ready' || (matches && (n.waiting_on === 'owner' || n.waiting_on === 'ci'))));
       // An in-place suspension that left the next leg to sync can leave the old offer in
       // the row (no traversal was recorded). Accept a continuation only on an exact echo.
-      const deferred = runnerLeg && echoes && queued != null && queued !== proposed && !prev?.migrated_queue && !prev?.handoff_url
+      const deferred = replaceable && runnerLeg && echoes && queued !== proposed
         && posted.some((n) => n.leg === proposed && n.state === 'ready')
         && this.rows(`SELECT 1 FROM claims WHERE id = (SELECT MAX(id) FROM claims WHERE ticket_id = ?)
-          AND status = 'completed' AND end_reason = ? AND offered_leg = ? AND ended_at_sha = ''
-          AND json_type(resume_json, '$.next') = 'null'`, id, `suspended:${station}`, queued).length > 0;
+          AND status = 'completed' AND end_reason = ? AND offered_leg = ? AND ended_at_sha = '' AND ended_at >= ?
+          AND json_type(resume_json, '$.next') = 'null'`, id, `suspended:${station}`, queued, prev.changed_at).length > 0;
       const next_leg = runnerLeg && (resume || switchExhausted || deferred)
         && !this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length ? proposed : queued;
       const old = t.next.find((n) => n.leg === next_leg);
