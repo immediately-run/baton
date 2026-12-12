@@ -226,6 +226,8 @@ export interface PostedControl {
 /** R-BTN-10, R-BTN-191: the sync's attestation that git or the forge shows (`found`) the
  *  evidence an unconfirmed end named. */
 export const GIT_EVIDENCE_TYPE = 'std:git.evidence@1';
+// Full SHAs, plus the head and envelope fields, must fit in the 4 KiB value bound.
+export const WORK_CLOSES_MAX = 90;
 
 export interface PostedAttestation {
   type: string;
@@ -349,6 +351,15 @@ export function checkAttestations(value: unknown): PostedAttestation[] {
       throw new BatonError('invalid-params', `${at}.ref must be a short string or null`);
     }
     if (!isObj(a.value)) throw new BatonError('invalid-params', `${at}.value must be an object`);
+    if (a.type === 'std:work-head@1') {
+      const v = a.value;
+      if (Object.keys(a).some((k) => !['type', 'ticket', 'value'].includes(k)) ||
+          typeof v.head !== 'string' || !SHA.test(v.head) || Object.keys(v).some((k) => !['head', 'base', 'closes'].includes(k)) ||
+          (v.closes !== undefined && (!Array.isArray(v.closes) || v.closes.length > WORK_CLOSES_MAX ||
+            v.closes.some((sha) => typeof sha !== 'string' || !SHA.test(sha)))) ||
+          (v.base !== undefined && v.base !== true)) throw new BatonError('invalid-params', `${at}: expected a work head or starting base`);
+      continue;
+    }
     if (a.type !== 'std:arrival@1' && a.type !== 'std:evidence@1' && a.type !== GIT_EVIDENCE_TYPE && ++other > 100) throw new BatonError('invalid-params', 'at most 100 other attestations are allowed');
     // R-BTN-10: the sync's word on the evidence an unconfirmed end named — `{claim, evidence,
     // found}`, the evidence exactly as the observation listed it.
@@ -360,6 +371,21 @@ export function checkAttestations(value: unknown): PostedAttestation[] {
     }
   }
   return value;
+}
+
+/** Work-head limits apply to the observation, not to each transport part. */
+export function checkWorkHeads(p: BoardPayload): void {
+  const heads = new Set<string>();
+  const closed = new Set(p.closed?.map((row) => row.id));
+  let liveHeads = 0;
+  for (const a of p.attestations ?? []) {
+    if (a.type !== 'std:work-head@1') continue;
+    if (heads.has(a.ticket) || (!closed.has(a.ticket) && ++liveHeads > TICKETS_MAX) ||
+        (closed.has(a.ticket) && (!isObj(a.value) || a.value.base !== true || !Array.isArray(a.value.closes) || !a.value.closes.length))) {
+      throw new BatonError('invalid-params', 'expected one work head or starting base per ticket, and only a close for a closed ticket');
+    }
+    heads.add(a.ticket);
+  }
 }
 
 /** Validate the snapshot's shape before anything is written; refuses rather than guesses. A post
@@ -428,6 +454,7 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   // type's own validation — and whether Baton applies the fact — is where the type is read
   // (R-BTN-116 reads `std:decision@1`; the other types arrive with B-146 and B-120).
   if (p.attestations !== undefined) checkAttestations(p.attestations);
+  checkWorkHeads(p);
   // B-127 (R-BTN-66 as amended): the post's signed-control record. The shape and bounds here;
   //  whose keys may sign is Baton's own fact (the repository's human-only owner keys), which the
   //  sync reads from Baton and every runner re-checks against the commit objects themselves.

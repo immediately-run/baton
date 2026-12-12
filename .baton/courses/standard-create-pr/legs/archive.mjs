@@ -7104,9 +7104,6 @@ var PR_URL = new RegExp(`^https?://[^/\\s?#]+(?:${PR_FORGES.map((forge) => {
   return `((?:/[A-Za-z0-9_.-]{1,100}){${min},${max}})${suffix(forge)}`;
 }).join("|")})$`);
 
-// src/shared/schema.mjs
-var SCHEMA_MAX_BYTES = 32 * 1024;
-
 // src/shared/vocabulary.mjs
 var CAPABILITIES = [
   "authentication",
@@ -7147,6 +7144,9 @@ var RESOURCES = [
 ];
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
+
+// src/shared/schema.mjs
+var SCHEMA_MAX_BYTES = 32 * 1024;
 
 // src/core/decisionTypes.ts
 var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
@@ -7782,7 +7782,12 @@ var COOPERATIVE = {
     "std:approval@1": ["human"],
     "std:branch-deletion@1": ["baton"],
     "std:arrival@1": ["runner", "sync"],
-    "std:evidence@1": ["sync"]
+    "std:evidence@1": ["sync"],
+    "std:git.evidence@1": ["sync"],
+    "std:git.output@1": ["sync"],
+    "std:git.commit@1": ["sync"],
+    "std:git.readiness@1": ["sync"],
+    "std:git.implied@1": ["sync"]
   },
   readings: { "*": { writers: ["admin", "instrument", "runner"] } }
 };
@@ -7819,6 +7824,68 @@ var sha2 = str({ pattern: "^[0-9a-f]{40}([0-9a-f]{24})?$" });
 var repository = str({ description: "the repository as the course names it" });
 var closed = (properties, required) => ({ type: "object", additionalProperties: false, properties, required });
 var STD = Object.freeze({
+  "std:wrote@1": {
+    ...closed({ start: sha2, head: sha2, runner_key: str() }, ["start", "head", "runner_key"]),
+    "x-baton-view": { title: "work at {/head}", fields: [{ label: "start", pointer: "/start", as: "text" }] }
+  },
+  "std:review@1": {
+    ...closed({ run_id: str(), runner_key: str() }, ["run_id", "runner_key"]),
+    "x-baton-view": { title: "review {/run_id}", fields: [{ label: "runner", pointer: "/runner_key", as: "text" }] }
+  },
+  "std:approval@1": {
+    ...closed({ paths: { type: "array", maxItems: 32, items: str() }, blobs: { type: "array", maxItems: 32, items: sha2 }, view: str() }, ["paths", "blobs", "view"]),
+    "x-baton-view": { title: "approval", fields: [{ label: "view", pointer: "/view", as: "text" }] }
+  },
+  "std:arrival@1": {
+    ...closed({ ref: str(), leg: str(), reached: str(), next: str() }, ["ref", "leg", "reached"]),
+    "x-baton-view": { title: "arrival at {/reached}", fields: [{ label: "leg", pointer: "/leg", as: "text" }] }
+  },
+  "std:evidence@1": {
+    ...closed({ ref: str(), kind: { type: "string", enum: ["mention", "merged-early"] } }, ["ref", "kind"]),
+    "x-baton-view": { title: "{/kind}", fields: [{ label: "reference", pointer: "/ref", as: "text" }] }
+  },
+  "std:checks@1": {
+    ...closed({ commands: { type: "array", minItems: 1, maxItems: 32, items: str() } }, ["commands"]),
+    "x-baton-view": { title: "checks passed", fields: [{ label: "commands", pointer: "/commands", as: "text" }] }
+  },
+  "std:branch-deletion@1": {
+    ...closed({ paths: { type: "array", maxItems: 32, items: str() }, blobs: { type: "array", maxItems: 32, items: sha2 }, view: str() }, ["paths", "blobs", "view"]),
+    "x-baton-view": { title: "branch deletion", fields: [{ label: "view", pointer: "/view", as: "text" }] }
+  },
+  "std:work-head@1": {
+    ...closed({ head: sha2, base: { const: true }, closes: { type: "array", maxItems: 90, items: sha2 } }, ["head"]),
+    "x-baton-view": { title: "work head {/head}", fields: [{ label: "head", pointer: "/head", as: "text" }] }
+  },
+  "std:git.evidence@1": {
+    ...closed({ claim: { type: "integer", minimum: 1 }, evidence: str({ maxLength: 1e3 }), found: { type: "boolean" } }, ["claim", "evidence", "found"]),
+    "x-baton-view": { title: "evidence for claim {/claim}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
+  },
+  "std:git.implied@1": {
+    ...closed({ station: str() }, ["station"]),
+    "x-baton-view": { title: "implied station {/station}", fields: [{ label: "station", pointer: "/station", as: "text" }] }
+  },
+  "std:git.readiness@1": {
+    ...closed({
+      at: closed({ station: str(), path_len: { type: "integer", minimum: 0 } }, ["station", "path_len"]),
+      next: { type: "array", maxItems: 64, items: closed({
+        leg: str(),
+        state: { enum: ["ready", "waiting"] },
+        waiting_on: str(),
+        needs: { type: "array", maxItems: 64, items: str() },
+        course: str()
+      }, ["leg", "state", "course"]) }
+    }, ["at", "next"]),
+    "x-baton-view": { title: "readiness at {/at/station}", fields: [{ label: "station", pointer: "/at/station", as: "text" }] }
+  },
+  "std:git.output@1": {
+    ...closed({ leg: str(), run_id: str(), claim_nonce: str(), outputs: {
+      type: "array",
+      minItems: 1,
+      maxItems: 32,
+      items: closed({ name: str(), schema: str(), uri: str({ maxLength: 1024 }), digest: str(), value: {} }, ["name", "schema"])
+    } }, ["leg", "claim_nonce", "outputs"]),
+    "x-baton-view": { title: "reported outputs of {/leg}", fields: [{ label: "run", pointer: "/run_id", as: "text" }] }
+  },
   "std:git.commit@1": {
     ...closed({ repository, sha: sha2 }, ["repository", "sha"]),
     "x-baton-view": { title: "a commit in {/repository}", summary: "{/sha}", fields: [{ label: "sha", pointer: "/sha", as: "text" }] }

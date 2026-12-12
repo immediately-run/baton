@@ -79,6 +79,8 @@ import snapshotPosters from './0169_snapshot_posters.sql';
 import executorReady from './0171_executor_ready.sql';
 import retireCheckSettings from './0174_retire_check_settings.sql';
 import retireResourceBlocks from './0170_retire_resource_blocks.sql';
+import attestationBlocks from './0172_attestation_blocks.sql';
+import pendingWorkWrites from './0173_pending_work_writes.sql';
 import retryConditions from './0175_retry_conditions.sql';
 import syncAttestationParts from './0177_sync_attestation_parts.sql';
 import sessionJoin from './0182_session_join.sql';
@@ -347,6 +349,9 @@ export const MIGRATIONS: Migration[] = [
   { id: 177, sql: syncAttestationParts },
   { id: 181, sql: forgeNotifications },
   { id: 182, sql: sessionJoin },
+  // B-452 extends the condition-aware ticket_blocks installed by 0178.
+  { id: 172, sql: attestationBlocks },
+  { id: 173, sql: pendingWorkWrites },
   { id: 183, sql: hardwareEnrollment },
   { id: 186, sql: queueHealthReport, backfill: (store, _random, now) => {
     store.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'

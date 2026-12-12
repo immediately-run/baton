@@ -26,6 +26,8 @@ type Context = ReviewContext & {
   override?: { hold?: boolean | number; retry_after?: number | null } | null;
   suspensions?: readonly Suspension[];
   minRunnerVersion?: number;
+  leg?: string;
+  blocks?: readonly { kind: string; leg?: string; binds?: 'gate' | 'advice'; ref: string; why?: string }[];
   expediteActive?: number;
   expediteBound?: number;
   authorFamilies?: readonly (string | null)[];
@@ -33,7 +35,7 @@ type Context = ReviewContext & {
   tiers?: readonly string[];
 };
 export const RULE_CODES: Readonly<Record<2 | 3 | 4 | 5 | 7 | 8 | 9 | 10, string>>;
-type Refusal = { rule: keyof typeof RULE_CODES; code: string };
+type Refusal = { rule: 1 | keyof typeof RULE_CODES; code: string; blocks?: Context['blocks'] };
 export function batonNow(): number;
 export function setTestClock(fn: (() => number) | null): void;
 export function familyOf(modelId: string | null | undefined, matrix: Families): string | null;

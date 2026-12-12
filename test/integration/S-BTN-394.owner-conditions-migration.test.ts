@@ -10,7 +10,15 @@ it('S-BTN-394: migrates open owner decisions without making their tickets ready'
     const sql = core.store;
     seedLegacyOwnerConditions(sql);
     core.blocks.write(['docs:A', 'docs:B', 'docs:D'], ['decision']);
+    // Rewind the later block schema before replaying 0178 on this materialized board.
+    const readyView = sql.exec<{ sql: string }>("SELECT sql FROM sqlite_master WHERE name = 'ready_ticket_source'").toArray()[0].sql;
+    sql.exec('DROP VIEW ready_ticket_source');
+    sql.exec(readyView.replace("(b.kind IN ('ticket', 'decision', 'need', 'condition') OR (b.kind = 'attestation' AND b.binds = 'gate'))",
+      "b.kind IN ('ticket', 'decision', 'need')"));
+    sql.exec('ALTER TABLE ticket_blocks DROP COLUMN binds');
+    sql.exec('ALTER TABLE ticket_blocks DROP COLUMN why');
     sql.script(MIGRATIONS.find(({ id }) => id === 178)!.sql);
+    sql.script(MIGRATIONS.find(({ id }) => id === 172)!.sql);
     expect(sql.exec(`SELECT type, ref, disposition, default_restart, restarts_json FROM conditions
       WHERE outcome = 'open' AND type IN ('baton.no-progress', 'baton.dependency') ORDER BY ticket_id`).toArray())
       .toEqual([

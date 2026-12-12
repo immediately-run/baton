@@ -1,3 +1,4 @@
+import type { WorkRequirement } from './attestationRequirements';
 // graph.ts — a course file read as a graph (BATON_SPEC §2e R-BTN-63/-64/-70/-71): the edge a leg
 // follows, the runs a ticket has made of a leg, whether one path extends another by edges, the
 // legs from a station to an end, and the names a renaming file still resolves. Pure, and only
@@ -62,6 +63,8 @@ export interface Leg {
   autonomous: boolean;
   /** R-BTN-183: the leg's agent receives review data, not a checkout. */
   readsOnly: boolean;
+  approves?: string;
+  attestations?: WorkRequirement[];
   /** R-BTN-107: the trust declaration passed to the executor, not a grant. */
   trusted: boolean;
   /** B-433: the blind passes a run makes in parallel inside its one session, then merged; null for one. */
@@ -134,8 +137,8 @@ export function graphOf(json: unknown): Graph {
     start: string; start_leg: string; end: string[]; short_waits?: string[];
     capability_roles?: Record<string, string[]>;
     stations: Record<string, { renamed_from?: string | string[]; entry?: { output: string; schema: string }[] }>;
-    legs: Record<string, { from: string[]; to: string | string[]; max_runs?: number; max_queue?: number; renamed_from?: string | string[]; no_chain_from?: string[]; isolation?: 'session'; requires?: { capabilities?: string[] };
-      kind?: 'person'; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; passes?: { count: number; on: 'first-run' | 'every-run' };
+    legs: Record<string, { from: string[]; to: string | string[]; max_runs?: number; max_queue?: number; renamed_from?: string | string[]; no_chain_from?: string[]; isolation?: 'session'; requires?: { capabilities?: string[]; attestations?: WorkRequirement[] };
+      kind?: 'person'; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; approves?: true | string; passes?: { count: number; on: 'first-run' | 'every-run' };
       trusted?: boolean; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; suspend_output?: Leg['suspendOutput'] } & ContractFields>;
   };
   const legs = new Map<string, Leg>();
@@ -151,6 +154,8 @@ export function graphOf(json: unknown): Graph {
       ...(l.answer_source === 'person' ? { answerSource: 'person' as const } : {}),
       replaySafe: l.replay_safe !== false, maxDuration: l.max_duration ?? null,
       conditionTypes: Array.isArray(l.conditions) ? [...new Set(l.conditions)] : null, autonomous: l.autonomous === true, readsOnly: l.reads_only === true, trusted: l.trusted === true,
+      ...(l.approves ? { approves: l.approves === true ? names(l.to)[0] : l.approves } : {}),
+      ...(l.requires?.attestations?.length ? { attestations: l.requires.attestations } : {}),
       passes: l.passes ? { count: l.passes.count, on: l.passes.on } : null });
     for (const old of names(l.renamed_from)) legRenames.set(old, id);
   }

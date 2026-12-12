@@ -378,6 +378,8 @@ export function ticketDetail(cx: TicketsCtx, repo: string, id: string, path: str
     /** R-BTN-19: a reaped claim whose fence is still pending — what `claim.fence-clear` clears. */
     fence: fenced ? { claim_id: fenced.id, runner_id: fenced.runner_id, hostname: fenced.hostname, since: fenced.ended_at } : null,
     resume: cx.core.claims.resumeOf(id),
+    work_run_reservations: cx.sql<{ leg: string; run_id: string }>(
+      'SELECT leg, run_id FROM work_run_reservations WHERE ticket_id = ? ORDER BY leg', id),
     // R-BTN-92: the ticket's file on its forge, built from `web_base` alone; null for `git`.
     web_url: registered && path ? fileUrl(registered.forge as Forge, registered.web_base, registered.default_branch, path) : null,
   };

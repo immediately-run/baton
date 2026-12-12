@@ -1,0 +1,12 @@
+---
+title: B-452 review, round 3
+description: Findings and dispositions for the work-attestation PR.
+---
+
+[PR #662, round 3](https://github.com/immediately-run/baton/pull/662#pullrequestreview-6201949089)
+reviewed `27e65d73303266f17dffc1a601141f8f8986235d` and requested changes.
+
+| Finding | Disposition |
+| --- | --- |
+| [Plain Git write lost on closure](https://github.com/immediately-run/baton/pull/662#discussion_r4810203742) | The default observer posts close evidence for previously live Markdown tickets even when they are now closed. Core settles the exact pending write in the board transaction before deleting the live ticket, without installing a gate head. S-BTN-181 covers the new-head and same-head paths on both hosts and verifies the audit export with a real Git close on Node. |
+| [Owner session](https://github.com/immediately-run/baton/pull/662#discussion_r4810203748) | Closed for B-452 by the [owner-approved split](https://github.com/immediately-run/baton/pull/662#issuecomment-7441925425) landed in #682. The owner-session caller moved to [B-507](../../tickets/B-507.mdx), which depends on B-76. B-452 keeps key-authenticated work writes and the existing person-answer path; S-BTN-278 covers session refusal on both hosts. |

@@ -295,6 +295,7 @@ export class OwnerState {
         return left === right ? Number(a.idx ?? 0) - Number(b.idx ?? 0) : left < right ? -1 : 1;
       });
     }
+    sections.attestations = this.sectionRows('attestations', 'id'); // Evidence is exported for audit, never restored.
     const out: OwnerStateExport = {
       format: OWNER_STATE_FORMAT,
       schema_version: this.rows<{ n: number }>('SELECT COALESCE(MAX(id), 0) AS n FROM _baton_migrations')[0].n,

@@ -321,6 +321,14 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(inst.status).toBe(200);
     const reading = await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'vpn-1', kind: 'state', available: true, valid_for: 3600 }] });
     expect(reading.status).toBe(200);
+    const human = await makeKey('ssh-ed25519', 'audit-writer');
+    await setHumanKeys(human);
+    const head = 'a'.repeat(40);
+    const work = await keyCall(human, '/v1/repositories/docs/attestations', {
+      type: 'std:approval@1', subject: { ticket: 'A', head }, nonce: 'audit',
+      value: { view: 'changes', paths: ['src/a.ts'], blobs: [head] },
+    });
+    expect(work.status).toBe(200);
     const w = await register('vm-a');
     await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
@@ -332,7 +340,8 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(second).not.toEqual(first); // --with-history adds the history sections
     const again = (await keyCall(admin, '/v1/admin/export')).json;
     expect(again).toEqual(first);
-    expect(Object.keys(first.sections).sort()).toEqual(SECTIONS.map((s) => s.table).sort());
+    expect(Object.keys(first.sections).sort()).toEqual([...SECTIONS.map((s) => s.table), 'attestations'].sort());
+    expect(first.sections.attestations).toMatchObject([{ id: work.json.id, type: 'std:approval@1' }]);
     // The sealed source: everything but an administrator's read is refused `sealed` — the sync's
     // board post and a runner's first heartbeat alike.
     const posted = await git.post();
@@ -360,6 +369,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       expect(await rows('SELECT id FROM repositories')).toEqual([]);
     }
     expect((await adminPost('/v1/admin/import', first)).status).toBe(200);
+    expect(await rows('SELECT id FROM attestations')).toEqual([]);
     expect(await rows(`SELECT sync_wanted_at, sync_wanted_after FROM repositories WHERE id = 'docs'`)).toEqual([{ sync_wanted_at: null, sync_wanted_after: null }]);
     expect((await adminPost('/v1/admin/import', first)).json.code).toBe('conflict');
     // The state stands: the grant with its expanded capabilities, the bar, the reading, the repository.

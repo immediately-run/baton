@@ -2,7 +2,7 @@ import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import type { SyncCredential } from '../auth';
 import { head, outsideWorkRecord, ticketVersions } from '../sync';
-import { checkAttestations, checkPayload, retiredBoardFields, stripBoardTier, type BoardPayload } from '../board';
+import { checkAttestations, checkPayload, checkWorkHeads, retiredBoardFields, stripBoardTier, type BoardPayload } from '../board';
 import { checkDependenciesRead, DECISION_TYPE_NAME } from '../validate';
 import { resolveDependencies } from '../dependencies';
 import { codeReposOf, pushersOf } from '../codeRepos';
@@ -111,7 +111,10 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
         if (!Number.isSafeInteger(count) || count < 0) throw new BatonError('invalid-params', 'attestation_parts must be a nonnegative integer');
         const staged = core.observations.stagedAttestations(repo.id, p.observation, issuer, count);
         delete (p as BoardPayload & { attestation_parts?: number }).attestation_parts;
-        if (staged.length) p.attestations = [...staged, ...(p.attestations ?? [])];
+        if (staged.length) {
+          p.attestations = [...staged, ...(p.attestations ?? [])];
+          checkWorkHeads(p);
+        }
       } catch (e) {
         // A refused post uses its number too (R-BTN-62), malformed or not, so the sync's
         // next run is not held off as busy for ten minutes.
@@ -121,11 +124,11 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       // …read as absent, and logged once per repository's sync credential, field and day
       // (the history's Migrations entry).
       if (retired.length) core.store.transaction(() => { for (const f of retired) core.deprecated.note(core.now(), `sync:${repo.id}`, f, 'board', repo.id); });
-      // R-BTN-203: only dedicated sync keys and CI identities attest outside work or person answers.
+      // R-BTN-203 and R-BTN-191: runner boards cannot attest outside work, person answers or work heads.
       if (kind === 'runner' && p.attestations) {
-        p.attestations = p.attestations.filter((a) => !isOutsideWork(a) && a.type !== DECISION_TYPE_NAME);
+        p.attestations = p.attestations.filter((a) => !isOutsideWork(a) && a.type !== DECISION_TYPE_NAME && a.type !== 'std:work-head@1');
       }
-      return json(await core.board(repo, p, issuer));
+      return json(await core.board(repo, p, issuer, kind !== 'runner'));
     }
     // B-113 (§4.3): the sync's dependencies read — each qualified `depends_on` entry of
     // another repository the posting repository's tickets name, resolved against its

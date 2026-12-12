@@ -737,7 +737,8 @@ it.skipIf(HOST !== 'local')('posts a CI bearer board larger than the signed body
           const text = await req.clone().text();
           const board = JSON.parse(text);
           expect(board).not.toHaveProperty('attestation_part');
-          expect(board).not.toHaveProperty('attestations');
+          expect(board).not.toHaveProperty('attestation_parts');
+          expect(board.attestations.map((a: { type: string }) => a.type)).toEqual(Array(800).fill('std:work-head@1'));
           posts.push(Buffer.byteLength(text));
         }
         const res = await hostCall(req);

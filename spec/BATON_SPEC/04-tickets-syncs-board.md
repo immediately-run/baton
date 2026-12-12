@@ -682,6 +682,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `resource_instances`, `instance_serves`, `couriers` (until B-563), `instance_readings`,
     `repository_policies`, `policy_floors`, `human_keys`, `capability_capacity`,
     `instance_settings`, `ticket_stations`, `person_needs_met`.
+    The `attestations` section is audit-only and is discarded on import (R-BTN-181).
     Policy versions and floors are for live arenas (R-BTN-188, R-BTN-189); the human key
     register is tenant-wide (R-BTN-185), and host-configured keys do not travel with it.
     `policy_floors` also holds the backing rows for live legacy floor projections (R-BTN-189); a

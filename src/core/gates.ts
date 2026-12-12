@@ -1,3 +1,4 @@
+import type { AttestationBlock } from './attestationRequirements';
 // gates.ts — what stays a gate (BATON_SPEC §7.2, R-BTN-45): the rules refused at a claim and at an
 // advance whatever the runner decides, in one pure function. The matching query (claims.ts) is
 // its mirror, and G-BTN-40 checks the two against each other. Everything else Baton says about
@@ -77,6 +78,7 @@ export interface GateContext {
   /** R-BTN-75, R-BTN-78: the ticket's stored `ticket` and `decision` blocks — the kinds that
    *  refuse (`leg` '' for the whole ticket). `capability` refuses through rule 4. */
   blocks?: { kind: string; leg: string }[];
+  attestationBlocks?: AttestationBlock[];
   /** R-BTN-106: the legs the asking runner's credential has run on the ticket, in any claim
    *  (`claim_legs` through each claim's runner to its credential), as current leg names. */
   ranByKey?: string[];
@@ -93,7 +95,7 @@ export type Phase = 'claim' | 'advance';
 export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person' | 'runner-protocol';
 
 export type GateCode = (typeof GATE_CODES)[keyof typeof GATE_CODES] | (typeof EXTRA_GATE_CODES)[number];
-export type GateVerdict = { ok: true } | ({ ok: false; rule: GateRule; code: GateCode; capability?: string; missingProtocol?: string[] } & RefusalEnvelope);
+export type GateVerdict = { ok: true } | ({ ok: false; rule: GateRule; code: GateCode; capability?: string; blocks?: AttestationBlock[]; missingProtocol?: string[] } & RefusalEnvelope);
 
 /** The refusal code of each rule (§7.2, §11). Rule 6 is retired (R-BTN-121 as amended, B-104)
  * and never refuses; its number stays unused, like 12's. */
@@ -148,6 +150,8 @@ export function gatesFor(runner: GateRunner | null, ticket: GateTicket, leg: Gat
   const blocks = facts.blocks ?? [];
   const decided = blocks.some((b) => (b.kind === 'decision' || b.kind === 'condition') && (b.leg === '' || b.leg === leg.name));
   const dependency = blocks.some((b) => (b.kind === 'ticket' || b.kind === 'need') && (b.leg === '' || b.leg === leg.name));
+  const attestation = facts.attestationBlocks?.filter((b) => b.binds === 'gate') ?? [];
+  if (attestation.length) return { ...refuse(1, 'blocked'), blocks: attestation };
   if (phase === 'claim') {
     if (leg.state !== 'ready') return refuse(1);
     if (decided || dependency) return refuse(1, 'blocked');
