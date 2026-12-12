@@ -30,6 +30,16 @@ interface BoardSlice {
  * caller's transaction on either host. */
 export type Sql = <T = Record<string, unknown>>(q: string, ...a: unknown[]) => T[];
 
+const livePositionSql = `SELECT s.station, s.path, t.course_id, NULL AS closed_as
+  FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`;
+
+type TargetPosition = { station: string | null; path: string | null; course_id: string | null; closed_as: 'done' | 'withdrawn' | null };
+
+export function prerequisitePosition(sql: Sql, id: string): TargetPosition | undefined {
+  return sql<TargetPosition>(`SELECT final_station AS station, final_path AS path, course_id, closed_as FROM closed_tickets WHERE ticket_id = ?
+    UNION ALL ${livePositionSql} LIMIT 1`, id, id)[0];
+}
+
 const sliceOf = (sql: Sql, repo: string): BoardSlice => ({
   live: sql<{ local: string; path: string; depends_on: string }>('SELECT local_id AS local, path, depends_on FROM tickets WHERE repository_id = ?', repo),
   closed: new Map(sql<{ ticket_id: string; closed_as: string }>(
@@ -210,13 +220,14 @@ export function resolveDependencies(sql: Sql, repo: string, ids: readonly string
     const registration = liveRepository(sql, id);
     const slice = sliceOf(sql, target);
     const local = id.slice(id.indexOf(':') + 1);
-    const closedAs = slice.closed.get(local) ?? null;
     const row = slice.live.find((t) => t.local === local) ?? null;
+    const position = row ? prerequisitePosition(sql, id) : null;
+    const closedAs = slice.closed.get(local) ?? null;
     if (!row && closedAs == null) throw new BatonError('invalid-params', `depends_on names ${id}, which is neither live nor closed on ${target} (B-113)`);
     if (!atLeastAsVisible(sql, target, repo) && !hasConsent(sql, target, repo)) {
       throw new BatonError('forbidden', `depends_on names ${id}: ${consentAsk(target, repo)}`);
     }
-    const station = row ? sql<{ station: string | null }>('SELECT station FROM ticket_stations WHERE ticket_id = ?', qualify(target, local))[0]?.station ?? null : null;
+    const station = position?.station ?? null;
     return {
       ticket: id, repository: target, local,
       done: closedAs === 'done',

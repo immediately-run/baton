@@ -24,12 +24,12 @@ claims and runs legs (§8). The **sync** reads git and posts the arena's **board
 resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" only a record of
 §9.
 
-- **R-BTN-1 (one home per fact).** `status: partly B-557` Each fact has one authoritative home; a copy elsewhere is
+- **R-BTN-1 (one home per fact).** `status: built` Each fact has one authoritative home; a copy elsewhere is
   derived and says so.
 
   | The ticket source (R-BTN-74) and git: the arena's config repository, and the repositories and PRs its course reads | Baton |
   |---|---|
-  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74, not built B-557) |
+  | tickets: bodies, Status notes, ids, statuses, withdrawal, tags; closure, where the store names no coordinator | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39); closure, in a Dibber store that names Baton as its coordinator (R-BTN-74) |
   | leg evidence: commits, branches, PRs, checks, reviews, closing markers, hand-off documents, a person's answer in git | claims, leases, activities, history, events; attestations (R-BTN-181) |
   | `.baton/`: courses, ticket source, station functions, ranking code; course data | the course registry and each course's opaque data, as posted |
   | transcripts | pointers to them |
@@ -71,10 +71,10 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     - A person need's text, at most 128 characters (R-BTN-120).
     A selector or runner that puts ticket content in a reason breaks this rule as an opaque
     blob's prose does.
-- **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: partly B-557` Baton
+- **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: built` Baton
   owns each ticket's course history and position (R-BTN-39), claims and leases, attestations
   (R-BTN-181), owner state (R-BTN-66), and a ticket's closure in a store that names Baton as its
-  coordinator (R-BTN-74, not built B-557). Every other ticket fact it holds (existence, filter
+  coordinator (R-BTN-74). Every other ticket fact it holds (existence, filter
   fields, version, a withdrawal) is a cache of what the source last posted, which Baton never edits:
   the next accepted snapshot overwrites it (a **Resync** that forces one is
   [proposed](../proposals/tickets-and-sources.md)). Where git states a value

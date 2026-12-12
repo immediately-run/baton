@@ -16,7 +16,7 @@ let git: Git;
 beforeEach(async () => {
   await setClock(T0);
   git = new Git();
-  git.registry = [course(), course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] })];
+  git.registry = [course(), course(1, 1, { id: 'chore', course: chore })];
   git.add('C-1', { course_id: 'chore', rank: 1 }, placed('open', [], [['do', 'ready']]));
   git.add('C-2', { course_id: 'chore', rank: 2 }, placed('done-once', DONE_ONCE, [['verify', 'ready'], ['redo', 'ready']], { bars: { verify: ['family:glm'] } }));
   await git.post();

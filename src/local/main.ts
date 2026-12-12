@@ -81,6 +81,7 @@ export function localConfig(file: Record<string, unknown>, origin: string): Conf
     BATON_GITHUB_APP_ID: opt('BATON_GITHUB_APP_ID'),
     BATON_GITHUB_APP_KEY: opt('BATON_GITHUB_APP_KEY'),
     BATON_FORGE_SECRETS: opt('BATON_FORGE_SECRETS'),
+    BATON_PROVENANCE_IDENTITIES: opt('BATON_PROVENANCE_IDENTITIES'),
     BATON_LEG_JOIN_KEYS: opt('BATON_LEG_JOIN_KEYS'),
   };
 }

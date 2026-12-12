@@ -22,7 +22,6 @@ export const SCREENS: Screen[] = [
   { id: 'repository/board', path: '/repositories/{repository}/board', role: 'any' },
   { id: 'repository/tickets', path: '/repositories/{repository}/tickets', role: 'any' },
   { id: 'repository/tickets/{ticket}', path: '/repositories/{repository}/tickets/{ticket}', role: 'any' },
-  { id: 'repository/goals', path: '/repositories/{repository}/goals', role: 'any' },
   { id: 'repository/courses', path: '/repositories/{repository}/courses', role: 'any' },
   { id: 'repository/courses/{course}', path: '/repositories/{repository}/courses/{course}', role: 'any' },
   { id: 'repository/conditions', path: '/repositories/{repository}/conditions', role: 'any' },
@@ -30,15 +29,9 @@ export const SCREENS: Screen[] = [
   { id: 'repository/queue-health', path: '/repositories/{repository}/queue-health', role: 'any' },
   { id: 'repository/runners', path: '/repositories/{repository}/runners', role: 'any' },
   { id: 'repository/runners/{runner}', path: '/repositories/{repository}/runners/{runner}', role: 'any' },
-  { id: 'repository/grants', path: '/repositories/{repository}/grants', role: 'any' },
-  { id: 'repository/owners', path: '/repositories/{repository}/owners', role: 'any' },
-  { id: 'repository/tokens', path: '/repositories/{repository}/tokens', role: 'any' },
-  { id: 'repository/mcp-keys', path: '/repositories/{repository}/mcp-keys', role: 'any' },
-  { id: 'repository/sync-keys', path: '/repositories/{repository}/sync-keys', role: 'any' },
+  { id: 'repository/access', path: '/repositories/{repository}/access', role: 'any' },
   { id: 'repository/policy', path: '/repositories/{repository}/policy', role: 'any' },
-  { id: 'repository/settings', path: '/repositories/{repository}/settings', role: 'any' },
-  { id: 'repository/bars', path: '/repositories/{repository}/bars', role: 'any' },
-  { id: 'repository/consents', path: '/repositories/{repository}/consents', role: 'any' },
+  { id: 'repository/rules', path: '/repositories/{repository}/rules', role: 'any' },
   { id: 'repository/attestations', path: '/repositories/{repository}/attestations', role: 'any' },
   { id: 'repository/sync', path: '/repositories/{repository}/sync', role: 'any' },
   // The tenant screens — an administrator's session only (§11.4).
@@ -67,4 +60,13 @@ const SCREEN_PATTERNS = SCREENS.map(patternOf);
 /** Does `pathname` name one of §11.4's screens, its parameters id-shaped segments? */
 export function isScreenPath(pathname: string): boolean {
   return SCREEN_PATTERNS.some((p) => p.test(pathname));
+}
+
+/** Compatibility addresses, not screens. No lookup or authorization is needed to redirect. */
+export function legacyScreenTarget(pathname: string): string | null {
+  const [, prefix, repository, segment, ...rest] = pathname.split('/');
+  if (!pathname.startsWith('/') || prefix !== 'repositories' || !ID_SEGMENT.test(repository ?? '') || rest.length) return null;
+  if (['owners', 'members', 'grants', 'tokens', 'mcp-keys', 'sync-keys'].includes(segment)) return `/repositories/${repository}/access`;
+  if (['settings', 'bars', 'consents'].includes(segment)) return `/repositories/${repository}/rules`;
+  return null;
 }

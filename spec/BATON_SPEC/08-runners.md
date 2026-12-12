@@ -46,6 +46,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `lease_timeout_s` | R-BTN-9 |
   | `concurrency` | R-BTN-4, R-BTN-375 |
   | `courses` | `[{repository, course, version}]`, declared under [R-BTN-22, Rule 9](05-courses.md#sec-5-7) |
+  | `protocol` | the CLI's `{leg_kinds, output_schemas}` for the `runner-protocol` gate (§6.6); lists of at most 32 kind names and 128 standard schema ids |
   | `isolation` | optional: `attached`, `process` (the default) or `session`. Retiring with its rule (B-553), the one place Baton reads how a leg is kept apart (R-BTN-107): a claim or `advance` into a leg whose course file sets `"isolation": "session"` by a runner declaring anything else is refused `not-eligible`, rule `isolation` |
   | `profile` | optional: a JSON object of at most 4096 characters serialized, stored and never read (R-BTN-72) |
   | `last_activity_at` | optional: the runner's newest activity (R-BTN-72), in integer epoch milliseconds. Baton drops a malformed sample, one that predates the named runner session's registration, or one ahead of Baton's clock by more than R-BTN-13's clock allowance. A dropped or omitted sample leaves the last report in place and does not refuse the beat. |
@@ -57,6 +58,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `transcripts` | at most 50 transcript paths (R-BTN-20) |
   | `couriers` | retiring with the courier (B-563): the arenas and `asks` it delivers notices for |
   | `test_harness` | R-BTN-32 |
+
+  The ordinary executable leg has kind `runner` for this declaration; person and fact legs
+  are not executable by runners. A heartbeat omitting `protocol` gets the fixed rollout baseline
+  (`runner` and the standard schema versions shipped when B-584 was implemented), never a
+  newly added standard schema. An explicit empty list declares no support in that list.
 
   - A runner holding one claim may send `session_url`, `session_join`, `leg_finished` and one
     `fenced` object in place of the four lists. Spooled activities go in their own call before the beat (§9.9).

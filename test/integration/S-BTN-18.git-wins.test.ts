@@ -24,7 +24,7 @@ beforeEach(async () => {
 
 describe('S-BTN-18 git wins', () => {
   it('records an arrival before confirmation and preserves it when a lagging snapshot shows the evidence', async () => {
-    git.registry = [course(3, 3, { course: CREATE_PR_COURSE, step_kinds: Object.keys(CREATE_PR_COURSE.legs) })];
+    git.registry = [course(3, 3, { course: CREATE_PR_COURSE })];
     git.add('T-2');
     expect(await git.post()).toMatchObject({ status: 200 });
     const w = await register('vm-a', INFERS);

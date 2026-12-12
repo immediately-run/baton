@@ -9,20 +9,13 @@ export const NAV_LABEL: Record<string, string> = {
   root: 'Repositories',
   'repository/board': 'Board',
   'repository/tickets': 'Tickets',
-  'repository/goals': 'Goals',
   'repository/courses': 'Courses',
   'repository/conditions': 'Conditions',
   'repository/queue-health': 'Queue health',
   'repository/runners': 'Runners',
-  'repository/grants': 'Grants',
-  'repository/owners': 'Owners',
-  'repository/tokens': 'Tokens',
-  'repository/mcp-keys': 'MCP keys',
-  'repository/sync-keys': 'Sync keys',
+  'repository/access': 'Access',
+  'repository/rules': 'Rules',
   'repository/policy': 'Policy',
-  'repository/settings': 'Settings',
-  'repository/bars': 'Bars',
-  'repository/consents': 'Consents',
   'repository/attestations': 'Attestations',
   'repository/sync': 'Sync',
   'tenant/repositories': 'Registry',
@@ -42,9 +35,8 @@ export interface NavGroup {
 
 /** One repository's screens, in the tree's order. */
 export const REPOSITORY_NAV: NavGroup[] = [
-  { ids: ['repository/board', 'repository/tickets', 'repository/goals', 'repository/courses', 'repository/conditions', 'repository/queue-health', 'repository/runners'] },
-  { label: 'Credentials', ids: ['repository/grants', 'repository/owners', 'repository/tokens', 'repository/mcp-keys', 'repository/sync-keys'] },
-  { label: 'Governance', ids: ['repository/policy', 'repository/settings', 'repository/bars', 'repository/consents', 'repository/attestations'] },
+  { ids: ['repository/board', 'repository/tickets', 'repository/courses', 'repository/conditions', 'repository/queue-health', 'repository/runners'] },
+  { label: 'Governance', ids: ['repository/access', 'repository/policy', 'repository/rules', 'repository/attestations'] },
   { ids: ['repository/sync'] },
 ];
 

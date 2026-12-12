@@ -1,14 +1,9 @@
-// governance.test.tsx — B-200 and B-198: the governance screens, read-only, from reads that
-// exist — `/policy` (the policy read and its log: guarantees met, the floors marked, the
-// versions newest first), `/settings` (the grants read's settings, and `weight`
-// from `repo.list`), `/bars` (owner bars in force and scheduled, required bars), `/consents`
-// (the dependency consents and the code repositories) — and `/goals`, which says goals are not
-// built. Each names its commands, draws no control, and draws a hostile reason as text.
+// Policy and Rules: live reads, signed-key guidance, and hostile values rendered as text.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import { COMMANDS } from '../../src/dashboard/screens/credentials/commands';
-import { GoalsScreen } from '../../src/dashboard/screens/goals/GoalsScreen';
-import { BarsScreen, ConsentsScreen, PolicyScreen, SettingsScreen } from '../../src/dashboard/screens/governance/GovernanceScreens';
+import { PolicyScreen } from '../../src/dashboard/screens/governance/PolicyScreen';
+import { RulesScreen } from '../../src/dashboard/screens/governance/RulesScreen';
 import { mockFetch, refuse, renderWithShell, repoList, repoRow, resetShell } from './helpers';
 import { cliLines, expectNoControl, FP, HOSTILE, propsFor, tableText } from './readonlyFixture';
 
@@ -87,7 +82,7 @@ describe('the governance screens (B-200)', () => {
 
   it('/settings shows each owner setting with its meaning, and weight from repo.list', async () => {
     const { calls } = mockFetch({ [GRANTS]: grants });
-    const { container } = renderWithShell(<SettingsScreen {...at('repository/settings')} />, { repos });
+    const { container } = renderWithShell(<RulesScreen {...at('repository/rules')} />, { repos });
     await screen.findByRole('table', { name: 'Owner settings' });
     const rows = tableText(container, 'Owner settings');
     const byKey = Object.fromEntries(rows.map((r) => [r[0], r]));
@@ -101,16 +96,18 @@ describe('the governance screens (B-200)', () => {
     expect(byKey.a_setting_this_page_does_not_know.slice(1)).toEqual([HOSTILE, '—']);
     const kv = Object.fromEntries([...container.querySelectorAll('.kv-row')].map((r) => [r.querySelector('dt')?.textContent, r.querySelector('dd')?.textContent]));
     expect(kv.weight).toBe('3');
-    expect(cliLines(container)).toEqual([COMMANDS.settingsSet.line, COMMANDS.registrySet.line]);
-    expect(within(container).getByRole('link', { name: 'Bars' }).getAttribute('href')).toBe('/repositories/docs/bars');
+    expect(cliLines(container)).toEqual([
+      COMMANDS.settingsSet.line, COMMANDS.registrySet.line, COMMANDS.barAdd.line, COMMANDS.barLift.line,
+      COMMANDS.requiredBarsSet.line, COMMANDS.requiredBarsClear.line,
+    ]);
     // One read: no administrator read is needed for the registry's two fields.
-    expect([...new Set(calls.map((c) => c.path))]).toEqual([GRANTS]);
+    expect(calls.map((c) => c.path)).toEqual([GRANTS]);
     expectNoControl(container);
   });
 
   it('/bars lists the owner bars in force and scheduled with who set each, and the required bars', async () => {
     mockFetch({ [GRANTS]: grants });
-    const { container } = renderWithShell(<BarsScreen {...at('repository/bars')} />, { repos });
+    const { container } = renderWithShell(<RulesScreen {...at('repository/rules')} />, { repos });
     await screen.findByRole('table', { name: 'Owner bars' });
     const bars = tableText(container, 'Owner bars');
     expect(bars.map((b) => [b[0], b[1], b[2], b[3], b[4], b[5]])).toEqual([
@@ -119,35 +116,20 @@ describe('the governance screens (B-200)', () => {
     ]);
     expect([bars[0][7], bars[0][9], bars[1][8], bars[1][10]]).toEqual(['until lifted', HOSTILE, '● yes', 'mcp: key-9']);
     expect(tableText(container, 'Required bars')).toEqual([['course-a', '*', 'leg-x', 'family:']]);
-    expect(cliLines(container)).toEqual([COMMANDS.barAdd.line, COMMANDS.barLift.line, COMMANDS.requiredBarsSet.line, COMMANDS.requiredBarsClear.line]);
     expect(screen.getByText(/an approver’s, by key — never a session’s/)).toBeDefined();
     expectNoControl(container);
   });
 
   it('/consents lists the dependency consents and the code repositories, and says what is not built', async () => {
     mockFetch({ [GRANTS]: grants });
-    const { container } = renderWithShell(<ConsentsScreen {...at('repository/consents')} />, { repos });
+    const { container } = renderWithShell(<RulesScreen {...at('repository/rules')} />, { repos });
     await screen.findByRole('table', { name: 'Dependency consents' });
     expect(tableText(container, 'Dependency consents').map((r) => [r[0], r[1]])).toEqual([['ops', '● consented']]);
     expect(tableText(container, 'Code repositories')).toEqual([['example-org/app', 'github', 'github.com']]);
     // No command gives this consent: the page names the signed request, as text.
-    expect(screen.getByText(/POST \/v1\/owner\/<repository>\/dependency-consents/)).toBeDefined();
+    expect(screen.getByText(/POST \/v1\/owner\/<repository>\/dependency-consents/).textContent).toContain('{"repository": "<dependent>", "confirm": true}');
     const note = screen.getByText(/own consent to being a code repository is not built yet/).closest('.band') as HTMLElement;
     expect(within(note).getByText('R-BTN-140')).toBeDefined();
-    expectNoControl(container);
-  });
-});
-
-describe('the goals screen (B-198)', () => {
-  it('says goals are not built, names the ticket, reads nothing and draws no goal', async () => {
-    const { calls } = mockFetch({});
-    const { container } = renderWithShell(<GoalsScreen {...at('repository/goals')} />, { repos });
-    expect(screen.getByRole('heading', { name: 'Goals' })).toBeDefined();
-    expect(screen.getByText(/The goals read is not built yet/)).toBeDefined();
-    expect(screen.getByText('B-122')).toBeDefined();
-    expect(container.querySelector('table, .card, .meter')).toBeNull();
-    expect(within(container).getByRole('link', { name: 'Board' }).getAttribute('href')).toBe('/repositories/docs/board');
-    expect(calls).toEqual([]);
     expectNoControl(container);
   });
 });
