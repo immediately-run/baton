@@ -1,3 +1,4 @@
+import { batonCoordinates, dibberConfigNamesBaton, DIBBER_CONFIG_PATH } from './dibber';
 // `baton repo sync` (R-BTN-74, R-BTN-93): read, then post one repository observation.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -154,7 +155,7 @@ interface Board {
   payload: { capability_types?: BatonJson['capability_types']; registry: Record<string, unknown>[]; tickets: TicketsResult['tickets']; closed: TicketsResult['closed']; stations: StationsResult['stations']; markers: StationsResult['markers']; course_data: Record<string, unknown>;
     attestations?: ReturnType<typeof outsideAttestations>;
     /** B-183 (§4.4): the ticket source's declaration. */
-    source: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli: string }; }
+    source: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli: string; baton_closure: boolean }; }
   outputEvidence: PostedAttestation[];
   reportUnranked: boolean;
   /** A ticket's status at this reading for §6.7's confirmations: its file's, `live`, or null once closed. */
@@ -175,7 +176,9 @@ export interface ResolvedDep {
  *  input it posts is (§4.3); its doneness joins `done`, so each course's station function gates
  *  on a cross-repository dependency as on a local one (R-BTN-120). */
 async function readBoard(root: string, at: string, batonJson: BatonJson, args: SyncArgs, log: (l: string) => void, record?: BatonRecord, resolveDeps?: (ids: readonly string[]) => Promise<readonly ResolvedDep[]>): Promise<Board> {
-  const settings: MarkdownSettings = { items: batonJson.items, default_course: batonJson.default_course, repos: batonJson.repos };
+  const batonClosure = !!gitText(root, 'ls-tree', '--name-only', at, '--', DIBBER_CONFIG_PATH)
+    && dibberConfigNamesBaton(gitRaw(root, 'show', `${at}:${DIBBER_CONFIG_PATH}`));
+  const settings: MarkdownSettings = { items: batonJson.items, default_course: batonJson.default_course, repos: batonJson.repos, batonClosure };
 
   // The ticket source: the repository's own, else the markdown default. B-183 (R-BTN-74): a
   // source declares how it reads a ticket (`versions`: 'pinned' at a version, 'current' as it is
@@ -231,7 +234,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   // run here, before the forge is read, with the same words the post would be refused with.
   const ownRepoId = ownRepositoryId(root, batonJson.repos ?? {});
   const qualified = [...new Set(result.tickets.filter((t) => !closedIds.has(t.id)).flatMap((t) => [
-    ...t.depends_on, ...(markdownWaits ? (t.depends_at ?? []).map((d) => d.ticket) : []),
+    ...t.depends_on, ...(markdownWaits || settings.batonClosure ? (t.depends_at ?? []).map((d) => d.ticket) : []),
   ].filter((d) => d.includes(':'))))];
   if (ownRepoId != null && qualified.some((d) => d.startsWith(`${ownRepoId}:`))) {
     for (const d of qualified) {
@@ -387,15 +390,15 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       course.legs.review.max_runs = readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`));
     }
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
-    // An override can opt into Markdown waits without changing its legacy depends_on output.
-    const startLeg = sourceKind === 'markdown' ? course.start_leg : undefined;
+    // Outside coordinated stores, a custom source can opt into Markdown waits without changing depends_on.
+    const startLeg = sourceKind === 'markdown' || settings.batonClosure ? course.start_leg : undefined;
     if (startLeg) scopedDependencies.add(c.id);
-    if (markdownWaits) for (const t of tickets) {
+    if (markdownWaits || settings.batonClosure) for (const t of tickets) {
       if (!startLeg && !t.depends_at) continue;
       t.depends_at = [
-        ...(startLeg ? [...new Set(t.depends_on)].map((ticket) => ({ ticket, done: true as const, leg: startLeg })) : []),
-        ...(t.depends_at ?? []),
-      ].filter((d) => !doneIds.has(d.ticket));
+        ...(startLeg ? [...new Set(t.depends_on)].filter((id) => !doneIds.has(id)).map((ticket) => ({ ticket, done: true as const, leg: startLeg })) : []),
+        ...(t.depends_at ?? []).filter((d) => settings.batonClosure || !doneIds.has(d.ticket)),
+      ];
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];
     const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
@@ -484,7 +487,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     // B-183 (§4.4): the source's declaration — `kind`, how it reads (`versions`) and the CLI
     // that posts — beside its tickets, each stamped with its `version` and `key` above.
     payload: {
-      source: { kind: sourceKind, ...(sourceVersions ? { versions: sourceVersions } : {}), cli: cliVersion() },
+      source: { kind: sourceKind, ...(sourceVersions ? { versions: sourceVersions } : {}), cli: cliVersion(),
+        baton_closure: batonClosure },
       // R-BTN-139: station functions report observations, not forge authorship. None of
       // their raw markers may be promoted to a std:git.output attestation here.
       registry, ...(arena ? { capability_types: arena.definitions } : {}), tickets: result.tickets.map((t) => scopedDependencies.has(t.course_id) ? { ...t, depends_on: [] } : t),
@@ -628,7 +632,7 @@ export async function migrateMarkersMain(argv: string[], io: { root?: string; lo
     log('baton: this checkout is detached — nothing was written. Check out the branch the board syncs, then run the migration there.');
     return 1;
   }
-  const settings: MarkdownSettings = { items: batonJson.items, default_course: batonJson.default_course, repos: batonJson.repos };
+  const settings: MarkdownSettings = { items: batonJson.items, default_course: batonJson.default_course, repos: batonJson.repos, batonClosure: batonCoordinates(root) };
   const own = join(root, '.baton', 'tickets.mjs');
   let result: TicketsResult;
   if (existsSync(own)) {

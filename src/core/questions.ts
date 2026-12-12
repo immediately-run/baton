@@ -20,6 +20,7 @@ import { stdSchema } from '../shared/std.mjs';
 import { GIT_EVIDENCE_TYPE, type PostedAttestation, type PostedQuestion, type PostedTicket } from './board';
 import type { History } from './history';
 import type { Store } from './ports';
+import { recordTicketClosure } from './ticketClosure';
 
 /** The one attestation type this reads (R-BTN-116, R-BTN-191); the rest arrive with B-146/B-120
  *  and are recorded unapplied. */
@@ -518,6 +519,7 @@ export class Questions {
     this.exec(`UPDATE ticket_stations SET station = ?, path = ?, path_len = ?, to_end = ?, next_leg = ?, next_source = 'baton', person_expires_at = ?, changed_at = ?
                WHERE ticket_id = ?`, option.reached, JSON.stringify(path), path.length, g.toEnd.get(option.reached) ?? 0, next[0] ?? null, expiresAt, now, id);
     this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', id);
+    if (g.ends.has(option.reached)) recordTicketClosure(this.c.store, id, option.reached, now);
     for (const name of next) {
       const wait = ticketInputs(this.c.store, id, g, name).wait;
       this.exec(`INSERT INTO ticket_next_legs (ticket_id, leg, state, waiting_on, waiting_since, ready_since) VALUES (?, ?, ?, ?, ?, ?)`,

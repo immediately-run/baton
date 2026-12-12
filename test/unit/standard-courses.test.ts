@@ -121,7 +121,8 @@ describe('the standard courses (R-BTN-131)', () => {
         }
       });
 
-      it('every leg that can reach an end tells its agent to close the ticket: the sync reads only status: done (R-BTN-74)', () => {
+      it('merge courses do not instruct agents to write done (R-BTN-74)', () => {
+        if (b.id !== 'create-pr' && b.id !== 'create-spec') return;
         for (const [leg, stub] of Object.entries(b.legs)) {
           if (leg === 'reconcile') continue; // S-BTN-309 exercises its evidence-dependent results.
           if (stub.tests) continue; // B-110: no agent runs the gate, and it reaches no end
@@ -129,7 +130,7 @@ describe('the standard courses (R-BTN-131)', () => {
             const pos = positionOf(stub, answer, 1);
             return b.course.end.includes(pos.reached);
           });
-          if (ends) expect(readFileSync(join(instructionsDir(b.id), `${leg}.md`), 'utf8'), `${b.id}/${leg}`).toMatch(/`?status:`? to `?done`?/);
+          if (ends) expect(readFileSync(join(instructionsDir(b.id), `${leg}.md`), 'utf8'), `${b.id}/${leg}`).not.toMatch(/`?status:`? to `?done`?/);
         }
       });
 
@@ -169,16 +170,17 @@ describe('the standard courses (R-BTN-131)', () => {
     }
   });
 
-  it("create-pr's implement may answer delivered: confirm queues archive or sends it back (B-257, B-258, S-BTN-232)", () => {
+  it("create-pr's implement may answer delivered: confirm closes it or sends it back (S-BTN-232)", () => {
     const b = builtIn('create-pr')!;
     const g = graphOf(b.course);
     expect(b.legs.implement.delivered).toBe(true);
     expect(g.legs.get('implement')!.to).toEqual(['pr-open', 'delivered']);
     // The stub's delivered position, as cli.ts writes it: `delivered` reached, `confirm` queued.
     expect(g.legs.get('confirm')).toMatchObject({ person: true, from: ['delivered'], to: ['confirmed', 'filed'] });
-    expect(g.legs.get('archive')).toMatchObject({ from: ['confirmed'], to: ['archived'] });
-    expect([...g.ends]).toEqual(['merged', 'archived']);
-    expect(onGraph(g, [{ leg: 'implement', reached: 'delivered' }, { leg: 'confirm', reached: 'filed' }, { leg: 'implement', reached: 'delivered' }, { leg: 'confirm', reached: 'confirmed' }, { leg: 'archive', reached: 'archived' }])).toBe(true);
+    expect(g.ends.has('confirmed')).toBe(true);
+    expect(g.legs.has('archive')).toBe(false);
+    expect([...g.ends]).toEqual(['merged', 'confirmed']);
+    expect(onGraph(g, [{ leg: 'implement', reached: 'delivered' }, { leg: 'confirm', reached: 'filed' }, { leg: 'implement', reached: 'delivered' }, { leg: 'confirm', reached: 'confirmed' }])).toBe(true);
     const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
     expect(text).toContain('delivered <sha> <what you ran and what it showed>');
     expect(text).toContain('Your word alone never closes the ticket');

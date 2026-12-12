@@ -302,7 +302,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `ticket route <ticket> <leg> \| --clear` | queues or clears a leg (proposed: [data model and API](../proposals/data-model-and-api.md#other-reads-and-owner-routes)) | R-BTN-83 |
   | `ticket adopt <ticket> [--at <station>] [--next <leg>] [--ran <leg>,…]` | places a ticket on its course (proposed: [ticket adopt](../proposals/ticket-adopt.md)) | R-BTN-39 |
   | `ticket resolve <ticket> <restart> [--condition <id>]` | resolves a condition | R-BTN-163 |
-  | `tickets next <kind>`, `tickets check [<id> --claimable]`, `tickets filing-order [<parent>]`, `request "<one sentence>" --course <course>` | the default git ticket source: allocate ids, check tickets, compute filing order or file a course request | R-BTN-74, R-BTN-199, R-BTN-131 |
+  | `tickets next <kind>`, `tickets status --coordinator`, `tickets check [<id> --claimable]`, `tickets filing-order [<parent>]`, `request "<one sentence>" --course <course>` | the default git ticket source: allocate ids, read coordinated status, check tickets, compute filing order or file a course request | R-BTN-74, R-BTN-199, R-BTN-131 |
   | `tickets order [<repository>]` | ticket order for one arena | R-BTN-45, R-BTN-61 |
   | `tickets order --ready --runner-state <file>` | ready offers across the runner's arenas; uses the runner's private state file | R-BTN-45, R-BTN-61 |
   | `queue` | local: the runner host's work queue | R-BTN-202 |

@@ -550,7 +550,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 
 ### 6.8 Owner overrides: expedite and hold
 
-- **R-BTN-12 (expedite and hold).** `status: partly B-75 B-557` A ticket is expedited when its snapshot carries `EXPEDITE`
+- **R-BTN-12 (expedite and hold).** `status: partly B-75` A ticket is expedited when its snapshot carries `EXPEDITE`
   or its override says so; the override stays until an owner clears it, whatever later snapshots
   show. The mirror writes the tag, and for a hold a Status note, never a status (legacy, removed
   with its code, R-BTN-193).
@@ -574,7 +574,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     its `leg_attempts` are kept in its `closed_tickets` row, and restored when a post returns the
     same id: an unsettled hold stands and a backoff not yet over blocks again. In a store that
     names Baton as its coordinator, a ticket Baton closed from its end station stays closed when
-    a live post returns it, and its owner state stays kept (R-BTN-74; not built, B-557).
+    a live post returns it, and its owner state stays kept (R-BTN-74).
     Baton's traversal record (R-BTN-63) stays with the claims. A ticket re-filed under a new id
     is a new ticket and carries no hold (only a renumbering at the same path does, R-BTN-147).
     The dashboard's course screens (§11.4) list every closed or dropped ticket that keeps a

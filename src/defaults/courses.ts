@@ -238,7 +238,6 @@ const CREATE_PR: BuiltIn = {
     // merged, none open. On 2026-11-23 B-259's merge agent rightly refused PR #357 over red CI and
     // exited 0; the leg said `merged` and Baton ended the claim done with the PR open.
     merge: { position: { reached: 'merged', next: null }, verify: 'merged' },
-    archive: { position: { reached: 'archived', next: null }, archive: true },
     reconcile: { reconcile: true },
   },
   skill: 'baton-create-pr',

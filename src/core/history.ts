@@ -19,7 +19,7 @@ export const HISTORY_KINDS = ['leg-started', 'leg-finished', 'leg-abandoned', 'p
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 
 export const DISCREPANCY_SUBS = ['off-graph', 'bars-mismatch', 'closed-under-claim',
-  'spawned-unposted', 'position-disagrees'] as const;
+  'spawned-unposted'] as const;
 export type DiscrepancySub = (typeof DISCREPANCY_SUBS)[number];
 
 /** R-BTN-81: a row's `detail_json` is at most 2 KB; a larger one is replaced by a note saying so,
