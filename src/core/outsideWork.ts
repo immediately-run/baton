@@ -7,6 +7,7 @@ import type { PostedAttestation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
 import { ATTEMPTS_HOLD_AT, LINEAGE, lineageOf, replayRetry } from './attempts';
+import { recordTicketClosure } from './ticketClosure';
 
 export const ARRIVAL_TYPE = 'std:arrival@1';
 export const EVIDENCE_TYPE = 'std:evidence@1';
@@ -119,7 +120,10 @@ export class OutsideWork {
     const next = a.next_leg ?? [...g.legs].find(([leg, d]) => allows(leg, d))?.[0] ?? null;
     this.move(pos, g, { leg: a.leg, reached: a.reached }, next);
     this.c.record(id, { kind: 'fact-arrival', leg: a.leg, run: count + 1, reached: a.reached, next_leg: next, detail: { ref: a.ref, outside: true } });
-    if (g.ends.has(a.reached)) return a.reached;
+    if (g.ends.has(a.reached)) {
+      recordTicketClosure(this.c.store, id, a.reached, this.c.now());
+      return a.reached;
+    }
   }
 
   private setNext(id: string, next: string | null) {

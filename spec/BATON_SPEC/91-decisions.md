@@ -98,7 +98,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose the course file to travel with every sync over a hash with the body only on change (R-BTN-69).
 - Chose owner state exported and imported, not mirrored to git, where agents could change it (R-BTN-88).
 - Chose one Baton per team at a stated, load-tested envelope over sharding (R-BTN-87).
-- Chose `position-disagrees` listed on the Sync screen only and fired, for a store with no coordinator, on every posted `available` past the start, read from `display.status` (R-BTN-85, R-BTN-33).
+- Chose for Baton to close tickets in stores that name it, without a write to Git (R-BTN-74).
 - Chose a resume record's `branches` and `prs` read by core for the history read, over serving the records whole for the CLI to prune (R-BTN-50, R-BTN-24).
 - Chose to prune a purged ticket's claims, legs and activities with the ticket's retention over keeping every claim forever (R-BTN-149).
 - Chose to test a live runner by one indexed range over its lease, never a read of every session (R-BTN-9, R-BTN-3).

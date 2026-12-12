@@ -6161,7 +6161,6 @@ var legRun = (cmd, args, cwd) => {
 };
 var missingTool = (error) => ["ENOENT", "EACCES"].includes(error?.code ?? "");
 function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
-  if (spec.archive) throw new Error("archive uses its own standalone stub");
   const readsOnly2 = !spec.tests && !spec.verify && !spec.pushes;
   const standard2 = spec.tests ? async (ctx) => runTests(ctx, course, leg, shipped) : (ctx) => runAgent(ctx, { course, leg, names: reads === "prs" && COMMENTING_LEGS.has(leg), spec, readsOnly: readsOnly2, shipped });
   const closeLeg = spec.tests ? testsClose : reads === "prs" ? prClose : closeTicket;

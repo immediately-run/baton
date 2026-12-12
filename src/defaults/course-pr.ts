@@ -107,7 +107,7 @@ const CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
  *
  * B-257: an implement leg that finds the ticket already on the default branch answers
  * `delivered <sha> <evidence>`; the stub checks the commit is on the default branch and the leg
- * reaches `delivered`, where `confirm` waits on the owner. `confirmed` queues `archive`, while
+ * reaches `delivered`, where `confirm` waits on the owner. `confirmed` closes it, while
  * `filed` sends it back to `implement`. The leg's word alone never closes it, and the
  * answer is an outcome, never a failed attempt (R-BTN-122). `confirm`'s `max_runs` is the bound
  * R-BTN-69 asks of the cycle `filed → delivered → filed`; every pass of it is a person's. */
@@ -124,7 +124,7 @@ export const DECIDE_LEG = {
 export const CREATE_PR_COURSE = {
   start: 'filed',
   start_leg: 'implement',
-  end: ['merged', 'archived'],
+  end: ['merged', 'confirmed'],
   short_waits: ['ci'],
   // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
   capability_types: {
@@ -136,7 +136,6 @@ export const CREATE_PR_COURSE = {
     filed: { label: 'Filed, no PR yet' }, 'pr-open': { label: 'PR open' }, reviewed: { label: 'Reviewed' },
     fixed: { label: 'Findings addressed' }, adjudicated: { label: 'Open findings adjudicated' }, merged: { label: 'Merged' },
     delivered: { label: 'Found already delivered' }, confirmed: { label: 'Already delivered, confirmed by a person' },
-    archived: { label: 'Confirmed ticket archived' },
   },
   legs: {
     implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: DEPENDENCY_OUTPUT, schema: TICKET_DEPENDENCY_SCHEMA } },
@@ -158,7 +157,6 @@ export const CREATE_PR_COURSE = {
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
     confirm: { from: ['delivered'], to: ['confirmed', 'filed'], kind: 'person', asks: 'owner', answer_source: 'person', max_runs: 3, label: 'A person confirms it was already delivered' },
-    archive: { from: ['confirmed'], to: 'archived', requires: { capabilities: ['runner:claim-evidence'] }, label: 'Archive the confirmed ticket' },
     'opened-by-hand': { from: ['filed'], to: 'pr-open', arrives: { fact: 'pr-opened', next: 'run-tests' } },
     'reviewed-by-hand': { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: 3, arrives: { fact: 'pr-verdict', next: { approve: 'merge', changes: 'fix' } } },
     'fixed-by-hand': { from: ['pr-open', 'reviewed', 'fixed'], to: 'fixed', max_runs: 3, arrives: { fact: 'pr-pushed', next: 'run-tests' } },

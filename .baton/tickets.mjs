@@ -241,7 +241,7 @@ function ticketsMarkdown(files, settings = {}) {
       cause: { code: "markdown-duplicate-id", id, files: [previous, f.path] }
     });
     byId.set(id, f.path);
-    if (as) {
+    if (as && !(settings.batonClosure && as === "done" && !f.path.startsWith("archive/"))) {
       closed.push({ id, as });
       continue;
     }
