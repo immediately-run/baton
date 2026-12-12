@@ -1,4 +1,10 @@
 {
+  "version": 4,
+  "min_runner_version": 2,
+  "branch_pattern": "claude/{ticket}-*",
+  "protocol_files": [],
+  "facts": ["prs"],
+  "test_rerun": { "timeout": "Test timed out in \\d+ms" },
   "start": "filed",
   "start_leg": "implement",
   "end": [

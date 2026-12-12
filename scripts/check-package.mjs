@@ -158,9 +158,10 @@ export function handoff(ctx) { return ctx.ticket; }
     writeFileSync(buildFile, JSON.stringify(build));
     const fetched = baton(['course', 'show', 'review-pr'], { GIT_CONFIG_COUNT: '1',
       GIT_CONFIG_KEY_0: `url.${upstream}.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${build.repository.toLowerCase()}.git` });
-    if (fetched !== bundled || !['entry.json', 'course.json', 'sync.mjs', 'legs/review.mjs', 'legs/review.md'].every((name) => fetched.includes(`--- ${name} ---`))) {
+    if (fetched !== bundled || !['course.json', 'sync.mjs', 'legs/review.mjs', 'legs/review.md'].every((name) => fetched.includes(`--- ${name} ---`))) {
       fail('the installed CLI did not read the same review-pr course from a different build pin');
     }
+    if (fetched.includes('--- entry.json ---')) fail('the installed CLI still shows the retired entry.json');
   }
 
   process.stdout.write(`check-package OK — ${pkg.name}@${pkg.version}: ${files.length} files, ${Math.round(packed.size / 1024)} KB packed; the installed bin runs${build.dirty ? '; init refuses a modified-tree build' : `; init scaffolds create-pr at ${build.commit.slice(0, 10)}`}\n`);

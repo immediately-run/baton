@@ -17,9 +17,7 @@ numbers.
 
   ```
   .baton/
-    baton.json          # baton_url; courses: [{id, version, min_runner_version, skill?, step_kinds,
-                        #   branch_pattern, previous_branch_pattern?,
-                        #   protocol_files, source?, facts?}];
+    baton.json          # baton_url; courses: [{id, source?, ...explicit overrides}] (R-BTN-134);
                         #   and the CLI's settings (R-BTN-74): default_course, repos,
                         #   agent_command, agent_wrapper, check, legacy_ids,
                         #   prefixes, project, tags, projects
@@ -450,9 +448,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   source: { kind: 'markdown' | 'custom', versions?, cli, baton_closure?: boolean }, -- R-BTN-74
   course_sources?: { <course>: { branch, sha } },                  -- R-BTN-134
   contains?: [<sha>],                                            -- the provisional commits (R-BTN-126) this post contains
-  registry: [{ id, version, min_runner_version, skill?,
-               course: <course.json with its schemas>,           -- R-BTN-69, R-BTN-108
-               step_kinds, branch_pattern, previous_branch_pattern? }],
+  registry: [{ id, version, min_runner_version,
+               course: <graph and its schemas>,           -- R-BTN-69, R-BTN-108
+               branch_pattern, previous_branch_pattern?, facts? }],
   tickets:  [{ id,                                               -- local id
                course_id, version?, key?, path?, title,          -- version: R-BTN-74; key: R-BTN-147
                requires[], expedite, repos[], rank?,             -- requires expanded; repos are forge paths
@@ -479,6 +477,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   named must be in the course file. Each attestation is validated by its type's schema and
   accepted with the post (R-BTN-191), and an arrival Baton does not apply is recorded unapplied (R-BTN-39). Confirmations are not
   posted; Baton derives them from the run's attestations (R-BTN-10).
+- **Board transport compatibility.** The server ignores the historical registry keys `skill`
+  and `step_kinds`. During the cutover sync still emits their legacy representation for older
+  servers, deriving it from the id and graph, not from either configuration file (R-BTN-134).
 - **Attestation transport.** The UTF-8 JSON encoding of the `attestations` list is at most
   1 MiB per request. A larger reading sends its earlier parts to the board endpoint as
   `{observation, attestation_part, attestations}`, numbered consecutively from one, in order,

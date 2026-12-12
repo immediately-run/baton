@@ -48,11 +48,14 @@ Designs for this section that are not built are on the proposal page
     named branch's ancestry, or fail without falling back to another commit. The Sync read
     shows each course's `{branch, sha}` with the same warning. A pin keeps every rule of the
     bullet above.
-  - **A sourced course keeps its graph.** The sync reads the source's files, with the arena's
-    entry fields taking precedence over defaults in `.baton/courses/<course>/entry.json` in the
-    source repository (B-555 moves these into `course.json`). The arena changes a sourced course only through its leg instructions and
-    leg overrides (R-BTN-131). Any
-    other file in the config repository's sourced course directory fails the sync, naming the path.
+  - **One settings override point.** An arena lists a course by `id` and optional `source`,
+    adding only the settings it explicitly overrides. The defaults come from `course.json`:
+    `version`, `min_runner_version`, `branch_pattern`, `previous_branch_pattern`, `protocol_files`,
+    `facts` and `test_rerun`. Arena fields replace defaults of the same name; they cannot change
+    the source's graph. `entry.json` is ignored, and the sync names it as unused if present.
+    `step_kinds` is the graph's leg names, never a setting. A course entry declaring it or `skill`
+    is refused by name. The arena can still supply leg instructions and run overrides (R-BTN-131);
+    any other file in its sourced course directory fails the sync, naming the path.
   - **Every reader goes through the snapshot.** The sync reads `.baton/` at the commit it posts
     (R-BTN-105), the runner at the claim's `snapshot_sha` (see R-BTN-143), and
     re-verification at the commit it verifies (R-BTN-5), so all three use the same bytes.
@@ -77,8 +80,9 @@ Designs for this section that are not built are on the proposal page
 ### 5.2 The course file
 
 - **R-BTN-69 (the course file).** `status: partly B-353 B-354 B-329` `course.json` in the course directory is the course's whole
-  state machine, in a schema core owns. The sync posts it with every board (§4); the runner
-  loads the same file at each claim's snapshot.
+  state machine, in a schema core owns, and its settings (R-BTN-134). The sync posts the graph
+  and the effective registry settings with every board (§4); the runner reads the course at the
+  claim's snapshot.
 
   ```json
   { "start": "filed", "start_leg": "implement", "end": ["merged"], "short_waits": ["ci"],

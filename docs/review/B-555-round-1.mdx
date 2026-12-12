@@ -1,0 +1,13 @@
+---
+title: B-555 review round 1
+description: Findings and disposition for the course settings cutover.
+---
+
+Reviewed head: `6d8b36b2f71d2577bf21748c5428396631390ce0`.
+[Forge review](https://github.com/immediately-run/baton/pull/804#pullrequestreview-6276404342).
+Verdict: changes (four blockers).
+
+- [Board compatibility](https://github.com/immediately-run/baton/pull/804#discussion_r4869590121): the server discards the legacy wire fields; the CLI still supplies them for older servers. Course config rejects them. Before merge, the owner must update the sync workflow pin together with the config cutover: `d8f10fc` cannot read settings from `course.json`. No workflow was edited in this leg.
+- [Own course snapshot](https://github.com/immediately-run/baton/pull/804#discussion_r4869590133): sync reads committed course blobs, including obsolete-file detection; the review fallback remains `create-pr` only. S-BTN-426 covers a dirty checkout of another course.
+- [Historical declarations](https://github.com/immediately-run/baton/pull/804#discussion_r4869590142): history reads version defaults at the historical tip, not the current checkout. S-BTN-313 covers removal of an id-only entry without a marker.
+- [Runner selection](https://github.com/immediately-run/baton/pull/804#discussion_r4869590149): a narrowed runner selects before resolving sources. S-BTN-313 covers startup and refresh with an invalid unselected source.

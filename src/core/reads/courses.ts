@@ -21,8 +21,8 @@ export const COURSE_READS: ReadRoute[] = [
     action: 'repo.courses',
     run(cx, call) {
       const repo = call.repository!;
-      const rows = cx.sql<{ id: string; version: number; min_runner_version: number; skill: string; course_json: string }>(
-        'SELECT id, version, min_runner_version, skill, course_json FROM courses WHERE repository_id = ? ORDER BY id', repo);
+      const rows = cx.sql<{ id: string; version: number; min_runner_version: number; course_json: string }>(
+        'SELECT id, version, min_runner_version, course_json FROM courses WHERE repository_id = ? ORDER BY id', repo);
       const refusals = new Map(cx.sql<{ course_id: string; version: number; snapshot_sha: string; refused_at: number; violations: string }>(
         'SELECT course_id, version, snapshot_sha, refused_at, violations FROM course_refusals WHERE repository_id = ? ORDER BY course_id', repo).map((r) => {
         const violations = JSON.parse(r.violations) as CourseViolation[];
@@ -33,7 +33,7 @@ export const COURSE_READS: ReadRoute[] = [
         return {
           id: c.id, version: c.version as number | null, file: file as CourseFile | null,
           capability_types: file.capability_types ?? {}, roles: file.capability_roles ?? {},
-          skill: c.skill as string | null, min_runner_version: c.min_runner_version as number | null,
+          min_runner_version: c.min_runner_version as number | null,
           intake: cx.core.queues.intake(repo, c.id) as unknown,
           queues: cx.core.queues.legs(repo, c.id).map(({ leg, depth, max_queue }) => ({ leg, depth, max_queue })),
           refused: refusals.get(c.id) ?? null,
@@ -41,7 +41,7 @@ export const COURSE_READS: ReadRoute[] = [
       });
       for (const [id, refused] of refusals) {
         if (rows.some((c) => c.id === id)) continue;
-        courses.push({ id, version: null, file: null, capability_types: {}, roles: {}, skill: null, min_runner_version: null, intake: null, queues: [], refused });
+        courses.push({ id, version: null, file: null, capability_types: {}, roles: {}, min_runner_version: null, intake: null, queues: [], refused });
       }
       courses.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       return { courses };

@@ -32,13 +32,13 @@ import { FORGE_SHAPES } from '../core/forges';
 import { evidenceReader, prRepo, registration } from './forges';
 import { fromRemote } from './forges/targets';
 import type { ForgeRepo } from './forges/types';
-import { cliSelf, cliVersion, courseFileText, defaultSkill, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sameRepo, sourceFileOfLegacyStation, type BatonJson, type CourseEntry } from './repo-source';
+import { cliSelf, cliVersion, courseFileText, effectiveCourseSettings, rejectRetiredCourseFields, splitCourseFile, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sameRepo, sourceFileOfLegacyStation, type BatonJson, type CourseEntry, type CourseSettings } from './repo-source';
 import { readDibberConfig, storeSettings } from './dibber';
 import { graphOf } from '../core/graph';
 import { parseCapabilityTypes } from '../core/capabilityTypes';
-import { validateCourse } from '../core/course';
+import { COURSE_ID, validateCourse } from '../core/course';
 import { outsideAttestations, type MentionCommit, type OutsideRecord } from './outside-work';
-import { courseFiles, coursePath, dropCourseTree, fetchCourse, isOverride, writeCourseTree, type CourseFile } from './course-tree';
+import { courseFiles, coursePath, dropCourseTree, fetchCourse, isOverride, withStationWorktree, writeCourseTree, type CourseFile } from './course-tree';
 import { OVERRIDE_SUFFIX } from './stub-config';
 
 /** The retired markers file's path (B-100): the sync no longer reads it — `baton repo
@@ -249,23 +249,50 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
 
   // Every live ticket's course must be one this repository lists (R-BTN-74: a ticket on a course
   // with no station function fails the sync — nothing is posted).
-  const homeEntries = batonJson.courses ?? [{ id: batonJson.default_course ?? DEFAULT_COURSE, version: 1 }];
+  const homeEntries = batonJson.courses ?? [{ id: batonJson.default_course ?? DEFAULT_COURSE }];
   const sources = new Map<string, Awaited<ReturnType<typeof resolveSource>>>();
+  const ownFiles = new Map<string, CourseFile[]>();
   const courseSources: NonNullable<BoardPayload['course_sources']> = Object.create(null);
+  type CourseGraph = { start_leg?: string; legs?: Record<string, { max_runs?: number }> };
+  const graphs = new Map<string, CourseGraph>();
   const courses: CourseEntry[] = [];
   for (const c of homeEntries) {
-    if (c.source === undefined) { courses.push(c); continue; }
-    const runs = new Set<string>();
-    for (const f of courseFiles(root, at, c.id)) {
-      if (!f.regular || !isOverride(f.path)) throw new Error(`${coursePath(c.id)}/${f.path}: not an override of sourced course ${c.id}; use baton repo init --prune to remove identical copies`);
-      const run = f.path.match(/^(.*\.run)\./)?.[1];
-      if (run && runs.has(run)) throw new Error(`${coursePath(c.id)}/${f.path}: multiple run overrides for ${run}`);
-      if (run) runs.add(run);
+    rejectRetiredCourseFields(c, `.baton/baton.json courses[${c.id}]`);
+    if (c.source !== undefined) {
+      const runs = new Set<string>();
+      for (const f of courseFiles(root, at, c.id)) {
+        if (!f.regular || !isOverride(f.path)) throw new Error(`${coursePath(c.id)}/${f.path}: not an override of sourced course ${c.id}; use baton repo init --prune to remove identical copies`);
+        const run = f.path.match(/^(.*\.run)\./)?.[1];
+        if (run && runs.has(run)) throw new Error(`${coursePath(c.id)}/${f.path}: multiple run overrides for ${run}`);
+        if (run) runs.add(run);
+      }
+      const source = await resolveSource(c.id, c.source, args.sourceCache!, undefined, log);
+      if (source.resolution) courseSources[c.id] = source.resolution;
+      sources.set(c.id, source);
+      graphs.set(c.id, JSON.parse(source.graph));
+      courses.push({ ...c, ...effectiveCourseSettings(source.entry, c) });
+      continue;
     }
-    const source = await resolveSource(c.id, c.source, args.sourceCache!, undefined, log);
-    if (source.resolution) courseSources[c.id] = source.resolution;
-    sources.set(c.id, source);
-    courses.push({ ...source.entry, ...c });
+    const files = courseFiles(root, at, c.id);
+    ownFiles.set(c.id, files);
+    const courseFile = `${coursePath(c.id)}/course.json`;
+    const graphFile = files.find((f) => f.path === 'course.json' && f.regular);
+    if (!graphFile) {
+      throw new Error(`${courseFile} is missing at ${at} — run \`baton repo init --course ${c.id}\` and commit it`);
+    }
+    if (files.some((f) => f.path === 'entry.json')) log(`baton: ${coursePath(c.id)}/entry.json is unused; move its settings into course.json`);
+    const raw = JSON.parse(graphFile.read().toString('utf8'));
+    rejectRetiredCourseFields(raw, courseFile);
+    const { graph, settings } = splitCourseFile(raw as CourseGraph);
+    // B-395: local create-pr takes the review fallback from the same snapshot as its graph.
+    if (c.id === 'create-pr' && graph.legs?.review && graph.legs.review.max_runs == null) {
+      if (!gitText(root, 'ls-tree', '--name-only', at, '--', REVIEW_DEFAULTS_PATH)) {
+        throw new Error(`${courseFile} omits legs.review.max_runs and ${REVIEW_DEFAULTS_PATH} is missing at ${at} — commit an explicit review limit or the fallback file`);
+      }
+      graph.legs.review.max_runs = readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`));
+    }
+    graphs.set(c.id, graph);
+    courses.push({ ...c, ...effectiveCourseSettings(settings, c) });
   }
   const listed = new Set(courses.map((c) => c.id));
   const stray = result.tickets.find((t) => !closedIds.has(t.id) && !listed.has(t.course_id));
@@ -285,13 +312,13 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const reviewPrs = new Set((record?.legs ?? []).filter((r) => isReviewRound(r.leg) && live.has(r.ticket)).map((r) => r.evidence.split('#')[0]));
   const owns = (pr: Pick<PrFact, 'number' | 'head' | 'repository' | 'sameRepository' | 'url'>) =>
     (pr.url != null && reviewPrs.has(pr.url)) || owners.some((o) => o.tickets.some((t) => ticketOwns(t, pr, o.patterns, repository)));
-  const syncMjsOf = (id: string): string => join(root, '.baton', 'courses', id, 'sync.mjs');
   // The forge is read only when a course reads PRs: a repository on the marker courses alone
   // (bug-report, draft-ticket, decision) needs no forge token. A course's own sync.mjs may read
   // them, so it gets them too.
   const readsPrsOf = (c: CourseEntry): boolean => {
     const src = sources.get(c.id);
-    return src ? src.standard?.reads === 'prs' || (Array.isArray(src.entry.facts) && src.entry.facts.includes('prs')) : existsSync(syncMjsOf(c.id)) || builtIn(c.id)?.reads === 'prs';
+    if (c.facts !== undefined) return Array.isArray(c.facts) && c.facts.includes('prs');
+    return builtIn(c.id)?.reads === 'prs' || (!src && ownFiles.get(c.id)!.some((f) => f.path === 'sync.mjs'));
   };
   const outside = record?.outside;
   const readsPrs = courses.some(readsPrsOf) || (!!outside && result.tickets.some((t) => !closedIds.has(t.id)));
@@ -375,20 +402,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const attestations: ReturnType<typeof outsideAttestations> = [];
   for (const c of courses) {
     const src = sources.get(c.id);
-    const courseFile = `.baton/courses/${c.id}/course.json`;
-    // B-395: local create-pr's graph and fallback come from the snapshot the review stub reads.
-    const snapshotFiles = !src && c.id === 'create-pr'
-      ? gitText(root, 'ls-tree', '--name-only', at, '--', courseFile, REVIEW_DEFAULTS_PATH).split('\n') : null;
-    if (!src && !(snapshotFiles ? snapshotFiles.includes(courseFile) : existsSync(join(root, courseFile)))) {
-      throw new Error(`${courseFile} is missing${snapshotFiles ? ` at ${at}` : ''} — run \`baton repo init --course ${c.id}\`${snapshotFiles ? ' and commit it' : ''}`);
-    }
-    const course = JSON.parse(src?.graph ?? (snapshotFiles ? gitRaw(root, 'show', `${at}:${courseFile}`) : readFileSync(join(root, courseFile), 'utf8'))) as { start_leg?: string; legs?: Record<string, { max_runs?: number }> };
-    if (snapshotFiles && course.legs?.review && course.legs.review.max_runs == null) {
-      if (!snapshotFiles.includes(REVIEW_DEFAULTS_PATH)) {
-        throw new Error(`${courseFile} omits legs.review.max_runs and ${REVIEW_DEFAULTS_PATH} is missing at ${at} — commit an explicit review limit or the fallback file`);
-      }
-      course.legs.review.max_runs = readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`));
-    }
+    const course = graphs.get(c.id)!;
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
     // Outside coordinated stores, a custom source can opt into Markdown waits without changing depends_on.
     const startLeg = sourceKind === 'markdown' || settings.batonClosure ? course.start_leg : undefined;
@@ -402,7 +416,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];
     const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
-    const syncMjs = syncMjsOf(c.id);
+    const files = ownFiles.get(c.id);
     const standard = src ? src.standard : builtIn(c.id);
     let fn: StationFn;
     let schemas = {};
@@ -413,15 +427,15 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
         try {
           writeCourseTree(dir, src.files!);
           schemas = schemasIn(dir, c.id);
-          return sourceStations(dir, fnCtx);
+          return runStations(dir, join(dir, 'sync.mjs'), fnCtx);
         } finally {
           dropCourseTree(dir);
         }
       };
-    } else if (!src && existsSync(syncMjs)) {
-      const mod = (await import(`${pathToFileURL(syncMjs).href}?at=${at}`)) as { default?: { stations?: StationFn } };
-      if (typeof mod.default?.stations !== 'function') throw new Error(`.baton/courses/${c.id}/sync.mjs default-exports no stations(ctx)`);
-      fn = mod.default.stations;
+    } else if (files?.some((f) => f.path === 'sync.mjs')) {
+      if (!files.some((f) => f.path === 'sync.mjs' && f.regular)) throw new Error(`${label}: expected a regular file`);
+      fn = () => withStationWorktree(root, at, args.sourceCache!, (dir) =>
+        runStations(dir, join(dir, label), { ...fnCtx, root: dir }));
     } else if (standard) {
       fn = standard.stations as unknown as StationFn;
       label = `the ${standard.id} default`;
@@ -438,16 +452,14 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }));
     courseData[c.id] = out.course_data;
     registry.push({
-      ...(src ? schemas : courseSchemas(root, c.id)),
-      // B-68's window: a file still carrying `min_worker_version` keeps its floor — the new
-      // name wins when both are set — instead of silently falling back to `version`.
-      id: c.id, version: c.version, min_runner_version: c.min_runner_version ?? c.min_worker_version ?? c.version, skill: c.skill ?? defaultSkill(c.id), course,
-      step_kinds: c.step_kinds ?? Object.keys(course.legs ?? {}),
+      ...(files ? schemasFrom(c.id, files.flatMap((f) => f.path.startsWith('schemas/') && f.regular
+        ? [{ name: f.path.slice('schemas/'.length), read: f.read }] : [])) : schemas),
+      id: c.id, version: c.version ?? 1, min_runner_version: c.min_runner_version, course,
+      // Bridge the board wire format while old servers still require these keys. Neither
+      // value comes from configuration, and upgraded servers discard both.
+      skill: `baton-${c.id}`, step_kinds: Object.keys(course.legs ?? {}).filter((leg) => COURSE_ID.test(leg)).slice(0, 64),
       branch_pattern: branchPatterns[0], ...(c.previous_branch_pattern ? { previous_branch_pattern: c.previous_branch_pattern } : {}),
-      // B-182 (R-BTN-134): what the course's entry declares it reads — `prs` when this sync reads
-      // PR facts for it, nothing when it does not — so R-BTN-190 can follow the PRs without a
-      // policy knob, a `git` home's PR course among them.
-      facts: readsPrsOf(c) ? ['prs'] : [],
+      facts: c.facts ?? (readsPrsOf(c) ? ['prs'] : []),
     });
   }
   const status = new Map(result.tickets.map((t) => [t.id, t.display?.status ?? 'live']));
@@ -527,32 +539,43 @@ const warnOnStderr = (line: string): void => { process.stderr.write(`${line}\n`)
 /** A course from its source (R-BTN-134). A branch source (B-315) is read at `resolved`, or at the
  * branch's head, with no trust check: `warn` says so each time, naming the commit read. */
 export async function resolveSource(id: string, source: string, cache: string, resolved?: string, warn: (line: string) => void = warnOnStderr): Promise<{
-  graph: string; entry: Partial<CourseEntry> & { facts?: string[] }; standard?: BuiltIn; files?: CourseFile[]; legacy?: true;
+  file: string; graph: string; entry: CourseSettings; standard?: BuiltIn; files?: CourseFile[]; legacy?: true;
   resolution?: { branch: string; sha: string };
 }> {
   const pin = parseSource(source);
   const standard = builtInSource(id, source);
-  if (standard && pin.course === id) return { graph: courseFileText(standard), entry: {}, standard };
+  const readCourse = (text: string) => {
+    const raw = JSON.parse(text);
+    rejectRetiredCourseFields(raw, `${source}/course.json`);
+    const { graph, settings: entry } = splitCourseFile(raw);
+    return { file: text, graph: JSON.stringify(graph), entry };
+  };
+  if (standard && pin.course === id) return { ...readCourse(courseFileText(standard)), standard };
   try {
     const fetched = standard ? null : await fetchCourse(pin, cache, resolved);
     if (!pin.pinned && fetched) warn(unpinnedWarning(id, pin, fetched.sha));
-    const files = standard
+    let files = standard
       ? fromSource()
         ? courseFiles(packageRoot(), pin.ref, pin.course)
         : packagedSource(prebuilt('sources', pin.course))
       : fetched!.files;
     const text = (path: string): string | undefined => files.find((f) => f.path === path && f.regular)?.read().toString('utf8');
-    const graph = text('course.json');
-    if (graph === undefined) throw new Error(`${coursePath(parseSource(source).course)}/course.json is missing`);
+    const course = text('course.json');
+    if (course === undefined) throw new Error(`${coursePath(parseSource(source).course)}/course.json is missing`);
+    if (files.some((f) => f.path === 'entry.json' || f.path.startsWith('entry.json/'))) {
+      warn(`baton: ${source}/entry.json is unused; move its settings into course.json`);
+      files = files.filter((f) => f.path !== 'entry.json' && !f.path.startsWith('entry.json/'));
+    }
+    const parsed = readCourse(course);
     // This deployed pin predates portable station modules. Its station function was
     // bundled from that exact revision, and is usable only after ancestry verification.
     if (source.toLowerCase() === 'github/immediately-run/baton/17ae8cce1411b71c413a123e54e4030b967a6e13/create-pr' &&
         !files.some((file) => file.path === 'sync.mjs')) {
       const file = fromSource() ? sourceFileOfLegacyStation() : prebuilt('legacy', LEGACY_CREATE_PR);
       files.push({ path: 'sync.mjs', regular: true, read: () => readFileSync(file) });
-      return { graph, entry: { facts: ['prs'] }, files, legacy: true };
+      return { ...parsed, files, legacy: true };
     }
-    return { graph, entry: JSON.parse(text('entry.json') ?? '{}'), files,
+    return { ...parsed, files,
       ...(!pin.pinned && fetched ? { resolution: { branch: pin.ref, sha: fetched.sha } } : {}) };
   } catch (e) {
     const detail = pin.pinned ? `cannot load ${source}; CLI commit ${cliSelf()?.sha ?? '(unknown)'}` : `cannot load course source branch ${pin.ref} (${source})`;
@@ -560,10 +583,9 @@ export async function resolveSource(id: string, source: string, cache: string, r
   }
 }
 
-function sourceStations(dir: string, ctx: Record<string, unknown> & { closed: Set<string>; done: Set<string> }): StationsResult {
+function runStations(dir: string, script: string, ctx: Record<string, unknown> & { closed: Set<string>; done: Set<string> }): StationsResult {
   const wrapper = fromSource() ? join(packageRoot(), 'src', 'runner', 'legProcess.mjs') : join(packageRoot(), 'dist', 'legProcess.mjs');
-  const script = join(dir, 'sync.mjs');
-  if (!existsSync(script)) throw new Error('a fetched course must provide sync.mjs');
+  if (!existsSync(script)) throw new Error(`${script}: the course must provide sync.mjs`);
   const stdout = execFileSync(process.execPath, [wrapper, 'stations', script], {
     cwd: dir, encoding: 'utf8', timeout: CLOSE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 16 << 20,
     input: `${JSON.stringify([{ ...ctx, closed: [...ctx.closed], done: [...ctx.done] }])}\n`,
@@ -984,8 +1006,13 @@ export function courseSchemas(root: string, course: string): { schemas?: { id: s
 export function schemasIn(courseDir: string, course: string): { schemas?: { id: string; digest: string; schema: unknown }[] } {
   const dir = join(courseDir, 'schemas');
   if (!existsSync(dir)) return {};
-  const schemas = readdirSync(dir).filter((f) => /^[A-Za-z][A-Za-z0-9._-]{0,63}@(0|[1-9][0-9]{0,5})\.json$/.test(f)).sort().map((f) => {
-    const bytes = readFileSync(join(dir, f));
+  return schemasFrom(course, readdirSync(dir).map((name) => ({ name, read: () => readFileSync(join(dir, name)) })));
+}
+
+function schemasFrom(course: string, files: { name: string; read(): Buffer }[]) {
+  const schemas = files.filter(({ name }) => /^[A-Za-z][A-Za-z0-9._-]{0,63}@(0|[1-9][0-9]{0,5})\.json$/.test(name))
+    .sort((a, b) => a.name < b.name ? -1 : a.name === b.name ? 0 : 1).map(({ name: f, read }) => {
+    const bytes = read();
     let schema: unknown;
     try { schema = JSON.parse(bytes.toString('utf8')); } catch (e) { throw new Error(`.baton/courses/${course}/schemas/${f} is not JSON: ${(e as Error).message}`); }
     return { id: `${course}:${f.slice(0, -5)}`, digest: createHash('sha256').update(bytes).digest('hex'), schema };

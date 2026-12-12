@@ -34,7 +34,7 @@ const HUNG_FILE = {
     review: { from: ['lab'], to: 'done' },
   },
 };
-const hungCourse = () => course(1, 1, { id: 'hung-course', skill: 'run-hung', course: HUNG_FILE, step_kinds: ['orient'] });
+const hungCourse = () => course(1, 1, { id: 'hung-course', course: HUNG_FILE });
 
 /** docs' board: two tickets on the course, the first claimed and hung. */
 function docsGit() {

@@ -85,6 +85,7 @@ import retryConditions from './0175_retry_conditions.sql';
 import syncAttestationParts from './0177_sync_attestation_parts.sql';
 import sessionJoin from './0182_session_join.sql';
 import hardwareEnrollment from './0183_hardware_enrollment.sql';
+import dropCourseMetadata from './0191_drop_course_metadata.sql';
 import queueHealthReport from './0186_queue_health_report.sql';
 import dropPolicyPins from './0188_drop_policy_pins.sql';
 import runnerProtocol from './0189_runner_protocol.sql';
@@ -360,5 +361,6 @@ export const MIGRATIONS: Migration[] = [
   { id: 188, sql: dropPolicyPins },
   { id: 189, sql: runnerProtocol },
   { id: 190, sql: arenaCapabilityTypes },
+  { id: 191, sql: dropCourseMetadata },
   { id: 192, sql: coordinatedClosure },
 ];

@@ -74,7 +74,7 @@ describe('the claim and end contracts (§11, §6.5, §11)', () => {
     await withCore((c) => {
       c.registry.register(ops);
     });
-    const runbook = course(2, 2, { id: 'runbook', skill: 'run-runbook', step_kinds: ['orient', 'other-step'], course: {
+    const runbook = course(2, 2, { id: 'runbook', course: {
       start: 'filed', start_leg: 'prepare', end: ['done'],
       stations: { filed: { label: 'Filed' }, prepared: { label: 'Prepared' }, done: { label: 'Done' } },
       legs: { prepare: { from: ['filed'], to: 'prepared' }, run: { from: ['prepared'], to: 'done' } },
@@ -652,7 +652,7 @@ describe('G-BTN-40: the matching query and gatesFor agree; git overtaking a clai
     // The ops posting of the same course, whose one leg asks for the literal too: ops' registry
     // entry is written directly (this scenario posts docs' boards), the other clause of rule 4's
     // leg input satisfied so that the literal is the only reading left.
-    await withCore((c) => c.store.exec(`INSERT INTO courses (repository_id, id, version, skill, course_json, leg_capabilities_json, step_kinds, min_runner_version) VALUES ('ops', 'roadmap-pr', 3, 's', ?, ?, '[]', 3)`,
+    await withCore((c) => c.store.exec(`INSERT INTO courses (repository_id, id, version, course_json, leg_capabilities_json, min_runner_version) VALUES ('ops', 'roadmap-pr', 3, ?, ?, 3)`,
       JSON.stringify(needs), JSON.stringify({ implement: ['human-operator'], review: [], fix: [], adjudicate: [], merge: [] })));
     // A raw move to a cut-over ops, with a sync since the last end — every other clause of the
     // query satisfied, so the leg's literal is the only reading left.
