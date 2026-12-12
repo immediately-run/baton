@@ -10,7 +10,7 @@ import { GitRepo } from '../lib/gitRepo';
 import { runnerClock, testRunner } from '../lib/runnerRig';
 import { signed } from '../lib/fleet';
 import { makeKey, type TestKey } from '../lib/sshKeys';
-import { course, cutover, keyCall, placed, rows, setAdminKeys, syncCall, ticket } from '../helpers';
+import { course, cutover, keyCall, placed, rows, setAdminKeys, seedPosition, syncCall, ticket } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
 
 const T0 = Date.parse('2026-11-25T12:00:00Z');
@@ -45,6 +45,7 @@ async function setup(executor: Executor) {
   home.write('.baton/courses/relay/legs/check.mjs', "export const run = () => ({ suspend: true, reached: 'checked' }); export const close = () => null;\n");
   const sha = home.commit('lifecycle fixture');
   await postBoard(sha);
+  await seedPosition('docs:T-1', placed('built', [['build', 'built']], [['check', 'ready']]));
   runner = testRunner({ home: join(dir, 'home'), session: 'lifecycle', courses: [{ course: 'relay', version: 3 }],
     stateFile: join(dir, 'state.json'), executor, beatEvery: 60_000, now: clock.now });
   return { runner, sha };
