@@ -12,6 +12,7 @@ import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { sha256HexSync } from '../../src/core/policy';
 import { WorkAttestations } from '../../src/core/attestations';
 import { COOPERATIVE } from '../../src/core/policy';
+import { DRAFT_TICKET_COURSE } from '../../src/defaults/courses';
 import { syncMain, workHeadAttestations } from '../../src/defaults/sync';
 import { closeTicket } from '../../src/defaults/ticket-state';
 import { isEligible } from '../../src/shared/baton.mjs';
@@ -292,7 +293,7 @@ it.runIf(HOST === 'local').each(['live', 'done', 'archived'])('observes a real p
 });
 
 it.each(['live', 'closed on new head', 'closed on refresh'])('settles only an exact ticket-bound close from an authenticated observer (%s)', async (snapshot) => {
-  git.registry = [course(1, 1, { id: 'draft-ticket', course: draft })];
+  git.registry = [course(1, 1, { id: 'draft-ticket', course: DRAFT_TICKET_COURSE })];
   for (const id of ['W', 'OTHER']) git.add(id, { course_id: 'draft-ticket' }, placed('requested', [], [['research', 'ready']]));
   expect(await git.post(observeWork(['W', 'OTHER'], []))).toMatchObject({ status: 200 });
   const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'draft-ticket', version: 1 }] });

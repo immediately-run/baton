@@ -18,7 +18,7 @@
 // open), and three failed rounds post `review-rounds-3`, which the owner answers through Baton —
 // `round` granting one review run, the fourth round asking `review-rounds-4`, `owner` parking
 // it. Node only: it writes a real repository and runs git.
-import { keepLegacyPrPlacement } from '../lib/legacy-pr-course';
+import { keepLegacyPrPlacement, keepLegacyTicketClosure } from '../lib/legacy-pr-course';
 import { GitRepo } from '../lib/gitRepo';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -28,10 +28,15 @@ import { join } from 'node:path';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 // No --pin: the CLI pins its own commit, the one its courses' sources name (B-33).
-const init = (root: string, ...argv: string[]) => initMain(argv, { root, log: () => {} });
+const init = async (root: string, ...argv: string[]) => {
+  const result = await initMain(argv, { root, log: () => {} });
+  // This fixture exercises legacy source closure, including a non-archived `done` file.
+  if (result === 0) keepLegacyTicketClosure(root);
+  return result;
+};
 import type { PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit } from '../../src/defaults/pr-markers';
-import { ORIGIN, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, withCore } from '../helpers';
+import { ORIGIN, cutover, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { dibberWords } from '../../src/defaults/dibber';
 
@@ -147,6 +152,51 @@ async function recordedReviews(...reviews: PrFact['reviews']): Promise<void> {
 }
 
 describe('S-BTN-43 a repository with no course code', () => {
+  it('S-BTN-426: only committed removal of the Baton status coordinator disables closure', async () => {
+    expect(await initMain(['--own'], { root: repo.dir, log: () => {} })).toBe(0);
+    repo.commit();
+    await repo.sync();
+    await cutover();
+    const mode = () => rows('SELECT baton_closure FROM board_head WHERE repository_id = ?', 'docs');
+    expect(await mode()).toEqual([{ baton_closure: 1 }]);
+
+    const config = '.dibber/config.json';
+    const original = readFileSync(join(repo.dir, config), 'utf8');
+    rmSync(join(repo.dir, config));
+    await repo.sync();
+    expect(await mode()).toEqual([{ baton_closure: 1 }]);
+
+    repo.write(config, original);
+    keepLegacyTicketClosure(repo.dir);
+    repo.commit();
+    repo.write(config, original);
+    await repo.sync();
+    expect(await mode()).toEqual([{ baton_closure: 0 }]);
+    repo.facts = [{ ...fact(7, 'merged', ['success'], []), mergeSha: repo.sha() }];
+    await repo.sync();
+    expect(await rows('SELECT leg, reached FROM ticket_history WHERE ticket_id = ? AND kind = ?', 'docs:T-1', 'fact-arrival'))
+      .toContainEqual({ leg: 'merged-by-hand', reached: 'merged' });
+    expect(await stationOf('T-1')).toEqual([{ station: 'merged', next_leg: null }]);
+    expect(await rows('SELECT closed_as FROM closed_tickets WHERE ticket_id = ?', 'docs:T-1')).toEqual([]);
+  });
+
+  it('S-BTN-426: coordinated sync preserves an ejected source prerequisite on a later leg', async () => {
+    const setup = { root: repo.dir, log: () => {} };
+    expect(await initMain(['--own'], setup)).toBe(0);
+    expect(await initMain(['--eject', 'tickets'], setup)).toBe(0);
+    const ejected = readFileSync(join(repo.dir, '.baton', 'tickets.mjs'), 'utf8');
+    repo.write('.baton/tickets.mjs', ejected.replace(
+      'return observeMarkdownNeeds(stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items));',
+      `const out = await observeMarkdownNeeds(stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items));
+      return { ...out, tickets: out.tickets.map(t => t.id === 'T-2'
+        ? { ...t, depends_at: [{ ticket: 'T-1', at: ['merged'], leg: 'review' }] } : t) };`,
+    ));
+    repo.commit();
+    await repo.sync();
+    expect(await rows('SELECT baton_closure FROM board_head WHERE repository_id = ?', 'docs'), repo.logs.join('\n')).toEqual([{ baton_closure: 1 }]);
+    expect(await rows('SELECT leg, on_ticket, why FROM ticket_dependents WHERE ticket_id = ?', 'docs:T-2'))
+      .toEqual(expect.arrayContaining([{ leg: 'review', on_ticket: 'docs:T-1', why: 'not-at' }]));
+  });
   it('Baton’s Markdown override posts whole-ticket waits without rewriting depends_on', async () => {
     await init(repo.dir, '--own');
     repo.write('.baton/tickets.mjs', readFileSync('.baton/tickets.mjs', 'utf8'));

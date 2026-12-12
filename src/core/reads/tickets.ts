@@ -8,7 +8,7 @@ import { BatonError } from '../http';
 import { qualify, repositoryOf, TICKET_ID } from '../validate';
 import type { PostedDependency } from '../ticketRequirement';
 import { sessionCaller, ACTIONS } from '../actions';
-import { countStates, statesOf, ticketDetail, ticketRows, withEligible, TICKET_STATES, TICKET_TABS, type TicketRow } from '../tickets';
+import { countStates, statesOf, ticketDetail, ticketRows, withEligible, CLOSED_LISTED_MS, TICKET_STATES, TICKET_TABS, type TicketRow } from '../tickets';
 import { cursorOf, pageOf, queryOf, PAGE_DEFAULT, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
 
 /** `?q=` is matched, never interpreted: a bounded substring of an id or a title. */
@@ -48,8 +48,10 @@ function ticketsAnswer(cx: ReadCtx, call: ReadCall): TicketsAnswer {
     all.sort((a, b) => (a.ready_position ?? Infinity) - (b.ready_position ?? Infinity));
   }
   const needle = q.q?.toLowerCase() ?? null;
+  const closedSince = cx.now() - CLOSED_LISTED_MS;
   const matched = all.filter((r) =>
     (!states || states.includes(r.state))
+    && (q.state !== 'closed-today' || typeof r.detail.at !== 'number' || r.detail.at > closedSince)
     && (needle == null || r.ticket_id.toLowerCase().includes(needle) || (r.title ?? '').toLowerCase().includes(needle)));
   // The page after the cursor's row — by its id where it still stands, else by its ordinal, so
   // a list that moved between two pages neither repeats a page nor ends early.
@@ -109,7 +111,7 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
       course: row.course, tags: row.tags, order: row.order, requires_unmet: row.requires_unmet,
       // R-BTN-83: the position with where its queued leg came from.
       position: row.position ? { ...row.position, next_source: station?.next_source ?? null } : null,
-      state: row.state, reasons: row.reasons, detail: row.detail,
+      state: row.state, closed: row.closed, reasons: row.reasons, detail: row.detail,
       ...(row.eligible_runners ? { eligible_runners: row.eligible_runners, failed_rule: row.failed_rule ?? null } : {}),
       ...(row.protocol_refusals ? { protocol_refusals: row.protocol_refusals } : {}),
     } : {}),

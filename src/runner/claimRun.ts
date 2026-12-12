@@ -174,7 +174,7 @@ interface ClaimHost {
   isStopping(): boolean;
   isDraining(): boolean;
   stopWaiting?: AbortSignal;
-  homeAdvanced?(): void;
+  homeAdvanced?(): void | Promise<void>;
   placementFailed?(kind: SessionKind): void;
   legPlaced?(): void;
   sessionReady?(ticket: string): void;
@@ -972,7 +972,7 @@ export class ClaimRun {
           stays = `the fast-forward failed (${msg(e)})`;
         }
         if (stays) this.o.log(`baton: the home stays at its own commit for ${ticket}, not the snapshot ${String(claim.snapshot_sha).slice(0, 10)}: ${stays}`);
-        else this.host.homeAdvanced?.();
+        else await this.host.homeAdvanced?.();
       }
     } catch (e) {
       this.o.log(`baton: the claim's course would not load (${msg(e)})`);
@@ -1180,6 +1180,7 @@ export class ClaimRun {
     const duration = course.graph.legs.get(legName)?.maxDuration;
     const ctx: Record<string, unknown> = resuming ? resuming.ctx : {
       inputs,
+      has_decide: course.graph.legs.get('decide')?.person === true,
       ticket: { id: ticket, path: claim.path ?? null, home: this.o.repository, ...(typeof claim.version === 'string' && claim.version !== '' ? { version: claim.version } : {}), ...(ordinaryFile != null ? { file: ordinaryFile } : {}) },
       claim: { id: claimId, nonce: claim.nonce, station: at, offered_leg: claim.legs[0] },
       // B-311: a reconcile leg's displaced leg and the evidence Baton captured for it.
@@ -1365,6 +1366,23 @@ export class ClaimRun {
       const done = { end_reason: 'done', reached: verdict.reached, ...(verdict.next !== undefined ? { next: verdict.next } : {}), ...(verdict.detail ? { detail: verdict.detail } : {}), ...(verdict.outputs ? { outputs: verdict.outputs } : {}), ...(closed ? { ended_at_sha: closed } : {}) };
       return await this.finish(claimId, done, null, () => this.callHandoff(script, ctx));
     }
+    const person = verdict.kind === 'advance' ? verdict.leg : verdict.kind === 'suspend' ? verdict.next : null;
+    if (person && course.graph.legs.get(person)?.person && (verdict.kind === 'advance' || verdict.kind === 'suspend')) {
+      this.auditLeg();
+      const arrival = await this.advance(claimId, { reached: verdict.reached, next: person, outputs: verdict.outputs,
+        ...(closed ? { evidence: closed } : {}), ...(this.legSessionUrl ? { session_url: this.legSessionUrl } : {}),
+        ...(this.pendingScope ? { scope_exceeded: { actions: this.pendingScope, dropped: this.scopeOverflow } } : {}) }, at);
+      if (!('settle' in arrival)) {
+        this.pendingScope = null;
+        this.scopeOverflow = 0;
+        return await this.finish(claimId, { end_reason: `suspended:${verdict.reached}`, reached: verdict.reached, next: person,
+          ...(closed && /^[a-f0-9]{40}$/.test(closed) ? { ended_at_sha: closed } : {}),
+          ...(verdict.kind === 'suspend' && verdict.detail ? { detail: verdict.detail } : {}) }, await this.callHandoff(script, ctx));
+      }
+      // An older/refusing Baton did not record the arrival; do not pretend it queued the person.
+      return await this.finish(claimId, { ...arrival.settle, ...(!String(arrival.settle.end_reason).startsWith('released:')
+        ? { end_reason: `suspended:${at}`, reached: at, next: legName, outputs: undefined, ended_at_sha: undefined } : {}) }, await this.callHandoff(script, ctx));
+    }
     if (verdict.kind === 'suspend' || verdict.kind === 'release') {
       const reason = verdict.kind === 'suspend' ? `suspended:${verdict.reached}` : `released:${verdict.reason}`;
       // §6.5: only a completed end points at its evidence — a released end carries none.
@@ -1494,7 +1512,7 @@ export class ClaimRun {
    * `entry` refusal (R-BTN-109) ends `released:cannot-finish:contract-output`; a delivered
    * deadline ends `released:leg-timeout` (R-BTN-90); a bounded claim's passed run deadline
    * suspends at the station the claim reached; other refusals suspend. */
-  private async advance(claimId: number, body: { leg: string; reached?: string; bars?: string[]; evidence?: string; outputs?: unknown[]; run_inputs?: { ticket?: { version: string; read_digest: string }; inputs: unknown[] }; head_sha?: string | null; session_url?: string; local_order?: { by: string; ran_at: string } }, fallbackStation: string): Promise<AdvanceAnswer | { settle: Record<string, unknown>; deadline?: true }> {
+  private async advance(claimId: number, body: { leg?: string; next?: string; reached?: string; bars?: string[]; evidence?: string; outputs?: unknown[]; run_inputs?: { ticket?: { version: string; read_digest: string }; inputs: unknown[] }; head_sha?: string | null; session_url?: string; local_order?: { by: string; ran_at: string } }, fallbackStation: string): Promise<AdvanceAnswer | { settle: Record<string, unknown>; deadline?: true }> {
     // R-BTN-202 (B-248): the advance that finishes a leg run under a local order says who gave
     // it — once; a refused advance's settling end carries it instead (`finish`).
     if (this.localOrder && body.reached) {

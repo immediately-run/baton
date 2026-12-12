@@ -59,8 +59,11 @@ Not built, each a design its rule below still states:
     not a leg already running. `parent` is a link, never a block.
   - **Outside needs.** A ticket posts at most 32 ordered entries, each with `kind` and nonempty
     plain `text` limited to the person-need bound in R-BTN-33 for either kind. For a `release`
-    the text is an exact npm package and version, and the sync posts the boolean `met`. A
-    `person` entry cannot post `met`.
+    the text is `<source>:<name>@<version>`: `npm` with a package and exact version,
+    `go` with a module path and exact `v`-prefixed version, or `repo` with an arena id and
+    exact release tag. The legacy `<package>@<version>` means `npm`. Unknown sources, ranges
+    and overlong text are refused. A release entry carries a boolean `met`; what confirms it
+    is R-BTN-74. A `person` entry cannot post `met`.
     `baton owner need met <repository> <ticket> <index> [--] <text>` acknowledges a current `person`
     entry by its one-based index and exact text. Use `--` before the single text argument to
     pass flag-shaped text literally. If that index no longer names a person need
@@ -550,7 +553,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 
 ### 6.8 Owner overrides: expedite and hold
 
-- **R-BTN-12 (expedite and hold).** `status: partly B-75 B-557` A ticket is expedited when its snapshot carries `EXPEDITE`
+- **R-BTN-12 (expedite and hold).** `status: partly B-75` A ticket is expedited when its snapshot carries `EXPEDITE`
   or its override says so; the override stays until an owner clears it, whatever later snapshots
   show. The mirror writes the tag, and for a hold a Status note, never a status (legacy, removed
   with its code, R-BTN-193).
@@ -574,7 +577,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     its `leg_attempts` are kept in its `closed_tickets` row, and restored when a post returns the
     same id: an unsettled hold stands and a backoff not yet over blocks again. In a store that
     names Baton as its coordinator, a ticket Baton closed from its end station stays closed when
-    a live post returns it, and its owner state stays kept (R-BTN-74; not built, B-557).
+    a live post returns it, and its owner state stays kept (R-BTN-74).
     Baton's traversal record (R-BTN-63) stays with the claims. A ticket re-filed under a new id
     is a new ticket and carries no hold (only a renumbering at the same path does, R-BTN-147).
     The dashboard's course screens (§11.4) list every closed or dropped ticket that keeps a
