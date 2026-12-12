@@ -1,0 +1,12 @@
+---
+title: B-555 review round 2
+description: Findings and disposition for the course settings cutover.
+---
+
+Reviewed head: `6c3336e2e01fdddfd954cfc64ef9339fc932b7f9`.
+[Forge review](https://github.com/immediately-run/baton/pull/804#pullrequestreview-6277593869).
+Verdict: changes (three blockers).
+
+- [Own station imports](https://github.com/immediately-run/baton/pull/804#discussion_r4870530844): own station functions run through the wrapper in a read-only detached worktree of the posted commit, preserving repository-relative imports. S-BTN-426 covers a committed shared helper with a differing dirty checkout copy.
+- [Markerless restart](https://github.com/immediately-run/baton/pull/804#discussion_r4870530862): history checks each first matching declaration independently. S-BTN-313 covers a valid own course beside an invalid, unselected source, then removal of the list and restart without the marker.
+- [Owner decision: workflow pin](https://github.com/immediately-run/baton/pull/804#discussion_r4870530872): still open. The owner must coordinate the workflow pin update with the config cutover before merge, or defer the cutover. No workflow was changed.

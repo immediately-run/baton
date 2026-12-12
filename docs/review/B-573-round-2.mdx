@@ -1,0 +1,14 @@
+---
+title: B-573 review round 2
+description: Version the owner CLI surface change for pusher login confirmation.
+---
+
+Reviewed [Baton #828](https://github.com/immediately-run/baton/pull/828) at
+`6c6256f94de6d4c42261df88adb609a8422c1b3e`
+([review](https://github.com/immediately-run/baton/pull/828#pullrequestreview-6308184670),
+[changes verdict](https://github.com/immediately-run/baton/pull/828#issuecomment-7638414101)).
+
+- **Blocking, fixed:** [Adding `--yes` changed the owner CLI surface at the base's package version](https://github.com/immediately-run/baton/pull/828#discussion_r4895165679).
+  The operator-surface check rejected the added switch when compared against `main` at `0.1.10`.
+  The package and lockfile now both declare `0.1.11`; the switch and its confirmation behavior
+  are unchanged. No dependencies changed.

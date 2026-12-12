@@ -1,0 +1,16 @@
+---
+title: B-573 review round 1
+description: Credential destination checks for pusher login and ID lookups.
+---
+
+Reviewed [Baton #828](https://github.com/immediately-run/baton/pull/828) at
+`33f1a25086f5d93bacd4e7f1079222e703cfb5bd`
+([review](https://github.com/immediately-run/baton/pull/828#pullrequestreview-6306596776),
+[changes verdict](https://github.com/immediately-run/baton/pull/828#issuecomment-7634985478)).
+
+- **Blocking, fixed:** [A registered host could receive the public token for its forge type](https://github.com/immediately-run/baton/pull/828#discussion_r4893917761).
+  Both lookup directions now limit the generic token to the public forge. A custom installation
+  requires its own locally configured token and an exact HTTPS origin match, including the port
+  when non-default. Without that authorization, login input fails with the offline ID alternative,
+  and grants readback shows only the stored ID for that host. Mocked S-BTN-217 tests cover both
+  paths and verify that no request goes to an unauthorized installation.

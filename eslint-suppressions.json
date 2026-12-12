@@ -141,7 +141,7 @@
   },
   "test/integration/S-BTN-199.ticket-pickup.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 3
     }
   },
   "test/integration/S-BTN-202.leg-scope.test.ts": {
