@@ -10,9 +10,7 @@ tags: [roadmap-item]
 project: baton
 repos: [docs]
 description: "The docs repository's half of docs leaving Baton (the owner, 2026-12-11): remove .baton/, the three Baton sync workflows, the Baton client, sync, mirror, worker and seat scripts with their tests, and check-baton from its CI, so docs neither syncs to nor reads Baton."
-updated: 2026-12-11
-needs:
-  - "person:owner retires docs on the production Baton"
+updated: 2026-12-12
 ---
 
 **Brief:** the owner, 2026-12-11, in the bering supervisor's session: docs "should be removed entirely, as if it
@@ -54,3 +52,5 @@ owner deletes docs' Baton secrets in GitHub's settings after the merge, which th
 ## Status
 
 _filed 2026-12-11 with the owner's ruling on docs; the id is Baton's sequence._
+
+_(2026-12-12: the owner ran `baton admin -i … repos` and reported in the bering supervisor's session: "docs is missing"; `repo retire docs` answered `not-found: docs is not registered`. docs is gone from the production registry; its rows remain until B-593's purge.)_

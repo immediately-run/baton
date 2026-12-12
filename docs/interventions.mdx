@@ -3846,6 +3846,14 @@ session's commands since 00:00 with this log and with GitHub.
 - **Resolution:** none to Baton; reported to the owner. The path is: lift B-452's hold so a fix leg merges `main` into #662 and the gate and review run again; the owner lands #662; B-471 then runs; B-403's hold lifted (now or then)
 - **Autonomous handling:** a merge leg that declines a control path could ask the owner to land it instead of holding the ticket, B-456 (#574, itself held and conflicting); a `baton:retries` hold on a ticket whose cause a later dependency names could become a dependency wait, no ticket yet
 
+## 2026-12-12 07:25 — B-452 retried so a fix leg can clear #662's conflicts
+
+- **Host:** none (a Claude Code cloud session)
+- **Tickets:** B-452 (#662); B-471, B-403 behind it
+- **Why it was needed:** the 2026-12-11 21:50 entry: B-452 has been held since 2026-12-09 after its merge leg declined #662 (55 `.baton/` files, a control path a human lands here), and #662 has gone conflicting with `main` since
+- **Resolution:** at the owner's word, the session posted `{restart: retry, condition_id: 1420}` to `POST /v1/owner/baton/tickets/baton:B-452/resolve` under the owner's credential: `ok`, and B-452 is `ready` at `reviewed`, `merge` next. The merge leg's preflight should find the conflict and queue `fix`; after the gate and review pass again, the owner lands #662 by hand
+- **Autonomous handling:** B-456 (#574): a merge leg that leaves a change to a person asks them, without spending an attempt or holding the ticket
+
 ## 2026-12-12 13:11 — Seven PRs landed during the runner CLI cutover
 
 - **Host:** local OpenCode checkout for the merges; the owner confirmed both Baton runners had drained.
