@@ -80,6 +80,16 @@ describe('the governance screens (B-200)', () => {
     expect(container.querySelectorAll('.guarantees li')).toHaveLength(3);
   });
 
+  it('/policy distinguishes a broken legacy floor from a floor in the policy document', async () => {
+    const legacy_floors = [{ name: 'protection-check', guarantees: ['no-runner-lands'], remove_by: 'human', broken_guarantees: ['no-runner-lands'] }];
+    mockFetch({ '/v1/repositories/docs/policy': { ...policy, legacy_floors }, '/v1/owner/docs/policy/log': log });
+    const { container } = renderWithShell(<PolicyScreen {...at('repository/policy')} />, { repos });
+    await screen.findByRole('table', { name: 'Legacy named floors' });
+    expect(tableText(container, 'Floors')).toEqual([['control-paths-human'], ['independent-review']]);
+    expect(tableText(container, 'Legacy named floors')).toEqual([['protection-check', 'no-runner-lands', 'Human-only key', 'Blocking claims no-runner-lands']]);
+    expect(cliLines(container)).toContain(COMMANDS.policyFloorLegacyRemove.line);
+  });
+
   it('/settings shows each owner setting with its meaning, and weight from repo.list', async () => {
     const { calls } = mockFetch({ [GRANTS]: grants });
     const { container } = renderWithShell(<RulesScreen {...at('repository/rules')} />, { repos });

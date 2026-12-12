@@ -752,7 +752,8 @@ export class Policies {
     }
   }
 
-  private migrateLegacyPolicy(repository: string, forge: Forge): void {
+  /** Called inside the startup or board-post transaction. */
+  migrateLegacyPolicy(repository: string, forge: Forge): void {
     const cur = this.current(repository);
     if (!cur || cur.hash !== cur.storedHash) return;
     const raw = cur.policy;
@@ -762,16 +763,13 @@ export class Policies {
     const before = legacyGuaranteesOf(raw, facts);
     let projected: { json: string; hash: string } | null = null;
     let refusal: string | null = null;
-    const dropped: string[] = [];
-    const retiredRows: string[] = [];
     try {
       const doc = validatePolicyDocument(projectPolicyKnobs(raw), { forge });
       const after = guaranteesOf(doc, facts);
       for (const floor of this.floors(repository)) {
         for (const name of floor.guarantees) {
           if (name === 'no-runner-lands' || name === 'trusted-domain-separate') {
-            dropped.push(name);
-            continue;
+            bad(`floor ${floor.name}`, `${name} remains enforced as a named floor until B-189`);
           }
           if (!(GUARANTEE_NAMES as readonly string[]).includes(name)) bad(`floor ${floor.name}`, `${name} has no successor`);
           if (!after[name as GuaranteeName]) bad(`floor ${floor.name}`, `${name} would not hold`);
@@ -782,9 +780,11 @@ export class Policies {
           }
           doc.floors.push(name as GuaranteeName);
         }
-        if (floor.guarantees.every((name) => name === 'no-runner-lands' || name === 'trusted-domain-separate')) retiredRows.push(floor.name);
       }
       doc.floors = [...new Set(doc.floors)];
+      // Import deliberately rebuilds the board from git. A missing source declaration
+      // does not prove that the arena can run without a source deliverer.
+      if (!facts.sourceKind && !doc.outbox.source.deliverers.length) return;
       for (const name of GUARANTEE_NAMES) {
         if (before[name] && !after[name]) bad('guarantees', `held guarantee ${name} would become broken`);
       }
@@ -794,7 +794,7 @@ export class Policies {
           bad(`approvers.${name}`, 'no live credential can satisfy it');
         }
       }
-      this.checkSourcePolicy(repository, doc);
+      this.checkSourcePolicy(doc, facts.sourceKind);
       for (const violation of this.serviceWriterViolations(doc)) bad('policy', violation);
       projected = { json: canonicalJson(doc), hash: hashOfDocument(doc) };
     } catch (error) {
@@ -803,14 +803,13 @@ export class Policies {
     }
     const previous = this.rows<{ version: number; refusal: string | null }>('SELECT version, refusal FROM policy_projections WHERE repository_id = ?', repository)[0];
     if (refusal !== null && previous?.version === cur.version && previous.refusal === refusal) return;
-    if (projected) for (const name of retiredRows) this.exec('DELETE FROM policy_floors WHERE repository_id = ? AND name = ?', repository, name);
     this.exec(`INSERT INTO policy_projections (repository_id, version, policy_json, effective_hash, refusal) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (repository_id) DO UPDATE SET version = excluded.version, policy_json = excluded.policy_json, effective_hash = excluded.effective_hash, refusal = excluded.refusal`,
     repository, cur.version, projected?.json ?? null, projected?.hash ?? null, refusal);
     logEvent(this.c.store, this.c.now(), 'admin', 'server', {
       act: refusal === null ? 'policy-projected' : 'policy-projection-refused', repository, version: cur.version,
       old_hash: cur.storedHash, effective_hash: projected?.hash ?? null,
-      ...(refusal !== null ? { reason: refusal } : { retired_legacy_floors: [...new Set(dropped)], no_successor: before['signed-authorship'] ? ['signed-authorship'] : [] }),
+      ...(refusal !== null ? { reason: refusal } : { no_successor: before['signed-authorship'] ? ['signed-authorship'] : [] }),
     }, null, null, repository);
   }
 
@@ -857,13 +856,11 @@ export class Policies {
 
   private guaranteeFacts(repository: string) {
     const head = this.rows<{ source_kind: string | null }>('SELECT source_kind FROM board_head WHERE repository_id = ?', repository)[0];
-    return { approvers: this.facts(repository), markdown: head?.source_kind === 'markdown' };
+    return { approvers: this.facts(repository), markdown: head?.source_kind === 'markdown', sourceKind: head?.source_kind };
   }
 
-  private checkSourcePolicy(repository: string, doc: PolicyDocument): void {
-    if (doc.outbox.source.deliverers.length) return;
-    const source = this.rows<{ source_kind: string | null }>('SELECT source_kind FROM board_head WHERE repository_id = ?', repository)[0];
-    if (source?.source_kind === 'custom') bad('policy.outbox.source', 'an ejected ticket source needs a deliverer');
+  private checkSourcePolicy(doc: PolicyDocument, sourceKind?: string | null): void {
+    if (sourceKind === 'custom' && !doc.outbox.source.deliverers.length) bad('policy.outbox.source', 'an ejected ticket source needs a deliverer');
   }
 
   /** Whether the protection checker's latest report feeds `no-runner-lands`: one within 24
@@ -888,8 +885,10 @@ export class Policies {
     return read;
   }
 
-  legacyGuaranteesFor(repository: string): Record<LegacyGuarantee, boolean> {
-    return legacyGuaranteesOf(this.current(repository)?.policy ?? COOPERATIVE, this.guaranteeFacts(repository));
+  legacyGuaranteesFor(repository: string, live = false): Record<LegacyGuarantee, boolean> {
+    return legacyGuaranteesOf(this.current(repository)?.policy ?? COOPERATIVE, {
+      ...this.guaranteeFacts(repository), ...(live ? { protection: this.protectionOk(repository) } : {}),
+    });
   }
 
   // ── approvers (R-BTN-188) ──────────────────────────────────────────────────────────────
@@ -998,7 +997,8 @@ export class Policies {
         bad(doc.human_identity != null ? 'policy.human_identity' : 'policy.floors', `${repository} holds the code repository ${cross.path} on ${cross.host}, another host than the home's — no human identity or floors across hosts yet (B-182)`);
       }
     }
-    this.checkSourcePolicy(repository, doc);
+    const facts = { ...this.guaranteeFacts(repository), approvers: factsNow };
+    this.checkSourcePolicy(doc, facts.sourceKind);
 
     // No gate without a key to open it (R-BTN-188, R-BTN-185): the new lists must be
     // satisfiable, under the new `human_key` for their `human` entries.
@@ -1041,7 +1041,6 @@ export class Policies {
 
     // The floors (R-BTN-189): judged on the policy alone — the protection report is not a
     // policy condition, so a lapsed or failed report never refuses a change.
-    const facts = { ...this.guaranteeFacts(repository), approvers: factsNow };
     const nextGuarantees = guaranteesOf(doc, facts);
     for (const g of cur.policy.floors ?? []) {
       if (!nextGuarantees[g]) throw new BatonError('floor-violated', `the change would break ${g} (R-BTN-189)`, { guarantee: g });

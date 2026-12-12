@@ -529,7 +529,8 @@ export class OwnerState {
     const floor = Math.max(Number(b.events_seq) || 0, this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n);
     logEvent(this.c.store, this.c.now(), 'imported', actor, { events_seq: b.events_seq, origin: b.origin }, null, null, null);
     this.c.store.exec('UPDATE events SET seq = ? WHERE seq = (SELECT MAX(seq) FROM events)', Math.max(floor, 1));
-    this.c.policies.migrateLegacyPolicies();
+    // The first board post with a source declaration retries legacy policy conversion.
+    // The export intentionally does not carry the cached source kind.
     if (typeof b.exported_at === 'number' && b.exported_at > 0) this.setSetting('sign_created_floor', String(b.exported_at));
     return { ok: true };
   }

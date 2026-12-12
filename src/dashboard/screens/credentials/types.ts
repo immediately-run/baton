@@ -94,6 +94,7 @@ export interface PolicyAnswer {
   policy?: unknown;
   guarantees?: Record<string, boolean>;
   floors?: string[];
+  legacy_floors?: { name: string; guarantees: string[]; remove_by: 'owner' | 'human'; broken_guarantees: string[] }[];
   at?: number;
 }
 

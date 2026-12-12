@@ -161,8 +161,8 @@ describe('S-BTN-190 guarantees and floors', () => {
     ['protected', 'human-gates-hardware', 'human', 'would not hold'],
     ['protected', 'human-gates', 'human', 'would not hold'],
     ['protected-signed', 'signed-authorship', 'owner', 'has no successor'],
-    ['protected', 'no-runner-lands', 'owner', null],
-    ['protected', 'trusted-domain-separate', 'owner', null],
+    ['protected', 'no-runner-lands', 'owner', 'remains enforced as a named floor'],
+    ['protected', 'trusted-domain-separate', 'owner', 'remains enforced as a named floor'],
   ] as const)('projects or refuses %s with floor %s (%s)', async (preset, floor, mode, refusal) => {
     const protectedPreset = preset.startsWith('protected');
     if (protectedPreset) await applyProtected();
@@ -200,7 +200,8 @@ describe('S-BTN-190 guarantees and floors', () => {
       expect(detail).toMatchObject({ act: 'policy-projection-refused', reason: expect.stringContaining(refusal) });
       if (floor) expect(detail.reason).toContain('fixture');
       expect(read.hash).toBe(hash);
-      expect(read.floors).toEqual(floor ? [floor] : []);
+      expect(read.floors).toEqual([]);
+      expect(read.legacy_floors).toEqual(floor ? [expect.objectContaining({ name: 'fixture', guarantees: [floor], remove_by: mode })] : []);
       return;
     }
     expect(detail).toMatchObject({ act: 'policy-projected', old_hash: hash, effective_hash: read.hash });
@@ -212,7 +213,6 @@ describe('S-BTN-190 guarantees and floors', () => {
     expect(read.policy.outbox.source).toEqual({ deliverers: [] });
     expect(read.policy.attestations['std:decision@1']).toEqual(protectedPreset ? ['human'] : ['human', 'owner', 'sync']);
     expect(read.policy.floors).toEqual([]);
-    if (floor) expect(detail.retired_legacy_floors).toEqual([floor]);
     const change = await as(protectedPreset ? human : owner, '/v1/owner/ops/policy', { base_version: version, policy: read.policy }, 'PUT');
     expect(change.status).toBe(200);
     expect((await ledger()).at(-1)).toMatchObject({ previous_hash: hash });
@@ -319,17 +319,27 @@ describe('S-BTN-190 guarantees and floors', () => {
     expect((await current()).doc.human_key).toBe('hardware');
   });
 
-  it('a report that no longer matches raises baton.unprotected, releases the claim released:floor, and refuses claims floor-broken until a matching report', async () => {
+  it('a standalone legacy protection floor still releases and blocks claims after upgrade', async () => {
     await applyProtected();
-    expect((await as(breakGlass, '/v1/owner/ops/policy/floors', { name: 'fieldhouse', guarantees: ['no-runner-lands', 'independent-review'] })).status).toBe(200);
+    const { doc, version } = await current();
+    const { floors: _floors, ...old } = doc;
+    const legacy = { ...old, outbox: { git: doc.outbox.git }, inputs: { ...doc.inputs, answers: 'attestation' } };
+    const policy_json = canonicalJson(legacy);
+    await withCore((core) => seedRepositoryPolicyIn(core.store, { repository_id: 'ops', version: version + 1,
+      policy_json, hash: sha256HexSync(policy_json), previous_hash: hashOfDocument(doc), changed_by: 'server', approver: null, preset: 'protected', at: T0 }));
+    expect((await as(breakGlass, '/v1/owner/ops/policy/floors', { name: 'fieldhouse', guarantees: ['no-runner-lands'] })).status).toBe(200);
     // A claim to lose: the runner holds one while the checker still reports a match.
     await checkerBeat('ops', true, 'reading-1');
+    await withCore((core) => core.policies.migrateLegacyPolicies());
     const claim = await claimAsRunner();
     expect(claim.json.ticket_id).toBe('ops:R3-9001');
     // The checker reports a mismatch: baton.unprotected opens, no-runner-lands breaks, the
     // running claim is sent a release with reason `floor` and ends `released:floor`, and every
     // further claim is refused `floor-broken`.
     await checkerBeat('ops', false, 'reading-2');
+    expect((await as(owner, '/v1/repositories/ops/policy')).json.legacy_floors).toEqual([
+      { name: 'fieldhouse', guarantees: ['no-runner-lands'], remove_by: 'human', broken_guarantees: ['no-runner-lands'] },
+    ]);
     expect((await rows(`SELECT count(*) AS n FROM policy_conditions WHERE repository_id = 'ops' AND type = 'baton.unprotected' AND closed_at IS NULL`))[0].n).toBe(1);
     const row = (await rows<{ status: string; end_reason: string }>('SELECT status, end_reason FROM claims WHERE id = ?', claim.json.claim_id))[0];
     expect(row.status).toBe('released');
@@ -390,7 +400,7 @@ describe('S-BTN-190 guarantees and floors', () => {
     expect(read.status).toBe(200);
     expect(await as(runnerKey, path)).toEqual(read);
     expect(Object.keys(read.json).sort()).toEqual([
-      'arena', 'at', 'floors', 'guarantees', 'hash', 'policy', 'repository', 'valid_until', 'version',
+      'arena', 'at', 'floors', 'guarantees', 'hash', 'legacy_floors', 'policy', 'repository', 'valid_until', 'version',
     ]);
     // Published CLI 0.1.3/0.1.4 call this unconditionally after printing the JSON.
     expect(new Date(read.json.valid_until).toISOString()).toBe(new Date(T0).toISOString());
