@@ -359,8 +359,9 @@ Not built, each a design its rule below still states:
     claim is R-BTN-72's. At `until` the alarm makes a selection want, or, under an active claim, leaves it to the holder
     (R-BTN-205), queues R-BTN-77's `unblocked` message with
     `cleared: [{kind: "time", ref: <until>}]` and rings it, but calls no trigger.
-  - **Recurring jobs.** The design of a series, a ticket whose children are a job's runs, is in
-    the [conditions proposal](../proposals/conditions.md).
+  - **Recurring work.** The [conditions proposal](../proposals/conditions.md) points from the
+    earlier series design to its proposed replacement: schedule parents and their jobs in the
+    [Baton-born tickets proposal §5.4](../proposals/baton-born-tickets.md#54-schedules-the-selector-gives-the-times-baton-keeps-them).
 
 ### 6.6 Matching: gates and advice
 
@@ -379,6 +380,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | 7 | The key holds a grant for the ticket's arena (R-BTN-58); a session claim's caller is admitted by R-BTN-372 instead | claim, advance | `not-granted` |
   | 8 | Tags meet none of the leg's posted barred tags, the owner bars in force for its course or `*` (at an advance those with `applies: claim+advance`) and, at an advance, the holder's `bars`; required bars met by posted bars joined with the holder's `bars` (R-BTN-60, R-BTN-67) | claim, advance | `barred-tag`; rule 8 `policy` |
   | 9 | The runner declares the course at `min_runner_version` or later (R-BTN-22, R-BTN-65); not applied to a session claim (R-BTN-372) | claim | `stale-skills` |
+  | `runner-protocol` | The runner's heartbeat declares the queued leg's kind and every `std:` schema named by its outputs (R-BTN-82) or reached through `$ref` or `x-baton-base` (R-BTN-108) | runner claim | `not-eligible`, with `missing_protocol` naming the missing kind or schemas |
   | 10 | No `retry` block on the leg | claim, advance | `backing-off` with `until` |
   | 11 | Every capability with a capacity in rule 4's set for the leg has a seat no other claim holds (R-BTN-178) | claim, advance | `capacity-full`, naming the holders where the caller may see them |
   | 13 | No repository of the ticket (its arena's config repository, or a `repos:` entry with reach, R-BTN-140) has a held rename (R-BTN-138) | claim | `rename-held` |
@@ -396,6 +398,13 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   (R-BTN-63) and `selection-pending` (R-BTN-205) are gates too; `trusted` is proposed (R-BTN-182). `isEligible`, in the shared decision
   library (R-BTN-37), is the reference for every rule; the SQL is tested against it (G-BTN-40).
 
+  The `runner-protocol` gate only takes offers away: the declaration cannot satisfy a grant,
+  a capability, or the course-version gate. Courses supply their own nonstandard schemas;
+  the runner need not declare those. A refusal leaves the ticket ready and is counted per runner
+  by queue health (R-BTN-79), not as an attempt, hold or stored block (S-BTN-338). The board's
+  ready read names each live runner this gate would refuse and what it lacks, even when another
+  runner is eligible.
+
 - **Refusal envelope (S-BTN-44).** Claim, advance and heartbeat refusals, including refused
   entries, use `class`, `reason`, and optional `retry_at` (Unix epoch milliseconds). Omit
   `retry_at` when there is no known retry instant. The same reason names the same cause in
@@ -412,7 +421,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | `waiting` | `blocked`, `backing-off`, `runner-backing-off`, `transcript-pending`, `rate-limited` |
   | `capacity` | `capacity-full`, `max-claims`, `quota` |
   | `policy` | `held`, `arena-not-granted`, `capability-not-granted`, `barred-tag`, `policy`, `chain`, `isolation`, `person`, `unsigned-control`, `floor-broken`, `not-cut-over`, `frozen`, `forbidden`, `unauthenticated`, `not-checker`, `intake` |
-  | `incompatible` | `missing-capability`, `no-live-runner`, `stale-skills`, `client-too-old`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
+  | `incompatible` | `missing-capability`, `runner-protocol`, `no-live-runner`, `stale-skills`, `client-too-old`, `max-runs`, `entry`, `output-invalid`, `input-missing`, `input-version` |
   | `invalid` | `invalid-params`, `not-found`, `too-large`, `session-taken`, `runner-reaped`, `run-deadline`, `conflict` |
   | `unavailable` | `unavailable`, `internal`, `sealed` |
 
@@ -541,7 +550,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 
 ### 6.8 Owner overrides: expedite and hold
 
-- **R-BTN-12 (expedite and hold).** `status: partly B-75 B-557` A ticket is expedited when its snapshot carries `EXPEDITE`
+- **R-BTN-12 (expedite and hold).** `status: partly B-75` A ticket is expedited when its snapshot carries `EXPEDITE`
   or its override says so; the override stays until an owner clears it, whatever later snapshots
   show. The mirror writes the tag, and for a hold a Status note, never a status (legacy, removed
   with its code, R-BTN-193).
@@ -565,7 +574,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     its `leg_attempts` are kept in its `closed_tickets` row, and restored when a post returns the
     same id: an unsettled hold stands and a backoff not yet over blocks again. In a store that
     names Baton as its coordinator, a ticket Baton closed from its end station stays closed when
-    a live post returns it, and its owner state stays kept (R-BTN-74; not built, B-557).
+    a live post returns it, and its owner state stays kept (R-BTN-74).
     Baton's traversal record (R-BTN-63) stays with the claims. A ticket re-filed under a new id
     is a new ticket and carries no hold (only a renumbering at the same path does, R-BTN-147).
     The dashboard's course screens (§11.4) list every closed or dropped ticket that keeps a

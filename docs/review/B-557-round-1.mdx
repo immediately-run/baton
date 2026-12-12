@@ -1,0 +1,13 @@
+---
+title: B-557 review round 1
+description: Confirmed closure, coordinator status, and custom ticket prerequisites.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/805#pullrequestreview-6278571889)
+reviewed `60bd2e091378ce4c7ff795a00763e79001249b3b`. Verdict:
+[changes](https://github.com/immediately-run/baton/pull/805#issuecomment-7583935234).
+
+- [Released completion counted as done](https://github.com/immediately-run/baton/pull/805#discussion_r4871315500): fixed. Only confirmed runner ends or applied terminal fact/person arrivals can record Baton closure. S-BTN-426 compares release and confirmation.
+- [Nonterminal suspension reported as closed](https://github.com/immediately-run/baton/pull/805#discussion_r4871315514): fixed. The coordinator uses the ticket read's explicit closure field, not the display state.
+- [Source updates could erase a confirmed closure](https://github.com/immediately-run/baton/pull/805#discussion_r4871315525): fixed. The recorded ending course, station, and path survive a withdrawal, a live return, and a source course change.
+- [Coordinated sync overwrote custom prerequisites](https://github.com/immediately-run/baton/pull/805#discussion_r4871315540): fixed. The sync preserves explicit predicates when it adds defaults for `depends_on`.

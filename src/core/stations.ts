@@ -29,6 +29,7 @@ type NextRow = { leg: string; state: string; waiting_on: string | null; ready_si
  *  move reads its rows once and writes nothing. */
 interface Stored {
   course_id: string;
+  baton_closed: boolean;
   station: { station: string; path: string; path_len: number; to_end: number; next_leg: string | null; next_source: string; handoff_url: string | null; observation: number; person_expires_at: number | null; implied_station: string | null } | null;
   next: NextRow[];
   bars: { leg: string; tag: string }[];
@@ -112,7 +113,7 @@ export class Stations {
     for (const [local, postedStation] of stations) {
       const id = qualify(repo, local);
       const t = stored.get(id);
-      if (!t) continue;
+      if (!t || t.baton_closed) continue;
       const g = this.graph(repo, t.course_id);
       let given = postedStation;
       if (g?.legRenames.size) {
@@ -127,9 +128,21 @@ export class Stations {
       let st = given;
       // A holder's terminal arrival stands even after confirmation. The post still supplies
       // bars for judgement, but cannot queue a continuation at an ordinary terminal station.
-      if (g && !outside && prevRow?.next_source === 'baton' && g.ends.has(prevRow.station)) {
+      if (g && prevRow?.next_source === 'baton' && g.ends.has(prevRow.station)) {
         st = { ...given, station: prevRow.station, path: prev!, next_leg: null, next: [],
           next_source: 'baton', handoff_url: null };
+      } else if (g && prevRow?.next_source === 'baton' && prevRow.next_leg && g.legs.get(prevRow.next_leg)?.person) {
+        // A sync cannot replace the person's queued turn with a runner leg (R-BTN-116).
+        st = { ...given, station: prevRow.station, path: prev!, next_leg: prevRow.next_leg, next_source: 'baton',
+          handoff_url: prevRow.handoff_url, next: [{ leg: prevRow.next_leg, state: 'ready', waiting_on: null }] };
+      } else if (g && !outside && prevRow?.next_source === 'baton' && prevRow.next_leg == null
+        && g.legs.get(prev?.at(-1)?.leg ?? '')?.answerSource === 'person') {
+        // A placement after a direct answer must extend the accepted arrival, not undo it.
+        const next = given.next_leg == null ? undefined : g.legs.get(given.next_leg);
+        const matches = given.station === prevRow.station && JSON.stringify(given.path) === prevRow.path
+          && next?.from.includes(prevRow.station) && !next.person && !next.arrives && !next.reconciles;
+        st = { ...given, station: prevRow.station, path: prev!, next_leg: matches ? given.next_leg : null,
+          next: matches ? given.next.filter((n) => n.leg === given.next_leg) : [], next_source: 'baton', handoff_url: null };
       } else if (!outside && pending.has(id) && prevRow?.station === given.station
         && prevRow.path === JSON.stringify(given.path)
         && (prevRow.next_leg == null || given.next_leg === prevRow.next_leg)) {
@@ -247,11 +260,12 @@ export class Stations {
    *  A ticket's id is `<repository>:<local id>`, so the repository's rows of a table keyed by
    *  ticket are the key range from `<repository>:` up to `<repository>;` (';' follows ':'). */
   private storedOf(repo: string): Map<string, Stored> {
-    const out = new Map<string, Stored>(this.rows<{ id: string; course_id: string; station: string | null; path: string; path_len: number; to_end: number;
+    const out = new Map<string, Stored>(this.rows<{ id: string; course_id: string; baton_owned: number | null; station: string | null; path: string; path_len: number; to_end: number;
       next_leg: string | null; next_source: string; handoff_url: string | null; observation: number; person_expires_at: number | null; implied_station: string | null }>(
-      `SELECT t.id, t.course_id, s.station, s.path, s.path_len, s.to_end, s.next_leg, s.next_source, s.handoff_url, s.observation, s.person_expires_at, s.implied_station
-       FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.repository_id = ?`, repo)
-      .map(({ id, course_id, ...s }) => [id, { course_id, station: s.station == null ? null : (s as NonNullable<Stored['station']>), next: [], bars: [] }]));
+      `SELECT t.id, t.course_id, c.baton_owned, s.station, s.path, s.path_len, s.to_end, s.next_leg, s.next_source, s.handoff_url, s.observation, s.person_expires_at, s.implied_station
+       FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id LEFT JOIN closed_tickets c ON c.ticket_id = t.id
+       WHERE t.repository_id = ?`, repo)
+      .map(({ id, course_id, baton_owned, ...s }) => [id, { course_id, baton_closed: !!baton_owned, station: s.station == null ? null : (s as NonNullable<Stored['station']>), next: [], bars: [] }]));
     for (const n of this.rows<NextRow & { ticket_id: string }>(
       `SELECT ticket_id, leg, state, waiting_on, ready_since, waiting_since FROM ticket_next_legs
        WHERE ticket_id >= ? || ':' AND ticket_id < ? || ';' ORDER BY ticket_id, leg`, repo, repo)) {
@@ -265,9 +279,9 @@ export class Stations {
     return out;
   }
 
-  /** A live ticket is not closed: a closure row of a ticket that returned is deleted. */
+  /** A live post can clear a source closure, not a confirmed Baton end. */
   reopened(repo: string, liveLocals: string[]) {
-    this.exec(`DELETE FROM closed_tickets WHERE ticket_id IN (SELECT ? || ':' || value FROM json_each(?))`, repo, JSON.stringify(liveLocals));
+    this.exec(`DELETE FROM closed_tickets WHERE baton_owned = 0 AND ticket_id IN (SELECT ? || ':' || value FROM json_each(?))`, repo, JSON.stringify(liveLocals));
   }
 
   /** Where the ticket's station row has it, with the observation of the latest snapshot to place
@@ -357,7 +371,8 @@ export class Stations {
         `SELECT t.id, s.path, q.leg, q.answered_by FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
          JOIN ticket_questions q ON q.ticket_id = t.id
          WHERE t.repository_id = ? AND t.course_id = ? AND s.station = ? AND s.next_leg IS NULL
-           AND s.next_source = 'baton' AND q.option IS NOT NULL AND q.answered_at IS NOT NULL`, repo, course, s)) {
+           AND s.next_source = 'baton' AND q.option IS NOT NULL AND q.answered_at IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id AND x.baton_owned = 1)`, repo, course, s)) {
         const last = (JSON.parse(t.path) as Step[]).at(-1);
         if (last?.leg !== t.leg || last.reached !== s) continue;
         const answered = g.legs.get(resolveLeg(g, t.leg) ?? '');
@@ -384,6 +399,11 @@ export class Stations {
     for (const t of this.rows<{ id: string; station: string; next_leg: string | null }>(
       `SELECT t.id, s.station, s.next_leg FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
        WHERE t.repository_id = ? AND t.course_id = ? AND s.next_leg IS NOT NULL`, repo, course)) {
+      if (g.ends.has(t.station) && previous?.stations.has(t.station) && !previous.ends.has(t.station)) {
+        this.exec('UPDATE ticket_stations SET next_leg = NULL, to_end = 0 WHERE ticket_id = ?', t.id);
+        this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', t.id);
+        continue;
+      }
       const leg = resolveLeg(g, t.next_leg!) ?? t.next_leg!;
       if (leg !== t.next_leg) {
         this.exec('UPDATE ticket_stations SET next_leg = ? WHERE ticket_id = ?', leg, t.id);

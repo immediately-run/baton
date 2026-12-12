@@ -189,7 +189,7 @@ beforeEach(async () => {
   git = new Git();
   git.registry = [
     courseEntry(3, 3, { course: COURSE }),
-    { ...courseEntry(1, 1, { course: TIMEOUT_COURSE }), id: 'timeout-pr', skill: 'timeout-pr' },
+    { ...courseEntry(1, 1, { course: TIMEOUT_COURSE }), id: 'timeout-pr' },
   ];
   boardSha = null;
   boardHead = null;

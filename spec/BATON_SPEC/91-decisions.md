@@ -93,12 +93,12 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a blocked edge (`released:blocked`, no attempt spent) over a `blocked` station or treating capacity as an error (R-BTN-126).
 - Chose a leg's capability block as a request the runner confirms with that capability's own check, run outside the leg, over trusting the leg's report (R-BTN-126, R-BTN-121, R-BTN-76).
 - Chose one `requires` per leg, stored as blocks and answered by `baton leg why`, with one primitive per kind of prerequisite (R-BTN-120, R-BTN-132).
-- Chose `not_before` written to git, schedules in leg scripts and recurring jobs as series of child tickets; a duration Baton measures is a timer (R-BTN-89, R-BTN-167).
+- Chose `not_before` written to git, schedules in leg scripts and recurring work as series of child tickets; a duration Baton measures is a timer (R-BTN-89, R-BTN-167). [Decision 2 of the Baton-born tickets proposal](../proposals/baton-born-tickets.md#12-decisions) replaces the series design when [step 2](../proposals/baton-born-tickets.md#13-order-of-building) lands.
 - Chose, under `cooperative`, to carry no mechanism whose only purpose is to catch a pusher going round Baton's record; under `protected` that record is a boundary (R-BTN-39, R-BTN-46, R-BTN-66).
 - Chose the course file to travel with every sync over a hash with the body only on change (R-BTN-69).
 - Chose owner state exported and imported, not mirrored to git, where agents could change it (R-BTN-88).
 - Chose one Baton per team at a stated, load-tested envelope over sharding (R-BTN-87).
-- Chose `position-disagrees` listed on the Sync screen only and fired, for a store with no coordinator, on every posted `available` past the start, read from `display.status` (R-BTN-85, R-BTN-33).
+- Chose for Baton to close tickets in stores that name it, without a write to Git (R-BTN-74).
 - Chose a resume record's `branches` and `prs` read by core for the history read, over serving the records whole for the CLI to prune (R-BTN-50, R-BTN-24).
 - Chose to prune a purged ticket's claims, legs and activities with the ticket's retention over keeping every claim forever (R-BTN-149).
 - Chose to test a live runner by one indexed range over its lease, never a read of every session (R-BTN-9, R-BTN-3).

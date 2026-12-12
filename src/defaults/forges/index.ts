@@ -272,14 +272,17 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     },
     async listPrsUpdatedSince(since) {
       // These list endpoints order newest first. Stop at the first page that crosses the
-      // cutoff; an exhausted page budget before that is still an incomplete reading.
+      // cutoff; an exhausted page budget before that is still an incomplete reading. The order
+      // is the forge's, not strictly `updated_at`'s: GitHub's sort and the field it answers
+      // disagree by minutes (#830 at 03:13:56 listed after #829 at 03:11:25), so an inversion is
+      // read, not refused; the caller's minute of slack covers the cutoff.
       const recent: OpenPrRef[] = [];
       let previous = Infinity;
       const stopAfter = (page: unknown[]): boolean => {
         for (const raw of page) {
           const value = field(raw, 'updated_at');
           const updated = typeof value === 'string' ? Date.parse(value) : NaN;
-          if (!Number.isFinite(updated) || updated > previous) throw new Error('forge answered an invalid PR update order');
+          if (!Number.isFinite(updated)) throw new Error('forge answered an invalid PR update time');
           previous = updated;
           if (updated >= since) recent.push(adapter.head(raw));
         }

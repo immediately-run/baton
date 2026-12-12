@@ -1,3 +1,5 @@
+import { DECISION_ID, DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } from './decisionTypes';
+export { DECISION_TYPE_NAME, OWNER_QUESTION_SCHEMA, REVIEW_QUESTION_SCHEMA } from './decisionTypes';
 // validate.ts — every rule for untrusted runner and owner input (BATON_SPEC §10.4, §6.8, §6.9,
 // §5). One module, called by every endpoint before any write (R3-1211); a value that fails is
 // refused with `invalid-params` naming the field, never trimmed into shape.
@@ -9,6 +11,7 @@ import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly,
 import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
 import { CLIENT_VERSION_MAX, compareVersions, parseVersion } from '../shared/versions.mjs';
 import { ROLES } from '../shared/vocabulary.mjs';
+import type { RunnerProtocol } from '../shared/runnerProtocol';
 import type { ForgeDispatch } from './ports';
 import { isDependencyAnswerId } from './decisionTypes';
 import { checkJoinTarget, type JoinTarget } from './legJoin';
@@ -249,6 +252,7 @@ export interface Heartbeat {
    *  `model_provider_id`, `billing`, `usage` or `rate_limits` is accepted with them ignored,
    *  until no registered runner posts them. */
   capabilities: string[];
+  protocol?: RunnerProtocol;
   /** R-BTN-60: course-defined strings the tag gate matches. */
   tags: string[];
   /** R-BTN-107: how the runner isolates a leg — `process` (the default), `attached` or `session`. */
@@ -351,6 +355,18 @@ export function checkDeclaredCourses(rawCourses: unknown): Heartbeat['courses'] 
   });
 }
 
+function checkRunnerProtocol(raw: unknown): RunnerProtocol {
+  if (!isObj(raw)) bad('protocol', 'must be an object');
+  const { leg_kinds, output_schemas } = raw as Record<string, unknown>;
+  if (!Array.isArray(leg_kinds) || leg_kinds.length > 32 || !leg_kinds.every((v) => typeof v === 'string' && COURSE_ID.test(v))) {
+    bad('protocol.leg_kinds', 'must be a list of at most 32 leg kind names');
+  }
+  if (!Array.isArray(output_schemas) || output_schemas.length > 128 || !output_schemas.every((v) => isProtocolEntry(v) && parseSchemaId(v)?.prefix === 'std')) {
+    bad('protocol.output_schemas', 'must be a list of at most 128 standard schema ids');
+  }
+  return { leg_kinds: [...new Set(leg_kinds as string[])].sort(), output_schemas: [...new Set(output_schemas as string[])].sort() };
+}
+
 export function checkHeartbeatActivity(at: number | undefined, startedAt: number, latestAt: number): number | undefined {
   return at !== undefined && at >= startedAt && at <= latestAt ? at : undefined;
 }
@@ -370,6 +386,7 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
   // checked by nothing (§11.1's refusal deleted), bounded at matching by the grant.
   if (!Array.isArray(b.capabilities) || !b.capabilities.every((c) => typeof c === 'string' && (NAME.test(c) || HOLDING.test(c)))) bad('capabilities', 'must be a list of capability, role or holding names');
   const capabilities = [...new Set(b.capabilities as string[])];
+  const protocol = b.protocol === undefined ? undefined : checkRunnerProtocol(b.protocol);
   const rawTags = b.tags ?? [];
   if (!Array.isArray(rawTags) || rawTags.length > TAGS_MAX || !rawTags.every((t) => typeof t === 'string' && TAG.test(t))) bad('tags', `must be a list of at most ${TAGS_MAX} tags`);
   const tags = [...new Set(rawTags as string[])];
@@ -432,6 +449,7 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     kind: b.kind as Heartbeat['kind'],
     model_id,
     capabilities,
+    protocol,
     tags,
     provides: [...new Set(provides as string[])].sort(),
     isolation: (b.isolation ?? 'process') as Heartbeat['isolation'],
@@ -730,7 +748,15 @@ export interface Output {
   value?: unknown;
 }
 
-export const REVIEW_QUESTION_SCHEMA = 'std:review-question@1';
+export interface OwnerQuestion { question: string; finding?: string }
+
+function checkOwnerQuestion(raw: unknown): OwnerQuestion {
+  const b = registrationObject(raw, ['question', 'finding']);
+  const question = matches(DECISION_QUESTION, 'question')(b.question);
+  const finding = optional(b.finding, matches(DECISION_QUESTION, 'finding'));
+  return { question, ...(finding !== undefined ? { finding } : {}) };
+}
+
 const displayLine = (limit: number) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, 'u');
 const DEPENDENCY_EVIDENCE = displayLine(200);
 
@@ -795,7 +821,7 @@ export function checkOutputs(v: unknown): Output[] {
       let n = Infinity;
       try { n = new TextEncoder().encode(JSON.stringify(o.value)).length; } catch { /* not JSON */ }
       if (n > VALUE_MAX_BYTES) bad(`${at}.value`, `must be at most ${VALUE_MAX_BYTES} bytes serialized; give a larger output by pointer`);
-      return { name, schema: o.schema as string, value: o.schema === REVIEW_QUESTION_SCHEMA ? checkReviewQuestion(o.value) : o.value };
+      return { name, schema: o.schema as string, value: o.schema === REVIEW_QUESTION_SCHEMA ? checkReviewQuestion(o.value) : o.schema === OWNER_QUESTION_SCHEMA ? checkOwnerQuestion(o.value) : o.value };
     }
     const uri = o.uri;
     if (typeof uri !== 'string' || uri.length > 1024 || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {
@@ -1038,7 +1064,8 @@ function checkLocalOrder(v: unknown): LocalOrder | null {
 export interface Advance {
   start_before: number | null;
   course: string | null;
-  leg: string;
+  leg: string | null;
+  next: string | null;
   reached: string | null;
   evidence: string | null;
   bars: string[];
@@ -1200,7 +1227,8 @@ export function checkAdvance(body: unknown): Advance {
   const b = body as Record<string, unknown>;
   // R-BTN-86 (§4.6): `spawned` rides an END alone — an advance starts a leg, it files nothing.
   if (b.spawned !== undefined) bad('spawned', 'rides an end with suspended:<station> or released:, never an advance (R-BTN-86)');
-  const leg = matches(COURSE_ID, 'leg')(b.leg);
+  const next = optional(b.next, matches(COURSE_ID, 'next')) ?? null;
+  const leg = next != null ? optional(b.leg, matches(COURSE_ID, 'leg')) ?? null : matches(COURSE_ID, 'leg')(b.leg);
   const reached = optional(b.reached, matches(COURSE_ID, 'reached')) ?? null;
   const evidence = b.evidence === undefined || b.evidence === null ? null : isPointer(b.evidence) ? (b.evidence as string) : bad('evidence', 'must be a commit sha or an https URL of at most 1000 characters');
   const raw = b.bars ?? [];
@@ -1210,7 +1238,7 @@ export function checkAdvance(body: unknown): Advance {
   const start_before = b.start_before ?? null;
   if (start_before !== null && !Number.isSafeInteger(start_before)) bad('start_before', 'must be a Unix timestamp in milliseconds');
   retiredFields(b);
-  return { leg, reached, evidence, course, bars: [...new Set(raw as string[])], outputs: checkOutputs(b.outputs), scope_exceeded: checkScopeReport(b.scope_exceeded), head_sha, run_inputs: checkRunInputs(b.run_inputs), session_url: carriedSessionUrl(b.session_url), local_order: checkLocalOrder(b.local_order), start_before: start_before as number | null };
+  return { leg, next, reached, evidence, course, bars: [...new Set(raw as string[])], outputs: checkOutputs(b.outputs), scope_exceeded: checkScopeReport(b.scope_exceeded), head_sha, run_inputs: checkRunInputs(b.run_inputs), session_url: carriedSessionUrl(b.session_url), local_order: checkLocalOrder(b.local_order), start_before: start_before as number | null };
 }
 
 /** §6.7: the sync's confirmations, `[{claim_id, sha}]`. */
@@ -1441,7 +1469,6 @@ export function checkAttestation(body: unknown, repository: string): AnswerAttes
 
 /** The one attestation type either side of the API reads (R-BTN-116; R-BTN-191's list arrives
  *  with B-146): a person's answer to a person leg, `{id, leg, option, reached, ref?, …}`. */
-export const DECISION_TYPE_NAME = 'std:decision@1';
 
 // ── blocks, external resources and readings (§2g R-BTN-75–78, §2l R-BTN-101; R3-1251) ─────
 
@@ -1451,7 +1478,7 @@ export { RESOURCE_NAME };
  *  `_` (spec-silent, recorded on R3-1251 — the scenarios' own instances carry it). */
 export const INSTANCE_NAME = /^[a-z][a-z0-9_:./-]{0,79}$/;
 /** R-BTN-78: a decision's id and its `asks` label. */
-export const DECISION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+export { DECISION_ID };
 export const ASKS = /^[a-z][a-z0-9-]{0,31}$/;
 /** R-BTN-76 (§6.3): a resource's two scopes. A `service` resource is its own one instance; an
  *  `account` one has a registered instance per account. What a runner uses is the repository's:

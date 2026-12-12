@@ -13,7 +13,50 @@
 // - **The settings `baton repo init` writes.** `.dibber/config.json` beside `.baton/baton.json`:
 //   `store` from `items`, `prefix` from `ticket_prefix`, and the coordinator from a fixed
 //   template. Over an existing file it adds what is missing and never overwrites a value.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { splitWords } from './agent-words';
+import { git } from './git.mjs';
+
+const CONFIG = '.dibber/config.json';
+
+/** Read the store's configuration, at the posted commit when called by a sync. Never run its coordinator. */
+export function readDibberConfig(root: string, at?: string): Record<string, unknown> | null {
+  let text: string;
+  if (at !== undefined) {
+    if (!git(root, ['ls-tree', at, '--', CONFIG])) return null;
+    text = git(root, ['show', `${at}:${CONFIG}`]);
+  } else {
+    try { text = readFileSync(join(root, CONFIG), 'utf8'); }
+    catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw e;
+    }
+  }
+  try {
+    const config: unknown = JSON.parse(text);
+    if (config == null || typeof config !== 'object' || Array.isArray(config)) throw new Error('not a JSON object');
+    return config as Record<string, unknown>;
+  } catch (e) {
+    throw new Error(`${CONFIG}: ${(e as Error).message.split('\n')[0]}`);
+  }
+}
+
+/** Translate only the fields Baton needs. Legacy arenas without the file keep their old settings. */
+export function storeSettings(config: Record<string, unknown> | null, legacy: { items?: unknown; ticket_prefix?: unknown }): { items?: string; ticket_prefix?: string } {
+  if (config === null) return {
+    items: typeof legacy.items === 'string' ? legacy.items.trim() || undefined : undefined,
+    ticket_prefix: typeof legacy.ticket_prefix === 'string' ? legacy.ticket_prefix.trim() || undefined : undefined,
+  };
+  const { store, prefix } = config;
+  if (store !== undefined && (typeof store !== 'string' || !store || store.startsWith('/') || store.includes('\\') || store.split('/').includes('..'))) {
+    throw new Error(`${CONFIG}: store must be a non-empty path relative to the repository root without '..' segments`);
+  }
+  if (prefix !== undefined && (typeof prefix !== 'string' || !/^[A-Za-z][A-Za-z0-9]*$/.test(prefix))) {
+    throw new Error(`${CONFIG}: prefix must be letters and digits starting with a letter, without a dash`);
+  }
+  return { items: store, ticket_prefix: prefix };
+}
 
 /** The Dibber release this Baton release pins (DIB-33: coordinator ids, `--body-file`,
  *  `--field`; DIB-41: a coordinator's whole id taken as it is; DIB-43: a store schema's required
@@ -74,6 +117,24 @@ export function coordinatorNext(batonVersion: string): string[] {
   return ['npx', '--yes', pkg, 'tickets', 'next', 'ticket-<prefix>', '--coordinator'];
 }
 
+export function coordinatorStatus(batonVersion: string): string[] {
+  return [...coordinatorNext(batonVersion).slice(0, 3), 'tickets', 'status', '--coordinator', '<ids>'];
+}
+
+export const DIBBER_CONFIG_PATH = '.dibber/config.json';
+
+/** Local ticket commands read the worktree; sync supplies its own snapshot bytes. */
+export function batonCoordinates(root: string): boolean {
+  const file = join(root, DIBBER_CONFIG_PATH);
+  return existsSync(file) && dibberConfigNamesBaton(readFileSync(file, 'utf8'));
+}
+
+/** Recognize Baton's status command without executing any store configuration. */
+export function dibberConfigNamesBaton(text: string): boolean {
+  const status: unknown = JSON.parse(text)?.coordinator?.status;
+  return Array.isArray(status) && status.some((word, i) => word === 'tickets' && status[i + 1] === 'status' && status[i + 2] === '--coordinator');
+}
+
 /** `.dibber/config.json` as `baton repo init` leaves it: `existing` (null when there is none)
  *  with what is missing added — `store`, `prefix`, `coordinator` — never a value it holds
  *  overwritten. `changed` names each key added; empty when the file already says it all. A
@@ -87,8 +148,8 @@ export function dibberConfig(
   const config: Record<string, unknown> = { ...(existing ?? {}) };
   const want: Record<string, unknown> = {
     store: (baton.items ?? 'tickets').replace(/\/$/, ''),
-    prefix: baton.ticket_prefix ?? 'B',
-    coordinator: { next: coordinatorNext(batonVersion) },
+    prefix: (baton.ticket_prefix ?? 'B').replace(/-$/, ''),
+    coordinator: { next: coordinatorNext(batonVersion), status: coordinatorStatus(batonVersion) },
   };
   const changed: string[] = [];
   const disagrees: string[] = [];
@@ -96,7 +157,13 @@ export function dibberConfig(
     if (!(key in config)) {
       config[key] = value;
       changed.push(key);
-    } else if (key !== 'coordinator' && config[key] !== value) {
+    } else if (key === 'coordinator') {
+      const current = config.coordinator as { next?: unknown; status?: unknown } | null;
+      if (Array.isArray(current?.next) && current.next.some((word, i, next) => word === 'tickets' && next[i + 1] === 'next' && next.includes('--coordinator')) && !Object.hasOwn(current, 'status')) {
+        config.coordinator = { ...current, status: coordinatorStatus(batonVersion) };
+        changed.push('coordinator.status');
+      }
+    } else if (config[key] !== value) {
       disagrees.push(`${key} is ${JSON.stringify(config[key])}, .baton/baton.json says ${JSON.stringify(value)}`);
     }
   }

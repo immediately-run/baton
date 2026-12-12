@@ -371,7 +371,7 @@ Enterprise hosts.
 ### 3.4 Reading the forge
 
 - **R-BTN-96 (course facts come from an adapter per forge).** `status: built B-29` The CLI reads PR facts for every
-  course (R-BTN-203), not only one whose `entry.json` (which B-555 removes) declares `facts: ["prs"]` (R-BTN-134),
+  course (R-BTN-203), not only one whose `course.json` declares `facts: ["prs"]` (R-BTN-134),
   through a **fact adapter** chosen
   by the forge of the repository it reads — the config repository's by its own, each code
   repository's by its own (R-BTN-140) — mapped to one set of facts: a PR's head branch, state, head checks,

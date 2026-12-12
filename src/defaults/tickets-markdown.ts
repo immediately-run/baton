@@ -9,6 +9,7 @@ import { checkOutsideNeed, OUTSIDE_NEEDS_MAX } from '../core/validate';
 import type { PostedTicket } from '../core/board';
 
 export interface MarkdownSettings {
+  batonClosure?: boolean;
   /** Where ticket files live, relative to the repository root (default `tickets/`). */
   items?: string;
   /** The course a ticket names none for (default `create-pr`, R-BTN-131). */
@@ -51,6 +52,8 @@ export interface TicketSource {
   reportUnranked?: boolean;
   /** The source's depends_at entries are Markdown waits_for, resolved and checked as such. */
   markdownWaits?: boolean;
+  /** Reads the Dibber Markdown store: use its store folder and leave file-only dependencies to Dibber. */
+  dibberStore?: boolean;
   /** One ticket as the leg reads it, at `version` for a pinned source. Required of a source
    *  that declares `versions`. */
   read?(id: string, o?: { version?: string | null; checkout?: string }): Promise<{ version?: string; ticket: unknown }>;
@@ -152,7 +155,7 @@ export function resolveTicketRepo(name: string, aliases?: Record<string, string>
 
 const CLOSED: Record<string, 'done' | 'withdrawn'> = { done: 'done', withdrawn: 'withdrawn', superseded: 'withdrawn', deferred: 'withdrawn' };
 
-function* markdownEntries(files: MarkdownFile[]) {
+function* markdownEntries(files: MarkdownFile[], batonClosure = false) {
   for (const f of files) {
     // Every `*.md` or `*.mdx` file (R-BTN-74), the extension in any case: a space or a non-ASCII
     // letter in the name is still a ticket.
@@ -169,7 +172,8 @@ function* markdownEntries(files: MarkdownFile[]) {
       : typeof fm.order === 'string' && /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(fm.order) ? Number(fm.order) : Number.NaN;
     if (order != null && !Number.isFinite(order)) throw new Error(`${f.path}: order ${JSON.stringify(fm.order)} is not a number`);
     const status = str(fm.status) ?? '';
-    yield { f, fm, id, order, as: Object.hasOwn(CLOSED, status) ? CLOSED[status] : undefined };
+    const as = Object.hasOwn(CLOSED, status) ? CLOSED[status] : undefined;
+    yield { f, fm, id, order, as: batonClosure && as === 'done' && !f.path.startsWith('archive/') ? undefined : as };
   }
 }
 
@@ -197,8 +201,11 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
   const closed: { id: string; as: 'done' | 'withdrawn' }[] = [];
   const byId = new Map<string, string>(); // id → file, for duplicate detection
   const openChildren = new Map<string, string[]>(); // parent id → its live children (R-BTN-86)
-  for (const { f, fm, id, order, as } of markdownEntries(files)) {
-    if (byId.has(id)) throw new Error(`${f.path}: id ${id} already appears in ${byId.get(id)}`);
+  for (const { f, fm, id, order, as } of markdownEntries(files, settings.batonClosure)) {
+    const previous = byId.get(id);
+    if (previous !== undefined) throw new Error(`${f.path}: id ${id} already appears in ${previous}`, {
+      cause: { code: 'markdown-duplicate-id', id, files: [previous, f.path] },
+    });
     byId.set(id, f.path);
     if (as) {
       closed.push({ id, as });

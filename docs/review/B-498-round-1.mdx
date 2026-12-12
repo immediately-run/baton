@@ -1,0 +1,15 @@
+---
+title: B-498 review round 1
+description: The first review identified a mismatch between the acceptance check and the scope of the wording change.
+---
+
+- PR: [#824](https://github.com/immediately-run/baton/pull/824)
+- Reviewed head: `971b739084b781c3552ffd1a2dd56ee6e58bdefa`
+- Review: [round 1](https://github.com/immediately-run/baton/pull/824#pullrequestreview-6306159640)
+- Verdict: [changes requested](https://github.com/immediately-run/baton/pull/824#issuecomment-7634083027)
+
+## Finding and disposition
+
+- [Blocking: acceptance check included historical wording](https://github.com/immediately-run/baton/pull/824#discussion_r4893606089). The active text used the new term, but the original grep matched three entries in `spec/BATON_SPEC_HISTORY.md`. Closed by `8ac51289e`, which excluded that file from the acceptance check and preserved its text, matching the [recorded disposition](https://github.com/immediately-run/baton/pull/824#issuecomment-7635780778). The [fix reply](https://github.com/immediately-run/baton/pull/824#discussion_r4896847928) verified the revised check.
+
+The citation check flagged two unrelated citations in `tickets/B-592.mdx` on the reviewed head; the merge candidate already included the upstream fix and passed.
