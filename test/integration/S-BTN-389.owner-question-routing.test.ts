@@ -3,6 +3,8 @@ import { beforeEach, expect, it } from 'vitest';
 import { CREATE_PR_COURSE, stationsPr, type PrFact } from '../../src/defaults/course-pr';
 import { validateCourse } from '../../src/core/course';
 import { outsideWorkRecord } from '../../src/core/sync';
+import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
+import { STD } from '../../src/shared/std.mjs';
 import { answerPlan } from '../../cli/baton.mjs';
 import { advance, claimItem, course, cutover, endClaim, evidenceFound, Git, INFERS, keyCall, placed, recommended, register, rows, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
@@ -35,7 +37,11 @@ beforeEach(async () => {
   expect(await git.post()).toMatchObject({ status: 200 });
   await cutover();
   expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).toMatchObject({ status: 200 });
-  runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
+  runner = await register('vm-a', {
+    ...INFERS,
+    courses: [{ repository: 'docs', course: 'create-pr', version: 3 }],
+    protocol: { leg_kinds: [RUNNER_LEG_KIND], output_schemas: Object.keys(STD) },
+  });
 });
 
 const position = async () => (await rows('SELECT station, next_leg, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:P'))[0];
@@ -44,7 +50,7 @@ async function start(leg: string, station = 'pr-open', path = PATH) {
   git.add('P', { course_id: 'create-pr' }, placed(station, path, [[leg, 'ready']]));
   expect(await git.post()).toMatchObject({ status: 200 });
   const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
-  expect(claim).toMatchObject({ status: 200 });
+  expect(claim, JSON.stringify(claim.json)).toMatchObject({ status: 200 });
   const began = await move(claim.json.claim_id, { leg });
   expect(began, JSON.stringify(began.json)).toMatchObject({ status: 200 });
   return claim.json.claim_id as number;
@@ -119,7 +125,7 @@ it.each([1, 2])('retest schedules a fresh review after the gate (limit %i)', asy
   expect(await postStandardPlacement(facts, maxRuns)).toMatchObject({ station: 'fixed', next_leg: 'run-tests' });
   expect(await rows('SELECT leg, cause, path_len FROM run_restarts WHERE ticket_id = ?', 'docs:P')).toEqual([{ leg: 'review', cause: 'grant', path_len: 2 }]);
   const gate = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
-  expect(gate).toMatchObject({ status: 200 });
+  expect(gate, JSON.stringify(gate.json)).toMatchObject({ status: 200 });
   expect(await move(gate.json.claim_id, { leg: 'run-tests' })).toMatchObject({ status: 200 });
   const gateEvidence = 'a'.repeat(40);
   expect(await endClaim('vm-a', runner.secret, gate.json.claim_id, { end_reason: 'suspended:fixed', reached: 'fixed', finished_self_loop: true, ended_at_sha: gateEvidence })).toMatchObject({ status: 200 });
