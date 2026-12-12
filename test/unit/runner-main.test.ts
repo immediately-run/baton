@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
+import { STD } from '../../src/shared/std.mjs';
 import { asksHelp, declareCourses, fetchMain, hostMaskEnv, parseRunArgs, runMain, servedCourses } from '../../src/runner/main';
 import { drainLines, Runner, withTimestamps } from '../../src/runner/runner';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
@@ -1003,9 +1004,13 @@ describe('the first beat (B-93, S-BTN-159: a runner start says what it does, and
     const lines: string[] = [];
     const asked: (string | null)[] = [];
     let refuseGates = false;
+    const protocols: unknown[] = [];
     const api = {
       setSecret: () => {},
-      heartbeat: async (body: Record<string, unknown>) => ({ runner_id: 7, incarnation: 1, messages: [], sent: body.capabilities ?? [], ...GRANT }),
+      heartbeat: async (body: Record<string, unknown>) => {
+        protocols.push(body.protocol);
+        return { runner_id: 7, incarnation: 1, messages: [], sent: body.capabilities ?? [], ...GRANT };
+      },
       recommendations: async () => { throw new Error('unexpected recommendations'); },
       claim: async (body: { ticket_id?: string }) => {
         asked.push(body.ticket_id ?? null);
@@ -1017,6 +1022,8 @@ describe('the first beat (B-93, S-BTN-159: a runner start says what it does, and
     // A runner its state names already (a session resumed, or a beat before this attempt).
     (r as unknown as { state: StateFile }).state.set({ runner_id: 7 });
     await r.runOnce();
+    expect(protocols.length).toBeGreaterThan(0);
+    for (const protocol of protocols) expect(protocol).toEqual({ leg_kinds: ['runner'], output_schemas: Object.keys(STD) });
     expect(asked).toEqual([null]); // the server chooses in the claim transaction
     expect(lines).toEqual([DECLARED, 'baton: idle — no-eligible-ticket: nothing to claim']);
     refuseGates = true;

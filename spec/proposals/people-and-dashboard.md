@@ -254,8 +254,7 @@ authentication; and the confirmed acts R-BTN-155 names.
   (§12.3). `/` holds the caller's repositories — every registered one for an administrator's
   session, the key's own for an owner's, each with its head, mode, ready count and open
   conditions; nothing else is tenant-scoped for an owner. The screens' paths and who may open
-  each are §11.4's table, built, but `/access` and `/rules`, which replace its credential and
-  governance screens, and `/goals`, which goes (B-569).
+  each are §11.4's table.
   - **`/board`** — the repository's live claims: each one's event timeline and reap deadline,
     **stalled** where its runner is alive but `last_activity_at` is over 2 hours old, with
     session links (R-BTN-113) and log
@@ -290,12 +289,8 @@ authentication; and the confirmed acts R-BTN-155 names.
     nested under them by kind, failed ones marked; a segment shows its label, detail and
     transcript; leg runs link their `session_url` (R-BTN-113) and show their log directory
     (R-BTN-128) and their executor digest, environment and instance (R-BTN-107) as text.
-  - **`/access`** (B-569) — who may act on the repository, drawn from its one read (`GET
-    /v1/owner/{repository}/grants`): owners, members, runner grants with their keys' spans
-    (R-BTN-146), registration tokens, MCP credentials and sync keys, each kind a section of the
-    one screen, a kind not built drawn only once built.
-  - **`/rules`** (B-569) — the rules it acts under: the policy with its version log and computed
-    guarantees (R-BTN-188, R-BTN-189), the settings, bars and consents.
+  - **Access (§11.4)** — when their reads are built, add member keys, registration tokens
+    and MCP credentials as sections alongside the credential kinds already drawn.
   - **`/attestations`** — the repository's attestations (R-BTN-181).
   - **`/sync`** — the repository's sync: every place git disagreed with Baton (R-BTN-85), by
     kind and age, with Baton's value, git's, the observation and a link to the ticket's history.

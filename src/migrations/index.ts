@@ -85,6 +85,7 @@ import sessionJoin from './0182_session_join.sql';
 import hardwareEnrollment from './0183_hardware_enrollment.sql';
 import queueHealthReport from './0186_queue_health_report.sql';
 import dropPolicyPins from './0188_drop_policy_pins.sql';
+import runnerProtocol from './0189_runner_protocol.sql';
 import arenaCapabilityTypes from './0190_arena_capability_types.sql';
 import batonPositions from './0191_baton_positions.sql';
 import { graphOf } from '../core/graph';
@@ -354,6 +355,7 @@ export const MIGRATIONS: Migration[] = [
       WHERE outcome = 'open' AND type IN ('baton.' || 'unclaimable', 'baton.' || 'runner-starved', 'baton.' || 'no-runner', 'baton.' || 'capability-missing')`, now());
   } },
   { id: 188, sql: dropPolicyPins },
+  { id: 189, sql: runnerProtocol },
   { id: 190, sql: arenaCapabilityTypes },
   { id: 191, sql: batonPositions, backfill: (store) => {
     for (const { repository_id, id, course_json } of store.exec<{ repository_id: string; id: string; course_json: string }>(

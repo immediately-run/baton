@@ -26,7 +26,7 @@ import { forgeCoordinates, homeForgePath, repositoryOf, transcriptReposOf } from
 import { GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type GateTicket, type GateVerdict, type Phase } from './gates';
 import { extendsPath, graphOf, leaves, resolveLeg, resolveStation, type Graph, type Step } from './graph';
 import type { OutsideWork } from './outsideWork';
-import { baseChain, PATTERN_STEPS_MAX, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
+import { baseChain, PATTERN_STEPS_MAX, schemaRefs, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
 import type { Seen, Stations } from './stations';
 import { meetsRequiredBar, requiredBarCovers, type Admin } from './admin';
 import { legStateOf } from './policy';
@@ -45,6 +45,7 @@ import type { History } from './history';
 import type { RunnerFaults } from './runnerFaults';
 import type { IdleBreakdown, IdleDetail, IdleGate } from './idleReasons';
 import { refusalEnvelope, type RefusalEnvelope, type RefusalReason } from '../shared/refusals';
+import type { RunnerProtocol } from '../shared/runnerProtocol';
 import type { Diagnosis, QueueHealth, Queued } from './queueHealth';
 const EXPEDITE_BOUND = 2; // §7.2 rule 2, advice
 /** §14 Needs you: how long a bars-mismatch stays listed (spec-silent, recorded on R3-1232). */
@@ -120,6 +121,7 @@ interface RunnerFacts {
   provided: Set<string>;
   /** The courses its checkouts run (R-BTN-48): rule 9. */
   courses: { repository: string; course: string; version: number }[];
+  protocol?: RunnerProtocol;
   /** R-BTN-60: what rule 8 matches. */
   tags: string[];
   credential_id: string;
@@ -231,6 +233,7 @@ interface RequestCache {
   head: Map<string, number>;
   minVersion: Map<string, number>;
   executorTypes: Map<string, Set<string>>;
+  standardOutputs: Map<string, string[]>;
   unsigned: Set<string> | null;
   intake: Map<string, 'open' | 'closed'>;
   item: Map<string, ItemFacts | null>;
@@ -357,7 +360,7 @@ export class Claims {
 
   private cached<T>(fn: () => T): T {
     if (this.cache || this.reference) return fn();
-    this.cache = { bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
+    this.cache = { bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), standardOutputs: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
     try {
       return fn();
     } finally {
@@ -462,8 +465,8 @@ export class Claims {
   // ── what matching reads ─────────────────────────────────────────────────────────────────
 
   private runner(id: number): RunnerFacts {
-    const w = this.rows<Omit<RunnerFacts, 'holdings' | 'provided' | 'courses' | 'tags' | 'grants'> & { created_by: string | null }>(
-      `SELECT w.id, w.kind, w.incarnation, w.lease_timeout_ms, w.last_seen_at, w.last_activity_at, w.credential_id, w.isolation, w.concurrency,
+    const w = this.rows<Omit<RunnerFacts, 'holdings' | 'provided' | 'courses' | 'tags' | 'grants' | 'protocol'> & { created_by: string | null; protocol_json: string | null }>(
+      `SELECT w.id, w.kind, w.incarnation, w.lease_timeout_ms, w.last_seen_at, w.last_activity_at, w.credential_id, w.isolation, w.concurrency, w.protocol_json,
               (SELECT COUNT(*) FROM claims k WHERE k.runner_id = w.id AND k.status = 'active') AS held,
               (SELECT COUNT(*) FROM runners s JOIN claims k ON k.runner_id = s.id
                WHERE s.credential_id = w.credential_id AND k.status = 'active') AS keyHeld, c.created_by
@@ -475,8 +478,9 @@ export class Claims {
     const courses = this.rows<{ repository: string; course: string; version: number }>(
       'SELECT repository_id AS repository, course_id AS course, version FROM runner_courses WHERE runner_id = ? ORDER BY repository_id, course_id', id);
     const tags = this.rows<{ tag: string }>('SELECT tag FROM runner_tags WHERE runner_id = ? ORDER BY tag', id).map((r) => r.tag);
-    const { created_by, ...facts } = w;
-    return { ...facts, holdings, provided, courses, tags, grants: this.grantsOf(w.credential_id, created_by) };
+    const { created_by, protocol_json, ...facts } = w;
+    return { ...facts, holdings, provided, courses, tags, protocol: protocol_json ? JSON.parse(protocol_json) as RunnerProtocol : undefined,
+      grants: this.grantsOf(w.credential_id, created_by) };
   }
 
   /** R-BTN-121 (B-429): the runner's holdings that do not count in `repository` — declared, but of
@@ -632,7 +636,25 @@ export class Claims {
     const noChainFrom = [...new Set((def?.noChainFrom ?? []).map((l) => (g ? resolveLeg(g, l) ?? l : l)))];
     // R-BTN-120: the file's own `requires.capabilities`, which rule 4 reads beside the clause.
     // R-BTN-116: whether the leg is a person's, which rule `person` refuses at a claim or an advance.
-    return { name: leg, state, bars: [...new Set([...posted, ...(withRunner ? this.ownerBarTags(item, leg, phase) : [])])], noChainFrom, isolation: def?.isolation ?? null, requires: def?.requires ?? [], person: def?.person || !!def?.arrives };
+    const outputs = def?.outputs;
+    const standardOutputs = withRunner && phase === 'claim' && outputs
+      ? this.memo(this.cache?.standardOutputs, JSON.stringify([item.repository, item.course, leg]), () =>
+        this.standardOutputs(item.repository, Object.values(outputs).map((output) => output.schema)))
+      : undefined;
+    return { name: leg, state, bars: [...new Set([...posted, ...(withRunner ? this.ownerBarTags(item, leg, phase) : [])])], noChainFrom, isolation: def?.isolation ?? null, requires: def?.requires ?? [], person: def?.person || !!def?.arrives, standardOutputs };
+  }
+
+  /** R-BTN-108: course schemas are supplied by the checkout, but every standard schema they
+   * reach has to be present in the CLI's own registry. */
+  private standardOutputs(repo: string, pending: string[]): string[] {
+    const seen = new Set<string>();
+    for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const schema = this.c.schema(repo, id);
+      if (schema) for (const ref of schemaRefs(schema)) pending.push(ref);
+    }
+    return [...seen].filter((id) => id.startsWith('std:')).sort();
   }
 
   /** R-BTN-106: the legs `credential` has run on the ticket, in this claim or an earlier one —
@@ -677,7 +699,7 @@ export class Claims {
       get seats() { return core.seatFacts(item, leg, opts.except ?? null); },
       missingCapabilities: opts.missingCapabilities,
     };
-    const verdict = gatesFor(w && { holdings: this.holdingsIn(w, item.repository), tags: w.tags, courses: w.courses, grants: w.grants, isolation: w.isolation }, ticket, this.postedLeg(item, leg, phase, !!w), phase, facts);
+    const verdict = gatesFor(w && { ...w, holdings: this.holdingsIn(w, item.repository) }, ticket, this.postedLeg(item, leg, phase, !!w), phase, facts);
     opts.removed?.(verdict, facts);
     return verdict;
   }
@@ -1171,6 +1193,10 @@ export class Claims {
   private refusal(ticketId: string, v: Exclude<GateVerdict, { ok: true }>, phase: Phase, w?: RunnerFacts, except: number | null = null): BatonError {
     const code = v.code === 'blocked' ? 'blocked' : gateRefusalCode(v.rule);
     const extra = { rule: v.rule, rule_code: v.code, ...refusalEnvelope(v.reason, v.retry_at) };
+    if (v.missingProtocol) {
+      return new BatonError(code, `${ticketId}: runner CLI does not declare ${v.missingProtocol.join(', ')}`,
+        { ...extra, missing_protocol: v.missingProtocol });
+    }
     if (v.rule === 11 && v.capability) {
       const holders = this.seatHolders(v.capability, except, w);
       return new BatonError(code, `${ticketId}: ${v.capability}'s seats are full at ${phase === 'claim' ? 'a claim' : 'an advance'}${holders.length ? ` (held by ${holders.join(', ')})` : ''}`,
@@ -1223,13 +1249,13 @@ export class Claims {
     catch (error) { if (!(error instanceof BatonError)) throw error; return false; }
   }
 
-  private offerExclusion(w: RunnerFacts, item: ItemFacts, leg: string): string | null {
-    if (this.unsignedControlBlocked().has(item.repository)) return 'unsigned-control';
-    if (this.claimRoom(w, item.repository) <= 0) return 'max-claims';
+  private offerExclusion(w: RunnerFacts, item: ItemFacts, leg: string): { code: string; missingProtocol?: string[] } | null {
+    if (this.unsignedControlBlocked().has(item.repository)) return { code: 'unsigned-control' };
+    if (this.claimRoom(w, item.repository) <= 0) return { code: 'max-claims' };
     const v = this.gate(w, item, leg, 'claim');
-    if (!v.ok) return v.code;
-    if (this.intakeClosed(item)) return 'intake';
-    if (!this.canOffer(item.id, w)) return 'floor-broken';
+    if (!v.ok) return v;
+    if (this.intakeClosed(item)) return { code: 'intake' };
+    if (!this.canOffer(item.id, w)) return { code: 'floor-broken' };
     return null;
   }
 
@@ -1348,7 +1374,7 @@ export class Claims {
         }
         if (requestWide) return [{ ...q, code }];
         const item = this.item(q.ticket_id);
-        return [{ ...q, code: item && w ? this.offerExclusion(w, item, q.leg) : code }];
+        return [{ ...q, code: item && w ? (this.offerExclusion(w, item, q.leg)?.code ?? null) : code }];
       });
     });
     if (diagnoses.some((d) => d.code !== null)) {
@@ -1371,9 +1397,10 @@ export class Claims {
         try { return { ...this.decideNamed(w, ticket_id, leg), refused }; }
         catch (error) {
           if (!(error instanceof BatonError)) throw error;
-          const { rule } = error.extra;
+          const { rule, missing_protocol } = error.extra;
           const envelope = runnerRefusal(error.code, error.extra, this.c.now());
-          refusals.push({ ticket_id, code: error.code, ...(rule == null ? {} : { rule }), ...envelope });
+          refusals.push({ ticket_id, code: error.code, ...(rule == null ? {} : { rule }), ...envelope,
+            ...(missing_protocol ? { missing_protocol } : {}) });
           refused.push({ ticket_id, leg, code: queueRefusalCode(error) });
         }
       }
@@ -1455,6 +1482,7 @@ export class Claims {
       entry.count++;
       if (entry.tickets.length < 5) entry.tickets.push(item.id);
       if (why.capabilities) entry.capabilities = [...new Set([...(entry.capabilities ?? []), ...why.capabilities])].sort();
+      if (why.missing_protocol) entry.missing_protocol = [...new Set([...(entry.missing_protocol ?? []), ...why.missing_protocol])].sort().slice(0, 16);
       // One row per reason, not per ticket or retry instant. Keep the known retry range.
       const reason = reasons.get(why.reason) ?? { ...refusalEnvelope(why.reason, why.retry_at), count: 0 };
       reason.count++;
@@ -1475,7 +1503,7 @@ export class Claims {
     return detail;
   }
 
-  private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): RefusalEnvelope & Pick<IdleGate, 'gate' | 'capabilities'> | null {
+  private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): RefusalEnvelope & Pick<IdleGate, 'gate' | 'capabilities' | 'missing_protocol'> | null {
     const repo = item.repository;
     if (this.unsignedControlBlocked().has(repo)) return { gate: 'unsigned-control', ...refusalEnvelope('unsigned-control') };
     if (this.claimRoom(w, repo) <= 0) return { gate: 'max-claims', ...refusalEnvelope('max-claims') };
@@ -1492,7 +1520,8 @@ export class Claims {
           AND d.type = 'baton.retries' AND d.outcome = 'open' WHERE o.ticket_id = ? AND o.hold_reason = 'attempts-exhausted'`, item.id);
         if (retry.length) return { gate: 'attempts-exhausted', ...refusalEnvelope(verdict.reason) };
       }
-      return { gate: verdict.code, ...refusalEnvelope(verdict.reason, verdict.retry_at), ...(missing ? { capabilities: missing } : {}) };
+      return { gate: verdict.code, ...refusalEnvelope(verdict.reason, verdict.retry_at), ...(missing ? { capabilities: missing } : {}),
+        ...(verdict.missingProtocol ? { missing_protocol: verdict.missingProtocol } : {}) };
     }
     if (gatesOnly) return null;
     if (this.intakeClosed(item)) return { gate: 'intake', ...refusalEnvelope('intake') };
@@ -1550,29 +1579,32 @@ export class Claims {
   /** B-194 (§6.6, §11.4): for each ticket, which of `runnerIds` would pass the claim gates for
    *  its queued leg now — `fits`, over a page of tickets and the live runners at once, the
    *  per-request reads shared — and, where none would, the code of the rule that refused the
-   *  runner that came closest (the gates' own order; `no-runner` with no runner to ask). A
-   *  read: it decides nothing and writes nothing. */
-  eligibility(ticketIds: readonly string[], runnerIds: readonly number[]): Map<string, { eligible: number[]; failed_rule: string | null }> {
+   *  runner that came closest (the gates' own order; `no-runner` with no runner to ask).
+   *  Also report individual protocol refusals even if other runners fit. */
+  eligibility(ticketIds: readonly string[], runnerIds: readonly number[]) {
     const order: readonly string[] = ['frozen', 'not-cut-over', 'unsigned-control', 'max-claims', ...GATE_ORDER, 'intake', 'floor-broken'];
     return this.cached(() => {
       const frozen = this.frozenAt() != null;
       const runners = runnerIds.map((id) => this.runner(id));
-      const out = new Map<string, { eligible: number[]; failed_rule: string | null }>();
+      const out = new Map<string, { eligible: number[]; failed_rule: string | null; protocolRefusals?: { runnerId: number; missing: string[] }[] }>();
       for (const id of ticketIds) {
         const item = this.item(id);
         const leg = item?.station?.next_leg ?? null;
         const eligible: number[] = [];
+        const protocolRefusals: { runnerId: number; missing: string[] }[] = [];
         let failed: string | null = runners.length && item && leg ? null : item && leg ? 'no-runner' : 'not-ready';
         let reach = -1;
         if (item && leg) for (const w of runners) {
-          const code = frozen ? 'frozen' : !this.cutOver(id) ? 'not-cut-over' : this.offerExclusion(w, item, leg);
+          const exclusion = frozen ? { code: 'frozen' } : !this.cutOver(id) ? { code: 'not-cut-over' } : this.offerExclusion(w, item, leg);
+          if (exclusion?.missingProtocol) protocolRefusals.push({ runnerId: w.id, missing: exclusion.missingProtocol });
+          const code = exclusion?.code ?? null;
           if (code === null) eligible.push(w.id);
           else if (order.indexOf(code) >= reach) {
             reach = order.indexOf(code);
             failed = code;
           }
         }
-        out.set(id, { eligible, failed_rule: eligible.length ? null : failed });
+        out.set(id, { eligible, failed_rule: eligible.length ? null : failed, ...(protocolRefusals.length ? { protocolRefusals } : {}) });
       }
       return out;
     });
