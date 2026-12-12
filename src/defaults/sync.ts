@@ -32,6 +32,7 @@ import { evidenceReader, prRepo, registration } from './forges';
 import { fromRemote } from './forges/targets';
 import type { ForgeRepo } from './forges/types';
 import { cliSelf, cliVersion, courseFileText, defaultSkill, fromSource, LEGACY_CREATE_PR, packageRoot, prebuilt, sameRepo, sourceFileOfLegacyStation, type BatonJson, type CourseEntry } from './repo-source';
+import { readDibberConfig, storeSettings } from './dibber';
 import { graphOf } from '../core/graph';
 import { parseCapabilityTypes } from '../core/capabilityTypes';
 import { validateCourse } from '../core/course';
@@ -191,7 +192,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const closingPaths = new Map<string, string>();
   const ctx = { root, settings, ...(record?.versions != null ? { versions: record.versions } : {}) };
   if (existsSync(own)) {
-    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown } };
+    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown; markdownWaits?: unknown; dibberStore?: unknown } };
     if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
     sourceKind = 'custom';
     markdownWaits = mod.default.markdownWaits === true;
@@ -208,8 +209,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     } else {
       sourceVersions = null;
     }
+    if (mod.default.dibberStore === true) settings.items = storeSettings(readDibberConfig(root, at), batonJson).items;
     result = await mod.default.tickets(ctx);
   } else {
+    settings.items = storeSettings(readDibberConfig(root, at), batonJson).items;
     const markdown = ticketsMarkdown(readItems(root, settings.items), settings, (id, path) => {
       if (record?.versions && Object.hasOwn(record.versions, id)) closingPaths.set(id, path);
     });
@@ -665,9 +668,17 @@ export async function migrateMarkersMain(argv: string[], io: { root?: string; lo
     return 1;
   }
   const settings: MarkdownSettings = { items: batonJson.items, default_course: batonJson.default_course, repos: batonJson.repos };
-  const result = existsSync(join(root, '.baton', 'tickets.mjs'))
-    ? await ((await import(`${pathToFileURL(join(root, '.baton', 'tickets.mjs')).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default: { tickets: (ctx: unknown) => Promise<TicketsResult> } }).default.tickets({ root, settings })
-    : ticketsMarkdown(readItems(root, settings.items), settings);
+  const own = join(root, '.baton', 'tickets.mjs');
+  let result: TicketsResult;
+  if (existsSync(own)) {
+    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; dibberStore?: unknown } };
+    if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
+    if (mod.default.dibberStore === true) settings.items = storeSettings(readDibberConfig(root), batonJson).items;
+    result = await mod.default.tickets({ root, settings });
+  } else {
+    settings.items = storeSettings(readDibberConfig(root), batonJson).items;
+    result = ticketsMarkdown(readItems(root, settings.items), settings);
+  }
   const closedIds = new Set(result.closed.map((c) => c.id));
   const byTicket = new Map<string, typeof lines>();
   for (const l of lines) byTicket.set(l.ticket, [...(byTicket.get(l.ticket) ?? []), l]);

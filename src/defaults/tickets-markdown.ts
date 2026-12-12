@@ -51,6 +51,8 @@ export interface TicketSource {
   reportUnranked?: boolean;
   /** The source's depends_at entries are Markdown waits_for, resolved and checked as such. */
   markdownWaits?: boolean;
+  /** Reads the Dibber Markdown store: use its store folder and leave file-only dependencies to Dibber. */
+  dibberStore?: boolean;
   /** One ticket as the leg reads it, at `version` for a pinned source. Required of a source
    *  that declares `versions`. */
   read?(id: string, o?: { version?: string | null; checkout?: string }): Promise<{ version?: string; ticket: unknown }>;
@@ -198,7 +200,10 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
   const byId = new Map<string, string>(); // id → file, for duplicate detection
   const openChildren = new Map<string, string[]>(); // parent id → its live children (R-BTN-86)
   for (const { f, fm, id, order, as } of markdownEntries(files)) {
-    if (byId.has(id)) throw new Error(`${f.path}: id ${id} already appears in ${byId.get(id)}`);
+    const previous = byId.get(id);
+    if (previous !== undefined) throw new Error(`${f.path}: id ${id} already appears in ${previous}`, {
+      cause: { code: 'markdown-duplicate-id', id, files: [previous, f.path] },
+    });
     byId.set(id, f.path);
     if (as) {
       closed.push({ id, as });

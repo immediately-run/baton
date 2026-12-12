@@ -2329,22 +2329,6 @@ function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
   return ticks * 1e3 / ticksPerSecond;
 }
 
-// src/defaults/dibber.ts
-var DIBBER_VERSION = "0.7.1";
-var DIBBER_PACKAGE = "@immediately-run/dibber";
-var VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,32})?$/;
-function dibberVersion(settings) {
-  const v = settings.dibber;
-  if (v == null) return DIBBER_VERSION;
-  if (typeof v !== "string" || !VERSION.test(v)) throw new Error(`.baton/baton.json's dibber is ${JSON.stringify(v)}, not a release version (such as "${DIBBER_VERSION}") \u2014 it pins @immediately-run/dibber, it never names a command`);
-  return v;
-}
-function dibberWords(settings, env = process.env) {
-  const host = env.BATON_DIBBER?.trim();
-  if (host) return splitWords(host);
-  return ["npx", "--yes", `${DIBBER_PACKAGE}@${dibberVersion(settings)}`];
-}
-
 // src/defaults/git.mjs
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -2479,6 +2463,22 @@ var gitText = (root, ...args) => git(root, args).trim();
 function gitBuffer(root, args, options = {}) {
   const { input } = options;
   return gitSync(root, args, options, { stdio: [input == null ? "ignore" : "pipe", "pipe", "pipe"], input });
+}
+
+// src/defaults/dibber.ts
+var DIBBER_VERSION = "0.7.1";
+var DIBBER_PACKAGE = "@immediately-run/dibber";
+var VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,32})?$/;
+function dibberVersion(settings) {
+  const v = settings.dibber;
+  if (v == null) return DIBBER_VERSION;
+  if (typeof v !== "string" || !VERSION.test(v)) throw new Error(`.baton/baton.json's dibber is ${JSON.stringify(v)}, not a release version (such as "${DIBBER_VERSION}") \u2014 it pins @immediately-run/dibber, it never names a command`);
+  return v;
+}
+function dibberWords(settings, env = process.env) {
+  const host = env.BATON_DIBBER?.trim();
+  if (host) return splitWords(host);
+  return ["npx", "--yes", `${DIBBER_PACKAGE}@${dibberVersion(settings)}`];
 }
 
 // src/defaults/read-only-workspace.ts

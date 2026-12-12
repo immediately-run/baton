@@ -31,7 +31,7 @@ function bundle(marker: Record<string, unknown>, page = '# Page\n\n<RoadmapBoard
 
 const WIKI = { kind: 'wiki' };
 
-describe('check-wiki: a qualified depends_on (B-113)', () => {
+describe('check-wiki: the Dibber boundary (S-BTN-189)', () => {
   /** A tickets bundle (an item.schema.json, so its `.mdx` files are tickets) with the tickets
    *  given, `path → frontmatter overrides`; returns the script's result. */
   function tickets(files: Record<string, Record<string, unknown>>): { code: number; out: string } {
@@ -59,17 +59,14 @@ describe('check-wiki: a qualified depends_on (B-113)', () => {
     }
   }
 
-  it('a qualified id is not looked for in this bundle; a malformed one fails the shape (round 1)', () => {
-    expect(tickets({ 'B-1.mdx': { id: 'B-1', depends_on: ['baton:B-9'] } }).code).toBe(0);
-    // An unknown repository (`garbage:x`) is the board post's to refuse, never this bundle's —
-    // but the shape is this check's (round 1): `:B-1`, `a:b:c` and an uppercase repository id
-    // passed here while the board post's own DEPENDENCY_ID refuses them.
-    expect(tickets({ 'B-1.mdx': { id: 'B-1', depends_on: ['garbage:x'] } }).code).toBe(0);
-    for (const bad of [':B-1', 'a:b:c', 'NotARepo:x']) {
-      const r = tickets({ 'B-1.mdx': { id: 'B-1', depends_on: [bad] } });
-      expect(r.code).toBe(1);
-      expect(r.out).toMatch(new RegExp(`depends_on ${bad.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')} is not a qualified id`));
-    }
+  it('leaves ticket schema and dependency shape to Dibber', () => {
+    expect(tickets({ 'B-1.mdx': { id: 'B-2', depends_on: [':B-9'], unknown: true } }).code).toBe(0);
+  });
+
+  it('still checks Baton’s archive layout', () => {
+    const r = tickets({ 'B-1.mdx': { id: 'B-1', status: 'done' } });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('a done ticket belongs in archive/');
   });
 });
 
