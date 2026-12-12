@@ -3,7 +3,7 @@ id: B-498
 status: available
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/824]
 title: B-498 — Reword "recurring jobs" in BATON_SPEC so "job" keeps one meaning
 depends_on: []
 tags: [roadmap-item]
@@ -39,7 +39,7 @@ Wording only: no rule's behaviour changes, and nothing live is touched.
 
 ### Exit criteria
 
-- [ ] `git grep -n -i "recurring job" spec/` prints nothing.
+- [ ] `git grep -n -i "recurring job" spec/ ':!spec/BATON_SPEC_HISTORY.md'` prints nothing: the current spec and proposals only. The history keeps the words it recorded (the owner, 2026-12-11).
 - [ ] `npm run check:spec`, `npm run check:wiki` and `node scripts/link-spec-refs.mjs --check` pass.
 
 ## Status
@@ -47,3 +47,7 @@ Wording only: no rule's behaviour changes, and nothing live is touched.
 _filed 2026-12-05._
 
 _(2026-12-06: rules re-read: R-BTN-63)_
+
+_2026-12-11: available, https://github.com/immediately-run/baton/pull/824._
+
+_(2026-12-11: the owner, in the bering supervisor's session, on review round 3's question: "The history is kept in a separate spec history file. I only want what is currently valid to be part of the spec to avoid mistakes from agents finding lines that describe superseded behavior." The check covers the current spec and proposals, not `spec/BATON_SPEC_HISTORY.md`.)_

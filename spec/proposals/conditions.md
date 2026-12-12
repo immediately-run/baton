@@ -10,8 +10,9 @@ This page holds designs. Nothing here binds Baton as built. What is built is in
 [BATON_SPEC §7](../BATON_SPEC/07-conditions.md) and
 [§6](../BATON_SPEC/06-prerequisites-blocks-advice.md). Rule ids are labels for the text that would
 join the rule when built. A call's children and every other ticket a runner writes are written
-through the ticket source (§12.8). Recurring jobs (R-BTN-89) are designed in
-[Baton-created tickets](baton-born-tickets.md).
+through the ticket source (§12.8). **Recurring work** (R-BTN-89) is designed in the
+[Baton-born tickets proposal](baton-born-tickets.md), which replaces the earlier series design
+with schedule parents and their jobs ([§11](baton-born-tickets.md#11-what-this-changes)).
 
 ## 1. Asking and telling a person
 
