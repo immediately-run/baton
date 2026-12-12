@@ -12,7 +12,8 @@ import { initMain, syncMain } from '../../src/defaults/cli';
 import { resolveSource } from '../../src/defaults/cli';
 import { builtIn } from '../../src/defaults/courses';
 import { dropCourse, loadCourse } from '../../src/runner/home';
-import { INFERS, claimItem, claimRow, cutover, observe, ORIGIN, placed, register, rows, setClock, syncCall, syncToken } from '../helpers';
+import { runMain } from '../../src/runner/main';
+import { INFERS, claimItem, claimRow, cutover, observe, ORIGIN, placed, register, rows, setClock, syncCall, syncToken, TOKENS } from '../helpers';
 
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
 const setup = (dir: string) => {
@@ -61,9 +62,9 @@ it('S-BTN-317 uses and records the current branch commit, warns on each sync, an
     const graph = builtIn('create-pr')!.course;
     const stations = { 'T-1': placed('filed', [], [['implement', 'ready']], { next_source: 'course' }) };
     mkdirSync(join(remote, '.baton/courses/create-pr/legs'), { recursive: true });
-    const standard = (revision: string, course = graph, readsPrs = true) => {
+    const standard = (revision: string, course = graph, readsPrs = true, version = 6) => {
       const path = join(remote, '.baton/courses/create-pr');
-      writeFileSync(join(remote, graphFile), JSON.stringify({ ...course, version: 6, facts: readsPrs ? ['prs'] : [] }));
+      writeFileSync(join(remote, graphFile), JSON.stringify({ ...course, version, facts: readsPrs ? ['prs'] : [] }));
       writeFileSync(join(path, 'sync.mjs'), `export default { stations: () => ({ stations: ${JSON.stringify(stations)}, markers: [], course_data: ${JSON.stringify(revision)} }) };\n`);
       writeFileSync(join(path, 'legs/implement.mjs'), `// ${revision}\n`);
       return commit(remote, revision, '.baton');
@@ -164,6 +165,31 @@ it('S-BTN-317 uses and records the current branch commit, warns on each sync, an
         dropCourse(loaded.scratch);
       }
     }
+
+    // S-BTN-430: a home pin containing a branch source used to declare the live
+    // version 7 while a claim still read version 6 from its recorded source commit.
+    expect(standard('not yet synced', newGraph, true, 7)).not.toBe(advanced['create-pr'].sha);
+    const recorded = await loadCourse(home, homeSha, 'create-pr', homeSha, claim.json.course_source);
+    try {
+      expect(recorded.sourceSettings?.version).toBe(6);
+      expect(recorded.warning).toBe(unpinned(first));
+    } finally {
+      dropCourse(recorded.scratch);
+    }
+    const pinError = 'course create-pr has a branch source; pin the source to a commit (or use --follow-course-branch for development)';
+    await expect(loadCourse(home, homeSha, 'create-pr', homeSha, claim.json.course_source, homeSha)).rejects.toThrow(pinError);
+    for (const name of ['BATON_PARENT', 'BATON_KEY', 'BATON_KEY_FILE']) vi.stubEnv(name, undefined);
+    vi.stubEnv('BATON_TOKEN', TOKENS['vm-a']);
+    const noRequest = vi.fn(call);
+    const config = JSON.parse(branchConfig);
+    config.courses[0].version = 6;
+    writeFileSync(settings, JSON.stringify(config));
+    const explicitVersion = commit(home, 'declare branch version explicitly', '.baton/baton.json');
+    for (const sha of [homeSha, explicitVersion]) {
+      await expect(runMain(['--home', home, '--hostname', 'vm-a', '--repository', 'docs', '--session', 's430',
+        '--url', ORIGIN, '--course-commit', sha], { log: () => {}, transport: noRequest })).rejects.toThrow(pinError);
+    }
+    expect(noRequest).not.toHaveBeenCalled();
 
     const workflow = parse(readFileSync(join(home, '.github/workflows/baton-sync.yml'), 'utf8'));
     const step = workflow.jobs.sync.steps.find((s: { name?: string }) => s.name === 'Annotate unpinned course sources');

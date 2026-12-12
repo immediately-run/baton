@@ -177,7 +177,8 @@ export const RUN_USAGE = [
   '                      Absent, the runner serves and declares every course the home declares.',
   '  --course-commit SHA pins course files and declarations in the home repository. Also',
   '                      BATON_COURSE_COMMIT; defaults to the CLI commit for its own repository.',
-  '  --follow-course-branch  development only: follow the home snapshot, warning at every claim.',
+  '  --follow-course-branch  development only: follow home snapshots and allow branch sources,',
+  '                          warning at every claim that uses an unpinned course.',
   '  --legs a,b         claims and chains into only these named legs.',
   '  --max-legs <n>     suspends before running more than n legs in one claim (default 8).',
   '  --until <instant>  stops starting legs at this timestamp (ISO with time zone).',
@@ -290,7 +291,7 @@ async function pinnedCourses(home: string, a: RunArgs, cli: ReturnType<typeof re
   const commit = a.courseCommit ?? (sameHome || cli.commit && ensureSha(home, cli.commit, () => {}) ? cli.commit : null);
   const sha = commit ?? readHead(home);
   if (!sha || !ensureSha(home, sha, fetch)) throw new Error(`course commit ${sha || '(unknown)'} is not in the home repository; set --course-commit`);
-  const config = await withCourseDefaults(home, settingsAt(home, sha, COURSE_SETTINGS), a.course, false, log);
+  const config = await withCourseDefaults(home, settingsAt(home, sha, COURSE_SETTINGS), a.course, false, log, true);
   const courses = selectCourses(declareCourses(home, config, true, sha), a.course, false);
   const pins = courses.map(({ course }) => {
     const source = courseSourceAt(home, sha, course);
@@ -298,8 +299,7 @@ async function pinnedCourses(home: string, a: RunArgs, cli: ReturnType<typeof re
       if (!commit) throw new Error(`course ${course} is local to this home; set --course-commit to a commit in the home repository (or --follow-course-branch for development)`);
       return `${course} ${sha}`;
     }
-    const selected = parseSource(source);
-    return `${course} ${selected.pinned ? selected.ref : `branch ${selected.ref} (resolved per claim)`}`;
+    return `${course} ${parseSource(source).ref}`;
   });
   return { sha, courses, pins };
 }
@@ -540,7 +540,7 @@ function hadExplicitCourses(home: string, repository: string): boolean {
   return false;
 }
 
-async function withCourseDefaults(home: string, config: Record<string, unknown> | null, chosen: string | undefined, refreshing: boolean, log?: (line: string) => void) {
+async function withCourseDefaults(home: string, config: Record<string, unknown> | null, chosen: string | undefined, refreshing: boolean, log?: (line: string) => void, pinned = false) {
   if (!Array.isArray(config?.courses)) return config;
   const entries = config.courses;
   const selected = chosen === undefined ? entries : entries.filter((entry) => entry?.id === chosen).slice(0, 1);
@@ -550,11 +550,18 @@ async function withCourseDefaults(home: string, config: Record<string, unknown> 
   const courses = [];
   for (const entry of selected) {
     if (entry && typeof entry === 'object') rejectRetiredCourseFields(entry, `.baton/baton.json courses[${entry.id}]`);
-    if (typeof entry?.id === 'string' && typeof entry.source === 'string' && entry.version === undefined) {
-      const cache = join(gitText(home, 'rev-parse', '--absolute-git-dir'), 'baton-sources');
-      const { entry: defaults } = await resolveSource(entry.id, entry.source, cache, undefined, log);
-      courses.push({ ...entry, version: defaults.version ?? 1 });
-    } else courses.push(entry);
+    if (typeof entry?.id === 'string' && typeof entry.source === 'string') {
+      if (pinned && !parseSource(entry.source).pinned) {
+        throw new Error(`course ${entry.id} has a branch source; pin the source to a commit (or use --follow-course-branch for development)`);
+      }
+      if (entry.version === undefined) {
+        const cache = join(gitText(home, 'rev-parse', '--absolute-git-dir'), 'baton-sources');
+        const { entry: defaults } = await resolveSource(entry.id, entry.source, cache, undefined, log);
+        courses.push({ ...entry, version: defaults.version ?? 1 });
+        continue;
+      }
+    }
+    courses.push(entry);
   }
   return { ...config, courses };
 }

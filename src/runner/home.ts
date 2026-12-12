@@ -213,11 +213,12 @@ function legacyLeg(path: string, bytes: Buffer, graph: string): Buffer {
  * `legs/` holds, extracted to a scratch directory (deleted by the runner when the claim ends). */
 export async function loadCourse(home: string, sha: string, course: string, settingsSha = sha, resolution?: { branch: string; sha: string }, pin?: string): Promise<CourseLoad> {
   const source = courseSourceAt(home, pin ?? settingsSha, course);
-  if (resolution && (!pin || source !== undefined && !parseSource(source).pinned) && courseSourceAt(home, sha, course) !== source) {
+  if (resolution && !pin && courseSourceAt(home, sha, course) !== source) {
     throw new CourseSourceUnavailable('the verified course source differs from the snapshot selection');
   }
   if (source !== undefined) {
     const selected = parseSource(source);
+    if (pin && !selected.pinned) throw new CourseSourceUnavailable(`course ${course} has a branch source; pin the source to a commit (or use --follow-course-branch for development)`);
     if (!selected.pinned && resolution?.branch !== selected.ref) {
       throw new CourseSourceUnavailable(`course ${course} needs the snapshot resolution of branch ${selected.ref}`);
     }

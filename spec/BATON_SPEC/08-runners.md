@@ -296,10 +296,12 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     ticket snapshot is refused in pinned mode. For the CLI's own repository this defaults to the
     CLI commit. The operator may set `--course-commit` (or `BATON_COURSE_COMMIT`) to another
     full commit in the home repository. Other arenas use that setting for their own courses
-    or use the source declarations in the home's startup commit (R-BTN-134). The start log
-    names the course commits beside the CLI commit, or the branch when resolved per claim.
-    `--follow-course-branch` follows the home snapshots for development, warning at every
-    claim that reads an unpinned course. These choices do not bypass owner-signed control or
+    or use the source declarations in the home's startup commit (R-BTN-134). Pinned mode
+    requires each served source to name a commit, so the version declaration and the loaded
+    course do not resolve a moving source independently. The start log names the course
+    commits beside the CLI commit. `--follow-course-branch` follows the home snapshots for
+    development and permits branch sources, warning at every claim that reads an unpinned course.
+    These choices do not bypass owner-signed control or
     change the claim's ticket snapshot (R-BTN-34).
 - **R-BTN-106 (a session reports to its runner; the runner checks every move).** `status: partly B-47 B-353`
   - **The leg's channel.** The runner serves one channel per leg and authenticates a call by the
