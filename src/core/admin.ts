@@ -213,7 +213,11 @@ export class Admin {
     if (writer === 'human' && !this.c.policies.humanKeyAllowed(fingerprint, policy?.human_key)) {
       return { writer: null, why: `${repository}'s policy requires an attested hardware key for a human answer (R-BTN-185)` };
     }
-    if (!decisionWriters(policy).includes(writer)) {
+    const writers = decisionWriters(policy);
+    if (writer === 'owner' && writers.length === 1 && writers[0] === 'human') {
+      return { writer: null, why: `${repository}'s policy counts a person's answer from a human-only key alone (R-BTN-191)` };
+    }
+    if (!writers.includes(writer)) {
       return { writer: null, why: `${repository}'s policy does not admit a ${writer} writer for std:decision@1 (R-BTN-191)` };
     }
     return { writer, why: null };

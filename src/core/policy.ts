@@ -844,10 +844,15 @@ export class Policies {
 
   flooredRepositories(): { id: string; path: string; retired_at: number | null }[] {
     return this.rows(`SELECT r.id, lower(r.github) AS path, r.retired_at FROM repositories r
-      WHERE EXISTS (SELECT 1 FROM policy_floors f WHERE f.repository_id = r.id)
-        OR EXISTS (SELECT 1 FROM repository_policies v LEFT JOIN policy_projections p ON p.repository_id = v.repository_id AND p.version = v.version
-          WHERE v.repository_id = r.id AND v.version = (SELECT MAX(version) FROM repository_policies WHERE repository_id = r.id)
-            AND json_array_length(COALESCE(p.policy_json, v.policy_json), '$.floors') > 0)`);
+      WHERE r.id IN (
+        SELECT repository_id FROM policy_floors
+        UNION
+        SELECT v.repository_id FROM repository_policies v WHERE json_array_length(v.policy_json, '$.floors') > 0
+          AND NOT EXISTS (SELECT 1 FROM repository_policies later WHERE later.repository_id = v.repository_id AND later.version > v.version)
+        UNION
+        SELECT p.repository_id FROM policy_projections p WHERE json_array_length(p.policy_json, '$.floors') > 0
+          AND NOT EXISTS (SELECT 1 FROM repository_policies later WHERE later.repository_id = p.repository_id AND later.version > p.version)
+      )`);
   }
 
   private guaranteeFacts(repository: string) {

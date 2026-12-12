@@ -384,7 +384,7 @@ describe('S-BTN-396, R-BTN-191: who may answer through the route', () => {
     const refused = await answer(owner, { option: 'a' });
     expect(refused.status).toBe(403);
     expect(refused.json).toMatchObject({ code: 'forbidden' });
-    expect(refused.json.message).toMatch(/does not admit an? owner writer for std:decision@1/);
+    expect(refused.json.message).toMatch(/human-only key alone/);
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'reviewed', next_leg: 'decide' })]);
     // Registering through the API authenticates the key but does not make it an owner.
     const breakGlass = await makeKey('ssh-ed25519', 'break-glass');

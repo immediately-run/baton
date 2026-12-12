@@ -11,3 +11,9 @@ CREATE TABLE policy_projections (
   CHECK ((policy_json IS NULL) = (effective_hash IS NULL)),
   CHECK ((policy_json IS NULL) <> (refusal IS NULL))
 );
+
+-- Keep the claim and alarm checks off the full policy history when no floors exist.
+CREATE INDEX repository_policies_with_floors ON repository_policies(repository_id, version)
+  WHERE json_array_length(policy_json, '$.floors') > 0;
+CREATE INDEX policy_projections_with_floors ON policy_projections(repository_id, version)
+  WHERE json_array_length(policy_json, '$.floors') > 0;
