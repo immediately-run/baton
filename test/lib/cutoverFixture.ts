@@ -36,7 +36,7 @@ export async function cutoverFixture(): Promise<CutoverFixture> {
   const f = await fixture();
   f.git.add('B', { requires: ['human-operator'] }).add('C');
   atDecide(f.git, 'D');
-  expect((await f.git.post()).status).toBe(200);
+  expect((await f.git.postWithHistory(['D'])).status).toBe(200);
 
   const opsGit = new Git(await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' }));
   opsGit.add('P').add('Q');

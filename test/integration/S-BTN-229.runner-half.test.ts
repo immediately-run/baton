@@ -22,7 +22,7 @@ import type { RunnerState } from '../../src/runner/state';
 import { call as hostCall } from '#host';
 import {
   course, cutover, ORIGIN, ownerCall, placed, rows, setClock, syncCall, ticket, TOKENS, claimRows,
-  grantRunnerConcurrency, runnerId, seedClaim, seedClaimLeg,
+  grantRunnerConcurrency, runnerId, seedClaim, seedClaimLeg, seedPosition,
 } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
 
@@ -77,12 +77,14 @@ function writeHome(): string {
 
 async function post(ids: string[]): Promise<void> {
   const sha = execFileSync('git', ['-C', homeDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const atCheck = placed('built', [['build', 'built']], [['check', 'ready']]);
   const res = await syncCall('/v1/sync/board', {
     registry: [course(3, 3, { id: 'relay', course: relay as unknown as Record<string, unknown> })],
     sha, parent_sha: head, tickets: ids.map((id) => ticket(id, { course_id: 'relay' })), closed: [],
-    stations: Object.fromEntries(ids.map((id) => [id, placed('built', [['build', 'built']], [['check', 'ready']])])),
+    stations: Object.fromEntries(ids.map((id) => [id, atCheck])),
   });
   if (res.status !== 200) throw new Error(`board post: ${res.status} ${await res.text()}`);
+  for (const id of ids) await seedPosition(`docs:${id}`, atCheck);
   head = sha;
 }
 
@@ -371,6 +373,7 @@ export const handoff = () => null;`);
       stations: { 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) },
     });
     expect(posted.status, await posted.text()).toBe(200);
+    await seedPosition('docs:T-1', placed('built', [['build', 'built']], [['check', 'ready']]));
 
     const stateFile = join(dir, 'state', 'restart.json');
     const session = 'read-only-restart';

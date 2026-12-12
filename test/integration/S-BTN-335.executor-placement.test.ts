@@ -10,7 +10,7 @@ import { isPlacementFailure, Placement } from '../../src/runner/placement';
 import type { Runner } from '../../src/runner/runner';
 import { GitRepo } from '../lib/gitRepo';
 import { runnerClock, testRunner, until } from '../lib/runnerRig';
-import { call, course, cutover, grantRunnerConcurrency, HOST, placed, rows, runnerId, syncCall, ticket, TOKENS } from '../helpers';
+import { call, course, cutover, grantRunnerConcurrency, HOST, placed, rows, runnerId, seedPosition, syncCall, ticket, TOKENS } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
 
 const T0 = Date.parse('2026-11-25T12:00:00Z');
@@ -48,13 +48,15 @@ async function seedHome(source: boolean | string): Promise<void> {
 
 async function postBoard(sha: string, parent_sha: string | null, source: boolean): Promise<void> {
   const ids = ['T-1', 'T-2', 'T-3'];
+  const atCheck = placed('built', [['build', 'built']], [['check', 'ready']]);
   const res = await syncCall('/v1/sync/board', {
     registry: [course(3, 3, { id: 'relay', course: relay as unknown as Record<string, unknown> })],
     sha, parent_sha, tickets: ids.map((id) => ticket(id, { course_id: 'relay', ...(source ? { version: sha } : {}) })), closed: [],
     ...(source ? { source: { kind: 'custom', versions: 'pinned', cli: '0.0.0-test' } } : {}),
-    stations: Object.fromEntries(ids.map((id) => [id, placed('built', [['build', 'built']], [['check', 'ready']])])),
+    stations: Object.fromEntries(ids.map((id) => [id, atCheck])),
   });
   expect(res.status, await res.text()).toBe(200);
+  if (parent_sha == null) for (const id of ids) await seedPosition(`docs:${id}`, atCheck);
 }
 
 async function setup(executor: Executor, log: (line: string) => void, source: boolean | string = false): Promise<Runner> {

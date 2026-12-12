@@ -113,7 +113,7 @@ describe('S-BTN-45 the edges of blocks', () => {
     git.add('G', {}, placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['fix', 'ready'], ['merge', 'waiting', 'ci']], {
       decisions: [{ id: 'G-merge', leg: 'merge', asks: 'owner' }] }));
     git.add('H', {}, placed('filed', [], [['implement', 'ready']], { decisions: [{ id: 'H-1', leg: 'adjudicate', asks: 'owner', url: 'javascript:alert(1)' }] }));
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['G'])).status).toBe(200);
     // G's queued leg, fix, is free: G is not blocked.
     expect(await blocksOf('G')).toMatchObject({ blocked: false, blocks: [{ kind: 'decision', ref: 'G-merge', leg: 'merge' }] });
     expect(await blocksOf('H')).toMatchObject({ blocked: true, blocks: [{ kind: 'decision', ref: 'H-1' }] });

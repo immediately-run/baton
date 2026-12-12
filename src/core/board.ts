@@ -160,7 +160,7 @@ export interface BoardPayload {
    *  default, or `custom`, the repository's own `.baton/tickets.mjs`), how it reads a ticket
    *  (`versions`: `pinned` at a version, `current` as it is now) and the CLI that posted. Absent:
    *  an older CLI's post, read as none of it. */
-  source?: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli?: string } | null;
+  source?: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli?: string; baton_closure?: boolean } | null;
   /** R-BTN-10: advisory protocol feature names, ignored by confirmation. */
   sync_features?: string[];
   /** The interim post (docs until R3-1233): factory-state's items and the `rankReady` order. */
@@ -388,7 +388,8 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
       throw new BatonError('invalid-params', "source.versions must be 'pinned' or 'current' (R-BTN-74)");
     }
     if (s.cli !== undefined && s.cli !== null && (typeof s.cli !== 'string' || s.cli.length > 200)) throw new BatonError('invalid-params', 'source.cli must be a short string naming the posting CLI');
-    for (const k of Object.keys(s)) if (!['kind', 'versions', 'cli'].includes(k)) throw new BatonError('invalid-params', `source.${k} is not a source field`);
+    if (s.baton_closure !== undefined && typeof s.baton_closure !== 'boolean') throw new BatonError('invalid-params', 'source.baton_closure must be boolean');
+    for (const k of Object.keys(s)) if (!['kind', 'versions', 'cli', 'baton_closure'].includes(k)) throw new BatonError('invalid-params', `source.${k} is not a source field`);
   }
   if (p.course_data !== undefined) {
     if (!isObj(p.course_data)) throw new BatonError('invalid-params', 'course_data must be keyed by course');

@@ -65,7 +65,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
 
     const older = await keyCall(admin, '/v1/admin/export');
     expect(older.status).toBe(200);
-    expect(older.json.schema_version).toBe(190);
+    expect(older.json.schema_version).toBe(194);
     expect(older.json.sections.repositories).toContainEqual(expect.objectContaining({ id: 'docs', retry: JSON.stringify(legacy) }));
 
     await withCore((c) => c.migrate());
@@ -75,7 +75,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     await setClock(T0 + 60_000);
 
     const refused = await adminPost('/v1/admin/import', older.json);
-    expect(refused.json).toMatchObject({ code: 'invalid-params', message: expect.stringContaining('schema_version 190') });
+    expect(refused.json).toMatchObject({ code: 'invalid-params', message: expect.stringContaining('schema_version 194') });
     expect(await rows('SELECT id FROM repositories')).toEqual([]);
     expect((await adminPost('/v1/admin/import', current.json)).status).toBe(200);
     expect(await withCore((c) => c.admin.retry('docs'))).toEqual({ backoff: { first_s: 60, factor: 3, cap_s: 300 }, max_failed: 5 });
@@ -225,21 +225,25 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
   it.each(['first post', 'refresh', 'new head'])('restores a person-leg arrival across two moves on a stale placement at %s', async (when) => {
     const person = {
       ...roadmapPr,
-      legs: { ...roadmapPr.legs, decide: { from: ['reviewed'], to: ['adjudicated'], kind: 'person', asks: 'owner' } },
+      legs: { ...roadmapPr.legs, decide: { from: ['reviewed'], to: ['adjudicated'], kind: 'person', asks: 'owner',
+        options: [{ id: 'ship', reached: 'adjudicated', grants: ['review'] }],
+      } },
     };
     const registry = [course(4, 4, { course: person })];
-    const question = { id: 'q-1', options: [{ id: 'ship', reached: 'adjudicated' }] };
+    const question = { id: 'q-1' };
     const stale = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['decide', 'ready']]);
     git.registry = registry;
     git.add('A', { question }, stale);
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['A'])).status).toBe(200);
     expect((await keyCall(owner, '/v1/repositories/docs/attestations', {
       type: 'std:decision@1', subject: { ticket: 'A' }, value: { option: 'ship' },
     })).status).toBe(200);
     await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const backup = (await keyCall(admin, '/v1/admin/export')).json;
-    expect(backup.sections.ticket_stations).toMatchObject([{ ticket_id: 'docs:A', station: 'adjudicated', next_source: 'baton' }]);
+    expect(backup.sections.ticket_stations).toContainEqual(expect.objectContaining({ ticket_id: 'docs:A', station: 'adjudicated', next_source: 'baton' }));
+    expect(backup.sections.run_restarts).toMatchObject([{ ticket_id: 'docs:A', leg: 'review', cause: 'grant', path_len: 2 }]);
+    expect(backup.sections).not.toHaveProperty('ticket_history');
     await wipe();
     await setClock(T0 + 60_000);
     expect((await adminPost('/v1/admin/import', backup)).status).toBe(200);
@@ -249,6 +253,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const secondBackup = (await keyCall(admin, '/v1/admin/export')).json;
     expect(secondBackup.sections.ticket_stations).toEqual(backup.sections.ticket_stations);
+    expect(secondBackup.sections.run_restarts).toEqual(backup.sections.run_restarts);
     await wipe();
     await setClock(T0 + 120_000);
     expect((await adminPost('/v1/admin/import', secondBackup)).status).toBe(200);
@@ -261,10 +266,9 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     }
     const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 4 }] });
     if (when !== 'first post') {
-      const unplaced = await claimItem('vm-a', runner.secret);
-      expect(unplaced.json.code).toBe('no-eligible-ticket');
-      expect(await rows('SELECT * FROM ticket_stations WHERE ticket_id = ?', 'docs:A')).toEqual([]);
-      expect(await rows('SELECT kind FROM pending_owner_state WHERE ticket_id = ?', 'docs:A')).toEqual([{ kind: 'station' }]);
+      // The import applies as soon as the ticket is live, even without a posted station.
+      expect(await rows('SELECT station FROM ticket_stations WHERE ticket_id = ?', 'docs:A')).toEqual([{ station: 'adjudicated' }]);
+      expect(await rows('SELECT kind FROM pending_owner_state WHERE ticket_id = ?', 'docs:A')).toEqual([]);
       const placedPost = when === 'refresh' ? await target.refresh() : await target.post();
       expect(placedPost.status).toBe(200);
     }

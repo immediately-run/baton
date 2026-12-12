@@ -6,7 +6,7 @@ export const REFUSAL_CLASSES = {
   capacity: ['capacity-full', 'max-claims', 'quota'],
   policy: ['held', 'arena-not-granted', 'capability-not-granted', 'barred-tag', 'policy', 'chain', 'isolation',
     'person', 'unsigned-control', 'floor-broken', 'not-cut-over', 'frozen', 'forbidden', 'unauthenticated', 'not-checker', 'intake'],
-  incompatible: ['missing-capability', 'no-live-runner', 'stale-skills', 'client-too-old', 'max-runs', 'entry',
+  incompatible: ['missing-capability', 'runner-protocol', 'no-live-runner', 'stale-skills', 'client-too-old', 'max-runs', 'entry',
     'output-invalid', 'input-missing', 'input-version'],
   invalid: ['invalid-params', 'not-found', 'too-large', 'session-taken', 'runner-reaped', 'run-deadline', 'conflict'],
   unavailable: ['unavailable', 'internal', 'sealed'],

@@ -12,7 +12,6 @@
           "id": "roadmap-pr",
           "version": 3,
           "min_runner_version": 3,
-          "skill": "next-roadmap-item",
           "course": {
             "start": "filed",
             "start_leg": "implement",
@@ -79,22 +78,6 @@
               }
             }
           },
-          "step_kinds": [
-            "orient",
-            "implement",
-            "local-verify",
-            "open-pr",
-            "push",
-            "ci-wait",
-            "review-round",
-            "reviewer",
-            "fix-findings",
-            "adjudicate",
-            "merge",
-            "reconcile",
-            "status-write",
-            "decision-packet"
-          ],
           "branch_pattern": "claude/{ticket}-*"
         }
       ],
@@ -391,7 +374,6 @@
           "id": "roadmap-pr",
           "version": 3,
           "min_runner_version": 3,
-          "skill": "next-roadmap-item",
           "course": {
             "start": "filed",
             "start_leg": "implement",
@@ -458,22 +440,6 @@
               }
             }
           },
-          "step_kinds": [
-            "orient",
-            "implement",
-            "local-verify",
-            "open-pr",
-            "push",
-            "ci-wait",
-            "review-round",
-            "reviewer",
-            "fix-findings",
-            "adjudicate",
-            "merge",
-            "reconcile",
-            "status-write",
-            "decision-packet"
-          ],
           "branch_pattern": "claude/{ticket}-*"
         }
       ],
@@ -769,7 +735,6 @@
           "id": "roadmap-pr",
           "version": 3,
           "min_runner_version": 3,
-          "skill": "next-roadmap-item",
           "course": {
             "start": "filed",
             "start_leg": "implement",
@@ -836,22 +801,6 @@
               }
             }
           },
-          "step_kinds": [
-            "orient",
-            "implement",
-            "local-verify",
-            "open-pr",
-            "push",
-            "ci-wait",
-            "review-round",
-            "reviewer",
-            "fix-findings",
-            "adjudicate",
-            "merge",
-            "reconcile",
-            "status-write",
-            "decision-packet"
-          ],
           "branch_pattern": "claude/{ticket}-*"
         }
       ],
@@ -1178,7 +1127,6 @@
           "id": "roadmap-pr",
           "version": 3,
           "min_runner_version": 3,
-          "skill": "next-roadmap-item",
           "course": {
             "start": "filed",
             "start_leg": "implement",
@@ -1245,22 +1193,6 @@
               }
             }
           },
-          "step_kinds": [
-            "orient",
-            "implement",
-            "local-verify",
-            "open-pr",
-            "push",
-            "ci-wait",
-            "review-round",
-            "reviewer",
-            "fix-findings",
-            "adjudicate",
-            "merge",
-            "reconcile",
-            "status-write",
-            "decision-packet"
-          ],
           "branch_pattern": "claude/{ticket}-*"
         }
       ],
