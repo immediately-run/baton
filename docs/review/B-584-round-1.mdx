@@ -1,0 +1,15 @@
+---
+title: B-584 review round 1
+description: Follow output schema dependencies and show per-runner refusals on the ready board.
+---
+
+Reviewed [Baton #833](https://github.com/immediately-run/baton/pull/833) at
+`8e2215ee84486acf391df6990bbfed257df654c4`
+([review](https://github.com/immediately-run/baton/pull/833#pullrequestreview-6303653987),
+[changes verdict](https://github.com/immediately-run/baton/pull/833#issuecomment-7629574767)).
+
+| Finding | Disposition |
+|---|---|
+| [Standard dependencies of course outputs are missed](https://github.com/immediately-run/baton/pull/833#discussion_r4891648751) | Follow bases and references to collect reachable standard schemas. Test that a refusal names them and leaves the ticket ready. |
+| [The board omits incompatible runners beside eligible ones](https://github.com/immediately-run/baton/pull/833#discussion_r4891648764) | Carry each protocol refusal and runner identity through the ready read, and display them without waiting for a claim attempt. |
+| [The gate change lacks a spec history entry](https://github.com/immediately-run/baton/pull/833#discussion_r4891648776) | Record the declaration and gate in the per-ticket spec history. |
