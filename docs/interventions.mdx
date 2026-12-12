@@ -6191,3 +6191,11 @@ session's commands since 00:00 with this log and with GitHub.
   - Ran S-BTN-198 twice locally on 8b25929b6 (UI built): 12/12 each time. A CI flake, like #831's.
   - A re-run of #856's CI is the owner's; added to the owner's list.
 - **Autonomous handling:** -
+
+## 2026-12-12 14:15 — B-452 held after a conflict-red run-tests; left until after the drain window
+
+- **Host:** vltava2 (reported by its session)
+- **Tickets:** B-452
+- **Why it was needed:** main moved under #662. Run-tests reported "conflicts with the default branch (198d271fd4); no tests ran" with `tests: red, next: fix`, and the result was refused as `contract-output` instead of going to fix. Held with retries condition 1793.
+- **Resolution:** not retried yet. A retry now repeats run-tests on the same conflict, and the drain-window merges will move main again. Retry after the window, on the new pin.
+- **Autonomous handling:** -
