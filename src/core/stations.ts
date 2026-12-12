@@ -119,7 +119,7 @@ export class Stations {
         && !this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length ? proposed : queued;
       const old = t.next.find((n) => n.leg === next_leg);
       const readiness = posted.filter((n) => n.leg === next_leg ? matches || next_leg !== queued
-        : matches && next_leg === queued && n.waiting_on !== 'exhausted' && leaves(g, n.leg, station));
+        : matches && n.waiting_on !== 'exhausted');
       if (next_leg != null && !readiness.some((n) => n.leg === next_leg)) {
         readiness.push({ leg: next_leg, state: old?.state === 'waiting' ? 'waiting' : 'ready', waiting_on: old?.waiting_on ?? null });
       }

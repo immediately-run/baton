@@ -19,7 +19,7 @@ const nextLegs = (local: string) => rows<{ leg: string; state: string; waiting_o
 beforeEach(async () => {
   await setClock(T0);
   git = new Git().add('F', {}, placed('reviewed', REVIEWED, [['fix', 'ready']])).add('J', {}, placed('reviewed', REVIEWED, [['adjudicate', 'ready']]));
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['F', 'J'])).status).toBe(200);
 });
 
 describe('R-BTN-83: the queued leg across course changes', () => {

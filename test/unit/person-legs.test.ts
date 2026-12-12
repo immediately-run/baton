@@ -88,7 +88,7 @@ beforeEach(async () => {
   git.registry = [course(3, 3, { course: withPerson() })];
   git.add('Q', { question: QUESTION }, placed('reviewed', REVIEWED, [['decide', 'ready']]));
   git.add('R', {}, placed('reviewed', REVIEWED, [['fix', 'ready']]));
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['Q', 'R'])).status).toBe(200);
   await cutover();
   // The repository's owner key, for the answer route.
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
@@ -96,7 +96,7 @@ beforeEach(async () => {
 
 describe('R-BTN-116: a person leg waits unheld', () => {
   it('is queued, never recommended, and refused to a runner at a claim (rule person)', async () => {
-    expect(await station('Q')).toEqual([{ station: 'reviewed', path: JSON.stringify(REVIEWED.map(([leg, reached]) => ({ leg, reached }))), next_leg: 'decide', next_source: 'course', handoff_url: null, person_expires_at: null }]);
+    expect(await station('Q')).toEqual([{ station: 'reviewed', path: JSON.stringify(REVIEWED.map(([leg, reached]) => ({ leg, reached }))), next_leg: 'decide', next_source: 'baton', handoff_url: null, person_expires_at: null }]);
     const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
     // R stays recommended — the query skips the person leg alone, not the ticket's station.
     expect(await recommended(w.id)).toEqual(['docs:R']);
@@ -167,7 +167,7 @@ describe('R-BTN-116, R-BTN-39: the answer', () => {
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'adjudicated' })]);
   });
 
-  it('a snapshot that has not caught up does not undo the arrival; one that extends takes over', async () => {
+  it('a stale snapshot does not undo the arrival; an exact echo supplies readiness only', async () => {
     expect((await git.post({ attestations: [DECISION('a')] })).status).toBe(200);
     // A refresh still placing Q at `reviewed`, the answer left out: Baton's position stands.
     expect((await git.refresh()).status).toBe(200);
@@ -175,7 +175,7 @@ describe('R-BTN-116, R-BTN-39: the answer', () => {
     // The station function catches up — the path extends Baton's — and the snapshot owns it again.
     git.place('Q', placed('adjudicated', [...REVIEWED, ['decide', 'adjudicated']], [['merge', 'waiting', 'ci']]));
     expect((await git.post()).status).toBe(200);
-    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'adjudicated', next_leg: 'merge', next_source: 'course' })]);
+    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'adjudicated', next_leg: 'merge', next_source: 'baton' })]);
   });
 
   it('an answer naming an option the question lacks: the sync\'s is dropped answer-invalid, the owner\'s refused invalid-params', async () => {
@@ -266,7 +266,7 @@ describe('R-BTN-39: the answer\'s aftermath', () => {
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'adjudicated', next_source: 'baton' })]);
   });
 
-  it('after a Baton-side answer, a stale post is only a hint, and forward placement still takes over', async () => {
+  it('after a Baton-side answer, both stale and forward posts are hints only', async () => {
     // An owner's answer never rides git (R-BTN-116): Q parks in Baton alone.
     expect((await answer(owner, { option: 'b' })).json).toMatchObject({ ok: true, reached: 'parked' });
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'parked', next_leg: 'merge', next_source: 'baton' })]);
@@ -283,7 +283,7 @@ describe('R-BTN-39: the answer\'s aftermath', () => {
     // the existing placement guard releases without comparing snapshot paths for discrepancies.
     git.place('Q', placed('merged', [...REVIEWED, ['merge', 'merged']], []));
     expect((await git.post()).status).toBe(200);
-    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'merged', next_leg: null, next_source: 'course' })]);
+    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'parked', next_leg: 'merge', next_source: 'baton' })]);
     expect(await events('off-graph')).toHaveLength(0);
   });
 });
@@ -344,7 +344,7 @@ describe('R-BTN-39: an answer that arrives while a claim holds the ticket', () =
     // A runner's leg waits at the same station the person's leg leaves (§6.4: a person's answer
     // counts while a runner's leg waits): fix is queued, decide waits beside it.
     git.place('Q', placed('reviewed', REVIEWED, [['fix', 'ready'], ['decide', 'waiting']]));
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['Q'])).status).toBe(200);
     const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
     const claim = await claimItem('vm-a', w.secret, { ticket_id: 'docs:Q' });
     expect(claim.status).toBe(200);
@@ -354,7 +354,7 @@ describe('R-BTN-39: an answer that arrives while a claim holds the ticket', () =
     expect(deferred.status).toBe(200);
     expect(deferred.json).toMatchObject({ ok: true, deferred: true, reached: 'adjudicated' });
     expect(await question()).toEqual([expect.objectContaining({ pending_leg: 'decide', pending_option: 'a' })]);
-    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'reviewed', next_source: 'course' })]);
+    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'reviewed', next_source: 'baton' })]);
     expect(await events('arrival-unapplied')).toEqual([]);
     expect(await history('fact-arrival')).toEqual([]);
     // The hold ends; the tick applies what waited.
@@ -465,11 +465,11 @@ describe('R-BTN-116: expiry', () => {
     // bounded loop back to the station — and the clock restarts from the return.
     await setClock(T0 + 40_000);
     git.place('Q', placed('fixed', [...REVIEWED, ['fix', 'fixed']], [['review', 'ready']]));
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['Q'])).status).toBe(200);
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'fixed', person_expires_at: null })]);
     await setClock(T0 + 50_000);
     git.place('Q', placed('reviewed', [...REVIEWED, ['fix', 'fixed'], ['review', 'reviewed']], [['decide', 'ready']]));
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['Q'])).status).toBe(200);
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'reviewed', person_expires_at: T0 + 110_000 })]);
   });
 });

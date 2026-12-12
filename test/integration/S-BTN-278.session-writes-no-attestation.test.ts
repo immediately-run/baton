@@ -22,7 +22,7 @@ const station = () => rows<{ station: string }>('SELECT station FROM ticket_stat
 beforeEach(async () => {
   f = await fixture();
   atDecide(f.git, 'P');
-  expect((await f.git.post()).status).toBe(200);
+  expect((await f.git.postWithHistory(['P'])).status).toBe(200);
 });
 
 describe('S-BTN-278 a dashboard session writes no attestation (B-195, B-213)', () => {

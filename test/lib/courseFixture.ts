@@ -51,7 +51,7 @@ export async function courseFixture(at: number): Promise<CourseFixture> {
   git.add('B1', {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']], { handoff_url: 'https://example.com/handoff/B1' }));
   git.add('C1', {}, placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['fix', 'waiting', 'ci']]));
   for (let i = 1; i <= MANY; i++) git.add(`T-${String(i).padStart(3, '0')}`);
-  const posted = await git.post();
+  const posted = await git.postWithHistory(['B1', 'C1']);
   expect([posted.status, (posted as { code?: string }).code]).toEqual([200, undefined]);
 
   // A block found before a start, and one found during the run (R-BTN-126).

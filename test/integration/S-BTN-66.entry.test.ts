@@ -26,7 +26,7 @@ beforeEach(async () => {
     { id: 'roadmap-pr:codes@1', digest: 'd'.repeat(64), schema: { type: 'array', maxItems: 500, items: { $ref: 'roadmap-pr:code@1' } } },
   ] })];
   git.add('T-1', {}, AT_PR_OPEN).add('T-2', {}, AT_PR_OPEN);
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['T-1', 'T-2'])).status).toBe(200);
   await cutover();
 });
 

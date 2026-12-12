@@ -27,7 +27,7 @@ beforeEach(async () => {
   git = new Git();
   git.registry = [course(3, 3, { course: FILE })];
   git.add('R-1', { rank: 1 }, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']])).add('F-1', { rank: 2 });
-  expect((await git.post()).status).toBe(200);
+  expect((await git.postWithHistory(['R-1'])).status).toBe(200);
   await cutover();
 });
 

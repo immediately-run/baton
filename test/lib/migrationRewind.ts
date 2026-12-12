@@ -140,6 +140,15 @@ export function seedRetryDecisionMigration(sql: Pick<Store, 'exec'>): void {
     ('docs:A', 'baton:retries', 'owner', 'baton'), ('docs:A', 'legacy', 'owner', 'sync')`);
 }
 
+/** Restore the legacy position rows that migration 0191 compares with claim history. */
+export function seedLegacyPositionComparison(sql: Pick<Store, 'exec'>, prefix: string, arrived: string): void {
+  sql.exec(`UPDATE ticket_stations SET station = 'pr-open', path = ?, path_len = 1,
+    next_leg = 'review', next_source = 'course', changed_at = CASE WHEN ticket_id = 'docs:Run' THEN 25 ELSE 35 END
+    WHERE ticket_id IN ('docs:Row', 'docs:Run', 'docs:End')`, prefix);
+  sql.exec(`UPDATE ticket_stations SET station = 'reviewed', path = ?, path_len = 2, next_leg = 'fix' WHERE ticket_id = 'docs:Queue'`, arrived);
+  sql.exec('UPDATE claims SET regressed_since = 20');
+}
+
 /** Seed the pre-0178 owner decisions on an already materialized board. */
 export function seedLegacyOwnerConditions(sql: Pick<import('../../src/core/ports').Store, 'exec' | 'script'>): void {
   sql.script('DROP TABLE run_restarts; CREATE INDEX no_progress_decisions ON ticket_decisions(decision_id)');

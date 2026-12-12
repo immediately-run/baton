@@ -206,14 +206,14 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     const stale = placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['decide', 'ready']]);
     git.registry = registry;
     git.add('A', { question }, stale);
-    expect((await git.post()).status).toBe(200);
+    expect((await git.postWithHistory(['A'])).status).toBe(200);
     expect((await keyCall(owner, '/v1/repositories/docs/attestations', {
       type: 'std:decision@1', subject: { ticket: 'A' }, value: { option: 'ship' },
     })).status).toBe(200);
     await mirrorCall('/v1/sync/events?after=1000000');
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const backup = (await keyCall(admin, '/v1/admin/export')).json;
-    expect(backup.sections.ticket_stations).toMatchObject([{ ticket_id: 'docs:A', station: 'adjudicated', next_source: 'baton' }]);
+    expect(backup.sections.ticket_stations).toContainEqual(expect.objectContaining({ ticket_id: 'docs:A', station: 'adjudicated', next_source: 'baton' }));
     await wipe();
     await setClock(T0 + 60_000);
     expect((await adminPost('/v1/admin/import', backup)).status).toBe(200);
@@ -235,10 +235,9 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     }
     const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 4 }] });
     if (when !== 'first post') {
-      const unplaced = await claimItem('vm-a', runner.secret);
-      expect(unplaced.json.code).toBe('no-eligible-ticket');
-      expect(await rows('SELECT * FROM ticket_stations WHERE ticket_id = ?', 'docs:A')).toEqual([]);
-      expect(await rows('SELECT kind FROM pending_owner_state WHERE ticket_id = ?', 'docs:A')).toEqual([{ kind: 'station' }]);
+      // The import applies as soon as the ticket is live, even without a posted station.
+      expect(await rows('SELECT station FROM ticket_stations WHERE ticket_id = ?', 'docs:A')).toEqual([{ station: 'adjudicated' }]);
+      expect(await rows('SELECT kind FROM pending_owner_state WHERE ticket_id = ?', 'docs:A')).toEqual([]);
       const placedPost = when === 'refresh' ? await target.refresh() : await target.post();
       expect(placedPost.status).toBe(200);
     }

@@ -14,7 +14,7 @@ import type { Baton } from '../../src/cloudflare/baton';
 import { claimItem, cutover, Git, hbBody, ORIGIN, register, seedClaim, seedClaimLeg, sha256, syncToken, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 
-import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, seedRegressionState, seedRetryDecisionMigration, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
+import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedLegacyPositionComparison, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, seedRegressionState, seedRetryDecisionMigration, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
 import { seedAdminRunnerSql, seedLegacyReviewerSql, seedSettingsSql } from '../helpers';
 
 describe('migration 0175: S-BTN-131 core suspends', () => {
@@ -69,10 +69,7 @@ describe('migration 0191: S-BTN-18 preserves the newest recorded position', () =
     }
     await withCore((core) => core.store.transaction(() => {
       const sql = core.store;
-      sql.exec(`UPDATE ticket_stations SET station = 'pr-open', path = ?, path_len = 1,
-        next_leg = 'review', next_source = 'course', changed_at = CASE WHEN ticket_id = 'docs:Run' THEN 25 ELSE 35 END`, prefix);
-      sql.exec(`UPDATE ticket_stations SET station = 'reviewed', path = ?, path_len = 2, next_leg = 'fix' WHERE ticket_id = 'docs:Queue'`, arrived);
-      sql.exec('UPDATE claims SET regressed_since = 20');
+      seedLegacyPositionComparison(sql, prefix, arrived);
       const migration = MIGRATIONS.find((m) => m.id === 191)!;
       sql.script(migration.sql);
       migration.backfill?.(sql, (length) => new Uint8Array(length), core.now);

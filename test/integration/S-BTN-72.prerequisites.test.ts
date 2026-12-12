@@ -30,7 +30,7 @@ it('S-BTN-72: replays a posted prerequisite that gates review but not implement'
   expect((await advance({ leg: 'implement' })).status).toBe(200);
   expect((await advance({ leg: 'review', reached: 'pr-open' })).json).toMatchObject({ code: 'blocked' });
   git.place('P', review);
-  expect(await git.post()).toMatchObject({ status: 200 });
+  expect(await git.postWithHistory(['P'])).toMatchObject({ status: 200 });
   expect((await advance({ leg: 'review', reached: 'pr-open' })).status).toBe(200);
 });
 
@@ -66,8 +66,8 @@ it('S-BTN-72 and S-BTN-74: binds only the named leg and reports met and unmet in
   expect((await advance({ leg: 'review', reached: 'pr-open' })).json).toMatchObject({ code: 'blocked' });
 
   git.place('P', review).place('B', review);
-  expect(await git.post()).toMatchObject({ status: 200 });
-  expect((await why('B')).json.prerequisites).toEqual(expect.arrayContaining([
+  expect(await git.postWithHistory(['P'])).toMatchObject({ status: 200 });
+  expect((await why('B', '?leg=review')).json.prerequisites).toEqual(expect.arrayContaining([
     expect.objectContaining({ ref: 'docs:P@at:pr-open', met: true }),
     expect.objectContaining({ ref: 'docs:P@reached:pr-open', met: true }),
   ]));
@@ -159,7 +159,7 @@ it('S-BTN-82: keeps cycles and unknown tickets blocked, and retains the final pa
     .add('P', {}, review).add('W')
     .add('D', { depends_at: [{ ticket: 'P', reached: ['pr-open'] }, { ticket: 'W', done: true },
       { ticket: 'W', withdrawn: true }, { ticket: 'W', closed: true }, { ticket: 'UNKNOWN', closed: true }] });
-  expect(await git.post()).toMatchObject({ status: 200 });
+  expect(await git.postWithHistory(['P'])).toMatchObject({ status: 200 });
   expect(await rows("SELECT ref FROM ticket_blocks WHERE ticket_id IN ('docs:A', 'docs:B') ORDER BY ref")).toEqual([{ ref: 'docs:A@done' }, { ref: 'docs:B@done' }]);
   expect(await rows("SELECT seq FROM events WHERE json_extract(detail_json, '$.type') = 'baton.prerequisite-cycle'")).toHaveLength(1);
   git.close('P', 'done').close('W', 'withdrawn');
