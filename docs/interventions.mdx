@@ -6302,3 +6302,15 @@ session's commands since 00:00 with this log and with GitHub.
   - `check-operator-release`: `admin repo purge` changes the CLI surface, and the version was still 0.1.11.
 - **Resolution:** on the owner's "I approve", pushed 9e8a15aeb while no claim held the ticket: `json((SELECT …))` at three places in `src/core/repositoryPurge.ts`, and version 0.1.12. S-BTN-198's file passes on both SQLite builds (24 of 24); with the old code it fails on 3.54.1 in the same case as CI. Typecheck and lint pass. A fresh run-tests leg and CI follow.
 - **Autonomous handling:** a fix leg queued by a conflict should also read the PR's red CI and its comments; no ticket yet.
+
+## 2026-12-12 19:30 — the owner's six answers: rounds, conflicts, and the merged tickets that never closed
+
+- **Host:** bering
+- **Tickets:** B-452, B-25, B-552, B-574, B-583, B-587, B-568, B-500, B-589, and 52 merged tickets
+- **Why it was needed:** two slots stood idle because no ticket was ready. Two tickets had spent their review rounds, five approved ones were held on conflicts with main, two ended on owner questions, and tickets at `merged` never close under the sync's old CLI pin.
+- **Resolution:**
+  - **B-452, B-25:** answered `review-rounds-9` and `review-rounds-8` with `round`, with the owner key and the released CLI.
+  - **B-552, B-574, B-583, B-587, B-568:** answered their `baton.retries` with `retry`. Run-tests found each conflict and queued `fix`, so a leg resolves it and a review checks the result.
+  - **Merged tickets:** opened #865, which archives 52 of them, and #866, which moves the sync pin to 2e19f5b30. B-260 stays open: `check:spec` shows R-BTN-198 is not built. Six more stay open for want of proof or a last stage.
+  - **B-589, B-500:** recorded the owner's answers in the tickets on their branches (7411d9277, 063496e48). The Dibber skill is filed as DIB-44 (dibber#54). Neither PR is merged.
+- **Autonomous handling:** a held ticket whose branch conflicts with main should be retried into `fix` without a supervisor; no ticket yet.
