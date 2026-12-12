@@ -6178,3 +6178,16 @@ session's commands since 00:00 with this log and with GitHub.
   - Test-merged the others onto the stack. Clean: #828, #843, #857. Conflicts: #830, #832, #834, #840.
   - Gave the owner the ordered list.
 - **Autonomous handling:** -
+
+## 2026-12-12 12:54 — check: B-593's CI flaked; the merge list's PRs in CI
+
+- **Host:** bering
+- **Tickets:** B-593, B-521, B-557, B-555, B-580
+- **Why it was needed:**
+  - **B-593 (#856):** the merge agent declined because CI's `test` failed on the approved head 8b25929b6. The one failure is its own S-BTN-431 case in S-BTN-198 (local host); 4731 tests passed.
+  - **#817, #805, #804, #839:** CI is running on the stacked heads pushed at 11:5x. #828, #843 and #857 are green.
+  - The stack's full suite is running (no failures so far). Load about 4.5.
+- **Resolution:**
+  - Ran S-BTN-198 twice locally on 8b25929b6 (UI built): 12/12 each time. A CI flake, like #831's.
+  - A re-run of #856's CI is the owner's; added to the owner's list.
+- **Autonomous handling:** -
