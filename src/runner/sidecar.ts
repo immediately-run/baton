@@ -3,17 +3,22 @@ import type { BeatAnswer } from '../shared/runner-wire';
 import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
+import { STD } from '../shared/std.mjs';
+import { RUNNER_LEG_KIND, type RunnerProtocol } from '../shared/runnerProtocol';
 import { BatonRefusal } from './api';
 import type { MachineLocks } from './machineLocks';
+import type { Executor, ExecutorActivity, Handle } from './executor';
 import type { RunnerOptions } from './runner';
 import { ageWords, legActivity, msg, sleep } from './log';
 import { StateFile, leaseLostFrom, type PersistedClaim, type RunnerState } from './state';
 import { freshSecret } from './home';
 
 export type EndSettlement = (body: Record<string, unknown>, refusal: BatonRefusal) => Record<string, unknown> | null;
+type PendingEnd = { body: Record<string, unknown>; settle?: EndSettlement };
 
 /** §6.3: the sidecar's cadence — every beat 2 minutes. */
 export const BEAT_MS = 2 * 60_000;
+const protocol: RunnerProtocol = { leg_kinds: [RUNNER_LEG_KIND], output_schemas: Object.keys(STD) };
 /** B-86: how many beats one claim attempt spends making the server's record of the declaration
  *  match the list the claim will carry — one for a fresh or legacy runner, one for the change it
  *  settles (review round 4, finding 4). */
@@ -36,6 +41,7 @@ type SidecarOptions = Pick<RunnerOptions, 'api' | 'apiFor' | 'stateFile' | 'host
   'harness' | 'activityPaths' | 'capabilities' | 'capabilityChecks' | 'profile' | 'testHarness' | 'courses' | 'readCourses' | 'repository' | 'legNeeds' | 'queue'> & {
   /** R-BTN-107 (B-429): what the runner's executor provides for the courses it serves. */
   provides?: (courses: RunnerOptions['courses']) => string[];
+  executor: Pick<Executor, 'source' | 'activity'>;
   beatEvery: number;
   concurrency: number;
   now: () => number;
@@ -54,7 +60,7 @@ interface HeartbeatClaim {
   readonly sessionLinkSeq: number;
   readonly legFinishedSeq: number | null;
   readonly legLineAt: number | null;
-  readonly heartbeatLeg: { claimId: number; ticket: string; leg: string | null; legAt: number; running: boolean } | null;
+  readonly heartbeatLeg: { claimId: number; ticket: string; leg: string | null; legAt: number; running: boolean; handle?: Handle } | null;
   readonly legReady?: { seq: number; ready_at: number } | null;
   acceptHeartbeatReports(linkSeq: number | undefined, finishedSeq: number | undefined, readySeq?: number): void;
   applyGitView(view: unknown): void;
@@ -94,7 +100,7 @@ export class Sidecar {
   private rekeySecret: string | null = null;
   /** The ends Baton never answered (the network went with the lease), by claim: retried on
    *  every beat. */
-  private pendingEnds = new Map<number, { body: Record<string, unknown>; settle?: EndSettlement }>();
+  private pendingEnds = new Map<number, PendingEnd>();
   /** B-86: the capabilities the beats declare — null until the grant is known; a restart reads
    *  what the last process settled (state.ts's `declared`) rather than asking again. */
   private declared: string[] | null;
@@ -260,9 +266,12 @@ export class Sidecar {
     const placementPaused = Boolean(this.claims().placementPaused);
     const courses = this.courses();
     const provides = this.o.provides?.(courses) ?? [];
+    const lastActivityAt = this.reportLiveness(live);
     const body: Record<string, unknown> = {
       hostname: this.o.hostname, session_name: this.o.session, harness: this.o.harness, kind: 'vm',
       capabilities: declaring,
+      protocol,
+      ...(lastActivityAt != null ? { last_activity_at: lastActivityAt } : {}),
       // R-BTN-107 (B-429): the executor's own statement, matched beside the declaration.
       ...(provides.length ? { executor: { provides: [...new Set(provides)] } } : {}),
       // B-253 (R-BTN-72): the runner's own statement about itself, opaque — the CLI's pinning
@@ -450,23 +459,10 @@ export class Sidecar {
     }
     for (const x of live) {
       const running = x.heartbeatLeg;
-      if (!running) continue;
-      x.applyGitView(byId.get(running.claimId)?.git ?? null);
-      // B-108: the liveness line — while a leg call is in flight, each beat says how long it has
-      // run and how old its newest activity signal is, so an operator watches a wedge form (and
-      // the leg's ceiling approach) instead of silence. Advice for the operator's eye, never a
-      // detector: the stub concludes its agent; this line only makes the wait visible.
-      if (running.running && running.leg != null) {
-        const leg = running.leg;
-        // B-407: a signal last written before the leg began is not this leg's activity — a host
-        // store an executor's sandbox never writes read "21478m ago" all of 2026-11-28.
-        const signals = [...legActivity(x.checkout, running.ticket, leg, this.o.activityPaths), ...(x.legLineAt != null ? [{ name: 'drained-line', at: x.legLineAt }] : [])]
-          .filter((s) => s.at >= running.legAt);
-        const newest = signals.reduce((a, b) => (b.at > a.at ? b : a), { name: '', at: 0 });
-        this.o.log(`baton: ${running.ticket}'s ${leg} has run ${ageWords(this.o.now() - running.legAt)}; newest activity ${newest.at > 0 ? `${ageWords(this.o.now() - newest.at)} ago (${newest.name})` : 'not seen since the leg began'}`);
-      }
+      if (running) x.applyGitView(byId.get(running.claimId)?.git ?? null);
     }
-    this.deliverMessages(answer.messages ?? [], live);
+    const recovering = new Set(answered.filter((c) => this.state.keptEnd(c.id)).map((c) => c.ticket_id));
+    this.deliverMessages(answer.messages ?? [], live, recovering);
     // R-BTN-6 (B-188): a claim Baton lists that this runner's state does not hold — a lost state
     // file, a claim granted on a request whose answer never came — is ended `released:lease-lost`,
     // loudly, never left to idle. Not one a claim request still out may be granting, one whose
@@ -475,7 +471,7 @@ export class Sidecar {
     if (steady && epoch === this.claims().epoch && this.claims().pendingRequests === 0) {
       const mine = new Set(this.claims().live.map((x) => x.claimId));
       for (const [id, c] of byId) {
-        if (mine.has(id) || this.pendingEnds.has(id) || this.claims().persisted.some((p) => p.id === id)) continue;
+        if (mine.has(id) || this.pendingEnds.has(id) || this.state.keptEnd(id) || this.claims().persisted.some((p) => p.id === id)) continue;
         this.o.log(`baton: Baton lists claim ${id} on ${String(c.ticket_id ?? '?')}, which this runner does not hold — ending it released:lease-lost (R-BTN-6)`);
         await this.endQuietly(id, { end_reason: 'released:lease-lost', next: null });
       }
@@ -484,7 +480,36 @@ export class Sidecar {
     if (!live.length) for (const id of this.toAck.splice(0)) await this.o.api.ack(id).catch(() => {});
   }
 
-  private deliverMessages(messages: BeatAnswer['messages'], live: readonly HeartbeatClaim[]): void {
+  /** R-BTN-72: the same advisory sample feeds the log and heartbeat, never lease decisions. */
+  private reportLiveness(live: readonly HeartbeatClaim[]): number | null {
+    const executor = this.o.executor;
+    let latest: number | null = null;
+    for (const x of live) {
+      const running = x.heartbeatLeg;
+      if (x.ended || x.lost || !running?.running || running.leg == null) continue;
+      const { ticket, leg, legAt, handle } = running;
+      const signals: ExecutorActivity[] = [];
+      if (handle) {
+        try {
+          const activity = executor.activity?.(handle);
+          if (activity) signals.push(activity);
+        } catch { /* Missing advice must not interrupt a heartbeat. */ }
+      }
+      if (x.legLineAt != null) signals.push({ name: 'drained-line', at: x.legLineAt });
+      if (executor.source === 'builtin') signals.push(...legActivity(x.checkout, ticket, leg, this.o.activityPaths));
+      const now = this.o.now();
+      let newest: ExecutorActivity | undefined;
+      for (const signal of signals) {
+        if (Number.isSafeInteger(signal.at) && signal.at > 0 && signal.at >= legAt && signal.at <= now
+          && (!newest || signal.at > newest.at)) newest = signal;
+      }
+      if (newest && (latest == null || newest.at > latest)) latest = newest.at;
+      this.o.log(`baton: ${ticket}'s ${leg} has run ${ageWords(now - legAt)}; newest activity ${newest ? `${ageWords(now - newest.at)} ago (${newest.name})` : `not seen (${executor.source})`}`);
+    }
+    return latest;
+  }
+
+  private deliverMessages(messages: BeatAnswer['messages'], live: readonly HeartbeatClaim[], recovering: ReadonlySet<string>): void {
     for (const m of messages) {
       // R-BTN-119 (B-188): a release names its ticket — it stops that claim alone.
       const target = m.kind === 'release' ? this.slotFor(live, m.payload?.ticket_id) : null;
@@ -497,6 +522,9 @@ export class Sidecar {
         this.o.log(`baton: message ${m.kind}${m.payload?.reason ? ` (${m.payload.reason})` : ''} received${about ? ` for ${about}` : ''}`);
       }
       if (m.kind === 'release') {
+        // A timeout end acknowledges its own release. An idle ack here would let the saved
+        // outcome bypass Baton's delivered-timeout guard before we replay it.
+        if (m.payload?.reason === 'leg-timeout' && m.payload.ticket_id && recovering.has(m.payload.ticket_id)) continue;
         // A release message's payload reason is one of §6.5's own ('requested', 'owner-cancel',
         // 'provider-suspended') — it names the end directly. (A releasing owner bar arrives
         // the same way, as a release message — §11's heartbeat bars carry no release flag.)
@@ -585,19 +613,42 @@ export class Sidecar {
     // An end already parked for this claim keeps its own body — a re-end here must never
     // overwrite a done or suspended end the wire ate.
     if (this.pendingEnds.has(claimId)) return;
+    const pending = { body };
     try {
-      await this.o.api.end(claimId, body);
+      await this.sendEnd(claimId, pending);
     } catch (e) {
-      if (e instanceof BatonRefusal && e.code === 'claim-ended') return;
       if (e instanceof BatonRefusal && (e.code === 'unavailable' || e.status >= 500)) {
-        this.parkEnd(claimId, body);
+        this.parkEnd(claimId, pending.body);
         return;
       }
       if (e instanceof BatonRefusal) {
-        this.o.log(`baton: the orphaned claim ${claimId} was refused (${e.message})`);
+        if (e.code !== 'claim-ended') this.o.log(`baton: the orphaned claim ${claimId} was refused (${e.message})`);
+      } else {
+        this.parkEnd(claimId, pending.body);
         return;
       }
-      this.parkEnd(claimId, body);
+    }
+    this.state.forgetKeptEnd(claimId);
+  }
+
+  private async sendEnd(claimId: number, pending: PendingEnd): Promise<void> {
+    try {
+      await this.o.api.end(claimId, pending.body);
+    } catch (e) {
+      if (!(e instanceof BatonRefusal)) throw e;
+      const kept = this.state.keptEnd(claimId);
+      let replacement: Record<string, unknown> | null | undefined;
+      if (kept && e.ruleCode === 'leg-timeout' && pending.body.end_reason !== 'released:leg-timeout') {
+        // Match the live path: only keep audit and provenance. The hand-off already ran.
+        const { scope_exceeded, local_order } = pending.body;
+        replacement = { end_reason: 'released:leg-timeout', scope_exceeded, local_order };
+      } else {
+        replacement = pending.settle?.(pending.body, e);
+      }
+      if (!replacement) throw e;
+      if (kept) this.state.rememberKeptStop(claimId, null, replacement);
+      pending.body = replacement;
+      await this.o.api.end(claimId, replacement);
     }
   }
 
@@ -704,20 +755,15 @@ export class Sidecar {
   private async retryEnd(): Promise<void> {
     for (const [claimId, pending] of this.pendingEnds) {
       try {
-        try {
-          await this.o.api.end(claimId, pending.body);
-        } catch (e) {
-          const replacement = e instanceof BatonRefusal ? pending.settle?.(pending.body, e) : null;
-          if (!replacement) throw e;
-          // If the replacement itself loses transport, retry it, not the refused envelopes.
-          pending.body = replacement;
-          await this.o.api.end(claimId, replacement);
-        }
-        this.pendingEnds.delete(claimId);
+        await this.sendEnd(claimId, pending);
       } catch (e) {
-        if (e instanceof BatonRefusal && e.code === 'claim-ended') this.pendingEnds.delete(claimId);
-        else this.o.log(`baton: retrying the end Baton never answered (${msg(e)})`);
+        if (!(e instanceof BatonRefusal && e.code === 'claim-ended')) {
+          this.o.log(`baton: retrying the end Baton never answered (${msg(e)})`);
+          continue;
+        }
       }
+      this.state.forgetKeptEnd(claimId);
+      this.pendingEnds.delete(claimId);
     }
   }
   async settleDeclaration(): Promise<boolean> {

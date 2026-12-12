@@ -136,7 +136,7 @@ describe('plan: one request per command', () => {
     const text = 'Approve the release';
     const p = plan('owner', ['need', 'met', 'docs', 'B-1', '2', text]);
     expect(p).toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/B-1/needs/met', body: { index: 2, text } });
-    expect(matchAction(p.method, p.path, p.body)?.action).toMatchObject({
+    expect(matchAction(p.method, p.stopLookup ? p.path.replace('{to_runner_id}', '7') : p.path, p.body)?.action).toMatchObject({
       id: 'owner.need-met', callers: [{ principal: 'owner', scope: 'repository' }, { principal: 'human', scope: 'instance' }],
     });
     expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '0', text])).toThrow('positive integer');
@@ -151,32 +151,32 @@ describe('plan: one request per command', () => {
       ]),
       ['adoption.confirm', 'admin', 'adoption', 'confirm', 'docs:A', '--yes'],
       ['repo.cutover', 'admin', 'repo', 'cutover', 'docs', '--yes'],
-      ['scope.resolve', 'admin', 'scope', 'resolve', '1'],
-      ['scope.resolve', 'owner', 'scope', 'resolve', 'docs', '1'],
+      ['scope.resolve', 'scope', 'resolve', '1'],
       ['repo.accept-post', 'admin', 'repo', 'accept-post', 'docs', 'a'.repeat(40)],
-      ['repo.resync', 'admin', 'repo', 'resync', 'docs'],
-      ['repo.resync', 'owner', 'repo', 'resync', 'docs'],
+      ['repo.resync', 'repo', 'resync', 'docs'],
       ['ticket.resolve', 'ticket', 'resolve', 'docs:R3-1', 'retry'],
-      ['owner.resolve-all', 'owner', 'resolve', 'docs', '--decision', 'baton.retries', '--all', 'retry'],
+      ['owner.resolve-all', 'repo', 'resolve', 'docs', 'retry', '--yes'],
       ['runner.status-request', 'runner', 'status', '7'],
-      ['runner.wind-down', 'runner', 'wind-down', '7', '--repository', 'docs'],
+      ['runner.wind-down', 'runner', 'wind-down', '7'],
       ['leg.stop', 'leg', 'stop', 'docs:A', '--yes'],
       ['ticket.hold', 'ticket', 'hold', 'docs:A'],
-      ['ticket.unhold', 'ticket', 'unhold', 'docs:A', '--admin'],
+      ['ticket.unhold', 'ticket', 'unhold', 'docs:A'],
       ['ticket.expedite', 'ticket', 'expedite', 'docs:A', '--clear'],
     ];
     const ids = ACTIONS.filter((a) => listsSession(a) && a.effect !== 'read' && !a.sessionOnly).map((a) => a.id);
     expect([...new Set(commands.map(([id]) => id))].sort()).toEqual(ids.sort());
     for (const [id, role, ...args] of commands) {
       const p = plan(role, [...args, '--json']);
-      const hit = matchAction(p.method, p.path, p.body);
+      const hit = matchAction(p.method, p.stopLookup ? p.path.replace('{to_runner_id}', '7') : p.path, p.body);
       expect(hit?.action.id).toBe(id);
       if (hit?.action.effect === 'destructive') expect(p).toMatchObject({ body: { confirm: true }, confirm: { yes: true } });
     }
     expect(plan('leg', ['stop', 'docs:A'])).toMatchObject({ stopLookup: '/v1/repositories/docs/tickets/A', confirm: { yes: false } });
-    expect(() => plan('admin', ['repo', 'resync', 'docs', '--force'])).toThrow('not a flag');
+    expect(() => plan('leg', ['stop', 'docs:A', '--admin'])).toThrow('not a flag');
+    expect(() => plan('ticket', ['hold', 'docs:A', '--admin'])).toThrow('not a flag');
+    expect(() => plan('repo', ['resync', 'docs', '--force'])).toThrow('not a flag');
     expect(() => plan('runner', ['status', 'NaN'])).toThrow('positive integer');
-    expect(() => plan('owner', ['scope', 'resolve', 'docs'])).toThrow('positive integer');
+    expect(() => plan('scope', ['resolve', 'docs'])).toThrow('positive integer');
   });
 
   it('admin commands', () => {
@@ -377,8 +377,8 @@ describe('plan: one request per command', () => {
       .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { restart: 'retry' } });
     expect(plan('ticket', ['resolve', 'docs:R3-1', 'grant'], key))
       .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { restart: 'grant' } });
-    expect(plan('owner', ['resolve', 'docs', '--decision', 'baton.retries', '--all', '--station', 'filed', '--since', '2026-11-27T00:00:00Z', '--dry-run', 'park'], key))
-      .toEqual({ method: 'POST', path: '/v1/owner/docs/resolve', body: { decision: 'baton.retries', answer: 'park', station: 'filed', since: '2026-11-27T00:00:00Z', dry_run: true } });
+    expect(plan('repo', ['resolve', 'docs', '--station', 'filed', '--since', '2026-11-27T00:00:00Z', '--dry-run', 'park'], key))
+      .toEqual({ method: 'POST', path: '/v1/repositories/docs/resolve', body: { decision: 'baton.retries', answer: 'park', station: 'filed', since: '2026-11-27T00:00:00Z', dry_run: true } });
     expect(plan('owner', ['resolve', 'docs', 'docs:R3-1', 'baton:stalled', 'park'], key).path).toBe('/v1/owner/docs/tickets/docs%3AR3-1/resolve');
     expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries'], key)).toThrow("one of the decision's options is required");
     expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton.retries', 'retry', 'extra'], key)).toThrow('no further argument');
@@ -793,11 +793,17 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     const file = join(dir, 'owner.key');
     createApiKey(file);
     const cli = join(import.meta.dirname, '..', '..', 'cli', 'baton.mjs');
-    const version = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'package.json'), 'utf8')).version;
+    const fetchOffline = `const fetchReal = globalThis.fetch;
+      globalThis.fetch = (url, init) => new URL(url).hostname === 'registry.npmjs.org'
+        ? Promise.reject(new Error('offline')) : fetchReal(url, init);`;
+    const run = (...args: string[]) => spawnSync('node', [
+      '--import', `data:text/javascript,${encodeURIComponent(fetchOffline)}`, cli, ...args,
+    ], { encoding: 'utf8' });
     // The owner path: refused before anything else, with the pinned command for the same argv.
-    const refused = spawnSync('node', [cli, 'owner', 'grants', 'baton', '-i', file, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
+    const refused = run('owner', 'grants', 'baton', '-i', file, '--url', 'http://127.0.0.1:1');
     expect(refused.status).toBe(2);
-    expect(refused.stderr).toContain(`npx --yes @immediately-run/baton@${version} owner grants baton -i ${file}`);
+    expect(refused.stderr).toContain(`npx --yes '@immediately-run/baton@<version>' owner grants baton -i ${file}`);
+    expect(refused.stderr).toContain('npm view @immediately-run/baton version');
     expect(refused.stderr).toContain('working tree');
     // Round 1: the suggested command survives a copy-paste — a key path with a space in it
     // arrives shell-quoted, not as two arguments.
@@ -805,11 +811,11 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     mkdirSync(spaced);
     const spacedKey = join(spaced, 'owner.key');
     createApiKey(spacedKey);
-    const quoted = spawnSync('node', [cli, 'owner', 'grants', 'baton', '-i', spacedKey, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
+    const quoted = run('owner', 'grants', 'baton', '-i', spacedKey, '--url', 'http://127.0.0.1:1');
     expect(quoted.status).toBe(2);
     expect(quoted.stderr).toContain(`-i '${spacedKey}'`);
     // The administrator path refuses the same way.
-    const admin = spawnSync('node', [cli, 'admin', 'state', '-i', file, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
+    const admin = run('admin', 'state', '-i', file, '--url', 'http://127.0.0.1:1');
     expect(admin.status).toBe(2);
     expect(admin.stderr).toContain('B-138');
     // --dev overrides: the failure past the guard is the request's own (nothing listens there).
@@ -826,7 +832,7 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     }
     // Round 1: a --dev that sits in a *value* position is that value, not the override —
     // `--capabilities --dev` names the capability string "--dev", and the guard still refuses.
-    const asValue = spawnSync('node', [cli, 'owner', 'grant', 'baton', '--capabilities', '--dev', '-i', file, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
+    const asValue = run('owner', 'grant', 'baton', '--capabilities', '--dev', '-i', file, '--url', 'http://127.0.0.1:1');
     expect(asValue.status).toBe(2);
     expect(asValue.stderr).toContain('working tree');
     // The other roles still run from a checkout: a read signed with any granted key is the
@@ -836,16 +842,51 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     expect(board.stderr).not.toContain('working tree');
   }, 30_000);
 
+  it('S-BTN-428: workingTreeRefusal pins the newest published version not above the checkout', async () => {
+    const registry = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      'dist-tags': { latest: '999.0.0' },
+      versions: { '0.1.8': {}, '0.1.4': {}, '999.0.0': {}, 'not-semver': {} },
+    }));
+    try {
+      const refusal = main(['admin', '-i', 'unused key', 'repos']);
+      await expect(refusal).rejects.toThrow('0.1.8 is the newest published version');
+      await expect(refusal).rejects.toThrow('outside the Baton checkout: npx can select the local package here');
+      await expect(refusal).rejects.toThrow("npx --yes @immediately-run/baton@0.1.8 admin -i 'unused key' repos");
+      expect(registry).toHaveBeenCalledExactlyOnceWith('https://registry.npmjs.org/%40immediately-run%2Fbaton', {
+        headers: { Accept: 'application/vnd.npm.install-v1+json' }, redirect: 'error', signal: expect.any(AbortSignal),
+      });
+    } finally {
+      registry.mockRestore();
+    }
+  });
+
+  // S-BTN-97 (command tree): these operator writes keep their released-CLI requirement.
+  it.each([
+    { noun: 'scope', verb: 'resolve', args: ['1'] },
+    { noun: 'repo', verb: 'resync', args: ['baton'] },
+    { noun: 'repo', verb: 'resolve', args: ['baton', 'retry', '--dry-run'] },
+  ])('$noun $verb requires a released CLI without --dev', ({ noun, verb, args }) => {
+    const cli = join(import.meta.dirname, '..', '..', 'cli', 'baton.mjs');
+    const refused = spawnSync(process.execPath, [cli, noun, '--url', 'http://127.0.0.1:1', verb, ...args], { encoding: 'utf8' });
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toMatch(/working tree.*\(B-138\)/);
+  });
+
   it('main() refuses in-process the same way; --dev reaches the request', async () => {
     const file = join(dir, 'owner.key');
     createApiKey(file);
-    await expect(main(['owner', 'grants', 'baton', '-i', file, '--url', ORIGIN])).rejects.toThrow(/working tree/);
-    await expect(main(['admin', 'open', '-i', file, '--url', ORIGIN])).rejects.toThrow(/npx --yes @immediately-run\/baton@/);
-    // A value-position --dev is not the override in-process either.
-    await expect(main(['owner', 'grant', 'baton', '--capabilities', '--dev', '-i', file, '--url', ORIGIN])).rejects.toThrow(/working tree/);
-    // `owner sign`'s message (-m) and its paths after `--` are values too (B-127's command).
-    await expect(main(['owner', '-i', file, 'sign', '-m', '--dev', '--', 'a'])).rejects.toThrow(/working tree/);
-    await expect(main(['owner', '-i', file, 'sign', '-m', 'msg', '--', '--dev'])).rejects.toThrow(/working tree/);
+    const registry = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ versions: { '999.0.0': {} } }));
+    try {
+      await expect(main(['owner', 'grants', 'baton', '-i', file, '--url', ORIGIN])).rejects.toThrow(/working tree/);
+      await expect(main(['admin', 'open', '-i', file, '--url', ORIGIN])).rejects.toThrow("npx --yes '@immediately-run/baton@<version>'");
+      // A value-position --dev is not the override in-process either.
+      await expect(main(['owner', 'grant', 'baton', '--capabilities', '--dev', '-i', file, '--url', ORIGIN])).rejects.toThrow(/working tree/);
+      // `owner sign`'s message (-m) and its paths after `--` are values too (B-127's command).
+      await expect(main(['owner', '-i', file, 'sign', '-m', '--dev', '--', 'a'])).rejects.toThrow(/working tree/);
+      await expect(main(['owner', '-i', file, 'sign', '-m', 'msg', '--', '--dev'])).rejects.toThrow(/working tree/);
+    } finally {
+      registry.mockRestore();
+    }
     // --dev: the guard passes and the request itself goes out.
     const was = globalThis.fetch;
     const outWrite = process.stdout.write;
@@ -867,7 +908,8 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
       await expect(main(['owner', ...args, '--dev'])).rejects.toThrow(/working tree/);
-      expect(sent).not.toHaveBeenCalled();
+      expect(sent).toHaveBeenCalledExactlyOnceWith('https://registry.npmjs.org/%40immediately-run%2Fbaton', expect.anything());
+      sent.mockClear();
       for (const text of ['--json', '--approve release  ', '--url', '--home', '-i', '--dev', '--']) {
         await expect(main(['owner', '--dev', ...args, text])).resolves.toBe(0);
         expect(sent).toHaveBeenLastCalledWith(`${ORIGIN}/v1/owner/docs/tickets/B-1/needs/met`, expect.objectContaining({

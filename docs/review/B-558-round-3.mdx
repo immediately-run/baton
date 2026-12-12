@@ -1,0 +1,11 @@
+---
+title: B-558 review round 3
+description: Findings and fix dispositions for the Dibber store settings change.
+---
+
+[Round 3](https://github.com/immediately-run/baton/pull/807#pullrequestreview-6283320244)
+reviewed `3fc8ba67f2bee048c99465b7ba44313fe4bb2ae6`. Verdict: changes (three blockers).
+
+- [Quoted YAML id omitted from the projection](https://github.com/immediately-run/baton/pull/807#discussion_r4875129386): fixed. Baton defers a missing dependency only when the pinned Dibber check reports the same missing dependency. The quoted-id fixture passes Dibber and fails Baton.
+- [Quoted page marker hides a projection refusal](https://github.com/immediately-run/baton/pull/807#discussion_r4875129409): fixed. Baton defers a duplicate only if Dibber reports it for the same pair of files. The quoted-page fixture passes Dibber and fails Baton; the ordinary duplicate still fails Dibber and prevents sync from posting.
+- [Global refusal and migration prerequisite](https://github.com/immediately-run/baton/pull/807#discussion_r4875129428): owner decision, still open. No legacy-key refusal or refusal scenario was added.

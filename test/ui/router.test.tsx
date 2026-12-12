@@ -4,6 +4,7 @@
 // hidden from an owner's session; back lands on the screen it left; a repository `repo.list`
 // does not carry draws §11.4's repository refusal, and `ReadGate` the entity's.
 import { afterEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { SCREENS, isScreenPath } from '../../src/core/screens';
 import { SCREEN_COMPONENTS } from '../../src/dashboard/app/App';
@@ -26,6 +27,28 @@ const shell = (role: 'administrator' | 'owner' = 'administrator') => mockFetch({
 });
 
 describe('the router (B-221 item 1)', () => {
+  it('S-BTN-426: serves exactly the canonical paths listed in R-BTN-155', () => {
+    const peopleSpec = readFileSync('spec/BATON_SPEC/11-people.md', 'utf8');
+    const table = peopleSpec.split('- **The screens.**')[1].split('  Access and Rules')[0];
+    const paths = (list: string) => Array.from(list.matchAll(/`(\/[^`\n]*)`/g), (match) => match[1]);
+    const [root, arena, tenant] = table.split(/\n  - /).slice(1);
+    const [prefix, ...arenaPaths] = paths(arena);
+    expect(SCREENS.map((s) => s.path).sort()).toEqual([
+      ...paths(root), ...arenaPaths.map((p) => prefix + p), ...paths(tenant),
+    ].sort());
+    expect(Object.keys(SCREEN_COMPONENTS).sort()).toEqual(SCREENS.map((s) => s.id).sort());
+  });
+
+  it('replaces an old in-app link with its canonical URL', async () => {
+    shell();
+    renderApp('/');
+    await screen.findByRole('heading', { name: 'Repositories' });
+    act(() => navigate('/repositories/docs/settings?from=bookmark'));
+    expect(await screen.findByRole('heading', { name: 'Rules' })).toBeDefined();
+    expect(window.location.pathname + window.location.search).toBe('/repositories/docs/rules?from=bookmark');
+    act(() => window.history.back());
+    expect(await screen.findByRole('heading', { name: 'Repositories' })).toBeDefined();
+  });
   it('resolves every screens.ts path to its screen, and back', () => {
     for (const s of SCREENS) {
       const path = pathOf(s.id, PARAMS);

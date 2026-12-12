@@ -30,6 +30,7 @@ export interface TicketRow {
   reasons: string[];
   detail: Record<string, unknown>;
   eligible_runners?: RunnerName[];
+  protocol_refusals?: (RunnerName & { missing_protocol: string[] })[];
   failed_rule?: string | null;
 }
 
