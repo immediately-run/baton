@@ -1,0 +1,56 @@
+---
+id: B-595
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-595 — Remove Baton from the docs repository: its arena wiring, sync workflows, scripts and checks"
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [docs]
+description: "The docs repository's half of docs leaving Baton (the owner, 2026-12-11): remove .baton/, the three Baton sync workflows, the Baton client, sync, mirror, worker and seat scripts with their tests, and check-baton from its CI, so docs neither syncs to nor reads Baton."
+updated: 2026-12-11
+needs:
+  - "person:owner retires docs on the production Baton"
+---
+
+**Brief:** the owner, 2026-12-11, in the bering supervisor's session: docs "should be removed entirely, as if it
+were never added to the baton server in the first place", and "yes" to a ticket for the docs repository's own
+cleanup. Baton's side is [B-593](B-593.mdx) (purge).
+
+**Spec:** none: a change to the docs repository, not to Baton.
+
+**Depends on:** none. The owner's retirement of docs comes first (the `needs:` line).
+
+### What changes
+
+In the docs repository:
+
+1. Remove `.baton/` (`baton.json`, `tickets.mjs`, the courses).
+2. Remove the workflows `baton-sync.yml`, `baton-mirror.yml` and `baton-cli-sync.yml`. This is a `.github/` change,
+   which the owner approved with this ticket; the PR names each file.
+3. Remove the scripts that talk to Baton (`baton-sync`, `baton-mirror`, `baton-client`, `baton-courses`,
+   `baton-worker`, `baton-agent.sh`, `baton-seats`, `lib/batonClient.mjs`, `check-baton`, `test-baton`), their
+   tests, and their `package.json` entries; and the `check-baton` step from CI.
+4. Where docs' own roadmap and skills (for example `.claude/skills/next-roadmap-item`) tell an agent to use Baton,
+   say what replaces it. Closed roadmap pages and specs stay as the record they are.
+
+### Exit criteria
+
+- [ ] `git grep -nE "baton-(sync|mirror|client|courses|worker|seats)|check-baton|test-baton|\.baton/"` in docs
+      matches only closed roadmap pages and specs.
+- [ ] docs' CI is green on the PR.
+
+### Trust
+
+No new input; it removes Baton's credentials' uses from docs' workflows. No secret is read, printed or changed: the
+owner deletes docs' Baton secrets in GitHub's settings after the merge, which the PR lists by name.
+
+### Invariants
+
+- docs' own checks and site build keep passing.
+
+## Status
+
+_filed 2026-12-11 with the owner's ruling on docs; the id is Baton's sequence._

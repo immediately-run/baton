@@ -3,7 +3,9 @@
 // course): its version, the version a runner must declare (rule 9), its skill and its course
 // file. A posted file that fails `validateCourse` keeps the previous one in force and is listed
 // under Needs you; with no previous one there is nothing to keep, so the post is refused.
-import { executorTypesOf } from './executorCaps';
+import { arenaCapabilityTypes, executorTypesOf } from './executorCaps';
+import { canonicalJson } from './policy';
+import { parseCapabilityTypes, type CapabilityTypes } from './capabilityTypes';
 import { validateCourse, type CourseViolation } from './course';
 import { graphOf, legNeedsOf, personLegsOf, resolveLeg } from './graph';
 import { BatonError } from './http';
@@ -268,7 +270,8 @@ export class Courses {
    *  passes is written whole and its refusal cleared; each whose file fails keeps the row it had
    *  and is recorded under Needs you. A failing course with no row in force refuses the post:
    *  its tickets would have no course. Returns the refused course ids. */
-  apply(repo: string, registry: RegistryEntry[], sha: string, now: number): string[] {
+  apply(repo: string, registry: RegistryEntry[], sha: string, now: number, types?: CapabilityTypes): string[] {
+    const arena = types === undefined ? undefined : parseCapabilityTypes(types);
     const listed = JSON.stringify(registry.map((e) => e.id));
     this.c.store.exec('DELETE FROM courses WHERE repository_id = ? AND id NOT IN (SELECT value FROM json_each(?))', repo, listed);
     this.c.store.exec('DELETE FROM course_refusals WHERE repository_id = ? AND course_id NOT IN (SELECT value FROM json_each(?))', repo, listed);
@@ -281,7 +284,7 @@ export class Courses {
     for (const e of registry) {
       const violations: CourseViolation[] = e.oversized
         ? [{ rule: 'bound', path: '', message: `the course file is over ${COURSE_FILE_MAX_BYTES} bytes` }]
-        : validateCourse(e.course);
+        : validateCourse(e.course, arena);
       if (!violations.length) violations.push(...this.ownSchemaViolations(repo, e, meter));
       // R-BTN-67, R-BTN-142: a file missing a leg an owner's required bar names — by its name or a
       // `renamed_from` — is held until an owner updates or drops the bar.
@@ -320,11 +323,15 @@ export class Courses {
         if (v.length) { faults.set(e.id, v); changed = true; }
       }
     }
+    const typesChanged = types !== undefined && canonicalJson(arenaCapabilityTypes(this.c.store, repo)) !== canonicalJson(types);
     for (const e of registry) {
       const violations = faults.get(e.id)!;
       if (violations.length) {
         if (!this.get(repo, e.id)) {
           throw new BatonError('invalid-params', `registry: ${e.id}'s course file fails R-BTN-69 and no earlier one is in force — ${storedViolations(violations).slice(0, 3).map((v) => `${v.path || '(file)'}: ${v.message}`).join('; ')}`);
+        }
+        if (typesChanged) {
+          throw new BatonError('invalid-params', `capability_types: cannot change while ${e.id}'s course file is refused — ${violations[0].path}: ${violations[0].message}`);
         }
         this.c.store.exec(
           `INSERT INTO course_refusals (repository_id, course_id, version, snapshot_sha, refused_at, violations) VALUES (?, ?, ?, ?, ?, ?)
@@ -361,6 +368,7 @@ export class Courses {
           repo, x.id, e.id, x.digest, JSON.stringify(x.schema), now, sha);
       }
     }
+    if (typesChanged) this.c.store.exec('UPDATE board_head SET capability_types = ? WHERE repository_id = ?', JSON.stringify(types), repo);
     return refused;
   }
 

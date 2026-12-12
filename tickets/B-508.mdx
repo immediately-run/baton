@@ -29,7 +29,7 @@ Baton can only hold a ticket that a board post names, so work Baton must start i
 
 1. **Baton-born tickets** (§4.1): created by Baton in one transaction; ids `<parent>.j<n>` (with the 64-character fallback); numbers from a per-parent R-BTN-199 sequence of kind `job-<h>`, taken by Baton itself, with the floor from recorded files; `refused: reserved-id` for a posted id of that form or an arena parent's id, with a migration that first lists any existing ids of that form for the owner; claimable from creation; read from Baton's record (the parent's body, the job's fields), with no `path`; `v<n>` versions; no `ticket.changed` while it has no file. The sync never creates, closes or drops one.
 2. **Parents** (§5.1): a parent course declares `jobs` and no legs, validated with the course file; arena parents under `parents` in `.baton/baton.json`; `fields`, `overlap`, `backlog`, `on_hold`, `key_window`, `retention`, `expect_every`; a parent's change voids its open selection; open jobs follow a course change, paced at 50 a minute per course.
-3. **The trigger request** (§5.3) with `manual`: `POST …/parents/{parent}/triggers`, keys scoped to `(parent, source)`, only final outcomes and `queued` remembered, the digest kept with the key (`key-conflict`), `too-old`, fields validated through `src/core/validate.ts`; `baton job start <parent>` (with fields; `--input` is B-509's); the parent's page's start. Who may send one, as §5.3 says.
+3. **The trigger request** (§5.3) with `manual`: `POST …/parents/{parent}/triggers`, keys scoped to `(parent, source)`, only final outcomes and `queued` remembered, the digest kept with the key (`key-conflict`), `too-old`, fields validated through `src/core/validate.ts`; `baton job start <parent>` (with fields; `--input` is B-509's). Who may send one, as §5.3 says, for the credentials Baton has today: an owner's signed or human-only key. A start from the dashboard (B-76's owner sign-in) and a member's start (B-338) are [B-592](B-592.mdx)'s.
 4. **Outcomes** (§8.4): exactly one final outcome per trigger key; `queued`; the transient answers counted per parent and minute.
 5. **Bounds** (§8.1, §8.2): the per-parent and tenant rates, counted at the front in the tenant's ingest object, not the object that serves claims; accepted triggers batched to the coordinator at most once a second; at most 1,000 open jobs per tenant (`refused: capacity`, transient); jobs under R-BTN-149's caps, one generation below their parent.
 6. **Retention and export** (§8.3, §4.4): the last `retention.jobs` jobs in full, failed ones for `failed_days`, daily counts for a year; R-BTN-88's `born_tickets`, `trigger_keys`, `trigger_outcomes` and `backlogs`, restored by import.
@@ -40,6 +40,7 @@ Not here: schedules (R3-1259), payloads and outputs (B-509), receivers (B-510), 
 Selecting and stalling jobs, and their grouped failure reports (§9 rows 8, 9, 14 and 18), are
 [B-592](B-592.mdx)'s, after B-352 and B-472; §9 row 13 (`same_payload_as`, matched by payload digest)
 is [B-509](B-509.mdx)'s, which holds payloads.
+The parent page's start button and members' starts are B-592's too, after B-76 and B-338 (the owner, 2026-12-11).
 
 **Split, 2026-12-11** (the owner, in the supervisor's session, "Yes" to splitting B-508 and moving
 row 13 to B-509), after the implement leg found the parts above waiting on B-352 and B-472 and row 13
