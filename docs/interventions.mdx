@@ -6165,3 +6165,16 @@ session's commands since 00:00 with this log and with GitHub.
   - `stacksuite.sh` runs one full suite on the stack after #763 and #801 land.
   - The drain (SIGTERM to the runner, and vltava2's) starts when the stack is green. Then the merges, rebuilding the stack on main if it moved, the CLI build and the restart.
 - **Autonomous handling:** -
+
+## 2026-12-12 12:52 — the owner merges outside the factory: ordered PR list; stacked heads pushed
+
+- **Host:** bering
+- **Tickets:** B-521, B-557, B-555, B-580, B-552, B-573, B-446, B-596, B-574, B-583, B-587, B-568, B-581
+- **Why it was needed:** the owner asked for the baton PRs no running leg works on (only B-120's run-tests ran), to merge outside the factory, in merge order.
+  - #763 merged 11:26 (`land.sh --finish`).
+  - #801: `land.sh` hit a new conflict with #763 (`claims.ts`), and CI on a31bf6bc0 fails the CLI-surface check (bump package.json and the lockfile).
+- **Resolution:**
+  - Pushed the drain-window stack's commits to the four branches (fast-forwards; no claims), so they merge cleanly in order: #817 13e70c0ea, #805 d714b338e, #804 1c145bed6, #839 3c1a71af6.
+  - Test-merged the others onto the stack. Clean: #828, #843, #857. Conflicts: #830, #832, #834, #840.
+  - Gave the owner the ordered list.
+- **Autonomous handling:** -
