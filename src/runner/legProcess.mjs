@@ -48,11 +48,33 @@ function verifySource(root, blobs) {
   if (count !== Object.keys(blobs).length) throw new Error('the verified source tree is incomplete');
 }
 
-async function runSourced(ctx, id, source, standard) {
-  const git = (...argv) => execFileSync('git', ['-C', ctx.checkout, ...argv], {
+function courseGit(checkout, ...argv) {
+  return execFileSync('git', ['-C', checkout, ...argv], {
     env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0' },
     stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000, killSignal: 'SIGKILL', maxBuffer: 16 << 20,
   });
+}
+
+async function runPinned(ctx, run) {
+  const { course_sha: sha, course, leg } = ctx;
+  if (!/^[0-9a-f]{40}$/.test(sha) || ![course, leg].every((name) => /^[a-z][a-z0-9-]*$/.test(name))) {
+    throw new Error('invalid pinned course instructions path');
+  }
+  const path = `.baton/courses/${course}/legs/${leg}.md`;
+  if (!/^100(644|755) blob /.test(courseGit(ctx.checkout, 'ls-tree', sha, '--', path).toString())) return run(ctx);
+  const dir = mkdtempSync(join(tmpdir(), 'baton-course-instructions-'));
+  try {
+    ctx.instructions = join(dir, `${leg}.md`);
+    writeFileSync(ctx.instructions, courseGit(ctx.checkout, 'show', `${sha}:${path}`), { mode: 0o400 });
+    process.env.BATON_INSTRUCTIONS = ctx.instructions;
+    return await run(ctx);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function runSourced(ctx, id, source, standard) {
+  const git = (...argv) => courseGit(ctx.checkout, ...argv);
   const base = `.baton/courses/${id}/legs`;
   const leg = ctx.leg;
   if (![id, leg].every((name) => /^[a-z][a-z0-9-]*$/.test(name))) throw new Error('invalid sourced leg name');
@@ -61,8 +83,8 @@ async function runSourced(ctx, id, source, standard) {
     if (!/^[0-9a-f]{40}$/i.test(sha)) throw new Error('the leg has no verified home snapshot');
     return sha;
   };
-  const instructionsSha = snapshot('course');
-  const overridesSha = snapshot('overrides');
+  const instructionsSha = ctx.course_sha ?? snapshot('course');
+  const overridesSha = ctx.course_sha ?? snapshot('overrides');
   const entries = (sha) => git('ls-tree', '-z', sha, '--', `${base}/`).toString().split('\0').filter(Boolean);
   const find = (rows, match) => rows.flatMap((row) => {
     const [meta, name] = row.split('\t');
@@ -183,7 +205,9 @@ try {
   if (call === 'stations') args[0] = { ...args[0], closed: new Set(args[0].closed), done: new Set(args[0].done) };
   const result = call === 'run' && args[0]?.sourced_course_id
     ? await runSourced(args[0], args[0].sourced_course_id, source, typeof mod.standard === 'function' ? mod.standard : (ctx) => fn.call(owner, ctx))
-    : await fn.apply(owner, args);
+    : call === 'run' && args[0]?.course_sha
+      ? await runPinned(args[0], (ctx) => fn.call(owner, ctx))
+      : await fn.apply(owner, args);
   finish({ ok: true, result: result === undefined ? null : result }, 0);
 } catch (e) {
   finish({ ok: false, error: e instanceof Error ? e.message : String(e), errorType: call === 'run' || call === 'close' ? legErrorType(e) : undefined, aborted: stop.signal.reason === undefined ? null : String(stop.signal.reason) }, stop.signal.reason === undefined ? 4 : 5);

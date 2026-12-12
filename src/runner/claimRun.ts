@@ -5,13 +5,13 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { verifySignedCommit, nodeKeygen } from '../shared/commitSign.mjs';
-import { controlGroupsOf, groupUnchangedAt } from '../defaults/signed-control';
+import { CONTROL_GROUPS, controlGroupsOf, groupUnchangedAt } from '../defaults/signed-control';
 import { checkRaise, dispositionOf, errorClassOf, raiseRestarts, SEVERITIES, type ConditionDeclaration } from '../core/conditionTypes';
 import type { ScopeAction } from '../core/scope';
 import { BatonRefusal, batonUnreachable } from './api';
 import { outsideScope, pushesBetween, readRefState, type RefState } from './audit';
 import { CourseSourceUnavailable } from '../defaults/cli';
-import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
+import { sourceContext, advanceHome, claimScratch, courseOf, courseSourceAt, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
 import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { awaitKeptStop, SessionLifecycle, startObserved } from './lifecycle';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
@@ -157,7 +157,7 @@ interface LegExecution {
   run: number;
 }
 
-type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' |
+type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' | 'courseCommit' | 'followCourseBranch' |
   'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'signalGraceMs' | 'auditRefs'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
   beatEvery: number;
   homeScope: readonly string[];
@@ -666,7 +666,7 @@ export class ClaimRun {
     const want = named != null && named !== '' ? named : this.o.courses.length === 1 ? this.o.courses[0].course : null;
     if (want == null) throw new Error(`the claim names no course and this runner declares ${this.o.courses.length} (${this.o.courses.map((c) => c.course).join(', ')}) — the runner never guesses which course a claim is on`);
     // The snapshot must carry it — `courseOf`'s refusal is what makes a moved course loud.
-    return courseOf(this.o.home, claim.snapshot_sha as string, want);
+    return courseOf(this.o.home, this.o.courseCommit ?? claim.snapshot_sha, want);
   }
 
   /** B-183 (§4.5): whether the claim's ticket still reads at the version the claim names. The
@@ -951,15 +951,28 @@ export class ClaimRun {
         }
         return await this.finish(claimId, { end_reason: 'released:cannot-finish:spec', reached: claim.station, detail: signedControl.error, ...(claim.legs?.[0] ? { next: claim.legs[0] } : {}) }, null);
       }
-      // B-127 (round 1, the course group): the course's graph and its leg scripts load — one
-      // coherent tree — at the commit the record named and this runner verified; with the gate
-      // off, the pre-adoption baseline, or a group that gates nothing, that is the claim's
-      // snapshot itself. A course the signed commit does not carry refuses here (stale-board,
-      // unpenalised): an unsigned course change keeps the last signed course in force, and a
-      // course no owner signed does not run.
+      // The signed course group still governs executable bytes (B-127). In branch mode its
+      // verified commit is the effective course tree; a fixed pin must agree with the group.
       const courseSha = typeof signedControl.course === 'string' && signedControl.course !== '' ? signedControl.course : claim.snapshot_sha as string;
       const settingsSha = signedControl.agent_command || String(claim.snapshot_sha);
-      course = await loadCourse(this.o.home, courseSha, this.claimCourse(claim), settingsSha, claim.course_source);
+      const selected = this.claimCourse(claim);
+      const pin = this.o.courseCommit;
+      // The operator's pin also has to satisfy any owner-signed control already in force.
+      if (pin && claim.control?.required && (
+        courseSourceAt(this.o.home, pin, selected) !== courseSourceAt(this.o.home, settingsSha, selected) ||
+        git(this.o.home, ['diff', '--name-only', pin, courseSha, '--', ...CONTROL_GROUPS.course]).trim() !== ''
+      )) throw new Error(`course pin ${pin} differs from the verified course control`);
+      if (pin && claim.control?.required && git(this.o.home, ['diff', '--name-only', pin,
+        signedControl.overrides ?? claim.snapshot_sha, '--', ...CONTROL_GROUPS.overrides]).trim() !== '') {
+        throw new Error(`course pin ${pin} differs from the verified override control`);
+      }
+      if (reattached && typeof reattached.ctx.course_sha === 'string' && reattached.ctx.course_sha !== pin) {
+        throw new Error('the runner course pin changed since the reattached leg started');
+      }
+      if (this.o.followCourseBranch && !courseSourceAt(this.o.home, settingsSha, selected)) {
+        this.o.log(`baton: warning: course ${selected} follows branch ${claim.default_branch ?? '(default)'} (resolved to ${courseSha.slice(0, 10)}): unpinned, no trust check — for development only; pin a commit for production`);
+      }
+      course = await loadCourse(this.o.home, pin ? claim.snapshot_sha : courseSha, selected, settingsSha, claim.course_source, pin);
       if (course.warning) this.o.log(course.warning);
       // B-228: the legs start from the snapshot's code — the home fast-forwarded to it when it
       // can be; otherwise it runs as it stands, and the log says why. A reattached leg's tree is
@@ -986,7 +999,7 @@ export class ClaimRun {
     // at the snapshot — so concurrent legs never write one tree, and its audit reads its own refs.
     if (!reattached && this.checkout !== this.o.home) {
       try {
-        await prepareClone(this.o.home, this.checkout, String(claim.snapshot_sha), typeof claim.default_branch === 'string' && claim.default_branch !== '' ? claim.default_branch : null);
+        await prepareClone(this.o.home, this.checkout, String(claim.snapshot_sha), typeof claim.default_branch === 'string' && claim.default_branch !== '' ? claim.default_branch : null, course.pinnedHomeSha);
       } catch (e) {
         this.o.log(`baton: ${ticket}'s checkout ${this.checkout} could not be prepared (${msg(e)})`);
         dropCourse(course.scratch);

@@ -74,7 +74,8 @@ export async function handoff() { return null; }
   };
   // `standard` is exported for a sourced course's run (B-139): the runner's leg process loads
   // the leg's overrides itself and calls the course's own run.
-  return `import { makeLeg } from './src/defaults/stub-runtime.ts';
+  return `/*! @baton-course-pin-aware */
+import { makeLeg } from './src/defaults/stub-runtime.ts';
 export const { run, close, handoff, readsOnly, standard } = makeLeg(${JSON.stringify(config)});
 `;
 }
@@ -126,7 +127,7 @@ export function overrideSource(b: BuiltIn, leg: string): string {
   const { ask, tests } = spec;
   return `// The \`${leg}\` leg of the \`${b.id}\` course as this repository implements it (BATON_SPEC R-BTN-131).
 // \`baton repo init --override ${leg}\` wrote it; it is yours, and init never rewrites it. The standard
-// leg script beside it (${leg}.mjs) loads this file from the claim's snapshot and calls its \`run\` in
+// leg script beside it (${leg}.mjs) loads this file from the runner's selected course commit and calls its \`run\` in
 // place of its own, keeping its own \`close\`, so the closing marker the course reads is always the
 // standard one.
 //

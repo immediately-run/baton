@@ -523,7 +523,7 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
     for (const [n] of saved) delete process.env[n];
     process.env.BATON_TOKEN = 'tok-vm-a'; // a credential, so the run gets as far as its beats
     try {
-      const running = runMain(['--home', dir, '--test-harness', '--beat-every', '50', '--session', 'courses-probe', ...argv], {
+      const running = runMain(['--home', dir, '--follow-course-branch', '--test-harness', '--beat-every', '50', '--session', 'courses-probe', ...argv], {
         log: (l) => lines.push(l),
         fetch: () => {}, // the home's snapshot is never needed: no ticket is claimable
         env, // B-170: the host configuration this run reads, pinned by the test

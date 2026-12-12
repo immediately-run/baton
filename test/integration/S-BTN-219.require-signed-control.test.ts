@@ -76,12 +76,13 @@ async function sync(): Promise<{ code: number; lines: string[] }> {
 }
 
 /** A runner against this test's Baton (S-BTN-26's shape), its log captured. */
-function makeRunner(log: string[]) {
+function makeRunner(log: string[], courseCommit?: string) {
   return testRunner({
     home: dir,
     capabilities: [...capabilitiesOf(['agent-venue'])],
     session: `s203-${Date.now()}`, courses: [{ course: 'create-pr', version: 3 }], stateFile: join(tmpdir(), `baton-s203-${process.pid}-${Date.now()}.json`),
     beatEvery: 60_000, log: (l) => log.push(l),
+    courseCommit,
   });
 }
 
@@ -152,6 +153,27 @@ async function scaffold(ceremony = true): Promise<{ baseline: string; filed: str
 }
 
 describe('S-BTN-219 require_signed_control', () => {
+  it('S-BTN-430 refuses a pin whose override differs from verified control', async () => {
+    await scaffold();
+    const path = '.baton/courses/create-pr/legs/implement.run.mjs';
+    write(path, 'export const run = () => { throw new Error("must not run the old override"); };');
+    const pin = commit('owner', 'old override');
+    write(path, 'export const run = () => { throw new Error("must not run the newer override either"); };');
+    commit('owner', 'new override in force');
+    await tick();
+    expect((await keyCall(ownerHttp, '/v1/owner/docs/settings', { require_signed_control: true }, 'PUT')).status).toBe(200);
+    expect((await sync()).code).toBe(0);
+    const log: string[] = [];
+    const runner = makeRunner(log, pin);
+    try {
+      expect(await runner.runOnce()).toMatchObject({ end_reason: 'released:stale-board' });
+      expect(log.join('\n')).toContain(`course pin ${pin} differs from the verified override control`);
+      expect(await rows('SELECT COUNT(*) AS n FROM claim_legs')).toEqual([{ n: 0 }]);
+    } finally {
+      runner.stop();
+    }
+  }, 120_000);
+
   it('S-BTN-220: a human merge lands a runner-written brief without making it owner-signed', async () => {
     const human = 4242;
     expect((await keyCall(ownerHttp, '/v1/owner/docs/policy', {

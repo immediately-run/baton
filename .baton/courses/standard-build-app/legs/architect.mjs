@@ -6137,13 +6137,13 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
     async run(ctx) {
       const sha3 = ctx.snapshot?.sha;
       if (typeof sha3 !== "string" || sha3 === "") throw new LegError("error.spec", "the leg has no snapshot to read its override at");
-      const graphSha = ctx.signed_control?.course || sha3;
+      const graphSha = ctx.course_sha ?? (ctx.signed_control?.course || sha3);
       const graphPath = `.baton/courses/${course}/course.json`;
       if (!spec.tests && (!ctx.reads_only || !ctx.review_store) && hasPath(ctx.checkout, graphSha, graphPath) && JSON.parse(show(ctx.checkout, graphSha, graphPath)).legs?.[leg]?.reads_only === true) {
         throw new LegError("error.spec", "this runner cannot enforce reads_only (R-BTN-183)");
       }
       const overrideSha = ctx.signed_control?.overrides;
-      const readSha = !spec.tests && typeof overrideSha === "string" && overrideSha !== "" ? overrideSha : sha3;
+      const readSha = ctx.course_sha ?? (!spec.tests && typeof overrideSha === "string" && overrideSha !== "" ? overrideSha : sha3);
       if (!hasPath(ctx.checkout, readSha, overridePath)) return standard2(ctx);
       const dir = mkdtempSync3(join7(tmpdir3(), "baton-override-"));
       try {
@@ -6206,10 +6206,10 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
   let preparedFix;
   const signedCourse = ctx.signed_control?.course;
-  const courseSha = typeof signedCourse === "string" && signedCourse !== "" ? signedCourse : sha3;
+  const courseSha = ctx.course_sha ?? (typeof signedCourse === "string" && signedCourse !== "" ? signedCourse : sha3);
   let reviewLimit;
   if (course === "create-pr" && leg === "review") {
-    const graphSha = ctx.replay?.against ?? sha3;
+    const graphSha = ctx.replay?.against ?? ctx.course_sha ?? sha3;
     const graph = ctx.graph ?? (ctx.sourced_course === true ? { legs: shipped.reviewMaxRuns != null ? { review: { max_runs: shipped.reviewMaxRuns } } : {} } : JSON.parse(show(ctx.checkout, graphSha, `.baton/courses/${course}/course.json`)));
     const limits2 = graph.legs;
     reviewLimit = (limits2 instanceof Map ? limits2.get("review")?.maxRuns : limits2?.review?.max_runs) ?? (ctx.sourced_course === true ? void 0 : readReviewDefault(show(ctx.checkout, graphSha, REVIEW_DEFAULTS_PATH)));
@@ -6726,7 +6726,7 @@ function lockfileChanged(home, tree, snapshot) {
 function gateScript(ctx, course, shipped, sha3) {
   let script = "test";
   try {
-    const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.checkout, sha3, `.baton/courses/${course}/course.json`, 1024 * 1024));
+    const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.checkout, ctx.course_sha ?? sha3, `.baton/courses/${course}/course.json`, 1024 * 1024));
     if (file && typeof file.test_script === "string" && /^[\w:.+-]{1,64}$/.test(file.test_script)) script = file.test_script;
   } catch {
   }
@@ -6924,6 +6924,7 @@ export {
   run,
   standard
 };
+/*! @baton-course-pin-aware */
 /*! Bundled license information:
 
 xmlchars/xml/1.0/ed5.js:
