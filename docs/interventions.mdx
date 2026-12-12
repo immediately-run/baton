@@ -6232,3 +6232,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** each approved head failed CI once on a timing test that passes locally (S-BTN-198; S-BTN-242), so the merge legs declined.
 - **Resolution:** `gh run rerun --failed` on runs 48958127975 (#856) and 48924993649 (#831), on the owner's "yes, rerun them". `rerun856831.sh` retries B-593 and B-581 once each re-run passes, so their merge legs run again.
 - **Autonomous handling:** -
+
+## 2026-12-12 15:49 — docs confirmed gone from the registry
+
+- **Host:** -
+- **Tickets:** B-566, B-595
+- **Why it was needed:** the owner ran `repo retire docs` ("docs is not registered"), then `admin repos`: "docs is missing".
+- **Resolution:** #858 removes the docs-removal need from B-566 and B-595 (`merge858.sh`).
+- **Autonomous handling:** -
