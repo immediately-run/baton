@@ -3,7 +3,7 @@ id: B-469
 status: available
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/826]
 title: B-469 — The working-tree refusal names an unpublished release, so its pinned command cannot run
 depends_on: []
 tags: [roadmap-item]
@@ -48,3 +48,5 @@ No new input. The refusal's text is the CLI's own output. Choosing the version m
 
 - The working-tree guard stays as it is: an owner or administrator key is still refused from a git working tree unless `--dev` is passed ([security model](../docs/security-model.mdx), mitigation 17; B-138). Only the text of the refusal changes.
 - The printed command never names a version that is not a published release.
+
+_2026-12-11: available, https://github.com/immediately-run/baton/pull/826._
