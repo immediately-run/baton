@@ -6292,3 +6292,13 @@ session's commands since 00:00 with this log and with GitHub.
   - `merge3.sh` merged #835 (b1d50d8d6), #858 (755ed5f01) and #862 (880c9c71a) at 16:51, after green CI and the guard.
   - After the sync: answered `depend` on B-580 (1774) and B-588 (1777), and retried B-566 (1797). All three are suspended on dependencies; B-597 is ready.
 - **Autonomous handling:** a ticket whose only PR changed the spec should not close while its code steps are open; no ticket yet.
+
+## 2026-12-12 17:43 — #856: the CI failure fixed by hand on the ticket's branch
+
+- **Host:** bering, vltava2
+- **Tickets:** B-593
+- **Why it was needed:** vltava2's fix leg (e26ca49d5) resolved only the conflict with main. Two causes of red CI remained:
+  - S-BTN-431: `json_set` took `json_group_array` through a scalar subquery, where SQLite does not guarantee the JSON subtype. The statement stored a string on 3.54.1 and an array on 3.53.4.
+  - `check-operator-release`: `admin repo purge` changes the CLI surface, and the version was still 0.1.11.
+- **Resolution:** on the owner's "I approve", pushed 9e8a15aeb while no claim held the ticket: `json((SELECT …))` at three places in `src/core/repositoryPurge.ts`, and version 0.1.12. S-BTN-198's file passes on both SQLite builds (24 of 24); with the old code it fails on 3.54.1 in the same case as CI. Typecheck and lint pass. A fresh run-tests leg and CI follow.
+- **Autonomous handling:** a fix leg queued by a conflict should also read the PR's red CI and its comments; no ticket yet.
