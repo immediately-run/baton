@@ -107,6 +107,7 @@ import { createHash } from "node:crypto";
 
 // src/core/decisionTypes.ts
 var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
+var DECISION_TYPE_NAME = "std:decision@1";
 var OWNER_QUESTION_SCHEMA = "std:owner-question@1";
 var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
 var DEPENDENCY_OUTPUT = ["implement", "dependency"].join("-");
@@ -1129,6 +1130,36 @@ var MAX_SIGNED_BODY = 1 << 20;
 var SSHSIG_MAGIC = new TextEncoder().encode("SSHSIG");
 
 // src/core/policy.ts
+var KNOBS = [
+  "approvers.members",
+  "approvers.trust",
+  "approvers.policy",
+  "human_key",
+  "human_identity",
+  "grants.default_trust",
+  "grants.one_per_domain",
+  "grants.trusted_domain",
+  "refs.default_branch",
+  "refs.tags",
+  "refs.other",
+  "refs.baton",
+  "refs.legs",
+  "paths.protected",
+  "paths.control",
+  "paths.tickets",
+  "merge.trusted",
+  "merge.reviews",
+  "merge.checks",
+  "tickets.created",
+  "repos.unlisted",
+  "outbox.git",
+  "outbox.source",
+  "inputs.board",
+  "attestations",
+  "readings",
+  "floors"
+];
+var HISTORICAL_KNOBS = [...KNOBS, "authorship", "leg_state", "inputs.answers"];
 var COOPERATIVE = {
   approvers: { members: ["owner"], trust: ["owner"], policy: ["owner"] },
   human_key: "any",
@@ -1141,13 +1172,14 @@ var COOPERATIVE = {
     legs: ["runner", "trusted-runner", "human"]
   },
   paths: { protected: [], control: "any", tickets: "any" },
-  merge: { trusted: false, reviews: { count: 0, distinct: [] }, checks: "optional" },
-  authorship: "any",
+  merge: { trusted: false, reviews: { count: 0 }, checks: "optional" },
+  floors: [],
   tickets: { created: "filed" },
   outbox: {
-    git: { deliverers: ["courier"], trust: "any" }
+    git: { deliverers: ["courier"], trust: "any" },
+    source: { deliverers: ["runner"] }
   },
-  inputs: { board: ["sync-key", "ci-identity", "machine"], answers: "git" },
+  inputs: { board: ["sync-key", "ci-identity", "machine"] },
   // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
   // executor's `service:` key.
   attestations: {
@@ -1157,7 +1189,8 @@ var COOPERATIVE = {
     "std:approval@1": ["human"],
     "std:branch-deletion@1": ["baton"],
     "std:arrival@1": ["runner", "sync"],
-    "std:evidence@1": ["sync"]
+    "std:evidence@1": ["sync"],
+    [DECISION_TYPE_NAME]: ["sync", "human", "owner", "member"]
   },
   readings: { "*": { writers: ["admin", "instrument", "runner"] } }
 };
@@ -1173,19 +1206,30 @@ var PROTECTED = {
     other: ["trusted-runner", "human"]
   },
   paths: { protected: [], control: "human", tickets: "approval" },
-  merge: { trusted: true, reviews: { count: 2, distinct: ["trust_domain", "model_family"] }, checks: "required" },
+  merge: { trusted: true, reviews: { count: 2 }, checks: "required" },
   tickets: { created: "proposed" },
   outbox: {
-    git: { deliverers: ["trusted-runner"], trust: "trusted" }
+    git: { deliverers: ["trusted-runner"], trust: "trusted" },
+    source: { deliverers: [] }
   },
-  inputs: { board: ["sync-key", "ci-identity"], answers: "attestation" },
-  attestations: { ...COOPERATIVE.attestations, "std:arrival@1": ["runner"] }
+  inputs: { board: ["sync-key", "ci-identity"] },
+  attestations: { ...COOPERATIVE.attestations, "std:arrival@1": ["runner"], [DECISION_TYPE_NAME]: ["human"] }
 };
-var PROTECTED_SIGNED = { ...PROTECTED, human_key: "hardware", authorship: "signed" };
+var PROTECTED_HARDWARE = { ...PROTECTED, human_key: "hardware" };
 var PLAIN_GIT = {
   ...COOPERATIVE,
-  inputs: { board: ["sync-key", "machine"], answers: "git" }
+  inputs: { board: ["sync-key", "machine"] }
 };
+var GUARANTEE_NAMES = [
+  "control-paths-human",
+  "tickets-approved",
+  "independent-review",
+  "human-gates",
+  "human-gates-hardware",
+  "board-from-trusted"
+];
+var OLD_GUARANTEES = ["no-runner-lands", "trusted-domain-separate", "signed-authorship"];
+var LEGACY_GUARANTEES = [...GUARANTEE_NAMES, ...OLD_GUARANTEES];
 var PROTECTION_WINDOW_MS = 24 * 36e5;
 
 // src/shared/std.mjs
