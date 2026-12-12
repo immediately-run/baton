@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The version of the package this CLI ships in — the pin the B-138 refusal names. `cli/` reads
+/** The version of the package this CLI ships in. `cli/` reads
  *  the checkout's package.json, the bundled `dist/` the package's own; null when neither reads. */
 /** @returns {string | null} */
 export function packageVersion() {
