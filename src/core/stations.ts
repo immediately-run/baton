@@ -94,6 +94,14 @@ export class Stations {
       if (!g) continue;
       const prev = t.station;
       const given = stations.get(id.slice(repo.length + 1));
+      // A returning ticket may have missed the registry change while off the live board.
+      if (prev) {
+        const station = this.renamePosition(id, g, prev.station);
+        if (station !== prev.station) {
+          prev.station = station;
+          prev.to_end = g.toEnd.get(station) ?? 0;
+        }
+      }
       if (!given && prev) continue;
       const station = prev?.station ?? g.start;
       const path = prev ? JSON.parse(prev.path) as Step[] : [];
@@ -211,6 +219,15 @@ export class Stations {
        FROM ticket_stations s LEFT JOIN board_head h ON h.repository_id = ? WHERE s.ticket_id = ?`, repositoryOf(id), id)[0];
   }
 
+  /** R-BTN-64: the accepted graph renames the visit, without recording a traversal. */
+  private renamePosition(id: string, g: Graph, stored: string): string {
+    const station = resolveStation(g, stored) ?? stored;
+    if (station !== stored) {
+      this.exec('UPDATE ticket_stations SET station = ?, to_end = ? WHERE ticket_id = ?', station, g.toEnd.get(station) ?? 0, id);
+    }
+    return station;
+  }
+
   /**
    * R-BTN-83, course changes: a queued leg the course file in force no longer has leaving the
    * ticket's station waits on `course-changed`, overriding its posted state, and is listed under
@@ -279,13 +296,15 @@ export class Stations {
     }
     for (const t of this.rows<{ id: string; station: string; next_leg: string | null }>(
       `SELECT t.id, s.station, s.next_leg FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
-       WHERE t.repository_id = ? AND t.course_id = ? AND s.next_leg IS NOT NULL`, repo, course)) {
-      const leg = resolveLeg(g, t.next_leg!) ?? t.next_leg!;
+       WHERE t.repository_id = ? AND t.course_id = ?`, repo, course)) {
+      const station = this.renamePosition(t.id, g, t.station);
+      if (t.next_leg == null) continue;
+      const leg = resolveLeg(g, t.next_leg) ?? t.next_leg;
       if (leg !== t.next_leg) {
         this.exec('UPDATE ticket_stations SET next_leg = ? WHERE ticket_id = ?', leg, t.id);
         this.exec('UPDATE ticket_next_legs SET leg = ? WHERE ticket_id = ? AND leg = ?', leg, t.id, t.next_leg);
       }
-      if (!leaves(g, leg, t.station)) this.courseChanged(t.id, leg, this.c.now());
+      if (!leaves(g, leg, station)) this.courseChanged(t.id, leg, this.c.now());
     }
   }
 

@@ -111,6 +111,30 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     expect((await claimItem('test', w3.secret, { ticket_id: 'docs:T-3' })).status).toBe(200);
   });
 
+  it('a station rename carries a held claim and an unheld queue, even without a posted position', async () => {
+    const w1 = await register('vm-a');
+    const w2 = await register('vm-b');
+    const held = await claimItem('vm-a', w1.secret, { ticket_id: 'docs:T-1' });
+    expect(held.status).toBe(200);
+    const { reviewed, ...stations } = roadmapPr.stations;
+    const renamed = (station: string) => station === 'reviewed' ? 'checked' : station;
+    const legs = Object.fromEntries(Object.entries(roadmapPr.legs).map(([id, leg]) => [id, {
+      ...leg, from: leg.from.map(renamed), to: renamed(leg.to),
+    }]));
+    git.registry = [course(4, 3, { course: { ...roadmapPr, stations: { ...stations, checked: { ...reviewed, renamed_from: 'reviewed' } }, legs } })];
+    delete git.stations['T-1'];
+    delete git.stations['T-2'];
+    expect(await git.post()).toMatchObject({ status: 200 });
+    expect(await rows('SELECT station, path_len, next_leg FROM ticket_stations ORDER BY ticket_id')).toEqual([
+      { station: 'checked', path_len: 2, next_leg: 'fix' },
+      { station: 'checked', path_len: 4, next_leg: 'fix' },
+    ]);
+    expect((await beat('vm-a', w1.secret)).json.claim).toMatchObject({ station: 'checked' });
+    expect(await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-2' })).toMatchObject({
+      status: 200, json: { station: 'checked', legs: ['fix'] },
+    });
+  });
+
   it('a file that no longer has the claim’s station: the heartbeat says unknown', async () => {
     const w1 = await register('vm-a');
     const c1 = (await claimItem('vm-a', w1.secret, { ticket_id: 'docs:T-1' })).json;

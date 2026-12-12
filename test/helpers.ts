@@ -556,7 +556,7 @@ type ClaimSeed = {
   ticket_id: string; runner_id: number; request_id: string; nonce: string; snapshot_sha: string | null;
   claimed_at: number; status: string; ended_at?: number | null; end_reason?: string | null; station?: string;
   start_path?: string; course_id?: string; confirmed_at?: number; ended_at_sha?: string | null;
-  end_observation?: number; leg?: string; fence_pending?: number; reap_after?: number;
+  end_observation?: number; leg?: string; fence_pending?: number; reap_after?: number; resume_json?: string;
 };
 /** Seed an already-held claim (or a historical claim) when allocation itself is not under test. */
 export function seedClaim(runnerId: number, ticket: string, at?: number): Promise<number>;

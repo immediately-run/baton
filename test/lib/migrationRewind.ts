@@ -146,6 +146,8 @@ export function seedLegacyPositionComparison(sql: Pick<Store, 'exec'>, prefix: s
     next_leg = 'review', next_source = 'course', changed_at = CASE WHEN ticket_id = 'docs:Run' THEN 25 ELSE 35 END
     WHERE ticket_id IN ('docs:Row', 'docs:Run', 'docs:End')`, prefix);
   sql.exec(`UPDATE ticket_stations SET station = 'reviewed', path = ?, path_len = 2, next_leg = 'fix' WHERE ticket_id = 'docs:Queue'`, arrived);
+  sql.exec("DELETE FROM ticket_stations WHERE ticket_id = 'docs:Missing'");
+  sql.exec("DELETE FROM ticket_next_legs WHERE ticket_id = 'docs:Missing'");
   sql.exec('UPDATE claims SET regressed_since = 20');
 }
 

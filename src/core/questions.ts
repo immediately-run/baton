@@ -14,6 +14,7 @@ import { BatonError } from './http';
 import { DECISION_TYPE_NAME, qualify } from './validate';
 import { repositoryOf } from './registry';
 import { resolveLeg, resolveStation, type Graph } from './graph';
+import { HELD_CLAIMS_SQL } from './blocks';
 import { validate, PATTERN_STEPS_MAX } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
 import { GIT_EVIDENCE_TYPE, type PostedAttestation, type PostedQuestion, type PostedTicket } from './board';
@@ -426,9 +427,7 @@ export class Questions {
          AND (q.answered_at IS NULL OR q.leg != s.next_leg)
          AND EXISTS (SELECT 1 FROM tickets t WHERE t.id = s.ticket_id)
          AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = s.ticket_id)
-         AND NOT EXISTS (SELECT 1 FROM claims cl WHERE cl.ticket_id = s.ticket_id
-           AND (cl.status = 'active' OR (cl.status = 'completed' AND cl.confirmed_at IS NULL)
-             OR (cl.status = 'reaped' AND cl.fence_pending = 1)))`)[0]?.d ?? null;
+         AND NOT EXISTS (SELECT 1 FROM claims cl WHERE cl.ticket_id = s.ticket_id AND (${HELD_CLAIMS_SQL}))`)[0]?.d ?? null;
   }
 
   // ── the arrival itself ───────────────────────────────────────────────────────────────────

@@ -68,6 +68,16 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
     expect(await git.refresh()).toMatchObject({ confirmed: 1 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBe(t);
     expect(await rows(`SELECT kind FROM events WHERE claim_id = ? AND kind = 'advanced'`, c.claim_id)).toHaveLength(7);
+
+    // The archive preceded /end, but if the ticket returns it is already at Baton's end.
+    const position = () => rows(`SELECT station, path, next_leg FROM ticket_stations WHERE ticket_id = 'docs:T-1'`);
+    const path = [...run[6][1]!, ['review', 'reviewed'], ['merge', 'merged']].map(([leg, reached]) => ({ leg, reached }));
+    const merged = [{ station: 'merged', path: JSON.stringify(path), next_leg: null }];
+    expect(await position()).toEqual(merged);
+    git.add('T-1'); // The repost implies filed, not merged.
+    expect(await git.post({ closed: [] })).toMatchObject({ status: 200 });
+    expect(await position()).toEqual(merged);
+    await never();
   });
 
   it('a closure reported before the claim’s latest advance does not confirm a later done: only a newer one does', async () => {

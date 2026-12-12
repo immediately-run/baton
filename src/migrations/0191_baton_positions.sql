@@ -76,13 +76,13 @@ END;
 -- has a timestamp and can reaffirm that pair without finishing another leg.
 WITH candidates AS (
   SELECT t.id AS ticket_id, t.snapshot_sha, c.id AS claim_id, c.start_path,
-    l.seq, l.to_station AS station, l.finished_at AS at, l.started_observation AS observation, 0 AS is_end
+    l.seq, l.to_station AS station, l.finished_at AS at, l.started_observation AS observation, 0 AS is_end, NULL AS next_leg
   FROM tickets t JOIN claims c ON c.ticket_id = t.id AND c.course_id = t.course_id
   JOIN claim_legs l ON l.claim_id = c.id
   WHERE l.finished_at IS NOT NULL AND l.to_station IS NOT NULL
   UNION ALL
   SELECT t.id, t.snapshot_sha, c.id, c.start_path,
-    NULL, c.station, c.ended_at, COALESCE(c.end_observation, 0), 1
+    NULL, c.station, c.ended_at, COALESCE(c.end_observation, 0), 1, json_extract(c.resume_json, '$.next')
   FROM tickets t JOIN claims c ON c.ticket_id = t.id AND c.course_id = t.course_id
   WHERE c.status = 'completed' AND c.confirmed_at IS NULL AND c.ended_at IS NOT NULL AND c.station <> ''
     AND c.station = COALESCE(
@@ -102,15 +102,15 @@ WITH candidates AS (
   )) AS path
   FROM ranked r WHERE r.rank = 1
 )
-INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_source, snapshot_sha, observation, changed_at)
-SELECT ticket_id, station, path, json_array_length(path), 0, 'baton', snapshot_sha, observation, at FROM paths WHERE true
+INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, snapshot_sha, observation, changed_at, migrated_queue)
+SELECT ticket_id, station, path, json_array_length(path), 0, next_leg, 'baton', snapshot_sha, observation, at, next_leg IS NOT NULL FROM paths WHERE true
 ON CONFLICT(ticket_id) DO UPDATE SET station = excluded.station, path = excluded.path, path_len = excluded.path_len,
   changed_at = excluded.changed_at
 WHERE excluded.changed_at > ticket_stations.changed_at;
 
--- Interim readiness must not switch a migrated queue, even on an exact echo of the visit.
+-- A traversal to a different station releases the lock; a graph rename does not rewrite path.
 CREATE TRIGGER release_migrated_queue AFTER UPDATE OF station ON ticket_stations
-WHEN OLD.station <> NEW.station AND NEW.migrated_queue = 1 BEGIN
+WHEN OLD.station <> NEW.station AND OLD.path <> NEW.path AND NEW.migrated_queue = 1 BEGIN
   UPDATE ticket_stations SET migrated_queue = 0 WHERE ticket_id = NEW.ticket_id;
 END;
 
