@@ -108,7 +108,7 @@ export interface TicketsCheckResult {
   notes?: string[];
 }
 
-/** `.baton/baton.json`'s `check` settings (B-111): the ticket check's, all off by default. */
+/** `.baton/baton.json`'s `check` settings (B-111). */
 export interface CheckSettings {
   /** Compare each markdown ticket's `**Depends on:**` body line with its `depends_on`
    *  (`check: {depends_line: true}`). Off, no line is read. */
@@ -125,6 +125,8 @@ export interface CheckSettings {
   /** Where the amendments are and the rule ids they name, for the stale-rule report:
    *  `{history: "spec/BATON_SPEC_HISTORY.md", prefix: "R-BTN"}` unless set. No file, no report. */
   rules?: Partial<RulesConfig>;
+  /** Replace the default owner-only phrases used in outside-need advice (B-589). */
+  owner_only_phrases?: string[];
 }
 
 /** Check a repository's ticket source without posting it, as `baton tickets check` does (B-111):
@@ -304,6 +306,9 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
     const text = readFileSync(join(root, t.path), 'utf8');
     if (t.id === filingId) filing = { ticket: t, path: t.path, text };
     if (filingId == null) {
+      for (const warning of filingWarnings(text, Boolean(t.outside_needs?.length), { ownerOnlyPhrases: check.owner_only_phrases })) {
+        notes.push(`${t.path}: ${warning}`);
+      }
       const declared = new Set(declaredIds(t));
       const cited = new Set([...prosePrerequisites(text)].map(selfAsLocal));
       for (const id of cited) {
@@ -360,8 +365,11 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
       notes.push(`${path}: filing rule-status advice unavailable (${(e as Error).message}; not a finding)`);
     }
     const open = boardDone ? new Set([...liveIds].filter((id) => !boardDone.has(id))) : liveIds;
-    const facts = { id: ticket.id, hasNeeds: Boolean(ticket.outside_needs?.length), declared: new Set((ticket.depends_on ?? []).map(selfAsLocal)) };
-    for (const warning of filingWarnings(text, facts, open, statuses)) notes.push(`${path}: ${warning}`);
+    const declared = new Set((ticket.depends_on ?? []).map(selfAsLocal));
+    for (const warning of filingWarnings(text, Boolean(ticket.outside_needs?.length), {
+      ownerOnlyPhrases: check.owner_only_phrases,
+      filing: { id: ticket.id, declared, live: open, rules: statuses },
+    })) notes.push(`${path}: ${warning}`);
   }
   if (entries.length && shallow) notes.push('baton tickets check: a shallow clone — the stale-rule report is skipped, since its dates need the whole history (`git fetch --unshallow` to read it; never a finding)');
   if (undetermined.length) notes.push(`baton tickets check: ${undetermined.length} ticket(s) lacking ### Trust or ### Invariants, with no _filed line and a first commit this shallow clone does not show, not judged against check.sections_since (${since})${fromId ? ` — each below check.sections_from_id (${check.sections_from_id})` : ''}: ${undetermined.join(', ')}`);

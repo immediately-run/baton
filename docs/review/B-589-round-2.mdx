@@ -1,0 +1,13 @@
+---
+title: B-589 review round 2
+description: Nested plan steps get independent filing advice; the Dibber scope decision remains open.
+---
+
+The [round 2 review](https://github.com/immediately-run/baton/pull/836#pullrequestreview-6310077589)
+of `f4fe5cc4dc8416cb12dcc089baeb50777ea0347f` returned
+[changes](https://github.com/immediately-run/baton/pull/836#issuecomment-7643023414).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: answering a parent plan step hides its nested step](https://github.com/immediately-run/baton/pull/836#discussion_r4896484653) | Fixed: indented plan markers start separate advice subjects. The S-BTN-172 regression verifies that answering the parent leaves the nested production step visible and that nested markers do not increase the filing item count. |
+| [Blocking, owner decision: scope of the filing skill change](https://github.com/immediately-run/baton/pull/836#discussion_r4896484662) | Still open for the owner on the [original thread](https://github.com/immediately-run/baton/pull/836#discussion_r4896112953). No Dibber changes in this PR. |

@@ -67,7 +67,7 @@ describe('S-BTN-172 the ticket check', () => {
     expect(r.lines).toEqual(['baton tickets check: 2 ticket(s), ✓ no findings']);
   });
 
-  it('only reports filing warnings for the named ticket, without affecting exit status', () => {
+  it('scopes filing checks to the named ticket and reports outside needs in a store-wide check', () => {
     const body = '**Spec:** R-BTN-183\n\n### Exit criteria\n\n- One live credential.';
     const dir = repo({
       'tickets/B-1.md': ticket('id: B-1', body),
@@ -82,12 +82,48 @@ describe('S-BTN-172 the ticket check', () => {
       expect.stringContaining('tickets/B-1.md: filing warning: exit criterion "One live credential.":'),
       'baton tickets check: 3 ticket(s), ✓ no findings',
     ]);
-    expect(check(dir).lines).toEqual(['baton tickets check: 3 ticket(s), ✓ no findings']);
+    expect(check(dir).lines).toEqual([
+      expect.stringContaining('tickets/B-1.md: filing warning: exit criterion'),
+      expect.stringContaining('tickets/B-2.md: filing warning: exit criterion'),
+      'baton tickets check: 3 ticket(s), ✓ no findings',
+    ]);
     expect(check(dir, 'B-1', '--quiet').lines).toEqual([]);
     expect(check(dir, 'B-404')).toMatchObject({ status: 2, stderr: expect.stringContaining('no such ticket') });
     writeFileSync(join(dir, 'tickets/B-1.md'), ticket('id: B-1', `${body}\n\n**Not needed:** B-140 — Only the spec changes.`));
     expect(check(dir, 'B-1').lines.filter((line) => line.includes('filing warning'))).toEqual([expect.stringContaining('exit criterion "One live credential.":')]);
     expect(check(dir, 'B-2').lines.filter((line) => line.includes('filing warning'))).toHaveLength(2);
+  });
+
+  it.each(['default', 'Baton override'])('%s source advises on a production criterion only when there is no declared need', (source) => {
+    const body = '### Exit criteria\n\n- [ ] The owner runs the query on production.';
+    const prose = '### Exit criteria\n\nThe owner runs the query on production.';
+    const dir = repo({
+      'tickets/A-1.mdx': ticket('id: A-1', body),
+      'tickets/A-2.mdx': ticket('id: A-2\nneeds: ["person:run the query on production"]', body),
+      'tickets/A-3.mdx': ticket('id: A-3\nstatus: done', body),
+      'tickets/A-4.mdx': ticket('id: A-4\nneeds: []', prose),
+      ...(source === 'Baton override' ? { '.baton/tickets.mjs': readFileSync(join(ROOT, '.baton/tickets.mjs'), 'utf8') } : {}),
+    });
+    const result = check(dir);
+    expect(result).toMatchObject({ status: 0, stderr: '' });
+    expect(result.lines).toEqual([
+      expect.stringContaining('tickets/A-1.mdx: filing warning: exit criterion "The owner runs the query on production.":'),
+      expect.stringContaining('tickets/A-4.mdx: filing warning: exit criterion "The owner runs the query on production.":'),
+      'baton tickets check: 3 ticket(s), ✓ no findings',
+    ]);
+    expect(result.lines[0]).toContain('needs: ["person:plain text"]');
+    expect(check(dir, 'A-4').lines).toEqual([result.lines[1], result.lines[2]]);
+  });
+
+  it('uses configured literal phrases in wrapped plans, not background prose, examples or word fragments', () => {
+    const dir = repo({
+      'tickets/A-1.md': ticket('id: A-1', '## What to build (in docs, committed to its main)\n\n1. Ask for OPS+\n   approval.\n\n## Planning context\n\nIgnore OPS+ approval here.'),
+      'tickets/A-2.md': ticket('id: A-2', '## Why\n\nOPS+ approval.\n\n## What to build\n\n~~~md\nOPS+ approval.\n~~~\nNoops+ approval. Do not go live.'),
+    }, { check: { owner_only_phrases: ['ops+ approval'] } });
+    expect(check(dir)).toMatchObject({ status: 0, lines: [
+      expect.stringContaining('tickets/A-1.md: filing warning: plan step "Ask for OPS+ approval.": “OPS+ approval”'),
+      'baton tickets check: 2 ticket(s), ✓ no findings',
+    ] });
   });
 
   it('advises on undeclared open prerequisites, not ordinary mentions, without failing', () => {

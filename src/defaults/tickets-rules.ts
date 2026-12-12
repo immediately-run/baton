@@ -35,7 +35,7 @@ export function rulesConfig(check: { rules?: unknown } | undefined): RulesConfig
   return { prefix: str(r.prefix) ?? RULES_DEFAULTS.prefix, history: str(r.history) ?? RULES_DEFAULTS.history };
 }
 
-const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** One dated entry of the history's changelog: `- **YYYY-MM-DD — title.** …` (a range,
  *  `YYYY-MM-DD to YYYY-MM-DD — …`, is dated by its last day), to the next entry or heading. The
