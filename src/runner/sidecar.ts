@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { BatonRefusal } from './api';
 import type { MachineLocks } from './machineLocks';
+import type { Executor, ExecutorActivity, Handle } from './executor';
 import type { RunnerOptions } from './runner';
 import { ageWords, legActivity, msg, sleep } from './log';
 import { StateFile, leaseLostFrom, type PersistedClaim, type RunnerState } from './state';
@@ -37,6 +38,7 @@ type SidecarOptions = Pick<RunnerOptions, 'api' | 'apiFor' | 'stateFile' | 'host
   'harness' | 'activityPaths' | 'capabilities' | 'capabilityChecks' | 'profile' | 'testHarness' | 'courses' | 'readCourses' | 'repository' | 'legNeeds' | 'queue'> & {
   /** R-BTN-107 (B-429): what the runner's executor provides for the courses it serves. */
   provides?: (courses: RunnerOptions['courses']) => string[];
+  executor: Pick<Executor, 'source' | 'activity'>;
   beatEvery: number;
   concurrency: number;
   now: () => number;
@@ -55,7 +57,7 @@ interface HeartbeatClaim {
   readonly sessionLinkSeq: number;
   readonly legFinishedSeq: number | null;
   readonly legLineAt: number | null;
-  readonly heartbeatLeg: { claimId: number; ticket: string; leg: string | null; legAt: number; running: boolean } | null;
+  readonly heartbeatLeg: { claimId: number; ticket: string; leg: string | null; legAt: number; running: boolean; handle?: Handle } | null;
   readonly legReady?: { seq: number; ready_at: number } | null;
   acceptHeartbeatReports(linkSeq: number | undefined, finishedSeq: number | undefined, readySeq?: number): void;
   applyGitView(view: unknown): void;
@@ -261,9 +263,11 @@ export class Sidecar {
     const placementPaused = Boolean(this.claims().placementPaused);
     const courses = this.courses();
     const provides = this.o.provides?.(courses) ?? [];
+    const lastActivityAt = this.reportLiveness(live);
     const body: Record<string, unknown> = {
       hostname: this.o.hostname, session_name: this.o.session, harness: this.o.harness, labels: ['kind:vm'],
       capabilities: declaring,
+      ...(lastActivityAt != null ? { last_activity_at: lastActivityAt } : {}),
       // R-BTN-107 (B-429): the executor's own statement, matched beside the declaration.
       ...(provides.length ? { executor: { provides: [...new Set(provides)] } } : {}),
       // B-253 (R-BTN-72): the runner's own statement about itself, opaque — the CLI's pinning
@@ -451,21 +455,7 @@ export class Sidecar {
     }
     for (const x of live) {
       const running = x.heartbeatLeg;
-      if (!running) continue;
-      x.applyGitView(byId.get(running.claimId)?.git ?? null);
-      // B-108: the liveness line — while a leg call is in flight, each beat says how long it has
-      // run and how old its newest activity signal is, so an operator watches a wedge form (and
-      // the leg's ceiling approach) instead of silence. Advice for the operator's eye, never a
-      // detector: the stub concludes its agent; this line only makes the wait visible.
-      if (running.running && running.leg != null) {
-        const leg = running.leg;
-        // B-407: a signal last written before the leg began is not this leg's activity — a host
-        // store an executor's sandbox never writes read "21478m ago" all of 2026-11-28.
-        const signals = [...legActivity(x.checkout, running.ticket, leg, this.o.activityPaths), ...(x.legLineAt != null ? [{ name: 'drained-line', at: x.legLineAt }] : [])]
-          .filter((s) => s.at >= running.legAt);
-        const newest = signals.reduce((a, b) => (b.at > a.at ? b : a), { name: '', at: 0 });
-        this.o.log(`baton: ${running.ticket}'s ${leg} has run ${ageWords(this.o.now() - running.legAt)}; newest activity ${newest.at > 0 ? `${ageWords(this.o.now() - newest.at)} ago (${newest.name})` : 'not seen since the leg began'}`);
-      }
+      if (running) x.applyGitView(byId.get(running.claimId)?.git ?? null);
     }
     const recovering = new Set(answered.filter((c) => this.state.keptEnd(c.id)).map((c) => c.ticket_id));
     this.deliverMessages(answer.messages ?? [], live, recovering);
@@ -484,6 +474,35 @@ export class Sidecar {
     }
     for (const id of this.ackNow.splice(0)) await this.o.api.ack(id).catch(() => {});
     if (!live.length) for (const id of this.toAck.splice(0)) await this.o.api.ack(id).catch(() => {});
+  }
+
+  /** R-BTN-72: the same advisory sample feeds the log and heartbeat, never lease decisions. */
+  private reportLiveness(live: readonly HeartbeatClaim[]): number | null {
+    const executor = this.o.executor;
+    let latest: number | null = null;
+    for (const x of live) {
+      const running = x.heartbeatLeg;
+      if (x.ended || x.lost || !running?.running || running.leg == null) continue;
+      const { ticket, leg, legAt, handle } = running;
+      const signals: ExecutorActivity[] = [];
+      if (handle) {
+        try {
+          const activity = executor.activity?.(handle);
+          if (activity) signals.push(activity);
+        } catch { /* Missing advice must not interrupt a heartbeat. */ }
+      }
+      if (x.legLineAt != null) signals.push({ name: 'drained-line', at: x.legLineAt });
+      if (executor.source === 'builtin') signals.push(...legActivity(x.checkout, ticket, leg, this.o.activityPaths));
+      const now = this.o.now();
+      let newest: ExecutorActivity | undefined;
+      for (const signal of signals) {
+        if (Number.isSafeInteger(signal.at) && signal.at > 0 && signal.at >= legAt && signal.at <= now
+          && (!newest || signal.at > newest.at)) newest = signal;
+      }
+      if (newest && (latest == null || newest.at > latest)) latest = newest.at;
+      this.o.log(`baton: ${ticket}'s ${leg} has run ${ageWords(now - legAt)}; newest activity ${newest ? `${ageWords(now - newest.at)} ago (${newest.name})` : `not seen (${executor.source})`}`);
+    }
+    return latest;
   }
 
   private deliverMessages(messages: BeatAnswer['messages'], live: readonly HeartbeatClaim[], recovering: ReadonlySet<string>): void {

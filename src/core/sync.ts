@@ -6,6 +6,7 @@ import { BatonError } from './http';
 import { nonScheduling, schedulingVersion } from './stateVersion';
 import { checkConfirmations } from './validate';
 import { checkCrossBoardCycle, checkCrossRepository } from './dependencies';
+import { arenaCapabilityTypes } from './executorCaps';
 import { qualify, type Repository } from './registry';
 import { DEFAULT_FORGE, FORGE_SHAPES } from './forges';
 import { canonicalJson, sha256HexSync } from './policy';
@@ -531,6 +532,10 @@ function refuseCurrentUnderApprovalFloor(core: Pick<BatonCore, 'policies'>, repo
 
 /** Refreshes can apply placements but cannot change the registry that interprets them. */
 function requireBranchRegistryInForce(core: BoardPostCore, r: string, p: BoardPayload): void {
+  if (Object.keys(p.course_sources ?? {}).length && p.capability_types !== undefined &&
+      canonicalJson(arenaCapabilityTypes(core.store, r) ?? {}) !== canonicalJson(p.capability_types)) {
+    throw new BatonError('conflict', 'arena capability_types differ from those in force — advance the home commit before syncing');
+  }
   for (const id of Object.keys(p.course_sources ?? {})) {
     const entry = p.registry?.find((e) => e.id === id);
     const current = core.sql<{ course_json: string; facts: string; version: number; skill: string; step_kinds: string; min_runner_version: number; branch_pattern: string | null; previous_branch_pattern: string | null }>(
@@ -750,7 +755,7 @@ function checkQualifiedDependencies(core: Pick<BatonCore, 'sql'>, r: string, liv
  *  or a course the registry dropped while a ticket still names it, refuses the post. */
 function applyRegistry(core: Pick<BatonCore, 'courses' | 'stations' | 'claims' | 'queues'>, r: string, p: BoardPayload, ticketCourses: string[], at: number): string[] {
   const previous = new Map((p.registry ?? []).map((e) => [e.id, core.stations.graph(r, e.id)]));
-  const refused = p.registry ? core.courses.apply(r, p.registry, p.sha, at) : [];
+  const refused = p.registry ? core.courses.apply(r, p.registry, p.sha, at, p.capability_types) : [];
   core.stations.reset();
   requireCoursesInForce(core, r, ticketCourses);
   // R-BTN-64: a course file accepted with renames carries its active claims over.
