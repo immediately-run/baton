@@ -7,7 +7,7 @@ it('S-BTN-368 plans the signed report and preserves versioned JSON or a final ve
     method: 'GET', path: '/v1/repositories/docs/report/soak?from=2026-11-23T21%3A57%3A00Z&max-idle-share=10',
   });
   const report: SoakReport = { schema: 'baton.soak/v1', repository: 'docs', from: 0, to: 60_000, days: [],
-    max_idle_share: 0.05, max_stale_hours: 24, capacity_source: 'sampled', verdict: 'FAIL', failing: ['capacity-coverage'],
+    max_idle_share: 0.05, max_stale_s: 86_400, max_stale_hours: 24, capacity_source: 'sampled', verdict: 'FAIL', failing: ['capacity-coverage'],
     total: { interventions: [], order: { claims: [], inversions: 0, unmeasured: 0 }, course: { deviations: [], stale: [], stale_measured: true }, capacity: [] } };
   const lines: string[] = [];
   expect(printSoak(report, true, (line: string) => lines.push(line))).toBe(1);
@@ -26,9 +26,10 @@ it('S-BTN-368 prints soak command help without a key or network request', async 
     expect(await main(['report', '--url', 'http://127.0.0.1:1', 'soak', '--help'])).toBe(0);
     const [command, ...variants] = stdout.mock.calls.map(([text]) => String(text));
     expect(variants).toEqual([command, command, command, command]);
-    for (const text of ['<repository>', '--from', '--to', '--max-idle-share', '--max-stale-hours', '--json', 'Example: baton report soak docs']) {
+    for (const text of ['<repository>', '--from', '--to', '--max-idle-share', '--max-stale-s SECONDS', 'default: 86400', '--json', 'Example: baton report soak docs']) {
       expect(command).toContain(text);
     }
+    expect(command).not.toContain('--max-stale-hours');
   } finally {
     stdout.mockRestore();
   }

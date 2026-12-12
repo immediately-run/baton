@@ -314,7 +314,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 | reaped, actor `admin:<fingerprint>` | `reaped` | an administrator's force-reap | no |
 | reaped, actor `alarm:unacked-release` | `reaped` | a delivered `release` unacknowledged for 2 hours | no |
 | reaped, actor `alarm:session` | `reaped` | a session claim's lease lapsed (R-BTN-372) | no |
-| reaped, actor `alarm:leg-timeout` | `reaped` | a delivered `leg-timeout` release unacknowledged for 15 minutes | as `leg-timeout` |
+| reaped, actor `alarm:leg-timeout` | `reaped` | a delivered `leg-timeout` release unacknowledged for the same 2 hours | as `leg-timeout` |
 
 - Baton writes `released:floor` directly when it releases a claim under R-BTN-189. Explicit
   acceptance as a runner end reason is not built ([B-299](../../tickets/B-299.mdx)). The

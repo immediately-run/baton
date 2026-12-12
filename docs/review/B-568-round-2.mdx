@@ -1,0 +1,13 @@
+---
+title: B-568 review round 2
+description: Include the release-soak threshold in the duration inventory.
+---
+
+Reviewed [Baton #840](https://github.com/immediately-run/baton/pull/840) at
+`a66ed1631bc19938fd5a3f244295ce7923023957`
+([review](https://github.com/immediately-run/baton/pull/840#pullrequestreview-6298084665),
+[changes verdict](https://github.com/immediately-run/baton/pull/840#issuecomment-7619513865)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the release-soak duration is missing from the inventory](https://github.com/immediately-run/baton/pull/840#discussion_r4887277154) | Use `--max-stale-s` in the CLI and `max-stale-s` in the API and dashboard, defaulting to 86,400 seconds. Preserve old API requests and the versioned report field for existing clients. Test the request, help, default and exact staleness boundary. |

@@ -1146,7 +1146,7 @@ it.each([
 describe('merge retries and verification against a fake forge', () => {
   beforeEach(() => setup());
   it('S-BTN-5: retries and retests when main advances during merge testing', async () => {
-    await seedRetryPolicy({ backoff_ms: [1000], max_failed: 3 }, 'home');
+    await seedRetryPolicy({ backoff: { first_s: 1, factor: 1, cap_s: 1 }, max_failed: 3 }, 'home');
     await review('approve');
     const logFile = join(dir, 'tested-bases');
     const old = pushFiles('main', { 'package.json': JSON.stringify({ scripts: { test: 'node test.mjs' } }),

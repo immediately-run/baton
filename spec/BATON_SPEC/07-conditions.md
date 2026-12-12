@@ -15,9 +15,9 @@ cancellation, the outbox and the `ticket.changed` leg event.
 Not built either, each a design its rule below still states:
 
 - `reraised` (R-BTN-163): a recurrence is recorded as a new entry.
-- The per-leg `retry` policy, its `exhausted` leg, `backoff_s` and its jitter, and the `retry`
+- The per-leg `retry` policy, its `exhausted` leg, `backoff`, and the `retry`
   prerequisite with `baton leg why` (R-BTN-122). The one policy is the owners' `retry` setting,
-  `{backoff_ms: [<ms>…], max_failed}`: a list of backoffs and the failed attempt that holds.
+  `{backoff: {first_s, factor, cap_s}, max_failed}`: the arena backoff and the failed attempt that holds.
 
 Built and retiring, each noted where it is stated: `hitl` and a course's `suspend` declarations
 (R-BTN-160, B-564); the dependency suspension and `baton.dependency` (R-BTN-71, R-BTN-163,
@@ -294,18 +294,23 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
   - **Policy.** A leg may carry a retry policy:
 
     ```json
-    "retry": {"max_attempts": 3, "backoff_s": 3600, "exhausted": "<leg>"}
+    "retry": {"max_attempts": 3, "backoff": {"first_s": 3600, "factor": 4, "cap_s": 14400}, "exhausted": "<leg>"}
     ```
 
-    `max_attempts` is how many failed attempts the leg gets before exhaustion; `backoff_s` how
+    `max_attempts` is how many failed attempts the leg gets before exhaustion; `backoff` sets how
     long after a failed attempt the leg is offered again; `exhausted`, optional, a leg leaving
     the same station that Baton queues instead of holding the ticket. A leg with no policy takes
     the arena's default policy. Whether a type is retried is its declaration's `retryable`
     (R-BTN-160) and the owners' floor; a leg that must not retry a type raises a non-retryable
     type of its own, or sets `max_attempts` 1. A leg that tries again inside its own run loops in
     its script; Baton counts nothing for it.
-  - **Backoff.** After a failed attempt, the leg's `retry_after` is now plus `backoff_s`,
-    multiplied by a uniform factor in [0.9, 1.1]. Until then the leg's `retry` prerequisite is
+  - **Backoff.** For step `n` starting at 1, the nominal delay is `min(cap_s, first_s * factor^(n-1))` seconds.
+    Retry waits multiply this delay by a uniform factor in [0.9, 1.1] and round to whole milliseconds.
+    A replay of the same decision uses the same sample. The arena retry setting accepts
+    endpoints from 60 to 2592000 seconds, including fractional seconds, `cap_s` at least
+    `first_s`, a finite positive `factor`, and
+    `max_failed` from 1 to 10. Its default is 3600 seconds, factor 4, cap 14400 seconds, and a hold
+    on the third failure. The leg's `retry_after` is now plus the computed delay. Until then the leg's `retry` prerequisite is
     unmet (R-BTN-120): a claim or `advance` into the leg is refused `backing-off` (§6.6), and
     `baton leg why` shows `attempt: <n> of <max>`. The alarm clears the block at `retry_after`,
     and `unblocked` follows (R-BTN-77). A backoff on one leg does not stop the ticket's other
@@ -341,8 +346,8 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     present id, over the claims of every id it has had, as is its displaced leg's delay; its claims keep theirs. Owner actions, an answered retry decision among them, and non-retryable
     failures retain their normal handling.
   - **Runner admission.** A re-key (R-BTN-117) carries the key's fault state and open notice to
-    the new key. A first burst backs off the key for five minutes; a new burst
-    doubles that delay up to one hour. A qualifying window with no already attributed ends is
+    the new key. The admission backoff uses `first_s: 300`, `factor: 2`, `cap_s: 3600`,
+    with one step per new burst. A qualifying window with no already attributed ends is
     a new burst, as is one that meets the threshold on ends at or after the last admission
     deadline alone. Other qualifying ends are credited without extending the backoff. Until
     that deadline, new claims on the key are refused `runner-backing-off` with `until`;
@@ -350,15 +355,15 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     resets its delay: the next qualifying end starts at five minutes again. Neither pending
     nor attributed ends leave the window on an outcome. The notices follow R-BTN-163.
   - **Owners' bounds.** The owners' `retry` setting, a Baton setting (R-BTN-66), bounds every
-    policy: `{max_attempts, backoff_s}`, a ceiling on the first and a floor under the second,
+    policy: a ceiling on `max_attempts` and a floor under the initial delay,
     applied field by field as the stricter of the course's policy and the owners' bound. The
     defaults, which an arena with no setting has:
 
     | Bound | Default |
     |---|---|
-    | default policy | `max_attempts` 3, `backoff_s` 3600 |
+    | default policy | the arena default above |
     | ceiling `max_attempts` | 10 |
-    | floor `backoff_s` | 60 |
+    | floor `first_s` | 60 |
     | floor types, never retried | core's `capability`, `spec`, `contract-input` |
 
     - `baton course test` warns where the bounds cut a course's policy back, and the course's
@@ -403,7 +408,7 @@ is R-BTN-116's. Or it raises `interact`: a person joins its session, and Baton w
     - The alarm queues the holder a `release` with reason `leg-timeout` and logs `leg-timeout`.
     - The runner aborts the leg at its next safe point, writes its hand-off and ends
       `released:leg-timeout`, a failed attempt (R-BTN-122).
-    - A delivered `leg-timeout` release left unacknowledged for 15 minutes is reaped by the
+    - A delivered `leg-timeout` release left unacknowledged for the §9.5 acknowledgment window is reaped by the
       alarm with a fence, actor `alarm:leg-timeout` (R-BTN-19), and counts as the `leg-timeout`
       end would.
   - The heartbeat response (§14) and the dashboard's claim row carry `deadline_at`.

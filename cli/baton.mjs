@@ -38,7 +38,7 @@
 //                whole; none clears one to what stands without it (session_hosts: the deploy's
 //                BATON_SESSION_HOSTS, default claude.ai; recommended_client: the code's own,
 //                B-254 R-BTN-197 — raiseable, never below the code's)
-//   baton admin -i KEY resource set INSTANCE (--available | --unavailable [--until ISO]) [--valid-for 1h] [--detail FILE|JSON]
+//   baton admin -i KEY resource set INSTANCE (--available | --unavailable [--until ISO]) [--valid-for-s 1h] [--detail FILE|JSON]
 //   baton blocked -i KEY TICKET                           baton blocked -i KEY --repository R --on KIND:REF [--transitive]
 //   baton leg why -i KEY TICKET [LEG] [--runner-state FILE]
 //                — why a ticket cannot move, or what waits on a ticket, a capability or a
@@ -74,9 +74,9 @@
 //   baton owner -i KEY settings REPO [--required-bar LEG|'*' --course C|'*' [--except a,b] --tag-prefix P]… | --no-required-bars
 //                             [--code-repos [<forge>:]<owner>/<name>[@<host>],… | none] [--forge-ids <repo id>,<owner id>]   (B-182, R-BTN-140)
 //                             [--pushers <forge user id>[@<host>],… | none]                                                          (B-182, R-BTN-139)
-//                [--retry 1h,4h --max-failed 3 | --retry default] [--transcript-repos a,b]
-//                [--runner-fault-tickets 3 --runner-fault-window 15m | --runner-fault-tickets default]
-//                [--unblocked-workflow .github/workflows/F.yml | --unblocked-workflow none] [--remind-after 24h]
+//                [--retry-first-s 3600 --retry-factor 4 --retry-cap-s 14400 --max-failed 3 | --retry default] [--transcript-repos a,b]
+//                [--runner-fault-tickets 3 --runner-fault-window-s 15m | --runner-fault-tickets default]
+//                [--unblocked-workflow .github/workflows/F.yml | --unblocked-workflow none] [--remind-after-s 24h]
 //                [--require-signed-control | --no-require-signed-control]   (B-127: control inputs
 //                count only at commits an owner's human-only key signed; on tightens, off needs
 //                an approvers.policy approver)
@@ -91,7 +91,7 @@
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
 //   baton tickets order [REPO | --ready] [-i KEY] [--runner-state FILE]
 //   baton board -i KEY REPO [--runner-state FILE]                    (B-90: the dashboard's view of one repository — its courses, head, mode, ready tickets)
-//   baton run [--home <checkout|home name>] [--repository ID] [--course ID] [--capabilities a,b] [--beat-every MS]
+//   baton run [--home <checkout|home name>] [--repository ID] [--course ID] [--capabilities a,b] [--beat-every-ms MS]
 //             [--harness opencode|claude-code] [--verbose]   (R-BTN-72: the runner loop; a home
 //             name resolves to its checkout, B-121)
 //   baton archive-refused STATE_VIEW RUN_ID TENANT_HOST TRANSCRIPT_REPO GIT_REMOTE
@@ -459,9 +459,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       ...(flags['runner-state'] ? { runnerState: flags['runner-state'] } : {}) };
   }
   if (role === 'report' && cmd === 'soak') {
-    const { flags, positional } = parseArgs(rest, ['json'], ['from', 'to', 'max-idle-share', 'max-stale-hours'], 1);
+    const { flags, positional } = parseArgs(rest, ['json'], ['from', 'to', 'max-idle-share', 'max-stale-s'], 1);
     const query = new URLSearchParams();
-    for (const key of ['from', 'to', 'max-idle-share', 'max-stale-hours']) {
+    for (const key of ['from', 'to', 'max-idle-share', 'max-stale-s']) {
       if (typeof flags[key] === 'string') query.set(key, flags[key]);
     }
     return { method: 'GET', path: `/v1/repositories/${enc(repoOrHome(positional[0], home))}/report/soak${query.size ? `?${query}` : ''}` };
@@ -570,12 +570,12 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     }
     if (cmd === 'resource' && rest[0] === 'set') {
       // R-BTN-76: an administrator's reading by hand — one more instrument's, in force at most 24 hours.
-      const { flags, positional } = parseArgs(rest.slice(1), ['available', 'unavailable'], ['until', 'valid-for', 'detail'], 1);
+      const { flags, positional } = parseArgs(rest.slice(1), ['available', 'unavailable'], ['until', 'valid-for-s', 'detail'], 1);
       if (!!flags.available === !!flags.unavailable) throw new Error('baton admin resource set INSTANCE names one of --available or --unavailable');
       if (flags.until && !flags.unavailable) throw new Error('--until is for an --unavailable instance');
       return { method: 'POST', path: '/v1/admin/readings', body: { readings: [{
         instance: need(positional[0], 'the instance'), available: !!flags.available,
-        ...(flags.until ? { until: time(flags.until, '--until') } : {}), ...(flags['valid-for'] ? { valid_for: Math.round(duration(flags['valid-for']) / 1000) } : {}),
+        ...(flags.until ? { until: time(flags.until, '--until') } : {}), ...(flags['valid-for-s'] ? { valid_for_s: Math.round(duration(flags['valid-for-s']) / 1000) } : {}),
         ...(flags.detail ? { detail: jsonArg(flags.detail, readJson) } : {}),
       }] } };
     }
@@ -645,15 +645,15 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         confirm: { question: `revoke sync key ${key} on ${repo}?`, yes: !!flags.yes } };
     }
     if (cmd === 'token' && rest[0] === 'create') {
-      const { flags, positional } = parseArgs(rest.slice(1), [], ['repo', 'role', 'capabilities', 'ttl', 'uses', 'grant-ttl'], 1);
+      const { flags, positional } = parseArgs(rest.slice(1), [], ['repo', 'role', 'capabilities', 'ttl-s', 'uses', 'grant-ttl-s'], 1);
       if (flags.repo && positional.length) throw new Error('name the repository once');
       const repo = repoOrHome(flags.repo ?? positional[0], home);
       if (flags.role !== 'runner') throw new Error('--role must be runner');
       return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repo)}/tokens`, body: {
         role: flags.role, capabilities: list(flags.capabilities) ?? [],
-        ...(flags.ttl ? { ttl_s: duration(flags.ttl) / 1000 } : {}),
+        ...(flags['ttl-s'] ? { ttl_s: duration(flags['ttl-s']) / 1000 } : {}),
         ...(flags.uses ? { uses: Number(flags.uses) } : {}),
-        ...(flags['grant-ttl'] ? { grant_ttl_s: duration(flags['grant-ttl']) / 1000 } : {}),
+        ...(flags['grant-ttl-s'] ? { grant_ttl_s: duration(flags['grant-ttl-s']) / 1000 } : {}),
       } };
     }
     if (cmd === 'token' && rest[0] === 'revoke') {
@@ -723,7 +723,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       } };
     }
     if (cmd === 'settings') {
-      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'max-failed', 'exhausted-retry', 'transcript-repos', 'unblocked-workflow', 'remind-after', 'code-repos', 'forge-ids', 'pushers'], 1);
+      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'retry-first-s', 'retry-factor', 'retry-cap-s', 'runner-fault-tickets', 'runner-fault-window-s', 'max-failed', 'exhausted-retry-s', 'transcript-repos', 'unblocked-workflow', 'remind-after-s', 'code-repos', 'forge-ids', 'pushers'], 1);
       const body = {};
       if (flags['api-keys'] && flags['no-api-keys']) throw new Error('choose --api-keys or --no-api-keys');
       if (flags['api-keys'] || flags['no-api-keys']) body.api_keys = !!flags['api-keys'];
@@ -735,20 +735,32 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         body.required_bars = groups.map((g) => ({ course: need(g.course, '--course (after --required-bar)'), leg: g.leg, ...(g.except ? { except: list(g.except) } : {}), tag_prefix: need(g['tag-prefix'], '--tag-prefix (after --required-bar)') }));
       }
       // `--retry default` returns to Baton's default policy (R-BTN-23).
-      if (flags.retry === 'default') body.retry = null;
-      else if (flags.retry) body.retry = { backoff_ms: list(flags.retry).map(duration), max_failed: Number(need(flags['max-failed'], '--max-failed (with --retry)')) };
-      if (flags['runner-fault-tickets'] === 'default') body.runner_faults = null;
-      else if (flags['runner-fault-tickets'] !== undefined || flags['runner-fault-window'] !== undefined) {
+      const retryOptions = ['retry-first-s', 'retry-factor', 'retry-cap-s', 'max-failed'].some((key) => flags[key] !== undefined);
+      if (flags.retry === 'default') {
+        if (retryOptions) throw new Error('--retry default cannot be combined with an explicit retry policy');
+        body.retry = null;
+      }
+      else if (flags.retry !== undefined) throw new Error('--retry only accepts default; use --retry-first-s, --retry-factor and --retry-cap-s for a policy');
+      else if (retryOptions) {
+        body.retry = { backoff: { first_s: Number(need(flags['retry-first-s'], '--retry-first-s')),
+          factor: Number(need(flags['retry-factor'], '--retry-factor')), cap_s: Number(need(flags['retry-cap-s'], '--retry-cap-s')) },
+        max_failed: Number(need(flags['max-failed'], '--max-failed')) };
+      }
+      if (flags['runner-fault-tickets'] === 'default') {
+        if (flags['runner-fault-window-s'] !== undefined) throw new Error('--runner-fault-tickets default cannot be combined with --runner-fault-window-s');
+        body.runner_faults = null;
+      }
+      else if (flags['runner-fault-tickets'] !== undefined || flags['runner-fault-window-s'] !== undefined) {
         body.runner_faults = { tickets: Number(need(flags['runner-fault-tickets'], '--runner-fault-tickets')),
-          window_s: duration(need(flags['runner-fault-window'], '--runner-fault-window')) / 1000 };
+          window_s: duration(need(flags['runner-fault-window-s'], '--runner-fault-window-s')) / 1000 };
       }
       if (flags['transcript-repos']) body.transcript_repos = list(flags['transcript-repos']);
       // R-BTN-77's trigger: a workflow path on GitHub, or `none` to clear it.
       if (flags['unblocked-workflow'] === 'none') body.unblocked_trigger = null;
       else if (flags['unblocked-workflow']) body.unblocked_trigger = { kind: 'github-app', workflow: flags['unblocked-workflow'] };
       // R-BTN-80: how long a sent notice waits for its decision before it is queued again, in seconds.
-      if (flags['remind-after']) body.remind_after = Math.round(duration(flags['remind-after']) / 1000);
-      if (flags['exhausted-retry']) body.exhausted_retry_s = duration(flags['exhausted-retry']) / 1000;
+      if (flags['remind-after-s']) body.remind_after_s = Math.round(duration(flags['remind-after-s']) / 1000);
+      if (flags['exhausted-retry-s']) body.exhausted_retry_s = duration(flags['exhausted-retry-s']) / 1000;
       // B-127 (R-BTN-66 as amended): control inputs count only at owner-signed commits. On
       // tightens — any owner may; off is a loosening an `approvers.policy` approver signs for.
       if (flags['require-signed-control'] && flags['no-require-signed-control']) throw new Error('--require-signed-control and --no-require-signed-control name one state, not both');
@@ -1373,18 +1385,18 @@ export async function main(argv) {
   const wantsSoakHelp = () => {
     for (let i = 2; i < helpArgs.length; i++) {
       if (helpArgs[i] === '--help') return true;
-      if (['--from', '--to', '--max-idle-share', '--max-stale-hours'].includes(helpArgs[i])) i++;
+      if (['--from', '--to', '--max-idle-share', '--max-stale-s'].includes(helpArgs[i])) i++;
     }
     return false;
   };
   if ((first === 'help' && second === 'report' && third === 'soak') ||
       (first === 'report' && second === 'soak' && wantsSoakHelp())) {
-    process.stdout.write(`Usage: baton report soak [<repository>] [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]
+    process.stdout.write(`Usage: baton report soak [<repository>] [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-s SECONDS] [--json]
 Measure interventions, claim order, course deviations and capacity for one repository (defaults to the home in force).
   --from T                Inclusive ISO 8601 time with offset (default: three days before --to)
   --to T                  Exclusive ISO 8601 time with offset (default: server time)
   --max-idle-share PERCENT  Maximum idle capacity percentage (default: 5)
-  --max-stale-hours HOURS   Maximum time without a course arrival (default: 24)
+  --max-stale-s SECONDS    Maximum time without a course arrival (default: 86400)
   --json                  Print the report as versioned JSON
 Example: baton report soak docs --max-idle-share 10 --json
 `);

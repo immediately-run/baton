@@ -101,11 +101,10 @@ describe('parseRunArgs', () => {
     expect(a).toMatchObject({ harness: { name: 'opencode' }, home: '/h', url: 'https://b', session: 's', repository: 'docs', hostname: 'vm-x', capabilities: null, testHarness: false, verbose: false });
   });
   it('takes its flags, refusing the unknown and the malformed', () => {
-    const a = parseRunArgs(['--harness', 'claude-code', '--home', '/x', '--url', 'https://u', '--session', 's2', '--repository', 'ops', '--capabilities', 'a,b', '--beat-every', '5000'], {});
+    const a = parseRunArgs(['--harness', 'claude-code', '--home', '/x', '--url', 'https://u', '--session', 's2', '--repository', 'ops', '--capabilities', 'a,b', '--beat-every-ms', '5000'], {});
     expect(a).toMatchObject({ harness: { name: 'claude-code' }, home: '/x', url: 'https://u', session: 's2', repository: 'ops', capabilities: ['a', 'b'], beatEvery: 5000 });
     expect(() => parseRunArgs(['--nope'], {})).toThrow('not a flag of baton run');
     expect(() => parseRunArgs(['--harness', 'vim'], {})).toThrow('opencode or claude-code');
-    expect(() => parseRunArgs(['--beat-every', '10'], {})).toThrow('at least 50 ms');
     expect(() => parseRunArgs(['--home'], {})).toThrow('needs a value');
     expect(parseRunArgs(['--course', 'bug-report'], {}).course).toBe('bug-report');
     // B-83: --test-harness permits the bare-echo stub, and says so on the heartbeat.
@@ -123,6 +122,13 @@ describe('parseRunArgs', () => {
     expect(parseRunArgs(['--verbose'], {}).verbose).toBe(true);
     expect(parseRunArgs([], {}).restartWhenBehind).toBe(false);
     expect(parseRunArgs(['--restart-when-behind'], {}).restartWhenBehind).toBe(true);
+  });
+  it('S-BTN-41: heartbeat cadence keeps its default and accepts only whole milliseconds at or above 50', () => {
+    expect(parseRunArgs([], {}).beatEvery).toBe(120_000);
+    expect(parseRunArgs(['--beat-every-ms', '50'], {}).beatEvery).toBe(50);
+    for (const invalid of ['49', '50.5', 'Infinity']) {
+      expect(() => parseRunArgs(['--beat-every-ms', invalid], {})).toThrow('--beat-every-ms: an integer of at least 50 ms');
+    }
   });
 });
 
@@ -183,6 +189,8 @@ describe('the agent_command a runner runs (B-83)', () => {
       const said = lines.join('\n');
       expect(said).toContain('usage: baton run');
       expect(said).toContain('[--capabilities a,b]');
+      expect(said).toContain('[--beat-every-ms <ms>]');
+      expect(said).not.toContain('--beat-every ');
       // What-to-build 2: the flag narrows, never enables; absent it the grant speaks.
       expect(said).toContain('narrows what the grant allows; it never enables what the grant does not');
       expect(said).toContain('Absent, the runner declares what the grant allows');
@@ -523,7 +531,7 @@ describe('the courses a runner serves (R-BTN-131, B-103)', () => {
     for (const [n] of saved) delete process.env[n];
     process.env.BATON_TOKEN = 'tok-vm-a'; // a credential, so the run gets as far as its beats
     try {
-      const running = runMain(['--home', dir, '--test-harness', '--beat-every', '50', '--session', 'courses-probe', ...argv], {
+      const running = runMain(['--home', dir, '--test-harness', '--beat-every-ms', '50', '--session', 'courses-probe', ...argv], {
         log: (l) => lines.push(l),
         fetch: () => {}, // the home's snapshot is never needed: no ticket is claimable
         env, // B-170: the host configuration this run reads, pinned by the test
@@ -1901,7 +1909,10 @@ describe('S-BTN-378 unsupported protocol entries', () => {
         }
         if (attempt < 3) {
           const overrides = await rows<{ retry_after: number; hold: number }>('SELECT retry_after, hold FROM ticket_overrides');
-          expect(overrides).toEqual([{ hold: 0, retry_after: now + (attempt === 1 ? 1 : 4) * 3_600_000 }]);
+          const nominal = (attempt === 1 ? 1 : 4) * 3_600_000;
+          expect(overrides[0].hold).toBe(0);
+          expect(overrides[0].retry_after - now).toBeGreaterThanOrEqual(0.9 * nominal);
+          expect(overrides[0].retry_after - now).toBeLessThanOrEqual(1.1 * nominal);
           now = overrides[0].retry_after + 1;
           await setClock(now);
           expect((await board.post()).status).toBe(200);

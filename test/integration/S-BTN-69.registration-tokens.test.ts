@@ -290,8 +290,8 @@ describe('S-BTN-69 registration and API keys', () => {
   it('a leg-timeout fence outlives the frozen API-key heartbeat', async () => {
     const minute = 60_000;
     const due = T0 + 30 * minute;
-    const reap = due + 15 * minute;
-    const fenceDeadline = reap + 60 * minute;
+    const reap = due + 120 * minute;
+    const fenceDeadline = reap + 180 * minute;
     expect((await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
     const git = new Git().add('A');
     git.registry = [course(3, 3, { course: {
@@ -305,7 +305,7 @@ describe('S-BTN-69 registration and API keys', () => {
       hostname, public_key: runner.line, capabilities: ['agent-venue'],
     })).status).toBe(200);
     const secret = 'deadline-secret';
-    const beat = hbBody('vm-a', { hostname, lease_timeout_s: 3600, secret_hash: await sha256(secret) });
+    const beat = hbBody('vm-a', { hostname, lease_timeout_s: 10_800, secret_hash: await sha256(secret) });
     const post = (path: string, body: unknown) => hostCall(new Request(ORIGIN + path, { method: 'POST',
       headers: { Authorization: `Bearer ${runner.key}`, 'X-Runner-Secret': secret, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -323,7 +323,7 @@ describe('S-BTN-69 registration and API keys', () => {
     expect((await apiKeyCall(owner.key, '/v1/owner/docs/settings', { api_keys: false }, 'PUT')).status).toBe(200);
     await alarmAt(reap);
     expect(await claimRow(claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:leg-timeout', fence_pending: 1 });
-    await alarmAt(due + 60 * minute); // The last authorized heartbeat expires here.
+    await alarmAt(due + 180 * minute); // The last authorized heartbeat expires here.
     expect(await claimRow(claim_id)).toMatchObject({ fence_pending: 1 });
     await alarmAt(fenceDeadline - 1);
     expect(await claimRow(claim_id)).toMatchObject({ fence_pending: 1 });

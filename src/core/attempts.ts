@@ -1,10 +1,10 @@
 // attempts.ts — retry policy and replay (BATON_SPEC §6.10 R-BTN-23; R3-1217).
+import { backoffMs, backoffSample, type Backoff } from './backoff';
 import { resolveLeg, type Graph } from './graph';
 import type { Store } from './ports';
 
 export const HOUR = 3_600_000;
-/** R-BTN-23: the backoff after the first and the second failed attempt. */
-export const BACKOFF_MS = [1 * HOUR, 4 * HOUR] as const;
+export const DEFAULT_BACKOFF = { first_s: 3600, factor: 4, cap_s: 14400 };
 /** R-BTN-23: the failed attempt that holds the item `attempts-exhausted`. */
 export const ATTEMPTS_HOLD_AT = 3;
 
@@ -35,16 +35,23 @@ export function nonRetryableClass(endReason: string): 'capability' | 'spec' | 'b
   return null;
 }
 
-/** R-BTN-23: what follows the `count`-th failed attempt since the last hold-lift — by the
- *  repository's owners' `retry` setting where they set one (R-BTN-66), else 1 h, 4 h and a hold at
- *  the third. Past the listed backoffs the last one repeats until the hold. */
-export function afterFailure(count: number, policy: { backoff_ms: number[]; max_failed: number } | null = null): { hold: 'attempts-exhausted' } | { retryAfterMs: number } | null {
-  const holdAt = policy?.max_failed ?? ATTEMPTS_HOLD_AT;
-  const backoff = policy?.backoff_ms ?? BACKOFF_MS;
-  if (count >= holdAt) return { hold: 'attempts-exhausted' };
-  // The last backoff repeats; a policy always has one (checkRetry), as the default does.
-  if (count >= 1) return { retryAfterMs: backoff[Math.min(count, backoff.length) - 1] };
-  return null;
+export interface RetryPolicy {
+  backoff: Backoff;
+  max_failed: number;
+}
+
+export const DEFAULT_RETRY: RetryPolicy = { backoff: DEFAULT_BACKOFF, max_failed: ATTEMPTS_HOLD_AT };
+export const TIMED_RETRY = { backoff: null, max_failed: 1 } as const;
+
+// Old decision events are immutable; replay their original schedules rather than migrating them.
+type RecordedPolicy = RetryPolicy | typeof TIMED_RETRY | { backoff_ms: number[]; max_failed: number } | null;
+
+/** R-BTN-122: only the count decides exhaustion; jitter affects the deadline alone. */
+export function afterFailure(count: number, policy: RecordedPolicy = DEFAULT_RETRY, sample = 0.5): { hold: 'attempts-exhausted' } | { retryAfterMs: number } | null {
+  if (count >= (policy?.max_failed ?? ATTEMPTS_HOLD_AT)) return { hold: 'attempts-exhausted' };
+  if (count < 1) return null;
+  if (policy && 'backoff_ms' in policy) return { retryAfterMs: policy.backoff_ms[Math.min(count, policy.backoff_ms.length) - 1] };
+  return { retryAfterMs: backoffMs(policy?.backoff ?? DEFAULT_BACKOFF, count, policy ? sample : 0.5) };
 }
 
 /** The ids one ticket has had, oldest first, with the stretch of the event log each was its name.
@@ -87,8 +94,7 @@ export function presentId(store: Store, ticket: string, seq: number): string {
   }
 }
 
-type RetryPolicy = Parameters<typeof afterFailure>[1];
-type Decision = { attempts?: number[]; retry_policy?: RetryPolicy; retry_after?: number };
+type Decision = { attempts?: number[]; retry_policy?: RecordedPolicy; retry_after?: number };
 /** Joins events `e` to a lineage (JSON): the events one ticket has had under each of its ids. */
 export const LINEAGE = `JOIN json_each(?) s ON e.ticket_id = json_extract(s.value, '$.id')
   AND e.seq > json_extract(s.value, '$.from') AND e.seq <= json_extract(s.value, '$.to')`;
@@ -112,17 +118,17 @@ export function retryHistory(store: Store, lineage: Lineage) {
   const alarmBefore = (seq: number) => alarms.find((l) => l.seq < seq);
   /** The failures and policy a decision made at `seq` counts under, with every unwarranted alarm
    *  lift before it taken out. Null: recorded before attribution, so it stands as it was. */
-  const effective = (seq: number, d: Decision): { attempts: number[]; policy: RetryPolicy } | null => {
+  const effective = (seq: number, d: Decision): { attempts: number[]; policy: RecordedPolicy } | null => {
     if (!d.attempts || d.retry_policy === undefined) return null;
     const own = { attempts: d.attempts, policy: d.retry_policy };
     const before = carried(seq);
     if (!before) return own;
     // The timed retry's own policy is one attempt with no backoff; an owner's always has one.
-    const timed = own.policy?.max_failed === 1 && own.policy.backoff_ms.length === 0;
+    const timed = own.policy?.max_failed === 1 && ('backoff_ms' in own.policy ? own.policy.backoff_ms.length === 0 : own.policy.backoff === null);
     return { attempts: [...new Set([...before.attempts, ...own.attempts])], policy: timed ? before.policy : own.policy };
   };
   /** The history the unwarranted alarm lift before `seq` no longer cuts off; null when it stands. */
-  const carried = (seq: number): { attempts: number[]; policy: RetryPolicy } | null => {
+  const carried = (seq: number): { attempts: number[]; policy: RecordedPolicy } | null => {
     const lift = alarmBefore(seq);
     const exhaustion = lift && exhaustions.find((e) => e.seq < lift.seq);
     const under = exhaustion ? effective(exhaustion.seq, exhaustion) : null;
@@ -138,8 +144,8 @@ export function retryHistory(store: Store, lineage: Lineage) {
 export function replayRetry(store: Store, tickets: Lineage, graph: (course: string) => Graph | null,
   reconcile?: { course: string; leg: string; station: string }) {
   const history = retryHistory(store, tickets);
-  const decisions = store.exec<{ seq: number; ended_at: number; detail_json: string; course_id: string | null; station: string; leg: string | null }>(`
-    SELECT e.seq, c.ended_at, e.detail_json, c.course_id, c.station,
+  const decisions = store.exec<{ seq: number; claim_id: number; ended_at: number; detail_json: string; course_id: string | null; station: string; leg: string | null }>(`
+    SELECT e.seq, c.id AS claim_id, c.ended_at, e.detail_json, c.course_id, c.station,
       (SELECT l.leg FROM claim_legs l WHERE l.claim_id = c.id ORDER BY l.seq DESC LIMIT 1) AS leg
     FROM events e ${LINEAGE} JOIN claims c ON c.id = e.claim_id
     WHERE c.failed_attempt = 1 AND e.seq > ?
@@ -163,7 +169,7 @@ export function replayRetry(store: Store, tickets: Lineage, graph: (course: stri
       exhausted = latest && detail.retry_after === undefined;
       break;
     }
-    const next = afterFailure(history.surviving(counted.attempts), counted.policy);
+    const next = afterFailure(history.surviving(counted.attempts), counted.policy, backoffSample(`claim:${row.claim_id}`));
     if (latest) {
       exhausted = !!next && 'hold' in next;
       if (exhausted) exhaustedAt = row.ended_at;

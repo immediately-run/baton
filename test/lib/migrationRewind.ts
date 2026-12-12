@@ -126,6 +126,12 @@ export function rewindRunnerFaultMigration(store: Store, migration: number) {
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
 }
 
+/** Restore an arena's pre-B-568 retry list; the migration changes only the stored JSON. */
+export function seedLegacyArenaRetry(store: Store, repository: string, policy: { backoff_ms: number[]; max_failed: number }): void {
+  store.exec('DELETE FROM _baton_migrations WHERE id = 192');
+  store.exec('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
+}
+
 /** Represent a pre-0167 board with a flagged live claim and each old source. */
 export function seedRegressionState(sql: Pick<Store, 'exec'>): void {
   sql.exec('ALTER TABLE ticket_stations DROP COLUMN implied_station');

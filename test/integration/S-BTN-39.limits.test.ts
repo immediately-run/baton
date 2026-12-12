@@ -163,20 +163,23 @@ describe('S-BTN-39 limits agents cannot change', () => {
   });
 
   it('the retry policy and transcript repositories are the owner’s, whatever baton.json says', async () => {
-    expect((await own('/settings', { retry: { backoff_ms: [2 * H], max_failed: 2 }, transcript_repos: ['immediately-run/transcripts'] }, 'PUT')).status).toBe(200);
+    expect((await own('/settings', { retry: { backoff: { first_s: 7200, factor: 1, cap_s: 7200 }, max_failed: 2 }, transcript_repos: ['immediately-run/transcripts'] }, 'PUT')).status).toBe(200);
     // The sync posts a baton.json with no backoff and other transcript repositories: ignored.
     git.add('T-5', { rank: 5 });
-    expect(await git.post({ retry: { backoff_ms: [], max_failed: 9 }, transcript_repos: ['someone/else'] })).toMatchObject({ status: 200 });
+    expect(await git.post({ retry: { backoff: {}, max_failed: 9 }, transcript_repos: ['someone/else'] })).toMatchObject({ status: 200 });
     expect(await rows(`SELECT retry, transcript_repos FROM repositories WHERE id = 'docs'`)).toEqual([
-      { retry: JSON.stringify({ backoff_ms: [2 * H], max_failed: 2 }), transcript_repos: JSON.stringify(['immediately-run/transcripts']) },
+      { retry: JSON.stringify({ backoff: { first_s: 7200, factor: 1, cap_s: 7200 }, max_failed: 2 }), transcript_repos: JSON.stringify(['immediately-run/transcripts']) },
     ]);
     const w = await register('vm-a');
     const first = await claimItem('vm-a', w.secret, { ticket_id: 'docs:T-1' });
     await endClaim('vm-a', w.secret, first.json.claim_id, { end_reason: 'released:cannot-finish:transient' });
-    expect(await rows(`SELECT retry_after, hold FROM ticket_overrides WHERE ticket_id = 'docs:T-1'`)).toEqual([{ retry_after: T0 + 2 * H, hold: 0 }]);
+    const [retry] = await rows<{ retry_after: number; hold: number }>(`SELECT retry_after, hold FROM ticket_overrides WHERE ticket_id = 'docs:T-1'`);
+    expect(retry.hold).toBe(0);
+    expect(retry.retry_after - T0).toBeGreaterThanOrEqual(1.8 * H);
+    expect(retry.retry_after - T0).toBeLessThanOrEqual(2.2 * H);
     // The second failed attempt is the owner's max_failed: held.
     await git.refresh();
-    await setClock(T0 + 2 * H);
+    await setClock(retry.retry_after);
     await beat('vm-a', w.secret);
     const second = await claimItem('vm-a', w.secret, { ticket_id: 'docs:T-1' });
     expect(second.status).toBe(200);

@@ -1022,6 +1022,7 @@ export class RunnerApi {
     const liveIds = JSON.stringify(runners.filter((w) => isLive(w, now)).map((w) => w.id));
     const { transcript, reports } = runnerLatest((q, ids) => this.rows(q, ids), liveIds);
     return runners.map((w) => {
+      const { lease_timeout_ms, ...roster } = w;
       const id = w.id as number;
       const alive = isLive(w, now);
       const claimsList = claims.get(id) ?? [];
@@ -1029,7 +1030,8 @@ export class RunnerApi {
       const t = transcript.get(id);
       const report = reports.get(id);
       return {
-        ...w,
+        ...roster,
+        lease_timeout_s: Math.round(lease_timeout_ms / 1000),
         // B-253 (R-BTN-72): the runner's own opaque statement, stored as received — its `cli`
         // key names the CLI's pinning. NULL until a heartbeat carried one.
         profile: w.profile_json == null ? null : JSON.parse(w.profile_json as string) as Record<string, unknown>,

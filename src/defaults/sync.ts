@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BatonApi, BatonRefusal, envAuth, type Auth, type Transport } from '../runner/api';
 import { syncOnce } from '../shared/batonSync.mjs';
+import { backoffMs, fixedBackoff } from '../shared/backoff.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
@@ -71,7 +72,7 @@ export interface SyncArgs {
   /** A CI identity token's place. It serves only a sync with no `syncKey` (B-88): a registered
    * sync key signs, and a CI token beside it is never spent. */
   token?: string;
-  /** `--busy-retry <seconds>` (B-89): how long to wait before the one retry a `busy` run gets —
+  /** `--busy-retry-s <seconds>` (B-89): nominal wait before the one retry a `busy` run gets —
    * another reading was in flight (R-BTN-62), not this run's to post. `0` takes no retry.
    * Defaults to `BUSY_RETRY_S`. */
   busyRetryS?: number;
@@ -84,18 +85,14 @@ export interface SyncArgs {
   log?: (line: string) => void;
 }
 
-/** A `busy` run's wait before its one retry (B-89, `--busy-retry`): another run's number is
+/** A `busy` run's nominal wait before its one retry (B-89, `--busy-retry-s`): another run's number is
  * outstanding (R-BTN-62), and a minute is long enough for that run to post, while a reading that
  * lapses instead (ten idle minutes, `OBSERVATION_TTL_MS`) is still held `busy:again` — which the
  * run exits 1 on and the workflow annotates. The retry posts whenever the holder posted in the
  * meantime; it never waits out a lapse. */
 export const BUSY_RETRY_S = 60;
 
-/** The longest `--busy-retry` waits: a workflow step is minutes, not an hour. The sync step's
- * `timeout-minutes: 10` is this bound, not more than it: at `--busy-retry 600` the step is killed
- * exactly as the wait ends and the retry gets no time — so no workflow in this repository passes
- * the flag (round three, 4), and the 60-second default leaves nine minutes of the step for the
- * two runs. */
+/** Bound the actual wait as well as the knob: the sync step has only ten minutes. */
 const BUSY_RETRY_MAX_S = 600;
 /** `BATON_SYNC_KEY`'s environment form of `--sync-key` (B-88). */
 const SYNC_KEY_ENV = 'BATON_SYNC_KEY';
@@ -123,10 +120,11 @@ export function parseSyncArgs(argv: string[], env: NodeJS.ProcessEnv = process.e
       if (!Number.isFinite(out.backfillMentions)) throw new Error('--backfill-mentions needs a date or timestamp');
     }
     else if (a === '--token') out.token = value();
-    else if (a === '--busy-retry') {
+    else if (a === '--busy-retry-s' || a === '--busy-retry') {
+      if (out.busyRetryS !== undefined) throw new Error('name --busy-retry-s only once');
       const v = value();
       const s = Number(v);
-      if (!/^[0-9]+$/.test(v) || !Number.isSafeInteger(s) || s > BUSY_RETRY_MAX_S) throw new Error(`--busy-retry ${v}: a whole number of seconds, at most ${BUSY_RETRY_MAX_S} — the workflow step's own patience (B-89)`);
+      if (!/^[0-9]+$/.test(v) || !Number.isSafeInteger(s) || s > BUSY_RETRY_MAX_S) throw new Error(`${a} ${v}: a whole number of seconds, at most ${BUSY_RETRY_MAX_S} — the workflow step's own patience (B-89)`);
       out.busyRetryS = s;
     } else if (a === '--sync-key') out.syncKey = value();
     else throw new Error(`${a}: not a flag of baton repo sync`);
@@ -854,8 +852,9 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   // tried); `busy:again` is the one retry holding too — both exit non-zero below. The wait is the
   // retry's alone: a run's own `unavailable` backoff inside `syncOnce` is unchanged.
   if (outcome === 'busy' && retryS > 0) {
-    log(`baton: busy — another run's reading is in flight (R-BTN-62); retrying once in ${retryS}s, with a fresh number`);
-    await sleep(retryS * 1000);
+    const waitMs = Math.min(BUSY_RETRY_MAX_S * 1000, backoffMs(fixedBackoff(retryS), 1, Math.random()));
+    log(`baton: busy — another run's reading is in flight (R-BTN-62); retrying once in ${waitMs / 1000}s, with a fresh number`);
+    await sleep(waitMs);
     const retried = await once();
     ({ steps, next } = retried);
     outcome = retried.outcome === 'busy' ? 'busy:again' : retried.outcome;

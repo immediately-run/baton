@@ -64,7 +64,12 @@ describe('S-BTN-60 runner couriers', () => {
     const id = c1.json.notices[0].notice_id as string;
     // W1 fails it: back to the pool after the backoff, and W2 claims and sends it.
     expect((await signed(w1.key, `/v1/courier/notices/${id}?repository=docs`, { body: { state: 'failed' } })).status).toBe(200);
-    await setClock(T0 + MIN);
+    const [{ not_before }] = await rows<{ not_before: number }>('SELECT not_before FROM notices WHERE id = ?', id);
+    expect(not_before).toBeGreaterThanOrEqual(T0 + 0.9 * MIN);
+    expect(not_before).toBeLessThanOrEqual(T0 + 1.1 * MIN);
+    await setClock(not_before - 1);
+    expect((await poolClaim(w2)).json.notices).toEqual([]);
+    await setClock(not_before);
     const c2 = await poolClaim(w2);
     expect(c2.json.notices.map((n: { notice_id: string }) => n.notice_id)).toEqual([id]);
     expect((await signed(w2.key, `/v1/courier/notices/${id}?repository=docs`, { body: { state: 'sent', channel: 'chat' } })).status).toBe(200);

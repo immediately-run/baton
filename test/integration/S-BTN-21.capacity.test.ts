@@ -272,8 +272,8 @@ describe('S-BTN-21 capacity (R-BTN-178)', () => {
     expect((await claimAs(w3, W3.secret, { ticket_id: 'docs:RDP2' })).status).toBe(409);
     // The dashboard's Needs-you list carries the runner's facts, and the clear — one POST,
     // confirmed — ends the fence now, without the sidecar's report or the deadline.
-    const state = (await keyCall(admin, '/v1/admin/state')).json as { needs_you: { fence_pending: { id: number; hostname: string; last_seen_at: number; lease_timeout_ms: number }[] } };
-    expect(state.needs_you.fence_pending).toEqual([expect.objectContaining({ id: c1.json.claim_id, hostname: 'vm-12', lease_timeout_ms: 900_000 })]);
+    const state = (await keyCall(admin, '/v1/admin/state')).json as { needs_you: { fence_pending: { id: number; hostname: string; last_seen_at: number; lease_timeout_s: number }[] } };
+    expect(state.needs_you.fence_pending).toEqual([expect.objectContaining({ id: c1.json.claim_id, hostname: 'vm-12', lease_timeout_s: 900 })]);
     const cleared = await sessionCall(session, `/v1/ui/claims/${c1.json.claim_id}/fence-clear`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify({ confirm: true }) });
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toEqual({ ok: true });

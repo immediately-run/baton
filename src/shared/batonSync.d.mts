@@ -1,3 +1,5 @@
+import type { Backoff } from './backoff.mjs';
+
 export interface Unconfirmed {
   claim_id: number;
   ticket_id: string;
@@ -23,5 +25,5 @@ export interface SyncDeps extends ConfirmationDeps {
 export function decide(head: string | null | undefined, next: string, isAncestor: IsAncestor): Promise<'advance' | 'confirm-only' | 'force'>;
 export function localId(ticketId: string): string;
 export function confirmations(unconfirmed: readonly Unconfirmed[] | null | undefined, next: string, deps: ConfirmationDeps): Promise<Confirmation[]>;
-export function syncOnce(next: string, deps: SyncDeps, options?: { backoffMs?: number }): Promise<{ outcome: 'advanced' | 'confirmed' | 'held' | 'busy' | `failed:${string}`; steps: string[]; next: string }>;
+export function syncOnce(next: string, deps: SyncDeps, options?: { backoff?: Backoff }): Promise<{ outcome: 'advanced' | 'confirmed' | 'held' | 'busy' | `failed:${string}`; steps: string[]; next: string }>;
 export function compareReady(readyByTier: Record<string, readonly string[]> | null | undefined, localOf: (tier: string) => readonly { id: string }[], tiers: Iterable<string>): Record<string, { baton: readonly string[]; local: string[]; same: boolean }>;

@@ -226,8 +226,10 @@ numbers.
     `held` — a force post refused into holding — posted nothing and exits 0. Every other
     outcome posted nothing and exits 1, `busy` (another run's number outstanding, R-BTN-62) and
     `busy:again` included.
-  - **A `busy` run retries once.** `--busy-retry <s>` (default 60, `0` for none, at most 600)
-    is the wait before a `busy` run takes a fresh number and syncs again; a second `busy` is
+  - **A `busy` run retries once.** `--busy-retry-s <seconds>` (default 60, `0` for none, at most 600;
+    the old `--busy-retry` spelling is still read) is the nominal wait before a `busy` run takes
+    a fresh number and syncs again. The wait uses R-BTN-122's jitter, bounded by 600 seconds.
+    A second `busy` is
     `busy:again`. The wait comes before the retry's observation, never between a number and its
     post.
   - **The sync workflow** pins the CLI's version and passes only flags that version knows; a

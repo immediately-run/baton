@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, mirrorCall, placed, register, rows, seedInstanceSettings, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
+import { seedLegacyArenaRetry } from '../lib/migrationRewind';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
 import { canonicalJson, sha256HexSync } from '../../src/core/policy';
@@ -55,6 +56,31 @@ async function wipe() {
 }
 
 describe('S-BTN-50 owner state exported (R3-1258)', () => {
+  it('refuses an export with the pre-B-568 arena retry format', async () => {
+    const legacy = { backoff_ms: [60_000, 180_000, 240_000, 300_000], max_failed: 5 };
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    await mirrorCall('/v1/sync/events?after=1000000');
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    await withCore((c) => seedLegacyArenaRetry(c.store, 'docs', legacy));
+
+    const older = await keyCall(admin, '/v1/admin/export');
+    expect(older.status).toBe(200);
+    expect(older.json.schema_version).toBe(190);
+    expect(older.json.sections.repositories).toContainEqual(expect.objectContaining({ id: 'docs', retry: JSON.stringify(legacy) }));
+
+    await withCore((c) => c.migrate());
+    const current = await keyCall(admin, '/v1/admin/export');
+    expect(current.status).toBe(200);
+    await wipe();
+    await setClock(T0 + 60_000);
+
+    const refused = await adminPost('/v1/admin/import', older.json);
+    expect(refused.json).toMatchObject({ code: 'invalid-params', message: expect.stringContaining('schema_version 190') });
+    expect(await rows('SELECT id FROM repositories')).toEqual([]);
+    expect((await adminPost('/v1/admin/import', current.json)).status).toBe(200);
+    expect(await withCore((c) => c.admin.retry('docs'))).toEqual({ backoff: { first_s: 60, factor: 3, cap_s: 300 }, max_failed: 5 });
+  });
+
   it('S-BTN-56: round-trips after disabling dispatch and refuses an older mismatched bundle', async () => {
     const trigger = { kind: 'github-app', workflow: '.github/workflows/unblocked.yml' };
     const triggerRows = () => rows("SELECT unblocked_trigger FROM repositories WHERE id = 'docs'");
@@ -319,7 +345,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect((await keyCall(admin, '/v1/admin/resources', { name: 'corp-vpn', scope: 'account', detail_schema: { type: 'object' } })).status).toBe(200);
     const inst = await keyCall(admin, '/v1/admin/instances', { name: 'vpn-1', serves: ['corp-vpn'], repositories: ['docs'] });
     expect(inst.status).toBe(200);
-    const reading = await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'vpn-1', kind: 'state', available: true, valid_for: 3600 }] });
+    const reading = await keyCall(admin, '/v1/admin/readings', { readings: [{ instance: 'vpn-1', kind: 'state', available: true, valid_for_s: 3600 }] });
     expect(reading.status).toBe(200);
     const w = await register('vm-a');
     await mirrorCall('/v1/sync/events?after=1000000');

@@ -70,7 +70,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
   it.each(['new hold', 'pre-upgrade hold with pruned events'])('an exhausted leg retries once at the configured age: %s', async (hold) => {
     for (const id of ['A', 'M', 'J', 'S']) git.close(id, 'done');
     expect((await git.post()).status).toBe(200);
-    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff_ms: [MIN], max_failed: 1 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
     await fail(w, 'R', 'implement', 'initial-failure');
     if (hold !== 'new hold') await seedPreUpgradeExhaustion('docs:R', true);
@@ -102,7 +102,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
   ])('carries exhaustion through successive leg renames: %s, renames %s alarm, %s', async (outcome, timing, hold) => {
     for (const id of ['A', 'M', 'J', 'S']) git.close(id, 'done');
     expect((await git.post()).status).toBe(200);
-    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff_ms: [MIN], max_failed: 2 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 2 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
     await fail(w, 'R', 'implement', 'first-failure');
     await setClock(T0 + MIN);
@@ -162,7 +162,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
   });
 
   it('bulk retry answers the retry decision without touching an open contract decision or hold', async () => {
-    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff_ms: [MIN], max_failed: 1 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
     await fail(w, 'R', 'implement', 'initial-failure');
     expect((await git.refresh()).status).toBe(200);
@@ -218,7 +218,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
       ...roadmapPr.legs, 'merged-by-hand': { from: ['filed'], to: 'merged', arrives: { fact: 'pr-merged' } },
     } } })];
     expect(await git.post()).toMatchObject({ status: 200 });
-    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff_ms: [MIN], max_failed: 1 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff: { first_s: 60, factor: 1, cap_s: 60 }, max_failed: 1 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
     await fail(w, 'R', 'implement', 'fail-before-fact');
     const alarm = async () => {
