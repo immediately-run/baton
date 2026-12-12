@@ -43,7 +43,7 @@ beforeEach(async () => {
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
   git = new Git();
-  git.registry = [course(), course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] })];
+  git.registry = [course(), course(1, 1, { id: 'chore', course: chore })];
   git
     .add('T-1', { rank: 1 })
     .add('T-2', { rank: 2 })
@@ -234,7 +234,7 @@ describe('S-BTN-39 limits agents cannot change', () => {
     const { fix: _f, ...legs } = roadmapPr.legs;
     const { fixed: _s, ...stations } = roadmapPr.stations;
     const withoutFix = { ...roadmapPr, stations, legs: { ...legs, review: { ...legs.review, from: ['pr-open'] } } };
-    git.registry = [course(4, 3, { course: withoutFix }), course(1, 1, { id: 'chore', skill: 'chore', course: chore, step_kinds: ['other'] })];
+    git.registry = [course(4, 3, { course: withoutFix }), course(1, 1, { id: 'chore', course: chore })];
     const posted = await git.post();
     expect(posted).toMatchObject({ status: 200 });
     expect(await rows(`SELECT version FROM courses WHERE repository_id = 'docs' AND id = 'roadmap-pr'`)).toEqual([{ version: 3 }]);

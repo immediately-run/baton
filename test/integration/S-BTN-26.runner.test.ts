@@ -70,7 +70,7 @@ ${run}`));
     const sha = this.sha();
     const res = await syncCall('/v1/sync/board', {
       registry: [course(3, 3, { id: 'roadmap-pr', course: roadmapPr as unknown as Record<string, unknown> }),
-        course(3, 3, { id: 'chore', skill: 'run-chore', course: chore as unknown as Record<string, unknown> })],
+        course(3, 3, { id: 'chore', course: chore as unknown as Record<string, unknown> })],
       sha, parent_sha: this.head, tickets, closed: [], stations,
     });
     if (res.status !== 200) throw new Error(`board post: ${res.status} ${await res.text()}`);

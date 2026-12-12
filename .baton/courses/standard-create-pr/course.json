@@ -1,4 +1,11 @@
 {
+  "version": 6,
+  "min_runner_version": 3,
+  "branch_pattern": "claude/{ticket}-*",
+  "protocol_files": [],
+  "facts": [
+    "prs"
+  ],
   "start": "filed",
   "start_leg": "implement",
   "end": [

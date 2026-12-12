@@ -84,7 +84,7 @@ class LockCourse extends GitRepo {
   async post(stations: Record<string, unknown>, tickets: unknown[], extra: Record<string, unknown> = {}): Promise<void> {
     const sha = this.sha();
     const res = await syncCall('/v1/sync/board', {
-      registry: [course(1, 1, { id: 'lockcourse', course: this.course, step_kinds: ['orient'] })],
+      registry: [course(1, 1, { id: 'lockcourse', course: this.course })],
       sha, parent_sha: this.head, tickets, closed: [], stations, ...extra,
     });
     if (res.status !== 200) throw new Error(`board post: ${res.status} ${await res.text()}`);

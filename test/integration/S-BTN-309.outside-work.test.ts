@@ -1,3 +1,4 @@
+import { splitCourseFile } from '../../src/defaults/repo-source';
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
 import { join } from 'node:path';
@@ -31,7 +32,7 @@ const placement = () => rows<{ station: string; next_leg: string | null }>('SELE
 const setup = async (graph = CREATE_PR_COURSE as object) => {
   const git = new Git();
   const { start, startLeg, legs } = graphOf(graph);
-  git.registry = [course(3, 2, { course: graph, step_kinds: [...legs.keys()] })];
+  git.registry = [course(3, 2, { course: graph })];
   expect(await git.add('B-166', {}, placed(start, [], [[startLeg, 'ready']])).post()).toMatchObject({ status: 200 });
   await cutover();
   return git;
@@ -262,7 +263,7 @@ it('S-BTN-394: a target reaching an end by person-leg expiry unblocks its depend
 
 it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red sibling', 'owner question'])(
   'B-449: places a completed fix using recorded branch and gate evidence (%s)', async (mode) => {
-    const graph = mode === 'clean merge' ? CREATE_PR_COURSE : homeCreatePr;
+    const graph = mode === 'clean merge' ? CREATE_PR_COURSE : splitCourseFile(homeCreatePr).graph;
     const git = await setup(graph);
     const churn = mode === 'fix' || mode === 'review' || mode === 'park';
     if (churn) expect(await git.add('B-167').post()).toMatchObject({ status: 200 });
@@ -576,7 +577,7 @@ it('restores and offers the displaced leg after repeated pre-start reconcile fai
 it.each(['closed', 'closed after approval', 'rounds spent'] as const)('queues conclude from the new review-pr station function when %s', async (when) => {
   const graph = REVIEW_PR_COURSE;
   const git = new Git();
-  git.registry = [course(3, 2, { course: graph, step_kinds: [...graphOf(graph).legs.keys()] })];
+  git.registry = [course(3, 2, { course: graph })];
   const ticket = { id: 'B-166', repos: [], course: { prs: ['https://github.com/org/repo/pull/1'] }, depends_on: [], blocked_by: [] } as unknown as SourceTicket;
   const stations = (extra: Partial<PrFact>) => stationsReviewPr({ tickets: [ticket], facts: [pr(1, extra)], closed: new Set(), repository: 'org/repo', graph }).stations['B-166'];
   expect(await git.add('B-166', {}, stations({ state: 'open' })).post()).toMatchObject({ status: 200 });

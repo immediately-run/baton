@@ -4,8 +4,8 @@ import { rows } from '../helpers';
 
 describe('0065 course-leg compatibility', () => {
   it('keeps canonical leg names when an old course has no derived capability view', async () => {
-    await rows(`INSERT INTO courses(repository_id,id,version,skill,course_json,step_kinds,min_runner_version)
-      VALUES ('docs','old',1,'run','{"legs":{"implement":{}}}','[]',1)`);
+    await rows(`INSERT INTO courses(repository_id,id,version,course_json,min_runner_version)
+      VALUES ('docs','old',1,'{"legs":{"implement":{}}}',1)`);
     expect(await rows("SELECT leg FROM course_legs WHERE course_id='old'")).toEqual([{ leg: 'implement' }]);
     await rows(`UPDATE courses SET course_json='{"legs":{"review":{}}}' WHERE id='old'`);
     expect(await rows("SELECT leg FROM course_legs WHERE course_id='old'")).toEqual([{ leg: 'review' }]);
