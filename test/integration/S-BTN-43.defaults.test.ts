@@ -413,15 +413,21 @@ describe('S-BTN-43 a repository with no course code', () => {
     await recorded(...gates);
     await recordedReviews(...rounds(3));
     const at = (reviews: PrFact['reviews'], state: PrFact['state'] = 'open') => { repo.facts = [fact(7, state, ['success'], reviews, pushes.at(-1), gates, pushes)]; };
+    const reviewedPath: [string, string][] = [['implement', 'pr-open'], ['run-tests', 'pr-open'], ['review', 'reviewed'], ['review', 'reviewed'], ['review', 'reviewed']];
+    const fixedPath: [string, string][] = [...reviewedPath, ['fix', 'fixed']];
+    const position = (at: string, path: [string, string][], next: string | null) =>
+      seedPosition('docs:T-1', placed(at, path, next ? [[next, 'ready']] : []));
     if (station === 'fixed') {
       pushes.push(T0 - 70);
       at(rounds(3));
+      await position('fixed', fixedPath, 'run-tests');
       await repo.sync();
-      expect(await nextOf('T-1')).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+      expect(proposed.next('T-1')).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
       gates.push(gate(60));
       await recorded(gates.at(-1)!);
     }
     at(rounds(3));
+    await position(station, station === 'fixed' ? [...fixedPath, ['run-tests', 'fixed']] : reviewedPath, 'adjudicate');
     await repo.sync();
     // The third round's blockers are the owner's: adjudicate waits on them, and the decision
     // the sync posts carries the question and its answers to Needs you (§14). No agent
@@ -441,7 +447,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     expect(await rows(`SELECT runs_json FROM ticket_overrides WHERE ticket_id = 'docs:T-1'`)).toEqual([{ runs_json: '{"review":1}' }]);
     await repo.sync();
     if (station === 'reviewed') {
-      expect(await nextOf('T-1')).toEqual([{ leg: 'fix', state: 'ready', waiting_on: null }]);
+      expect(proposed.next('T-1')).toEqual([{ leg: 'fix', state: 'ready', waiting_on: null }]);
       if (route === 'reviewed with push') pushes.push(T0 + 2);
       else {
         await seedClaim({ ticket_id: 'docs:T-1', runner_id: gateRunner!, request_id: 'no-push-fix', nonce: 'no-push-fix', snapshot_sha: '',
@@ -451,15 +457,16 @@ describe('S-BTN-43 a repository with no course code', () => {
           started_observation: 0, finished_at: T0 + 2, evidence: gates[0].sha });
       }
       at(rounds(3));
+      await position('fixed', fixedPath, 'run-tests');
       await repo.sync();
       expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'fixed' });
-      expect(await nextOf('T-1')).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+      expect(proposed.next('T-1')).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
       gates.push(gate(-3));
       await recorded(gates.at(-1)!);
       at(rounds(3));
       await repo.sync();
     }
-    expect(await nextOf('T-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+    expect(proposed.next('T-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     expect(await rows('SELECT count(*) AS n FROM ticket_decisions WHERE ticket_id = ?', 'docs:T-1')).toEqual([{ n: 0 }]);
     // The fourth round asks for changes again: back to the owner, asked
     // anew, who this time takes it over by hand — `owner` parks it, merge waiting on them.
@@ -467,16 +474,20 @@ describe('S-BTN-43 a repository with no course code', () => {
     await setClock(T0 + 5);
     await recordedReviews(four[3]);
     at(four);
+    const fourthPath: [string, string][] = [...fixedPath, ['run-tests', 'fixed'], ['review', 'reviewed']];
+    await position('reviewed', fourthPath, 'adjudicate');
     await repo.sync();
     expect(await nextOf('T-1')).toEqual([{ leg: 'adjudicate', state: 'waiting', waiting_on: 'owner' }]);
     expect((await rows<{ decision_id: string }>('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', 'docs:T-1')).map((d) => d.decision_id)).toEqual(['review-rounds-4']);
     expect((await resolve('review-rounds-4', 'owner')).status).toBe(200);
+    await position('adjudicated', [...fourthPath, ['adjudicate', 'adjudicated']], 'merge');
     await repo.sync();
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'adjudicated', next_leg: 'merge' });
     expect(await nextOf('T-1')).toEqual([{ leg: 'merge', state: 'waiting', waiting_on: 'owner' }]);
     at(four, 'merged');
     await repo.sync();
-    expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'merged' });
+    expect(proposed.station('T-1')).toMatchObject({ station: 'merged' });
+    expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'adjudicated' });
   }, 60_000);
 });
 
