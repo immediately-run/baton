@@ -17,8 +17,11 @@ import { FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQu
 import { postAttestationParts, syncAttestations } from '../../src/defaults/output-evidence';
 import { MAX_SIGNED_BODY } from '../../src/core/auth';
 import { syncMain } from '../../src/defaults/sync';
+import { RUNNER_LEG_KIND } from '../../src/shared/runnerProtocol';
+import { STD } from '../../src/shared/std.mjs';
 
 const record: OutsideRecord = { sha: null, observed_at: 300, head_accepted_at: 100, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} };
+const currentProtocol = { leg_kinds: [RUNNER_LEG_KIND], output_schemas: Object.keys(STD) };
 const sha = (n: number) => String(n).padStart(40, 'a');
 const pr = (number: number, extra: Partial<PrFact> = {}): PrFact => ({ number, head: 'feature', state: 'merged', pushedAt: 0, checks: [], reviews: [], repository: 'org/repo', url: `https://github.com/org/repo/pull/${number}`, pusher: true, mergedAt: 200, mergeSha: sha(number), ...extra });
 const classify = (facts: PrFact[], overrides: { station?: string; graph?: object; record?: OutsideRecord; since?: number | null; repos?: string[]; commits?: MentionCommit[]; filing?: string } = {}) => outsideAttestations({
@@ -266,7 +269,7 @@ it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red 
     const git = await setup(graph);
     const churn = mode === 'fix' || mode === 'review' || mode === 'park';
     if (churn) expect(await git.add('B-167').post()).toMatchObject({ status: 200 });
-    const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+    const runner = await register('vm-a', { ...INFERS, protocol: currentProtocol, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
     const { json: { claim_id: id, nonce } } = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
     const url = 'https://github.com/org/repo/pull/1#issuecomment-1';
     const tests = mode === 'red' ? 'red' : 'green';
@@ -500,8 +503,10 @@ it.each(['verdict', 'continuation'])('applies a hand push even when the newer ve
       value: { leg: 'reviewed-by-hand', reached: 'reviewed', next: 'merge' } }] })).toMatchObject({ status: 200 });
   }
   if (exhausted === 'continuation') {
-    const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
-    const { json: { claim_id: id } } = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
+    const runner = await register('vm-a', { ...INFERS, protocol: currentProtocol, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+    const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
+    expect(claim, JSON.stringify(claim.json)).toMatchObject({ status: 200 });
+    const id = claim.json.claim_id;
     expect(await advance('vm-a', runner.secret, id, { leg: 'merge' })).toMatchObject({ status: 200 });
     expect(await endClaim('vm-a', runner.secret, id, { reached: 'reviewed', end_reason: 'suspended:reviewed', next: 'fix',
       ended_at_sha: sha(2), finished_self_loop: true })).toMatchObject({ status: 200 });
