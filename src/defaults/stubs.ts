@@ -96,6 +96,7 @@ export default {
   versions: 'pinned',
   reportUnranked: true,
   markdownWaits: true,
+  dibberStore: true,
   async tickets(ctx) {
     const files = readItems(ctx.root, ctx.settings.items);
     return observeMarkdownNeeds(stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items));
